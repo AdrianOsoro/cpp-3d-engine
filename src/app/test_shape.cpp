@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
         if (verify) {
             // Falling blocks and pop-offs happen a few ticks later, so give them time to go wrong.
             std::this_thread::sleep_for(std::chrono::seconds(2));
-            const std::size_t differences = count_differences(bridge, grid);
+            const std::size_t differences = count_differences(bridge, palette, grid);
             std::println("read the area back: {} differences", differences);
             return differences == 0 ? 0 : 1;
         }

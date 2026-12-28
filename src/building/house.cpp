@@ -514,7 +514,7 @@ private:
             --y;
         }
         f_.put(u, y + 1, v, m_.base_wall);
-        f_.put(u, y + 2, v, "lightning_rod[facing=up]");
+        f_.put(u, y + 2, v, "waxed_lightning_rod[facing=up]");
     }
 
     void gable_windows(const Wing& w, int base, int u0, int u1, int v0, int v1) {

@@ -14,5 +14,5 @@ enum class EmptySections {
 // Sends the palette and every section, chunk by chunk from the bottom up, and waits until all are placed.
 BuildResult send_grid(Bridge& bridge, const Palette& palette, const Grid& grid, EmptySections empty);
 
-// Reads the whole area back from the world and returns how many cells differ from the grid.
-std::size_t count_differences(Bridge& bridge, const Grid& grid);
+// Reads the whole area back from the world and returns how many cells differ from the grid. Prints the commonest kinds.
+std::size_t count_differences(Bridge& bridge, const Palette& palette, const Grid& grid);

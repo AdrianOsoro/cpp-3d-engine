@@ -10,6 +10,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #include <string_view>
 
 #include "core/grid.hpp"
@@ -59,12 +60,18 @@ public:
     Bridge& operator=(const Bridge&) = delete;
 
     void define_palette(std::span<const std::string> states);
+    // The first palette entry that names the same block: "oak_log" and "oak_log[axis=y]" are one.
+    BlockId first_name(BlockId block) const { return block < first_names_.size() ? first_names_[block] : block; }
     void set_section(Vec3 section, ConstSection cells);
     void fill(Vec3 lowest, Vec3 highest, BlockId block);
     BuildResult finish();
 
     // Cells whose state is not in the palette come back as `untouched`.
-    std::array<BlockId, section_cells> get_section(Vec3 section);
+    std::array<BlockId, section_cells> get_section(Vec3 section) { return read_section(request_section(section)); }
+    // The two halves of get_section, so many reads can be under way at once: at most max_waiting() of them.
+    std::uint32_t request_section(Vec3 section);
+    std::array<BlockId, section_cells> read_section(std::uint32_t request);
+    std::size_t max_waiting() const { return max_waiting_; }
     PlayerPosition player_position(std::string_view name);
 
     std::function<void(const Progress&)> on_progress;
@@ -83,7 +90,8 @@ private:
 
     std::uint32_t queue(wire::Type type, const wire::Writer& payload);
     void queue_build(wire::Type type, const wire::Writer& payload);
-    wire::Bytes ask(wire::Type type, const wire::Writer& payload);
+    wire::Bytes ask(wire::Type type, const wire::Writer& payload) { return answer_to(queue(type, payload)); }
+    wire::Bytes answer_to(std::uint32_t id);
     void pump();
     void write_some();
     void read_some();
@@ -91,6 +99,7 @@ private:
 
     Socket socket_;
     std::uint32_t next_id_ = 1;
+    std::vector<BlockId> first_names_;
     std::size_t max_waiting_ = 1;
     Clock::time_point last_heard_ = Clock::now();
     wire::FrameParser incoming_;

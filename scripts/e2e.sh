@@ -2,6 +2,7 @@
 # Checks the bridge against a real, throwaway Paper server in build/, on its own ports, so a server you
 # are playing on is not disturbed. Run scripts/setup-server.sh and build both CMake presets first.
 #   BLOCKS_PER_TICK=20000 scripts/e2e.sh    tries another placing speed
+#   CITY=1 scripts/e2e.sh                   also builds the whole city and reads it back
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -28,6 +29,7 @@ cp plugin/build/libs/mc-world-bridge-0.2.0.jar "$dir/plugins/"
 sed -e "s/^port: .*/port: $MC_BRIDGE_PORT/" \
     -e "s/^blocks-per-tick: .*/blocks-per-tick: ${BLOCKS_PER_TICK:-$(sed -n 's/^blocks-per-tick: //p' plugin/src/main/resources/config.yml)}/" \
     plugin/src/main/resources/config.yml > "$dir/plugins/McWorldBridge/config.yml"
+BLUEMAP_PORT=$((8100 + run)) scripts/get-plugins.sh "$dir/plugins"
 echo server-port=$((25565 + run)) > "$dir/server.properties"
 scripts/set-properties.sh "$dir/server.properties"
 
@@ -103,6 +105,17 @@ timeout --signal=KILL 0.6 "$test_shape" > /dev/null || true
 "$test_shape" --verify
 echo "== the same again, on a warmed-up server"
 "$test_shape" --verify
+
+if [[ -n ${CITY:-} ]]; then
+    echo "== the whole city"
+    build/city build --verify
+fi
+
+echo "== the other plugins"
+curl -fsS -m 10 -o /dev/null "http://127.0.0.1:$((8100 + run))/" && echo "BlueMap page answers" || echo "BlueMap page does not answer"
+say_to_server plugins
+sleep 1
+grep -iE "bukkit plugins|FastAsync|CoreProtect|BlueMap" "$log" | tail -n 25
 
 ! grep -E "Can't keep up|Request failed|Bridge error|SEVERE|Exception" "$log"
 echo "PASSED"

@@ -147,7 +147,7 @@ void round_tower(World& world, int cx, int cz, int foot, int floor_y, int top, i
         }
         // The stair comes out under the cone; leave headroom there.
         world.set(cx, top + height + 2, cz, world.id(style.trim_wall));
-        world.set(cx, top + height + 3, cz, world.id("lightning_rod[facing=up]"));
+        world.set(cx, top + height + 3, cz, world.id("waxed_lightning_rod[facing=up]"));
         world.set(cx, top + 4, cz, world.id("lantern[hanging=true]"));
     } else {
         world.set(cx, top + 1, cz, world.id(style.trim_wall));

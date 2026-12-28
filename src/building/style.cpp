@@ -18,7 +18,7 @@ RoofKit roof_of(World& w, std::string_view kind) {
         return {w.mix({{"bricks", 5}, {"granite", 1}}), "brick_stairs", "brick_slab", "spruce_stairs", "spruce_slab"};
     }
     if (kind == "copper") {
-        return {w.mix({{"oxidized_cut_copper", 3}, {"weathered_cut_copper", 1}}), "oxidized_cut_copper_stairs", "oxidized_cut_copper_slab", "smooth_quartz_stairs", "smooth_quartz_slab"};
+        return {w.mix({{"oxidized_cut_copper", 3}, {"waxed_weathered_cut_copper", 1}}), "oxidized_cut_copper_stairs", "oxidized_cut_copper_slab", "smooth_quartz_stairs", "smooth_quartz_slab"};
     }
     if (kind == "blue") {
         return {w.mix({{"dark_prismarine", 1}}), "dark_prismarine_stairs", "dark_prismarine_slab", "birch_stairs", "birch_slab"};

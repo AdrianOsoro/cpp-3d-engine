@@ -10,7 +10,9 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.logging.Level;
 import org.bukkit.Chunk;
+import org.bukkit.HeightMap;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
@@ -119,6 +121,7 @@ final class WorldBuilder implements RequestHandler {
                 throw new Refusal(Protocol.NOT_IN_PALETTE,
                         "this part of the palette starts at " + first + ", but " + palette.size() + " are defined");
             }
+            ByteBuffer same = ByteBuffer.allocate(states.size() * Character.BYTES);
             for (String state : states) {
                 BlockData data;
                 try {
@@ -127,9 +130,10 @@ final class WorldBuilder implements RequestHandler {
                     throw new Refusal(Protocol.UNKNOWN_BLOCK, "unknown block: " + state);
                 }
                 paletteIndex.putIfAbsent(data, (char) palette.size());
+                same.putChar(paletteIndex.get(data));
                 palette.add(data);
             }
-            request.ok(EMPTY);
+            request.ok(same.array());
             return true;
         };
     }
@@ -260,6 +264,8 @@ final class WorldBuilder implements RequestHandler {
         private final int sectionZ;
         private final char[] cells;
         private int next;
+        /** The highest block of each column when the job began; air above it is air already. */
+        private int[] surface;
 
         SetSection(Request request, ByteBuffer in) {
             this.request = request;
@@ -289,9 +295,19 @@ final class WorldBuilder implements RequestHandler {
             if (chunk == null) {
                 return false;
             }
+            if (surface == null) {
+                surface = new int[256];
+                for (int i = 0; i < surface.length; i++) {
+                    surface[i] = world.getHighestBlockYAt((sectionX << 4) + (i & 15), (sectionZ << 4) + (i >> 4),
+                            HeightMap.WORLD_SURFACE);
+                }
+            }
             for (; next < cells.length; next++) {
                 char cell = cells[next];
                 if (cell == Protocol.UNTOUCHED) {
+                    continue;
+                }
+                if ((sectionY << 4) + (next >> 8) > surface[next & 255] && fromPalette(cell).getMaterial() == Material.AIR) {
                     continue;
                 }
                 if (!budget.takeBlock()) {

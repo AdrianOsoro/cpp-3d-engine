@@ -1,6 +1,15 @@
 #include "net/send_grid.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <map>
+#include <print>
+#include <ranges>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -34,13 +43,50 @@ BuildResult send_grid(Bridge& bridge, const Palette& palette, const Grid& grid, 
     return bridge.finish();
 }
 
-std::size_t count_differences(Bridge& bridge, const Grid& grid) {
+std::size_t count_differences(Bridge& bridge, const Palette& palette, const Grid& grid) {
+    struct Read {
+        std::uint32_t request;
+        ConstSection expected;
+        Vec3 section;
+    };
+    struct Kind {
+        std::size_t count = 0;
+        Vec3 example{};
+    };
+    std::map<std::pair<BlockId, BlockId>, Kind> kinds;
+    std::deque<Read> under_way;
     std::size_t differences = 0;
-    for_each_section(grid, [&](Vec3 position, ConstSection expected) {
-        const auto actual = bridge.get_section(position);
+    const auto finish_one = [&] {
+        const auto [request, expected, section] = under_way.front();
+        under_way.pop_front();
+        const auto actual = bridge.read_section(request);
         for (std::size_t i = 0; i < section_cells; ++i) {
-            differences += expected[i] != untouched && expected[i] != actual[i];
+            if (expected[i] == untouched || bridge.first_name(expected[i]) == actual[i]) {
+                continue;
+            }
+            ++differences;
+            Kind& kind = kinds[{expected[i], actual[i]}];
+            if (kind.count++ == 0) {
+                const int cell = static_cast<int>(i);
+                kind.example = {section.x * 16 + (cell & 15), section.y * 16 + (cell >> 8), section.z * 16 + (cell >> 4 & 15)};
+            }
         }
+    };
+    for_each_section(grid, [&](Vec3 position, ConstSection expected) {
+        if (under_way.size() >= bridge.max_waiting()) {
+            finish_one();
+        }
+        under_way.push_back({bridge.request_section(position), expected, position});
     });
+    while (!under_way.empty()) {
+        finish_one();
+    }
+    std::vector<std::pair<std::pair<BlockId, BlockId>, Kind>> sorted(kinds.begin(), kinds.end());
+    std::ranges::sort(sorted, std::greater{}, [](const auto& entry) { return entry.second.count; });
+    const auto name = [&](BlockId block) { return block == untouched ? std::string("something else") : palette.states()[block]; };
+    for (const auto& [pair, kind] : sorted | std::views::take(12)) {
+        std::println("  {} x {} became {}, first at {} {} {}", kind.count, name(pair.first), name(pair.second), kind.example.x,
+                     kind.example.y, kind.example.z);
+    }
     return differences;
 }

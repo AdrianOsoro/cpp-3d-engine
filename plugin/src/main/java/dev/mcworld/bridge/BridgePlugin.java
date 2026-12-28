@@ -4,6 +4,7 @@ import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import java.io.IOException;
 import java.util.List;
 import java.util.logging.Level;
+import org.bukkit.GameRules;
 import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.event.EventHandler;
@@ -20,6 +21,8 @@ public final class BridgePlugin extends JavaPlugin implements Listener {
         saveDefaultConfig();
         FileConfiguration config = getConfig();
         World world = getServer().getWorlds().getFirst();
+        // Ivy stays where it was planted.
+        world.setGameRule(GameRules.SPREAD_VINES, false);
         List<Integer> spawn = config.getIntegerList("spawn");
         if (spawn.size() == 3) {
             world.setSpawnLocation(spawn.get(0), spawn.get(1), spawn.get(2));
