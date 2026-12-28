@@ -57,6 +57,9 @@ public:
         keep_rooms_open();
         doorstep();
         posts_on_ledges();
+        if (style_.mending) {
+            builders();
+        }
         ivy();
     }
 
@@ -590,6 +593,15 @@ private:
                 }
                 // Never build over a neighbour's lot; a jetty's eaves may lean over the street.
                 if (u < 0 || u >= width_ || v >= depth_ || (v < -2 && f_.get(u, r.height, v) != air)) {
+                    continue;
+                }
+                if (style_.mending && u > width_ / 2 && !r.trim && !r.ridge && v > 1) {
+                    // The tiles are off here: every third rafter shows, and a few planks of the new boarding.
+                    if ((r.up == Side::left || r.up == Side::right ? v : u) % 3 == 0 || (r.height < wall_top(wings_.front()) + 3 && r.up != Side::front)) {
+                        for (int k = 0; k < r.thickness; ++k) {
+                            f_.put(u, r.height - k, v, k == 0 ? "oak_planks" : "stripped_oak_log[axis=y]");
+                        }
+                    }
                     continue;
                 }
                 const bool mended = patch_ != 0 && !r.trim && noise2(patch_, u / 2.6, (v + r.height) / 2.6) > 0.72;
@@ -1401,6 +1413,26 @@ private:
                     }
                 }
             }
+        }
+    }
+
+    // Scaffolding against the front, with a ladder and a stack of new tiles.
+    void builders() {
+        const int top = wall_top(wings_.front());
+        const int from = width_ / 2 + 1, to = width_ - 2;
+        for (int u = from; u <= to; ++u) {
+            const bool pole = u == from || u == to;
+            for (int y = 1; y <= top + 1; ++y) {
+                if (pole) {
+                    f_.put_if_air(u, y, -1, "spruce_fence");
+                } else if (y == top - 1) {
+                    f_.put_if_air(u, y, -1, "spruce_slab[type=top]");
+                }
+            }
+        }
+        f_.put(from, top + 2, -1, "lantern[hanging=false]");
+        for (int u = from + 1; u < to; u += 2) {
+            f_.put_if_air(u, top, -1, u % 4 == 0 ? "bricks" : "spruce_planks");
         }
     }
 

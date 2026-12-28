@@ -1,13 +1,18 @@
 #include "city/capital.hpp"
 
+#include <algorithm>
+
 #include "building/house.hpp"
 #include "building/style.hpp"
 #include "city/plan.hpp"
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "detail/gardens.hpp"
 #include "detail/nature.hpp"
+#include "detail/stories.hpp"
 #include "detail/streets.hpp"
 #include "landmarks/landmarks.hpp"
+#include "landmarks/mills.hpp"
 #include "landmarks/underground.hpp"
 #include "landmarks/walls.hpp"
 #include "terrain/ground.hpp"
@@ -24,6 +29,19 @@ CityPlan generate_capital(World& world, std::uint64_t seed) {
     build_cathedral(world, plan);
     build_castle(world, plan, seed);
     const std::uint64_t houses = stream_seed(seed, "houses");
+    // Two of them have stories to tell: one has burnt down, and one has half its roof off.
+    const auto pick = [&](District district, int smallest, std::uint64_t salt) {
+        std::size_t best = plan.lots.size();
+        for (std::size_t i = 3; i < plan.lots.size(); ++i) {  // the first may be mills
+            const Lot& lot = plan.lots[i];
+            const auto rank = [&](std::size_t k) { return hash_at(houses ^ salt, plan.lots[k].x0, 0, plan.lots[k].z0); };
+            if (lot.district == district && std::min(lot.width(), lot.depth()) >= smallest && (best == plan.lots.size() || rank(i) < rank(best))) {
+                best = i;
+            }
+        }
+        return best;
+    };
+    const std::size_t burnt = pick(District::slums, 9, 1), mending = pick(District::crafts, 10, 2);
     std::size_t last_style = 0;
     for (const Lot& lot : plan.lots) {
         Rng rng(hash_at(houses, lot.x0, lot.y, lot.z0));
@@ -34,13 +52,23 @@ CityPlan generate_capital(World& world, std::uint64_t seed) {
             choice = (choice + 1) % styles.size();
         }
         last_style = choice;
-        build_house(world, lot, styles[choice], rng);
+        const std::size_t number = static_cast<std::size_t>(&lot - plan.lots.data());
+        if (number == burnt) {
+            burnt_house(world, lot, seed);
+            continue;
+        }
+        Style style = styles[choice];
+        style.mending = number == mending;
+        build_house(world, lot, style, rng);
     }
     for (const Lot& lot : plan.lots) {
         close_gaps(world, lot);
     }
     build_underground(world, plan, seed);
+    build_mill_wheels(world, plan);
     dress_streets(world, plan, seed);
+    tell_stories(world, plan, seed);
+    plant_gardens(world, plan, seed);
     plant_everything(world, plan, seed);
     settle_plants(world);
     connect_blocks(world);
