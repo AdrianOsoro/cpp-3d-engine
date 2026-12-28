@@ -44,8 +44,8 @@ constexpr std::string_view help = R"(usage:
   city verify                   compare the region on the running server with a freshly generated one
   city live [--at X,Y,Z] [--seconds N] [--limits FILE]
                                 fill the running server with traffic, people and animals round
-                                every player, until stopped (in the real Victoria only
-                                traffic so far); --at pretends that a player is there;
+                                every player, until stopped (in the real Victoria no
+                                animals but dogs so far); --at pretends that a player is there;
                                 how many comes from config/life.txt
   city check                    generate it twice and compare, then print what was built
 

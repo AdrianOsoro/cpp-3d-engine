@@ -150,6 +150,7 @@ void Walkways::add_real(RegionKey region) {
         Walkway way;
         way.path = piece.path;
         way.density = piece.density;
+        way.narrow = piece.narrow;
         if (piece.crossing) {
             way.crossing = true;
             way.signals_at = piece.crossing->signals;

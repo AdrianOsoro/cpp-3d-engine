@@ -573,8 +573,8 @@ void Life::run_traffic() {
         obstacles.push_back({w.viewer.at});
     }
     for (const Passerby& w : walkers_) {
-        // On a city's pavements nobody is in the way.
-        if (w.setting != Setting::city || walkways_.all()[static_cast<std::size_t>(w.way)].crossing) {
+        // On a city's pavements nobody is in the way, but on the real map a turning bus may come close to the kerb.
+        if (network_.is_real() || w.setting != Setting::city || walkways_.all()[static_cast<std::size_t>(w.way)].crossing) {
             obstacles.push_back({w.pose.at});
         }
     }
@@ -926,7 +926,7 @@ void Life::advance(Passerby& w) {
     }
     const double pace = std::min(w.stroller.pace, w.held_up) * (way.crossing ? 1.5 : 1);  // brisk across the road
     const double next = w.along + w.direction * pace * kStepSeconds;
-    if (way.crossing || w.setting != Setting::city) {
+    if (way.crossing || network_.is_real() || w.setting != Setting::city) {
         // Do not walk into a vehicle that stands in the way, unless it has stood there for long.
         const Pose ahead = way.path.at(std::clamp(next + w.direction * 0.9, 0.0, way.path.length()));
         const Body me{ahead.at, ahead.along_x, ahead.along_z, 0, 0.5, 0.5};
@@ -938,6 +938,11 @@ void Life::advance(Passerby& w) {
         if (blocked) {
             stand();
             if (w.waited < 8) {
+                return;
+            }
+            if (network_.is_real()) {  // there is always another way
+                w.direction = -w.direction;
+                w.waited = 0;
                 return;
             }
         } else {
@@ -984,14 +989,18 @@ void Life::order_walker(Passerby& w, bool is_new) {
     Pose pose = way.path.at(w.along);
     pose.along_x *= w.direction;
     pose.along_z *= w.direction;
-    if (w.waits_for >= 0) {
+    if (w.waits_for >= 0 && network_.is_real()) {
+        // The kerb is full of posts, so they wait one behind the other.
+        pose.at = way.path.at(std::clamp(w.along - w.direction * static_cast<double>(w.id % 5) * 0.5, 0.0, way.path.length())).at;
+    } else if (w.waits_for >= 0) {
         // Those who wait at the kerb stand beside each other.
         const double angle = static_cast<double>(w.id) * 2.4, away = 0.25 + static_cast<double>(w.id % 5) * 0.2;
         pose.at.x += std::cos(angle) * away;
         pose.at.z += std::sin(angle) * away;
     }
     // Never jump sideways: glide to the place where it should be.
-    Spot goal{pose.at.x - pose.along_z * w.aside, pose.at.y, pose.at.z + pose.along_x * w.aside};
+    const double aside = way.narrow ? 0 : w.aside;
+    Spot goal{pose.at.x - pose.along_z * aside, pose.at.y, pose.at.z + pose.along_x * aside};
     if (!is_new) {
         const double away = distance(goal, w.pose.at);
         const double most = w.stroller.pace * 1.7 * kStepSeconds;

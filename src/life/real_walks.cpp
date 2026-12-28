@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <queue>
 #include <set>
 #include <tuple>
 
@@ -50,6 +51,7 @@ public:
         leave_out_lost_crossings();
         for (WalkPlan::Piece& piece : out_.pieces) {
             piece.density = density_at(piece.path.at(piece.path.length() / 2).at);
+            piece.narrow = is_narrow(piece);
         }
         add_squares();
         return std::move(out_);
@@ -65,8 +67,8 @@ private:
         if (!top) {
             return std::nullopt;
         }
-        constexpr double kShoulder = 0.3;
-        for (const auto& [dx, dz] : {std::pair{kShoulder, 0.0}, {-kShoulder, 0.0}, {0.0, kShoulder}, {0.0, -kShoulder}}) {
+        constexpr double kShoulder = 0.45, kDiagonal = 0.32;  // people keep up to this far to one side
+        for (const auto& [dx, dz] : {std::pair{kShoulder, 0.0}, {-kShoulder, 0.0}, {0.0, kShoulder}, {0.0, -kShoulder}, {kDiagonal, kDiagonal}, {kDiagonal, -kDiagonal}, {-kDiagonal, kDiagonal}, {-kDiagonal, -kDiagonal}}) {
             if (region_of(x + dx, z + dz) == region_ && !surface_near(built_, x + dx, *top, z + dz, kStairUp, 2)) {
                 return std::nullopt;
             }
@@ -78,9 +80,11 @@ private:
     void add_along(std::size_t w, float middle, float reach, bool beyond_kerb, bool stairs);
     void add_crossing(const RoadMouth& mouth);
     std::optional<Path> across(const Spot& a, const Spot& b, bool over_road) const;
+    std::optional<Path> way_between(const Spot& a, const Spot& b, bool over_road) const;
     void join(int piece, bool start);
     void leave_out_lost_crossings();
     double density_at(const Spot& at) const;
+    bool is_narrow(const WalkPlan::Piece& piece) const;
     void add_squares();
 
     const real::Tile& tile_;
@@ -118,25 +122,25 @@ void Walks::add_along(std::size_t w, float middle, float reach, bool beyond_kerb
     double before = 0, height = 0;
     const auto finish = [&] {
         if (path.points.size() > 1 && path.length() >= kShortest) {
-            out_.pieces.push_back({std::move(path), {}, 0, {}, {}});
+            out_.pieces.push_back({std::move(path), {}, 0, false, {}, {}});
         }
         path = {};
     };
-    for (int i = 0; i <= static_cast<int>(length); ++i) {
-        const auto s = static_cast<float>(i);
+    for (int i = 0; i <= static_cast<int>(length * 2); ++i) {
+        const float s = static_cast<float>(i) / 2;
         const float side = beyond_kerb ? (middle < 0 ? -1.F : 1.F) * streets_.half_width(w, s) + middle : middle;
         std::optional<std::pair<double, Spot>> best;
         double best_offset = 0;
         const double most = std::max(0.0, static_cast<double>(reach) - 0.6);
         for (int k = -8; k <= 8; ++k) {
             const double offset = k * 0.5;
-            if (std::abs(offset) > most || (!path.points.empty() && std::abs(offset - before) > 1)) {
+            if (std::abs(offset) > most || (!path.points.empty() && std::abs(offset - before) > 0.5)) {
                 continue;
             }
             const float to = side + static_cast<float>(offset);
             const auto at = streets_.place(w, s, to);
             Spot p{at.x, path.points.empty() ? streets_.surface(w, s, to) : height, at.z};
-            if (!here(p) || (on_ground && on_wheels(cover(p)))) {
+            if (!here(p) || (on_wheels(cover(p)) && (on_ground || std::abs(p.y - ground_.top.near(real::column(p.x), real::column(p.z)) / 2.0) < 2.5))) {
                 continue;
             }
             const auto top = stand(p.x, p.y, p.z, path.points.empty() ? 1.3 : stairs ? kStairUp : kStepUp);
@@ -182,6 +186,97 @@ std::optional<Path> Walks::across(const Spot& a, const Spot& b, bool over_road) 
     return path;
 }
 
+// The straight line, or a short way round the posts, chains and platforms that stand in it.
+std::optional<Path> Walks::way_between(const Spot& a, const Spot& b, bool over_road) const {
+    if (auto line = across(a, b, over_road)) {
+        return line;
+    }
+    constexpr int kRound = 5;
+    const int x0 = real::column(std::min(a.x, b.x)) - kRound, z0 = real::column(std::min(a.z, b.z)) - kRound;
+    const int width = real::column(std::max(a.x, b.x)) + kRound - x0 + 1, depth = real::column(std::max(a.z, b.z)) + kRound - z0 + 1;
+    const auto cell = [&](const Spot& p) { return (real::column(p.z) - z0) * width + real::column(p.x) - x0; };
+    const double length = std::max(0.1, flat(a, b));
+    struct Known {
+        double cost = 1e9, height = 0;
+        int from = -1;
+        bool done = false;
+    };
+    std::vector<Known> known(static_cast<std::size_t>(width * depth));
+    std::priority_queue<std::pair<double, int>, std::vector<std::pair<double, int>>, std::greater<>> open;
+    const int start = cell(a), goal = cell(b);
+    known[static_cast<std::size_t>(start)] = {0, a.y, -1, false};
+    open.push({0, start});
+    const auto step = [&](int x, int z, double height) -> std::optional<double> {
+        const Spot p{x + 0.5, height, z + 0.5};
+        if (x < x0 || z < z0 || x >= x0 + width || z >= z0 + depth || !here(p) || (!over_road && on_wheels(cover(p)))) {
+            return std::nullopt;
+        }
+        return surface_near(built_, p.x, height, p.z, kStepUp, 2);
+    };
+    while (!open.empty()) {
+        const int at = open.top().second;
+        open.pop();
+        Known& now = known[static_cast<std::size_t>(at)];
+        if (now.done) {
+            continue;
+        }
+        now.done = true;
+        if (at == goal) {
+            break;
+        }
+        const int x = x0 + at % width, z = z0 + at / width;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dz = -1; dz <= 1; ++dz) {
+                const auto top = dx == 0 && dz == 0 ? std::nullopt : step(x + dx, z + dz, now.height);
+                if (!top || (dx != 0 && dz != 0 && (!step(x + dx, z, now.height) || !step(x, z + dz, now.height)))) {
+                    continue;
+                }
+                const double beside = std::abs((x + dx + 0.5 - a.x) * (b.z - a.z) - (z + dz + 0.5 - a.z) * (b.x - a.x)) / length;
+                const double cost = now.cost + std::hypot(dx, dz) * (1 + beside * 0.15);
+                Known& next = known[static_cast<std::size_t>((z + dz - z0) * width + x + dx - x0)];
+                if (cost < next.cost) {
+                    next = {cost, *top, at, false};
+                    open.push({cost, (z + dz - z0) * width + x + dx - x0});
+                }
+            }
+        }
+    }
+    const Known& end = known[static_cast<std::size_t>(goal)];
+    if (!end.done || std::abs(end.height - b.y) > kStepUp || end.cost > length * 1.7 + 4) {
+        return std::nullopt;
+    }
+    std::vector<Spot> places{b};
+    for (int at = end.from; at >= 0 && at != start; at = known[static_cast<std::size_t>(at)].from) {
+        places.push_back({x0 + at % width + 0.5, known[static_cast<std::size_t>(at)].height, z0 + at / width + 0.5});
+    }
+    places.push_back(a);
+    std::ranges::reverse(places);
+    // Straight wherever nothing is in the way.
+    Path path;
+    path.add(a);
+    for (std::size_t i = 0; i + 1 < places.size();) {
+        std::size_t next = i + 1;
+        std::optional<Path> line;
+        for (std::size_t far = places.size() - 1; far > i + 1; --far) {
+            if ((line = across(places[i], places[far], over_road))) {
+                next = far;
+                break;
+            }
+        }
+        if (line) {
+            for (const Spot& p : line->points) {
+                path.add(p);
+            }
+        }
+        path.add(places[next]);
+        i = next;
+    }
+    if (path.points.size() < 2) {
+        return std::nullopt;
+    }
+    return path;
+}
+
 void Walks::add_crossing(const RoadMouth& mouth) {
     const auto way = static_cast<std::size_t>(mouth.way);
     const float length = streets_.length(way);
@@ -191,25 +286,37 @@ void Walks::add_crossing(const RoadMouth& mouth) {
         if (s < 0 || s > length) {
             continue;
         }
-        const float half = streets_.half_width(way, s) + 1.2F;
-        const auto left = streets_.place(way, s, -half), right = streets_.place(way, s, half);
-        Spot a{left.x, streets_.surface(way, s, -half), left.z}, b{right.x, streets_.surface(way, s, half), right.z};
-        if (!here(a) || !here(b)) {
+        // Corners are rounded off, so the kerb can lie farther out than along the street.
+        const auto kerb = [&](float sign) -> std::optional<Spot> {
+            constexpr float kWidest = 9;
+            for (float out = 1.2F; out < kWidest; out += 0.5F) {
+                const float side = sign * (streets_.half_width(way, s) + out);
+                const auto at = streets_.place(way, s, side);
+                const Spot p{at.x, streets_.surface(way, s, side), at.z};
+                if (!here(p)) {
+                    return std::nullopt;
+                }
+                if (on_wheels(cover(p))) {
+                    continue;
+                }
+                if (const auto top = stand(p.x, p.y, p.z, 1.6)) {
+                    return Spot{p.x, *top, p.z};
+                }
+            }
+            return std::nullopt;
+        };
+        const auto left = kerb(-1), right = kerb(1);
+        if (!left || !right) {
             continue;
         }
-        const auto top_a = stand(a.x, a.y, a.z, 1.2), top_b = stand(b.x, b.y, b.z, 1.2);
-        if (!top_a || !top_b) {
-            continue;
-        }
-        a.y = *top_a;
-        b.y = *top_b;
-        if (auto path = across(a, b, true)) {
+        const Spot &a = *left, &b = *right;
+        if (auto path = way_between(a, b, true)) {
             WalkPlan::Crossing crossing;
             if (mouth.lights) {
                 crossing.signals = mouth.junction;
             }
             crossing.crosses_north_south = mouth.drives_along_x;
-            out_.pieces.push_back({std::move(*path), crossing, 0, {}, {}});
+            out_.pieces.push_back({std::move(*path), crossing, 0, false, {}, {}});
             return;
         }
     }
@@ -258,11 +365,11 @@ void Walks::join(int piece, bool start) {
         if (place.away < kJoined) {
             links(piece, start).push_back({place.piece, at});
         } else if (corners < 4) {
-            if (auto path = across(end, of(place.piece).path.points[place.point], false)) {
+            if (auto path = way_between(end, of(place.piece).path.points[place.point], false)) {
                 ++corners;
                 const int corner = static_cast<int>(out_.pieces.size());
                 const double length = path->length();
-                out_.pieces.push_back({std::move(*path), {}, 0, {{piece, start ? 0 : of(piece).path.length()}}, {{place.piece, at}}});
+                out_.pieces.push_back({std::move(*path), {}, 0, false, {{piece, start ? 0 : of(piece).path.length()}}, {{place.piece, at}}});
                 links(piece, start).push_back({corner, 0});
                 // Those who come the other way, from the end of a piece, take the same corner.
                 if (at < 0.5) {
@@ -297,6 +404,20 @@ void Walks::leave_out_lost_crossings() {
         }
     }
     out_.pieces = std::move(kept);
+}
+
+bool Walks::is_narrow(const WalkPlan::Piece& piece) const {
+    constexpr double kAside = 0.45;
+    for (double s = 0; s < piece.path.length() + 0.25; s += 0.25) {
+        const Pose p = piece.path.at(std::min(s, piece.path.length()));
+        for (const double side : {-kAside, kAside}) {
+            const Spot at{p.at.x - p.along_z * side, p.at.y, p.at.z + p.along_x * side};
+            if (here(at) && (!surface_near(built_, at.x, at.y, at.z, kStairUp, 2) || (!piece.crossing && on_wheels(cover(at))))) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 // Crowds near shops, food, stops and stations; quiet elsewhere.
