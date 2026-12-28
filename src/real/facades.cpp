@@ -294,6 +294,12 @@ private:
             if (j_.field.street(x, z) < 0.5F) {
                 return;
             }
+            // Where the street climbs along the front, the roof ends before it is too low to walk under.
+            constexpr int kHead = 3, kFree = 2;
+            const int ground = ground_y(j_.tile, x, z) - j_.base;
+            if (h - ground < kHead) {
+                return;
+            }
             j_.jut(x, h, z, home ? floor : roof);
             if (home && storeyed) {
                 j_.jut(x, j_.floors[2], z, roof);
@@ -301,9 +307,12 @@ private:
             if (n < deep) {
                 continue;
             }
-            j_.jut(x, h - 1, z, edge);
-            const bool posted = s.i % 5 == 0;
-            for (int y = ground_y(j_.tile, x, z) - j_.base + 1; posted && y < h; ++y) {
+            if (h - 1 - ground >= kHead) {
+                j_.jut(x, h - 1, z, edge);
+            }
+            // Posts leave two blocks to walk on either side of them.
+            const bool posted = s.i % 5 == 0 && (n > kFree || j_.field.street(x, z) > kFree + 0.8F);
+            for (int y = ground + 1; posted && y < h; ++y) {
                 j_.jut(x, y, z, post, true);
             }
             if (home && storeyed) {
@@ -314,7 +323,7 @@ private:
                 }
             }
         }
-        if (!home && s.i % 6 == 3) {
+        if (!home && s.i % 6 == 3 && h - 1 - ground_y(j_.tile, s.x + 2 * dx(s.out), s.z + 2 * dz(s.out)) + j_.base >= 3) {
             j_.jut(s.x + 2 * dx(s.out), h - 1, s.z + 2 * dz(s.out), j_.id("lantern[hanging=true,waterlogged=false]"), true);
         }
     }
