@@ -168,7 +168,7 @@ namespace {
 
 class Planter {
 public:
-    Planter(World& world, const Ground& g) : world_(world), g_(g), s_(*g.survey), seed_(stream_seed(1, "real trees")), known_(s_.x0, s_.z0, kPad, 0) {}
+    Planter(World& world, const Ground& g, const bush::Bush& bush) : world_(world), g_(g), bush_(bush), s_(*g.survey), seed_(stream_seed(1, "real trees")), known_(s_.x0, s_.z0, kPad, 0) {}
 
     void mapped();
     void woods();
@@ -209,6 +209,7 @@ private:
 
     World& world_;
     const Ground& g_;
+    const bush::Bush& bush_;
     const Survey& s_;
     std::uint64_t seed_;
     Field<std::uint8_t> known_;  // columns near a tree of the map
@@ -256,7 +257,7 @@ void Planter::woods() {
             Rng rng(hash_at(seed_ ^ 0x77, cx, 0, cz));
             const int x = cx * kCell + rng.pick(0, kCell - 1), z = cz * kCell + rng.pick(0, kCell - 1);
             const Area* area = fits(x, z, false) ? area_at(s_, x, z) : nullptr;
-            if (known_.at(x, z) != 0 || !fits(x, z, false)) {
+            if (known_.at(x, z) != 0 || bush_.wild(x, z) || !fits(x, z, false)) {
                 continue;
             }
             double chance = 0;
@@ -340,8 +341,8 @@ void Planter::trim() {
 
 }  // namespace
 
-void plant_trees(World& world, const Ground& g) {
-    Planter planter(world, g);
+void plant_trees(World& world, const Ground& g, const bush::Bush& bush) {
+    Planter planter(world, g, bush);
     planter.mapped();
     planter.woods();
     planter.along_streets();

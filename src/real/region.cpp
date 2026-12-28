@@ -2,6 +2,7 @@
 
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "real/bush/bush.hpp"
 #include "real/fences.hpp"
 #include "real/freeways.hpp"
 #include "real/green.hpp"
@@ -16,10 +17,13 @@
 namespace real {
 
 void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
-    const Survey s = survey(tile);
+    Survey s = survey(tile);
+    bush::raise_cliffs(s);
     const Ground ground = shape_ground(s);
     lay_land(world, ground);
     lay_areas(world, ground);
+    const bush::Bush bush(ground);
+    bush.lay(world);
     lay_streets(world, ground);
     lay_tunnels(world, ground);
 #if __has_include("real/buildings.hpp")
@@ -27,7 +31,8 @@ void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
 #endif
     lay_bridges(world, ground);
     build_lines(world, ground, lines);
-    plant_trees(world, ground);
+    bush.plant(world);
+    plant_trees(world, ground, bush);
     furnish_streets(world, ground);
     dress_rails(world, ground);
     dress_freeways(world, ground);

@@ -3,6 +3,7 @@
 #include <array>
 #include <limits>
 
+#include "real/bush/landscapes.hpp"
 #include "real/lanes.hpp"
 
 namespace real {
@@ -199,7 +200,7 @@ Ground shape_ground(const Survey& s) {
                     lean(train, 1);
                     lean(road, road == nullptr ? 0 : std::max(1.f, skirt_of(s.courses[static_cast<std::size_t>(road->course)], road->side)));
                     level += bank;
-                    if (cover == Cover::green) {
+                    if (cover == Cover::green && !(s.to_water.at(x, z) < kPad && bush::steep_coast(x, z))) {
                         level = std::min(level, bank_at(s, x, z));
                     }
                 }
