@@ -2,6 +2,7 @@
 
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "real/airfields.hpp"
 #include "real/fences.hpp"
 #include "real/freeways.hpp"
 #include "real/green.hpp"
@@ -22,6 +23,7 @@ void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
     lay_areas(world, ground);
     lay_streets(world, ground);
     lay_tunnels(world, ground);
+    lay_airfields(world, ground);
 #if __has_include("real/buildings.hpp")
     build_buildings(world, tile);
 #endif
@@ -31,6 +33,7 @@ void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
     furnish_streets(world, ground);
     dress_rails(world, ground);
     dress_freeways(world, ground);
+    park_aircraft(world, ground);
     string_power_lines(world, ground, lines);
     hollow_out(world);
     connect_blocks(world);

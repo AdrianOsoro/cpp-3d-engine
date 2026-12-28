@@ -6,6 +6,8 @@
 #include <map>
 #include <optional>
 
+#include "real/country.hpp"
+#include "real/landmarks/towns.hpp"
 #include "real/site.hpp"
 
 namespace real {
@@ -477,6 +479,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
     for (const Draft& d : drafts) {
         field.put(d.index, d.shape, tile.buildings);
     }
+    lay_piers(world, tile, field);
     const Passages passages(world, tile, field);
     std::vector<std::vector<const Spot*>> shops(tile.buildings.size());
     for (const Spot& spot : tile.spots) {
@@ -494,6 +497,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         }
     }
     std::vector<Done> done(tile.buildings.size());
+    std::vector<Shape> shops_of_towns;
     std::map<std::string, float, std::less<>> tallest;  // parts with the same name are one building
     for (const Building& b : tile.buildings) {
         if (b.part && !b.name.empty()) {
@@ -563,7 +567,8 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         } else {
             j.base = host != nullptr && !host->floors.empty() ? host->base : ground_y(tile, common.middle_x(), common.middle_z());
         }
-        if (on_pier(j.shape.x0 + j.shape.w / 2.0, j.shape.z0 + j.shape.d / 2.0)) {
+        const double cx = j.shape.x0 + j.shape.w / 2.0, cz = j.shape.z0 + j.shape.d / 2.0;
+        if (on_pier(cx, cz) || on_deck(tile, cx, cz)) {
             j.base = kPierDeck;
         }
         if (known > 0 && covered * 100 > known * kStandsIn) {
@@ -577,17 +582,22 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
                 }
             }
         }
+        dress_country(j, sure, [&common](int x, int z) { return common.sure(x, z); });
         dress_landmark(j);
         divide_height(j, host != nullptr ? host->floors : std::vector<int>{});
         done[static_cast<std::size_t>(d.index)] = {j.base, j.shape.area, j.floors, j.look};
-        if (!build_landmark(j)) {
+        if (!build_landmark(j) && !build_country(j)) {
             build(j);
             build_yard(j, [&common](int x, int z) { return common.sure(x, z); });
         }
         crown_landmark(j);
+        if (crown_country(j)) {
+            shops_of_towns.push_back(j.shape);
+        }
         crown_church(j);
         crown_mall(j);
     }
+    pave_towns(world, tile, field, shops_of_towns);
     build_grounds(world, tile, field);
     build_st_kilda(world, tile, field);
     build_monuments(world, tile, field, signs);

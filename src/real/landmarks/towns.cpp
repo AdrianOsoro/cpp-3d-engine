@@ -1,0 +1,16 @@
+#include "real/landmarks/towns.hpp"
+
+namespace real::built {
+
+void dress_town_landmark(Job& j) {
+    dress_geelong(j);
+    dress_airport(j);
+    dress_goldfields(j);
+}
+bool build_town_landmark(Job& j) { return build_carousel(j) || build_airport(j); }
+void crown_town_landmark(Job& j) {
+    crown_airport(j);
+    crown_goldfields(j);
+}
+
+}  // namespace real::built

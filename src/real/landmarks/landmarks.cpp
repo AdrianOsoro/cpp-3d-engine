@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "real/landmarks/pieces.hpp"
+#include "real/landmarks/towns.hpp"
 
 namespace real::built {
 
@@ -333,6 +334,7 @@ void dress_landmark(Job& j) {
         dress_flinders(j);
         return;
     }
+    dress_town_landmark(j);
     const std::string_view name = j.b.name;
     Look& l = j.look;
     if (is_arts_centre(j)) {
@@ -412,7 +414,7 @@ bool build_landmark(Job& j) {
     if (const Cathedral* c = cathedral_of(j.b)) {
         return build_cathedral_tower(j, *c);
     }
-    if (build_southern_cross(j) || build_market_sheds(j) || build_stadium(j)) {
+    if (build_southern_cross(j) || build_market_sheds(j) || build_stadium(j) || build_town_landmark(j)) {
         return true;
     }
     const Frame whole = frame_of(j.b.outline);
@@ -466,6 +468,7 @@ void crown_landmark(Job& j) {
     crown_arena(j);
     crown_palais(j);
     crown_southbank(j);
+    crown_town_landmark(j);
     if (j.b.name == "St Paul's Cathedral" && j.lowest < 30) {
         finish_st_pauls(j);
     }
