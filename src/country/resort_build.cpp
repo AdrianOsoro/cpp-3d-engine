@@ -10,6 +10,7 @@
 #include "building/frame.hpp"
 #include "building/house.hpp"
 #include "country/boats.hpp"
+#include "country/dog_beach.hpp"
 #include "country/wild.hpp"
 #include "detail/nature.hpp"
 
@@ -226,6 +227,7 @@ private:
 
     void beach_life() {
         const int p = r_.promenade;
+        dog_beach();
         // Lifeguards first: they need a clear view.
         for (int u = r_.beach_from + 24; u < r_.beach_to - 14; u += 52) {
             const int v = shore_at(r_, u) + 9;
@@ -288,6 +290,54 @@ private:
                 }
                 put(u + 1, y + 2, v + 1, rng_.chance(0.5) ? "red_candle[candles=1,lit=false,waterlogged=false]" : "sandstone_wall");
             }
+        }
+    }
+
+    // See dog_beach.hpp. Claimed before anything else, so that no towel lies where dogs dig.
+    void dog_beach() {
+        const auto dogs = dog_beach_in(r_);
+        if (!dogs) {
+            return;
+        }
+        claim(std::min(dogs->u0, dogs->fence), shore_at(r_, dogs->u0) - 4, std::max(dogs->u1, dogs->fence), r_.promenade - 1);
+        const auto stand = [&](int u, int v, const std::string& what) {
+            if (level_sand(u, v, u, v, kBeachY)) {
+                put(u, kBeachY + 1, v, what);
+                return true;
+            }
+            return false;
+        };
+        // Weathered posts of different heights with a rail between them.
+        const std::string trunk = "stripped_spruce_wood[axis=y]";
+        for (int v = dogs->v0; v < r_.promenade; ++v) {
+            if (v == dogs->gate || v == dogs->gate + 1) {
+                continue;
+            }
+            const bool post = (v - dogs->v0) % 4 == 0 || v == dogs->gate - 1 || v == dogs->gate + 2;
+            if (stand(dogs->fence, v, post ? trunk : "spruce_fence") && post && (v == dogs->gate - 1 || v == dogs->gate + 2)) {
+                put(dogs->fence, kBeachY + 2, v, trunk);
+                put(dogs->fence, kBeachY + 3, v, trunk);
+            }
+        }
+        // Over the gate a great white bone.
+        if (f_.get(dogs->fence, kBeachY + 3, dogs->gate - 1) != air && f_.get(dogs->fence, kBeachY + 3, dogs->gate + 2) != air) {
+            const std::string bone = f_.axis("bone_block", Side::back);
+            for (int k = -1; k <= 2; ++k) {
+                put(dogs->fence, kBeachY + 4, dogs->gate + k, bone);
+            }
+            for (const int k : {-2, 3}) {
+                put(dogs->fence, kBeachY + 4, dogs->gate + k, slab("smooth_quartz", true));
+                put(dogs->fence, kBeachY + 5, dogs->gate + k, slab("smooth_quartz"));
+            }
+        }
+        // Water to drink by the gate, a trunk washed ashore to jump over, and another to sit on.
+        const int inward = dogs->fence > dogs->u1 ? -1 : 1;
+        stand(dogs->fence + inward, dogs->gate + 3, "flower_pot");
+        stand(dogs->fence + inward, dogs->gate + 4, "flower_pot");
+        const int middle = (dogs->u0 + dogs->u1) / 2, half = (dogs->v0 + dogs->gate) / 2;
+        for (int k = 0; k < 4; ++k) {
+            stand(middle - 3 + k, half, f_.axis("stripped_birch_wood", Side::right));
+            stand(dogs->fence + inward * 13, dogs->gate - 2 + k, f_.axis("stripped_spruce_wood", Side::back));
         }
     }
 

@@ -2,8 +2,10 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <print>
 #include <stdexcept>
@@ -54,10 +56,56 @@ Options read_options(std::span<const std::string_view> args) {
 
 double milliseconds(std::chrono::microseconds time) { return std::chrono::duration<double, std::milli>(time).count(); }
 
+// What parts of the living world want to keep, such as players' pets: one file for each, outside the world. A file is
+// written beside the old one and then put in its place, so that a crash leaves one of the two whole.
+class Memory {
+public:
+    explicit Memory(Life& life) : life_(life) {
+        for (const auto& part : life.parts()) {
+            std::ifstream in(file(*part));
+            std::string text(std::istreambuf_iterator<char>(in), {});
+            if (!part->remember(text)) {
+                throw std::invalid_argument("cannot read " + file(*part).string());
+            }
+            kept_.push_back(std::move(text));
+        }
+    }
+    void save_changes() {
+        for (std::size_t i = 0; i < kept_.size(); ++i) {
+            std::string text = life_.parts()[i]->keep();
+            if (text == kept_[i]) {
+                continue;
+            }
+            const auto path = file(*life_.parts()[i]);
+            auto beside = path;
+            beside += ".new";
+            std::filesystem::create_directories(path.parent_path());
+            {
+                std::ofstream out(beside);
+                out << text;
+                if (!out.flush()) {
+                    throw std::invalid_argument("cannot write " + beside.string());
+                }
+            }
+            std::filesystem::rename(beside, path);
+            kept_[i] = std::move(text);
+        }
+    }
+
+private:
+    static std::filesystem::path file(const Part& part) {
+        const char* chosen = std::getenv("MC_PLAYERS_FOLDER");
+        return std::filesystem::path(chosen != nullptr && *chosen != '\0' ? chosen : PROJECT_DIR "/players") / (std::string(part.name()) + ".txt");
+    }
+    Life& life_;
+    std::vector<std::string> kept_;
+};
+
 // Runs until the connection breaks or the time is over.
 void keep_alive(std::uint64_t seed, const Limits& limits, const Options& options) {
     LifeBridge bridge;
     Life life(seed, limits);
+    Memory memory(life);
     bridge.define_models(life.fleet().models);
     bridge.status();  // starts its measurements
     std::println("connected; {} models of vehicles defined", life.fleet().models.size());
@@ -88,6 +136,7 @@ void keep_alive(std::uint64_t seed, const Limits& limits, const Options& options
                 busyness = std::min(1.0, busyness * kMore);
             }
             life.set_busyness(busyness);
+            memory.save_changes();
             std::println("{} players: {}\n  server: {} things of {} entities, {:.1f} ticks a second of {:.1f} ms on average, {:.1f} at worst; {} of {} steps late; filled to {:.0f}%", answers.viewers.size(), life.summary(),
                          status.things, status.entities, rate, tick, milliseconds(status.slowest_tick), late, steps, busyness * 100);
             for (const Viewer& viewer : answers.viewers) {

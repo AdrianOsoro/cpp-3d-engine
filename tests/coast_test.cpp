@@ -13,6 +13,7 @@
 #include "check.hpp"
 #include "core/block_state.hpp"
 #include "country/country.hpp"
+#include "country/dog_beach.hpp"
 #include "country/resort.hpp"
 #include "country/roads.hpp"
 #include "country/sites.hpp"
@@ -260,6 +261,17 @@ void can_be_walked(const Atlas& atlas, const Built& b, int rx, int rz) {
             }
             return reached;
         };
+        // People and their dogs get through the gate of the dog beach.
+        if (const auto dogs = dog_beach_in(r)) {
+            int reached = 0, all = 0;
+            for (int v = dogs->v0; v <= dogs->v1; ++v) {
+                for (int u = dogs->u0; u <= dogs->u1; ++u, ++all) {
+                    reached += walker.reached(r.wx(u, v), kDogBeachY + 1, r.wz(u, v)) ? 1 : 0;
+                }
+            }
+            std::println("  dog beach: {} of {} columns reached", reached, all);
+            CHECK(reached * 3 > all * 2);
+        }
         for (const Zone& zone : r.zones) {
             const int area = (zone.x1 - zone.x0 + 1) * (zone.z1 - zone.z0 + 1);
             if (zone.kind == ZoneKind::swimming) {

@@ -96,6 +96,10 @@ public:
     virtual int people() const { return 0; }
     // For the report every few seconds, such as "3 patrols"; may be empty.
     virtual std::string summary() const { return {}; }
+    // What must outlast this program, as text; live.cpp keeps it in players/NAME.txt. `remember` gets it back before the
+    // first step, and says whether it makes sense.
+    virtual std::string keep() const { return {}; }
+    virtual bool remember(std::string_view /*text*/) { return true; }
 
     // Answers, before the step that follows them:
     virtual void heard(Scene&, int /*tag*/, const GroundQuestion&, const Ground&) {}

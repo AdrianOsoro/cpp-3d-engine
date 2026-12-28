@@ -4,11 +4,13 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "check.hpp"
 #include "life/life.hpp"
 #include "life/pets.hpp"
 #include "life/places.hpp"
+#include "metro/pets.hpp"
 
 namespace {
 
@@ -81,6 +83,7 @@ struct Run {
         answers = server.carry_out(orders, {"someone", at, 0, 0});
         return orders;
     }
+    pets::Pets& own() const { return dynamic_cast<pets::Pets&>(*life.parts().front()); }
     const pets::Pets& pets() const { return dynamic_cast<const pets::Pets&>(*life.parts().front()); }
 };
 
@@ -235,6 +238,158 @@ void the_same_seed_gives_the_same(const Spot& at) {
     CHECK(orders > 20);
 }
 
+// Every place for pets has its animals, inside its bounds; at night and in rain most of them are gone.
+void gardens_and_dog_parks(const Atlas& atlas, const CitySite& city) {
+    using metro::pets::Kind;
+    const auto places = metro::pets::places(city, atlas.seed());
+    std::set<Kind> seen;
+    int fetched = 0;
+    for (const Kind kind : {Kind::dog_park, Kind::cat, Kind::dog, Kind::rabbits, Kind::tortoise, Kind::parrot, Kind::fish, Kind::puppies, Kind::shelter_dogs}) {
+        const auto place = std::ranges::find(places, kind, &metro::pets::Place::kind);
+        if (place == places.end()) {
+            std::println("this city has no place of kind {}", static_cast<int>(kind));
+            continue;
+        }
+        Run run(1);
+        const Spot middle{(place->x0 + place->x1) / 2.0, place->y, (place->z0 + place->z1) / 2.0};
+        // From far enough away that they may appear; then stay.
+        const Spot at{middle.x + 45, middle.y, middle.z};
+        std::set<ThingId> toys;
+        int here = 0;
+        for (int i = 0; i < 2500; ++i) {
+            run.step(at);
+            for (const auto& [index, yard] : run.pets().yards().yards()) {
+                const auto inside = [&](const pets::Puppet& pet) {
+                    CHECK(run.server.mobs.contains(pet.id));
+                    CHECK(pet.at.x > yard.place.x0 - 0.6 && pet.at.x < yard.place.x1 + 1.6 && pet.at.z > yard.place.z0 - 0.6 && pet.at.z < yard.place.z1 + 1.6);
+                };
+                for (const pets::Resident& r : yard.residents) {
+                    inside(r.self);
+                    seen.insert(yard.place.kind);
+                }
+                for (const pets::Regular& r : yard.regulars) {
+                    inside(r.person.self);
+                    seen.insert(yard.place.kind);
+                    if (r.toy != 0) {
+                        toys.insert(r.toy);
+                    }
+                }
+                here += i == 2499 && yard.place.kind == kind ? static_cast<int>(yard.residents.size() + yard.regulars.size()) : 0;
+            }
+            CHECK(run.pets().walked().count() + run.pets().yards().count() <= run.life.limits().all_pets);
+        }
+        fetched += static_cast<int>(toys.size());
+        const int by_day = run.pets().yards().count();
+        run.server.raining = true;
+        for (int i = 0; i < 1500; ++i) {
+            run.step(at);
+        }
+        int out = 0;
+        for (const auto& [index, yard] : run.pets().yards().yards()) {
+            const bool stays_out = yard.place.kind == Kind::dog_park || yard.place.kind == Kind::cat;
+            out += stays_out ? static_cast<int>(yard.residents.size() + yard.regulars.size()) : 0;
+        }
+        std::println("kind {}: {} there, {} in all yards near by; in the rain {}, of them {} cats and dogs in the park that should have gone; {} throws", static_cast<int>(kind), here, by_day, run.pets().yards().count(), out, toys.size());
+        CHECK(here > 0);
+        CHECK(out <= 1);
+        for (int i = 0; i < 5; ++i) {
+            run.step({at.x, at.y, at.z + 3000});
+        }
+        CHECK(run.pets().yards().count() == 0);
+        for (const auto& [id, thing] : run.server.mobs) {
+            CHECK(!is_pet(thing.mob) || thing.mob.at.z > at.z + 1000);
+        }
+    }
+    CHECK(fetched > 5);
+    CHECK(seen.contains(Kind::dog_park) && seen.contains(Kind::cat) && seen.contains(Kind::dog));
+}
+
+// A player takes a puppy home: it follows, waits, gets a name, and is there again after a restart.
+void a_player_adopts(const Atlas& atlas, const CitySite& city) {
+    using What = pets::Deed::What;
+    const auto places = metro::pets::places(city, atlas.seed());
+    const auto shop = std::ranges::find(places, metro::pets::Kind::puppies, &metro::pets::Place::kind);
+    CHECK(shop != places.end());
+    Run run(1);
+    Spot me{shop->x0 + 30.0, shop->y, shop->z0 + 0.0};
+    const auto animal = [&]() -> const pets::Resident* {
+        for (const auto& [index, yard] : run.pets().yards().yards()) {
+            if (yard.place.kind == metro::pets::Kind::puppies && !yard.residents.empty()) {
+                return &yard.residents.front();
+            }
+        }
+        return nullptr;
+    };
+    for (int i = 0; i < 300 && animal() == nullptr; ++i) {
+        run.step(me);
+    }
+    CHECK(animal() != nullptr);
+    const ThingId id = animal()->self.id;
+    pets::Adoption& own = run.own().adoption();
+    own.hear({What::picks, "someone", pets::kFirstMenu, 0});  // nothing was offered: nothing happens
+    own.hear({What::clicks, "someone", 999'999});             // not one of ours
+    run.step(me);
+    CHECK(own.all().empty() && own.take_replies().empty() && own.take_offers().empty());
+    own.hear({What::clicks, "someone", id});
+    run.step(me);
+    CHECK(own.take_offers().size() == 1);
+    own.hear({What::picks, "someone", pets::kFirstMenu, 0});
+    own.hear({What::types, "someone", 0, 0, false, "name  Sir |Barks=a;lot"});
+    run.step(me);
+    CHECK(own.all().size() == 1 && own.all().front().name == "Sir Barksalot");
+    CHECK(!own.take_replies().empty());
+    CHECK(!run.server.mobs.contains(id));
+    // It keeps up on foot, and appears beside its owner after a leap.
+    for (int i = 0; i < 600; ++i) {
+        me.x += i < 300 ? 0.4 : 0;
+        me.z += i == 400 ? 700 : 0;
+        run.step(me);
+        if (i % 100 == 99) {
+            CHECK(own.count() == 1 && pets::distance(own.all().front().self.at, me) < 12);
+        }
+    }
+    const ThingId mine = own.all().front().self.id;
+    own.hear({What::clicks, "another", mine});
+    run.step(me);
+    CHECK(!own.all().front().stays);  // only its owner has a say
+    own.hear({What::clicks, "someone", mine});
+    run.step(me);
+    run.step(me);
+    CHECK(own.all().front().stays && run.server.mobs.at(mine).state.posture == Posture::sit);
+    const Spot waits = own.all().front().at, far{me.x + 400, me.y, me.z};
+    for (int i = 0; i < 50; ++i) {
+        run.step(far);
+    }
+    CHECK(own.count() == 0 && own.all().front().at == waits);
+
+    Run again(2);
+    CHECK(again.own().remember(run.own().keep()));
+    for (int i = 0; i < 20; ++i) {
+        again.step(me);
+    }
+    CHECK(again.pets().adoption().count() == 1 && again.pets().adoption().all().front().name == "Sir Barksalot" && pets::distance(again.pets().adoption().all().front().at, waits) < 0.1);
+    again.own().adoption().hear({What::types, "someone", 0, 0, false, "call"});
+    again.own().adoption().hear({What::types, "someone", 0, 0, false, "rehome nobody"});
+    again.step(me);
+    CHECK(again.pets().adoption().all().size() == 1 && !again.pets().adoption().all().front().stays);
+    again.own().adoption().hear({What::types, "someone", 0, 0, false, "rehome sir barksalot"});
+    again.step(me);
+    again.step(me);
+    CHECK(again.pets().adoption().all().empty());
+    CHECK(std::ranges::none_of(again.server.mobs, [](const auto& entry) { return entry.second.mob.options.contains("Barksalot"); }));
+}
+
+void names_and_files() {
+    CHECK(pets::clean_name("  Rex ") == "Rex" && pets::clean_name("|;=\n").empty() && pets::clean_name("abcdefghijklmnopqrstuvwxyz").size() == 16);
+    pets::Adoption own;
+    const std::string good = "someone|wolf|variant=pale;collar=red|Rex|stays|1.50|64.00|-3.25\nsomeone|parrot|variant=red|Kiwi|comes|0.00|0.00|0.00\n";
+    CHECK(own.read(good) && own.all().size() == 2 && own.to_text() == good);
+    for (const char* bad : {"someone|wolf|x|Rex|stays|1|2", "someone|dragon|x|Rex|stays|1|2|3", "someone|wolf|x|Rex|sits|1|2|3", "someone|wolf|x|R=x|stays|1|2|3", "someone|wolf|x|Rex|stays|1|2|a", "|wolf|x|Rex|stays|1|2|3"}) {
+        CHECK(!own.read(bad) && own.all().size() == 2);
+    }
+    CHECK(own.read("") && own.all().empty());
+}
+
 }  // namespace
 
 int main() {
@@ -253,4 +408,7 @@ int main() {
     a_small_limit_is_kept(street);
     a_lost_dog_does_not_come_back(street);
     the_same_seed_gives_the_same(street);
+    gardens_and_dog_parks(atlas, city);
+    a_player_adopts(atlas, city);
+    names_and_files();
 }

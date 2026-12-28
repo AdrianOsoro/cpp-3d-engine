@@ -8,6 +8,7 @@
 
 #include "core/noise.hpp"
 #include "life/places.hpp"
+#include "life/yards.hpp"
 
 namespace {
 
@@ -508,5 +509,6 @@ Fleet make_fleet() {
             }
         }
     }
+    pets::add_models(fleet);
     return fleet;
 }
