@@ -17,8 +17,7 @@
 namespace real {
 
 void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
-    Survey s = survey(tile);
-    bush::raise_cliffs(s);
+    const Survey s = survey(tile);
     const Ground ground = shape_ground(s);
     lay_land(world, ground);
     lay_areas(world, ground);

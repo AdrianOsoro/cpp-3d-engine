@@ -105,6 +105,12 @@ public:
             sign(x, y + 2, z, stop ? "crimson" : "birch", reader, {words_on(stop ? "STOP" : "GIVE WAY", stop ? Dye::white : Dye::red, stop), {}});
         }
     }
+    void guide_post(Metres at) {
+        int x = 0, y = 0, z = 0;
+        if (place_near(at, 2, x, y, z)) {
+            set(x, y, z, "diorite_wall");
+        }
+    }
     void lamp(Metres at) {
         int x = 0, y = 0, z = 0;
         if (place_near(at, 3, x, y, z)) {
@@ -316,6 +322,10 @@ void Furniture::thing(const Spot& spot) {
 }  // namespace
 
 bool brushes_cars(const Survey& s, int x, int z) {
+    constexpr float kTram = 2;  // from the middle of a track to the far side of the column beside a tram
+    if (const Near* tram = s.storeys.at(0).find(Sort::tram, x, z); tram != nullptr && std::abs(tram->side) < kTram && tram->out < kTram) {
+        return true;
+    }
     constexpr float kReach = 2.4f;  // from the middle of a lane to the far side of the column beside a car
     const Near* road = s.storeys.at(0).find(Sort::road, x, z);
     return road != nullptr && road->out > 0 && road->out + s.courses[static_cast<std::size_t>(road->course)].half_at(road->s) < kReach;
@@ -379,6 +389,18 @@ void furnish_streets(World& world, const Ground& g) {
     constexpr double kKnown = 30;
     for (const Course& c : s.courses) {
         if (sort_of(*c.way) != Sort::road || c.storey != 0) {
+            continue;
+        }
+        if (is_country_road(*c.way)) {
+            // No lamps out there, but white posts at both edges. Where they stand is invented.
+            constexpr float kPosts = 60;
+            for (float at = kPosts / 2; at < c.length(); at += kPosts) {
+                for (const float way : {-1.f, 1.f}) {
+                    if (c.mouth_at(at) == nullptr) {
+                        furniture.guide_post(beside(c, at, way * (c.half_at(at) + 2.2f)));
+                    }
+                }
+            }
             continue;
         }
         int number = static_cast<int>(c.way->id & 1);

@@ -7,7 +7,7 @@
 namespace real::bush {
 
 // The height files know a cliff only as a slope some fifty metres long. Where the sea has cut the land off straight, the land
-// keeps its height to the edge. Before shape_ground().
+// keeps its height to the edge. survey() asks for it once the land is smoothed; ground beside ways stays as it is.
 void raise_cliffs(Survey& survey);
 
 class Bush {

@@ -443,6 +443,13 @@ void Bush::plant(World& world) const {
                 if (!wild(x, z) || s_.beyond_road.at(x, z) < kFromRoad || s_.to_water.at(x, z) < kFromWater) {
                     continue;
                 }
+                // The verges of freeways have plants of their own, and nothing may touch the wires over a tram.
+                constexpr float kVerge = 24, kFromTram = 6;
+                const Storey& ground = s_.storeys.at(0);
+                const Near *road = ground.find(Sort::road, x, z), *tram = ground.find(Sort::tram, x, z);
+                if ((road != nullptr && road->course >= 0 && road->out < kVerge && is_motorway(*s_.courses[static_cast<std::size_t>(road->course)].way)) || (tram != nullptr && tram->out < kFromTram)) {
+                    continue;
+                }
                 const Landscape landscape = landscape_of(x, z);
                 const std::optional<Growth> what = choose(x, z, landscape, land_at(x, z), rng);
                 if (!what || house_.at(x, z) < static_cast<float>(room_of(*what)) || !clear(x, z, *what == Growth::boulder ? 4 : 2)) {

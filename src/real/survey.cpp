@@ -1,5 +1,7 @@
 #include "real/survey.hpp"
 
+#include "real/bush/bush.hpp"
+
 #include <array>
 #include <limits>
 #include <numbers>
@@ -881,6 +883,7 @@ void round_corners(Survey& s) {
 
 bool is_water(AreaKind kind) { return kind == AreaKind::sea || kind == AreaKind::lake || kind == AreaKind::river || kind == AreaKind::swimming_pool; }
 
+bool is_country_road(const Way& way) { return sort_of(way) == Sort::road && !is_motorway(way) && way.speed >= 80; }
 bool is_motorway(const Way& way) { return way.kind == WayKind::motorway || (way.kind == WayKind::trunk && way.speed >= 80); }
 
 Sort sort_of(const Way& way) {
@@ -1059,6 +1062,7 @@ Survey survey_ways(const Tile& tile) {
     constexpr int kSmooth = 4;
     blur(s.land, kSmooth);
     blur(s.land, kSmooth);
+    bush::raise_cliffs(s);
     look_at_areas(s);
     lay_courses(s);
     const Meetings meetings = find_meetings(s);
