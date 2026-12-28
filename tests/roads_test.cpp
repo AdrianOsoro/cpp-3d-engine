@@ -127,9 +127,9 @@ void joins(const RoadPoint& end, const RoadSpot& spot, bool on_freeway) {
     if (on_freeway) {
         CHECK(std::abs(across - kOuterLane) < 1);
         CHECK(std::abs(end.along_x * road.along_x + end.along_z * road.along_z) > 0.98);
-        // The right-hand side for the way it is driven.
+        // On the kerb's side for the way it is driven.
         const double way = end.along_x * road.along_x + end.along_z * road.along_z;
-        CHECK((dz * road.along_x - dx * road.along_z) * way > 0);
+        CHECK((dz * road.along_x - dx * road.along_z) * way * kKerbSide > 0);
     } else {
         CHECK(across < 2);
     }
@@ -189,6 +189,28 @@ void network_holds(std::uint64_t seed) {
     }
 }
 
+// Every street that a city is told to lead out goes on in exactly one road, at the street's own place and height.
+void exits_go_on(std::uint64_t seed) {
+    const Atlas atlas(seed);
+    int found = 0;
+    for (int z = -kReach; z <= kReach; ++z) {
+        for (int x = -kReach; x <= kReach; ++x) {
+            const auto site = atlas.city(x, z);
+            const std::vector<CityExit> exits = atlas.exits(x, z);
+            CHECK(site || exits.empty());
+            for (const CityExit& exit : exits) {
+                ++found;
+                CHECK(exit.height == site->ground);
+                CHECK(std::ranges::count_if(exits, [&](const CityExit& other) { return other.side == exit.side && other.line == exit.line; }) == 1);
+                const bool freeway = exit.line == CityLines{}.freeway;
+                CHECK((exit.onto == RoadKind::freeway) == freeway);
+            }
+        }
+    }
+    std::println("seed {}: {} streets lead out of cities", seed, found);
+    CHECK(found > 0);
+}
+
 // In the finished world a car can turn from the paved road into every ramp and out of it again.
 void ramps_are_open(const Atlas& atlas, int region_x, int region_z) {
     const auto junction = atlas.junction(region_x, region_z);
@@ -219,6 +241,7 @@ int main() {
     for (const std::uint64_t seed : kSeeds) {
         neighbours_agree(seed);
         network_holds(seed);
+        exits_go_on(seed);
     }
     const Atlas atlas(1);
     ramps_are_open(atlas, -4, -1);  // the paved road is a bridge where the ramps meet it

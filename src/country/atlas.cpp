@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <tuple>
 
 #include "city/plan.hpp"
 #include "core/noise.hpp"
@@ -670,6 +671,34 @@ Atlas::RoadPtr Atlas::country_road(int region_x, int region_z, bool east) const 
 
 // Between two modern cities, beside the freeway and on the far side from the village. It ends in a station at each
 // city's edge, where the second street comes out.
+CityLines Atlas::lines_of(const CitySite&, Dir) { return {}; }
+
+std::vector<CityExit> Atlas::exits(int region_x, int region_z) const {
+    std::vector<CityExit> found;
+    const auto site = city(region_x, region_z);
+    if (!site || site->character == Character::old_town) {
+        return found;
+    }
+    const double corner_x = region_x * region_size, corner_z = region_z * region_size;
+    for (const auto& [side, dx, dz] : {std::tuple{Dir::north, 0, -1}, {Dir::east, 1, 0}, {Dir::south, 0, 1}, {Dir::west, -1, 0}}) {
+        const double edge = dx != 0 ? site->x + dx * kHalfCity : site->z + dz * kHalfCity;
+        for (const RoadPtr& road : roads(region_x + dx, region_z + dz)) {
+            const bool station = road->kind == RoadKind::rail;
+            if (!station && road->kind != RoadKind::freeway && road->kind != RoadKind::paved) {
+                continue;
+            }
+            for (const RoadPoint* end : {&road->points.front(), &road->points.back()}) {
+                const double beyond = std::abs((dx != 0 ? end->x : end->z) - edge), along = dx != 0 ? end->z - corner_z : end->x - corner_x;
+                if (beyond < (station ? kStationForecourt : 0) + 1.5 && along > 0 && along < region_size) {
+                    found.push_back({side, static_cast<int>(std::floor(along)), road->kind, static_cast<int>(std::floor(end->height))});
+                }
+            }
+        }
+    }
+    std::ranges::sort(found, {}, [](const CityExit& exit) { return std::pair{exit.side, exit.line}; });
+    return found;
+}
+
 Atlas::RoadPtr Atlas::railway(int region_x, int region_z) const {
     const auto [entry, is_new] = made_.try_emplace({{region_x, region_z}, kRailway});
     if (!is_new) {
@@ -761,7 +790,7 @@ Atlas::RoadPtr Atlas::ramp(const RoadSpot& freeway, const RoadSpot& paved, int t
         double on_ramp = 0;
         for (double away = begin; away <= length; away += 0.5) {
             RoadPoint p = on_freeway(away);
-            const double out = travel * lane(away);
+            const double out = kKerbSide * travel * lane(away);
             p.x -= p.along_z * out;
             p.z += p.along_x * out;
             on_ramp += dense.empty() ? 0 : std::hypot(p.x - dense.back().x, p.z - dense.back().z);
@@ -809,7 +838,8 @@ Atlas::RoadPtr Atlas::service_lane(const RoadSpot& freeway, int travel) const {
     // The land must be dry and not far above or below.
     for (int along = -static_cast<int>(kServiceHalf); along <= static_cast<int>(kServiceHalf); along += 25) {
         for (double out = kServiceLane; out <= kServiceFar; out += 14) {
-            const double land = ground(middle.x + middle.along_x * along - middle.along_z * travel * out, middle.z + middle.along_z * along + middle.along_x * travel * out);
+            const double side = kKerbSide * travel * out;
+            const double land = ground(middle.x + middle.along_x * along - middle.along_z * side, middle.z + middle.along_z * along + middle.along_x * side);
             if (land < sea_level + 2 || std::abs(land - level) > 17) {
                 return nullptr;
             }
@@ -829,7 +859,7 @@ Atlas::RoadPtr Atlas::service_lane(const RoadSpot& freeway, int travel) const {
             const std::size_t beside = freeway.point + static_cast<std::size_t>(travel * std::copysign(split, along) + kLength) - static_cast<std::size_t>(kLength);
             p.height = lerp(level, line[beside].height, ease((away - kServiceHalf) / (split - kServiceHalf)));
         }
-        const double out = travel * lane(away);
+        const double out = kKerbSide * travel * lane(away);
         p.x -= p.along_z * out;
         p.z += p.along_x * out;
         dense.push_back(p);
@@ -872,8 +902,8 @@ std::vector<Atlas::RoadPtr> Atlas::ramps(int region_x, int region_z) const {
     }
     const bool capital = std::abs(region_x) == 1 && region_z == 0;
     if (!capital && unit_at(seed_, region_x, 10, region_z) < 0.8) {
-        for (const int travel : {1, -1}) {
-            found[travel > 0 ? 4 : 5] = service_lane({freeway->road, freeway->rest}, travel);
+        for (const int side : {1, -1}) {
+            found[side > 0 ? 4 : 5] = service_lane({freeway->road, freeway->rest}, kKerbSide * side);
         }
     }
     if (const auto how = crossing(*freeway)) {
@@ -885,7 +915,7 @@ std::vector<Atlas::RoadPtr> Atlas::ramps(int region_x, int region_z) const {
             for (std::size_t i = 0; i < 4; ++i) {
                 const int travel = i < 2 ? 1 : -1;
                 const RoadPtr& road = paved;
-                const RoadSpot meets{road, nearest_point(*road, q.x - q.along_z * travel * kRampLane, q.z + q.along_x * travel * kRampLane)};
+                const RoadSpot meets{road, nearest_point(*road, q.x - q.along_z * kKerbSide * travel * kRampLane, q.z + q.along_x * kKerbSide * travel * kRampLane)};
                 // Ramps towards the rest area must end before its own lanes begin.
                 const bool ahead = (travel > 0) == (i % 2 == 1), rest_ahead = freeway->rest > freeway->crossing;
                 constexpr double kAnyLength = 1000, kBeforeRest = 130;
