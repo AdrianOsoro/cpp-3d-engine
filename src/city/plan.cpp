@@ -42,7 +42,9 @@ public:
         main_roads();
         side_streets();
         settle_ground();
+        mills();
         lots();
+        more_wheels();
         return std::move(plan_);
     }
 
@@ -362,6 +364,93 @@ private:
                 high(x, z) = high(at.x, at.z) + 0.8f;
                 plan_.height(x, z) = std::clamp(plan_.height(x, z), low(x, z), high(x, z));
                 queue.push({x, z, at.distance + 1});
+            }
+        }
+    }
+
+    // Mills take their places on the river bank before the other houses, each with a road close to its door.
+    void mills() {
+        for (const int size : {9, 8, 7}) {
+            mills_of(size, size);
+        }
+    }
+
+    // Workshops that happen to stand by the water put a wheel in it too.
+    void more_wheels() {
+        for (const Lot& lot : plan_.lots) {
+            const int z = (lot.z0 + lot.z1) / 2;
+            for (const Dir river : {Dir::east, Dir::west}) {
+                const int edge = river == Dir::east ? lot.x1 : lot.x0;
+                int gap = 0;
+                while (gap < 7 && plan_.use(edge + dx(river) * (gap + 1), z) != Use::river) {
+                    gap += plan_.use(edge + dx(river) * (gap + 1), z) == Use::open ? 1 : 99;
+                }
+                const int x = edge + dx(river) * gap;
+                if (gap > 6 || std::ranges::any_of(plan_.mills, [&](const Mill& m) { return std::abs(m.z - z) < 30; })) {
+                    continue;
+                }
+                bool stream = true;
+                for (int b = -4; b <= 4; ++b) {
+                    for (int k = 3; k <= 4; ++k) {
+                        stream &= plan_.use(x + dx(river) * k, z + b) == Use::river && plan_.deck(x + dx(river) * k, z + b) == 0;
+                    }
+                }
+                const int water = plan_.water(x + dx(river) * 3, z);
+                if (stream && lot.y >= water && lot.y <= water + 8) {
+                    plan_.mills.push_back({x, z, lot.y, water, 0, gap, river});
+                }
+            }
+        }
+    }
+
+    void mills_of(int width, int depth) {
+        for (int z = 190; z < 420 && plan_.mills.size() < 3; ++z) {
+            for (const int side : {-1, 1}) {
+                // From the middle of the river out to its bank.
+                int x = 0;
+                for (int c = 250; c < 420 && x == 0; ++c) {
+                    if (plan_.use(c, z) == Use::river) {
+                        x = c;
+                    }
+                }
+                while (x > 0 && x < region_size - 1 && plan_.use(x, z) == Use::river) {
+                    x += side;
+                }
+                if (x == 0) {
+                    continue;
+                }
+                // The bank curves; the house stands clear of the water along its whole length.
+                for (int b = -width / 2; b <= width / 2; ++b) {
+                    while (x > 6 && x < region_size - 6 && (plan_.use(x, z + b) == Use::river)) {
+                        x += side;
+                    }
+                }
+                const int near = x, far = x + side * (depth - 1);
+                const Rect r{std::min(near, far), z - width / 2, std::max(near, far), z + width / 2};
+                const int water = plan_.water(near - side * 3, z);
+                const bool apart = std::ranges::all_of(plan_.mills, [&](const Mill& m) { return std::abs(m.z - z) > 45; });
+                bool stream = water != 0;
+                for (int b = -4; b <= 4; ++b) {
+                    for (int k = 3; k <= 4; ++k) {
+                        stream &= plan_.use(near - side * k, z + b) == Use::river && plan_.deck(near - side * k, z + b) == 0;
+                    }
+                }
+                if (!apart || !stream || !fits(r)) {
+                    continue;
+                }
+                double road = 0;
+                for (int k = 1; k <= 7 && road == 0; ++k) {
+                    if (is_road(plan_.use(far + side * k, z))) {
+                        road = plan_.height(far + side * k, z);
+                    }
+                }
+                const int y = static_cast<int>(road);
+                if (road == 0 || y < water + 1 || y > water + 7) {
+                    continue;
+                }
+                const Dir front = side > 0 ? Dir::east : Dir::west;
+                claim(r, y, front, District::crafts);
+                plan_.mills.push_back({near, z, y, water, depth, 0, opposite(front)});
             }
         }
     }

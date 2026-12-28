@@ -156,8 +156,20 @@ private:
                         w_.set_if_air(cx_ + na, y_ + 2, nz, base_.at(na, 2, nz));
                         w_.set_if_air(cx_ + na, y_ + 1, nz, base_.at(na, 1, nz));
                         w_.set_if_air(cx_ + na, y_ + low_wall, nz, w_.id(stairs("quartz", opposite(d), true)));
+                        if (std::abs(along) >= 3) {
+                            // A slim shaft between the bays, from the plinth to the cornice.
+                            for (int h = 4; h < low_wall; ++h) {
+                                w_.set_if_air(cx_ + na, y_ + h, nz, w_.id("diorite_wall"));
+                            }
+                        }
                     }
                 }
+            }
+        }
+        // Brackets under the overhanging ends of the transept roof.
+        for (int k = -nave_half + 2; k < nave_half; k += 3) {
+            for (const int side : {-1, 1}) {
+                put(side * (transept_half + 1), high_wall + 1, crossing_ + k, "diorite_wall");
             }
         }
         // Great round windows in the ends of the transept.
@@ -282,7 +294,7 @@ private:
                             up = d;
                         }
                     }
-                    for (int h = std::max(lowest + 1, high_wall); h < top; ++h) {
+                    for (int h = std::max(lowest, high_wall); h < top; ++h) {
                         put(a, h, z, roof_);
                     }
                     const bool ridge = std::ranges::none_of(all_dirs, [&](Dir d) { return roof_at(a + dx(d), z + dz(d)) > top; });
@@ -310,6 +322,11 @@ private:
                             put(a, k, z, roof_);
                         }
                         put(a, h, z, rise - h >= 0.5 ? "deepslate_tile_slab[type=double]" : "deepslate_tile_slab[type=bottom]");
+                        if (out < nave_half + 1.6) {
+                            // Lead flashing where the slates meet the nave.
+                            put(a, h + (rise - h >= 0.5 ? 1 : 0), z, rise - h >= 0.5 ? "deepslate_tile_wall" : "deepslate_tile_slab[type=double]");
+                            put(a, h + 1, z, "deepslate_tile_wall");
+                        }
                     }
                 }
             }
@@ -377,6 +394,23 @@ private:
             put(across, 22 + up, z, block);
             put(across, 22 + up, z - 1, std::hypot(across, up) < 5.9 ? air : pier_.at(across, up, 0));
         }, 6);
+        // A course above it, and a small round window in the gable.
+        for (int a = -nave_half; a <= nave_half; ++a) {
+            w_.set_if_air(cx_ + a, y_ + 31, z + 1, w_.id(stairs("quartz", Dir::north, true)));
+        }
+        for (int across = -2; across <= 2; ++across) {
+            for (int up = -2; up <= 2; ++up) {
+                const double d = std::hypot(across, up);
+                if (d < 2.5) {
+                    put(across, 35 + up, z, d < 0.5 ? "yellow_stained_glass" : d < 1.5 ? "blue_stained_glass" : "chiseled_quartz_block");
+                }
+            }
+        }
+        for (const int a : {-5, 5}) {
+            for (int h = 32; h <= 34; ++h) {
+                put(a, h, z + 1, h == 34 ? stairs("quartz", Dir::north) : "quartz_pillar[axis=y]");
+            }
+        }
         // A band of statues in niches under it.
         for (int a = -6; a <= 6; a += 2) {
             for (int h = 11; h <= 13; ++h) {
@@ -398,6 +432,13 @@ private:
                         put(a, h, out, std::abs(a) == half + 1 ? Mix(w_.id("quartz_pillar[axis=y]")) : pier_);
                     }
                 }
+            }
+        }
+        // Pinnacles along the top of the porch.
+        for (int a = -5; a <= 5; a += 2) {
+            put(a, 11, z + 1, "diorite_wall");
+            if (a % 5 == 0) {
+                put(a, 12, z + 1, "diorite_wall");
             }
         }
         for (int a = -2; a <= 2; ++a) {
@@ -473,6 +514,11 @@ private:
                     const int a = a0 + (dx(d) != 0 ? dx(d) * (half + 1) : i);
                     const int z = z0 + (dz(d) != 0 ? dz(d) * (half + 1) : i);
                     w_.set_if_air(cx_ + a, y_ + h, z, w_.id(stairs("quartz", opposite(d), true)));
+                    if (std::abs(i) == 2 && h < 35) {
+                        for (int up = h + 1; up < (h == 12 ? 23 : 35); ++up) {
+                            w_.set_if_air(cx_ + a, y_ + up, z, w_.id("diorite_wall"));
+                        }
+                    }
                 }
             }
         }
@@ -492,19 +538,59 @@ private:
         for (int h = 27; h <= 30; ++h) {
             put(a0, top + h, z0, h == 30 ? "waxed_lightning_rod[facing=up]" : h == 28 ? "gold_block" : "diorite_wall");
         }
-        // Inside: a stair to the bells, and a way in from the aisle.
-        wind_stair(w_, rectangle_ring(cx_ + a0 - half + 1, z0 - half + 1, cx_ + a0 + half - 1, z0 + half - 1), y_, y_ + 38, "polished_diorite_slab");
-        for (int i = -half + 2; i <= half - 2; ++i) {
-            for (int k = -half + 2; k <= half - 2; ++k) {
-                put(a0 + i, 38, z0 + k, "spruce_planks");
-                put(a0 + i, 22, z0 + k, "spruce_planks");
+        // Inside: a stair to the bells. It starts at the corner after the doors on the nave side, so it is well out of
+        // their way at every floor: the way in, the organ loft, and the space above the vaults.
+        std::vector<std::pair<int, int>> ring = rectangle_ring(cx_ + a0 - half + 1, z0 - half + 1, cx_ + a0 + half - 1, z0 + half - 1);
+        if (side < 0) {
+            std::ranges::rotate(ring, ring.begin() + static_cast<std::ptrdiff_t>(ring.size() / 2));
+        }
+        constexpr std::array landings{12, 21, high_wall - 1, 38};
+        for (const int level : landings) {
+            for (int i = -half + 2; i <= half - 2; ++i) {
+                for (int k = -half + 2; k <= half - 2; ++k) {
+                    put(a0 + i, level, z0 + k, "spruce_planks");
+                }
             }
         }
-        put(a0, 47, z0, "spruce_log[axis=x]");
-        put(a0 - 1, 47, z0, "spruce_log[axis=x]");
-        put(a0 + 1, 47, z0, "spruce_log[axis=x]");
+        wind_stair(w_, ring, y_, y_ + 38, "polished_diorite_slab");
+        for (const int level : landings) {
+            floor_round_stair(w_, ring, y_, y_ + 38, y_ + level, w_.id("spruce_planks"));
+            if (level < 38) {
+                put(a0, level - 1, z0 + 2, "lantern[hanging=true]");
+            }
+        }
+        const int inner = side * (half + 3);  // the tower's wall on the nave side
+        for (int h = 1; h <= 2; ++h) {
+            put(inner, 12 + h, z0 + 3, air);
+            put(inner - side, 12 + h, z0 + 3, air);
+            put(inner, high_wall - 1 + h, z0, air);
+            put(inner - side, high_wall - 1 + h, z0, air);
+        }
+        put(inner, high_wall - 1, z0, pier_);
+        put(inner - side, high_wall + 2, z0, roof_);
+        put(inner - 2 * side, high_wall, z0, air);
+        put(inner - 2 * side, high_wall + 1, z0, air);
+        // Mouldings along the gutter between tower and roof.
+        for (int z = z0 - half + 1; z < z0 + half; z += 2) {
+            for (int h = high_wall + 1; h <= high_wall + 3; ++h) {
+                if (get(inner - side, h, z) == air) {
+                    put(inner - side, h, z, "diorite_wall");
+                    break;
+                }
+            }
+        }
+        // A ladder from the bells into the spire.
+        const Dir off_wall = side > 0 ? Dir::west : Dir::east;
+        for (int h = 39; h <= top; ++h) {
+            put(a0 + side * (half - 2), h, z0 + 2, std::string("ladder[facing=") + std::string(name_of(off_wall)) + "]");
+            put(a0 + side * (half - 1), h, z0 + 2, pier_);
+        }
         for (int i = -5; i <= 5; ++i) {
             put(a0 + i, 47, z0, "spruce_log[axis=x]");
+            if (std::abs(i) == 2) {
+                put(a0 + i, 48, z0, "spruce_fence");
+                put(a0 + i, 49, z0, "spruce_fence");
+            }
         }
         for (int i = -1; i <= 1; ++i) {
             for (int k = -1; k <= 1; ++k) {
@@ -569,15 +655,37 @@ private:
         for (int h = 0; h < 5; ++h) {
             put(0, base + 47 + h, crossing_, h == 1 ? "gold_block" : h == 4 ? "waxed_lightning_rod[facing=up]" : "diorite_wall");
         }
+        // A gallery round the lantern joins the spaces above the four vaults.
+        for (int i = -8; i <= 8; ++i) {
+            for (int k = -8; k <= 8; ++k) {
+                const double d = octagon(i, k);
+                if (d <= radius && d > radius - 3.4) {
+                    put(i, high_wall - 1, crossing_ + k, "polished_diorite");
+                    if (d <= radius - 2.3) {
+                        put(i, high_wall, crossing_ + k, "dark_oak_fence");
+                    }
+                }
+            }
+        }
+        for (const Dir d : all_dirs) {
+            for (int out = 6; out <= 9; ++out) {
+                const int a = dx(d) * out, z = crossing_ + dz(d) * out;
+                put(a, high_wall - 1, z, "polished_diorite");
+                for (int h = high_wall; h <= high_wall + 1; ++h) {
+                    if (get(a, h, z) != air) {
+                        put(a, h, z, air);
+                    }
+                }
+            }
+        }
         // A great wheel of light hangs in the lantern.
-        for (int h = 24; h <= base + 12; ++h) {
+        for (int h = 24; h < base + 46 && (h <= base + 12 || get(0, h, crossing_) == air); ++h) {
             put(0, h, crossing_, "iron_chain[axis=y]");
         }
-        put(0, base + 13, crossing_, spire_);
         for (int i = -3; i <= 3; ++i) {
             for (int k = -3; k <= 3; ++k) {
                 const double d = std::hypot(i, k);
-                if (d > 2.4 && d < 3.5) {
+                if (d > 2.2 && d < 3.65) {
                     put(i, 23, crossing_ + k, "gold_block");
                     if ((i + k) % 2 == 0) {
                         put(i, 22, crossing_ + k, "lantern[hanging=true]");
@@ -610,7 +718,7 @@ private:
                     const int top = 21 + static_cast<int>(std::lround(t * 6));
                     const int under = 15 + static_cast<int>(std::lround(8.5 * std::sin(t * std::numbers::pi / 2)));
                     for (int h = under; h <= top; ++h) {
-                        if (h == top || h <= under + 1 || t > 0.9) {
+                        if (h >= top - 1 || h <= under + 1 || t > 0.9) {
                             put(side * out, h, z, h == top ? Mix(w_.id(stairs("quartz", side > 0 ? Dir::west : Dir::east))) : pier_);
                         }
                     }
@@ -652,18 +760,21 @@ private:
         put(0, 3, apse_z_ - 4, "gold_block");
         put(0, 4, apse_z_ - 4, "lantern[hanging=false]");
         // The organ over the west door: pipes of different lengths.
-        for (int a = -5; a <= 5; ++a) {
+        // The player comes from either tower.
+        for (int a = -7; a <= 7; ++a) {
             put(a, 12, south_ - 4, "dark_oak_planks");
             put(a, 12, south_ - 3, "dark_oak_planks");
             put(a, 12, south_ - 5, "dark_oak_planks");
             put(a, 13, south_ - 5, a == 0 ? "note_block" : "dark_oak_fence");
         }
+        put(0, 13, south_ - 4, stairs("dark_oak", Dir::south));
         for (int a = -5; a <= 5; a += 1) {
             const int tall = 14 + (std::abs(a) == 5 ? 4 : std::abs(a) == 4 ? 3 : 0);
             for (int h = 13; h <= tall; ++h) {
                 put(a, h, south_ - 3, "iron_block");
             }
         }
+        put(0, 17, south_ - 2, "lantern[hanging=false]");  // lights the rose from behind
         // Side chapels' candles, and tombs in the transept.
         for (int z = crossing_ + nave_half + 6; z < south_ - 16; z += bay) {
             for (const int side : {-1, 1}) {

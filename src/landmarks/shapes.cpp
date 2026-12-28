@@ -14,6 +14,21 @@ void wind_stair(World& world, const std::vector<std::pair<int, int>>& ring, int 
     }
 }
 
+void floor_round_stair(World& world, const std::vector<std::pair<int, int>>& ring, int y, int top, int level, BlockId block) {
+    std::vector<bool> open(ring.size(), false);
+    for (int i = 0; i < 2 * (top - y); ++i) {
+        const int at = y + 1 + i / 2;
+        if (level >= at && level <= at + 3) {
+            open[static_cast<std::size_t>(i) % ring.size()] = true;
+        }
+    }
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+        if (!open[i]) {
+            world.set(ring[i].first, level, ring[i].second, block);
+        }
+    }
+}
+
 std::vector<std::pair<int, int>> rectangle_ring(int x0, int z0, int x1, int z1) {
     std::vector<std::pair<int, int>> ring;
     for (int x = x0; x < x1; ++x) {

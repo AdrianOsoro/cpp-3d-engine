@@ -61,6 +61,16 @@ struct Rect {
 };
 
 
+// A mill whose house is one of the lots, with its wheel in the river beside it.
+struct Mill {
+    int x, z;     // the last column of bank before the water, level with the middle of the wheel
+    int y;        // the mill's floor
+    int water;    // the river's surface there
+    int deep;     // of the house, away from the river; 0 when the wheel hangs on an ordinary house
+    int gap;      // from the bank back to the edge of the house's lot
+    Dir river;    // the side the water is on
+};
+
 struct CityPlan {
     Map<float> height;     // of the finished ground; roads use the half steps
     Map<Use> use;
@@ -69,6 +79,7 @@ struct CityPlan {
     Map<float> wall_distance{1e6f};
     std::vector<Road> roads;
     std::vector<Lot> lots;
+    std::vector<Mill> mills;
     std::vector<Point> wall;  // the city wall's line, west to east round the north
     std::vector<int> gates;   // indices into roads whose crossing of the wall gets a gatehouse
 
