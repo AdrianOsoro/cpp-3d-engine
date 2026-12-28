@@ -11,6 +11,7 @@
 #include <print>
 #include <set>
 #include <thread>
+#include <tuple>
 
 namespace real {
 namespace {
@@ -135,18 +136,19 @@ std::vector<std::array<int, 2>> regions_in(const MapData& map, const ImportOptio
         box.take(Projection::to_blocks(corner));
     }
     const auto floor = [](double v) { return static_cast<int>(std::floor(v / region_size)); };
-    // The regions along the state's border: the border itself passes through them.
+    // In the state: the regions through which its border passes, and those with their middle inside.
     std::set<std::array<int, 2>> within;
-    std::vector<Box> state_boxes;
     for (const Line& ring : map.state) {
-        state_boxes.push_back(box_of(ring).wider(region_size));
+        Outline small;
         for (std::size_t i = 0; i < ring.size(); ++i) {
             const Metres a = ring[i], b = ring[(i + 1) % ring.size()];
             const int steps = static_cast<int>(distance(a, b) / 100) + 1;
             for (int s = 0; s <= steps; ++s) {
                 within.insert({floor(a.x + (b.x - a.x) * s / steps), floor(a.z + (b.z - a.z) * s / steps)});
             }
+            small.outer.push_back({a.x / region_size, a.z / region_size});
         }
+        fill(small, {-1e6, -1e6, 1e6, 1e6}, [&](int x, int z) { within.insert({x, z}); });
     }
     std::vector<std::array<int, 2>> regions;
     for (int z = floor(box.z0); z <= floor(box.z1); ++z) {
@@ -163,7 +165,7 @@ std::vector<std::array<int, 2>> regions_in(const MapData& map, const ImportOptio
                 const Degrees at = Projection::to_degrees(corner);
                 return at.lat >= low.lat && at.lat <= high.lat && at.lon >= low.lon && at.lon <= high.lon;
             });
-            if (whole && (map.state.empty() || within.contains({x, z}) || std::ranges::any_of(map.state, [&](const Line& ring) { return state_boxes[static_cast<std::size_t>(&ring - map.state.data())].holds({tile.x0, tile.z0}) && inside(ring, {tile.x0 + kMargin + 256, tile.z0 + kMargin + 256}); }))) {
+            if (whole && (map.state.empty() || within.contains({x, z}))) {
                 regions.push_back({x, z});
             }
         }
@@ -171,7 +173,10 @@ std::vector<std::array<int, 2>> regions_in(const MapData& map, const ImportOptio
     // Neighbours need the same pieces of land, so squares of about a piece's size are done one after another.
     constexpr int kSquare = 12;
     const auto square = [](int v) { return v >= 0 ? v / kSquare : -((-v + kSquare - 1) / kSquare); };
-    std::ranges::stable_sort(regions, {}, [&](const std::array<int, 2>& r) { return std::array{square(r[1]), square(r[0])}; });
+    std::ranges::stable_sort(regions, {}, [&](const std::array<int, 2>& r) { 
+        const double x = square(r[0]) * kSquare + kSquare / 2, z = square(r[1]) * kSquare + kSquare / 2;
+        return std::tuple{std::hypot(x, z), square(r[1]), square(r[0])};  // from the middle outwards
+    });
     return regions;
 }
 

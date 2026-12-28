@@ -1,6 +1,7 @@
 // Reads the map file into the tiles' own structs, and joins what the map keeps in pieces.
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <limits>
 #include <stdexcept>
 #include <unordered_map>
@@ -34,8 +35,9 @@ public:
     }
 
 private:
-    std::vector<std::int64_t> ids_;
-    std::vector<Point> points_;
+    // Tens of millions: a vector would hold them twice while it grows.
+    std::deque<std::int64_t> ids_;
+    std::deque<Point> points_;
     bool sorted_ = true;
 };
 
@@ -376,6 +378,11 @@ MapData read_map(const ImportOptions& options) {
         throw std::runtime_error(options.osm.string() + " does not say what it covers: give a window");
     }
     map.window = *covered;
+    if (!options.round.empty()) {
+        // Room for a whole state at once: what is not used costs nothing, but a vector that grows holds everything twice.
+        map.buildings.reserve(2'000'000), map.ways.reserve(1'500'000), map.gaps.reserve(1'500'000), map.spots.reserve(2'500'000);
+        map.areas.reserve(1'000'000), map.addresses.reserve(5'000'000);
+    }
     MapReader(options, map).run();
     return map;
 }
