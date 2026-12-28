@@ -19,6 +19,37 @@ constexpr int kSkipped = 77;
 // Shops that cannot have one, and why.
 const std::set<std::string> kWithout{"Yarra Botanica"};  // a bar afloat on the river; the map has no outline for it
 
+// Whoever goes through a gate in Flinders Street's hall can walk about behind it and falls onto no track within 5 blocks.
+void nobody_falls_behind_gates(World& world) {
+    const BlockId post = world.id("smooth_stone"), leaf = world.id("lime_stained_glass_pane");
+    int posts = 0, drops = 0;
+    const auto is = [&](int x, int y, int z, BlockId b) { return world.inside(x, y, z) && (world.get(x, y, z) == b || (b == leaf && world.state(world.get(x, y, z)).starts_with("minecraft:lime_stained_glass_pane"))); };
+    const auto open = [&](int x, int y, int z) { return world.get(x, y, z) == air && world.get(x, y + 1, z) == air; };
+    for (int z = 8; z < 130; ++z) {
+        for (int x = -90; x < -8; ++x) {
+            for (int y = 4; y < 14; ++y) {
+                if (!is(x, y, z, post) || !is(x, y + 1, z, post) || !is(x, y + 2, z, leaf)) {
+                    continue;
+                }
+                ++posts;
+                // The gate's post stands on the floor, and feet are where it begins.
+                for (int back = 1; back <= 4; ++back) {
+                    const int px = static_cast<int>(std::floor(x + 0.5 - 0.88 * back)), pz = static_cast<int>(std::floor(z + 0.5 + 0.47 * back));
+                    if (!open(px, y, pz)) {
+                        continue;
+                    }
+                    for (const Dir d : all_dirs) {
+                        const int nx = px + dx(d), nz = pz + dz(d);
+                        drops += world.get(px, y - 1, pz) != air && open(nx, y, nz) && world.get(nx, y - 1, nz) == air && world.get(nx, y - 2, nz) == air ? 1 : 0;
+                    }
+                }
+            }
+        }
+    }
+    std::println("Flinders Street: {} columns of gate posts, {} drops behind them", posts, drops);
+    CHECK(posts >= 12 && drops == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -35,6 +66,9 @@ int main() {
         const real::Span span = real::span_of(tile);
         World world(rx, rz, span.bottom, span.top);
         real::build_real_region(world, tile, real::load_lines(tiles, rx, rz));
+        if (rx == -1 && rz == 0) {
+            nobody_falls_behind_gates(world);
+        }
         // What the server is told, not what was meant.
         std::set<std::array<std::string, 4>> texts;
         for (const PlacedExtra& e : extras_of(world)) {

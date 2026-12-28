@@ -1,5 +1,5 @@
 // Streets win over buildings at ground level: nothing of a building stands on a lane, and where an outline of the map covers
-// one, the building bridges it. The same goes for railway tracks: a train needs its room at platforms and under roofs.
+// one, the building bridges it. The same goes for tracks: trains and trams need their room at platforms, under roofs and beside verandas.
 #include <algorithm>
 #include <cmath>
 
@@ -11,7 +11,7 @@ namespace real::built {
 namespace {
 
 constexpr int kRoom = 5;       // blocks over the street that stay free
-constexpr double kTrainHalf = 2.0;  // a train is 3.05 wide, and sways; whole steps, so that both sides are measured alike
+constexpr double kTrackHalf = 2.0;  // a train is 3.05 wide, and sways; whole steps, so that both sides are measured alike
 constexpr int kUnder = 2;      // of the street itself, under its surface
 constexpr double kStep = 0.5;  // finer than a block, so that no column is missed
 
@@ -23,13 +23,13 @@ Passages::Passages(const World& world, const Tile& tile, const Field& field) : f
     const StreetPlan plan(tile);
     for (std::size_t w = 0; w < tile.ways.size(); ++w) {
         const Way& way = tile.ways[w];
-        const bool train = way.kind == WayKind::train;
-        if ((way.kind > WayKind::laneway && !train) || (way.tunnel && (train || way.layer >= 0))) {
+        const bool track = way.kind == WayKind::train || way.kind == WayKind::tram;
+        if ((way.kind > WayKind::laneway && !track) || (way.tunnel && (track || way.layer >= 0))) {
             continue;
         }
         for (double s = 0; s <= plan.length(w); s += kStep) {
             const float along = static_cast<float>(s);
-            const double half = train ? kTrainHalf : plan.half_width(w, along);
+            const double half = track ? kTrackHalf : plan.half_width(w, along);
             for (double side = -half; side <= half; side += kStep) {
                 const Metres at = plan.place(w, along, static_cast<float>(side));
                 const int x = static_cast<int>(std::floor(at.x)), z = static_cast<int>(std::floor(at.z));
@@ -42,7 +42,7 @@ Passages::Passages(const World& world, const Tile& tile, const Field& field) : f
                 }
                 int& floor = floor_[static_cast<std::size_t>(place_in(world, x, z))];
                 const int y = static_cast<int>(std::ceil(plan.surface(w, along, static_cast<float>(side)))) - 1;
-                track_[static_cast<std::size_t>(place_in(world, x, z))] |= train ? 1 : 0;
+                track_[static_cast<std::size_t>(place_in(world, x, z))] |= track ? 1 : 0;
                 floor = floor == kNone ? y : std::max(floor, y);
             }
         }
@@ -77,8 +77,11 @@ void Passages::clear(World& world, const Tile& tile, const Field& field) const {
             }
             const bool covered = field.owner(x, z) != -1;
             // Platforms and their roofs stay open towards the track.
-            if (track_[static_cast<std::size_t>(place_in(world, x, z))] != 0 && covered && tile.buildings[static_cast<std::size_t>(field.owner(x, z))].sort == "train_station") {
-                continue;
+            if (track_[static_cast<std::size_t>(place_in(world, x, z))] != 0 && covered) {
+                const std::string& sort = tile.buildings[static_cast<std::size_t>(field.owner(x, z))].sort;
+                if (sort == "train_station" || sort == "tram_stop" || sort == "platform" || sort == "roof") {
+                    continue;
+                }
             }
             if (!covered || world.get(x, y + kRoom + 1, z) == air) {
                 if (!covered || world.get(x, y + kRoom + 2, z) == air) {

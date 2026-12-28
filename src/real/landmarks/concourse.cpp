@@ -147,6 +147,24 @@ void build_flinders_hall(const Job& j) {
         }
     });
 
+    // Behind the gates a walk joins the platforms. Where it ends over the tracks it has a railing.
+    constexpr double kWalk = 5.5;
+    const BlockId railing = w.id("iron_bars");
+    each_column(w, {-10, 45}, 78, [&](int x, int z) {
+        const double u = kHall.u(x, z), v = kHall.v(x, z);
+        if (u < kGates - kWalk || u >= kGates || v < kNorthEnd || v > kSouthEnd + 2 || !station_at(j.field, j.tile, x, z)) {
+            return;
+        }
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (j.field.known(x + dx, z + dz) && j.field.owner(x + dx, z + dz) == -1) {
+                    w.set_if_air(x, j.base + 1, z, railing);
+                    return;
+                }
+            }
+        }
+    });
+
     // Under the dome the hall goes up through the next floor, with a gallery's rim and a great lamp.
     each_column(w, kHall.c, 7, [&](int x, int z) {
         const double r = std::hypot(kHall.u(x, z), kHall.v(x, z));

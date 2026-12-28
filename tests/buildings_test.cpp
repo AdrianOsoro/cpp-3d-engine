@@ -560,7 +560,8 @@ void water_stays() {
     }
 }
 
-// A track along a station's wall and one through its hall: a train, 3 wide and 4 high, meets nothing.
+// A track along a station's wall and one through its hall, and a tram close by a row of shops: what runs there, 3 wide and
+// 4 high, meets nothing.
 void trains_pass() {
     for (const double angle : {0.0, 28.0}) {
         const Site site{256, 200, angle};
@@ -574,9 +575,19 @@ void trains_pass() {
             track.width = 3;
             tile.ways.push_back(track);
         }
+        for (int n = 0; n < 5; ++n) {
+            const double left = -40 + 12.0 * n;
+            add(tile, 1010 + n, turned(site, {{left, 60}, {left + 12, 60}, {left + 12, 76}, {left, 76}}), 7, "retail");
+        }
+        real::Way tram;
+        tram.id = 90;
+        tram.kind = real::WayKind::tram;
+        tram.points = turned(site, {{-90, 58}, {90, 58}});
+        tram.width = 3;
+        tile.ways.push_back(tram);
         const World world = built(tile);
         long stands = 0, looked = 0;
-        for (const double v : {15.0, 30.5}) {
+        for (const double v : {15.0, 30.5, 58.0}) {
             for (double u = -60; u <= 60; u += 0.5) {
                 for (double side = -1.5; side <= 1.5; side += 0.5) {
                     const real::Metres at = turned(site, {{u, v + side}}).front();
