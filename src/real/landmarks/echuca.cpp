@@ -1,5 +1,5 @@
 // The port of Echuca: a wharf of red gum in three storeys along the bank of the Murray, where the Wharf Spur of the railway ends,
-// and paddle steamers beside it. The bank and the rails are the map's. It does not draw the wharf: its length of some 75 m is
+// and paddle steamers beside it. The bank, the rails and the sheds behind it are the map's. It does not draw the wharf: its length of some 75 m is
 // that of the part still standing, its depth and the places of the steamers are judged by eye.
 #include <algorithm>
 #include <array>
@@ -13,7 +13,7 @@ namespace real {
 namespace {
 
 constexpr Metres kFrom{-45843, -183640}, kTo{-45882, -183790};  // the bank, downstream to upstream; all in one region
-constexpr double kWharf = 75, kLand = 9, kOver = 8;             // its length, and how far it reaches over land and water
+constexpr double kWharf = 75, kLand = 6, kOver = 8;             // its length, and how far it reaches over land and water
 
 struct Steamer {
     std::string_view name;
@@ -43,7 +43,7 @@ public:
     void build() const {
         for (int z = w_.z0(); z < w_.z0() + region_size; ++z) {
             for (int x = w_.x0(); x < w_.x0() + region_size; ++x) {
-                const double a = (x + 0.5 - kFrom.x) * ax_ + (z + 0.5 - kFrom.z) * az_, b = (x + 0.5 - kFrom.x) * az_ - (z + 0.5 - kFrom.z) * ax_;
+                const double a = (x + 0.5 - kFrom.x) * ax_ + (z + 0.5 - kFrom.z) * az_, b = (z + 0.5 - kFrom.z) * ax_ - (x + 0.5 - kFrom.x) * az_;
                 if (a < -20 || a > long_ || b < -kLand - 1 || b > 30) {
                     continue;
                 }
@@ -62,11 +62,10 @@ public:
 
 private:
     // Along the bank and out over the water.
-    Metres at(double a, double b) const { return {kFrom.x + a * ax_ + b * az_, kFrom.z + a * az_ - b * ax_}; }
+    Metres at(double a, double b) const { return {kFrom.x + a * ax_ - b * az_, kFrom.z + a * az_ + b * ax_}; }
 
     void wharf(int x, int z, double a, double b) const {
         const BlockId post = w_.id("spruce_log[axis=y]"), plank = w_.id("spruce_planks"), beam = w_.id("dark_oak_planks"), rail = w_.id("spruce_fence"), lamp = w_.id("lantern[hanging=false,waterlogged=false]");
-        const BlockId iron = w_.id("light_gray_concrete"), wall = w_.id("stripped_spruce_wood[axis=y]");
         constexpr double kEvery = 5;
         constexpr int kStorey = 4, kBed = 12;
         const auto near = [](double v, double every) { return std::abs(std::remainder(v, every)); };
@@ -104,19 +103,6 @@ private:
                     w_.set(x, deck_ + 2, z, rail), w_.set(x, deck_ + 3, z, lamp);
                 }
             }
-        }
-        // The long cargo shed under a roof of iron.
-        constexpr double kShedFrom = 22, kShedTo = 52, kBack = -6, kFront = 1;
-        if (a >= kShedFrom && a <= kShedTo && b >= kBack && b <= kFront) {
-            const double middle = (kBack + kFront) / 2;
-            const int slope = static_cast<int>((kFront - middle - std::abs(b - middle)) * 0.5), eaves = 4;
-            const bool skin = a < kShedFrom + 1 || a > kShedTo - 1 || b < kBack + 1 || b > kFront - 1, open = b > kFront - 1 && near(a - kShedFrom, 6) > 1;
-            for (int h = 1; h < eaves + slope; ++h) {
-                if (skin && (!open || h >= eaves)) {
-                    w_.set(x, deck_ + h, z, wall);
-                }
-            }
-            w_.set(x, deck_ + eaves + slope, z, iron);
         }
     }
 
@@ -190,7 +176,7 @@ private:
         const double out = s.beam / 2 + 2.6;
         const Metres p = at(s.at - 2, s.off - out);
         const int x = static_cast<int>(std::floor(p.x)), z = static_cast<int>(std::floor(p.z));
-        const std::string_view facing = std::abs(az_) > std::abs(ax_) ? (az_ > 0 ? "west" : "east") : (ax_ > 0 ? "south" : "north");
+        const std::string_view facing = std::abs(az_) > std::abs(ax_) ? (az_ > 0 ? "east" : "west") : (ax_ > 0 ? "north" : "south");
         for (int step = 0; step < 3; ++step) {
             const int sx = x + (facing == "west" ? step : facing == "east" ? -step : 0), sz = z + (facing == "south" ? -step : facing == "north" ? step : 0);
             const int behind_x = sx + (facing == "west" ? 1 : facing == "east" ? -1 : 0), behind_z = sz + (facing == "south" ? -1 : facing == "north" ? 1 : 0), y = water_ + 2;
