@@ -1,6 +1,7 @@
 // Those who work and rest in the streets of the real map, round Flinders Street Station: in no wall, on no road or track, never
 // popping up before somebody's eyes, more at noon than at night, and all gone at the end. Needs data/tiles, or the folder TILES.
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -57,8 +58,9 @@ bool on_road(const Regions& regions, const Spot& at) {
 
 struct Seen {
     double people = 0, most = 0, dogs = 0, things = 0;  // people and things on average
-    int walls = 0, roads = 0, popped = 0, stuck = 0, looked = 0, shoppers = 0, buyers = 0;
-    double longest = 0, slowest = 0;
+    int walls = 0, roads = 0, strayed = 0, popped = 0, stuck = 0, looked = 0, shoppers = 0, buyers = 0;
+    double longest = 0, slowest = 0, hurried = 0;
+    std::array<int, 6> of_sort{};
     std::uint64_t mark = 0;
     std::string summary;
 };
@@ -76,6 +78,7 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
     std::set<ThingId> mine;
     const auto start = Clock::now();
     int ready_at = -1;
+    ThingId light = 0;
     constexpr int kWarm = 150;
     for (int step = 0; ready_at < 0 || step < ready_at + kWarm + seconds * 10; ++step) {
         const int walked = ready_at < 0 ? 0 : std::max(0, step - ready_at - kWarm);
@@ -96,9 +99,10 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
             const auto top = region == regions.end() ? std::nullopt : surface_near(region->second->world, q.x + 0.5, q.y, q.z + 0.5, q.reach, 2);
             answers.grounds.push_back(top ? Ground{GroundKind::ground, static_cast<float>(*top), 0, true, "gray_concrete"} : Ground{});
         }
+        light = std::max(light, street.alarm().light());  // it may go out while one looks
         for (const ThingId id : orders.remove) {
             CHECK(all.contains(id));
-            seen.popped += mine.contains(id) && in_view(all.at(id)) ? 1 : 0;
+            seen.popped += mine.contains(id) && id != light && in_view(all.at(id)) ? 1 : 0;
             all.erase(id);
         }
         for (const SpawnModel& m : orders.models) {
@@ -114,7 +118,7 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
         }
         for (const Step& s : orders.steps) {
             Spot& was = all.at(s.id);
-            seen.longest = std::max(seen.longest, mine.contains(s.id) ? flat(was, s.to) : 0);
+            seen.longest = std::max(seen.longest, mine.contains(s.id) && s.id != street.alarm().light() ? flat(was, s.to) : 0);
             was = s.to;
             answers.steps.push_back(true);
             seen.mark = mix_bits(seen.mark ^ static_cast<std::uint64_t>(s.id) ^ static_cast<std::uint64_t>(s.to.x * 1000));
@@ -153,6 +157,9 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
             people += p.people;
             for (const StreetRounds::Member& m : p.members) {
                 now.insert(m.id);
+                if (p.lead != 0) {
+                    now.insert(p.lead);
+                }
                 ++seen.looked;
                 if (m.walks && !stands(regions, m.at, 1.2) && ++seen.walls <= 5) {
                     std::println("    in a wall: round {} at {:.1f} {:.1f} {:.1f}", static_cast<int>(p.sort), m.at.x, m.at.y, m.at.z);
@@ -161,6 +168,29 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
                     std::println("    on the road: round {} at {:.1f} {:.1f} {:.1f}", static_cast<int>(p.sort), m.at.x, m.at.y, m.at.z);
                 }
             }
+        }
+        for (const StreetAnimals::Flock& f : street.animals().flocks()) {
+            if (f.owner != 0) {
+                now.insert(f.owner);
+                ++people;
+                seen.walls += stands(regions, f.owner_at) ? 0 : 1;
+            }
+            const auto& haunt = life.network().work(f.region)->haunts[f.index];
+            for (const StreetAnimals::Animal& a : f.animals) {
+                now.insert(a.id);
+                ++seen.looked;
+                ++seen.of_sort[static_cast<std::size_t>(f.sort)];
+                if (!a.flies && !stands(regions, a.at) && ++seen.walls <= 5) {
+                    std::println("    in a wall: animal {} at {:.1f} {:.1f} {:.1f}", static_cast<int>(f.sort), a.at.x, a.at.y, a.at.z);
+                }
+                seen.roads += !a.flies && on_road(regions, a.at) ? 1 : 0;
+                seen.strayed += flat(a.at, haunt.at) > 6.5 ? 1 : 0;
+            }
+        }
+        if (const ThingId light = street.alarm().light(); light != 0) {
+            now.insert(light);
+            const Vehicle* v = life.traffic().find(street.alarm().vehicle());
+            seen.hurried += v != nullptr ? v->speed * 0.1 : 0;
         }
         for (const ThingId id : now) {
             CHECK(all.contains(id));
@@ -185,10 +215,11 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
     }
     answers.viewers.clear();
     answers.hour = hour;
-    const Orders last = life.step(answers);
-    for (const ThingId id : last.remove) {
-        all.erase(id);
-        mine.erase(id);
+    for (int i = 0; i < 6; ++i) {  // it looks round twice a second
+        for (const ThingId id : life.step(answers).remove) {
+            CHECK(all.erase(id) == 1);
+            mine.erase(id);
+        }
     }
     CHECK(mine.empty() && street.people() == 0);
     return seen;
@@ -219,6 +250,12 @@ void look_at_plan(const Regions& regions, const RealRoads& roads) {
             CHECK(fine(p.at.at) && off_the_way(p.at.at, 2) && std::ranges::all_of(p.line, [&](const Stand& s) { return fine(s.at); }) && std::ranges::all_of(p.eating, [&](const Stand& s) { return fine(s.at); }));
             std::println("    vendor {} at {:.0f} {:.0f} {:.0f}", kVendors[static_cast<std::size_t>(p.kind)].model, p.at.at.x, p.at.at.y, p.at.at.z);
         }
+        std::array<int, 6> haunts{};
+        for (const Haunt& h : w.haunts) {
+            ++haunts[static_cast<std::size_t>(h.sort)];
+            CHECK(std::ranges::all_of(h.cells, fine));
+        }
+        std::println("  places for pigeons {}, gulls {}, magpies {}, dogs {}, cats {}, possums {}", haunts[0], haunts[1], haunts[2], haunts[3], haunts[4], haunts[5]);
         for (const WorkPlan::Music& m : w.music) {
             listeners += m.listeners.size();
             CHECK(fine(m.at.at));
@@ -259,8 +296,9 @@ int main(int argc, char** argv) {
             const Seen s = visit(roads, regions, static_cast<std::uint64_t>(seed), hour, station, up_swanston, 200);
             std::println("seed {} at {}: {:.0f} people of ours on average, {:.0f} at most, {:.0f} things; {} in a wall, {} on the road, {} popped up or vanished in view, {} stuck of {} looks; longest step {:.2f}; slowest step {:.0f} ms\n    {}", seed, hour, s.people, s.most, s.things,
                          s.walls, s.roads, s.popped, s.stuck, s.looked, s.longest, s.slowest * 1000, s.summary);
+            std::println("    seen: pigeons {}, gulls {}, magpies {}, dogs {}, cats {}, possums {}; {} strayed; one hurried {:.0f} blocks", s.of_sort[0], s.of_sort[1], s.of_sort[2], s.of_sort[3], s.of_sort[4], s.of_sort[5], s.strayed, s.hurried);
             by_hour[hour] += s.people / seeds;
-            CHECK(s.walls == 0 && s.roads == 0 && s.popped == 0 && s.stuck == 0);
+            CHECK(s.walls == 0 && s.roads == 0 && s.popped == 0 && s.stuck == 0 && s.strayed == 0);
             CHECK(s.longest < 0.6 && s.most <= 82);
             CHECK(s.dogs > 0.5);
             if (seed == 1 && hour == 13.0) {

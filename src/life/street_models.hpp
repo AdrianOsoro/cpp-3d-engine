@@ -23,8 +23,8 @@ inline constexpr std::array<Vendor, 6> kVendors{{
     {"ice cream van", 4.4, 2.1, 0.45, 0.2, 11, 21, "snowball"},
 }};
 
-// Where a dog walks, seen from the hand that holds its lead: the model "lead" reaches from one to the other.
-inline constexpr double kDogLeft = -0.35, kDogAhead = 1.35;
+// So far a dog walks ahead of its owner: the model "lead" reaches from a hand to its collar.
+inline constexpr double kDogAhead = 1.35;
 inline constexpr double kChairSeat = 0.46;  // the chair's model has its own place there, for whoever sits on it
 
 std::vector<Model> street_models();

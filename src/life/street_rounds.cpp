@@ -54,6 +54,9 @@ void StreetRounds::leave(Scene& scene, const Party& party) const {
     for (auto m = party.members.rbegin(); m != party.members.rend(); ++m) {  // riders before their horse
         scene.orders.remove.push_back(m->id);
     }
+    if (party.lead != 0) {
+        scene.orders.remove.push_back(party.lead);
+    }
 }
 
 void StreetRounds::advance(Scene& scene, Party& p) {
@@ -104,36 +107,74 @@ void StreetRounds::advance(Scene& scene, Party& p) {
     p.direction = link.at < 1 ? 1 : link.at > length - 1 ? -1 : rng_.chance(0.5) ? 1 : -1;
 }
 
+// The first one follows the way, and the others walk where that one walked: a dog before its owner, a colleague behind.
 void StreetRounds::place(Scene& scene, Party& p, bool is_new) const {
     const Walkway& way = way_of(scene, p.way);
     const Pose pose = way.path.at(p.along);
-    double heading = yaw_of(pose.along_x * p.direction, pose.along_z * p.direction);
     Spot goal = pose.at;
-    if (!is_new) {
-        const double away = flat(goal, p.at), most = p.pace * 1.7 * scene.seconds;
-        if (away > most) {
-            const double t = most / away;
-            goal = {lerp(p.at.x, goal.x, t), goal.y, lerp(p.at.z, goal.z, t)};
+    if (is_new) {
+        p.yaw = yaw_of(pose.along_x * p.direction, pose.along_z * p.direction);
+        // As if they had walked here for a while.
+        for (double back = 2; back > 0; back -= 0.2) {
+            p.trail.push_back(way.path.at(std::clamp(p.along - p.direction * back, 0.0, way.path.length())).at);
         }
-        const double turn = std::remainder(heading - p.yaw, 360.0);
-        constexpr double kSharp = 60, kClose = 0.3, kComes = 0.1;
-        const double reach = std::abs(turn) > kSharp ? kClose : 1;
-        p.reach += std::clamp(reach - p.reach, -kComes, kComes);
-        heading = std::abs(turn) > kSharp && p.reach > kClose + 0.05 && p.members.size() > 1 ? p.yaw : p.yaw + std::clamp(turn, -kTurn, kTurn);
+    } else if (const double away = flat(goal, p.at), most = p.pace * 1.7 * scene.seconds; away > most) {
+        const double t = most / away;
+        goal = {lerp(p.at.x, goal.x, t), goal.y, lerp(p.at.z, goal.z, t)};
     }
-    const bool moved = is_new || flat(goal, p.at) > 0.004 || p.reach < 1 || std::abs(std::remainder(heading - p.yaw, 360.0)) > 0.5;
     p.at = goal;
-    p.yaw = std::remainder(heading, 360.0);
-    const double turned = p.yaw * std::numbers::pi / 180, c = std::cos(turned), s = std::sin(turned);
+    constexpr double kMoved = 0.01;
+    if (p.trail.empty() || flat(p.trail.back(), goal) > kMoved) {
+        p.trail.push_back(goal);
+    }
+    std::size_t oldest = p.trail.size() - 1;
     for (Member& m : p.members) {
-        if (m.walks) {
-            const double left = way.narrow && p.sort != Sort::dog ? 0 : m.left * p.reach, ahead = m.ahead * p.reach;
-            m.at = {p.at.x + left * c - ahead * s, p.at.y, p.at.z + left * s + ahead * c};
-            scene.obstacle(m.at);
-            if (!is_new && moved) {
-                scene.orders.steps.push_back({m.id, m.at, static_cast<float>(p.yaw), 0});
+        if (!m.walks) {
+            continue;
+        }
+        double left_to_go = m.behind;
+        std::size_t k = p.trail.size() - 1;
+        Spot at = p.trail[k];
+        while (k > 0 && left_to_go > 0) {
+            const double piece = flat(p.trail[k], p.trail[k - 1]), t = piece < 1e-9 ? 1 : std::min(1.0, left_to_go / piece);
+            at = {lerp(p.trail[k].x, p.trail[k - 1].x, t), t < 0.5 ? p.trail[k].y : p.trail[k - 1].y, lerp(p.trail[k].z, p.trail[k - 1].z, t)};
+            left_to_go -= piece;
+            --k;
+        }
+        oldest = std::min(oldest, k);
+        // Where it goes from there.
+        const std::size_t from = std::min(k, p.trail.size() - 2);
+        const double dx = p.trail[from + 1].x - p.trail[from].x, dz = p.trail[from + 1].z - p.trail[from].z;
+        const double heading = std::hypot(dx, dz) < 1e-6 ? m.yaw : yaw_of(dx, dz);
+        const double was = is_new ? heading : m.yaw;
+        m.yaw = std::remainder(was + std::clamp(std::remainder(heading - was, 360.0), -kTurn, kTurn), 360.0);
+        const double turned = m.yaw * std::numbers::pi / 180, left = way.narrow ? 0 : m.left;
+        at.x += left * std::cos(turned);
+        at.z += left * std::sin(turned);
+        if (!is_new) {  // nobody jumps to the other side where the way becomes narrow
+            const double away = flat(at, m.at), most = p.pace * 1.9 * scene.seconds;
+            if (away > most) {
+                at = {lerp(m.at.x, at.x, most / away), at.y, lerp(m.at.z, at.z, most / away)};
             }
         }
+        const bool moved = is_new || flat(at, m.at) > 0.004 || std::abs(std::remainder(m.yaw - was, 360.0)) > 0.5;
+        m.at = at;
+        scene.obstacle(at);
+        if (!is_new && moved) {
+            scene.orders.steps.push_back({m.id, at, static_cast<float>(m.yaw), 0});
+        }
+    }
+    if (p.sort == Sort::dog) {
+        const Member &owner = p.members[0], &dog = p.members[1];
+        const double before = p.lead_yaw, away = flat(owner.at, dog.at);
+        const double wish = away > 0.3 ? yaw_of((dog.at.x - owner.at.x) / away, (dog.at.z - owner.at.z) / away) : p.lead_yaw;
+        p.lead_yaw = is_new ? wish : std::remainder(before + std::clamp(std::remainder(wish - before, 360.0), -kTurn * 2, kTurn * 2), 360.0);
+        if (!is_new) {
+            scene.orders.steps.push_back({p.lead, owner.at, static_cast<float>(p.lead_yaw), 0});
+        }
+    }
+    if (oldest > 40) {
+        p.trail.erase(p.trail.begin(), p.trail.begin() + static_cast<std::ptrdiff_t>(oldest - 10));
     }
 }
 
@@ -170,19 +211,19 @@ void StreetRounds::look_for_more(Scene& scene, int room) {
             if (!scene.is_built(at.x, at.z) || !scene.may_appear(at) || !scene.room_for_people(at)) {
                 continue;
             }
-            const auto member = [&](double left, double ahead) { p.members.push_back({scene.take_ids(1), left, ahead, {}}); };
+            const auto member = [&](double left, double behind) { p.members.push_back({scene.take_ids(1), left, behind, {}}); };
             std::vector<Being> who;
             switch (sort) {
                 case Sort::dog:
                     p.pace = rng_.range(1.1, 1.4);
                     who = {dressed_as(Dress::plain, rng_), some_dog(rng_)};
-                    member(0, 0), member(kDogLeft, kDogAhead);
+                    member(0, kDogAhead), member(0, 0);
                     break;
                 case Sort::police:
                     p.pace = 1.0;
                     p.people = 2;
                     who = {dressed_as(Dress::police, rng_), dressed_as(Dress::police, rng_)};
-                    member(0.25, 0), member(-0.3, -0.75);
+                    member(0.25, 0), member(-0.3, 0.75);
                     break;
                 case Sort::mounted:
                     p.pace = 1.3;
@@ -200,13 +241,12 @@ void StreetRounds::look_for_more(Scene& scene, int room) {
             place(scene, p, true);
             for (std::size_t i = 0; i < p.members.size(); ++i) {
                 const Member& m = p.members[i];
-                scene.orders.mobs.push_back({m.id, who[i].type, Mind::none, who[i].options, m.walks ? m.at : p.at, static_cast<float>(p.yaw)});
+                scene.orders.mobs.push_back({m.id, who[i].type, Mind::none, who[i].options, m.walks ? m.at : p.at, static_cast<float>(m.walks ? m.yaw : p.yaw)});
             }
             if (sort == Sort::dog) {
-                member(0, 0);
-                p.members.back().at = p.at;
+                p.lead = scene.take_ids(1);
                 const auto lead = std::ranges::find(scene.fleet.models, "lead", &Model::name) - scene.fleet.models.begin();
-                scene.orders.models.push_back({p.members.back().id, static_cast<std::uint16_t>(lead), p.at, static_cast<float>(p.yaw), 0});
+                scene.orders.models.push_back({p.lead, static_cast<std::uint16_t>(lead), p.members.front().at, static_cast<float>(p.lead_yaw), 0});
             }
             room -= p.people;
             parties_.push_back(std::move(p));
@@ -218,7 +258,7 @@ void StreetRounds::step(Scene& scene, int room) {
     for (std::size_t i = parties_.size(); i-- > 0;) {
         Party& p = parties_[i];
         const auto same = std::ranges::count(parties_, p.sort, &Party::sort);
-        const bool lost = std::ranges::any_of(p.members, [&](const Member& m) { return scene.lost(m.id); });
+        const bool lost = std::ranges::any_of(p.members, [&](const Member& m) { return scene.lost(m.id); }) || (p.lead != 0 && scene.lost(p.lead));
         const bool over = same > wanted(p.sort, scene.hour) * static_cast<std::ptrdiff_t>(std::max<std::size_t>(1, scene.viewers.size())) && scene.may_appear(p.at);
         if (lost || over || scene.nearest_viewer(p.at.x, p.at.z) > kGone || !scene.is_built(p.at.x, p.at.z)) {
             leave(scene, p);

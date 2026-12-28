@@ -51,6 +51,7 @@ public:
         set_up_pitches();
         find_music();
         find_benches();
+        find_haunts();
         clear_squares();
         return std::move(out_);
     }
@@ -119,6 +120,7 @@ private:
     void set_up_pitches();
     void find_music();
     void find_benches();
+    void find_haunts();
     void clear_squares();
 
     const real::Tile& tile_;
@@ -442,6 +444,89 @@ void Places::find_benches() {
         for (const Dir back : all_dirs) {
             if (built_.state(built_.get(x, y, z)).contains("facing=" + std::string(name_of(back)) + ",half=bottom") && built_.get(x, y + 1, z) == air && stands(x - dx(back), z - dz(back), y)) {
                 out_.benches.push_back({{x + 0.5 - dx(back) * 0.12, y + 0.5, z + 0.5 - dz(back) * 0.12}, yaw_of(-dx(back), -dz(back))});
+            }
+        }
+    }
+}
+
+// Water, a square, a park or the garden of a house: what lies round a place says who lives there.
+void Places::find_haunts() {
+    constexpr int kEvery = 22, kReach = 5, kShore = 5;
+    constexpr std::size_t kFewest = 14;
+    constexpr double kYard = 13;
+    enum : std::uint8_t { elsewhere, square, park };
+    std::vector<std::uint8_t> open(static_cast<std::size_t>(region_size) * region_size, elsewhere);
+    for (const WalkPlan::Square& q : walks_.squares) {
+        for (int i = 0; i < q.width * q.depth; ++i) {
+            const int x = q.x0 + i % q.width - built_.x0(), z = q.z0 + i / q.width - built_.z0();
+            if (q.inside[static_cast<std::size_t>(i)] && x >= 0 && z >= 0 && x < region_size && z < region_size) {
+                open[static_cast<std::size_t>(z) * region_size + static_cast<std::size_t>(x)] = q.cells_each < 30 ? square : park;
+            }
+        }
+    }
+    std::vector<Spot> houses;
+    for (const real::Building& b : tile_.buildings) {
+        if (b.outline.outer.empty() || !any_of(b.sort, {"house", "detached", "terrace", "residential", "bungalow"}) || b.height > 12) {
+            continue;
+        }
+        Spot middle;
+        for (const real::Metres& p : b.outline.outer) {
+            middle.x += p.x / static_cast<double>(b.outline.outer.size());
+            middle.z += p.z / static_cast<double>(b.outline.outer.size());
+        }
+        houses.push_back(middle);
+    }
+    for (int gz = built_.z0(); gz < built_.z0() + region_size; gz += kEvery) {
+        for (int gx = built_.x0(); gx < built_.x0() + region_size; gx += kEvery) {
+            const std::uint64_t dice = hash_at(seed_, gx, 9, gz);
+            const int x = gx + static_cast<int>(dice % kEvery), z = gz + static_cast<int>(dice / kEvery % kEvery);
+            if (!is_pavement(x, z)) {
+                continue;
+            }
+            const auto top = surface_near(built_, x + 0.5, ground_at(x, z), z + 0.5, 1, 2);
+            if (!top) {
+                continue;
+            }
+            bool shore = false;
+            for (int oz = -kShore; oz <= kShore; ++oz) {
+                for (int ox = -kShore; ox <= kShore; ++ox) {
+                    shore = shore || cover(x + ox, z + oz) == real::Cover::water;
+                }
+            }
+            Haunt haunt;
+            haunt.at = {x + 0.5, *top, z + 0.5};
+            const std::uint8_t around = open[static_cast<std::size_t>(z - built_.z0()) * region_size + static_cast<std::size_t>(x - built_.x0())];
+            const bool green = cover(x, z) == real::Cover::green;
+            if (shore) {
+                haunt.sort = Haunt::Sort::gulls;
+            } else if (around == square) {
+                haunt.sort = Haunt::Sort::pigeons;
+            } else if (around == park && green) {
+                const auto which = dice >> 32 & 7;
+                haunt.sort = which < 3 ? Haunt::Sort::magpies : which < 6 ? Haunt::Sort::dog : Haunt::Sort::possum;
+            } else if (green && std::ranges::any_of(houses, [&](const Spot& h) { return flat(h, haunt.at) < kYard; })) {
+                haunt.sort = (dice >> 32 & 3) == 0 ? Haunt::Sort::possum : Haunt::Sort::cat;
+            } else {
+                continue;
+            }
+            // On from there, wherever one can walk; a dog keeps off the footpaths.
+            haunt.cells.push_back(haunt.at);
+            for (std::size_t i = 0; i < haunt.cells.size(); ++i) {
+                for (const Dir d : all_dirs) {
+                    const Spot from = haunt.cells[i];
+                    const int nx = real::column(from.x) + dx(d), nz = real::column(from.z) + dz(d);
+                    if (std::hypot(nx - x, nz - z) > kReach || !is_pavement(nx, nz) || std::ranges::any_of(haunt.cells, [&](const Spot& s) { return real::column(s.x) == nx && real::column(s.z) == nz; }) ||
+                        (haunt.sort == Haunt::Sort::dog && cover(nx, nz) != real::Cover::green)) {
+                        continue;
+                    }
+                    const auto next = surface_near(built_, nx + 0.5, from.y, nz + 0.5, 0.6, 2);
+                    if (next && std::ranges::none_of(taken_, [&](const auto& t) { return std::hypot(t.first.x - nx - 0.5, t.first.z - nz - 0.5) < t.second + 0.3; })) {
+                        haunt.cells.push_back({nx + 0.5, *next, nz + 0.5});
+                    }
+                }
+            }
+            if (haunt.cells.size() >= kFewest) {
+                out_.haunts.push_back(std::move(haunt));
             }
         }
     }

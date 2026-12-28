@@ -12,9 +12,10 @@ public:
     enum class Sort : std::uint8_t { dog, police, mounted, cleaner };
     struct Member {
         ThingId id;
-        double left, ahead;  // from the one who leads
+        double left, behind;  // from where the first of them walked before
         Spot at;
-        bool walks = true;   // else it rides on another
+        bool walks = true;    // else it rides on another
+        double yaw = 0;
     };
     struct Party {
         Sort sort{};
@@ -26,7 +27,9 @@ public:
         Spot at;
         double yaw = 0;
         double pause = 0, waited = 0;
-        double reach = 1;    // a dog comes close to its owner while they turn round
+        std::vector<Spot> trail;  // where the first of them has been, the latest last
+        ThingId lead = 0;         // of a dog, in its owner's hand
+        double lead_yaw = 0;
         int people = 1;
     };
     explicit StreetRounds(std::uint64_t seed) : rng_(seed) {}

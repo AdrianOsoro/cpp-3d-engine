@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <map>
 #include <memory>
 #include <numbers>
@@ -169,7 +170,7 @@ int main(int argc, char** argv) {
     Life life(argc > 7 ? static_cast<std::uint64_t>(std::atoll(argv[7])) : 1, {}, std::make_shared<const RealRoads>(tiles));
     std::map<ThingId, Thing> things;
     Answers answers;
-    for (int step = 0, ready = 0; ready < 500; ++step) {
+    for (int ready = 0; ready < 500;) {
         answers.viewers = {{"Looker", eye, static_cast<float>(yaw), 0}};
         answers.hour = hour;
         const Orders orders = life.step(answers);
@@ -202,6 +203,18 @@ int main(int argc, char** argv) {
         }
     }
     std::println("{}", life.summary());
+    std::map<std::string, std::string> places;
+    for (const auto& [id, t] : things) {
+        if (t.model >= 0) {
+            const std::string& name = life.fleet().models[static_cast<std::size_t>(t.model)].name;
+            if (std::string& text = places[name]; text.size() < 90) {
+                text += std::format(" ({:.0f} {:.0f})", t.at.x, t.at.z);
+            }
+        }
+    }
+    for (const auto& [name, text] : places) {
+        std::println("  {}:{}", name, text);
+    }
     Picture picture(eye.x, eye.y, eye.z);
     for (const auto& [key, world] : worlds) {
         for (int by = static_cast<int>(picture.y0()); by < picture.y0() + kHigh; ++by) {
