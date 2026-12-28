@@ -51,6 +51,7 @@ constexpr double kElbowRoom = 1.1;       // between two who walk the same way
 
 Life::Life(std::uint64_t seed, Limits limits)
     : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed) {
+    parts_ = make_parts(stream_seed(seed, "parts"));
     woods_ = stream_seed(network_.atlas().seed(), "country green");  // the noise that country.cpp plants trees by
 }
 
@@ -168,6 +169,7 @@ Orders Life::step(const Answers& answers) {
     run_posts();
     run_roamers();
     run_ships();
+    run_parts();
     sent_ = orders_;
     sent_purposes_ = purposes_;
     lost_.clear();
@@ -185,6 +187,9 @@ void Life::hear(const Answers& answers) {
         now.push_back({viewer, known == watchers_.end() ? time_ : known->since});
     }
     watchers_ = std::move(now);
+    viewers_ = answers.viewers;
+    hour_ = answers.hour;
+    raining_ = answers.raining;
 
     const auto note = [&](const auto& sent, const std::vector<bool>& done) {
         for (std::size_t i = 0; i < sent.size() && i < done.size(); ++i) {
@@ -201,12 +206,21 @@ void Life::hear(const Answers& answers) {
             if (const auto r = std::ranges::find(roamers_, sent_.walks[i].id, &Roamer::id); r != roamers_.end()) {
                 r->walking = 0;
                 r->rest = rng_.range(1, 4);
+            } else {
+                for (std::size_t p = 0; p < parts_.size(); ++p) {
+                    Scene scene(*this, p);
+                    parts_[p]->no_way(scene, sent_.walks[i].id);
+                }
             }
         }
     }
     for (std::size_t i = 0; i < sent_.where.size() && i < answers.places.size(); ++i) {
         const auto r = std::ranges::find(roamers_, sent_.where[i], &Roamer::id);
         if (r == roamers_.end()) {
+            for (std::size_t p = 0; p < parts_.size(); ++p) {
+                Scene scene(*this, p);
+                parts_[p]->found(scene, sent_.where[i], answers.places[i]);
+            }
             continue;
         }
         const Whereabouts& place = answers.places[i];
@@ -323,6 +337,11 @@ void Life::hear_ground(const Purpose& purpose, const GroundQuestion& question, c
             if (park.answers == 3) {
                 park.state = park.right == 3 ? CarPark::State::yes : CarPark::State::no;
             }
+            break;
+        }
+        case Kind::part: {
+            Scene scene(*this, purpose.index);
+            parts_[purpose.index]->heard(scene, purpose.member, question, ground);
             break;
         }
         case Kind::common: {
@@ -526,7 +545,8 @@ void Life::drop_vehicle(std::size_t index) {
 }
 
 void Life::run_traffic() {
-    std::vector<Obstacle> obstacles;
+    std::vector<Obstacle> obstacles = std::move(obstacles_);
+    obstacles_.clear();
     for (const Watcher& w : watchers_) {
         obstacles.push_back({w.viewer.at});
     }
@@ -554,7 +574,7 @@ void Life::run_traffic() {
         const bool lost = lost_.lower_bound(v.id) != lost_.lower_bound(v.id + kIdsForVehicle);
         const double nose = b.length / 2 + 1;
         const bool off_the_edge = !is_built(b.middle.x + b.along_x * nose, b.middle.z + b.along_z * nose);
-        if (lost || off_the_edge || away > kVehicleRing.gone || (v.patience > kPatience && away > kInView)) {
+        if (lost || off_the_edge || away > kVehicleRing.gone || (v.patience > kPatience && away > kInView && !v.held && !v.urgent)) {
             drop_vehicle(i);
         } else {
             order_vehicle(v, false);
@@ -616,6 +636,58 @@ void Life::spawn_vehicles(const Watcher& w) {
             ++near;
         }
     }
+}
+
+void Life::run_parts() {
+    for (std::size_t i = 0; i < parts_.size(); ++i) {
+        Scene scene(*this, i);
+        parts_[i]->step(scene);
+    }
+}
+
+int Life::people_in_parts() const {
+    int count = at_work_;
+    for (const auto& part : parts_) {
+        count += part->people();
+    }
+    return count;
+}
+
+// ---- What a part can do ----
+
+Scene::Scene(Life& life, std::size_t part)
+    : time(life.time_), seconds(Life::kStepSeconds), hour(life.hour_), raining(life.raining_), viewers(life.viewers_), network(life.network_), walkways(life.walkways_), fleet(life.fleet_),
+      limits(life.limits_), traffic(life.traffic_), orders(life.orders_), life_(life), part_(part) {}
+
+ThingId Scene::take_ids(ThingId count) { return life_.take_ids(count); }
+bool Scene::lost(ThingId id) const { return life_.lost_.contains(id); }
+bool Scene::is_built(double x, double z) const { return life_.is_built(x, z); }
+bool Scene::may_appear(const Spot& at) const { return life_.may_appear(at); }
+double Scene::nearest_viewer(double x, double z) const { return life_.nearest_viewer(x, z); }
+Setting Scene::setting_at(double x, double z) const { return life_.setting_at(x, z); }
+void Scene::obstacle(const Spot& at) { life_.obstacles_.push_back({at}); }
+void Scene::ask(const GroundQuestion& question, int tag) { life_.ask(question, {Life::Purpose::Kind::part, {}, 0, 0, part_, tag}); }
+
+// Parts come before those who only walk by: these make room, as they leave and are not replaced.
+bool Scene::room_for_people(const Spot& at) const {
+    const int most = std::min(life_.limits_.people, life_.limits_.all_people);
+    return life_.people_in_parts() < most && life_.people_near(at, kWalkerRing.gone) + life_.people_in_parts() < most * 5 / 4;
+}
+
+std::optional<ThingId> Scene::add_vehicle(int lane, double front, std::string_view kind) {
+    const auto found = std::ranges::find(life_.fleet_.kinds, kind, &VehicleKind::name);
+    // A few more than the limit, so that ordinary cars cannot keep a fire engine out.
+    constexpr int kReserve = 12;
+    if (found == life_.fleet_.kinds.end() || static_cast<int>(life_.traffic_.vehicles().size()) >= life_.limits_.all_vehicles + kReserve) {
+        return std::nullopt;
+    }
+    const auto index = life_.traffic_.place(lane, front, static_cast<int>(found - life_.fleet_.kinds.begin()), life_.next_id_);
+    if (!index) {
+        return std::nullopt;
+    }
+    const ThingId id = life_.take_ids(kIdsForVehicle);
+    life_.order_vehicle(life_.traffic_.vehicles()[*index], true);
+    return id;
 }
 
 void Life::run_signals() {
@@ -752,8 +824,8 @@ int Life::animals_near(const Spot& at, double reach) const {
 
 bool Life::room_for_people(const Watcher& w) const {
     const auto roaming = std::ranges::count_if(roamers_, &Roamer::people);
-    return people_near(w.viewer.at, kWalkerRing.gone) + at_work_ < limits_.people &&
-           static_cast<int>(walkers_.size() + idlers_.size()) + static_cast<int>(roaming) + at_work_ < limits_.all_people;
+    return people_near(w.viewer.at, kWalkerRing.gone) + people_in_parts() < limits_.people &&
+           static_cast<int>(walkers_.size() + idlers_.size()) + static_cast<int>(roaming) + people_in_parts() < limits_.all_people;
 }
 
 // People wanted for each block of pavement: crowds in the middle of a city, quiet at its edge.
@@ -1260,6 +1332,12 @@ std::string Life::summary() const {
         parked += park.cars.size();
     }
     const auto posted = std::ranges::count_if(posts_, [](const Post& p) { return p.id != 0; });
-    return std::format("{} vehicles driving, {} parked, {} ships; {} people walking by, {} in squares, {} finding their own way, {} at their posts; {} animals", traffic_.vehicles().size(), parked,
+    std::string text = std::format("{} vehicles driving, {} parked, {} ships; {} people walking by, {} in squares, {} finding their own way, {} at their posts; {} animals", traffic_.vehicles().size(), parked,
                        shipping_.ships().size(), walkers_.size(), idlers_.size(), people, posted, roamers_.size() - static_cast<std::size_t>(people));
+    for (const auto& part : parts_) {
+        if (const std::string more = part->summary(); !more.empty()) {
+            text += "; " + more;
+        }
+    }
+    return text;
 }
