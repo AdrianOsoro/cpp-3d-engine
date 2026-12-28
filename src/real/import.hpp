@@ -66,6 +66,8 @@ public:
 private:
     std::span<const osm::Tag> tags_;
 };
+// One plain space wherever the map has several or one of another sort.
+std::string plain_text(std::string_view text);
 // "12", "12.5 m", "40'": metres; 0 when it is none of these.
 double metres_in(std::string_view text);
 
