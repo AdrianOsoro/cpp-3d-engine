@@ -3,6 +3,7 @@
 #pragma once
 
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "life/limits.hpp"
 #include "life/network.hpp"
 #include "life/orders.hpp"
+#include "life/part.hpp"
 #include "life/ships.hpp"
 #include "life/traffic.hpp"
 #include "life/vehicles.hpp"
@@ -61,6 +63,8 @@ public:
     static constexpr double kStepSeconds = 0.1;
 
     explicit Life(std::uint64_t seed, Limits limits = {});
+    // Beside those of make_parts(); for tests.
+    void add_part(std::unique_ptr<Part> part) { parts_.push_back(std::move(part)); }
 
     // Takes in the answers to the last orders and gives the next.
     Orders step(const Answers& answers);
@@ -89,14 +93,15 @@ public:
     std::string summary() const;
 
 private:
+    friend class Scene;
     // Why a question about the ground was asked.
     struct Purpose {
-        enum class Kind : std::uint8_t { is_built, new_band, join_band, next_goal, car_park, post, common } kind;
+        enum class Kind : std::uint8_t { is_built, new_band, join_band, next_goal, car_park, post, common, part } kind;
         RegionKey region{};       // is_built
         double expected = 0;      // height, for is_built and post
         ThingId roamer = 0;       // next_goal
         std::size_t index = 0;    // a post, a car park, a common, or a band waiting for its members
-        int member = 0;
+        int member = 0;           // or the tag of a part's question; `index` is the part
     };
     struct Watcher {
         Viewer viewer;
@@ -164,6 +169,8 @@ private:
     void run_roamers();
     void scout(const Watcher& watcher);
     void run_ships();
+    void run_parts();
+    int people_in_parts() const;
     Spot model_place(const VehicleKind& kind, const Body& body) const;
 
     Limits full_, limits_;
@@ -196,4 +203,9 @@ private:
     std::vector<Roamer> roamers_;
     std::vector<WaitingBand> bands_;
     int at_work_ = 0;
+    std::vector<std::unique_ptr<Part>> parts_;
+    std::vector<Viewer> viewers_;
+    std::vector<Obstacle> obstacles_;              // from parts, for the next step
+    double hour_ = 12;
+    bool raining_ = false;
 };
