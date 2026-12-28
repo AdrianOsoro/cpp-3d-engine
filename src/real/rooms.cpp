@@ -15,7 +15,7 @@ constexpr int kLampEvery = 5;
 constexpr int kBehind = 5000;    // numbers of rooms behind the shops or the lobby start here
 constexpr int kFirstShop = 501;  // unit 0; the ones to its left count down from here
 
-enum class Purpose : std::uint8_t { none, living, kitchen, bedroom, bath, desks, meeting, shop, cafe, books, clothes, store, pews, classroom, reception, cars, seats };
+enum class Purpose : std::uint8_t { none, living, kitchen, bedroom, bath, desks, meeting, shop, cafe, books, clothes, store, pews, classroom, reception, cars, seats, avenue };
 
 bool any_of(std::string_view text, std::initializer_list<std::string_view> words) {
     return std::ranges::any_of(words, [&](std::string_view w) { return text.contains(w); });
@@ -123,6 +123,9 @@ private:
                 const int row = std::clamp(static_cast<int>((std::abs(off) - kHalfCorridor) / (side - kHalfCorridor) * rows), 0, rows - 1);
                 key = std::abs(off) < kHalfCorridor ? 1 : (off < 0 ? 100000 : 200000) + cu + 200 * row;
             }
+            if (use == Use::mall) {
+                key = mall_place(u, v).key;
+            }
             label_[s_.at(x, z)] = key;
             const auto known = nearest_.find(key);
             if (known == nearest_.end() || v < known->second) {
@@ -139,6 +142,15 @@ private:
                 const int other = label(x + dx(d), z + dz(d));
                 if (other != -1 && other < label(x, z)) {
                     now = kWall;
+                }
+            }
+            if (now == kWall && setup_.use == Use::mall) {
+                // Shops stand open to the avenue between two panes of glass, under a board in their own colour.
+                const MallPlace p = mall_place(setup_.axis.u(x, z), setup_.axis.v(x, z));
+                if (p.deep < 1.6 && std::abs(p.off) < kMallShop / 2 - 1) {
+                    const bool way_in = std::abs(p.off) < 2.6;
+                    now = way_in ? kKeep : kWall;
+                    fronts_.push_back({x, z, way_in, p.key});
                 }
             }
             state(x, z) = now;
@@ -422,6 +434,43 @@ private:
             }
         }
     }
+    // A counter as in a shop or a cafe: three to five blocks in one piece, behind it shelves or the coffee machine.
+    void long_counter(const std::vector<Against>& walls, bool cafe) {
+        constexpr int kLong = 5, kShort = 3;
+        for (const int length : {kLong, kShort}) {
+            for (const Against& a : walls) {
+                const Dir side = turn(a.wall, 1);
+                const auto cell = [&](int along, int away) { return std::pair{a.x + along * dx(side) - away * dx(a.wall), a.z + along * dz(side) - away * dz(a.wall)}; };
+                bool room = setup_.use == Use::mall || setup_.axis.v(a.x, a.z) - front_v_ >= 5;
+                for (int n = -1; n <= length && room; ++n) {
+                    for (int away = 0; away <= 3; ++away) {
+                        const auto [x, z] = cell(n, away);
+                        room = room && s_.inner(x, z) && state(x, z) == kFree;
+                    }
+                }
+                if (!room) {
+                    continue;
+                }
+                static constexpr std::array<std::string_view, 5> kCafe{"heavy_weighted_pressure_plate[power=0]", "cake[bites=0]", "flower_pot", "cake[bites=2]", "white_candle[candles=1,lit=false,waterlogged=false]"};
+                static constexpr std::array<std::string_view, 5> kShop{"heavy_weighted_pressure_plate[power=0]", "flower_pot", "potted_fern", "light_weighted_pressure_plate[power=0]", "potted_cactus"};
+                for (int n = 0; n < length; ++n) {
+                    const auto [cx, cz] = cell(n, 2);
+                    const auto [bx, bz] = cell(n, 0);
+                    if (take(cx, cz)) {
+                        put(cx, 1, cz, cafe ? "polished_blackstone" : n % 2 == 0 ? "smooth_quartz" : setup_.wood + "_planks");
+                        put(cx, 2, cz, (cafe ? kCafe : kShop)[static_cast<std::size_t>(n)]);
+                    }
+                    if (take(bx, bz)) {
+                        const std::string face = "[facing=" + std::string(name_of(opposite(a.wall)));
+                        put(bx, 1, bz, cafe && n == 1 ? "smoker" + face + ",lit=false]" : "barrel" + face + ",open=false]");
+                        put(bx, 2, bz, cafe ? (n == 1 ? "iron_block" : n % 2 == 0 ? "potted_fern" : "black_concrete") : "bookshelf");
+                    }
+                }
+                return;
+            }
+        }
+        counters(walls, 2);
+    }
     // A counter two steps from the wall, with room to stand behind it.
     void counters(const std::vector<Against>& walls, int most) {
         int n = 0;
@@ -457,6 +506,13 @@ private:
                 return purpose_of_trade(known ? setup_.units[static_cast<std::size_t>(unit)].trade : "", d);
             }
             case Use::hall_shop: return Purpose::shop;
+            case Use::mall: {
+                if (key == kAvenue) {
+                    return Purpose::avenue;
+                }
+                const auto found = setup_.mall.find(key);
+                return purpose_of_trade(found != setup_.mall.end() ? found->second.trade : "", d);
+            }
             case Use::warehouse: return Purpose::store;
             case Use::church: return Purpose::pews;
             case Use::school: return key == 1 ? Purpose::none : Purpose::classroom;
@@ -485,6 +541,13 @@ private:
             light(cells);
             fit(choose(key, cells.size(), number), cells, dice(key, number));
             ++number;
+        }
+        static constexpr std::array<std::string_view, 8> kBoards{"black", "white", "red", "blue", "green", "orange", "cyan", "purple"};
+        for (const Front& f : fronts_) {
+            for (int h = 1; h <= 3 && !f.open; ++h) {
+                put(f.x, h, f.z, "glass");
+            }
+            put(f.x, 4, f.z, std::string(kBoards[dice(f.key, 6) % kBoards.size()]) + "_concrete");
         }
         plan_.hanging = setup_.use == Use::home_ground || setup_.use == Use::home_upper || setup_.use == Use::flats || setup_.use == Use::hotel;
     }
@@ -638,8 +701,22 @@ private:
                 lattice(6, 5, [&](int x, int z) { table(x, z, "light_gray_carpet"); });
                 wall_pieces(walls, 3, [&](const Against& a, int n) { return n == 0 ? stack(a, {"moss_block", "azalea"}) : n == 1 ? stack(a, {"smooth_quartz", "flower_pot"}) : stack(a, {"white_concrete", "white_concrete"}); });
                 break;
+            case Purpose::avenue:
+                lattice(9, 9, [&](int x, int z) {
+                    if (take2(x, z, x + 1, z)) {
+                        const bool green = hash_at(5, x, 1, z) % 3 == 0;
+                        put(x, 1, z, green ? std::string("moss_block") : stair("birch", Dir::north));
+                        put(x + 1, 1, z, green ? std::string("moss_block") : stair("birch", Dir::north));
+                        if (green) {
+                            put(x, 2, z, "azalea");
+                            put(x + 1, 2, z, "flowering_azalea");
+                        }
+                    }
+                });
+                break;
             case Purpose::shop: {
-                counters(walls, 2 + area / 80);
+                long_counter(walls, false);
+                counters(walls, area / 80);
                 static constexpr std::array<std::string_view, 7> kGoods{"red_wool", "yellow_wool", "lime_wool", "orange_wool", "light_blue_wool", "melon", "white_wool"};
                 for (const auto& [x, z] : cells) {
                     if (wrap(x, 4) == 0 && wrap(z, 9) > 1 && take(x, z)) {
@@ -652,7 +729,7 @@ private:
                 break;
             }
             case Purpose::cafe:
-                counters(walls, 3 + area / 40);
+                long_counter(walls, true);
                 lattice(4, 4, [&](int x, int z) { table(x, z, dice(x, z) % 3 == 0 ? "white_carpet" : plate); });
                 break;
             case Purpose::books:
@@ -735,7 +812,21 @@ private:
                         put(x + 1, 1, z, stair("spruce", Dir::north));
                     }
                 });
-                counters(walls, 4);
+                long_counter(walls, true);
+                // Ticket gates across the way in, machines and a board of departures along the walls.
+                for (const auto& [x, z] : cells) {
+                    if (const double v = setup_.axis.v(x, z) - front_v_, u = setup_.axis.u(x, z); area > 80 && v >= 6 && v < 7 && std::fmod(std::floor(u) + 4000, 2.0) < 1 && take(x, z)) {
+                        put(x, 1, z, "light_gray_concrete");
+                        put(x, 2, z, "light_gray_stained_glass_pane");
+                    }
+                }
+                wall_pieces(along_walls(cells, roll + 2), 3 + area / 60, [&](const Against& a, int n) {
+                    switch (n % 3) {
+                        case 0: return stack(a, {"blue_concrete", "black_concrete"});
+                        case 1: return stack(a, {"smooth_stone", "black_concrete", "yellow_concrete"});
+                        default: return stack(a, {"red_concrete", "glass"});
+                    }
+                });
                 break;
         }
     }
@@ -750,10 +841,29 @@ private:
     std::vector<std::size_t> doorways_;
     std::map<int, double> nearest_;  // how far each room starts from the front
     double front_v_ = 0;
+    struct Front {
+        int x, z;
+        bool open;
+        int key;
+    };
+    std::vector<Front> fronts_;
     Plan plan_;
 };
 
 }  // namespace
+
+MallPlace mall_place(double u, double v) {
+    constexpr double kAvenueWide = 10, kShopDeep = 18, kInRow = 4;
+    constexpr double kRoundU = kAvenueWide + kInRow * kMallShop, kRoundV = kAvenueWide + 2 * kShopDeep;
+    const double bu = std::floor(u / kRoundU), bv = std::floor(v / kRoundV), iu = u - bu * kRoundU - kAvenueWide, iv = v - bv * kRoundV - kAvenueWide;
+    if (iu < 0 || iv < 0) {
+        return {};
+    }
+    const int column = static_cast<int>(iu / kMallShop), row = iv < kShopDeep ? 0 : 1;
+    constexpr int kMany = 256;
+    const int block = ((static_cast<int>(bu) & (kMany - 1)) * kMany + (static_cast<int>(bv) & (kMany - 1)));
+    return {kAvenue + 1 + block * 8 + row * 4 + column, iu - (column + 0.5) * kMallShop, row == 0 ? iv : 2 * kShopDeep - iv};
+}
 
 std::string stair(const std::string& family, Dir up, bool upside_down) {
     return family + "_stairs[facing=" + std::string(name_of(up)) + ",half=" + (upside_down ? "top" : "bottom") + ",shape=straight,waterlogged=false]";

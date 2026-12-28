@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <thread>
+#include <mutex>
 #include <memory>
 #include <print>
 #include <set>
@@ -336,6 +338,94 @@ void building_outwards_goes_ring_by_ring_and_resumes() {
     CHECK(made.empty());
 }
 
+void the_next_region_is_worked_out_while_one_is_placed() {
+    FakePlugin plugin;
+    CHECK(::setenv("MC_BRIDGE_PORT", std::to_string(plugin.port()).c_str(), 1) == 0);
+    const Folder folder;
+    std::mutex guard;  // make runs beside everything else
+    std::map<Source::Region, int> made, versions;
+    std::set<std::thread::id> threads;
+    const Source source{
+        .missing = [](Source::Region) { return std::string(); },
+        .make = [&](Source::Region r) {
+            const std::scoped_lock lock(guard);
+            threads.insert(std::this_thread::get_id());
+            auto world = std::make_unique<World>(r.first, r.second, 0, 64);
+            world->set(world->x0(), versions[r], world->z0(), world->id("stone"));
+            ++made[r];
+            if (r == Source::Region{1, 0} && versions[r] == 0) {
+                versions[r] = 5;  // its data is replaced just after it was read
+            }
+            if (r == Source::Region{1, 1}) {
+                throw std::runtime_error("a damaged tile");
+            }
+            return world;
+        },
+        .kind = [](Source::Region) { return std::string("a place"); },
+        .arrival = [](const World&) { return std::optional<Arrival>(); },
+        .all = [] {
+            std::vector<Source::Region> all;
+            for (int i = 0; i < 25; ++i) {
+                all.emplace_back(i % 5 - 2, i / 5 - 2);
+            }
+            return all;
+        },
+        .version = [&](Source::Region r) {
+            const std::scoped_lock lock(guard);
+            return "v" + std::to_string(versions[r]);
+        },
+        .home_x = 256,
+        .home_z = 256,
+        .beside = true,
+    };
+    const ExploreOptions options{.player = "Nobody", .around = {}, .reach = 1, .keep = false, .outwards = true, .folder = folder.path, .most_gigabytes = 100, .least_free = 0, .then_stop = true, .most = 0};
+    explore(source, options);
+    CHECK(threads.size() > 1);
+    CHECK(made.size() == 25);
+    for (const auto& [region, times] : made) {
+        const bool replaced = region == Source::Region{1, 0};
+        if (times != (replaced ? 2 : 1)) {
+            std::println("region {},{} was made {} times", region.first, region.second, times);
+        }
+        CHECK(times == (replaced ? 2 : 1));
+        if (region != Source::Region{1, 1}) {
+            const int x = region.first * region_size, z = region.second * region_size;
+            CHECK(plugin.block(x, replaced ? 5 : 0, z) == "minecraft:stone");
+            CHECK(!replaced || plugin.block(x, 0, z) == "minecraft:air");
+        }
+    }
+}
+
+void what_lies_ahead_of_a_traveller_is_built() {
+    for (const double speed : {0.0, 28.0}) {  // 28 blocks a second are 100 km/h
+        FakePlugin plugin({.player_speed = speed});
+        CHECK(::setenv("MC_BRIDGE_PORT", std::to_string(plugin.port()).c_str(), 1) == 0);
+        const Folder folder;
+        std::set<Source::Region> made;
+        const Source source{
+            .missing = [](Source::Region) { return std::string(); },
+            .make = [&](Source::Region r) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                made.insert(r);
+                auto world = std::make_unique<World>(r.first, r.second, 0, 16);
+                world->set(world->x0(), 0, world->z0(), world->id("stone"));
+                return world;
+            },
+            .kind = [](Source::Region) { return std::string("a place"); },
+            .arrival = [](const World&) { return std::optional<Arrival>(); },
+            .all = {},
+            .version = [](Source::Region) { return std::string("v"); },
+            .home_x = 0,
+            .home_z = 0,
+        };
+        explore(source, {.player = "Somebody", .around = {}, .reach = 1, .keep = false, .outwards = false, .folder = folder.path, .most_gigabytes = 100, .least_free = 0, .then_stop = true, .most = 0});
+        for (int z = -1; z <= 1; ++z) {
+            CHECK(made.contains({1, z}) && made.contains({-1, z}));
+            CHECK(made.contains({2, z}) == (speed > 0));
+        }
+    }
+}
+
 void a_region_is_out_of_date_when_its_files_change_and_only_then() {
     const Folder folder;
     const auto write = [&](const char* name, const char* text) { std::ofstream(folder.path / name) << text; };
@@ -394,4 +484,6 @@ int main() {
     building_outwards_goes_ring_by_ring_and_resumes();
     a_region_is_out_of_date_when_its_files_change_and_only_then();
     words_are_sent_and_a_new_text_is_a_new_version();
+    the_next_region_is_worked_out_while_one_is_placed();
+    what_lies_ahead_of_a_traveller_is_built();
 }

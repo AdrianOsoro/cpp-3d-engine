@@ -12,6 +12,7 @@
 // Something on or near a road that is not a vehicle: a person, an animal, a player.
 struct Obstacle {
     Spot at;
+    double moves = 0;  // it may be so much nearer to a vehicle's path in the next moment
 };
 
 struct Vehicle {

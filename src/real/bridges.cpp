@@ -1,4 +1,5 @@
 // Decks and tunnels: the storeys of the street map above and below the ground.
+#include "real/arches.hpp"
 #include "real/streets.hpp"
 
 namespace real {
@@ -56,6 +57,7 @@ void lay_bridges(World& world, const Ground& g) {
     const BlockId beam = world.id("smooth_stone"), rail = world.id("iron_bars"), wall = world.id("andesite_wall"), timber = world.id("dark_oak_planks"), pile = world.id("spruce_log[axis=y]");
     const Mix concrete = world.mix({{"light_gray_concrete", 5}, {"andesite", 1}});
     Field<int> decks(s.x0, s.z0, kPad, kNone);  // the highest so far
+    const std::vector<RiverBridge> known = river_bridges(s);
     for (const auto& [number, storey] : s.storeys) {
         if (number <= 0) {
             continue;
@@ -93,7 +95,7 @@ void lay_bridges(World& world, const Ground& g) {
         for (int z = world.z0(); z < world.z0() + region_size; ++z) {
             for (int x = world.x0(); x < world.x0() + region_size; ++x) {
                 const bool rim = own.at(x, z) == kNone, filler = filled.at(x, z) != 0;
-                constexpr float kRim = 1.2f;
+                constexpr float kRim = 1.4f;  // no gap where a slanted parapet steps sideways
                 Deck deck = deck_at(s, storey, x, z, rim ? kRim : filler ? kGap + 1.f : 0);
                 if (filler) {
                     deck.cover = Cover::kerb;
@@ -126,12 +128,17 @@ void lay_bridges(World& world, const Ground& g) {
                 for (int k = 1; k < (solid ? y - ground : thick); ++k) {
                     world.set(x, y - k, z, pier ? timber : beam);
                 }
+                constexpr float kEdge = 3;
+                const RiverBridge* shaped = number == 1 && wet && !pier ? bridge_at(known, x, z, kEdge) : nullptr;
+                if (shaped != nullptr) {
+                    build_under(world, *shaped, x, z, y - thick, rim);
+                }
                 if (rim) {
                     const int foot = y + 1 + (halves & 1);
                     for (int py = y; py < foot; ++py) {
-                        world.set(x, py, z, beam);
+                        world.set(x, py, z, shaped != nullptr && shaped->style->form == BridgeStyle::girders ? world.id("polished_deepslate") : beam);
                     }
-                    world.set(x, foot, z, slim || way.kind == WayKind::train ? rail : wall);
+                    world.set(x, foot, z, shaped != nullptr ? world.id(shaped->style->parapet) : slim || way.kind == WayKind::train ? rail : wall);
                     continue;
                 }
                 constexpr int kClear = 5;
@@ -144,7 +151,7 @@ void lay_bridges(World& world, const Ground& g) {
                 const bool free = wet || below == Cover::green || below == Cover::footpath || below == Cover::strip;
                 const float every = slim ? 12 : 26, half = deck.course->half_at(deck.s), off = near == nullptr ? 100 : std::abs(near->side);
                 const bool stands = phase(deck.s + every / 2, every) < (slim ? 1 : 2.2f) && (slim ? off > half - 1.2f && off <= half : off < std::max(1.f, half * 0.7f));
-                if (free && stands) {
+                if (free && stands && shaped == nullptr) {
                     constexpr int kFooting = 8;
                     for (int py = y - thick; py > (wet ? ground - kFooting : ground); --py) {
                         const BlockId there = world.get(x, py, z);
@@ -158,6 +165,26 @@ void lay_bridges(World& world, const Ground& g) {
         }
         for (std::size_t i = 0; i < own.cells().size(); ++i) {
             decks.cells()[i] = std::max(decks.cells()[i], own.cells()[i]);
+        }
+    }
+    for (const RiverBridge& b : known) {
+        const Metres middle{b.from.x + b.ahead.x * b.length / 2, b.from.z + b.ahead.z * b.length / 2};
+        const int x = column(middle.x), z = column(middle.z);
+        // The deck's height in the middle, from its own way, so that both regions of a border agree.
+        for (const Course& c : s.courses) {
+            if (c.storey == 1 && c.way->name == b.style->street && c.length() > b.length / 2) {
+                float nearest = 0;
+                double best = 1e9;
+                for (const Sample& p : c.samples) {
+                    if (const double d = distance(p.at, {x + 0.5, z + 0.5}); d < best) {
+                        best = d;
+                        nearest = p.s;
+                    }
+                }
+                const Sample at = c.at(nearest);
+                build_pier_heads(world, b, kSea + Ground::floor_half(half_blocks(at.base + at.raise)));
+                break;
+            }
         }
     }
 }

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -36,16 +37,27 @@ Stairs place_stairs(const Shape& shape, int tallest_storey, bool walled, const s
 // pass through a storey without a door.
 void build_stairs(World& world, const Stairs& stairs, int base, const std::vector<int>& floors, const std::string& wall, const std::string& step, const std::function<bool(int)>& opens);
 
-enum class Use : std::uint8_t { empty, home_ground, home_upper, flats, hotel, office, lobby, shops, hall_shop, warehouse, church, school, parking, station };
+enum class Use : std::uint8_t { empty, home_ground, home_upper, flats, hotel, office, lobby, shops, hall_shop, warehouse, church, school, parking, station, mall };
 
 struct Unit {
     std::string name, trade;  // as the map gives them; may be empty
 };
+// The plan of a shopping centre: avenues that cross, and between them blocks of shops back to back, four in a row.
+struct MallPlace {
+    int key = 1;          // of the shop, or kAvenue
+    double off = 0;       // along the front, from the shop's middle
+    double deep = 0;      // from the shop's front
+};
+inline constexpr int kAvenue = 1;
+inline constexpr double kMallShop = 12;
+MallPlace mall_place(double u, double v);
+
 struct Setup {
     Use use = Use::empty;
     Axis axis;
     double unit_width = 7;        // of a shop at the front
     std::vector<Unit> units;      // by their number along the front
+    std::map<int, Unit> mall;     // by their key in a shopping centre
     std::vector<std::pair<int, int>> keep;  // columns that must stay free, such as those behind doors
     std::string partition = "white_concrete", wood = "oak";
     std::uint64_t seed = 0;
