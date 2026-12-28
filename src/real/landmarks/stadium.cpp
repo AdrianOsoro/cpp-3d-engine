@@ -135,36 +135,57 @@ bool build_stadium(Job& j) {
     return true;
 }
 
-// Rod Laver Arena is the western hall under the common roof. Its two leaves slide apart over the court; their size is a guess.
+// The halls of Melbourne Park have roofs that rise from their edges in shallow steps, carried by ribs. The survey has two of
+// them as one flat outline: Rod Laver Arena in the west, white, and Margaret Court Arena in the east, in folded copper. How
+// high they rise and how large the leaves are that slide apart over the courts is a guess.
 void crown_arena(Job& j) {
-    if (j.b.name != "Margaret Court Arena" || j.lowest == 0) {
+    const bool both = j.b.name == "Margaret Court Arena", other = j.b.name == "John Cain Arena";
+    if ((!both && !other) || j.lowest == 0) {
         return;
     }
     const Shape& s = j.shape;
     const Frame f = frame_of(j.b.outline);
+    struct Hall {
+        int x, z;
+        double u;
+    };
     const int deepest = std::ranges::max(s.depth);
-    int cx = s.x0 + s.w, cz = s.z0;
+    Hall west{0, 0, 1e9}, east{0, 0, -1e9};
     for (int z = s.z0; z < s.z0 + s.d; ++z) {
         for (int x = s.x0; x < s.x0 + s.w; ++x) {
-            if (s.deep(x, z) * 20 >= deepest * 17 && f.u(x, z) < f.u(cx, cz)) {
-                cx = x, cz = z;  // the western of the two halls
+            if (s.deep(x, z) * 20 >= deepest * 17) {
+                const double u = f.u(x, z);
+                west = u < west.u ? Hall{x, z, u} : west;
+                east = u > east.u ? Hall{x, z, u} : east;
             }
         }
     }
-    const Turned t{{cx + 0.5, cz + 0.5}, f.ux, f.uz};
-    const int top = j.base + j.high;
-    constexpr double kLong = 26, kWide = 18;
-    constexpr int kThick = 3;
-    const BlockId sheet = j.id("light_gray_concrete"), beam = j.id("white_concrete"), seam = j.id("gray_concrete");
-    each_column(j.world, t.c, kLong + kWide, [&](int x, int z) {
-        const double u = std::abs(t.u(x, z)), v = std::abs(t.v(x, z));
-        if (u >= kLong || v >= kWide || !j.world.inside(x, top, z)) {
-            return;
+    constexpr int kStep = 5, kMost = 6, kThick = 2;
+    constexpr double kLong = 26, kWide = 18, kRibs = 9;
+    const int top = j.base + j.high - 1, most = other ? 3 : kMost;
+    const BlockId sheet = j.id("light_gray_concrete"), rib = j.id("white_concrete"), seam = j.id("gray_concrete"), fold = j.id("waxed_exposed_cut_copper"), ridge = j.id("waxed_copper_block"), leaf_sheet = j.id("smooth_stone");
+    for (int z = std::max(s.z0, j.world.z0()); z < std::min(s.z0 + s.d, j.world.z0() + region_size); ++z) {
+        for (int x = std::max(s.x0, j.world.x0()); x < std::min(s.x0 + s.w, j.world.x0() + region_size); ++x) {
+            if (s.cell(x, z) == Cell::outside || j.field.owner(x, z) != j.index) {
+                continue;
+            }
+            const bool copper = both && std::hypot(x - east.x, z - east.z) < std::hypot(x - west.x, z - west.z);
+            const Hall& hall = copper ? east : west;
+            const Turned t{{hall.x + 0.5, hall.z + 0.5}, f.ux, f.uz};
+            const double u = t.u(x, z), v = t.v(x, z);
+            const int rise = std::min(most, (s.deep(x, z) - 1) / kStep);
+            const bool ribbed = std::abs(std::remainder(copper ? v : u, copper ? 4.0 : kRibs)) < 0.6;
+            for (int h = 0; h <= rise; ++h) {
+                j.world.set(x, top + h, z, copper ? (ribbed ? ridge : fold) : ribbed ? rib : sheet);
+            }
+            if (both && std::abs(u) < kLong && std::abs(v) < kWide) {
+                const bool edge = std::abs(u) > kLong - 1.2 || std::abs(v) > kWide - 1.2;
+                for (int h = 1; h <= kThick; ++h) {
+                    j.world.set(x, top + rise + h, z, std::abs(u) < 0.7 ? seam : edge ? rib : copper ? fold : leaf_sheet);
+                }
+            }
         }
-        for (int h = 1; h <= kThick; ++h) {
-            j.world.set(x, top - 1 + h, z, u < 0.7 ? seam : std::abs(std::remainder(t.u(x, z), 6.5)) < 0.6 || v > kWide - 1.2 ? beam : sheet);
-        }
-    });
+    }
 }
 
 }  // namespace real::built

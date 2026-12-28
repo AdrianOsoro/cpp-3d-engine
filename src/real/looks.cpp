@@ -220,8 +220,11 @@ Look look_of(const Tile& tile, const Building& b, const Shape& shape, double sha
         victorian(l, rng);
     } else if (sort == "terrace" || (shared_walls > 0.22 && area < 260)) {
         l.style = Style::terrace;
-        l.wall = rng.chance(0.5) ? rng.of(kRender) : rng.of(kBricks);
-        l.trim = rng.chance(0.7) ? "smooth_quartz" : "smooth_sandstone", l.trim_family = l.trim;
+        // Bare brick, painted render or bluestone; the mouldings seldom in white.
+        static constexpr std::array<const char*, 6> kMouldings{"smooth_sandstone", "polished_diorite", "smooth_quartz", "polished_andesite", "stone_brick", "polished_granite"};
+        l.wall = rng.chance(0.3) ? rng.of(kRender) : rng.chance(0.15) ? kBluestone : rng.of(kBricks);
+        l.trim_family = rng.of(kMouldings);
+        l.trim = l.trim_family == "stone_brick" ? "stone_bricks" : l.trim_family;
         l.windows = Windows::sash, l.glass = "light_gray_stained_glass", l.bay = 4, l.wide = 2;
         l.storey = 4, l.ground = 4;
         l.lace = true, l.veranda = true, l.pediment = true, l.cornice = true;
