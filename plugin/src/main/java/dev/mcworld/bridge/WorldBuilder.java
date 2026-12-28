@@ -54,6 +54,7 @@ final class WorldBuilder implements RequestHandler {
     private final int blocksPerTick;
     private final long nanosPerTick;
     private final LoadedChunks chunks;
+    private final Arrival arrival;
 
     private final Queue<Queued> arrived = new ConcurrentLinkedQueue<>();
     private final ArrayDeque<Queued> waiting = new ArrayDeque<>();
@@ -66,9 +67,10 @@ final class WorldBuilder implements RequestHandler {
     private double slowestTickMillis;
     private int ticksSinceProgress;
 
-    WorldBuilder(Plugin plugin, World world, int blocksPerTick, int millisPerTick) {
+    WorldBuilder(Plugin plugin, World world, Arrival arrival, int blocksPerTick, int millisPerTick) {
         this.plugin = plugin;
         this.world = world;
+        this.arrival = arrival;
         this.blocksPerTick = blocksPerTick;
         this.nanosPerTick = millisPerTick * 1_000_000L;
         this.chunks = new LoadedChunks(plugin, world);
@@ -85,6 +87,7 @@ final class WorldBuilder implements RequestHandler {
             case Protocol.FILL_REGION -> new FillRegion(request, in);
             case Protocol.GET_SECTION -> new GetSection(request, in);
             case Protocol.GET_PLAYER_POS -> playerPosition(request, in);
+            case Protocol.SET_ARRIVAL -> setArrival(request, in);
             case Protocol.DONE -> budget -> finish(request);
             default -> null;
         };
@@ -151,6 +154,19 @@ final class WorldBuilder implements RequestHandler {
             request.ok(ByteBuffer.allocate(3 * Double.BYTES + 2 * Float.BYTES + 1)
                     .putDouble(at.getX()).putDouble(at.getY()).putDouble(at.getZ())
                     .putFloat(at.getYaw()).putFloat(at.getPitch()).put((byte) (onGround ? 1 : 0)).array());
+            return true;
+        };
+    }
+
+    private Job setArrival(Request request, ByteBuffer in) {
+        int x = in.getInt();
+        int y = in.getInt();
+        int z = in.getInt();
+        int yaw = in.getInt();
+        return budget -> {
+            requireHeight(y, y);
+            arrival.set(new Location(world, x + 0.5, y, z + 0.5, yaw % 360, 0));
+            request.ok(EMPTY);
             return true;
         };
     }

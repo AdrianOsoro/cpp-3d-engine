@@ -2,22 +2,21 @@
 #include <array>
 #include <cmath>
 
-#include "country/site.hpp"
+#include "country/groundwork.hpp"
 #include "detail/nature.hpp"
 
 namespace {
 
-constexpr int kForecourt = 16;      // blocks between the city's edge and the buffers
-constexpr int kPlatformEnd = 80;
+constexpr int kForecourt = kStationForecourt;
 constexpr int kNear = 6, kFar = 10; // a platform covers these columns each side of the middle
-constexpr int kHallEnd = 26;        // the far wall of the station hall
+constexpr int kHallEnd = kStationHalf - 2;        // the far wall of the station hall
 
 // The plot starts at the city's edge and looks along the rails; v = 0 is between the tracks.
-void build_station(const Site& site, const Plot& plot, Rng rng) {
+void build_station(const Groundwork& works, const Plot& plot, Rng rng) {
     World& w = plot.world();
     const Mix paving = w.mix({{"smooth_stone", 4}, {"light_gray_concrete", 2}, {"andesite", 1}}), asphalt = w.mix({{"gray_concrete", 8}, {"cyan_terracotta", 1}});
     const Mix brick = w.mix({{"bricks", 6}, {"granite", 1}}), platform = w.mix({{"polished_andesite", 3}, {"smooth_stone", 2}});
-    site.pave(plot, 0, -kHallEnd - 2, kForecourt - 1, kHallEnd + 2, paving);
+    works.pave(plot, 0, -kHallEnd - 2, kForecourt - 1, kHallEnd + 2, paving);
     // The street runs on into a small loop where taxis wait.
     plot.box(0, 0, -3, 6, 0, 3, asphalt);
     plot.box(4, 0, -20, 9, 0, 20, asphalt);
@@ -217,27 +216,27 @@ void build_train(const Plot& plot) {
 
 }  // namespace
 
-void plan_stations(Site& site) {
-    for (const auto& road : site.roads.roads) {
+void plan_stations(Groundwork& works) {
+    for (const auto& road : works.roads.roads) {
         if (road->kind != RoadKind::rail) {
             continue;
         }
         const RoadPoint& a = road->points.front();
         const RoadPoint& b = road->points.back();
-        if (!site.inside(static_cast<int>(std::floor(a.x)), static_cast<int>(std::floor(a.z)))) {
+        if (!works.inside(static_cast<int>(std::floor(a.x)), static_cast<int>(std::floor(a.z)))) {
             continue;
         }
         const bool east = std::abs(a.along_x) > 0.5;
-        const std::uint64_t seed = stream_seed(site.atlas.seed(), "stations");
-        const Plot from(site.world, static_cast<int>(std::floor(a.x)) - (east ? kForecourt : 0), static_cast<int>(a.height), static_cast<int>(std::floor(a.z)) - (east ? 0 : kForecourt), east ? Dir::east : Dir::south);
-        const Plot to(site.world, static_cast<int>(std::floor(b.x)) + (east ? kForecourt - 1 : 0), static_cast<int>(b.height), static_cast<int>(std::floor(b.z)) + (east ? 0 : kForecourt - 1), east ? Dir::west : Dir::north);
+        const std::uint64_t seed = stream_seed(works.atlas.seed(), "stations");
+        const Plot from(works.world, static_cast<int>(std::floor(a.x)) - (east ? kForecourt : 0), static_cast<int>(a.height), static_cast<int>(std::floor(a.z)) - (east ? 0 : kForecourt), east ? Dir::east : Dir::south);
+        const Plot to(works.world, static_cast<int>(std::floor(b.x)) + (east ? kForecourt - 1 : 0), static_cast<int>(b.height), static_cast<int>(std::floor(b.z)) + (east ? 0 : kForecourt - 1), east ? Dir::west : Dir::north);
         for (const Plot& plot : {from, to}) {
-            site.level(plot, 0, -kHallEnd - 2, kForecourt - 1, kHallEnd + 2);
-            site.level(plot, kForecourt, -kFar - 1, kPlatformEnd + 1, kFar + 1);
-            site.level(plot, kForecourt, kFar, kForecourt + 26, kHallEnd + 2);
+            works.level(plot, 0, -kHallEnd - 2, kForecourt - 1, kHallEnd + 2);
+            works.level(plot, kForecourt, -kFar - 1, kPlatformEnd + 1, kFar + 1);
+            works.level(plot, kForecourt, kFar, kForecourt + 26, kHallEnd + 2);
             Rng rng(hash_at(seed, plot.x(0, 0), 0, plot.z(0, 0)));
-            site.later.push_back([&site, plot, rng]() mutable {
-                build_station(site, plot, Rng(rng.bits()));
+            works.later.push_back([&works, plot, rng]() mutable {
+                build_station(works, plot, Rng(rng.bits()));
                 if (rng.chance(0.6)) {
                     build_train(plot.at(18, 0, rng.chance(0.5) ? 2 : -2));
                 }

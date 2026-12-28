@@ -11,6 +11,8 @@ Test seed: 1
   bridges, cathedral, castle, harbour with three ships and a lighthouse, street furniture, trees.
 - An endless world: modern cities, countryside, villages, farms, freeways, paved and dirt roads, footpaths.
   `city explore PLAYER` builds it round the player.
+- `scripts/play.sh PLAYER` opens the newest world in one step, and logging in leads to the newest build. Out-of-date regions
+  are recognised by a fingerprint under their bedrock and built again (which removes players' changes there; `--keep` does not).
 - `scripts/e2e.sh` builds on a real, throwaway server and reads every block back. `CITY=1` does the whole capital.
 - `city check` runs the checks of SPEC.md section 9.
 

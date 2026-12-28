@@ -4,7 +4,7 @@
 #include <cmath>
 #include <numbers>
 
-#include "country/site.hpp"
+#include "country/groundwork.hpp"
 #include "detail/nature.hpp"
 
 namespace {
@@ -329,31 +329,31 @@ void windmill(const Plot& p, Rng& rng) {
 
 }  // namespace
 
-void plan_sights(Site& site) {
-    for (const Sight& sight : site.atlas.sights(site.region_x(), site.region_z())) {
+void plan_sights(Groundwork& works) {
+    for (const Sight& sight : works.atlas.sights(works.region_x(), works.region_z())) {
         const double ox = -sight.from_x, oz = -sight.from_z;
         const Dir ahead = std::abs(ox) > std::abs(oz) ? (ox > 0 ? Dir::east : Dir::west) : (oz > 0 ? Dir::south : Dir::north);
-        const Plot end(site.world, static_cast<int>(std::floor(sight.x)), static_cast<int>(sight.height), static_cast<int>(std::floor(sight.z)), ahead);
-        Rng rng(hash_at(stream_seed(site.atlas.seed(), "sights"), end.x(0, 0), 0, end.z(0, 0)));
+        const Plot end(works.world, static_cast<int>(std::floor(sight.x)), static_cast<int>(sight.height), static_cast<int>(std::floor(sight.z)), ahead);
+        Rng rng(hash_at(stream_seed(works.atlas.seed(), "sights"), end.x(0, 0), 0, end.z(0, 0)));
         const std::uint64_t own = rng.bits();
         const SightGround g = ground_of(sight.kind);
         const Plot plot = end.at(g.ahead, 0, 0);
-        if (!site.is_free(plot, g.u0, g.v0, g.u1, g.v1, g.slope, 0)) {
+        if (!works.is_free(plot, g.u0, g.v0, g.u1, g.v1, g.slope, 0)) {
             continue;
         }
         if (sight.kind == SightKind::viewpoint) {
             // It stands on posts over the slope, so the ground stays; nothing grows through it.
             for (int v = g.v0; v <= g.v1; ++v) {
                 for (int u = g.u0; u <= g.u1; ++u) {
-                    site.used(plot.x(u, v) - site.world.x0(), plot.z(u, v) - site.world.z0()) = 1;
-                    float& h = site.height(plot.x(u, v) - site.world.x0(), plot.z(u, v) - site.world.z0());
+                    works.used(plot.x(u, v) - works.world.x0(), plot.z(u, v) - works.world.z0()) = 1;
+                    float& h = works.height(plot.x(u, v) - works.world.x0(), plot.z(u, v) - works.world.z0());
                     h = std::min(h, static_cast<float>(plot.y()));
                 }
             }
         } else {
-            site.level(plot, g.u0, g.v0, g.u1, g.v1, 0.8);
+            works.level(plot, g.u0, g.v0, g.u1, g.v1, 0.8);
         }
-        site.later.push_back([plot, own, kind = sight.kind] {
+        works.later.push_back([plot, own, kind = sight.kind] {
             Rng dice(own);
             switch (kind) {
                 case SightKind::viewpoint: viewpoint(plot); break;

@@ -162,6 +162,13 @@ PlayerPosition Bridge::player_position(std::string_view name) {
     return position;
 }
 
+void Bridge::set_arrival(Vec3 feet, int yaw) {
+    wire::Writer payload;
+    payload.vec3(feet);
+    payload.i32(yaw);
+    ask(wire::Type::set_arrival, payload);
+}
+
 std::uint32_t Bridge::queue(wire::Type type, const wire::Writer& payload) {
     if (sent_ == outgoing_.size()) {
         outgoing_.clear();

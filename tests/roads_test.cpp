@@ -89,6 +89,8 @@ void is_smooth(const Highway& road) {
     }
 }
 
+bool within(const RoadPoint& p, const Ground& g) { return p.x >= g.x0 && p.x <= g.x1 && p.z >= g.z0 && p.z <= g.z1; }
+
 // Traffic moves between the end of a ramp and the road there: they must be level and close, and head the same way on a
 // freeway. A paved road is met at a corner, where only place and height count.
 void joins(const RoadPoint& end, const Spot& spot, bool on_freeway) {
@@ -149,6 +151,7 @@ void network_holds(std::uint64_t seed) {
                 CHECK(area->lanes[0] || area->lanes[1]);
                 for (const RoadPtr& lane : area->lanes) {
                     CHECK(!lane || listed(lane));
+                    CHECK(!lane || std::ranges::any_of(atlas.built_up(x, z), [&](const Ground& g) { return within(lane->points[lane->points.size() / 2], g); }));
                 }
             }
         }
