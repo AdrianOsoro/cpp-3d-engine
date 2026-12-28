@@ -26,7 +26,7 @@ struct Vehicle {
     bool may_cross = false;        // it has the junction ahead, or the one it is on
     double patience = 0;           // seconds it has stood still
     double eagerness = 1;          // of its driver: a factor on the speed limit
-    double aside = 0;              // to the right of its lane's middle
+    double aside = 0;              // of its lane's middle, towards the kerb
     bool urgent = false, held = false;  // see set_urgent and hold
     bool gives_way = false;        // it has pulled over, or is about to, for an urgent one
     std::optional<Spot> goal;
@@ -89,6 +89,7 @@ private:
     double free_way(const Vehicle& v, std::size_t self, double horizon) const;
     double clear_of_obstacles(const Vehicle& v, double horizon) const;
     double clear_ahead(const Vehicle& v, std::size_t self, double horizon) const;
+    bool comes_out_beside(int turn, const Vehicle& urgent) const;
     void make_way();
     void steer_aside(std::size_t index, double seconds);
     void drive(std::size_t index, double time, double seconds);

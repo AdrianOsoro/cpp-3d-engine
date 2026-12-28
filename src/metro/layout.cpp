@@ -77,7 +77,8 @@ std::vector<Lane> lanes(const CitySite& site) {
     const double ox = site.region_x * region_size + 0.5, oz = site.region_z * region_size + 0.5, y = site.ground + 1;
     std::vector<Lane> found;
     for (const StreetLine& s : street_lines()) {
-        const auto add = [&](const Offset& o) {
+        const auto add = [&](const Offset& offset) {
+            const Offset o{offset.at * kKerbSide, offset.width};
             // Heading south, right is west; heading east, right is south.
             found.push_back({ox + s.line - o.at, oz + s.from, ox + s.line - o.at, oz + s.to, Dir::south, y, o.width, s.boulevard});
             found.push_back({ox + s.line + o.at, oz + s.to, ox + s.line + o.at, oz + s.from, Dir::north, y, o.width, s.boulevard});

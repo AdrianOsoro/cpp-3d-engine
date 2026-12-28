@@ -35,8 +35,11 @@ double speed_of(Way way) {
     }
 }
 
-// The right-hand side of the direction of travel.
-Spot beside(const Pose& p, double right) { return {p.at.x - p.along_z * right, p.at.y, p.at.z + p.along_x * right}; }
+// Towards the kerb, as seen in the direction of travel.
+Spot beside(const Pose& p, double out) {
+    const double right = kKerbSide * out;
+    return {p.at.x - p.along_z * right, p.at.y, p.at.z + p.along_x * right};
+}
 
 double degrees_between(const Pose& a, const Pose& b) {
     return std::acos(std::clamp(a.along_x * b.along_x + a.along_z * b.along_z, -1.0, 1.0)) * 180 / std::numbers::pi;
@@ -641,12 +644,13 @@ void Network::add_streets(RegionKey region, const CitySite& site) {
                 for (int quarter = 1; quarter <= 3; ++quarter) {
                     const Arm &from = arm(i, k, side), &to = arm(i, k, (side + quarter) & 3);
                     // Coming from the north one drives south: the next side clockwise is east, which is on the left.
-                    const bool left = quarter == 1, right = quarter == 3;
+                    // One turn is short and stays at the kerb; the other crosses those who come the other way.
+                    const bool short_turn = quarter == (kDriveOnLeft ? 1 : 3), wide_turn = quarter == (kDriveOnLeft ? 3 : 1);
                     for (std::size_t a = 0; a < from.arriving.size(); ++a) {
                         for (std::size_t b = 0; b < to.leaving.size(); ++b) {
-                            const bool fits = left    ? a == 0 && b == 0
-                                              : right ? a + 1 == from.arriving.size() && b + 1 == to.leaving.size()
-                                                      : a == b;
+                            const bool fits = wide_turn    ? a == 0 && b == 0
+                                              : short_turn ? a + 1 == from.arriving.size() && b + 1 == to.leaving.size()
+                                                           : a == b;
                             if (!fits) {
                                 continue;
                             }

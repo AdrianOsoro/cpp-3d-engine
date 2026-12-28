@@ -39,8 +39,13 @@ constexpr int rank_of(RoadKind kind) {
     }
     return 6;
 }
-// The side of the road that traffic keeps to, everywhere in the world.
+// The side of the road that traffic keeps to, everywhere in the world. Building with MC_DRIVE_ON_RIGHT defined gives the
+// other one; all tests must pass either way, so that no code relies on a side.
+#ifdef MC_DRIVE_ON_RIGHT
+inline constexpr bool kDriveOnLeft = false;
+#else
 inline constexpr bool kDriveOnLeft = true;
+#endif
 // Sideways distances count to the right of the way one looks, so this turns "towards the kerb" into a side.
 inline constexpr int kKerbSide = kDriveOnLeft ? -1 : 1;
 // This far from a freeway's middle line runs its outer lane, where ramps leave and join.

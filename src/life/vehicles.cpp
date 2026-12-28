@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "core/noise.hpp"
+#include "country/atlas.hpp"
 #include "life/places.hpp"
 
 namespace {
@@ -416,7 +417,7 @@ Model signal(bool boulevard_ns, bool boulevard_ew, int phase) {
     const double a = streets::half_road(boulevard_ns) + 1, b = streets::half_road(boulevard_ew) + 1;
     for (const int sx : {-1, 1}) {
         for (const int sz : {-1, 1}) {
-            const bool north_south = sx == sz;
+            const bool north_south = (sx == sz) != kDriveOnLeft;  // before the crossing, on the driver's kerb
             const Lamp shown = lamp_for(phase, north_south);
             const Lamp built = north_south ? Lamp::green : Lamp::red;
             if (shown == built) {
