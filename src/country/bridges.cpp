@@ -186,7 +186,7 @@ private:
             beam(p, kEdge + 2, 11, 2, pier_);
             beam(p, kEdge + 1, top - 3, 2, pier_);
             // Stays fan out from the tower to both edges of the deck.
-            constexpr int kEvery = 9;
+            constexpr int kEvery = 12;
             const int reach = static_cast<int>(each / 2) - 3;
             for (int out = kEvery; out <= reach; out += kEvery) {
                 const double from = top - 2 - (1 - static_cast<double>(out) / reach) * (top - 14) * 0.75;

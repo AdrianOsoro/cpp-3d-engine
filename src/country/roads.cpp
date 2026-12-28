@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr double kReach = 34;           // how far embankments and cuttings spread
+constexpr double kReach = 46;           // how far embankments and cuttings spread
 constexpr double kBankSlope = 0.62;
 constexpr int kPillarEvery = 22;
 constexpr double kArchEvery = 14;
@@ -26,7 +26,7 @@ bool beside(const RoadCell& cell) { return cell.point != nullptr && cell.out <= 
 
 class Painter {
 public:
-    Painter(World& world, const Atlas& atlas, const Map<float>& height, const RoadLayers& layers) : w_(world), height_(height), layers_(layers) {
+    Painter(World& world, const Atlas& atlas, const Map<float>& height, const RoadLayers& layers) : w_(world), atlas_(atlas), height_(height), layers_(layers) {
         for (const auto& road : layers.roads) {
             bridges_.emplace(road.get(), bridge_styles(atlas, *road));
         }
@@ -224,7 +224,11 @@ private:
             }
         }
         const bool plank = bridge && !big;
-        w_.set(gx, y, gz, plank ? wood().at(gx, y, gz) : top_block(gx, y, gz, cell, joining));
+        BlockId top = plank ? wood().at(gx, y, gz) : top_block(gx, y, gz, cell, joining);
+        if (!freeway && top == w_.id("grass_block[snowy=false]") && atlas_.climate(gx, gz) == Climate::dry) {
+            top = w_.id("coarse_dirt");
+        }
+        w_.set(gx, y, gz, top);
         if (cell.kind != RoadKind::rail && half_step(*cell.point) && !(freeway && a < 1)) {
             w_.set(gx, y + 1, gz, w_.id((plank ? std::string("spruce_slab") : slab(cell)) + "[type=bottom]"));
         }
@@ -350,6 +354,7 @@ private:
     }
 
     World& w_;
+    const Atlas& atlas_;
     const Map<float>& height_;
     const RoadLayers& layers_;
     std::map<const Highway*, std::vector<BridgeStyle>> bridges_;  // only looked up, never walked through
