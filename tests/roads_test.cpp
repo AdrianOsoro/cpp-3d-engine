@@ -128,6 +128,9 @@ void network_holds(std::uint64_t seed) {
                 ++seen[road->kind];
                 if (road->kind == RoadKind::ramp) {
                     ramp_joins(*road);
+                } else if (road->kind == RoadKind::freeway) {
+                    CHECK(road->points[0].height == road->points[3].height);
+                    CHECK(road->points.back().height == road->points[road->points.size() - 4].height);
                 }
             }
             const auto listed = [&](const RoadPtr& road) { return std::ranges::find(roads, road) != roads.end(); };
