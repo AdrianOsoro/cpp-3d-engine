@@ -45,16 +45,17 @@ public:
         const Spot corner = turned(q, {-width / 2, -height / 2, -length / 2});
         return part(block, {middle.x + corner.x, middle.y + corner.y, middle.z + corner.z}, width, height, length, q);
     }
-    // A round bar along z (or a round tower along y): two boxes, one turned by an eighth.
+    // A round bar along z : two boxes, one turned by an eighth.
     Build& tube(string_view block, double x, double y, double z0, double z1, double diameter) {
         const double side = diameter * 0.776;
         turned_box(block, {x, y, (z0 + z1) / 2}, side, side, z1 - z0, {0, 0, 0, 1});
         return turned_box(block, {x, y, (z0 + z1) / 2}, side, side, z1 - z0 - 0.02, turn_about(Axis::z, 45));
     }
     Build& drum(string_view block, double x, double z, double y0, double y1, double diameter) {
-        const double side = diameter * 0.776;
+        const double side = diameter * 0.79;
         turned_box(block, {x, (y0 + y1) / 2, z}, side, y1 - y0, side, {0, 0, 0, 1});
-        return turned_box(block, {x, (y0 + y1) / 2, z}, side, y1 - y0 - 0.02, side, turn_about(Axis::y, 45));
+        turned_box(block, {x, (y0 + y1) / 2, z}, side, y1 - y0 - 0.02, side, turn_about(Axis::y, 30));
+        return turned_box(block, {x, (y0 + y1) / 2, z}, side, y1 - y0 - 0.04, side, turn_about(Axis::y, 60));
     }
     Build& axle(double z, double width, double diameter) {
         const double side = diameter * 0.776;
@@ -72,21 +73,21 @@ private:
     Model model_;
 };
 
-// The same model leaning over about a line along its length at this height.
-Model leaning(const Model& model, double degrees, double height, std::string name) {
-    // With z forward and x to the left, a positive turn about z lifts the left side.
-    const Quaternion q = turn_about(Axis::z, -degrees);
-    Model out{std::move(name), model.parts};
+// The same model with its nose pointing where its left side was.
+Model sideways(const Model& model) {
+    const Quaternion q = turn_about(Axis::y, 90);
+    Model out{model.name + " sideways", model.parts};
     for (ModelPart& p : out.parts) {
-        const Spot corner = turned(q, {p.x, p.y - height, p.z});
-        p.x = static_cast<float>(corner.x);
-        p.y = static_cast<float>(corner.y + height);
-        p.z = static_cast<float>(corner.z);
+        const Spot corner = turned(q, {p.x, p.y, p.z});
         const Quaternion r = times(q, {p.qx, p.qy, p.qz, p.qw});
-        p.qx = static_cast<float>(r.x);
-        p.qy = static_cast<float>(r.y);
-        p.qz = static_cast<float>(r.z);
-        p.qw = static_cast<float>(r.w);
+        const auto f = [](double v) { return static_cast<float>(v); };
+        p.x = f(corner.x);
+        p.y = f(corner.y);
+        p.z = f(corner.z);
+        p.qx = f(r.x);
+        p.qy = f(r.y);
+        p.qz = f(r.z);
+        p.qw = f(r.w);
     }
     return out;
 }
@@ -463,7 +464,7 @@ Model ferry_model(string_view paint, string_view name) {
     for (const int left : {-1, 1}) {
         b.turned_box(paint, {left * 1.95, -0.05, 8.6}, 0.6, 1.9, 6.4, turn_about(Axis::y, -left * 29)).turned_box("white_concrete", {left * 1.95, 1.15, 8.6}, 0.64, 0.5, 6.4, turn_about(Axis::y, -left * 29));
     }
-    b.wide("spruce_planks", 6.6, 0.8, 1.0, 5.5, 8).wide("spruce_planks", 4, 0.8, 1.0, 8, 9.6).wide("spruce_planks", 1.8, 0.8, 1.0, 9.6, 11);
+    b.wide(paint, 0.9, -1, 1.45, 10.8, 11.7).wide("spruce_planks", 6.6, 0.8, 1.0, 5.5, 8).wide("spruce_planks", 4, 0.8, 1.0, 8, 9.6).wide("spruce_planks", 1.8, 0.8, 1.0, 9.6, 11);
     b.wide("white_concrete", 5.6, 1.0, 1.9, -8.5, 4).wide(kGlass, 5.5, 1.9, 2.9, -8.4, 3.9).wide("white_concrete", 6.4, 2.9, 3.3, -9.5, 4.8);
     for (const double z : {-7.0, -4.5, -2.0, 0.5, 3.0}) {
         b.wide("white_concrete", 5.62, 1.8, 3, z - 0.3, z + 0.3);
@@ -498,12 +499,11 @@ std::vector<Spot> rows(double y, double x, double from, double to, double every)
     return seats;
 }
 
-Craft craft(const Fleet& fleet, const std::string& name, double length, double span, double floor, std::vector<Spot> seats, double door) {
-    Craft c{{}, length, span, floor, std::move(seats), door, kNoLook, 0};
-    for (int i = 0; i < kLeans; ++i) {
-        c.looks[i] = look_named(fleet, i == kLeans / 2 ? name : std::format("{} leaning {}", name, i));
-    }
-    return c;
+Consist craft(const Fleet& fleet, const std::string& name, double length, double span, double floor, std::vector<Spot> seats, double door) {
+    Car c{look_named(fleet, name), 0, length, span, length * 0.5, floor, {door}, kNoLook, kNoLook, std::move(seats)};
+    c.attitude = Car::Attitude::banks;
+    c.sideways = look_named(fleet, name + " sideways");
+    return {{std::move(c)}};
 }
 
 Consist coupled(std::vector<Car> cars) {
@@ -544,10 +544,9 @@ void add_transit_models(Fleet& fleet) {
             fleet.models.push_back(std::move(model));
         }
     };
-    const auto add_leaning = [&](const Model& model, double height) {
-        for (int i = 0; i < kLeans; ++i) {
-            add(i == kLeans / 2 ? model : leaning(model, lean_of(i), height, std::format("{} leaning {}", model.name, i)));
-        }
+    const auto add_banking = [&](const Model& model) {
+        add(model);
+        add(sideways(model));
     };
     for (const Paint& p : kExpressPaint) {
         add(express_head(p));
@@ -592,15 +591,15 @@ void add_transit_models(Fleet& fleet) {
     add(crossing_lamp(0));
     add(crossing_lamp(1));
     for (const PlanePaint& p : kAirlines) {
-        add_leaning(jet(p), 3);
+        add_banking(jet(p));
     }
     for (const auto& [paint, name] : {std::pair{"red_concrete", "red"}, {"yellow_concrete", "yellow"}, {"blue_concrete", "blue"}}) {
-        add_leaning(light_plane(paint, name, false), 1.4);
+        add_banking(light_plane(paint, name, false));
     }
-    add_leaning(light_plane("yellow_concrete", "yellow", true), 1.9);
-    add_leaning(glider_model(), 0.8);
+    add_banking(light_plane("yellow_concrete", "yellow", true));
+    add_banking(glider_model());
     for (const auto& [paint, trim, name] : {std::tuple{"red_concrete", "white_concrete", "red"}, {"white_concrete", "blue_concrete", "white"}, {"blue_concrete", "yellow_concrete", "blue"}}) {
-        add_leaning(helicopter_body(paint, trim, name), 2);
+        add(helicopter_body(paint, trim, name));
     }
     add(rotor_model());
     for (int i = 0; i < kBalloonLiveries; ++i) {
@@ -665,30 +664,27 @@ Consist freight_train(const Fleet& fleet, std::uint64_t seed, int wagons) {
     return coupled(std::move(all));
 }
 
-Craft airliner(const Fleet& fleet, int livery) { return craft(fleet, std::format("airliner {}", kAirlines[static_cast<std::size_t>(livery)].name), 27, 22, 2.2, rows(2.4, 0.85, -6, 7, 1.6), 8.7); }
-Craft propeller_plane(const Fleet& fleet, int livery) {
+Consist airliner(const Fleet& fleet, int livery) { return craft(fleet, std::format("airliner {}", kAirlines[static_cast<std::size_t>(livery)].name), 27, 22, 2.2, rows(2.4, 0.85, -6, 7, 1.6), 8.7); }
+Consist propeller_plane(const Fleet& fleet, int livery) {
     static constexpr std::array<string_view, kPlaneLiveries> kNames{"red", "yellow", "blue"};
     return craft(fleet, std::format("propeller plane {}", kNames[static_cast<std::size_t>(livery)]), 7.8, 10.6, 0.9, {{0.3, 1.1, 0.4}, {-0.3, 1.1, 0.4}, {0, 1.1, -0.6}}, 0.3);
 }
-Craft glider(const Fleet& fleet) { return craft(fleet, "glider", 8.4, 16.4, 0.4, {{0, 0.5, 0.6}}, 0.6); }
-Craft seaplane(const Fleet& fleet) { return craft(fleet, "seaplane yellow", 7.8, 10.6, 1.4, {{0.3, 1.65, 0.4}, {-0.3, 1.65, 0.4}, {0, 1.65, -0.6}}, 0.3); }
-Craft helicopter(const Fleet& fleet, int livery) {
+Consist glider(const Fleet& fleet) { return craft(fleet, "glider", 8.4, 16.4, 0.4, {{0, 0.5, 0.6}}, 0.6); }
+Consist seaplane(const Fleet& fleet) { return craft(fleet, "seaplane yellow", 7.8, 10.6, 1.4, {{0.3, 1.65, 0.4}, {-0.3, 1.65, 0.4}, {0, 1.65, -0.6}}, 0.3); }
+Consist helicopter(const Fleet& fleet, int livery) {
     static constexpr std::array<string_view, kPlaneLiveries> kNames{"red", "white", "blue"};
-    Craft c = craft(fleet, std::format("helicopter {}", kNames[static_cast<std::size_t>(livery)]), 8.4, 9.8, 0.6, {{0.45, 0.8, 1.3}, {-0.45, 0.8, 1.3}, {0.5, 0.8, -0.3}, {-0.5, 0.8, -0.3}}, 0.3);
+    Car c{look_named(fleet, std::format("helicopter {}", kNames[static_cast<std::size_t>(livery)])), 0, 8.4, 2.4, 4, 0.6, {0.3}, kNoLook, kNoLook, {{0.45, 0.8, 1.3}, {-0.45, 0.8, 1.3}, {0.5, 0.8, -0.3}, {-0.5, 0.8, -0.3}}};
+    c.attitude = Car::Attitude::level;
     c.rotor = look_named(fleet, "rotor");
     c.rotor_y = 3.35;
-    return c;
+    return {{std::move(c)}};
 }
-Craft balloon(const Fleet& fleet, int livery) {
-    Craft c{{}, 2.3, 10.6, 0.12, {{0.5, 0.2, 0.5}, {-0.5, 0.2, 0.5}, {0.5, 0.2, -0.5}, {-0.5, 0.2, -0.5}}, 0, kNoLook, 0};
-    std::ranges::fill(c.looks, look_named(fleet, std::format("balloon {}", livery)));
-    return c;
+Consist balloon(const Fleet& fleet, int livery) {
+    Car c{look_named(fleet, std::format("balloon {}", livery)), 0, 2.3, 2.3, 1, 0.12, {0}, kNoLook, kNoLook, {{0.5, 0.2, 0.5}, {-0.5, 0.2, 0.5}, {0.5, 0.2, -0.5}, {-0.5, 0.2, -0.5}}};
+    c.attitude = Car::Attitude::steady;
+    return {{std::move(c)}};
 }
-Craft distant_airliner(const Fleet& fleet) {
-    Craft c{{}, 7, 7, 0, {}, 0, kNoLook, 0};
-    std::ranges::fill(c.looks, look_named(fleet, "distant airliner"));
-    return c;
-}
+Consist distant_airliner(const Fleet& fleet) { return {{{look_named(fleet, "distant airliner"), 0, 7, 7, 3, 0, {}, kNoLook, kNoLook, {}}}}; }
 
 Consist ferry(const Fleet& fleet, int livery) {
     std::vector<Spot> seats = rows(3.75, 1.45, -6.5, -1, 1.2);

@@ -148,10 +148,19 @@ Body body_on(const Guide& guide, double at, bool backwards, double ahead, double
     const double way = backwards ? -1 : 1;
     const Spot front = guide.at(at + way * (ahead + base / 2)), rear = guide.at(at + way * (ahead - base / 2));
     Body body;
-    const double dx = front.x - rear.x, dz = front.z - rear.z, flat = std::hypot(dx, dz);
-    if (flat > 1e-6) {
-        body.along_x = dx / flat;
-        body.along_z = dz / flat;
+    double dx = front.x - rear.x, dz = front.z - rear.z;
+    const double flat = std::hypot(dx, dz);
+    // Straight up or down, it faces the way it goes further on or came from.
+    constexpr double kFar = 200;
+    for (double reach = base; std::hypot(dx, dz) < base * 0.2 && reach < kFar; reach *= 2) {
+        const double low = std::clamp(at - reach, 0.0, guide.length()), high = std::clamp(at + reach, 0.0, guide.length());
+        const Spot p = guide.at(way > 0 ? high : low), q = guide.at(way > 0 ? low : high);
+        dx = p.x - q.x;
+        dz = p.z - q.z;
+    }
+    if (const double size = std::hypot(dx, dz); size > 1e-6) {
+        body.along_x = dx / size;
+        body.along_z = dz / size;
     }
     body.pitch = -std::atan2(front.y - rear.y, flat) * 180 / std::numbers::pi;
     body.middle = between(rear, front, 0.5);

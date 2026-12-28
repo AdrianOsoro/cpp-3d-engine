@@ -20,6 +20,16 @@ struct Car {
     std::vector<double> doors;  // ahead of this piece's middle; on both sides
     std::uint16_t open_left = kNoLook, open_right = kNoLook;  // laid over it while the doors of a side are open
     std::vector<Spot> seats;    // x to the left, y above the line, z ahead of this piece's middle
+    enum class Attitude : std::uint8_t {
+        follows,  // it points along its line, up and down too
+        level,    // it turns with its line but never tips, like a helicopter
+        steady,   // it never turns, like a balloon
+        banks,    // like `follows`, and it leans into its turns
+    } attitude = Attitude::follows;
+    // For those that bank: the same model with its nose where the left was. Tipping that one makes it lean, smoothly.
+    std::uint16_t sideways = kNoLook;
+    std::uint16_t rotor = kNoLook;  // turns above it
+    double rotor_y = 0;
 };
 
 struct Consist {
@@ -37,26 +47,14 @@ Consist freight_train(const Fleet& fleet, std::uint64_t seed, int wagons);
 Consist metro_train(const Fleet& fleet, int livery, int cars);
 Consist tram(const Fleet& fleet, int livery);
 
-// Aircraft lean into their turns: one model for each of these angles, positive with the left wing low.
-inline constexpr int kLeans = 7;
-inline constexpr double kLeanStep = 9;
-constexpr double lean_of(int index) { return (index - kLeans / 2) * kLeanStep; }
-
-struct Craft {
-    std::uint16_t looks[kLeans];
-    double length, span, floor;
-    std::vector<Spot> seats;
-    double door = 0;            // ahead of its middle, on its left
-    std::uint16_t rotor = kNoLook;
-    double rotor_y = 0;
-};
-Craft airliner(const Fleet& fleet, int livery);
-Craft propeller_plane(const Fleet& fleet, int livery);
-Craft glider(const Fleet& fleet);
-Craft seaplane(const Fleet& fleet);
-Craft helicopter(const Fleet& fleet, int livery);
-Craft balloon(const Fleet& fleet, int livery);
-Craft distant_airliner(const Fleet& fleet);  // small, with a trail, for high above
+// Aircraft: one piece each.
+Consist airliner(const Fleet& fleet, int livery);
+Consist propeller_plane(const Fleet& fleet, int livery);
+Consist glider(const Fleet& fleet);
+Consist seaplane(const Fleet& fleet);
+Consist helicopter(const Fleet& fleet, int livery);
+Consist balloon(const Fleet& fleet, int livery);
+Consist distant_airliner(const Fleet& fleet);  // small, with a trail, for high above
 
 Consist ferry(const Fleet& fleet, int livery);
 Consist river_boat(const Fleet& fleet, int livery);

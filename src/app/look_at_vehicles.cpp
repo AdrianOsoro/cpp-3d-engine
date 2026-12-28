@@ -1,4 +1,5 @@
 // Draws the vehicles much enlarged, to check their shapes without the game: look_at_vehicles FOLDER
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -38,16 +39,50 @@ void stamp(World& world, const Model& model, double seat_y, double seat_z, doubl
     }
 }
 
+// Draws single models by name, side by side: look_at_vehicles FOLDER NAME...
+void draw_models(const std::filesystem::path& folder, const Fleet& fleet, int count, char** names) {
+    World world;
+    const BlockId floor = world.id("stone");
+    for (int z = 0; z < region_size; ++z) {
+        for (int x = 0; x < region_size; ++x) {
+            world.set(x, 60, z, floor);
+        }
+    }
+    double x = 60;
+    for (int i = 0; i < count; ++i) {
+        const auto model = std::ranges::find(fleet.models, names[i], &Model::name);
+        if (model == fleet.models.end()) {
+            std::println(stderr, "no model {}", names[i]);
+            continue;
+        }
+        double width = 0, low = 0;
+        for (const ModelPart& p : model->parts) {
+            width = std::max({width, std::fabs(double{p.x}), std::fabs(double{p.x} + p.width)});
+            low = std::min<double>(low, p.y);
+        }
+        x += width * kScale;
+        stamp(world, *model, 0, 0, x, 61 - low * kScale, 256);
+        x += width * kScale + 20;
+    }
+    const Renderer renderer(world, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
+    renderer.draw(corner_view(1, {256, 90, 256}, 520), folder / "models.png");
+    renderer.draw(corner_view(3, {256, 90, 256}, 520), folder / "models-behind.png");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
+    if (argc < 2) {
         std::println(stderr, "usage: look_at_vehicles FOLDER");
         return 2;
     }
     const std::filesystem::path folder(argv[1]);
     std::filesystem::create_directories(folder);
     const Fleet fleet = make_fleet();
+    if (argc > 2) {
+        draw_models(folder, fleet, argc - 2, argv + 2);
+        return 0;
+    }
     std::size_t next = 0;
     for (int page = 0; next < fleet.kinds.size(); ++page) {
         World world;
