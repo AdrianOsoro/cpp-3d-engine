@@ -470,7 +470,7 @@ void check_place(const Place& place) {
         }
         std::println("region {} {}: {:.1f} km to walk on in {} pieces with {} links, {} crossings, {} of them with signals; {} squares", r.first, r.second, paths / 1000, walks.pieces.size(), links, crossings, with_lights, squares);
     }
-    for (const std::uint64_t seed : {1, 2, 3, 4, 5, 6}) {
+    for (const std::uint64_t seed : {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}) {
         const auto start = std::chrono::steady_clock::now();
         const Drive one = drive(network, regions, worlds, seed, wanted, 600);
         std::println("seed {}: {} vehicles for 600 s drove {:.1f} km, crossed {} borders; longest wait {:.0f} s, {} stuck, longest step {:.2f}; {} times in a block, {} times touching; took {:.1f} s", seed, one.vehicles, one.blocks_driven / 1000, one.regions_crossed,

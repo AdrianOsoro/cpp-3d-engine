@@ -703,7 +703,7 @@ void Planner::make_meeting(int g, const std::vector<int>& segments) {
 
 // Nobody waits, or has just arrived, where the turn of another sweeps over the road.
 void Planner::clear_of_turns() {
-    constexpr double kSwept = 3.1, kSweptAtAnAngle = 4.2, kSweptInABend = 6.4, kMost = 45, kLeft = 4;
+    constexpr double kSwept = 3.1, kSweptInAMerge = 3.7, kSweptAtAnAngle = 4.2, kSweptInABend = 6.4, kMost = 45, kLeft = 4;
     std::vector<double> begin(out_.pieces.size(), 0), end;
     for (const RoadPlan::Piece& piece : out_.pieces) {
         end.push_back(piece.lane.path.length());
@@ -732,7 +732,7 @@ void Planner::clear_of_turns() {
                         const Pose there = t.path.at(t.path.travelled[i]);
                         const double across = std::abs(here.along_x * there.along_z - here.along_z * there.along_x);
                         // The back of a bus cuts a corner by more than a block.
-                        if (away < kSwept || (across > 0.25 && away < kSweptAtAnAngle) || across > 0.5) {
+                        if (away < kSwept || (across > 0.05 && away < kSweptInAMerge) || (across > 0.25 && away < kSweptAtAnAngle) || across > 0.5) {
                             return true;
                         }
                     }
