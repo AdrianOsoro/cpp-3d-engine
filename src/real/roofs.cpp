@@ -24,7 +24,7 @@ void flat_roof(Job& job) {
     const Shape& s = job.shape;
     const Look& l = job.look;
     const int deck = job.deck(), top = job.high;
-    const BlockId surface = job.id(l.roof), edge = job.id(l.trim), machine = job.id("light_gray_concrete"), grille = job.id("gray_concrete"), vent = job.id("iron_trapdoor[facing=north,half=bottom,open=false,powered=false,waterlogged=false]");
+    const BlockId surface = job.id(l.roof), edge = job.id(l.cornice || l.style == Style::glass_tower ? l.trim : l.wall.front().first), machine = job.id("light_gray_concrete"), grille = job.id("gray_concrete");
     for (const WallSpot& w : s.walls) {
         if (job.mine(w.x, w.z) && job.starts_at(w.x, w.z) < deck && l.parapet) {
             job.world.set(w.x, job.base + deck + 1, w.z, edge);
@@ -44,17 +44,6 @@ void flat_roof(Job& job) {
                 for (int h = deck + 1; h <= top; ++h) {
                     const bool side = in == back;
                     job.world.set(x, job.base + h, z, h == top ? machine : side ? ((h - deck) % 2 == 0 ? grille : machine) : air);
-                }
-            } else if (in >= 3 && s.area > 90) {
-                // Cooling machines, two by two.
-                const int cx = x >> 1, cz = z >> 1;
-                const bool whole = s.deep(cx * 2, cz * 2) >= 3 && s.deep(cx * 2 + 1, cz * 2) >= 3 && s.deep(cx * 2, cz * 2 + 1) >= 3 && s.deep(cx * 2 + 1, cz * 2 + 1) >= 3;
-                const bool under_plant = l.plant > 0 && (s.deep(cx * 2, cz * 2) >= back || s.deep(cx * 2 + 1, cz * 2 + 1) >= back || s.deep(cx * 2 + 1, cz * 2) >= back || s.deep(cx * 2, cz * 2 + 1) >= back);
-                if (whole && !under_plant && unit_at(job.seed, cx, 5, cz) < 0.05) {
-                    job.world.set(x, job.base + deck + 1, z, machine);
-                    if (l.plant > 0) {
-                        job.world.set(x, job.base + deck + 2, z, vent);
-                    }
                 }
             }
         }

@@ -13,10 +13,18 @@
 #include <thread>
 #include <vector>
 
-#include "real/buildings.hpp"
 #include "real/region.hpp"
 #include "real/span.hpp"
 #include "render/render.hpp"
+
+#if __has_include("real/buildings.hpp")
+#include "real/buildings.hpp"
+#else
+namespace real {
+// Without buildings nobody else needs to know where the ground is.
+inline int ground_y(const Tile& tile, int x, int z) { return kSea + static_cast<int>(std::lround(tile.height(x, z))); }
+}  // namespace real
+#endif
 
 namespace {
 

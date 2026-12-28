@@ -83,10 +83,8 @@ class Walls {
 public:
     explicit Walls(Job& job)
         : j_(job), l_(job.look), wall_(mix_of(job.world, job.look.wall)), trim_(job.id(l_.trim)), plinth_(job.id(l_.plinth)), glass_(job.id(l_.glass)), spandrel_(job.id(l_.spandrel)),
-          mullion_(job.id(l_.mullion)), slab_top_(job.id(slab(l_.trim_family, true))), slab_(job.id(slab(l_.trim_family))), rail_(job.id("light_gray_stained_glass_pane")) {
-        for (const Dir d : all_dirs) {
-            ledge_[static_cast<std::size_t>(d)] = j_.id(stair(l_.trim_family, opposite(d), true));
-        }
+          mullion_(job.id(l_.mullion)), rail_(job.id("light_gray_stained_glass_pane")),
+          puzzle_{job.id("cut_sandstone"), job.id("light_gray_concrete"), job.id("polished_andesite"), job.id("red_sandstone")} {
     }
 
     void build() {
@@ -110,14 +108,22 @@ private:
         const Bay b = bay_of(s.i, face.count, l_.bay, l_.wide);
         const bool corner = s.i == 0 || s.i == face.count - 1;
         const int storeys = static_cast<int>(j_.floors.size()) - 1;
+        const bool street = steps_to_street(j_, s) > 0;
+        if (l_.open_sides && !street) {
+            constexpr int kPosts = 6;
+            for (int h = start + 1; h <= j_.deck(); ++h) {
+                set(s, h, h >= j_.deck() || corner || s.i % kPosts == 0 ? trim_ : air);
+            }
+            return;
+        }
         for (int k = 0; k < storeys; ++k) {
             const int low = j_.floors[static_cast<std::size_t>(k)], high = j_.floors[static_cast<std::size_t>(k) + 1];
             for (int h = std::max(low, start) + 1; h <= high; ++h) {
                 const BlockId wall = wall_.at(s.x, j_.base + h, s.z);
-                set(s, h, h <= hidden || h <= outside ? wall : part(b, corner, k, h - low, high - low, wall));
+                set(s, h, h <= hidden || h <= outside ? wall : l_.windows == Windows::triangles ? puzzle(s, h) : part(b, corner, k, h - low, high - low, wall));
             }
             if (high > hidden && low >= start) {
-                relief(s, b, corner, k, low, high, k == storeys - 1);
+                relief(s, b, corner, k, low, high, k == storeys - 1, street);
             }
         }
     }
@@ -133,32 +139,33 @@ private:
         switch (l_.windows) {
             case Windows::none: return b.at == 0 && l_.pilasters ? trim_ : wall;
             case Windows::curtain: return top == 0 ? spandrel_ : corner || b.at <= 0 ? mullion_ : glass_;
-            case Windows::bands: return top == 0 ? trim_ : at >= 2 && b.at > 0 ? glass_ : wall;
-            case Windows::grid: return top == 0 ? trim_ : b.window && at >= (k > 0 ? 1 : 2) ? glass_ : wall;
-            case Windows::sash: return top == 0 ? trim_ : b.window && at >= 2 && at <= 3 ? glass_ : wall;
-            case Windows::arched: return b.window && at >= 2 && at <= 4 && top > 0 ? glass_ : wall;
+            case Windows::bands: return top == 0 && l_.bands ? trim_ : at >= 2 && b.at > 0 ? glass_ : wall;
+            case Windows::grid: return top == 0 && l_.bands ? trim_ : b.window && at >= (k > 0 ? 1 : 2) ? glass_ : wall;
+            case Windows::sash: return top == 0 && l_.bands ? trim_ : b.window && at >= 2 && at <= 3 ? glass_ : wall;
+            case Windows::arched: return top == 0 && l_.bands ? trim_ : b.window && at >= 2 && at <= 4 && top > 0 ? glass_ : wall;
             case Windows::wide: return b.window && at >= 2 && at <= 3 && top > 0 ? glass_ : wall;
             case Windows::lancet: return top == 0 ? trim_ : b.window && at >= 3 && top >= 2 && at <= 12 ? (at % 5 == 0 ? trim_ : glass_) : wall;
+            case Windows::triangles:
             case Windows::loft: return b.window && at >= 2 && top > 0 ? glass_ : wall;
         }
         return wall;
     }
 
-    // What stands out from the wall and throws a shadow.
-    void relief(const WallSpot& s, const Bay& b, bool corner, int k, int low, int high, bool top) {
+    // Triangles three high, each of one material.
+    BlockId puzzle(const WallSpot& s, int h) const {
+        const int row = h / 3, in = h % 3, a = (2 * s.i + in + (row % 2) * 3) / 6, b = (2 * s.i - in + 6 + (row % 2) * 3) / 6;
+        const std::uint64_t lot = hash_at(j_.seed ^ static_cast<std::uint64_t>(s.face), a, row, b) % 16;
+        return lot < 5 ? puzzle_[0] : lot < 9 ? puzzle_[1] : lot < 12 ? puzzle_[2] : lot < 15 ? glass_ : puzzle_[3];
+    }
+
+    // What stands out from the wall and throws a shadow. Whole blocks only: slabs and stairs along a slanted wall look like saws.
+    void relief(const WallSpot& s, const Bay& b, bool corner, int k, int low, int high, bool top, bool street) {
         const int x = s.x + dx(s.out), z = s.z + dz(s.out);
-        const bool masonry = l_.windows == Windows::sash || l_.windows == Windows::arched || l_.windows == Windows::wide;
-        if (masonry && b.window && !corner && (k > 0 || !l_.shops)) {
-            j_.jut(x, low + 1, z, slab_top_);  // the sill
-            if (l_.windows != Windows::wide && high - low > 4) {
-                j_.jut(x, low + (l_.windows == Windows::arched ? 5 : 4), z, slab_);
-            }
-        }
-        if (l_.cornice && !(k == 0 && l_.veranda && !top)) {
-            j_.jut(x, high, z, top ? ledge_[static_cast<std::size_t>(s.out)] : slab_top_);
+        if (l_.cornice && top && street) {
+            j_.jut(x, high, z, trim_);
         }
         if (l_.pilasters && (b.at == 0 || corner) && !(k == 0 && l_.shops && l_.windows != Windows::none)) {
-            for (int h = std::max(low, 0) + 1; h < high + (top && l_.cornice ? 0 : 1); ++h) {
+            for (int h = std::max(low, 0) + 1; h < high + (top && l_.cornice && street ? 0 : 1); ++h) {
                 j_.jut(x, h, z, trim_);
             }
         }
@@ -166,9 +173,6 @@ private:
             for (int h = low + 1; h <= high; ++h) {
                 j_.jut(x, h, z, mullion_);
             }
-        }
-        if (l_.windows == Windows::bands && l_.style != Style::school && k > 0) {
-            j_.jut(x, low, z, slab_top_);
         }
         const bool balcony = l_.balconies == Balconies::all ? b.at > 0 : l_.balconies == Balconies::some && b.number % 2 == 0;
         if (balcony && k > 0 && !corner) {
@@ -185,8 +189,8 @@ private:
     Job& j_;
     const Look& l_;
     Mix wall_;
-    BlockId trim_, plinth_, glass_, spandrel_, mullion_, slab_top_, slab_, rail_;
-    std::array<BlockId, 4> ledge_{};
+    BlockId trim_, plinth_, glass_, spandrel_, mullion_, rail_;
+    std::array<BlockId, 4> puzzle_{};
 };
 
 // Ground floor on the street: doors, shop windows, awnings.
@@ -432,7 +436,7 @@ void Job::jut(int x, int h, int z, BlockId block, bool low) const {
 
 int Job::starts_at(int x, int z) const {
     const int below = field.owner(x, z) == index ? field.under(x, z) : -1;
-    if (below == -1 || tile.buildings[static_cast<std::size_t>(below)].from >= high) {
+    if (below == -1 || tile.buildings[static_cast<std::size_t>(below)].from >= static_cast<float>(high)) {
         return lowest;
     }
     return std::max(lowest, static_cast<int>(std::lround(tile.buildings[static_cast<std::size_t>(below)].height)));

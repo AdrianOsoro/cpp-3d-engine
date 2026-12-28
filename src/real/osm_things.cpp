@@ -86,9 +86,42 @@ string_view first_of(const Tags& tags, std::initializer_list<string_view> keys) 
     }
     return {};
 }
-std::string text(string_view s) { return std::string(s); }
+std::string text(string_view s) { return plain_text(s); }
+
+// Below the ground by every word the map has for it.
+bool is_underground(const Tags& tags) {
+    if (tags.is("location", "underground") || tags["layer"].starts_with('-')) {
+        return true;
+    }
+    if (const auto level = tags["level"]; level.starts_with('-')) {  // "-1" or "-2;-1", but not "-1;0" and not "-1-2"
+        const auto last = level.substr(level.find_last_of(";,") + 1);
+        if (last.starts_with('-') && last.find('-', 1) == string_view::npos) {
+            return true;
+        }
+    }
+    return tags.has("building:levels:underground") && !tags.is("building:levels:underground", "0") && !tags.has("building:levels") && !tags.has("height") && !tags.has("building:height");
+}
 
 }  // namespace
+
+std::string plain_text(string_view s) {
+    constexpr string_view kHard = "\u00a0", kNarrow = "\u202f";  // spaces at which no line breaks
+    std::string out;
+    while (!s.empty()) {
+        const std::size_t size = s.starts_with(kHard) ? kHard.size() : s.starts_with(kNarrow) ? kNarrow.size() : 1;
+        const bool space = size > 1 || s[0] == ' ' || s[0] == '\t' || s[0] == '\n' || s[0] == '\r';
+        if (!space) {
+            out += s[0];
+        } else if (!out.empty() && out.back() != ' ') {
+            out += ' ';
+        }
+        s.remove_prefix(size);
+    }
+    if (out.ends_with(' ')) {
+        out.pop_back();
+    }
+    return out;
+}
 
 string_view Tags::operator[](string_view key) const {
     for (const osm::Tag& tag : tags_) {
@@ -282,7 +315,7 @@ std::optional<Building> building_from(const Tags& tags, double area) {
             return std::nullopt;
         }
     }
-    if (one_of(sort, {"construction", "demolished", "ruins", "proposed", "razed"}) || tags.is("location", "underground")) {
+    if (one_of(sort, {"construction", "demolished", "ruins", "proposed", "razed"}) || is_underground(tags)) {
         return std::nullopt;
     }
     if (sort == "yes") {  // other words say more
@@ -315,7 +348,10 @@ std::optional<Building> building_from(const Tags& tags, double area) {
     storeys = storeys > 200 ? 0 : storeys;
     b.storeys = static_cast<std::uint16_t>(std::ceil(storeys + under_roof));
     b.height = static_cast<float>(metres_in(first_of(tags, {"height", "building:height"})));
-    if (b.height > 0 && b.height < 400) {
+    // Many heights in the map are really the roof's height above the sea: a house of 36 m, a shop of two storeys and 65 m.
+    const bool lofty = one_of(sort, {"tower", "chimney", "church", "cathedral", "silo", "water_tower", "stadium", "lighthouse", "temple", "mosque"});
+    const bool believed = lofty || (storeys > 0 ? b.height < static_cast<float>(b.storeys) * 6 + 10 : home ? b.height < 14 : b.height < 20 || area > 400);
+    if (b.height > 0 && b.height < 400 && believed) {
         b.height_measured = true;
     } else if (storeys > 0) {
         b.height = static_cast<float>(storeys + 0.7 * under_roof) * kStorey + (sort == "platform" ? 0.0f : 0.8f);

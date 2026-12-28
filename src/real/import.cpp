@@ -327,7 +327,8 @@ void TileMaker::find_levels() {
         for (double at = 0; at < around; at += step) {
             lowest = std::min(lowest, land_->at(Land::ground, cells_.at(along(edge, at))));
         }
-        const bool harbour = area.kind == AreaKind::lake && (lowest <= Land::kShore + 0.25f || (is_tidal(area.outline) && lowest < 2.5f && area_of(area.outline) > 5000));
+        const bool dock = area.name.ends_with("Dock") || area.name.ends_with("Harbour") || area.name.ends_with("Marina");
+        const bool harbour = area.kind == AreaKind::lake && (lowest <= Land::kShore + 0.25f || (dock && is_tidal(area.outline)));
         area.level = harbour ? 0 : lowest;
     });
 }
@@ -359,13 +360,13 @@ Tile TileMaker::make(int region_x, int region_z) const {
         }
     }
     struct Ranked {
-        int layer;
-        double size;
+        int layer = 2;
+        double size = std::numeric_limits<double>::infinity();
         Area area;
     };
     std::vector<Ranked> areas;
     for (std::size_t i = 0; i < seas.size(); ++i) {
-        Ranked& ranked = areas.emplace_back(2, std::numeric_limits<double>::infinity(), Area{});
+        Ranked& ranked = areas.emplace_back();
         ranked.area.id = kFromCity * 2 + static_cast<std::int64_t>(i);
         ranked.area.kind = AreaKind::sea, ranked.area.level = 0;
         ranked.area.outline = std::move(seas[i]);
