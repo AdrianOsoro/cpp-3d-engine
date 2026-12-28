@@ -119,8 +119,8 @@ struct Block {
     int depth() const { return z1 - z0 + 1; }
     bool holds(int x, int z) const { return x >= x0 && x <= x1 && z >= z0 && z <= z1; }
 };
-// The railway builds its station here, beside the cricket ground; nothing else may stand on it.
-inline constexpr Block kStationLand{454, 392, 511, 452};
+// The railway builds its station here, across Punt Road from the cricket ground; nothing else may stand on it.
+inline constexpr Block kStationLand{481, 367, 511, 470};
 
 // Trams: both tracks keep `kTrack` from these points. Stops lie at distances along them.
 struct TramStop {

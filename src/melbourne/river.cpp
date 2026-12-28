@@ -30,14 +30,18 @@ void bridge(const Town& t, const Street& s) {
         return;
     }
     const int length = last - first + 1, arches = std::max(1, static_cast<int>(std::lround(length / 12.0)));
-    for (int at = first - 3; at <= last + 3; ++at) {
+    for (int at = std::max(first - 11, 0); at <= std::min(last + 11, region_size - 1); ++at) {
         const double part = std::fmod(static_cast<double>(at - first) * arches / length + 10, 1.0), from_pier = std::min(part, 1 - part) * length / arches;
         const bool pier = from_pier < 1.2 && at > first + 2 && at < last - 2;
         for (int across = -edge; across <= edge; ++across) {
             const int x = s.north_south ? s.line + across : at, z = s.north_south ? at : s.line + across;
             const bool side = std::abs(across) == edge;
             const bool over = from_water(x + 0.5, z + 0.5) < 1.5;
-            if (!over && !side) {
+            // Where a grassy bank slopes away below the street, a wall carries it.
+            for (int h = -1; !over && h > -8 && t.empty(x, h, z); --h) {
+                t.set(x, h, z, stone);
+            }
+            if (!over && (!side || at < first - 3 || at > last + 3)) {
                 continue;
             }
             t.set(x, -1, z, princes && side ? "smooth_sandstone" : "smooth_stone");
@@ -125,7 +129,7 @@ void footbridge(const Town& t, int x, int z0, int z1) {
 void quays(const Town& t) {
     const Mix paving = t.world().mix({{"polished_granite", 2}, {"smooth_stone", 3}, {"light_gray_concrete", 3}});
     for (int z = 395; z <= 486; ++z) {
-        for (int x = 26; x <= 400; ++x) {
+        for (int x = 26; x <= 352; ++x) {
             const double bank = from_water(x + 0.5, z + 0.5);
             if (bank < 0 || bank > 10 || t.get(x, 0, z) == air) {
                 continue;

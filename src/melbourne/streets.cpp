@@ -64,7 +64,7 @@ bool approaching(const Street& s, int across, int at) {
 void paint(const Town& t, const Street& s) {
     const Along a{s};
     const int road = half_road(s.kind);
-    const BlockId white = t.id("white_concrete"), yellow = t.id("yellow_concrete"), hedge = t.id("grass_block[snowy=false]");
+    const BlockId white = t.id("white_concrete"), hedge = t.id("grass_block[snowy=false]");
     const Mix rail(t.id("polished_deepslate")), between = t.world().mix({{"light_gray_concrete", 5}, {"andesite", 1}});
     const Mix mall = t.world().mix({{"smooth_stone", 4}, {"light_gray_concrete", 2}, {"polished_diorite", 1}});
     for (int at = s.from; at <= s.to; ++at) {
@@ -94,9 +94,9 @@ void paint(const Town& t, const Street& s) {
                 what = off % 2 == 0 ? Mix(white) : what;  // give way
             } else if (beyond > 4 || !lights) {
                 switch (s.kind) {
-                    case StreetKind::tram: what = off == 4 && at % 12 != 0 ? Mix(yellow) : what; break;
+                    case StreetKind::tram: what = off == 4 && at % 6 < 4 ? Mix(white) : what; break;
                     case StreetKind::car: what = off == 0 && at % 6 < 3 ? Mix(white) : what; break;
-                    case StreetKind::grand: what = off == 4 ? Mix(yellow) : off == 8 && at % 8 < 4 ? Mix(white) : what; break;
+                    case StreetKind::grand: what = off == 4 ? Mix(white) : off == 8 && at % 8 < 4 ? Mix(white) : what; break;
                     case StreetKind::boulevard:
                         what = off == 0 ? Mix(hedge) : off == 1 ? Mix(t.kerb) : off == 6 && at % 9 < 4 ? Mix(white) : off == 10 ? Mix(white) : off > 10 ? Mix(t.id("green_concrete")) : what;
                         if (off == 0 && beyond > 6) {
@@ -260,7 +260,8 @@ void street_trees(const Town& t, const Street& s) {
         }
         for (const int side : {-row, row}) {
             const int x = a.x(side, at), z = a.z(side, at);
-            if (from_water(x, z) > 3 && t.empty(x, 1, z) && t.empty(x, 5, z)) {
+            const bool by_station = x > kStationLand.x0 - 7 && z > kStationLand.z0 - 7 && z < kStationLand.z1 + 7;
+            if (!by_station && from_water(x, z) > 7 && t.empty(x, 1, z) && t.empty(x, 5, z)) {
                 t.plant(x, z, kind);
             }
         }
@@ -401,7 +402,7 @@ void lay_ground(const Town& t) {
         for (int x = 0; x < region_size; ++x) {
             const double bank = from_water(x + 0.5, z + 0.5);
             // Quays in the city; grassy banks in the parks upstream.
-            const bool natural = x > 392 || z > 486;
+            const bool natural = x > 378 || z > 486 || (x > 345 && z > 430);
             int top = 0;
             if (bank < 0) {
                 top = std::max(kBed, kSurface - 2 + static_cast<int>(std::floor(bank * 0.8)));

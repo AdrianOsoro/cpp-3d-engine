@@ -27,10 +27,9 @@ constexpr std::array kStreets{
     Street{"St Kilda Rd", true, 304, 356, 511, grand},
     Street{"Russell St", true, 346, 60, 356, car},
     Street{"Exhibition St", true, 384, 60, 356, car},
-    Street{"Batman Ave", true, 384, 356, 456, car},
-    Street{"Punt Rd", true, 384, 456, 511, car},
     Street{"Spring St", true, 426, 60, 356, car},
     Street{"Hoddle St", true, 474, 0, 356, car},
+    Street{"Punt Rd", true, 474, 356, 511, car},
     // From north to south.
     Street{"Victoria St", false, 60, 86, 426, tram},
     Street{"Victoria Pde", false, 60, 426, 511, tram},
@@ -57,8 +56,8 @@ struct RiverPoint {
     double x, z, half;
 };
 // From the falls in the east to the edge of the city, and on to the bay.
-constexpr std::array kRiver{RiverPoint{506, 474, 11}, RiverPoint{480, 473, 11},  RiverPoint{440, 464, 12}, RiverPoint{405, 442, 14}, RiverPoint{365, 424, 16},
-                            RiverPoint{330, 419, 17}, RiverPoint{200, 419, 17},  RiverPoint{70, 421, 17},  RiverPoint{36, 434, 17},  RiverPoint{22, 470, 17},
+constexpr std::array kRiver{RiverPoint{506, 490, 11}, RiverPoint{480, 489, 11},  RiverPoint{430, 482, 12}, RiverPoint{392, 466, 14}, RiverPoint{366, 444, 15},
+                            RiverPoint{340, 420, 17}, RiverPoint{330, 419, 17}, RiverPoint{200, 419, 17},  RiverPoint{70, 421, 17},  RiverPoint{36, 434, 17},  RiverPoint{22, 470, 17},
                             RiverPoint{18, 511, 17},  RiverPoint{20, 560, 18},   RiverPoint{44, 640, 20},  RiverPoint{60, 740, 22},  RiverPoint{70, 860, 26}};
 
 double rectangle(double x, double z, double x0, double z0, double x1, double z1) {
@@ -163,7 +162,7 @@ int country_gate(Dir side, bool second) {
     switch (side) {
         case Dir::north: return 474;
         case Dir::east: return second ? 356 : 60;
-        case Dir::south: return second ? 384 : 128;
+        case Dir::south: return second ? 474 : 128;
         case Dir::west: return 128;
     }
     return 128;

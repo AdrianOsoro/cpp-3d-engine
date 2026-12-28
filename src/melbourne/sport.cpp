@@ -32,7 +32,7 @@ struct Bowl {
     }
 };
 
-constexpr Bowl kGround{423, 401, 15.5, 18, 29.6, 32.2};
+constexpr Bowl kGround{437, 399, 15.5, 18, 29.6, 32.2};
 constexpr double kDeep = 14;   // blocks from the boundary to the outside
 constexpr int kUpperFrom = 7;  // where the upper deck begins, and how high it is there
 constexpr int kUpperHeight = 8, kRoof = 21;
@@ -214,8 +214,7 @@ void light_towers(const Town& t) {
 }
 
 // Rod Laver Arena: a drum of glass and white steel, its roof drawn back, blue court inside.
-// It stands across the river from its true place, which the railway station beside the cricket ground has taken.
-constexpr Bowl kArena{412, 487, 9, 11, 20.4, 21};
+constexpr Bowl kArena{395, 419, 7, 8.6, 16, 17};
 
 void arena(const Town& t) {
     const Bowl& g = kArena;
@@ -237,7 +236,7 @@ void arena(const Town& t) {
                 if (az == 0 && ax <= 5) {
                     t.set(x, 1, z, ax == 5 ? "iron_bars" : "white_stained_glass_pane");
                 }
-            } else if (const int d = static_cast<int>(s * 11); d < 9) {
+            } else if (const int d = static_cast<int>(s * 9); d < 8) {
                 const int h = 1 + d;
                 t.box(x, 1, z, x, h, z, concrete);
                 t.set(x, h, z, d == 0 ? "blue_concrete" : stair(part < 0.15 ? "stone_brick" : d < 4 ? "light_blue_concrete" : "blue_concrete", g.outward(x, z)));
@@ -262,7 +261,7 @@ void arena(const Town& t) {
     }
     // Ways in from the north and the south, straight through the stands to the court.
     for (const int side : {-1, 1}) {
-        for (int out = 10; out <= 22; ++out) {
+        for (int out = 8; out <= 18; ++out) {
             for (int a = -1; a <= 1; ++a) {
                 if (g.at(g.cx + a, g.cz + side * out) <= 1) {
                     t.clear(g.cx + a, 1, g.cz + side * out, g.cx + a, 4, g.cz + side * out);
@@ -270,7 +269,7 @@ void arena(const Town& t) {
                 }
             }
         }
-        t.spot("arena court", g.cx + side, 0, g.cz + side * 9);
+        t.spot("arena court", g.cx + side, 0, g.cz + side * 7);
     }
 }
 
@@ -282,17 +281,19 @@ void build_sport(const Town& t) {
     gates(t);
     light_towers(t);
     arena(t);
-    // Yarra Park round about: a path along the ground's outside, and gums. The railway station has the land to the east.
+    // Yarra Park and Birrarung Marr: paths round the grounds and down to the river, and gums.
     const auto grass = [&](int x, int z) { return t.empty(x, 1, z) && t.world().state(t.get(x, 0, z)).contains("grass_block"); };
-    const auto free = [&](int x, int z) { return grass(x, z) && kGround.outer(x, z) > 1 && !kStationLand.holds(x, z); };
-    for (int z = 367; z <= 453; ++z) {
-        for (int x = 391; x <= 511; ++x) {
-            if (free(x, z) && (std::hypot((x - kGround.cx) / 32.0, (z - kGround.cz) / 34.6) < 1 || z < 370)) {
+    for (int z = 367; z <= 486; ++z) {
+        for (int x = 352; x <= 467; ++x) {
+            const double bank = from_water(x, z);
+            const bool round = kGround.outer(x, z) > 1 && std::hypot((x - kGround.cx) / 32.0, (z - kGround.cz) / 34.6) < 1;
+            const bool round_arena = kArena.outer(x, z) > 1 && kArena.outer(x, z) < 1.15;
+            if (grass(x, z) && (round || round_arena || z < 370 || (bank > 7.5 && bank < 10 && z < 480))) {
                 t.set(x, 0, z, t.bluestone);
             }
         }
     }
-    t.trees({391, 370, 511, 391}, Plant::gum, 8, [&](int x, int z) { return free(x, z) && kGround.outer(x, z) > 1.15 && z < kStationLand.z0 - 9; });
+    t.trees({352, 370, 465, 476}, Plant::gum, 8, [&](int x, int z) { return from_water(x, z) > 11 && grass(x, z) && kGround.outer(x, z) > 1.15 && kArena.outer(x, z) > 1.3; });
 }
 
 }  // namespace melbourne

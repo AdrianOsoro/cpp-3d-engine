@@ -54,7 +54,7 @@ void build_east(const Town& t) {
     garden(t, {433, 72, 466, 190}, Plant::elm, 12);
     garden(t, {433, 192, 466, 344}, Plant::elm, 12);     // the Treasury and Fitzroy Gardens
     garden(t, {320, 452, 376, 509}, Plant::fig, 16);     // Alexandra Gardens
-    garden(t, {436, 488, 509, 509}, Plant::palm, 9);     // the Botanic Gardens
+    garden(t, {380, 484, 467, 509}, Plant::fig, 14);     // the Botanic Gardens
     garden(t, {44, 452, 120, 509}, Plant::gum, 11);
 }
 
