@@ -140,7 +140,7 @@ void lines_agree(const World& west, const World& east) {
         }
     }
     std::println("  {} wires over the border, {} broken; fence {}", wires, broken, fence);
-    CHECK(wires >= 6);  // three high ones and three along the street
+    CHECK(wires >= 5);  // three high ones and two along the street
     CHECK(broken == 0);
     CHECK(fence >= 1);
 }
@@ -320,7 +320,7 @@ Walked walk(const World& world, const Ground& g) {
     std::vector<Shape> shapes;
     for (const std::string& state : world.palette().states()) {
         const auto has = [&](std::string_view word) { return state.contains(word); };
-        const bool thin = state == "minecraft:air" || has("short_grass") || has("minecraft:fern") || has("dandelion") || has("bluet") || has("daisy") || has("cornflower") || has("tulip") || has("_sign") || has("chain") || has("tripwire");
+        const bool thin = state == "minecraft:air" || has("short_grass") || has("minecraft:fern") || has("dandelion") || has("bluet") || has("daisy") || has("cornflower") || has("tulip") || has("_sign") || has("_fence_gate") || has("chain") || has("tripwire");
         shapes.push_back(thin ? nothing : has("minecraft:water[") || has("_wall") || has("_fence") || has("iron_bars") ? barrier : (has("_slab") && has("type=bottom")) || has("_stairs") ? low : whole);
     }
     const int high = world.top() - world.bottom();

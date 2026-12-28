@@ -4,6 +4,7 @@
 #include <cmath>
 #include <vector>
 
+#include "real/streets.hpp"
 #include "real/wires.hpp"
 
 namespace real {
@@ -62,17 +63,50 @@ private:
     const Ground& g_;
 };
 
+// The map shows no gates in most fences, so these are invented: one in the middle, and one every kGateEvery blocks along a
+// long line. Without them nobody could enter a paddock.
 void Lines::barrier(const MapLine& line) {
+    constexpr std::size_t kGateEvery = 60, kShortest = 12;
     const Look look = look_of(line);
+    std::vector<std::pair<int, int>> columns;
     along(line, [&](int x, int z, std::size_t) {
-        if (!world_.inside(x, world_.bottom(), z) || !free_ground(g_, x, z)) {
-            return;
-        }
-        const int y = g_.y_on(x, z);
-        for (int h = 0; h < look.high; ++h) {
-            world_.set(x, y + h, z, h + 1 == look.high ? look.top : look.low);
+        if (columns.empty() || columns.back() != std::pair(x, z)) {
+            columns.emplace_back(x, z);
         }
     });
+    std::vector<char> gate(columns.size(), 0);  // 1: the fence runs along x here, 2: along z
+    const std::size_t gates = columns.size() < kShortest ? 0 : columns.size() / kGateEvery + 1;
+    for (std::size_t n = 0; n < gates; ++n) {
+        // A gate joins its fence only where that runs straight.
+        for (std::size_t k = (2 * n + 1) * columns.size() / (2 * gates); k + 1 < columns.size(); ++k) {
+            const auto [x, z] = columns[k];
+            if (k > 0 && columns[k - 1].second == z && columns[k + 1].second == z) {
+                gate[k] = 1;
+                break;
+            }
+            if (k > 0 && columns[k - 1].first == x && columns[k + 1].first == x) {
+                gate[k] = 2;
+                break;
+            }
+        }
+    }
+    const std::string in_wall = line.kind == LineKind::wall ? "true" : "false";
+    for (std::size_t k = 0; k < columns.size(); ++k) {
+        const auto [x, z] = columns[k];
+        if (!world_.inside(x, world_.bottom(), z) || !free_ground(g_, x, z)) {
+            continue;
+        }
+        const int y = g_.y_on(x, z);
+        if (gate[k] != 0) {
+            world_.set(x, y, z, world_.id(std::string("oak_fence_gate[facing=") + (gate[k] == 1 ? "north" : "east") + ",in_wall=" + in_wall + ",open=false,powered=false]"));
+            continue;
+        }
+        for (int h = 0; h < look.high; ++h) {
+            if (h == 0 || world_.get(x, y + h, z) == air) {
+                world_.set(x, y + h, z, h + 1 == look.high ? look.top : look.low);
+            }
+        }
+    }
 }
 
 // The land already falls here; what is steep of it shows bare rock, or earth on an embankment.
@@ -183,6 +217,9 @@ void string_power_lines(World& world, const Ground& g, const TileLines& lines) {
     constexpr double kTowerEvery = 350, kPoleEvery = 45;
     constexpr int kTowerHigh = 38, kPoleHigh = 9;
     Wires wires;
+    // In a substation many lines bend many times within a few metres: they share what already stands there.
+    constexpr double kTowersApart = 24, kPolesApart = 6;
+    std::vector<Metres> towers, poles;
     for (const MapLine& line : lines.lines) {
         const bool high = line.kind == LineKind::power_line;
         if ((!high && line.kind != LineKind::street_power_line) || line.points.size() < 2 || line.ground.size() != line.points.size()) {
@@ -195,7 +232,7 @@ void string_power_lines(World& world, const Ground& g, const TileLines& lines) {
             const Metres here = supports[i].at, before = supports[i == 0 ? 0 : i - 1].at, after = supports[std::min(i + 1, supports.size() - 1)].at;
             const double length = std::max(1e-6, distance(before, after));
             const Metres across{-(after.z - before.z) / length, (after.x - before.x) / length};
-            const int arm = high ? 6 : 1;
+            const int arm = high ? 6 : 2;  // nearer together the wires would touch
             if (i + 1 < supports.size()) {
                 // Each wire keeps one direction from support to support, square to the stretch between them.
                 const Support& next = supports[i + 1];
@@ -203,14 +240,23 @@ void string_power_lines(World& world, const Ground& g, const TileLines& lines) {
                 const Metres side{-(next.at.z - here.z) / stretch, (next.at.x - here.x) / stretch};
                 const double sag = std::min(high ? 9.0 : 1.0, stretch / 40);
                 for (const int out : {-arm, 0, arm}) {
+                    if (out == 0 && !high) {
+                        continue;
+                    }
                     const double up = wire_y + (out == 0 && high ? 5 : 0);
                     wires.span({here.x + side.x * out, here.z + side.z * out}, supports[i].foot + up, {next.at.x + side.x * out, next.at.z + side.z * out}, next.foot + up, sag);
                 }
             }
             const int x = column(here.x), z = column(here.z);
-            if (!g.cover.has(x, z) || g.cover.at(x, z) == Cover::building || g.cover.at(x, z) == Cover::road) {
-                continue;  // on a roof or in the road the map's place is not exact enough for a pole
+            const Cover under = g.cover.has(x, z) ? g.cover.at(x, z) : Cover::building;
+            if (under == Cover::building || (!high && (under == Cover::road || under == Cover::lane || under == Cover::tram || under == Cover::train || brushes_cars(*g.survey, x, z)))) {
+                continue;  // on a roof or in a lane the map's place is not exact enough for a pole
             }
+            std::vector<Metres>& standing = high ? towers : poles;
+            if (std::ranges::any_of(standing, [&](Metres other) { return distance(other, here) < (high ? kTowersApart : kPolesApart); })) {
+                continue;
+            }
+            standing.push_back(here);
             const int foot = g.y_on(x, z), top = static_cast<int>(supports[i].foot) + tall;
             if (!high) {
                 for (int y = foot; y <= top; ++y) {
@@ -225,7 +271,10 @@ void string_power_lines(World& world, const Ground& g, const TileLines& lines) {
                     for (int oz = -half; oz <= half; ++oz) {
                         for (int ox = -half; ox <= half; ++ox) {
                             const bool leg = std::abs(ox) == half && std::abs(oz) == half, rim = std::abs(ox) == half || std::abs(oz) == half;
-                            if (leg || (tie && rim)) {
+                            // A tower's true width is guessed: over a road or track its legs begin above the traffic.
+                            const bool wheels = !free_ground(g, x + ox, z + oz) || brushes_cars(*g.survey, x + ox, z + oz);
+                            constexpr int kTraffic = 6;
+                            if ((leg || (tie && rim)) && (!wheels || y >= foot + kTraffic)) {
                                 world.set(x + ox, y, z + oz, world.id("iron_bars"));
                             }
                         }
