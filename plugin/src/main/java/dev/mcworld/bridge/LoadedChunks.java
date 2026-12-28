@@ -1,7 +1,9 @@
 package dev.mcworld.bridge;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import org.bukkit.Chunk;
 import org.bukkit.World;
@@ -13,6 +15,7 @@ final class LoadedChunks {
     private final World world;
     /** A null value means the chunk has been asked for but is not here yet. */
     private Map<Long, Chunk> chunks = new HashMap<>();
+    private final Set<Long> failed = new HashSet<>();
 
     LoadedChunks(Plugin plugin, World world) {
         this.plugin = plugin;
@@ -32,6 +35,7 @@ final class LoadedChunks {
             }
             if (problem != null) {
                 plugin.getLogger().log(Level.SEVERE, "Could not load chunk " + x + " " + z, problem);
+                failed.add(key);
                 return;
             }
             chunk.addPluginChunkTicket(plugin);
@@ -39,14 +43,20 @@ final class LoadedChunks {
         });
     }
 
-    /** Returns the chunk, or null if it is still loading. */
+    /** Returns the chunk, or null if it is still loading. If it cannot be loaded, a later request tries again. */
     Chunk get(int x, int z) {
         request(x, z);
-        return chunks.get(Chunk.getChunkKey(x, z));
+        long key = Chunk.getChunkKey(x, z);
+        if (failed.remove(key)) {
+            chunks.remove(key);
+            throw new Refusal(Protocol.INTERNAL, "chunk " + x + " " + z + " cannot be loaded; see the server log");
+        }
+        return chunks.get(key);
     }
 
     void releaseAll() {
         chunks = new HashMap<>();
+        failed.clear();
         world.removePluginChunkTickets(plugin);
     }
 }

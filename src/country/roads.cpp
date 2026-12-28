@@ -31,6 +31,15 @@ public:
     Painter(World& world, const Atlas& atlas, const Map<float>& height, const RoadLayers& layers) : w_(world), atlas_(atlas), height_(height), layers_(layers) {
         for (const auto& road : layers.roads) {
             bridges_.emplace(road.get(), bridge_styles(atlas, *road));
+            if (road->kind == RoadKind::ramp) {
+                const RoadPoint &first = road->points.front(), &last = road->points.back();
+                if (road->from.road->kind == RoadKind::paved) {
+                    mouths_.push_back({first.x, first.z, first.along_x, first.along_z, first.height});
+                }
+                if (road->to.road->kind == RoadKind::paved) {
+                    mouths_.push_back({last.x, last.z, -last.along_x, -last.along_z, last.height});
+                }
+            }
         }
         const int rx = w_.x0() / region_size, rz = w_.z0() / region_size;
         for (int x = rx - 1; x <= rx + 1; ++x) {
@@ -40,7 +49,7 @@ public:
                 }
             }
         }
-        asphalt_ = w_.mix({{"gray_concrete", 7}, {"cyan_terracotta", 1}, {"gray_concrete_powder", 0.001}});
+        asphalt_ = w_.mix({{"gray_concrete", 7}, {"cyan_terracotta", 1}});
         old_asphalt_ = w_.mix({{"gray_concrete", 3}, {"light_gray_concrete", 1}, {"cyan_terracotta", 1}});
         dirt_ = w_.mix({{"coarse_dirt", 4}, {"packed_mud", 3}, {"gravel", 2}, {"dirt_path", 1}});
         path_ = w_.mix({{"dirt_path", 5}, {"gravel", 1}, {"coarse_dirt", 1}});
@@ -101,6 +110,15 @@ private:
     bool passes_under(int x, int z) const {
         const RoadCell& above = layers_.minor(x, z);
         return above.point != nullptr && above.out < 2 && above.point->height - layers_.freeway(x, z).point->height >= 5;
+    }
+    // Cars turn between a ramp and the paved road here, so neither may have a barrier.
+    bool at_mouth(int x, int z, const RoadCell& cell) const {
+        constexpr double kHalfOpening = 2.5, kDepth = half_width_of(RoadKind::paved) + 1.5;
+        return (cell.kind == RoadKind::paved || cell.kind == RoadKind::ramp) && std::ranges::any_of(mouths_, [&](const Mouth& m) {
+                   const double ox = wx(x) + 0.5 - m.x, oz = wz(z) + 0.5 - m.z;
+                   const double ahead = ox * m.along_x + oz * m.along_z, aside = std::abs(oz * m.along_x - ox * m.along_z);
+                   return ahead > 0 && ahead < kDepth && aside < kHalfOpening && std::abs(m.height - cell.point->height) < 2;
+               });
     }
     // Does the ground beside this edge of the road fall away?
     bool drop_beside(int x, int z, const RoadCell& cell) const {
@@ -235,7 +253,7 @@ private:
             }
         }
         const bool plank = bridge && !big;
-        BlockId top = plank ? wood().at(gx, y, gz) : top_block(gx, y, gz, cell, joining);
+        BlockId top = plank ? wood().at(gx, y, gz) : !freeway && at_mouth(x, z, cell) ? asphalt_.at(gx, y, gz) : top_block(gx, y, gz, cell, joining);
         if (!freeway && top == w_.id("grass_block[snowy=false]") && atlas_.climate(gx, gz) == Climate::dry) {
             top = w_.id("coarse_dirt");
         }
@@ -243,7 +261,7 @@ private:
         if (cell.kind != RoadKind::rail && half_step(*cell.point) && !(freeway && a < 1)) {
             w_.set(gx, y + 1, gz, w_.id((plank ? std::string("spruce_slab") : slab(cell)) + "[type=bottom]"));
         }
-        if (bridge && a > half - 1 && !joining) {
+        if (bridge && a > half - 1 && !joining && !at_mouth(x, z, cell)) {
             const bool stone = style_at(cell) == BridgeStyle::viaduct;
             w_.set(gx, y + 1, gz, !big ? w_.id("spruce_fence") : stone ? w_.id("stone_bricks") : w_.id("smooth_stone"));
             if (big) {
@@ -325,7 +343,7 @@ private:
 
     void ramp_furniture(int x, int z, const RoadCell& cell) {
         const RoadCell& freeway = layers_.freeway(x, z);
-        if (std::abs(cell.side) < 3 || cell.point->carried != Carried::ground || (freeway.point != nullptr && freeway.out < 1.5f) || !drop_beside(x, z, cell)) {
+        if (std::abs(cell.side) < 3 || cell.point->carried != Carried::ground || (freeway.point != nullptr && freeway.out < 1.5f) || at_mouth(x, z, cell) || !drop_beside(x, z, cell)) {
             return;
         }
         w_.set(wx(x), static_cast<int>(cell.point->height) + 1, wz(z), w_.id(static_cast<int>(cell.point->travelled) % 4 == 0 ? "andesite_wall" : "iron_bars"));
@@ -346,6 +364,9 @@ private:
 
     void paved_furniture(int x, int z, const RoadCell& cell) {
         const auto along = static_cast<int>(cell.point->travelled);
+        if (at_mouth(x, z, cell)) {
+            return;
+        }
         if (cell.point->carried == Carried::ground && std::abs(cell.side) >= 4 && std::abs(cell.side) < 5 && drop_beside(x, z, cell)) {
             w_.set(wx(x), static_cast<int>(cell.point->height) + 1, wz(z), w_.id(along % 4 == 0 ? "stripped_oak_wood" : "oak_fence"));
             return;
@@ -364,12 +385,18 @@ private:
         }
     }
 
+    // Where a ramp meets the paved road, and the way it leaves from there.
+    struct Mouth {
+        double x, z, along_x, along_z, height;
+    };
+
     World& w_;
     const Atlas& atlas_;
     const Map<float>& height_;
     const RoadLayers& layers_;
     std::map<const Highway*, std::vector<BridgeStyle>> bridges_;  // only looked up, never walked through
     std::vector<Village> villages_;
+    std::vector<Mouth> mouths_;
     Mix asphalt_, old_asphalt_, dirt_, path_, concrete_, verge_, lining_, ballast_, masonry_, wood_;
     bool wood_made_ = false;
 };

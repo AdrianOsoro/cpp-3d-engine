@@ -30,6 +30,15 @@ bool smothers(const BlockState& state) {
     if (state.ends_with("_slab")) {
         return state.get("type", "bottom") != "top";
     }
+    if (state.name.ends_with("sandstone")) {
+        return true;  // smooth, cut, chiselled and red ones
+    }
+    if (state.name == "snow") {
+        return state.get("layers", "1") != "1";  // grass lives under a single layer only
+    }
+    if (state.name == "snow_block" || state.name.ends_with("basalt")) {
+        return true;
+    }
     if (state.ends_with("_stairs")) {
         return state.get("half", "bottom") == "bottom";
     }
@@ -41,7 +50,7 @@ bool smothers(const BlockState& state) {
             return true;
         }
     }
-    static constexpr std::array<std::string_view, 12> kMoreOpaque{"barrel", "coarse_dirt", "smooth_stone", "calcite", "sand", "sandstone", "bookshelf",
+    static constexpr std::array<std::string_view, 11> kMoreOpaque{"barrel", "coarse_dirt", "smooth_stone", "calcite", "sand", "bookshelf",
                                                                   "smooth_quartz", "quartz_block", "packed_mud", "grass_block", "podzol"};
     for (const std::string_view name : kMoreOpaque) {
         if (state.name == name) {
@@ -49,6 +58,56 @@ bool smothers(const BlockState& state) {
         }
     }
     return false;
+}
+
+// In the live game crops ripen and sugar cane grows to three blocks, so they start that way. Cane that has no water
+// beside its foot would break, so it goes.
+void ripen(World& world, const std::vector<BlockState>& states) {
+    constexpr int kFullHeight = 3;
+    std::vector<BlockId> ripe(states.size(), air);
+    std::vector<bool> cane(states.size()), wet(states.size());
+    for (std::size_t id = 0; id < states.size(); ++id) {
+        const BlockState& state = states[id];
+        if (state.name == "wheat" || state.name == "carrots" || state.name == "potatoes") {
+            ripe[id] = world.id(state.name + "[age=7]");
+        } else if (state.name == "beetroots") {
+            ripe[id] = world.id("beetroots[age=3]");
+        }
+        cane[id] = state.name == "sugar_cane";
+        wet[id] = state.name == "water" || state.get("waterlogged", "false") == "true" || state.name == "frosted_ice";
+    }
+    const auto is = [&](const std::vector<bool>& what, int x, int y, int z) {
+        const BlockId id = world.get(x, y, z);
+        return id < what.size() && what[id];
+    };
+    const auto can_root = [&](int x, int y, int z) {
+        const BlockId soil = world.get(x, y, z);
+        return soil < states.size() && states[soil].name != "dirt_path" && (is(wet, x + 1, y, z) || is(wet, x - 1, y, z) || is(wet, x, y, z + 1) || is(wet, x, y, z - 1));
+    };
+    for (int z = world.z0(); z < world.z0() + region_size; ++z) {
+        for (int x = world.x0(); x < world.x0() + region_size; ++x) {
+            for (int y = bottom_y + 1; y < top_y - kFullHeight; ++y) {
+                const BlockId id = world.get(x, y, z);
+                if (id >= states.size()) {
+                    continue;
+                }
+                if (ripe[id] != air) {
+                    world.set(x, y, z, ripe[id]);
+                } else if (cane[id] && !is(cane, x, y - 1, z)) {
+                    const bool stands = can_root(x, y - 1, z);
+                    int h = 0;
+                    for (; is(cane, x, y + h, z); ++h) {
+                        if (!stands) {
+                            world.set(x, y + h, z, air);
+                        }
+                    }
+                    for (; stands && h < kFullHeight && world.get(x, y + h, z) == air; ++h) {
+                        world.set(x, y + h, z, id);
+                    }
+                }
+            }
+        }
+    }
 }
 
 }  // namespace
@@ -73,6 +132,8 @@ void settle_plants(World& world) {
         }
         return entry->second;
     };
+
+    ripen(world, states);
 
     // Spread outwards from every trunk, one step at a time.
     const auto count = kinds.size();

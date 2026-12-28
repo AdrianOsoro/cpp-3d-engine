@@ -113,6 +113,7 @@ private:
     void add_line(Line line);
     void add_span(int line, std::size_t first, std::size_t last, bool start_is_loose, bool end_is_loose);
     int add_lane(Lane lane);
+    void leave_loose(LooseEnd end);
     void join(std::vector<LooseEnd> ends, RegionKey region);
     void turn_round(int junction, int from, int to);
     int add_turn(int junction, int from, int to, Path path, int north_south);
