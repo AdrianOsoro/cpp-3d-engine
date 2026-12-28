@@ -33,6 +33,12 @@ bool smothers(const BlockState& state) {
     if (state.name.ends_with("sandstone")) {
         return true;  // smooth, cut, chiselled and red ones
     }
+    if (state.name == "snow") {
+        return state.get("layers", "1") != "1";  // grass lives under a single layer only
+    }
+    if (state.name == "snow_block" || state.name.ends_with("basalt")) {
+        return true;
+    }
     if (state.ends_with("_stairs")) {
         return state.get("half", "bottom") == "bottom";
     }
