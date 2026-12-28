@@ -1,14 +1,14 @@
 // Generates the capital, draws it, and builds it in Minecraft. Run without arguments for help.
-#include <charconv>
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <print>
 #include <span>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,6 +16,7 @@
 
 #include "app/explore.hpp"
 #include "app/live.hpp"
+#include "app/numbers.hpp"
 #include "app/region_build.hpp"
 #include "city/capital.hpp"
 #include "country/atlas.hpp"
@@ -47,19 +48,15 @@ views: map, map:Y (cut off above height Y), corner:0 to corner:3,
 
 SEED=number changes the world's seed (default 1).)";
 
-std::vector<double> numbers(std::string_view text) {
-    std::vector<double> out;
-    std::istringstream in{std::string(text)};
-    for (std::string part; std::getline(in, part, ',');) {
-        out.push_back(std::stod(part));
-    }
-    return out;
-}
+// The game's world ends 30 million blocks from its middle; regions stop a little before that.
+constexpr int kFarthestRegion = 58'000;
+constexpr int kMostReach = 16;  // over a thousand regions already
+constexpr double kFarthestView = 100'000;
 
 View parse_view(std::string_view text, const World& world) {
     const auto colon = text.find(':');
     const std::string_view kind = text.substr(0, colon);
-    const auto n = colon == text.npos ? std::vector<double>{} : numbers(text.substr(colon + 1));
+    const auto n = colon == text.npos ? std::vector<double>{} : read_numbers(kind, text.substr(colon + 1), 0, -kFarthestView, kFarthestView);
     if (kind == "map" && n.size() <= 1) {
         return map_view(n.empty() ? top_y : static_cast<int>(n[0]));
     }
@@ -107,7 +104,7 @@ int main(int argc, char** argv) {
     }
     try {
         const char* seed_text = std::getenv("SEED");
-        const std::uint64_t seed = seed_text == nullptr ? 1 : std::stoull(seed_text);
+        const std::uint64_t seed = seed_text == nullptr ? 1 : read_number<std::uint64_t>("SEED", seed_text, 0, std::numeric_limits<std::uint64_t>::max());
         if (command == "live") {
             return run_live(seed, std::span(args).subspan(1));
         }
@@ -115,13 +112,14 @@ int main(int argc, char** argv) {
             ExploreOptions options;
             for (std::size_t i = 1; i < args.size(); ++i) {
                 const std::string value(args[i]);
-                int x = 0, z = 0;
-                if (std::sscanf(value.c_str(), "--around=%d,%d", &x, &z) == 2) {
-                    options.around = {x, z};
-                } else if (std::sscanf(value.c_str(), "--reach=%d", &x) == 1 && x >= 0) {
-                    options.reach = x;
-                } else if (std::sscanf(value.c_str(), "--most=%d", &x) == 1 && x > 0) {
-                    options.most = x;
+                const std::string_view number = args[i].substr(std::min(args[i].find('=') + 1, args[i].size()));
+                if (value.starts_with("--around=")) {
+                    const auto at = read_numbers("--around", number, 2, -kFarthestRegion, kFarthestRegion);
+                    options.around = {at[0], at[1]};
+                } else if (value.starts_with("--reach=")) {
+                    options.reach = read_number("--reach", number, 0, kMostReach);
+                } else if (value.starts_with("--most=")) {
+                    options.most = read_number("--most", number, 1, std::numeric_limits<int>::max());
                 } else if (value == "--keep") {
                     options.keep = true;
                 } else if (!value.starts_with("--") && options.player.empty()) {
@@ -139,8 +137,10 @@ int main(int argc, char** argv) {
         auto start = std::chrono::steady_clock::now();
         // REGION=x,z picks another part of the endless world; the capital is 0,0.
         int region_x = 0, region_z = 0;
-        if (const char* region = std::getenv("REGION"); region != nullptr && std::sscanf(region, "%d,%d", &region_x, &region_z) != 2) {
-            throw std::invalid_argument("REGION must look like 1,-2");
+        if (const char* region = std::getenv("REGION"); region != nullptr) {
+            const auto at = read_numbers("REGION", region, 2, -kFarthestRegion, kFarthestRegion);
+            region_x = at[0];
+            region_z = at[1];
         }
         World world(region_x, region_z);
         CityPlan plan;
