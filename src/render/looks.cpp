@@ -95,6 +95,16 @@ void shape(const BlockState& state, Look& look) {
     } else if (state.ends_with("_door")) {
         const Dir side = state.get("open") == "true" ? turn(facing, state.get("hinge") == "right" ? -1 : 1) : facing;
         look.boxes.push_back(rotated({{0, 0, 0.81f}, {1, 1, 1}}, side));
+    } else if (state.ends_with("rail")) {
+        const auto rising = state.get("shape");
+        if (rising.starts_with("ascending_")) {
+            // Two steps stand in for the slope.
+            const Dir up = dir_of(rising.substr(10));
+            look.boxes.push_back(rotated({{0, 0, 0.5f}, {1, 0.25f, 1}}, up));
+            look.boxes.push_back(rotated({{0, 0.5f, 0}, {1, 0.75f, 0.5f}}, up));
+        } else {
+            box(0, 0, 0, 1, 0.0625f, 1);
+        }
     } else if (state.ends_with("carpet") || name == "leaf_litter" || name == "lily_pad" || name == "pink_petals" ||
                name == "wildflowers") {
         box(0, 0, 0, 1, 0.0625f, 1);
