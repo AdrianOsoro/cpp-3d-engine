@@ -5,6 +5,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -74,6 +75,27 @@ struct Crossing {
     std::array<const Street*, 4> arms() const { return {north, east, south, west}; }
 };
 const std::vector<Crossing>& crossings();
+
+// Where Elizabeth Street, Victoria Street and Royal Parade meet they go round a circle: a green island that the trams
+// cross, two lanes round it, and a footpath. Distances are from the middle of the middle block.
+struct Roundabout {
+    int x, z;
+    double island, road, path;
+    bool holds(double px, double pz, double reach) const { return std::hypot(px - x, pz - z) <= reach; }
+};
+inline constexpr Roundabout kHaymarket{256, 60, 8.4, 17.4, 20.6};
+inline bool is_roundabout(const Crossing& c) { return c.x == kHaymarket.x && c.z == kHaymarket.z; }
+
+// The main roads that lead out of the city; no other street reaches the edge. The road outside starts at this block with the same width and height.
+struct Exit {
+    int x, z;  // the middle block of the street, on the region's edge
+    Dir out;
+    int half_road, half_street;
+    int height;
+    std::string_view name;
+    StreetKind kind;
+};
+const std::vector<Exit>& exits();
 
 // Signed distance to the water of the Yarra or the harbour; negative in the water.
 double from_water(double x, double z);

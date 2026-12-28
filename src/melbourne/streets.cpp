@@ -25,7 +25,7 @@ int beyond_crossing(const Street& s, int at) {
         if ((s.north_south ? c.x : c.z) != s.line) {
             continue;
         }
-        const int middle = s.north_south ? c.z : c.x, half = s.north_south ? c.half_z() : c.half_x();
+        const int middle = s.north_south ? c.z : c.x, half = is_roundabout(c) ? static_cast<int>(kHaymarket.road) : s.north_south ? c.half_z() : c.half_x();
         if (middle >= s.from && middle <= s.to) {
             best = std::min(best, std::abs(at - middle) - half);
         }
@@ -128,6 +128,48 @@ void kerbs(const Town& t) {
     }
 }
 
+// The circle at the Haymarket. Traffic goes round it with the island on its inner side, so the arrows of the lanes bend.
+void roundabout(const Town& t) {
+    const auto [cx, cz, island, road, path] = kHaymarket;
+    const BlockId white = t.id("white_concrete"), rail = t.id("polished_deepslate"), between = t.id("light_gray_concrete");
+    for (int z = cz - 22; z <= cz + 22; ++z) {
+        for (int x = cx - 22; x <= cx + 22; ++x) {
+            const double r = std::hypot(x - cx, z - cz);
+            const int ax = std::abs(x - cx), az = std::abs(z - cz);
+            // The tram tracks: Victoria Street runs through, Elizabeth Street joins from the south.
+            const bool east_west = az <= 3, southward = ax <= 3 && z > cz;
+            const bool tracks = (east_west && (az == 1 || az == 3)) || (southward && (ax == 1 || ax == 3));
+            if (r > path) {
+                continue;
+            }
+            const bool arm = ax <= 12 && z < cz ? r > road && ax <= half_road(StreetKind::boulevard) : r > road && (ax <= 7 || az <= 7);
+            if (r > road && arm) {
+                continue;
+            }
+            t.clear(x, 1, z, x, 3, z);
+            if (r > road) {
+                t.set(x, 0, z, r > road + 1 ? t.bluestone : t.kerb);
+            } else if (r > island) {
+                const double angle = std::atan2(z - cz, x - cx) * 13;
+                const bool dash = std::abs(r - (island + road) / 2) < 0.5 && std::fmod(angle + 100, 2.4) < 1.2;
+                t.set(x, 0, z, tracks ? Mix(rail) : east_west || southward ? Mix(between) : dash ? Mix(white) : t.asphalt);
+            } else if (tracks || east_west || southward) {
+                t.set(x, 0, z, tracks ? rail : between);
+            } else if (r > island - 1) {
+                t.set(x, 0, z, t.kerb);
+            } else {
+                t.set(x, 0, z, t.lawn);
+                if (r > island - 2.2) {
+                    t.set(x, 1, z, "azalea_leaves[persistent=true]");
+                }
+            }
+        }
+    }
+    for (const auto& [x, z] : {std::pair{cx - 4, cz - 5}, std::pair{cx + 4, cz - 5}}) {
+        t.plant(x, z, Plant::elm);
+    }
+}
+
 // A pole on each side of the street carries the wires, and a lamp.
 void overhead(const Town& t, const Street& s) {
     const Along a{s};
@@ -163,8 +205,8 @@ void overhead(const Town& t, const Street& s) {
 
 // Lights at each corner, on the posts where src/life lays its changing lamps over blocks 4 to 6.
 void signals(const Town& t, const Crossing& c) {
-    if (c.half_x() == 2 || c.half_z() == 2) {
-        return;  // the little streets give way
+    if (c.half_x() == 2 || c.half_z() == 2 || is_roundabout(c)) {
+        return;  // here one gives way
     }
     for (const int sx : {-1, 1}) {
         for (const int sz : {-1, 1}) {
@@ -387,6 +429,7 @@ void lay_streets(const Town& t) {
     for (const Street& s : streets()) {
         paint(t, s);
     }
+    roundabout(t);
 }
 
 void furnish_streets(const Town& t) {

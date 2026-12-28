@@ -10,11 +10,15 @@ namespace {
 
 using enum StreetKind;
 
+// Only the main roads out of Melbourne reach the edge of the region, where the roads outside take them up (see exits()):
+// Royal Parade and Hoddle Street to the north, Victoria Parade, the Eastern Freeway and Wellington Parade to the east,
+// Kingsway, St Kilda Road and Punt Road to the south, Dynon and Footscray Road to the west. All others end on a street.
 constexpr std::array kStreets{
     // From west to east.
-    Street{"Harbour Esplanade", true, 36, 100, 384, car},
+    Street{"Harbour Esplanade", true, 36, 100, 292, car},
     Street{"Spencer St", true, 86, 60, 356, tram},
-    Street{"King St", true, 128, 0, 511, car},
+    Street{"King St", true, 128, 60, 356, car},
+    Street{"Kingsway", true, 128, 356, 511, car},
     Street{"William St", true, 170, 60, 356, tram},
     Street{"Queen St", true, 212, 60, 356, car},
     Street{"Royal Pde", true, 256, 0, 60, boulevard},
@@ -22,15 +26,17 @@ constexpr std::array kStreets{
     Street{"Swanston St", true, 304, 60, 356, mall},
     Street{"St Kilda Rd", true, 304, 356, 511, grand},
     Street{"Russell St", true, 346, 60, 356, car},
-    Street{"Exhibition St", true, 384, 0, 511, car},
+    Street{"Exhibition St", true, 384, 60, 356, car},
+    Street{"Batman Ave", true, 384, 356, 456, car},
+    Street{"Punt Rd", true, 384, 456, 511, car},
     Street{"Spring St", true, 426, 60, 356, car},
-    Street{"Hoddle St", true, 474, 60, 356, car},
+    Street{"Hoddle St", true, 474, 0, 356, car},
     // From north to south.
-    Street{"Victoria St", false, 60, 86, 474, tram},
+    Street{"Victoria St", false, 60, 86, 426, tram},
+    Street{"Victoria Pde", false, 60, 426, 511, tram},
     Street{"La Trobe St", false, 100, 36, 426, tram},
-    Street{"Docklands Dr", false, 128, 0, 36, car},
-    Street{"Bridge Rd", false, 128, 474, 511, car},
-    Street{"Lt Lonsdale St", false, 132, 86, 304, little, 1},
+    Street{"Dynon Rd", false, 128, 0, 36, car},
+    Street{"Lt Lonsdale St", false, 132, 86, 304, little, -1},
     Street{"Lt Lonsdale St", false, 132, 346, 426, little, 1},
     Street{"Lonsdale St", false, 164, 86, 426, car},
     Street{"Lt Bourke St", false, 196, 86, 426, little, -1},
@@ -38,13 +44,12 @@ constexpr std::array kStreets{
     Street{"Bourke St Mall", false, 228, 256, 304, mall},
     Street{"Bourke St", false, 228, 304, 426, tram},
     Street{"Footscray Rd", false, 256, 0, 36, boulevard},
-    Street{"Victoria Pde", false, 256, 474, 511, boulevard},
+    Street{"Eastern Fwy", false, 256, 474, 511, boulevard},
     Street{"Lt Collins St", false, 260, 86, 426, little, 1},
     Street{"Collins St", false, 292, 36, 426, tram},
     Street{"Flinders Ln", false, 324, 86, 426, little, -1},
     Street{"Flinders St", false, 356, 86, 426, tram},
     Street{"Wellington Pde", false, 356, 426, 511, tram},
-    Street{"Wurundjeri Way", false, 384, 0, 36, car},
     Street{"City Rd", false, 500, 128, 304, car},
 };
 
@@ -154,7 +159,31 @@ double shape_ground(double wx, double wz, double land) {
 }
 
 int freeway_gate(Dir side) { return side == Dir::south ? 304 : 256; }
-int country_gate(Dir side, bool second) { return side == Dir::east ? (second ? 356 : 128) : second ? 384 : 128; }
+int country_gate(Dir side, bool second) {
+    switch (side) {
+        case Dir::north: return 474;
+        case Dir::east: return second ? 356 : 60;
+        case Dir::south: return second ? 384 : 128;
+        case Dir::west: return 128;
+    }
+    return 128;
+}
+
+const std::vector<Exit>& exits() {
+    static const std::vector<Exit> kAll = [] {
+        std::vector<Exit> all;
+        for (const Street& s : kStreets) {
+            if (s.from == 0) {
+                all.push_back({s.north_south ? s.line : 0, s.north_south ? 0 : s.line, s.north_south ? Dir::north : Dir::west, half_road(s.kind), half_street(s.kind), street_level, s.name, s.kind});
+            }
+            if (s.to == region_size - 1) {
+                all.push_back({s.north_south ? s.line : s.to, s.north_south ? s.to : s.line, s.north_south ? Dir::south : Dir::east, half_road(s.kind), half_street(s.kind), street_level, s.name, s.kind});
+            }
+        }
+        return all;
+    }();
+    return kAll;
+}
 
 const std::vector<TramLine>& tram_lines() {
     static const std::vector<TramLine> kLines{
