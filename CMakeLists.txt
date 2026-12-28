@@ -11,7 +11,7 @@ endif()
 add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
 # Tuned for this CPU. Fused multiply-add stays off so a seed gives the same city on every machine.
 add_compile_options("$<$<CONFIG:Release>:-O3;-march=native;-ffp-contract=off>")
-add_compile_options("$<$<CONFIG:Debug>:-fsanitize=address,undefined;-fno-sanitize-recover=all>")
+add_compile_options("$<$<CONFIG:Debug>:-O1;-ffp-contract=off;-fno-omit-frame-pointer;-fsanitize=address,undefined;-fno-sanitize-recover=all>")
 add_link_options("$<$<CONFIG:Debug>:-fsanitize=address,undefined>")
 
 add_library(core INTERFACE)
