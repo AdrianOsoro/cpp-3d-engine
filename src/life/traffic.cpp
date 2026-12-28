@@ -33,6 +33,9 @@ constexpr double kRoomToComeOut = 28;           // left before a junction for th
 
 // Where an urgent vehicle drives, from its lane's middle towards the kerb: between the lanes.
 std::optional<double> corridor(const Lane& l) {
+    if (l.real) {
+        return std::nullopt;  // lanes of any width: it stays in its own
+    }
     switch (l.way) {
         case Way::street: return -streets::street_lanes[0];
         case Way::paved: return -country::paved_lanes[0];
@@ -223,6 +226,10 @@ void Traffic::remove(std::size_t index) {
 bool Traffic::try_to_cross(Vehicle& v, double time) {
     const Lane& turn = lane(v.next_turn);
     const Junction& junction = network_.junctions()[static_cast<std::size_t>(turn.junction)];
+    if (junction.flows) {
+        v.may_cross = true;
+        return true;
+    }
     if (!v.urgent && junction.signals && turn.north_south >= 0 && lamp_for(junction.phase(time), turn.north_south == 1) != Lamp::green) {
         return false;
     }
@@ -253,6 +260,20 @@ bool Traffic::try_to_cross(Vehicle& v, double time) {
         for (const Vehicle& other : vehicles_) {
             if (other.urgent && other.next_turn >= 0 && lane(other.next_turn).junction == turn.junction && !lane(other.lanes.back()).is_turn() &&
                 lane(other.lanes.back()).end - other.front < kHeard && other.next_turn != v.next_turn) {
+                return false;
+            }
+        }
+    }
+    // Give way to those who are about to arrive on the main road, or come the other way.
+    if (!v.urgent && turn.rank > 0 && v.patience < kUnfairWait) {
+        for (const Vehicle& other : vehicles_) {
+            if (other.next_turn < 0 || lane(other.next_turn).junction != turn.junction || lane(other.next_turn).rank >= turn.rank || lane(other.lanes.back()).is_turn()) {
+                continue;
+            }
+            const Lane& its = lane(other.next_turn);
+            const bool waits = junction.signals && its.north_south >= 0 && lamp_for(junction.phase(time), its.north_south == 1) != Lamp::green;
+            constexpr double kAheadOfIt = 4;  // seconds
+            if (!waits && other.speed > 0.5 && lane(other.lanes.back()).end - other.front < other.speed * kAheadOfIt + 4 && conflict(other.next_turn, k.is_long())) {
                 return false;
             }
         }

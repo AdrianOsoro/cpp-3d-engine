@@ -1,0 +1,200 @@
+// Traffic on the streets of the real map: on the left, in no wall, never two in one place, and nobody stuck for ever.
+// Needs the map's tiles, in data/tiles or the folder TILES; without them there is nothing to check.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <print>
+#include <vector>
+
+#include "check.hpp"
+#include "life/network.hpp"
+#include "life/real_roads.hpp"
+#include "life/traffic.hpp"
+#include "life/vehicles.hpp"
+#include "real/lanes.hpp"
+#include "real/region.hpp"
+#include "real/span.hpp"
+
+namespace {
+
+double seconds_since(std::chrono::steady_clock::time_point start) { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); }
+
+// Whoever drives along a way has its middle on the right, unless all of it goes one way; then the direction must be right.
+void lanes_keep_left(const real::Tile& tile, const RoadPlan& plan) {
+    const real::StreetPlan streets(tile);
+    int checked = 0, wrong = 0;
+    for (const RoadPlan::Piece& piece : plan.pieces) {
+        const Path& path = piece.lane.path;
+        const Pose p = path.at(path.length() / 2);
+        double nearest = 1e9;
+        bool right = false;
+        for (std::size_t w = 0; w < tile.ways.size(); ++w) {
+            const real::Way& way = tile.ways[w];
+            if (way.kind > real::WayKind::residential) {
+                continue;
+            }
+            for (float s = 0.5F; s < streets.length(w); s += 1) {
+                const auto at = streets.place(w, s, 0), next = streets.place(w, s + 0.5F, 0), before = streets.place(w, s - 0.5F, 0);
+                const double along = ((next.x - before.x) * p.along_x + (next.z - before.z) * p.along_z) / std::max(1e-6, std::hypot(next.x - before.x, next.z - before.z));
+                const double away = std::hypot(at.x - p.at.x, at.z - p.at.z);
+                if (away >= nearest || std::abs(along) < 0.98 || std::abs(streets.surface(w, s, 0) - p.at.y) > 2) {
+                    continue;
+                }
+                nearest = away;
+                const double to_right = -(at.x - p.at.x) * p.along_z + (at.z - p.at.z) * p.along_x;
+                right = way.one_way ? along > 0 : to_right > 0 || way.lanes != way.lanes_back;
+            }
+        }
+        if (nearest < 12) {
+            ++checked;
+            if (!right && ++wrong <= 5) {
+                std::println("    on the wrong side at {:.0f} {:.0f}", p.at.x, p.at.z);
+            }
+        }
+    }
+    std::println("  {} pieces of lane beside a way, {} on the wrong side", checked, wrong);
+    CHECK(checked > 0 && wrong == 0);
+}
+
+struct Drive {
+    int vehicles = 0, touching = 0, in_blocks = 0, stuck = 0, regions_crossed = 0;
+    double longest_wait = 0, blocks_driven = 0, longest_step = 0;
+    std::uint64_t mark = 0;  // of where everyone was, to compare two runs
+};
+
+Drive drive(const Network& network, const std::vector<RegionKey>& regions, const std::map<RegionKey, std::unique_ptr<World>>& worlds, std::uint64_t seed, int wanted, int seconds) {
+    const Fleet fleet = make_fleet();
+    Traffic traffic(network, fleet, seed);
+    Rng rng(seed);
+    ThingId id = 1;
+    Drive out;
+    std::vector<Stretch> all;
+    for (const RegionKey& r : regions) {
+        all.insert(all.end(), network.stretches(r).begin(), network.stretches(r).end());
+    }
+    for (int tries = 0; tries < wanted * 20 && static_cast<int>(traffic.vehicles().size()) < wanted; ++tries) {
+        const Stretch& s = all[static_cast<std::size_t>(rng.pick(0, static_cast<int>(all.size()) - 1))];
+        const auto kind = static_cast<std::size_t>(rng.pick(0, static_cast<int>(fleet.kinds.size()) - 1));
+        if (fleet.kinds[kind].uses(network.lanes()[static_cast<std::size_t>(s.lane)].way)) {
+            id += traffic.place(s.lane, s.to, static_cast<int>(kind), id) ? 1 : 0;
+        }
+    }
+    out.vehicles = static_cast<int>(traffic.vehicles().size());
+    std::map<ThingId, Spot> last;
+    for (int step = 0; step < seconds * 10; ++step) {
+        traffic.step(step * 0.1, 0.1, {});
+        for (std::size_t i = traffic.vehicles().size(); i-- > 0;) {
+            const Vehicle& v = traffic.vehicles()[i];
+            const Lane& lane = network.lanes()[static_cast<std::size_t>(v.lanes.back())];
+            const Spot at = traffic.bodies(v).vehicle.middle;
+            if (!lane.is_turn() && lane.junction < 0 && lane.end - v.front < 3) {
+                traffic.remove(i);  // into a region that is not part of this
+                continue;
+            }
+            if (const auto old = last.find(v.id); old != last.end()) {
+                const double moved = std::hypot(at.x - old->second.x, at.z - old->second.z);
+                out.longest_step = std::max(out.longest_step, moved);
+                out.blocks_driven += moved;
+                out.regions_crossed += region_of(at.x, at.z) != region_of(old->second.x, old->second.z) ? 1 : 0;
+            }
+            last[v.id] = at;
+            if (v.patience > out.longest_wait) {
+                out.longest_wait = v.patience;
+                if (v.patience > 239.95 && v.patience < 240.05) {
+                    ++out.stuck;
+                    std::println("    {} waits at {:.0f} {:.0f} {:.0f}, lane {} of way {}, {:.1f} before its end, next {}, turns {}", fleet.kinds[static_cast<std::size_t>(v.kind)].name, at.x, at.y, at.z, v.lanes.back(), static_cast<int>(lane.way),
+                                 lane.end - v.front, v.next_turn, lane.turns.size());
+                }
+            }
+            const Path& path = lane.path;
+            if (const auto world = worlds.find(region_of(at.x, at.z)); world != worlds.end() && step % 5 == 0 && first_block(*world->second, path, v.front, v.front)) {
+                if (++out.in_blocks <= 3) {
+                    const Spot nose = path.at(v.front).at;
+                    std::println("    in a block at {:.1f} {:.1f} {:.1f}, {:.2f} of {:.2f} along a {}", nose.x, nose.y, nose.z, v.front, lane.end, lane.is_turn() ? "turn" : "lane");
+                }
+            }
+            out.mark = out.mark * 1099511628211U + static_cast<std::uint64_t>(std::llround(at.x * 1000)) * 31U + static_cast<std::uint64_t>(std::llround(at.z * 1000));
+        }
+        if (step % 5 == 0) {
+            const auto& list = traffic.vehicles();
+            for (std::size_t a = 0; a < list.size(); ++a) {
+                for (std::size_t b = a + 1; b < list.size(); ++b) {
+                    const Body one = traffic.bodies(list[a]).vehicle, two = traffic.bodies(list[b]).vehicle;
+                    if (touch(one, two) && ++out.touching <= 6) {
+                        std::println("    step {}: {} ({} on {}, {:.1f}) and {} ({} on {}, {:.1f}) touch at {:.0f} {:.0f} {:.0f}", step, list[a].id, fleet.kinds[static_cast<std::size_t>(list[a].kind)].name, list[a].lanes.back(), list[a].front, list[b].id,
+                                     fleet.kinds[static_cast<std::size_t>(list[b].kind)].name, list[b].lanes.back(), list[b].front, one.middle.x, one.middle.y, one.middle.z);
+                    }
+                }
+            }
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+int main() {
+    const char* folder = std::getenv("TILES");
+    const std::filesystem::path tiles = folder != nullptr ? std::filesystem::path(folder) : std::filesystem::path(PROJECT_DIR) / "data/tiles";
+    const auto roads = std::make_shared<const RealRoads>(tiles);
+    const std::vector<RegionKey> regions{{0, 0}, {0, -1}, {-1, -1}, {-1, 0}};
+    if (!std::ranges::all_of(regions, [&](const RegionKey& r) { return roads->has(r); })) {
+        std::println("no true tiles here: nothing was checked");
+        return 0;
+    }
+    std::map<RegionKey, std::unique_ptr<World>> worlds;
+    int kept = 0, left_out = 0;
+    for (const RegionKey& r : regions) {
+        const auto start = std::chrono::steady_clock::now();
+        const real::Tile tile = real::load_tile(tiles, r.first, r.second);
+        const RoadPlan bare = plan_roads(tile, nullptr);
+        const double planned = seconds_since(start);
+        const real::Span span = real::span_of(tile);
+        auto world = std::make_unique<World>(tile.region_x, tile.region_z, span.bottom, span.top);
+        real::build_real_region(*world, tile);
+        const RoadPlan plan = plan_roads(tile, world.get());
+        std::size_t turns = 0;
+        for (const auto& m : plan.meetings) {
+            turns += m.turns.size();
+        }
+        std::println("region {} {}: {} pieces of lane, {} junctions, {} turns; {} left out ({} without looking at blocks); {:.1f} s to plan, {:.1f} s in all", r.first, r.second, plan.pieces.size(), plan.meetings.size(), turns, plan.left_out,
+                     bare.left_out, planned, seconds_since(start));
+        for (const Spot& at : plan.blocked) {
+            std::println("    blocked at {:.0f} {:.1f} {:.0f}", at.x, at.y, at.z);
+        }
+        CHECK(plan.pieces.size() > 5);
+        kept += static_cast<int>(plan.pieces.size() + turns);
+        left_out += plan.left_out;
+        lanes_keep_left(tile, plan);
+        worlds[r] = std::move(world);
+    }
+    CHECK(left_out < kept / 8);
+    Network network(1, roads);
+    for (const RegionKey& r : regions) {
+        network.add_region(r);
+    }
+    int seams = 0;
+    for (const Junction& j : network.junctions()) {
+        seams += j.flows ? 1 : 0;
+    }
+    std::println("{} places where a road just goes on", seams);
+    for (const std::uint64_t seed : {1, 2}) {
+        const auto start = std::chrono::steady_clock::now();
+        const Drive one = drive(network, regions, worlds, seed, 150, 600);
+        std::println("seed {}: {} vehicles for 600 s drove {:.1f} km, crossed {} borders; longest wait {:.0f} s, {} stuck, longest step {:.2f}; {} times in a block, {} times touching; took {:.1f} s", seed, one.vehicles, one.blocks_driven / 1000, one.regions_crossed,
+                     one.longest_wait, one.stuck, one.longest_step, one.in_blocks, one.touching, seconds_since(start));
+        CHECK(one.vehicles > 100 && one.regions_crossed > 10);
+        CHECK(one.touching == 0);
+        CHECK(one.in_blocks == 0);
+        CHECK(one.stuck == 0);
+        CHECK(one.longest_step < 2.5);
+        if (seed == 1) {
+            CHECK(drive(network, regions, worlds, seed, 150, 60).mark == drive(network, regions, worlds, seed, 150, 60).mark);
+        }
+    }
+    std::println("real_life_test passed");
+}

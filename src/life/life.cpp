@@ -49,8 +49,8 @@ constexpr double kElbowRoom = 1.1;       // between two who walk the same way
 
 }  // namespace
 
-Life::Life(std::uint64_t seed, Limits limits)
-    : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed) {
+Life::Life(std::uint64_t seed, Limits limits, std::shared_ptr<const RealRoads> real)
+    : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed, std::move(real)), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed) {
     parts_ = make_parts(stream_seed(seed, "parts"));
     woods_ = stream_seed(network_.atlas().seed(), "country green");  // the noise that country.cpp plants trees by
 }
@@ -96,6 +96,9 @@ bool Life::may_appear(const Spot& at) const {
 bool Life::is_built(double x, double z) const { return built_.contains(region_of(x, z)); }
 
 Setting Life::setting_at(double x, double z) const {
+    if (network_.is_real()) {
+        return Setting::city;
+    }
     const RegionKey region = region_of(x, z);
     if (Network::is_old_town(region)) {
         return Setting::old_town;
@@ -161,14 +164,16 @@ Orders Life::step(const Answers& answers) {
     ++steps_;
     explore();
     run_traffic();
-    run_signals();
-    run_parking();
-    run_walkers();
-    run_commons();
-    run_idlers();
-    run_posts();
-    run_roamers();
-    run_ships();
+    if (!network_.is_real()) {
+        run_signals();
+        run_parking();
+        run_walkers();
+        run_commons();
+        run_idlers();
+        run_posts();
+        run_roamers();
+        run_ships();
+    }
     run_parts();
     sent_ = orders_;
     sent_purposes_ = purposes_;
@@ -392,9 +397,15 @@ void Life::explore() {
             if (added) {
                 continue;
             }
+            if (!network_.prepare(region)) {
+                continue;
+            }
             network_.add_region(region);
-            walkways_.add_region(region);
             added = true;
+            if (network_.is_real()) {
+                continue;
+            }
+            walkways_.add_region(region);
             if (Network::is_old_town(region)) {
                 const CityPlan& plan = network_.capital();
                 const Being guard{"mannequin", "variant=wide/steve;head=iron_helmet;chest=iron_chestplate;legs=iron_leggings;feet=iron_boots;hand=iron_spear;offhand=shield"};
@@ -445,6 +456,9 @@ void Life::explore() {
             for (const Stretch& s : *list) {
                 places.emplace_back(nearest_viewer(s.middle.x, s.middle.z), s.middle);
             }
+        }
+        if (places.empty() && network_.is_real()) {
+            continue;
         }
         if (places.empty()) {
             const double x = region.first * region_size + 256, z = region.second * region_size + 256;
