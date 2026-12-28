@@ -5,6 +5,7 @@
 #include <numbers>
 #include <optional>
 #include <queue>
+#include <set>
 #include <tuple>
 
 namespace real {
@@ -404,6 +405,7 @@ void set_levels(Survey& s, const Meetings& meetings) {
         return side(a, b, c) * side(a, b, d) <= 0 && side(c, d, a) * side(c, d, b) <= 0;
     };
     Spread up(s), down(s);
+    std::vector<Place> below;  // where a road on the ground passes under a deck
     for (std::size_t c = 0; c < s.courses.size(); ++c) {
         const Course& course = s.courses[c];
         if (course.storey == 0 || course.way->kind == WayKind::pier) {
@@ -446,6 +448,10 @@ void set_levels(Survey& s, const Meetings& meetings) {
                             continue;
                         }
                         const float level = land_at(s, here.at) + kClearance * static_cast<float>(1 + other.storey);
+                        if (other.storey == 0 && sort_of(*other.way) == Sort::road) {
+                            below.push_back(p);
+                            below.push_back({p.course, p.sample + 1});
+                        }
                         for (std::size_t k = 0; k < course.samples.size(); ++k) {
                             if (std::abs(course.samples[k].s - here.s - kStep / 2) <= other.half + kStep) {
                                 need(k, level);
@@ -456,7 +462,26 @@ void set_levels(Survey& s, const Meetings& meetings) {
             }
         }
     }
-    up.run(meetings, kGrade, beside);
+    // A street beside one that climbs to a deck stays low where it passes under that deck: a wall stands between the two. The
+    // stretch without a link is so long that what still comes round its ends has run out below the deck.
+    std::set<std::pair<std::size_t, std::size_t>> low;
+    for (const Place& p : below) {
+        const auto c = static_cast<std::size_t>(p.course);
+        const std::vector<Sample>& samples = s.courses[c].samples;
+        for (std::size_t i = 0; i < samples.size(); ++i) {
+            if (std::abs(samples[i].s - samples[static_cast<std::size_t>(p.sample)].s) <= kRampReach / 2) {
+                low.emplace(c, i);
+            }
+        }
+    }
+    Beside level = beside;
+    for (auto& [place, others] : level) {
+        std::erase_if(others, [&](const auto& other) {
+            const std::pair there{static_cast<std::size_t>(other.first.course), static_cast<std::size_t>(other.first.sample)};
+            return low.contains(place) != low.contains(there);
+        });
+    }
+    up.run(meetings, kGrade, level);
     down.run(meetings, kGrade, beside);
     // The deck starts at the map's own height of the land; the smoothed land that the road follows may differ a little. The
     // roads on the ground make up for it as a ramp does, on through the ways they join.
