@@ -62,7 +62,8 @@ class Life {
 public:
     static constexpr double kStepSeconds = 0.1;
 
-    explicit Life(std::uint64_t seed, Limits limits = {});
+    // With roads of the real map it is Victoria that comes to life, and nothing of the invented world.
+    explicit Life(std::uint64_t seed, Limits limits = {}, std::shared_ptr<const RealRoads> real = nullptr);
     // Beside those of make_parts(); for tests.
     void add_part(std::unique_ptr<Part> part) { parts_.push_back(std::move(part)); }
 
