@@ -34,6 +34,7 @@ class Connection:
         self.stream = self.socket.makefile("rb")
         self.port = port
         self.compressed = False
+        self.received = 0  # bytes, as they came over the wire
 
     def send(self, number, payload=b""):
         body = varint(number) + payload
@@ -54,7 +55,9 @@ class Connection:
 
     def receive(self):
         """Returns the packet's number and the rest of it."""
-        body = io.BytesIO(self.stream.read(self.read_varint(self.stream)))
+        length = self.read_varint(self.stream)
+        self.received += length
+        body = io.BytesIO(self.stream.read(length))
         if self.compressed and self.read_varint(body):
             body = io.BytesIO(zlib.decompress(body.read()))
         return self.read_varint(body), body.read()
@@ -133,6 +136,7 @@ def stay(player, seconds):
             moved.add(player.read_varint(body))
             moves += 1
     print(f"the player saw {len(seen)} entities, {len(moved)} of them moving, {moves / seconds:.0f} movements a second; {len(here)} are still there")
+    print(f"received {player.received / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ bool arrow(std::string_view turns, float ahead, float across) {
     if ((left || right) && row >= bar && off < 0.5f) {
         return true;
     }
-    const auto head = [&](float out) { return out >= 0 && ((row == bar && out < 2.5f) || (std::abs(row - bar) == 1 && out >= 0.5f && out < 1.5f)); };
+    const auto head = [&](float out) { return out >= 0 && ((row == bar && out < 1.8f) || (std::abs(row - bar) == 1 && out >= 0.5f && out < 1.5f)); };
     return (left && head(-across)) || (right && head(across));
 }
 
@@ -41,9 +41,10 @@ Surfaces::Surfaces(World& world, const Survey& survey) : s_(survey) {
     kerb_ = paver(world, "smooth_stone");
     bluestone_kerb_ = paver(world, "polished_andesite");
     rail_ = paver(world, "polished_deepslate");
-    between_ = path_ = paver(world, "light_gray_concrete");
+    path_ = paver(world, "light_gray_concrete");
     sand_ = paver(world, "packed_mud", "none");
     dirt_ = paver(world, "coarse_dirt", "none");
+    bed_ = paver(world, "tuff");
     ballast_ = paver(world, "andesite");
     sleeper_ = paver(world, "dark_oak_planks", "dark_oak_slab");
     bluestone_ = {paver(world, "polished_tuff"), paver(world, "polished_tuff"), paver(world, "polished_tuff"), paver(world, "tuff_bricks", "tuff_brick_slab")};
@@ -97,7 +98,7 @@ Paver Surfaces::road(const Course& course, const CrossSection& section, const Ne
             to_stop = gap > 0 ? std::min(to_stop, gap) : to_stop;
         }
     }
-    constexpr float kSolid = 18, kArrows[]{9, 27};  // blocks before the stop line
+    constexpr float kSolid = 18, kArrows[]{12, 30};  // blocks before the stop line
     for (std::size_t i = 0; i < section.lanes.size(); ++i) {
         const TrafficLane& lane = section.lanes[i];
         const float edge = (lane.middle + lane.width / 2) * scale;
@@ -136,14 +137,14 @@ Paver Surfaces::at(const Storey& storey, Cover cover, int x, int z) const {
         return off < step ? 0 : off < 3 * step ? 1 : 2;  // between, on a rail, outside
     };
     if (tram != nullptr && cover != Cover::kerb && cover != Cover::footpath && rail_of(*tram) < 2) {
-        return rail_of(*tram) == 0 ? between_ : rail_;  // set into the road, with concrete between the rails
+        return rail_of(*tram) == 1 ? rail_ : cover == Cover::road ? asphalt_ : bed_;
     }
     if (train != nullptr && train->out <= 0) {
         if (rail_of(*train) == 1) {
             return rail_;
         }
         if (cover == Cover::train) {
-            return std::abs(train->side) < 2.2f && phase(train->s, 2) < 1 ? sleeper_ : ballast_;
+            return std::abs(train->side) < 2.2f && phase(train->s, 3) < 1 ? sleeper_ : ballast_;
         }
     }
     const auto way_of = [&](const Near& near) -> const Way& { return *s_.courses[static_cast<std::size_t>(near.course)].way; };
@@ -169,7 +170,7 @@ Paver Surfaces::at(const Storey& storey, Cover cover, int x, int z) const {
             }
             return !way.paved ? sand_ : way.kind == WayKind::pier ? sleeper_ : way.kind == WayKind::pedestrian ? pick(city ? bluestone_ : paving_) : path_;
         }
-        case Cover::tram: return between_;
+        case Cover::tram: return bed_;
         default: return path_;
     }
 }
@@ -177,15 +178,16 @@ Paver Surfaces::at(const Storey& storey, Cover cover, int x, int z) const {
 void lay_streets(World& world, const Ground& g) {
     const Surfaces surfaces(world, *g.survey);
     const Storey& ground = g.survey->storeys.at(0);
-    const BlockId grass = world.id("grass_block[snowy=false]");
+    const BlockId grass = world.id("grass_block[snowy=false]"), floor = world.id("smooth_stone");
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
         for (int x = world.x0(); x < world.x0() + region_size; ++x) {
             switch (const Cover cover = g.cover.at(x, z)) {
                 case Cover::strip:
                 case Cover::island: world.set(x, kSea + Ground::floor_half(g.top.at(x, z)), z, grass); break;
                 case Cover::green:
-                case Cover::water:
-                case Cover::building: break;
+                case Cover::water: break;
+                // A floor for whatever is built here; platforms and yards that are no houses keep it.
+                case Cover::building: world.set(x, kSea + Ground::floor_half(g.top.at(x, z)), z, floor); break;
                 default: pave(world, x, z, g.top.at(x, z), surfaces.at(ground, cover, x, z));
             }
         }
