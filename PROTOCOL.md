@@ -19,11 +19,13 @@ There is no authentication: any program on this machine can connect.
 | 0x01 | HELLO | `u16 version` | `u16 version, u16 max_waiting` |
 | 0x03 | GET_SECTION | `section` | `runs` |
 | 0x04 | GET_PLAYER_POS | `string player` | `f64 x, y, z, f32 yaw, pitch, u8 on_ground` |
+| 0x08 | GET_EXTRAS | `u16 count, count xyz` | `u16 count, count extras` for the same places in the same order |
 | 0x10 | DEFINE_PALETTE | `u16 first_index, u16 count, count strings` | `count u16`: for each, the first index that is the same block |
 | 0x11 | SET_BLOCKS | `section, runs` | empty |
 | 0x12 | FILL_REGION | `xyz lowest, xyz highest, u16 block` (both corners included) | empty |
 | 0x13 | DONE | empty | `u64 blocks_placed, u32 elapsed_ms, u32 slowest_tick_us` |
 | 0x14 | SET_ARRIVAL | `xyz feet, i32 yaw` (degrees, 0 looks south) | empty |
+| 0x15 | SET_EXTRAS | `u16 count, count extras` | empty |
 
 - HELLO must come first. The client should keep at most `max_waiting` requests unanswered; past that the plugin
   stops reading.
@@ -34,6 +36,27 @@ There is no authentication: any program on this machine can connect.
 - Blocks are placed exactly as asked, without block updates. Chunks are loaded as needed and released at DONE.
 - After SET_ARRIVAL everyone who logs in appears there, wherever they were before. It is saved with the world.
 - FILL_REGION covers at most 4096 chunks.
+
+### Extras: what signs, banners and lecterns hold
+
+An `extra` is `xyz, u8 kind` and then, by kind:
+
+| Kind | On | Body |
+|------|----|------|
+| 0 | anything else (only in answers) | nothing |
+| 1 | signs, also hanging ones | front, then back: `u8 ink, u8 glowing, 4 strings` |
+| 2 | banners | `u8 count, count times (string pattern, u8 colour)`, lowest layer first |
+| 3 | lecterns | `string title, string author, u8 count, count strings`: the pages; none means no book |
+
+- The block itself must be in place already; SET_EXTRAS only fills it, without block updates. A lectern's state says
+  whether a book is seen on it (`has_book=true`), so that is part of its block.
+- Colours are numbered as in the game: 0 white, 1 orange, 2 magenta, 3 light blue, 4 yellow, 5 lime, 6 pink, 7 gray,
+  8 light gray, 9 cyan, 10 purple, 11 blue, 12 brown, 13 green, 14 red, 15 black. Patterns have the game's names
+  (`stripe_top`, `border`), without `minecraft:`.
+- Limits, in bytes of UTF-8: 512 extras in one message, 64 a line, 6 patterns with names up to 32, 32 for a title or an
+  author, 16 pages of 512. Control characters are refused, except line breaks (`\n`) in pages.
+- Signs are waxed, so a click does not open the editor.
+- An empty SET_EXTRAS is a way to ask whether the plugin knows it: older ones answer with error 3.
 
 ## Replies and events
 
@@ -51,11 +74,12 @@ There is no authentication: any program on this machine can connect.
 | 1 | bad frame: payload does not match the type | stays open |
 | 2 | bad version, or first message was not HELLO | closed |
 | 3 | unknown type | stays open |
-| 4 | unknown block state | stays open |
+| 4 | unknown block state or banner pattern | stays open |
 | 5 | player offline | stays open |
 | 7 | internal error | stays open |
 | 8 | outside the world's height | stays open |
 | 9 | block or palette part does not match the palette | stays open |
+| 12 | an extra does not fit the block at its place; those before it in the message were applied | stays open |
 | 10 | no such model, id in use, or a mob, variant, item or skin that does not exist | stays open |
 | 11 | more models or things than allowed | stays open |
 

@@ -58,6 +58,10 @@ public:
     std::uint16_t port() const { return port_; }
     std::size_t answered() const { return answered_; }
     std::size_t sections_written() const { return written_; }
+    std::size_t extras_written() {
+        const std::scoped_lock lock(guard_);
+        return extras_;
+    }
     bool has_arrival() const { return has_arrival_; }
     // Sections that hold a chunk loaded: asked for and not yet let go by DONE or by leaving.
     std::size_t held() const { return held_; }
@@ -201,6 +205,9 @@ private:
                 body.u32(0);
                 held_ = 0;
                 break;
+            case wire::Type::set_extras:
+                extras_ += in.u16();
+                break;
             case wire::Type::set_arrival:
                 has_arrival_ = true;
                 break;
@@ -218,6 +225,7 @@ private:
     }
 
     Misbehaviour how_;
+    std::size_t extras_ = 0;  // written so far
     int listener_;
     std::uint16_t port_ = 0;
     std::atomic<std::size_t> answered_ = 0, held_ = 0, written_ = 0;

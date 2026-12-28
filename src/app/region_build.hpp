@@ -7,7 +7,7 @@
 #include "country/arrival.hpp"
 #include "net/bridge.hpp"
 
-// A number that changes whenever any block of the region does.
+// A number that changes whenever any block of the region does, or anything written on one.
 std::uint64_t fingerprint(const World& world);
 
 // Whether every chunk there carries this fingerprint. `bottom` is the lowest height of the region as it was built.
