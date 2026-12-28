@@ -16,7 +16,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `platform/screen.hpp` | The line behind which a window and a graphics card will sit. Only an interface. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks. |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -63,7 +63,25 @@ build/engine/engine_look build/regions/0_0.vox,build/regions/0_-1.vox 1200,700,2
 6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
 7. **Sound**, then **things that move** (trams, walkers), then **changing the world**.
 
+## Measured
+
+On this computer (16 threads), release build, a region of 512 x 512 m:
+
+| | City (0,-1) | Suburb (14,12) |
+|---|---|---|
+| File: this format, and the older one of `src/core` | 5.4 MB, 10.4 MB | 0.76 MB, 1.2 MB |
+| Load: this format, and the older one | 5.7 ms, 130 ms | 2.0 ms, 35 ms |
+| Meshes of all five levels, 1 and 16 threads | 440 ms, 73 ms | 121 ms, 19 ms |
+| Triangles at 1 m, 2 m, 4 m, 8 m, 16 m | 6.55 M, 781 k, 79 k, 14 k, 3 k | 704 k, 56 k, 14 k, 3 k, 1 k |
+
+Of the city's 6.55 million triangles, 59 % belong to closed rooms, which nobody outside sees except through a window, and
+46 % to small shapes (much of them the furniture in those rooms). Joining faces of different blocks would save only 10 %. In
+the suburb 41 % is grass. So the next savings are: rooms in a part of their own, drawn only when near; grass as two crossed
+pictures; 16 bytes for a rectangle instead of 32.
+
 ## Known limits
+
+- The sun shines through roofs: there are no shadows yet, so the station's hall is as bright as the street. That is step 6.
 
 - Plants are boxes with holes, not crossed pictures. Shapes come from `src/render`, which simplifies some of them.
 - A shape that a neighbour covers only partly is drawn whole. That costs a little time, but is never wrong.

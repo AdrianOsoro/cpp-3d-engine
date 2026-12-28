@@ -23,10 +23,10 @@ target_link_libraries(engine_replica_test PRIVATE engine_replica real)
 target_compile_definitions(engine_replica_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME engine_replica_test COMMAND engine_replica_test)
 
-# engine_export makes region files from the map, the other two only read those files.
+# engine_export makes region files from the map, the others only read those files.
 add_executable(engine_export tools/export.cpp)
 target_link_libraries(engine_export PRIVATE engine_replica real)
-foreach(tool bench look)
+foreach(tool bench look anatomy)
   add_executable(engine_${tool} tools/${tool}.cpp)
   target_link_libraries(engine_${tool} PRIVATE engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
