@@ -97,6 +97,11 @@ int unsettled(const World& world) {
                     report("grass under stone", x, y, z);
                 } else if (here.starts_with("minecraft:grass_block") && buries_grass(above)) {
                     report("grass that is buried", x, y, z);
+                } else if (here.starts_with("minecraft:cactus[") && above == "minecraft:air") {
+                    // Read from the game: with nothing on top it ages and grows, unless it is full grown and at least three high.
+                    if (!here.contains("age=15") || !below.starts_with("minecraft:cactus[") || !at(x, y - 2, z).starts_with("minecraft:cactus[")) {
+                        report("a cactus that still grows", x, y, z);
+                    }
                 } else if (will_rust(here)) {
                     report("copper that rusts", x, y, z);
                 }
@@ -128,4 +133,5 @@ int main() {
     stays_as_built(2, 0);
     stays_as_built(-2, 0);
     stays_as_built(-3, -3);  // has narrow gardens
+    stays_as_built(3, 2);    // a desert with farms
 }

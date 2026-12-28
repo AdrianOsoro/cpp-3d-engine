@@ -757,7 +757,7 @@ private:
                            : plot_.kind == FarmKind::winery || plot_.kind == FarmKind::farm_shop || plot_.kind == FarmKind::market ? w_.mix({{"andesite", 3}, {"cobblestone", 2}, {"gravel", 2}, {"stone", 1}})
                            : dry ? w_.mix({{"packed_mud", 4}, {"coarse_dirt", 2}, {"smooth_sandstone", 2}})
                                  : w_.mix({{"packed_mud", 4}, {"coarse_dirt", 4}, {"gravel", 2}, {"cobblestone", 1}});
-        const Mix grass = dry ? w_.mix({{"coarse_dirt", 3}, {"grass_block[snowy=false]", 3}, {"packed_mud", 1}}) : w_.mix({{"grass_block[snowy=false]", 9}, {"coarse_dirt", 1}});
+        const Mix grass = dry ? w_.mix({{"coarse_dirt", 3}, {"grass_block[snowy=false]", 3}, {"rooted_dirt", 1}}) : w_.mix({{"grass_block[snowy=false]", 9}, {"coarse_dirt", 1}});
         const BlockId dirt = w_.id("dirt"), tuft = w_.id(dry ? "short_dry_grass" : plot_.climate == Climate::cold ? "fern" : "short_grass");
         const int gate = yard_.width / 2;
         for (int v = 0; v < yard_.depth; ++v) {

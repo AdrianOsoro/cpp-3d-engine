@@ -204,6 +204,7 @@ void furnish_shore(World& w, const Atlas& atlas, const Weather& weather, const M
 
 void make_it_last(World& w) {
     const BlockId sand = w.id("sand"), red_sand = w.id("red_sand"), gravel = w.id("gravel"), cactus = w.id("cactus[age=0]");
+    const BlockId old_cactus = w.id("cactus[age=15]"), blossom = w.id("cactus_flower");
     const BlockId sandstone = w.id("sandstone"), red_sandstone = w.id("red_sandstone"), andesite = w.id("andesite"), dam = w.id("stone_bricks"), water = w.id("water[level=0]");
     std::vector<bool> wet, touches, needs_sand;
     for (const std::string& text : w.palette().states()) {
@@ -240,6 +241,10 @@ void make_it_last(World& w) {
                     for (int up = y; w.get(x, up, z) == cactus; ++up) {
                         w.set(x, up, z, air);
                     }
+                } else if (id == cactus && w.get(x, y + 1, z) == air) {
+                    // Left bare it would age and grow. The game leaves a full-grown one alone, and one with a flower on top.
+                    const bool tall = w.get(x, y - 1, z) == cactus && w.get(x, y - 2, z) == cactus;
+                    w.set(x, tall ? y : y + 1, z, tall ? old_cactus : blossom);
                 }
             }
         }

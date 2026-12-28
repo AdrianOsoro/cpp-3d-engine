@@ -34,6 +34,8 @@ public:
         short_grass_ = w_.id("short_grass");
         fern_ = w_.id("fern");
         dry_grass_ = w_.id("short_dry_grass");
+        packed_mud_ = w_.id("packed_mud");
+        smooth_sandstone_ = w_.id("smooth_sandstone");
     }
 
     void run() {
@@ -68,7 +70,15 @@ private:
     int wz(int z) const { return l_.z0 + z; }
     int top(int x, int z) const { return static_cast<int>(l_.height(x, z)); }
     void surface(int x, int z, BlockId block) { w_.set(wx(x), top(x, z), wz(z), block); }
-    void above(int x, int z, BlockId block, int up = 1) { w_.set(wx(x), top(x, z) + up, wz(z), block); }
+    void above(int x, int z, BlockId block, int up = 1) {
+        if (block == dry_grass_) {
+            const BlockId ground = w_.get(wx(x), top(x, z), wz(z));
+            if (ground == packed_mud_ || ground == smooth_sandstone_) {
+                return;  // nothing can root there, and the live game would break it
+            }
+        }
+        w_.set(wx(x), top(x, z) + up, wz(z), block);
+    }
     void above(int x, int z, std::string_view state, int up = 1) { above(x, z, w_.id(state), up); }
     bool in(int f, int x, int z) const { return Map<int>::inside(x, z) && p_.field(x, z) == f && p_.part(x, z) == Part::inside; }
     double roll(int x, int z, int salt) const { return unit_at(l_.atlas.seed() ^ 0xfa4, wx(x), salt, wz(z)); }
@@ -816,7 +826,7 @@ private:
     const FarmLand& l_;
     const FarmPlan& p_;
     Farms& farms_;
-    BlockId grass_, moss_, coarse_, soil_, water_, short_grass_, fern_, dry_grass_;
+    BlockId grass_, moss_, coarse_, soil_, water_, short_grass_, fern_, dry_grass_, packed_mud_, smooth_sandstone_;
     Mix lane_, dry_ground_;
     Map<unsigned char> wet_, busy_;
     std::vector<std::pair<int, int>> walkable_, hedge_trees_;
