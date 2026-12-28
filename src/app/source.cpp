@@ -10,6 +10,23 @@
 #include "real/region.hpp"
 #include "real/span.hpp"
 
+namespace {
+
+// A word for what is in the file; "none" if there is no such file.
+std::string content_of(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        return "none";
+    }
+    std::uint64_t hash = 0xcbf29ce484222325;
+    for (std::istreambuf_iterator<char> at(in), end; at != end; ++at) {
+        hash = (hash ^ static_cast<unsigned char>(*at)) * 0x100000001b3;
+    }
+    return std::format("{:016x}", hash);
+}
+
+}  // namespace
+
 Source invented_source(std::uint64_t seed) {
     const auto atlas = std::make_shared<const Atlas>(seed);
     return {
@@ -62,12 +79,10 @@ Source victoria_source(const std::filesystem::path& tiles) {
             return found;
         },
         .version = [file](Source::Region r) {
-            std::ifstream in(file(r), std::ios::binary);
-            std::uint64_t hash = 0xcbf29ce484222325;
-            for (std::istreambuf_iterator<char> at(in), end; at != end; ++at) {
-                hash = (hash ^ static_cast<unsigned char>(*at)) * 0x100000001b3;
-            }
-            return std::format("tile-{:016x}", hash);
+            // Fences, walls and the like lie in a file of their own beside some tiles; it can also come later or go again.
+            std::filesystem::path lines = file(r);
+            lines.replace_extension(".lines");
+            return std::format("tile-{}-lines-{}", content_of(file(r)), content_of(lines));
         },
         .home_x = real::kArrivalX,
         .home_z = real::kArrivalZ,
