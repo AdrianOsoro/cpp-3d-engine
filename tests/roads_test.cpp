@@ -11,6 +11,7 @@
 #include "check.hpp"
 #include "core/world.hpp"
 #include "country/atlas.hpp"
+#include "country/region.hpp"
 
 namespace {
 
@@ -163,6 +164,30 @@ void network_holds(std::uint64_t seed) {
     }
 }
 
+// In the finished world a car can turn from the paved road into every ramp and out of it again.
+void ramps_are_open(const Atlas& atlas, int region_x, int region_z) {
+    const auto junction = atlas.junction(region_x, region_z);
+    CHECK(junction && junction->has_ramps());
+    const auto world = std::make_unique<World>(region_x, region_z);
+    generate_region(*world, atlas, atlas.seed());
+    const auto& states = world->palette().states();
+    for (const RoadPtr& ramp : junction->ramps) {
+        const bool leaving = ramp->from.road->kind == RoadKind::freeway;
+        constexpr std::size_t kLooked = 40;
+        for (std::size_t i = 0; i < kLooked; ++i) {
+            const RoadPoint& p = ramp->points[leaving ? ramp->points.size() - 1 - i : i];
+            for (int k = 1; k <= 3; ++k) {
+                const BlockId id = world->get(static_cast<int>(std::floor(p.x)), static_cast<int>(p.height) + k, static_cast<int>(std::floor(p.z)));
+                const bool clear = id == air || (k == 1 && states[id].contains("slab"));
+                if (!clear) {
+                    std::println("{} on a ramp at {:.0f} {:.0f} {:.0f}", states[id], p.x, p.height + k, p.z);
+                }
+                CHECK(clear);
+            }
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -170,4 +195,7 @@ int main() {
         neighbours_agree(seed);
         network_holds(seed);
     }
+    const Atlas atlas(1);
+    ramps_are_open(atlas, -4, -1);  // the paved road is a bridge where the ramps meet it
+    ramps_are_open(atlas, 5, 0);    // and here it passes below
 }
