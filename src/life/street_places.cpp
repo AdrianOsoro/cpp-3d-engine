@@ -328,6 +328,11 @@ void Places::set_up_pitches() {
         if (std::ranges::any_of(out_.pitches, [&](const WorkPlan::Pitch& p) { return flat(p.at.at, c.at) < kApart; })) {
             continue;
         }
+        // The next region has its own, and does not know of these.
+        const double edge = std::min({c.at.x - built_.x0(), built_.x0() + region_size - c.at.x, c.at.z - built_.z0(), built_.z0() + region_size - c.at.z});
+        if (edge < kApart / 3) {
+            continue;
+        }
         const Vendor& vendor = kVendors[number % kVendors.size()];
         const double half = vendor.length / 2, deep = vendor.depth / 2;
         for (int n = 0; n < kTurns; ++n) {

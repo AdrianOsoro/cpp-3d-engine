@@ -18,13 +18,14 @@
 namespace {
 
 constexpr double kShown = 85, kGone = 110;      // blocks from a player
-constexpr double kShopShown = 44, kShopGone = 70;  // people indoors are seen through a window only
+constexpr double kShopShown = 76, kShopGone = 92;  // people indoors are seen through a window only
 constexpr int kMostPeople = 80, kMostThings = 30, kMostOnRounds = 12;
 constexpr std::size_t kMostDisplays = 180;       // of what they put up; birds have some of their own
 constexpr double kKeptOpen = 14;                // so much nearer something else must be to take its place
+constexpr double kBehind = 45;                  // so much farther counts what everybody has at their back: it makes room for what they come to
 constexpr double kStays = 280;                  // seconds until somebody else may have come
 constexpr double kInsidePace = 1.0, kQueuePace = 1.1;
-constexpr int kSeatsInside = 8;
+constexpr int kSeatsInside = 4;
 
 double flat(const Spot& a, const Spot& b) { return std::hypot(a.x - b.x, a.z - b.z); }
 
@@ -37,6 +38,13 @@ double vendor_full(const Vendor& vendor, double hour) {
         return 0;
     }
     return std::max({0.3, bell(h, 6.5, 7.5, 9, 10) * (vendor.opens < 8 ? 1 : 0), bell(h, 11, 12.2, 13.8, 15), 0.9 * bell(h, 17, 18.5, 21.5, 24)});
+}
+
+bool lies_ahead(const Scene& scene, const Spot& at) {
+    return std::ranges::any_of(scene.viewers, [&](const Viewer& v) {
+        const double yaw = v.yaw * std::numbers::pi / 180, dx = at.x - v.at.x, dz = at.z - v.at.z;
+        return std::hypot(dx, dz) < kGone && -std::sin(yaw) * dx + std::cos(yaw) * dz > -4;
+    });
 }
 
 int cell(double v) { return static_cast<int>(std::floor(v)); }
@@ -166,7 +174,7 @@ void StreetLife::choose(Scene& scene) {
             continue;
         }
         if (away < (v.open ? (shop ? kShopGone : kGone) : shop ? kShopShown : kShown) && fullness(v, scene.hour) > 0) {
-            choices.push_back({away * (shop ? 1.5 : 1) - (v.open ? kKeptOpen : 0), away, i});
+            choices.push_back({away + (lies_ahead(scene, v.at) ? 0 : kBehind) - (v.open ? kKeptOpen : 0), away, i});
         } else if (v.open && scene.may_appear(v.at)) {
             close(scene, v);
         }
@@ -186,7 +194,7 @@ void StreetLife::choose(Scene& scene) {
             case Sort::table: own_things = 3, own_displays = 6 + 2 * 6 + (p.tables[v.index].parasol ? 3 : 0), own_people = 2 * full; break;
             case Sort::pitch: own_things = 1, own_displays = scene.fleet.models[model(scene, kVendors[static_cast<std::size_t>(p.pitches[v.index].kind)].model)].parts.size(), own_people = 1 + 6 * full; break;
             case Sort::music: own_things = 1, own_displays = 9, own_people = 1 + 3 * full; break;
-            case Sort::shop: own_people = 2 + 5 * full; break;
+            case Sort::shop: own_people = 2 + 3 * full; break;
             case Sort::bench: own_people = full; break;
         }
         const bool fits = things + own_things <= kMostThings && displays + own_displays <= kMostDisplays && people + own_people <= kMostPeople - kMostOnRounds;
@@ -529,6 +537,11 @@ void StreetLife::step(Scene& scene) {
     rounds_.step(scene, std::min(kMostOnRounds, kMostPeople - here) - rounds_.people());
     animals_.step(scene, kMostPeople - people());
     alarm_.step(scene);
+    // Who has just gone may have taken a step a moment ago.
+    if (!scene.orders.remove.empty()) {
+        const std::set<ThingId> gone(scene.orders.remove.begin(), scene.orders.remove.end());
+        std::erase_if(scene.orders.steps, [&](const Step& s) { return gone.contains(s.id); });
+    }
     ++steps_;
 }
 
