@@ -632,7 +632,7 @@ void build_station(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
         }
     }
     grand_entrance(kit, middle, v0, 0, shell, 0);
-    board(kit, middle, kHigh, v0 - 2, "STATION", "white_concrete", "blue_concrete");
+    board(kit, middle, kHigh, v0 - 2, "BUSES", "white_concrete", "blue_concrete");
     for (const int side : {-1, 1}) {
         kit.box(middle + side * 15, 1, v0 - 2, middle + side * 15, kHigh, v0 - 2, "iron_block");
     }
@@ -671,62 +671,22 @@ void build_station(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
         kit.furnish(u, 2, v0 + 2, "flowering_azalea");
         kit.furnish(u + 1, 1, v0 + 2, kit.stairs("spruce", Side::left));
     }
-    // Down to the trains: tiled walls, one platform between two tracks.
-    constexpr int kDeep = 10;  // platform below the street
-    const int p0 = 28, p1 = std::min(depth - 3, 40), pm = (p0 + p1) / 2;
-    kit.box(1, -kDeep - 2, p0 - 1, width - 2, -kDeep + 5, p1 + 1, "smooth_stone");
-    kit.ring(1, -kDeep + 1, p0 - 1, width - 2, -kDeep + 4, p1 + 1, "white_concrete");
-    kit.ring(1, -kDeep + 2, p0 - 1, width - 2, -kDeep + 2, p1 + 1, "blue_concrete");
-    kit.clear(2, -kDeep + 1, p0, width - 3, -kDeep + 4, p1);
-    for (int u = 2; u <= width - 3; ++u) {
-        for (int v = p0; v <= p1; ++v) {
-            if (std::abs(v - pm) > 2) {
-                kit.put(u, -kDeep, v, air);
-                kit.put(u, -kDeep - 1, v, "stone");
-                if (std::abs(v - pm) == 4) {
-                    kit.put(u, -kDeep, v, dx(kit.dir(Side::right)) != 0 ? "rail[shape=east_west]" : "rail[shape=north_south]");
-                }
-            } else {
-                kit.put(u, -kDeep, v, std::abs(v - pm) == 2 ? "yellow_concrete" : "polished_andesite");
-            }
-            if (u % 5 == 2 && v == pm) {
-                kit.put(u, -kDeep + 5, v, "sea_lantern");
+    // Waiting room on the other side: rows of seats back to back, lockers and tables.
+    for (int u = u0 + 4; u + 2 < middle - 6; u += 5) {
+        for (int v = v0 + 4; v < v1 - 4; ++v) {
+            if (v % 5 != 0) {
+                kit.furnish(u, 1, v, kit.stairs("spruce", Side::right));
+                kit.furnish(u + 1, 1, v, kit.stairs("spruce", Side::left));
             }
         }
     }
-    for (const int u : {1, width - 2}) {
-        for (const int side : {-4, 4}) {
-            kit.box(u, -kDeep, pm + side - 1, u, -kDeep + 3, pm + side + 1, "black_concrete");  // the tunnels go on in the dark
-        }
-    }
-    const int steps = kDeep, foot = u0 + 3 + steps;
-    // Walls round the stair shaft, then the stair through them.
-    kit.box(u0 + 3, -kDeep + 5, pm - 2, foot + 4, -1, pm + 2, "white_concrete");
-    kit.flight(foot, -kDeep, pm - 1, Side::left, steps, 3, "polished_andesite", true);
-    for (int u = u0 + 8; u <= foot; ++u) {
-        kit.clear(u, 0, pm - 1, u, 0, pm + 1);
-    }
-    for (int i = 0; i < steps; ++i) {
-        const int u = foot - i, h = -kDeep + 1 + i;
-        kit.clear(u, h + 1, pm - 1, u, std::max(h + 4, 0), pm + 1);
-    }
-    for (int u = u0 + 5; u <= foot + 1; ++u) {
-        for (const int v : {pm - 2, pm + 2}) {
-            kit.put(u, 1, v, "glass_pane");
-        }
-    }
-    for (int v = pm - 2; v <= pm + 2; ++v) {
-        kit.put(foot + 1, 1, v, "glass_pane");
-    }
-    for (int u = foot + 6; u < width - 4; u += 6) {
-        kit.bench(u, -kDeep + 1, pm, Side::back);
-        kit.furnish(u + 3, -kDeep + 1, pm, "smooth_stone");
-        for (int h = 2; h <= 4; ++h) {
-            kit.furnish(u + 3, -kDeep + h, pm, h == 2 ? "blue_concrete" : "smooth_stone");
+    for (int u = u0 + 2; u < middle - 5; ++u) {
+        for (int h = 1; h <= 2; ++h) {
+            kit.furnish(u, h, v1 - 1, u % 2 == 0 ? "blue_concrete" : "light_blue_concrete");
         }
     }
     kit.spot("station hall", middle, 0, v0 + 3);
-    kit.spot("underground platform", width - 6, -kDeep, pm + 1);
+    kit.spot("station waiting room", u0 + 2, 0, v0 + 6);
 }
 
 void build_construction(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
