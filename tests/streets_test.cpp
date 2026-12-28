@@ -200,6 +200,49 @@ void dams_and_cliffs_stand() {
     water_is_closed(*world);
 }
 
+// A coal pit whose floor lies far below the sea is dry, but for the lake in it, whose level is below the sea's too.
+void pits_are_dry() {
+    constexpr int kFloor = -40, kDeepest = -44, kLake = -41;  // no pit in the tiles is deeper
+    Tile tile;
+    for (int z = -kMargin; z < kTileSide - kMargin; ++z) {
+        for (int x = -kMargin; x < kTileSide - kMargin; ++x) {
+            // Its sides slope down over 120 blocks; the lake lies in the deepest part.
+            const double off = std::hypot(x - 256, z - 256);
+            tile.land.push_back(static_cast<float>(off < 40 ? kDeepest : std::min(30.0, kFloor + std::max(0.0, off - 100) * 0.6)));
+        }
+    }
+    Area pit;
+    pit.id = 1;
+    pit.kind = AreaKind::quarry;
+    pit.outline.outer = {{30, 30}, {480, 30}, {480, 480}, {30, 480}};
+    Area lake;
+    lake.id = 2;
+    lake.kind = AreaKind::lake;
+    lake.outline.outer = {{230, 230}, {282, 230}, {282, 282}, {230, 282}};
+    lake.level = kLake;
+    tile.areas = {pit, lake};
+    const auto world = build(tile);
+    int wet = 0, high = 0, filled = 0;
+    for (int z = 0; z < region_size; ++z) {
+        for (int x = 0; x < region_size; ++x) {
+            const bool in_lake = x >= 229 && x <= 282 && z >= 229 && z <= 282;
+            for (int y = world->bottom(); y < world->top(); ++y) {
+                if (world->state(world->get(x, y, z)).starts_with("minecraft:water[")) {
+                    wet += in_lake ? 0 : 1;
+                    high += y > kSea + kLake ? 1 : 0;
+                    ++filled;
+                }
+            }
+        }
+    }
+    std::println("pit: floor of the world {}, {} blocks of water outside the lake, {} above its level, {} in all", world->bottom(), wet, high, filled);
+    CHECK(wet == 0);
+    CHECK(high == 0);
+    CHECK(filled > 0);
+    CHECK(world->bottom() < kSea + kDeepest);
+    water_is_closed(*world);
+}
+
 // Dartmouth Dam, piled up from rock: the lake reaches almost to its crest on one side, and on the other a bank slopes down to the
 // river. Nowhere does a wall stand on it.
 void high_dam_is_a_bank(const std::filesystem::path& tiles) {
@@ -668,6 +711,7 @@ int main(int argc, char** argv) {
     }
     if (argc == 1) {
         dams_and_cliffs_stand();
+        pits_are_dry();
     }
     const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
     if (argc == 1) {
