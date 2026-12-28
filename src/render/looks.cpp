@@ -95,11 +95,29 @@ void shape(const BlockState& state, Look& look) {
     } else if (state.ends_with("_door")) {
         const Dir side = state.get("open") == "true" ? turn(facing, state.get("hinge") == "right" ? -1 : 1) : facing;
         look.boxes.push_back(rotated({{0, 0, 0.81f}, {1, 1, 1}}, side));
+    } else if (state.ends_with("_button") || name == "tripwire_hook") {
+        look.boxes.push_back(rotated({{0.36f, 0.36f, name == "tripwire_hook" ? 0.6f : 0.88f}, {0.64f, 0.64f, 1}}, facing));
+    } else if (state.ends_with("rail")) {
+        const auto rising = state.get("shape");
+        if (rising.starts_with("ascending_")) {
+            // Two steps stand in for the slope.
+            const Dir up = dir_of(rising.substr(10));
+            look.boxes.push_back(rotated({{0, 0, 0.5f}, {1, 0.25f, 1}}, up));
+            look.boxes.push_back(rotated({{0, 0.5f, 0}, {1, 0.75f, 0.5f}}, up));
+        } else {
+            box(0, 0, 0, 1, 0.0625f, 1);
+        }
     } else if (state.ends_with("carpet") || name == "leaf_litter" || name == "lily_pad" || name == "pink_petals" ||
                name == "wildflowers") {
         box(0, 0, 0, 1, 0.0625f, 1);
     } else if (name == "snow") {
-        box(0, 0, 0, 1, 0.125f, 1);
+        box(0, 0, 0, 1, 0.125f * static_cast<float>(state.get("layers", "1")[0] - '0'), 1);
+    } else if (name.starts_with("kelp") || name == "tall_seagrass") {
+        box(0.35f, 0, 0.35f, 0.65f, 1, 0.65f);
+    } else if (name.ends_with("_coral") || name.ends_with("_coral_fan") || name == "sea_pickle") {
+        box(0.2f, 0, 0.2f, 0.8f, name.ends_with("_fan") ? 0.25f : 0.6f, 0.8f);
+    } else if (name.ends_with("pressure_plate")) {
+        box(0.06f, 0, 0.06f, 0.94f, 0.06f, 0.94f);
     } else if (state.ends_with("_bed")) {
         box(0, 0.19f, 0, 1, 0.56f, 1);
     } else if (state.ends_with("lantern") && name != "sea_lantern" && name != "jack_o_lantern") {
