@@ -6,6 +6,8 @@
 #include <limits>
 #include <optional>
 
+#include "aussie/area.hpp"
+#include "aussie/suburb.hpp"
 #include "country/resort.hpp"
 
 namespace {
@@ -199,10 +201,16 @@ private:
 
     bool choose_kind(Site& site, Size size, std::span<const SiteKind> offered, const std::vector<Site>& before, std::uint64_t own) const {
         const Climate climate = atlas_.climate((site.x0 + site.x1) / 2.0, (site.z0 + site.z1) / 2.0);
+        const bool australian = aussie::here((site.x0 + site.x1) / 2.0, (site.z0 + site.z1) / 2.0);
+        if (aussie::wants_suburb(site) && std::ranges::contains(offered, SiteKind::suburb) && !std::ranges::contains(before, SiteKind::suburb, &Site::kind)) {
+            site.kind = SiteKind::suburb;
+            return true;
+        }
         std::vector<SiteKind> choices;
         for (const Offer& offer : kOffers) {
             const bool suits = offer.needs == Needs::anything || offer.needs == Needs::sea || (offer.needs == Needs::cold) == (climate == Climate::cold);
-            if (offer.size == size && suits && (offer.needs == Needs::sea) == site.by_sea && std::ranges::contains(offered, offer.kind) &&
+            const bool foreign = australian && (offer.kind == SiteKind::castle_ruin || offer.kind == SiteKind::monastery);
+            if (!foreign && offer.size == size && suits && (offer.needs == Needs::sea) == site.by_sea && std::ranges::contains(offered, offer.kind) &&
                 !std::ranges::contains(before, offer.kind, &Site::kind)) {
                 choices.push_back(offer.kind);
             }
@@ -234,7 +242,7 @@ private:
 
 std::span<const SiteKind> offered_sites() {
     // Add a kind here once build_site below can build it.
-    static const std::vector<SiteKind> kinds{};
+    static const std::vector<SiteKind> kinds{SiteKind::suburb};
     return kinds;
 }
 
@@ -245,8 +253,9 @@ std::vector<Site> sites_in(const Atlas& atlas, int region_x, int region_z, std::
     return Finder(atlas, region_x, region_z).find(offered);
 }
 
-void build_site(World&, const Atlas&, const Site& site) {
+void build_site(World& world, const Atlas& atlas, const Site& site) {
     switch (site.kind) {
+        case SiteKind::suburb: aussie::build_suburb(world, atlas, site); break;
         default: break;
     }
 }

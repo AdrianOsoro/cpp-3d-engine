@@ -5,6 +5,10 @@
 #include <cmath>
 #include <vector>
 
+#include "aussie/area.hpp"
+#include "aussie/bush.hpp"
+#include "aussie/homes.hpp"
+#include "aussie/suburb.hpp"
 #include "building/house.hpp"
 #include "building/style.hpp"
 #include "core/connect.hpp"
@@ -59,14 +63,20 @@ public:
         plan_service_area(works_);
         plan_stations(works_);
         plan_capital_gate(works_);
-        plan_village(works_);
+        if (const auto village = atlas_.village(rx_, rz_); !village || !aussie::here(village->x, village->z)) {
+            plan_village(works_);
+        }
         plan_sights(works_);
         plan_village_fuel(works_);
         choose_lots();
         choose_fields();
         const FreeColumn is_free = [this](int x, int z) { return used_(x, z) == 0 && !near_road(x, z, kTreeRoom); };
         const std::vector<Oasis> oases = dig_oases(w_, atlas_, weather_, height_, is_free);
+        const std::vector<aussie::Pond> ponds = australian_ ? aussie::dig_ponds(w_, atlas_, height_, is_free) : std::vector<aussie::Pond>{};
         lay_ground(w_, atlas_, weather_, height_, used_);
+        if (australian_) {
+            aussie::dress_ground(w_, height_, used_, ponds);
+        }
         build_roads(w_, atlas_, height_, roads_);
         for (const auto& work : works_.later) {
             work();
@@ -83,6 +93,9 @@ public:
         for (const Site& site : sites_) {
             build_site(w_, atlas_, site);
         }
+        for (const Lot& lot : homes_) {
+            australian_home(lot);
+        }
         for (const Resort& resort : coast_.resorts) {
             build_resort(w_, resort);
         }
@@ -91,7 +104,14 @@ public:
         }
         fill_oases(w_, oases, seed_);
         furnish_shore(w_, atlas_, weather_, height_, used_);
-        grow_wild(w_, atlas_, weather_, height_, used_, is_free, Rng(rng_.bits()));
+        const Rng wild(rng_.bits());
+        if (australian_) {
+            aussie::grow_bush(w_, atlas_, height_, used_, is_free, roads_.roads);
+            grow_wild(w_, atlas_, weather_, height_, aussie::keep_european_plants_out(w_, used_),
+                      [&](int x, int z) { return is_free(x, z) && !aussie::here(w_.x0() + x, w_.z0() + z); }, wild);
+        } else {
+            grow_wild(w_, atlas_, weather_, height_, used_, is_free, wild);
+        }
         furnish_sea(w_, atlas_, weather_, height_, used_);
         make_it_last(w_);
         let_it_snow(w_, atlas_, weather_);
@@ -159,6 +179,9 @@ private:
                     used_(x, z) = 1;
                 }
             }
+            if (site.kind == SiteKind::suburb) {
+                aussie::shape_drives(w_, atlas_, site, height_, used_, [this](int x, int z) { return near_road(x, z, 1); });
+            }
         }
     }
 
@@ -174,7 +197,7 @@ private:
             if (road->kind != RoadKind::paved && road->kind != RoadKind::dirt) {
                 continue;
             }
-            for (std::size_t i = 6; i < road->points.size() && lots_.size() < kMostHouses; i += 3) {
+            for (std::size_t i = 6; i < road->points.size() && lots_.size() + homes_.size() < kMostHouses; i += 3) {
                 const RoadPoint& p = road->points[i];
                 if (std::hypot(p.x - village->x, p.z - village->z) > kVillageRadius || p.carried != Carried::ground) {
                     continue;
@@ -182,8 +205,9 @@ private:
                 for (const int side : {-1, 1}) {
                     const double nx = -p.along_z * side, nz = p.along_x * side;
                     const Dir away = std::abs(nx) > std::abs(nz) ? (nx > 0 ? Dir::east : Dir::west) : (nz > 0 ? Dir::south : Dir::north);
-                    const int width = rng_.pick(9, 14), depth = rng_.pick(9, 13);
-                    const double off = half_width_of(road->kind) + 3;
+                    const bool australian = aussie::here(p.x, p.z);
+                    const int width = australian ? aussie::kFrontage : rng_.pick(9, 14), depth = australian ? aussie::kLotDepth : rng_.pick(9, 13);
+                    const double off = half_width_of(road->kind) + (australian ? 5 : 3);
                     const int fx = static_cast<int>(p.x - w_.x0() + nx * off), fz = static_cast<int>(p.z - w_.z0() + nz * off);
                     Lot lot{};
                     lot.front = opposite(away);
@@ -202,6 +226,10 @@ private:
                     }
                     if (fits(lot.x0, lot.z0, lot.x1, lot.z1, lot.y, 4)) {
                         claim(lot, lot.y);
+                        if (australian) {
+                            homes_.push_back(lot);
+                            continue;
+                        }
                         lots_.push_back(lot);
                         garden_behind(lot);
                     }
@@ -341,6 +369,27 @@ private:
         }
     }
 
+    void australian_home(const Lot& lot) {
+        static constexpr std::array kStyles{aussie::Style::weatherboard, aussie::Style::veneer, aussie::Style::weatherboard, aussie::Style::federation, aussie::Style::bungalow};
+        const Dir ahead = opposite(lot.front), right = turn(ahead, 1);
+        const int x = dx(ahead) + dx(right) > 0 ? lot.x0 : lot.x1, z = dz(ahead) + dz(right) > 0 ? lot.z0 : lot.z1;
+        const Plot plot(w_, w_.x0() + x, lot.y, w_.z0() + z, ahead);
+        w_.biomes.fill(lot.x0, lot.z0, lot.x1, lot.z1, biome::Kind::suburb);
+        const bool flipped = rng_.chance(0.5);
+        aussie::build_home(plot, rng_.of(kStyles), flipped, {}, Rng(rng_.bits()));
+        // The driveway goes on to the road.
+        const aussie::Side side(plot, aussie::kFrontage, flipped);
+        for (int v = aussie::kDriveFrom; v <= aussie::kDriveTo; ++v) {
+            for (int u = -1; u > -12; --u) {
+                const int gx = plot.x(u, side.v(v)) - w_.x0(), gz = plot.z(u, side.v(v)) - w_.z0();
+                if (!Map<int>::inside(gx, gz) || near_road(gx, gz, 0)) {
+                    break;
+                }
+                w_.set(w_.x0() + gx, top(gx, gz), w_.z0() + gz, w_.id("light_gray_concrete"));
+            }
+        }
+    }
+
     void house(const Lot& local) {
         Lot lot = local;
         lot.x0 += w_.x0();
@@ -422,6 +471,8 @@ private:
     std::vector<Lot> lots_, gardens_, fields_;
     Groundwork works_{w_, atlas_, height_, used_, roads_};
     std::vector<Site> sites_;
+    std::vector<Lot> homes_;  // Australian ones, garden and all
+    bool australian_ = aussie::touches(w_.x0(), w_.z0());
 };
 
 }  // namespace

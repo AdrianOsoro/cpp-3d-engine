@@ -13,6 +13,7 @@ enum class SiteKind : std::uint8_t {
     airport, seaport, airfield, rail_yard,
     power_station, wind_farm, solar_farm, quarry, factory, warehouses, sawmill, oil_works,
     theme_park, zoo, golf_course, ski_resort, race_track, festival, castle_ruin, monastery, camp_site,
+    suburb,  // Australian: see aussie/suburb.hpp
 };
 
 struct Site {

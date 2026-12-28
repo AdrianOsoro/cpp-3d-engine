@@ -112,7 +112,7 @@ void gum(World& w, int x, int y, int z, const Gum& g, const Bark& bark, const Mi
         const double top = y + g.height * lerp(rng.range(0.66, 0.8), 0.97, share);
         const Point elbow{from.x + std::cos(angle) * reach * 0.55, lerp(from.y, top, 0.55), from.z + std::sin(angle) * reach * 0.55};
         limb(w, from, elbow, bark, y);
-        const int twigs = rng.pick(2, 3);
+        const int twigs = rng.chance(0.35) ? 3 : 2;
         for (int k = 0; k < twigs; ++k) {
             const double turn = angle + (k - (twigs - 1) / 2.0) * rng.range(0.7, 1.1);
             const double far = reach * rng.range(0.4, 0.62);
@@ -164,20 +164,20 @@ void grow(World& w, int x, int y, int z, Plant plant, Rng rng) {
             const Bark bark{Mix(Parts{{wood("stripped_poplar_wood"), 3}, {wood("pale_oak_wood"), 2}}),
                             Mix(Parts{{wood("birch_wood"), 3}, {wood("stripped_pale_oak_wood"), 2}, {wood("stripped_poplar_wood"), 1}}), rng.range(2, 6)};
             const double tall = rng.range(15, 25);
-            gum(w, x, y, z, {tall, rng.range(0.42, 0.58), tall > 20 ? 6 : 5, rng.range(4, 5.6), rng.range(1.9, 2.5), rng.range(0, 2.6), tall > 21 ? 2 : 1, 0.24}, bark,
+            gum(w, x, y, z, {tall, rng.range(0.42, 0.58), tall > 20 ? 6 : 5, rng.range(4, 5.4), rng.range(2.4, 3.0), rng.range(0, 2.6), tall > 21 ? 2 : 1, 0.24}, bark,
                 Mix(Parts{{green("acacia"), 4}, {green("pale_oak"), 2}, {green("azalea"), 3}}), rng);
             break;
         }
         case Plant::ghost_gum: {
             const Mix white(wood("stripped_pale_oak_wood"));
-            gum(w, x, y, z, {rng.range(12, 18), rng.range(0.38, 0.5), 5, rng.range(4, 5.4), rng.range(1.7, 2.3), rng.range(0.5, 3.4), 1, 0.3}, {white, white, 0},
+            gum(w, x, y, z, {rng.range(12, 18), rng.range(0.38, 0.5), 5, rng.range(4, 5.2), rng.range(2.2, 2.8), rng.range(0.5, 3.4), 1, 0.3}, {white, white, 0},
                 Mix(Parts{{green("azalea"), 3}, {green("acacia"), 3}, {green("pale_oak"), 1}}), rng);
             break;
         }
         case Plant::red_gum: {
             const Bark bark{Mix(Parts{{wood("stripped_poplar_wood"), 2}, {wood("poplar_wood"), 2}}),
                             Mix(Parts{{wood("stripped_poplar_wood"), 5}, {wood("birch_wood"), 2}, {wood("stripped_birch_wood"), 1}}), rng.range(3, 5)};
-            gum(w, x, y, z, {rng.range(15, 21), rng.range(0.26, 0.36), 7, rng.range(6.2, 7.8), rng.range(2.2, 2.9), rng.range(0.5, 3), 2, 0.22}, bark,
+            gum(w, x, y, z, {rng.range(15, 21), rng.range(0.26, 0.36), 7, rng.range(6.2, 7.8), rng.range(2.7, 3.4), rng.range(0.5, 3), 2, 0.22}, bark,
                 Mix(Parts{{green("acacia"), 4}, {green("pale_oak"), 2}, {green("azalea"), 2}}), rng);
             // Roots grip the bank.
             for (const Dir d : all_dirs) {
@@ -192,7 +192,7 @@ void grow(World& w, int x, int y, int z, Plant plant, Rng rng) {
         }
         case Plant::ironbark: {
             const Mix black(Parts{{wood("dark_oak_wood"), 3}, {wood("spruce_wood"), 2}});
-            gum(w, x, y, z, {rng.range(12, 18), rng.range(0.45, 0.58), 5, rng.range(3, 4.4), rng.range(1.7, 2.2), rng.range(0, 1.4), 1, 0.2}, {black, black, 0},
+            gum(w, x, y, z, {rng.range(12, 18), rng.range(0.45, 0.58), 5, rng.range(3, 4.2), rng.range(2.1, 2.7), rng.range(0, 1.4), 1, 0.2}, {black, black, 0},
                 Mix(Parts{{green("pale_oak"), 4}, {green("acacia"), 2}, {green("birch"), 1}}), rng);
             break;
         }
@@ -205,7 +205,7 @@ void grow(World& w, int x, int y, int z, Plant plant, Rng rng) {
         case Plant::mountain_ash: {
             const Bark bark{Mix(Parts{{wood("spruce_wood"), 2}, {wood("poplar_wood"), 3}}),
                             Mix(Parts{{wood("stripped_pale_oak_wood"), 3}, {wood("birch_wood"), 3}, {wood("stripped_poplar_wood"), 1}}), rng.range(9, 14)};
-            gum(w, x, y, z, {rng.range(30, 43), rng.range(0.6, 0.68), 7, rng.range(4, 5.4), rng.range(2, 2.6), rng.range(0, 1.6), 2, 0.22}, bark,
+            gum(w, x, y, z, {rng.range(30, 43), rng.range(0.6, 0.68), 7, rng.range(4, 5.2), rng.range(2.5, 3.1), rng.range(0, 1.6), 2, 0.22}, bark,
                 Mix(Parts{{green("acacia"), 3}, {green("azalea"), 1}, {green("birch"), 3}}), rng);
             // The foot flares.
             for (const auto& [ox, oz] : {std::pair{-1, 0}, {-1, 1}, {2, 0}, {2, 1}, {0, -1}, {1, -1}, {0, 2}, {1, 2}}) {
@@ -257,7 +257,7 @@ void grow(World& w, int x, int y, int z, Plant plant, Rng rng) {
         }
         case Plant::wattle: {
             const Mix trunk(wood("spruce_wood"));
-            const Mix flowers(Parts{{green("yellow_poplar"), 5}, {green("acacia"), 2}});
+            const Mix flowers(Parts{{w.id("yellow_wool"), 4}, {green("azalea"), 3}});
             const double tall = rng.range(3, 5.5);
             limb(w, root, {x + 0.0, y + tall, z + 0.0}, {trunk, trunk, 0}, y);
             for (int i = 0; i < 4; ++i) {
