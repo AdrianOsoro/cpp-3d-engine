@@ -246,9 +246,11 @@ private:
         static constexpr std::array kBeds{"carrots[age=7]", "potatoes[age=7]", "beetroots[age=3]", "wheat[age=7]"};
         static constexpr std::array kFlowers{"poppy", "oxeye_daisy", "cornflower", "red_tulip", "pink_tulip", "allium"};
         const BlockId fence = w_.id(rng_.of(kFences)), grass = w_.id("grass_block[snowy=false]");
-        const bool beds = rng_.chance(0.6), tree = rng_.chance(0.6), bales = rng_.chance(0.3);
+        bool beds = rng_.chance(0.6);
+        const bool tree = rng_.chance(0.6), bales = rng_.chance(0.3);
         constexpr int kLastRow = 6;  // further from the furrow the soil would dry out
         const int cx = (garden.x0 + garden.x1) / 2, cz = (garden.z0 + garden.z1) / 2;
+        beds = beds && cx - 1 > garden.x0 + 2;  // too narrow for a furrow, and nothing would grow
         for (int z = garden.z0; z <= garden.z1; ++z) {
             for (int x = garden.x0; x <= garden.x1; ++x) {
                 const int gx = w_.x0() + x, gz = w_.z0() + z, y = garden.y;
