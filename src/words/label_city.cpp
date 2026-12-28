@@ -28,7 +28,7 @@ public:
             gate(side);
         }
         plaza_book();
-        fill_lecterns(w_, atlas_.seed(), name_);
+        fill_blanks(w_, atlas_.seed(), name_);
     }
 
 private:

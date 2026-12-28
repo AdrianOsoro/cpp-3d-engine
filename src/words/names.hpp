@@ -34,7 +34,7 @@ std::string street(std::uint64_t seed, int region_x, int region_z, int number, b
 std::string lane(std::uint64_t seed, int number);
 // Freeways have numbers: odd ones run north-south, even ones east-west, like the line of cities they join.
 int freeway_number(int region_x, int region_z, bool runs_east);
-std::string freeway(int region_x, int region_z, bool runs_east);  // "F 12"
+std::string freeway(int region_x, int region_z, bool runs_east);  // "F12"
 
 // People. A place has the same people each time.
 std::string given_name(std::uint64_t seed);

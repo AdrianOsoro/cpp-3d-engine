@@ -266,8 +266,8 @@ private:
         }
         if (p_.shops_below) {
             const std::uint64_t place = rng_.bits();
-            // Over the canopy, or on the roof's edge of a building with one floor.
-            label_shop(w_, x + dx(p_.front), p_.ground + 1, z + dz(p_.front), p_.front, place, names::any_modern_shop(place), p_.ground + kLobby + 1);
+            // The board stands on the canopy.
+            label_shop(w_, x + dx(p_.front), p_.ground + 1, z + dz(p_.front), p_.front, place, names::any_modern_shop(place), p_.ground + kLobby - 1);
         }
     }
 

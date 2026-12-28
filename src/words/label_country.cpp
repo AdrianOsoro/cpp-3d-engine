@@ -40,7 +40,7 @@ public:
         if (village) {
             crossroads(*village, name);
         }
-        fill_lecterns(w_, atlas_.seed(), name);
+        fill_blanks(w_, atlas_.seed(), name);
     }
 
 private:
@@ -214,8 +214,8 @@ private:
         const std::array towns{town_at(road, false), town_at(road, true)};
         const Mix blue(w_.id("blue_concrete")), white(w_.id("white_concrete"));
         const BlockId post = w_.id("light_gray_concrete");
-        const int width = letters_width(number) + 2;
-        constexpr int kUnder = 3, kHigh = kLetterHeight + 3;  // free height below the board, and the board's own
+        const int width = letters_width(number) + 4;
+        constexpr int kUnder = 3, kHigh = kLetterHeight + 5;  // free height below the board, and the board's own
         for (std::size_t i = 1; i < road.points.size(); ++i) {
             const RoadPoint& p = road.points[i];
             if (static_cast<int>(p.travelled) % kFreewayEvery != kFreewayEvery / 2 || static_cast<int>(road.points[i - 1].travelled) == static_cast<int>(p.travelled) || p.carried != Carried::ground) {
@@ -245,7 +245,8 @@ private:
                 for (int side = left; side < left + width; ++side) {
                     const int bx = at->x + dx(along) * side, bz = at->z + dz(along) * side;
                     for (int h = 0; h < kHigh; ++h) {
-                        w_.set(bx, y + kUnder + h, bz, blue.main());
+                        const bool rim = side == left || side == left + width - 1 || h == 0 || h == kHigh - 1;
+                        w_.set(bx, y + kUnder + h, bz, rim ? white.main() : blue.main());
                     }
                     if (side == left + 1 || side == left + width - 2) {
                         for (int h = y + kUnder - 1; h > y - 12 && w_.get(bx, h, bz) != post; --h) {
@@ -257,13 +258,13 @@ private:
                         }
                     }
                 }
-                const int start = left + 1;
-                big_letters(w_, at->x + dx(along) * start + dx(faces), y + kUnder + 2, at->z + dz(along) * start + dz(faces), faces, number, white);
+                const int start = left + 2;
+                big_letters(w_, at->x + dx(along) * start + dx(faces), y + kUnder + 3, at->z + dz(along) * start + dz(faces), faces, number, white);
                 const double to_go = way > 0 ? road.points.back().travelled - p.travelled : p.travelled;
-                const std::array<Lines, 3> plates{Lines{ahead, distance_text(to_go)}, Lines{"Keep right"}, Lines{"Emergency", "phones ahead"}};
+                const std::array<Lines, 3> plates{Lines{"Next town:"}, Lines{ahead}, Lines{distance_text(to_go)}};
                 for (int n = 0; n < 3; ++n) {
-                    const int side = -3 + 3 * n;
-                    hang_sign(w_, at->x + dx(along) * side + dx(faces), y + kUnder, at->z + dz(along) * side + dz(faces), faces, plates[static_cast<std::size_t>(n)], night_sign());
+                    const int side = left + width / 2 - 1 + n;
+                    hang_sign(w_, at->x + dx(along) * side + dx(faces), y + kUnder + 1, at->z + dz(along) * side + dz(faces), faces, plates[static_cast<std::size_t>(n)], night_sign());
                 }
             }
         }

@@ -12,5 +12,5 @@ Book story(std::uint64_t place, std::string_view town);
 // The history of a town, for its square or its library.
 Book town_history(std::uint64_t place, std::string_view town);
 
-// Gives a book to every lectern that nobody wrote on yet. Run it last, before connect_blocks. `seed` is Atlas::seed().
-void fill_lecterns(World& world, std::uint64_t seed, std::string_view town);
+// Gives a book to every lectern, and a friendly line to every sign, that nobody wrote on yet. Run it last, before connect_blocks. `seed` is Atlas::seed().
+void fill_blanks(World& world, std::uint64_t seed, std::string_view town);

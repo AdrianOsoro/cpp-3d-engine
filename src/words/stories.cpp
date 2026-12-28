@@ -112,8 +112,17 @@ Book town_history(std::uint64_t place, std::string_view town) {
     return book;
 }
 
-void fill_lecterns(World& world, std::uint64_t seed, std::string_view town) {
+void fill_blanks(World& world, std::uint64_t seed, std::string_view town) {
     for (const PlacedExtra& extra : extras_of(world)) {
+        if (extra.what == Extra(SignText{})) {
+            static constexpr std::array<std::array<std::string_view, 2>, 6> kNotices{{{"Thank you", "for your visit"}, {"Please keep", "this place tidy"}, {"Mind the step", ""}, {"Please wait", "your turn"}, {"Back soon", ""}, {"Take care", "of each other"}}};
+            const auto& notice = kNotices[static_cast<std::size_t>(names::at(seed, extra.at.x, extra.at.y, extra.at.z) % kNotices.size())];
+            SignText text;
+            text.front.lines[1] = notice[0];
+            text.front.lines[2] = notice[1];
+            world.write_on(extra.at.x, extra.at.y, extra.at.z, text);
+            continue;
+        }
         const auto* there = std::get_if<Book>(&extra.what);
         if (there == nullptr || !there->pages.empty()) {
             continue;

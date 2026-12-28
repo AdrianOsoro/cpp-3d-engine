@@ -39,7 +39,7 @@ public:
             gate(plan_.roads[static_cast<std::size_t>(g)]);
         }
         market();
-        fill_lecterns(w_, seed_, name_);
+        fill_blanks(w_, seed_, name_);
     }
 
 private:

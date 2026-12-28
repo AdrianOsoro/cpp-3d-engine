@@ -167,7 +167,7 @@ int freeway_number(int region_x, int region_z, bool runs_east) {
     return runs_east ? 2 * counted + 2 : 2 * counted + 1;
 }
 
-std::string freeway(int region_x, int region_z, bool runs_east) { return std::format("F {}", freeway_number(region_x, region_z, runs_east)); }
+std::string freeway(int region_x, int region_z, bool runs_east) { return std::format("F{}", freeway_number(region_x, region_z, runs_east)); }
 
 std::string given_name(std::uint64_t seed) {
     static constexpr std::array<std::string_view, 48> kGiven{

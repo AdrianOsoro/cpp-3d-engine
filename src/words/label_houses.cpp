@@ -78,24 +78,33 @@ void label_shop(World& world, int x, int y, int z, Dir street, std::uint64_t pla
     if (letters_y == 0) {
         return;
     }
-    // Letters need a flat wall behind them and nothing in front of it.
+    // A board over the entrance, held by the wall behind its lower edge; it may rise above a low roof.
     const std::string_view word = names::word_for(kind);
-    const int width = letters_width(word);
+    const int width = letters_width(word) + 2, height = kLetterHeight + 2;
     const Dir right = right_of_reader(street);
-    const int wx = x - dx(right) * (width / 2), wz = z - dz(right) * (width / 2);
+    int held = 0;
     for (int i = 0; i < width; ++i) {
-        for (int h = 0; h < kLetterHeight; ++h) {
-            const int lx = wx + dx(right) * i, lz = wz + dz(right) * i;
-            const BlockId front = world.get(lx, letters_y + h, lz);
-            // Window sills and trims may be covered; other things in the way may not.
-            const bool trim = front != air && world.state(front).contains("_stairs");
-            if ((front != air && !trim) || world.get(lx - dx(street), letters_y + h, lz - dz(street)) == air) {
-                return;
+        for (int h = 0; h < height; ++h) {
+            const int lx = x + dx(right) * (i - width / 2), lz = z + dz(right) * (i - width / 2);
+            for (int out = 0; out <= 1; ++out) {
+                // Window sills and trims may be covered; other things in the way may not.
+                const BlockId there = world.get(lx + dx(street) * out, letters_y + h, lz + dz(street) * out);
+                if (there != air && !world.state(there).contains("_stairs") && !world.state(there).contains("_slab")) {
+                    return;
+                }
             }
+            held += h < 2 && world.get(lx - dx(street), letters_y + h, lz - dz(street)) != air;
         }
     }
-    static constexpr std::array<std::string_view, 5> kPaints{"white_concrete", "yellow_concrete", "red_concrete", "light_blue_concrete", "orange_concrete"};
-    big_letters(world, wx, letters_y, wz, street, word, Mix(world.id(rng.of(kPaints))));
+    if (held < width) {
+        return;
+    }
+    struct Paint {
+        std::string_view face, ink;
+    };
+    static constexpr std::array<Paint, 6> kPaints{{{"white_concrete", "red_concrete"}, {"blue_concrete", "white_concrete"}, {"black_concrete", "yellow_concrete"}, {"green_concrete", "white_concrete"}, {"red_concrete", "white_concrete"}, {"yellow_concrete", "black_concrete"}}};
+    const Paint paint = rng.of(kPaints);
+    letter_board(world, x, letters_y, z, street, word, {Mix(world.id(paint.face)), Mix(world.id(paint.ink)), 1});
 }
 
 void label_stall(World& world, int x, int y, int z, Dir street, std::uint64_t place) {

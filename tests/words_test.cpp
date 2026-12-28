@@ -136,7 +136,7 @@ void names_differ_and_repeat() {
         }
         CHECK(streets.size() == 14);
     }
-    CHECK(names::freeway(0, 0, true) == "F 2" && names::freeway_number(2, 0, false) == 5 && names::freeway_number(-2, 0, false) == 3);
+    CHECK(names::freeway(0, 0, true) == "F2" && names::freeway_number(2, 0, false) == 5 && names::freeway_number(-2, 0, false) == 3);
 }
 
 void words_fit_their_signs() {
