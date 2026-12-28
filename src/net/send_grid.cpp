@@ -44,6 +44,7 @@ BuildResult send_grid(Bridge& bridge, const Palette& palette, const Grid& grid, 
 }
 
 std::size_t count_differences(Bridge& bridge, const Palette& palette, const Grid& grid) {
+    bridge.define_palette(palette.states());  // the last one sent may have been for something else
     struct Read {
         std::uint32_t request;
         ConstSection expected;

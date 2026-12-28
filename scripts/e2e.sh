@@ -3,6 +3,7 @@
 # are playing on is not disturbed. Run scripts/setup-server.sh and build both CMake presets first.
 #   BLOCKS_PER_TICK=20000 scripts/e2e.sh    tries another placing speed
 #   CITY=1 scripts/e2e.sh                   also builds the whole city and reads it back
+#   LIFE=1 scripts/e2e.sh                   also fills the server with moving things and a living city
 #   EXPLORE=2,0 scripts/e2e.sh               also builds that region the way exploring does, and reads it back
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
 set -euo pipefail
@@ -13,7 +14,7 @@ grep -qx 'eula=true' server/eula.txt 2>/dev/null || {
     exit 1
 }
 run=${RUN:-1}
-export MC_BRIDGE_PORT=$((4711 + run))
+export MC_BRIDGE_PORT=$((4711 + run)) MC_LIFE_PORT=$((5711 + run))
 set_block=build-debug/set_block   # with sanitizers
 test_shape=build/test_shape
 dir=build/e2e-server-$run
@@ -27,12 +28,18 @@ for shared in paper-26.3-278.jar libraries versions cache; do
 done
 cp server/eula.txt "$dir/"
 cp plugin/build/libs/mc-world-bridge-0.2.0.jar "$dir/plugins/"
-sed -e "s/^port: .*/port: $MC_BRIDGE_PORT/" \
+sed -e "s/^port: .*/port: $MC_BRIDGE_PORT/" -e "s/^life-port: .*/life-port: $MC_LIFE_PORT/" \
     -e "s/^blocks-per-tick: .*/blocks-per-tick: ${BLOCKS_PER_TICK:-$(sed -n 's/^blocks-per-tick: //p' plugin/src/main/resources/config.yml)}/" \
     plugin/src/main/resources/config.yml > "$dir/plugins/McWorldBridge/config.yml"
 BLUEMAP_PORT=$((8100 + run)) scripts/get-plugins.sh "$dir/plugins"
 echo server-port=$((25565 + run)) > "$dir/server.properties"
 scripts/set-properties.sh "$dir/server.properties"
+echo online-mode=false >> "$dir/server.properties"  # for the pretend player
+
+if [[ -n ${LIFE:-} ]]; then
+    # Without players nothing would think: Paper only lets mobs near a player find their way.
+    printf 'world-settings:\n  default:\n    entity-activation-range:\n      animals: 0\n      monsters: 0\n      raiders: 0\n      misc: 0\n      water: 0\n      villagers: 0\n      flying-monsters: 0\n' > "$dir/spigot.yml"
+fi
 
 start_server() {
     : > "$log"
@@ -112,11 +119,77 @@ if [[ -n ${CITY:-} ]]; then
     build/city build --verify
 fi
 
+nothing_moves() { # unique label; asks both the plugin and the server
+    build/test_life --left
+    sleep 1
+    say_to_server "execute unless entity @e[tag=mc_world_life] run say $1"
+    wait_for "\\[Server\\] $1" 10
+    echo "server confirms: nothing that moves is left"
+}
+
+if [[ -n ${LIFE:-} ]]; then
+    echo "== hundreds of moving things"
+    say_to_server 'forceload add -80 -80 80 80'
+    sleep 3
+    build/test_life 0,90,0 20
+    nothing_moves CHECK_LEFT_1
+    echo "== a client that dies with everything on the road"
+    timeout --signal=KILL 5 build/test_life 0,90,0 20 || true
+    sleep 1
+    nothing_moves CHECK_LEFT_2
+
+    echo "== a living city"
+    REGION=${LIFE_REGION:-2,0} build/city build
+    # shellcheck disable=SC2086 # two corners, four numbers
+    for area in ${LIFE_AREAS:-"1160,104,1399,343"}; do say_to_server "forceload add ${area//,/ }"; done
+    sleep 5
+    build/city live --at "${LIFE_AT:-1270,120,215}" --seconds "${LIFE_SECONDS:-60}"
+    nothing_moves CHECK_LEFT_3
+
+    echo "== life round a real player, while new regions are built on the other connection"
+    say_to_server 'forceload remove all'
+    say_to_server "whitelist add Resident"  # on this throwaway server only
+    wait_for "Added Resident to the whitelist" 10
+    scripts/log_in.py $((25565 + run)) Resident 80 &
+    resident=$!
+    wait_for "Resident\[.*logged in with entity id" 30
+    say_to_server "tp Resident ${LIFE_STREET:-1290 109 262}"
+    wait_for "Teleported Resident" 10
+    build/city explore Resident --most=2 &
+    explorer=$!
+    build/city live --seconds 60
+    nothing_moves CHECK_LEFT_4
+    wait "$resident"
+    wait "$explorer"
+fi
+
 if [[ -n ${EXPLORE:-} ]]; then
     echo "== new regions, then nothing left to do the second time"
     build/city explore --around="$EXPLORE" --reach=0
     [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
     REGION=$EXPLORE build/city build --verify
+    [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
+
+    echo "== logging in leads to the newest build, also after a restart"
+    arrive() { # name
+        scripts/log_in.py $((25565 + run)) "$1" &
+        local player=$!
+        wait_for "$1\[.*logged in with entity id" 30 || return 1
+        # Leave from somewhere far away, so that only the bridge can bring the player back.
+        say_to_server "tp $1 5000 200 5000"
+        wait_for "Teleported $1 to 5000" 10 || return 1
+        wait "$player"
+        grep -oE "$1\[.*logged in with entity id.*" "$log" | tail -n 1 | sed -E 's/.* at \(//; s/\)$//'
+    }
+    say_to_server "whitelist add Newcomer"  # on this throwaway server only
+    wait_for "Added Newcomer to the whitelist" 10
+    first=$(arrive Newcomer)
+    say_to_server "save-all"
+    stop_server
+    start_server
+    again=$(arrive Newcomer)
+    echo "arrived at $first, after a restart at $again"
+    [[ -n $first && $first == "$again" ]]
 fi
 
 echo "== the other plugins"
