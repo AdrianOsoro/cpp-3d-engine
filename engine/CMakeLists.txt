@@ -12,7 +12,7 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 
-foreach(test base_test region_file_test mesh_test view_test)
+foreach(test base_test region_file_test mesh_test light_test view_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})

@@ -43,6 +43,9 @@ public:
     static PackedSection from_bytes(Bytes bytes, std::size_t names);
 
     void unpack(CellsSpan cells) const;
+    // Only the cells from `low` on, `count` of them each way, for one who needs no more than a neighbour's outermost layer.
+    // Cell low + (x, y, z) goes to to[x + z * step_z + y * step_y].
+    void unpack_part(Int3 low, Int3 count, CellId* to, std::size_t step_z, std::size_t step_y) const;
 
     // Nine in ten sections are nothing but air or nothing but rock. They have no bytes at all.
     bool same_everywhere() const { return bytes_.empty(); }

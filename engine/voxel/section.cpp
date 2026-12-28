@@ -180,6 +180,48 @@ PackedSection PackedSection::renumbered(std::span<const CellId> new_ids) const {
     return out;
 }
 
+void PackedSection::unpack_part(Int3 low, Int3 count, CellId* to, std::size_t step_z, std::size_t step_y) const {
+    const auto each_row = [&](auto row) {
+        for (int y = 0; y < count.y; ++y) {
+            for (int z = 0; z < count.z; ++z) {
+                row(cell_index(low.x, low.y + y, low.z + z), to + static_cast<std::size_t>(z) * step_z + static_cast<std::size_t>(y) * step_y);
+            }
+        }
+    };
+    const auto width = static_cast<std::size_t>(count.x);
+    if (same_everywhere()) {
+        each_row([&](std::size_t, CellId* row) { std::fill_n(row, width, everywhere_); });
+        return;
+    }
+    const std::uint8_t* const palette = bytes_.data() + kHead;
+    const std::uint8_t* const body = palette + 2 * u16_at(bytes_, 2);
+    const unsigned bits = bytes_[1];
+    const auto look_up = [&](std::size_t place) { return static_cast<CellId>(palette[2 * place] | palette[2 * place + 1] << 8); };
+    if (bytes_[0] == kGrid) {
+        each_row([&](std::size_t from, CellId* row) {
+            for (std::size_t i = from; i < from + width; ++i) {
+                *row++ = look_up(bits == 16 ? static_cast<std::size_t>(body[2 * i] | body[2 * i + 1] << 8) : body[i * bits / 8] >> (i * bits % 8) & ((1U << bits) - 1));
+            }
+        });
+        return;
+    }
+    // The rows come in the same order as the runs, so one walk along the runs finds them all.
+    const std::size_t step = bits / 8 + 1;
+    const std::uint8_t* run = body;
+    std::size_t end = run[step - 1] + std::size_t{1};  // the first cell behind this run
+    each_row([&](std::size_t from, CellId* row) {
+        for (std::size_t i = from; i < from + width;) {
+            while (end <= i) {
+                run += step;
+                end += run[step - 1] + std::size_t{1};
+            }
+            const std::size_t last = std::min(end, from + width);
+            row = std::fill_n(row, last - i, look_up(bits == 8 ? run[0] : static_cast<std::size_t>(run[0] | run[1] << 8)));
+            i = last;
+        }
+    });
+}
+
 void PackedSection::unpack(CellsSpan cells) const {
     if (same_everywhere()) {
         std::ranges::fill(cells, everywhere_);

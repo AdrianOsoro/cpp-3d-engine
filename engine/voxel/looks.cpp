@@ -37,6 +37,20 @@ public:
         p[static_cast<std::size_t>(v_axis_of(side))] = v;
         return filled_[index(p[0], p[1], p[2])];
     }
+    // Whether every straight line along the axis meets something.
+    bool closes(int axis) const {
+        const Side side = static_cast<Side>(2 * axis);
+        for (int i = 0; i < kFine * kFine; ++i) {
+            bool met = false;
+            for (int depth = 0; depth < kFine && !met; ++depth) {
+                met = at(side, depth, i % kFine, i / kFine);
+            }
+            if (!met) {
+                return false;
+            }
+        }
+        return true;
+    }
     std::size_t count() const { return static_cast<std::size_t>(std::ranges::count(filled_, true)); }
 
 private:
@@ -50,15 +64,19 @@ std::vector<Look> far_looks(std::span<const Look> looks) {
     constexpr std::size_t kLeast = std::size_t{kFine} * kFine * kFine / 4;  // a slab counts, a fence or a sign does not
     std::vector<Look> far(looks.begin(), looks.end());
     for (Look& look : far) {
-        look.empty = look.empty || (!look.boxes.empty() && FineCells(look.boxes).count() < kLeast);
-        look.layer = Layer::solid;
+        if (!look.empty && !look.boxes.empty()) {
+            const FineCells fine(look.boxes);
+            const bool closes = look.layer != Layer::cut_out && (fine.closes(0) || fine.closes(2));
+            look.empty = look.crossed || (fine.count() < kLeast && !closes);
+        }
+        look.layer = look.layer == Layer::see_through && !look.fills_under_itself ? Layer::see_through : Layer::solid;
         look.boxes.clear();
-        look.fills_under_itself = false;
+        look.fills_under_itself = look.crossed = false;
     }
     return far;
 }
 
-LookTable::LookTable(std::span<const Look> looks) : traits_(0x10000) {
+LookTable::LookTable(std::span<const Look> looks) : traits_(0x10000), passages_(0x10000) {
     const auto fill = std::ranges::count(looks, true, &Look::fills_under_itself);
     if (looks.size() + static_cast<std::size_t>(fill) >= kUnknown) {
         throw std::length_error("too many looks");
@@ -79,6 +97,7 @@ LookTable::LookTable(std::span<const Look> looks) : traits_(0x10000) {
         add(look, static_cast<CellId>(bodies_.size()));
     }
     traits_[kUnknown] = kClosed;
+    passages_[kUnknown] = static_cast<std::uint16_t>(kAllSides | stops(0) | stops(1) | stops(2));
     for (const Side side : kSides) {
         traits_[kUnknown] |= hides(side);
     }
@@ -91,7 +110,14 @@ void LookTable::add(const Look& look, CellId id) {
         keys_.push_back(material | static_cast<std::uint32_t>(look.layer) << 16);
     }
     covers_.emplace_back();
+    if (look.lamp > kFullLight || look.dims > 3) {
+        throw std::invalid_argument("a look shines or dims more than there is light");
+    }
     std::uint16_t& traits = traits_[id];
+    std::uint16_t& passage = passages_[id];
+    passage = static_cast<std::uint16_t>(look.dims << 6 | look.lamp << 12);
+    // Leaves and bars have holes, and water is no wall.
+    const bool may_stop = look.layer != Layer::cut_out && !look.fills_under_itself;
     const bool solid = look.layer == Layer::solid;
     if (look.empty) {
         traits = 0;
@@ -101,9 +127,23 @@ void LookTable::add(const Look& look, CellId id) {
             covers_.back()[index_of(side)].fill(0xffff);
             traits |= solid ? hides(side) : std::uint16_t{0};
         }
+        passage |= static_cast<std::uint16_t>((solid ? kAllSides : 0) | (may_stop ? stops(0) | stops(1) | stops(2) : 0));
+    } else if (look.crossed) {
+        if (look.boxes.size() != 1) {
+            throw std::invalid_argument("crossed pictures need one box that says how large they are");
+        }
+        const FineCells checked(look.boxes);
+        const Box& box = look.boxes[0];
+        traits = kShape | kCrossed;
+        for (const std::uint8_t diagonal : {std::uint8_t{0}, std::uint8_t{1}}) {
+            faces_.push_back({Side::crossed, false, diagonal, box.low[0], box.low[1], box.high[0], box.high[1]});
+        }
     } else {
         traits = kShape;
         const FineCells fine(look.boxes);
+        for (int axis = 0; axis < 3; ++axis) {
+            passage |= may_stop && fine.closes(axis) ? stops(axis) : std::uint16_t{0};
+        }
         for (const Side side : kSides) {
             const int out = is_positive(side) ? 1 : -1, border = is_positive(side) ? kFine - 1 : 0;
             for (int depth = 0; depth < kFine; ++depth) {
@@ -119,6 +159,7 @@ void LookTable::add(const Look& look, CellId id) {
                     std::ranges::transform(rows, cover.begin(), [](std::uint32_t row) { return static_cast<std::uint16_t>(row); });
                     if (solid && std::ranges::all_of(cover, [](std::uint16_t row) { return row == 0xffff; })) {
                         traits |= hides(side);
+                        passage |= blocks_light(side);
                     }
                 }
                 join_squares(rows, [](int, int) { return 0; }, [&](int u0, int v0, int u1, int v1) {

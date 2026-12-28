@@ -12,7 +12,11 @@
 namespace engine {
 
 // x runs east, y up, z south. A side's opposite differs in the lowest bit only, and side / 2 is its axis.
-enum class Side : std::uint8_t { east, west, up, down, south, north };
+enum class Side : std::uint8_t {
+    east, west, up, down, south, north,
+    crossed,  // not a side: an upright picture on a diagonal of its cell, for grass and flowers. Never in kSides
+    model,    // not a side either: kept free for faces of things that turn freely
+};
 inline constexpr std::array kSides{Side::east, Side::west, Side::up, Side::down, Side::south, Side::north};
 constexpr std::size_t index_of(Side side) { return static_cast<std::size_t>(side); }
 constexpr Side opposite(Side side) { return static_cast<Side>(static_cast<std::uint8_t>(side) ^ 1); }
@@ -44,25 +48,32 @@ struct Material {
     friend bool operator==(const Material&, const Material&) = default;
 };
 
+inline constexpr int kFullLight = 15;  // light goes from 0 to here, and each cell on its way costs one
+
 struct Look {
     bool empty = false;
     Layer layer = Layer::solid;
     // Faces between two cells of the same body are left out, even if they are see-through: a pond has no walls inside.
     std::uint16_t body = 0;
-    std::array<std::uint16_t, 6> material{};  // one for each Side
+    std::array<std::uint16_t, 6> material{};  // one for each Side; crossed pictures use the first
     std::vector<Box> boxes;                   // none means that it fills its cell
     // Water reaches a little below the top of its cell, but fills it if there is more water above.
     bool fills_under_itself = false;
+    // A plant: two upright pictures that cross each other instead of a box. Its one box says how wide and high they are.
+    bool crossed = false;
+    std::uint8_t lamp = 0;  // how brightly it shines, 0 to kFullLight. An empty cell may shine as well
+    std::uint8_t dims = 0;  // 0 to 3: how much more light is lost in it than in air. Leaves and water take some
 };
 
-// Coarse cells stand for many small ones, so for them everything is a plain solid cube, or nothing if it is thin.
+// Coarse cells stand for many small ones, so for them everything is a plain cube, or nothing if it is thin. Glass stays
+// glass, and what closes a hole in a wall, such as a pane or a door, stays however thin it is.
 std::vector<Look> far_looks(std::span<const Look> looks);
 
 // A rectangle on the surface of a shape, in sixteenths from the cell's corner.
 struct ShapeFace {
     Side side = Side::up;
     bool at_border = false;  // lies on the cell's own side, where a neighbour may hide it
-    std::uint8_t plane = 0;  // how far along the side's axis
+    std::uint8_t plane = 0;  // how far along the side's axis; for crossed pictures 0 or 1, which diagonal
     std::uint8_t u0 = 0, v0 = 0, u1 = 0, v1 = 0;
 };
 
@@ -72,9 +83,18 @@ public:
     explicit LookTable(std::span<const Look> looks);
 
     // One small number tells the mesher what to do with a cell; most cells need nothing else.
-    static constexpr std::uint16_t kSolidCube = 1, kOtherCube = 2, kShape = 4, kClosed = 8, kFillsUnderItself = 16;
+    static constexpr std::uint16_t kSolidCube = 1, kOtherCube = 2, kShape = 4, kClosed = 8, kFillsUnderItself = 16, kCrossed = 32;
     static constexpr std::uint16_t hides(Side side) { return static_cast<std::uint16_t>(0x100U << index_of(side)); }
     std::uint16_t traits(CellId id) const { return traits_[id]; }
+
+    // What light and air need to know. A side that is wholly covered by something solid lets no light through. A cell is
+    // stopped along an axis if no straight line along it gets past, be it for glass: this is what makes a room closed.
+    static constexpr std::uint16_t kAllSides = 63;
+    static constexpr std::uint16_t blocks_light(Side side) { return static_cast<std::uint16_t>(1U << index_of(side)); }
+    static constexpr std::uint16_t stops(int axis) { return static_cast<std::uint16_t>(0x100U << axis); }
+    static constexpr int dims(unsigned passage) { return static_cast<int>(passage >> 6 & 3); }
+    static constexpr int lamp(unsigned passage) { return static_cast<int>(passage >> 12); }
+    std::uint16_t passage(CellId id) const { return passages_[id]; }
 
     std::uint16_t body(CellId id) const { return bodies_[id]; }
     // Material in the lower 16 bits, layer above: faces with equal keys can be joined.
@@ -91,6 +111,7 @@ private:
     void add(const Look& look, CellId id);
 
     std::vector<std::uint16_t> traits_;  // for all 65536 numbers, so that no look-up needs a check
+    std::vector<std::uint16_t> passages_;  // likewise: sides in bits 0 to 5, dims in 6 and 7, axes in 8 to 10, lamp from 12
     std::vector<std::uint16_t> bodies_;
     std::vector<std::uint32_t> keys_;
     std::vector<CellId> filled_;
