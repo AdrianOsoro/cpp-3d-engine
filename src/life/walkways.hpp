@@ -2,6 +2,7 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -14,6 +15,9 @@ struct Walkway {
     Setting setting = Setting::city;
     // For a zebra crossing: the junction whose signals it obeys, and the axis of the traffic it crosses.
     int junction = -1;
+    bool crossing = false;           // over a road, with signals or without
+    std::optional<Spot> signals_at;  // on the real map: where its junction is, which may become known later
+    double density = 0;              // people wanted for each block; 0: it follows from the place
     bool crosses_north_south = false;
     // Where one can go on from each end: a walkway, and how far along it one arrives.
     struct Link {
@@ -21,6 +25,12 @@ struct Walkway {
         double at;
     };
     std::vector<Link> from_start, from_end;
+    // Others that begin or end beside the middle of this one.
+    struct Branch {
+        double at;
+        Link onto;
+    };
+    std::vector<Branch> branches;
 };
 
 class Walkways {
@@ -36,6 +46,7 @@ private:
     void add_pavements(RegionKey region, const CitySite& site);
     void add_old_town();
     void add_country(RegionKey region);
+    void add_real(RegionKey region);
     void link_ends(std::size_t first);
 
     const Network& network_;

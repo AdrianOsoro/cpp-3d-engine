@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "life/network.hpp"
+#include "life/real_walks.hpp"
 
 namespace real {
 struct Tile;
@@ -40,6 +41,8 @@ struct RoadPlan {
     };
     std::vector<Piece> pieces;
     std::vector<Meeting> meetings;
+    std::vector<RoadMouth> mouths;
+    WalkPlan walks;            // only with RealRoads::plan
     std::vector<Spot> blocked; // where something stands in the way of a lane or turn
     int left_out = 0;          // lanes and turns with something in the way, and lanes that lead nowhere else
 };
@@ -47,8 +50,9 @@ struct RoadPlan {
 // With the finished blocks of the region, lanes and turns that something blocks are left out.
 RoadPlan plan_roads(const real::Tile& tile, const World* built);
 
-// The top of the block nearest to this height, no farther off than `reach`, that has room for a vehicle above it.
-std::optional<double> surface_near(const World& built, double x, double y, double z, double reach);
+// The top of the block nearest to this height, no farther off than `reach`, that has room
+// above it for a vehicle, or for somebody who is only `tall` blocks high.
+std::optional<double> surface_near(const World& built, double x, double y, double z, double reach, int tall = 3);
 
 // The first place along a path without room for a vehicle that reaches so far to either side, if any. Only looks at blocks of the given region.
 std::optional<Spot> first_block(const World& built, const Path& path, double from, double to, double half);
