@@ -4,9 +4,11 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <map>
 #include <numbers>
 #include <print>
 #include <queue>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -245,7 +247,7 @@ void walkable(const World& world, const Ground& g) {
     std::vector<Shape> shapes;
     for (const std::string& state : world.palette().states()) {
         const auto has = [&](std::string_view word) { return state.contains(word); };
-        const bool thin = state == "minecraft:air" || has("short_grass") || has("minecraft:fern") || has("dandelion") || has("bluet") || has("daisy") || has("cornflower") || has("tulip") || has("_sign") || has("chain");
+        const bool thin = state == "minecraft:air" || has("short_grass") || has("minecraft:fern") || has("dandelion") || has("bluet") || has("daisy") || has("cornflower") || has("tulip") || has("_sign") || has("chain") || has("tripwire");
         shapes.push_back(thin ? nothing : has("minecraft:water") || has("_wall") || has("_fence") || has("iron_bars") ? barrier : (has("_slab") && has("type=bottom")) || has("_stairs") ? low : whole);
     }
     const int high = world.top() - world.bottom();
@@ -314,6 +316,50 @@ void walkable(const World& world, const Ground& g) {
     CHECK(apart == 0);
 }
 
+// Where two named streets meet, a sign near by tells the name of each.
+void corners_are_named(const Tile& tile, const World& world) {
+    std::map<std::string, std::vector<Metres>> signs;
+    for (const auto& [place, what] : world.written()) {
+        if (const auto* sign = std::get_if<SignText>(&what)) {
+            std::string text;
+            for (const std::string& line : sign->front.lines) {
+                text += (line.empty() || text.empty() ? "" : " ") + line;
+            }
+            signs[text].push_back({place.x + 0.5, place.z + 0.5});
+        }
+    }
+    std::map<std::int64_t, std::pair<Metres, std::set<std::string>>> meetings;
+    for (const Way& way : tile.ways) {
+        const bool street = sort_of(way) == Sort::road || way.kind == WayKind::service || way.kind == WayKind::laneway || way.kind == WayKind::pedestrian;
+        for (std::size_t i = 0; i < way.points.size() && street && !is_motorway(way) && !way.name.empty() && !way.bridge && !way.tunnel; ++i) {
+            const Metres at = way.points[i];
+            constexpr double kInside = 20;  // signs of a corner at the edge may stand in the next region
+            const double x = at.x - world.x0(), z = at.z - world.z0();
+            if (std::min(x, z) > kInside && std::max(x, z) < region_size - kInside) {
+                auto& meeting = meetings[way.nodes[i]];
+                meeting.first = at;
+                meeting.second.insert(way.name);
+            }
+        }
+    }
+    int asked = 0, missing = 0;
+    for (const auto& [node, meeting] : meetings) {
+        for (const std::string& name : meeting.second) {
+            if (meeting.second.size() < 2) {
+                continue;
+            }
+            ++asked;
+            constexpr double kNear = 32;
+            const auto found = signs.find(name);
+            if ((found == signs.end() || std::ranges::none_of(found->second, [&](Metres m) { return distance(m, meeting.first) < kNear; })) && ++missing <= 5) {
+                std::println("  no sign for {} at {:.0f} {:.0f}", name, meeting.first.x, meeting.first.z);
+            }
+        }
+    }
+    std::println("  {} names at corners, {} missing", asked, missing);
+    CHECK(missing <= asked / 20);
+}
+
 }  // namespace
 
 int main() {
@@ -346,6 +392,7 @@ int main() {
         const auto world = build(tile);
         drivable(tile, *world, false);
         water_is_closed(*world);
+        corners_are_named(tile, *world);
         const Survey s = survey(tile);
         walkable(*world, shape_ground(s));
     }
