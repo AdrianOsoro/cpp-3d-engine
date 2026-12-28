@@ -58,6 +58,7 @@ struct Setup {
     double unit_width = 7;        // of a shop at the front
     std::vector<Unit> units;      // by their number along the front
     std::map<int, Unit> mall;     // by their key in a shopping centre
+    bool platforms = false;  // in the open: benches, but no gates or machines
     std::vector<std::pair<int, int>> keep;  // columns that must stay free, such as those behind doors
     std::string partition = "white_concrete", wood = "oak";
     std::uint64_t seed = 0;
