@@ -173,8 +173,11 @@ Ground shape_ground(const Survey& s) {
                     lean(train, 1);
                     lean(road, road == nullptr ? 0 : std::max(1.f, skirt_of(s.courses[static_cast<std::size_t>(road->course)], road->side)));
                     level += bank;
-                    if (cover == Cover::green && s.to_water.at(x, z) < kBank) {
-                        level = std::min(level, water_near(s, x, z) + std::max(0.f, s.to_water.at(x, z) - 1) * kBankSlope);
+                    // Banks begin gently and then climb a block at a time, as people can, until they reach the land.
+                    constexpr float kClimb = 1, kHighBank = 20;
+                    if (const float off = s.to_water.at(x, z); cover == Cover::green && off < kHighBank) {
+                        const float gentle = std::max(0.f, std::min(off, kBank) - 1) * kBankSlope, steep = std::max(0.f, off - kBank) * kClimb;
+                        level = std::min(level, water_near(s, x, z) + gentle + steep);
                     }
                 }
             }
