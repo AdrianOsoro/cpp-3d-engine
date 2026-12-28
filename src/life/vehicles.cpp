@@ -9,6 +9,7 @@
 #include "core/noise.hpp"
 #include "country/atlas.hpp"
 #include "life/places.hpp"
+#include "life/real_trains.hpp"
 
 namespace {
 
@@ -569,5 +570,6 @@ Fleet make_fleet() {
             }
         }
     }
+    for (Model& model : train_models()) { fleet.models.push_back(std::move(model)); }
     return fleet;
 }
