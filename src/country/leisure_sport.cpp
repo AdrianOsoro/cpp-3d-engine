@@ -240,9 +240,9 @@ private:
                 if (n % 3 != 2) {
                     // Cars stand across the lane here, so they are drawn as short trolleys with their covers on.
                     for (int v = f0 + 3; v <= f0 + 7; ++v) {
-                        for (int k = -1; k <= 1; ++k) {
-                            const bool wheel = k != 0 && (v == f0 + 4 || v == f0 + 7);
-                            put(a + k, 1, v, wheel ? std::string("black_concrete") : std::string(kCars[n % 13]).append(k == 0 ? "_concrete" : "_concrete_slab[type=bottom]"));
+                        for (int side = -1; side <= 1; ++side) {
+                            const bool wheel = side != 0 && (v == f0 + 4 || v == f0 + 7);
+                            put(a + side, 1, v, wheel ? std::string("black_concrete") : std::string(kCars[n % 13]).append(side == 0 ? "_concrete" : "_concrete_slab[type=bottom]"));
                         }
                     }
                     put(a, 2, f0 + 6, std::string(kCars[n % 13]).append("_concrete_slab[type=bottom]"));
