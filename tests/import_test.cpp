@@ -381,6 +381,23 @@ void damaged_maps() {
     CHECK(throws<std::runtime_error>([&] { osm::read_pbf(path, {}, [](const osm::Block&) {}); }));
 }
 
+// The file cuts a coast off in the middle of the map: beyond its end nothing parts the land in the north from the sea in the
+// south, and each region must still know which it is.
+void coast_that_ends() {
+    MapWriter w;
+    w.way({{-3000, 200}, {-1000, 200}, {400, 200}}, {{"natural", "coastline"}});
+    const auto path = kFolder / "map.osm.pbf";
+    w.write(path);
+    ImportOptions options;
+    options.osm = path;
+    const TileMaker maker(read_map(options), kFolder, {-3, -3, 3, 3});
+    for (int z = -3; z <= 3; ++z) {
+        for (const int x : {-3, -2, -1, 2, 3}) {  // not the two regions in which the end itself lies
+            CHECK((maker.make(x, z).height(x * 512 + 256, z * 512 + 256) < 0) == (z * 512 + 256 > 200));
+        }
+    }
+}
+
 // ---- the city's files over the map ----
 
 std::string feature(const std::string& geometry, const std::string& properties) { return R"({"type":"Feature","geometry":)" + geometry + R"(,"properties":{)" + properties + "}}"; }
@@ -657,6 +674,7 @@ int main() {
     outlines();
     buildings();
     coasts();
+    coast_that_ends();
     damaged_maps();
     city_over_map();
     real_map();
