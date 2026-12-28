@@ -2,7 +2,7 @@
 // Environment: OSM, TILES (files other than the usual), THREADS, WINDOW="south west north east" in degrees: only regions there.
 // VICTORIA=1 takes them from the map of Australia instead, as far as the state's border. RING="from to" in kilometres makes
 // only regions that far from the city's middle. KEEP=1 leaves tiles that are newer than the map file. It stops
-// when less than ROOM gigabytes are free on the disk.
+// when less than ROOM gigabytes are free on the disk. LINES=1 writes only the files of fences, cliffs, dams and power lines.
 #include <algorithm>
 #include <cstdlib>
 #include <exception>
@@ -29,6 +29,7 @@ int main(int argc, char** argv) try {
         options.window = {{{-39.95, 140.55}, {-33.7, 150.35}}};
     }
     options.keep = setting("KEEP", "0") == "1";
+    options.only_lines = setting("LINES", "0") == "1";
     options.room_kept = std::stoull(setting("ROOM", "20")) << 30;
     if (const std::string ring = setting("RING", ""); !ring.empty()) {
         std::istringstream in(ring);

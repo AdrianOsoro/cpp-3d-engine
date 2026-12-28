@@ -101,10 +101,54 @@ Tile small_map(int region_x, double degrees) {
     return t;
 }
 
-std::unique_ptr<World> build(const Tile& tile) {
+// A power line and a paddock fence across the same border.
+TileLines small_lines(int region_x) {
+    TileLines lines;
+    lines.region_x = region_x;
+    const auto add = [&](LineKind kind, Line points) {
+        MapLine line;
+        line.id = static_cast<std::int64_t>(lines.lines.size()) + 1;
+        line.kind = kind;
+        for (const Metres p : points) {
+            line.ground.push_back(static_cast<float>(12 + 6 * std::sin(p.x / 90.0) + 4 * std::cos(p.z / 70.0)));
+        }
+        line.points = std::move(points);
+        lines.lines.push_back(std::move(line));
+    };
+    add(LineKind::power_line, {{100, 420}, {430, 400}, {760, 440}, {1000, 440}});
+    add(LineKind::street_power_line, {{400, 470}, {620, 470}});
+    add(LineKind::fence, {{440, 480}, {600, 480}});
+    return lines;
+}
+
+// The fence stands on both sides of the border, and every wire that reaches it goes on at the same height or one block off.
+void lines_agree(const World& west, const World& east) {
+    const auto has = [](const World& w, int x, int y, int z, std::string_view word) { return w.state(w.get(x, y, z)).contains(word); };
+    int wires = 0, broken = 0, fence = 0;
+    for (int z = 0; z < region_size; ++z) {
+        for (int y = west.bottom() + 1; y + 1 < std::min(west.top(), east.top()); ++y) {
+            fence += has(west, kEdge - 1, y, z, "_fence") && has(east, kEdge, y, z, "_fence") ? 1 : 0;
+            if (y > kSea + 12 && has(west, kEdge - 1, y, z, "tripwire")) {
+                ++wires;
+                bool goes_on = false;
+                for (const int up : {-1, 0, 1}) {
+                    goes_on = goes_on || has(east, kEdge, y + up, z, "tripwire");
+                }
+                // A slanted wire may take its sideways step just at the border.
+                broken += goes_on || !has(west, kEdge - 1, y, z, "east=true") ? 0 : 1;
+            }
+        }
+    }
+    std::println("  {} wires over the border, {} broken; fence {}", wires, broken, fence);
+    CHECK(wires >= 5);  // three high ones and two along the street
+    CHECK(broken == 0);
+    CHECK(fence >= 1);
+}
+
+std::unique_ptr<World> build(const Tile& tile, const TileLines& lines = {}) {
     const Span span = span_of(tile);
     auto world = std::make_unique<World>(tile.region_x, tile.region_z, span.bottom, span.top);
-    build_real_region(*world, tile);
+    build_real_region(*world, tile, lines);
     return world;
 }
 
@@ -112,7 +156,7 @@ std::unique_ptr<World> build(const Tile& tile) {
 // room for a tram above it.
 void drivable(const Tile& tile, const World& world, bool strict) {
     const StreetPlan plan(tile);
-    int bad = 0, looked = 0, steps = 0, blocked = 0, rough = 0;
+    int bad = 0, looked = 0, steps = 0, blocked = 0, rough = 0, tight = 0;
     std::map<std::int64_t, int> roughs;  // by way
     for (std::size_t w = 0; w < tile.ways.size(); ++w) {
         const Way& way = tile.ways[w];
@@ -156,9 +200,19 @@ void drivable(const Tile& tile, const World& world, bool strict) {
                         break;
                     }
                 }
+                // A car is wider than one block: nothing above the kerb's height reaches into its sides.
+                for (const float side : {-0.9f, 0.9f}) {
+                    const Metres beside = plan.place(w, s, lane.middle + side);
+                    const int bx = column(beside.x), bz = column(beside.z);
+                    const BlockId there = world.inside(bx, top + 2, bz) ? world.get(bx, top + 2, bz) : air;
+                    if (there != air && ++tight <= 5) {
+                        std::println("  {} scrapes a car at {} {} {} on {} ({})", world.state(there), bx, top + 2, bz, way.name, way.id);
+                    }
+                }
             }
         }
     }
+    std::println("  {} times a car's side is scraped", tight);
     std::println("  {} places on lanes: {} without surface, {} half a block off, {} steps, {} blocked", looked, bad, rough, steps, blocked);
     // Where two carriageways part, one to dive into an underpass and one to stay up, they overlap for a few blocks at different
     // heights; the wheels of one of them are then up to a block off.
@@ -172,6 +226,7 @@ void drivable(const Tile& tile, const World& world, bool strict) {
     CHECK(bad <= allowed);
     CHECK(steps <= allowed);
     CHECK(blocked <= allowed);
+    CHECK(tight <= 2 * allowed);  // looked for on both sides
 }
 
 // Water never stands beside something it could run into.
@@ -265,7 +320,7 @@ Walked walk(const World& world, const Ground& g) {
     std::vector<Shape> shapes;
     for (const std::string& state : world.palette().states()) {
         const auto has = [&](std::string_view word) { return state.contains(word); };
-        const bool thin = state == "minecraft:air" || has("short_grass") || has("minecraft:fern") || has("dandelion") || has("bluet") || has("daisy") || has("cornflower") || has("tulip") || has("_sign") || has("chain") || has("tripwire");
+        const bool thin = state == "minecraft:air" || has("short_grass") || has("minecraft:fern") || has("dandelion") || has("bluet") || has("daisy") || has("cornflower") || has("tulip") || has("_sign") || has("_fence_gate") || has("chain") || has("tripwire");
         shapes.push_back(thin ? nothing : has("minecraft:water[") || has("_wall") || has("_fence") || has("iron_bars") ? barrier : (has("_slab") && has("type=bottom")) || has("_stairs") ? low : whole);
     }
     const int high = world.top() - world.bottom();
@@ -452,6 +507,7 @@ int main(int argc, char** argv) {
         std::println("by hand, {} degrees", degrees);
         const Tile west = small_map(0, degrees), east = small_map(1, degrees);
         borders_agree(west, east);
+        lines_agree(*build(west, small_lines(0)), *build(east, small_lines(1)));
         for (const Tile* tile : {&west, &east}) {
             const auto world = build(*tile), again = build(*tile);
             CHECK(world->grid().sections().y == again->grid().sections().y);
@@ -473,7 +529,7 @@ int main(int argc, char** argv) {
     for (const Tile& tile : real_ones) {
         std::println("region {},{}", tile.region_x, tile.region_z);
         junctions_are_whole(tile);
-        const auto world = build(tile);
+        const auto world = build(tile, load_lines(tiles, tile.region_x, tile.region_z));
         drivable(tile, *world, false);
         water_is_closed(*world);
         corners_are_named(tile, *world);

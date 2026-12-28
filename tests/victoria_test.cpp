@@ -1,5 +1,5 @@
-// The whole state from the map of Australia, looked at in six small windows: a bay, a gold town, the Murray, the far east
-// coast, the highest mountain and the southern tip. Takes a minute and a half and 4 GB; passes at once without the data.
+// The whole state from the map of Australia, looked at in seven small windows: a bay, a gold town, the Murray, the far east
+// coast, cliffs, the highest mountain and the southern tip. Takes a minute and a half and 4 GB; passes at once without the data.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -25,6 +25,7 @@ struct Window {
 };
 constexpr Window kWindows[]{{"Geelong", {-38.1485, 144.3605}, "Moorabool Street", 3, 35}, {"Ballarat", {-37.5622, 143.8560}, "Sturt Street", 415, 455},
                             {"Mildura", {-34.1870, 142.1600}, "Deakin Avenue", 35, 60}, {"Mallacoota", {-37.5590, 149.7550}, "Maurice Avenue", 1, 40},
+                            {"Twelve Apostles", {-38.6640, 143.1040}, "Great Ocean Road", 15, 60},
                             {"Mount Bogong", {-36.7322, 147.3061}, "", 1900, 1995}, {"Wilsons Promontory", {-39.0310, 146.3220}, "", 0.5, 60}};
 constexpr int kReach = 4;  // regions on each side of the middle
 
@@ -118,6 +119,12 @@ int main() {
         CHECK(streets.contains(w.street));
         CHECK(low > -60 && high < 2000);
     }
+    // A cliff keeps its height up to the edge: this is 6 m from the sea, and was 12.7 m when the sea drew the land down.
+    std::println("the cliff at the Twelve Apostles: {:.1f} m", ground({-38.666314, 143.106156}));
+    CHECK(ground({-38.666314, 143.106156}) > 20);
+    CHECK(ground({-38.66832, 143.10779}) == 45);   // the broad stack in the east
+    CHECK(ground({-38.66830, 143.10686}) == 32);   // the narrower one beside it
+    CHECK(ground({-38.66950, 143.10730}) < 0);     // open sea beyond both
     CHECK(ground({-38.1400, 144.3750}) < 0);    // Corio Bay
     CHECK(ground({-37.5690, 149.7750}) < 0);    // the sea off Mallacoota
     CHECK(ground({-39.0310, 146.3050}) < 0);    // Norman Bay
@@ -152,5 +159,37 @@ int main() {
             }
         }
     }
+    // A wire hangs from the same height on both sides of a border, and where a tile knows the land it is that land.
+    long same = 0, checked = 0;
+    for (const auto& [place, tile] : tiles) {
+        const TileLines here = maker.lines(place[0], place[1]), next = maker.lines(place[0] + 1, place[1]);
+        for (const MapLine& line : here.lines) {
+            CHECK(line.ground.size() == line.points.size());
+            for (std::size_t i = 0; i < line.points.size(); ++i) {
+                const Metres p = line.points[i];
+                const auto in_water = [&](const Area& a) {  // there the tile holds the bed
+                    return (a.kind == AreaKind::sea || a.kind == AreaKind::lake || a.kind == AreaKind::river || a.kind == AreaKind::swimming_pool) && (inside(a.outline, p) || distance_to_line(p, a.outline.outer) < 2 ||
+                           std::ranges::any_of(a.outline.holes, [&](const Line& island) { return distance_to_line(p, island) < 2; }));
+                };
+                if (tile_box(place[0], place[1]).holds(p) && std::ranges::none_of(tile.areas, in_water)) {
+                    const float land = tile.height(static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.z)));
+                    if (std::abs(land - line.ground[i]) >= 3) {
+                        const Degrees at = Projection::to_degrees(p);
+                        std::println("line {} of kind {} at {:.5f} {:.5f}: tile {:.1f}, line {:.1f}", line.id, static_cast<int>(line.kind), at.lat, at.lon, land, line.ground[i]);
+                    }
+                    CHECK(std::abs(land - line.ground[i]) < 3);
+                    ++checked;
+                }
+            }
+            for (const MapLine& other : next.lines) {
+                if (other.id == line.id) {
+                    CHECK(other.ground == line.ground);
+                    ++same;
+                }
+            }
+        }
+    }
+    std::println("{} points of lines on their land, {} lines alike across a border", checked, same);
+    CHECK(same > 0 && checked > 0);
     std::println("victoria_test: all passed, {} tiles", tiles.size());
 }

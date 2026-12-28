@@ -72,9 +72,9 @@ int main(int argc, char** argv) {
     {
         std::vector<std::jthread> threads;
         for (Piece& piece : pieces) {
-            threads.emplace_back([&piece] {
+            threads.emplace_back([&piece, tiles = argv[1]] {
                 const auto start = std::chrono::steady_clock::now();
-                real::build_real_region(*piece.world, piece.tile);
+                real::build_real_region(*piece.world, piece.tile, real::load_lines(tiles, piece.tile.region_x, piece.tile.region_z));
                 piece.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             });
         }
