@@ -17,7 +17,7 @@ rules_hold
 echo "== a player who comes before there is any ground"
 say_to_server "whitelist add Early"  # on this throwaway server only
 wait_for "Added Early to the whitelist" 10
-scripts/log_in.py $((25565 + run)) Early 60 > "build/victoria-$run-early.txt" 2>&1 &
+scripts/log_in.py $((25565 + run)) Early 150 > "build/victoria-$run-early.txt" 2>&1 &
 early=$!
 wait_for "Early\[.*logged in with entity id" 30
 sleep 2
