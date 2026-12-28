@@ -118,6 +118,7 @@ private:
     void find_sea();
     void look(LandHints& hints) const;
     void find_stacks();
+    void find_line_ground(const std::vector<std::array<int, 2>>& regions);
     void find_levels(const std::vector<std::array<int, 2>>& regions);
 
     MapData map_;

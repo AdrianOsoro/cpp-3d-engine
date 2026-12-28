@@ -180,6 +180,7 @@ void describe(auto& file, MapLine& v) {
     file(v.id);
     file.choice(v.kind, LineKind::street_power_line);
     describe(file, v.points);
+    file.heights(v.ground);
     file(v.height), file(v.detail), file(v.name);
 }
 void describe(auto& file, Pole& v) {
