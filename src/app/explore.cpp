@@ -17,20 +17,19 @@ namespace {
 
 using Region = std::pair<int, int>;
 
-constexpr std::chrono::seconds kIdle{2};  // between looks at a player who has not moved on
+constexpr std::chrono::seconds kIdle{2};      // between looks at a player who has not moved on
+constexpr std::chrono::seconds kTryAgain{5};  // after the connection was lost
+constexpr std::uint16_t kPlayerOffline = 5;   // the plugin's error code
 
 const char* kind_of(const Atlas& atlas, Region r) {
     const auto site = atlas.city(r.first, r.second);
     return !site ? "countryside" : site->character == Character::old_town ? "the old capital" : "a modern city";
 }
 
-}  // namespace
-
-void explore(std::uint64_t seed, const ExploreOptions& options) {
-    const Atlas atlas(seed);
+// Until there is nothing more to do, or the connection breaks.
+void build_round(std::uint64_t seed, const Atlas& atlas, const ExploreOptions& options, int& made) {
     Bridge bridge;
     std::set<Region> built;
-    int made = 0;
     bool said_waiting = false;
     while (options.most == 0 || made < options.most) {
         double x = 0, z = 0;
@@ -42,7 +41,10 @@ void explore(std::uint64_t seed, const ExploreOptions& options) {
                 const PlayerPosition at = bridge.player_position(options.player);
                 x = at.x;
                 z = at.z;
-            } catch (const RequestError&) {
+            } catch (const RequestError& error) {
+                if (error.code != kPlayerOffline) {
+                    throw;
+                }
                 // Not in the game right now: build round the capital meanwhile.
                 x = z = region_size / 2.0;
             }
@@ -83,5 +85,26 @@ void explore(std::uint64_t seed, const ExploreOptions& options) {
                      std::chrono::duration<double>(result.elapsed).count(), std::chrono::duration<double, std::milli>(result.slowest_tick).count());
         built.insert(next);
         ++made;
+    }
+}
+
+}  // namespace
+
+void explore(std::uint64_t seed, const ExploreOptions& options) {
+    const Atlas atlas(seed);
+    int made = 0;
+    while (true) {
+        try {
+            build_round(seed, atlas, options, made);
+            return;
+        } catch (const ConnectionError& error) {
+            if (options.around) {
+                throw;  // a single job, whose failure somebody waits to hear of
+            }
+            std::println(stderr, "no connection: {}", error.what());
+        }
+        // The server may have been restarted, even with an older copy of the world, so look at every region afresh.
+        std::println("trying again in {} seconds", kTryAgain.count());
+        std::this_thread::sleep_for(kTryAgain);
     }
 }

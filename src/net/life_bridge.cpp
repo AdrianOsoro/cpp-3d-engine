@@ -21,6 +21,15 @@ Spot read_spot(wire::Reader& in) {
     return {x, y, in.f64()};
 }
 
+template <typename Choice>
+Choice read_choice(wire::Reader& in, Choice last) {
+    const std::uint8_t value = in.u8();
+    if (value > std::to_underlying(last)) {
+        throw wire::FormatError("a value that this program does not know");
+    }
+    return static_cast<Choice>(value);
+}
+
 template <typename Item, typename Put>
 wire::Writer list(std::span<const Item> items, Put put_item) {
     wire::Writer out;
@@ -156,8 +165,10 @@ wire::Writer questions(std::span<const GroundQuestion> questions) {
 
 std::vector<Viewer> read_viewers(const wire::Bytes& payload) {
     wire::Reader in(payload);
-    std::vector<Viewer> viewers(in.u16());
-    for (Viewer& v : viewers) {
+    std::vector<Viewer> viewers;
+    // Grows as they are read: the count alone must not decide how much memory is taken.
+    for (int left = in.u16(); left > 0; --left) {
+        Viewer& v = viewers.emplace_back();
         v.name = in.string();
         v.at = read_spot(in);
         v.yaw = in.f32();
@@ -170,7 +181,7 @@ std::vector<Ground> read_grounds(const wire::Bytes& payload, std::size_t count) 
     wire::Reader in(payload);
     std::vector<Ground> grounds(count);
     for (Ground& g : grounds) {
-        g.kind = static_cast<GroundKind>(in.u8());
+        g.kind = read_choice(in, GroundKind::not_loaded);
         g.height = in.f32();
         g.depth = in.u8();
         g.open_sky = in.u8() != 0;
@@ -183,7 +194,7 @@ std::vector<Whereabouts> read_places(const wire::Bytes& payload, std::size_t cou
     wire::Reader in(payload);
     std::vector<Whereabouts> places(count);
     for (Whereabouts& place : places) {
-        place.presence = static_cast<Presence>(in.u8());
+        place.presence = read_choice(in, Presence::walking);
         place.at = read_spot(in);
     }
     return places;

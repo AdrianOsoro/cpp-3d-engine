@@ -1,7 +1,6 @@
 #include "app/live.hpp"
 
 #include <chrono>
-#include <cstdio>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -13,6 +12,7 @@
 #include <vector>
 
 #include "app/census.hpp"
+#include "app/numbers.hpp"
 #include "life/life.hpp"
 #include "net/life_bridge.hpp"
 
@@ -40,11 +40,12 @@ Options read_options(std::span<const std::string_view> args) {
             throw std::invalid_argument(std::string(args[i]) + " needs a value");
         }
         const std::string value(args[i + 1]);
-        double x = 0, y = 0, z = 0;
-        if (args[i] == "--at" && std::sscanf(value.c_str(), "%lf,%lf,%lf", &x, &y, &z) == 3) {
-            options.pretended.push_back({"pretended " + std::to_string(options.pretended.size()), {x, y, z}, 0, 0});
+        if (args[i] == "--at") {
+            constexpr double kWorldEnd = 29'999'000;
+            const auto at = read_numbers("--at", value, 3, -kWorldEnd, kWorldEnd);
+            options.pretended.push_back({"pretended " + std::to_string(options.pretended.size()), {at[0], at[1], at[2]}, 0, 0});
         } else if (args[i] == "--seconds") {
-            options.seconds = std::stod(value);
+            options.seconds = read_number("--seconds", value, 0.0, 1e9);
         } else if (args[i] == "--limits") {
             options.limits = value;
         } else {
