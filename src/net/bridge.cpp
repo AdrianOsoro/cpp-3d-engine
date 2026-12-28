@@ -126,6 +126,29 @@ void Bridge::fill(Vec3 lowest, Vec3 highest, BlockId block) {
     queue_build(wire::Type::fill_region, payload);
 }
 
+bool Bridge::set_biomes(int chunk_x, int chunk_z, const biome::Plan& plan) {
+    constexpr int kChunks = biome::kAcross * biome::kCell / 16;
+    for (int z = 0; z < kChunks; ++z) {
+        for (int x = 0; x < kChunks; ++x) {
+            const wire::Writer payload = wire::biomes_of_chunk(chunk_x + x, chunk_z + z, plan, x * 16, z * 16);
+            if (x > 0 || z > 0) {
+                queue_build(wire::Type::set_biome, payload);
+                continue;
+            }
+            try {
+                ask(wire::Type::set_biome, payload);
+            } catch (const RequestError& error) {
+                constexpr std::uint16_t kUnknownType = 3;
+                if (error.code != kUnknownType) {
+                    throw;
+                }
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 BuildResult Bridge::finish() {
     const wire::Bytes answer = ask(wire::Type::done, {});
     wire::Reader reader(answer);

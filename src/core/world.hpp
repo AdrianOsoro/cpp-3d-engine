@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/biomes.hpp"
 #include "core/grid.hpp"
 #include "core/noise.hpp"
 #include "core/palette.hpp"
@@ -114,6 +115,8 @@ public:
     const std::string& state(BlockId block) const { return palette_.states()[block]; }
     const Palette& palette() const { return palette_; }
     const Grid& grid() const { return grid_; }
+
+    biome::Plan biomes;  // the colours of grass, leaves and water
 
 private:
     int x0_;

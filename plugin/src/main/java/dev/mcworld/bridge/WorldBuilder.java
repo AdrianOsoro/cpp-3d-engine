@@ -1,5 +1,7 @@
 package dev.mcworld.bridge;
 
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -13,7 +15,9 @@ import org.bukkit.Chunk;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
@@ -77,6 +81,7 @@ final class WorldBuilder implements RequestHandler {
             case Protocol.GET_SECTION -> new GetSection(request, in);
             case Protocol.GET_PLAYER_POS -> playerPosition(request, in);
             case Protocol.SET_ARRIVAL -> setArrival(request, in);
+            case Protocol.SET_BIOME -> new SetBiome(request, in);
             case Protocol.DONE -> budget -> finish(request);
             default -> null;
         };
@@ -428,6 +433,69 @@ final class WorldBuilder implements RequestHandler {
             }
             return true;
         }
+    }
+
+    /** Colours one chunk from the bottom of the world to its top, and shows it at once to those who see it. */
+    private final class SetBiome implements Job {
+        private static final int CELL = ChunkBiomes.CELL;
+
+        private final Request request;
+        private final ChunkBiomes wanted;
+        private Biome[] biomes;
+        private int next;
+        private boolean changed;
+
+        SetBiome(Request request, ByteBuffer in) {
+            this.request = request;
+            this.wanted = ChunkBiomes.read(in);
+        }
+
+        @Override
+        public void prepare() {
+            chunks.request(wanted.chunkX(), wanted.chunkZ());
+        }
+
+        @Override
+        public boolean run(TickBudget budget) {
+            if (biomes == null) {
+                biomes = wanted.names().stream().map(WorldBuilder::biomeNamed).toArray(Biome[]::new);
+                buildStarts();
+            }
+            if (chunks.get(wanted.chunkX(), wanted.chunkZ()) == null) {
+                return false;
+            }
+            int bottom = world.getMinHeight();
+            int levels = (world.getMaxHeight() - bottom) / CELL;
+            for (; next < levels * ChunkBiomes.COLUMNS; next++) {
+                if (!budget.takeBlock()) {
+                    return false;
+                }
+                int column = next / levels;
+                int x = (wanted.chunkX() << 4) + column % CELL * CELL;
+                int z = (wanted.chunkZ() << 4) + column / CELL * CELL;
+                int y = bottom + next % levels * CELL;
+                Biome biome = biomes[wanted.columns()[column]];
+                if (!world.getBiome(x, y, z).equals(biome)) {
+                    world.setBiome(x, y, z, biome);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                world.refreshChunk(wanted.chunkX(), wanted.chunkZ());
+                budget.takeSection();
+            }
+            request.ok(EMPTY);
+            return true;
+        }
+    }
+
+    private static Biome biomeNamed(String name) {
+        NamespacedKey key = NamespacedKey.fromString(name);
+        Biome biome = key == null ? null : RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME).get(key);
+        if (biome == null) {
+            throw new Refusal(Protocol.UNKNOWN_BLOCK, "unknown biome: " + name);
+        }
+        return biome;
     }
 
     private final class GetSection implements Job {

@@ -96,6 +96,32 @@ std::array<BlockId, section_cells> read_runs(Reader& in) {
     return cells;
 }
 
+Writer biomes_of_chunk(int chunk_x, int chunk_z, const biome::Plan& plan, int x, int z) {
+    constexpr int kSide = 16 / biome::kCell;
+    std::vector<biome::Kind> kinds;
+    std::array<std::uint8_t, static_cast<std::size_t>(kSide) * kSide> columns{};
+    for (std::size_t i = 0; i < columns.size(); ++i) {
+        const int at = static_cast<int>(i);
+        const biome::Kind kind = plan.at(x + at % kSide * biome::kCell, z + at / kSide * biome::kCell);
+        const auto found = std::ranges::find(kinds, kind);
+        columns[i] = static_cast<std::uint8_t>(found - kinds.begin());
+        if (found == kinds.end()) {
+            kinds.push_back(kind);
+        }
+    }
+    Writer out;
+    out.i32(chunk_x);
+    out.i32(chunk_z);
+    out.u8(static_cast<std::uint8_t>(kinds.size()));
+    for (const biome::Kind kind : kinds) {
+        out.string(biome::colours_of(kind).name);
+    }
+    for (const std::uint8_t column : columns) {
+        out.u8(column);
+    }
+    return out;
+}
+
 void append_frame(Bytes& out, Type type, std::uint32_t request_id, std::span<const std::uint8_t> payload) {
     if (payload.size() > max_payload_bytes) {
         throw FormatError("message is too large to send");

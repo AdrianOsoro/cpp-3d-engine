@@ -4,6 +4,7 @@
 
 #include <cmath>
 
+#include "core/biomes.hpp"
 #include "core/noise.hpp"
 #include "core/world.hpp"
 
@@ -43,5 +44,14 @@ inline double dryness(double x, double z) {
 
 // The warmth to use instead of the world's own (see Atlas::warmth): no snow and no desert here.
 inline double warmth(double x, double z) { return 0.485 + 0.09 * dryness(x, z); }
+
+// The colour of the land where nothing is built: bush in patches between straw-coloured paddocks.
+inline double woods(double x, double z) { return fbm2(0xa058, x / 210, z / 210, 3); }
+inline biome::Kind colouring(double x, double z) {
+    if (dryness(x, z) + 0.25 * (noise2(0xa059, x / 37, z / 37) - 0.5) > 0.55) {
+        return biome::Kind::mallee;
+    }
+    return woods(x, z) > 0.47 ? biome::Kind::bush : biome::Kind::paddock;
+}
 
 }  // namespace aussie

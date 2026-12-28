@@ -4,6 +4,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "aussie/area.hpp"
 #include "city/plan.hpp"
 #include "core/noise.hpp"
 #include "core/world.hpp"
@@ -155,7 +156,9 @@ double Atlas::ground(double x, double z) const {
 double Atlas::warmth(double x, double z) const {
     // The capital's own weather is mild.
     const double away = smoothstep(500, 1100, std::hypot(x - kHalfCity, z - kHalfCity));
-    return 0.5 + (fbm2(seed_ ^ 0x71, x / 1300, z / 1300, 3) - 0.5) * away;
+    const double plain = 0.5 + (fbm2(seed_ ^ 0x71, x / 1300, z / 1300, 3) - 0.5) * away;
+    const double australian = aussie::share(x, z);
+    return australian > 0 ? lerp(plain, aussie::warmth(x, z), australian) : plain;
 }
 
 Climate Atlas::climate(double x, double z) const {

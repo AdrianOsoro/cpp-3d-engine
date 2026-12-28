@@ -205,6 +205,20 @@ Colour Renderer::trace(Vec3d origin, const Vec3d& direction, int cut_above, doub
         normal[static_cast<std::size_t>(hit.axis)] = hit.side;
         const bool is_top = hit.axis == 1 && hit.side > 0;
         Colour colour = is_top ? look.top : look.side;
+        if (look.tint != Look::Tint::none && !(hit.axis != 1 && world_.state(hit.block).starts_with("minecraft:grass_block"))) {
+            // The table holds the colours of the plains; other biomes are drawn relative to them.
+            const auto of = [&](biome::Kind kind) {
+                const biome::Colours& c = biome::colours_of(kind);
+                const std::uint32_t rgb = look.tint == Look::Tint::grass ? c.grass : look.tint == Look::Tint::foliage ? c.foliage : c.water;
+                const auto linear = [](std::uint32_t v) { return std::pow(static_cast<float>(v & 255U) / 255.0f, 2.2f); };
+                return Colour{linear(rgb >> 16), linear(rgb >> 8), linear(rgb)};
+            };
+            const biome::Kind here = world_.biomes.at(hit.x, hit.z);
+            if (here != biome::Kind::mild) {
+                const Colour from = of(biome::Kind::mild), to = of(here);
+                colour = colour * Colour{to.r / from.r, to.g / from.g, to.b / from.b};
+            }
+        }
         if (!look.glows) {
             // A little variation per block, so single blocks can be made out.
             colour = colour * static_cast<float>(0.93 + 0.14 * unit_at(5, hit.x, hit.y, hit.z));

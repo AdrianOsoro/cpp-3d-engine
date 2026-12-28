@@ -25,6 +25,7 @@ struct Look {
     float opacity = 1;  // below 1 the ray is tinted and carries on
     bool empty = false;
     bool glows = false;
+    enum class Tint : unsigned char { none, grass, foliage, water } tint = Tint::none;  // coloured by the biome
     bool full = true;           // fills its cell, so `boxes` is unused
     std::vector<Aabb> boxes;
 };

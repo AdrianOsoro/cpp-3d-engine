@@ -70,6 +70,17 @@ std::uint64_t fingerprint(const World& world) {
             }
         }
     }
+    // A region of ordinary colours keeps the mark it always had.
+    for (const biome::Kind kind : world.biomes.cells()) {
+        if (kind != biome::Kind::mild) {
+            for (const biome::Kind each : world.biomes.cells()) {
+                for (const char c : biome::colours_of(each).name) {
+                    mix(static_cast<unsigned char>(c));
+                }
+            }
+            break;
+        }
+    }
     return hash == 0 ? 1 : hash;  // no mark at all reads as 0
 }
 
@@ -80,6 +91,9 @@ bool is_finished(Bridge& bridge, const World& world) { return read_mark(bridge, 
 BuildResult build_region(Bridge& bridge, const World& world, const Atlas& atlas) {
     // Without a mark while it is under way, so a build that is interrupted is done again.
     write_mark(bridge, world, 0);
+    if (!bridge.set_biomes(world.x0() / 16, world.z0() / 16, world.biomes)) {
+        std::println("  (this server has an older plugin, which cannot colour the grass; update it to see dry and cold land)");
+    }
     const BuildResult result = send_grid(bridge, world.palette(), world.grid(), EmptySections::clear);
     write_mark(bridge, world, fingerprint(world));
     if (const auto arrival = arrival_in(world, atlas)) {

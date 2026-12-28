@@ -25,7 +25,8 @@ add_library(render src/render/looks.cpp src/render/render.cpp)
 target_link_libraries(render PUBLIC core PRIVATE ZLIB::ZLIB)
 
 file(GLOB generator_sources CONFIGURE_DEPENDS
-  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp)
+  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp
+  src/aussie/*.cpp)
 add_library(generator ${generator_sources})
 target_link_libraries(generator PUBLIC core)
 
@@ -43,7 +44,7 @@ target_include_directories(city PRIVATE src)
 target_link_libraries(city PRIVATE generator life render net)
 target_compile_definitions(city PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
-foreach(app set_block test_shape)
+foreach(app set_block set_biome test_shape)
   add_executable(${app} src/app/${app}.cpp)
   target_link_libraries(${app} PRIVATE net)
 endforeach()
@@ -57,6 +58,7 @@ foreach(test wire_test grid_test)
   target_link_libraries(${test} PRIVATE net)
   add_test(NAME ${test} COMMAND ${test})
 endforeach()
+target_compile_definitions(wire_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_executable(world_test tests/world_test.cpp)
 target_link_libraries(world_test PRIVATE generator)
 add_test(NAME world_test COMMAND world_test)

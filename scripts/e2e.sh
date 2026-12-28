@@ -208,6 +208,16 @@ if [[ -n ${EXPLORE:-} ]]; then
     REGION=$EXPLORE build/city build --verify
     [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
 
+    read -r x z <<< "${EXPLORE/,/ }"
+    echo "== its biomes, and none that does not exist"
+    build/set_biome $((x * 32)) $((z * 32)) mc_world:mallee
+    say_to_server "forceload add $((x * 512)) $((z * 512))"
+    sleep 2
+    say_to_server "execute if biome $((x * 512 + 9)) 80 $((z * 512 + 9)) mc_world:mallee run say CHECK_BIOME"
+    wait_for "\\[Server\\] CHECK_BIOME" 10
+    build/set_biome 0 0 mc_world:nowhere && exit 1
+    say_to_server "forceload remove all"
+
     echo "== logging in leads to the newest build, also after a restart"
     arrive() { # name
         scripts/log_in.py $((25565 + run)) "$1" &

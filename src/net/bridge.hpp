@@ -13,6 +13,7 @@
 #include <vector>
 #include <string_view>
 
+#include "core/biomes.hpp"
 #include "core/grid.hpp"
 #include "net/wire.hpp"
 
@@ -66,6 +67,9 @@ public:
     BlockId first_name(BlockId block) const { return block < first_names_.size() ? first_names_[block] : block; }
     void set_section(Vec3 section, ConstSection cells);
     void fill(Vec3 lowest, Vec3 highest, BlockId block);
+    // Colours whole chunks, from the bottom of the world to its top. False if the plugin is too old to know how; then
+    // nothing was changed. Waits only for the first chunk's answer.
+    bool set_biomes(int chunk_x, int chunk_z, const biome::Plan& plan);
     BuildResult finish();
 
     // Cells whose state is not in the palette come back as `untouched`.

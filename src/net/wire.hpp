@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/biomes.hpp"
 #include "core/grid.hpp"
 
 namespace wire {
@@ -33,6 +34,7 @@ enum class Type : std::uint8_t {
     fill_region = 0x12,
     done = 0x13,
     set_arrival = 0x14,
+    set_biome = 0x16,
     define_model = 0x20,
     spawn_models = 0x21,
     move = 0x22,
@@ -93,6 +95,9 @@ private:
 // A section is sent as runs of equal cells: u16 count, u16 block, until 4096 cells are covered.
 void write_runs(Writer& out, ConstSection cells);
 std::array<BlockId, section_cells> read_runs(Reader& in);
+
+// The payload of SET_BIOME for one chunk; x and z are its corner within the region, in blocks.
+Writer biomes_of_chunk(int chunk_x, int chunk_z, const biome::Plan& plan, int x, int z);
 
 struct Frame {
     Type type;

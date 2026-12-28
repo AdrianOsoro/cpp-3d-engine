@@ -24,6 +24,7 @@ There is no authentication: any program on this machine can connect.
 | 0x12 | FILL_REGION | `xyz lowest, xyz highest, u16 block` (both corners included) | empty |
 | 0x13 | DONE | empty | `u64 blocks_placed, u32 elapsed_ms, u32 slowest_tick_us` |
 | 0x14 | SET_ARRIVAL | `xyz feet, i32 yaw` (degrees, 0 looks south) | empty |
+| 0x16 | SET_BIOME | `i32 chunk_x, i32 chunk_z, u8 count, count strings, 16 u8` | empty |
 
 - HELLO must come first. The client should keep at most `max_waiting` requests unanswered; past that the plugin
   stops reading.
@@ -34,6 +35,11 @@ There is no authentication: any program on this machine can connect.
 - Blocks are placed exactly as asked, without block updates. Chunks are loaded as needed and released at DONE.
 - After SET_ARRIVAL everyone who logs in appears there, wherever they were before. It is saved with the world.
 - FILL_REGION covers at most 4096 chunks.
+- SET_BIOME gives a chunk its biomes, which colour grass, leaves and water, and say whether rain falls. The strings name
+  1 to 16 biomes; the 16 numbers after them pick one for each square of 4 by 4 blocks, x first, then z. Each holds from the
+  bottom of the world to its top. Players who see the chunk are sent it again. The plugin brings the biomes called
+  `mc_world:...` itself, as a data pack in its jar; in none of them does snow settle or water freeze by itself, and the
+  animals and monsters that may appear are those of `minecraft:plains`.
 
 ## Replies and events
 
@@ -51,7 +57,7 @@ There is no authentication: any program on this machine can connect.
 | 1 | bad frame: payload does not match the type | stays open |
 | 2 | bad version, or first message was not HELLO | closed |
 | 3 | unknown type | stays open |
-| 4 | unknown block state | stays open |
+| 4 | unknown block state or biome | stays open |
 | 5 | player offline | stays open |
 | 7 | internal error | stays open |
 | 8 | outside the world's height | stays open |

@@ -24,6 +24,7 @@ final class Protocol {
     static final int FILL_REGION = 0x12;
     static final int DONE = 0x13;
     static final int SET_ARRIVAL = 0x14;
+    static final int SET_BIOME = 0x16;
     static final int DEFINE_MODEL = 0x20;
     static final int SPAWN_MODELS = 0x21;
     static final int MOVE = 0x22;

@@ -1,6 +1,11 @@
 #include "net/wire.hpp"
 
 #include <algorithm>
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "check.hpp"
@@ -19,6 +24,40 @@ void fill_region_has_the_documented_bytes() {
         0, 0, 0, 1,  0xff, 0xff, 0xff, 0xfe, 0, 0, 1, 0,  // x, y, z
         0, 2, 'a', 'b'};
     CHECK(frame == expected);
+}
+
+void biomes_have_the_documented_bytes() {
+    biome::Plan plan;
+    plan.fill(20, 32, 31, 47, biome::Kind::bush);  // all of a chunk but its first column of cells
+    const wire::Writer payload = wire::biomes_of_chunk(-1, 2, plan, 16, 32);
+    wire::Reader reader(payload.bytes());
+    CHECK(reader.u32() == 0xffffffff && reader.u32() == 2);
+    CHECK(reader.u8() == 2);
+    CHECK(reader.string() == "minecraft:plains" && reader.string() == "mc_world:bush");
+    for (int i = 0; i < 16; ++i) {
+        CHECK(reader.u8() == (i % 4 == 0 ? 0 : 1));
+    }
+    CHECK(reader.empty());
+    CHECK(wire::biomes_of_chunk(0, 0, biome::Plan{}, 0, 0).bytes().size() == 8 + 1 + 2 + 16 + 16);
+}
+
+// The plugin's data pack and the renderer must agree on every colour, and nothing may freeze.
+void the_plugin_brings_every_biome() {
+    for (const biome::Colours& each : biome::kAll) {
+        if (each.name.starts_with("minecraft:")) {
+            continue;
+        }
+        const std::string file = std::string(PROJECT_DIR) + "/plugin/src/main/resources/datapack/data/mc_world/worldgen/biome/" + std::string(each.name.substr(9)) + ".json";
+        std::ifstream in(file);
+        const std::string text((std::istreambuf_iterator<char>(in)), {});
+        for (const auto& [what, colour] : {std::pair{"grass_color", each.grass}, {"foliage_color", each.foliage}, {"water_color", each.water}}) {
+            CHECK(text.contains(std::format("\"{}\": \"#{:06x}\"", what, colour)));
+        }
+        const auto at = text.find("\"temperature\": ");
+        CHECK(at != text.npos);
+        // Cooler with height: the top of a region is about 0.27 below the ground. Under 0.15 snow would fall and stay.
+        CHECK(at != text.npos && std::stod(text.substr(at + 15)) > 0.15 + 0.3);
+    }
 }
 
 void frames_are_found_however_the_stream_is_split() {
@@ -137,6 +176,8 @@ int main() {
     moving_things_have_the_documented_bytes();
     answers_about_moving_things_are_read();
     fill_region_has_the_documented_bytes();
+    biomes_have_the_documented_bytes();
+    the_plugin_brings_every_biome();
     frames_are_found_however_the_stream_is_split();
     sections_survive_the_trip();
     bad_input_is_rejected();
