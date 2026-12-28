@@ -156,7 +156,7 @@ final class LifeMessages {
         }));
     }
 
-    private static <T> List<T> readItems(ByteBuffer in, Function<ByteBuffer, T> read) {
+    static <T> List<T> readItems(ByteBuffer in, Function<ByteBuffer, T> read) {
         int count = Short.toUnsignedInt(in.getShort());
         if (count > MAX_ITEMS) {
             throw new Protocol.MalformedPayload("at most " + MAX_ITEMS + " in one message, not " + count);
@@ -169,7 +169,7 @@ final class LifeMessages {
         return items;
     }
 
-    private static Place readPlace(ByteBuffer in) {
+    static Place readPlace(ByteBuffer in) {
         Place place = new Place(in.getDouble(), in.getDouble(), in.getDouble());
         requireHorizontal(place.x(), place.z());
         if (!Double.isFinite(place.y())) {
@@ -178,14 +178,14 @@ final class LifeMessages {
         return place;
     }
 
-    private static void requireHorizontal(double x, double z) {
+    static void requireHorizontal(double x, double z) {
         // Written so that NaN fails too.
         if (!(Math.abs(x) <= MAX_HORIZONTAL && Math.abs(z) <= MAX_HORIZONTAL)) {
             throw new Protocol.MalformedPayload("the place " + x + ", " + z + " is outside the world");
         }
     }
 
-    private static float readFinite(ByteBuffer in) {
+    static float readFinite(ByteBuffer in) {
         float value = in.getFloat();
         if (!Float.isFinite(value)) {
             throw new Protocol.MalformedPayload("a number is not finite");

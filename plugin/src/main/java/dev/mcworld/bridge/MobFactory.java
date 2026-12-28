@@ -217,7 +217,7 @@ final class MobFactory {
         return RegistryAccess.registryAccess().getRegistry(key);
     }
 
-    private static ItemStack item(String name) {
+    static ItemStack item(String name) {
         Material material = Material.matchMaterial(name);
         if (material == null || !material.isItem()) {
             throw new Refusal(Protocol.BAD_THING, "unknown item: " + name);

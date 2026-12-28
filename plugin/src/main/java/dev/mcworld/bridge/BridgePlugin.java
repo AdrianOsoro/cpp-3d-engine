@@ -58,6 +58,8 @@ public final class BridgePlugin extends JavaPlugin implements Listener {
         }
         getServer().getScheduler().runTaskTimer(this, life::tick, 1, 1);
         getServer().getPluginManager().registerEvents(life, this);
+        getServer().getPluginManager().registerEvents(life.play(), this);
+        life.play().registerCommands();
         lifeServer.start();
         getLogger().info("Listening on 127.0.0.1:" + port + " for vehicles, people and animals");
     }

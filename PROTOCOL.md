@@ -104,3 +104,52 @@ the messages below are known there. It also serves one client at a time.
   reach 0 means the highest one, not counting leaves. `kind`: 0 nothing found, 1 ground, 2 water, 3 chunk not loaded.
   `height` is where feet or a hull would be, `depth` counts water blocks up to 32, `block` is without `minecraft:`.
 - Mobs cannot be hurt, and do not change blocks, lay eggs or breed. They may open doors.
+
+# What players do
+
+Also on the life port. The plugin holds no rules of the game: it reports what players do and carries out orders. Nothing
+here touches what players build or own, except an EXCHANGE that takes what it names.
+
+| Type | Name | Payload | OK payload |
+|------|------|---------|------------|
+| 0x30 | GET_EVENTS | empty | list of `event`, list of `rider`, `u32 time of day, u8 storm` |
+| 0x31 | SEAT | list of `string player, id, place refuge` | `done` |
+| 0x32 | SET_DOWN | list of `string player, place, f32 yaw` | `done` |
+| 0x33 | TELL | list of `string player, u8 where, string text` | `done` |
+| 0x34 | SHOW_MENU | `string player, u32 number, string title`, list of `string item, string name, string note` | `done` |
+| 0x35 | EXCHANGE | list of `string player, u8 gives, string item, u8 count, string label, string tag` | `done` |
+| 0x36 | SPAWN_HANDLES | list of `id, place, f32 width, f32 height` | `done` |
+| 0x37 | SEND_FAR | `string player, place, f32 yaw` | `done`, and later an event 10 |
+| 0x38 | FIND_BLOCKS | `xyz lowest, xyz highest`, list of `string name` | `u16 count`, each `xyz, string state` |
+| 0x39 | SET_DOORS | list of `xyz, u8 open` | `done` |
+
+- `event` is `u8 kind, string player, u32 thing, u8 flags, xyz, string text`; what does not apply is 0 or empty. Flag 1 is
+  the left button, 2 sneaking; in kind 10, flag 1 means that they arrived.
+
+| kind | what the player did | fields |
+|------|---------------------|--------|
+| 1, 2 | joined, left | those online when a client comes are reported as joined |
+| 3 | clicked a thing | `thing`, `flags` |
+| 4 | clicked a block with the right button | `xyz`, `text` is its state |
+| 5 | hit the air | |
+| 6 | wants to leave the seat | `thing`; `text` is `gone` if they are out already |
+| 7, 8 | picked from a menu, closed it | `thing` is the menu's number, `x` the choice from 0 |
+| 9 | gave a command | `text` is the command and the rest of the line |
+| 10 | a SEND_FAR is over | |
+| 11 | caught a fish | `text` is the item |
+| 12 | used an item of ours | `text` is its tag |
+
+- `rider` is `string name, id, u8 keys, f32 yaw, f32 pitch` for everyone who sits on a thing. Keys, from the lowest bit:
+  forward, back, left, right, jump, sneak, sprint.
+- Of one player at most 20 clicks a second are reported, and at most 512 events wait; an answer brings up to 96.
+- A player in a seat stays there until SET_DOWN. Crouching only asks (event 6). If no answer comes within 60 ticks, if the
+  seat is removed or if the client goes away, the player is put at the `refuge` instead. SEAT for the seat they already sit
+  on changes only the refuge and starts the 60 ticks again.
+- `where`: 0 the chat, 1 above the hot bar, 2 a title (title and subtitle on two lines), 3 a sound by its name.
+- A menu has 1 to 54 choices and cannot be used to take or leave items. Texts have at most 512 characters.
+- An EXCHANGE of 1 to 64 items happens completely or not at all. Items that are taken must carry the same label and tag.
+- A handle is invisible and can be clicked, because models cannot be. It is a thing like any other for MOVE and REMOVE.
+- SEND_FAR may go where nothing is loaded yet; it never makes the server generate land.
+- FIND_BLOCKS looks at up to 32768 blocks in loaded chunks for up to 16 names, and finds at most 256. States are without
+  `minecraft:`.
+- SET_DOORS works for doors, trapdoors and fence gates. When the client goes away they are put back as they were.

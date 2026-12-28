@@ -34,6 +34,7 @@ import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityInteractEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Transformation;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -61,7 +62,7 @@ final class LifeKeeper implements RequestHandler, Listener {
     private static final int MAX_DEPTH = 32;
 
     /** Does as much as the budget allows and returns true once it has answered. */
-    private interface Job {
+    interface Job {
         boolean run(TickBudget budget);
     }
 
@@ -74,6 +75,7 @@ final class LifeKeeper implements RequestHandler, Listener {
         final Entity root;
         final List<Entity> others;
         Location walkingTo;
+        int id;
 
         Thing(Entity root, List<Entity> others) {
             this.root = root;
@@ -93,16 +95,23 @@ final class LifeKeeper implements RequestHandler, Listener {
     private final Map<Integer, List<ReadyPart>> models = new HashMap<>();
     private final Map<Integer, Thing> things = new HashMap<>();
     private final Map<UUID, Thing> byEntity = new HashMap<>();
+    private final PlayKeeper play;
     private int entityCount;
 
     private double tickMillis;
     private double slowestMillis;
     private int ticks;
 
-    LifeKeeper(Plugin plugin, World world, int millisPerTick) {
+    LifeKeeper(JavaPlugin plugin, World world, int millisPerTick) {
         this.plugin = plugin;
         this.world = world;
         this.nanosPerTick = millisPerTick * 1_000_000L;
+        this.play = new PlayKeeper(plugin, world, this);
+    }
+
+    /** What players do with all this. */
+    PlayKeeper play() {
+        return play;
     }
 
     // ---- Socket thread ----
@@ -121,7 +130,7 @@ final class LifeKeeper implements RequestHandler, Listener {
             case Protocol.WALK_MOBS -> new WalkMobs(request, LifeMessages.readWalks(in));
             case Protocol.REMOVE -> remove(request, LifeMessages.readIds(in));
             case Protocol.GET_PLACES -> places(request, LifeMessages.readIds(in));
-            default -> null;
+            default -> play.read(request);
         };
         if (job == null) {
             request.error(Protocol.UNKNOWN_TYPE, "message type " + request.type() + " is not known on this port");
@@ -147,6 +156,7 @@ final class LifeKeeper implements RequestHandler, Listener {
     // ---- Main thread ----
 
     void tick() {
+        play.tick();
         for (Queued next = arrived.poll(); next != null; next = arrived.poll()) {
             waiting.add(next);
         }
@@ -168,6 +178,7 @@ final class LifeKeeper implements RequestHandler, Listener {
     }
 
     void removeAll() {
+        play.stop();
         for (Thing thing : things.values()) {
             thing.others.forEach(Entity::remove);
             thing.root.remove();
@@ -268,7 +279,27 @@ final class LifeKeeper implements RequestHandler, Listener {
         };
     }
 
+    /** The entity that carries a thing, or null if it is gone. */
+    Entity root(int id) {
+        Thing thing = things.get(id);
+        return thing != null && thing.isHere() ? thing.root : null;
+    }
+
+    /** The number of the thing that an entity is, or null if it is not one of ours. */
+    Integer idOf(Entity entity) {
+        Thing thing = byEntity.get(entity.getUniqueId());
+        return thing == null ? null : thing.id;
+    }
+
+    /** Takes in something that was made elsewhere. */
+    void adopt(int id, Entity entity) {
+        entity.addScoreboardTag(TAG);
+        entity.setPersistent(false);
+        remember(id, new Thing(entity, List.of()));
+    }
+
     private void remember(int id, Thing thing) {
+        thing.id = id;
         things.put(id, thing);
         byEntity.put(thing.root.getUniqueId(), thing);
         entityCount += 1 + thing.others.size();
@@ -289,7 +320,7 @@ final class LifeKeeper implements RequestHandler, Listener {
     }
 
     /** Looks before anything is made, so a refused message changes nothing. */
-    private void requireNew(IntStream ids, int newEntities) {
+    void requireNew(IntStream ids, int newEntities) {
         // Things whose chunk was unloaded are gone; their ids may be used again.
         things.values().removeIf(thing -> {
             if (!thing.isHere()) {
@@ -311,14 +342,14 @@ final class LifeKeeper implements RequestHandler, Listener {
         }
     }
 
-    private Location location(LifeMessages.Place place, float yaw, float pitch) {
+    Location location(LifeMessages.Place place, float yaw, float pitch) {
         if (place.y() < world.getMinHeight() || place.y() >= world.getMaxHeight()) {
             throw new Refusal(Protocol.OUTSIDE_HEIGHT, "height " + place.y() + " is outside the world");
         }
         return new Location(world, place.x(), place.y(), place.z(), yaw, pitch);
     }
 
-    private boolean isLoaded(Location at) {
+    boolean isLoaded(Location at) {
         return world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4);
     }
 

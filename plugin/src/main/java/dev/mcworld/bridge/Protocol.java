@@ -31,6 +31,16 @@ final class Protocol {
     static final int WALK_MOBS = 0x24;
     static final int REMOVE = 0x25;
     static final int GET_PLACES = 0x26;
+    static final int GET_EVENTS = 0x30;
+    static final int SEAT = 0x31;
+    static final int SET_DOWN = 0x32;
+    static final int TELL = 0x33;
+    static final int SHOW_MENU = 0x34;
+    static final int EXCHANGE = 0x35;
+    static final int SPAWN_HANDLES = 0x36;
+    static final int SEND_FAR = 0x37;
+    static final int FIND_BLOCKS = 0x38;
+    static final int SET_DOORS = 0x39;
     static final int OK = 0x80;
     static final int ERROR = 0x81;
     static final int PROGRESS = 0xc1;
