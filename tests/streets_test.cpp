@@ -200,6 +200,50 @@ void dams_and_cliffs_stand() {
     water_is_closed(*world);
 }
 
+// Dartmouth Dam, piled up from rock: the lake reaches almost to its crest on one side, and on the other a bank slopes down to the
+// river. Nowhere does a wall stand on it.
+void high_dam_is_a_bank(const std::filesystem::path& tiles) {
+    constexpr int kRegionX = 405, kRegionZ = -327, kAcross = -167394, kLake = 207640, kDown = 207380;
+    if (!has_tile(tiles, kRegionX, kRegionZ)) {
+        return;
+    }
+    const Tile tile = load_tile(tiles, kRegionX, kRegionZ);
+    const TileLines lines = load_lines(tiles, kRegionX, kRegionZ);
+    if (lines.empty()) {
+        return;
+    }
+    const auto world = build(tile, lines);
+    const auto top = [&](int x) {
+        int y = world->top() - 1;
+        while (y > world->bottom()) {
+            const std::string_view state = world->state(world->get(x, y, kAcross));
+            // Lamps and plants stand on the ground, they are not it.
+            if (state.contains("water[") || state.contains("stone") || state.contains("andesite") || state.contains("concrete") || state.contains("grass_block") || state.contains("dirt")) {
+                break;
+            }
+            --y;
+        }
+        return y;
+    };
+    int crest = world->bottom(), at = kLake, steepest = 0, rock = 0;
+    for (int x = kDown; x < kLake; ++x) {
+        if (top(x) > crest) {
+            crest = top(x);
+            at = x;
+        }
+        steepest = std::max(steepest, std::abs(top(x + 1) - top(x)));
+        const std::string_view state = world->state(world->get(x, top(x), kAcross));
+        rock += state.contains("stone") || state.contains("andesite") ? 1 : 0;
+    }
+    const bool lake = world->state(world->get(kLake, top(kLake), kAcross)).contains("water[");
+    std::println("Dartmouth Dam: crest {} at {}, lake {} at {}, foot {}, steepest step {}, {} columns of rock", crest, at, top(kLake), kLake, top(kDown), steepest, rock);
+    CHECK(lake);
+    CHECK(crest > top(kLake) && crest - top(kLake) < 20);
+    CHECK(crest - top(kDown) > 60);
+    CHECK(steepest <= 3);
+    CHECK(rock > (kLake - kDown) / 2);
+}
+
 // The fence stands on both sides of the border, and every wire that reaches it goes on at the same height or one block off.
 void lines_agree(const World& west, const World& east) {
     const auto has = [](const World& w, int x, int y, int z, std::string_view word) { return w.state(w.get(x, y, z)).contains(word); };
@@ -626,6 +670,9 @@ int main(int argc, char** argv) {
         dams_and_cliffs_stand();
     }
     const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
+    if (argc == 1) {
+        high_dam_is_a_bank(tiles);
+    }
     std::vector<Tile> real_ones;
     for (const auto& [x, z] : regions) {
         if (has_tile(tiles, x, z)) {

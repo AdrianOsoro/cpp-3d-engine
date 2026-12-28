@@ -153,7 +153,26 @@ void Lines::cliff(const MapLine& line) {
 void Lines::dam(const MapLine& line) {
     constexpr int kHalf = 1, kDeepest = 90;
     const bool closed = line.points.size() > 2 && distance(line.points.front(), line.points.back()) < 0.01;
-    if (line.ground.empty() || closed) {
+    if (line.ground.empty()) {
+        return;
+    }
+    if (closed) {
+        // High dams are piled up from rock, low ones are banks of earth with grass on them; the height that parts them is judged.
+        constexpr float kOfRock = 60;
+        const auto [least, most] = std::ranges::minmax(line.ground);
+        if (most - least < kOfRock) {
+            return;
+        }
+        const Mix rock = world_.mix({{"stone", 4}, {"andesite", 3}, {"cobblestone", 2}});
+        fill_outline({line.points, {}}, world_.x0(), world_.z0(), 0, [&](int x, int z) {
+            if (free_ground(g_, x, z)) {
+                const int y = g_.y_on(x, z) - 1;
+                for (int py = y - 2; py <= y; ++py) {
+                    world_.set(x, py, z, rock.at(x, py, z));
+                }
+                world_.set(x, y + 1, z, air);  // no grass grows on it
+            }
+        });
         return;
     }
     std::vector<float> heights = line.ground;
