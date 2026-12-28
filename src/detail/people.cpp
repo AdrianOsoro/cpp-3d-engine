@@ -96,6 +96,18 @@ void bring_to_city(World& world, const Atlas& atlas, const CitySite& site) {
             town.busy(x, z) = static_cast<float>(within ? lerp(1, 0.12, clamp01((out - 80) / 120)) : 0);
         }
     }
+    // Bays in drives and yards are paved like a garden path, so only the layout tells that a car belongs there.
+    for (const metro::ParkingBay& bay : metro::parking_bays(site, atlas.seed())) {
+        const bool along_x = bay.heading == Dir::east || bay.heading == Dir::west;
+        const double half_x = (along_x ? bay.length : bay.width) / 2.0, half_z = (along_x ? bay.width : bay.length) / 2.0;
+        for (int z = static_cast<int>(std::floor(bay.z - half_z)); z < bay.z + half_z; ++z) {
+            for (int x = static_cast<int>(std::floor(bay.x - half_x)); x < bay.x + half_x; ++x) {
+                if (Map<int>::inside(x - world.x0(), z - world.z0())) {
+                    town.road(x - world.x0(), z - world.z0()) = 1;
+                }
+            }
+        }
+    }
     for (const metro::StreetLine& ns : metro::street_lines()) {
         for (const metro::StreetLine& ew : metro::street_lines()) {
             for (const int side_x : {-1, 1}) {
