@@ -11,12 +11,14 @@ import java.util.logging.Logger;
 /** Listens on 127.0.0.1 and serves one client at a time. Knows nothing about Paper. */
 final class BridgeServer implements AutoCloseable {
     private final RequestHandler handler;
+    private final int maxWaiting;
     private final Logger log;
     private final ServerSocket listener = new ServerSocket();
     private volatile Connection active;
 
-    BridgeServer(int port, RequestHandler handler, Logger log) throws IOException {
+    BridgeServer(int port, int maxWaiting, RequestHandler handler, Logger log) throws IOException {
         this.handler = handler;
+        this.maxWaiting = maxWaiting;
         this.log = log;
         listener.setReuseAddress(true);
         listener.bind(new InetSocketAddress(InetAddress.getByAddress(new byte[] {127, 0, 0, 1}), port));
@@ -34,7 +36,8 @@ final class BridgeServer implements AutoCloseable {
 
     private void acceptLoop() {
         while (!listener.isClosed()) {
-            try (Socket socket = listener.accept(); Connection connection = new Connection(socket, handler)) {
+            try (Socket socket = listener.accept();
+                    Connection connection = new Connection(socket, handler, maxWaiting)) {
                 active = connection;
                 if (listener.isClosed()) {
                     return;
@@ -49,6 +52,7 @@ final class BridgeServer implements AutoCloseable {
             } catch (RuntimeException bug) {
                 log.log(Level.SEVERE, "Bridge error; the client was dropped", bug);
             }
+            handler.disconnected();
         }
     }
 

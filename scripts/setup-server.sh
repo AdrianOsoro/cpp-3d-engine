@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Downloads the pinned Paper server, checks it, and installs the plugin. Safe to run again.
+# Downloads the pinned Paper server, checks it, and installs the plugin and settings. Safe to run again, but stop
+# the server first. The city goes into its own empty world, server/city; other worlds are left alone.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,20 +15,10 @@ if ! echo "$sha256  server/$jar" | sha256sum --check --status 2>/dev/null; then
     mv "server/$jar.part" "server/$jar"
 fi
 
-if [[ ! -f server/server.properties ]]; then
-    cat > server/server.properties <<'PROPERTIES'
-server-ip=127.0.0.1
-server-port=25565
-online-mode=true
-level-type=minecraft\:flat
-generate-structures=false
-gamemode=creative
-difficulty=peaceful
-spawn-protection=0
-motd=mc-world
-PROPERTIES
-fi
-
 (cd plugin && ./gradlew --quiet build)
-cp plugin/build/libs/mc-world-bridge-0.1.0.jar server/plugins/mc-world-bridge.jar
+# Renamed into place, so a server that is still running keeps the file it opened.
+cp plugin/build/libs/mc-world-bridge-0.2.0.jar server/plugins/mc-world-bridge.jar.new
+mv server/plugins/mc-world-bridge.jar.new server/plugins/mc-world-bridge.jar
+
+scripts/set-properties.sh server/server.properties
 echo "Server ready in server/ ($jar)"

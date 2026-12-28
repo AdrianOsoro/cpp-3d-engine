@@ -7,6 +7,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.Socket;
 import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +17,10 @@ import org.junit.jupiter.api.Timeout;
 /** Talks raw bytes to the real socket server, with a stand-in for the world. */
 @Timeout(10)
 class BridgeServerTest {
+    private static final int MAX_WAITING = 8;
+
+    private final AtomicInteger handled = new AtomicInteger();
+    private volatile boolean answering = true;
     private BridgeServer server;
     private Socket socket;
     private DataOutputStream out;
@@ -25,9 +30,18 @@ class BridgeServerTest {
 
     @BeforeEach
     void connect() throws IOException {
-        server = new BridgeServer(0, request -> {
-            request.payload().getInt();
-            request.ok(new byte[0]);
+        server = new BridgeServer(0, MAX_WAITING, new RequestHandler() {
+            @Override
+            public void handle(Request request) {
+                request.payload().getInt();
+                if (answering) {
+                    request.ok(new byte[0]);
+                }
+                handled.incrementAndGet();
+            }
+
+            @Override
+            public void disconnected() {}
         }, Logger.getAnonymousLogger());
         server.start();
         openSocket();
@@ -41,12 +55,13 @@ class BridgeServerTest {
 
     @Test
     void answersHelloAndLaterRequestsWithTheirIds() throws IOException {
-        hello(1);
+        hello(Protocol.VERSION);
         Reply greeting = read();
         assertEquals(Protocol.OK, greeting.type());
-        assertEquals(1, greeting.body().getShort());
+        assertEquals(Protocol.VERSION, greeting.body().getShort());
+        assertEquals(MAX_WAITING, greeting.body().getShort());
 
-        send(Protocol.SET_BLOCK, 77, new byte[4]);
+        send(Protocol.SET_BLOCKS, 77, new byte[4]);
         Reply reply = read();
         assertEquals(Protocol.OK, reply.type());
         assertEquals(77, reply.id());
@@ -54,7 +69,7 @@ class BridgeServerTest {
 
     @Test
     void acceptsAFrameThatArrivesOneByteAtATime() throws Exception {
-        for (byte piece : new byte[] {0, 0, 0, 7, Protocol.HELLO, 0, 0, 0, 9, 0, 1}) {
+        for (byte piece : new byte[] {0, 0, 0, 7, Protocol.HELLO, 0, 0, 0, 9, 0, Protocol.VERSION}) {
             out.write(piece);
             out.flush();
             Thread.sleep(5);
@@ -64,21 +79,21 @@ class BridgeServerTest {
 
     @Test
     void refusesAnotherVersionAndCloses() throws IOException {
-        hello(2);
+        hello(Protocol.VERSION + 1);
         assertError(Protocol.BAD_VERSION, read());
         assertEquals(-1, in.read());
     }
 
     @Test
     void refusesRequestsBeforeHello() throws IOException {
-        send(Protocol.SET_BLOCK, 1, new byte[4]);
+        send(Protocol.SET_BLOCKS, 1, new byte[4]);
         assertError(Protocol.BAD_VERSION, read());
         assertEquals(-1, in.read());
     }
 
     @Test
     void reportsAnOversizedFrameEvenWithUnreadInput() throws IOException {
-        hello(1);
+        hello(Protocol.VERSION);
         read();
         out.writeInt(Protocol.MAX_FRAME_BYTES + 1);
         out.write(new byte[20000]);
@@ -88,24 +103,36 @@ class BridgeServerTest {
 
     @Test
     void staysOpenAfterAShortPayload() throws IOException {
-        hello(1);
+        hello(Protocol.VERSION);
         read();
-        send(Protocol.SET_BLOCK, 5, new byte[3]);
+        send(Protocol.SET_BLOCKS, 5, new byte[3]);
         assertError(Protocol.BAD_FRAME, read());
-        send(Protocol.SET_BLOCK, 6, new byte[4]);
+        send(Protocol.SET_BLOCKS, 6, new byte[4]);
         assertEquals(Protocol.OK, read().type());
     }
 
     @Test
     void servesTheNextClientAfterAnAbruptDisconnect() throws IOException {
-        hello(1);
+        hello(Protocol.VERSION);
         read();
         out.writeInt(100);
         socket.setSoLinger(true, 0);
         socket.close();
         openSocket();
-        hello(1);
+        hello(Protocol.VERSION);
         assertEquals(Protocol.OK, read().type());
+    }
+
+    @Test
+    void stopsReadingWhenTooManyRequestsWait() throws Exception {
+        hello(Protocol.VERSION);
+        read();
+        answering = false;
+        for (int id = 0; id < 3 * MAX_WAITING; id++) {
+            send(Protocol.SET_BLOCKS, id, new byte[4]);
+        }
+        Thread.sleep(300);
+        assertEquals(MAX_WAITING, handled.get());
     }
 
     private void openSocket() throws IOException {

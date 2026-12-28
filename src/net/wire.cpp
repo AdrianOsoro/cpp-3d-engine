@@ -1,23 +1,46 @@
 #include "net/wire.hpp"
 
+#include <algorithm>
+#include <bit>
+#include <concepts>
+#include <cstring>
 #include <limits>
 
 namespace wire {
+namespace {
 
-void Writer::u8(std::uint8_t value) { bytes_.push_back(value); }
-
-void Writer::u16(std::uint16_t value) {
-    u8(static_cast<std::uint8_t>(value >> 8));
-    u8(static_cast<std::uint8_t>(value & 0xff));
+template <std::unsigned_integral T>
+constexpr T swap_if_little(T value) {
+    if constexpr (std::endian::native == std::endian::little) {
+        return std::byteswap(value);
+    }
+    return value;
 }
 
-void Writer::u32(std::uint32_t value) {
-    u16(static_cast<std::uint16_t>(value >> 16));
-    u16(static_cast<std::uint16_t>(value & 0xffff));
+template <std::unsigned_integral T>
+void put(Bytes& out, T value) {
+    value = swap_if_little(value);
+    const auto bytes = std::bit_cast<std::array<std::uint8_t, sizeof(T)>>(value);
+    out.insert(out.end(), bytes.begin(), bytes.end());
 }
 
-// C++20 guarantees two's complement, so this keeps the bit pattern of negative numbers.
-void Writer::i32(std::int32_t value) { u32(static_cast<std::uint32_t>(value)); }
+template <std::unsigned_integral T>
+T get(std::span<const std::uint8_t> bytes) {
+    T value;
+    std::memcpy(&value, bytes.data(), sizeof value);
+    return swap_if_little(value);
+}
+
+}  // namespace
+
+void Writer::u16(std::uint16_t value) { put(bytes_, value); }
+void Writer::u32(std::uint32_t value) { put(bytes_, value); }
+
+void Writer::vec3(Vec3 value) {
+    i32(value.x);
+    i32(value.y);
+    i32(value.z);
+}
 
 void Writer::string(std::string_view text) {
     if (text.size() > std::numeric_limits<std::uint16_t>::max()) {
@@ -36,56 +59,76 @@ std::span<const std::uint8_t> Reader::take(std::size_t count) {
     return taken;
 }
 
-std::uint8_t Reader::u8() { return take(1)[0]; }
-
-std::uint16_t Reader::u16() {
-    const auto b = take(2);
-    return static_cast<std::uint16_t>((b[0] << 8) | b[1]);
-}
-
-std::uint32_t Reader::u32() {
-    const std::uint32_t high = u16();
-    return (high << 16) | u16();
-}
+std::uint16_t Reader::u16() { return get<std::uint16_t>(take(2)); }
+std::uint32_t Reader::u32() { return get<std::uint32_t>(take(4)); }
+std::uint64_t Reader::u64() { return get<std::uint64_t>(take(8)); }
+float Reader::f32() { return std::bit_cast<float>(u32()); }
+double Reader::f64() { return std::bit_cast<double>(u64()); }
 
 std::string Reader::string() {
     const auto text = take(u16());
     return {text.begin(), text.end()};
 }
 
-std::vector<std::uint8_t> encode(const Frame& frame) {
-    const std::size_t length = header_bytes + frame.payload.size();
-    if (length > max_frame_bytes) {
-        throw FormatError("message is too large to send");
+void write_runs(Writer& out, ConstSection cells) {
+    for (auto start = cells.begin(); start != cells.end();) {
+        const auto end = std::find_if(start, cells.end(), [block = *start](BlockId cell) { return cell != block; });
+        out.u16(static_cast<std::uint16_t>(end - start));
+        out.u16(*start);
+        start = end;
     }
-    Writer header;
-    header.u32(static_cast<std::uint32_t>(length));
-    header.u8(static_cast<std::uint8_t>(frame.type));
-    header.u32(frame.request_id);
-    std::vector<std::uint8_t> bytes = header.bytes();
-    bytes.insert(bytes.end(), frame.payload.begin(), frame.payload.end());
-    return bytes;
 }
 
-std::optional<Frame> take_frame(std::vector<std::uint8_t>& buffer) {
+std::array<BlockId, section_cells> read_runs(Reader& in) {
+    std::array<BlockId, section_cells> cells;
+    std::size_t filled = 0;
+    while (filled < cells.size()) {
+        const std::size_t count = in.u16();
+        const BlockId block = in.u16();
+        if (count == 0 || count > cells.size() - filled) {
+            throw FormatError("runs do not cover a section exactly");
+        }
+        std::fill_n(cells.begin() + static_cast<std::ptrdiff_t>(filled), count, block);
+        filled += count;
+    }
+    return cells;
+}
+
+void append_frame(Bytes& out, Type type, std::uint32_t request_id, std::span<const std::uint8_t> payload) {
+    if (payload.size() > max_payload_bytes) {
+        throw FormatError("message is too large to send");
+    }
+    put(out, static_cast<std::uint32_t>(header_bytes + payload.size()));
+    out.push_back(static_cast<std::uint8_t>(type));
+    put(out, request_id);
+    out.insert(out.end(), payload.begin(), payload.end());
+}
+
+void FrameParser::append(std::span<const std::uint8_t> bytes) {
+    buffer_.erase(buffer_.begin(), buffer_.begin() + static_cast<std::ptrdiff_t>(used_));
+    used_ = 0;
+    buffer_.insert(buffer_.end(), bytes.begin(), bytes.end());
+}
+
+std::optional<Frame> FrameParser::next() {
     constexpr std::size_t length_bytes = 4;
-    if (buffer.size() < length_bytes) {
+    const auto unread = std::span<const std::uint8_t>(buffer_).subspan(used_);
+    if (unread.size() < length_bytes) {
         return std::nullopt;
     }
-    Reader reader(buffer);
+    Reader reader(unread);
     const std::size_t length = reader.u32();
     if (length < header_bytes || length > max_frame_bytes) {
         throw FormatError("illegal frame length " + std::to_string(length));
     }
-    if (buffer.size() < length_bytes + length) {
+    if (unread.size() < length_bytes + length) {
         return std::nullopt;
     }
     const auto type = static_cast<Type>(reader.u8());
     const std::uint32_t request_id = reader.u32();
-    const auto end = buffer.begin() + static_cast<std::ptrdiff_t>(length_bytes + length);
-    Frame frame{type, request_id, {buffer.begin() + length_bytes + header_bytes, end}};
-    buffer.erase(buffer.begin(), end);
-    return frame;
+    const auto payload = unread.subspan(length_bytes + header_bytes, length - header_bytes);
+    used_ += length_bytes + length;
+    return Frame{type, request_id, {payload.begin(), payload.end()}};
 }
 
 }  // namespace wire
