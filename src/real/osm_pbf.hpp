@@ -63,6 +63,7 @@ struct Wanted {
     bool nodes = true, ways = true, relations = true;
     bool places = false;  // work out Block::places
     int threads = 8;
+    std::function<bool(Degrees)> keep = {};  // nodes elsewhere are passed over; without it all are kept
 };
 
 // Hands over every block that holds something wanted, in the order of the file, one at a time. Blocks are unpacked on several
