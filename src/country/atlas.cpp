@@ -649,6 +649,9 @@ Atlas::RoadPtr Atlas::ramp(const Spot& freeway, const Spot& paved, int travel, b
     const auto& line = freeway.road->points;
     const auto n = static_cast<double>(line.size());
     const double level = paved.road->points[paved.point].height;
+    // The paved road winds a little, so it need not lie exactly where the freeway is crossed. The ramp starts in its middle.
+    const RoadPoint &nominal = line[freeway.point], &meets = paved.road->points[paved.point];
+    const double begin = travel * (leaving ? -1 : 1) * ((meets.x - nominal.x) * nominal.along_x + (meets.z - nominal.z) * nominal.along_z);
     constexpr double kBesidePaved = 26, kDiverge = 88;  // it swings out over this length, then runs beside the freeway to the paved road
     for (const double length : {105.0, 117.0, 129.0, 145.0, 160.0}) {
         if (length > longest) {
@@ -675,7 +678,7 @@ Atlas::RoadPtr Atlas::ramp(const Spot& freeway, const Spot& paved, int travel, b
         // the freeway on the inside of a bend.
         std::vector<RoadPoint> dense;
         double on_ramp = 0;
-        for (double away = 0; away <= length; away += 0.5) {
+        for (double away = begin; away <= length; away += 0.5) {
             RoadPoint p = on_freeway(away);
             const double out = travel * lane(away);
             p.x -= p.along_z * out;
@@ -684,7 +687,7 @@ Atlas::RoadPtr Atlas::ramp(const Spot& freeway, const Spot& paved, int travel, b
             p.travelled = on_ramp;
             dense.push_back(p);
         }
-        const double loose = dense[static_cast<std::size_t>(split * 2)].travelled;
+        const double loose = dense[static_cast<std::size_t>((split - begin) * 2)].travelled;
         for (RoadPoint& p : dense) {
             if (p.travelled < loose) {
                 constexpr double kAtPaved = half_width_of(RoadKind::paved);
@@ -826,8 +829,16 @@ std::optional<Junction> Atlas::junction(int region_x, int region_z) const {
     if (!paved) {
         return std::nullopt;
     }
-    const RoadPoint& q = freeway->road->points[freeway->crossing];
-    Junction found{{freeway->road, freeway->crossing}, {paved, nearest_point(*paved, q.x, q.z)}, how->over};
+    // The paved road winds a little, so the roads meet some blocks from where that was planned. Going from one road to
+    // the nearest point of the other and back soon ends where they cross.
+    std::size_t on_freeway = freeway->crossing, on_paved = 0;
+    for (int round = 0; round < 8; ++round) {
+        const RoadPoint& q = freeway->road->points[on_freeway];
+        on_paved = nearest_point(*paved, q.x, q.z);
+        const RoadPoint& p = paved->points[on_paved];
+        on_freeway = nearest_point(*freeway->road, p.x, p.z);
+    }
+    Junction found{{freeway->road, on_freeway}, {paved, on_paved}, how->over};
     const std::vector<RoadPtr> all = ramps(region_x, region_z);
     std::copy_n(all.begin(), 4, found.ramps.begin());
     return found;
@@ -888,39 +899,79 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
         return from_paved(x, z) > room && from_paved((x + place->x) / 2, (z + place->z) / 2) > 16;
     };
     Rng rng(hash_at(stream_seed(seed_, "tracks"), region_x, 0, region_z));
-    const auto add = [&](RoadKind kind, const Knot& from, double from_height, double x, double z, double bend, SightKind sight) {
+    // Whether there is room for a sight at the end of a track: ground level enough, dry, and clear of all other roads.
+    const auto has_room = [&](const Sight& sight) {
+        const SightGround g = ground_of(sight.kind);
+        const bool along_x = std::abs(sight.from_x) > std::abs(sight.from_z);
+        const double ox = along_x ? std::copysign(1.0, -sight.from_x) : 0, oz = along_x ? 0 : std::copysign(1.0, -sight.from_z);
+        constexpr int kStep = 3;
+        for (int v = g.v0; v < g.v1 + kStep; v += kStep) {
+            for (int u = g.u0; u < g.u1 + kStep; u += kStep) {
+                const double ahead = g.ahead + std::min(u, g.u1), right = std::min(v, g.v1);
+                const double x = sight.x + ox * ahead - oz * right, z = sight.z + oz * ahead + ox * right, land = ground(x, z);
+                // Digging for the roads may still move the ground a little, so ask for less than the builder allows.
+                if (std::abs(land - std::floor(sight.height)) > g.slope - 1 || land < sea_level + 2 || x < x0 - 20 || x > x1 + 20 || z < z0 - 20 || z > z1 + 20) {
+                    return false;
+                }
+                for (const RoadPtr& road : found) {
+                    const RoadPoint& p = road->points[nearest_point(*road, x, z)];
+                    if (std::hypot(p.x - x, p.z - z) < half_width_of(road->kind) + 3) {
+                        return false;
+                    }
+                }
+            }
+        }
+        const double middle_x = sight.x + ox * (g.ahead + (g.u0 + g.u1) / 2.0), middle_z = sight.z + oz * (g.ahead + (g.u0 + g.u1) / 2.0);
+        return from_paved(middle_x, middle_z) > 26 &&
+               std::ranges::none_of(sights, [&](const Sight& other) { return std::hypot(other.x - middle_x, other.z - middle_z) < 40; });
+    };
+    // Lays a track with something at its end, unless that would not fit there.
+    const auto add = [&](RoadKind kind, const Knot& from, double from_height, double x, double z, double bend, SightKind kind_of_sight) {
         const double end = ground(x, z);
-        const RoadPtr road = lay(kind, {from, {x, z}}, {from_height, end, kind == RoadKind::path ? kHikeGrade : kTrackGrade, {}, {}}, rng.bits(), bend);
+        const std::uint64_t noise = rng.bits();
+        const double length = std::hypot(from.x - x, from.z - z);
+        if (!has_room({kind_of_sight, x, z, end, (from.x - x) / length, (from.z - z) / length})) {
+            return false;
+        }
+        const RoadPtr road = lay(kind, {from, {x, z}}, {from_height, end, kind == RoadKind::path ? kHikeGrade : kTrackGrade, {}, {}}, noise, bend);
         const RoadPoint& back = road->points[road->points.size() - 2];
+        const Sight sight{kind_of_sight, x, z, end, back.x - x, back.z - z};
+        if (!has_room(sight)) {
+            return false;
+        }
         found.push_back(road);
-        sights.push_back({sight, x, z, end, back.x - x, back.z - z});
+        sights.push_back(sight);
+        return true;
     };
 
     // The hike: up to the highest place that can be reached.
     constexpr double kSteepHike = 0.42, kSteepTrack = 0.26;  // on average
-    double best = -1e9, high_x = 0, high_z = 0;
+    struct Summit {
+        double score, x, z;
+    };
+    std::vector<Summit> summits;
     for (int i = 0; i < 72; ++i) {
         const double angle = i * 2 * std::numbers::pi / 24 + rng.range(-0.1, 0.1), length = rng.range(100, 280);
         const double x = place->x + std::cos(angle) * length, z = place->z + std::sin(angle) * length;
         if (open(place->x, place->z, x, z) && std::abs(ground(x, z) - place->ground) < kSteepHike * length && apart(x, z, 24)) {
-            const double score = ground(x, z) - length * 0.03;
-            if (score > best) {
-                best = score;
-                high_x = x;
-                high_z = z;
-            }
+            summits.push_back({ground(x, z) - length * 0.03, x, z});
         }
     }
-    if (best > -1e9) {
-        add(RoadKind::path, {place->x, place->z}, place->ground, high_x, high_z, 20, SightKind::viewpoint);
+    std::ranges::stable_sort(summits, std::ranges::greater{}, &Summit::score);
+    if (std::ranges::any_of(summits, [&](const Summit& top) {
+            return add(RoadKind::path, {place->x, place->z}, place->ground, top.x, top.z, 20, SightKind::viewpoint);
+        })) {
         // Side paths from the hike to a camp and a ruin.
         const RoadPtr hike = found.front();
         for (const bool camp : {true, false}) {
-            const RoadPoint p = hike->points[hike->points.size() * static_cast<std::size_t>(camp ? 5 : 7) / 10];
-            const double side = camp ? 1 : -1, length = rng.range(42, 70);
-            const double x = p.x - p.along_z * side * length, z = p.z + p.along_x * side * length;
-            if (open(p.x, p.z, x, z) && std::abs(ground(x, z) - p.height) < kSteepHike * length && from_paved(x, z) > 36 && std::hypot(x - place->x, z - place->z) > 90) {
-                add(RoadKind::path, {p.x, p.z}, p.height, x, z, 6, camp ? SightKind::campsite : SightKind::ruin);
+            for (int attempt = 0; attempt < 12; ++attempt) {
+                const RoadPoint p = hike->points[static_cast<std::size_t>(static_cast<double>(hike->points.size()) * rng.range(0.35, 0.85))];
+                const double side = camp == (attempt % 2 == 0) ? 1 : -1, length = rng.range(42, 70);
+                const double x = p.x - p.along_z * side * length, z = p.z + p.along_x * side * length;
+                if (open(p.x, p.z, x, z) && std::abs(ground(x, z) - p.height) < kSteepHike * length && from_paved(x, z) > 36 && std::hypot(x - place->x, z - place->z) > 90 &&
+                    add(RoadKind::path, {p.x, p.z}, p.height, x, z, 6, camp ? SightKind::campsite : SightKind::ruin)) {
+                    break;
+                }
             }
         }
     }
@@ -931,10 +982,10 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
             const double angle = (i + rng.range(0.1, 0.9)) * 2 * std::numbers::pi / kFarmTracks, length = rng.range(85, 170);
             const double x = place->x + std::cos(angle) * length, z = place->z + std::sin(angle) * length;
             if (open(place->x, place->z, x, z) && std::abs(ground(x, z) - place->ground) < kSteepTrack * length && apart(x, z, 40)) {
-                const SightKind end = mill ? SightKind::farmstead : SightKind::windmill;
-                mill = true;
-                add(RoadKind::dirt, {place->x, place->z}, place->ground, x, z, 20, end);
-                break;
+                if (add(RoadKind::dirt, {place->x, place->z}, place->ground, x, z, 20, mill ? SightKind::farmstead : SightKind::windmill)) {
+                    mill = true;
+                    break;
+                }
             }
         }
     }

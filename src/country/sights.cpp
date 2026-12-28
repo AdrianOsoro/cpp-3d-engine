@@ -336,19 +336,8 @@ void plan_sights(Site& site) {
         const Plot end(site.world, static_cast<int>(std::floor(sight.x)), static_cast<int>(sight.height), static_cast<int>(std::floor(sight.z)), ahead);
         Rng rng(hash_at(stream_seed(site.atlas.seed(), "sights"), end.x(0, 0), 0, end.z(0, 0)));
         const std::uint64_t own = rng.bits();
-        // Each kind's ground, counted from a point a few blocks past the track's end.
-        struct Ground {
-            int u0, v0, u1, v1, slope;
-        };
-        Plot plot = end.at(3, 0, 0);
-        Ground g{};
-        switch (sight.kind) {
-            case SightKind::viewpoint: g = {-1, -5, 8, 5, 12}; break;
-            case SightKind::campsite: plot = end.at(10, 0, 0); g = {-9, -12, 12, 13, 6}; break;
-            case SightKind::ruin: plot = end.at(11, 0, 0); g = {-8, -8, 8, 8, 9}; break;
-            case SightKind::farmstead: g = {0, -14, 24, 14, 9}; break;
-            case SightKind::windmill: g = {0, -9, 17, 9, 9}; break;
-        }
+        const SightGround g = ground_of(sight.kind);
+        const Plot plot = end.at(g.ahead, 0, 0);
         if (!site.is_free(plot, g.u0, g.v0, g.u1, g.v1, g.slope, 0)) {
             continue;
         }

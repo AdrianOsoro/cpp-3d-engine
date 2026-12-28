@@ -93,6 +93,23 @@ struct Sight {
     double from_x, from_z;  // unit vector pointing back along the track
 };
 
+// The ground a sight needs, in blocks ahead of the track's end and to the right, and how far it may be off level.
+struct SightGround {
+    int ahead;  // from the track's end to the sight's own origin
+    int u0, v0, u1, v1;
+    int slope;
+};
+constexpr SightGround ground_of(SightKind kind) {
+    switch (kind) {
+        case SightKind::viewpoint: return {3, -1, -5, 8, 5, 12};
+        case SightKind::campsite: return {13, -9, -12, 12, 13, 6};
+        case SightKind::ruin: return {11, -8, -8, 8, 8, 9};
+        case SightKind::farmstead: return {3, 0, -14, 24, 14, 9};
+        case SightKind::windmill: return {3, 0, -9, 17, 9, 9};
+    }
+    return {};
+}
+
 // The end of the paved road by the capital, where cars must stop.
 struct CapitalGate {
     double x, z, height;  // where the capital's own road ends
