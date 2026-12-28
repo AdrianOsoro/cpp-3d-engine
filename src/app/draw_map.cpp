@@ -83,7 +83,18 @@ void draw(Sheet& sheet, const Tile& tile) {
         }
     }
     for (const Area& area : tile.areas) {
-        sheet.paint_where(box_of(area.outline.outer), area_ink(area.kind), 1, [&](Metres p) { return inside(area.outline, p); });
+        // Only the piece within the region: a suburb's edge has thousands of points far away.
+        const Box region = tile_box(tile.region_x, tile.region_z);
+        Outline here{clip(area.outline.outer, region), {}};
+        if (here.outer.empty()) {
+            continue;
+        }
+        for (const Line& hole : area.outline.holes) {
+            if (Line piece = clip(hole, region); !piece.empty()) {
+                here.holes.push_back(std::move(piece));
+            }
+        }
+        sheet.paint_where(box_of(here.outer), area_ink(area.kind), 1, [&](Metres p) { return inside(here, p); });
     }
     // Light from the north-west on the land, and a line at every tenth metre.
     for (int z = tile.region_z * region_size; z < (tile.region_z + 1) * region_size; ++z) {
