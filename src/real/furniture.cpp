@@ -75,12 +75,12 @@ public:
         set(x, y, z, std::string(wood) + "_sign" + turned_to(reader));
         world_.write_on(x, y, z, text);
     }
-    bool name_plate(Metres at, Metres reader, std::string_view name) {
+    bool name_plate(Metres at, Metres reader, std::string_view name, int reach = 6) {
         int x = 0, y = 0, z = 0;
-        const bool found = place_near(at, 6, x, y, z);
+        const bool found = place_near(at, reach, x, y, z);
         if (found) {
-            set(x, y, z, "polished_deepslate_wall");
-            set(x, y + 1, z, "polished_deepslate_wall");
+            set(x, y, z, "iron_bars");
+            set(x, y + 1, z, "iron_bars");
             const SignSide side = words_on(name, Dye::white, true);
             sign(x, y + 2, z, "warped", reader, {side, side});
         }
@@ -239,6 +239,19 @@ void Furniture::name_corners() {
                 if (name_plate(post, {-ahead.z * way, ahead.x * way}, c.way->name)) {
                     same.push_back(post);
                 }
+            }
+        }
+        // A slip road leaves the wider one so slowly that its own corner is far away: then the plate stands on the nearest pavement.
+        for (const End& end : ends) {
+            constexpr float kAlong = 6;
+            constexpr double kSeen = 25;
+            constexpr int kFar = 16;
+            const Course& c = *end.course;
+            const float at = std::clamp(end.s + static_cast<float>(end.outward) * kAlong, 0.f, c.length());
+            const Metres here = c.at(at).at, node_at = c.at(end.s).at, ahead = c.ahead(at);
+            std::vector<Metres>& same = plates[c.way->name];
+            if (std::ranges::none_of(same, [&](Metres m) { return distance(m, node_at) < kSeen; }) && name_plate(here, {-ahead.z, ahead.x}, c.way->name, kFar)) {
+                same.push_back(here);
             }
         }
     }
