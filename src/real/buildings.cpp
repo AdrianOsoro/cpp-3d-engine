@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 #include <optional>
 
 #include "real/site.hpp"
@@ -145,15 +146,6 @@ int host_of(const Job& j) {
     }
     const auto most = std::ranges::max_element(votes, {}, &std::pair<int, int>::second);
     return most != votes.end() && most->second * 2 > total ? most->first : -1;
-}
-
-// Whether something higher stands on most of it.
-bool highest_over(const Job& j) {
-    int over = 0;
-    for (const WallSpot& w : j.shape.walls) {
-        over += j.field.owner(w.x, w.z) != j.index ? 1 : 0;
-    }
-    return over * 2 > static_cast<int>(j.shape.walls.size());
 }
 
 // Outlines of underground stations and of roofs over a street are no houses.
@@ -494,6 +486,13 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         }
     }
     std::vector<Done> done(tile.buildings.size());
+    std::map<std::string, float, std::less<>> tallest;  // parts with the same name are one building
+    for (const Building& b : tile.buildings) {
+        if (b.part && !b.name.empty()) {
+            float& most = tallest[b.name];
+            most = std::max(most, b.height);
+        }
+    }
     for (Draft& d : drafts) {
         const Building& b = building(d.index);
         int covered = 0, known = 0;
@@ -532,10 +531,15 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         // All parts of a building that rise from about the same outline look alike.
         const Done* host = j.host == -1 ? nullptr : &done[static_cast<std::size_t>(j.host)];
         const bool same = host != nullptr && j.shape.area > host->area * 6 / 10;
-        const int plant = same && b.part ? 0 : 4;
-        j.look = same ? host->look : look_of(tile, b, j.shape, j.shared_walls, sure, j.seed);
-        if (same) {
-            j.look.plant = highest_over(j) ? 0 : plant;
+        Building whole = b;
+        if (const auto found = tallest.find(b.name); b.part && found != tallest.end()) {
+            j.seed = stream_seed(b.name.size(), b.name);
+            whole.height = found->second;
+        }
+        whole.from = 0;
+        j.look = same ? host->look : look_of(tile, whole, j.shape, j.shared_walls, sure, j.seed);
+        if (b.part) {
+            j.look.plant = 0;  // measured parts show the rooms for machines by themselves
         }
         j.units = units_of(j, shops[static_cast<std::size_t>(d.index)]);
         if (j.door >= 0) {
@@ -550,7 +554,9 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         dress_landmark(j);
         divide_height(j, host != nullptr ? host->floors : std::vector<int>{});
         done[static_cast<std::size_t>(d.index)] = {j.base, j.shape.area, j.floors, j.look};
-        build(j);
+        if (!build_landmark(j)) {
+            build(j);
+        }
         crown_landmark(j);
     }
     build_monuments(world, tile, field, signs);
