@@ -32,7 +32,7 @@ Deck deck_at(const Survey& s, const Storey& storey, int x, int z, float wide) {
         const float edge = sort == Sort::road ? std::clamp(skirt_of(course, near->side), kShoulder, kWalkway) : sort == Sort::train || sort == Sort::tram ? kTrackside : 0;
         if (near->out <= edge + wide) {
             const Sample at = course.at(near->s);
-            const bool sunk = at.in_road || (near->out <= 0 && has_kerb(*course.way));
+            const bool sunk = at.in_road || (near->out <= 0 && sort_of(*course.way) == Sort::road);
             best = {near->out <= 0 ? on : sort == Sort::road && near->out <= 1 ? Cover::kerb : beside, &course, near->s, half_blocks(at.base + at.raise) - (sunk ? kKerbHalves : 0)};
         }
     };

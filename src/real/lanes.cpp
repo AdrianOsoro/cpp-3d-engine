@@ -106,7 +106,8 @@ double StreetPlan::surface(std::size_t index, float along, float side) const {
     if (course.storey == 0) {
         level = survey_->land.near(column(at.x), column(at.z)) + middle.raise;
     }
-    const bool sunk = middle.in_road || (has_kerb(*course.way) && std::abs(side) <= course.half_at(along));
+    // Every carriageway lies half a block down, also a freeway without kerbs: there is no step where it joins a street.
+    const bool sunk = middle.in_road || (sort_of(*course.way) == Sort::road && std::abs(side) <= course.half_at(along));
     return feet_at(half_blocks(level) - (sunk ? kKerbHalves : 0));
 }
 
