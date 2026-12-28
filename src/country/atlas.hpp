@@ -251,7 +251,7 @@ private:
     std::uint64_t world_seed_;
     std::uint64_t seed_;
     Land land_;
-    // Remembered answers; they never change what is returned.
+    // Remembered answers; they never change what is returned. Each thread needs an Atlas of its own.
     using Key = std::pair<std::pair<int, int>, int>;
     mutable std::map<std::pair<int, int>, std::optional<CitySite>> cities_;
     mutable std::map<std::pair<int, int>, std::optional<Village>> villages_;
