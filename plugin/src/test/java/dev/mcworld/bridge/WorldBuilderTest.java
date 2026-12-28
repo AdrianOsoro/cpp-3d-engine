@@ -58,6 +58,10 @@ class WorldBuilderTest {
         throw new UnsupportedOperationException(method.toString());
     }
 
+    private int ticksThatBuilt;
+    private long mostBlocksInATick;
+    private long nanosPerBlock;
+
     @BeforeEach
     void start() throws IOException {
         Logger quiet = Logger.getAnonymousLogger();
@@ -117,7 +121,12 @@ class WorldBuilderTest {
     }
 
     private synchronized void tick() {
+        long before = blocksSet;
         builder.tick();
+        if (blocksSet > before) {
+            ticksThatBuilt++;
+            mostBlocksInATick = Math.max(mostBlocksInATick, blocksSet - before);
+        }
     }
 
     private Chunk chunk(long key) {
@@ -125,6 +134,9 @@ class WorldBuilderTest {
             case "addPluginChunkTicket" -> held.add(key);
             case "getBlock" -> standIn(Block.class, (p, m, a) -> {
                 blocksSet++;
+                for (long end = System.nanoTime() + nanosPerBlock; System.nanoTime() < end; ) {
+                    Thread.onSpinWait();
+                }
                 return null;
             });
             default -> unexpected(method);
@@ -171,6 +183,22 @@ class WorldBuilderTest {
         client.expectOk(5);
         client.close();
         eventually(held::isEmpty);
+    }
+
+    @Test
+    void oneLargeRequestIsSpreadOverManyTicks() throws Exception {
+        synchronized (this) {
+            nanosPerBlock = 2_000;  // so no more than 12,500 fit into the 25 ms that a tick has for building
+        }
+        int blocks = 40 * 40 * 200;
+        client.send(Protocol.FILL_REGION, 3, body -> body.putInt(-7).putInt(0).putInt(5).putInt(32).putInt(199).putInt(44)
+                .putShort((short) STONE));
+        client.expectOk(3);
+        synchronized (this) {
+            assertEquals(blocks, blocksSet);  // none left out and none twice where a tick ended
+            assertTrue(mostBlocksInATick <= 12_500 + 256, "a tick placed " + mostBlocksInATick);
+            assertTrue(ticksThatBuilt >= blocks / (12_500 + 256));
+        }
     }
 
     @Test
