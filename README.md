@@ -41,7 +41,17 @@ The default is 80,000 with a 25 ms cap.
 
 ## The endless world
 
-With the server running:
+```bash
+scripts/play.sh PLAYER        # opens the newest world: updates everything, starts the server, keeps building round you
+```
+
+Logging in leads straight to the newest build. After the generator changes, regions near you that would now look different
+are built again, **which also removes what players changed there**; `scripts/play.sh PLAYER --keep` leaves them alone.
+
+It also brings the world to life: cars, buses, lorries, people and animals round every player. They are never saved in the
+world, and are gone when the program stops. By hand: `build/city live`.
+
+To build with a server that is running already:
 
 ```bash
 build/city explore PLAYER     # keeps building new regions round this player; Ctrl+C stops, run it again to go on
@@ -49,5 +59,5 @@ build/city explore PLAYER     # keeps building new regions round this player; Ct
 
 A region is 512x512 blocks. The old capital is region 0,0. Every second region each way holds a modern city (unless it is
 open sea), joined by freeways; the regions between are countryside with villages, farms and smaller roads. Finished
-regions are recognised in the world itself and never built twice. To look at one without the game:
+regions that are up to date are recognised in the world itself and skipped. To look at one without the game:
 `REGION=2,0 build/city render FOLDER map corner:0`.

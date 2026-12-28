@@ -1,6 +1,11 @@
 # The bridge always listens on 127.0.0.1 only.
 port: 4711
 
+# Vehicles, people and animals are steered through this port, so that building can go on at the same time.
+life-port: 5711
+# How long moving them may take in one server tick.
+life-milliseconds-per-tick: 10
+
 # How much a build may do in one server tick (there are 20 ticks a second). Whichever limit is reached first wins.
 blocks-per-tick: 80000
 max-milliseconds-per-tick: 25
@@ -8,5 +13,6 @@ max-milliseconds-per-tick: 25
 # Unanswered requests accepted from the client before it has to wait.
 max-waiting-batches: 64
 
-# Where new players appear. The world is empty, so a build should put ground here. Use [] to leave it alone.
+# Where new players appear until something is built; after that everyone arrives at the newest build. Use [] to leave it
+# alone.
 spawn: [240, 90, 352]
