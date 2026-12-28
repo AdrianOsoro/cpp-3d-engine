@@ -130,7 +130,9 @@ void build_ground_front(Job& job);  // doors, shop fronts, verandas, steps
 // grounds.cpp: what stands between the buildings
 void build_grounds(World& world, const Tile& tile, const Field& field);
 void build_st_kilda(World& world, const Tile& tile, const Field& field);  // Luna Park and the pier
+bool on_pier(double x, double z);  // where houses stand on the deck, not on the ground
 inline constexpr int kPierDeck = kSea + 2;
+bool is_christian(const Tile& tile, const Building& building);
 void crown_church(Job& job);
 std::string brand_colour(const Tile& tile, double x, double z);  // of the petrol station there, white if there is none
 // malls.cpp: shopping centres

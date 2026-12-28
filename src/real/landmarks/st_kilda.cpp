@@ -175,11 +175,31 @@ void big_wheel(const Site& s) {
     }
 }
 
+// Asphalt with rows of coloured stones instead of a lawn.
+void pave_park(const Site& s, const Area& park) {
+    const BlockId grass = s.w.id("grass_block[snowy=false]");
+    for (int z = s.w.z0(); z < s.w.z0() + region_size; ++z) {
+        for (int x = s.w.x0(); x < s.w.x0() + region_size; ++x) {
+            if (std::abs(x - kGate.x) > 220 || std::abs(z - kGate.z) > 220 || !s.free(x, z) || !holds(park.outline, x + 0.5, z + 0.5)) {
+                continue;
+            }
+            const int y = ground_y(s.tile, x, z);
+            if (s.w.get(x, y, z) == grass && on_ring(park.outline.outer, x + 0.5, z + 0.5).off > 6) {
+                s.put(x, y, z, (x + z) % 9 == 0 ? "red_terracotta" : (x - z) % 9 == 0 ? "yellow_terracotta" : "smooth_stone");
+                s.put(x, y + 1, z, "air");
+            }
+        }
+    }
+}
+
+// The kiosk stands on a platform of its own at the pier's end.
+bool kiosk_deck(int x, int z) { return x >= 575 && x <= 613 && z >= 5163 && z <= 5191; }
+
 // The deck lies where the map has the pier's outline; lamps and benches along it.
 void pier(const Site& s, const Area& a) {
     for (int z = s.w.z0(); z < s.w.z0() + region_size; ++z) {
         for (int x = s.w.x0(); x < s.w.x0() + region_size; ++x) {
-            if (x < 560 || x > 1030 || z < 5050 || z > 5230 || !holds(a.outline, x + 0.5, z + 0.5) || ground_y(s.tile, x, z) > kPierDeck) {
+            if (x < 560 || x > 1030 || z < 5050 || z > 5230 || (!holds(a.outline, x + 0.5, z + 0.5) && !kiosk_deck(x, z)) || ground_y(s.tile, x, z) > kPierDeck) {
                 continue;
             }
             const bool pile = ((x % 8) + 8) % 8 == 0 && ((z % 8) + 8) % 8 == 0;
@@ -193,7 +213,7 @@ void pier(const Site& s, const Area& a) {
             if (s.field.owner(x, z) != -1) {
                 continue;
             }
-            const double off = distance_to(a.outline.outer, x + 0.5, z + 0.5);
+            const double off = kiosk_deck(x, z) ? 10 : distance_to(a.outline.outer, x + 0.5, z + 0.5);
             s.put(x, kPierDeck, z, off < 1 ? "light_gray_concrete" : (x * 2 + z * 5) % 19 == 0 ? "polished_andesite" : "smooth_stone");
             if (off < 1 && ((x % 14) + 14) % 14 == 0) {
                 for (int h = 1; h <= 4; ++h) {
@@ -212,6 +232,7 @@ void build_st_kilda(World& world, const Tile& tile, const Field& field) {
     const Site s{world, tile, field};
     for (const Area& a : tile.areas) {
         if (a.name == "Luna Park" && holds(a.outline, 1620, 5400)) {
+            pave_park(s, a);
             scenic_railway(s, a);
             laughing_gate(s);
             big_wheel(s);
@@ -220,6 +241,8 @@ void build_st_kilda(World& world, const Tile& tile, const Field& field) {
         }
     }
 }
+
+bool on_pier(double x, double z) { return kiosk_deck(static_cast<int>(x), static_cast<int>(z)); }
 
 // The Palais Theatre of 1927: a cream front between two towers with copper domes, at its northern end.
 void crown_palais(Job& j) {

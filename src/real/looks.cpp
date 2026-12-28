@@ -164,6 +164,11 @@ Look look_of(const Tile& tile, const Building& b, const Shape& shape, double sha
         l.storey = 100, l.ground = 100;
         l.parapet = false, l.roof_kind = RoofKind::gabled, l.roof = "deepslate_tiles", l.roof_slab = "deepslate_tile_slab";
         l.use_ground = Use::church, l.pilasters = true;
+        if (!is_christian(tile, b) && !b.name.empty()) {
+            // Other faiths' halls: plain light walls, no pointed windows, no pews.
+            l.style = Style::civic, l.wall = kRender[0], l.trim_family = l.trim = "smooth_quartz", l.windows = Windows::arched, l.glass = "light_blue_stained_glass";
+            l.roof_kind = RoofKind::hipped, l.use_ground = Use::lobby, l.pilasters = false;
+        }
     } else if (any_of(sort, {"parking", "carport"}) && high > 5) {
         l.style = Style::car_park;
         l.windows = Windows::loft, l.glass = "air", l.wall = {{"light_gray_concrete", 1}}, l.bay = 6, l.wide = 5;

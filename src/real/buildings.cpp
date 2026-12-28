@@ -556,6 +556,9 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         } else {
             j.base = host != nullptr && !host->floors.empty() ? host->base : ground_y(tile, common.middle_x(), common.middle_z());
         }
+        if (on_pier(j.shape.x0 + j.shape.w / 2.0, j.shape.z0 + j.shape.d / 2.0)) {
+            j.base = kPierDeck;
+        }
         if (known > 0 && covered * 100 > known * kStandsIn) {
             continue;
         }

@@ -652,9 +652,22 @@ std::string brand_colour(const Tile& tile, double x, double z) {
     return colour;
 }
 
+// The importer calls every place of worship a church; its name or its faith in the map tells which are.
+bool is_christian(const Tile& tile, const Building& b) {
+    if (one_of(b.name, {"Mosque", "Masjid", "Islamic", "Temple", "Synagogue", "Shul", "Hebrew", "Hindu", "Mandir", "Buddh", "Gurdwara", "Sikh", "Kingdom Hall", "Hare Krishna"})) {
+        return false;
+    }
+    for (const Spot& s : tile.spots) {
+        if (s.kind == SpotKind::place_of_worship && holds(b.outline, s.at.x, s.at.z)) {
+            return s.detail == "christian";
+        }
+    }
+    return one_of(b.name, {"Church", "Cathedral", "Chapel", "St ", "Saint", "Catholic", "Anglican", "Uniting", "Baptist", "Christ", "Our Lady", "Holy", "Presbyterian", "Methodist", "Lutheran", "Orthodox"}) || one_of(b.sort, {"cathedral", "chapel"});
+}
+
 // A cross over the front gable, and on larger churches a tower with a spire beside it.
 void crown_church(Job& j) {
-    if (j.look.style != Style::church || j.b.part || j.b.height > 32 || !one_of(j.b.sort, {"church", "chapel", "cathedral"}) || j.door < 0) {
+    if (j.look.style != Style::church || j.b.part || j.b.height > 32 || !is_christian(j.tile, j.b) || j.door < 0) {
         return;
     }
     const WallSpot& front = j.shape.walls[static_cast<std::size_t>(j.door)];
