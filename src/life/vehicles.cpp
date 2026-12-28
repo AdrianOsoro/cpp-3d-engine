@@ -560,6 +560,9 @@ Fleet make_fleet() {
     city_tram.trailer_length = 11.7;
     k.push_back(city_tram);
     k.push_back({"old tram", 12.8, 2.54, 3, 6.5, 9, 1, only(Way::tram), {add(old_tram())}});
+    k.push_back({"rubbish truck", 7, 2.5, 3.1, 4.2, 10, 2, in_town, {add(rubbish_truck())}});
+    k.push_back({"parcel van", 5.2, 2.14, 2.3, 3.4, 14, 3, in_town, {add(parcel_van())}});
+    k.push_back({"street sweeper", 4.6, 2.1, 2.5, 2.6, 5, 1, in_town, {add(street_sweeper())}});
     for (const bool ns : {false, true}) {
         for (const bool ew : {false, true}) {
             for (int phase = 0; phase < kSignalPhases; ++phase) {

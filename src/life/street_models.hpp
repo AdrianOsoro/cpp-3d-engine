@@ -28,3 +28,8 @@ inline constexpr double kDogAhead = 1.35;
 inline constexpr double kChairSeat = 0.46;  // the chair's model has its own place there, for whoever sits on it
 
 std::vector<Model> street_models();
+
+// Vehicles at work, for the fleet: they drive as others do, and stop at the kerb now and then (street_kerb.hpp).
+Model rubbish_truck();
+Model parcel_van();
+Model street_sweeper();

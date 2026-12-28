@@ -1,8 +1,12 @@
 #include "life/street_looks.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <array>
 #include <format>
 #include <string>
+
+#include "life/traffic.hpp"
 
 namespace {
 
@@ -43,4 +47,13 @@ Being some_dog(Rng& rng) { return {"wolf", std::format("variant={};scale={:.2f}"
 
 bool out_of_sight(const Scene& scene, const Spot& at, double reach) {
     return scene.may_appear(at) && scene.may_appear({at.x - reach, at.y, at.z}) && scene.may_appear({at.x + reach, at.y, at.z}) && scene.may_appear({at.x, at.y, at.z - reach}) && scene.may_appear({at.x, at.y, at.z + reach});
+}
+
+bool among_vehicles(const Scene& scene, const Spot& at) {
+    constexpr double kSize = 0.4, kMargin = 0.2, kFar = 24;
+    const Body me{at, 0, 1, 0, kSize, kSize};
+    return std::ranges::any_of(scene.traffic.vehicles(), [&](const Vehicle& v) {
+        const Bodies b = scene.traffic.bodies(v);
+        return std::hypot(b.vehicle.middle.x - at.x, b.vehicle.middle.z - at.z) < kFar && (touch(b.vehicle, me, kMargin) || (b.trailer && touch(*b.trailer, me, kMargin)));
+    });
 }

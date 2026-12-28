@@ -218,7 +218,7 @@ void StreetLife::choose(Scene& scene) {
 }
 
 void StreetLife::come(Scene& scene, Venue& v, Job job, int slot, const Stand& stand, const char* chair) {
-    if (!scene.may_appear(stand.at) || people() >= std::min(kMostPeople, scene.limits.people / 3) || !scene.room_for_people(stand.at)) {
+    if (!scene.may_appear(stand.at) || among_vehicles(scene, stand.at) || people() >= std::min(kMostPeople, scene.limits.people / 3) || !scene.room_for_people(stand.at)) {
         return;
     }
     Person p;
@@ -509,6 +509,11 @@ void StreetLife::step(Scene& scene) {
     for (Venue& v : venues_) {
         if (v.open && !drop_lost(scene, v)) {
             live(scene, v);
+            if (v.sort != Sort::shop) {
+                for (const Person& p : v.people) {
+                    scene.obstacle(p.at);
+                }
+            }
         }
     }
     constexpr long kChoose = 5;
@@ -539,6 +544,7 @@ void StreetLife::step(Scene& scene) {
     rounds_.step(scene, std::min(kMostOnRounds, kMostPeople - here) - rounds_.people());
     animals_.step(scene, kMostPeople - people());
     alarm_.step(scene);
+    kerb_.step(scene);
     // Who has just gone may have taken a step a moment ago.
     if (!scene.orders.remove.empty()) {
         const std::set<ThingId> gone(scene.orders.remove.begin(), scene.orders.remove.end());

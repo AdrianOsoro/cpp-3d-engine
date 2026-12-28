@@ -10,6 +10,7 @@
 #include "life/part.hpp"
 #include "life/street_alarm.hpp"
 #include "life/street_animals.hpp"
+#include "life/street_kerb.hpp"
 #include "life/street_places.hpp"
 #include "life/street_rounds.hpp"
 
@@ -19,7 +20,7 @@ double how_full_outside(double hour);  // benches, music
 
 class StreetLife : public Part {
 public:
-    explicit StreetLife(std::uint64_t seed) : seed_(seed), rng_(seed), rounds_(stream_seed(seed, "rounds")), animals_(stream_seed(seed, "animals")), alarm_(stream_seed(seed, "alarm")) {}
+    explicit StreetLife(std::uint64_t seed) : seed_(seed), rng_(seed), rounds_(stream_seed(seed, "rounds")), animals_(stream_seed(seed, "animals")), alarm_(stream_seed(seed, "alarm")), kerb_(stream_seed(seed, "kerb")) {}
     const char* name() const override { return "street life"; }
     void step(Scene& scene) override;
     int people() const override;
@@ -53,6 +54,7 @@ public:
     const StreetRounds& rounds() const { return rounds_; }
     const StreetAnimals& animals() const { return animals_; }
     const StreetAlarm& alarm() const { return alarm_; }
+    const StreetKerb& kerb() const { return kerb_; }
 
 private:
     void meet(RegionKey region, const WorkPlan& plan);
@@ -76,6 +78,7 @@ private:
     StreetRounds rounds_;
     StreetAnimals animals_;
     StreetAlarm alarm_;
+    StreetKerb kerb_;
     std::vector<Venue> venues_;
     std::map<RegionKey, bool> known_;
     std::map<std::string, std::uint16_t, std::less<>> models_;
