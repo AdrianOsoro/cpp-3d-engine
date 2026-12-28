@@ -474,6 +474,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
     for (const Draft& d : drafts) {
         field.put(d.index, d.shape, tile.buildings);
     }
+    const Passages passages(world, tile, field);
     std::vector<std::vector<const Spot*>> shops(tile.buildings.size());
     for (const Spot& spot : tile.spots) {
         if (spot.kind != SpotKind::shop && spot.kind != SpotKind::food && spot.kind != SpotKind::bank) {
@@ -564,6 +565,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         crown_landmark(j);
     }
     build_monuments(world, tile, field, signs);
+    passages.clear(world, field);
 }
 
 }  // namespace real
