@@ -118,7 +118,9 @@ def stay(player, seconds):
         elif number == 62:
             player.send(45, payload)
         elif number == 73:
-            player.send(0, varint(player.read_varint(body)))  # accept being moved
+            teleport = player.read_varint(body)  # then the place, the speed, and where to look
+            place, look = body.read(24), body.read(24 + 8)[24:]
+            player.send(0, varint(teleport) + place + look)  # accept being moved
         elif number == 11:
             player.send(11, struct.pack(">f", 20))  # chunks wanted in each tick
         elif number == 1:
