@@ -403,7 +403,7 @@ std::string row(int object, const std::string& structure, double low, double hig
 void city_over_map() {
     std::filesystem::create_directories(kFolder / "city");
     const Line tower = square(5, 5, 20);
-    collection("2023-building-footprints", {feature(polygon(square(0, 0, 30)), row(1, "9", 2, 22)), feature(polygon(tower), row(2, "9", 22, 299.5)), feature(polygon(square(100, 0, 20)), row(3, "10", 2, 8)),
+    collection("2023-building-footprints", {feature(polygon(square(0, 0, 30)), row(1, "9", 2, 22)), feature(polygon(tower), row(2, "9", 22, 299.5)), feature(polygon(tower), row(5, "9", 22, 299)), feature(polygon(square(100, 0, 20)), row(3, "10", 2, 8)),
                                             feature(polygon(square(200, 0, 20)), row(4, "11", 2, 8, "Bridge"))});
     collection("trees-with-species-and-dimensions-urban-forest", {feature("null", R"("com_id":"5","scientific_name":"Ulmus procera","diameter_breast_height":50,"geolocation":{"lon":)" + std::format("{:.9f}", Projection::to_degrees({50, 50}).lon) +
                                                                      R"(,"lat":)" + std::format("{:.9f}", Projection::to_degrees({50, 50}).lat) + "}")});
@@ -531,7 +531,7 @@ void real_map() {
     CHECK(near(distance({0, 0}, Projection::to_blocks({-37.8305, 144.97335})), 1506, 15));
     CHECK(near(distance({0, 0}, oval), 1450, 20));
 
-    // The corner of Flinders and Swanston Streets lies at 0, 0; Bourke Street crosses Swanston Street three blocks on, 490 m.
+    // The crossings of Swanston Street with Flinders Street and with Bourke Street.
     const auto nearest = [&](Metres p, const std::string& name) {
         double best = 1e9;
         for (const Way& way : real.at(p).ways) {
@@ -539,9 +539,31 @@ void real_map() {
         }
         return best;
     };
-    CHECK(nearest({0, 0}, "Flinders Street") < 15 && nearest({0, 0}, "Swanston Street") < 15);
-    const Metres bourke = Projection::to_blocks({-37.81363, 144.96530});
-    CHECK(nearest(bourke, "Bourke Street") < 15 && nearest(bourke, "Swanston Street") < 25 && near(distance({0, 0}, bourke), 495, 15));
+    // 0, 0 is not the middle of the crossing but the station's corner on it: the city's own building file, which knows nothing
+    // of the map's streets, has it 6 m inside the station's walls. The middle of the crossing lies 50 m north-east of it.
+    const Metres crossing = Projection::to_blocks({-37.81747, 144.96746});
+    CHECK(near(distance({0, 0}, crossing), 50, 3) && nearest(crossing, "Flinders Street") < 8 && nearest(crossing, "Swanston Street") < 8);
+    const Building* station = real.tallest_at({-37.81785, 144.96715});
+    CHECK(station && station->id > kFromCity && station->name.contains("Flinders Street"));
+    // The surveyor Hoddle laid the main streets ten chains apart, each one and a half chains wide: 231.3 m from middle to middle.
+    const auto meeting = [&](const std::string& one, const std::string& other) {
+        Box box;
+        for (const auto& [place, tile] : real.tiles) {
+            for (const Way& way : tile.ways) {
+                for (std::size_t i = 0; way.name == one && way.kind < WayKind::footway && i < way.points.size(); ++i) {
+                    for (const Way& across : tile.ways) {
+                        if (across.name == other && across.kind < WayKind::footway && std::ranges::contains(across.nodes, way.nodes[i])) {
+                            box.take(way.points[i]);
+                        }
+                    }
+                }
+            }
+        }
+        return Metres{(box.x0 + box.x1) / 2, (box.z0 + box.z1) / 2};
+    };
+    const Metres flinders = meeting("Flinders Street", "Swanston Street"), collins = meeting("Collins Street", "Swanston Street"), bourke = meeting("Bourke Street", "Swanston Street");
+    std::println("Swanston Street: Flinders to Collins Street {:.1f} m, Collins to Bourke Street {:.1f} m", distance(flinders, collins), distance(collins, bourke));
+    CHECK(distance(flinders, crossing) < 12 && near(distance(flinders, collins), 231.3, 6) && near(distance(collins, bourke), 231.3, 6));
 
     // Ground that is known: the station's corner, the top of Bourke Street, the Shrine's hill; and the river lies at the sea's level.
     const auto ground = [&](double lat, double lon) {
@@ -549,11 +571,11 @@ void real_map() {
         return real.at(p).height(static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.z)));
     };
     CHECK(near(ground(-37.81785, 144.96715), 6, 3) && near(ground(-37.8111, 144.9731), 35, 4) && near(ground(-37.8302, 144.9726), 22, 5));
-    const Metres river = Projection::to_blocks({-37.8202, 144.9660});
+    const Metres river = Projection::to_blocks({-37.8192, 144.9662});
     CHECK(std::ranges::any_of(real.at(river).areas, [&](const Area& a) { return a.kind == AreaKind::river && a.level == 0 && inside(a.outline, river); }));
-    CHECK(ground(-37.8202, 144.9660) < 0);
+    CHECK(ground(-37.8192, 144.9662) < 0);
     // Nothing underground lies across Swanston Street.
-    CHECK(!real.tallest_at({-37.81765, 144.96705}));
+    CHECK(!real.tallest_at({-37.81747, 144.96746}));
 
     // Neighbours agree on everything within both.
     for (const auto& [place, a] : real.tiles) {
@@ -584,8 +606,9 @@ void real_map() {
             }
         }
     }
-    // Nothing stands twice: no two buildings on the same ground at the same height.
-    long doubled = 0, all = 0;
+    // Nothing stands twice: no two buildings on the same ground at the same height. Parts of one building may reach into
+    // each other, a tower down through its podium, but none has the same outline as another.
+    long doubled = 0, twins = 0, all = 0;
     for (const auto& [place, tile] : real.tiles) {
         Finder finder;
         for (std::uint32_t i = 0; i < tile.buildings.size(); ++i) {
@@ -598,15 +621,20 @@ void real_map() {
             ++all;
             for (const std::uint32_t k : finder.near(box_of(b.outline.outer))) {
                 const Building& o = tile.buildings[k];
-                if (k > i && std::min(b.height, o.height) - std::max(b.from, o.from) > 1.5f) {
+                const bool parts = b.part && o.part;
+                if (parts && k > i && distance(centre_of(b.outline.outer), centre_of(o.outline.outer)) < 0.2 && near(area_of(b.outline), area_of(o.outline), 0.005 * area_of(o.outline)) &&
+                    std::min(b.height, o.height) - std::max(b.from, o.from) > 1.5f) {
+                    ++twins;
+                }
+                if (!parts && k > i && std::min(b.height, o.height) - std::max(b.from, o.from) > 1.5f) {
                     const auto shared = std::ranges::count_if(points, [&](Metres p) { return inside(o.outline, p); });
                     doubled += shared * 2 > static_cast<long>(points.size());
                 }
             }
         }
     }
-    std::println("real map: {} buildings in 36 tiles, {} of them on the ground of another", all, doubled);
-    CHECK(doubled * 100 < all);
+    std::println("real map: {} buildings in 36 tiles, {} of them on the ground of another, {} parts twice", all, doubled, twins);
+    CHECK(doubled * 500 < all && twins * 500 < all);
     CHECK(report.count.at("tiles") == 36);
 }
 

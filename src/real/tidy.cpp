@@ -74,6 +74,31 @@ void hand_out_addresses(MapData& map) {
     }
 }
 
+// The map gives a station's name to a point between the tracks: "Flinders Street". Its building bears it with the word added.
+void name_stations(MapData& map) {
+    constexpr double kReach = 80;  // metres from the building's walls
+    std::vector<const Spot*> stations;
+    for (const Spot& s : map.spots) {
+        if (s.kind == SpotKind::station && !s.name.empty()) {
+            stations.push_back(&s);
+        }
+    }
+    for (Building& b : map.buildings) {
+        if (b.sort != "train_station" || !b.name.empty()) {
+            continue;
+        }
+        double best = kReach;
+        for (const Spot* s : stations) {
+            const double apart = !box_of(b.outline.outer).wider(kReach).holds(s->at) ? kReach : inside(b.outline, s->at) ? 0 : distance_to_line(s->at, b.outline.outer);
+            if (apart < best) {
+                best = apart;
+                b.name = s->name.ends_with("Station") ? s->name : s->name + " Station";
+            }
+        }
+        map.count["station buildings named after their station"] += !b.name.empty();
+    }
+}
+
 void settle_ways(MapData& map) {
     Finder trams, pavements, houses;
     for (std::uint32_t i = 0; i < map.ways.size(); ++i) {
@@ -203,7 +228,10 @@ void widen_streams(MapData& map) {
                 for (Metres& p : edge) {
                     p = {std::round(p.x * 100) / 100, std::round(p.z * 100) / 100};
                 }
-                strips.push_back({stream.id + piece++ * kNextPiece, AreaKind::river, {std::move(edge), {}}, stream.name, {}});
+                Area& strip_area = strips.emplace_back();
+                strip_area.id = stream.id + piece++ * kNextPiece;
+                strip_area.kind = AreaKind::river, strip_area.name = stream.name;
+                strip_area.outline.outer = std::move(edge);
             }
         }
     }
@@ -220,6 +248,7 @@ void tidy(MapData& map) {
     hand_out_addresses(map);
     map.addresses.clear();
     map.addresses.shrink_to_fit();
+    name_stations(map);
     settle_ways(map);
     merge_spots(map);
     widen_streams(map);

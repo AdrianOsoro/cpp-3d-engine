@@ -247,6 +247,7 @@ RoofKind roof_of(std::string_view word) {
 void add_buildings(MapData& map, const std::filesystem::path& file) {
     constexpr int kSamples = 60;
     std::vector<Building> rows;
+    std::map<std::array<int, 2>, std::vector<std::uint32_t>> by_place;  // rows by the metre in which their middle lies
     std::map<std::string, Structure> structures;  // by the city's number: the order must not depend on anything else
     each_feature(file, [&](const Json& feature) {
         const Json& p = feature["properties"];
@@ -273,6 +274,20 @@ void add_buildings(MapData& map, const std::filesystem::path& file) {
                 const Metres centre = centre_of(b.outline.outer);
                 map.feet.push_back({to_cell(Projection::to_degrees(centre)), static_cast<float>(ground)});
             }
+            // Some rows come twice, a few with slightly different heights: one body on one outline is built once.
+            const Metres middle = centre_of(b.outline.outer);
+            const double area = area_of(b.outline);
+            auto& twins = by_place[{static_cast<int>(std::floor(middle.x)), static_cast<int>(std::floor(middle.z))}];
+            const auto twin = std::ranges::find_if(twins, [&](std::uint32_t i) {
+                return distance(centre_of(rows[i].outline.outer), middle) < 0.3 && std::abs(area_of(rows[i].outline) - area) < 0.01 * area &&
+                       std::min(rows[i].height, b.height) - std::max(rows[i].from, b.from) > 0.5f;
+            });
+            if (twin != twins.end()) {
+                rows[*twin].from = std::min(rows[*twin].from, b.from), rows[*twin].height = std::max(rows[*twin].height, b.height);
+                ++map.count["city: building parts listed twice"];
+                continue;
+            }
+            twins.push_back(static_cast<std::uint32_t>(rows.size()));
             Structure& s = structures[p["structure_id"].text];
             s.top = std::max(s.top, b.height);
             s.rows.push_back(static_cast<std::uint32_t>(rows.size()));
