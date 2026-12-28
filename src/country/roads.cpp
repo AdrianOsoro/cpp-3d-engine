@@ -242,9 +242,14 @@ private:
 
 }  // namespace
 
-RoadLayers lay_out_roads(const Atlas& atlas, int region_x, int region_z) {
+RoadLayers lay_out_roads(const Atlas& atlas, int region_x, int region_z, const Coast& coast) {
     RoadLayers layers;
     layers.roads = atlas.roads(region_x, region_z);
+    for (const Resort& resort : coast.resorts) {
+        std::erase_if(layers.roads, [&](const auto& road) { return in_the_way(resort, *road); });
+        layers.roads.push_back(resort.lane);
+    }
+    std::ranges::stable_sort(layers.roads, {}, [](const auto& road) { return road->kind; });
     const int x0 = region_x * region_size, z0 = region_z * region_size;
     for (const auto& road : layers.roads) {
         Map<RoadCell>& layer = road->kind == RoadKind::freeway ? layers.freeway : layers.minor;

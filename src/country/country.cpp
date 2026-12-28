@@ -9,31 +9,42 @@
 #include "building/style.hpp"
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "country/relief.hpp"
+#include "country/resort.hpp"
+#include "country/resort_build.hpp"
 #include "country/roads.hpp"
-#include "detail/nature.hpp"
+#include "country/surface.hpp"
+#include "country/wild.hpp"
 
 namespace {
 
-constexpr int kTreeSpacing = 6;
-constexpr int kEdge = 5;  // trees keep this far from the border, so none is cut in half
+constexpr int kTreeRoom = 4;  // trees keep this far from a road's edge
 
 class Country {
 public:
     Country(World& world, const Atlas& atlas)
         : w_(world), atlas_(atlas), rx_(world.x0() / region_size), rz_(world.z0() / region_size), seed_(stream_seed(atlas.seed(), "country")),
-          rng_(hash_at(seed_, rx_, 0, rz_)), roads_(lay_out_roads(atlas, rx_, rz_)) {}
+          rng_(hash_at(seed_, rx_, 0, rz_)), coast_(find_coast(atlas, rx_, rz_)), roads_(lay_out_roads(atlas, rx_, rz_, coast_)),
+          weather_(weather_of(atlas, world.x0(), world.z0())) {}
 
     void build() {
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
                 height_(x, z) = static_cast<float>(std::clamp(atlas_.ground(w_.x0() + x + 0.5, w_.z0() + z + 0.5), bottom_y + 3.0, top_y - 30.0));
-                climate_(x, z) = atlas_.climate(w_.x0() + x, w_.z0() + z);
             }
+        }
+        for (const Resort& resort : coast_.resorts) {
+            level_resort(resort, height_, used_);
+        }
+        if (coast_.lighthouse) {
+            level_lighthouse(*coast_.lighthouse, w_.x0(), w_.z0(), height_, used_);
         }
         shape_land(height_, roads_);
         choose_lots();
         choose_fields();
-        ground();
+        const FreeColumn is_free = [this](int x, int z) { return used_(x, z) == 0 && !near_road(x, z, kTreeRoom); };
+        const std::vector<Oasis> oases = dig_oases(w_, atlas_, weather_, height_, is_free);
+        lay_ground(w_, atlas_, weather_, height_, used_);
         build_roads(w_, height_, roads_);
         for (const Lot& lot : lots_) {
             house(lot);
@@ -41,7 +52,17 @@ public:
         for (const Lot& field : fields_) {
             plant_field(field);
         }
-        green();
+        for (const Resort& resort : coast_.resorts) {
+            build_resort(w_, resort);
+        }
+        if (coast_.lighthouse) {
+            build_lighthouse(w_, *coast_.lighthouse);
+        }
+        fill_oases(w_, oases, seed_);
+        furnish_shore(w_, atlas_, weather_, height_, used_);
+        grow_wild(w_, atlas_, weather_, height_, used_, is_free, Rng(rng_.bits()));
+        furnish_sea(w_, atlas_, weather_, height_, used_);
+        let_it_snow(w_, atlas_, weather_);
         settle_plants(w_);
         connect_blocks(w_);
     }
@@ -138,70 +159,11 @@ private:
                     const double off = half_width_of(road->kind) + 3 + std::max(w, d) * 0.72;
                     const int cx = static_cast<int>(p.x - w_.x0() - p.along_z * side * off), cz = static_cast<int>(p.z - w_.z0() + p.along_x * side * off);
                     const Lot field{cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, static_cast<int>(p.height), Dir::north, District::slums};
-                    if (cx > 0 && cz > 0 && cx < region_size && cz < region_size && climate_(cx, cz) != Climate::cold &&
+                    if (cx > 0 && cz > 0 && cx < region_size && cz < region_size && weather_.warmth(cx, cz) > kColdFrom && weather_.warmth(cx, cz) < kDryFrom &&
                         fits(field.x0, field.z0, field.x1, field.z1, field.y, 2)) {
                         claim(field, field.y);
                         fields_.push_back(field);
                     }
-                }
-            }
-        }
-    }
-
-    void ground() {
-        const std::uint64_t noise = stream_seed(atlas_.seed(), "country ground");
-        const BlockId bedrock = w_.id("bedrock"), stone = w_.id("stone"), dirt = w_.id("dirt"), snow = w_.id("snow_block"), sandstone = w_.id("sandstone");
-        const BlockId water = w_.id("water[level=0]"), ice = w_.id("ice");
-        const Mix soil = w_.mix({{"grass_block[snowy=false]", 14}, {"moss_block", 1}, {"coarse_dirt", 1}});
-        const Mix cold_soil = w_.mix({{"snow_block", 9}, {"grass_block[snowy=false]", 1}, {"podzol[snowy=false]", 2}, {"coarse_dirt", 1}});
-        const Mix sand = w_.mix({{"sand", 8}, {"smooth_sandstone", 1}});
-        const Mix dry_soil = w_.mix({{"sand", 5}, {"red_sand", 3}, {"coarse_dirt", 1}, {"terracotta", 1}});
-        const Mix sea_bed = w_.mix({{"sand", 5}, {"gravel", 2}, {"clay", 1}});
-        const Mix rock = w_.mix({{"stone", 5}, {"andesite", 3}, {"tuff", 1}, {"cobblestone", 1}});
-        const std::array bands{w_.id("terracotta"), w_.id("orange_terracotta"), w_.id("red_sandstone"), w_.id("yellow_terracotta"), w_.id("brown_terracotta"), w_.id("white_terracotta")};
-        const Mix wall = w_.mix({{"cobblestone", 4}, {"stone_bricks", 2}, {"mossy_cobblestone", 1}, {"andesite", 1}});
-        for (int z = 0; z < region_size; ++z) {
-            for (int x = 0; x < region_size; ++x) {
-                const int gx = w_.x0() + x, gz = w_.z0() + z, y1 = top(x, z);
-                int lowest = y1;
-                for (const Dir d : all_dirs) {
-                    if (Map<int>::inside(x + dx(d), z + dz(d))) {
-                        lowest = std::min(lowest, top(x + dx(d), z + dz(d)));
-                    }
-                }
-                const Climate climate = climate_(x, z);
-                const bool steep = y1 - lowest > 2;
-                for (int y = bottom_y; y <= y1; ++y) {
-                    BlockId block = stone;
-                    if (y == bottom_y) {
-                        block = bedrock;
-                    } else if (y >= lowest - 3) {
-                        const double band = y / 3.0 + 1.5 * noise2(noise, gx / 40.0, gz / 40.0);
-                        block = climate == Climate::dry ? bands[static_cast<std::size_t>(band) % bands.size()] : rock.at(gx, y, gz);
-                    }
-                    w_.set(gx, y, gz, block);
-                }
-                if (y1 < sea_level) {
-                    for (int y = y1 - 2; y <= y1; ++y) {
-                        w_.set(gx, y, gz, sea_bed.at(gx, y, gz));
-                    }
-                    for (int y = y1 + 1; y <= sea_level; ++y) {
-                        w_.set(gx, y, gz, y == sea_level && climate == Climate::cold && noise2(noise ^ 5, gx / 24.0, gz / 24.0) > 0.45 ? ice : water);
-                    }
-                } else if (used_(x, z) && y1 - lowest >= 2) {
-                    for (int y = lowest; y <= y1; ++y) {
-                        w_.set(gx, y, gz, wall.at(gx, y, gz));
-                    }
-                } else if (y1 <= sea_level + 2) {
-                    for (int y = y1 - 3; y <= y1; ++y) {
-                        w_.set(gx, y, gz, y > y1 - 3 ? sand.at(gx, y, gz) : sandstone);
-                    }
-                } else if (!steep) {
-                    for (int y = y1 - 3; y < y1; ++y) {
-                        w_.set(gx, y, gz, climate == Climate::dry ? sandstone : dirt);
-                    }
-                    const bool high = y1 > 172 + 12 * noise2(noise ^ 3, gx / 20.0, gz / 20.0);
-                    w_.set(gx, y1, gz, high ? snow : climate == Climate::dry ? dry_soil.at(gx, y1, gz) : climate == Climate::cold ? cold_soil.at(gx, y1, gz) : soil.at(gx, y1, gz));
                 }
             }
         }
@@ -269,71 +231,15 @@ private:
         }
     }
 
-    void green() {
-        const std::uint64_t noise = stream_seed(atlas_.seed(), "country green");
-        const BlockId grass_block = w_.id("grass_block[snowy=false]"), snow = w_.id("snow_block"), podzol = w_.id("podzol[snowy=false]"), moss = w_.id("moss_block");
-        const BlockId sand = w_.id("sand"), red_sand = w_.id("red_sand");
-        const BlockId cactus = w_.id("cactus[age=0]"), dead_bush = w_.id("dead_bush"), grass = w_.id("short_grass"), fern = w_.id("fern");
-        static constexpr std::array kFlowers{"poppy", "dandelion", "cornflower", "oxeye_daisy", "azure_bluet", "allium", "pink_tulip", "red_tulip"};
-        for (int gz = 0; gz < region_size; gz += kTreeSpacing) {
-            for (int gx = 0; gx < region_size; gx += kTreeSpacing) {
-                const int x = gx + rng_.pick(0, kTreeSpacing - 1), z = gz + rng_.pick(0, kTreeSpacing - 1);
-                const double roll = rng_.unit();
-                Rng own(rng_.bits());
-                if (x < kEdge || z < kEdge || x >= region_size - kEdge || z >= region_size - kEdge || used_(x, z) || near_road(x, z, 4)) {
-                    continue;
-                }
-                const int wx = w_.x0() + x, wz = w_.z0() + z, y = top(x, z);
-                const BlockId under = w_.get(wx, y, wz);
-                if (w_.get(wx, y + 1, wz) != air || w_.get(wx, y + 7, wz) != air) {
-                    continue;
-                }
-                const double wood = smoothstep(0.4, 0.62, fbm2(noise, wx / 85.0, wz / 85.0, 3));
-                if (climate_(x, z) == Climate::dry) {
-                    if ((under == sand || under == red_sand) && roll < 0.12) {
-                        for (int k = 1; k <= own.pick(1, 3); ++k) {
-                            w_.set(wx, y + k, wz, cactus);
-                        }
-                    }
-                    continue;
-                }
-                if (roll < wood * 0.9 + 0.03 && (under == grass_block || under == snow || under == podzol || under == moss)) {
-                    const bool cold = climate_(x, z) == Climate::cold || y > 125;
-                    const Tree kind = cold ? (own.chance(0.6) ? Tree::spruce : Tree::pine) : own.chance(0.62) ? Tree::oak : own.chance(0.96) ? Tree::birch : Tree::cherry;
-                    grow_tree(w_, wx, y + 1, wz, kind, own);
-                }
-            }
-        }
-        for (int z = 0; z < region_size; ++z) {
-            for (int x = 0; x < region_size; ++x) {
-                const int wx = w_.x0() + x, wz = w_.z0() + z, y = top(x, z);
-                const BlockId under = w_.get(wx, y, wz);
-                if (used_(x, z) || w_.get(wx, y + 1, wz) != air) {
-                    continue;
-                }
-                const double roll = unit_at(noise, wx, y, wz);
-                if (under == grass_block || under == podzol || under == moss) {
-                    if (roll < 0.26) {
-                        w_.set(wx, y + 1, wz, climate_(x, z) == Climate::cold ? fern : grass);
-                    } else if (roll < 0.26 + 0.07 * noise2(noise ^ 1, wx / 11.0, wz / 11.0)) {
-                        const auto kind = static_cast<std::size_t>(noise2(noise ^ 2, wx / 17.0, wz / 17.0) * 16) % kFlowers.size();
-                        w_.set(wx, y + 1, wz, w_.id(kFlowers[kind]));
-                    }
-                } else if ((under == sand || under == red_sand) && climate_(x, z) == Climate::dry && roll < 0.02) {
-                    w_.set(wx, y + 1, wz, dead_bush);
-                }
-            }
-        }
-    }
-
     World& w_;
     const Atlas& atlas_;
     int rx_, rz_;
     std::uint64_t seed_;
     Rng rng_;
+    Coast coast_;
     RoadLayers roads_;
+    Weather weather_;
     Map<float> height_;
-    Map<Climate> climate_;
     Map<unsigned char> used_;
     std::vector<Lot> lots_, fields_;
 };
