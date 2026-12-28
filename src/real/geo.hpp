@@ -29,6 +29,25 @@ public:
         return {east * along + south * across, south * along - east * across};
     }
 
+    // The way back. The map is so nearly a plain turned plane that a few corrections by the error left over reach the
+    // millimetre.
+    static Degrees to_degrees(Metres place) {
+        const double turned = kTurned * std::numbers::pi / 180, along = std::cos(turned), across = std::sin(turned);
+        constexpr double kPerDegree = std::numbers::pi / 180 * kRadius;
+        const double by_lon = kPerDegree * std::cos(kOrigin.lat * std::numbers::pi / 180);
+        Degrees guess = kOrigin;
+        for (int step = 0; step < 12; ++step) {
+            const Metres there = to_blocks(guess);
+            const double x = place.x - there.x, z = place.z - there.z;
+            if (std::abs(x) + std::abs(z) < 1e-4) {
+                break;
+            }
+            guess.lon += (x * along - z * across) / by_lon;
+            guess.lat -= (x * across + z * along) / kPerDegree;
+        }
+        return guess;
+    }
+
 private:
     static constexpr Degrees kOrigin{-37.81785, 144.96715};
     static constexpr double kMeridian = 145.0;
