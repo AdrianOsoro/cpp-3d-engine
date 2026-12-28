@@ -103,7 +103,7 @@ void Tracks::poles(const Course& c) {
                 if ((other != nullptr && std::abs(other->side) < 2) || !stand_on(world_, g_, x, z, foot)) {
                     continue;
                 }
-            } else if (out < c.half_at(at) + 1) {
+            } else if (const Near* road = s_.storeys.at(c.storey).find(Sort::road, x, z); out < c.half_at(at) + 1 || (road != nullptr && road->out <= 0.5f)) {
                 continue;
             } else {
                 foot = y + 2;

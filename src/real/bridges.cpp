@@ -32,7 +32,7 @@ Deck deck_at(const Survey& s, const Storey& storey, int x, int z, float wide) {
         const float edge = sort == Sort::road ? std::clamp(skirt_of(course, near->side), kShoulder, kWalkway) : sort == Sort::train || sort == Sort::tram ? kTrackside : 0;
         if (near->out <= edge + wide) {
             const Sample at = course.at(near->s);
-            const bool sunk = near->out <= 0 && has_kerb(*course.way);
+            const bool sunk = at.in_road || (near->out <= 0 && has_kerb(*course.way));
             best = {near->out <= 0 ? on : sort == Sort::road && near->out <= 1 ? Cover::kerb : beside, &course, near->s, half_blocks(at.base + at.raise) - (sunk ? kKerbHalves : 0)};
         }
     };
@@ -68,11 +68,37 @@ void lay_bridges(World& world, const Ground& g) {
                 }
             }
         }
+        // Roadway, tracks and footways of one bridge are ways of their own; the narrow gaps between them are paved over.
+        Field<std::uint8_t> filled(s.x0, s.z0, kPad, 0);
+        constexpr int kGap = 3;
+        const Field<int> bare = own;
+        for (int z = own.z0() + kGap; z < own.z0() + own.side() - kGap; ++z) {
+            for (int x = own.x0() + kGap; x < own.x0() + own.side() - kGap; ++x) {
+                if (bare.at(x, z) != kNone) {
+                    continue;
+                }
+                for (const auto& [ox, oz] : {std::pair{1, 0}, {0, 1}, {1, 1}, {1, -1}}) {
+                    int one = kNone, two = kNone;
+                    for (int k = kGap; k >= 1; --k) {
+                        one = std::max(one, bare.at(x + k * ox, z + k * oz));
+                        two = std::max(two, bare.at(x - k * ox, z - k * oz));
+                    }
+                    if (one != kNone && two != kNone && std::abs(one - two) <= 3) {
+                        own.at(x, z) = std::max({own.at(x, z), one, two});
+                        filled.at(x, z) = 1;
+                    }
+                }
+            }
+        }
         for (int z = world.z0(); z < world.z0() + region_size; ++z) {
             for (int x = world.x0(); x < world.x0() + region_size; ++x) {
-                const bool rim = own.at(x, z) == kNone;
+                const bool rim = own.at(x, z) == kNone, filler = filled.at(x, z) != 0;
                 constexpr float kRim = 1.2f;
-                const Deck deck = deck_at(s, storey, x, z, rim ? kRim : 0);
+                Deck deck = deck_at(s, storey, x, z, rim ? kRim : filler ? kGap + 1.f : 0);
+                if (filler) {
+                    deck.cover = Cover::kerb;
+                    deck.halves = own.at(x, z);
+                }
                 if (deck.course == nullptr) {
                     continue;
                 }

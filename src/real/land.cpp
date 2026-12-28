@@ -18,6 +18,11 @@ constexpr std::size_t kCells = static_cast<std::size_t>(kSide) * kSide;
 constexpr std::size_t kChunksKept = 96;
 constexpr std::size_t kDegreesKept = 6;
 constexpr float kCanopy = 5;  // metres that the radar stands above the ground in a forest: a guess for open eucalypt forest
+// Garden and street trees, fences and cars: among buildings the radar stands this much higher still, whether they are dense
+// or not. Measured against 40,000 feet of buildings in the City of Melbourne; on the open airfields of Moorabbin and Point
+// Cook it agrees with the published heights to half a metre.
+constexpr float kAmongHouses = 3.6f;
+constexpr float kBuiltUp = 0.7f;  // metres of roof, averaged over the neighbourhood, from which on that holds
 
 using Field = std::vector<float>;
 
@@ -187,10 +192,11 @@ std::shared_ptr<const Land::Chunk> Land::work_out(int chunk_column, int chunk_ro
         }
     }
     // The radar's own picture is about as blurred as this.
+    const Field houses = smooth(roofs, 3.0);
     roofs = smooth(roofs, 1.0), trees = smooth(trees, 1.0);
     for (std::size_t i = 0; i < kCells; ++i) {
         const float above = roofs[i] + kCanopy * trees[i] * (1 - std::min(1.0f, roofs[i]));
-        bare[i] = sea[i] > 0.5f ? 0 : raw[i] - above;
+        bare[i] = sea[i] > 0.5f ? 0 : raw[i] - above - kAmongHouses * std::min(1.0f, houses[i] / kBuiltUp);
         trust[i] = sea[i] > 0.5f ? 1 : 1 / (1 + (above / 6) * (above / 6));  // among towers it knows nothing of the ground
     }
     const Mean fine = mean(bare, trust, 0.9), middle = mean(bare, trust, 3), coarse = mean(bare, trust, 8);

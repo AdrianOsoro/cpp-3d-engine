@@ -61,6 +61,7 @@ struct Sample {
     float s = 0;
     std::int64_t node = 0;      // 0: between the map's own points
     float base = 0, raise = 0;  // metres above the sea, and how far the way is lifted above that to pass over or under
+    bool in_road = false;       // a tram track beside or between the lanes of a road lies level with them
 };
 // One way of the map with what was worked out about it.
 struct Course {
