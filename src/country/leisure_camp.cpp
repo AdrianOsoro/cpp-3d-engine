@@ -353,7 +353,7 @@ public:
                                                                                    {"green", "lime", "gray", "orange"}}};
         colours_ = kColours[static_cast<std::size_t>(rng_.pick(0, 5))];
         lane_ = rng_.chance(0.5) ? gravel_path(world) : Paving{world.mix({{"dirt_path", 4}, {"coarse_dirt", 1}}), world.mix({{"coarse_dirt", 1}}), ""};
-        trees_ = theme_ == Theme::forest ? 0.95 : rng_.range(0.3, 0.6);
+        trees_ = theme_ == Theme::forest ? 0.95 : rng_.range(0.45, 0.75);
     }
 
     void build() {
@@ -445,12 +445,14 @@ private:
         const double front = centre_.v - around_.v;
         std::vector<P2> loop;
         const int points = 10;
-        const double open = theme_ == Theme::forest ? 3.4 : 6.2832;  // in the woods the lane is only a bow
+        // A full ring, a bow to one side, or a bow that ends in a spur: always a ring round a lake or a parade ground.
+        const bool ring = theme_ == Theme::lake || theme_ == Theme::scouts || (theme_ != Theme::forest && rng_.chance(0.4));
+        const double open = ring ? 6.2832 : rng_.range(2.8, 4.4) * (rng_.chance(0.5) ? 1 : -1);
         for (int i = 0; i < points; ++i) {
             const double angle = -1.5708 + open * i / points;
             loop.push_back({centre_.u + std::cos(angle) * around_.u * rng_.range(0.94, 1.1), centre_.v + std::sin(angle) * around_.v * rng_.range(0.94, 1.1)});
         }
-        ring_ = curve(loop, open > 6);
+        ring_ = curve(loop, ring);
         pave_along(p_, ring_, 1.9, lane_);
         const std::vector<P2> way = curve(std::vector<P2>{{gate_u_ + 0.0, 0}, {gate_u_ + 0.0, 4}, {lerp(gate_u_, centre_.u, 0.5), (4 + front) / 2 + 1}, {centre_.u, front}});
         pave_along(p_, way, 2.3, lane_);

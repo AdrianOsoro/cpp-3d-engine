@@ -724,7 +724,33 @@ void plant(Plot& p, int u, int v, Plant kind, Rng& rng) {
             }
             break;
         }
-        default: grow_tree(p.world(), p.x(u, v), p.y(h), p.z(u, v), kTrees[static_cast<std::size_t>(kind)], Rng(seed));
+        default: {
+            // Trees grow straight into the world, so near the border whatever reaches across it is taken back.
+            constexpr int kReach = 10, kTall = 34;
+            struct Cell {
+                int x, y, z;
+                BlockId was;
+            };
+            std::vector<Cell> beyond;
+            World& w = p.world();
+            const Site& s = p.site();
+            const int cx = p.x(u, v), cz = p.z(u, v);
+            for (int z = cz - kReach; z <= cz + kReach; ++z) {
+                for (int x = cx - kReach; x <= cx + kReach; ++x) {
+                    if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) {
+                        for (int y = p.y(h) - 3; y < p.y(h) + kTall; ++y) {
+                            beyond.push_back({x, y, z, w.get(x, y, z)});
+                        }
+                    }
+                }
+            }
+            grow_tree(w, cx, p.y(h), cz, kTrees[static_cast<std::size_t>(kind)], Rng(seed));
+            for (const Cell& cell : beyond) {
+                if (w.get(cell.x, cell.y, cell.z) != cell.was) {
+                    w.set(cell.x, cell.y, cell.z, cell.was);
+                }
+            }
+        }
     }
 }
 
@@ -1389,10 +1415,12 @@ void queue_lanes(Plot& p, const Rect2& a, std::string_view rail) {
                 continue;
             }
             p.put(u, g + 1, v, rail);
+            p.mark(u, v, Cover::built);
         }
         for (const int u : {a.u0, a.u1}) {
             if (v + 1 <= a.v1) {
                 p.put(u, g + 1, v + 1, rail);
+                p.mark(u, v + 1, Cover::built);
             }
         }
     }

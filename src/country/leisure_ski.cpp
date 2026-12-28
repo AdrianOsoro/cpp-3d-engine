@@ -449,7 +449,12 @@ private:
                     --h;
                 }
                 const BlockId under = p_.get(u, h, v);
-                const std::string& what = p_.world().state(under);
+                const std::string what = p_.world().state(under);
+                // Snow cannot lie on stairs and slabs, so where it covers a roof the roof itself is white.
+                if (what.starts_with("minecraft:dark_oak_s") && noise2(rough_ ^ 8, (u + h) / 6.0, (v - h) / 6.0) > 0.3) {
+                    p_.put(u, h, v, "smooth_quartz" + what.substr(what.find("dark_oak") + 8));
+                    continue;
+                }
                 const bool full = what.contains("leaves") || (what.contains("dark_oak_planks") && h > 2) || what.ends_with("stone") || what.ends_with("andesite");
                 if (full && h > 0 && unit_at(rough_, u, h, v) < 0.86) {
                     p_.put(u, h + 1, v, snow);

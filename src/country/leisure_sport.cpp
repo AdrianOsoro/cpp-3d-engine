@@ -112,7 +112,7 @@ private:
     }
 
     void surface() {
-        const Mix tar = w_.mix({{"gray_concrete", 8}, {"cyan_terracotta", 1}}), trap = w_.mix({{"gravel", 3}, {"smooth_sandstone", 1}, {"andesite", 1}});
+        const Mix tar = w_.mix({{"gray_concrete", 8}, {"cyan_terracotta", 1}}), trap = w_.mix({{"smooth_sandstone", 4}, {"sandstone", 1}, {"cut_sandstone", 1}});
         const Mix lawn = w_.mix({{"grass_block[snowy=false]", 1}});
         for (int b = 1; b < at_.S - 1; ++b) {
             for (int a = 1; a < at_.L - 1; ++a) {
@@ -180,10 +180,11 @@ private:
         const int a0 = A(112), a1 = A(204), b = kStraight + 9;
         // Openings in the barrier where the lane leaves the track and joins it again.
         std::vector<P2> lane;
-        for (const P2& q : curve(std::vector<P2>{{A(80), kStraight + 2.0}, {A(94), kStraight + 6.0}, {A(108), b + 0.0}, {(a0 + a1) / 2.0, b + 0.0}, {A(208), b + 0.0}, {A(220), kStraight + 6.0}, {A(234), kStraight + 2.0}})) {
+        const double k = at_.L / 300.0;
+        for (const P2& q : curve(std::vector<P2>{{80 * k, kStraight + 2.0}, {94 * k, kStraight + 6.0}, {108 * k, b + 0.0}, {(a0 + a1) / 2.0, b + 0.0}, {208 * k, b + 0.0}, {220 * k, kStraight + 6.0}, {234 * k, kStraight + 2.0}})) {
             lane.push_back(at_.at(q.u, q.v));
-            for (int k = -3; k <= 3; ++k) {
-                const int la = static_cast<int>(std::lround(q.u)), lb = static_cast<int>(std::lround(q.v)) + k;
+            for (int off = -3; off <= 3; ++off) {
+                const int la = static_cast<int>(std::lround(q.u)), lb = static_cast<int>(std::lround(q.v)) + off;
                 if (p_.cover(at_.u(la, lb), at_.v(la, lb)) == Cover::built) {
                     put(la, 1, lb, "air");
                     put(la, 2, lb, "air");
@@ -309,7 +310,15 @@ private:
                 if (k == 3) {
                     const bool pier = (a - a0) % 13 == 0;
                     for (int h = 1; h <= 17; ++h) {
-                        put(a, h, b, pier ? Mix(p_.id("white_concrete")) : h < 10 ? (h % 3 == 0 ? Mix(p_.id("smooth_stone")) : grey) : h < 12 ? grey : h < 16 ? Mix(p_.id("glass_pane")) : grey);
+                        // The back: glazed halls below, a band in the first team's colour, and open air above.
+                        const int bay = (a - a0) % 13;
+                        const bool pane = bay > 1 && bay < 12 && (h < 5 || (h > 5 && h < 9)) && bay % 5 != 1;
+                        const std::string band = std::string(h == 5 ? house_[1] : house_[0]).append("_concrete");
+                        put(a, h, b, pier ? Mix(p_.id("white_concrete")) : h == 5 || h == 9 || h == 10 ? Mix(p_.id(band)) : h < 9 ? (pane ? Mix(p_.id("light_blue_stained_glass")) : grey) : h < 12 ? Mix(p_.id("white_concrete")) : h < 16 ? Mix(p_.id("glass_pane")) : grey);
+                        if (pier && h < 16) {
+                            put(a, h, b - 1, h == 15 ? Mix(p_.id(stairs("smooth_quartz", Side::back))) : Mix(p_.id("white_concrete")));
+                            mark(a, b - 1, Cover::built);
+                        }
                     }
                 }
             }
@@ -615,11 +624,13 @@ class Golf {
 public:
     Golf(World& world, const Atlas& atlas, const Site& site)
         : p_(world, atlas, site, "golf course"), rng_(p_.seed()), at_(p_), w_(world), relief_(rng_.bits()), height_(static_cast<std::size_t>(p_.width() * p_.depth()), 0.0) {
-        fair_ = w_.mix({{"moss_block", 1}});
+        // The rough is dark, the fairway mown in two lighter shades, and the greens are the brightest of all.
+        rough_ = w_.mix({{"moss_block", 5}, {"grass_block[snowy=false]", 1}, {"podzol[snowy=false]", 1}});
+        fair_ = w_.mix({{"lime_terracotta", 1}});
         light_ = w_.mix({{"grass_block[snowy=false]", 1}});
-        green_ = w_.mix({{"lime_terracotta", 1}});
+        green_ = w_.mix({{"lime_wool", 1}});
         trap_ = w_.mix({{"sand", 1}});
-        cart_ = {w_.mix({{"smooth_sandstone", 2}, {"cut_sandstone", 1}}), w_.mix({{"smooth_sandstone", 1}}), ""};
+        cart_ = {w_.mix({{"packed_mud", 3}, {"mud_bricks", 1}}), w_.mix({{"packed_mud", 1}}), ""};
     }
 
     void build() {
@@ -631,7 +642,7 @@ public:
         clubhouse();
         range();
         cart_paths();
-        plant_rest(p_, 0.55, 0.3, 0.06);
+        plant_rest(p_, 0.75, 0.42, 0.05);
         build_drive(p_, gate_u_, 3, asphalt(w_));
     }
 
@@ -680,7 +691,7 @@ private:
             h.line = curve(through);
             h.tee = through.front();
             h.green = through.back();
-            h.wide = rng_.range(4.2, 6.2);
+            h.wide = rng_.range(4.8, 6.8);
             const auto beside = [&](double t, double off) {
                 const auto k = static_cast<std::size_t>(t * static_cast<double>(h.line.size() - 8));
                 const P2 a = h.line[k], b = h.line[k + 6];
@@ -707,7 +718,7 @@ private:
         for (int v = 0; v < p_.depth(); ++v) {
             for (int u = 0; u < p_.width(); ++u) {
                 const double edge = smoothstep(1, 12, std::min({u, p_.width() - 1 - u, v, p_.depth() - 1 - v}));
-                height(u, v) = 7.5 * std::max(0.0, fbm2(relief_, u / 27.0, v / 27.0, 2) - 0.34) * edge;
+                height(u, v) = 11 * std::max(0.0, fbm2(relief_, u / 27.0, v / 27.0, 2) - 0.34) * edge;
             }
         }
         const auto level = [&](P2 at, double inner, double outer, double to) {
@@ -737,8 +748,8 @@ private:
                 const Rect2 range = at_.rect(range_.u0, range_.v0, range_.u1, range_.v1);
                 const int far = std::max({range.u0 - u, u - range.u1, range.v0 - v, v - range.v1, 0});
                 height(u, v) *= smoothstep(0, 5, far);
-                const Mix dirt = subsoil(p_);
-                p_.set_top(u, v, static_cast<int>(height(u, v)), soil(p_), dirt);
+                const Mix dirt(p_.id("dirt"));
+                p_.set_top(u, v, static_cast<int>(height(u, v)), rough_, dirt);
             }
         }
     }
@@ -766,7 +777,7 @@ private:
                     for (int u = static_cast<int>(q.u - r); u <= q.u + r + 1; ++u) {
                         if (std::hypot(u - q.u, v - q.v) <= r && p_.inside(u, v)) {
                             surface(u, v, mown ? (i / 12 % 2 == 0 ? fair_ : light_) : light_);
-                            p_.mark(u, v, mown ? Cover::path : Cover::lawn);
+                            p_.mark(u, v, Cover::path);
                         }
                     }
                 }
@@ -888,6 +899,30 @@ private:
                 p_.mark(hu + k, house.v0 - 4, Cover::built);
             }
         }
+        // A small clock tower on the ridge.
+        const int cv = house.mid_v(), low = 6 + house.depth() / 2;
+        for (int b = -2; b <= 2; ++b) {
+            for (int a = -2; a <= 2; ++a) {
+                const int ring = std::max(std::abs(a), std::abs(b));
+                for (int h = low - 1; h <= low + 7; ++h) {
+                    const int k = h - low;
+                    if (ring == 2) {
+                        if (k == 4) {
+                            const Side in = std::abs(a) == 2 ? (a > 0 ? Side::left : Side::right) : (b > 0 ? Side::front : Side::back);
+                            p_.put(hu + a, h, cv + b, p_.stairs(skin.roof, in));
+                        }
+                    } else if (k < 4) {
+                        p_.put(hu + a, h, cv + b, k == 2 && (a == 0) != (b == 0) ? Mix(p_.id("glowstone")) : k == 3 && ring == 1 && (a == 0 || b == 0) ? Mix(p_.id(skin.glass)) : k < 3 || std::abs(a) + std::abs(b) == 2 ? skin.wall : Mix(air));
+                    } else if (k == 4 || (k == 5 && ring <= 1)) {
+                        p_.put(hu + a, h, cv + b, skin.roof_fill);
+                    } else if (k == 6 && ring == 0) {
+                        p_.put(hu, h, cv, skin.roof_fill);
+                    } else if (k == 7 && ring == 0) {
+                        p_.put(hu, h, cv, "lightning_rod[facing=up,powered=false]");
+                    }
+                }
+            }
+        }
         // Inside: a bar, tables, trophies.
         for (int u = house.u0 + 3; u <= house.u0 + 9; ++u) {
             p_.put(u, 1, house.v1 - 3, "dark_oak_planks");
@@ -1000,7 +1035,7 @@ private:
     void cart_paths() {
         for (const P2& end : ends_) {
             const P2 to{std::clamp(end.u, 2.0, p_.width() - 3.0), std::clamp(end.v, 2.0, p_.depth() - 3.0)};
-            pave_way(p_, to, start_, 1.4, cart_);
+            pave_way(p_, to, start_, 1.1, cart_);
         }
     }
 
@@ -1010,7 +1045,7 @@ private:
     World& w_;
     std::uint64_t relief_;
     std::vector<double> height_;
-    Mix fair_, light_, green_, trap_;
+    Mix rough_, fair_, light_, green_, trap_;
     Paving cart_;
     std::vector<Hole> holes_;
     Rect2 range_{}, club_{};

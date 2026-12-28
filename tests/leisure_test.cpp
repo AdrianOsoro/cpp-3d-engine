@@ -2,6 +2,7 @@
 // animals in, and differ from one another.
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <format>
 #include <fstream>
 #include <memory>
@@ -38,9 +39,9 @@ struct Size {
     double least_reached;  // of the columns that can be stood on
 };
 constexpr std::array kSizes{
-    Size{SiteKind::castle_ruin, "castle ruin", 60, 60, 0.6},   Size{SiteKind::camp_site, "camp site", 60, 60, 0.8},     Size{SiteKind::theme_park, "theme park", 180, 120, 0.6},
-    Size{SiteKind::zoo, "zoo", 180, 120, 0.6},                 Size{SiteKind::golf_course, "golf course", 300, 130, 0.9}, Size{SiteKind::race_track, "race track", 300, 130, 0.5},
-    Size{SiteKind::ski_resort, "ski resort", 110, 90, 0.5},    Size{SiteKind::festival, "festival", 110, 90, 0.7},      Size{SiteKind::monastery, "monastery", 110, 90, 0.7},
+    Size{SiteKind::castle_ruin, "castle_ruin", 60, 60, 0.6},   Size{SiteKind::camp_site, "camp_site", 60, 60, 0.8},     Size{SiteKind::theme_park, "theme_park", 180, 120, 0.6},
+    Size{SiteKind::zoo, "zoo", 180, 120, 0.6},                 Size{SiteKind::golf_course, "golf_course", 300, 130, 0.9}, Size{SiteKind::race_track, "race_track", 300, 130, 0.5},
+    Size{SiteKind::ski_resort, "ski_resort", 110, 90, 0.5},    Size{SiteKind::festival, "festival", 110, 90, 0.7},      Size{SiteKind::monastery, "monastery", 110, 90, 0.7},
 };
 
 struct Ground {
@@ -76,7 +77,8 @@ Ground level_ground(const Atlas& atlas, const Size& size, Climate climate, std::
     s.z0 = w.z0() + 256 - across_z / 2;
     s.x1 = s.x0 + across_x - 1;
     s.z1 = s.z0 + across_z - 1;
-    s.ground = s.road_height = kGround;
+    s.ground = kGround;
+    s.road_height = kGround;
     s.road_x = (s.x0 + s.x1) / 2 + dx(front) * (across_x / 2 + kRoadAway);
     s.road_z = (s.z0 + s.z1) / 2 + dz(front) * (across_z / 2 + kRoadAway);
     return made;
@@ -101,7 +103,9 @@ void stays_inside(const Ground& g, const World& before) {
             }
             for (int y = bottom_y; y < top_y; ++y) {
                 if (before.palette().states()[before.get(x, y, z)] != w.palette().states()[w.get(x, y, z)]) {
-                    ++outside;
+                    if (++outside == 1) {
+                        std::println("  first block outside at {},{},{}: {}", x - s.x0, y - kGround, z - s.z0, w.palette().states()[w.get(x, y, z)]);
+                    }
                 }
             }
         }
@@ -118,13 +122,14 @@ void open_to_walkers(const Ground& g, const Size& size) {
     const Site& s = g.site;
     const World& w = *g.world;
     Walker walker(w);
-    walker.explore_from(s.road_x, kGround + 1, s.road_z);
+    walker.explore_from(static_cast<int>(s.road_x), kGround + 1, static_cast<int>(s.road_z));
     Doors doors;
     std::string shut;
     int ground = 0, reached = 0, below = 0;
     for (int z = s.z0; z <= s.z1; ++z) {
         for (int x = s.x0; x <= s.x1; ++x) {
             bool stands = false, comes = false;
+            int lowest = top_y;
             for (int y = kGround - 12; y < kGround + 60; ++y) {
                 const std::string& state = w.palette().states()[w.get(x, y, z)];
                 if (state.contains("_door[") && state.contains("half=lower")) {
@@ -138,7 +143,11 @@ void open_to_walkers(const Ground& g, const Size& size) {
                 if (y <= kGround + 40) {
                     stands |= walker.can_stand(x, (y - bottom_y) * 2, z) && y >= kGround - 3 && y <= kGround + 2;
                     comes |= walker.reached(x, y, z);
-                    below += y < kGround - 3 && walker.reached(x, y, z) ? 1 : 0;
+                    // A cellar is a place to stand with another one well above it.
+                    if (walker.reached(x, y, z)) {
+                        below += y == lowest + 5 || (y > lowest + 5 && !walker.reached(x, y - 1, z)) ? 1 : 0;
+                        lowest = std::min(lowest, y);
+                    }
                 }
             }
             ground += stands ? 1 : 0;
@@ -146,7 +155,7 @@ void open_to_walkers(const Ground& g, const Size& size) {
         }
     }
     const double share = static_cast<double>(reached) / std::max(1, ground);
-    std::println("  {}: {}/{} doors, {:.2f} of the ground, {} places below it{}{}", size.name, doors.open, doors.all, share, below, shut.empty() ? "" : "; shut:", shut);
+    std::println("  {}: {}/{} doors, {:.2f} of the ground, {} places above one another{}{}", size.name, doors.open, doors.all, share, below, shut.empty() ? "" : "; shut:", shut);
     EXPECT(doors.open == doors.all);
     EXPECT(share >= size.least_reached);
     if (size.kind == SiteKind::castle_ruin) {
@@ -282,7 +291,9 @@ double difference(const Ground& a, const Ground& b, const World& before) {
 
 }  // namespace
 
-int main() {
+// Without arguments all kinds are tested, otherwise those whose names are given.
+int main(int count, char** arguments) {
+    const std::set<std::string_view> wanted(arguments + 1, arguments + count);
     std::set<std::string> known;
     std::ifstream names(SOURCE_DIR "/config/block_colours.txt");
     for (std::string line; std::getline(names, line);) {
@@ -291,8 +302,11 @@ int main() {
     CHECK(known.size() > 500);
     const Atlas atlas(1);
     for (const Size& size : kSizes) {
+        if (!wanted.empty() && !wanted.contains(size.name)) {
+            continue;
+        }
         std::println("{}", size.name);
-        std::vector<Ground> built;
+        std::fflush(stdout);
         const bool small = size.wide <= 60;
         const Climate home = size.kind == SiteKind::ski_resort ? Climate::cold : Climate::mild;
         const Climate other = size.kind == SiteKind::ski_resort || size.kind == SiteKind::castle_ruin || size.kind == SiteKind::monastery || size.kind == SiteKind::theme_park ? Climate::cold : Climate::dry;

@@ -34,6 +34,7 @@ public:
         for (const P2& door : doors_) {
             pave_way(p_, door, {mid_ + (door.u < mid_ ? -10.0 : 10.0), hub_v_ + 0.0}, 2.6, walk_);
         }
+        queues();
         dress();
         plant_rest(p_, 0.42, 0.12, 0.05);
         build_drive(p_, mid_, 3.4, asphalt(p_.world()));
@@ -352,6 +353,11 @@ private:
 
     void rides() {
         const auto add = [&](P2 door) { doors_.push_back(door); };
+        // The great rides have rows of rails to queue in, close to their doors.
+                const auto wait_for = [&](P2 door) {
+            add(door);
+            popular_.push_back(door);
+        };
         const auto stay = [&](const Rect2& r, std::string_view fence) {
             for (int v = r.v0; v <= r.v1; ++v) {
                 for (int u = r.u0; u <= r.u1; ++u) {
@@ -364,24 +370,34 @@ private:
         };
         if (W_ > D_) {
             const Rect2 coaster{6, 50, mid_ - 26, D_ - 6}, flume{W_ - 48, hub_v_ + 6, W_ - 6, D_ - 6};
-            add(roller_coaster(p_, coaster, c_, rng_));
+            wait_for(roller_coaster(p_, coaster, c_, rng_));
             stay({coaster.u0, coaster.v0 + 1, coaster.u1, coaster.v1}, "birch_fence");
             add(haunted_house(p_, {8, kGate + 2, 33, kGate + 22}, rng_));
             add(maze(p_, {W_ - 33, kGate + 5, W_ - 6, kGate + 5 + 27}, rng_));
-            add(log_flume(p_, flume, rng_));
-            add(ferris_wheel(p_, mid_ + 37, kGate + 14, 15, c_));
+            wait_for(log_flume(p_, flume, rng_));
+            wait_for(ferris_wheel(p_, mid_ + 37, kGate + 14, 15, c_));
             add(drop_tower(p_, mid_ - 34, kGate + 12, 42, c_));
             add(swinging_ship(p_, mid_ + 27, D_ - 15, rng_.range(0.3, 0.75) * (rng_.chance(0.5) ? 1 : -1), {c_.second, c_.first, c_.third}));
         } else {
             const Rect2 coaster{6, D_ - 57, W_ - 7, D_ - 6};
-            add(roller_coaster(p_, coaster, c_, rng_));
+            wait_for(roller_coaster(p_, coaster, c_, rng_));
             stay({coaster.u0, coaster.v0 + 1, coaster.u1, coaster.v1}, "birch_fence");
             add(haunted_house(p_, {6, kGate + 2, 31, kGate + 22}, rng_));
             add(maze(p_, {W_ - 33, kGate + 5, W_ - 6, kGate + 5 + 24}, rng_));
-            add(log_flume(p_, {5, hub_v_ + 5, 41, hub_v_ + 54}, rng_));
-            add(ferris_wheel(p_, W_ - 23, hub_v_ + 13, 14, c_));
+            wait_for(log_flume(p_, {5, hub_v_ + 5, 41, hub_v_ + 54}, rng_));
+            wait_for(ferris_wheel(p_, W_ - 23, hub_v_ + 13, 14, c_));
             add(drop_tower(p_, W_ - 13, hub_v_ + 32, 42, c_));
             add(swinging_ship(p_, W_ - 25, hub_v_ + 48, rng_.range(0.3, 0.75) * (rng_.chance(0.5) ? 1 : -1), {c_.second, c_.first, c_.third}));
+        }
+    }
+
+    void queues() {
+        for (const P2& door : popular_) {
+            if (const auto spot = free_spot(p_, 9, 7, door, 1, 18)) {
+                queue_lanes(p_, *spot, "birch_fence");
+                pave_way(p_, {spot->u0 + 1.0, spot->v0 - 1.0}, door, 1.1, walk_);
+                pave_way(p_, {spot->u1 - 1.0, spot->v1 + 1.0}, door, 1.1, walk_);
+            }
         }
     }
 
@@ -432,7 +448,7 @@ private:
     Colours c_{};
     Paving walk_, square_;
     int hub_v_ = 0, castle_back_ = 0, lake_end_ = 0;
-    std::vector<P2> doors_;
+    std::vector<P2> doors_, popular_;
 };
 
 }  // namespace

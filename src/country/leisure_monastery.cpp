@@ -26,7 +26,7 @@ public:
         } else if (pick == 1) {
             s_ = {"stone", "stone_brick", "deepslate_tile", "polished_andesite", "blue", "light_blue", w_.mix({{"stone_bricks", 6}, {"andesite", 2}, {"stone", 1}, {"cracked_stone_bricks", 1}}), cobble, w_.mix({{"deepslate_tiles", 7}, {"cracked_deepslate_tiles", 1}})};
         } else if (pick == 2) {
-            s_ = {"white", "stone_brick", "brick", "polished_andesite", "red", "yellow", w_.mix({{"calcite", 4}, {"white_terracotta", 3}, {"diorite", 1}}), cobble, w_.mix({{"bricks", 5}, {"granite", 1}})};
+            s_ = {"white", "stone_brick", "brick", "polished_andesite", "red", "yellow", w_.mix({{"calcite", 6}, {"white_concrete", 2}, {"diorite", 1}}), cobble, w_.mix({{"bricks", 5}, {"granite", 1}})};
         } else {
             s_ = {"brick", "sandstone", "dark_prismarine", "cut_sandstone", "green", "lime", w_.mix({{"bricks", 6}, {"granite", 1}}), cobble, w_.mix({{"dark_prismarine", 1}})};
         }
@@ -238,7 +238,7 @@ private:
         }
         // The tower stands before the nave; its passage is the way in.
         const Rect2 t{cu - 5, v0 - 5, cu + 5, v0 + 5};
-        const int top = 26 + rng_.pick(0, 4);
+        const int top = 32 + rng_.pick(0, 4);
         for (int v = t.v0; v <= t.v1; ++v) {
             for (int u = t.u0; u <= t.u1; ++u) {
                 const int a = std::abs(u - cu), b = std::abs(v - v0), ring = std::max(a, b);
@@ -257,8 +257,9 @@ private:
             }
         }
         // The pointed roof.
-        for (int k = 0; k <= 13; ++k) {
-            const double reach = 4.4 * (1 - k / 13.5);
+        const int tip = 18;
+        for (int k = 0; k <= tip; ++k) {
+            const double reach = 4.4 * (1 - k / (tip + 0.5));
             for (int b = -5; b <= 5; ++b) {
                 for (int a = -5; a <= 5; ++a) {
                     if (std::max({std::abs(a) + 0.0, std::abs(b) + 0.0, (std::abs(a) + std::abs(b)) * 0.72}) <= reach) {
@@ -267,13 +268,8 @@ private:
                 }
             }
         }
-        for (int h = top + 14; h <= top + 17; ++h) {
-            p_.put(cu, h, v0, h == top + 17 ? "gold_block" : "lightning_rod[facing=up,powered=false]");
-        }
-        p_.put(cu, top + 17, v0, "lightning_rod[facing=up,powered=false]");
-        for (int h = top + 14; h < top + 17; ++h) {
-            p_.put(cu, h, v0, "polished_blackstone_wall");
-        }
+        p_.put(cu, top + tip + 2, v0, "gold_block");
+        p_.put(cu, top + tip + 3, v0, "lightning_rod[facing=up,powered=false]");
         p_.put(cu, top - 5, v0, "bell[attachment=ceiling,facing=north,powered=false]");
         for (int h = top - 4; h < top; ++h) {
             p_.put(cu, h, v0, "spruce_log[axis=y]");
@@ -489,6 +485,10 @@ private:
         for (int v = hall.v0 + 4; v <= hall.v0 + 6; ++v) {
             p_.put(hall.u0 + 5, 1, v, v == hall.v0 + 5 ? "crafting_table" : "spruce_planks");
         }
+        for (int h = 1; h <= 17; ++h) {  // the kitchen's chimney
+            p_.put(hall.u0 + 2, h, hall.v1 - 1, h == 1 ? "campfire[facing=south,lit=true,signal_fire=false,waterlogged=false]" : h < 4 ? "air" : "bricks");
+            p_.put(hall.u0 + 3, h, hall.v1 - 1, h < 4 && h > 1 ? "air" : "bricks");
+        }
         kitchen_door_ = {hall.u0 + 5.0, hall.v1 + 2.0};
     }
 
@@ -698,7 +698,7 @@ private:
         static constexpr std::array kCrops{"carrots[age=7]", "potatoes[age=7]", "beetroots[age=3]", "wheat[age=7]"};
         for (int i = 0; i < 3; ++i) {
             const auto bed = free_spot(p_, 9, 5, {gate_ + 14.0 + i * 12, 16}, 1, 26);
-            if (!bed) {
+            if (!bed || bed->v0 < 10) {
                 continue;
             }
             for (int v = bed->v0; v <= bed->v1; ++v) {

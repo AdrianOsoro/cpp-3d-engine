@@ -32,9 +32,10 @@ public:
         for (const P2& door : doors_) {
             pave_way(p_, door, {mid_ + 0.0, field_.v0 - 2.0}, 2.1, trodden_);
         }
+        stalls();
         camp();
         flags_and_lights();
-        plant_rest(p_, 0.22, 0.12, 0.03);
+        plant_rest(p_, 0.09, 0.12, 0.03);
         build_drive(p_, mid_, 3, trodden_);
     }
 
@@ -470,6 +471,16 @@ private:
                 p_.put(cu, h + 1, v - 1, "sea_lantern");
             }
             p_.mark(Rect2{u - 3, v - 1, u + 2, v + 1}, Cover::built);
+        }
+    }
+
+    // Clothes, records, juice: stalls on both sides of the way in.
+    void stalls() {
+        for (int i = 0; i < 6; ++i) {
+            const int side = i % 2 == 0 ? -1 : 1;
+            if (const auto spot = free_spot(p_, 5, 5, {mid_ + side * (11.0 + i / 2 * 7), 30.0 + i / 2 * 2}, 1, 12)) {
+                kiosk(p_, spot->mid_u(), spot->mid_v(), spot->mid_v() < 30 ? Side::back : Side::front, look_[static_cast<std::size_t>(i) % 3], i % 3 == 0 ? "yellow" : "white", rng_);
+            }
         }
     }
 
