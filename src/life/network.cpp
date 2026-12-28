@@ -172,6 +172,9 @@ bool Network::prepare(RegionKey region) {
 }
 
 // Junctions of the real map can lie so close together that vehicles in one are in the way of those in the other.
+// Degrees from which on a long vehicle needs more than its lane.
+constexpr double kSwingsOut = 8;
+
 void Network::find_near(std::size_t first) {
     struct Box {
         double x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
@@ -269,6 +272,12 @@ void Network::add_real_region(RegionKey region, RoadPlan plan) {
             lanes_[static_cast<std::size_t>(turn)].rank = t.rank;
             lanes_[static_cast<std::size_t>(turn)].real = true;
         }
+        // Round a corner, vehicles side by side come into each other's way; there they go one after the other.
+        const auto& turns = junctions_[static_cast<std::size_t>(id)].turns;
+        const bool open = std::ranges::all_of(turns, [&](int t) {
+            return std::abs(lanes_[static_cast<std::size_t>(t)].bend) <= kSwingsOut && std::ranges::none_of(turns, [&](int u) { return u != t && in_conflict(t, u, false); });
+        });
+        junctions_[static_cast<std::size_t>(id)].flows = m.flows && open;
     }
     find_near(first);
     find_ends();
@@ -810,7 +819,7 @@ bool Network::in_conflict(int turn, int other, bool long_vehicle) const {
         return false;  // one behind the other
     }
     const Lane &a = lanes_[static_cast<std::size_t>(turn)], &b = lanes_[static_cast<std::size_t>(other)];
-    if (a.from == b.from || a.to == b.to || (long_vehicle && (a.bend > 20 || b.bend > 20))) {
+    if (a.from == b.from || a.to == b.to || (long_vehicle && std::max(std::abs(a.bend), std::abs(b.bend)) > (a.real ? kSwingsOut : 20))) {
         return true;
     }
     for (double s = 0; s <= a.path.length(); s += 1) {

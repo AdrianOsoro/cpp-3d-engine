@@ -703,7 +703,7 @@ void Planner::make_meeting(int g, const std::vector<int>& segments) {
 
 // Nobody waits, or has just arrived, where the turn of another sweeps over the road.
 void Planner::clear_of_turns() {
-    constexpr double kSwept = 3.1, kSweptAtAnAngle = 4.2, kMost = 45, kLeft = 4;
+    constexpr double kSwept = 3.1, kSweptAtAnAngle = 4.2, kSweptInABend = 5.6, kMost = 45, kLeft = 4;
     std::vector<double> begin(out_.pieces.size(), 0), end;
     for (const RoadPlan::Piece& piece : out_.pieces) {
         end.push_back(piece.lane.path.length());
@@ -722,10 +722,12 @@ void Planner::clear_of_turns() {
                     if (t.from == piece || t.to == piece) {
                         return false;
                     }
+                    // The back of a bus cuts the corner by more than a block.
+                    const bool sharp = std::abs(bend_between(t.path.at(0), t.path.at(t.path.length()))) > 45;
                     for (std::size_t i = 0; i < t.path.points.size(); ++i) {
                         const Spot& q = t.path.points[i];
                         const double away = std::hypot(p.x - q.x, p.z - q.z);
-                        if (away >= kSweptAtAnAngle || std::abs(p.y - q.y) >= 3) {
+                        if (away >= (sharp ? kSweptInABend : kSweptAtAnAngle) || std::abs(p.y - q.y) >= 3) {
                             continue;
                         }
                         // The ends of long vehicles swing out; those that drive side by side need less room.
@@ -758,7 +760,19 @@ void Planner::clear_of_turns() {
             const Path &a = out_.pieces[from].lane.path, &b = out_.pieces[to].lane.path;
             const Pose p = a.at(end[from]), q = b.at(begin[to]);
             const double dx = q.at.x - p.at.x, dz = q.at.z - p.at.z, ahead = dx * p.along_x + dz * p.along_z, aside = std::abs(dz * p.along_x - dx * p.along_z);
-            if (!t.direct || std::abs(bend_between(p, q)) > kAside || aside < kLeastShift || ahead > aside * kSlope) {
+            const double bend = bend_between(p, q);
+            constexpr double kGentle = 15, kRound = 5;
+            if (m.flows && t.direct && std::abs(bend) > kGentle && std::abs(bend) < kBack) {
+                // Where a road turns a corner, all go round it in a bow that starts before the corner and ends after it.
+                const double cross = p.along_x * q.along_z - p.along_z * q.along_x;
+                const double before = (dx * q.along_z - dz * q.along_x) / cross, after = (p.along_x * dz - p.along_z * dx) / cross;
+                const double needed = kRound * std::tan(std::abs(bend) / 2 * std::numbers::pi / 180);
+                end[from] -= std::clamp(needed - before, 0.0, std::max(0.0, end[from] - a.length() / 2 - 0.5));
+                begin[to] += std::clamp(needed - after, 0.0, std::max(0.0, b.length() / 2 - 0.5 - begin[to]));
+                shifts.push_back(&t);
+                continue;
+            }
+            if (!t.direct || std::abs(bend) > kAside || aside < kLeastShift || ahead > aside * kSlope) {
                 continue;
             }
             double missing = aside * kSlope - ahead;

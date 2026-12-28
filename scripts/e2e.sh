@@ -215,11 +215,20 @@ if [[ -n ${CROWD:-} ]]; then
 fi
 
 if [[ -n ${EXPLORE:-} ]]; then
+    echo "== the read-back notices that nothing is there yet"
+    REGION=$EXPLORE build/city verify && { echo "an empty region passed" >&2; exit 1; }
+
     echo "== new regions, then nothing left to do the second time"
     build/city explore --around="$EXPLORE" --reach=0
     [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
     REGION=$EXPLORE build/city build --verify
     [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
+
+    echo "== signs, banners and books say the same after a restart"
+    say_to_server "save-all"
+    stop_server
+    start_server
+    REGION=$EXPLORE build/city verify
 
     echo "== logging in leads to the newest build, also after a restart"
     arrive() { # name

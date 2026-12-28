@@ -54,7 +54,7 @@ until_true() { # seconds, command...
     return 1
 }
 nothing_left() { [[ -z $(left) ]]; }
-both_run() { [[ $(sort "$root/programs" 2>/dev/null | tr '\n' ',') == "invented explore Somebody,invented live," ]]; }
+both_run() { [[ $(sort "$root/programs" 2>/dev/null | tr '\n' ',') == "invented explore Somebody --folder=server/city,invented live," ]]; }
 
 start() { # options; in a session of its own, like a terminal, with a pipe to type into and Ctrl+C at work again
     rm -f "$root/programs" "$root/servers" "$root/setups" "$root/typed"
@@ -74,7 +74,7 @@ finish
 
 echo "== the real Victoria is what opens without an option, in a world of its own"
 start --keep
-both_in_victoria() { [[ $(sort "$root/programs" 2>/dev/null | tr '\n' ',') == "victoria explore Somebody --keep,victoria live," ]]; }
+both_in_victoria() { [[ $(sort "$root/programs" 2>/dev/null | tr '\n' ',') == "victoria explore Somebody --keep --outwards --folder=server/victoria,victoria live," ]]; }
 until_true 10 both_in_victoria || fail "the wrong programs were started: $(cat "$root/programs")"
 [[ $(cat "$root/setups") == "setup victoria" ]] || fail "the wrong world was set up: $(cat "$root/setups")"
 echo stop >&7
