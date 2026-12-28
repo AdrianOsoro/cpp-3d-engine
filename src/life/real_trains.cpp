@@ -6,6 +6,7 @@
 #include <format>
 #include <numbers>
 
+#include "life/level_crossings.hpp"
 #include "life/real_roads.hpp"
 #include "life/vehicles.hpp"
 
@@ -38,46 +39,57 @@ const std::vector<TrainKind>& train_kinds() {
 
 // ---- Driving ----
 
-void Railway::settle() {
+Railway::Settled Railway::work_out(RailNet net, const std::vector<int>& numbers, std::vector<std::vector<Leg>> under_way, const std::vector<int>& kinds) {
+    Settled out{std::move(net), {}, {}};
+    out.net.settle(under_way);
+    for (const std::vector<Leg>& legs : out.net.lines()) {
+        Line& line = out.lines.emplace_back();
+        line.legs = legs;
+        for (const TrainKind& kind : train_kinds()) {
+            line.routes.push_back(std::make_shared<const Route>(out.net.route(legs, kind.length())));
+        }
+    }
+    for (std::size_t i = 0; i < numbers.size(); ++i) {
+        out.routes.emplace(numbers[i], std::make_shared<const Route>(out.net.route(under_way[i], train_kinds()[static_cast<std::size_t>(kinds[i])].length())));
+    }
+    return out;
+}
+
+void Railway::begin_settle() {
+    std::vector<int> numbers, kinds;
     std::vector<std::vector<Leg>> under_way;
     for (const Train& t : trains_) {
+        numbers.push_back(t.number);
+        kinds.push_back(t.kind);
         under_way.push_back(t.route->legs);
     }
-    net_.settle(under_way);
-    std::vector<Line> lines;
-    for (const std::vector<Leg>& legs : net_.lines()) {
-        Line line;
-        line.legs = legs;
+    // Nobody changes net_ until it is finished, so it is copied over there.
+    coming_ = std::async(std::launch::async, [this, numbers = std::move(numbers), kinds = std::move(kinds), under_way = std::move(under_way)]() mutable { return work_out(net_, numbers, std::move(under_way), kinds); });
+}
+
+void Railway::finish_settle() {
+    Settled now = coming_.get();
+    ++version_;
+    for (Line& line : now.lines) {
         for (const Line& old : lines_) {
-            if (std::ranges::any_of(old.legs, [&](const Leg& l) { return l == legs.front(); })) {
+            if (std::ranges::any_of(old.legs, [&](const Leg& l) { return l == line.legs.front(); })) {
                 line.rested = std::min(line.rested, old.rested);
             }
         }
-        lines.push_back(std::move(line));
     }
-    lines_ = std::move(lines);
-    for (std::size_t i = 0; i < trains_.size(); ++i) {
-        Train& t = trains_[i];
+    net_ = std::move(now.net);
+    lines_ = std::move(now.lines);
+    for (Train& t : trains_) {
         const double length = train_kinds()[static_cast<std::size_t>(t.kind)].length();
-        auto route = std::make_shared<Route>(net_.route(under_way[i], length));
+        t.route = now.routes.at(t.number);
         // What lies before the end of its own track stays as it was.
         std::erase_if(t.stops, [&](const RailStop& s) { return s.front > t.claimed + kMargin; });
-        for (const RailStop& s : route->stops) {
+        for (const RailStop& s : t.route->stops) {
             if (s.front > t.claimed + kMargin && (t.stops.empty() || s.front > t.stops.back().front + length)) {
                 t.stops.push_back(s);
             }
         }
-        t.route = std::move(route);
     }
-}
-
-const Route& Railway::route_of(Line& line, int kind) {
-    line.routes.resize(train_kinds().size());
-    auto& route = line.routes[static_cast<std::size_t>(kind)];
-    if (route == nullptr) {
-        route = std::make_shared<const Route>(net_.route(line.legs, train_kinds()[static_cast<std::size_t>(kind)].length()));
-    }
-    return *route;
 }
 
 bool Railway::is_clear(const Route& route, double from, double to, int except) const {
@@ -124,6 +136,17 @@ bool Railway::has_room(const Route& route, double from, double to, int except) c
     });
 }
 
+bool Railway::stands_on_a_street(const Route& route, double front, double length) const {
+    constexpr double kEvery = 4;
+    for (double s = front - length; !places_.empty() && s <= front + kEvery; s += kEvery) {
+        const Spot p = route.path.at(std::min(s, front)).at;
+        if (std::ranges::any_of(places_, [&](const auto& place) { return std::abs(p.y - place.first.y) < 4 && std::hypot(p.x - place.first.x, p.z - place.first.z) < place.second + kEvery / 2; })) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Railway::drive(Train& t, double seconds) {
     const Route& route = *t.route;
     const double length = train_kinds()[static_cast<std::size_t>(t.kind)].length(), end = route.path.length();
@@ -139,7 +162,7 @@ void Railway::drive(Train& t, double seconds) {
         return;
     }
     if (!stops_here && t.claimed - t.front < t.speed * t.speed / (2 * kBrake) + kLookAhead && t.claimed < end) {
-        const auto next = std::ranges::find_if(route.halts, [&](double h) { return h > t.claimed + 0.5; });
+        const auto next = std::ranges::find_if(route.halts, [&](double h) { return h > t.claimed + 0.5 && !stands_on_a_street(route, h, length); });
         double to = next == route.halts.end() ? end + length + 5 : *next;
         if (!t.stops.empty()) {
             to = std::min(to, t.stops.front().front);
@@ -148,10 +171,12 @@ void Railway::drive(Train& t, double seconds) {
             t.claimed = to;
         }
     }
-    const double left = t.claimed - t.front, limit = std::min(route.limit[route.path.index_at(std::min(t.front, end))], train_kinds()[static_cast<std::size_t>(t.kind)].top_speed);
+    const auto barred = barred_.find(t.number);
+    const double to = barred != barred_.end() && barred->second >= t.front ? std::min(t.claimed, barred->second) : t.claimed;
+    const double left = to - t.front, limit = std::min(route.limit[route.path.index_at(std::min(t.front, end))], train_kinds()[static_cast<std::size_t>(t.kind)].top_speed);
     t.speed = std::min({t.speed + kStart * seconds, limit, std::sqrt(2 * kBrake * std::max(0.0, left))});
     if (left < 0.02 || t.speed * seconds >= left) {
-        t.front = t.claimed;
+        t.front = to;
         t.speed = 0;
     } else {
         t.front += t.speed * seconds;
@@ -162,7 +187,7 @@ void Railway::drive(Train& t, double seconds) {
 bool Railway::put(Line& line, int kind, double front, const std::function<bool(const Spot&)>& unseen) {
     const Route& route = route_of(line, kind);
     const double length = train_kinds()[static_cast<std::size_t>(kind)].length();
-    if (front - length < 0 || !is_clear(route, front - length - kMargin, front + kMargin, 0) || !has_room(route, front - length, front, 0)) {
+    if (front - length < 0 || stands_on_a_street(route, front, length) || !is_clear(route, front - length - kMargin, front + kMargin, 0) || !has_room(route, front - length, front, 0)) {
         return false;
     }
     for (double s = front - length; s <= front; s += length / 8) {
@@ -240,7 +265,9 @@ void Railway::step(double seconds, const std::vector<Viewer>& viewers, const std
     if (trains_.empty()) {
         filled_ = false;
     }
-    add_trains(unseen);
+    if (!settling()) {
+        add_trains(unseen);
+    }
 }
 
 std::vector<Body> Railway::cars(const Train& t) const {
@@ -350,6 +377,9 @@ std::vector<Model> train_models() {
     return models;
 }
 
+RealTrains::RealTrains(std::uint64_t seed) : railway_(seed), crossings_(std::make_unique<LevelCrossings>()) {}
+RealTrains::~RealTrains() = default;
+
 void RealTrains::learn_looks(const Fleet& fleet) {
     for (const std::string_view name : kLookNames) {
         const auto found = std::ranges::find(fleet.models, name, &Model::name);
@@ -406,16 +436,28 @@ void RealTrains::step(Scene& scene) {
             }
         }
     }
-    if (wanted) {
-        asked_.insert(*wanted);
-        if (map->has(*wanted)) {
-            railway_.add_region(*wanted, map->rails(*wanted));
+    // Reading a region and finding the lines go on beside the game; no step ever waits for them.
+    if (railway_.settling()) {
+        if (railway_.settle_is_ready()) {
+            railway_.finish_settle();
+        }
+    } else if (loading_) {
+        if (plan_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            railway_.add_region(*loading_, plan_.get());
+            loading_.reset();
             settled_ = false;
         }
+    } else if (wanted) {
+        asked_.insert(*wanted);
+        if (map->has(*wanted)) {
+            loading_ = wanted;
+            plan_ = std::async(std::launch::async, [map, region = *wanted] { return map->rails(region); });
+        }
     } else if (!settled_) {
-        railway_.settle();
+        railway_.begin_settle();
         settled_ = true;
     }
+    crossings_->step(scene, railway_);
     railway_.step(scene.seconds, scene.viewers, [&](const Spot& p) { return scene.nearest_viewer(p.x, p.z) > Railway::kSeen || scene.may_appear(p); });
 
     // The nearest trains first, until this player has enough.
@@ -505,5 +547,6 @@ void RealTrains::step(Scene& scene) {
 }
 
 std::string RealTrains::summary() const {
-    return railway_.trains().empty() ? "" : std::format("{} trains ({} displays)", railway_.trains().size(), displays_);
+    const std::string gates = crossings_->summary();
+    return railway_.trains().empty() ? gates : std::format("{} trains ({} displays){}{}", railway_.trains().size(), displays_, gates.empty() ? "" : ", ", gates);
 }
