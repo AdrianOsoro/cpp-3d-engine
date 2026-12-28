@@ -13,6 +13,7 @@
 #include <type_traits>
 
 #include "real/bytes.hpp"
+#include "real/lines.hpp"
 
 namespace real {
 namespace {
@@ -20,6 +21,9 @@ namespace {
 // File: "MCRT", version, size of the content, its CRC-32, then the content packed by zlib. Numbers are little-endian.
 constexpr std::uint8_t kMagic[]{'M', 'C', 'R', 'T'};
 constexpr std::uint32_t kVersion = 1;
+// The file of lines is made the same way.
+constexpr std::uint8_t kLinesMagic[]{'M', 'C', 'R', 'L'};
+constexpr std::uint32_t kLinesVersion = 1;
 constexpr std::size_t kHeader = 16;
 constexpr std::uint32_t kMostBytes = 1U << 30;  // refuses a damaged size before memory is taken for it
 constexpr double kPointSteps = 100;             // places are kept to the centimetre
@@ -172,6 +176,21 @@ void describe(auto& file, Spot& v) {
     file(v.at), file(v.name), file(v.detail), file(v.size);
 }
 void describe(auto& file, TurnRule& v) { file(v.from_way), file(v.node), file(v.to_way), file(v.only); }
+void describe(auto& file, MapLine& v) {
+    file(v.id);
+    file.choice(v.kind, LineKind::street_power_line);
+    describe(file, v.points);
+    file(v.height), file(v.detail), file(v.name);
+}
+void describe(auto& file, Pole& v) {
+    file(v.id);
+    file.choice(v.kind, PoleKind::pole);
+    file(v.at), file(v.height);
+}
+void describe(auto& file, TileLines& v) {
+    describe(file, v.lines);
+    describe(file, v.poles);
+}
 void describe(auto& file, Tile& v) {
     file.land(v.land);
     describe(file, v.ways);
@@ -179,6 +198,93 @@ void describe(auto& file, Tile& v) {
     describe(file, v.areas);
     describe(file, v.spots);
     describe(file, v.turn_rules);
+}
+
+template <typename T>
+void save(const std::filesystem::path& path, const T& thing, const std::uint8_t (&magic)[4], std::uint32_t version) {
+    Writing content;
+    content.bytes.whole(thing.region_x);
+    content.bytes.whole(thing.region_z);
+    describe(content, const_cast<T&>(thing));  // writing changes nothing
+    const auto& raw = content.bytes.bytes();
+    if (raw.size() > kMostBytes) {
+        throw std::runtime_error("too much for one tile: " + path.string());
+    }
+    uLongf size = compressBound(raw.size());
+    std::vector<std::uint8_t> packed(size);
+    if (compress2(packed.data(), &size, raw.data(), raw.size(), 6) != Z_OK) {
+        throw std::runtime_error("cannot pack " + path.string());
+    }
+    ByteWriter header;
+    for (const std::uint8_t b : magic) {
+        header.byte(b);
+    }
+    header.fixed32(version);
+    header.fixed32(static_cast<std::uint32_t>(raw.size()));
+    header.fixed32(static_cast<std::uint32_t>(crc32(0, raw.data(), static_cast<uInt>(raw.size()))));
+
+    // A tile that has not changed keeps its file, for whoever built from it would have to build again.
+    if (std::ifstream old(path, std::ios::binary); old) {
+        const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(old), {}};
+        if (bytes.size() == kHeader + size && std::equal(header.bytes().begin(), header.bytes().end(), bytes.begin()) && std::equal(bytes.begin() + kHeader, bytes.end(), packed.begin())) {
+            return;
+        }
+    }
+    std::filesystem::create_directories(path.parent_path());
+    // Written beside the old file and then put in its place, so nobody ever reads half a tile.
+    static std::atomic<unsigned> count = 0;
+    auto fresh = path;
+    fresh += "." + std::to_string(getpid()) + "." + std::to_string(count++) + ".part";
+    {
+        std::ofstream file(fresh, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(header.bytes().data()), static_cast<std::streamsize>(header.bytes().size()));
+        file.write(reinterpret_cast<const char*>(packed.data()), static_cast<std::streamsize>(size));
+        file.close();
+        if (!file) {
+            std::error_code ignored;
+            std::filesystem::remove(fresh, ignored);
+            throw std::runtime_error("cannot write " + fresh.string());
+        }
+    }
+    std::filesystem::rename(fresh, path);
+}
+
+template <typename T>
+T load(const std::filesystem::path& path, std::ifstream& file, int region_x, int region_z, const std::uint8_t (&magic)[4], std::uint32_t version) {
+    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
+    try {
+        ByteReader header(bytes);
+        if (!std::ranges::equal(header.take(4), magic)) {
+            throw std::runtime_error("not a tile");
+        }
+        if (const auto found = header.fixed32(); found != version) {
+            throw std::runtime_error("version " + std::to_string(found) + " instead of " + std::to_string(version) + ": import the map again");
+        }
+        const std::uint32_t size = header.fixed32(), check = header.fixed32();
+        if (size > kMostBytes) {
+            throw std::runtime_error("damaged size");
+        }
+        std::vector<std::uint8_t> raw(size);
+        uLongf got = size;
+        if (uncompress(raw.data(), &got, bytes.data() + kHeader, bytes.size() - kHeader) != Z_OK || got != size ||
+            crc32(0, raw.data(), static_cast<uInt>(size)) != check) {
+            throw std::runtime_error("damaged content");
+        }
+        T tile;
+        Reading content{ByteReader(raw)};
+        tile.region_x = static_cast<int>(content.bytes.whole());
+        tile.region_z = static_cast<int>(content.bytes.whole());
+        if (tile.region_x != region_x || tile.region_z != region_z) {
+            throw std::runtime_error("it holds another region");
+        }
+        describe(content, tile);
+        if (!content.bytes.done()) {
+            throw std::runtime_error("more data than expected");
+        }
+        return tile;
+    } catch (const std::runtime_error& problem) {
+        throw std::runtime_error(path.string() + ": " + problem.what());
+    }
 }
 
 }  // namespace
@@ -212,51 +318,7 @@ void save_tile(const std::filesystem::path& tiles, const Tile& tile) {
     if (tile.land.size() != kLandCells) {
         throw std::runtime_error("no land for " + path.string());
     }
-    Writing content;
-    content.bytes.whole(tile.region_x);
-    content.bytes.whole(tile.region_z);
-    describe(content, const_cast<Tile&>(tile));  // writing changes nothing
-    const auto& raw = content.bytes.bytes();
-    if (raw.size() > kMostBytes) {
-        throw std::runtime_error("too much for one tile: " + path.string());
-    }
-    uLongf size = compressBound(raw.size());
-    std::vector<std::uint8_t> packed(size);
-    if (compress2(packed.data(), &size, raw.data(), raw.size(), 6) != Z_OK) {
-        throw std::runtime_error("cannot pack " + path.string());
-    }
-    ByteWriter header;
-    for (const std::uint8_t b : kMagic) {
-        header.byte(b);
-    }
-    header.fixed32(kVersion);
-    header.fixed32(static_cast<std::uint32_t>(raw.size()));
-    header.fixed32(static_cast<std::uint32_t>(crc32(0, raw.data(), static_cast<uInt>(raw.size()))));
-
-    // A tile that has not changed keeps its file, for whoever built from it would have to build again.
-    if (std::ifstream old(path, std::ios::binary); old) {
-        const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(old), {}};
-        if (bytes.size() == kHeader + size && std::equal(header.bytes().begin(), header.bytes().end(), bytes.begin()) && std::equal(bytes.begin() + kHeader, bytes.end(), packed.begin())) {
-            return;
-        }
-    }
-    std::filesystem::create_directories(tiles);
-    // Written beside the old file and then put in its place, so nobody ever reads half a tile.
-    static std::atomic<unsigned> count = 0;
-    auto fresh = path;
-    fresh += "." + std::to_string(getpid()) + "." + std::to_string(count++) + ".part";
-    {
-        std::ofstream file(fresh, std::ios::binary);
-        file.write(reinterpret_cast<const char*>(header.bytes().data()), static_cast<std::streamsize>(header.bytes().size()));
-        file.write(reinterpret_cast<const char*>(packed.data()), static_cast<std::streamsize>(size));
-        file.close();
-        if (!file) {
-            std::error_code ignored;
-            std::filesystem::remove(fresh, ignored);
-            throw std::runtime_error("cannot write " + fresh.string());
-        }
-    }
-    std::filesystem::rename(fresh, path);
+    save(path, tile, kMagic, kVersion);
 }
 
 Tile load_tile(const std::filesystem::path& tiles, int region_x, int region_z) {
@@ -265,40 +327,34 @@ Tile load_tile(const std::filesystem::path& tiles, int region_x, int region_z) {
     if (!file) {
         throw std::runtime_error("there is no tile " + path.string());
     }
-    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
-    try {
-        ByteReader header(bytes);
-        if (!std::ranges::equal(header.take(4), kMagic)) {
-            throw std::runtime_error("not a tile");
-        }
-        if (const auto version = header.fixed32(); version != kVersion) {
-            throw std::runtime_error("version " + std::to_string(version) + " instead of " + std::to_string(kVersion) + ": import the map again");
-        }
-        const std::uint32_t size = header.fixed32(), check = header.fixed32();
-        if (size > kMostBytes) {
-            throw std::runtime_error("damaged size");
-        }
-        std::vector<std::uint8_t> raw(size);
-        uLongf got = size;
-        if (uncompress(raw.data(), &got, bytes.data() + kHeader, bytes.size() - kHeader) != Z_OK || got != size ||
-            crc32(0, raw.data(), static_cast<uInt>(size)) != check) {
-            throw std::runtime_error("damaged content");
-        }
-        Tile tile;
-        Reading content{ByteReader(raw)};
-        tile.region_x = static_cast<int>(content.bytes.whole());
-        tile.region_z = static_cast<int>(content.bytes.whole());
-        if (tile.region_x != region_x || tile.region_z != region_z) {
-            throw std::runtime_error("it holds another region");
-        }
-        describe(content, tile);
-        if (!content.bytes.done()) {
-            throw std::runtime_error("more data than expected");
-        }
-        return tile;
-    } catch (const std::runtime_error& problem) {
-        throw std::runtime_error(path.string() + ": " + problem.what());
+    return load<Tile>(path, file, region_x, region_z, kMagic, kVersion);
+}
+
+std::filesystem::path lines_file(const std::filesystem::path& tiles, int region_x, int region_z) {
+    return file_of(tiles, region_x, region_z).replace_extension(".lines");
+}
+
+void save_lines(const std::filesystem::path& tiles, const TileLines& lines) {
+    const auto path = lines_file(tiles, lines.region_x, lines.region_z);
+    if (lines.empty()) {
+        std::filesystem::remove(path);
+        return;
     }
+    save(path, lines, kLinesMagic, kLinesVersion);
+}
+
+TileLines load_lines(const std::filesystem::path& tiles, int region_x, int region_z) {
+    const auto path = lines_file(tiles, region_x, region_z);
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        if (std::filesystem::exists(path)) {
+            throw std::runtime_error("cannot read " + path.string());
+        }
+        TileLines none;
+        none.region_x = region_x, none.region_z = region_z;
+        return none;
+    }
+    return load<TileLines>(path, file, region_x, region_z, kLinesMagic, kLinesVersion);
 }
 
 }  // namespace real

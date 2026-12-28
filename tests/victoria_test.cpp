@@ -1,5 +1,5 @@
-// The whole state from the map of Australia, looked at in six small windows: a bay, a gold town, the Murray, the far east
-// coast, the highest mountain and the southern tip. Takes a minute and a half and 4 GB; passes at once without the data.
+// The whole state from the map of Australia, looked at in seven small windows: a bay, a gold town, the Murray, the far east
+// coast, cliffs, the highest mountain and the southern tip. Takes a minute and a half and 4 GB; passes at once without the data.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -25,6 +25,7 @@ struct Window {
 };
 constexpr Window kWindows[]{{"Geelong", {-38.1485, 144.3605}, "Moorabool Street", 3, 35}, {"Ballarat", {-37.5622, 143.8560}, "Sturt Street", 415, 455},
                             {"Mildura", {-34.1870, 142.1600}, "Deakin Avenue", 35, 60}, {"Mallacoota", {-37.5590, 149.7550}, "Maurice Avenue", 1, 40},
+                            {"Twelve Apostles", {-38.6640, 143.1040}, "Great Ocean Road", 15, 60},
                             {"Mount Bogong", {-36.7322, 147.3061}, "", 1900, 1995}, {"Wilsons Promontory", {-39.0310, 146.3220}, "", 0.5, 60}};
 constexpr int kReach = 4;  // regions on each side of the middle
 
@@ -118,6 +119,12 @@ int main() {
         CHECK(streets.contains(w.street));
         CHECK(low > -60 && high < 2000);
     }
+    // A cliff keeps its height up to the edge: this is 6 m from the sea, and was 12.7 m when the sea drew the land down.
+    std::println("the cliff at the Twelve Apostles: {:.1f} m", ground({-38.666314, 143.106156}));
+    CHECK(ground({-38.666314, 143.106156}) > 20);
+    CHECK(ground({-38.66832, 143.10779}) == 45);   // the broad stack in the east
+    CHECK(ground({-38.66830, 143.10686}) == 32);   // the narrower one beside it
+    CHECK(ground({-38.66950, 143.10730}) < 0);     // open sea beyond both
     CHECK(ground({-38.1400, 144.3750}) < 0);    // Corio Bay
     CHECK(ground({-37.5690, 149.7750}) < 0);    // the sea off Mallacoota
     CHECK(ground({-39.0310, 146.3050}) < 0);    // Norman Bay
