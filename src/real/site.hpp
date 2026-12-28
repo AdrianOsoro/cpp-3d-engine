@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,8 @@ public:
     // The highest building over a column, and the next lower one there; -1 for none. Indices into tile.buildings.
     int owner(int x, int z) const { return known(x, z) ? owner_[at(x, z)] : -1; }
     int under(int x, int z) const { return known(x, z) ? under_[at(x, z)] : -1; }
+    // Whether something stands on the ground there, however many raised parts lie over it.
+    bool stands(int x, int z) const { return known(x, z) && stands_[at(x, z)] != 0; }
     // From the kerb of the nearest street, 0 or less on the carriageway. Lanes are streets too narrow for a footpath.
     float street(int x, int z) const { return known(x, z) ? street_[at(x, z)] : kFarAway; }
     bool lane(int x, int z) const { return known(x, z) && lane_[at(x, z)] != 0; }
@@ -33,6 +36,7 @@ private:
     std::size_t at(int x, int z) const { return static_cast<std::size_t>(z - z0_) * kTileSide + static_cast<std::size_t>(x - x0_); }
     int x0_, z0_;
     std::vector<int> owner_, under_;
+    std::vector<std::uint8_t> stands_;
     std::vector<float> street_;
     std::vector<std::uint8_t> lane_;
 };
@@ -42,12 +46,13 @@ class Passages {
 public:
     Passages(const World& world, const Tile& tile, const Field& field);
     // Takes away what stands on a lane; a building over it becomes a bridge.
-    void clear(World& world, const Field& field) const;
+    void clear(World& world, const Tile& tile, const Field& field) const;
 
 private:
     static constexpr int kNone = -100000;
     int floor_at(const World& world, int x, int z) const;
     std::vector<int> floor_;       // for each column of the region the block that carries the street
+    std::vector<std::uint8_t> track_;  // 1 where a train runs
     std::vector<BlockId> before_;  // the blocks round it, column by column
 };
 
@@ -138,6 +143,22 @@ std::string brand_colour(const Tile& tile, double x, double z);  // of the petro
 // malls.cpp: shopping centres
 bool is_mall(const Building& building, int area);
 void crown_mall(Job& job);
+// Remembers the water on open ground and gives it back where a building took it. water_guard.cpp
+class WaterGuard {
+public:
+    WaterGuard(const World& world, const Tile& tile, const Field& field, BlockId water);
+    void restore(World& world) const;
+
+private:
+    BlockId water_;
+    std::vector<Vec3> wet_;
+};
+// courtyards.cpp
+void open_courtyards(World& world, const Tile& tile, const Field& field);
+// shop_signs.cpp
+bool wants_a_sign(const Spot& spot);
+std::vector<std::optional<Vec3>> signs_of_shops(const World& world, const Tile& tile);  // for each spot its own sign, near it
+void name_shops(World& world, const Tile& tile, const Field& field);
 // roofs.cpp
 int eaves_of(const Job& job);       // the height of the walls under a pitched roof
 void build_roof(Job& job);

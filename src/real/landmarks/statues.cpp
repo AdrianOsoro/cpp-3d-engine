@@ -729,7 +729,8 @@ std::vector<Statue> place_statues(const Ground& g) {
         // Where the city's own list puts a work into a house or on a carriageway, it stands on the nearest open ground.
         const bool astray = houses.at(sx, sz) != 0 || !(can_carry(g.cover.at(sx, sz)) || in_water);
         const bool on_roof = s->name.contains("Roof") || s->detail.contains("roof");
-        if (!on_roof && !seek(drawn.reach, kMoves) && !(astray && seek(drawn.reach, further)) && seek(0, kMoves)) {
+        // A plaque at the true place comes before a figure far from it.
+        if (!on_roof && !seek(drawn.reach, kMoves) && (seek(0, kMoves) || (astray && !seek(drawn.reach, further) && seek(0, further)))) {
             st.narrow = true;  // there is only room for its plaque
             st.origin = Origin::marker;
             st.figure = "a plaque; there is no room for a figure";
@@ -858,6 +859,11 @@ std::vector<Statue> raise_statues(World& world, Ground& g) {
             }
         }
         draw_statue(world, s);
+        for (const auto& [at, text] : sketch_of(s).words) {  // nor may a post come where the plaque hangs
+            if (s.footing == Footing::ground && g.cover.has(at.x, at.z)) {
+                g.cover.at(at.x, at.z) = Cover::building;
+            }
+        }
     }
     return all;
 }
