@@ -767,6 +767,12 @@ void draw_ways(Survey& s) {
                     if (sort == Sort::road && key < near.key && c.mouth_at(along) != nullptr) {
                         key += kGivesWay;
                     }
+                    // The round end of a wide road reaches far over the narrow ways that go on from it, and those may already dive or climb.
+                    const bool beyond_end = (a.s < 2 * wide && (x + 0.5 - first.x) * start_way.x + (z + 0.5 - first.z) * start_way.z < 0) ||
+                                            (c.length() - b.s < 2 * wide && (x + 0.5 - last.x) * end_way.x + (z + 0.5 - last.z) * end_way.z > 0);
+                    if (sort == Sort::road && beyond_end && key < 0) {
+                        key *= 0.001f;
+                    }
                     if (key < near.key) {
                         near = {key, near.out, static_cast<float>(across < 0 ? -off : off), along, static_cast<int>(index)};
                     }
