@@ -264,7 +264,7 @@ RoadLayers lay_out_roads(const Atlas& atlas, int region_x, int region_z) {
                     const auto out = static_cast<float>(std::hypot(ox, oz) - half);
                     RoadCell& cell = layer(x, z);
                     // Wider roads come first and keep every column they cover.
-                    const bool taken = cell.point != nullptr && cell.kind < road->kind && cell.out <= 0;
+                    const bool taken = cell.point != nullptr && rank_of(cell.kind) < rank_of(road->kind) && cell.out <= 0;
                     if (!taken && out < cell.out) {
                         const double side = ox * -p.along_z + oz * p.along_x;
                         cell = {&p, road->kind, static_cast<float>(std::copysign(out + half, side)), out};
