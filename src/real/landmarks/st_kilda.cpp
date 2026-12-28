@@ -109,10 +109,10 @@ void laughing_gate(const Site& s) {
             std::string_view block;
             if (mouth < 1) {
                 block = h == 6 || (h == 5 && std::abs(u) > 2.4) ? "white_concrete" : "";
-            } else if (mouth < 1.28 && h < 9) {
+            } else if ((mouth < 1.28 && h < 9) || std::hypot(std::abs(u) - 5.6, up + 3.6) < 1.1) {  // the corners turn up
                 block = "red_concrete";
             } else if (r < kRound) {
-                block = eye < 0.9 ? "black_concrete" : eye < 1.7 ? "light_blue_concrete" : eye < 2.3 ? "white_concrete" : std::abs(std::hypot(std::abs(u) - 3.2, up - 1.6) - 3.6) < 0.5 && up > 3.5 ? "brown_concrete" : std::hypot(u, up - 0.1) < 1.3 ? "orange_terracotta" : std::hypot(std::abs(u) - 5.6, up + 1.8) < 1.5 ? "pink_concrete" : "yellow_terracotta";
+                block = eye < 0.9 ? "black_concrete" : eye < 1.7 ? "light_blue_concrete" : eye < 2.3 ? "white_concrete" : std::abs(std::hypot(std::abs(u) - 3.2, up - 1.6) - 3.6) < 0.5 && up > 3.5 ? "brown_concrete" : std::hypot(u, up - 0.1) < 1.3 ? "orange_terracotta" : std::hypot(std::abs(u) - 5.6, up + 1.2) < 1.4 ? "pink_concrete" : "yellow_terracotta";
             } else if (r < kRays && up > -4 && std::fmod(std::atan2(up, u) + kTurn, kTurn / 18) < kTurn / 34) {
                 block = "yellow_concrete";
             }
