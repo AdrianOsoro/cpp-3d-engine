@@ -20,8 +20,14 @@ constexpr int kChunks = region_size / 16;
 constexpr int kTopLayer = 15 * 256;  // of the section just below the region
 constexpr std::string_view kMarkBlock = "minecraft:bedrock";
 
-Vec3 mark_section(const World& world, int chunk) {
-    return {world.x0() / 16 + chunk % kChunks, world.bottom() / 16 - 1, world.z0() / 16 + chunk / kChunks};
+// Where a region lies, as far as its marks are concerned.
+struct Site {
+    int x0, z0, bottom;
+};
+Site site_of(const World& world) { return {world.x0(), world.z0(), world.bottom()}; }
+
+Vec3 mark_section(const Site& site, int chunk) {
+    return {site.x0 / 16 + chunk % kChunks, site.bottom / 16 - 1, site.z0 / 16 + chunk / kChunks};
 }
 
 int mark_cell(int bit) { return kTopLayer + bit / kSide * 16 + bit % kSide; }
@@ -32,12 +38,12 @@ void write_mark(Bridge& bridge, const World& world, int chunk, std::uint64_t mar
     for (int bit = 0; bit < 64; ++bit) {
         cells[static_cast<std::size_t>(mark_cell(bit))] = (mark >> bit & 1) != 0 ? block : air;
     }
-    bridge.set_section(mark_section(world, chunk), cells);
+    bridge.set_section(mark_section(site_of(world), chunk), cells);
 }
 
 // The marks of all chunks, the last one first, because that one is missing whenever a build did not get to its end.
 // Stops at the first that `goes_on` refuses, so a region that was never built costs one look.
-void read_marks(Bridge& bridge, const World& world, const std::function<bool(std::uint64_t)>& goes_on) {
+void read_marks(Bridge& bridge, const Site& site, const std::function<bool(std::uint64_t)>& goes_on) {
     constexpr BlockId kBlock = 1;
     bridge.define_palette(std::array{std::string("minecraft:air"), std::string(kMarkBlock)});
     std::deque<std::uint32_t> under_way;
@@ -46,7 +52,7 @@ void read_marks(Bridge& bridge, const World& world, const std::function<bool(std
     bool going = true;
     while (going || !under_way.empty()) {
         while (going && next >= 0 && under_way.size() < at_once) {
-            under_way.push_back(bridge.request_section(mark_section(world, next--)));
+            under_way.push_back(bridge.request_section(mark_section(site, next--)));
         }
         if (under_way.empty()) {
             break;
@@ -90,17 +96,20 @@ std::uint64_t fingerprint(const World& world) {
     return hash == 0 ? 1 : hash;  // no mark at all reads as 0
 }
 
-bool is_up_to_date(Bridge& bridge, const World& world) {
-    const std::uint64_t wanted = fingerprint(world);
+bool has_marks(Bridge& bridge, int region_x, int region_z, int bottom, std::uint64_t fingerprint) {
     bool all = true;
-    read_marks(bridge, world, [&](std::uint64_t mark) { return all = mark == wanted; });
+    read_marks(bridge, {region_x * region_size, region_z * region_size, bottom}, [&](std::uint64_t mark) { return all = mark == fingerprint; });
     return all;
+}
+
+bool is_up_to_date(Bridge& bridge, const World& world) {
+    return has_marks(bridge, world.x0() / region_size, world.z0() / region_size, world.bottom(), fingerprint(world));
 }
 
 bool is_finished(Bridge& bridge, const World& world) {
     int marked = 0, seen = 0;
     bool last_is_marked = false;
-    read_marks(bridge, world, [&](std::uint64_t mark) {
+    read_marks(bridge, site_of(world), [&](std::uint64_t mark) {
         marked += mark != 0 ? 1 : 0;
         last_is_marked = last_is_marked || (seen == 0 && mark != 0);
         ++seen;
@@ -110,7 +119,7 @@ bool is_finished(Bridge& bridge, const World& world) {
     return last_is_marked && (marked == seen || marked == 1);
 }
 
-BuildResult build_region(Bridge& bridge, const World& world, const std::optional<Arrival>& arrival) {
+BuildResult build_region(Bridge& bridge, const World& world, const std::optional<Arrival>& arrival, const std::optional<Heights>& before) {
     std::vector<std::string> states(world.palette().states().begin(), world.palette().states().end());
     const auto known = std::ranges::find(states, kMarkBlock);
     const auto mark_block = static_cast<BlockId>(known - states.begin());
@@ -119,6 +128,8 @@ BuildResult build_region(Bridge& bridge, const World& world, const std::optional
     }
     bridge.define_palette(states);
     const std::uint64_t mark = fingerprint(world);
+    const std::array<BlockId, section_cells> nothing{};
+    static_assert(air == 0);
     for (int chunk = 0; chunk < kChunks * kChunks; ++chunk) {
         // Without a mark while it changes, so that a chunk saved halfway is known for what it is.
         write_mark(bridge, world, chunk, 0, mark_block);
@@ -126,6 +137,14 @@ BuildResult build_region(Bridge& bridge, const World& world, const std::optional
             const ConstSection cells = world.grid().section(chunk % kChunks, y, chunk / kChunks);
             if (std::ranges::any_of(cells, [](BlockId cell) { return cell != untouched; })) {
                 bridge.set_section({world.x0() / 16 + chunk % kChunks, world.bottom() / 16 + y, world.z0() / 16 + chunk / kChunks}, cells);
+            }
+        }
+        if (before) {
+            // From the section with the old marks up to the old top. Where there is air already this costs next to nothing.
+            for (int y = before->bottom / 16 - 1; y < before->top / 16; ++y) {
+                if (y < world.bottom() / 16 - 1 || y >= world.top() / 16) {
+                    bridge.set_section({world.x0() / 16 + chunk % kChunks, y, world.z0() / 16 + chunk / kChunks}, nothing);
+                }
             }
         }
         if (chunk < kChunks * kChunks - 1) {

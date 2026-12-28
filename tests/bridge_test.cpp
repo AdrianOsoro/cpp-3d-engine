@@ -1,14 +1,21 @@
 // The C++ side of the connection against a plugin that breaks off, dribbles, says nothing or says nonsense. Whatever
 // happens, the program must end with a clear error, and a region must never look finished when it is not.
+#include <unistd.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <map>
 #include <memory>
 #include <print>
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "app/explore.hpp"
+#include "app/journal.hpp"
 #include "app/region_build.hpp"
 #include "check.hpp"
 #include "core/noise.hpp"
@@ -129,12 +136,12 @@ void keeping_leaves_a_region_with_only_the_old_mark_alone() {
     }
     const std::size_t before = plugin.sections_written();
     CHECK(::setenv("MC_BRIDGE_PORT", std::to_string(plugin.port()).c_str(), 1) == 0);
-    explore(invented_source(kSeed), {.player = "", .around = std::pair{kRegion, kRegion}, .reach = 0, .keep = true, .most = 0});
+    explore(invented_source(kSeed), {.player = "", .around = std::pair{kRegion, kRegion}, .reach = 0, .keep = true});
     CHECK(plugin.sections_written() == before);
     CHECK(plugin.block(kRegion * region_size + 5 * 16, 5 * 16, kRegion * region_size + 5 * 16) == "minecraft:gold_block");
     CHECK(!plugin.has_arrival());
     // The other way round, so that this test cannot pass by never building anything.
-    explore(invented_source(kSeed), {.player = "", .around = std::pair{kRegion, kRegion}, .reach = 0, .keep = false, .most = 0});
+    explore(invented_source(kSeed), {.player = "", .around = std::pair{kRegion, kRegion}, .reach = 0, .keep = false});
     CHECK(plugin.sections_written() > before && plugin.has_arrival());
 }
 
@@ -207,16 +214,123 @@ void explore_builds_what_the_source_has() {
         },
         .kind = [](Source::Region) { return std::string("a mountain"); },
         .arrival = [](const World&) { return std::optional<Arrival>(); },
+        .all = {},
+        .version = [](Source::Region) { return std::string("one"); },
     };
-    explore(source, {.player = "", .around = std::pair{9, 2}, .reach = 1, .keep = false, .most = 0});
+    explore(source, {.player = "", .around = std::pair{9, 2}, .reach = 1, .keep = false});
     CHECK(made == 6);  // three of the nine have no tile
     CHECK(plugin.block(9 * region_size, kBottom, 2 * region_size) == "minecraft:stone");
     CHECK(plugin.block(9 * region_size, kTop - 1, 2 * region_size) == "minecraft:stone");
     CHECK(!plugin.has_arrival());
     // Known again by its marks, which lie under its own lowest section.
     const std::size_t before = plugin.sections_written();
-    explore(source, {.player = "", .around = std::pair{9, 2}, .reach = 0, .keep = false, .most = 0});
+    explore(source, {.player = "", .around = std::pair{9, 2}, .reach = 0, .keep = false});
     CHECK(plugin.sections_written() == before);
+}
+
+// A folder that goes away with the test.
+struct Folder {
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("mc-world-test-" + std::to_string(::getpid()));
+    Folder() {
+        std::filesystem::remove_all(path);
+        std::filesystem::create_directories(path);
+    }
+    ~Folder() { std::filesystem::remove_all(path); }
+};
+
+void the_journal_survives_a_power_cut() {
+    const Folder folder;
+    const Journal::Entry old{"tile-1", 7, 11, -48, 208, 1'000}, late{"tile-2", 7, 12, 1488, 1744, 9'000};
+    {
+        Journal journal(folder.path);
+        journal.add({-3, 4}, old);
+        journal.add({5, -6}, late);
+        CHECK(!journal.is_recent({5, -6}));  // seen being built in this very run
+    }
+    const auto file = folder.path / "mc-world-built.txt";
+    const auto whole = std::filesystem::file_size(file);
+    for (std::uintmax_t cut = 0; cut <= whole; ++cut) {
+        Folder half;
+        std::filesystem::copy_file(file, half.path / "mc-world-built.txt");
+        std::filesystem::resize_file(half.path / "mc-world-built.txt", whole - cut);
+        Journal journal(half.path);
+        for (const auto& [region, entry] : {std::pair{Journal::Region{-3, 4}, old}, {Journal::Region{5, -6}, late}}) {
+            const auto found = journal.find(region);  // right or not at all
+            CHECK(!found || (found->source == entry.source && found->fingerprint == entry.fingerprint && found->bottom == entry.bottom && found->top == entry.top && found->when == entry.when));
+        }
+        journal.add({8, 8}, late);
+        CHECK(Journal(half.path).find({8, 8}).has_value());
+    }
+    const Journal again(folder.path);
+    CHECK(again.size() == 2 && !again.is_recent({-3, 4}) && again.is_recent({5, -6}));
+    CHECK(throws<std::runtime_error>([&] { Journal("/proc").add({1, 1}, old); }));
+}
+
+void building_outwards_goes_ring_by_ring_and_resumes() {
+    FakePlugin plugin;
+    CHECK(::setenv("MC_BRIDGE_PORT", std::to_string(plugin.port()).c_str(), 1) == 0);
+    const Folder folder;
+    std::vector<Source::Region> made;
+    std::set<Source::Region> tiles;
+    std::map<Source::Region, int> versions;
+    int height = 256;
+    for (int x = -2; x <= 2; ++x) {
+        for (int z = -2; z <= 2; ++z) {
+            tiles.insert({x, z});
+        }
+    }
+    tiles.erase({1, 1});  // not made yet
+    const Source source{
+        .missing = [&](Source::Region r) { return tiles.contains(r) ? std::string() : std::string("its tile"); },
+        .make = [&](Source::Region r) {
+            made.push_back(r);
+            if (r == Source::Region{0, 2}) {
+                throw std::runtime_error("a damaged tile");
+            }
+            auto world = std::make_unique<World>(r.first, r.second, 0, height);
+            world->set(world->x0(), height - 1, world->z0(), world->id("stone"));
+            world->set(world->x0(), versions[r], world->z0(), world->id("dirt"));
+            return world;
+        },
+        .kind = [](Source::Region) { return std::string("a place"); },
+        .arrival = [](const World&) { return std::optional<Arrival>(); },
+        .all = [&] { return std::vector<Source::Region>(tiles.begin(), tiles.end()); },
+        .version = [&](Source::Region r) { return "v" + std::to_string(versions[r]); },
+        .home_x = 256,
+        .home_z = 256,
+    };
+    ExploreOptions options{.player = "Nobody", .around = {}, .reach = 0, .keep = false, .outwards = true, .folder = folder.path, .most_gigabytes = 100, .least_free = 0, .then_stop = true, .most = 7};
+    explore(source, options);
+    CHECK(made.size() == 7 && made.front() == (Source::Region{0, 0}));
+    const auto rings = [&] { return std::ranges::is_sorted(made, {}, [](Source::Region r) { return r.first * r.first + r.second * r.second; }); };
+    CHECK(rings());
+    // Stopped there, it goes on there: what was built is not even made again.
+    options.most = 0;
+    explore(source, options);
+    CHECK(made.size() == 24 && rings());
+    CHECK(plugin.block(2 * region_size, 255, 2 * region_size) == "minecraft:stone");
+    made.clear();
+    explore(source, options);
+    CHECK(made == (std::vector<Source::Region>{{0, 2}}));  // the damaged one is tried again
+    // A tile arrives and another changes, to a lower region: the old top must not stay in the air.
+    tiles.insert({1, 1});
+    versions[{-1, 0}] = 3;
+    height = 128;
+    made.clear();
+    explore(source, options);
+    CHECK(made == (std::vector<Source::Region>{{0, 2}, {1, 1}, {-1, 0}}));
+    CHECK(plugin.block(-region_size, 255, 0) == "minecraft:air" && plugin.block(-region_size, 127, 0) == "minecraft:stone");
+
+    // Both limits stop it before anything is made.
+    tiles.insert({3, 0});
+    made.clear();
+    options.least_free = 1e9;
+    explore(source, options);
+    CHECK(made.empty());
+    options.least_free = 0;
+    options.most_gigabytes = 0;
+    explore(source, options);
+    CHECK(made.empty());
 }
 
 }  // namespace
@@ -230,4 +344,6 @@ int main() {
     keeping_leaves_a_region_with_only_the_old_mark_alone();
     a_broken_connection_never_leaves_a_region_marked();
     explore_builds_what_the_source_has();
+    the_journal_survives_a_power_cut();
+    building_outwards_goes_ring_by_ring_and_resumes();
 }

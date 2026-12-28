@@ -13,10 +13,29 @@ rules_hold() { # read back from the server itself
     grep -oE "Game ?rule .*" "$log" | tail -n 2
 }
 rules_hold
+
+echo "== a player who comes before there is any ground"
+say_to_server "whitelist add Early"  # on this throwaway server only
+wait_for "Added Early to the whitelist" 10
+scripts/log_in.py $((25565 + run)) Early 60 > "build/victoria-$run-early.txt" 2>&1 &
+early=$!
+wait_for "Early\[.*logged in with entity id" 30
+sleep 2
+say_to_server "data get entity Early abilities.flying"
+wait_for "Early has the following entity data: 1b" 10
+echo "they float"
+
 echo "== Flinders Street and round it"
 for region in $regions; do
     build/city explore --around="$region" --reach=0
     REGION=$region build/city verify
+    if [[ -n $early ]]; then
+        say_to_server "data get entity Early Pos"
+        wait_for "Early has the following entity data: \\[.*11\\.5" 10
+        echo "and are taken to the station when it is there"
+        wait "$early"
+        early=
+    fi
 done
 echo "== once more: nothing is built twice"
 again=$(build/city explore --around=0,-1 --reach=0)
@@ -55,4 +74,11 @@ for region in $regions; do
     REGION=$region build/city verify || changed=1
 done
 [[ -z ${changed:-} ]]
+
+echo "== our own people and animals still come, and they change nothing"
+say_to_server "forceload add -80 -80 80 -20"
+sleep 3
+build/test_life 11,8,-60 20
+say_to_server "forceload remove all"
+REGION=0,-1 build/city verify
 echo PASSED
