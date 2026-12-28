@@ -878,6 +878,8 @@ private:
     std::uint64_t seed_;
     int w_, d_, cu_, cv_;
     int stair_long_ = 0, stair_u_ = 0, stair_v_ = 0;
+    int core_long_ = 0;  // the stairs with the lift beside them
+    bool has_lift_ = false;
     int balcony_phase_ = 0;
     int top_ = 0;
     std::vector<int> levels_, rises_;

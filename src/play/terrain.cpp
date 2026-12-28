@@ -31,7 +31,12 @@ std::pair<int, int> cell_of(double x, double z) { return {static_cast<int>(std::
 
 Terrain::Cell Terrain::at(double x, double z, double y) const {
     const auto found = known_.find(cell_of(x, z));
-    if (found == known_.end() || (std::abs(found->second.at_height - y) > kOtherLevel && std::abs(found->second.cell.height - y) > kOtherLevel)) {
+    if (found == known_.end()) {
+        return {};
+    }
+    // The answer is the nearest floor to the height asked about, so it holds for all heights between the two as well.
+    const auto [low, high] = std::minmax(found->second.at_height, found->second.cell.height);
+    if (y < low - kOtherLevel || y > high + kOtherLevel) {
         return {};
     }
     return found->second.cell;
