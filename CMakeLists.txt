@@ -53,10 +53,6 @@ target_include_directories(city PRIVATE src)
 target_link_libraries(city PRIVATE generator life render net)
 target_compile_definitions(city PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
-# The real Victoria: map data to tiles, and tiles for everything that builds.
-file(GLOB real_sources CONFIGURE_DEPENDS src/real/*.cpp src/real/landmarks/*.cpp)
-add_library(real ${real_sources})
-target_link_libraries(real PUBLIC generator PRIVATE ZLIB::ZLIB)
 add_executable(look_at_place src/app/look_at_place.cpp)
 target_link_libraries(look_at_place PRIVATE real render)
 target_compile_definitions(look_at_place PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
@@ -68,10 +64,6 @@ endforeach()
 
 add_executable(test_life src/app/test_life.cpp)
 target_link_libraries(test_life PRIVATE life net)
-
-add_executable(look_at_place src/app/look_at_place.cpp)
-target_link_libraries(look_at_place PRIVATE real render)
-target_compile_definitions(look_at_place PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
 add_executable(look_at_buildings src/app/look_at_buildings.cpp)
 target_link_libraries(look_at_buildings PRIVATE real generator render)
