@@ -270,11 +270,10 @@ private:
                         }
                     }
                 }
-            } else {
-                // Slim uprights stand out from the upper walls and carry the course above.
-                const std::string shaft = style_.timber || style_.crooked ? m_.wood + "_fence" : m_.base_wall;
-                for (int h = 0; h < (style_.crooked ? 1 + p % 2 : height - 1); ++h) {
-                    put_outside(p, h, shaft);
+            } else if (!style_.timber && !style_.crooked) {
+                // Slim stone uprights stand out from the upper walls and carry the course above.
+                for (int h = 0; h < height - 1; ++h) {
+                    put_outside(p, h, m_.base_wall);
                 }
             }
         }
@@ -305,11 +304,11 @@ private:
             if (to < from) {
                 continue;
             }
-            if (floor > 0 && to - from >= 5) {
+            if (floor > 0 && to - from >= 5 && !style_.timber && !style_.crooked) {
                 // A wide bay gets two more uprights, framing its window.
                 for (const int p : {from, to}) {
                     for (int h = 0; h < height - 1; ++h) {
-                        put_outside(p, h, style_.timber || style_.crooked ? m_.wood + "_fence" : m_.base_wall);
+                        put_outside(p, h, m_.base_wall);
                     }
                 }
             }
@@ -957,6 +956,9 @@ private:
                 }
             }
         }
+        // Grand houses show a broad stack; on others it narrows above the eaves to the thickness of the wall.
+        const bool broad = stately() || width_ >= 13;
+        const int narrow = wall_top(wings_.front());
         const int shoulder = level_[1] + 1;
         for (int y = 1; y <= top; ++y) {
             for (int k = v; k <= v + 1; ++k) {
@@ -964,7 +966,11 @@ private:
                     continue;  // the poor save on stone
                 }
                 f_.put(u, y, k, flue);
-                f_.put(u + out, y, k, flue);
+                if (broad || y < narrow) {
+                    f_.put(u + out, y, k, flue);
+                } else if (y == narrow) {
+                    f_.put(u + out, y, k, f_.facing(family + "_stairs", across(side), "half=bottom"));
+                }
             }
             // The breast is wider at the bottom and draws in at a sloping shoulder.
             for (const int k : {v - 1, v + 2}) {
@@ -980,21 +986,24 @@ private:
         const std::string pot = poor ? "cobblestone_wall" : bricks ? "brick_wall" : m_.base_wall;
         for (int k = v; k <= (poor ? v : v + 1); ++k) {
             for (const int cu : {u, u + out}) {
+                if (!broad && cu != u) {
+                    continue;
+                }
                 if (kind != 0) {
                     f_.put(cu, top - 1, k, cap);
                 }
-                const bool smokes = poor ? cu == u : (cu == u) == (k == v);
+                const bool smokes = poor || !broad ? k == v : (cu == u) == (k == v);
                 f_.put(cu, top + 1, k, smokes ? "campfire[lit=true,signal_fire=false]" : pot);
                 if (!smokes && kind == 2) {
                     f_.put(cu, top + 2, k, pot);
                 }
             }
             // Overhang where there is room for it.
-            if (!poor) {
+            if (broad) {
                 f_.put_if_air(u - out, top, k, f_.facing(family + "_stairs", side, "half=top"));
             }
         }
-        if (!poor) {
+        if (broad) {
             for (const int cu : {u, u + out}) {
                 f_.put_if_air(cu, top, v - 1, f_.facing(family + "_stairs", Side::back, "half=top"));
                 f_.put_if_air(cu, top, v + 2, f_.facing(family + "_stairs", Side::front, "half=top"));

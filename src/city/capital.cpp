@@ -8,6 +8,7 @@
 #include "detail/nature.hpp"
 #include "detail/streets.hpp"
 #include "landmarks/landmarks.hpp"
+#include "landmarks/underground.hpp"
 #include "landmarks/walls.hpp"
 #include "terrain/ground.hpp"
 #include "terrain/land.hpp"
@@ -38,6 +39,7 @@ CityPlan generate_capital(World& world, std::uint64_t seed) {
     for (const Lot& lot : plan.lots) {
         close_gaps(world, lot);
     }
+    build_underground(world, plan, seed);
     dress_streets(world, plan, seed);
     plant_everything(world, plan, seed);
     settle_plants(world);
