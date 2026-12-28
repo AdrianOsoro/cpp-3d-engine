@@ -86,13 +86,13 @@ struct Portal {
     double at, half;
 };
 
-void portal(Job& j, const Building& nave, const Cathedral& c, const Portal& p) {
-    const Frame f = frame_of(nave.outline);
+void portal(Job& j, const Cathedral& c, const Portal& p) {
+    const Frame f = frame_of(j.b.outline);
     const Turned t{{f.cx, f.cz}, f.ux, f.uz};
     constexpr double kProud = 2.5, kInto = 1.6;
     double face = p.end_wall ? f.half_u : f.half_v;
     const auto on_wall = [&](double off) { return p.end_wall ? Point{f.x(p.out * off, p.at), f.z(p.out * off, p.at)} : Point{f.x(p.at, p.out * off), f.z(p.at, p.out * off)}; };
-    while (face > 1 && !holds(nave.outline, on_wall(face).x, on_wall(face).z)) {
+    while (face > 1 && !holds(j.b.outline, on_wall(face).x, on_wall(face).z)) {
         face -= 0.25;  // the frame lies outside of walls that step back
     }
     const double spring = p.half * 1.8 + 1, rise = p.half * 1.9;
@@ -142,15 +142,17 @@ void finish_st_pauls(Job& j) {
             }
         }
     }
-    // The terrace round the nave is built after it. Before the doors it lies level with the floor and ends in steps.
-    if (j.lowest != 0 || j.high > 5) {
+    // The nave is built after the terrace round it. Before the doors that lies level with the floor and ends in steps.
+    constexpr float kTerrace = 5;
+    if (j.lowest != 0 || j.b.height < kTerrace) {
         return;
     }
-    const auto nave = std::ranges::find_if(j.tile.buildings, [&](const Building& b) { return b.name == j.b.name && b.from < 3 && b.height > 5; });
-    if (nave == j.tile.buildings.end()) {
+    const auto terrace = std::ranges::find_if(j.tile.buildings, [&](const Building& b) { return b.name == j.b.name && b.from < 3 && b.height < kTerrace; });
+    if (terrace == j.tile.buildings.end()) {
         return;
     }
-    const Frame f = frame_of(nave->outline), edge = frame_of(j.b.outline);
+    const int around = static_cast<int>(terrace - j.tile.buildings.begin());
+    const Frame f = frame_of(j.b.outline), edge = frame_of(terrace->outline);
     const Turned t{{f.cx, f.cz}, f.ux, f.uz};
     constexpr double kFrontHalf = 14, kSideAt = 14, kSideHalf = 4;
     const BlockId full = j.id(j.look.wall.front().first), low = j.id("smooth_sandstone_slab[type=bottom,waterlogged=false]"), floor = j.id("smooth_sandstone");
@@ -158,7 +160,7 @@ void finish_st_pauls(Job& j) {
         const double u = t.u(x, z), v = t.v(x, z);
         const bool front = u > f.half_u && std::abs(v) < kFrontHalf, side = v > f.half_v && std::abs(u - kSideAt) < kSideHalf;
         const int owner = j.field.owner(x, z);
-        if ((!front && !side) || (owner != -1 && owner != j.index)) {
+        if ((!front && !side) || (owner != -1 && owner != around)) {
             return;
         }
         // How far it is to the footpath, straight ahead.
@@ -173,7 +175,7 @@ void finish_st_pauls(Job& j) {
             }
             ++in;
         }
-        for (int y = ground + 1; y <= j.base + j.high + 3; ++y) {
+        for (int y = ground + 1; y <= j.base + 5; ++y) {
             if (owner != -1 || j.field.street(x, z) > 0) {
                 j.world.set(x, y, z, air);
             }
@@ -187,10 +189,10 @@ void finish_st_pauls(Job& j) {
         }
     });
     const Cathedral* c = cathedral_of(j.b);
-    portal(j, *nave, *c, {true, 1, 0, 3});
-    portal(j, *nave, *c, {true, 1, -9.4, 2});
-    portal(j, *nave, *c, {true, 1, 9.4, 2});
-    portal(j, *nave, *c, {false, 1, kSideAt, 2.4});
+    portal(j, *c, {true, 1, 0, 3});
+    portal(j, *c, {true, 1, -9.4, 2});
+    portal(j, *c, {true, 1, 9.4, 2});
+    portal(j, *c, {false, 1, kSideAt, 2.4});
 }
 
 // Towers are measured as boxes that begin in the air above the nave; here they stand on it.
