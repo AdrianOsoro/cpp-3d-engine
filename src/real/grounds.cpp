@@ -507,10 +507,13 @@ private:
                 if (!mine(x, z) || field_.owner(x, z) != -1 || field_.street(x, z) < kFenceLine) {
                     continue;
                 }
-                const int y = ground_y(tile_, x, z);
-                if (world_.get(x, y, z) == grass_) {
-                    world_.set(x, y, z, asphalt);
-                    world_.set(x, y + 1, z, air);
+                // Beside a drive the ground may lie a block off the survey.
+                for (int y = ground_y(tile_, x, z) + 1, n = 0; n < 3; ++n, --y) {
+                    if (world_.get(x, y, z) == grass_) {
+                        world_.set(x, y, z, asphalt);
+                        world_.set(x, y + 1, z, air);
+                        break;
+                    }
                 }
             }
         }
@@ -681,7 +684,7 @@ void crown_church(Job& j) {
         const Mix wall = mix_of(w, j.look.wall);
         const BlockId trim = j.id(j.look.trim), tile = j.id(j.look.roof);
         const int body = j.base + j.high + 3;
-        const int point = 7;
+        const int point = 11;
         for (int a = -kHalf - 1; a <= kHalf + 1; ++a) {
             for (int b = -kHalf - 1; b <= kHalf + 1; ++b) {
                 const int px = cx + a, pz = cz + b, ring = std::max(std::abs(a), std::abs(b));
@@ -693,7 +696,7 @@ void crown_church(Job& j) {
                     w.set(px, y, pz, opening ? air : ring == kHalf ? (std::abs(a) == std::abs(b) || y == body ? trim : wall.at(px, y, pz)) : y == body ? trim : air);
                 }
                 for (int h = 1; h <= point; ++h) {
-                    if (ring * point <= kHalf * (point - h) + 1) {
+                    if (std::hypot(a, b) * point <= (kHalf + 0.4) * (point - h)) {
                         w.set(px, body + h, pz, tile);
                     }
                 }

@@ -522,8 +522,15 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
             continue;
         }
         const CommonGround common(j.shape);
-        j.high = std::max(2, static_cast<int>(std::lround(b.height)));
+        constexpr int kCanopy = 5;  // high enough for a van
+        j.high = std::max(b.sort == "roof" ? kCanopy : 2, static_cast<int>(std::lround(b.height)));
         j.lowest = b.from < 3 ? 0 : static_cast<int>(std::lround(b.from));
+        if (b.sort == "roof" && j.high < 12) {
+            // The map gives a canopy's lower edge; its posts still stand on the ground, unless a street runs under it.
+            const int edge = j.lowest;
+            j.lowest = 0;
+            j.lowest = in_the_street(j, common) ? edge : 0;
+        }
         j.host = host_of(j);
         j.from = j.host == -1 ? j.lowest : 0;
         if (in_the_street(j, common)) {
