@@ -84,7 +84,7 @@ std::size_t count_differences(Bridge& bridge, const Palette& palette, const Grid
     }
     std::vector<std::pair<std::pair<BlockId, BlockId>, Kind>> sorted(kinds.begin(), kinds.end());
     std::ranges::sort(sorted, std::greater{}, [](const auto& entry) { return entry.second.count; });
-    const auto name = [&](BlockId block) { return block == untouched ? std::string("something else") : palette.states()[block]; };
+    const auto name = [&](BlockId block) { return block >= palette.states().size() ? std::string("something else") : palette.states()[block]; };
     for (const auto& [pair, kind] : sorted | std::views::take(12)) {
         std::println("  {} x {} became {}, first at {} {} {}", kind.count, name(pair.first), name(pair.second), kind.example.x,
                      kind.example.y, kind.example.z);

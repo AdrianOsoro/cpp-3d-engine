@@ -16,7 +16,6 @@ final class LifeMessages {
     static final float MAX_PART_REACH = 32;
     static final int MAX_TICKS = 59; // what a display's teleport duration allows
     static final int MAX_GROUND_REACH = 64;
-    static final double MAX_HORIZONTAL = 29_999_000;
     static final double MAX_SPEED = 4;
 
     /** How much of its own mind a mob keeps. */
@@ -151,7 +150,7 @@ final class LifeMessages {
         }
         return new GroundQuestions(reach, readItems(in, item -> {
             Column column = new Column(item.getInt(), item.getInt(), item.getInt());
-            requireHorizontal(column.x(), column.z());
+            Protocol.requireHorizontal(column.x(), column.z());
             return column;
         }));
     }
@@ -171,18 +170,11 @@ final class LifeMessages {
 
     private static Place readPlace(ByteBuffer in) {
         Place place = new Place(in.getDouble(), in.getDouble(), in.getDouble());
-        requireHorizontal(place.x(), place.z());
+        Protocol.requireHorizontal(place.x(), place.z());
         if (!Double.isFinite(place.y())) {
             throw new Protocol.MalformedPayload("a height is not a number");
         }
         return place;
-    }
-
-    private static void requireHorizontal(double x, double z) {
-        // Written so that NaN fails too.
-        if (!(Math.abs(x) <= MAX_HORIZONTAL && Math.abs(z) <= MAX_HORIZONTAL)) {
-            throw new Protocol.MalformedPayload("the place " + x + ", " + z + " is outside the world");
-        }
     }
 
     private static float readFinite(ByteBuffer in) {
