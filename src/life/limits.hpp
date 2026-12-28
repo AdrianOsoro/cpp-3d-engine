@@ -12,6 +12,8 @@ struct Limits {
     int vehicles = 60, all_vehicles = 150;
     int parked = 30, all_parked = 70;
     int animals = 34, all_animals = 80;
+    int pets = 45, all_pets = 90;
+    int dog_walkers = 17;  // of a hundred who walk by, so many have a pet with them
     int ships = 8, all_ships = 16;
 };
 

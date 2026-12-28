@@ -4,6 +4,7 @@
 #include <cmath>
 #include <string>
 
+#include "metro/pets.hpp"
 #include "metro/places.hpp"
 
 namespace metro {
@@ -271,6 +272,7 @@ void build_plaza(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
         kit.clear(u - 1, 1, v - 1, u + 1, 3, v + 1);
         kit.clear(u - 1, 2, v - 2, u + 1, 3, v - 2);
         kit.door(u, 1, v + 2, Side::front, "spruce");
+        pets::water_bowl(kit, u + 3, v - 2);
         kit.furnish(u - 1, 1, v + 1, kit.facing("smoker", Side::front, "lit=true"));
         for (int a = -3; a <= 3; ++a) {
             for (int b = -3; b <= 3; ++b) {

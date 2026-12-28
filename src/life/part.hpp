@@ -42,6 +42,7 @@ class Traffic;
 class Walkways;
 struct Fleet;
 struct Limits;
+struct Passerby;
 enum class Setting : std::uint8_t;
 
 class Scene {
@@ -72,6 +73,10 @@ public:
     double nearest_viewer(double x, double z) const;
     Setting setting_at(double x, double z) const;
     void obstacle(const Spot& at);
+    bool on_roadway(double x, double z) const;
+    // Everyone who walks along the ways; include life/life.hpp to look at them.
+    const std::vector<Passerby>& walkers() const;
+    void hold_walker(ThingId id, double seconds);   // they stand still that long, unless they are crossing a road
     // The answer comes to heard() in the next step, with the same tag.
     void ask(const GroundQuestion& question, int tag);
 

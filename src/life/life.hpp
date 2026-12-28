@@ -65,6 +65,7 @@ public:
     explicit Life(std::uint64_t seed, Limits limits = {});
     // Beside those of make_parts(); for tests.
     void add_part(std::unique_ptr<Part> part) { parts_.push_back(std::move(part)); }
+    const std::vector<std::unique_ptr<Part>>& parts() const { return parts_; }
 
     // Takes in the answers to the last orders and gives the next.
     Orders step(const Answers& answers);

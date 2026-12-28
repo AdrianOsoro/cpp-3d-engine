@@ -9,6 +9,7 @@
 #include "check.hpp"
 #include "country/region.hpp"
 #include "life/life.hpp"
+#include "life/pets.hpp"
 #include "validate/validate.hpp"
 
 namespace {
@@ -99,7 +100,7 @@ void feet_are_on_the_ground(const char* name, int region_x, int region_z, double
     answers.viewers = {viewer};
     struct Count {
         long steps = 0, wrong = 0;
-    } strollers, idlers;
+    } strollers, idlers, dogs;
     std::map<std::tuple<std::string, int, int>, std::pair<int, Spot>> worst;
     const auto look = [&](Count& count, const char* who, const Spot& p) {
         if (region_of(p.x, p.z) != RegionKey{region_x, region_z}) {
@@ -121,10 +122,18 @@ void feet_are_on_the_ground(const char* name, int region_x, int region_z, double
         for (const Idler& w : life.idlers()) {
             look(idlers, "idler", w.at);
         }
+        for (const auto& [owner, party] : dynamic_cast<const pets::Pets&>(*life.parts().front()).walked().parties()) {
+            for (const pets::Walked& pet : party.pets) {
+                if (pet.what.manner != pets::Manner::shoulder) {
+                    look(dogs, "dog", pet.self.at);
+                }
+            }
+        }
     }
     const auto share = [](const Count& c) { return c.steps == 0 ? 0 : 100.0 * static_cast<double>(c.wrong) / static_cast<double>(c.steps); };
     std::println("{}: {}", name, life.summary());
     std::println("    not on free ground: strollers {:.2f}% of {} steps, people in squares {:.2f}% of {}", share(strollers), strollers.steps, share(idlers), idlers.steps);
+    std::println("    not on free ground: pets {:.2f}% of {}", share(dogs), dogs.steps);
     if (std::getenv("WHY") != nullptr) {
         std::vector<std::tuple<int, std::string, Spot>> list;
         for (const auto& [key, value] : worst) {
@@ -138,6 +147,7 @@ void feet_are_on_the_ground(const char* name, int region_x, int region_z, double
     }
     CHECK(share(strollers) < 2);
     CHECK(share(idlers) < 1);
+    CHECK(share(dogs) < 2);
     CHECK(life.people_near(viewer.at, 90) >= least_people);
 }
 

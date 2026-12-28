@@ -185,13 +185,10 @@ std::optional<Band> in_the_country(const Surroundings& here, Rng& rng) {
 }  // namespace
 
 Stroller pick_stroller(Setting setting, Climate climate, Rng& rng) {
-    Stroller s{{}, {}, rng.chance(0.12) ? rng.range(2, 2.6) : rng.range(0.95, 1.75)};  // some are in a hurry
+    Stroller s{{}, {}, rng.chance(0.12) ? rng.range(2, 2.6) : rng.range(0.95, 1.75), {}};  // some are in a hurry
     switch (setting) {
         case Setting::city:
             s.who = rng.chance(0.75) ? human(rng) : villager(climate, rng);
-            if (rng.chance(0.1)) {
-                s.followers.push_back(dog(rng));
-            }
             break;
         case Setting::old_town:
             if (rng.chance(0.14)) {
@@ -199,8 +196,8 @@ Stroller pick_stroller(Setting setting, Climate climate, Rng& rng) {
                 s.pace = 1.1;
             } else {
                 s.who = villager(climate, rng);
-                if (rng.chance(0.08)) {
-                    s.followers.push_back(rng.chance(0.5) ? dog(rng) : Being{"donkey", ""});
+                if (rng.chance(0.04)) {
+                    s.followers.push_back({"donkey", ""});
                 }
             }
             break;
@@ -214,9 +211,6 @@ Stroller pick_stroller(Setting setting, Climate climate, Rng& rng) {
             } else if (rng.chance(0.5)) {
                 s.who = human(rng, false);
                 s.who.options += rng.chance(0.5) ? ";hand=stick" : ";hand=filled_map";
-                if (rng.chance(0.3)) {
-                    s.followers.push_back(dog(rng));
-                }
             } else {
                 s.who = villager(climate, rng);
             }
@@ -271,7 +265,8 @@ std::optional<Band> pick_band(const Surroundings& here, Rng& rng) {
             return people;
         }
         if (roll < 0.62) {
-            return herd(1, [&](int) { return dog(rng); });
+            // In a city dogs are out with somebody; see life/pets.hpp.
+            return herd(1, [&](int) { return here.setting == Setting::old_town ? dog(rng) : cat(rng); });
         }
         if (roll < 0.76) {
             return herd(1, [&](int) { return cat(rng); });

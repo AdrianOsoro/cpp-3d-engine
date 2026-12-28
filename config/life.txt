@@ -21,3 +21,9 @@ animals_near      34
 animals_all       80
 ships_near         8
 ships_all         16
+
+# Pets: dogs on a lead, cats and rabbits in gardens, dogs in the dog park. Of a hundred people who walk by, so many have
+# a pet with them.
+pets_near         45
+pets_all          90
+dog_walkers       17

@@ -6,6 +6,7 @@
 #include <tuple>
 #include <numbers>
 
+#include "life/outings.hpp"
 #include "life/places.hpp"
 
 namespace {
@@ -58,7 +59,7 @@ Life::Life(std::uint64_t seed, Limits limits)
 void Life::set_busyness(double share) {
     limits_ = full_;
     for (int* limit : {&limits_.vehicles, &limits_.all_vehicles, &limits_.parked, &limits_.all_parked, &limits_.people, &limits_.all_people, &limits_.roaming_people,
-                       &limits_.all_roaming_people, &limits_.animals, &limits_.all_animals, &limits_.ships, &limits_.all_ships}) {
+                       &limits_.all_roaming_people, &limits_.animals, &limits_.all_animals, &limits_.pets, &limits_.all_pets, &limits_.ships, &limits_.all_ships}) {
         *limit = static_cast<int>(*limit * share);
     }
 }
@@ -666,6 +667,14 @@ bool Scene::may_appear(const Spot& at) const { return life_.may_appear(at); }
 double Scene::nearest_viewer(double x, double z) const { return life_.nearest_viewer(x, z); }
 Setting Scene::setting_at(double x, double z) const { return life_.setting_at(x, z); }
 void Scene::obstacle(const Spot& at) { life_.obstacles_.push_back({at}); }
+bool Scene::on_roadway(double x, double z) const { return life_.on_roadway(x, z); }
+const std::vector<Passerby>& Scene::walkers() const { return life_.walkers_; }
+void Scene::hold_walker(ThingId id, double how_long) {
+    const auto w = std::ranges::find(life_.walkers_, id, &Passerby::id);
+    if (w != life_.walkers_.end() && walkways.all()[static_cast<std::size_t>(w->way)].junction < 0) {
+        w->pause = std::max(w->pause, how_long);
+    }
+}
 void Scene::ask(const GroundQuestion& question, int tag) { life_.ask(question, {Life::Purpose::Kind::part, {}, 0, 0, part_, tag}); }
 
 // Parts come before those who only walk by: these make room, as they leave and are not replaced.
@@ -1051,6 +1060,11 @@ void Life::spawn_walkers(const Watcher& watcher) {
             continue;
         }
         w.stroller = pick_stroller(way.setting, network_.atlas().climate(pose.at.x, pose.at.z), rng_);
+        if (w.stroller.followers.empty()) {
+            if (auto outing = pets::pick_outing(way.setting, hour_, raining_, limits_.dog_walkers, rng_)) {
+                w.stroller = {{"mannequin", outing->person}, {}, outing->pace, std::move(outing->pets)};
+            }
+        }
         w.setting = way.setting;
         w.way = s.lane;
         w.direction = rng_.chance(0.5) ? 1 : -1;

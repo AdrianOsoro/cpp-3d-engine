@@ -7,6 +7,7 @@
 
 #include "core/noise.hpp"
 #include "country/atlas.hpp"
+#include "life/companion.hpp"
 #include "life/orders.hpp"
 #include "life/walkways.hpp"
 
@@ -19,6 +20,7 @@ struct Stroller {
     Being who;
     std::vector<Being> followers;
     double pace;  // blocks a second
+    std::vector<pets::Companion> pets = {};  // out with them; the part in life/pets.hpp looks after these
 };
 Stroller pick_stroller(Setting setting, Climate climate, Rng& rng);
 

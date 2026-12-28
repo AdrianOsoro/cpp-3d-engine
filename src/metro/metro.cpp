@@ -11,6 +11,7 @@
 #include "metro/houses.hpp"
 #include "metro/layout.hpp"
 #include "metro/looks.hpp"
+#include "metro/pets.hpp"
 #include "metro/places.hpp"
 #include "metro/tower.hpp"
 
@@ -103,7 +104,12 @@ private:
             case BlockUse::plaza: build_plaza(kit, looks_, seed); break;
             case BlockUse::towers: towers(kit, seed, block.i > 1 && block.i < 4 && block.k > 1 && block.k < 4); break;
             case BlockUse::flats: flats(kit, seed); break;
-            case BlockUse::park: build_park(kit, looks_, seed); break;
+            case BlockUse::park:
+                build_park(kit, looks_, seed);
+                if (const auto dogs = pets::dog_park_in(block)) {
+                    pets::build_dog_park(Kit(w_, *dogs, y_, spots_), seed);
+                }
+                break;
             case BlockUse::school: build_school(kit, looks_, seed); break;
             case BlockUse::mall: build_mall(kit, looks_, seed); break;
             case BlockUse::car_park: build_car_park(kit, looks_, seed); break;
@@ -205,9 +211,18 @@ private:
             build_outskirts(kit.part(0, 35, kit.width() - 1, kit.depth() - 1), looks_, BlockUse::wood, block.seed);
         }
         std::size_t style = static_cast<std::size_t>(block.seed % looks_.houses.size());
+        int number = 0;
         for (const HousePlot& house : house_plots(block)) {
             const Kit plot(w_, house.plot, y_, spots_, house.mirrored);
-            build_villa(plot, looks_.houses[style++ % looks_.houses.size()], house.seed);
+            const pets::Trade trade = pets::trade_of(pet_trades_, block, number++, blocks_);
+            if (trade == pets::Trade::shop) {
+                pets::build_pet_shop(plot, looks_, house.seed);
+            } else if (trade == pets::Trade::vet) {
+                pets::build_vet(plot, looks_, house.seed);
+            } else {
+                build_villa(plot, looks_.houses[style++ % looks_.houses.size()], house.seed);
+                pets::build_home(plot, pets::home_pet(block, house), std::min(16, plot.depth() - 5) + 1);
+            }
             for (int v = -(kKerb - kRoad); v < 0; ++v) {
                 for (int u = 1; u <= 4; ++u) {
                     plot.put(u, 0, v, "light_gray_concrete");  // the drive crosses the pavement
@@ -394,6 +409,7 @@ private:
     std::vector<Spot>* spots_;
     std::vector<CityBlock> blocks_;
     CityLooks looks_;
+    pets::Trades pet_trades_ = pets::trades(blocks_);
     std::size_t next_tower_ = 0, next_flats_ = 0, next_outline_ = 0;
 };
 
