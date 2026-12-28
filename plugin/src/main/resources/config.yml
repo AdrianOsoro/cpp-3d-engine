@@ -9,8 +9,6 @@ life-milliseconds-per-tick: 10
 # How much a build may do in one server tick (there are 20 ticks a second). Whichever limit is reached first wins.
 blocks-per-tick: 80000
 max-milliseconds-per-tick: 25
-# While no player is on the server, only this limit counts, so that building overnight goes faster.
-max-milliseconds-per-empty-tick: 100
 
 # Unanswered requests accepted from the client before it has to wait. No more than these can be done in one tick, and a
 # region needs up to 30000, most of them small: with 64, waiting for the next tick took most of the time.

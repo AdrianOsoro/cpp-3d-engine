@@ -10,7 +10,6 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -23,7 +22,6 @@ import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
-import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,14 +32,11 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(20)
 class WorldBuilderTest {
     private static final int STONE = 0;
-    private static final int BLOCKS_PER_TICK = 20_000;
 
     private final Map<Long, CompletableFuture<Chunk>> asked = new HashMap<>();
     private final Set<Long> held = new HashSet<>();
     private boolean chunksLoadAtOnce = true;
     private long blocksSet;
-    private long mostBlocksInATick;
-    private List<Player> players = List.of();
 
     private WorldBuilder builder;
     private BridgeServer server;
@@ -68,12 +63,9 @@ class WorldBuilderTest {
         Logger quiet = Logger.getAnonymousLogger();
         quiet.setLevel(Level.OFF);
         Map<String, BlockData> known = new HashMap<>();
-        Server bukkit = standIn(Server.class, (proxy, method, args) -> switch (method.getName()) {
-            case "createBlockData" ->
-                    known.computeIfAbsent((String) args[0], name -> standIn(BlockData.class, (p, m, a) -> Material.STONE));
-            case "getOnlinePlayers" -> players;
-            default -> unexpected(method);
-        });
+        Server bukkit = standIn(Server.class, (proxy, method, args) -> method.getName().equals("createBlockData")
+                ? known.computeIfAbsent((String) args[0], name -> standIn(BlockData.class, (p, m, a) -> Material.STONE))
+                : unexpected(method));
         Plugin plugin = standIn(Plugin.class, (proxy, method, args) -> switch (method.getName()) {
             case "getLogger" -> quiet;
             case "getServer" -> bukkit;
@@ -98,7 +90,7 @@ class WorldBuilderTest {
             }
             default -> unexpected(method);
         });
-        builder = new WorldBuilder(plugin, world, null, BLOCKS_PER_TICK, 25, 5_000);
+        builder = new WorldBuilder(plugin, world, null, 80_000, 25);
         server = new BridgeServer(0, 8, builder, quiet);
         server.start();
         ticker = Thread.ofPlatform().start(() -> {
@@ -125,9 +117,7 @@ class WorldBuilderTest {
     }
 
     private synchronized void tick() {
-        long before = blocksSet;
         builder.tick();
-        mostBlocksInATick = Math.max(mostBlocksInATick, blocksSet - before);
     }
 
     private Chunk chunk(long key) {
@@ -216,27 +206,6 @@ class WorldBuilderTest {
         client.expectError(3, Protocol.INTERNAL);
         client.send(Protocol.SET_BLOCKS, 4, section(0, 0, 0));  // it may work the next time
         client.expectOk(4);
-    }
-
-    @Test
-    void takesLongTicksOnlyWhileNobodyIsThere() throws Exception {
-        int wanted = 128 * 128 * 4;
-        Consumer<ByteBuffer> floor = body -> body.putInt(0).putInt(0).putInt(0).putInt(127).putInt(3).putInt(127)
-                .putShort((short) STONE);
-        client.send(Protocol.FILL_REGION, 3, floor);
-        client.expectOk(3);
-        synchronized (this) {
-            assertEquals(wanted, blocksSet);
-            assertEquals(wanted, mostBlocksInATick);
-            mostBlocksInATick = 0;
-            players = List.of(standIn(Player.class, (proxy, method, args) -> unexpected(method)));
-        }
-        client.send(Protocol.FILL_REGION, 4, floor);
-        client.expectOk(4);
-        synchronized (this) {
-            assertEquals(2 * wanted, blocksSet);
-            assertTrue(mostBlocksInATick <= BLOCKS_PER_TICK);
-        }
     }
 
     @Test
