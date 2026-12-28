@@ -12,6 +12,8 @@ final class Protocol {
     static final int SECTION_CELLS = 4096;
     /** Palette index for a cell that a build leaves alone, or that a read cannot name. */
     static final int UNTOUCHED = 0xffff;
+    /** How far from the middle anything may be, in blocks; the game itself ends a little further out. */
+    static final double MAX_HORIZONTAL = 29_999_000;
 
     static final int HELLO = 0x01;
     static final int GET_SECTION = 0x03;
@@ -76,6 +78,18 @@ final class Protocol {
         if (payload.hasRemaining()) {
             throw new MalformedPayload(payload.remaining() + " unexpected bytes at the end");
         }
+    }
+
+    static void requireHorizontal(double x, double z) {
+        // Written so that NaN fails too.
+        if (!(Math.abs(x) <= MAX_HORIZONTAL && Math.abs(z) <= MAX_HORIZONTAL)) {
+            throw new MalformedPayload("the place " + x + ", " + z + " is outside the world");
+        }
+    }
+
+    /** The same for a section or chunk, whose place in blocks may be too large for an int. */
+    static void requireSectionHorizontal(int sectionX, int sectionZ) {
+        requireHorizontal(sectionX * 16.0, sectionZ * 16.0);
     }
 
     /** Expands runs of (u16 count, u16 block) into one palette index per cell of a section. */
