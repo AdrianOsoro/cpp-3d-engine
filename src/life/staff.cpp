@@ -461,18 +461,19 @@ void Staff::dismiss(Person& p, Orders& orders) {
     }
     place.taken_by[i] = 0;
     place.again[i] = time_ + rng_.range(3, 12);
+    p.along = 0;
     if (p.seated) {
         vanish(p, orders);
         p.seated = false;
+        p.along = 0.6;  // beside the chair
         p.state = Person::State::leaving;
-        p.at = way->at(0.6).at;
+        p.at = way->at(p.along).at;
         orders.mobs.push_back({p.id, p.who.type, Mind::none, p.who.options, p.at, p.yaw});
     } else if (post_of(p)->doing == Doing::lies) {
         orders.acts.push_back({p.id, Gesture::stand});
     }
     p.state = Person::State::leaving;
     p.path = *way;
-    p.along = 0.6;
 }
 
 void Staff::follow(Person& p, Orders& orders) {
@@ -690,7 +691,7 @@ void Staff::step(const Moment& now, Orders& orders) {
         std::erase_if(places_, [&](const auto& entry) {
             const Spot middle{(entry.first.first + 0.5) * region_size, 0, (entry.first.second + 0.5) * region_size};
             constexpr double kForget = 1100;
-            return nearest(middle) > kForget && std::ranges::none_of(entry.second.wares, [](ThingId id) { return id != 0; }) &&
+            return !now_.watchers.empty() && nearest(middle) > kForget && std::ranges::none_of(entry.second.wares, [](ThingId id) { return id != 0; }) &&
                    std::ranges::none_of(people_, [&](const Person& p) { return p.region == entry.first; });
         });
         if (questions_.empty() && asked_.size() > 4096) {

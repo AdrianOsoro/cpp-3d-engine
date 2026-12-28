@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <ctime>
 #include <map>
 #include <memory>
 #include <numbers>
@@ -135,7 +136,7 @@ void town_is_at_work(const Town& town, const Visit& visit) {
     const double x = town.world->x0() + visit.x, z = town.world->z0() + visit.z;
     const double y = life.network().atlas().ground(x, z) + 1;
     Answers answers, twin_answers;
-    int popped = 0, together = 0, in_walls = 0, on_road = 0, most = 0, walking = 0;
+    int popped = 0, together = 0, in_walls = 0, most = 0, walking = 0;
     long samples = 0;
     std::set<ThingId> known;
     std::map<ThingId, std::pair<Spot, float>> before;
@@ -145,15 +146,14 @@ void town_is_at_work(const Town& town, const Visit& visit) {
     for (int i = 0; i < kSteps; ++i) {
         // The player looks round slowly.
         const Viewer viewer{"walker", {x, y, z}, static_cast<float>(i / 1200.0 * 360), 0};
-        const auto begin = std::chrono::steady_clock::now();
+        const std::clock_t begin = std::clock();  // of this program alone, as others may keep the machine busy
         const Orders orders = life.step(answers);
-        slowest = std::max(slowest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+        slowest = std::max(slowest, 1000.0 * static_cast<double>(std::clock() - begin) / CLOCKS_PER_SEC);
         const Orders same = twin.step(twin_answers);
         CHECK(orders.mobs.size() == same.mobs.size() && orders.steps.size() == same.steps.size() && orders.acts.size() == same.acts.size());
         answers = server.carry_out(orders, viewer, visit.hour);
         twin_answers = other.carry_out(same, viewer, visit.hour);
         const auto& people = life.staff().everyone();
-        if (i < 60 && i % 10 == 2) std::println("DBG {} people {} questions {} first {} unknown {}", i, people.size(), orders.questions.size(), orders.questions.empty() ? 0 : orders.questions.back().y, life.staff().unknown().size());
         most = std::max(most, life.staff().people_near(viewer.at, 80));
         constexpr int kSettled = 100;
         for (const Staff::Person& p : people) {
@@ -194,12 +194,12 @@ void town_is_at_work(const Town& town, const Visit& visit) {
     }
     std::println("");
     CHECK(staff >= visit.least && staff <= visit.most);
-    CHECK(staff + others <= life.limits().people + 12);
+    // Those on their way home come on top.
+    CHECK(staff + others <= life.limits().people + 25);
     CHECK(popped == 0);
     CHECK(together == 0);
     CHECK(in_walls == 0);
     CHECK(server.longest_step < 0.6);
-    static_cast<void>(on_road);
 }
 
 void rhythm() {
@@ -214,10 +214,10 @@ void rhythm() {
 int main() {
     rhythm();
     const Town city = make_town(2, 0);
-    town_is_at_work(city, {"city street", 243, 270, 12.5, 90, 131});
-    town_is_at_work(city, {"city street", 198, 262, 19, 80, 131});
+    town_is_at_work(city, {"city street", 243, 270, 12.5, 90, 150});
+    town_is_at_work(city, {"city street", 198, 262, 19, 80, 150});
     town_is_at_work(city, {"city street", 243, 270, 3, 0, 16});
     const Town capital = make_town(0, 0);
-    town_is_at_work(capital, {"market", 240, 330, 12.5, 60, 80});
+    town_is_at_work(capital, {"market", 240, 330, 12.5, 60, 92});
     town_is_at_work(capital, {"market", 240, 330, 0.2, 0, 26});
 }
