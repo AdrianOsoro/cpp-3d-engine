@@ -42,6 +42,8 @@ int main() {
     real::Tile forest = tile_of(300, 310);
     forest.spots.emplace_back().size = 90;
     holds(forest, 300, 310 + 90);
+    // Mount Bogong, the highest of all.
+    holds(tile_of(1700, 1986), 1700, 1986 + 24);
     // What the world cannot hold is refused, and so is broken data.
     CHECK(throws<std::out_of_range>([] { real::span_of(tile_of(1900, 2100)); }));
     CHECK(throws<std::out_of_range>([] { real::span_of(tile_of(-500, 0)); }));
