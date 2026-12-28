@@ -88,7 +88,7 @@ std::uint16_t open_bus_doors(Depot& depot, const std::vector<Door>& doors, doubl
     const double side = -kWide / 2;
     for (const Door& d : doors) {
         s.box(kDark, side - 0.045, side + 0.1, kDoorFoot - 0.01, height + 0.01, d.from, d.to);
-        s.box("yellow_concrete", side - 0.06, side + 0.08, kDoorFoot - 0.02, kDoorFoot + 0.05, d.from, d.to);
+        s.box("yellow_concrete", side - 0.06, side + 0.08, kDoorFoot - 0.03, kDoorFoot + 0.05, d.from - 0.02, d.to + 0.02);
         for (const double z : {d.from, d.to}) {
             s.box(kClear, side - 0.42, side - 0.05, kDoorFoot + 0.04, height, z - 0.03, z + 0.03);
         }
@@ -123,11 +123,11 @@ void city_buses(Depot& depot) {
     const BusPlan p{10, 1.1, 2.4, 2.95, {{3.25, 4.45}, {-0.75, 0.55}}, {-3.2, -1.3, 1.1, 3.0}, 2.55, -3.0};
     depot.kind(bus_kind(depot, "bus", p, 12, kMainRoads, depot.painted([&](std::string_view paint) {
         Shape s = bus_body("bus", p, paint, "white_concrete", "blue_wool", 5, -5);
-        bus_front(s, p, 5, silver_or(paint));
-        bus_back(s, -5, silver_or(paint));
         if (paint == kSilver) {
             in_orange(s, p, 5, -5);
         }
+        bus_front(s, p, 5, silver_or(paint));
+        bus_back(s, -5, silver_or(paint));
         s.wide(kSteel, 1.7, 2.94, 3.12, -4.2, -1.6);
         wheels(s, p);
         return s.done();
@@ -138,10 +138,10 @@ void city_buses(Depot& depot) {
     const BusPlan rear{7.2, 1.1, 2.4, 2.95, {{0.4, 1.7}}, {-1.6, 0.2, 2.0}, 0, -1.5};
     VehicleKind bendy = bus_kind(depot, "articulated bus", front, 11, kMainRoads, depot.painted([&](std::string_view paint) {
         Shape s = bus_body("articulated bus", front, paint, "white_concrete", "red_wool", 4.2, -4.2);
-        bus_front(s, front, 4.2, silver_or(paint));
         if (paint == kSilver) {
             in_orange(s, front, 4.2, -9);
         }
+        bus_front(s, front, 4.2, silver_or(paint));
         wheels(s, front);
         return s.done();
     }, {{kSilver}, {"red_concrete"}}));
@@ -150,10 +150,10 @@ void city_buses(Depot& depot) {
         for (int i = 0; i < 3; ++i) {
             s.wide(kDark, i % 2 == 0 ? 2.3 : 2.1, 0.4, 2.85, 3.55 + i * 0.2, 3.75 + i * 0.2);
         }
-        bus_back(s, -3.6, silver_or(paint));
         if (paint == kSilver) {
             in_orange(s, rear, 9, -3.6);
         }
+        bus_back(s, -3.6, silver_or(paint));
         s.wide(kSteel, 1.7, 2.94, 3.1, -3.0, -1.2);
         s.axle(rear.back_axle, kWide + 0.04, rear.wheel);
         bendy.trailer_looks.push_back(depot.add(s.done()));

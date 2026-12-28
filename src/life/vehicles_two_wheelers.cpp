@@ -143,7 +143,7 @@ void add_two_wheelers(Depot& depot) {
     depot.lamps(meals.shows, scooter_lamps);
     depot.kind(std::move(meals));
 
-    VehicleKind bike = ridden("bicycle", 2.1, 0.6, 1.24, 5, kQuiet, depot.painted(bicycle, {{"cyan_concrete"}, {"red_concrete"}, {"yellow_concrete"}, {"gray_concrete", 2}, {"white_concrete"}}), kBicycle, "");
+    VehicleKind bike = ridden("bicycle", 2.0, 0.6, 1.24, 5, kQuiet, depot.painted(bicycle, {{"cyan_concrete"}, {"red_concrete"}, {"yellow_concrete"}, {"gray_concrete", 2}, {"white_concrete"}}), kBicycle, "");
     depot.lamps(bike.shows, single(0.04, 0.92, 1.0, 0.52, 0.74, 0.82, -0.42));
     depot.kind(std::move(bike));
     VehicleKind cargo = ridden("cargo bicycle", 2.9, 0.7, 2.2, 4, only(Way::street), depot.painted(cargo_bicycle, {{"green_concrete"}, {"blue_concrete"}}), kBicycle, "");
@@ -151,7 +151,7 @@ void add_two_wheelers(Depot& depot) {
     depot.lamps(cargo.shows, single(0.05, 0.6, 0.7, 1.36, 0.74, 0.82, -0.42));
     depot.kind(std::move(cargo));
 
-    VehicleKind four = ridden("quad bike", 2.1, 1.2, 1.24, 9, only(Way::dirt) | only(Way::paved), depot.painted(quad, {{"red_concrete"}, {"green_concrete"}}), kQuad, "head=iron_helmet");
+    VehicleKind four = ridden("quad bike", 2.0, 1.2, 1.24, 9, only(Way::dirt) | only(Way::paved), depot.painted(quad, {{"red_concrete"}, {"green_concrete"}}), kQuad, "head=iron_helmet");
     depot.lamps(four.shows, {0.04, 0.2, 0.6, 0.72, 0.64, 0.08, 0.25, 0.6, 0.68, -0.98});
     depot.kind(std::move(four));
 }

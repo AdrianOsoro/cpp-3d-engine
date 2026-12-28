@@ -53,18 +53,24 @@ class LifeMessagesTest {
 
     @Test
     void knowsWhichPartsShineAndHowFarOneSeesThem() {
-        List<LifeMessages.Part> parts = LifeMessages.readModel(write(out -> {
+        LifeMessages.Model model = LifeMessages.readModel(write(out -> {
             out.putShort((short) 7).put((byte) 3);
             part(out, "minecraft:stone", 0, 4, 1);
             part(out, "minecraft:sea_lantern*", 0, 1, 1);
             part(out, "minecraft:stone", 0, 0.1f, 1);
-        })).parts();
+        }));
+        List<LifeMessages.Part> parts = model.parts();
         assertEquals(List.of(false, true, false), parts.stream().map(LifeMessages.Part::shines).toList());
         assertEquals("minecraft:sea_lantern", parts.get(1).block());
-        assertEquals(128, parts.getFirst().seenFrom());
         float[] none = new float[4];
-        assertEquals(100, new LifeMessages.Part("", false, none, new float[] {0.5f, 0.1f, 0.5f}, none).seenFrom(), 0.01);
-        assertEquals(32, new LifeMessages.Part("", false, none, new float[] {0.1f, 0.1f, 0.1f}, none).seenFrom());
+        LifeMessages.Part large = new LifeMessages.Part("", false, none, new float[] {4, 0.5f, 1}, none);
+        LifeMessages.Part middling = new LifeMessages.Part("", false, none, new float[] {0.5f, 0.1f, 0.5f}, none);
+        LifeMessages.Part small = new LifeMessages.Part("", false, none, new float[] {0.1f, 0.1f, 0.1f}, none);
+        LifeMessages.Model car = new LifeMessages.Model(1, List.of(large, middling, small));
+        assertEquals(128, car.seenFrom(large));
+        assertEquals(75, car.seenFrom(middling), 0.01);
+        assertEquals(32, car.seenFrom(small));
+        assertEquals(110, new LifeMessages.Model(2, List.of(middling, small)).seenFrom(middling), 0.01);
     }
 
     @Test

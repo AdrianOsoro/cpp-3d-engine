@@ -24,7 +24,7 @@ const CarPlan kUte{kUteLength, 1.96, 1.84, 0.46, 1.04, 1.16, 1.3, 0.7, kWall, kW
 
 Shape ute(const std::string& name, std::string_view paint) {
     Shape s = car_shape(name, kUte, paint);
-    s.wide(kBlack, 2.0, 0.44, 0.84, -kUteHalf + 0.02, kWall - 0.1);  // the chassis under the tray
+    s.wide(kDark, 2.0, 0.44, 0.84, -kUteHalf + 0.02, kWall - 0.1);  // the chassis under the tray
     bull_bar(s, kUteHalf, 0.58, 1.06);
     return s;
 }
@@ -95,7 +95,7 @@ Model caravan(std::string_view stripe) {
     s.wide(kDark, 2.255, 0.5, 0.95, -2.52, 2.13).wide(stripe, 2.262, 1.05, 1.2, -2.45, 2.0);
     s.wide(kGlass, 2.265, 1.5, 2.15, -2.1, -1.1).box(kGlass, 1.0, 1.133, 1.5, 2.15, 0.2, 1.3).slope(kGlass, 0, 1.5, {1.75, 2.5}, {2.05, 1.95}, 0.1, 0.02);
     s.box(kSteel, -1.14, -1.0, 0.7, 2.4, 0.4, 1.1).box(kGlass, -1.15, -1.0, 1.6, 2.2, 0.5, 1.0);  // the door, on the footpath's side
-    s.box("light_gray_wool", -1.24, -1.08, 2.5, 2.62, -2.2, 1.2);                                     // the rolled-up awning
+    s.box("light_gray_wool", -1.2, -1.06, 2.5, 2.62, -2.2, 1.2);                                     // the rolled-up awning
     s.wide(kSteel, 0.8, 2.68, 2.88, -1.0, -0.2).wide(kGlass, 1.4, 1.6, 2.2, -2.515, -2.4);
     s.wide(kTail, 2.1, 0.98, 1.14, -2.55, -2.4).wide(kWhite, 1.4, 0.96, 1.16, -2.565, -2.4);
     s.wide(kDark, 0.14, 0.5, 0.62, 2.0, 3.05).tube(kSteel, 0.3, 0.85, 2.45, 0.32, 0.5);  // the drawbar and the gas bottle
@@ -158,7 +158,7 @@ void coffee_vans(Depot& depot) {
     kind.height = 2.82;
     kind.seats = rows_of_seats(0.85, 2.0, 0.95, 1, 1);
     Shape hatch("open coffee hatch");
-    hatch.box("spruce_planks", -1.34, -1.0, 1.24, 1.3, -1.9, 0.1).box("smooth_sandstone", -1.07, -0.98, 1.3, 1.95, -1.88, 0.08);
+    hatch.box("spruce_planks", -1.34, -1.0, 1.22, 1.32, -1.9, 0.1).box("smooth_sandstone", -1.07, -0.98, 1.28, 1.95, -1.88, 0.08);
     hatch.box(kSteel, -1.28, -1.05, 1.3, 1.62, -1.6, -1.1).box(kWhite, -1.3, -1.2, 1.3, 1.42, -0.6, -0.5).box(kWhite, -1.3, -1.2, 1.3, 1.42, -0.4, -0.3);
     hatch.leaning("brown_wool", -1.42, 1.96, -0.9, 0.9, 0.05, 2.1, 20);
     kind.open_doors.assign(kind.looks.size(), depot.add(hatch.done()));

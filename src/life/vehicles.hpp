@@ -90,6 +90,6 @@ Fleet make_fleet();
 
 // How far away a part is still drawn, in blocks: small ones vanish first, so that a distant vehicle costs little. The
 // plugin follows the same rule; see PROTOCOL.md.
-double seen_from(const ModelPart& part);
+double seen_from(const ModelPart& part, const Model& of);
 // What is left of a model at that distance. Also good for vehicles that nobody comes near.
 Model simplified(const Model& model, double distance);

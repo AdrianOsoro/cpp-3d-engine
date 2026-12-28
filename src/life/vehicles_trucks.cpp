@@ -70,7 +70,7 @@ void box_trucks(Depot& depot) {
                                    {depot.add(box("box truck", "white_concrete", "white_concrete", "light_blue_concrete").done()), depot.add(box("box truck", "blue_concrete", "light_gray_concrete", "blue_concrete").done()),
                                     depot.add(box("box truck", "orange_concrete", "white_concrete", "orange_concrete").done()), depot.add(box("box truck", "gray_concrete", "green_terracotta", "smooth_sandstone").done())});
     Shape open("open box truck");
-    open.wide(kBlack, 2.2, 1.05, 3.05, kBack - 0.05, kBack + 0.1).wide("barrel[facing=up]", 0.9, 1.05, 1.95, kBack - 0.07, kBack + 0.1).box("oak_planks", 0.5, 1.05, 1.05, 2.4, kBack - 0.07, kBack + 0.1);
+    open.wide(kBlack, 2.2, 1.05, 3.05, kBack - 0.05, kBack + 0.1).wide("barrel[facing=up]", 0.9, 1.07, 1.95, kBack - 0.07, kBack + 0.07).box("oak_planks", 0.5, 1.05, 1.07, 2.4, kBack - 0.07, kBack + 0.07);
     open.wide(kSteel, 2.3, 0.88, 0.98, kBack - 1.3, kBack - 0.05);  // the lift that takes goods down
     truck.open_doors.assign(truck.looks.size(), depot.add(open.done()));
     depot.kind(std::move(truck));
@@ -139,7 +139,8 @@ void building_trucks(Depot& depot) {
     c.wide(kTail, 2.2, 0.78, 0.96, -4.43, -4.3).wide(kDark, 1.3, 0.76, 0.98, -4.445, -4.3);
     beacon(c, 2.2, 3.3);
     c.axle(3.2, kWide, 1.05, "yellow_concrete").axle(-1.2, kWide, 1.05, "yellow_concrete").axle(-2.7, kWide, 1.05, "yellow_concrete");
-    VehicleKind crane{"crane truck", 9.7, 2.5, 3.2, 5.2, 10, 0, kMainRoads, {depot.add(c.done())}};
+    VehicleKind crane{"crane truck", 9.65, 2.5, 3.2, 5.2, 10, 0, kMainRoads, {depot.add(c.done())}};
+    crane.middle = 0.37;
     crane.seats = rows_of_seats(0.95, 2.3, 3.5, 1, 1);
     depot.lamps(crane.shows, cab_lamps(low, -4.43, 0.78));
     flash(depot, crane, 2.2, 3.3);
@@ -187,8 +188,8 @@ void town_trucks(Depot& depot) {
         beacon(s, 2.6, 2.7);
         if (loaded) {
             // A broken-down car, in a few strokes.
-            s.wide("light_blue_concrete", 1.8, 1.3, 1.95, -3.4, 0.8).wide("light_blue_concrete", 1.56, 2.0, 2.6, -2.5, -0.5).wide(kGlass, 1.6, 2.1, 2.52, -2.35, -0.65);
-            s.slope(kGlass, 0, 1.5, {-0.55, 2.58}, {0.1, 2.05}, 0.3).slope(kGlass, 0, 1.5, {-3.0, 2.05}, {-2.45, 2.58}, 0.3);
+            s.wide("light_blue_concrete", 1.8, 1.3, 1.95, -3.4, 0.8).wide("light_blue_concrete", 1.56, 1.9, 2.6, -2.5, -0.5).wide(kGlass, 1.6, 2.05, 2.52, -2.35, -0.65);
+            s.slope(kGlass, 0, 1.5, {-0.55, 2.58}, {0.1, 1.95}, 0.3).slope(kGlass, 0, 1.5, {-3.0, 1.95}, {-2.45, 2.58}, 0.3);
             s.tipped(kTyre, 0, 1.3, -2.6, 1.84, 0.5, 0.5, 0).tipped(kTyre, 0, 1.4, 0.0, 1.84, 0.5, 0.5, 0);
         }
         return s.done();

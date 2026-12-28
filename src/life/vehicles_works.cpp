@@ -49,12 +49,13 @@ void diggers(Depot& depot) {
         s.box(kLamp, 0.4, 0.95, 2.62, 2.74, 1.0, 1.1);
         return s.done();
     };
-    VehicleKind digger{"excavator", 5.2, 2.5, 2.9, 2.0, 1.5, 0, kNowhere, {depot.add(excavator(kYellow, false)), depot.add(excavator("orange_concrete", false)), depot.add(excavator(kYellow, true)), depot.add(excavator("orange_concrete", true))}};
-    digger.height = 3.6;
-    digger.length = 6.9;
-    digger.middle = 1.45;
-    digger.seats = {{0.68, 1.5, 0.2}};
-    depot.kind(std::move(digger));
+    // Its arm folded, or stretched out to dig.
+    for (const bool reaching : {false, true}) {
+        VehicleKind digger{reaching ? "excavator at work" : "excavator", reaching ? 7.0 : 5.2, 2.5, 3.6, 2.0, 1.5, 0, kNowhere, {depot.add(excavator(kYellow, reaching)), depot.add(excavator("orange_concrete", reaching))}};
+        digger.middle = reaching ? 1.54 : 0.65;
+        digger.seats = {{0.68, 1.5, 0.2}};
+        depot.kind(std::move(digger));
+    }
 
     // Small wheels in front, a shovel there and a digging arm behind.
     Shape b("backhoe loader");
@@ -120,7 +121,8 @@ void other_machines(Depot& depot) {
     d.pair(kBlack, 0.5, 0.58, 0.8, 2.6, -1.0, -0.92).wide(kBlack, 1.16, 2.5, 2.6, -1.01, -0.91).bar(kBlack, 0, 0.06, {-0.2, 1.62}, {0.05, 0.85}, 0.06);
     beacon(d, 0, 2.6, -0.96);
     d.open_axle(1.0, 1.9, 0.95, 0.45, kWhite).open_axle(-1.0, 1.8, 0.95, 0.45, kWhite);
-    VehicleKind dumper{"dumper", 3.7, 2.0, 2.8, 2.0, 4, 0, kNowhere, {depot.add(d.done())}};
+    VehicleKind dumper{"dumper", 3.65, 2.0, 2.8, 2.0, 4, 0, kNowhere, {depot.add(d.done())}};
+    dumper.middle = 0.25;
     dumper.seats = {{0, 1.36, -0.5}};
     depot.beacon(dumper.shows, 0, 2.6, 2.78, -0.96);
     depot.kind(std::move(dumper));

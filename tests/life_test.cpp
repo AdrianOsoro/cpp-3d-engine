@@ -335,7 +335,12 @@ void everyone_makes_way_for_a_siren() {
                 const auto& all = traffic.vehicles();
                 for (std::size_t a = 0; a < all.size(); ++a) {
                     for (std::size_t b = a + 1; b < all.size(); ++b) {
-                        CHECK(!touch(traffic.bodies(all[a]).vehicle, traffic.bodies(all[b]).vehicle));
+                        const Body one = traffic.bodies(all[a]).vehicle, two = traffic.bodies(all[b]).vehicle;
+                        if (touch(one, two)) {
+                            std::println(stderr, "after {:.1f} s {} {} at {:.1f} {:.1f} aside {:.2f} touches {} {} at {:.1f} {:.1f} aside {:.2f}, siren {}", i * 0.1, fleet.kinds[static_cast<std::size_t>(all[a].kind)].name, all[a].id, one.middle.x, one.middle.z,
+                                         all[a].aside, fleet.kinds[static_cast<std::size_t>(all[b].kind)].name, all[b].id, two.middle.x, two.middle.z, all[b].aside, siren);
+                        }
+                        CHECK(!touch(one, two));
                     }
                 }
                 const Vehicle& ambulance = *traffic.find(1000);

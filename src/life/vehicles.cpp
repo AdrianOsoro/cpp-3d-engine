@@ -67,7 +67,7 @@ void mirror_vehicles(Fleet& fleet) {
     };
     for (VehicleKind& kind : fleet.kinds) {
         // Ships keep to no side, and excavators have their cabin on the left everywhere.
-        if (kind.uses(Way::sea) || kind.name == "excavator") {
+        if (kind.uses(Way::sea) || kind.name.starts_with("excavator")) {
             continue;
         }
         for (const auto* looks : {&kind.looks, &kind.trailer_looks, &kind.open_doors}) {
@@ -160,17 +160,31 @@ const VehicleKind* Fleet::find(std::string_view name) const {
     return found == kinds.end() ? nullptr : &*found;
 }
 
-double seen_from(const ModelPart& part) {
-    // A part looks as large as its two longer sides make it.
+namespace {
+
+// A part looks as large as its two longer sides make it.
+double apparent_size(const ModelPart& part) {
     std::array<double, 3> sides{part.width, part.height, part.length};
     std::ranges::sort(sides);
-    constexpr double kBlocksAway = 200, kNearest = 32, kFurthest = 128;
-    return std::clamp(std::sqrt(sides[1] * sides[2]) * kBlocksAway, kNearest, kFurthest);
+    return std::sqrt(sides[1] * sides[2]);
+}
+
+}  // namespace
+
+double seen_from(const ModelPart& part, const Model& of) {
+    constexpr double kBlocksAway = 150, kNearest = 32, kFurthest = 128, kWholeThing = 110;
+    double largest = 0;
+    for (const ModelPart& other : of.parts) {
+        largest = std::max(largest, apparent_size(other));
+    }
+    // Something small, such as a bicycle, must not vanish from under its rider: its largest parts stay.
+    const double size = apparent_size(part);
+    return std::clamp(std::max(size * kBlocksAway, size / largest * kWholeThing), kNearest, kFurthest);
 }
 
 Model simplified(const Model& model, double distance) {
     Model out;
     out.name = model.name;
-    std::ranges::copy_if(model.parts, std::back_inserter(out.parts), [&](const ModelPart& part) { return seen_from(part) >= distance; });
+    std::ranges::copy_if(model.parts, std::back_inserter(out.parts), [&](const ModelPart& part) { return seen_from(part, model) >= distance; });
     return out;
 }

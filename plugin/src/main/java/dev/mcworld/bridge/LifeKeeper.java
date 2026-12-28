@@ -236,7 +236,7 @@ final class LifeKeeper implements RequestHandler, Listener {
                 parts.add(new ReadyPart(block, new Transformation(new Vector3f(part.offset()),
                         new Quaternionf(part.rotation()[0], part.rotation()[1], part.rotation()[2], part.rotation()[3]),
                         new Vector3f(part.size()), new Quaternionf()),
-                        (float) (part.seenFrom() / BLOCKS_PER_VIEW_RANGE), part.shines()));
+                        (float) (model.seenFrom(part) / BLOCKS_PER_VIEW_RANGE), part.shines()));
             }
             models.put(model.index(), parts);
             request.ok(new byte[0]);

@@ -31,15 +31,25 @@ final class LifeMessages {
     }
 
     record Part(String block, boolean shines, float[] offset, float[] size, float[] rotation) {
-        /** How far away it is still drawn, in blocks: small parts vanish first. src/life/vehicles.cpp has the same rule. */
-        double seenFrom() {
+        /** A part looks as large as its two longer sides make it. */
+        double apparentSize() {
             float[] sides = size.clone();
             Arrays.sort(sides);
-            return Math.clamp(Math.sqrt((double) sides[1] * sides[2]) * 200, 32, 128);
+            return Math.sqrt((double) sides[1] * sides[2]);
         }
     }
 
-    record Model(int index, List<Part> parts) {}
+    record Model(int index, List<Part> parts) {
+        /**
+         * How far away a part is still drawn, in blocks: small ones vanish first, but the largest of a small model stay.
+         * src/life/vehicles.cpp has the same rule.
+         */
+        double seenFrom(Part part) {
+            double largest = parts.stream().mapToDouble(Part::apparentSize).max().orElse(1);
+            double size = part.apparentSize();
+            return Math.clamp(Math.max(size * 150, size / largest * 110), 32, 128);
+        }
+    }
 
     record Place(double x, double y, double z) {}
 

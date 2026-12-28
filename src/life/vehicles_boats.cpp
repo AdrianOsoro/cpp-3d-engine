@@ -182,7 +182,7 @@ void add_boats(Depot& depot) {
     add("fishing boat", 10, 3.2, 5.6, 3, depot.painted(fishing_boat, {{"blue_concrete"}, {"green_concrete"}, {"red_concrete"}}), {{0, 1.5, 1.2}, {0.9, 1.3, -1.4}});
     add("freighter", 30, 7.2, 10, 3.5, {depot.add(freighter())}, {{0, 5.9, -12}});
     add("motor yacht", 16, 4.4, 6.2, 5, depot.painted(motor_yacht, {{"blue_concrete"}, {"gray_concrete"}, {"red_concrete"}}), {{0, 3.0, 0}, {1.0, 1.75, -6.1}, {-1.0, 1.75, -6.1}, {0, 1.85, -4.8}});
-    add("speedboat", 6.8, 2.1, 1.8, 9, depot.painted(speedboat, {{"red_concrete"}, {"yellow_concrete"}, {"light_blue_concrete"}, {"black_concrete"}}), {{0.35, 0.98, -0.4}, {-0.35, 0.98, -0.4}, {0.4, 0.98, -1.85}, {-0.4, 0.98, -1.85}});
+    add("speedboat", 6.6, 2.1, 1.8, 9, depot.painted(speedboat, {{"red_concrete"}, {"yellow_concrete"}, {"light_blue_concrete"}, {"black_concrete"}}), {{0.35, 0.98, -0.4}, {-0.35, 0.98, -0.4}, {0.4, 0.98, -1.85}, {-0.4, 0.98, -1.85}});
     {
         VehicleKind boat{"rowing boat", 4, 1.5, 1.7, 2, 1.4, 0, kSea, depot.painted(rowing_boat, {{"spruce_planks", 2}, {"green_terracotta"}, {"red_terracotta"}})};
         boat.seats = {{0, 0.58, -0.42}, {0, 0.58, -1.5}};

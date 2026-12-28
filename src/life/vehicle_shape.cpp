@@ -11,7 +11,7 @@ namespace {
 
 constexpr float f(double v) { return static_cast<float>(v); }
 // Two squares of this share of the diameter, an eighth of a turn apart, fill a circle best.
-constexpr double kNarrow = 0.6, kFill = 0.81;  // the sides of the bars and of the square, for a circle of 1
+constexpr double kNarrow = 0.56, kFill = 0.79;  // the sides of the bars and of the square, for a circle of 1
 constexpr double kLarge = 1.1;                 // from which width a circle gets the square
 constexpr double kStep = 0.03;
 
@@ -98,8 +98,9 @@ Shape& Shape::axle(double z, double width, double diameter, std::string_view hub
 Shape& Shape::open_axle(double z, double width, double diameter, double tyre, std::string_view hub, double hub_share) {
     for (const double side : {1.0, -1.0}) {
         disc(vehicle_blocks::kTyre, side * (width - tyre) / 2, diameter / 2, z, tyre, diameter);
+        tipped(hub, side * (width - tyre) / 2, diameter / 2, z, tyre + 0.03, diameter * hub_share, diameter * hub_share, 0);
     }
-    return tipped(hub, 0, diameter / 2, z, width + 0.03, diameter * hub_share, diameter * hub_share, 0);
+    return *this;
 }
 
 Shape& Shape::wheel(double x, double z, double width, double diameter, std::string_view tyre, std::string_view hub, double hub_share, double degrees) {

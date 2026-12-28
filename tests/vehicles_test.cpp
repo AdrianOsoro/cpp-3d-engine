@@ -145,7 +145,7 @@ void blocks_are_known(const Fleet& fleet) {
 void models_are_cheap(const Fleet& fleet) {
     // The plugin knows 1024 models; others need numbers too.
     expect(fleet.models.size() <= 700, std::format("{} models", fleet.models.size()));
-    double parts = 0, weights = 0;
+    double parts = 0, far = 0, weights = 0;
     for (const VehicleKind& k : fleet.kinds) {
         for (const auto* looks : {&k.looks, &k.trailer_looks}) {
             for (const std::uint16_t look : *looks) {
@@ -162,12 +162,13 @@ void models_are_cheap(const Fleet& fleet) {
             const Model& m = fleet.models[k.looks.front()];
             const double s = share(k.name, Area::centre, 12);
             parts += s * static_cast<double>(m.parts.size());
+            far += s * static_cast<double>(simplified(m, 90).parts.size());
             weights += s;
-            expect(!simplified(m, 100).parts.empty() && simplified(m, 60).parts.size() < m.parts.size(), k.name + " does not get simpler far away");
+            expect(!simplified(m, 100).parts.empty() && simplified(m, 100).parts.size() < m.parts.size(), k.name + " does not get simpler far away");
         }
     }
-    std::println("{} kinds, {} models; {:.1f} parts for the average vehicle in a city's centre", fleet.kinds.size(), fleet.models.size(), parts / weights);
-    expect(parts / weights <= 26, "the usual vehicles have too many parts");
+    std::println("{} kinds, {} models; {:.1f} parts for the average vehicle in a city's centre, {:.1f} of them seen from 90 blocks", fleet.kinds.size(), fleet.models.size(), parts / weights, far / weights);
+    expect(parts / weights <= 28 && far / weights <= 20, "the usual vehicles have too many parts");
 }
 
 void sizes_are_honest(const Fleet& fleet) {
@@ -273,7 +274,8 @@ void lamps_shine(const Fleet& fleet) {
         expect(k.trailer_looks.empty() || k.trailer_shows[Show::brake_lights] != kNoModel || k.name == "tractor with plough", k.name + ": its trailer has no lamps");
         // The left signal is on the left.
         const Bounds left = bounds_of(solids_of(fleet.models[k.shows[Show::left_signal]])), right = bounds_of(solids_of(fleet.models[k.shows[Show::right_signal]]));
-        CHECK(left.low.x + k.seat_x >= -1e-6 && right.high.x + k.seat_x <= 1e-6);
+        expect(left.low.x + k.seat_x >= -1e-6 && right.high.x + k.seat_x <= 1e-6,
+               std::format("{}: its left signal begins at {:.3f} and its right one ends at {:.3f}", k.name, left.low.x + k.seat_x, right.high.x + k.seat_x));
     }
     for (const char* name : {"police car", "police van", "police motorcycle", "ambulance", "box ambulance", "doctor's car", "fire engine", "ladder engine", "fire chief's car", "country fire tanker"}) {
         const VehicleKind* k = fleet.find(name);

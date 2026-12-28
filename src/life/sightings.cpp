@@ -105,6 +105,7 @@ constexpr std::array kTable{
     Sighting{"quad bike", leisure,              {0, 0, 0, 0.7, 6, 0, 0, 0, 0}},
 
     Sighting{"excavator", work,                 {0, 0, 0, 0, 0, 1, 20, 0, 0}},
+    Sighting{"excavator at work", work,         {0, 0, 0, 0, 0, 0, 16, 0, 0}},
     Sighting{"backhoe loader", work,            {0, 0, 0, 1, 2, 1, 10, 0, 0}},
     Sighting{"wheel loader", work,              {0, 0, 0, 0, 2, 5, 10, 0, 0}},
     Sighting{"bulldozer", work,                 {0, 0, 0, 0, 0, 0, 8, 0, 0}},

@@ -84,7 +84,7 @@ void ambulances(Depot& depot) {
     van.seats = rows_of_seats(1.0, 2.0, 1.2, 1.6, 2);
     flash(depot, van, bar);
     Shape open("open ambulance doors");
-    open.wide(kBlack, p.width - 0.2, 0.55, 2.5, -3.06, -2.9).wide("white_concrete", 0.7, 0.75, 0.9, -3.1, -2.9).wide("red_wool", 0.6, 0.9, 1.0, -3.12, -2.9);
+    open.wide(kBlack, p.width - 0.2, 0.55, 2.5, -3.06, -2.9).wide("white_concrete", 0.7, 0.75, 0.9, -3.1, -2.93).wide("red_wool", 0.6, 0.9, 1.0, -3.12, -2.96);
     open.pair("white_concrete", 1.0, 1.07, 0.5, 2.5, -3.95, -2.99);
     van.open_doors.assign(van.looks.size(), depot.add(open.done()));
     depot.kind(std::move(van));
