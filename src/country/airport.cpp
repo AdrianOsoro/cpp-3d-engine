@@ -552,7 +552,7 @@ private:
             t.put(a, kTowerTop + 5, b, "sea_lantern");
         }
         winding_stairs(t, kTowerTop, "light_gray_concrete", "gray_wool", "smooth_stone");
-        t.clear(-2, 1, -3, -2, 2, -3);  // the door at its foot, where the stairs begin
+        t.clear(-2, 1, -3, -2, 3, -3);  // the door at its foot, where the stairs begin
         // Desks with screens under the windows.
         for (int a = -4; a <= 4; ++a) {
             for (const int b : {-5, 5}) {

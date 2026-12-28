@@ -270,7 +270,7 @@ private:
             disc(kTop + 5 + k, 5.0 - k * 1.1, stripe);
         }
         t.put(0, kTop + 10, 0, "waxed_lightning_rod[facing=up]");
-        t.clear(-2, 1, -5, -2, 2, -3);
+        t.clear(-2, 1, -5, -2, 3, -3);
     }
 
     void roads() {

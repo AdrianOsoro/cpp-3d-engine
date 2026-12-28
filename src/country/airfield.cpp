@@ -330,7 +330,8 @@ private:
         for (int z = 1; z < far; ++z) {
             for (int x = 1; x < end_; ++x) {
                 const bool mown = z > kGrassPark && z < kStrip + kStripHalf + 3;
-                if (std::abs(z - kStrip) <= kStripHalf || d_.get(x, 0, z) != block || !d_.empty(x, 1, z)) {
+                const bool stand = z > 40 && z < 60 && x > 84 && x < 154;
+                if (stand || std::abs(z - kStrip) <= kStripHalf || d_.get(x, 0, z) != block || !d_.empty(x, 1, z)) {
                     continue;
                 }
                 const double roll = unit_at(site_.seed, x, 3, z);

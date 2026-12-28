@@ -295,6 +295,7 @@ private:
             for (int z = side - 1; z <= side; ++z) {
                 if (x == size_.door_x) {
                     p_.clear(x, f + 1, z, x, f + 2, z);
+                    p_.put_if_air(x, f, z, concrete(c_.body));  // a sill where the hull curves away below
                 } else if (z == side) {
                     p_.put(x, f + 2, z, concrete(c_.body));
                 }
