@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "country/airsea.hpp"
+#include "country/resort.hpp"
 
 namespace {
 
@@ -58,7 +59,8 @@ struct Box {
 class Finder {
 public:
     Finder(const Atlas& atlas, int region_x, int region_z)
-        : atlas_(atlas), rx_(region_x), rz_(region_z), roads_(atlas.roads(region_x, region_z)), village_(atlas.village(region_x, region_z)) {
+        : atlas_(atlas), rx_(region_x), rz_(region_z), roads_(atlas.roads(region_x, region_z)), built_(atlas.built_up(region_x, region_z)), village_(atlas.village(region_x, region_z)) {
+        keep_off_coast();
         for (int z = 0; z < kCells; ++z) {
             for (int x = 0; x < kCells; ++x) {
                 height_[index(x, z)] = atlas.ground(rx_ * region_size + x * kStep + 0.5, rz_ * region_size + z * kStep + 0.5);
@@ -84,6 +86,26 @@ public:
 private:
     static constexpr int kCells = region_size / kStep;
     static std::size_t index(int x, int z) { return static_cast<std::size_t>(z) * kCells + static_cast<std::size_t>(x); }
+
+    // Resorts and lighthouses come first: a beach cannot lie anywhere else. Their lanes are roads like any other.
+    void keep_off_coast() {
+        constexpr int kSlope = 17;  // with kApart, clear of the land that is levelled round them
+        constexpr int kLighthouse = 24;
+        const Coast coast = find_coast(atlas_, rx_, rz_);
+        for (const Resort& resort : coast.resorts) {
+            std::erase_if(roads_, [&](const auto& road) { return in_the_way(resort, *road); });
+        }
+        for (const Resort& resort : coast.resorts) {
+            const int ax = resort.wx(0, resort.sea_end), az = resort.wz(0, resort.sea_end);
+            const int bx = resort.wx(resort.length - 1, resort.back), bz = resort.wz(resort.length - 1, resort.back);
+            taken_.push_back({std::min(ax, bx) - kSlope, std::min(az, bz) - kSlope, std::max(ax, bx) + kSlope, std::max(az, bz) + kSlope});
+            roads_.push_back(resort.lane);
+        }
+        if (coast.lighthouse) {
+            const Lighthouse& light = *coast.lighthouse;
+            taken_.push_back({light.x - kLighthouse, light.z - kLighthouse, light.x + kLighthouse, light.z + kLighthouse});
+        }
+    }
 
     // The most level place for this size, whichever way round it lies.
     std::optional<Site> place(const Wish& wish) const {
@@ -125,6 +147,11 @@ private:
         }
         if (village_ && box.near(village_->x, village_->z, kVillageRadius)) {
             return {};
+        }
+        for (const Footprint& other : built_) {
+            if (box.x0 - kApart <= other.x1 && box.x1 + kApart >= other.x0 && box.z0 - kApart <= other.z1 && box.z1 + kApart >= other.z0) {
+                return {};
+            }
         }
         for (const Box& other : taken_) {
             if (box.x0 - kApart <= other.x1 && box.x1 + kApart >= other.x0 && box.z0 - kApart <= other.z1 && box.z1 + kApart >= other.z0) {
@@ -198,6 +225,7 @@ private:
     const Atlas& atlas_;
     int rx_, rz_;
     std::vector<std::shared_ptr<const Highway>> roads_;
+    std::vector<Footprint> built_;
     std::optional<Village> village_;
     std::array<double, static_cast<std::size_t>(kCells) * kCells> height_{};
     std::vector<Box> taken_;

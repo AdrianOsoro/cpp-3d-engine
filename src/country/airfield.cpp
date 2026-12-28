@@ -185,7 +185,7 @@ private:
         h.box(kRight + 4, 10, 2, kRight + 8, 12, 6, "white_concrete");
         h.walls(kRight + 4, 11, 2, kRight + 8, 12, 6, "glass");
         h.clear(kRight + 5, 10, 3, kRight + 7, 12, 5);
-        h.clear(kRight + 6, 10, 6, kRight + 6, 11, 6);
+        h.clear(kRight + 7, 10, 6, kRight + 7, 11, 6);
         h.box(kRight + 3, 13, 1, kRight + 9, 13, 7, "red_concrete_slab[type=bottom]");
         h.put(kRight + 5, 10, 3, "lectern[facing=south,has_book=false,powered=false]");
         h.box(kRight + 7, 1, 7, kRight + 7, 8, 7, "spruce_planks");
@@ -330,7 +330,7 @@ private:
         for (int z = 1; z < far; ++z) {
             for (int x = 1; x < end_; ++x) {
                 const bool mown = z > kGrassPark && z < kStrip + kStripHalf + 3;
-                if (d_.get(x, 0, z) != block || !d_.empty(x, 1, z)) {
+                if (std::abs(z - kStrip) <= kStripHalf || d_.get(x, 0, z) != block || !d_.empty(x, 1, z)) {
                     continue;
                 }
                 const double roll = unit_at(site_.seed, x, 3, z);

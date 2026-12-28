@@ -27,6 +27,7 @@ public:
     int wx(int x, int z) const { return x_ + dx(along_) * x + dx(across_) * z; }
     int wy(int y) const { return y_ + y; }
     int wz(int x, int z) const { return z_ + dz(along_) * x + dz(across_) * z; }
+    bool mirrored() const { return across_ != turn(along_, 1); }  // left and right change places
     Dir turned(Dir local) const;  // a local direction in the world
     World& world() const { return *world_; }
 

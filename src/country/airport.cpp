@@ -288,10 +288,10 @@ private:
         }
         // Taxis wait at the kerb, then the bus stop with its shelter.
         for (int i = 0; i < 4; ++i) {
-            car(d_.part(kTerminalX + 18 + i * 7, 0, kLaneTo - 2), 8);
+            car(beside_kerb(d_.part(kTerminalX + 18 + i * 7, 0, kLaneTo - 2), 5), 8);
         }
         const int stop = kTerminalX + 74;
-        bus(d_.part(stop, 0, kLaneTo - 2), site_.seed % 2 == 0 ? "red" : "green");
+        bus(beside_kerb(d_.part(stop, 0, kLaneTo - 2), 11), site_.seed % 2 == 0 ? "red" : "green");
         for (int x = stop; x <= stop + 8; x += 4) {
             d_.box(x, 1, kLaneTo + 2, x, 3, kLaneTo + 2, "light_gray_concrete");
         }
@@ -403,7 +403,7 @@ private:
             } else {
                 // Stairs on wheels, and a covered way from the terminal's door.
                 const int door = kNoseLine + size.door_x;
-                d_.stairs_up(stand.x - size.door_z - 3, 0, door, Dir::east, size.floor, 1, "light_gray_concrete", "light_gray_concrete");
+                d_.stairs_up(stand.x - size.door_z - 4, 0, door, Dir::east, size.floor, 1, "light_gray_concrete", "light_gray_concrete");
                 d_.put(stand.x - size.door_z - 1, size.floor, door, "light_gray_concrete");
             }
             ++number;

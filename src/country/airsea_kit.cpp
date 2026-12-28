@@ -308,6 +308,10 @@ void lorry(const Draft& at, std::string_view cab, std::string_view box) {
     at.box(4, 3, 2, 12, 3, 2, "white_concrete");
 }
 
+Draft beside_kerb(const Draft& at, int length) {
+    return at.mirrored() ? at.part(length - 1, 0, 0, Dir::west, Dir::south) : at.part(0, 0, 0);
+}
+
 void bus(const Draft& at, std::string_view colour) {
     const std::string body = std::format("{}_concrete", colour);
     at.box(0, 1, 0, 10, 1, 2, body);
@@ -434,7 +438,7 @@ void winding_stairs(const Draft& at, int top, std::string_view core, std::string
     // The floor closes the opening again wherever nobody on the stairs would hit their head.
     for (int i = 0; i < count; ++i) {
         const int highest = halves - 1 - (halves - 1 + count - i) % count;
-        if (halves - highest > 6) {
+        if (halves - highest > 7) {
             at.put(ring[static_cast<std::size_t>(i)].first, top, ring[static_cast<std::size_t>(i)].second, floor);
         }
     }

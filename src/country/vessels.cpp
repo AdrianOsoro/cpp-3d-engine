@@ -204,11 +204,12 @@ private:
                 d_.box(x0 + 4, y, -half + 1, x1 - 4, y, -half + 1, "red_wool_stairs[facing=north,half=bottom]");
             }
         }
-        // Doors to the main deck, on both sides and forward.
+        // Doors to the main deck, on both sides, forward and aft.
         for (const int side : {-1, 1}) {
             d_.clear(x0 + 2, base + 1, side * half, x0 + 2, base + 2, side * half);
         }
         d_.clear(x0, base + 1, 1, x0, base + 2, 1);
+        d_.clear(x1, base + 1, 1, x1, base + 2, 1);
         // Radar mast.
         for (int y = 1; y <= 7; ++y) {
             d_.put(x0 + 3, roof + y, 0, y < 4 ? "smooth_quartz" : "iron_bars");

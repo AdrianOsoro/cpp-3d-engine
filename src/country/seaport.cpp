@@ -59,7 +59,7 @@ HarbourPlan plan_harbour(const Atlas& atlas, const Site& site) {
     plan.quay = lie.depth > 150 ? std::clamp(natural, 78, 98) : std::clamp(natural, 52, 60);
     plan.longer = lie.length > 150;
     plan.ship_x = plan.longer ? 6 : 4;
-    plan.free_ferry_x = plan.longer ? 118 : 88;
+    plan.free_ferry_x = plan.longer ? 118 : 87;
     plan.ferry_x = plan.longer ? 136 : -1;
     plan.jetty_wide = plan.longer;
     plan.customs_x = plan.longer ? 140 : 95;
@@ -510,7 +510,7 @@ private:
                 d_.put(x + side, 9, quay_ - 1, "sea_lantern");
             }
             d_.box(x - 7, 7, quay_ - 1, x + 7, 8, quay_ - 1, "blue_concrete");
-            d_.part(x - 1, 0, quay_ - 1, Dir::east, Dir::south).write(0, 9, 0, std::to_string(number), "yellow_concrete", true);
+            d_.part(x + 1, 0, quay_ - 1, Dir::west, Dir::north).write(0, 9, 0, std::to_string(number), "yellow_concrete", true);
             for (int i = -5; i <= 5; ++i) {
                 d_.put(x + i, 0, quay_ - 1, i % 2 == 0 ? "yellow_concrete" : "black_concrete");
                 d_.put(x + i, 0, quay_, "light_gray_concrete");
@@ -631,7 +631,7 @@ private:
         h.put(right - 1, 1, 7, "barrel[facing=up,open=false]");
         h.put(1, 1, front - 1, "potted_fern");
         h.put(right - 1, 1, front - 1, "potted_fern");
-        bus(d_.part(x0 + 9, 0, kRoadTo - 2), "light_blue");
+        bus(beside_kerb(d_.part(x0 + 9, 0, kRoadTo - 2), 11), "light_blue");
     }
 
     // Three storeys of brick with stone corners, a clock over the door and a steep roof.

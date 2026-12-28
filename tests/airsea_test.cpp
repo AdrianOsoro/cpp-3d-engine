@@ -261,7 +261,9 @@ bool same(const World& a, const World& b) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    // With a number, only that kind of site is tested.
+    const int only = argc > 1 ? std::atoi(argv[1]) : -1;
     const Atlas atlas(1);
     // One site of each kind for every way it can lie: the road at its end or at its side, a long or a short shore.
     std::set<std::pair<SiteKind, bool>> seen;
@@ -271,7 +273,7 @@ int main() {
             for (const Site& site : sites_in(atlas, rx, rz, kKinds)) {
                 const bool harbour = site.kind == SiteKind::seaport;
                 const bool variant = harbour ? plan_harbour(atlas, site).longer : lie_of(site).front_is_end;
-                if (!std::ranges::contains(kKinds, site.kind) || !seen.emplace(site.kind, variant).second) {
+                if (!std::ranges::contains(kKinds, site.kind) || (only >= 0 && static_cast<int>(site.kind) != only) || !seen.emplace(site.kind, variant).second) {
                     continue;
                 }
                 std::println("kind {} variant {} in region {},{} at {} {} {}", static_cast<int>(site.kind), variant, rx, rz, site.x0, site.ground, site.z0);
@@ -293,6 +295,6 @@ int main() {
             }
         }
     }
-    CHECK(seen.size() == 6);
+    CHECK(seen.size() == (only >= 0 ? 2U : 6U));
     CHECK(missed == 0);
 }

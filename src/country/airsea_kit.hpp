@@ -21,6 +21,9 @@ bool lay_drive(World& world, const Atlas& atlas, const Site& site, int x, int z,
 void car(const Draft& at, std::uint64_t seed);                               // 5 long towards local east, 3 wide
 void van(const Draft& at, std::string_view colour, bool flashing = false);  // 6 long, 3 wide
 void lorry(const Draft& at, std::string_view cab, std::string_view box);     // 13 long, 3 wide
+// For a vehicle of this length that waits with its left side at a kerb on local south: traffic keeps left in the world, so in
+// a mirrored draft it has to face the other way.
+Draft beside_kerb(const Draft& at, int length);
 void bus(const Draft& at, std::string_view colour);                          // 11 long, 3 wide; can be boarded
 void street_lamp(const Draft& at, Dir arm);
 void floodlight(const Draft& at, int height);
