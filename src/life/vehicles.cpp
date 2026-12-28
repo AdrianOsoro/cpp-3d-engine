@@ -6,6 +6,7 @@
 #include <string_view>
 #include <utility>
 
+#include "core/noise.hpp"
 #include "life/places.hpp"
 
 namespace {
@@ -47,6 +48,15 @@ public:
         const double cx = width / 2 * cos - height / 2 * sin, cy = width / 2 * sin + height / 2 * cos;
         const auto f = [](double v) { return static_cast<float>(v); };
         model_.parts.push_back({std::string(block), f(x - cx), f(y - cy), f(z - length / 2), f(width), f(height), f(length), 0, 0, f(s), f(c)});
+        return *this;
+    }
+    // An upright plank between two places on the ground.
+    Shape& plank(std::string_view block, double from_x, double from_z, double to_x, double to_z, double y0, double y1, double thickness) {
+        const double dx = to_x - from_x, dz = to_z - from_z, half = std::atan2(dx, dz) / 2, length = std::hypot(dx, dz);
+        const auto f = [](double v) { return static_cast<float>(v); };
+        // Its corner lies half a thickness to the right of the line, seen along it.
+        const double cx = from_x - dz / length * thickness / 2, cz = from_z + dx / length * thickness / 2;
+        model_.parts.push_back({std::string(block), f(cx), f(y0), f(cz), f(thickness), f(y1 - y0), f(length), 0, f(std::sin(half)), 0, f(std::cos(half))});
         return *this;
     }
     // Two square bars, one turned by an eighth, look round. One bar reaches from the left wheel to the right one.
@@ -343,14 +353,20 @@ Model wagon(std::string_view cloth) {
         .from(kWagonSeat, kWagonSeatZ);
 }
 
-// Hulls narrow towards the bow in four pieces, and reach below the water.
+// The sides of a hull meet in a point at the bow, a little higher than the rest, and reach below the water.
 Shape hull(std::string name, std::string_view planks, double length, double width, double side) {
     Shape s(std::move(name));
-    const double h = length / 2;
-    s.wide(planks, width, -0.6, side, -h, h * 0.4)
-        .wide(planks, width * 0.82, -0.6, side + 0.08, h * 0.4, h * 0.65)
-        .wide(planks, width * 0.58, -0.55, side + 0.16, h * 0.65, h * 0.85)
-        .wide(planks, width * 0.28, -0.4, side + 0.26, h * 0.85, h);
+    const double h = length / 2, shoulder = h * 0.35, thick = width * 0.12;
+    s.wide(planks, width, -0.6, side, -h, shoulder);
+    for (const int left : {-1, 1}) {
+        s.plank(planks, left * (width - thick) / 2, shoulder - thick / 2, 0, h - thick / 2, -0.6, side + 0.22, thick);
+    }
+    // The foredeck, in pieces that stay within the sides.
+    constexpr int kPieces = 3;
+    for (int i = 0; i < kPieces; ++i) {
+        const double z0 = lerp(shoulder, h, i / (kPieces + 0.5)), z1 = lerp(shoulder, h, (i + 1) / (kPieces + 0.5));
+        s.wide(planks, width * (h - z1) / (h - shoulder), -0.55, side - 0.02 * (i + 1), z0, z1);
+    }
     return s;
 }
 
