@@ -106,6 +106,10 @@ std::vector<Model> street_models() {
                       .box("gray_concrete", -0.02, 0.02, 0, 1.42, 0.42, 0.46).box("black_concrete", -0.04, 0.04, 1.4, 1.5, 0.34, 0.46).box("gray_concrete", -0.16, 0.16, 0, 0.02, 0.3, 0.58)
                       .box("black_concrete", -0.88, -0.42, 0, 0.1, 0.05, 0.6).box("red_wool", -0.85, -0.45, 0.1, 0.11, 0.08, 0.57).box("gold_block", -0.7, -0.64, 0.11, 0.13, 0.2, 0.26).box("gold_block", -0.6, -0.55, 0.11, 0.13, 0.38, 0.43)
                       .done());
-    out.push_back(Build("lead").bar("red_concrete", {-0.36, 0.78, 0.12}, {kDogLeft, 0.62, kDogAhead + 0.12}, 0.025).done());
+    out.push_back(Build("lead").bar("red_concrete", {-0.36, 0.78, 0.12}, {0, 0.62, kDogAhead - 0.05}, 0.025).done());
+    out.push_back(Build("gull").box("white_concrete", -0.09, 0.09, 0.12, 0.27, -0.16, 0.14).box("light_gray_concrete", -0.11, 0.11, 0.2, 0.28, -0.24, 0.06).box("white_concrete", -0.055, 0.055, 0.25, 0.38, 0.1, 0.21).box("orange_concrete", -0.02, 0.02, 0.29, 0.32, 0.21, 0.28).box("orange_concrete", -0.05, 0.05, 0, 0.12, -0.01, 0.01).done());
+    out.push_back(Build("magpie").box("black_concrete", -0.08, 0.08, 0.12, 0.25, -0.14, 0.12).box("white_concrete", -0.085, 0.085, 0.22, 0.27, -0.12, 0.06).box("black_concrete", -0.04, 0.04, 0.16, 0.21, -0.3, -0.12).box("black_concrete", -0.05, 0.05, 0.24, 0.35, 0.08, 0.18).box("light_gray_concrete", -0.015, 0.015, 0.28, 0.31, 0.18, 0.27).box("black_concrete", -0.04, 0.04, 0, 0.12, -0.01, 0.01).done());
+    out.push_back(Build("possum").box("light_gray_wool", -0.11, 0.11, 0.06, 0.27, -0.24, 0.16).box("light_gray_wool", -0.08, 0.08, 0.14, 0.29, 0.14, 0.32).box("pink_concrete", -0.02, 0.02, 0.18, 0.21, 0.32, 0.34).box("gray_wool", -0.1, -0.04, 0.29, 0.38, 0.17, 0.2).box("gray_wool", 0.04, 0.1, 0.29, 0.38, 0.17, 0.2).box("gray_wool", -0.04, 0.04, 0.05, 0.13, -0.56, -0.22).box("gray_wool", -0.1, 0.1, 0, 0.06, -0.18, 0.12).done());
+    out.push_back(Build("blue light").box("sea_lantern", -0.18, 0.18, -0.02, 0.16, -0.16, 0.16).box("light_blue_stained_glass", -0.24, 0.24, -0.05, 0.2, -0.2, 0.2).done());
     return out;
 }

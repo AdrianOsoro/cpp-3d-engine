@@ -19,8 +19,8 @@ namespace {
 
 constexpr double kShown = 85, kGone = 110;      // blocks from a player
 constexpr double kShopShown = 44, kShopGone = 70;  // people indoors are seen through a window only
-constexpr int kMostPeople = 80, kMostThings = 40, kMostOnRounds = 12;
-constexpr std::size_t kMostDisplays = 250;
+constexpr int kMostPeople = 80, kMostThings = 30, kMostOnRounds = 12;
+constexpr std::size_t kMostDisplays = 180;       // of what they put up; birds have some of their own
 constexpr double kKeptOpen = 14;                // so much nearer something else must be to take its place
 constexpr double kStays = 280;                  // seconds until somebody else may have come
 constexpr double kInsidePace = 1.0, kQueuePace = 1.1;
@@ -509,6 +509,7 @@ void StreetLife::step(Scene& scene) {
                     const RegionKey region = region_of(viewer.at.x + ox, viewer.at.z + oz);
                     if (const WorkPlan* found = scene.network.work(region); found != nullptr && known_.emplace(region, true).second) {
                         meet(region, *found);
+                        animals_.meet(region, *found);
                     }
                 }
             }
@@ -526,11 +527,13 @@ void StreetLife::step(Scene& scene) {
         here += static_cast<int>(v.people.size());
     }
     rounds_.step(scene, std::min(kMostOnRounds, kMostPeople - here) - rounds_.people());
+    animals_.step(scene, kMostPeople - people());
+    alarm_.step(scene);
     ++steps_;
 }
 
 int StreetLife::people() const {
-    int count = rounds_.people();
+    int count = rounds_.people() + animals_.people();
     for (const Venue& v : venues_) {
         count += static_cast<int>(v.people.size());
     }
@@ -546,6 +549,7 @@ std::string StreetLife::summary() const {
     if (venues_.empty()) {
         return {};
     }
-    return std::format("{} shops open with {} people, {} tables outside with {}, {} vans and stalls with {}, {} musicians with {}, {} on benches, {} on rounds with {} animals", open[Sort::shop], people[Sort::shop], open[Sort::table], people[Sort::table],
-                       open[Sort::pitch], people[Sort::pitch], open[Sort::music], people[Sort::music], people[Sort::bench], rounds_.people(), rounds_.animals());
+    return std::format("{} shops open with {} people, {} tables outside with {}, {} vans and stalls with {}, {} musicians with {}, {} on benches, {} on rounds with {} animals, {} other animals{}", open[Sort::shop], people[Sort::shop], open[Sort::table], people[Sort::table],
+                       open[Sort::pitch], people[Sort::pitch], open[Sort::music], people[Sort::music], people[Sort::bench], rounds_.people(), rounds_.animals(), animals_.count(),
+                       alarm_.vehicle() != 0 ? ", one hurries through" : "");
 }

@@ -23,6 +23,14 @@ struct Stand {
 
 enum class Trade : std::uint8_t { cafe, restaurant, bar, shop, supermarket };
 
+// Free ground where some animal belongs: columns that hang together, with the height of its feet.
+struct Haunt {
+    enum class Sort : std::uint8_t { pigeons, gulls, magpies, dog, cat, possum };
+    Sort sort{};
+    Spot at;
+    std::vector<Spot> cells;
+};
+
 struct WorkPlan {
     // Whatever has a till. Everyone in it stays on its floor.
     struct Shop {
@@ -54,6 +62,7 @@ struct WorkPlan {
     std::vector<Pitch> pitches;
     std::vector<Music> music;
     std::vector<Stand> benches;
+    std::vector<Haunt> haunts;
     double busy_at(double x, double z) const;    // 0 quiet, 1 the middle of town
     std::vector<std::pair<Spot, double>> bustle; // shops, stops and stations, by weight
 };
