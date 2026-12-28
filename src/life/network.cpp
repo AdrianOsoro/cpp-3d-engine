@@ -191,10 +191,21 @@ void Network::add_region(RegionKey region) {
                 continue;
             }
             Line line{Way::old_town, {old_town::cart_lane * (road.width >= 8 ? 1.6 : 1.3)}, {}, kOldTownSpeed, {}};
+            const auto finish = [&] {
+                if (line.middle.length() > kShortestLane) {
+                    add_line(line);
+                }
+                line.middle = {};
+            };
             for (std::size_t i = 0; i < road.samples.size(); i += 2) {
-                line.middle.add({road.samples[i].x, road.samples[i].height + 1, road.samples[i].z});
+                const RoadSample& s = road.samples[i];
+                if (old_town::in_market(s.x, s.z)) {
+                    finish();
+                } else {
+                    line.middle.add({s.x, s.height + 1, s.z});
+                }
             }
-            add_line(std::move(line));
+            finish();
         }
     } else if (const auto site = atlas_.city(rx, rz)) {
         add_streets(region, *site);

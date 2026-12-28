@@ -140,11 +140,21 @@ void Walkways::add_old_town() {
         const double side = road.use == Use::main_road ? -(road.width / 2.0 - 1.1) : 0;
         Walkway way;
         way.setting = Setting::old_town;
+        const auto finish = [&] {
+            if (way.path.points.size() > 4) {
+                add(way);
+            }
+            way.path = {};
+        };
         for (std::size_t i = 0; i < road.samples.size(); i += 2) {
             const RoadSample& s = road.samples[i];
-            way.path.add({s.x - s.along_z * side, step_height(s.height), s.z + s.along_x * side});
+            if (old_town::in_market(s.x, s.z)) {
+                finish();
+            } else {
+                way.path.add({s.x - s.along_z * side, step_height(s.height), s.z + s.along_x * side});
+            }
         }
-        add(std::move(way));
+        finish();
     }
     link_ends(first);
 }
