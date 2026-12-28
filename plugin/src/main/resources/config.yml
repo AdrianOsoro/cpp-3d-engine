@@ -12,8 +12,10 @@ max-milliseconds-per-tick: 25
 # While no player is on the server, only this limit counts, so that building overnight goes faster.
 max-milliseconds-per-empty-tick: 100
 
-# Unanswered requests accepted from the client before it has to wait.
-max-waiting-batches: 64
+# Unanswered requests accepted from the client before it has to wait. No more than these can be done in one tick, and a
+# region needs up to 30000, most of them small: with 64, waiting for the next tick took most of the time.
+# (It was called max-waiting-batches; under its new name it also changes for servers that have the old file.)
+max-unanswered-requests: 1024
 
 # Where new players appear until something is built; after that everyone arrives at the newest build. Use [] to leave it
 # alone.
