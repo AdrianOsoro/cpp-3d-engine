@@ -48,7 +48,7 @@ void round_tower(const Plot& plot, int radius, int height, const Mix& stone) {
             }
         }
     }
-    plot.put(0, height + radius + 6, 0, "lightning_rod[facing=up,powered=false,waterlogged=false]");
+    plot.put(0, height + radius + 6, 0, "waxed_lightning_rod[facing=up,powered=false,waterlogged=false]");
 }
 
 void build_gate(const Groundwork& works, const Plot& plot, Rng rng) {
@@ -96,7 +96,7 @@ void build_gate(const Groundwork& works, const Plot& plot, Rng rng) {
     }
     plot.box(kCircle, 1, 0, kCircle, 5, 0, "chiseled_stone_bricks");
     plot.put(kCircle, 6, 0, "gold_block");
-    plot.put(kCircle, 7, 0, "lightning_rod[facing=up,powered=false,waterlogged=false]");
+    plot.put(kCircle, 7, 0, "waxed_lightning_rod[facing=up,powered=false,waterlogged=false]");
     for (int u = kCircle + kCircleOuter + 2; u < kParkEnd - 3; u += 5) {
         plot.box(u, 0, 0, u + 2, 0, 0, kMiddleLine);
     }

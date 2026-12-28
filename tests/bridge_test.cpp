@@ -1,0 +1,168 @@
+// The C++ side of the connection against a plugin that breaks off, dribbles, says nothing or says nonsense. Whatever
+// happens, the program must end with a clear error, and a region must never look finished when it is not.
+#include <chrono>
+#include <memory>
+#include <print>
+#include <vector>
+
+#include "app/region_build.hpp"
+#include "check.hpp"
+#include "core/noise.hpp"
+#include "fake_plugin.hpp"
+#include "net/bridge.hpp"
+#include "net/send_grid.hpp"
+
+namespace {
+
+constexpr int kSeed = 1;
+
+// A region that is quick to send, with some of everything: sections of air, plain ones and mixed ones.
+std::unique_ptr<World> small_region() {
+    auto world = std::make_unique<World>(3, 1);
+    const BlockId ground = world->id("grass_block[snowy=false]"), stone = world->id("stone");
+    world->box(world->x0(), sea_level, world->z0(), world->x0() + region_size - 1, sea_level + 1, world->z0() + region_size - 1, ground);
+    Rng rng(5);
+    for (int i = 0; i < 4000; ++i) {
+        world->set(world->x0() + rng.pick(0, 60), rng.pick(bottom_y, top_y - 1), world->z0() + rng.pick(0, 60), stone);
+    }
+    return world;
+}
+
+// Any of the errors that main() reports in words.
+template <typename Action>
+bool fails_cleanly(Action action) {
+    return throws<std::runtime_error>(action);
+}
+
+void a_grid_arrives_through_a_narrow_pipe() {
+    Palette palette;
+    const BlockId stone = palette.add("minecraft:stone"), dirt = palette.add("minecraft:dirt");
+    Grid grid({2, 2, 2}, {-1, 4, 7});
+    Rng rng(9);
+    for (int i = 0; i < 3000; ++i) {
+        grid.at(rng.pick(0, 31), rng.pick(0, 31), rng.pick(0, 31)) = rng.chance(0.5) ? stone : dirt;
+    }
+    for (const std::size_t piece : {1, 7, 4096}) {
+        FakePlugin plugin({.most_at_once = piece, .max_waiting = 3});
+        Bridge bridge(plugin.port());
+        send_grid(bridge, palette, grid, EmptySections::clear);
+        CHECK(count_differences(bridge, palette, grid) == 0);
+    }
+}
+
+bool is_whole(Bridge& bridge, const World& world) { return count_differences(bridge, world.palette(), world.grid()) == 0; }
+
+void a_broken_connection_never_leaves_a_region_marked() {
+    const Atlas atlas(kSeed);
+    const auto world = small_region();
+    std::size_t all = 0;
+    {
+        FakePlugin plugin;
+        Bridge bridge(plugin.port());
+        CHECK(!is_up_to_date(bridge, *world));
+        build_region(bridge, *world, atlas);
+        CHECK(is_up_to_date(bridge, *world) && is_finished(bridge, *world));
+        CHECK(plugin.has_arrival());
+        all = plugin.answered();
+    }
+    // Everywhere near the start and the end, where the marks are written, and here and there between.
+    std::vector<std::size_t> breaks;
+    for (std::size_t i = 0; i < 8; ++i) {
+        breaks.push_back(i);
+        breaks.push_back(all - 1 - i);
+    }
+    for (std::size_t i = 1; i < 4; ++i) {
+        breaks.push_back(all * i / 4);
+    }
+    for (const std::size_t at : breaks) {
+        // The world outlives the connection; `later` answers only what the first client got through.
+        FakePlugin plugin({.break_off_after = at});
+        bool built = false;
+        const bool failed = fails_cleanly([&] {
+            Bridge bridge(plugin.port());
+            build_region(bridge, *world, atlas);
+            built = true;
+        });
+        CHECK(failed != built);
+        plugin.behave();
+        Bridge bridge(plugin.port());
+        if (is_up_to_date(bridge, *world) || is_finished(bridge, *world)) {
+            CHECK(plugin.has_arrival());  // it is never built again, so this was the only chance
+            CHECK(is_whole(bridge, *world));
+        }
+    }
+}
+
+void a_chunk_that_was_never_saved_is_missed() {
+    const Atlas atlas(kSeed);
+    const auto world = small_region();
+    FakePlugin plugin;
+    Bridge bridge(plugin.port());
+    build_region(bridge, *world, atlas);
+    CHECK(is_up_to_date(bridge, *world) && is_finished(bridge, *world));
+    plugin.forget_chunk(world->x0() / 16 + 9, world->z0() / 16 + 20);
+    CHECK(!is_up_to_date(bridge, *world) && !is_finished(bridge, *world));
+    build_region(bridge, *world, atlas);
+    CHECK(is_up_to_date(bridge, *world) && is_whole(bridge, *world));
+}
+
+void looking_at_regions_does_not_keep_them_loaded() {
+    FakePlugin plugin;
+    Bridge bridge(plugin.port());
+    const auto world = small_region();
+    is_up_to_date(bridge, *world);
+    CHECK(plugin.held() == 0);
+    is_finished(bridge, *world);
+    CHECK(plugin.held() == 0);
+}
+
+void nonsense_is_an_error() {
+    const auto try_with = [](Misbehaviour how) {
+        FakePlugin plugin(std::move(how));
+        return fails_cleanly([&] {
+            Bridge bridge(plugin.port(), std::chrono::milliseconds(200));
+            bridge.fill({0, 0, 0}, {1, 1, 1}, air);
+            static_cast<void>(bridge.get_section({0, 0, 0}));
+        });
+    };
+    CHECK(try_with({.silent = true}));
+    CHECK(try_with({.max_waiting = 0}));  // nothing could ever be sent
+    CHECK(try_with({.says_instead = wire::Bytes{0, 0, 0, 0}}));
+    CHECK(try_with({.says_instead = wire::Bytes{0xff, 0xff, 0xff, 0xff}}));
+    CHECK(try_with({.says_instead = wire::Bytes{0, 0, 0, 5, 0x80, 0, 0, 0, 1}}));        // an empty greeting
+    CHECK(try_with({.says_instead = wire::Bytes{0, 0, 0, 9, 0x80, 0, 0, 0, 1, 0, 99, 0, 64}}));  // another version
+    CHECK(try_with({.says_instead = wire::Bytes{0, 0, 0, 5, 0x81, 0, 0, 0, 1}}));        // an error without a code
+    CHECK(try_with({.says_instead = wire::Bytes{'H', 'T', 'T', 'P', '/', '1', '.', '1', ' '}}));
+    Rng rng(77);
+    for (int i = 0; i < 40; ++i) {
+        wire::Bytes noise(static_cast<std::size_t>(rng.pick(9, 300)));
+        for (std::uint8_t& byte : noise) {
+            byte = static_cast<std::uint8_t>(rng.bits());
+        }
+        noise[0] = noise[1] = noise[2] = 0;  // so that it gets past the length sometimes
+        CHECK(try_with({.says_instead = noise}));
+    }
+}
+
+void a_second_client_is_told_why_it_waits() {
+    FakePlugin plugin;
+    Bridge first(plugin.port());
+    try {
+        Bridge second(plugin.port(), std::chrono::milliseconds(200));
+        CHECK(false);
+    } catch (const ConnectionError& error) {
+        CHECK(std::string_view(error.what()).contains("another client"));
+    }
+    first.finish();
+}
+
+}  // namespace
+
+int main() {
+    a_grid_arrives_through_a_narrow_pipe();
+    a_second_client_is_told_why_it_waits();
+    nonsense_is_an_error();
+    looking_at_regions_does_not_keep_them_loaded();
+    a_chunk_that_was_never_saved_is_missed();
+    a_broken_connection_never_leaves_a_region_marked();
+}
