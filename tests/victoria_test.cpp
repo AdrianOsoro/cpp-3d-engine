@@ -159,5 +159,37 @@ int main() {
             }
         }
     }
+    // A wire hangs from the same height on both sides of a border, and where a tile knows the land it is that land.
+    long same = 0, checked = 0;
+    for (const auto& [place, tile] : tiles) {
+        const TileLines here = maker.lines(place[0], place[1]), next = maker.lines(place[0] + 1, place[1]);
+        for (const MapLine& line : here.lines) {
+            CHECK(line.ground.size() == line.points.size());
+            for (std::size_t i = 0; i < line.points.size(); ++i) {
+                const Metres p = line.points[i];
+                const auto in_water = [&](const Area& a) {  // there the tile holds the bed
+                    return (a.kind == AreaKind::sea || a.kind == AreaKind::lake || a.kind == AreaKind::river || a.kind == AreaKind::swimming_pool) && (inside(a.outline, p) || distance_to_line(p, a.outline.outer) < 2 ||
+                           std::ranges::any_of(a.outline.holes, [&](const Line& island) { return distance_to_line(p, island) < 2; }));
+                };
+                if (tile_box(place[0], place[1]).holds(p) && std::ranges::none_of(tile.areas, in_water)) {
+                    const float land = tile.height(static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.z)));
+                    if (std::abs(land - line.ground[i]) >= 3) {
+                        const Degrees at = Projection::to_degrees(p);
+                        std::println("line {} of kind {} at {:.5f} {:.5f}: tile {:.1f}, line {:.1f}", line.id, static_cast<int>(line.kind), at.lat, at.lon, land, line.ground[i]);
+                    }
+                    CHECK(std::abs(land - line.ground[i]) < 3);
+                    ++checked;
+                }
+            }
+            for (const MapLine& other : next.lines) {
+                if (other.id == line.id) {
+                    CHECK(other.ground == line.ground);
+                    ++same;
+                }
+            }
+        }
+    }
+    std::println("{} points of lines on their land, {} lines alike across a border", checked, same);
+    CHECK(same > 0 && checked > 0);
     std::println("victoria_test: all passed, {} tiles", tiles.size());
 }

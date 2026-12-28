@@ -445,6 +445,11 @@ void lines() {
     CHECK(beside.lines.size() == 2 && beside.poles.size() == 1 && beside.poles[0].height == 40);
     CHECK(far.lines.size() == 1 && far.lines[0].points.size() == 2 && near(far.lines[0].points[0].x, 0, 0.02));  // whole in every tile
     CHECK(none.empty());
+    CHECK(here.lines[0].ground.size() == here.lines[0].points.size());
+    TileLines hilly = here;
+    hilly.lines[0].ground[1] = 123.5f;
+    save_lines(kFolder, hilly);
+    CHECK(load_lines(kFolder, 0, 0).lines[0].ground == hilly.lines[0].ground);
 
     save_lines(kFolder, here);
     const auto path = lines_file(kFolder, 0, 0);

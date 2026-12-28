@@ -228,6 +228,7 @@ TileMaker::TileMaker(MapData map, const std::filesystem::path& heights, const st
     find_sea();
     find_stacks();
     find_levels(regions);
+    find_line_ground(regions);
 }
 
 // A region without coast is all sea or all land: the nearest piece of coast tells. Asking the neighbours instead would be
@@ -482,6 +483,45 @@ Tile TileMaker::make(int region_x, int region_z) const {
         }
     }
     return tile;
+}
+
+// The land under every line that the regions hold. All at once and place by place: a power line crosses half the state, and
+// asking for its land anew in every region that it passes would work out the same land a hundred times.
+void TileMaker::find_line_ground(const std::vector<std::array<int, 2>>& regions) {
+    struct Point {
+        int column = 0, row = 0;  // a square of land
+        std::uint32_t line = 0, at = 0;
+        auto operator<=>(const Point&) const = default;
+    };
+    std::vector<bool> wanted(map_.lines.size());
+    for (const auto& [x, z] : regions) {
+        for (const std::uint32_t i : lines_.near(tile_box(x, z))) {
+            wanted[i] = true;
+        }
+    }
+    constexpr double kSquare = 4096;
+    std::vector<Point> points;
+    for (std::uint32_t i = 0; i < map_.lines.size(); ++i) {
+        MapLine& line = map_.lines[i];
+        line.ground.assign(line.points.size(), 0.0f);
+        for (std::uint32_t k = 0; wanted[i] && k < line.points.size(); ++k) {
+            points.push_back({static_cast<int>(std::floor(line.points[k].x / kSquare)), static_cast<int>(std::floor(line.points[k].z / kSquare)), i, k});
+        }
+    }
+    std::ranges::sort(points);
+    std::vector<std::size_t> starts;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        if (i == 0 || points[i].column != points[i - 1].column || points[i].row != points[i - 1].row) {
+            starts.push_back(i);
+        }
+    }
+    starts.push_back(points.size());
+    in_parallel(starts.size() - 1, static_cast<int>(std::max(1U, std::thread::hardware_concurrency() / 2)), [&](std::size_t s) {
+        for (std::size_t i = starts[s]; i < starts[s + 1]; ++i) {
+            MapLine& line = map_.lines[points[i].line];
+            line.ground[points[i].at] = land_->at(Land::ground, cells_.at(line.points[points[i].at]));
+        }
+    });
 }
 
 TileLines TileMaker::lines(int region_x, int region_z) const {
