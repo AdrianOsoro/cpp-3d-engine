@@ -49,7 +49,8 @@ final class LifeKeeper implements RequestHandler, Listener {
     private static final int MAX_THINGS = 2048;
     private static final int MAX_ENTITIES = 16384;
     private static final int MAX_MODELS = 1024;
-    private static final float VIEW_RANGE = 2; // twice the usual 64 blocks
+    private static final double BLOCKS_PER_VIEW_RANGE = 64;
+    private static final Display.Brightness SHINING = new Display.Brightness(15, 15);
 
     private static final int NOT_PLACED = 0;
     private static final int PLACED = 1;
@@ -67,7 +68,7 @@ final class LifeKeeper implements RequestHandler, Listener {
 
     private record Queued(Request request, Job job) {}
 
-    private record ReadyPart(BlockData block, Transformation shape) {}
+    private record ReadyPart(BlockData block, Transformation shape, float viewRange, boolean shines) {}
 
     /** A model or a mob. A model's first part carries the others, so moving it moves them all. */
     private static final class Thing {
@@ -234,7 +235,8 @@ final class LifeKeeper implements RequestHandler, Listener {
                 }
                 parts.add(new ReadyPart(block, new Transformation(new Vector3f(part.offset()),
                         new Quaternionf(part.rotation()[0], part.rotation()[1], part.rotation()[2], part.rotation()[3]),
-                        new Vector3f(part.size()), new Quaternionf())));
+                        new Vector3f(part.size()), new Quaternionf()),
+                        (float) (part.seenFrom() / BLOCKS_PER_VIEW_RANGE), part.shines()));
             }
             models.put(model.index(), parts);
             request.ok(new byte[0]);
@@ -381,7 +383,10 @@ final class LifeKeeper implements RequestHandler, Listener {
                 display.setPersistent(false);
                 display.setBlock(part.block());
                 display.setTransformation(part.shape());
-                display.setViewRange(VIEW_RANGE);
+                display.setViewRange(part.viewRange());
+                if (part.shines()) {
+                    display.setBrightness(SHINING);
+                }
             });
         }
     }

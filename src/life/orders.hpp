@@ -16,6 +16,7 @@ struct ModelPart {
     float x, y, z;                 // its lowest corner, before it is turned
     float width, height, length;   // along x, y and z
     float qx = 0, qy = 0, qz = 0, qw = 1;
+    bool shines = false;           // drawn as bright as by day, for lamps
 };
 
 struct Model {

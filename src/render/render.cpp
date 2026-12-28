@@ -33,6 +33,8 @@ constexpr double haze_distance = 1500;
 
 Colour blend(Colour a, Colour b, float t) { return a * (1 - t) + b * t; }
 
+}  // namespace
+
 void write_png(const std::filesystem::path& path, int width, int height, std::span<const std::uint8_t> rgb) {
     std::vector<std::uint8_t> rows;
     const auto stride = static_cast<std::size_t>(width) * 3;
@@ -78,6 +80,8 @@ void write_png(const std::filesystem::path& path, int width, int height, std::sp
         throw std::runtime_error("cannot write " + path.string());
     }
 }
+
+namespace {
 
 }  // namespace
 

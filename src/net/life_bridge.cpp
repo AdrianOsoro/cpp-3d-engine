@@ -63,7 +63,7 @@ wire::Writer model(std::uint16_t index, const Model& model) {
     out.u16(index);
     out.u8(static_cast<std::uint8_t>(model.parts.size()));
     for (const ModelPart& p : model.parts) {
-        out.string("minecraft:" + p.block);
+        out.string("minecraft:" + p.block + (p.shines ? "*" : ""));
         for (const float value : {p.x, p.y, p.z, p.width, p.height, p.length, p.qx, p.qy, p.qz, p.qw}) {
             out.f32(value);
         }

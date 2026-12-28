@@ -2,7 +2,9 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
+#include <span>
 #include <vector>
 
 #include "core/world.hpp"
@@ -34,6 +36,9 @@ private:
     const World& world_;
     std::vector<Look> looks_;
 };
+
+// Three bytes a pixel, row by row from the top.
+void write_png(const std::filesystem::path& path, int width, int height, std::span<const std::uint8_t> rgb);
 
 // The city from straight above, north at the top.
 View map_view(int cut_above = top_y);

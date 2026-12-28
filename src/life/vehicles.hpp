@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "life/orders.hpp"
@@ -21,6 +22,24 @@ struct Crew {
     double ahead = 0, left = 0;        // from the vehicle's middle, for those that walk
 };
 
+// A place to sit, from the vehicle's middle on the ground: x to the left, z ahead, y the height of the cushion. A head
+// reaches about 1.2 above it.
+struct VehicleSeat {
+    double x, y, z;
+    bool backwards = false;
+};
+
+// What a vehicle can show besides its plain look. Each is a small model laid over it, put at the same place and turned
+// the same way: so a lamp is lit by spawning one, and put out by removing it.
+enum class Show : std::uint8_t { night_lights, brake_lights, left_signal, right_signal, flash_a, flash_b, wheels_left, wheels_right };
+inline constexpr std::size_t kShows = 8;
+inline constexpr std::uint16_t kNoModel = 0xffff;
+struct Shows {
+    std::array<std::uint16_t, kShows> models{kNoModel, kNoModel, kNoModel, kNoModel, kNoModel, kNoModel, kNoModel, kNoModel};
+    std::uint16_t& operator[](Show show) { return models[static_cast<std::size_t>(show)]; }
+    std::uint16_t operator[](Show show) const { return models[static_cast<std::size_t>(show)]; }
+};
+
 struct VehicleKind {
     std::string name;
     double length, width, height;
@@ -35,6 +54,11 @@ struct VehicleKind {
     std::vector<std::uint16_t> trailer_looks = {};
     double trailer_length = 0;
     double middle = 0;  // how far the whole vehicle's middle lies ahead of the model's own
+    double seat_x = 0;                 // like seat_y: how far to the left of the middle the model's own place is
+
+    std::vector<VehicleSeat> seats = {};      // the driver's first
+    Shows shows = {}, trailer_shows = {};
+    std::vector<std::uint16_t> open_doors = {};  // laid over the look with the same index; empty if its doors stay shut
 
     bool uses(Way way) const { return (ways & only(way)) != 0; }
     bool is_long() const { return length > 7; }  // cannot turn within an ordinary street
@@ -52,6 +76,15 @@ struct Fleet {
     std::vector<Model> models;
     std::vector<VehicleKind> kinds;
     SignalLooks signals;
+    std::vector<int> parks;  // kinds seen in car parks; the common ones stand here more than once
+
+    const VehicleKind* find(std::string_view name) const;
 };
 
 Fleet make_fleet();
+
+// How far away a part is still drawn, in blocks: small ones vanish first, so that a distant vehicle costs little. The
+// plugin follows the same rule; see PROTOCOL.md.
+double seen_from(const ModelPart& part);
+// What is left of a model at that distance. Also good for vehicles that nobody comes near.
+Model simplified(const Model& model, double distance);

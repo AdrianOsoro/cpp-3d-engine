@@ -101,6 +101,8 @@ void moving_things_have_the_documented_bytes() {
     model.parts.resize(2);
     model.parts[0].block = model.parts[1].block = "stone";
     CHECK(life_wire::model(3, model).bytes().size() == 3 + 2 * (2 + 15 + 40));
+    model.parts[1].shines = true;  // one more letter, the star
+    CHECK(life_wire::model(3, model).bytes().size() == 3 + 2 * (2 + 15 + 40) + 1);
 }
 
 void answers_about_moving_things_are_read() {

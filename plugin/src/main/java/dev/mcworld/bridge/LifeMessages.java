@@ -2,6 +2,7 @@ package dev.mcworld.bridge;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +30,14 @@ final class LifeMessages {
         FULL
     }
 
-    record Part(String block, float[] offset, float[] size, float[] rotation) {}
+    record Part(String block, boolean shines, float[] offset, float[] size, float[] rotation) {
+        /** How far away it is still drawn, in blocks: small parts vanish first. src/life/vehicles.cpp has the same rule. */
+        double seenFrom() {
+            float[] sides = size.clone();
+            Arrays.sort(sides);
+            return Math.clamp(Math.sqrt((double) sides[1] * sides[2]) * 110, 32, 128);
+        }
+    }
 
     record Model(int index, List<Part> parts) {}
 
@@ -62,7 +70,9 @@ final class LifeMessages {
         }
         List<Part> parts = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            String block = Protocol.readString(in);
+            String name = Protocol.readString(in);
+            boolean shines = name.endsWith("*");
+            String block = shines ? name.substring(0, name.length() - 1) : name;
             float[] offset = readFloats(in, 3);
             float[] size = readFloats(in, 3);
             float[] rotation = readFloats(in, 4);
@@ -78,7 +88,7 @@ final class LifeMessages {
             if (Math.abs(length - 1) > 0.01) {
                 throw new Protocol.MalformedPayload("the rotation of part " + i + " is not a unit quaternion");
             }
-            parts.add(new Part(block, offset, size, rotation));
+            parts.add(new Part(block, shines, offset, size, rotation));
         }
         Protocol.requireEnd(in);
         return new Model(index, parts);

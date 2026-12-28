@@ -29,7 +29,11 @@ class LifeMessagesTest {
     }
 
     private static void part(ByteBuffer out, float offset, float size, float turn) {
-        string(out, "minecraft:stone");
+        part(out, "minecraft:stone", offset, size, turn);
+    }
+
+    private static void part(ByteBuffer out, String block, float offset, float size, float turn) {
+        string(out, block);
         out.putFloat(offset).putFloat(0).putFloat(0);
         out.putFloat(size).putFloat(1).putFloat(1);
         out.putFloat(0).putFloat(0).putFloat(0).putFloat(turn);
@@ -45,6 +49,19 @@ class LifeMessagesTest {
         assertEquals("minecraft:stone", model.parts().getFirst().block());
         assertArrayEquals(new float[] {-1.5f, 0, 0}, model.parts().getFirst().offset());
         assertArrayEquals(new float[] {2, 1, 1}, model.parts().getFirst().size());
+    }
+
+    @Test
+    void knowsWhichPartsShineAndHowFarOneSeesThem() {
+        List<LifeMessages.Part> parts = LifeMessages.readModel(write(out -> {
+            out.putShort((short) 7).put((byte) 3);
+            part(out, "minecraft:stone", 0, 4, 1);
+            part(out, "minecraft:sea_lantern*", 0, 1, 1);
+            part(out, "minecraft:stone", 0, 0.1f, 1);
+        })).parts();
+        assertEquals(List.of(false, true, false), parts.stream().map(LifeMessages.Part::shines).toList());
+        assertEquals("minecraft:sea_lantern", parts.get(1).block());
+        assertEquals(List.of(128.0, 110.0, 110.0), parts.stream().map(LifeMessages.Part::seenFrom).toList());
     }
 
     @Test

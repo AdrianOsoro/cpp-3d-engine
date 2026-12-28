@@ -92,6 +92,9 @@ the messages below are known there. It also serves one client at a time.
 - A model has 1 to 64 parts and a number below 1024. A part is a block, turned by a unit quaternion (x, y, z, w) about its
   lowest corner, scaled, and moved by `offset` from the model's place. A model at yaw 0 faces +z, with its left at +x.
   Offsets and sizes are at most 32 blocks. Defining a model again changes only later spawns.
+- A block name that ends in `*` belongs to a part that shines: it is drawn as bright as by day, for lamps. Each part is
+  drawn up to a distance of 110 blocks times the square root of its two longer sides' product, at least 32 and at most
+  128: so the small ones vanish first, and a distant vehicle costs the client little.
 - MOVE works for models and for mobs. The client's screen glides to the new place over `ticks` (0 to 59) server ticks;
   mobs always use the game's own three. Riders and a model's parts turn with it.
 - `mind`: 0 a puppet that only MOVE moves; 1 it looks about and swims, but walks only where WALK_MOBS sends it; 2 it
