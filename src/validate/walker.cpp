@@ -36,7 +36,7 @@ std::uint8_t shape_of(const BlockState& state) {
     }
     if (state.ends_with("_door") || state.ends_with("_carpet") || state.ends_with("_sign") || state.ends_with("_button") ||
         state.ends_with("_banner") || state.ends_with("_plate") || state.ends_with("torch") || state.ends_with("_tulip") ||
-        name_has(name, {"air", "vine", "short_grass", "tall_grass", "fern", "poppy", "dandelion", "cornflower", "daisy", "bluet", "allium", "lichen",
+        name == "air" || name_has(name, {"vine", "short_grass", "tall_grass", "fern", "poppy", "dandelion", "cornflower", "daisy", "bluet", "allium", "lichen",
                         "petals", "wildflowers", "rail", "sugar_cane", "wheat", "carrots", "potatoes", "beetroots", "roots", "litter", "bush"})) {
         return kEmpty;
     }
