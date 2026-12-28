@@ -479,6 +479,26 @@ void lines() {
     CHECK(!std::filesystem::exists(path));
 }
 
+// Hotels, museums, capes: named, though no kind is their own.
+void known_places() {
+    MapWriter w;
+    w.node({10, 10}, {{"tourism", "hotel"}, {"name", "Hotel Windsor"}});
+    w.node({20, 10}, {{"leisure", "sports_centre"}, {"name", "Collingwood Leisure Centre"}});
+    w.node({30, 10}, {{"natural", "cape"}, {"name", "Cape Otway"}});
+    w.node({40, 10}, {{"tourism", "viewpoint"}});                                // no name, nothing to show
+    w.node({50, 10}, {{"amenity", "dentist"}, {"name", "Dr. Example"}});         // often a private person
+    w.node({60, 10}, {{"office", "lawyer"}, {"name", "Example and Partners"}});
+    w.way(square(100, 100, 30), {{"building", "yes"}, {"tourism", "museum"}, {"name", "Immigration Museum"}});
+    const MapData map = read_back(w);
+    const auto has = [&](SpotKind kind, std::string_view detail, std::string_view name) {
+        return std::ranges::count_if(map.spots, [&](const Spot& s) { return s.kind == kind && s.detail == detail && s.name == name; }) == 1;
+    };
+    CHECK(map.spots.size() == 4);
+    CHECK(has(SpotKind::shop, "hotel", "Hotel Windsor") && has(SpotKind::shop, "sports_centre", "Collingwood Leisure Centre"));
+    CHECK(has(SpotKind::place_name, "cape", "Cape Otway") && has(SpotKind::shop, "museum", "Immigration Museum"));
+    CHECK(map.buildings.size() == 1 && map.buildings[0].name == "Immigration Museum");
+}
+
 // A coast that passes through a region's margin but not through the region: the region is all land, however much of its
 // margin is sea. The land is smoothed by the region alone, the tile shows the margin too.
 void coast_beside_a_region() {
@@ -808,6 +828,7 @@ int main() {
     lines();
     buildings();
     coasts();
+    known_places();
     coast_beside_a_region();
     coast_that_ends();
     damaged_maps();

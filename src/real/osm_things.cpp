@@ -558,6 +558,26 @@ std::optional<Spot> spot_from(const Tags& tags) {
         spot.kind = SpotKind::peak, spot.detail = text(tags["ele"]);
     } else if (one_of(tags["place"], {"city", "town", "suburb", "village", "hamlet", "locality", "neighbourhood", "island", "islet"}) && tags.has("name")) {
         spot.kind = SpotKind::place_name, spot.detail = text(tags["place"]);
+    } else if (tags.has("name")) {
+        // Known places without a kind of their own. In a house: a shop, whose detail says what it is. Out in the country: the
+        // name of a place. Practices, offices and farms are left out, for many bear the name of a private person.
+        constexpr string_view kInHouse[]{"hotel", "motel", "hostel", "museum", "gallery", "aquarium", "attraction", "sports_centre", "fitness_centre", "bowling_alley", "stadium", "ice_rink", "community_centre",
+            "clinic", "townhall", "courthouse", "childcare", "veterinary", "car_wash", "events_venue", "arts_centre", "nightclub", "conference_centre", "winery", "brewery", "distillery"};
+        constexpr string_view kOutside[]{"camp_site", "caravan_site", "viewpoint", "picnic_site", "wilderness_hut", "zoo", "theme_park", "cape", "bay", "saddle", "cave_entrance", "waterfall", "beach", "ruins", "mine", "wreck",
+            "rest_area", "aerodrome", "marina", "marketplace", "showground", "nature_reserve"};
+        for (const string_view value : {tags["tourism"], tags["leisure"], tags["amenity"], tags["craft"], tags["natural"], tags["waterway"], tags["historic"], tags["highway"], tags["aeroway"]}) {
+            if (std::ranges::contains(kInHouse, value)) {
+                spot.kind = SpotKind::shop, spot.detail = text(value);
+                break;
+            }
+            if (std::ranges::contains(kOutside, value)) {
+                spot.kind = SpotKind::place_name, spot.detail = text(value);
+                break;
+            }
+        }
+        if (spot.detail.empty()) {
+            return std::nullopt;
+        }
     } else {
         return std::nullopt;
     }
