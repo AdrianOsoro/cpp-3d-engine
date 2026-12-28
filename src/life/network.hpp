@@ -14,6 +14,7 @@
 #include "city/plan.hpp"
 #include "country/atlas.hpp"
 #include "life/orders.hpp"
+#include "life/tracks.hpp"
 #include "life/vehicles.hpp"
 
 using RegionKey = std::pair<int, int>;
@@ -55,6 +56,9 @@ struct Lane {
     int rank = 0;               // whoever has a higher one gives way to those with a lower one
     bool real = false;          // on a street of the real map
     std::optional<RegionKey> hands_to;  // the region where it goes on
+    std::vector<double> stops;  // where the front of a tram stands at a stop
+    int turns_back = -1;        // at its end a tram drives back over the same track, along this lane
+    bool closed = false;        // something stands on it
     bool leads_nowhere = false; // it, and all to which it leads, ends where the next region has no road
 
     bool is_turn() const { return from >= 0; }
@@ -101,6 +105,7 @@ public:
 
     const std::vector<Lane>& lanes() const { return lanes_; }
     const std::vector<Junction>& junctions() const { return junctions_; }
+    const Tracks& tracks() const { return tracks_; }
     const std::vector<Stretch>& stretches(RegionKey region) const;
     const std::vector<int>& junctions_in(RegionKey region) const;
     // Could a vehicle on one of these turns touch one on the other? A long one needs a bend to itself.
@@ -156,6 +161,7 @@ private:
     std::vector<Line> lines_;
     std::vector<Lane> lanes_;
     std::vector<Junction> junctions_;
+    Tracks tracks_;
     std::vector<LooseEnd> loose_;
     std::map<RegionKey, std::vector<Stretch>> stretches_;
     std::map<RegionKey, std::vector<int>> junctions_by_region_;

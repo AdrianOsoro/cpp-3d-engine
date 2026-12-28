@@ -15,6 +15,7 @@ constexpr double kStreetSpeed = 7, kBoulevardSpeed = 9, kFreewaySpeed = 16, kPav
 constexpr double kSideways = 2.2;       // how hard a vehicle may lean into a bend, blocks/s^2
 constexpr double kLeastSpeed = 2.4;
 constexpr double kVehicleRoom = 3.2;    // centre to centre, so that two vehicles pass each other
+constexpr double kTramRoom = 2.75;      // the same for two trams, whose tracks lie closer together
 constexpr double kLongestTrim = 70;     // two roads that leave a junction side by side part within this distance
 constexpr double kSideBySide = 26;      // roads that take longer than this to part are not joined: one of them ends there
 constexpr double kTurnRoom = 3.5;       // more room than that beside a road's end, to turn round
@@ -199,7 +200,9 @@ void Network::find_near(std::size_t first) {
     };
     for (std::size_t b = first; b < junctions_.size(); ++b) {
         for (std::size_t a = 0; a < b; ++a) {
-            if (of_junction[a].apart(of_junction[b]) ||
+            // Trams ask for each of the streets' junctions by themselves.
+            const auto is_switch = [&](std::size_t j) { return !junctions_[j].turns.empty() && lanes_[static_cast<std::size_t>(junctions_[j].turns.front())].way == Way::tram; };
+            if (is_switch(a) != is_switch(b) || of_junction[a].apart(of_junction[b]) ||
                 !std::ranges::any_of(junctions_[a].turns, [&](int t) { return std::ranges::any_of(junctions_[b].turns, [&](int u) { return meet(t, u); }); })) {
                 continue;
             }
@@ -212,12 +215,13 @@ void Network::find_near(std::size_t first) {
 
 void Network::find_ends() {
     for (Lane& l : lanes_) {
-        l.leads_nowhere = false;
+        // A track that ends has no place to turn round.
+        l.leads_nowhere = l.closed || (l.way == Way::tram && !l.is_turn() && l.turns.empty() && !l.hands_to && l.turns_back < 0);
     }
     for (const auto& [key, id] : handed_over_) {
         Lane& l = lanes_[static_cast<std::size_t>(id)];
         // Only once it is known what the next region has.
-        l.leads_nowhere = l.turns.empty() && l.hands_to && (regions_.contains(*l.hands_to) || !real_->has(*l.hands_to));
+        l.leads_nowhere = l.closed || (l.turns.empty() && l.hands_to && (regions_.contains(*l.hands_to) || !real_->has(*l.hands_to)));
     }
     for (bool again = true; again;) {
         again = false;
@@ -230,7 +234,7 @@ void Network::find_ends() {
 }
 
 void Network::add_real_region(RegionKey region, RoadPlan plan) {
-    const std::size_t first = junctions_.size();
+    const std::size_t first = junctions_.size(), first_lane = lanes_.size();
     walks_[region] = std::make_unique<WalkPlan>(std::move(plan.walks));
     std::vector<int> ids;
     const auto hand_over = [&](int from, int to) {
@@ -262,6 +266,10 @@ void Network::add_real_region(RegionKey region, RoadPlan plan) {
             }
         }
     }
+    for (const int id : ids) {
+        int& back = lanes_[static_cast<std::size_t>(id)].turns_back;
+        back = back < 0 ? -1 : ids[static_cast<std::size_t>(back)];  // the plan counts its own pieces
+    }
     for (RoadPlan::Meeting& m : plan.meetings) {
         const int id = static_cast<int>(junctions_.size());
         const std::uint64_t hash = hash_at(seed_, static_cast<int>(m.at.x), 0, static_cast<int>(m.at.z));
@@ -281,6 +289,7 @@ void Network::add_real_region(RegionKey region, RoadPlan plan) {
     }
     find_near(first);
     find_ends();
+    tracks_.add(lanes_, junctions_, first_lane);
 }
 
 const std::vector<Stretch>& Network::stretches(RegionKey region) const {
@@ -826,7 +835,7 @@ bool Network::in_conflict(int turn, int other, bool long_vehicle) const {
         const Spot p = a.path.at(s).at;
         for (double t = 0; t <= b.path.length(); t += 1) {
             const Spot q = b.path.at(t).at;
-            if (distance(p, q) < kVehicleRoom && std::abs(p.y - q.y) < kUnderBridge) {
+            if (distance(p, q) < (a.way == Way::tram ? kTramRoom : kVehicleRoom) && std::abs(p.y - q.y) < kUnderBridge) {
                 return true;
             }
         }
