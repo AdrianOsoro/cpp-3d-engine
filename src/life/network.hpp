@@ -72,7 +72,7 @@ struct Stretch {
 
 class Network {
 public:
-    explicit Network(std::uint64_t seed);
+    explicit Network(std::uint64_t seed, AtlasOptions options = {});
 
     void add_region(RegionKey region);
     bool has(RegionKey region) const { return regions_.contains(region); }
@@ -110,6 +110,7 @@ private:
     };
 
     void add_streets(RegionKey region, const CitySite& site);
+    void add_street_plan(RegionKey region, const CitySite& site);  // any plan but the grid
     void add_line(Line line);
     void add_span(int line, std::size_t first, std::size_t last, bool start_is_loose, bool end_is_loose);
     int add_lane(Lane lane);

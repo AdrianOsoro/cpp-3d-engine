@@ -6,6 +6,7 @@
 
 #include "core/noise.hpp"
 #include "life/places.hpp"
+#include "metro/streets.hpp"
 
 namespace {
 
@@ -146,7 +147,7 @@ double Junction::left_in_phase(double time) const {
     return 0;
 }
 
-Network::Network(std::uint64_t seed) : world_seed_(seed), seed_(stream_seed(seed, "life network")), atlas_(seed) {}
+Network::Network(std::uint64_t seed, AtlasOptions options) : world_seed_(seed), seed_(stream_seed(seed, "life network")), atlas_(seed, options) {}
 
 const std::vector<Stretch>& Network::stretches(RegionKey region) const {
     static const std::vector<Stretch> none;
@@ -197,7 +198,11 @@ void Network::add_region(RegionKey region) {
             add_line(std::move(line));
         }
     } else if (const auto site = atlas_.city(rx, rz)) {
-        add_streets(region, *site);
+        if (site->streets == StreetPlan::grid) {
+            add_streets(region, *site);
+        } else {
+            add_street_plan(region, *site);
+        }
     }
 
     roads_[region] = atlas_.roads(rx, rz);
@@ -626,6 +631,99 @@ void Network::add_streets(RegionKey region, const CitySite& site) {
                             add_curve(path, in.path.at(in.end), out.path.at(out.begin));
                             add_turn(id, from.arriving[a], to.leaving[b], std::move(path), side % 2 == 0 ? 1 : 0);
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The lanes of a city whose streets are a graph: they run from one crossing's stop line to the next, and turns join them.
+void Network::add_street_plan(RegionKey region, const CitySite& site) {
+    using namespace cityplan;
+    const StreetGraph graph = city_streets(site, atlas_.seed()).graph;
+    const double x0 = region.first * region_size, z0 = region.second * region_size, y = site.ground + 1;
+    struct Ends {
+        std::vector<int> arriving, leaving;  // by arm: lanes, the one nearest the middle first
+    };
+    std::vector<Ends> ends(graph.arms.size());
+    const auto arm_of = [&](int edge, bool at_start) {
+        return static_cast<std::size_t>(std::ranges::find_if(graph.arms, [&](const Arm& a) { return a.edge == edge && a.at_start == at_start; }) - graph.arms.begin());
+    };
+    for (int e = 0; e < static_cast<int>(graph.edges.size()); ++e) {
+        const Edge& edge = graph.edges[static_cast<std::size_t>(e)];
+        const Widths widths = widths_of(edge.kind);
+        const std::size_t start = arm_of(e, true), end = arm_of(e, false);
+        const double from = graph.arms[start].stop, to = edge.length() - graph.arms[end].stop;
+        Line street{edge.kind == StreetClass::boulevard ? Way::boulevard : Way::street, {widths.lanes.begin(), widths.lanes.begin() + widths.lane_count}, {}, 0, {}};
+        street.speed = speed_of(street.way);
+        const int pieces = std::max(2, static_cast<int>(to - from));
+        for (int i = 0; i <= pieces; ++i) {
+            const Edge::Place p = edge.at(lerp(from, to, static_cast<double>(i) / pieces));
+            street.middle.add({x0 + p.x, y, z0 + p.z});
+        }
+        const int line_id = static_cast<int>(lines_.size());
+        for (std::size_t number = 0; number < street.lanes.size(); ++number) {
+            for (const bool forwards : {true, false}) {
+                Lane lane;
+                lane.way = street.way;
+                lane.number = static_cast<int>(number);
+                for (int i = 0; i <= pieces; ++i) {
+                    const Edge::Place p = edge.at(lerp(from, to, static_cast<double>(forwards ? i : pieces - i) / pieces));
+                    lane.path.add(beside({{x0 + p.x, y, z0 + p.z}, p.along_x, p.along_z}, forwards ? street.lanes[number] : -street.lanes[number]));
+                }
+                lane.end = lane.path.length();
+                limit_speeds(lane, street.speed);
+                const int id = add_lane(std::move(lane));
+                street.made.push_back(id);
+                (forwards ? ends[start].leaving : ends[start].arriving).push_back(id);
+                (forwards ? ends[end].arriving : ends[end].leaving).push_back(id);
+            }
+        }
+        // At a gate the street waits for the road outside.
+        for (const auto& [arm, at_start] : {std::pair{start, true}, std::pair{end, false}}) {
+            if (graph.nodes[static_cast<std::size_t>(graph.arms[arm].node)].kind == NodeKind::gate) {
+                loose_.push_back({line_id, at_start, at_start ? street.middle.points.front() : street.middle.points.back(), ends[arm].arriving, ends[arm].leaving, 0});
+            }
+        }
+        lines_.push_back(std::move(street));
+    }
+    for (std::size_t n = 0; n < graph.nodes.size(); ++n) {
+        const Node& node = graph.nodes[n];
+        if (node.kind == NodeKind::gate) {
+            continue;
+        }
+        const auto north_south = [&](const Arm& arm) { return std::abs(std::cos(arm.angle)) > std::abs(std::sin(arm.angle)); };
+        const auto wide = [&](bool ns) {
+            return std::ranges::any_of(node.arms, [&](int a) {
+                const Arm& arm = graph.arms[static_cast<std::size_t>(a)];
+                return north_south(arm) == ns && graph.edges[static_cast<std::size_t>(arm.edge)].kind == StreetClass::boulevard;
+            });
+        };
+        const int id = static_cast<int>(junctions_.size());
+        const std::uint64_t hash = hash_at(seed_, region.first * 64 + static_cast<int>(n), 1, region.second);
+        junctions_.push_back({{x0 + node.x, y, z0 + node.z}, {}, node.kind == NodeKind::signals, wide(true), wide(false), static_cast<double>(hash % 310) / 10, region});
+        junctions_by_region_[region].push_back(id);
+        for (const int a : node.arms) {
+            for (const int b : node.arms) {
+                if (a == b) {
+                    continue;
+                }
+                const Arm &in = graph.arms[static_cast<std::size_t>(a)], &out = graph.arms[static_cast<std::size_t>(b)];
+                const std::vector<int> &arriving = ends[static_cast<std::size_t>(a)].arriving, &leaving = ends[static_cast<std::size_t>(b)].leaving;
+                // Clockwise from north, so more than straight on is a turn to the right.
+                const double turn = std::remainder(out.angle - in.angle - std::numbers::pi, 2 * std::numbers::pi);
+                constexpr double kStraight = 0.45;
+                for (std::size_t i = 0; i < arriving.size(); ++i) {
+                    for (std::size_t k = 0; k < leaving.size(); ++k) {
+                        const bool fits = turn < -kStraight ? i == 0 && k == 0 : turn > kStraight ? i + 1 == arriving.size() && k + 1 == leaving.size() : i == k;
+                        if (!fits) {
+                            continue;
+                        }
+                        const Lane &from = lanes_[static_cast<std::size_t>(arriving[i])], &to = lanes_[static_cast<std::size_t>(leaving[k])];
+                        Path path;
+                        add_curve(path, from.path.at(from.end), to.path.at(to.begin));
+                        add_turn(id, arriving[i], leaving[k], std::move(path), node.kind == NodeKind::signals ? (north_south(in) ? 1 : 0) : -1);
                     }
                 }
             }

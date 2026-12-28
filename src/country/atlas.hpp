@@ -40,11 +40,18 @@ struct Highway {
 
 enum class Character : std::uint8_t { old_town, glass, brick, sandstone, garden };
 
+enum class StreetPlan : std::uint8_t { grid, rings };
+
+struct AtlasOptions {
+    bool varied_streets = false;  // modern cities may have other street plans than the grid; see metro/streets.hpp
+};
+
 struct CitySite {
     int region_x, region_z;
     double x, z;  // the middle
     int ground;   // cities stand on level ground
     Character character;
+    StreetPlan streets = StreetPlan::grid;
 };
 
 struct Village {
@@ -56,7 +63,7 @@ enum class Climate : std::uint8_t { mild, dry, cold };
 
 class Atlas {
 public:
-    explicit Atlas(std::uint64_t seed);
+    explicit Atlas(std::uint64_t seed, AtlasOptions options = {});
 
     double ground(double x, double z) const;  // the land, levelled where a city stands
     Climate climate(double x, double z) const;
@@ -81,6 +88,7 @@ private:
     RoadPtr lay(RoadKind kind, Node from, Node to, std::uint64_t noise, double bend, double grade, const std::vector<RoadPtr>& pass_under) const;
 
     std::uint64_t seed_;
+    AtlasOptions options_;
     Land land_;
     // Remembered answers; they never change what is returned.
     mutable std::map<std::pair<int, int>, std::optional<CitySite>> cities_;

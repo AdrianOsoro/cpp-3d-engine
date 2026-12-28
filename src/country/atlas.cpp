@@ -26,7 +26,7 @@ double region_middle(int region) { return region * region_size + region_size / 2
 
 }  // namespace
 
-Atlas::Atlas(std::uint64_t seed) : seed_(stream_seed(seed, "atlas")), land_(seed) {}
+Atlas::Atlas(std::uint64_t seed, AtlasOptions options) : seed_(stream_seed(seed, "atlas")), options_(options), land_(seed) {}
 
 std::optional<CitySite> Atlas::city(int region_x, int region_z) const {
     const auto [entry, is_new] = cities_.try_emplace({region_x, region_z});
@@ -40,7 +40,7 @@ std::optional<CitySite> Atlas::find_city(int region_x, int region_z) const {
     if (region_x % kCityEvery != 0 || region_z % kCityEvery != 0) {
         return std::nullopt;
     }
-    CitySite site{region_x, region_z, region_middle(region_x), region_middle(region_z), 0, Character::old_town};
+    CitySite site{region_x, region_z, region_middle(region_x), region_middle(region_z), 0, Character::old_town, StreetPlan::grid};
     if (region_x == 0 && region_z == 0) {
         return site;
     }
@@ -57,6 +57,9 @@ std::optional<CitySite> Atlas::find_city(int region_x, int region_z) const {
     site.ground = static_cast<int>(std::clamp(average, kLowestStreet, 110.0));
     constexpr int kModern = 4;
     site.character = static_cast<Character>(1 + hash_at(seed_, region_x, 1, region_z) % kModern);
+    if (options_.varied_streets && hash_at(seed_, region_x, 7, region_z) % 2 == 0) {
+        site.streets = StreetPlan::rings;
+    }
     return site;
 }
 
