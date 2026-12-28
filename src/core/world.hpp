@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -25,6 +26,7 @@ constexpr std::string_view name_of(Dir d) {
 inline constexpr Dir all_dirs[]{Dir::north, Dir::east, Dir::south, Dir::west};
 
 inline constexpr int region_size = 512;
+// The heights of every region of the invented world. A region of the real one has its own, so ask the World.
 inline constexpr int bottom_y = 32;
 inline constexpr int top_y = 288;  // first height above the grid
 inline constexpr int sea_level = 63;
@@ -67,22 +69,25 @@ private:
 
 class World {
 public:
-    explicit World(int region_x = 0, int region_z = 0)
-        : x0_(region_x * region_size), z0_(region_z * region_size),
-          grid_({region_size / 16, (top_y - bottom_y) / 16, region_size / 16}, {x0_ / 16, bottom_y / 16, z0_ / 16}) {}
+    // Holds the blocks from y `bottom` up to, but not including, `top`. Both are multiples of 16, and may be negative.
+    explicit World(int region_x = 0, int region_z = 0, int bottom = bottom_y, int top = top_y)
+        : x0_(region_x * region_size), z0_(region_z * region_size), bottom_(bottom), top_(top),
+          grid_({region_size / 16, sections_between(bottom, top), region_size / 16}, {x0_ / 16, bottom / 16, z0_ / 16}) {}
 
     // The region's north-west corner.
     int x0() const { return x0_; }
     int z0() const { return z0_; }
+    int bottom() const { return bottom_; }
+    int top() const { return top_; }  // the first height above the grid
 
     bool inside(int x, int y, int z) const {
-        return x >= x0_ && x < x0_ + region_size && z >= z0_ && z < z0_ + region_size && y >= bottom_y && y < top_y;
+        return x >= x0_ && x < x0_ + region_size && z >= z0_ && z < z0_ + region_size && y >= bottom_ && y < top_;
     }
 
-    BlockId get(int x, int y, int z) const { return inside(x, y, z) ? grid_.at(x - x0_, y - bottom_y, z - z0_) : air; }
+    BlockId get(int x, int y, int z) const { return inside(x, y, z) ? grid_.at(x - x0_, y - bottom_, z - z0_) : air; }
     void set(int x, int y, int z, BlockId block) {
         if (inside(x, y, z)) {
-            grid_.at(x - x0_, y - bottom_y, z - z0_) = block;
+            grid_.at(x - x0_, y - bottom_, z - z0_) = block;
         }
     }
     void set_if_air(int x, int y, int z, BlockId block) {
@@ -116,8 +121,17 @@ public:
     const Grid& grid() const { return grid_; }
 
 private:
+    static int sections_between(int bottom, int top) {
+        if (bottom % section_edge != 0 || top % section_edge != 0 || top <= bottom) {
+            throw std::invalid_argument("a region's heights must be multiples of 16, the lower one first");
+        }
+        return (top - bottom) / section_edge;
+    }
+
     int x0_;
     int z0_;
+    int bottom_;
+    int top_;
     Palette palette_;
     Grid grid_;
 };

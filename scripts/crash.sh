@@ -11,12 +11,20 @@ kill_server() {
     pid=
 }
 
+# Grass spreads and crops grow even in these few seconds. That is for tests/still_world_test.cpp to judge; here only what
+# the crash itself did may show.
+stop_growing() {
+    say_to_server "gamerule random_tick_speed 0"
+    wait_for "random_tick_speed is now set to 0" 10
+}
+
 # Exploring once more must leave the region whole, whether it takes it for finished or builds it again.
 expect_whole() {
     build/city explore --around="$region" --reach=0
     REGION=$region build/city verify
 }
 
+stop_growing
 say_to_server "whitelist add Witness"  # on this throwaway server only
 wait_for "Added Witness to the whitelist" 10
 for wait_seconds in ${CRASH_WAITS:-1 15 25}; do
@@ -33,6 +41,7 @@ for wait_seconds in ${CRASH_WAITS:-1 15 25}; do
     kill_server
     wait "$witness" 2>/dev/null || true
     start_server
+    stop_growing
     expect_whole
 done
 
@@ -43,4 +52,5 @@ sleep 4
 kill_server
 if wait "$explorer"; then echo "exploring did not notice" >&2; false; fi
 start_server
+stop_growing
 expect_whole
