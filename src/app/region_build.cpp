@@ -1,51 +1,70 @@
 #include "app/region_build.hpp"
 
+#include <algorithm>
 #include <array>
+#include <deque>
+#include <functional>
 #include <print>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "country/arrival.hpp"
-#include "net/send_grid.hpp"
 
 namespace {
 
-// The version is written as 64 bits of bedrock or air, 8 by 8, on the underside of the region's last chunk, where nobody
-// sees it. Keeping it in the world itself means it can never disagree with a world that was copied, reset or restored.
+// Every chunk carries the version of the region it was built for, written as 64 bits of bedrock or air, 8 by 8, on its
+// underside, where nobody sees it. The server saves a chunk's blocks and its mark together but saves chunks at different
+// times, so after a crash some may be new and others old or empty: the region is finished only if all of them agree.
 constexpr int kSide = 8;
 constexpr int kChunks = region_size / 16;
+constexpr int kSections = (top_y - bottom_y) / 16;
 constexpr int kTopLayer = 15 * 256;  // of the section just below the region
-constexpr BlockId kBedrock = 1;
+constexpr std::string_view kMarkBlock = "minecraft:bedrock";
 
-Vec3 mark_section(const World& world) { return {world.x0() / 16 + kChunks - 1, bottom_y / 16 - 1, world.z0() / 16 + kChunks - 1}; }
+Vec3 mark_section(const World& world, int chunk) {
+    return {world.x0() / 16 + chunk % kChunks, bottom_y / 16 - 1, world.z0() / 16 + chunk / kChunks};
+}
 
 int mark_cell(int bit) { return kTopLayer + bit / kSide * 16 + bit % kSide; }
 
-Palette mark_palette() {
-    Palette palette;
-    palette.add("minecraft:bedrock");
-    return palette;
-}
-
-void write_mark(Bridge& bridge, const World& world, std::uint64_t mark) {
+void write_mark(Bridge& bridge, const World& world, int chunk, std::uint64_t mark, BlockId block) {
     std::array<BlockId, section_cells> cells;
     cells.fill(untouched);
     for (int bit = 0; bit < 64; ++bit) {
-        cells[static_cast<std::size_t>(mark_cell(bit))] = (mark >> bit & 1) != 0 ? kBedrock : air;
+        cells[static_cast<std::size_t>(mark_cell(bit))] = (mark >> bit & 1) != 0 ? block : air;
     }
-    bridge.define_palette(mark_palette().states());
-    bridge.set_section(mark_section(world), cells);
-    bridge.finish();
+    bridge.set_section(mark_section(world, chunk), cells);
 }
 
-std::uint64_t read_mark(Bridge& bridge, const World& world) {
-    bridge.define_palette(mark_palette().states());
-    const auto cells = bridge.get_section(mark_section(world));
-    std::uint64_t mark = 0;
-    for (int bit = 0; bit < 64; ++bit) {
-        if (cells[static_cast<std::size_t>(mark_cell(bit))] == kBedrock) {
-            mark |= std::uint64_t{1} << bit;
+// The marks of all chunks, the last one first, because that one is missing whenever a build did not get to its end.
+// Stops at the first that `goes_on` refuses, so a region that was never built costs one look.
+void read_marks(Bridge& bridge, const World& world, const std::function<bool(std::uint64_t)>& goes_on) {
+    constexpr BlockId kBlock = 1;
+    bridge.define_palette(std::array{std::string("minecraft:air"), std::string(kMarkBlock)});
+    std::deque<std::uint32_t> under_way;
+    int next = kChunks * kChunks - 1;
+    std::size_t at_once = 1;
+    bool going = true;
+    while (going || !under_way.empty()) {
+        while (going && next >= 0 && under_way.size() < at_once) {
+            under_way.push_back(bridge.request_section(mark_section(world, next--)));
         }
+        if (under_way.empty()) {
+            break;
+        }
+        const auto cells = bridge.read_section(under_way.front());
+        under_way.pop_front();
+        std::uint64_t mark = 0;
+        for (int bit = 0; bit < 64; ++bit) {
+            if (cells[static_cast<std::size_t>(mark_cell(bit))] == kBlock) {
+                mark |= std::uint64_t{1} << bit;
+            }
+        }
+        going = going && goes_on(mark);
+        at_once = bridge.max_waiting();
     }
-    return mark;
+    bridge.finish();  // lets go of the chunks, which would otherwise stay loaded for as long as this program runs
 }
 
 }  // namespace
@@ -73,15 +92,50 @@ std::uint64_t fingerprint(const World& world) {
     return hash == 0 ? 1 : hash;  // no mark at all reads as 0
 }
 
-bool is_up_to_date(Bridge& bridge, const World& world) { return read_mark(bridge, world) == fingerprint(world); }
+bool is_up_to_date(Bridge& bridge, const World& world) {
+    const std::uint64_t wanted = fingerprint(world);
+    bool all = true;
+    read_marks(bridge, world, [&](std::uint64_t mark) { return all = mark == wanted; });
+    return all;
+}
 
-bool is_finished(Bridge& bridge, const World& world) { return read_mark(bridge, world) != 0; }
+bool is_finished(Bridge& bridge, const World& world) {
+    int marked = 0, seen = 0;
+    bool last_is_marked = false;
+    read_marks(bridge, world, [&](std::uint64_t mark) {
+        marked += mark != 0 ? 1 : 0;
+        last_is_marked = last_is_marked || (seen == 0 && mark != 0);
+        ++seen;
+        return last_is_marked;
+    });
+    // Earlier versions of this program marked only the last chunk; what they built is kept too.
+    return last_is_marked && (marked == seen || marked == 1);
+}
 
 BuildResult build_region(Bridge& bridge, const World& world, const Atlas& atlas) {
-    // Without a mark while it is under way, so a build that is interrupted is done again.
-    write_mark(bridge, world, 0);
-    const BuildResult result = send_grid(bridge, world.palette(), world.grid(), EmptySections::clear);
-    write_mark(bridge, world, fingerprint(world));
+    std::vector<std::string> states(world.palette().states().begin(), world.palette().states().end());
+    const auto known = std::ranges::find(states, kMarkBlock);
+    const auto mark_block = static_cast<BlockId>(known - states.begin());
+    if (known == states.end()) {
+        states.emplace_back(kMarkBlock);
+    }
+    bridge.define_palette(states);
+    const std::uint64_t mark = fingerprint(world);
+    for (int chunk = 0; chunk < kChunks * kChunks; ++chunk) {
+        // Without a mark while it changes, so that a chunk saved halfway is known for what it is.
+        write_mark(bridge, world, chunk, 0, mark_block);
+        for (int y = 0; y < kSections; ++y) {
+            const ConstSection cells = world.grid().section(chunk % kChunks, y, chunk / kChunks);
+            if (std::ranges::any_of(cells, [](BlockId cell) { return cell != untouched; })) {
+                bridge.set_section({world.x0() / 16 + chunk % kChunks, bottom_y / 16 + y, world.z0() / 16 + chunk / kChunks}, cells);
+            }
+        }
+        if (chunk < kChunks * kChunks - 1) {
+            write_mark(bridge, world, chunk, mark, mark_block);
+        }
+    }
+    const BuildResult result = bridge.finish();
+    // Before the last mark: with it, the region is never sent again, and this would never be made up for.
     if (const auto arrival = arrival_in(world, atlas)) {
         try {
             bridge.set_arrival(arrival->feet, arrival->yaw);
@@ -93,5 +147,7 @@ BuildResult build_region(Bridge& bridge, const World& world, const Atlas& atlas)
             std::println("  (this server has an older plugin, so logging in will not lead here; use scripts/play.sh)");
         }
     }
+    write_mark(bridge, world, kChunks * kChunks - 1, mark, mark_block);
+    bridge.finish();
     return result;
 }
