@@ -40,7 +40,7 @@ void Walkways::add_region(RegionKey region) {
     const auto site = network_.atlas().city(region.first, region.second);
     if (Network::is_old_town(region)) {
         add_old_town();
-    } else if (site) {
+    } else if (site && streets::has_grid(*site)) {
         add_pavements(region, *site);
     }
     add_country(region);

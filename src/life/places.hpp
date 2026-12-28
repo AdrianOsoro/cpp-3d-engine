@@ -5,6 +5,8 @@
 #include <array>
 #include <cstdint>
 
+#include "country/atlas.hpp"
+
 namespace streets {
 
 inline constexpr int spacing = 64;
@@ -13,6 +15,8 @@ inline constexpr int middle = 256;  // the boulevard, both ways
 inline constexpr int count = (last - first) / spacing + 1;
 constexpr int line(int index) { return first + index * spacing; }
 constexpr bool is_boulevard(int at) { return at == middle; }
+// Melbourne has a plan of its own; until its streets carry traffic, nothing may take it for one of these grids.
+inline bool has_grid(const CitySite& site) { return site.character != Character::melbourne; }
 constexpr bool leaves_city(int at) { return at == middle || at == middle - 2 * spacing || at == middle + 2 * spacing; }
 
 // In blocks to either side of the middle block, so a road covers 2 * half + 1. Its true middle is half a block further.

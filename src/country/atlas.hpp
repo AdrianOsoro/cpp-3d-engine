@@ -126,7 +126,7 @@ struct Footprint {
     double x0, z0, x1, z1;
 };
 
-enum class Character : std::uint8_t { old_town, glass, brick, sandstone, garden };
+enum class Character : std::uint8_t { old_town, glass, brick, sandstone, garden, melbourne };
 
 struct CitySite {
     int region_x, region_z;

@@ -25,7 +25,7 @@ add_library(render src/render/looks.cpp src/render/render.cpp)
 target_link_libraries(render PUBLIC core PRIVATE ZLIB::ZLIB)
 
 file(GLOB generator_sources CONFIGURE_DEPENDS
-  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp)
+  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp src/melbourne/*.cpp)
 add_library(generator ${generator_sources})
 target_link_libraries(generator PUBLIC core)
 
@@ -101,3 +101,7 @@ add_test(NAME metro_test COMMAND metro_test)
 add_executable(farms_test tests/farms_test.cpp)
 target_link_libraries(farms_test PRIVATE generator)
 add_test(NAME farms_test COMMAND farms_test)
+add_executable(melbourne_test tests/melbourne_test.cpp)
+target_link_libraries(melbourne_test PRIVATE generator)
+target_compile_definitions(melbourne_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME melbourne_test COMMAND melbourne_test)

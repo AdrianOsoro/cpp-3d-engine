@@ -207,7 +207,7 @@ void Network::add_region(RegionKey region) {
             }
             finish();
         }
-    } else if (const auto site = atlas_.city(rx, rz)) {
+    } else if (const auto site = atlas_.city(rx, rz); site && streets::has_grid(*site)) {
         add_streets(region, *site);
     }
 

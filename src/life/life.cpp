@@ -742,7 +742,7 @@ void Life::run_parking() {
     using namespace streets;
     for (const RegionKey& region : built_) {
         const auto site = network_.atlas().city(region.first, region.second);
-        if (!site || Network::is_old_town(region) || !with_car_parks_.insert(region).second) {
+        if (!site || !has_grid(*site) || Network::is_old_town(region) || !with_car_parks_.insert(region).second) {
             continue;
         }
         const double x0 = region.first * region_size, z0 = region.second * region_size;
@@ -1085,7 +1085,7 @@ void Life::run_commons() {
                 continue;
             }
             const auto site = network_.atlas().city(region.first, region.second);
-            if (!site) {
+            if (!site || !streets::has_grid(*site)) {
                 continue;
             }
             using namespace streets;
