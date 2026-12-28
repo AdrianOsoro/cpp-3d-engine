@@ -11,6 +11,8 @@ repositories {
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:26.3.build.278-stable")
+    // Paper's interfaces, exactly as the plugin is compiled against them: the tests put stand-ins behind them.
+    testImplementation(files(configurations.compileClasspath))
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
