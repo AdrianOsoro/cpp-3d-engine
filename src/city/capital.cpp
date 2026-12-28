@@ -4,6 +4,9 @@
 #include "building/style.hpp"
 #include "city/plan.hpp"
 #include "core/connect.hpp"
+#include "detail/nature.hpp"
+#include "detail/streets.hpp"
+#include "landmarks/walls.hpp"
 #include "terrain/ground.hpp"
 #include "terrain/land.hpp"
 
@@ -11,6 +14,9 @@ void generate_capital(World& world, std::uint64_t seed) {
     const Land land(seed);
     const CityPlan plan = plan_city(land, seed);
     build_ground(world, plan, seed);
+    build_city_wall(world, plan, seed);
+    build_bridges(world, plan);
+    build_market(world, plan, seed);
     const std::uint64_t houses = stream_seed(seed, "houses");
     std::size_t last_style = 0;
     for (const Lot& lot : plan.lots) {
@@ -24,5 +30,7 @@ void generate_capital(World& world, std::uint64_t seed) {
         last_style = choice;
         build_house(world, lot, styles[choice], rng);
     }
+    dress_streets(world, plan, seed);
+    plant_everything(world, plan, seed);
     connect_blocks(world);
 }
