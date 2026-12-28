@@ -54,7 +54,18 @@ int load(const Spot& middle, double seconds) {
     }
     const Answers spawned = bridge.carry_out(orders, 3);
     if (!all(spawned.models, orders.models.size()) || !all(spawned.mobs, orders.mobs.size())) {
-        std::println(stderr, "not everything appeared");
+        std::println(stderr, "not everything appeared; is the ground 70 blocks around loaded?");
+        const auto missing = [](const std::vector<bool>& done, std::size_t i) { return i >= done.size() || !done[i]; };
+        for (std::size_t i = 0; i < orders.models.size(); ++i) {
+            if (missing(spawned.models, i)) {
+                std::println(stderr, "  vehicle at {:.0f} {:.0f} {:.0f}", orders.models[i].at.x, orders.models[i].at.y, orders.models[i].at.z);
+            }
+        }
+        for (std::size_t i = 0; i < orders.mobs.size(); ++i) {
+            if (missing(spawned.mobs, i)) {
+                std::println(stderr, "  {} at {:.0f} {:.0f} {:.0f}", orders.mobs[i].type, orders.mobs[i].at.x, orders.mobs[i].at.y, orders.mobs[i].at.z);
+            }
+        }
         return 1;
     }
     const ServerStatus before = bridge.status();
