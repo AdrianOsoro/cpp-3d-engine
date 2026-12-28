@@ -179,6 +179,7 @@ constexpr std::array<Known, 27> kPlaces{{
 }  // namespace
 
 void Posts::named(std::string_view name, int x, int y, int z) {
+    kept_free_.push_back({x, y, z});
     std::string small(name);
     std::ranges::transform(small, small.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
     const auto role_in = [&](const auto& known) -> std::optional<Role> {

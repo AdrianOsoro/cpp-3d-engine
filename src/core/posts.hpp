@@ -114,6 +114,12 @@ public:
     // bring_people() lets the queue grow away from the counter. Other names nobody knows are ignored.
     void named(std::string_view name, int x, int y, int z);
 
+    // Every place that was named, whether or not somebody belongs there; nothing is put on or right beside these.
+    struct Place {
+        int x, y, z;
+    };
+    const std::vector<Place>& kept_free() const { return kept_free_; }
+
     // Everything added until the next call belongs together. Returns its number.
     int begin_scene() { return scene_ = ++scenes_; }
     void end_scene() { scene_ = 0; }
@@ -132,6 +138,7 @@ public:
 private:
     std::vector<Post> posts_;
     std::vector<Ware> wares_;
+    std::vector<Place> kept_free_;
     int scenes_ = 0, scene_ = 0;
 };
 

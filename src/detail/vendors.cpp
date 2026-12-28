@@ -129,6 +129,16 @@ public:
 private:
     // How far every place is from where people pass, in blocks.
     void measure() {
+        for (const Posts::Place& p : w_.posts().kept_free()) {
+            for (int b = -1; b <= 1; ++b) {
+                for (int a = -1; a <= 1; ++a) {
+                    const int cx = p.x - w_.x0() + a, cz = p.z - w_.z0() + b;
+                    if (Map<int>::inside(cx, cz) && t_.taken(cx, cz) == 0) {
+                        t_.taken(cx, cz) = 2;
+                    }
+                }
+            }
+        }
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
                 from_lane_(x, z) = t_.lane(x, z) != 0 ? 0.0F : 999.0F;

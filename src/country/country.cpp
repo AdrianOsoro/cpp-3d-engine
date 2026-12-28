@@ -94,9 +94,9 @@ public:
         furnish_shore(w_, atlas_, weather_, height_, used_);
         grow_wild(w_, atlas_, weather_, height_, used_, is_free, Rng(rng_.bits()));
         furnish_sea(w_, atlas_, weather_, height_, used_);
+        jobs::bring_people(w_, atlas_);  // before the snow, which keeps away from lanterns and grills
         make_it_last(w_);
         let_it_snow(w_, atlas_, weather_);
-        jobs::bring_people(w_, atlas_);
         settle_plants(w_);
         connect_blocks(w_);
     }
