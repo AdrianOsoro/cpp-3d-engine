@@ -7,6 +7,7 @@
 #   EXPLORE=2,0 scripts/e2e.sh               also builds that region the way exploring does, and reads it back
 #   CRASH=1 scripts/e2e.sh                  also kills the server at bad moments and checks what is left (scripts/crash.sh)
 #   SOAK=20 scripts/e2e.sh                  also lets a player travel for that many minutes (scripts/soak.sh)
+#   HEIGHTS=-64,448,0 scripts/e2e.sh        also measures what a world of these heights costs (scripts/heights.sh)
 #   PLUGIN=old.jar scripts/e2e.sh           tries another version of the plugin
 #   CROWD=1 scripts/e2e.sh                  measures how many people a city street and the capital's market can hold
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
@@ -39,6 +40,11 @@ BLUEMAP_PORT=$((8100 + run)) scripts/get-plugins.sh "$dir/plugins"
 echo server-port=$((25565 + run)) > "$dir/server.properties"
 scripts/set-properties.sh "$dir/server.properties"
 echo online-mode=false >> "$dir/server.properties"  # for the pretend player
+
+if [[ -n ${HEIGHTS:-} ]]; then
+    IFS=, read -r height_bottom height_top height_higher <<< "$HEIGHTS"
+    scripts/set-height.sh "$dir/city" "$height_bottom" "$height_top"
+fi
 
 if [[ -n ${LIFE:-} ]]; then
     # Without players nothing would think: Paper only lets mobs near a player find their way.
@@ -237,6 +243,8 @@ fi
 if [[ -n ${CRASH:-} ]]; then source scripts/crash.sh; fi
 # shellcheck source=scripts/soak.sh
 if [[ -n ${SOAK:-} ]]; then source scripts/soak.sh; fi
+# shellcheck source=scripts/heights.sh
+if [[ -n ${HEIGHTS:-} ]]; then source scripts/heights.sh; exit; fi
 
 echo "== the other plugins"
 curl -fsS -m 10 -o /dev/null "http://127.0.0.1:$((8100 + run))/" && echo "BlueMap page answers" || echo "BlueMap page does not answer"
