@@ -81,6 +81,17 @@ double Land::capital(double x, double z) const {
     h += outside * smoothstep(0, 120, inland) * 14 * ridge;
     // The castle's rock: a flat top with a cliff round it.
     const double edge = rectangle_distance(x, z, 196, 30, 316, 148, 24) + 9 * rough + 5 * fine;
+    // Its flanks break into cliffs: benches of varying height with steep faces between them, and crags standing out. The
+    // road up to the castle needs gentler ground, so they keep away from its rock.
+    const double wild = smoothstep(12, 60, behind) * smoothstep(26, 60, edge);
+    if (wild > 0) {
+        const double bench = 13 + 6 * fbm2(seed_ ^ 0x5, x / 80, z / 80, 2);
+        const double shifted = h + 10 * fbm2(seed_ ^ 0x6, x / 45, z / 45, 3);
+        const double rise = shifted / bench - std::floor(shifted / bench);
+        const double stepped = h + bench * (smoothstep(0.62, 0.86, rise) - rise);
+        h = lerp(h, stepped, wild * smoothstep(0.38, 0.6, fbm2(seed_ ^ 0x7, x / 70, z / 70, 3)));
+        h += wild * 13 * smoothstep(0.6, 0.68, fbm2(seed_ ^ 0x8, x / 24, z / 24, 3));
+    }
     const double rock = smoothstep(24, 1, edge);
     h = lerp(h, 172, rock);
     return h + 2.0 * fine * smoothstep(0, 30, inland) * (1 - rock);

@@ -35,6 +35,9 @@ CityPlan generate_capital(World& world, std::uint64_t seed) {
         last_style = choice;
         build_house(world, lot, styles[choice], rng);
     }
+    for (const Lot& lot : plan.lots) {
+        close_gaps(world, lot);
+    }
     dress_streets(world, plan, seed);
     plant_everything(world, plan, seed);
     settle_plants(world);
