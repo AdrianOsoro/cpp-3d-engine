@@ -26,7 +26,7 @@ struct Carriage {
 };
 
 // Where a road crosses rails on the level.
-struct LevelCrossing {
+struct RoadCrossing {
     Spot at;                 // the middle between the tracks, on the road
     double along_x, along_z; // the road's direction
     double half_road = 3.6;  // from the road's middle to where a barrier's post may stand
@@ -38,7 +38,7 @@ public:
     explicit Guided(const Fleet& fleet) : fleet_(fleet) {}
 
     void add_line(GuidedLine line, Stops& stops);
-    void add_crossing(LevelCrossing crossing, std::size_t line);  // of a line that was added before
+    void add_crossing(RoadCrossing crossing, std::size_t line);  // of a line that was added before
     void step(Scene& scene, const Stops& stops, std::vector<Berth>& berths);
 
     // For players who get on: a vehicle by one of its things, or the nearest open door.
@@ -61,7 +61,7 @@ public:
     };
     std::vector<Moving> moving() const;  // everything near a player, for tests
     struct Gate {
-        LevelCrossing crossing;
+        RoadCrossing crossing;
         std::size_t line;
         bool closed = false;
         double shut = 0;          // 0 the barriers are up, 1 they are down

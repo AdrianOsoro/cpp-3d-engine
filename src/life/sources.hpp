@@ -12,7 +12,7 @@ namespace transit {
 
 struct Found {
     GuidedLine line;
-    std::vector<LevelCrossing> crossings;
+    std::vector<RoadCrossing> crossings;
     std::pair<long, long> place;  // a line that crosses several regions is found in each; this tells that it is the same
 };
 std::vector<Found> lines_in(const Atlas& atlas, const Fleet& fleet, int region_x, int region_z, std::uint64_t seed);

@@ -9,6 +9,7 @@
 #include <string>
 
 #include "core/noise.hpp"
+#include "country/atlas.hpp"
 
 namespace transit {
 
@@ -298,6 +299,15 @@ Model tram_car(string_view colour, string_view name, bool cab) {
 constexpr double kBusLength = 9.4, kBusWidth = 2.5;
 const std::vector<double> kBusDoors{3.5, -0.2};
 
+// `x0` and `x1` count from the middle towards the pavement.
+void kerbside(Build& b, string_view block, double x0, double x1, double y0, double y1, double z0, double z1) {
+    if (kKerbSide > 0) {
+        b.box(block, -x1, -x0, y0, y1, z0, z1);  // the right is at -x
+    } else {
+        b.box(block, x0, x1, y0, y1, z0, z1);
+    }
+}
+
 Model city_bus(string_view paint, string_view trim, string_view name) {
     Build b(std::format("city bus {}", name));
     b.wide(paint, kBusWidth, 0.3, 1.25, -4.7, 4.7).wide(kGlass, kBusWidth - 0.06, 1.25, 2.4, -4.66, 4.72).wide(paint, kBusWidth, 2.4, 2.85, -4.7, 4.65);
@@ -306,10 +316,12 @@ Model city_bus(string_view paint, string_view trim, string_view name) {
         b.wide(paint, kBusWidth + 0.02, 1.2, 2.45, z - 0.09, z + 0.09);
     }
     for (const double z : kBusDoors) {
-        b.box(kSteel, -kBusWidth / 2 - 0.05, -kBusWidth / 2 + 0.1, 0.35, 2.4, z - 0.65, z + 0.65);
-        b.box(kGlass, -kBusWidth / 2 - 0.07, -kBusWidth / 2 + 0.1, 0.6, 2.25, z - 0.5, z - 0.05).box(kGlass, -kBusWidth / 2 - 0.07, -kBusWidth / 2 + 0.1, 0.6, 2.25, z + 0.05, z + 0.5);
+        kerbside(b, kSteel, kBusWidth / 2 - 0.1, kBusWidth / 2 + 0.05, 0.35, 2.4, z - 0.65, z + 0.65);
+        kerbside(b, kGlass, kBusWidth / 2 - 0.1, kBusWidth / 2 + 0.07, 0.6, 2.25, z - 0.5, z - 0.05);
+        kerbside(b, kGlass, kBusWidth / 2 - 0.1, kBusWidth / 2 + 0.07, 0.6, 2.25, z + 0.05, z + 0.5);
     }
-    b.wide("orange_concrete", 1.7, 2.45, 2.75, 4.6, 4.76).box("orange_concrete", -kBusWidth / 2 - 0.03, 0, 2.48, 2.75, 1.6, 2.9);
+    b.wide("orange_concrete", 1.7, 2.45, 2.75, 4.6, 4.76);
+    kerbside(b, "orange_concrete", 0, kBusWidth / 2 + 0.03, 2.48, 2.75, 1.6, 2.9);
     b.both(kTyre, 1.27, 1.45, 1.6, 2.1, 4.5, 4.7);  // mirrors
     b.axle(2.5, 2.54, 0.9).axle(-2.6, 2.54, 0.9);
     b.both(kLamp, 0.8, 1.15, 0.55, 0.8, 4.65, 4.74).both(kTail, 0.9, 1.15, 0.6, 1.1, -4.74, -4.65);
@@ -319,11 +331,13 @@ Model city_bus(string_view paint, string_view trim, string_view name) {
 // Folded back against the side, with a lit step inside.
 Model bus_doors_open(std::string name, double width, double floor, double top, const std::vector<double>& doors) {
     Build b(std::move(name));
-    const double x = -width / 2;
+    const double x = width / 2;
     for (const double z : doors) {
-        b.box(kSteel, x - 0.09, x, floor, top, z - 0.65, z + 0.65).box(kLamp, x - 0.11, x, top - 0.25, top, z - 0.6, z + 0.6).box("yellow_concrete", x - 0.12, x, floor, floor + 0.12, z - 0.6, z + 0.6);
+        kerbside(b, kSteel, x, x + 0.09, floor, top, z - 0.65, z + 0.65);
+        kerbside(b, kLamp, x, x + 0.11, top - 0.25, top, z - 0.6, z + 0.6);
+        kerbside(b, "yellow_concrete", x, x + 0.12, floor, floor + 0.12, z - 0.6, z + 0.6);
         for (const double way : {-1.0, 1.0}) {
-            b.box(kGlass, x - 0.6, x - 0.05, floor + 0.05, top, z + way * 0.68 - 0.04, z + way * 0.68 + 0.04);
+            kerbside(b, kGlass, x + 0.05, x + 0.6, floor + 0.05, top, z + way * 0.68 - 0.04, z + way * 0.68 + 0.04);
         }
     }
     return b.done();

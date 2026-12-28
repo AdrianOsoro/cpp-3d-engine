@@ -15,7 +15,7 @@ namespace metro {
 // Part of a street between two crossings, in the direction a bus drives along it.
 struct StreetPiece {
     double x0, z0, x1, z1;   // the street's middle line
-    double lane;             // from there to the middle of the lane that buses use, to the right
+    double lane;             // from there to the middle of the lane that buses use, on the side they drive on
     double kerb;             // and to the first row beside the lane where people can stand
 };
 
@@ -23,6 +23,7 @@ struct BusStop {
     std::string name;
     double x, y, z;          // the middle of the strip where people get on; y is where feet are
     double along_x, along_z; // the direction of traffic, a unit vector
+    double away_x, away_z;   // from the road into the pavement
     double lane;             // from the strip back to the middle of the lane
     bool coach;              // for coaches to other cities
     std::string colour;      // of its sign

@@ -27,7 +27,7 @@ public:
     std::string summary() const override;
 
     // Before the first step.
-    void add_line(std::function<GuidedLine(const Fleet&)> make, std::vector<LevelCrossing> crossings = {}) { own_.push_back({std::move(make), std::move(crossings)}); }
+    void add_line(std::function<GuidedLine(const Fleet&)> make, std::vector<RoadCrossing> crossings = {}) { own_.push_back({std::move(make), std::move(crossings)}); }
 
     const Stops& stops() const { return stops_; }
     const Buses& buses() const { return buses_; }
@@ -45,7 +45,7 @@ private:
     Riders riders_;
     struct Own {
         std::function<GuidedLine(const Fleet&)> make;
-        std::vector<LevelCrossing> crossings;
+        std::vector<RoadCrossing> crossings;
     };
     std::vector<Own> own_;
     std::set<RegionKey> seen_;

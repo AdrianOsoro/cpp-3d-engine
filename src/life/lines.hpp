@@ -58,7 +58,7 @@ struct Terminus {
 struct RailPlan {
     std::string name;
     std::vector<Spot> middle;  // between the two main tracks, at the height of the ballast's top, about a block apart
-    double main_track;         // from the middle to each main track; trains keep to the right
+    double main_track;         // from the middle to each main track; trains keep to the side that cars do
     Terminus first, last;
     double top_speed = 20;
 };
@@ -70,7 +70,7 @@ struct ThroughPlan {
     std::string name;
     LineKind kind;
     std::vector<Spot> middle;
-    double track;              // from the middle to each track; they keep to the right
+    double track;              // from the middle to each track; they keep to the side that cars do
     std::vector<double> stops; // along the middle
     std::vector<std::string> stop_names;
     double platform_half;      // half its length

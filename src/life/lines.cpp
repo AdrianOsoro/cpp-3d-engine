@@ -5,6 +5,7 @@
 #include <numbers>
 
 #include "core/noise.hpp"
+#include "country/atlas.hpp"
 
 namespace transit {
 
@@ -71,7 +72,7 @@ GuidedLine make_railway(const Fleet& fleet, const RailPlan& plan, std::uint64_t 
         std::vector<double> limit;
         for (std::size_t i = 0; i < middle.points.size(); ++i) {
             const double at = middle.travelled[back ? middle.points.size() - 1 - i : i];
-            guide.add(beside(middle, at, side(at, back ? -plan.main_track : plan.main_track)));
+            guide.add(beside(middle, at, side(at, (back ? -1 : 1) * kKerbSide * plan.main_track)));
             if (limit.size() < guide.points.size()) {
                 const bool near_end = at < plan.first.throat_to || at > length - plan.last.throat_to;
                 limit.push_back(near_end ? kInStation : plan.top_speed);
@@ -83,7 +84,7 @@ GuidedLine make_railway(const Fleet& fleet, const RailPlan& plan, std::uint64_t 
             const auto best = std::ranges::min_element(guide.points, {}, [&](const Spot& q) { return flat(p, q); });
             return guide.travelled[static_cast<std::size_t>(best - guide.points.begin())];
         };
-        const double main = back ? -plan.main_track : plan.main_track;
+        const double main = (back ? -1 : 1) * kKerbSide * plan.main_track;
         const double from = nearest(back ? length - stand(plan.last) : stand(plan.first), main), to = nearest(back ? stand(plan.first) : length - stand(plan.last), main);
         trips.push_back({Course(std::move(guide), std::move(limit), {{from, 0, back ? 1 : 0}, {to, kLayover, back ? 0 : 1}}, line.motion), back});
     }
@@ -122,7 +123,7 @@ GuidedLine make_through_line(const Fleet& fleet, const ThroughPlan& plan, std::u
         const Guide own = back ? reversed(middle) : middle;
         Guide guide;
         for (const double at : own.travelled) {
-            guide.add(beside(own, at, plan.track));
+            guide.add(beside(own, at, kKerbSide * plan.track));
         }
         const double scale = guide.length() / own.length();
         std::vector<TimedStop> halts{{half, 0, -1}};
@@ -131,9 +132,9 @@ GuidedLine make_through_line(const Fleet& fleet, const ThroughPlan& plan, std::u
             const double at = back ? middle.length() - plan.stops[n] : plan.stops[n];
             halts.push_back({at * scale, kAtStop, static_cast<int>(line.stops.size())});
             const auto [x, z] = heading(own, at);
-            const double out = plan.track + plan.platform_edge + 0.5, reach = plan.platform_half - 3;
+            const double out = kKerbSide * (plan.track + plan.platform_edge + 0.5), reach = plan.platform_half - 3;
             const Spot from = beside(own, at - reach, out, plan.platform_height), to = beside(own, at + reach, out, plan.platform_height);
-            line.stops.push_back({plan.stop_names[n], from, to, -z, x, plan.platform_depth, 12, {beside(own, at - reach, out + plan.platform_depth / 2, plan.platform_height)}, plan.ceiling});
+            line.stops.push_back({plan.stop_names[n], from, to, -z * kKerbSide, x * kKerbSide, plan.platform_depth, 12, {beside(own, at - reach, out + kKerbSide * plan.platform_depth / 2, plan.platform_height)}, plan.ceiling});
         }
         halts.push_back({guide.length() - half, 1, -1});
         const Course trial(guide, {plan.top_speed}, halts, line.motion);

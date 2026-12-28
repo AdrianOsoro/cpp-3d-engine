@@ -25,7 +25,7 @@ double flat(const Spot& a, const Spot& b) { return std::hypot(a.x - b.x, a.z - b
 
 // The lane that passes a stop, and how far along it that is.
 std::optional<std::pair<int, double>> lane_at(const Network& network, const metro::BusStop& stop) {
-    const Spot on_lane{stop.x + stop.along_z * stop.lane, stop.y, stop.z - stop.along_x * stop.lane};
+    const Spot on_lane{stop.x - stop.away_x * stop.lane, stop.y, stop.z - stop.away_z * stop.lane};
     double best = 1.2;
     std::optional<std::pair<int, double>> found;
     for (const Stretch& s : network.stretches(region_of(stop.x, stop.z))) {
@@ -159,7 +159,7 @@ void Buses::explore(Scene& scene, Stops& stops) {
                 std::vector<int> ids;
                 for (const metro::BusStop& s : plan.stops) {
                     const double half = 3.4;
-                    ids.push_back(stops.add({s.name, {s.x - s.along_x * half, s.y, s.z - s.along_z * half}, {s.x + s.along_x * half, s.y, s.z + s.along_z * half}, -s.along_z, s.along_x, 0.6, s.coach ? 5 : 7}));
+                    ids.push_back(stops.add({s.name, {s.x - s.along_x * half, s.y, s.z - s.along_z * half}, {s.x + s.along_x * half, s.y, s.z + s.along_z * half}, s.away_x, s.away_z, 0.6, s.coach ? 5 : 7}));
                     if (s.coach) {
                         if (const auto on = lane_at(scene.network, s)) {
                             coach_stops_.push_back({ids.back(), on->first, on->second + kCoachLength / 2});
@@ -273,7 +273,7 @@ void Buses::run_bus(Scene& scene, Bus& bus, const Stops& stops, std::vector<Bert
             bus.body.left = leaves - 1.4;
             Berth berth{call.stop, {}, bus.body.since, bus.body.left, bus.body.vehicle};
             for (const double door : kBusDoors) {
-                const double out = kHalfWidth + 0.75;
+                const double out = kKerbSide * (kHalfWidth + 0.75);
                 berth.doors.push_back({body.middle.x + body.along_x * door - body.along_z * out, stops.place(call.stop).from.y, body.middle.z + body.along_z * door + body.along_x * out});
             }
             berths.push_back(std::move(berth));
@@ -322,7 +322,7 @@ void Buses::run_coaches(Scene& scene, const Stops& stops, std::vector<Berth>& be
                     coach.body.stop = s.stop;
                     coach.body.since = coach.stands - 0.8;
                     coach.body.left = kRest - 1.4 - coach.stands;
-                    const double out = kHalfWidth + 0.75, door = kCoachDoors[0];
+                    const double out = kKerbSide * (kHalfWidth + 0.75), door = kCoachDoors[0];
                     berths.push_back({s.stop, {{body.middle.x + body.along_x * door - body.along_z * out, stops.place(s.stop).from.y, body.middle.z + body.along_z * door + body.along_x * out}}, coach.body.since, coach.body.left, coach.body.vehicle});
                 }
             }
@@ -375,7 +375,7 @@ std::optional<std::uint64_t> Buses::open_door_near(const Spot& at, double reach)
     const auto look = [&](const auto& bus, const std::vector<double>& doors) {
         for (const double door : doors) {
             const Carriage& b = bus.body;
-            const Spot place{b.at.x + b.along_x * door - b.along_z * kHalfWidth, b.at.y, b.at.z + b.along_z * door + b.along_x * kHalfWidth};
+            const Spot place{b.at.x + b.along_x * door - b.along_z * kKerbSide * kHalfWidth, b.at.y, b.at.z + b.along_z * door + b.along_x * kKerbSide * kHalfWidth};
             if (bus.open && flat(place, at) < reach && std::abs(place.y - at.y) < 3) {
                 reach = flat(place, at);
                 best = b.vehicle;

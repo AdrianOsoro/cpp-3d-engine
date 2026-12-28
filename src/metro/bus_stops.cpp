@@ -4,12 +4,15 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <utility>
+
+#include "metro/layout.hpp"
 
 namespace metro {
 
 namespace {
 
-constexpr int kSpacing = 64, kFirstStreet = 64, kBoulevardIndex = 3;
+constexpr int kSpacing = kBlock, kFirstStreet = kFirst, kBoulevardIndex = 3;
 constexpr double kStreetLane = 2, kStreetKerb = 4, kBoulevardLane = 8, kBoulevardKerb = 11;
 constexpr int kHalfShelter = 4;
 
@@ -20,7 +23,8 @@ BusStop stop_on(const StreetPiece& piece, double at, double y) {
     const double length = std::hypot(piece.x1 - piece.x0, piece.z1 - piece.z0);
     const double ax = (piece.x1 - piece.x0) / length, az = (piece.z1 - piece.z0) / length;
     // Right of south (+z) is west (-x).
-    return {"", piece.x0 + ax * at - az * piece.kerb, y, piece.z0 + az * at + ax * piece.kerb, ax, az, piece.kerb - piece.lane, false, ""};
+    const double out = kKerbSide * piece.kerb;
+    return {"", piece.x0 + ax * at - az * out, y, piece.z0 + az * at + ax * out, ax, az, -az * kKerbSide, ax * kKerbSide, piece.kerb - piece.lane, false, ""};
 }
 
 }  // namespace
@@ -62,7 +66,8 @@ BusPlan bus_plan(const CitySite& site) {
     BusPlan plan;
     const double x0 = site.region_x * region_size + 0.5, z0 = site.region_z * region_size + 0.5, y = site.ground + 1;
     const auto street = [](int index) { return kFirstStreet + index * kSpacing; };
-    // Buses turn left only: a right turn would take them over the pavement. So every line is a ring against the clock.
+    // Buses only make the wide turns, across the oncoming traffic: the narrow ones would take them over the pavement. So
+    // every line is a ring, against the clock where one drives on the right.
     struct Ring {
         int west, east, north, south;
         std::string_view colour;
@@ -84,6 +89,13 @@ BusPlan bus_plan(const CitySite& site) {
         for (int i = ring.west; i < ring.east; ++i) {
             piece(i, ring.south, i + 1, ring.south);
         }
+        if (kDriveOnLeft) {
+            std::ranges::reverse(loop);
+            for (StreetPiece& p : loop) {
+                std::swap(p.x0, p.x1);
+                std::swap(p.z0, p.z1);
+            }
+        }
         add_bus_line(plan, number, std::string(ring.colour), loop, y, number == 1 ? kSpacing : 1.5 * kSpacing);
         ++number;
     }
@@ -100,7 +112,7 @@ namespace {
 // Where a column lies as seen from a stop: along the kerb, and away from the road.
 std::pair<int, int> seen_from(const BusStop& stop, int x, int z) {
     const double ox = x + 0.5 - stop.x, oz = z + 0.5 - stop.z;
-    return {static_cast<int>(std::lround(ox * stop.along_x + oz * stop.along_z)), static_cast<int>(std::lround(-ox * stop.along_z + oz * stop.along_x))};
+    return {static_cast<int>(std::lround(ox * stop.along_x + oz * stop.along_z)), static_cast<int>(std::lround(ox * stop.away_x + oz * stop.away_z))};
 }
 
 }  // namespace
@@ -116,7 +128,7 @@ bool at_bus_stop(const BusPlan& plan, int x, int z) {
 void build_bus_stops(World& world, const BusPlan& plan, int ground) {
     for (const BusStop& stop : plan.stops) {
         const auto set = [&](int along, int h, int back, std::string_view state) {
-            const int x = static_cast<int>(std::floor(stop.x + stop.along_x * along - stop.along_z * back)), z = static_cast<int>(std::floor(stop.z + stop.along_z * along + stop.along_x * back));
+            const int x = static_cast<int>(std::floor(stop.x + stop.along_x * along + stop.away_x * back)), z = static_cast<int>(std::floor(stop.z + stop.along_z * along + stop.away_z * back));
             world.set(x, ground + h, z, world.id(state));
         };
         for (int along = -kHalfShelter; along <= kHalfShelter; ++along) {
@@ -130,7 +142,7 @@ void build_bus_stops(World& world, const BusPlan& plan, int ground) {
         }
         // The names of the four ways, for what has to face one of them.
         const auto facing = [&](double x, double z) { return std::abs(x) > std::abs(z) ? (x > 0 ? "east" : "west") : (z > 0 ? "south" : "north"); };
-        const std::string from_road = facing(-stop.along_z, stop.along_x), to_road = facing(stop.along_z, -stop.along_x);
+        const std::string from_road = facing(stop.away_x, stop.away_z), to_road = facing(-stop.away_x, -stop.away_z);
         // Two glazed ends, a flat roof with a coloured edge and lamps, a bench, a timetable and a sign.
         for (const int end : {-3, 3}) {
             set(end, 1, 1, "light_gray_stained_glass_pane");

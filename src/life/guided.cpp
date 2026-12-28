@@ -58,7 +58,7 @@ void Guided::add_line(GuidedLine line, Stops& stops) {
     lines_.push_back(std::move(line));
 }
 
-void Guided::add_crossing(LevelCrossing crossing, std::size_t line) {
+void Guided::add_crossing(RoadCrossing crossing, std::size_t line) {
     if (arm_look_ == kNoLook) {
         arm_look_ = look_named(fleet_, "barrier arm");
         post_look_ = look_named(fleet_, "crossing post");
@@ -242,7 +242,7 @@ void Guided::show(Scene& scene, Vehicle& v) {
 
 void Guided::run_gates(Scene& scene) {
     for (Gate& gate : gates_) {
-        const LevelCrossing& c = gate.crossing;
+        const RoadCrossing& c = gate.crossing;
         const double away = scene.nearest_viewer(c.at.x, c.at.z);
         const auto open_road = [&] {
             for (const int closure : gate.closures) {

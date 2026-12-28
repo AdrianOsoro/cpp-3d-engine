@@ -20,7 +20,7 @@ void Transit::explore(Scene& scene) {
                 for (Found& found : lines_in(scene.network.atlas(), scene.fleet, region.first, region.second, seed_)) {
                     if (known_.insert(found.place).second) {
                         guided_->add_line(std::move(found.line), stops_);
-                        for (const LevelCrossing& c : found.crossings) {
+                        for (const RoadCrossing& c : found.crossings) {
                             guided_->add_crossing(c, guided_->lines().size() - 1);
                         }
                     }
@@ -36,7 +36,7 @@ void Transit::step(Scene& scene) {
         guided_.emplace(scene.fleet);
         for (const Own& own : own_) {
             guided_->add_line(own.make(scene.fleet), stops_);
-            for (const LevelCrossing& c : own.crossings) {
+            for (const RoadCrossing& c : own.crossings) {
                 guided_->add_crossing(c, guided_->lines().size() - 1);
             }
         }

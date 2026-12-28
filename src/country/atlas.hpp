@@ -39,6 +39,9 @@ constexpr int rank_of(RoadKind kind) {
     }
     return 6;
 }
+// The one place that decides on which side everything drives; see kKerbSide.
+constexpr bool kDriveOnLeft = false;
+constexpr int kKerbSide = kDriveOnLeft ? -1 : 1;  // where the kerb is as seen by a driver: 1 to the right, -1 to the left
 // Cars keep to the right. This far from a freeway's middle line runs its outer lane, where ramps leave and join.
 constexpr double kOuterLane = 8.25;
 
