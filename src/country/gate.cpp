@@ -112,7 +112,9 @@ void build_gate(const Groundwork& works, const Plot& plot, Rng rng) {
         lamp_post(plot.at(u, 0, 35), 6, Way::right);
     }
     for (int u = 30; u <= kParkEnd - 4; ++u) {
-        plot.put(u, 1, kHalfPark - 1, "azalea_leaves[persistent=true]");
+        if (std::abs(u - (kCapitalStation + 16)) > 1) {  // the stairs from the station come up here
+            plot.put(u, 1, kHalfPark - 1, "azalea_leaves[persistent=true]");
+        }
         if (u % 9 == 4) {
             plot.put(u, 0, 37, grass);
             grow_tree(w, plot.x(u, 37), plot.y() + 1, plot.z(u, 37), Tree::birch, Rng(rng.bits()));

@@ -6,6 +6,7 @@
 #include <string>
 
 #include "country/train.hpp"
+#include "metro/layout.hpp"
 
 namespace metro {
 
@@ -33,9 +34,11 @@ struct Colours {
 };
 constexpr std::array<Colours, 2> kColours{Colours{"red", "white"}, Colours{"blue", "light_gray"}};
 
+int train_stop(const CitySite& site, int line) { return ((site.region_x / 2 + site.region_z) + 2 * line) & 3; }
+
 class Subway {
 public:
-    Subway(World& world, const CitySite& site, std::uint64_t seed) : w_(world), site_(site), seed_(hash_at(stream_seed(seed, "subway"), site.region_x, 0, site.region_z)) {
+    Subway(World& world, const CitySite& site, std::uint64_t seed) : w_(world), site_(site), seed_(hash_at(stream_seed(seed, "subway"), site.region_x, 0, site.region_z)), bays_(parking_bays(site, seed)) {
         lining_ = w_.mix({{"smooth_stone", 3}, {"light_gray_concrete", 3}, {"andesite", 1}});
         floor_ = w_.mix({{"polished_andesite", 3}, {"polished_diorite", 2}});
         ballast_ = w_.mix({{"andesite", 3}, {"gravel", 2}, {"tuff", 2}});
@@ -194,11 +197,8 @@ private:
             f.put(c + 21, 3, side * 12, "red_concrete");  // a drinks machine
             f.put(c + 21, 4, side * 12, "red_stained_glass");
         }
-        const std::uint64_t own = hash_at(seed_, line, 5, stop);
-        if (own % 3 != 0) {
-            const int length = train_length(TrainKind::metro, 3);
-            const bool ahead = own % 2 == 0;
-            standing_train(ahead ? f.at(c - length / 2, 0, kSubwayTrack) : f.at(c + length / 2, 0, -kSubwayTrack, Way::back), TrainKind::metro, 3, static_cast<std::uint64_t>(line));
+        if (stop == train_stop(site_, line)) {
+            standing_train(f.at(c - train_length(TrainKind::metro, 3) / 2, 0, -kSubwayTrack), TrainKind::metro, 3, static_cast<std::uint64_t>(line));
         }
     }
 
@@ -338,6 +338,15 @@ private:
         return true;
     }
 
+    // Nobody parks on a staircase.
+    bool on_bay(const Frame& f, int u, int v) const {
+        const double x = f.x(u, v) + 0.5, z = f.z(u, v) + 0.5;
+        return std::ranges::any_of(bays_, [&](const ParkingBay& bay) {
+            const bool along_x = bay.heading == Dir::east || bay.heading == Dir::west;
+            return std::abs(x - bay.x) < (along_x ? bay.length : bay.width) / 2.0 + 1 && std::abs(z - bay.z) < (along_x ? bay.width : bay.length) / 2.0 + 1;
+        });
+    }
+
     static bool near_crossing(int u0, int u1) {
         for (int line = kStreetEvery; line <= 448; line += kStreetEvery) {
             const int half = (line == kStreet ? kBoulevardHalf : kStreetHalf) + 2;
@@ -365,7 +374,7 @@ private:
                 bool free = true;
                 for (int u = low; u <= high && free; ++u) {
                     for (int v = kStairFirst - 1; v <= kStairLast + 1 && free; ++v) {
-                        free = (u - foot) * way < 3 || is_clear(f, street, u, side * v);
+                        free = (u - foot) * way < 3 || (is_clear(f, street, u, side * v) && !on_bay(f, u, side * v));
                     }
                 }
                 if (free) {
@@ -454,6 +463,7 @@ private:
     World& w_;
     CitySite site_;
     std::uint64_t seed_;
+    std::vector<ParkingBay> bays_;
     Mix lining_, floor_, ballast_, ceiling_;
     std::vector<SubwayDoor> doors_;
 };
@@ -462,8 +472,8 @@ private:
 
 std::array<SubwayLine, 2> subway_lines(const CitySite& site) {
     const double x0 = site.region_x * region_size, z0 = site.region_z * region_size;
-    return {SubwayLine{Dir::south, x0 + kStreet + 0.5, z0, site.ground - kDepth[0], kEnd + 1, region_size - kEnd - 2, kStops[0]},
-            SubwayLine{Dir::east, x0, z0 + kStreet + 0.5, site.ground - kDepth[1], kEnd + 1, region_size - kEnd - 2, kStops[1]}};
+    return {SubwayLine{Dir::south, x0 + kStreet + 0.5, z0, site.ground - kDepth[0], kEnd + 1, region_size - kEnd - 2, kStops[0], train_stop(site, 0)},
+            SubwayLine{Dir::east, x0, z0 + kStreet + 0.5, site.ground - kDepth[1], kEnd + 1, region_size - kEnd - 2, kStops[1], train_stop(site, 1)}};
 }
 
 std::vector<SubwayDoor> build_subway(World& world, const CitySite& site, std::uint64_t seed) { return Subway(world, site, seed).build(); }

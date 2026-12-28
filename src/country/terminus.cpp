@@ -47,6 +47,14 @@ Look look_of(World& w, Character character) {
     return {w.mix({{"smooth_quartz", 6}, {"white_concrete", 2}}), "light_gray_concrete", "polished_andesite", "smooth_quartz_stairs", "gray_concrete", "polished_deepslate_stairs", "light_blue_stained_glass", "white_concrete"};
 }
 
+// Tiles and bricks lose their plural in the names of their slabs.
+std::string slab_of(std::string name) {
+    if (name.ends_with("tiles") || name.ends_with("bricks")) {
+        name.pop_back();
+    }
+    return name + "_slab[type=bottom]";
+}
+
 class Builder {
 public:
     Builder(World& world, const Terminus& terminus)
@@ -347,7 +355,7 @@ private:
                 p_.put(u, crown + 1, v, u % 4 == 0 ? look_.iron : "iron_bars");
             }
             for (int v = -3; v <= 3; ++v) {
-                p_.put(u, crown + 2, v, std::abs(v) == 3 ? look_.roof == "gray_concrete" ? std::string("gray_concrete_slab[type=bottom]") : std::string("deepslate_tile_slab[type=bottom]") : look_.roof);
+                p_.put(u, crown + 2, v, std::abs(v) == 3 ? slab_of(look_.roof) : look_.roof);
             }
         }
         // A fan of glass closes the end above the trains, and another the end above the hall.
@@ -697,9 +705,9 @@ private:
                     for (const double middle : {kMainTrack, outer_track(u)}) {
                         const int v = static_cast<int>(std::lround(side * middle));
                         p_.box(u, at + 1, v, u, at + 2, v, "iron_bars");
-                        // Signals that face the platforms.
+                        // Signals that face the platforms; trains leave on the left.
                         p_.put(u - 1, at + 4, v, "black_concrete");
-                        p_.put(u - 1, at + 3, v, v > 0 ? "lime_concrete" : "red_concrete");
+                        p_.put(u - 1, at + 3, v, v < 0 ? "lime_concrete" : "red_concrete");
                     }
                 }
             }

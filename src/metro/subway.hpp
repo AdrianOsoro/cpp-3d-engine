@@ -17,6 +17,9 @@ struct SubwayLine {
     int track;                  // height of the ballast's top block
     int from, to;               // blocks from that edge where its tunnel begins and ends
     std::array<int, 4> stops;   // the middles of its stations
+    // The right-hand track (kSubwayTrack to the right of the middle) is free from end to end. On the left one a train
+    // built of blocks stands at this stop, and nowhere else.
+    int train_stop;
 };
 inline constexpr int kSubwayTrack = 3;     // each track's middle, to the side of the line's
 inline constexpr int kSubwayPlatform = 28; // half the length of a platform

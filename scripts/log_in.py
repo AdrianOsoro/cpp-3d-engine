@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Logs in to a throwaway server that has online-mode off, like a player would, then leaves. For scripts/e2e.sh.
 
-Usage: log_in.py PORT NAME. Packet numbers are those of Minecraft 26.3; the server's own report lists them:
+Usage: log_in.py PORT NAME [SECONDS]. With SECONDS the player stays that long, sees 8 chunks far, answers like a real
+game, and in the end tells how many entities it was shown and how often they moved. Packet numbers are those of Minecraft 26.3; the server's own report lists them:
 java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports
 """
 import io
@@ -70,7 +71,7 @@ def protocol_version(port):
     return json.loads(answer[answer.index(b"{"):])["version"]["protocol"]
 
 
-def log_in(port, name):
+def log_in(port, name, sight=2):
     player = Connection(port)
     player.greet(protocol_version(port), 2)
     player.send(0, text(name) + uuid.uuid3(uuid.NAMESPACE_DNS, name).bytes)
@@ -84,7 +85,7 @@ def log_in(port, name):
             break
     player.send(3)
     # Language, view distance, chat, colours, skin parts, right hand, no filter, listed, all particles.
-    player.send(0, text("en_us") + bytes([2]) + varint(0) + bytes([1, 127]) + varint(1) + bytes([0, 1]) + varint(0))
+    player.send(0, text("en_us") + bytes([sight]) + varint(0) + bytes([1, 127]) + varint(1) + bytes([0, 1]) + varint(0))
     while True:  # the configuration phase
         number, payload = player.receive()
         if number == 2:
@@ -100,8 +101,43 @@ def log_in(port, name):
         elif number == 3:
             player.send(3)
             break
-    time.sleep(8)  # stay long enough for even a busy server to place the player in the world
+    return player
+
+
+def stay(player, seconds):
+    seen, here, moved, moves = set(), set(), set(), 0
+    player.send(44)
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        number, payload = player.receive()
+        body = io.BytesIO(payload)
+        if number == 32:
+            raise ConnectionError(f"thrown out: {payload!r}")
+        if number == 45:
+            player.send(28, payload)  # still here
+        elif number == 62:
+            player.send(45, payload)
+        elif number == 73:
+            teleport = player.read_varint(body)  # then the place, the speed, and where to look
+            place, look = body.read(24), body.read(24 + 8)[24:]
+            player.send(0, varint(teleport) + place + look)  # accept being moved
+        elif number == 11:
+            player.send(11, struct.pack(">f", 20))  # chunks wanted in each tick
+        elif number == 1:
+            entity = player.read_varint(body)
+            seen.add(entity)
+            here.add(entity)
+        elif number == 78:
+            here -= {player.read_varint(body) for _ in range(player.read_varint(body))}
+        elif number in (35, 54, 55, 128):
+            moved.add(player.read_varint(body))
+            moves += 1
+    print(f"the player saw {len(seen)} entities, {len(moved)} of them moving, {moves / seconds:.0f} movements a second; {len(here)} are still there")
 
 
 if __name__ == "__main__":
-    log_in(int(sys.argv[1]), sys.argv[2])
+    if len(sys.argv) > 3:
+        stay(log_in(int(sys.argv[1]), sys.argv[2], sight=8), float(sys.argv[3]))
+    else:
+        log_in(int(sys.argv[1]), sys.argv[2])
+        time.sleep(8)  # stay long enough for even a busy server to place the player in the world

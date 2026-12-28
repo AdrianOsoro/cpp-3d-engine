@@ -4,6 +4,7 @@
 #include <cmath>
 #include <format>
 #include <string>
+#include <vector>
 
 #include "country/terminus.hpp"
 #include "country/train.hpp"
@@ -34,6 +35,7 @@ public:
             }
             overhead_line(*road);
             beside_the_line(*road);
+            trusses(*road);
             for (const auto& other : layers_.roads) {
                 if (other->kind == RoadKind::paved) {
                     for (const LevelCrossing& crossing : level_crossings(*road, *other)) {
@@ -146,10 +148,10 @@ private:
         }
     }
 
-    // Trains keep to the right, so each signal faces the ones that come towards it on its own side.
+    // Trains keep to the left, like all traffic here, so each signal faces the ones that come towards it on its own side.
     void signal_head(const RoadPoint& p, double side) {
         RoadPoint front = p;
-        const double way = side > 0 ? -1 : 1;
+        const double way = side > 0 ? 1 : -1;
         front.x += p.along_x * way;
         front.z += p.along_z * way;
         const bool clear_ahead = hash_at(atlas_.seed(), static_cast<int>(p.x), 3, static_cast<int>(p.z)) % 3 != 0;
@@ -235,6 +237,55 @@ private:
         hut.put(3, 1, 2, "barrel[facing=up,open=false]");
     }
 
+    // Long bridges over water: steel girders on both sides, tied together over the wires.
+    void trusses(const Highway& road) {
+        constexpr int kPanel = 8, kChord = 7, kPortal = 11;
+        constexpr std::size_t kShortest = 24;
+        const std::size_t n = road.points.size();
+        std::vector<int> panel(n, -1);  // blocks from the start of its span
+        for (std::size_t i = 0; i < n;) {
+            std::size_t end = i;
+            while (end < n && road.points[end].carried == Carried::bridge && atlas_.ground(road.points[end].x, road.points[end].z) < sea_level) {
+                ++end;
+            }
+            if (end - i >= kShortest) {
+                for (std::size_t k = i; k < end; ++k) {
+                    panel[k] = static_cast<int>(road.points[k].travelled - road.points[i].travelled);
+                }
+            }
+            i = std::max(end, i + 1);
+        }
+        const BlockId steel = w_.id("red_terracotta"), brace = w_.id("polished_granite_slab[type=bottom]");
+        for (int z = 0; z < region_size; ++z) {
+            for (int x = 0; x < region_size; ++x) {
+                const RoadCell& cell = layers_.rail(x, z);
+                if (cell.road != &road || cell.out > 0) {
+                    continue;
+                }
+                const int u = panel[static_cast<std::size_t>(cell.point - road.points.data())];
+                if (u < 0) {
+                    continue;
+                }
+                const int y = static_cast<int>(std::floor(cell.point->height)), gx = w_.x0() + x, gz = w_.z0() + z, in = u % (2 * kPanel);
+                const double a = std::abs(cell.side);
+                if (a > half_width_of(RoadKind::rail) - 1) {
+                    const int diagonal = 1 + (in < kPanel ? in : 2 * kPanel - 1 - in) * (kChord - 1) / (kPanel - 1);
+                    for (int h = 1; h <= (u % kPanel == 0 ? kPortal : kChord); ++h) {
+                        if (h == 1 || h == kChord || h == diagonal || u % kPanel == 0) {
+                            w_.set(gx, y + h, gz, steel);
+                        } else {
+                            w_.set(gx, y + h, gz, air);
+                        }
+                    }
+                } else if (u % kPanel == 0) {
+                    w_.set(gx, y + kPortal, gz, steel);
+                } else if (std::abs(std::abs(a - 4) - std::abs(in % kPanel - kPanel / 2)) < 0.7) {
+                    w_.set(gx, y + kPortal, gz, brace);
+                }
+            }
+        }
+    }
+
     // Two posts with lights and a white cross, on each side of the rails, and a line to stop at.
     void crossing_posts(const LevelCrossing& crossing, const Highway& road) {
         for (const int way : {-1, 1}) {
@@ -256,13 +307,13 @@ private:
                 for (at.y = std::min(at.y, land(at) + 1); at.y < top; ++at.y) {
                     set(at, "smooth_stone");
                 }
-                const bool arriving = side * way > 0;
+                const bool arriving = side * way * kDrivingSide > 0;
                 set(at, arriving ? "red_concrete" : "light_gray_concrete");
                 set({at.x, top + 1, at.z}, "white_concrete");
                 set({at.x, top + 2, at.z}, "redstone_lamp[lit=false]");
             }
             for (double side = 0.5; side <= 3.6; side += 0.5) {
-                set(place(*stop, way * side, 0), "white_concrete");
+                set(place(*stop, kDrivingSide * way * side, 0), "white_concrete");
             }
         }
     }
@@ -300,7 +351,8 @@ std::vector<LevelCrossing> level_crossings(const Highway& rails, const Highway& 
         }
         LevelCrossing crossing{r.x, r.z, static_cast<int>(std::floor(r.height)), best, i, {}};
         for (const int way : {-1, 1}) {
-            const double sx = -p.along_z * way, sz = p.along_x * way;  // to the right of the cars that arrive
+            // Towards the side on which the arriving cars drive.
+            const double sx = -p.along_z * way * kDrivingSide, sz = p.along_x * way * kDrivingSide;
             crossing.bars[way > 0 ? 1 : 0] = {static_cast<int>(std::floor(r.x - p.along_x * way * kStop + sx * kPost)), crossing.height + 1 + kBarHeight,
                                               static_cast<int>(std::floor(r.z - p.along_z * way * kStop + sz * kPost)), -sx, -sz, static_cast<int>(kPost)};
         }

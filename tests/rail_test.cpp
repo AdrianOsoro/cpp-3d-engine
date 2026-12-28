@@ -7,6 +7,7 @@
 #include <print>
 
 #include "check.hpp"
+#include "country/halt.hpp"
 #include "country/region.hpp"
 #include "country/sites.hpp"
 #include "country/terminus.hpp"
@@ -192,4 +193,52 @@ int main() {
         }
         CHECK(found);
     }
+    // Two country halts and a goods yard, from the road.
+    int halts = 0, yards = 0;
+    for (int z = -kReach; z <= kReach && (halts < 2 || yards < 1); ++z) {
+        for (int x = -kReach; x <= kReach && (halts < 2 || yards < 1); ++x) {
+            const auto halt = halt_in(atlas, x, z);
+            const auto sites = sites_in(atlas, x, z);
+            const auto yard = std::ranges::find(sites, SiteKind::rail_yard, &Site::kind);
+            if ((!halt || halts >= 2) && (yard == sites.end() || yards >= 1)) {
+                continue;
+            }
+            const Region region = make(atlas, x, z, kSeed);
+            if (halt) {
+                ++halts;
+                const auto& points = halt->rails->points;
+                const auto at = [&](double travelled) { return *std::ranges::min_element(points, {}, [&](const RoadPoint& p) { return std::abs(p.travelled - travelled); }); };
+                const RoadPoint start = at(halt->crossing);
+                region.walker->explore_from(static_cast<int>(std::floor(start.x)), static_cast<int>(std::floor(start.height)) + 1, static_cast<int>(std::floor(start.z)));
+                int left = 0, right = 0;
+                for (double t = halt->begin + 1; t < halt->end - 1; ++t) {
+                    const RoadPoint p = at(t);
+                    for (const double side : {-9.0, 9.0}) {
+                        const int px = static_cast<int>(std::floor(p.x - p.along_z * side)), pz = static_cast<int>(std::floor(p.z + p.along_x * side));
+                        (side < 0 ? left : right) += region.walker->reached(px, static_cast<int>(std::floor(p.height)) + kTrainFloor + 1, pz) ? 1 : 0;
+                    }
+                }
+                std::println("halt in {},{} by {:.0f} {:.0f}: {} and {} places reached on its platforms", x, z, start.x, start.z, left, right);
+                CHECK(left > 30 && right > 30);
+            }
+            if (yard != sites.end()) {
+                ++yards;
+                std::println("yard in {},{} at {} {} to {} {}, height {}", x, z, yard->x0, yard->z0, yard->x1, yard->z1, yard->ground);
+                // In at the gate, and from there nearly everywhere.
+                const int gx = yard->front == Dir::west ? yard->x0 : yard->front == Dir::east ? yard->x1 : (yard->x0 + yard->x1) / 2;
+                const int gz = yard->front == Dir::north ? yard->z0 : yard->front == Dir::south ? yard->z1 : (yard->z0 + yard->z1) / 2;
+                region.walker->explore_from(gx, yard->ground + 1, gz);
+                int open = 0, upstairs = 0;
+                for (int pz = yard->z0; pz <= yard->z1; ++pz) {
+                    for (int px = yard->x0; px <= yard->x1; ++px) {
+                        open += region.walker->reached(px, yard->ground + 1, pz) ? 1 : 0;
+                        upstairs += region.walker->reached(px, yard->ground + 5, pz) ? 1 : 0;
+                    }
+                }
+                std::println("yard: {} places on the ground, {} up in the signal box and on stairs", open, upstairs);
+                CHECK(open > yard->width() * yard->depth() / 2 && upstairs > 15);
+            }
+        }
+    }
+    CHECK(halts >= 1 && yards >= 1);
 }

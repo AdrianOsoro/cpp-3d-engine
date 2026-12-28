@@ -11,6 +11,7 @@
 #include "check.hpp"
 #include "core/world.hpp"
 #include "country/atlas.hpp"
+#include "country/region.hpp"
 
 namespace {
 
@@ -78,6 +79,30 @@ constexpr double steepest_allowed(RoadKind kind) {
     return 0;
 }
 
+// The smallest radius a road may bend with, for the vehicles and the speed it is made for.
+constexpr double tightest_allowed(RoadKind kind) {
+    switch (kind) {
+        case RoadKind::freeway: return 100;
+        case RoadKind::paved: return 30;
+        case RoadKind::dirt: return 12;
+        case RoadKind::path: return 5;
+        case RoadKind::ramp: return 25;
+        case RoadKind::rail: return 150;
+    }
+    return 0;
+}
+
+// Measured over four blocks before and after each point.
+void bends_gently(const Highway& road) {
+    constexpr std::size_t kSpan = 4;
+    for (std::size_t i = kSpan; i + kSpan < road.points.size(); ++i) {
+        const RoadPoint &a = road.points[i - kSpan], &b = road.points[i], &c = road.points[i + kSpan];
+        const double px = b.x - a.x, pz = b.z - a.z, qx = c.x - b.x, qz = c.z - b.z;
+        const double turned = std::abs(std::atan2(px * qz - pz * qx, px * qx + pz * qz));
+        CHECK((std::hypot(px, pz) + std::hypot(qx, qz)) / 2 >= tightest_allowed(road.kind) * turned);
+    }
+}
+
 void is_smooth(const Highway& road) {
     CHECK(road.points.size() > 1);
     for (std::size_t i = 1; i < road.points.size(); ++i) {
@@ -89,11 +114,11 @@ void is_smooth(const Highway& road) {
     }
 }
 
-bool within(const RoadPoint& p, const Ground& g) { return p.x >= g.x0 && p.x <= g.x1 && p.z >= g.z0 && p.z <= g.z1; }
+bool within(const RoadPoint& p, const Footprint& g) { return p.x >= g.x0 && p.x <= g.x1 && p.z >= g.z0 && p.z <= g.z1; }
 
 // Traffic moves between the end of a ramp and the road there: they must be level and close, and head the same way on a
 // freeway. A paved road is met at a corner, where only place and height count.
-void joins(const RoadPoint& end, const Spot& spot, bool on_freeway) {
+void joins(const RoadPoint& end, const RoadSpot& spot, bool on_freeway) {
     const RoadPoint& road = spot.road->points[spot.point];
     const double dx = end.x - road.x, dz = end.z - road.z;
     const double across = std::abs(dz * road.along_x - dx * road.along_z), along = std::abs(dx * road.along_x + dz * road.along_z);
@@ -127,6 +152,7 @@ void network_holds(std::uint64_t seed) {
             const std::vector<RoadPtr> roads = atlas.roads(x, z);
             for (const RoadPtr& road : roads) {
                 is_smooth(*road);
+                bends_gently(*road);
                 ++seen[road->kind];
                 if (road->kind == RoadKind::ramp) {
                     ramp_joins(*road);
@@ -151,7 +177,7 @@ void network_holds(std::uint64_t seed) {
                 CHECK(area->lanes[0] || area->lanes[1]);
                 for (const RoadPtr& lane : area->lanes) {
                     CHECK(!lane || listed(lane));
-                    CHECK(!lane || std::ranges::any_of(atlas.built_up(x, z), [&](const Ground& g) { return within(lane->points[lane->points.size() / 2], g); }));
+                    CHECK(!lane || std::ranges::any_of(atlas.built_up(x, z), [&](const Footprint& g) { return within(lane->points[lane->points.size() / 2], g); }));
                 }
             }
         }
@@ -163,6 +189,30 @@ void network_holds(std::uint64_t seed) {
     }
 }
 
+// In the finished world a car can turn from the paved road into every ramp and out of it again.
+void ramps_are_open(const Atlas& atlas, int region_x, int region_z) {
+    const auto junction = atlas.junction(region_x, region_z);
+    CHECK(junction && junction->has_ramps());
+    const auto world = std::make_unique<World>(region_x, region_z);
+    generate_region(*world, atlas, atlas.seed());
+    const auto& states = world->palette().states();
+    for (const RoadPtr& ramp : junction->ramps) {
+        const bool leaving = ramp->from.road->kind == RoadKind::freeway;
+        constexpr std::size_t kLooked = 40;
+        for (std::size_t i = 0; i < kLooked; ++i) {
+            const RoadPoint& p = ramp->points[leaving ? ramp->points.size() - 1 - i : i];
+            for (int k = 1; k <= 3; ++k) {
+                const BlockId id = world->get(static_cast<int>(std::floor(p.x)), static_cast<int>(p.height) + k, static_cast<int>(std::floor(p.z)));
+                const bool clear = id == air || (k == 1 && states[id].contains("slab"));
+                if (!clear) {
+                    std::println("{} on a ramp at {:.0f} {:.0f} {:.0f}", states[id], p.x, p.height + k, p.z);
+                }
+                CHECK(clear);
+            }
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -170,4 +220,7 @@ int main() {
         neighbours_agree(seed);
         network_holds(seed);
     }
+    const Atlas atlas(1);
+    ramps_are_open(atlas, -4, -1);  // the paved road is a bridge where the ramps meet it
+    ramps_are_open(atlas, 5, 0);    // and here it passes below
 }
