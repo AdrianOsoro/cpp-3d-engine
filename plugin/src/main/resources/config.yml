@@ -1,6 +1,11 @@
 # The bridge always listens on 127.0.0.1 only.
 port: 4711
 
+# Vehicles, people and animals are steered through this port, so that building can go on at the same time.
+life-port: 5711
+# How long moving them may take in one server tick.
+life-milliseconds-per-tick: 10
+
 # How much a build may do in one server tick (there are 20 ticks a second). Whichever limit is reached first wins.
 blocks-per-tick: 80000
 max-milliseconds-per-tick: 25

@@ -38,17 +38,6 @@ final class WorldBuilder implements RequestHandler {
 
     private record Queued(Request request, Job job) {}
 
-    /** A reason to refuse a request, turned into an ERROR reply. */
-    private static final class Refusal extends RuntimeException {
-        private static final long serialVersionUID = 1L;
-        private final int code;
-
-        Refusal(int code, String message) {
-            super(message);
-            this.code = code;
-        }
-    }
-
     private final Plugin plugin;
     private final World world;
     private final int blocksPerTick;
