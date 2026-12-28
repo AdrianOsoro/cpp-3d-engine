@@ -5,6 +5,7 @@
 #   CITY=1 scripts/e2e.sh                   also builds the whole city and reads it back
 #   LIFE=1 scripts/e2e.sh                   also fills the server with moving things and a living city
 #   EXPLORE=2,0 scripts/e2e.sh               also builds that region the way exploring does, and reads it back
+#   CROWD=1 scripts/e2e.sh                  measures how many people a city street and the capital's market can hold
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -161,6 +162,28 @@ if [[ -n ${LIFE:-} ]]; then
     nothing_moves CHECK_LEFT_4
     wait "$resident"
     wait "$explorer"
+fi
+
+if [[ -n ${CROWD:-} ]]; then
+    REGION=2,0 build/city build
+    REGION=0,0 build/city build
+    say_to_server "whitelist add Resident"  # on this throwaway server only
+    wait_for "Added Resident to the whitelist" 10
+    scripts/log_in.py $((25565 + run)) Resident 460 &
+    resident=$!
+    wait_for "Resident\\[.*logged in with entity id" 30
+    crowd() { # what, place, people near, seconds
+        echo "== $1, up to $3 people"
+        say_to_server "tp Resident $2"
+        sleep 5
+        sed -E "s/^people_near .*/people_near $3/; s/^people_all .*/people_all 1500/" config/life.txt > "$dir/life.txt"
+        build/city live --seconds "$4" --limits "$dir/life.txt"
+    }
+    crowd "a city street" "1290 109 262" 260 60
+    crowd "the capital's market" "240 ${MARKET_Y:-90} 322" 260 60
+    for most in 0 500 800; do crowd "a city street" "1290 109 262" "$most" 60; done
+    nothing_moves CHECK_LEFT_5
+    kill "$resident" 2>/dev/null || true
 fi
 
 if [[ -n ${EXPLORE:-} ]]; then
