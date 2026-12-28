@@ -22,6 +22,9 @@ struct MapLine {
     std::int64_t id = 0;  // the map's own; the same in every tile
     LineKind kind{};
     Line points;          // closed when the last is the first again
+    // The bare land at each point, metres above the sea; the same in every tile. Wires and a dam's crest hang between points of
+    // which one can lie where this tile knows no land.
+    std::vector<float> ground;
     float height = 0;     // metres; 0: unknown
     std::string detail;   // "chain_link", "wood", "retaining_wall"; may be empty
     std::string name;     // of a dam
