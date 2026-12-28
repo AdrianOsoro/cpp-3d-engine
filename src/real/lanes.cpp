@@ -106,7 +106,7 @@ double StreetPlan::surface(std::size_t index, float along, float side) const {
     if (course.storey == 0) {
         level = survey_->land.near(column(at.x), column(at.z)) + middle.raise;
     }
-    const bool sunk = has_kerb(*course.way) && std::abs(side) <= course.half_at(along);
+    const bool sunk = middle.in_road || (has_kerb(*course.way) && std::abs(side) <= course.half_at(along));
     return feet_at(half_blocks(level) - (sunk ? kKerbHalves : 0));
 }
 
