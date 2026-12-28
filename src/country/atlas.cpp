@@ -18,8 +18,6 @@ constexpr double kFreewayGrade = 0.045;
 constexpr double kPavedGrade = 0.14;
 constexpr double kTrackGrade = 0.4;
 constexpr double kHikeGrade = 0.6;
-constexpr double kRailGrade = 0.03;
-constexpr double kSteepestRail = 0.05;
 constexpr double kSteepestPaved = 0.24;  // a village that would need a steeper road past a freeway goes without
 constexpr double kSteepestRamp = 0.16;
 constexpr double kBridgeAbove = 5;       // higher than this over the ground, a road needs a bridge
@@ -34,7 +32,7 @@ constexpr double kStreetMiddle = 0.5;    // city streets are an odd number of bl
 constexpr double kSecondStreet = 128;
 
 // Slots in the table of remembered roads.
-enum Made { kFreewayEast, kFreewaySouth, kPavedEast, kPavedSouth, kRailway, kGateRoad };
+enum Made { kFreewayEast, kFreewaySouth, kPavedEast, kPavedSouth, kGateRoad };
 
 std::size_t nearest_point(const Highway& road, double x, double z) {
     std::size_t best = 0;
@@ -551,7 +549,7 @@ Atlas::RoadPtr Atlas::country_road(int region_x, int region_z, bool east) const 
         double rail_height = 0, rail_across = 0;
         if (rails) {
             const RoadPoint& r = rails->points[nearest_point(*rails, q.x, q.z)];
-            rail_height = r.height;
+            rail_height = r.height + road_over_rail(*past, *rails);
             rail_across = east ? r.x : r.z;
             (past->village_side < 0 ? after : before) = std::abs(rail_across - (east ? q.x : q.z)) + 14;
         }
@@ -586,63 +584,6 @@ Atlas::RoadPtr Atlas::country_road(int region_x, int region_z, bool east) const 
     } else {
         entry->second = road;
     }
-    return entry->second;
-}
-
-// Between two modern cities, beside the freeway and on the far side from the village. It ends in a station at each
-// city's edge, where the second street comes out.
-Atlas::RoadPtr Atlas::railway(int region_x, int region_z) const {
-    const auto [entry, is_new] = made_.try_emplace({{region_x, region_z}, kRailway});
-    if (!is_new) {
-        return entry->second;
-    }
-    const auto beside = through(region_x, region_z);
-    if (!beside) {
-        return nullptr;
-    }
-    const auto from = beside->east ? city(region_x - 1, region_z) : city(region_x, region_z - 1);
-    const auto to = beside->east ? city(region_x + 1, region_z) : city(region_x, region_z + 1);
-    if (from->character == Character::old_town || to->character == Character::old_town) {
-        return nullptr;
-    }
-    const int side = beside->village_side != 0 ? -beside->village_side : hash_at(seed_, region_x, 9, region_z) % 2 == 0 ? 1 : -1;
-    const double corner_x = region_x * region_size, corner_z = region_z * region_size;
-    const double across = kHalfCity + kStreetMiddle + side * kSecondStreet;
-    const auto place = [&](double along) {
-        return beside->east ? Knot{corner_x + along, corner_z + across, 1, 0} : Knot{corner_x + across, corner_z + along, 0, 1};
-    };
-    const double from_height = from->ground, to_height = to->ground;
-    constexpr int kLevelAtStation = 84;
-    if (std::abs(from_height - to_height) / (region_size - 2 * kLevelAtStation) > kSteepestRail) {
-        return nullptr;
-    }
-    const auto pins = [=, east = beside->east](double x, double z) -> std::optional<double> {
-        const double along = east ? x - corner_x : z - corner_z;
-        return along < kLevelAtStation ? std::optional(from_height) : along > region_size - kLevelAtStation ? std::optional(to_height) : std::nullopt;
-    };
-    const RoadPtr road = lay(RoadKind::rail, {place(kStationForecourt), place(region_size - kStationForecourt)}, {from_height, to_height, kRailGrade, pins, {}}, 0, 0);
-    // The village's road to the far side meets the rails on the level; both must be able to.
-    if (const auto how = crossing(*beside)) {
-        const RoadPoint& q = beside->road->points[beside->crossing];
-        const RoadPoint& r = road->points[nearest_point(*road, q.x, q.z)];
-        const double room = std::hypot(r.x - q.x, r.z - q.z) - kLevelCrossing - half_width_of(RoadKind::rail) - 3;
-        if (std::abs(r.height - how->height) / room > kPavedGrade || r.carried == Carried::tunnel) {
-            return nullptr;
-        }
-    }
-    // Stations lie in the open, in a cutting if need be, but not in a gorge.
-    auto open = std::make_shared<Highway>(*road);
-    for (std::size_t i = 0; i < open->points.size(); ++i) {
-        RoadPoint& p = open->points[i];
-        if (std::min(i, open->points.size() - 1 - i) < static_cast<std::size_t>(kLevelAtStation) && p.carried == Carried::tunnel) {
-            constexpr double kGorge = 34;
-            if (ground(p.x, p.z) - p.height > kGorge) {
-                return nullptr;
-            }
-            p.carried = Carried::ground;
-        }
-    }
-    entry->second = open;
     return entry->second;
 }
 
@@ -868,12 +809,20 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
     constexpr double kMargin = 30;
     const double x0 = region_x * region_size + kMargin, z0 = region_z * region_size + kMargin;
     const double x1 = x0 + region_size - 2 * kMargin, z1 = z0 + region_size - 2 * kMargin;
+    // The railway to the capital runs on the village's side; tracks may only cross it where it is in a tunnel.
+    const RoadPtr rails = capital_railway(region_x, region_z);
+    const auto by_rail = [&](double x, double z, double room) {
+        return rails && std::ranges::any_of(rails->points, [&](const RoadPoint& q) { return q.carried != Carried::tunnel && std::hypot(q.x - x, q.z - z) < room; });
+    };
     // Tracks stay on dry land inside the region and on the village's side of the freeway, clear of its ramps.
     const auto open = [&](double ax, double az, double bx, double bz) {
         const int steps = static_cast<int>(std::hypot(bx - ax, bz - az) / 8) + 1;
         for (int i = 0; i <= steps; ++i) {
             const double x = lerp(ax, bx, static_cast<double>(i) / steps), z = lerp(az, bz, static_cast<double>(i) / steps);
             if (x < x0 || x > x1 || z < z0 || z > z1 || ground(x, z) < sea_level + 2) {
+                return false;
+            }
+            if (by_rail(x, z, 16)) {
                 return false;
             }
             constexpr double kClear = 62;
@@ -913,6 +862,9 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
                 const double x = sight.x + ox * ahead - oz * right, z = sight.z + oz * ahead + ox * right, land = ground(x, z);
                 // Digging for the roads may still move the ground a little, so ask for less than the builder allows.
                 if (std::abs(land - std::floor(sight.height)) > g.slope - 1 || land < sea_level + 2 || x < x0 - 20 || x > x1 + 20 || z < z0 - 20 || z > z1 + 20) {
+                    return false;
+                }
+                if (by_rail(x, z, 14)) {
                     return false;
                 }
                 for (const RoadPtr& road : found) {
@@ -1021,11 +973,13 @@ std::vector<Ground> Atlas::built_up(int region_x, int region_z) const {
             }
         }
     }
-    if (const RoadPtr rail = railway(region_x, region_z)) {
-        const RoadPoint &a = rail->points.front(), &b = rail->points.back();
-        for (const auto& [end, way] : {std::pair{&a, 1.0}, {&b, -1.0}}) {
-            const auto [ax, az] = axis(end->along_x, end->along_z);
-            add(end->x, end->z, ax * way, az * way, -kStationForecourt, -kStationHalf, kPlatformEnd - kStationForecourt + 1, kStationHalf);
+    for (const RoadPtr& rail : {railway(region_x, region_z), capital_railway(region_x, region_z)}) {
+        if (rail) {
+            const RoadPoint &a = rail->points.front(), &b = rail->points.back();
+            for (const auto& [end, way] : {std::pair{&a, 1.0}, {&b, -1.0}}) {
+                const auto [ax, az] = axis(end->along_x, end->along_z);
+                add(end->x, end->z, ax * way, az * way, -kBuffers, -kStationHalf, kThroatEnd - kBuffers, kStationHalf);
+            }
         }
     }
     if (region_z == 0 && std::abs(region_x) == 1) {
@@ -1064,6 +1018,7 @@ std::vector<Atlas::RoadPtr> Atlas::roads(int region_x, int region_z) const {
                 add(country_road(x, z, east));
             }
             add(railway(x, z));
+            add(capital_railway(x, z));
             std::ranges::for_each(ramps(x, z), add);
             std::ranges::for_each(tracks(x, z), add);
         }

@@ -2,6 +2,8 @@
 
 #include "country/bridges.hpp"
 #include "country/roadside.hpp"
+#include "country/trackside.hpp"
+#include "country/train.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -52,7 +54,7 @@ public:
     void run() {
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
-                if (const RoadCell& cell = layers_.rail(x, z); beside(cell) && !beside(layers_.minor(x, z))) {
+                if (const RoadCell& cell = layers_.rail(x, z); beside(cell) && !shares_ground(x, z)) {
                     surface(x, z, cell);
                 }
                 if (const RoadCell& cell = layers_.minor(x, z); beside(cell) && !swallowed(x, z)) {
@@ -82,6 +84,12 @@ private:
     bool swallowed(int x, int z) const {
         const RoadCell& over = layers_.freeway(x, z);
         return beside(over) && std::abs(over.point->height - layers_.minor(x, z).point->height) < 5;
+    }
+
+    // A road on the level keeps its own surface where it crosses the rails.
+    bool shares_ground(int x, int z) const {
+        const RoadCell& road = layers_.minor(x, z);
+        return beside(road) && std::abs(road.point->height - layers_.rail(x, z).point->height) < 5;
     }
 
     // The freeway needs a bridge here, over the road below and the ground beside it.
@@ -169,17 +177,20 @@ private:
         const bool joining = freeway ? merges(cell, layers_.minor(x, z)) : cell.kind == RoadKind::ramp && merges(layers_.freeway(x, z), cell);
         if (tunnel) {
             const bool wall = a > half - 1;
-            for (int k = 0; k <= kTunnelHeight + 1; ++k) {
-                w_.set(gx, y + k, gz, wall || k >= kTunnelHeight ? lining_.at(gx, y + k, gz) : air);
+            const int tunnel_height = tunnel_height_of(cell.kind);
+            for (int k = 0; k <= tunnel_height + 1; ++k) {
+                w_.set(gx, y + k, gz, wall || k >= tunnel_height ? lining_.at(gx, y + k, gz) : air);
             }
             const auto along = static_cast<int>(cell.point->travelled);
             if (!wall && along % 8 == 0 && a > half - 3) {
-                w_.set(gx, y + kTunnelHeight, gz, w_.id("sea_lantern"));
+                w_.set(gx, y + tunnel_height, gz, w_.id("sea_lantern"));
             } else if (wall && along % 6 < 5 && big) {
                 w_.set(gx, y + 3, gz, w_.id("white_concrete"));  // a pale band, as in real tunnels
             }
         } else {
-            for (int k = 1; k <= 6 && !bridge; ++k) {
+            // Trains are taller than cars, and a road's embankment may lean over the rails.
+            const int clear = cell.kind == RoadKind::rail ? std::max(kTunnelRoof, land - y) : 6;
+            for (int k = 1; k <= clear && !bridge; ++k) {
                 w_.set(gx, y + k, gz, air);
             }
         }
@@ -191,7 +202,7 @@ private:
             }
             const double along = cell.point->travelled;
             // Pillars, but never on a road below.
-            const bool clear_below = freeway ? !near_minor(x, z) : layers_.freeway(x, z).point == nullptr || layers_.freeway(x, z).out > 1 || std::abs(layers_.freeway(x, z).side) < 1;
+            const bool clear_below = freeway || cell.kind == RoadKind::rail ? !near_minor(x, z) : layers_.freeway(x, z).point == nullptr || layers_.freeway(x, z).out > 1 || std::abs(layers_.freeway(x, z).side) < 1;
             if (style == BridgeStyle::viaduct) {
                 if (clear_below) {
                     // Round stone arches between piers.
@@ -421,4 +432,5 @@ void build_roads(World& world, const Atlas& atlas, const Map<float>& height, con
     Painter(world, atlas, height, layers).run();
     build_bridges(world, atlas, height, layers);
     build_roadside(world, atlas, height, layers);
+    build_trackside(world, atlas, height, layers);
 }

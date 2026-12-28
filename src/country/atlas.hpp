@@ -23,7 +23,7 @@ constexpr double half_width_of(RoadKind kind) {
         case RoadKind::dirt: return 2.5;
         case RoadKind::path: return 1.5;
         case RoadKind::ramp: return 3.5;
-        case RoadKind::rail: return 5;
+        case RoadKind::rail: return 9;
     }
     return 0;
 }
@@ -85,9 +85,15 @@ constexpr double kServiceHalf = 50;    // half the length of a service area
 constexpr double kServiceLane = 24;    // from the freeway's middle to the lane through it
 constexpr double kServiceFar = 66;     // to its far edge
 
-constexpr int kStationForecourt = 16;  // from a city's edge to the end of its rails
-constexpr int kPlatformEnd = 80;       // to the far end of the platforms
-constexpr int kStationHalf = 28;       // from the middle of the tracks to the back of the station hall
+// Every railway ends in a terminus. Counted in blocks from the front of its forecourt, along the rails:
+constexpr int kBuffers = 42;            // where the tracks end
+constexpr int kPlatformEnd = 118;       // the far end of the platforms; the rails are level to a little beyond
+constexpr int kThroatEnd = 172;         // from here on there are just the two main tracks
+constexpr int kStationInCity = 58;      // how much of it lies within the city's own region
+constexpr int kStationHalf = 30;        // half its width
+constexpr int kCapitalStation = 36;     // from the capital's edge to the forecourt of its own terminus
+constexpr double kCapitalStationZ = 414.5;
+constexpr double kMainTrack = 4;        // from the middle of a railway to the middle of each of its tracks
 constexpr double kCapitalParking = 88;  // from the capital's edge to the freeway's end; the old town has no cars
 constexpr int kCapitalHalf = 44;       // half the width of the car park there
 
@@ -157,6 +163,7 @@ public:
     std::optional<ServiceArea> service_area(int region_x, int region_z) const;
     std::vector<Sight> sights(int region_x, int region_z) const;
     CapitalGate capital_gate(bool east) const;
+    double capital_station_height(bool east) const;  // of the forecourt
     // What is built beside this region's roads at fixed places: rest areas, stations, the capital's car park and the
     // sights at the ends of tracks. Anything else that wants land must keep clear of it, as it must of the roads.
     std::vector<Ground> built_up(int region_x, int region_z) const;
@@ -209,6 +216,11 @@ private:
     RoadPtr freeway(int region_x, int region_z, bool east) const;
     RoadPtr country_road(int region_x, int region_z, bool east) const;
     RoadPtr railway(int region_x, int region_z) const;
+    RoadPtr capital_railway(int region_x, int region_z) const;
+    bool open_stations(Highway& rails) const;
+    // How far above (or below) the rails the village's road crosses them; 0 on the level. Nothing if it cannot.
+    std::optional<double> crosses_rail(const Through& freeway, const Highway& rails) const;
+    double road_over_rail(const Through& freeway, const Highway& rails) const { return crosses_rail(freeway, rails).value_or(0); }
     RoadPtr capital_road(bool east) const;
     std::vector<RoadPtr> tracks(int region_x, int region_z) const;
     std::vector<RoadPtr> ramps(int region_x, int region_z) const;
@@ -228,6 +240,7 @@ private:
     mutable std::map<std::pair<int, int>, std::optional<CitySite>> cities_;
     mutable std::map<std::pair<int, int>, std::optional<Village>> villages_;
     mutable std::map<Key, RoadPtr> made_;
+    mutable std::map<std::pair<int, int>, RoadPtr> railways_, capital_railways_;
     mutable std::map<std::pair<int, int>, std::vector<RoadPtr>> ramps_, tracks_;
     mutable std::map<std::pair<int, int>, std::vector<Sight>> sights_;
     mutable std::map<bool, CapitalGate> gates_;

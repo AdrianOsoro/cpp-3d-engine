@@ -9,7 +9,9 @@
 
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "country/terminus.hpp"
 #include "detail/nature.hpp"
+#include "metro/subway.hpp"
 #include "metro/tower.hpp"
 
 namespace {
@@ -48,6 +50,8 @@ public:
         }
         outskirts();
         street_furniture();
+        build_termini(w_, atlas_);
+        metro::build_subway(w_, site_, atlas_.seed());
         settle_plants(w_);
         connect_blocks(w_);
     }

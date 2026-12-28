@@ -6,6 +6,8 @@
 #include <limits>
 #include <optional>
 
+#include "country/rail_yard.hpp"
+
 namespace {
 
 enum class Size : std::uint8_t { huge, large, medium, small };
@@ -211,7 +213,9 @@ private:
 
 std::span<const SiteKind> offered_sites() {
     // Add a kind here once build_site below can build it.
-    static const std::vector<SiteKind> kinds{};
+    static const std::vector<SiteKind> kinds{
+        SiteKind::rail_yard,
+    };
     return kinds;
 }
 
@@ -222,8 +226,9 @@ std::vector<Site> sites_in(const Atlas& atlas, int region_x, int region_z, std::
     return Finder(atlas, region_x, region_z).find(offered);
 }
 
-void build_site(World&, const Atlas&, const Site& site) {
+void build_site(World& world, const Atlas& atlas, const Site& site) {
     switch (site.kind) {
+        case SiteKind::rail_yard: build_rail_yard(world, atlas, site); break;
         default: break;
     }
 }

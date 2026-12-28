@@ -15,9 +15,6 @@ constexpr int kMarkerEvery = 50;
 constexpr int kPhoneEvery = 150;
 constexpr double kEdgePost = 13.5;   // just outside a freeway's barrier
 constexpr double kShoulder = 15;     // where signs stand
-constexpr int kMastEvery = 26;       // of the railway's overhead line
-constexpr int kWire = 7;             // its height above the track
-constexpr int kPowerEvery = 9;       // tracks need a powered rail this often
 
 class Roadside {
 public:
@@ -34,9 +31,6 @@ public:
                 freeway(*road);
             } else if (road->kind == RoadKind::ramp) {
                 ramp(*road);
-            } else if (road->kind == RoadKind::rail) {
-                overhead_line(*road);
-                tracks(*road);
             }
         }
         const int rx = w_.x0() / region_size, rz = w_.z0() / region_size;
@@ -294,20 +288,20 @@ private:
                 if (road.points[beyond].carried == Carried::tunnel) {
                     continue;
                 }
-                portal(road.points[i], half, out);
+                portal(road.points[i], half, out, tunnel_height_of(road.kind));
             }
         }
     }
 
-    void portal(const RoadPoint& p, double half, int out) {
+    void portal(const RoadPoint& p, double half, int out, int tunnel_height) {
         constexpr int kThick = 3, kWing = 7;
         for (int depth = 0; depth < kThick * 2; ++depth) {
             const RoadPoint q = along(p, out * (0.9 - depth * 0.5));
             for (double side = -half - kWing; side <= half + kWing; side += 0.5) {
                 const double a = std::abs(side), over = a - half;  // beyond the opening
-                const int top = over <= 0.5 ? kTunnelHeight + 4 : kTunnelHeight + 4 - static_cast<int>(over * 0.7);
+                const int top = over <= 0.5 ? tunnel_height + 4 : tunnel_height + 4 - static_cast<int>(over * 0.7);
                 for (int k = -2; k <= top; ++k) {
-                    const bool open = a < half - 1 && k >= 0 && k < kTunnelHeight - (a > half - 3 ? 1 : 0);
+                    const bool open = a < half - 1 && k >= 0 && k < tunnel_height - (a > half - 3 ? 1 : 0);
                     if (open) {
                         continue;
                     }
@@ -316,126 +310,12 @@ private:
                         set(at, "smooth_stone");
                     } else if (depth == 0 && over > -1 && over < 0.6 && k >= 0) {
                         set(at, "polished_deepslate");  // pilasters
-                    } else if (depth == 0 && k == kTunnelHeight + 1 && a < half) {
+                    } else if (depth == 0 && k == tunnel_height + 1 && a < half) {
                         set(at, static_cast<int>(a) % 4 == 2 ? "sea_lantern" : "chiseled_stone_bricks");
                     } else {
                         set(at, portal_.at(at.x, at.y, at.z));
                     }
                 }
-            }
-        }
-    }
-
-    // Two tracks of real rails, which carts can run on, over sleepers in the ballast.
-    void tracks(const Highway& road) {
-        const bool east = std::abs(road.points[0].along_x) > 0.5;
-        const std::string flat = east ? "east_west" : "north_south", forwards = east ? "ascending_east" : "ascending_south", backwards = east ? "ascending_west" : "ascending_north";
-        const BlockId sleeper = w_.id("stripped_dark_oak_wood"), power = w_.id("redstone_block");
-        const auto last = road.points.size() - 1;
-        int column = -1000000;
-        for (std::size_t i = 0; i <= last; ++i) {
-            const RoadPoint& p = road.points[i];
-            const Place middle = place(p, 0, 0);
-            const int here = east ? middle.x : middle.z;
-            if (here == column) {
-                continue;  // one rail for each block, though points can be closer together
-            }
-            column = here;
-            const auto level = [&](int step) {
-                for (std::size_t k = i; step > 0 ? k <= last : true; k = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(k) + step)) {
-                    const Place at = place(road.points[k], 0, 0);
-                    if ((east ? at.x : at.z) != here) {
-                        return at.y;
-                    }
-                    if (k == 0) {
-                        break;
-                    }
-                }
-                return middle.y;
-            };
-            const int next = level(1), before = level(-1);
-            const std::string& shape = next > middle.y ? forwards : before > middle.y ? backwards : flat;
-            const bool crossing = [&] {
-                const RoadCell* cell = minor_at(middle);
-                return cell != nullptr && cell->out <= 0;
-            }();
-            for (const int track : {-2, 2}) {
-                const Place at = place(p, track, 0);
-                const bool powered = here % kPowerEvery == 0;
-                for (int s = -1; s <= 1; ++s) {
-                    const Place under = place(p, track + s, 0);
-                    if (crossing) {
-                        set(under, "spruce_planks");
-                    } else if (here % 2 == 0) {
-                        set(under, sleeper);
-                    }
-                }
-                if (powered) {
-                    set(at, power);
-                }
-                w_.set(at.x, at.y + 1, at.z, w_.id(powered ? std::format("powered_rail[powered=true,shape={},waterlogged=false]", shape) : std::format("rail[shape={},waterlogged=false]", shape)));
-            }
-        }
-        level_crossing(road);
-    }
-
-    // Striped barriers, lights and a white cross on both sides of a road over the rails.
-    void level_crossing(const Highway& rails) {
-        for (const auto& road : layers_.roads) {
-            if (road->kind != RoadKind::paved) {
-                continue;
-            }
-            for (std::size_t i = 1; i < road->points.size(); ++i) {
-                const RoadPoint& p = road->points[i];
-                const RoadPoint& r = rails.points[0];
-                const double off = (p.x - r.x) * -r.along_z + (p.z - r.z) * r.along_x, along_rails = (p.x - r.x) * r.along_x + (p.z - r.z) * r.along_z;
-                constexpr double kStop = 7;
-                const RoadPoint& q = road->points[i - 1];
-                const double before = (q.x - r.x) * -r.along_z + (q.z - r.z) * r.along_x;
-                if (along_rails < 0 || along_rails > region_size || (std::abs(off) < kStop) == (std::abs(before) < kStop)) {
-                    continue;
-                }
-                const int travel = std::abs(off) < kStop ? 1 : -1;  // which way approaching traffic goes
-                for (const int side : {-1, 1}) {
-                    pole(p, side * 5.6, 2, "smooth_stone", "red_concrete");
-                    set(place(p, side * 5.6, 3), "white_concrete");
-                    set(place(p, side * 5.6, 4), "redstone_lamp[lit=false]");
-                }
-                // The barrier of the side that traffic arrives on, raised.
-                for (int k = 1; k <= 5; ++k) {
-                    const Place arm = place(p, travel * (5.6 - 0.35 * k), 4 + k);
-                    set(arm, k % 2 == 0 ? "white_concrete" : "red_concrete");
-                }
-                for (double side = 0.5; side <= 3.6; side += 0.5) {
-                    set(place(p, travel * side, 0), "white_concrete");
-                }
-            }
-        }
-    }
-
-    // Masts on both sides carry a wire over each track.
-    void overhead_line(const Highway& road) {
-        const bool east = std::abs(road.points[0].along_x) > 0.5;
-        const BlockId wire = w_.id(east ? "iron_chain[axis=x]" : "iron_chain[axis=z]"), hanger = w_.id("iron_bars");
-        for (std::size_t i = 0; i < road.points.size(); ++i) {
-            const RoadPoint& p = road.points[i];
-            if (p.carried == Carried::tunnel) {
-                continue;
-            }
-            for (const int track : {-2, 2}) {
-                set(place(p, track, kWire), wire);
-            }
-            if (i % kMastEvery != kMastEvery / 2 || !clear(place(p, 0, 0), 4)) {
-                continue;
-            }
-            for (const double side : {-5.5, 5.5}) {
-                pole(p, side, kWire + 1, "smooth_stone", "light_gray_concrete");
-            }
-            for (double side = -5.5; side <= 5.5; side += 0.5) {
-                set(place(p, side, kWire + 2), "smooth_stone_slab[type=bottom]");
-            }
-            for (const int track : {-2, 2}) {
-                set(place(p, track, kWire + 1), hanger);
             }
         }
     }
