@@ -25,5 +25,6 @@ void crown_airport(Job& job);
 // goldfields.cpp
 void dress_goldfields(Job& job);
 void crown_goldfields(Job& job);
+bool in_gold_town(double x, double z);  // Sovereign Hill, where nothing is paved
 
 }  // namespace real::built

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <string_view>
 
+#include "real/country.hpp"
 #include "real/landmarks/towns.hpp"
 
 namespace real::built {
@@ -73,6 +74,9 @@ void dress_stately(Job& j, const Stately& s) {
 }
 
 void crown_stately(Job& j, const Stately& s) {
+    if (s.crown != Crown::spire) {
+        iron_roof(j);
+    }
     const Frame f = frame_of(j.b.outline);
     const Point at{f.x(s.at_u * f.half_u, s.at_v * f.half_v), f.z(s.at_u * f.half_u, s.at_v * f.half_v)};
     const Turned t{at, f.ux, f.uz};
@@ -143,13 +147,13 @@ constexpr double kHillWide = 200;
 
 bool in_gold_town(const Job& j) {
     const Frame f = frame_of(j.b.outline);
-    return std::hypot(f.cx - kSovereignHill.x, f.cz - kSovereignHill.z) < kHillWide;
+    return real::built::in_gold_town(f.cx, f.cz);
 }
 
 void dress_gold_town(Job& j) {
     const std::string_view name = j.b.name;
     const auto has = [&](std::initializer_list<std::string_view> words) { return std::ranges::any_of(words, [&](std::string_view w) { return name.contains(w); }); };
-    static constexpr std::array<const char*, 7> kBoards{"spruce_planks", "birch_planks", "white_concrete", "oak_planks", "smooth_sandstone", "light_blue_terracotta", "yellow_terracotta"};
+    static constexpr std::array<const char*, 7> kBoards{"white_concrete", "birch_planks", "pale_oak_planks", "oak_planks", "smooth_sandstone", "light_gray_concrete", "white_terracotta"};
     constexpr int kTallest = 8, kShopHigh = 6;
     Rng rng(hash_at(j.seed, 5, 2, 9));
     Look& l = j.look;
@@ -165,7 +169,7 @@ void dress_gold_town(Job& j) {
     if (works || canvas) {
         l.roof_kind = RoofKind::gabled, l.parapet = false;
     } else {
-        l.shops = true, l.veranda = true, l.pediment = true, l.cornice = brick;
+        l.shops = true, l.veranda = false, l.pediment = true, l.cornice = brick;
     }
     if (hotel) {
         l.use_ground = Use::lobby;
@@ -176,6 +180,8 @@ void dress_gold_town(Job& j) {
 }
 
 }  // namespace
+
+bool in_gold_town(double x, double z) { return std::hypot(x - kSovereignHill.x, z - kSovereignHill.z) < kHillWide; }
 
 void dress_goldfields(Job& j) {
     if (const Stately* s = stately_of(j)) {
@@ -188,6 +194,9 @@ void dress_goldfields(Job& j) {
 void crown_goldfields(Job& j) {
     if (const Stately* s = stately_of(j)) {
         crown_stately(j, *s);
+    } else if (in_gold_town(j) && j.look.shops) {
+        iron_roof(j);
+        front_verandah(j, 0);  // its streets have no footpaths: the posts stand at the edge of the dirt
     }
 }
 

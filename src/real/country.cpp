@@ -8,6 +8,7 @@
 
 #include "core/noise.hpp"
 #include "real/landmarks/pieces.hpp"
+#include "real/landmarks/towns.hpp"
 
 namespace real::built {
 
@@ -147,7 +148,9 @@ void balconies(Job& j) {
 }
 
 // The iron roof on posts along the front of an old house.
-void front_verandah(Job& j) {
+}  // namespace
+
+void front_verandah(Job& j, float street) {
     constexpr int kHigh = 3, kPosts = 4, kDeep = 2;
     if (j.front < 0 || j.door < 0 || j.deck() <= kHigh) {
         return;
@@ -160,7 +163,7 @@ void front_verandah(Job& j) {
         }
         for (int n = 1; n <= kDeep; ++n) {
             const int x = s.x + n * dx(s.out), z = s.z + n * dz(s.out), ground = ground_y(j.tile, x, z) - j.base;
-            if (j.field.street(x, z) < 2 || ground > 0 || j.field.owner(x, z) != -1) {
+            if (j.field.street(x, z) < street || ground > 0 || j.field.owner(x, z) != -1) {
                 break;
             }
             j.jut(x, kHigh + 1, z, roof);
@@ -175,9 +178,12 @@ void front_verandah(Job& j) {
 
 // Behind its false front a shop has a low roof of corrugated iron.
 void iron_roof(Job& j) {
-    static constexpr std::array<std::string_view, 5> kIron{"light_gray_concrete", "light_gray_concrete", "white_concrete", "gray_concrete", "red_terracotta"};
+    // Mostly bare iron; paint only on small roofs, since a red or white hall outshines its whole street.
+    static constexpr std::array<std::string_view, 9> kIron{"light_gray_concrete", "light_gray_concrete", "gray_concrete", "light_gray_concrete", "light_gray_concrete", "gray_concrete", "white_concrete", "white_concrete", "red_terracotta"};
+    constexpr std::size_t kBare = 6;
+    constexpr int kSmallRoof = 450;
     constexpr int kFlatEdge = 2, kHighest = 6;  // half blocks
-    const std::string_view name = kIron[hash_at(j.seed, 17, 1, 3) % kIron.size()];
+    const std::string_view name = kIron[hash_at(j.seed, 17, 1, 3) % (j.shape.area < kSmallRoof ? kIron.size() : kBare)];
     const BlockId full = j.id(name), half = j.id(slab(name == "red_terracotta" ? "granite" : name == "white_concrete" ? "smooth_quartz" : std::string(name)));
     for (int z = j.shape.z0; z < j.shape.z0 + j.shape.d; ++z) {
         for (int x = j.shape.x0; x < j.shape.x0 + j.shape.w; ++x) {
@@ -196,6 +202,8 @@ void iron_roof(Job& j) {
         }
     }
 }
+
+namespace {
 
 // Round tanks and silos stand on their outline, a row of them if it is long.
 void round_tank(World& w, const Tile& tile, Point c, double radius, int base, int from, int high, std::string_view skin, std::string_view band, bool cone) {
@@ -290,6 +298,10 @@ bool crown_country(Job& j) {
         }
         return true;
     }
+    if (l.style == Style::big_box || l.style == Style::warehouse_brick) {
+        iron_roof(j);
+        return true;
+    }
     if ((l.style == Style::weatherboard || l.style == Style::brick_house) && hash_at(j.seed, 11, 1, 3) % 100 < 55) {
         front_verandah(j);
     }
@@ -300,16 +312,30 @@ void pave_towns(World& world, const Tile& tile, const Field& field, const std::v
     // No further than both regions of a border build the same houses.
     constexpr int kAround = 8;
     constexpr float kFootpath = 9;  // from the kerb
-    const BlockId grass = world.id("grass_block[snowy=false]"), stone = world.id("smooth_stone"), light = world.id("stone"), yard = world.id("gray_concrete"), gravel = world.id("andesite");
+    const BlockId grass = world.id("grass_block[snowy=false]"), stone = world.id("smooth_stone"), light = world.id("stone"), yard = world.id("gray_concrete"), gravel = world.id("andesite"), dirt = world.id("packed_mud"), rough = world.id("coarse_dirt");
+    // By the distance to a wall, not by the box round the house, whose corners stick out when the street runs aslant.
+    const auto by_house = [&](int x, int z) {
+        constexpr int kTurns = 16, kStep = 2;
+        for (int r = 1; r <= kAround; r += kStep) {
+            for (int n = 0; n < kTurns; ++n) {
+                const double turn = n * 2 * 3.14159265 / kTurns;
+                if (field.owner(x + static_cast<int>(std::lround(r * std::cos(turn))), z + static_cast<int>(std::lround(r * std::sin(turn)))) != -1) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
     for (const Shape& s : shops) {
         for (int z = std::max(world.z0(), s.z0 - kAround); z < std::min(world.z0() + region_size, s.z0 + s.d + kAround); ++z) {
             for (int x = std::max(world.x0(), s.x0 - kAround); x < std::min(world.x0() + region_size, s.x0 + s.w + kAround); ++x) {
                 const int y = ground_y(tile, x, z);
-                if (field.owner(x, z) != -1 || world.get(x, y, z) != grass) {
+                if (field.owner(x, z) != -1 || world.get(x, y, z) != grass || !by_house(x, z)) {
                     continue;
                 }
                 const bool front = field.street(x, z) < kFootpath && !field.lane(x, z);
-                world.set(x, y, z, front ? (hash_at(3, x, 1, z) % 4 == 0 ? light : stone) : noise3(0x5a1, x * 0.07, 0, z * 0.07) > 0.5 ? gravel : yard);
+                const bool even = hash_at(3, x, 1, z) % 4 != 0;
+                world.set(x, y, z, in_gold_town(x, z) ? (even ? dirt : rough) : front ? (even ? stone : light) : noise3(0x5a1, x * 0.07, 0, z * 0.07) > 0.5 ? gravel : yard);
                 if (const std::string_view above = world.state(world.get(x, y + 1, z)); above.contains("grass") || above.contains("fern") || above.contains("bush")) {
                     world.set(x, y + 1, z, air);
                 }

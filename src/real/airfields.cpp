@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <ranges>
 #include <optional>
 
 namespace real {
@@ -414,7 +415,8 @@ void build_aircraft(World& w, const Parked& p, int floor) {
 
 // The map's aprons leave strips of lawn before the terminals; where airliners stand all is concrete.
 void lay_aprons(World& world, const Ground& ground) {
-    constexpr double kAround = 34, kLong = 50;
+    constexpr double kAround = 44, kLong = 50;
+    constexpr int kSlab = 8;
     const BlockId stone = world.id("stone"), smooth = world.id("smooth_stone");
     for (const Parked& p : stands_everywhere().all) {
         const Line line{p.nose, {p.nose.x + p.back.x * kLong, p.nose.z + p.back.z * kLong}};
@@ -429,7 +431,7 @@ void lay_aprons(World& world, const Ground& ground) {
                     continue;
                 }
                 const int y = kSea + Ground::floor_half(ground.top.at(x, z));
-                world.set(x, y, z, (column(x / 6.0) + column(z / 6.0)) % 2 == 0 ? stone : smooth);
+                world.set(x, y, z, x % kSlab == 0 || z % kSlab == 0 ? smooth : stone);
                 for (int h = 1; h <= 2; ++h) {
                     world.set(x, y + h, z, air);
                 }
@@ -481,8 +483,10 @@ void lay_airfields(World& world, const Ground& ground) {
             continue;
         }
         const Metres c = s.points.front();
-        for (int z = world.z0(); z < world.z0() + region_size; ++z) {
-            for (int x = world.x0(); x < world.x0() + region_size; ++x) {
+        const auto [west, east] = std::ranges::minmax(s.points | std::views::transform(&Metres::x));
+        const auto [north, south] = std::ranges::minmax(s.points | std::views::transform(&Metres::z));
+        for (int z = std::max(world.z0(), column(north - kHelipad)); z <= std::min(world.z0() + region_size - 1, column(south + kHelipad)); ++z) {
+            for (int x = std::max(world.x0(), column(west - kHelipad)); x <= std::min(world.x0() + region_size - 1, column(east + kHelipad)); ++x) {
                 if (ground.cover.at(x, z) != Cover::green) {
                     continue;
                 }
