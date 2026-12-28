@@ -380,8 +380,11 @@ void everyone_makes_way_for_a_siren() {
                     for (std::size_t b = a + 1; b < all.size(); ++b) {
                         const Body one = traffic.bodies(all[a]).vehicle, two = traffic.bodies(all[b]).vehicle;
                         if (touch(one, two)) {
-                            std::println(stderr, "after {:.1f} s {} {} at {:.1f} {:.1f} aside {:.2f} touches {} {} at {:.1f} {:.1f} aside {:.2f}, siren {}", i * 0.1, fleet.kinds[static_cast<std::size_t>(all[a].kind)].name, all[a].id, one.middle.x, one.middle.z,
-                                         all[a].aside, fleet.kinds[static_cast<std::size_t>(all[b].kind)].name, all[b].id, two.middle.x, two.middle.z, all[b].aside, siren);
+                            const auto about = [&](const Vehicle& v, const Body& at) {
+                                return std::format("{} {} at {:.1f} {:.1f} heading {:.2f} {:.2f}, {:.1f} by {:.1f}, aside {:.2f}, speed {:.1f}, {}", fleet.kinds[static_cast<std::size_t>(v.kind)].name, v.id, at.middle.x, at.middle.z, at.along_x, at.along_z,
+                                                   at.length, at.width, v.aside, v.speed, network.lanes()[static_cast<std::size_t>(v.lanes.back())].is_turn() ? "turning" : "in a lane");
+                            };
+                            std::println(stderr, "after {:.1f} s, siren {}: {} touches {}", i * 0.1, siren, about(all[a], one), about(all[b], two));
                         }
                         CHECK(!touch(one, two));
                     }

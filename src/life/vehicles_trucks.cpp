@@ -99,9 +99,9 @@ void building_trucks(Depot& depot) {
         s.wide(kSteel, kWide, kFrame, 1.12, kBack, kBodyFront);
         s.pair(paint, 1.08, 1.22, 1.1, 2.1, kBack + 0.02, 1.7).wide(paint, 2.3, 1.1, 2.0, kBack + 0.03, kBack + 0.17).wide(paint, 2.3, 1.1, 2.3, 1.5, 1.68);
         s.wide(paint, 2.3, 2.62, 2.7, 1.6, 2.8);  // the ledge over the cab
-        s.wide(paint, kWide + 0.05, 1.98, 2.1, kBack, 1.72);
+        s.pair(paint, 1.2, 1.275, 1.97, 2.1, kBack, 1.72);  // a rim along the sides; the body is open above
         if (!load.empty()) {
-            s.wide(load, 2.18, 1.1, 1.9, -3.25, 1.5).tipped(load, 0, 1.75, -0.9, 1.5, 0.9, 0.9, 45);
+            s.wide(load, 2.18, 1.1, 1.98, -3.25, 1.5).tipped(load, 0, 1.85, -0.9, 1.5, 0.9, 0.9, 45);
         }
         return s.done();
     };
