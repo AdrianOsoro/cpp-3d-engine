@@ -1,0 +1,73 @@
+# The engine
+
+The base of our own game engine, in C++23. Its first world is the replica of Victoria, but only one small part knows that:
+other games can use the rest. It needs nothing but the standard library. It has no window yet: pictures are drawn in memory
+and saved.
+
+## The parts
+
+Read them in this order. Each part may use only the parts above it (and `tests/layers.cmake` fails if one does otherwise).
+
+| Folder | What it does |
+|---|---|
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), timing (`timing`). Knows nothing of cells. |
+| `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. |
+| `view/` | What to draw: `camera`, and `levels` (five levels of detail, and the choice by distance and field of view). |
+| `platform/screen.hpp` | The line behind which a window and a graphics card will sit. Only an interface. |
+| `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. |
+| `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks. |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures). |
+
+The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
+
+## Try it
+
+```bash
+cmake --preset release && cmake --build --preset release --target engine_export engine_bench engine_look
+build/engine/engine_export data/tiles build/regions 0,0 0,-1 -1,0 -1,-1        # x,z of regions of 512 m
+build/engine/engine_bench build/regions/0_-1.vox
+build/engine/engine_look build/regions/0_0.vox,build/regions/0_-1.vox 1200,700,256  -60,40,120,40,20,-60  build/look.png
+```
+
+## Decisions and why
+
+- **One format in memory and in the file.** A section keeps a list of the few kinds it holds, and for each cell only a place in
+  that list, or runs of equal cells where that is smaller. Loading is reading and checking. Air and rock take no bytes.
+- **Names, not fixed numbers.** A region file lists the names of its kinds. New blocks never break an old file, and the
+  engine never needs to know what a name means. Extra data of a cell (the words on a sign) are bytes for the game to read.
+- **Damage is noticed.** The head and every section have a checksum, so one bad section costs only itself.
+- **32 cells, not Minecraft's 16.** Fewer pieces to draw and to look after, and a row of 32 cells fits one machine word: the
+  mesher handles 32 faces in a few bit operations.
+- **Vertices of 8 bytes**, places in sixteenths of a cell (as fine as Minecraft's shapes), four to a rectangle. One list of
+  indices serves all meshes.
+- **Shapes are measured once.** Every shape is cut into 16 x 16 x 16 when the table is built; its true surface comes out,
+  without faces inside a stair, and joins with the next stair's.
+- **Unknown is not empty.** Where nothing is loaded, no wall is drawn.
+- **Skirts between levels.** Where a fine section meets a coarse one, two rows of otherwise hidden faces close the crack.
+- **The eye's place in doubles, the rest in floats** counted from the eye. Victoria is so wide that floats alone would shake.
+- **Same result on any number of threads.** Each job writes only its own place. Tests compare one thread with many.
+- **Plain structs and functions.** `Painter` and `Window` are the only classes with virtual functions, because only they will
+  have more than one maker.
+
+## What comes next, in this order
+
+1. **Window, input and frame loop.** Needs a library, so the owner's yes. Walk speed must depend on time, not on frames: that
+   is what `FrameTimer::next_frame` returns.
+2. **Graphics card.** A second `Painter`. All meshes in one large buffer, one draw call for each layer. Compare its pictures with
+   the software painter's.
+3. **Camera and walking.** Turn with the mouse, fly first.
+4. **Loading round the player.** Region files in and out as one walks, on the job threads. `Jobs` needs work that goes on beside
+   the frame for this; today it only splits work that the frame waits for. One list of names for the whole world, and levels
+   that cross the borders between regions.
+5. **Physics.** Boxes against cells: gravity, steps, stairs. Needs a quick way to ask for a single cell.
+6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
+7. **Sound**, then **things that move** (trams, walkers), then **changing the world**.
+
+## Known limits
+
+- Plants are boxes with holes, not crossed pictures. Shapes come from `src/render`, which simplifies some of them.
+- A shape that a neighbour covers only partly is drawn whole. That costs a little time, but is never wrong.
+- Rectangles of different sizes meet along edges. A graphics card may show single bright pixels there; the usual cure is to
+  make each rectangle a hair larger.
+- Coarse levels draw glass as solid, and thin walls get thicker with each level.
+- Lines on a road and lamp posts vanish beyond the first level.
