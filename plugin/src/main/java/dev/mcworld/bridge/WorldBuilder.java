@@ -44,6 +44,7 @@ final class WorldBuilder implements RequestHandler {
     private final World world;
     private final int blocksPerTick;
     private final long nanosPerTick;
+    private final long nanosPerEmptyTick;
     private final LoadedChunks chunks;
     private final Arrival arrival;
 
@@ -58,12 +59,14 @@ final class WorldBuilder implements RequestHandler {
     private double slowestTickMillis;
     private int ticksSinceProgress;
 
-    WorldBuilder(Plugin plugin, World world, Arrival arrival, int blocksPerTick, int millisPerTick) {
+    WorldBuilder(Plugin plugin, World world, Arrival arrival, int blocksPerTick, int millisPerTick,
+            int millisPerEmptyTick) {
         this.plugin = plugin;
         this.world = world;
         this.arrival = arrival;
         this.blocksPerTick = blocksPerTick;
         this.nanosPerTick = millisPerTick * 1_000_000L;
+        this.nanosPerEmptyTick = Math.max(millisPerTick, millisPerEmptyTick) * 1_000_000L;
         this.chunks = new LoadedChunks(plugin, world);
     }
 
@@ -178,7 +181,9 @@ final class WorldBuilder implements RequestHandler {
             next.job().prepare();
             waiting.add(next);
         }
-        TickBudget budget = new TickBudget(blocksPerTick, nanosPerTick);
+        TickBudget budget = plugin.getServer().getOnlinePlayers().isEmpty()
+                ? new TickBudget(Integer.MAX_VALUE, nanosPerEmptyTick)  // slow ticks disturb nobody
+                : new TickBudget(blocksPerTick, nanosPerTick);
         while (!waiting.isEmpty() && !budget.isSpent()) {
             if (!run(waiting.peek(), budget)) {
                 break;
