@@ -2,6 +2,7 @@
 // where it is, and nowhere a step that people cannot take. Runs on a small map made by hand, and on true tiles if there are any.
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <memory>
 #include <map>
@@ -10,6 +11,7 @@
 #include <queue>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "check.hpp"
@@ -111,6 +113,7 @@ std::unique_ptr<World> build(const Tile& tile) {
 void drivable(const Tile& tile, const World& world, bool strict) {
     const StreetPlan plan(tile);
     int bad = 0, looked = 0, steps = 0, blocked = 0, rough = 0;
+    std::map<std::int64_t, int> roughs;  // by way
     for (std::size_t w = 0; w < tile.ways.size(); ++w) {
         const Way& way = tile.ways[w];
         if (static_cast<int>(way.kind) > static_cast<int>(WayKind::residential) || (way.tunnel && way.layer >= 0)) {
@@ -143,7 +146,8 @@ void drivable(const Tile& tile, const World& world, bool strict) {
                 const std::string& state = world.state(world.get(x, top, z));
                 const double stands = top + (state.contains("_slab") ? 0.5 : 1);
                 rough += stands != y ? 1 : 0;
-                if ((state.starts_with("minecraft:water") || std::abs(stands - y) > 0.5) && ++bad <= 5) {
+                roughs[way.id] += stands != y ? 1 : 0;
+                if ((state.starts_with("minecraft:water[") || std::abs(stands - y) > 0.5) && ++bad <= 5) {
                     std::println("  surface at {} instead of {} at {} {}: {} on {} ({}, kind {})", stands, y, x, z, state, way.name, way.id, static_cast<int>(way.kind));
                 }
                 for (int h = 1; h <= 4; ++h) {
@@ -159,6 +163,11 @@ void drivable(const Tile& tile, const World& world, bool strict) {
     // Where two carriageways part, one to dive into an underpass and one to stay up, they overlap for a few blocks at different
     // heights; the wheels of one of them are then up to a block off.
     const int allowed = strict ? 0 : looked / 200;
+    for (const auto& [way, count] : roughs) {
+        if (count > 15) {
+            std::println("  {} of them on way {}", count, way);
+        }
+    }
     CHECK(rough <= looked / 50);
     CHECK(bad <= allowed);
     CHECK(steps <= allowed);
@@ -170,7 +179,7 @@ void water_is_closed(const World& world) {
     std::vector<int> kind;  // 1: water, 2: open to it
     for (const std::string& state : world.palette().states()) {
         const bool plant = state.contains("short_grass") || state.contains("fern") || state.contains("dandelion") || state.contains("tulip");
-        kind.push_back(state.starts_with("minecraft:water") ? 1 : state == "minecraft:air" || plant ? 2 : 0);
+        kind.push_back(state.starts_with("minecraft:water[") ? 1 : state == "minecraft:air" || plant ? 2 : 0);
     }
     int leaks = 0;
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
@@ -242,13 +251,22 @@ void junctions_are_whole(const Tile& tile) {
 
 // Everyone gets everywhere on foot, over bridges and through tunnels: climbing one block, dropping three. Whatever cannot be
 // reached in one large piece fails, unless something real parts it from the rest.
-void walkable(const World& world, const Ground& g) {
+// A piece that reaches the region's edge may be joined on the other side: then the neighbour's large piece must meet it there.
+struct Walked {
+    struct Large {
+        int columns, x0, z0, x1, z1;
+        std::set<std::array<int, 3>> edge;  // its places at the region's edge, by the block underfoot
+    };
+    std::vector<Large> pieces;  // the largest first; small ones are left out
+    int all = 0;
+};
+Walked walk(const World& world, const Ground& g) {
     enum Shape : char { nothing, low, whole, barrier };
     std::vector<Shape> shapes;
     for (const std::string& state : world.palette().states()) {
         const auto has = [&](std::string_view word) { return state.contains(word); };
         const bool thin = state == "minecraft:air" || has("short_grass") || has("minecraft:fern") || has("dandelion") || has("bluet") || has("daisy") || has("cornflower") || has("tulip") || has("_sign") || has("chain") || has("tripwire");
-        shapes.push_back(thin ? nothing : has("minecraft:water") || has("_wall") || has("_fence") || has("iron_bars") ? barrier : (has("_slab") && has("type=bottom")) || has("_stairs") ? low : whole);
+        shapes.push_back(thin ? nothing : has("minecraft:water[") || has("_wall") || has("_fence") || has("iron_bars") ? barrier : (has("_slab") && has("type=bottom")) || has("_stairs") ? low : whole);
     }
     const int high = world.top() - world.bottom();
     const auto index = [&](int x, int y, int z) { return (static_cast<std::size_t>(z - world.z0()) * region_size + static_cast<std::size_t>(x - world.x0())) * static_cast<std::size_t>(high) + static_cast<std::size_t>(y - world.bottom()); };
@@ -261,7 +279,9 @@ void walkable(const World& world, const Ground& g) {
     const auto feet = [&](int x, int y, int z) { return 2 * y + (shape(x, y, z) == whole ? 2 : 1); };
     std::vector<int> piece(static_cast<std::size_t>(region_size) * region_size * static_cast<std::size_t>(high), -1);
     struct Piece {
-        int number, columns, x, z;  // on the ground; one of its places
+        int number, columns, x, z;     // on the ground; one of its places
+        int x0, z0, x1, z1;            // how far it reaches
+        void take(int px, int pz) { ++columns, x0 = std::min(x0, px), x1 = std::max(x1, px), z0 = std::min(z0, pz), z1 = std::max(z1, pz); }
     };
     std::vector<Piece> pieces;
     int all = 0;
@@ -275,11 +295,11 @@ void walkable(const World& world, const Ground& g) {
             ++all;
             int& known = piece[index(x, ground, z)];
             if (known >= 0) {
-                ++pieces[static_cast<std::size_t>(known)].columns;
+                pieces[static_cast<std::size_t>(known)].take(x, z);
                 continue;
             }
             const int number = static_cast<int>(pieces.size());
-            pieces.push_back({number, 1, x, z});
+            pieces.push_back({number, 1, x, z, x, z, x, z});
             known = number;
             std::queue<std::array<int, 3>> next;
             next.push({x, ground, z});
@@ -305,14 +325,65 @@ void walkable(const World& world, const Ground& g) {
     }
     std::ranges::sort(pieces, [](const Piece& a, const Piece& b) { return a.columns > b.columns; });
     constexpr int kSmall = 600;  // a walled garden, a traffic island, a light well
-    int apart = 0;
-    for (std::size_t i = 1; i < pieces.size(); ++i) {
-        if (pieces[i].columns >= kSmall) {
-            ++apart;
-            std::println("  {} columns round {} {} cannot be reached", pieces[i].columns, pieces[i].x, pieces[i].z);
+    Walked walked;
+    walked.all = all;
+    for (std::size_t i = 0; i < pieces.size() && (i == 0 || pieces[i].columns >= kSmall); ++i) {
+        const Piece& p = pieces[i];
+        walked.pieces.push_back({p.columns, p.x0, p.z0, p.x1, p.z1, {}});
+        for (int z = world.z0(); z < world.z0() + region_size; ++z) {
+            const bool whole_row = z == world.z0() || z == world.z0() + region_size - 1;
+            for (int x = world.x0(); x < world.x0() + region_size; x += whole_row ? 1 : region_size - 1) {
+                for (int y = world.bottom(); y < world.top(); ++y) {
+                    if (piece[index(x, y, z)] == p.number) {
+                        walked.pieces.back().edge.insert({x, y, z});
+                    }
+                }
+            }
         }
     }
-    std::println("  {} of {} open columns can be reached on foot from each other", pieces.empty() ? 0 : pieces[0].columns, all);
+    return walked;
+}
+
+void walkable(const World& world, const Ground& g) {
+    const Walked here = walk(world, g);
+    const int rx = here.pieces.empty() ? 0 : column(world.x0() / static_cast<double>(region_size)), rz = column(world.z0() / static_cast<double>(region_size));
+    std::vector<bool> joined(here.pieces.size(), false);
+    const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
+    for (const Dir d : all_dirs) {
+        const auto faces = [&](const std::array<int, 3>& at) {
+            const int x = at[0] + dx(d), z = at[2] + dz(d);
+            return x < world.x0() || z < world.z0() || x >= world.x0() + region_size || z >= world.z0() + region_size;
+        };
+        bool asked = false;
+        for (std::size_t i = 1; i < here.pieces.size(); ++i) {
+            asked = asked || (!joined[i] && std::ranges::any_of(here.pieces[i].edge, faces));
+        }
+        if (!asked || !has_tile(tiles, rx + dx(d), rz + dz(d))) {
+            continue;
+        }
+        const Tile tile = load_tile(tiles, rx + dx(d), rz + dz(d));
+        const auto beyond = build(tile);
+        const Survey s = survey(tile);
+        const Walked there = walk(*beyond, shape_ground(s));
+        // The large piece here must reach the large piece there too, or the two would only be cut off together.
+        const auto meets = [&](const Walked::Large& piece) {
+            return !there.pieces.empty() && std::ranges::any_of(piece.edge, [&](const std::array<int, 3>& at) {
+                return std::ranges::any_of(std::array{-1, 0, 1}, [&](int up) { return there.pieces[0].edge.contains({at[0] + dx(d), at[1] + up, at[2] + dz(d)}); });
+            });
+        };
+        if (meets(here.pieces[0])) {
+            for (std::size_t i = 1; i < here.pieces.size(); ++i) {
+                joined[i] = joined[i] || meets(here.pieces[i]);
+            }
+        }
+    }
+    int apart = 0;
+    for (std::size_t i = 1; i < here.pieces.size(); ++i) {
+        const Walked::Large& p = here.pieces[i];
+        apart += joined[i] ? 0 : 1;
+        std::println("  {} columns within {} {} to {} {} {}", p.columns, p.x0, p.z0, p.x1, p.z1, joined[i] ? "are reached through the next region" : "cannot be reached");
+    }
+    std::println("  {} of {} open columns can be reached on foot from each other", here.pieces.empty() ? 0 : here.pieces[0].columns, here.all);
     CHECK(apart == 0);
 }
 
@@ -362,8 +433,22 @@ void corners_are_named(const Tile& tile, const World& world) {
 
 }  // namespace
 
-int main() {
-    for (const double degrees : {0.0, 20.0, 28.0, 62.0}) {
+// Without arguments: the map made by hand and three regions of the city. With "X,Z" ones: those regions of the true map.
+int main(int argc, char** argv) {
+    std::vector<std::pair<int, int>> regions{{0, -1}, {0, 0}, {-1, -1}};
+    if (argc > 1) {
+        regions.clear();
+    }
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view text = argv[i];
+        const std::size_t comma = text.find(',');
+        int x = 0, z = 0;
+        CHECK(comma != text.npos);
+        CHECK(std::from_chars(text.data(), text.data() + comma, x).ec == std::errc{});
+        CHECK(std::from_chars(text.data() + comma + 1, text.data() + text.size(), z).ec == std::errc{});
+        regions.emplace_back(x, z);
+    }
+    for (const double degrees : argc > 1 ? std::vector<double>{} : std::vector{0.0, 20.0, 28.0, 62.0}) {
         std::println("by hand, {} degrees", degrees);
         const Tile west = small_map(0, degrees), east = small_map(1, degrees);
         borders_agree(west, east);
@@ -379,9 +464,8 @@ int main() {
         }
     }
     const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
-    constexpr std::array kRegions{std::pair{0, -1}, std::pair{0, 0}, std::pair{-1, -1}};
     std::vector<Tile> real_ones;
-    for (const auto& [x, z] : kRegions) {
+    for (const auto& [x, z] : regions) {
         if (has_tile(tiles, x, z)) {
             real_ones.push_back(load_tile(tiles, x, z));
         }
@@ -396,7 +480,9 @@ int main() {
         const Survey s = survey(tile);
         walkable(*world, shape_ground(s));
     }
-    if (real_ones.size() == kRegions.size()) {
+    if (argc > 1) {
+        CHECK(real_ones.size() == regions.size());
+    } else if (real_ones.size() == regions.size()) {
         borders_agree(real_ones[0], real_ones[1]);
         borders_agree(real_ones[2], real_ones[0]);
     } else {
