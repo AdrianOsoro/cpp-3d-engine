@@ -497,23 +497,44 @@ private:
                 plan_.lamps.emplace_back(x, z);
             }
         }
-        if (plan_.lamps.size() > before) {
-            // Corners that the lamps in their rows miss get one of their own.
-            constexpr int kReaches = 8;
+        if (plan_.lamps.size() == before) {
+            double mx = 0, mz = 0;
             for (const auto& [x, z] : cells) {
-                const bool lit = std::any_of(plan_.lamps.begin() + static_cast<std::ptrdiff_t>(before), plan_.lamps.end(), [&](const auto& l) { return std::abs(l.first - x) + std::abs(l.second - z) <= kReaches; });
-                if (!lit && !in_doorway(x, z)) {
-                    plan_.lamps.emplace_back(x, z);
+                mx += x, mz += z;
+            }
+            const double n = static_cast<double>(cells.size());
+            plan_.lamps.push_back(*std::ranges::min_element(cells, {}, [&](const auto& c) { return std::hypot(c.first - mx / n, c.second - mz / n) + (in_doorway(c.first, c.second) ? 100 : 0); }));
+        }
+        // Corners that the light does not reach on its way round the walls get a lamp of their own.
+        constexpr int kReaches = 8;
+        std::map<std::pair<int, int>, int> steps;
+        for (const auto& c : cells) {
+            steps.emplace(c, kReaches + 1);
+        }
+        Cells queue;
+        const auto spread = [&](const std::pair<int, int>& lamp) {
+            steps[lamp] = 0;
+            queue.assign(1, lamp);
+            for (std::size_t n = 0; n < queue.size(); ++n) {
+                const auto [x, z] = queue[n];
+                const int next = steps[{x, z}] + 1;
+                for (const Dir d : all_dirs) {
+                    if (const auto found = steps.find({x + dx(d), z + dz(d)}); found != steps.end() && next < found->second) {
+                        found->second = next;
+                        queue.push_back(found->first);
+                    }
                 }
             }
-            return;
+        };
+        for (std::size_t n = before; n < plan_.lamps.size(); ++n) {
+            spread(plan_.lamps[n]);
         }
-        double mx = 0, mz = 0;
-        for (const auto& [x, z] : cells) {
-            mx += x, mz += z;
+        for (const auto& c : cells) {
+            if (steps[c] > kReaches && !in_doorway(c.first, c.second)) {
+                plan_.lamps.push_back(c);
+                spread(c);
+            }
         }
-        const double n = static_cast<double>(cells.size());
-        plan_.lamps.push_back(*std::ranges::min_element(cells, {}, [&](const auto& c) { return std::hypot(c.first - mx / n, c.second - mz / n) + (in_doorway(c.first, c.second) ? 100 : 0); }));
     }
 
     void fit(Purpose purpose, const Cells& cells, std::uint64_t roll) {
