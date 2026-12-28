@@ -80,6 +80,68 @@ using Square = std::pair<int, int>;
 constexpr int kSquare = 32;
 Square square_of(Metres p) { return {column(p.x / kSquare), column(p.z / kSquare)}; }
 
+// Where a railway bridge truly crosses a lower way. Ways that share a point join there, and tracks that part lie close together for
+// a long time; neither is a crossing.
+struct Crossing {
+    std::int64_t bridge = 0, other = 0;
+    std::size_t piece = 0, other_piece = 0;  // between which points
+    float t = 0, other_t = 0;
+    Metres at;
+};
+std::vector<Crossing> find_crossings(const RailInput& input) {
+    struct Piece {
+        const Way* way;
+        std::size_t i;
+    };
+    std::map<Square, std::vector<Piece>> pieces;
+    const auto squares_of = [](Metres a, Metres b, auto&& use) {
+        const Square one = square_of({std::min(a.x, b.x), std::min(a.z, b.z)}), two = square_of({std::max(a.x, b.x), std::max(a.z, b.z)});
+        for (int z = one.second; z <= two.second; ++z) {
+            for (int x = one.first; x <= two.first; ++x) {
+                use(Square{x, z});
+            }
+        }
+    };
+    for (const auto* ways : {&input.crossed, &input.rails}) {
+        for (const auto& [id, way] : *ways) {
+            for (std::size_t i = 0; i + 1 < way.points.size() && storey_of(way) >= 0; ++i) {
+                squares_of(way.points[i], way.points[i + 1], [&](Square q) { pieces[q].push_back({&way, i}); });
+            }
+        }
+    }
+    std::vector<Crossing> all;
+    for (const auto& [id, way] : input.rails) {
+        if (storey_of(way) <= 0) {
+            continue;
+        }
+        const std::set<std::int64_t> mine(way.nodes.begin(), way.nodes.end());
+        for (std::size_t i = 0; i + 1 < way.points.size(); ++i) {
+            std::set<std::pair<std::int64_t, std::size_t>> seen;
+            const Metres a = way.points[i], b = way.points[i + 1];
+            squares_of(a, b, [&](Square q) {
+                const auto found = pieces.find(q);
+                for (std::size_t k = 0; found != pieces.end() && k < found->second.size(); ++k) {
+                    const Way& other = *found->second[k].way;
+                    const std::size_t j = found->second[k].i;
+                    if (storey_of(other) >= storey_of(way) || !seen.emplace(other.id, j).second || std::ranges::any_of(other.nodes, [&](std::int64_t node) { return node != 0 && mine.contains(node); })) {
+                        continue;
+                    }
+                    const Metres c = other.points[j], d = other.points[j + 1];
+                    const double rx = b.x - a.x, rz = b.z - a.z, sx = d.x - c.x, sz = d.z - c.z, turn = rx * sz - rz * sx;
+                    if (std::abs(turn) < 1e-9) {
+                        continue;
+                    }
+                    const double t = ((c.x - a.x) * sz - (c.z - a.z) * sx) / turn, u = ((c.x - a.x) * rz - (c.z - a.z) * rx) / turn;
+                    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+                        all.push_back({id, other.id, i, j, static_cast<float>(t), static_cast<float>(u), {a.x + t * rx, a.z + t * rz}});
+                    }
+                }
+            });
+        }
+    }
+    return all;
+}
+
 }  // namespace
 
 RailLevels rail_levels(const RailInput& input) {
@@ -190,39 +252,26 @@ RailLevels rail_levels(const RailInput& input) {
             high[i] = low[i] = nodes[i].ground;
         }
     }
-    // Where a bridge crosses a road, a path or another line.
-    std::map<Square, std::vector<std::tuple<Metres, float, int>>> below;
-    const auto lay = [&](const Way& way) {
-        for (std::size_t i = 0; i + 1 < way.points.size(); ++i) {
-            const int steps = static_cast<int>(distance(way.points[i], way.points[i + 1]) / 4) + 1;
-            for (int k = 0; k < steps && storey_of(way) >= 0; ++k) {
-                const float t = static_cast<float>(k) / static_cast<float>(steps);
-                const Metres p{std::lerp(way.points[i].x, way.points[i + 1].x, t), std::lerp(way.points[i].z, way.points[i + 1].z, t)};
-                below[square_of(p)].emplace_back(p, std::lerp(way.ground[i], way.ground[i + 1], t), storey_of(way));
+    const std::vector<float> top = not_below(nodes, high), bottom = not_above(nodes, low);
+    const auto by_land = [&](std::size_t i) { return top[i] <= -kFar / 2 ? nodes[i].ground : (top[i] + bottom[i]) / 2; };
+    for (const Crossing& c : find_crossings(input)) {
+        const auto rail = input.rails.find(c.other);
+        const Way& other = rail != input.rails.end() ? rail->second : input.crossed.at(c.other);
+        float roadway = std::lerp(other.ground[c.other_piece], other.ground[c.other_piece + 1], c.other_t);
+        if (rail != input.rails.end() && storey_of(other) == 0) {
+            double nearest = 1e9;
+            for (const Step& step : along.at(c.other)) {
+                if (const double off = distance(nodes[static_cast<std::size_t>(step.node)].at, c.at); off < nearest) {
+                    nearest = off;
+                    roadway = by_land(static_cast<std::size_t>(step.node));
+                }
             }
         }
-    };
-    for (const auto& [id, way] : input.crossed) {
-        lay(way);
-    }
-    for (const auto& [id, way] : input.rails) {
-        lay(way);
-    }
-    for (std::size_t i = 0; i < nodes.size(); ++i) {
-        if (nodes[i].storey <= 0) {
-            continue;
-        }
-        const Square middle = square_of(nodes[i].at);
-        for (int dz = -1; dz <= 1; ++dz) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                const auto found = below.find({middle.first + dx, middle.second + dz});
-                for (std::size_t k = 0; found != below.end() && k < found->second.size(); ++k) {
-                    const auto& [p, ground, storey] = found->second[k];
-                    constexpr double kReach = 7;
-                    if (storey < nodes[i].storey && distance(p, nodes[i].at) < kReach) {
-                        over[i] = std::max(over[i], ground + kOver * static_cast<float>(1 + storey));
-                    }
-                }
+        const double reach = std::max(8.0, other.width / 2.0 + 4);
+        for (const Step& step : along.at(c.bridge)) {
+            const auto i = static_cast<std::size_t>(step.node);
+            if (distance(nodes[i].at, c.at) < reach) {
+                over[i] = std::max(over[i], roadway + kOver * static_cast<float>(1 + storey_of(other)));
             }
         }
     }
@@ -246,10 +295,10 @@ RailLevels rail_levels(const RailInput& input) {
         }
     };
     at_points(over, [](float a, float b) { return std::max(a, b); });
-    const std::vector<float> top = not_below(nodes, high), bottom = not_above(nodes, low), bridges = not_below(nodes, over, true);
+    const std::vector<float> bridges = not_below(nodes, over, true);
     std::vector<float> bed(nodes.size()), open(nodes.size(), -kFar);
     for (std::size_t i = 0; i < nodes.size(); ++i) {
-        bed[i] = std::max(top[i] <= -kFar / 2 ? nodes[i].ground : (top[i] + bottom[i]) / 2, bridges[i]);
+        bed[i] = std::max(by_land(i), bridges[i]);
         if (nodes[i].storey == 0 && !nodes[i].covered) {
             open[i] = bed[i];
         }
@@ -276,7 +325,6 @@ RailLevels rail_levels(const RailInput& input) {
 
 std::vector<RailProblem> rail_problems(const RailInput& input, const RailLevels& levels) {
     std::vector<RailProblem> problems;
-    std::map<Square, std::vector<std::tuple<Metres, float, int, std::int64_t>>> below;
     std::map<std::int64_t, float> street_at;
     // Calls use(place, share of the way between the points, which piece) every few blocks.
     const auto walk = [](const Way& way, auto&& use) {
@@ -289,18 +337,45 @@ std::vector<RailProblem> rail_problems(const RailInput& input, const RailLevels&
         }
     };
     for (const auto& [id, way] : input.crossed) {
-        const int storey = storey_of(way);
-        if (storey == 0) {
-            walk(way, [&](Metres p, float t, std::size_t i) { below[square_of(p)].emplace_back(p, std::lerp(way.ground[i], way.ground[i + 1], t), storey, id); });
-            for (std::size_t i = 0; i < way.nodes.size() && sort_of(way) == Sort::road; ++i) {
-                street_at[way.nodes[i]] = way.ground[i];
-            }
+        for (std::size_t i = 0; i < way.nodes.size() && storey_of(way) == 0 && sort_of(way) == Sort::road; ++i) {
+            street_at[way.nodes[i]] = way.ground[i];
         }
     }
+    // Over streets on bridges nothing can be said here: how high those lie is worked out with the streets.
+    std::map<std::int64_t, RailProblem> low;  // of each way the worst place
+    for (const Crossing& c : find_crossings(input)) {
+        const auto rail = levels.find(c.other);
+        const Way& other = rail != levels.end() ? input.rails.at(c.other) : input.crossed.at(c.other);
+        if (rail == levels.end() && storey_of(other) > 0) {
+            continue;
+        }
+        const std::vector<float>& under = rail != levels.end() ? rail->second : other.ground;
+        const std::vector<float>& mine = levels.at(c.bridge);
+        const float clear = std::lerp(mine[c.piece], mine[c.piece + 1], c.t) - std::lerp(under[c.other_piece], under[c.other_piece + 1], c.other_t);
+        const auto [worst, fresh] = low.try_emplace(c.bridge, RailProblem{RailProblem::Kind::low_bridge, c.bridge, c.at, clear});
+        if (clear < worst->second.amount) {
+            worst->second.amount = clear;
+            worst->second.at = c.at;
+        }
+    }
+    for (const auto& [id, problem] : low) {
+        if (problem.amount < kClearBelow) {
+            problems.push_back(problem);
+        }
+    }
+    std::map<std::int64_t, float> rail_at;
+    std::vector<Metres> open_ends;
     for (const auto& [id, way] : input.rails) {
-        const std::vector<float>& heights = levels.at(id);
-        if (storey_of(way) >= 0) {
-            walk(way, [&](Metres p, float t, std::size_t i) { below[square_of(p)].emplace_back(p, std::lerp(heights[i], heights[i + 1], t), storey_of(way), id); });
+        for (std::size_t i = 0; i < way.nodes.size(); ++i) {
+            const float here = levels.at(id)[i];
+            const auto [there, fresh] = rail_at.try_emplace(way.nodes[i], here);
+            if (constexpr float kStepless = 0.05f; !fresh && way.nodes[i] != 0 && std::abs(there->second - here) > kStepless) {
+                problems.push_back({RailProblem::Kind::steep, id, way.points[i], std::abs(there->second - here)});
+            }
+        }
+        if (!way.tunnel) {
+            open_ends.push_back(way.points.front());
+            open_ends.push_back(way.points.back());
         }
     }
     for (const auto& [id, way] : input.rails) {
@@ -319,31 +394,18 @@ std::vector<RailProblem> rail_problems(const RailInput& input, const RailLevels&
             }
         }
         // One entry for each way: the worst place.
-        RailProblem low{RailProblem::Kind::low_bridge, id, {}, kClearBelow}, shallow{RailProblem::Kind::shallow_tunnel, id, {}, kTunnelRoom};
+        RailProblem shallow{RailProblem::Kind::shallow_tunnel, id, {}, kTunnelRoom};
         walk(way, [&](Metres p, float t, std::size_t i) {
             const float height = std::lerp(heights[i], heights[i + 1], t);
-            if (way.tunnel) {
+            // Near its mouth a tunnel has only begun to go down.
+            constexpr double kMouth = 180;
+            if (way.tunnel && std::ranges::none_of(open_ends, [&](Metres end) { return distance(end, p) < kMouth; })) {
                 if (const float cover = std::lerp(way.ground[i], way.ground[i + 1], t) - height; cover < shallow.amount) {
                     shallow.amount = cover;
                     shallow.at = p;
                 }
             }
-            if (storey <= 0) {
-                return;
-            }
-            if (const auto found = below.find(square_of(p)); found != below.end()) {
-                for (const auto& [q, level, under, other] : found->second) {
-                    constexpr double kCrosses = 2.5;
-                    if (under < storey && other != id && distance(p, q) < kCrosses && height - level < low.amount) {
-                        low.amount = height - level;
-                        low.at = p;
-                    }
-                }
-            }
         });
-        if (low.amount < kClearBelow) {
-            problems.push_back(low);
-        }
         if (shallow.amount < kTunnelRoom) {
             problems.push_back(shallow);
         }

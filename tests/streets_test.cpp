@@ -28,6 +28,8 @@ namespace {
 
 constexpr int kEdge = region_size;
 
+std::filesystem::path tiles_folder = std::filesystem::path(PROJECT_DIR) / "data/tiles";
+
 std::unique_ptr<World> build(const Tile& tile, const TileLines& lines = {});
 void water_is_closed(const World& world);
 
@@ -675,7 +677,7 @@ void walkable(const World& world, const Ground& g) {
     const Walked here = walk(world, g);
     const int rx = here.pieces.empty() ? 0 : column(world.x0() / static_cast<double>(region_size)), rz = column(world.z0() / static_cast<double>(region_size));
     std::vector<bool> joined(here.pieces.size(), false);
-    const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
+    const std::filesystem::path tiles = tiles_folder;
     for (const Dir d : all_dirs) {
         const auto faces = [&](const std::array<int, 3>& at) {
             const int x = at[0] + dx(d), z = at[2] + dz(d);
@@ -760,7 +762,7 @@ void corners_are_named(const Tile& tile, const World& world) {
         }
     }
     beyond.erase({tile.region_x, tile.region_z});
-    const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
+    const std::filesystem::path tiles = tiles_folder;
     for (const auto& [x, z] : beyond) {
         if (has_tile(tiles, x, z)) {
             read(*build(load_tile(tiles, x, z)));
@@ -785,8 +787,15 @@ void corners_are_named(const Tile& tile, const World& world) {
 }  // namespace
 
 // Without arguments: the map made by hand and three regions of the city. With "X,Z" ones: those regions of the true map.
+// "--tiles=FOLDER" takes the tiles from there.
 int main(int argc, char** argv) {
     std::vector<std::pair<int, int>> regions{{0, -1}, {0, 0}, {-1, -1}};
+    constexpr std::string_view kTiles = "--tiles=";
+    if (argc > 1 && std::string_view(argv[1]).starts_with(kTiles)) {
+        tiles_folder = std::string_view(argv[1]).substr(kTiles.size());
+        ++argv;
+        --argc;
+    }
     if (argc > 1) {
         regions.clear();
     }
@@ -819,7 +828,7 @@ int main(int argc, char** argv) {
         dams_and_cliffs_stand();
         pits_are_dry();
     }
-    const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
+    const std::filesystem::path tiles = tiles_folder;
     if (argc == 1) {
         high_dam_is_a_bank(tiles);
     }

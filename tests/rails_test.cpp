@@ -2,9 +2,14 @@
 // that carries them, which must belong to its tile.
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <print>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "check.hpp"
 #include "real/rail_levels.hpp"
@@ -37,7 +42,7 @@ RailInput line() {
         std::vector<std::int64_t> nodes;
         for (double x = from; x <= to; x += 20) {
             points.push_back({x, z});
-            nodes.push_back(x == from ? first : x == to ? last : id * 1000 + static_cast<std::int64_t>(x - from));
+            nodes.push_back(x == from ? first : x == to ? last : id * 100000 + static_cast<std::int64_t>(x - from));
         }
         return in.rails[id] = way(id, WayKind::train, points, nodes);
     };
@@ -46,10 +51,10 @@ RailInput line() {
     bridge.bridge = true;
     bridge.layer = 1;
     track(3, 100, 40, 600, 13, 14);
-    Way& tunnel = track(4, 100, 600, 1400, 14, 15);
+    Way& tunnel = track(4, 100, 600, 2200, 14, 15);
     tunnel.tunnel = true;
     tunnel.layer = -1;
-    track(5, 100, 1400, 1800, 15, 16);
+    track(5, 100, 2200, 2600, 15, 16);
     track(6, 104, -900, -300, 17, 18);
     in.crossed[7] = way(7, WayKind::residential, {{0, 0}, {0, 200}}, {71, 72});
     return in;
@@ -80,19 +85,27 @@ void heights() {
     CHECK(levels.at(4).front() == levels.at(3).back());
     const std::size_t middle = levels.at(4).size() / 2;
     CHECK(in.rails.at(4).ground[middle] - levels.at(4)[middle] >= kTunnelRoom);
-    // What cannot be kept is told: here the tunnel's mouths, where the rails have only begun to go down.
     const std::vector<RailProblem> problems = rail_problems(in, levels);
     CHECK(std::ranges::count(problems, RailProblem::Kind::steep, &RailProblem::kind) == 0);
     CHECK(std::ranges::count(problems, RailProblem::Kind::low_bridge, &RailProblem::kind) == 0);
-    CHECK(std::ranges::count(problems, RailProblem::Kind::shallow_tunnel, &RailProblem::kind) == 1);
-    // A height that breaks a rule is found.
+    // Told and not hidden: where a valley lies over a tunnel that has not come down far enough yet. The land
+    // here lies up to 6 below the open track; with the room above the rails that takes 11 * 40 blocks.
+    for (const RailProblem& p : problems) {
+        CHECK(p.kind == RailProblem::Kind::shallow_tunnel && std::min(p.at.x - 600, 2200 - p.at.x) < 11 * 40);
+    }
+    // Heights that break a rule are found.
     RailLevels wrong = levels;
     for (float& h : wrong.at(2)) {
         h -= 4;
     }
     const std::vector<RailProblem> found = rail_problems(in, wrong);
     CHECK(std::ranges::count(found, RailProblem::Kind::low_bridge, &RailProblem::kind) == 1);
-    CHECK(std::ranges::count(found, RailProblem::Kind::steep, &RailProblem::kind) >= 1);
+    CHECK(std::ranges::count(found, RailProblem::Kind::steep, &RailProblem::kind) == 2);  // a step at both ends
+    wrong = levels;
+    for (float& h : wrong.at(4)) {
+        h += 6;
+    }
+    CHECK(std::ranges::count(rail_problems(in, wrong), RailProblem::Kind::shallow_tunnel, &RailProblem::kind) == 1);
 }
 
 Tile tile() {
@@ -183,10 +196,58 @@ void file() {
     std::filesystem::remove_all(folder);
 }
 
+// On real tiles, where the heights have been made: a train can climb everything it meets, and neighbours agree.
+void real_tracks(const std::filesystem::path& tiles, const std::vector<std::string_view>& regions) {
+    std::map<std::pair<std::int64_t, int>, float> at_border;
+    int places = 0, steep = 0, compared = 0, apart = 0, without = 0;
+    for (const std::string_view region : regions) {
+        int x = 0, z = 0;
+        CHECK(std::sscanf(std::string(region).c_str(), "%d,%d", &x, &z) == 2);
+        const Tile t = load_tile(tiles, x, z);
+        const Survey s = survey(t);
+        for (const Course& c : s.courses) {
+            if (c.way->kind != WayKind::train) {
+                continue;
+            }
+            without += c.way->rail_height.empty() ? 1 : 0;
+            const auto height = [&](const Sample& p) { return (c.storey == 0 ? s.land.near(column(p.at.x), column(p.at.z)) : p.base) + p.raise; };
+            const auto off = [&](const Sample& p) { return std::max(std::abs(p.at.x - (x + 0.5) * region_size), std::abs(p.at.z - (z + 0.5) * region_size)) - region_size / 2.0; };
+            for (std::size_t i = 0; i < c.samples.size(); ++i) {
+                const Sample& a = c.samples[i];
+                if (off(a) > 24) {
+                    continue;  // here only the neighbour builds
+                }
+                if (i + 1 < c.samples.size()) {
+                    const float run = c.samples[i + 1].s - a.s;
+                    ++places;
+                    if (std::abs(height(c.samples[i + 1]) - height(a)) > run * kSteepest + 0.05f && ++steep <= 5) {
+                        std::println("  too steep at {:.0f} {:.0f} on way {}", a.at.x, a.at.z, c.way->id);
+                    }
+                }
+                if (std::abs(off(a)) < 24) {
+                    const auto [there, fresh] = at_border.try_emplace({c.way->id, static_cast<int>(a.s * 4)}, height(a));
+                    if (!fresh) {
+                        ++compared;
+                        apart += std::abs(there->second - height(a)) > 0.05f ? 1 : 0;
+                    }
+                }
+            }
+        }
+    }
+    std::println("  {} places on real tracks, {} too steep; {} compared at borders, {} apart; {} ways without a height", places, steep, compared, apart, without);
+    CHECK(steep == 0);
+    CHECK(apart == 0);
+    CHECK(without == 0);
+}
+
 }  // namespace
 
-int main() {
+// rails_test [TILES X,Z...]
+int main(int count, char** words) {
     heights();
     file();
+    if (count > 2) {
+        real_tracks(words[1], {words + 2, words + count});
+    }
     std::println("rails_test passed");
 }
