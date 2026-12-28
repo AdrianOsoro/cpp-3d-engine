@@ -21,6 +21,27 @@ const Area* area_at(const Survey& s, int x, int z) {
 
 }  // namespace
 
+namespace {
+
+constexpr int kGarden = 12;  // blocks from a house to the end of its garden
+constexpr std::string_view kOpenBush = "open bush";  // the tiles' word for a reserve that the map does not describe further
+
+// Whether a building stands about this near, looked for in eight directions.
+bool house_within(const Survey& s, int x, int z, int reach) {
+    for (int out = std::min(reach, 2); out <= reach; out += 2) {
+        for (int oz = -out; oz <= out; oz += out) {
+            for (int ox = -out; ox <= out; ox += out) {
+                if (s.built.has(x + ox, z + oz) && s.built.at(x + ox, z + oz) != 0) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
 void lay_areas(World& world, const Ground& g) {
     const Survey& s = *g.survey;
     const auto& areas = s.tile->areas;
@@ -47,9 +68,24 @@ void lay_areas(World& world, const Ground& g) {
             BlockId top = grass, above = air;
             const auto meadow = [&](double thick) { above = chance < thick * (0.4 + wild) ? short_grass : air; };
             constexpr double kLawn = 0.08;
+            // Ground that the map does not describe: gardens between houses, rough grass elsewhere.
+            const auto plain = [&](int px, int pz) {
+                constexpr double kRough = 0.25, kBed = 0.12, kBush = 0.015;
+                if (!in_city(px, pz) && !house_within(s, px, pz, kGarden)) {
+                    meadow(kRough);
+                } else if (house_within(s, px, pz, 2)) {
+                    if (chance < kBed) {  // low, so that no door is blocked
+                        above = flowers[static_cast<std::size_t>(hash_at(0xf10, column(px / 5.0), 0, column(pz / 5.0)) % flowers.size())];
+                    }
+                } else if (chance > 1 - kBush) {
+                    above = shrub;
+                } else {
+                    meadow(kLawn);
+                }
+            };
             if (index < 0) {
                 top = s.to_water.at(x, z) < 3 && wild > 0.55 ? coarse : grass;
-                meadow(kLawn);
+                plain(x, z);
             } else {
                 const Area& area = areas[static_cast<std::size_t>(index)];
                 double u = 0, v = 0;
@@ -84,8 +120,13 @@ void lay_areas(World& world, const Ground& g) {
                         top = wild > 0.6 ? podzol : wild < 0.25 ? coarse : grass;
                         above = chance < 0.12 ? short_grass : chance < 0.2 ? fern : air;
                         break;
+                    case AreaKind::residential: plain(x, z); break;
                     case AreaKind::scrub:
                     case AreaKind::heath:
+                        if (area.sport == kOpenBush) {
+                            above = chance < 0.01 ? shrub : chance < 0.3 ? short_grass : air;
+                            break;
+                        }
                         top = wild > 0.6 ? coarse : grass;
                         above = chance < 0.07 ? shrub : chance < 0.3 ? short_grass : air;
                         break;
@@ -208,15 +249,28 @@ void Planter::woods() {
         for (int cx = cell(s_.x0 - kReach); cx <= cell(s_.x0 + region_size + kReach); ++cx) {
             Rng rng(hash_at(seed_ ^ 0x77, cx, 0, cz));
             const int x = cx * kCell + rng.pick(0, kCell - 1), z = cz * kCell + rng.pick(0, kCell - 1);
-            const Area* area = known_.at(x, z) == 0 && fits(x, z, false) ? area_at(s_, x, z) : nullptr;
-            if (area == nullptr) {
+            const Area* area = fits(x, z, false) ? area_at(s_, x, z) : nullptr;
+            if (known_.at(x, z) != 0 || !fits(x, z, false)) {
                 continue;
             }
             double chance = 0;
             Plant plant = Plant::blue_gum;
-            switch (area->kind) {
+            switch (area == nullptr ? AreaKind::residential : area->kind) {
+                case AreaKind::residential:
+                    // Back yards: a small tree here and there, clear of the walls.
+                    if (!in_city(x, z) && house_within(s_, x, z, kGarden) && !house_within(s_, x, z, 3)) {
+                        chance = 0.09;
+                        plant = rng.chance(0.3) ? Plant::lemon_tree : rng.chance(0.4) ? Plant::bottlebrush : Plant::street_tree;
+                    }
+                    break;
                 case AreaKind::forest: chance = 0.34; plant = rng.chance(0.2) ? Plant::wattle : rng.chance(0.4) ? Plant::ghost_gum : Plant::blue_gum; break;
-                case AreaKind::scrub: chance = 0.2; plant = rng.chance(0.5) ? Plant::banksia : Plant::wattle; break;
+                case AreaKind::scrub:
+                    if (area->sport == kOpenBush) {
+                        chance = 0.05;
+                        plant = rng.chance(0.3) ? Plant::ghost_gum : Plant::blue_gum;
+                        break;
+                    }
+                    chance = 0.2; plant = rng.chance(0.5) ? Plant::banksia : Plant::wattle; break;
                 case AreaKind::park: chance = 0.022; plant = rng.chance(0.4) ? Plant::red_gum : rng.chance(0.5) ? Plant::blue_gum : Plant::street_tree; break;
                 case AreaKind::garden: chance = 0.03; plant = Plant::street_tree; break;
                 case AreaKind::golf: chance = 0.02; break;
