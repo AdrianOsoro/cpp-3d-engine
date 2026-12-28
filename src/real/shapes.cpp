@@ -403,6 +403,28 @@ std::vector<Outline> sea_in(const std::vector<Line>& coasts, const Box& box, boo
     return seas;
 }
 
+bool on_sea_side(const std::vector<Line>& coasts, Metres p) {
+    constexpr double kSame = 1e-6;
+    double best = std::numeric_limits<double>::infinity(), best_aside = 0;
+    bool sea = false;
+    for (const Line& coast : coasts) {
+        for (std::size_t i = 1; i < coast.size(); ++i) {
+            const Metres a = coast[i - 1], b = coast[i];
+            const double long_way = distance(a, b), apart = distance_to_segment(p, a, b);
+            if (long_way == 0 || apart > best + kSame) {
+                continue;
+            }
+            // Where a corner is nearest, both its pieces are equally far and may disagree. The one that the place lies further
+            // aside of is right, whether the corner points to the sea or to the land.
+            const double side = ((b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x)) / long_way;
+            if (apart < best - kSame || std::abs(side) > best_aside) {
+                best = std::min(best, apart), best_aside = std::abs(side), sea = side > 0;
+            }
+        }
+    }
+    return sea;
+}
+
 void Finder::add(const Box& box, std::uint32_t thing) {
     for (int z = cell_of(box.z0); z <= cell_of(box.z1); ++z) {
         for (int x = cell_of(box.x0); x <= cell_of(box.x1); ++x) {

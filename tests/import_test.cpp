@@ -350,6 +350,14 @@ void coasts() {
     // An island that reaches over the edge.
     seas = sea_in({{{80, 40}, {80, 60}, {120, 60}, {120, 40}, {80, 40}}}, box, true, broken);
     CHECK(seas.size() == 1 && near(area_of(seas[0]), 9600, 1));
+    // A long pier, wherever its line begins: off its tip lies the sea, though each of its long sides alone would say land.
+    Line pier{{50, 90}, {52, 0}, {48, 0}};
+    for (int start = 0; start < 3; ++start) {
+        Line ring = pier;
+        ring.push_back(ring.front());
+        CHECK(on_sea_side({ring}, {50, 200}) && on_sea_side({ring}, {58, 200}) && on_sea_side({ring}, {42, 200}) && on_sea_side({ring}, {0, 50}) && !on_sea_side({ring}, {50, 20}));
+        std::ranges::rotate(pier, pier.begin() + 1);
+    }
     CHECK(near(area_of({clip(square(-50, -50, 100), box), {}}), 2500, 0.01));
 }
 
