@@ -10,6 +10,7 @@
 #include "core/connect.hpp"
 #include "core/settle.hpp"
 #include "country/roads.hpp"
+#include "country/sites.hpp"
 #include "detail/nature.hpp"
 
 namespace {
@@ -30,7 +31,9 @@ public:
                 climate_(x, z) = atlas_.climate(w_.x0() + x, w_.z0() + z);
             }
         }
+        level_sites();
         shape_land(height_, roads_);
+        claim_sites();
         choose_lots();
         choose_fields();
         ground();
@@ -40,6 +43,9 @@ public:
         }
         for (const Lot& field : fields_) {
             plant_field(field);
+        }
+        for (const Site& site : sites_) {
+            build_site(w_, atlas_, site);
         }
         green();
         settle_plants(w_);
@@ -74,6 +80,35 @@ private:
             for (int x = lot.x0 - 1; x <= lot.x1 + 1; ++x) {
                 used_(x, z) = 1;
                 height_(x, z) = static_cast<float>(y);
+            }
+        }
+    }
+
+    // Levels the land of every site, and slopes it gently into the land around.
+    void level_sites() {
+        constexpr int kApron = 24;
+        sites_ = sites_in(atlas_, rx_, rz_);
+        for (const Site& site : sites_) {
+            if (site.by_sea) {
+                continue;
+            }
+            for (int z = std::max(0, site.z0 - w_.z0() - kApron); z <= std::min(region_size - 1, site.z1 - w_.z0() + kApron); ++z) {
+                for (int x = std::max(0, site.x0 - w_.x0() - kApron); x <= std::min(region_size - 1, site.x1 - w_.x0() + kApron); ++x) {
+                    const int off = std::max({site.x0 - w_.x0() - x, x - (site.x1 - w_.x0()), site.z0 - w_.z0() - z, z - (site.z1 - w_.z0()), 0});
+                    const auto share = static_cast<float>(smoothstep(0, 1, 1.0 - static_cast<double>(off) / (kApron + 1)));
+                    height_(x, z) += (static_cast<float>(site.ground) - height_(x, z)) * share;
+                }
+            }
+        }
+    }
+
+    // Nothing else is built or planted there. The builders of a site plant their own trees.
+    void claim_sites() {
+        for (const Site& site : sites_) {
+            for (int z = site.z0 - w_.z0(); z <= site.z1 - w_.z0(); ++z) {
+                for (int x = site.x0 - w_.x0(); x <= site.x1 - w_.x0(); ++x) {
+                    used_(x, z) = 1;
+                }
             }
         }
     }
@@ -336,6 +371,7 @@ private:
     Map<Climate> climate_;
     Map<unsigned char> used_;
     std::vector<Lot> lots_, fields_;
+    std::vector<Site> sites_;
 };
 
 }  // namespace
