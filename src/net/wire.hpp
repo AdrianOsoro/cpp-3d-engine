@@ -32,6 +32,7 @@ enum class Type : std::uint8_t {
     set_blocks = 0x11,
     fill_region = 0x12,
     done = 0x13,
+    set_arrival = 0x14,
     define_model = 0x20,
     spawn_models = 0x21,
     move = 0x22,

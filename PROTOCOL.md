@@ -23,6 +23,7 @@ There is no authentication: any program on this machine can connect.
 | 0x11 | SET_BLOCKS | `section, runs` | empty |
 | 0x12 | FILL_REGION | `xyz lowest, xyz highest, u16 block` (both corners included) | empty |
 | 0x13 | DONE | empty | `u64 blocks_placed, u32 elapsed_ms, u32 slowest_tick_us` |
+| 0x14 | SET_ARRIVAL | `xyz feet, i32 yaw` (degrees, 0 looks south) | empty |
 
 - HELLO must come first. The client should keep at most `max_waiting` requests unanswered; past that the plugin
   stops reading.
@@ -31,6 +32,7 @@ There is no authentication: any program on this machine can connect.
 - `block` is an index into the palette. 0xffff leaves a cell alone when writing, and means "not in the palette" when
   reading. Reading always gives the first index of a block that was named in several ways. A palette part with `first_index` 0 starts a new palette; other parts must follow on.
 - Blocks are placed exactly as asked, without block updates. Chunks are loaded as needed and released at DONE.
+- After SET_ARRIVAL everyone who logs in appears there, wherever they were before. It is saved with the world.
 - FILL_REGION covers at most 4096 chunks.
 
 ## Replies and events
