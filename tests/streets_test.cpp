@@ -287,6 +287,30 @@ void high_dam_is_a_bank(const std::filesystem::path& tiles) {
     CHECK(rock > (kLake - kDown) / 2);
 }
 
+// The game joins a wire to every wire beside it as soon as anything next to it changes. So each must be joined like that already.
+void wires_are_settled(const World& world) {
+    int wires = 0, loose = 0;
+    const auto is_wire = [&](int x, int y, int z) { return world.state(world.get(x, y, z)).starts_with("minecraft:tripwire["); };
+    for (int z = world.z0() + 1; z < world.z0() + region_size - 1; ++z) {
+        for (int x = world.x0() + 1; x < world.x0() + region_size - 1; ++x) {
+            for (int y = world.bottom(); y < world.top(); ++y) {
+                if (!is_wire(x, y, z)) {
+                    continue;
+                }
+                ++wires;
+                for (const Dir d : all_dirs) {
+                    const bool arm = world.state(world.get(x, y, z)).contains(std::string(name_of(d)) + "=true");
+                    if (arm != is_wire(x + dx(d), y, z + dz(d)) && ++loose <= 3) {
+                        std::println("  the wire at {} {} {} would change towards {}", x, y, z, name_of(d));
+                    }
+                }
+            }
+        }
+    }
+    std::println("  {} blocks of wire, {} arms the game would change", wires, loose);
+    CHECK(loose == 0);
+}
+
 // The fence stands on both sides of the border, and every wire that reaches it goes on at the same height or one block off.
 void lines_agree(const World& west, const World& east) {
     const auto has = [](const World& w, int x, int y, int z, std::string_view word) { return w.state(w.get(x, y, z)).contains(word); };
@@ -729,6 +753,7 @@ int main(int argc, char** argv) {
         const auto world = build(tile, load_lines(tiles, tile.region_x, tile.region_z));
         drivable(tile, *world, false);
         water_is_closed(*world);
+        wires_are_settled(*world);
         corners_are_named(tile, *world);
         const Survey s = survey(tile);
         walkable(*world, shape_ground(s));

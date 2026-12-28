@@ -2,8 +2,7 @@
 #pragma once
 
 #include <array>
-#include <cmath>
-#include <map>
+#include <set>
 
 #include "core/world.hpp"
 #include "real/survey.hpp"
@@ -27,21 +26,18 @@ void along_line(Metres from, Metres to, Action action) {
 }
 
 // Collects the steps of many wires and places them together, when it is known what each one joins. Tripwire is the one block
-// as thin as a wire. It has arms only in the wire's main direction: a slanted wire is then a row of straight pieces, each a
-// block beside the last, where joined corners would draw a zigzag. The arms are worked out from the wires' own courses, which
-// reach past the region's edge.
+// as thin as a wire, and it joins at corners, so that a slanted wire reads as one line. Its arms are worked out from the
+// wires' own courses, which reach past the region's edge.
 class Wires {
 public:
-    enum Axis : unsigned char { along_x = 1, along_z = 2 };
-    static Axis axis_of(Metres from, Metres to) { return std::abs(to.x - from.x) >= std::abs(to.z - from.z) ? along_x : along_z; }
-    void hang(int x, int y, int z, Axis axis) { steps_[{x, y, z}] |= axis; }
+    void hang(int x, int y, int z) { steps_.insert({x, y, z}); }
     // From one support to the next, hanging lower between them.
     void span(Metres from, double from_y, Metres to, double to_y, double sag);
     // Leaves out what would hang less than `clear` blocks above anything: there a wire is fixed to it.
     void draw(World& world, int clear);
 
 private:
-    std::map<std::array<int, 3>, unsigned char> steps_;  // which axes the wires through it have
+    std::set<std::array<int, 3>> steps_;
 };
 
 }  // namespace real
