@@ -153,6 +153,8 @@ struct Wing {
 // Returns the height of the roof slab.
 int corridor_building(const Kit& kit, const Wing& wing, const Shell& shell, std::string_view name, const std::function<void(const Room&)>& fit);
 
+// Grows a tree as grow_tree does, but not through walls into the rooms behind them.
+void plant_tree(World& world, int x, int y, int z, Tree kind, Rng rng);
 void grow_palm(World& world, int x, int y, int z, std::uint64_t seed);
 // Rows of solar panels, air units and vents on whatever is free of a flat roof, with room to walk between them.
 void roof_plant(const Kit& kit, int u0, int v0, int u1, int v1, int h, std::uint64_t seed);

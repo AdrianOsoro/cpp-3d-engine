@@ -15,11 +15,12 @@ public:
     Fitter(const Kit& room, int door, std::uint64_t seed) : k_(room), door_(door), seed_(seed), w_(room.width()), d_(room.depth()) {}
 
     void fit(RoomKind kind) {
+        trading_ = kind == RoomKind::canteen || std::ranges::contains(kShops, kind);
         switch (kind) {
             case RoomKind::desks: desks(); break;
             case RoomKind::meeting: table(w_ / 2, d_ / 2, std::max(1, w_ - 5), std::max(1, d_ - 4), "dark_oak"); screen_on_back(); break;
             case RoomKind::lounge: lounge("cyan"); break;
-            case RoomKind::canteen: cafe_tables("spruce"); counter("smooth_quartz", 2); break;
+            case RoomKind::canteen: cafe_tables("spruce"); serve(kind, "smooth_quartz", {"cake[bites=0]", "potted_red_tulip"}, {"smoker", "water_cauldron[level=3]", "barrel[facing=up]", "furnace"}); break;
             case RoomKind::home: home(); break;
             case RoomKind::classroom: classroom(); break;
             case RoomKind::science: science(); break;
@@ -31,16 +32,16 @@ public:
             case RoomKind::cell: cell(); break;
             case RoomKind::office: office(); break;
             case RoomKind::store: racks({"barrel[facing=up]", "spruce_planks", "barrel[facing=up]", "crafting_table"}, 2); break;
-            case RoomKind::grocer: racks({"melon", "pumpkin", "hay_block[axis=y]", "barrel[facing=up]", "composter[level=8]", "dried_kelp_block"}, 1); till(); break;
-            case RoomKind::bakery: counter("birch_planks", 3); shelves("barrel[facing=up]", "smoker"); break;
-            case RoomKind::books: bookcases(); till(); break;
-            case RoomKind::clothes: racks({"white_wool", "red_wool", "light_blue_wool", "yellow_wool", "pink_wool", "black_wool"}, 2); till(); break;
-            case RoomKind::cafe: cafe_tables("oak"); counter("dark_oak_planks", 2); break;
-            case RoomKind::florist: florist(); till(); break;
-            case RoomKind::electronics: electronics(); till(); break;
-            case RoomKind::furniture: showroom(); till(); break;
-            case RoomKind::toys: racks({"red_wool", "yellow_concrete", "slime_block", "note_block", "lime_wool", "blue_concrete"}, 2); till(); break;
-            case RoomKind::pharmacy: racks({"white_concrete", "white_shulker_box[facing=up]", "lime_concrete", "white_concrete"}, 2); counter("smooth_quartz", 2); break;
+            case RoomKind::grocer: racks({"melon", "pumpkin", "hay_block[axis=y]", "barrel[facing=up]", "composter[level=8]", "dried_kelp_block"}, 1); serve(kind, "spruce_planks", {"melon", "pumpkin", "cake[bites=0]"}, {"barrel[facing=up]", "melon", "honeycomb_block", "pumpkin"}); break;
+            case RoomKind::bakery: shelves("hay_block[axis=y]", "smoker"); serve(kind, "birch_planks", {"cake[bites=0]", "cake[bites=0]", "hay_block[axis=y]"}, {"smoker", "furnace", "barrel[facing=up]"}); break;
+            case RoomKind::books: bookcases(); serve(kind, "spruce_planks", {"bookshelf", "lantern[hanging=false]"}, {"bookshelf", "chiseled_bookshelf"}); break;
+            case RoomKind::clothes: racks({"white_wool", "red_wool", "light_blue_wool", "yellow_wool", "pink_wool", "black_wool"}, 2); serve(kind, "birch_planks", {"red_carpet", "light_blue_carpet"}, {"pink_wool", "white_wool", "yellow_wool"}); break;
+            case RoomKind::cafe: cafe_tables("oak"); serve(kind, "dark_oak_planks", {"cake[bites=0]", "potted_red_tulip"}, {"smoker", "water_cauldron[level=3]", "barrel[facing=up]", "furnace"}); break;
+            case RoomKind::florist: florist(); serve(kind, "stripped_oak_wood[axis=y]", {"potted_poppy", "potted_allium", "potted_cornflower"}, {"moss_block", "flowering_azalea_leaves[persistent=true]"}); break;
+            case RoomKind::electronics: electronics(); serve(kind, "smooth_quartz", {"redstone_lamp[lit=false]", "note_block"}, {"black_stained_glass", "redstone_lamp[lit=false]", "note_block"}); break;
+            case RoomKind::furniture: showroom(); serve(kind, "dark_oak_planks", {"lantern[hanging=false]", "potted_fern"}, {"bookshelf", "barrel[facing=up]"}); break;
+            case RoomKind::toys: racks({"red_wool", "yellow_concrete", "slime_block", "note_block", "lime_wool", "blue_concrete"}, 2); serve(kind, "yellow_concrete", {"slime_block", "note_block"}, {"red_wool", "lime_wool", "blue_concrete"}); break;
+            case RoomKind::pharmacy: racks({"white_concrete", "white_shulker_box[facing=up]", "lime_concrete", "white_concrete"}, 2); serve(kind, "smooth_quartz", {"white_shulker_box[facing=up]", "lime_concrete"}, {"white_shulker_box[facing=up]", "white_concrete", "lime_concrete"}); break;
             case RoomKind::gym: gym(); break;
             case RoomKind::dormitory: dormitory(); break;
             case RoomKind::locker: lockers(); break;
@@ -51,6 +52,7 @@ public:
     }
 
 private:
+    int goods_end() const { return trading_ ? counter_row() - 1 : d_ - 1; }
     bool free(int u, int v) const { return v > 0 && u != door_ && u >= 0 && v < d_ && u < w_; }
     bool put(int u, int h, int v, std::string_view state) const { return free(u, v) && k_.furnish(u, h, v, state); }
     void bed(int u, int v, Side head, std::string_view colour) const {
@@ -112,7 +114,7 @@ private:
 
     void cafe_tables(std::string_view wood) const {
         const std::string leg = std::format("{}_fence", wood), top = std::format("{}_pressure_plate[powered=false]", wood);
-        for (int v = 1; v < d_ - 3; v += 3) {
+        for (int v = 1; v < goods_end(); v += 3) {
             for (int u = 1; u + 1 < w_; u += 4) {
                 if (put(u, 1, v, leg)) {
                     put(u, 2, v, top);
@@ -123,29 +125,42 @@ private:
         }
     }
 
-    // A serving counter near the back, with a kitchen behind it; its flap is the free line from the door.
-    void counter(std::string_view block, int from_back) const {
+    // The row of the counter. Shallow rooms have no space for goods behind the keeper.
+    int counter_row() const { return d_ < 7 ? d_ - 2 : d_ - 3; }
+
+    // A counter across the back, with free floor on both sides; its flap is the free line from the door.
+    void serve(RoomKind kind, std::string_view block, std::initializer_list<std::string_view> wares, std::initializer_list<std::string_view> wall) const {
+        const int row = counter_row();
         for (int u = 0; u < w_; ++u) {
-            put(u, 1, d_ - 1 - from_back, block);
-            if (u % 3 == 1) {
-                put(u, 2, d_ - 1 - from_back, u % 2 == 0 ? "cake" : "potted_red_tulip");
+            if (put(u, 1, row, block) && u % 3 != 1) {
+                put(u, 2, row, wares.begin()[static_cast<std::size_t>(u) % wares.size()]);
             }
-            static constexpr std::array kKitchen{"smoker", "water_cauldron[level=3]", "barrel[facing=up]", "furnace", "smithing_table"};
-            const std::string_view what = kKitchen[static_cast<std::size_t>(u) % kKitchen.size()];
-            put(u, 1, d_ - 1, what == "smoker" || what == "furnace" ? k_.facing(what, Side::front, "lit=false") : std::string(what));
+            if (row + 2 < d_) {
+                for (int h = 1; h <= 2; ++h) {
+                    const std::string_view what = wall.begin()[static_cast<std::size_t>(u + h * 2) % wall.size()];
+                    if (what == "smoker" || what == "furnace") {
+                        put(u, h, d_ - 1, k_.facing(what, Side::front, "lit=false"));
+                    } else {
+                        put(u, h, d_ - 1, what);
+                    }
+                }
+            }
+        }
+        // The place nearest the flap where both sides can be walked to; a pillar may stand in the way on one side.
+        const auto open = [&](int u, int v) { return k_.empty(u, 1, v) && k_.empty(u, 2, v); };
+        for (const int side : {1, -1}) {
+            for (int u = door_; u >= 0 && u < w_ && open(u, row + 1) && open(u, row - 1); u += side) {
+                if (u != door_ && !k_.empty(u, 1, row)) {
+                    k_.spot(std::format("work: {}", name_of(kind)), u, 0, row + 1);
+                    k_.spot(std::format("queue: {}", name_of(kind)), u, 0, row - 1);
+                    return;
+                }
+            }
         }
     }
 
-    void till() const {
-        const int u = door_ >= w_ / 2 ? 0 : w_ - 1;
-        const int in = u == 0 ? 1 : -1;
-        put(u, 1, 1, "spruce_planks");
-        put(u + in, 1, 1, "spruce_planks");
-        put(u + in, 2, 1, "stone_pressure_plate[powered=false]");
-    }
-
     void shelves(std::string_view low, std::string_view high) const {
-        for (int v = 2; v < d_ - 4; ++v) {
+        for (int v = 2; v < goods_end(); ++v) {
             put(0, 1, v, low);
             put(w_ - 1, 1, v, high == "smoker" ? k_.facing("smoker", Side::left, "lit=true") : std::string(high));
         }
@@ -154,7 +169,7 @@ private:
     template <std::size_t Count>
     void racks_of(const std::array<std::string_view, Count>& goods, int high) const {
         for (int u = 0; u < w_; u += 3) {
-            for (int v = 2; v < d_ - 1; ++v) {
+            for (int v = 2; v < goods_end(); ++v) {
                 for (int h = 1; h <= high; ++h) {
                     put(u, h, v, goods[roll(u + h * 31, v / 2) % Count]);
                 }
@@ -307,19 +322,16 @@ private:
     void florist() const {
         static constexpr std::array kPots{"potted_red_tulip", "potted_oxeye_daisy", "potted_allium", "potted_cornflower", "potted_poppy", "potted_blue_orchid"};
         for (int u = 0; u < w_; u += 3) {
-            for (int v = 2; v < d_ - 1; ++v) {
+            for (int v = 2; v < goods_end(); ++v) {
                 put(u, 1, v, v % 2 == 0 ? "moss_block" : "stripped_oak_wood[axis=y]");
                 put(u, 2, v, kPots[roll(u, v) % kPots.size()]);
             }
-        }
-        for (int u = 0; u < w_; u += 2) {
-            put(u, 1, d_ - 1, "flowering_azalea_leaves[persistent=true]");
         }
     }
 
     void electronics() const {
         for (int u = 0; u < w_; u += 3) {
-            for (int v = 2; v < d_ - 1; ++v) {
+            for (int v = 2; v < goods_end(); ++v) {
                 put(u, 1, v, "smooth_quartz_slab[type=top]");
                 put(u, 2, v, roll(u, v) % 3 == 0 ? "redstone_lamp[lit=false]" : roll(u, v) % 3 == 1 ? "black_stained_glass_pane" : "note_block");
             }
@@ -327,7 +339,7 @@ private:
     }
 
     void showroom() const {
-        for (int v = 2; v + 2 < d_; v += 4) {
+        for (int v = 2; v + 2 < goods_end(); v += 4) {
             bed(1, v, Side::left, roll(v) % 2 == 0 ? "lime" : "orange");
             put(w_ - 1, 1, v, chair(Side::right, "dark_oak"));
             put(w_ - 1, 1, v + 1, chair(Side::right, "dark_oak"));
@@ -403,11 +415,29 @@ private:
     int door_;
     std::uint64_t seed_;
     int w_, d_;
+    bool trading_ = false;
 };
 
 }  // namespace
 
 void fit_room(const Kit& room, RoomKind kind, int door, std::uint64_t seed) { Fitter(room, door, seed).fit(kind); }
+
+std::string_view name_of(RoomKind kind) {
+    switch (kind) {
+        case RoomKind::grocer: return "grocer";
+        case RoomKind::bakery: return "bakery";
+        case RoomKind::books: return "books";
+        case RoomKind::clothes: return "clothes";
+        case RoomKind::cafe: return "cafe";
+        case RoomKind::florist: return "florist";
+        case RoomKind::electronics: return "electronics";
+        case RoomKind::furniture: return "furniture";
+        case RoomKind::toys: return "toys";
+        case RoomKind::pharmacy: return "pharmacy";
+        case RoomKind::canteen: return "canteen";
+        default: return "room";
+    }
+}
 
 std::string_view colour_of(RoomKind shop) {
     switch (shop) {

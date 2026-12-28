@@ -395,6 +395,11 @@ void build_library(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
     kit.box(middle - 1, 1, dome_v - 1, middle + 1, 1, dome_v + 1, "polished_blackstone");
     kit.put(middle, 2, dome_v, "gold_block");
     kit.put(middle, 3, dome_v, "decorated_pot[facing=north]");
+    // The lending desk, just inside the doors.
+    kit.box(middle + 3, 1, v0 + 3, middle + 6, 1, v0 + 3, "dark_oak_planks");
+    kit.put(middle + 6, 2, v0 + 3, "bookshelf");
+    kit.spot("work: library desk", middle + 4, 0, v0 + 4);
+    kit.spot("queue: library desk", middle + 4, 0, v0 + 2);
     // The reading room: shelves along the walls and tables down the middle.
     const int a0 = u0 + 1, a1 = left - 1;
     kit.box(a0, kGallery, v0 + 1, a1, kGallery, v1 - 1, "dark_oak_planks");

@@ -383,7 +383,7 @@ void build_park(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
             }
         }
     }
-    kit.spot("park", width / 2, 0, 0);
+    kit.spot("park", width / 2, 0, 1);
 }
 
 void build_stadium(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
