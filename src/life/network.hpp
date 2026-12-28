@@ -4,6 +4,7 @@
 
 #include <future>
 #include <map>
+#include <optional>
 #include <memory>
 #include <set>
 #include <tuple>
@@ -53,6 +54,8 @@ struct Lane {
     int north_south = -1;       // which signal it obeys: 1 north-south, 0 east-west, -1 none
     int rank = 0;               // whoever has a higher one gives way to those with a lower one
     bool real = false;          // on a street of the real map
+    std::optional<RegionKey> hands_to;  // the region where it goes on
+    bool leads_nowhere = false; // it, and all to which it leads, ends where the next region has no road
 
     bool is_turn() const { return from >= 0; }
     float limit_at(double distance) const { return limit[path.index_at(distance)]; }
@@ -66,6 +69,7 @@ struct Junction {
     bool boulevard_ns = false, boulevard_ew = false;
     double head_start = 0;  // seconds into its round of signals when the world begins
     RegionKey region;
+    std::vector<int> near;  // other junctions whose turns come in the way of its own
 
     int phase(double time) const;
     double left_in_phase(double time) const;
@@ -126,6 +130,8 @@ private:
     };
 
     void add_real_region(RegionKey region, RoadPlan plan);
+    void find_near(std::size_t first);
+    void find_ends();
     void add_streets(RegionKey region, const CitySite& site);
     void add_line(Line line);
     void add_span(int line, std::size_t first, std::size_t last, bool start_is_loose, bool end_is_loose);

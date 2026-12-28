@@ -30,6 +30,7 @@ struct RoadPlan {
         int from = 0, to = 0;  // pieces
         Path path;
         int north_south = -1, rank = 0;
+        bool direct = false;  // no street inside the junction to follow
     };
     struct Meeting {
         Spot at;
@@ -49,8 +50,8 @@ RoadPlan plan_roads(const real::Tile& tile, const World* built);
 // The top of the block nearest to this height, no farther off than `reach`, that has room for a vehicle above it.
 std::optional<double> surface_near(const World& built, double x, double y, double z, double reach);
 
-// The first place along a path without room for a vehicle, if any. Only looks at blocks of the given region.
-std::optional<Spot> first_block(const World& built, const Path& path, double from, double to);
+// The first place along a path without room for a vehicle that reaches so far to either side, if any. Only looks at blocks of the given region.
+std::optional<Spot> first_block(const World& built, const Path& path, double from, double to, double half);
 
 // The folder with the map's tiles.
 class RealRoads {

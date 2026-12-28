@@ -60,6 +60,42 @@ void lanes_keep_left(const real::Tile& tile, const RoadPlan& plan) {
     CHECK(checked > 0 && wrong == 0);
 }
 
+// All about a vehicle, for looking into what went wrong.
+void tell(const Traffic& traffic, const Network& network, const Vehicle& v) {
+    const auto lane = [&](int id) -> const Lane& { return network.lanes()[static_cast<std::size_t>(id)]; };
+    const Lane& l = lane(v.lanes.back());
+    const Body b = traffic.bodies(v).vehicle;
+    std::print("      {} {:.1f} long at {:.1f} {:.1f} {:.1f} heading {:.2f} {:.2f}, speed {:.1f}, waited {:.0f}, may cross {}; {:.1f} along {} {} to {:.1f}", v.id, b.length, b.middle.x, b.middle.y, b.middle.z, b.along_x, b.along_z, v.speed, v.patience, v.may_cross, v.front,
+               l.is_turn() ? "turn" : "lane", v.lanes.back(), l.end);
+    if (!l.is_turn() && v.next_turn >= 0) {
+        const Lane& t = lane(v.next_turn);
+        std::print(", then turn {} of junction {} (bend {:.0f}, length {:.0f}, rank {}, signal {}) onto lane {}", v.next_turn, t.junction, t.bend, t.end, t.rank, t.north_south, t.to);
+    } else if (l.is_turn()) {
+        std::print(" of junction {} onto lane {}", l.junction, l.to);
+    }
+    if (l.turns.empty() && !l.is_turn()) {
+        std::print("; nowhere {}, goes on in {} {}, reached from", l.leads_nowhere, l.hands_to ? l.hands_to->first : 99, l.hands_to ? l.hands_to->second : 99);
+        for (const Lane& before : network.lanes()) {
+            if (before.is_turn() && before.to == v.lanes.back()) {
+                std::print(" lane {} with turns", before.from);
+                for (const int t : lane(before.from).turns) {
+                    std::print(" {} to {}{} radius {:.1f}", t, lane(t).to, lane(lane(t).to).leads_nowhere ? " (nowhere)" : "", lane(t).radius);
+                }
+            }
+        }
+    }
+    std::print("; on");
+    for (const int id : v.lanes) {
+        const Lane& on = lane(id);
+        std::print(" {}{}", on.is_turn() ? "turn " : "lane ", id);
+        if (on.is_turn()) {
+            const Junction& j = network.junctions()[static_cast<std::size_t>(on.junction)];
+            std::print(" ({} to {}, junction {}{} beside {})", on.from, on.to, on.junction, j.flows ? " that flows" : "", j.near);
+        }
+    }
+    std::println("");
+}
+
 struct Drive {
     int vehicles = 0, touching = 0, in_blocks = 0, stuck = 0, regions_crossed = 0;
     double longest_wait = 0, blocks_driven = 0, longest_step = 0;
@@ -91,7 +127,8 @@ Drive drive(const Network& network, const std::vector<RegionKey>& regions, const
             const Vehicle& v = traffic.vehicles()[i];
             const Lane& lane = network.lanes()[static_cast<std::size_t>(v.lanes.back())];
             const Spot at = traffic.bodies(v).vehicle.middle;
-            if (!lane.is_turn() && lane.junction < 0 && lane.end - v.front < 3) {
+            const bool leaves = lane.hands_to && !std::ranges::contains(regions, *lane.hands_to);
+            if (!lane.is_turn() && lane.turns.empty() && leaves && lane.end - v.front < 3) {
                 traffic.remove(i);  // into a region that is not part of this
                 continue;
             }
@@ -108,10 +145,16 @@ Drive drive(const Network& network, const std::vector<RegionKey>& regions, const
                     ++out.stuck;
                     std::println("    {} waits at {:.0f} {:.0f} {:.0f}, lane {} of way {}, {:.1f} before its end, next {}, turns {}", fleet.kinds[static_cast<std::size_t>(v.kind)].name, at.x, at.y, at.z, v.lanes.back(), static_cast<int>(lane.way),
                                  lane.end - v.front, v.next_turn, lane.turns.size());
+                    for (const Vehicle& other : traffic.vehicles()) {
+                        const Spot there = traffic.bodies(other).vehicle.middle;
+                        if (std::hypot(there.x - at.x, there.z - at.z) < 50) {
+                            tell(traffic, network, other);
+                        }
+                    }
                 }
             }
             const Path& path = lane.path;
-            if (const auto world = worlds.find(region_of(at.x, at.z)); world != worlds.end() && step % 5 == 0 && first_block(*world->second, path, v.front, v.front)) {
+            if (const auto world = worlds.find(region_of(at.x, at.z)); world != worlds.end() && step % 5 == 0 && first_block(*world->second, path, v.front, v.front, 0.8)) {
                 if (++out.in_blocks <= 3) {
                     const Spot nose = path.at(v.front).at;
                     std::println("    in a block at {:.1f} {:.1f} {:.1f}, {:.2f} of {:.2f} along a {}", nose.x, nose.y, nose.z, v.front, lane.end, lane.is_turn() ? "turn" : "lane");
@@ -127,6 +170,8 @@ Drive drive(const Network& network, const std::vector<RegionKey>& regions, const
                     if (touch(one, two) && ++out.touching <= 6) {
                         std::println("    step {}: {} ({} on {}, {:.1f}) and {} ({} on {}, {:.1f}) touch at {:.0f} {:.0f} {:.0f}", step, list[a].id, fleet.kinds[static_cast<std::size_t>(list[a].kind)].name, list[a].lanes.back(), list[a].front, list[b].id,
                                      fleet.kinds[static_cast<std::size_t>(list[b].kind)].name, list[b].lanes.back(), list[b].front, one.middle.x, one.middle.y, one.middle.z);
+                        tell(traffic, network, list[a]);
+                        tell(traffic, network, list[b]);
                     }
                 }
             }
@@ -182,7 +227,29 @@ int main() {
         seams += j.flows ? 1 : 0;
     }
     std::println("{} places where a road just goes on", seams);
-    for (const std::uint64_t seed : {1, 2}) {
+    // No two lanes lie on top of each other, outside the junctions.
+    int overlaps = 0;
+    const auto& lanes = network.lanes();
+    for (std::size_t a = 0; a < lanes.size(); ++a) {
+        for (std::size_t b = a + 1; b < lanes.size(); ++b) {
+            const auto leads_to = [&](std::size_t from, std::size_t to) { return std::ranges::any_of(lanes[from].turns, [&](int t) { return lanes[static_cast<std::size_t>(t)].to == static_cast<int>(to); }); };
+            if (lanes[a].is_turn() || lanes[b].is_turn() || leads_to(a, b) || leads_to(b, a)) {
+                continue;
+            }
+            for (double s = 1; s < lanes[a].end - 1; s += 1) {
+                const Spot p = lanes[a].path.at(s).at;
+                const auto near = std::ranges::find_if(lanes[b].path.points, [&](const Spot& q) { return std::hypot(p.x - q.x, p.z - q.z) < 2.2 && std::abs(p.y - q.y) < 3; });
+                if (near != lanes[b].path.points.end()) {
+                    if (++overlaps <= 5) {
+                        std::println("    lanes {} and {} lie on each other at {:.0f} {:.1f} {:.0f}", a, b, p.x, p.y, p.z);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    std::println("{} pairs of lanes on top of each other", overlaps);
+    for (const std::uint64_t seed : {1, 2, 3, 4, 5, 6}) {
         const auto start = std::chrono::steady_clock::now();
         const Drive one = drive(network, regions, worlds, seed, 150, 600);
         std::println("seed {}: {} vehicles for 600 s drove {:.1f} km, crossed {} borders; longest wait {:.0f} s, {} stuck, longest step {:.2f}; {} times in a block, {} times touching; took {:.1f} s", seed, one.vehicles, one.blocks_driven / 1000, one.regions_crossed,

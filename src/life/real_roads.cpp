@@ -41,6 +41,7 @@ struct Segment {
     int a = 0, b = 0;  // nodes at its start and end
     float s0 = 0, s1 = 0;
     float begin[2]{}, end[2]{};  // of lanes along the way, and of those against it
+    float mouth_begin[2]{}, mouth_end[2]{};  // the same before they were kept clear of other roads
     real::Wait wait[2]{};        // at their ends
     bool inside = false;
     // The pieces that end and begin at its junctions, from the kerb inwards; -1: not in this region.
@@ -50,7 +51,27 @@ struct Hop {
     int segment = 0, direction = 0;
 };
 
-bool drivable(const real::Way& way) { return real::sort_of(way) == real::Sort::road; }
+constexpr float kPassing = 2.7F;  // between the middles of two lanes, so that vehicles pass each other
+
+// The lanes of a way. In a narrow street people keep close to the kerb when somebody comes the other way.
+real::CrossSection lanes_of(const real::Way& way) {
+    real::CrossSection section = real::cross_section(way);
+    for (std::size_t i = 0; i + 1 < section.lanes.size(); ++i) {
+        auto &left = section.lanes[i], &right = section.lanes[i + 1];
+        const float missing = kPassing - (right.middle - left.middle);
+        if (left.forward != right.forward && missing > 0) {
+            left.middle -= missing / 2;
+            right.middle += missing / 2;
+        }
+    }
+    return section;
+}
+
+// Not a street so narrow that two cars cannot pass.
+bool drivable(const real::Way& way) {
+    constexpr float kNarrowest = 4.6F;
+    return real::sort_of(way) == real::Sort::road && (way.one_way || way.width >= kNarrowest);
+}
 
 Pose pose_on(const real::StreetPlan& plan, const real::Way& way, std::size_t w, float s, float side, bool forward) {
     const float half = std::max(way.width, 1.5F) / 2, narrow = plan.half_width(w, s) / half;
@@ -84,8 +105,10 @@ public:
     RoadPlan run() {
         find_breaks();
         find_segments();
+        part_from_others();
         make_pieces();
         make_meetings();
+        clear_of_turns();
         leave_out_blocked();
         return std::move(out_);
     }
@@ -120,12 +143,16 @@ private:
 
     void find_breaks();
     void find_segments();
+    void part_from_others();
     void make_pieces();
     void make_meetings();
     void make_meeting(int group, const std::vector<int>& segments);
     void settle(Path& path, bool with_ends) const;
+    void clear_of_turns();
+    bool leave_out_traps(std::vector<bool>& gone) const;
     void leave_out_blocked();
-    Path way_across(const Pose& in, const Pose& out, const std::vector<Hop>& hops, Side side) const;
+    Path way_across(const Pose& in, const Pose& out, const std::vector<Hop>& hops, Side side, Hop first, int first_lane, Hop last, int last_lane) const;
+    Pose along(Path& path, Hop hop, int lane, float from, float to) const;
 
     const real::Tile& tile_;
     const World* built_;
@@ -243,13 +270,85 @@ void Planner::find_segments() {
     }
 }
 
+// Where two roads part or come together they lie on top of each other for a while. That stretch belongs to the junction,
+// so that only one of those who would touch there drives on it at a time.
+void Planner::part_from_others() {
+    constexpr float kFar = 60;
+    struct Place {
+        int segment, direction;
+        float s;
+        Pose pose;
+    };
+    std::map<std::pair<int, int>, std::vector<Place>> cells;
+    constexpr double kCell = 4;
+    const auto cell = [&](const Spot& p) { return std::pair{static_cast<int>(std::floor(p.x / kCell)), static_cast<int>(std::floor(p.z / kCell))}; };
+    std::vector<Place> places;
+    for (std::size_t i = 0; i < segments_.size(); ++i) {
+        Segment& seg = segments_[i];
+        std::ranges::copy(seg.begin, seg.mouth_begin);
+        std::ranges::copy(seg.end, seg.mouth_end);
+        if (seg.inside) {
+            continue;
+        }
+        const real::Way& way = tile_.ways[seg.way];
+        for (const auto& lane : lanes_of(way).lanes) {
+            const int d = lane.forward ? 0 : 1;
+            const float low = std::min(seg.begin[d], seg.end[d]), high = std::max(seg.begin[d], seg.end[d]);
+            for (float s = low; s <= high; s += 1) {
+                places.push_back({static_cast<int>(i), d, s, pose_on(plan_, way, seg.way, s, lane.middle, lane.forward)});
+                cells[cell(places.back().pose.at)].push_back(places.back());
+            }
+        }
+    }
+    for (const Place& p : places) {
+        const auto [cx, cz] = cell(p.pose.at);
+        for (int x = cx - 1; x <= cx + 1; ++x) {
+            for (int z = cz - 1; z <= cz + 1; ++z) {
+                const auto found = cells.find({x, z});
+                if (found == cells.end()) {
+                    continue;
+                }
+                for (const Place& q : found->second) {
+                    if (q.segment == p.segment || std::hypot(q.pose.at.x - p.pose.at.x, q.pose.at.z - p.pose.at.z) >= kPassing || std::abs(q.pose.at.y - p.pose.at.y) > 3) {
+                        continue;
+                    }
+                    Segment& seg = segments_[static_cast<std::size_t>(p.segment)];
+                    const Segment& other = segments_[static_cast<std::size_t>(q.segment)];
+                    const float sign = p.direction == 0 ? 1.F : -1.F, from_begin = (p.s - seg.mouth_begin[p.direction]) * sign, to_end = (seg.mouth_end[p.direction] - p.s) * sign;
+                    if (std::min(from_begin, to_end) > kFar) {
+                        continue;
+                    }
+                    const bool at_end = to_end < from_begin;
+                    if (at_end) {
+                        float& end = seg.end[p.direction];
+                        end = p.direction == 0 ? std::min(end, p.s - 1) : std::max(end, p.s + 1);
+                    } else {
+                        float& begin = seg.begin[p.direction];
+                        begin = p.direction == 0 ? std::max(begin, p.s + 1) : std::min(begin, p.s - 1);
+                    }
+                    const int mine = at_end == (p.direction == 0) ? seg.b : seg.a;
+                    const int theirs = std::abs(q.s - other.s0) < std::abs(q.s - other.s1) ? other.a : other.b;
+                    unite(mine, theirs);
+                }
+            }
+        }
+    }
+    for (Segment& seg : segments_) {
+        const float use = std::min(seg.end[0] - seg.begin[0], seg.begin[1] - seg.end[1]);
+        if (!seg.inside && seg.a != seg.b && use < kShortest && seg.s1 - seg.s0 < kLongestInside && (seg.begin[0] != seg.mouth_begin[0] || seg.end[0] != seg.mouth_end[0] || seg.begin[1] != seg.mouth_begin[1] || seg.end[1] != seg.mouth_end[1])) {
+            seg.inside = true;
+            unite(seg.a, seg.b);
+        }
+    }
+}
+
 void Planner::make_pieces() {
     for (Segment& seg : segments_) {
         if (seg.inside) {
             continue;
         }
         const real::Way& way = tile_.ways[seg.way];
-        const real::CrossSection section = real::cross_section(way);
+        const real::CrossSection section = lanes_of(way);
         const auto count = static_cast<int>(section.lanes.size());
         const int ahead = static_cast<int>(std::ranges::count(section.lanes, true, &real::TrafficLane::forward));
         // Only near this region is the tile sure to know every junction.
@@ -289,7 +388,8 @@ void Planner::make_pieces() {
             for (int k = 0; k < lanes; ++k) {
                 const int index = direction == 0 ? k : count - 1 - k;
                 const real::TrafficLane& lane = section.lanes[static_cast<std::size_t>(index)];
-                for (const Part& part : parts) {
+                for (std::size_t n = 0; n < parts.size(); ++n) {
+                    const Part& part = parts[n];
                     if (part.region != region_ || (part.to - part.from) * sign < 0.5F) {
                         continue;
                     }
@@ -312,6 +412,7 @@ void Planner::make_pieces() {
                     }
                     if (part.cut_to) {
                         piece.to = RoadPlan::Seam{way.id, *part.cut_to, index};
+                        piece.lane.hands_to = parts[n + 1].region;
                     } else {
                         seg.arriving[direction][static_cast<std::size_t>(k)] = static_cast<int>(out_.pieces.size());
                     }
@@ -341,17 +442,35 @@ void Planner::make_meetings() {
     }
 }
 
+// Adds a stretch of a lane, counted from the kerb; returns where it ends.
+Pose Planner::along(Path& path, Hop hop, int lane, float from, float to) const {
+    const Segment& seg = segments_[static_cast<std::size_t>(hop.segment)];
+    const real::Way& way = tile_.ways[seg.way];
+    const auto section = lanes_of(way);
+    const bool forward = hop.direction == 0;
+    const float side = section.lanes[static_cast<std::size_t>(forward ? lane : static_cast<int>(section.lanes.size()) - 1 - lane)].middle;
+    const int steps = std::max(1, static_cast<int>(std::abs(to - from)));
+    for (int i = 0; i <= steps; ++i) {
+        path.add(pose_on(plan_, way, seg.way, std::lerp(from, to, static_cast<float>(i) / static_cast<float>(steps)), side, forward).at);
+    }
+    return pose_on(plan_, way, seg.way, to, side, forward);
+}
+
 // Follows the streets inside a wide junction, so that nobody cuts across the middle of a roundabout.
-Path Planner::way_across(const Pose& in, const Pose& out, const std::vector<Hop>& hops, Side side) const {
+Path Planner::way_across(const Pose& in, const Pose& out, const std::vector<Hop>& hops, Side side, Hop first, int first_lane, Hop last, int last_lane) const {
     Path path;
     Pose from = in;
+    const Segment &one = segments_[static_cast<std::size_t>(first.segment)], &two = segments_[static_cast<std::size_t>(last.segment)];
+    if (one.end[first.direction] != one.mouth_end[first.direction]) {
+        from = along(path, first, first_lane, one.end[first.direction], one.mouth_end[first.direction]);
+    }
     for (const Hop& hop : hops) {
         const Segment& seg = segments_[static_cast<std::size_t>(hop.segment)];
         const real::Way& way = tile_.ways[seg.way];
         if (seg.s1 - seg.s0 < 8) {
             continue;
         }
-        const auto section = real::cross_section(way);
+        const auto section = lanes_of(way);
         std::vector<float> sides;
         for (const auto& lane : section.lanes) {
             if (lane.forward == (hop.direction == 0)) {
@@ -373,7 +492,17 @@ Path Planner::way_across(const Pose& in, const Pose& out, const std::vector<Hop>
             from = via;
         }
     }
-    add_curve(path, from, out);
+    if (two.begin[last.direction] != two.mouth_begin[last.direction]) {
+        Path rest;
+        const float start = two.mouth_begin[last.direction];
+        along(rest, last, last_lane, start, two.begin[last.direction]);
+        add_curve(path, from, rest.at(0));
+        for (const Spot& p : rest.points) {
+            path.add(p);
+        }
+    } else {
+        add_curve(path, from, out);
+    }
     if (path.points.size() < 2) {
         path.add(in.at);
         path.add(out.at);
@@ -422,7 +551,7 @@ void Planner::make_meeting(int g, const std::vector<int>& segments) {
                     if (!s.inside) {
                         continue;
                     }
-                    const auto section = real::cross_section(tile_.ways[s.way]);
+                    const auto section = lanes_of(tile_.ways[s.way]);
                     for (const int d : {0, 1}) {
                         const int from = d == 0 ? s.a : s.b, to = d == 0 ? s.b : s.a;
                         const auto known = reached.find(from);
@@ -457,7 +586,7 @@ void Planner::make_meeting(int g, const std::vector<int>& segments) {
             }
             exits_in_all += static_cast<int>(exits.size());
             const auto n = static_cast<int>(lanes.size());
-            const auto section = real::cross_section(tile_.ways[seg.way]);
+            const auto section = lanes_of(tile_.ways[seg.way]);
             const auto total = static_cast<int>(section.lanes.size());
             const auto words = [&](int k) -> const std::string& { return section.lanes[static_cast<std::size_t>(direction == 0 ? k : total - 1 - k)].turns; };
             const auto turn = [&](int k, const Exit& e, int onto) {
@@ -466,7 +595,7 @@ void Planner::make_meeting(int g, const std::vector<int>& segments) {
                 const real::Wait wait = seg.wait[direction];
                 const int rank = (wait == real::Wait::stop_sign ? 4 : wait == real::Wait::give_way ? 2 : 0) + (junction && e.side == Side::right ? 1 : 0);
                 // The posts at the stop lines show green first to those who drive more along x than along z.
-                meeting.turns.push_back({from, to, way_across(start, goal, e.hops, e.side), meeting.signals ? (std::abs(start.along_x) > std::abs(start.along_z) ? 1 : 0) : -1, rank});
+                meeting.turns.push_back({from, to, way_across(start, goal, e.hops, e.side, {i, direction}, k, {e.segment, e.direction}, onto), meeting.signals ? (std::abs(start.along_x) > std::abs(start.along_z) ? 1 : 0) : -1, rank, e.hops.empty()});
                 merges = merges || into[to]++ > 0;
             };
             std::vector<int> turns_of(static_cast<std::size_t>(n), 0);
@@ -539,6 +668,110 @@ void Planner::make_meeting(int g, const std::vector<int>& segments) {
     out_.meetings.push_back(std::move(meeting));
 }
 
+// Nobody waits, or has just arrived, where the turn of another sweeps over the road.
+void Planner::clear_of_turns() {
+    constexpr double kSwept = 3.1, kSweptAtAnAngle = 4.2, kMost = 45, kLeft = 4;
+    std::vector<double> begin(out_.pieces.size(), 0), end;
+    for (const RoadPlan::Piece& piece : out_.pieces) {
+        end.push_back(piece.lane.path.length());
+    }
+    for (const RoadPlan::Meeting& m : out_.meetings) {
+        std::map<int, std::pair<bool, bool>> used;  // whether turns end or start there
+        for (const RoadPlan::Turn& t : m.turns) {
+            used[t.from].second = used[t.to].first = true;
+        }
+        for (const auto& [piece, how] : used) {
+            const Path& path = out_.pieces[static_cast<std::size_t>(piece)].lane.path;
+            const auto swept = [&](double s) {
+                const Pose here = path.at(s);
+                const Spot p = here.at;
+                return std::ranges::any_of(m.turns, [&](const RoadPlan::Turn& t) {
+                    if (t.from == piece || t.to == piece) {
+                        return false;
+                    }
+                    for (std::size_t i = 0; i < t.path.points.size(); ++i) {
+                        const Spot& q = t.path.points[i];
+                        const double away = std::hypot(p.x - q.x, p.z - q.z);
+                        if (away >= kSweptAtAnAngle || std::abs(p.y - q.y) >= 3) {
+                            continue;
+                        }
+                        // The ends of long vehicles swing out; those that drive side by side need less room.
+                        const Pose there = t.path.at(t.path.travelled[i]);
+                        const double across = std::abs(here.along_x * there.along_z - here.along_z * there.along_x);
+                        if (away < kSwept || across > 0.25) {
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+            };
+            const double length = path.length(), reach = std::min(kMost, length / 2 - kLeft);
+            for (double away = 0; away < reach; away += 1) {
+                if (how.second && swept(length - away)) {
+                    end[static_cast<std::size_t>(piece)] = length - away - 1;
+                }
+                if (how.first && swept(away)) {
+                    begin[static_cast<std::size_t>(piece)] = away + 1;
+                }
+            }
+        }
+    }
+    // Where the lanes go on further to one side, vehicles move over gently, not across the road.
+    std::vector<const RoadPlan::Turn*> shifts;
+    for (const RoadPlan::Meeting& m : out_.meetings) {
+        for (const RoadPlan::Turn& t : m.turns) {
+            constexpr double kSlope = 3, kLeastShift = 0.8;
+            const auto from = static_cast<std::size_t>(t.from), to = static_cast<std::size_t>(t.to);
+            const Path &a = out_.pieces[from].lane.path, &b = out_.pieces[to].lane.path;
+            const Pose p = a.at(end[from]), q = b.at(begin[to]);
+            const double dx = q.at.x - p.at.x, dz = q.at.z - p.at.z, ahead = dx * p.along_x + dz * p.along_z, aside = std::abs(dz * p.along_x - dx * p.along_z);
+            if (!t.direct || std::abs(bend_between(p, q)) > kAside || aside < kLeastShift || ahead > aside * kSlope) {
+                continue;
+            }
+            double missing = aside * kSlope - ahead;
+            const double spare_before = std::max(0.0, end[from] - a.length() / 2 - 0.5), spare_after = std::max(0.0, b.length() / 2 - 0.5 - begin[to]);
+            const double after = std::min(spare_after, std::max(missing / 2, missing - spare_before));
+            begin[to] += after;
+            missing -= after;
+            end[from] -= std::clamp(missing, 0.0, spare_before);
+            shifts.push_back(&t);
+        }
+    }
+    const auto part = [](const Path& path, double from, double to) {
+        Path out;
+        for (double s = from; s < to; s += 1) {
+            out.add(path.at(s).at);
+        }
+        out.add(path.at(to).at);
+        return out;
+    };
+    for (RoadPlan::Meeting& m : out_.meetings) {
+        for (RoadPlan::Turn& t : m.turns) {
+            const Path &from = out_.pieces[static_cast<std::size_t>(t.from)].lane.path, &to = out_.pieces[static_cast<std::size_t>(t.to)].lane.path;
+            if (std::ranges::contains(shifts, &t)) {
+                Path over;
+                add_curve(over, from.at(end[static_cast<std::size_t>(t.from)]), to.at(begin[static_cast<std::size_t>(t.to)]));
+                if (over.points.size() >= 2) {
+                    t.path = std::move(over);
+                    continue;
+                }
+            }
+            Path whole = part(from, end[static_cast<std::size_t>(t.from)], from.length());
+            for (const Path& more : {t.path, part(to, 0, begin[static_cast<std::size_t>(t.to)])}) {
+                for (const Spot& p : more.points) {
+                    whole.add(p);
+                }
+            }
+            t.path = std::move(whole);
+        }
+    }
+    for (std::size_t i = 0; i < out_.pieces.size(); ++i) {
+        Lane& lane = out_.pieces[i].lane;
+        lane.path = part(lane.path, begin[i], end[i]);
+        lane.end = lane.path.length();
+    }
+}
+
 // Puts a path on the road as it was built, rolling evenly over its half steps.
 void Planner::settle(Path& path, bool with_ends) const {
     std::vector<double> tops;
@@ -557,9 +790,45 @@ void Planner::settle(Path& path, bool with_ends) const {
     }
 }
 
+// Where a few streets lead only to each other, whoever drives in would turn round and round there until all is full.
+bool Planner::leave_out_traps(std::vector<bool>& gone) const {
+    constexpr double kWorthwhile = 300;
+    std::vector<std::vector<int>> onward(gone.size());
+    for (const RoadPlan::Meeting& m : out_.meetings) {
+        for (const RoadPlan::Turn& t : m.turns) {
+            onward[static_cast<std::size_t>(t.from)].push_back(t.to);
+        }
+    }
+    std::vector<int> traps;
+    for (std::size_t i = 0; i < gone.size(); ++i) {
+        double reached = 0;
+        std::vector<bool> seen(gone.size(), false);
+        std::vector<int> open{static_cast<int>(i)};
+        seen[i] = true;
+        while (!open.empty() && reached < kWorthwhile) {
+            const auto here = static_cast<std::size_t>(open.back());
+            open.pop_back();
+            reached += out_.pieces[here].to ? kWorthwhile : out_.pieces[here].lane.path.length();
+            for (const int next : onward[here]) {
+                if (!seen[static_cast<std::size_t>(next)]) {
+                    seen[static_cast<std::size_t>(next)] = true;
+                    open.push_back(next);
+                }
+            }
+        }
+        if (!gone[i] && reached < kWorthwhile) {
+            traps.push_back(static_cast<int>(i));
+        }
+    }
+    for (const int i : traps) {
+        gone[static_cast<std::size_t>(i)] = true;
+    }
+    return !traps.empty();
+}
+
 void Planner::leave_out_blocked() {
     const auto is_blocked = [&](const Path& path) {
-        const auto at = first_block(*built_, path, 0, path.length());
+        const auto at = first_block(*built_, path, 0, path.length(), 0.85);
         if (at) {
             out_.blocked.push_back(*at);
         }
@@ -601,6 +870,7 @@ void Planner::leave_out_blocked() {
                 gone[i] = again = true;
             }
         }
+        again = again || leave_out_traps(gone);
     }
     std::vector<int> number(gone.size(), -1);
     std::vector<RoadPlan::Piece> kept;
@@ -648,11 +918,11 @@ std::optional<double> surface_near(const World& built, double x, double y, doubl
     return best;
 }
 
-std::optional<Spot> first_block(const World& built, const Path& path, double from, double to) {
+std::optional<Spot> first_block(const World& built, const Path& path, double from, double to, double half) {
     constexpr double kFine = 0.25;  // so that no corner of a block is missed between two looks
     for (int i = 0; from + (i - 1) * kFine < to || i == 0; ++i) {
         const Pose p = path.at(std::min(to, from + i * kFine));
-        for (const double side : {0.0, -0.8, 0.8}) {
+        for (const double side : {0.0, -half, half}) {
             const double x = p.at.x - p.along_z * side, z = p.at.z + p.along_x * side;
             if (region_of(x, z) != region_of(built.x0(), built.z0())) {
                 continue;
