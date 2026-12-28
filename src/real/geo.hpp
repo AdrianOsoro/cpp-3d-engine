@@ -1,5 +1,5 @@
-// Where a real place lies in the world of blocks: one block is one metre and 0, 0 is the corner of Flinders Street and
-// Swanston Street in Melbourne. The map is turned by kTurned: x runs 8 degrees south of east, z 8 degrees west of south.
+// Where a real place lies in the world of blocks: one block is one metre and 0, 0 lies just inside the corner of
+// Flinders Street Station in Melbourne; the middle of the crossing with Swanston Street is near 22, -32. The map is turned by kTurned: x runs 8 degrees south of east, z 8 degrees west of south.
 // Measured on the City of Melbourne's building outlines, the suburbs' streets and walls run that way and so follow the
 // blocks; the city's own grid is 20 degrees off north to the other side, so 28 degrees off the blocks.
 #pragma once
