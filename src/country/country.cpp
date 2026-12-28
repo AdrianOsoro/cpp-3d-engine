@@ -5,6 +5,7 @@
 #include <cmath>
 #include <vector>
 
+#include "building/culture.hpp"
 #include "building/house.hpp"
 #include "building/style.hpp"
 #include "core/connect.hpp"
@@ -29,7 +30,12 @@ public:
     Country(World& world, const Atlas& atlas)
         : w_(world), atlas_(atlas), rx_(world.x0() / region_size), rz_(world.z0() / region_size), seed_(stream_seed(atlas.seed(), "country")),
           rng_(hash_at(seed_, rx_, 0, rz_)), coast_(find_coast(atlas, rx_, rz_)), roads_(lay_out_roads(atlas, rx_, rz_, coast_)),
-          weather_(weather_of(atlas, world.x0(), world.z0())) {}
+          weather_(weather_of(atlas, world.x0(), world.z0())) {
+        if (const auto village = atlas.village(rx_, rz_)) {
+            culture_ = culture::culture_at(atlas, village->x, village->z);
+            manners_ = culture::manners_of(w_, culture_);
+        }
+    }
 
     void build() {
         for (int z = 0; z < region_size; ++z) {
@@ -71,8 +77,8 @@ public:
         for (const auto& work : works_.later) {
             work();
         }
-        for (const Lot& lot : lots_) {
-            house(lot);
+        for (std::size_t i = 0; i < lots_.size(); ++i) {
+            house(lots_[i], roles_[i]);
         }
         for (const Lot& garden : gardens_) {
             plant_garden(garden);
@@ -182,7 +188,13 @@ private:
                 for (const int side : {-1, 1}) {
                     const double nx = -p.along_z * side, nz = p.along_x * side;
                     const Dir away = std::abs(nx) > std::abs(nz) ? (nx > 0 ? Dir::east : Dir::west) : (nz > 0 ? Dir::south : Dir::north);
-                    const int width = rng_.pick(9, 14), depth = rng_.pick(9, 13);
+                    int width = rng_.pick(9, 14), depth = rng_.pick(9, 13);
+                    culture::Role role{};
+                    if (own_culture()) {
+                        role = culture::any_role(rng_);
+                        const culture::Size size = culture::lot_size(culture_, role, rng_);
+                        width = size.width, depth = size.depth;
+                    }
                     const double off = half_width_of(road->kind) + 3;
                     const int fx = static_cast<int>(p.x - w_.x0() + nx * off), fz = static_cast<int>(p.z - w_.z0() + nz * off);
                     Lot lot{};
@@ -203,6 +215,7 @@ private:
                     if (fits(lot.x0, lot.z0, lot.x1, lot.z1, lot.y, 4)) {
                         claim(lot, lot.y);
                         lots_.push_back(lot);
+                        roles_.push_back(role);
                         garden_behind(lot);
                     }
                 }
@@ -243,7 +256,8 @@ private:
         static constexpr std::array kFences{"oak_fence", "spruce_fence", "birch_fence", "cobblestone_wall"};
         static constexpr std::array kBeds{"carrots[age=7]", "potatoes[age=7]", "beetroots[age=3]", "wheat[age=7]"};
         static constexpr std::array kFlowers{"poppy", "oxeye_daisy", "cornflower", "red_tulip", "pink_tulip", "allium"};
-        const BlockId fence = w_.id(rng_.of(kFences)), grass = w_.id("grass_block[snowy=false]");
+        const std::string_view usual = rng_.of(kFences);
+        const BlockId fence = own_culture() ? w_.id(manners_.fence) : w_.id(usual), grass = w_.id("grass_block[snowy=false]");
         bool beds = rng_.chance(0.6);
         const bool tree = rng_.chance(0.6), bales = rng_.chance(0.3);
         constexpr int kLastRow = 6;  // further from the furrow the soil would dry out
@@ -341,24 +355,31 @@ private:
         }
     }
 
-    void house(const Lot& local) {
+    // Whether the village is built in another way than the capital.
+    bool own_culture() const { return culture_ != culture::Culture::timber; }
+
+    void house(const Lot& local, culture::Role role) {
         Lot lot = local;
         lot.x0 += w_.x0();
         lot.x1 += w_.x0();
         lot.z0 += w_.z0();
         lot.z1 += w_.z0();
-        const std::vector<Style> styles = styles_for(w_, lot.district, lot.width(), lot.depth());
-        const auto choice = static_cast<std::size_t>(rng_.pick(0, static_cast<int>(styles.size()) - 1));
-        build_house(w_, lot, styles[choice], Rng(rng_.bits()));
+        if (own_culture()) {
+            culture::build(w_, lot, culture_, role, rng_.bits());
+        } else {
+            const std::vector<Style> styles = styles_for(w_, lot.district, lot.width(), lot.depth());
+            const auto choice = static_cast<std::size_t>(rng_.pick(0, static_cast<int>(styles.size()) - 1));
+            build_house(w_, lot, styles[choice], Rng(rng_.bits()));
+        }
         // Gravel from the door out to the road.
         const int cx = (local.x0 + local.x1) / 2, cz = (local.z0 + local.z1) / 2;
         const int out = (dx(lot.front) != 0 ? (local.x1 - local.x0) : (local.z1 - local.z0)) / 2 + 1;
-        const BlockId gravel = w_.id("gravel");
+        const Mix gravel = own_culture() ? manners_.path : Mix(w_.id("gravel"));
         for (int i = out; i < out + 5; ++i) {
             for (int side = -(lot.width() / 2); side <= lot.width() / 2; ++side) {
                 const int x = cx + dx(lot.front) * i + dz(lot.front) * side, z = cz + dz(lot.front) * i + dx(lot.front) * side;
                 if (Map<int>::inside(x, z) && !near_road(x, z, 0) && top(x, z) == lot.y && std::abs(side) < 3) {
-                    w_.set(w_.x0() + x, lot.y, w_.z0() + z, gravel);
+                    w_.set(w_.x0() + x, lot.y, w_.z0() + z, gravel.at(w_.x0() + x, lot.y, w_.z0() + z));
                 }
             }
         }
@@ -366,7 +387,7 @@ private:
 
     void plant_field(const Lot& field) {
         static constexpr std::array kCrops{"wheat[age=7]", "carrots[age=7]", "potatoes[age=7]", "beetroots[age=3]", "wheat[age=5]"};
-        const BlockId soil = w_.id("farmland[moisture=7]"), water = w_.id("water[level=0]"), fence = w_.id("oak_fence");
+        const BlockId soil = w_.id("farmland[moisture=7]"), water = w_.id("water[level=0]"), fence = w_.id(own_culture() && manners_.fence.ends_with("_fence") ? manners_.fence : "oak_fence");
         const bool pasture = rng_.chance(0.5);
         const BlockId crop = w_.id(rng_.of(kCrops));
         const BlockId grass = w_.id("grass_block[snowy=false]"), short_grass = w_.id("short_grass");
@@ -420,6 +441,9 @@ private:
     Map<float> height_;
     Map<unsigned char> used_;
     std::vector<Lot> lots_, gardens_, fields_;
+    culture::Culture culture_ = culture::Culture::timber;  // of the village here
+    culture::Manners manners_ = culture::manners_of(w_, culture_);
+    std::vector<culture::Role> roles_;  // of the houses on lots_, except timber ones
     Groundwork works_{w_, atlas_, height_, used_, roads_};
     std::vector<Site> sites_;
 };

@@ -7,6 +7,7 @@
 #include <numbers>
 #include <vector>
 
+#include "building/culture.hpp"
 #include "building/house.hpp"
 #include "building/style.hpp"
 #include "country/groundwork.hpp"
@@ -309,6 +310,9 @@ void plan_village(Groundwork& works) {
     Rng rng(hash_at(stream_seed(works.atlas.seed(), "village centre"), works.region_x(), 0, works.region_z()));
     const Plot middle(works.world, static_cast<int>(std::floor(village->x)), static_cast<int>(village->ground), static_cast<int>(std::floor(village->z)), Dir::north);
 
+    const culture::Culture kind = culture::culture_at(works.atlas, village->x, village->z);
+    const bool own_culture = kind != culture::Culture::timber;
+
     // The square follows the ground's level and leaves the roads as they are.
     for (int u = -kSquare - 8; u <= kSquare + 8; ++u) {
         for (int v = -kSquare - 8; v <= kSquare + 8; ++v) {
@@ -326,10 +330,11 @@ void plan_village(Groundwork& works) {
         }
     }
     const std::uint64_t own = rng.bits();
-    works.later.push_back([&works, middle, own] {
+    works.later.push_back([&works, middle, own, kind, own_culture] {
         Rng dice(own);
         World& w = middle.world();
-        const Mix cobbles = w.mix({{"cobblestone", 4}, {"stone_bricks", 2}, {"andesite", 2}, {"gravel", 1}, {"mossy_cobblestone", 1}});
+        const culture::Manners manners = culture::manners_of(w, kind);
+        const Mix cobbles = own_culture ? manners.path : w.mix({{"cobblestone", 4}, {"stone_bricks", 2}, {"andesite", 2}, {"gravel", 1}, {"mossy_cobblestone", 1}});
         for (int u = -kSquare; u <= kSquare; ++u) {
             for (int v = -kSquare; v <= kSquare; ++v) {
                 const int x = middle.x(u, v), z = middle.z(u, v);
@@ -349,8 +354,9 @@ void plan_village(Groundwork& works) {
             const double angle = i * std::numbers::pi / 16, r = i % 2 == 0 ? 13 : 15;
             const int u = static_cast<int>(std::lround(std::cos(angle) * r)), v = static_cast<int>(std::lround(std::sin(angle) * r));
             bool open = true;
-            for (int a = -4; a <= 4 && open; ++a) {
-                for (int b = -4; b <= 4 && open; ++b) {
+            const int reach = own_culture && placed == 0 ? culture::kCentreReach : 4;
+            for (int a = -reach; a <= reach && open; ++a) {
+                for (int b = -reach; b <= reach && open; ++b) {
                     open = !works.on_road(middle.x(u + a, v + b), middle.z(u + a, v + b), a * a + b * b < 10 ? static_cast<float>(kSquareRoads) - 2 : 0) && middle.get(u + a, 1, v + b) == air;
                 }
             }
@@ -359,12 +365,37 @@ void plan_village(Groundwork& works) {
             }
             const Way out = std::abs(u) > std::abs(v) ? (u > 0 ? Way::ahead : Way::back) : (v > 0 ? Way::right : Way::left);
             const Plot spot = middle.at(u, 0, v, out);
+            if (own_culture) {
+                // The piece that this culture puts in the middle of its villages, then trees and stalls.
+                if (placed == 0) {
+                    culture::build_centre(w, spot.x(0, 0), spot.y(), spot.z(0, 0), spot.dir(Way::back), kind, dice.bits());
+                } else if (placed % 2 == 1) {
+                    feature_stall(spot, dice);
+                } else {
+                    feature_tree(spot, dice);
+                }
+                ++placed;
+                continue;
+            }
             switch ((first + placed++) % 4) {
                 case 0: feature_well(spot); break;
                 case 1: feature_tree(spot, dice); break;
                 case 2: feature_stall(spot, dice); break;
                 default: feature_monument(spot); break;
             }
+        }
+        // Lamps round the square.
+        for (int i = 0; own_culture && i < 12; ++i) {
+            const double angle = (i + 0.5) * std::numbers::pi / 6;
+            const int u = static_cast<int>(std::lround(std::cos(angle) * (kSquare - 2))), v = static_cast<int>(std::lround(std::sin(angle) * (kSquare - 2)));
+            const int x = middle.x(u, v), z = middle.z(u, v);
+            if (!works.inside(x, z) || works.on_road(x, z, 2) || middle.get(u, 0, v) == air || middle.get(u, 1, v) != air || middle.get(u, 4, v) != air) {
+                continue;
+            }
+            for (int h = 1; h <= 3; ++h) {
+                middle.put(u, h, v, manners.post);
+            }
+            middle.put(u, 4, v, manners.light);
         }
     });
 
@@ -382,13 +413,31 @@ void plan_village(Groundwork& works) {
             }
         }};
     };
-    const std::vector<Wanted> wanted{
-        {{26, 10}, [](const Plot& p, std::uint64_t) { church(p); }},
-        house(District::market, Trade::tavern, 7, 14),
-        {{25, 14}, [](const Plot& p, std::uint64_t) { school(p); }},
-        house(District::market, Trade::merchant, 5, 11),
-        house(District::cathedral, Trade::chapterhouse, 7, 13),
+    const auto home = [&](culture::Role role) {
+        const culture::Size size = culture::lot_size(kind, role, rng);
+        const int half = size.width / 2, deep = size.depth;
+        return Wanted{{deep, half}, [=](const Plot& p, std::uint64_t seed) {
+            const int ax = p.x(0, -half), az = p.z(0, -half), bx = p.x(deep - 1, half), bz = p.z(deep - 1, half);
+            const Lot lot{std::min(ax, bx), std::min(az, bz), std::max(ax, bx), std::max(az, bz), p.y(), p.dir(Way::back), District::market};
+            culture::build(p.world(), lot, kind, role, seed);
+        }};
     };
+    const Wanted lessons{{25, 14}, [](const Plot& p, std::uint64_t) { school(p); }};
+    std::vector<Wanted> wanted;
+    if (own_culture) {
+        for (const culture::Role role : {culture::Role::hall, culture::Role::inn, culture::Role::shop, culture::Role::rich_house}) {
+            wanted.push_back(home(role));
+        }
+        wanted.insert(wanted.begin() + 2, lessons);
+    } else {
+        wanted = {
+            {{26, 10}, [](const Plot& p, std::uint64_t) { church(p); }},
+            house(District::market, Trade::tavern, 7, 14),
+            lessons,
+            house(District::market, Trade::merchant, 5, 11),
+            house(District::cathedral, Trade::chapterhouse, 7, 13),
+        };
+    }
     for (const Wanted& what : wanted) {
         bool done = false;
         for (int r = 12; r <= 84 && !done; r += 3) {
@@ -413,9 +462,9 @@ void plan_village(Groundwork& works) {
                     if (works.is_free(plot, 0, -what.size.half_wide, what.size.deep - 1, what.size.half_wide, 5, 2)) {
                         works.level(plot, -1, -what.size.half_wide - 1, what.size.deep, what.size.half_wide + 1);
                         const std::uint64_t seed = rng.bits();
-                        works.later.push_back([&works, plot, seed, front, build = what.build] {
+                        works.later.push_back([&works, plot, seed, front, kind, own_culture, build = what.build] {
                             build(plot, seed);
-                            const Mix path = plot.world().mix({{"gravel", 2}, {"cobblestone", 1}, {"andesite", 1}});
+                            const Mix path = own_culture ? culture::manners_of(plot.world(), kind).path : plot.world().mix({{"gravel", 2}, {"cobblestone", 1}, {"andesite", 1}});
                             for (int u = -front; u < 0; ++u) {
                                 for (int v = -1; v <= 1; ++v) {
                                     const int px = plot.x(u, v), pz = plot.z(u, v);
