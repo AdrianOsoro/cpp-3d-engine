@@ -12,6 +12,9 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 /** Reads the settings and connects the socket server to the world. */
 public final class BridgePlugin extends JavaPlugin implements Listener {
+    /** Unanswered requests accepted from the program that moves vehicles and people. */
+    private static final int LIFE_REQUESTS = 64;
+
     private BridgeServer server;
     private WorldBuilder builder;
     private BridgeServer lifeServer;
@@ -31,7 +34,7 @@ public final class BridgePlugin extends JavaPlugin implements Listener {
                 Math.max(1, config.getInt("max-milliseconds-per-tick")),
                 config.getInt("max-milliseconds-per-empty-tick"));
         try {
-            server = new BridgeServer(port, Math.clamp(config.getInt("max-waiting-batches"), 1, 1024), builder,
+            server = new BridgeServer(port, Math.clamp(config.getInt("max-unanswered-requests"), 1, 4096), builder,
                     getLogger());
         } catch (IOException problem) {
             getLogger().log(Level.SEVERE, "Cannot listen on 127.0.0.1:" + port, problem);
@@ -52,7 +55,7 @@ public final class BridgePlugin extends JavaPlugin implements Listener {
         life = new LifeKeeper(this, world, Math.max(1, config.getInt("life-milliseconds-per-tick")));
         life.removeLeftovers();
         try {
-            lifeServer = new BridgeServer(port, Math.clamp(config.getInt("max-waiting-batches"), 1, 1024), life, getLogger());
+            lifeServer = new BridgeServer(port, LIFE_REQUESTS, life, getLogger());
         } catch (IOException problem) {
             getLogger().log(Level.SEVERE, "Cannot listen on 127.0.0.1:" + port + "; nothing will move", problem);
             return;
