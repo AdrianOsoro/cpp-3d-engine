@@ -457,7 +457,7 @@ double Traffic::clear_of_obstacles(const Vehicle& v, double horizon) const {
                 for (const Obstacle& o : found->second) {
                     const double ox = o.at.x - pose.at.x, oz = o.at.z - pose.at.z;
                     const double ahead = ox * pose.along_x + oz * pose.along_z, side = std::abs(-ox * pose.along_z + oz * pose.along_x);
-                    if (std::abs(ahead) <= 0.6 && side < half && std::abs(o.at.y - pose.at.y) < 2.5) {
+                    if (std::abs(ahead) <= 0.6 && side < half + o.moves && std::abs(o.at.y - pose.at.y) < 2.5) {
                         return d + ahead;
                     }
                 }
