@@ -543,8 +543,27 @@ private:
         if (std::ranges::contains(terrace_floors_, floor)) {
             const int along = clear_of_piers(cu_ + 4, floor);
             if (cut_door(floor, Side::front, along, "birch")) {
+                lead_to_terrace(floor, along);
                 k_.spot(std::format("tower terrace {}", floor), along, y, s - 1);
             }
+        }
+    }
+
+    // Joins the door to a terrace with the corridor.
+    void lead_to_terrace(int floor, int along) const {
+        const int y = level(floor), s = inset(floor), wall = corridor().v0;
+        const bool set_back = k_.world().state(k_.get(along, y + 1, s + 1)).contains("_door");
+        const int row = set_back ? s + 2 : s + 1;  // the first behind the door
+        for (const Space& space : spaces(floor)) {
+            if (space.turned == 2 && along >= space.u0 && along <= space.u1) {
+                // Furniture leaves a line free from the room's own door to the windows; walk along them to that line.
+                k_.clear(std::min(along, space.door), y + 1, row, std::max(along, space.door), y + 2, row);
+                return;
+            }
+        }
+        // No room fits between facade and corridor, or a party wall ends here: go straight through.
+        if (row <= wall) {
+            k_.clear(along, y + 1, row, along, y + 2, wall);
         }
     }
 
