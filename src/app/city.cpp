@@ -14,11 +14,12 @@
 #include <string_view>
 #include <vector>
 
+#include "app/explore.hpp"
 #include "app/live.hpp"
+#include "app/region_build.hpp"
 #include "city/capital.hpp"
 #include "country/atlas.hpp"
-#include "country/country.hpp"
-#include "metro/metro.hpp"
+#include "country/region.hpp"
 #include "net/bridge.hpp"
 #include "net/send_grid.hpp"
 #include "render/render.hpp"
@@ -28,6 +29,10 @@ namespace {
 
 constexpr std::string_view help = R"(usage:
   city render FOLDER VIEW...    draw views to PNG files; no server needed
+  city explore PLAYER [--reach=N] [--most=N] [--keep]
+                                keep building the endless world round this player; regions that an
+                                older version built are built again, unless --keep is given
+  city explore --around=X,Z     build the regions round this one, then stop
   city build [--verify]         generate the capital and build it on the running server;
                                 --verify then reads every block back and compares it
   city live [--at X,Y,Z] [--seconds N]
@@ -96,7 +101,7 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);  // show progress at once, even through a pipe
     const std::vector<std::string_view> args(argv + 1, argv + argc);
     const std::string_view command = args.empty() ? "" : args[0];
-    if (!(command == "build" || command == "check" || command == "live" || (command == "render" && args.size() >= 3))) {
+    if (!(command == "explore" || command == "build" || command == "check" || command == "live" || (command == "render" && args.size() >= 3))) {
         std::println(stderr, "{}", help);
         return 2;
     }
@@ -105,6 +110,31 @@ int main(int argc, char** argv) {
         const std::uint64_t seed = seed_text == nullptr ? 1 : std::stoull(seed_text);
         if (command == "live") {
             return run_live(seed, std::span(args).subspan(1));
+        }
+        if (command == "explore") {
+            ExploreOptions options;
+            for (std::size_t i = 1; i < args.size(); ++i) {
+                const std::string value(args[i]);
+                int x = 0, z = 0;
+                if (std::sscanf(value.c_str(), "--around=%d,%d", &x, &z) == 2) {
+                    options.around = {x, z};
+                } else if (std::sscanf(value.c_str(), "--reach=%d", &x) == 1 && x >= 0) {
+                    options.reach = x;
+                } else if (std::sscanf(value.c_str(), "--most=%d", &x) == 1 && x > 0) {
+                    options.most = x;
+                } else if (value == "--keep") {
+                    options.keep = true;
+                } else if (!value.starts_with("--") && options.player.empty()) {
+                    options.player = value;
+                } else {
+                    throw std::invalid_argument("unknown option: " + value);
+                }
+            }
+            if (options.player.empty() && !options.around) {
+                throw std::invalid_argument("explore needs a player's name, or --around=X,Z");
+            }
+            explore(seed, options);
+            return 0;
         }
         auto start = std::chrono::steady_clock::now();
         // REGION=x,z picks another part of the endless world; the capital is 0,0.
@@ -119,12 +149,7 @@ int main(int argc, char** argv) {
         } else if (command == "check") {
             throw std::invalid_argument("check only knows the capital so far");
         } else {
-            const Atlas atlas(seed);
-            if (atlas.city(region_x, region_z)) {
-                generate_metro(world, atlas);
-            } else {
-                generate_country(world, atlas);
-            }
+            generate_region(world, Atlas(seed), seed);
         }
         std::println("generated in {:.2f} s, {} block states", seconds_since(start), world.palette().states().size());
 
@@ -166,7 +191,7 @@ int main(int argc, char** argv) {
         } else {
             Bridge bridge;
             bridge.on_progress = [](const Progress& p) { std::println("  {:.1f} million blocks placed", static_cast<double>(p.blocks_placed) / 1e6); };
-            const BuildResult result = send_grid(bridge, world.palette(), world.grid(), EmptySections::clear);
+            const BuildResult result = build_region(bridge, world, Atlas(seed));
             std::println("placed {} blocks in {:.1f} s; slowest server tick {:.1f} ms", result.blocks_placed,
                          std::chrono::duration<double>(result.elapsed).count(),
                          std::chrono::duration<double, std::milli>(result.slowest_tick).count());

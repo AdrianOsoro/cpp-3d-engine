@@ -75,6 +75,8 @@ public:
     std::array<BlockId, section_cells> read_section(std::uint32_t request);
     std::size_t max_waiting() const { return max_waiting_; }
     PlayerPosition player_position(std::string_view name);
+    // Everyone who logs in from now on appears here, also after a restart. Yaw is in degrees; 0 looks south.
+    void set_arrival(Vec3 feet, int yaw);
 
     // For other kinds of message: queues one, and waits for the answer to it.
     std::uint32_t queue(wire::Type type, const wire::Writer& payload);

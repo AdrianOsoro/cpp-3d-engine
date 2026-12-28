@@ -4,6 +4,7 @@
 #   BLOCKS_PER_TICK=20000 scripts/e2e.sh    tries another placing speed
 #   CITY=1 scripts/e2e.sh                   also builds the whole city and reads it back
 #   LIFE=1 scripts/e2e.sh                   also fills the server with moving things and a living city
+#   EXPLORE=2,0 scripts/e2e.sh               also builds that region the way exploring does, and reads it back
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -33,6 +34,7 @@ sed -e "s/^port: .*/port: $MC_BRIDGE_PORT/" -e "s/^life-port: .*/life-port: $MC_
 BLUEMAP_PORT=$((8100 + run)) scripts/get-plugins.sh "$dir/plugins"
 echo server-port=$((25565 + run)) > "$dir/server.properties"
 scripts/set-properties.sh "$dir/server.properties"
+echo online-mode=false >> "$dir/server.properties"  # for the pretend player
 
 if [[ -n ${LIFE:-} ]]; then
     # Without players nothing would think: Paper only lets mobs near a player find their way.
@@ -143,6 +145,51 @@ if [[ -n ${LIFE:-} ]]; then
     sleep 5
     build/city live --at "${LIFE_AT:-1280,120,256}" --seconds "${LIFE_SECONDS:-60}"
     nothing_moves CHECK_LEFT_3
+
+    echo "== life round a real player, while new regions are built on the other connection"
+    say_to_server 'forceload remove all'
+    say_to_server "whitelist add Resident"  # on this throwaway server only
+    wait_for "Added Resident to the whitelist" 10
+    scripts/log_in.py $((25565 + run)) Resident 80 &
+    resident=$!
+    wait_for "Resident\[.*logged in with entity id" 30
+    say_to_server "tp Resident ${LIFE_STREET:-1290 109 262}"
+    wait_for "Teleported Resident" 10
+    build/city explore Resident --most=2 &
+    explorer=$!
+    build/city live --seconds 60
+    nothing_moves CHECK_LEFT_4
+    wait "$resident"
+    wait "$explorer"
+fi
+
+if [[ -n ${EXPLORE:-} ]]; then
+    echo "== new regions, then nothing left to do the second time"
+    build/city explore --around="$EXPLORE" --reach=0
+    [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
+    REGION=$EXPLORE build/city build --verify
+    [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
+
+    echo "== logging in leads to the newest build, also after a restart"
+    arrive() { # name
+        scripts/log_in.py $((25565 + run)) "$1" &
+        local player=$!
+        wait_for "$1\[.*logged in with entity id" 30 || return 1
+        # Leave from somewhere far away, so that only the bridge can bring the player back.
+        say_to_server "tp $1 5000 200 5000"
+        wait_for "Teleported $1 to 5000" 10 || return 1
+        wait "$player"
+        grep -oE "$1\[.*logged in with entity id.*" "$log" | tail -n 1 | sed -E 's/.* at \(//; s/\)$//'
+    }
+    say_to_server "whitelist add Newcomer"  # on this throwaway server only
+    wait_for "Added Newcomer to the whitelist" 10
+    first=$(arrive Newcomer)
+    say_to_server "save-all"
+    stop_server
+    start_server
+    again=$(arrive Newcomer)
+    echo "arrived at $first, after a restart at $again"
+    [[ -n $first && $first == "$again" ]]
 fi
 
 echo "== the other plugins"
