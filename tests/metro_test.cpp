@@ -1,6 +1,7 @@
 // Modern cities: what every city must have, and that people can walk to all of it.
 #include <algorithm>
 #include <array>
+#include <format>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -160,6 +161,43 @@ void nothing_is_loose(const World& world, const CitySite& site) {
     CHECK(loose == 0);
 }
 
+// People, stalls and carts need the whole width: three blocks, with nothing on them below head height. Only the poles of
+// the traffic lights stand in the corners.
+void pavements_are_clear(const World& world, const CitySite& site) {
+    int blocked = 0;
+    for (const Pavement& p : pavements(site)) {
+        const bool along_x = p.z0 == p.z1;
+        for (int t = 0; t < region_size; ++t) {
+            for (int side = -1; side <= 1; ++side) {
+                const int x = static_cast<int>(std::floor(along_x ? p.x0 + t : p.x0 + side)), z = static_cast<int>(std::floor(along_x ? p.z0 + side : p.z0 + t));
+                if (!world.inside(x, site.ground + 1, z) || street_at(x - world.x0(), z - world.z0()).on_street() == street_at(z - world.z0(), x - world.x0()).on_street()) {
+                    continue;
+                }
+                for (int h = 1; h <= 2; ++h) {
+                    if (world.get(x, site.ground + h, z) != air && ++blocked <= 5) {
+                        std::println("pavement at {} {} holds {}", x, z, world.state(world.get(x, site.ground + h, z)));
+                    }
+                }
+            }
+        }
+    }
+    CHECK(blocked == 0);
+}
+
+void people_can_work_here(const std::vector<Spot>& spots) {
+    std::map<std::string, int> count;
+    for (const Spot& s : spots) {
+        ++count[s.name];
+    }
+    for (const std::string_view place : {"grocer", "bakery", "cafe", "canteen", "clothes", "books", "pharmacy", "supermarket till", "ticket desk", "kiosk", "library desk", "school reception", "hospital reception", "hotel reception", "police reception"}) {
+        const int behind = count[std::format("work: {}", place)], before = count[std::format("queue: {}", place)];
+        if (behind == 0 || behind != before) {
+            std::println("{}: {} places to work, {} to queue", place, behind, before);
+        }
+        CHECK(behind > 0 && behind == before);
+    }
+}
+
 void bays_are_empty(const World& world, const CitySite& site, std::uint64_t seed) {
     int blocked = 0;
     for (const ParkingBay& bay : parking_bays(site, seed)) {
@@ -211,6 +249,8 @@ void whole_cities_can_be_walked() {
         const int lost = unreached(walker, spots);
         std::println("city {},{} (character {}): {} places, {} out of reach", region_x, region_z, static_cast<int>(site->character), spots.size(), lost);
         total += lost;
+        people_can_work_here(spots);
+        pavements_are_clear(*world, *site);
         nothing_is_loose(*world, *site);
         lanes_lie_on_asphalt(*world, *site);
         bays_are_empty(*world, *site, atlas.seed());

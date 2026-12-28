@@ -361,6 +361,8 @@ void build_supermarket(const Kit& kit, const CityLooks& looks, std::uint64_t see
         if (std::abs(u - middle + 6) > 1 && std::abs(u - middle - 6) > 1) {
             kit.box(u, 1, v0 + 3, u, 1, v0 + 5, brand + "_concrete");
             kit.put(u, 2, v0 + 5, "black_stained_glass_pane");
+            kit.spot("work: supermarket till", u + 1, 0, v0 + 4);
+            kit.spot("queue: supermarket till", u - 1, 0, v0 + 5);
         }
     }
     static constexpr std::array kGoods{"melon", "pumpkin", "barrel[facing=up]", "hay_block[axis=y]", "red_wool", "yellow_wool", "dried_kelp_block", "honeycomb_block", "white_wool", "brown_mushroom_block"};
@@ -643,6 +645,8 @@ void build_station(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
             kit.furnish(u, 2, v0 + 3, "black_stained_glass_pane");
         }
     }
+    kit.spot("work: ticket desk", u1 - 5, 0, v0 + 2);
+    kit.spot("queue: ticket desk", u1 - 5, 0, v0 + 4);
     for (int u = u1 - 9; u < u1 - 1; u += 3) {
         kit.bench(u, 1, v1 - 2, Side::back);
     }
@@ -650,6 +654,11 @@ void build_station(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
     const int kiosk = middle + 6;
     kit.ring(kiosk, 1, v1 - 6, kiosk + 4, 1, v1 - 3, "spruce_planks");
     kit.box(kiosk + 1, 2, v1 - 3, kiosk + 3, 3, v1 - 3, "bookshelf");
+    kit.clear(kiosk + 4, 1, v1 - 5, kiosk + 4, 1, v1 - 5);
+    kit.put(kiosk + 1, 2, v1 - 6, "cake[bites=0]");
+    kit.put(kiosk + 3, 2, v1 - 6, "melon");
+    kit.spot("work: kiosk", kiosk + 2, 0, v1 - 5);
+    kit.spot("queue: kiosk", kiosk + 2, 0, v1 - 7);
     for (const int u : {kiosk, kiosk + 4}) {
         kit.box(u, 2, v1 - 6, u, 3, v1 - 6, "spruce_fence");
         kit.box(u, 2, v1 - 3, u, 3, v1 - 3, "spruce_planks");
@@ -666,7 +675,7 @@ void build_station(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
     for (const int u : {middle - 5, middle + 5}) {
         kit.box(u, 1, v0 + 6, u, 3, v0 + 6, "iron_block");
     }
-    for (int u = middle + 3; u < u1 - 10; u += 6) {
+    for (int u = middle + 3; u < u1 - 13; u += 6) {
         kit.furnish(u, 1, v0 + 2, "grass_block[snowy=false]");
         kit.furnish(u, 2, v0 + 2, "flowering_azalea");
         kit.furnish(u + 1, 1, v0 + 2, kit.stairs("spruce", Side::left));

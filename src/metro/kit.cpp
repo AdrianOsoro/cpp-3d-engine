@@ -186,10 +186,79 @@ void Kit::tree(int u, int v, Tree kind, std::uint64_t seed, int h) const {
         return;
     }
     put(u, h, v, "grass_block[snowy=false]");
-    grow_tree(*w_, x(u, v), y_ + h + 1, z(u, v), kind, Rng(seed));
+    plant_tree(*w_, x(u, v), y_ + h + 1, z(u, v), kind, Rng(seed));
 }
 
-void grow_palm(World& world, int x, int y, int z, std::uint64_t seed) {
+namespace {
+
+// Runs `grow` and takes back whatever it placed that does not hang together with the trunk at x, y, z.
+template <typename Grow>
+void grow_outdoors(World& world, int x, int y, int z, Grow grow) {
+    constexpr int kReach = 10, kTall = 32, kWide = 2 * kReach + 1;
+    const auto index = [](int a, int h, int b) { return static_cast<std::size_t>((h * kWide + b) * kWide + a); };
+    std::vector<BlockId> before(static_cast<std::size_t>(kWide * kWide * kTall));
+    const auto each = [&](auto action) {
+        for (int h = 0; h < kTall; ++h) {
+            for (int b = 0; b < kWide; ++b) {
+                for (int a = 0; a < kWide; ++a) {
+                    action(a, h, b);
+                }
+            }
+        }
+    };
+    const auto look = [&](int a, int h, int b) {
+        const int bx = x + a - kReach, bz = z + b - kReach;
+        return world.inside(bx, y + h, bz) ? world.get(bx, y + h, bz) : air;
+    };
+    each([&](int a, int h, int b) { before[index(a, h, b)] = look(a, h, b); });
+    grow();
+    // Branches may push leaves aside, but not masonry.
+    each([&](int a, int h, int b) {
+        const BlockId was = before[index(a, h, b)];
+        if (was != air && look(a, h, b) != was && !world.state(was).contains("_leaves")) {
+            world.set(x + a - kReach, y + h, z + b - kReach, was);
+        }
+    });
+    std::vector<bool> joined(before.size());
+    std::vector<std::array<int, 3>> open;
+    const auto visit = [&](int a, int h, int b) {
+        if (a < 0 || h < 0 || b < 0 || a >= kWide || h >= kTall || b >= kWide || joined[index(a, h, b)] || look(a, h, b) == before[index(a, h, b)]) {
+            return;
+        }
+        joined[index(a, h, b)] = true;
+        open.push_back({a, h, b});
+    };
+    visit(kReach, 0, kReach);
+    while (!open.empty()) {
+        const auto [a, h, b] = open.back();
+        open.pop_back();
+        // Corners count, for branches and fronds step diagonally.
+        for (int dh = -1; dh <= 1; ++dh) {
+            for (int db = -1; db <= 1; ++db) {
+                for (int da = -1; da <= 1; ++da) {
+                    if (std::abs(da) + std::abs(dh) + std::abs(db) <= 2) {
+                        visit(a + da, h + dh, b + db);
+                    }
+                }
+            }
+        }
+    }
+    each([&](int a, int h, int b) {
+        if (!joined[index(a, h, b)] && look(a, h, b) != before[index(a, h, b)]) {
+            world.set(x + a - kReach, y + h, z + b - kReach, before[index(a, h, b)]);
+        }
+    });
+}
+
+}  // namespace
+
+void plant_tree(World& world, int x, int y, int z, Tree kind, Rng rng) {
+    grow_outdoors(world, x, y, z, [&] { grow_tree(world, x, y, z, kind, rng); });
+}
+
+namespace {
+
+void raise_palm(World& world, int x, int y, int z, std::uint64_t seed) {
     const BlockId trunk = world.id("stripped_jungle_log[axis=y]"), ringed = world.id("jungle_log[axis=y]"), leaf = world.id("jungle_leaves[persistent=true]");
     const int height = 7 + static_cast<int>(seed % 4);
     for (int h = 0; h < height; ++h) {
@@ -212,6 +281,12 @@ void grow_palm(World& world, int x, int y, int z, std::uint64_t seed) {
             }
         }
     }
+}
+
+}  // namespace
+
+void grow_palm(World& world, int x, int y, int z, std::uint64_t seed) {
+    grow_outdoors(world, x, y, z, [&] { raise_palm(world, x, y, z, seed); });
 }
 
 void Kit::palm(int u, int v, std::uint64_t seed, int h) const {
@@ -461,6 +536,16 @@ int corridor_building(const Kit& kit, const Wing& wing, const Shell& shell, std:
         h += rise;
     }
     grand_entrance(kit, middle, v0, 0, shell);
+    // The reception desk, along one side of the hall with a place behind it.
+    const int desk = middle + hall_half - 1;
+    for (int v = v0 + 2; v <= hall - 2; ++v) {
+        kit.clear(desk, 1, v, desk + 1, 2, v);
+        kit.put(desk, 1, v, "dark_oak_planks");
+    }
+    kit.put(desk, 2, v0 + 2, "lantern[hanging=false]");
+    const int clerk = (v0 + hall) / 2;
+    kit.spot(std::format("work: {} reception", name), desk + 1, 0, clerk);
+    kit.spot(std::format("queue: {} reception", name), desk - 1, 0, clerk);
     kit.spot(std::format("{} hall", name), middle, 0, v0 + 2);
     return top;
 }

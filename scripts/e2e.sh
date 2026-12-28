@@ -5,6 +5,10 @@
 #   CITY=1 scripts/e2e.sh                   also builds the whole city and reads it back
 #   LIFE=1 scripts/e2e.sh                   also fills the server with moving things and a living city
 #   EXPLORE=2,0 scripts/e2e.sh               also builds that region the way exploring does, and reads it back
+#   CRASH=1 scripts/e2e.sh                  also kills the server at bad moments and checks what is left (scripts/crash.sh)
+#   SOAK=20 scripts/e2e.sh                  also lets a player travel for that many minutes (scripts/soak.sh)
+#   PLUGIN=old.jar scripts/e2e.sh           tries another version of the plugin
+#   CROWD=1 scripts/e2e.sh                  measures how many people a city street and the capital's market can hold
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -27,7 +31,7 @@ for shared in paper-26.3-278.jar libraries versions cache; do
     ln -s "$PWD/server/$shared" "$dir/$shared"
 done
 cp server/eula.txt "$dir/"
-cp plugin/build/libs/mc-world-bridge-0.2.0.jar "$dir/plugins/"
+cp "${PLUGIN:-plugin/build/libs/mc-world-bridge-0.2.0.jar}" "$dir/plugins/mc-world-bridge.jar"
 sed -e "s/^port: .*/port: $MC_BRIDGE_PORT/" -e "s/^life-port: .*/life-port: $MC_LIFE_PORT/" \
     -e "s/^blocks-per-tick: .*/blocks-per-tick: ${BLOCKS_PER_TICK:-$(sed -n 's/^blocks-per-tick: //p' plugin/src/main/resources/config.yml)}/" \
     plugin/src/main/resources/config.yml > "$dir/plugins/McWorldBridge/config.yml"
@@ -163,6 +167,43 @@ if [[ -n ${LIFE:-} ]]; then
     wait "$explorer"
 fi
 
+if [[ -n ${CROWD:-} ]]; then
+    REGION=2,0 build/city build
+    REGION=0,0 build/city build
+    say_to_server "whitelist add Resident"  # on this throwaway server only
+    wait_for "Added Resident to the whitelist" 10
+    scripts/log_in.py $((25565 + run)) Resident 900 &
+    resident=$!
+    wait_for "Resident\\[.*logged in with entity id" 30
+    crowd() { # what, place, people near, seconds
+        echo "== $1, up to $3 people; load of the machine: $(cut -d" " -f1-3 /proc/loadavg)"
+        say_to_server "tp Resident $2"
+        sleep 5
+        sed -E "s/^people_near .*/people_near $3/; s/^people_all .*/people_all 1500/" config/life.txt > "$dir/life.txt"
+        sed -i "s/^crowding .*/crowding ${5:-100}/; s/^people_in_squares .*/people_in_squares 60/" "$dir/life.txt"
+        build/city live --seconds 20 --limits "$dir/life.txt" > /dev/null  # to warm up
+        # Processor time of the server's own thread: unlike the length of a tick it does not depend on what else the machine does.
+        local thread before
+        thread=$(grep -lx "Server thread" /proc/"$pid"/task/*/comm | head -n 1)
+        build/city live --seconds "$4" --limits "$dir/life.txt" > "$dir/live.txt" &
+        local live=$!
+        sleep 20  # until everyone has come
+        before=$(thread_time "$thread")
+        sleep 30
+        awk -v used=$(($(thread_time "$thread") - before)) 'BEGIN { printf "server thread: %.1f ms of processor time for each of 600 ticks\n", used * 10 / 600 }'
+        wait "$live"
+        tail -n 3 "$dir/live.txt"
+    }
+    thread_time() { sed 's/.*) //' "${1%comm}stat" | awk '{print $12 + $13}'; }  # hundredths of a second
+    crowd "a city street" "1290 109 262" 260 60
+    crowd "the capital's market" "240 ${MARKET_Y:-90} 322" 260 60
+    crowd "a city street" "1290 109 262" 0 60
+    crowd "a city street" "1290 109 262" 500 60 200
+    crowd "a city street" "1290 109 262" 1000 60 400
+    nothing_moves CHECK_LEFT_5
+    kill "$resident" 2>/dev/null || true
+fi
+
 if [[ -n ${EXPLORE:-} ]]; then
     echo "== new regions, then nothing left to do the second time"
     build/city explore --around="$EXPLORE" --reach=0
@@ -191,6 +232,11 @@ if [[ -n ${EXPLORE:-} ]]; then
     echo "arrived at $first, after a restart at $again"
     [[ -n $first && $first == "$again" ]]
 fi
+
+# shellcheck source=scripts/crash.sh
+if [[ -n ${CRASH:-} ]]; then source scripts/crash.sh; fi
+# shellcheck source=scripts/soak.sh
+if [[ -n ${SOAK:-} ]]; then source scripts/soak.sh; fi
 
 echo "== the other plugins"
 curl -fsS -m 10 -o /dev/null "http://127.0.0.1:$((8100 + run))/" && echo "BlueMap page answers" || echo "BlueMap page does not answer"
