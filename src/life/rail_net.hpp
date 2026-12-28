@@ -71,6 +71,9 @@ public:
     const std::vector<std::vector<Leg>>& lines() const { return lines_; }
     Route route(const std::vector<Leg>& legs, double train_length) const;
     const RailPlan::Track& track(int index) const { return tracks_[static_cast<std::size_t>(index)]; }
+    // Blocks to the middle of the nearest track that lies about as high as this place, or a safe step less than that when
+    // there is none near.
+    double to_track(const Spot& at, double height) const;
     // Stations and platforms on the known tracks, "Flinders Street 5".
     std::set<std::string> platform_names() const;
 

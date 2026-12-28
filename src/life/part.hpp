@@ -72,6 +72,10 @@ public:
     double nearest_viewer(double x, double z) const;
     Setting setting_at(double x, double z) const;
     void obstacle(const Spot& at);
+    // Nobody who walks by goes into this piece of a walkway; who is in it walks on and out. Returns what reopen needs.
+    int close_walkway(int way, double from, double to);
+    void reopen_walkway(int closure);
+    bool someone_in(int way, double from, double to) const;  // with their animals
     // The answer comes to heard() in the next step, with the same tag.
     void ask(const GroundQuestion& question, int tag);
 

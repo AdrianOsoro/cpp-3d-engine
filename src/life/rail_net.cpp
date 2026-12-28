@@ -552,6 +552,26 @@ void RailNet::carry_on(std::vector<Leg>& legs) {
     }
 }
 
+double RailNet::to_track(const Spot& at, double height) const {
+    double nearest = kCell;  // nothing in the cells round this one means at least that far
+    const auto [cx, cz] = cell_of(at.x, at.z);
+    for (int dx = -1; dx <= 1; ++dx) {
+        for (int dz = -1; dz <= 1; ++dz) {
+            const auto cell = cells_.find({cx + dx, cz + dz});
+            if (cell == cells_.end()) {
+                continue;
+            }
+            for (const auto& [e, i] : cell->second) {
+                const Spot& p = point(tracks_[static_cast<std::size_t>(edges_[static_cast<std::size_t>(e)].track)], i);
+                if (std::abs(p.y - at.y) < height) {
+                    nearest = std::min(nearest, std::hypot(p.x - at.x, p.z - at.z));
+                }
+            }
+        }
+    }
+    return nearest;
+}
+
 std::set<std::string> RailNet::platform_names() const {
     std::set<std::string> names;
     for (const auto& [key, p] : platforms_) {

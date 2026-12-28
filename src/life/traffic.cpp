@@ -424,11 +424,57 @@ double Traffic::free_way(const Vehicle& v, std::size_t self, double horizon) con
     return kLoss;
 }
 
+// How far it may drive before some part of it would touch somebody on a crossing. In a bend a body lies farther to the side
+// than the lane, and its tail cuts the corner, so whoever stands beside the lane may still be in its way.
+double Traffic::clear_of_people_crossing(const Vehicle& v, double horizon) const {
+    constexpr double kEvery = 0.4, kFarthest = 16, kSize = 0.4, kMargin = 0.12, kBeside = 5;
+    const Bodies now = bodies(v);
+    const double reach = std::min(horizon, kFarthest);
+    std::vector<Body> people;
+    const double around = kind(v).whole_length() + reach + kBeside;
+    const auto [x0, z0] = cell_of(now.vehicle.middle.x - around, now.vehicle.middle.z - around);
+    const auto [x1, z1] = cell_of(now.vehicle.middle.x + around, now.vehicle.middle.z + around);
+    const auto touches = [&](const Bodies& its, const Body& person, double margin) { return touch(its.vehicle, person, margin) || (its.trailer && touch(*its.trailer, person, margin)); };
+    for (int x = x0; x <= x1; ++x) {
+        for (auto it = obstacles_.lower_bound({x, z0}); it != obstacles_.end() && it->first <= std::pair(x, z1); ++it) {
+            for (const Obstacle& o : it->second) {
+                const Body person{o.at, o.along_x, o.along_z, 0, kSize, kSize};
+                // Whom it touches already it can only leave behind.
+                if (o.crosses && !touches(now, person, 0)) {
+                    people.push_back(person);
+                }
+            }
+        }
+    }
+    if (people.empty()) {
+        return kLoss;
+    }
+    Vehicle later = v;
+    for (double d = kEvery; d < reach; d += kEvery) {
+        later.front += kEvery;
+        while (later.front > lane(later.lanes.back()).end) {
+            const Lane& l = lane(later.lanes.back());
+            const int next = l.is_turn() ? l.to : later.next_turn;
+            if (next < 0 || (l.is_turn() && later.lanes.size() > v.lanes.size() + 1)) {
+                return kLoss;  // where it goes from there is not decided yet
+            }
+            later.front = lane(next).begin + later.front - l.end;
+            later.lanes.push_back(next);
+        }
+        const Bodies its = bodies(later);
+        if (std::ranges::any_of(people, [&](const Body& person) { return touches(its, person, kMargin); })) {
+            return d - kEvery;
+        }
+    }
+    return kLoss;
+}
+
 double Traffic::clear_of_obstacles(const Vehicle& v, double horizon) const {
     if (obstacles_.empty()) {
         return kLoss;
     }
-    const double half = kind(v).width / 2 + 0.2;
+    // On the real map a path may lie right beside the lane, so there the whole person counts and not only their middle.
+    const double half = kind(v).width / 2 + (network_.is_real() ? 0.45 : 0.2);
     double s = v.front;
     int id = v.lanes.back();
     for (double d = 0.5; d < horizon; d += 1) {
@@ -456,7 +502,7 @@ double Traffic::clear_of_obstacles(const Vehicle& v, double horizon) const {
                 for (const Obstacle& o : found->second) {
                     const double ox = o.at.x - pose.at.x, oz = o.at.z - pose.at.z;
                     const double ahead = ox * pose.along_x + oz * pose.along_z, side = std::abs(-ox * pose.along_z + oz * pose.along_x);
-                    if (std::abs(ahead) <= 0.6 && side < half && std::abs(o.at.y - pose.at.y) < 2.5) {
+                    if (std::abs(ahead) <= 0.6 && side < half + o.moves && std::abs(o.at.y - pose.at.y) < 2.5) {
                         return d + ahead;
                     }
                 }
@@ -501,7 +547,7 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
             room = std::min(room, to_end + closed.from - lane(next).begin - 0.5);
         }
     }
-    room = std::min(room, clear_of_obstacles(v, std::min(horizon, 24.0)) - kObstacleRoom);
+    room = std::min({room, clear_of_obstacles(v, std::min(horizon, 24.0)) - kObstacleRoom, clear_of_people_crossing(v, horizon)});
     if (v.urgent && !l.is_turn()) {
         // Whoever is on the way out of the junction cannot pull over before all of it is in the street.
         for (const ThingId id : l.junction >= 0 ? crossing_[l.junction] : std::vector<ThingId>{}) {
