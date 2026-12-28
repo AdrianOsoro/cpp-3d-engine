@@ -449,6 +449,8 @@ std::optional<Area> area_from(const Tags& tags) {
             kind = AreaKind::plaza;
         } else if (tags.is("boundary", "national_park") || tags.is("leisure", "nature_reserve")) {
             return park_from(tags);
+        } else if (tags.is("historic", "mine") || tags.is("disused:landuse", "quarry") || tags.is("abandoned:landuse", "quarry")) {
+            kind = AreaKind::quarry;  // the pit is still there
         } else if (one_of(tags["tourism"], {"zoo", "theme_park"})) {
             kind = AreaKind::park;
         } else if (tags.is("golf", "bunker")) {

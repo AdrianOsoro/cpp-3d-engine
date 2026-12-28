@@ -408,12 +408,13 @@ void parks() {
     park({{"leisure", "nature_reserve"}, {"name", "Reedy Swamp"}});
     park({{"leisure", "nature_reserve"}, {"name", "Creswick Forest"}});
     park({{"leisure", "nature_reserve"}, {"name", "Point Addis Marine National Park"}});
+    park({{"historic", "mine"}, {"name", "Anglesea Coal Mine"}});
     const MapData map = read_back(w);
     std::vector<AreaKind> kinds;
     for (const Area& a : map.areas) {
         kinds.push_back(a.kind);
     }
-    CHECK(kinds == std::vector({AreaKind::grass, AreaKind::scrub, AreaKind::heath, AreaKind::forest, AreaKind::wetland, AreaKind::forest}));
+    CHECK(kinds == std::vector({AreaKind::grass, AreaKind::scrub, AreaKind::heath, AreaKind::forest, AreaKind::wetland, AreaKind::forest, AreaKind::quarry}));
     CHECK(map.areas[1].sport == "open bush" && map.areas[0].sport.empty());
 }
 
