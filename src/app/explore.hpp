@@ -14,6 +14,7 @@ struct ExploreOptions {
 };
 
 // Builds the endless world region by region, nearest first, wherever the player goes. Regions that are up to date
-// are recognised in the world itself, so it can be stopped and started again at any time. Regions that an older version of
+// are recognised in the world itself, so it can be stopped and started again at any time. While it follows a player it
+// waits for a server that is not there, and carries on when it comes back. Regions that an older version of
 // this program built differently are built again, which also removes what players changed there.
 void explore(std::uint64_t seed, const ExploreOptions& options);
