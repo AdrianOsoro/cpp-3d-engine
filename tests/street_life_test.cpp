@@ -4,6 +4,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <map>
@@ -59,7 +60,7 @@ bool on_road(const Regions& regions, const Spot& at) {
 struct Seen {
     double people = 0, most = 0, dogs = 0, things = 0;  // people and things on average
     int walls = 0, roads = 0, strayed = 0, popped = 0, stuck = 0, looked = 0, shoppers = 0, buyers = 0;
-    double longest = 0, slowest = 0, hurried = 0;
+    double longest = 0, slowest = 0, hurried = 0, planned = 0, opened = 0, shops = 0;  // shops: open within sight ahead, on average
     std::array<int, 6> of_sort{};
     std::uint64_t mark = 0;
     std::string summary;
@@ -187,8 +188,8 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
                 seen.strayed += flat(a.at, haunt.at) > 6.5 ? 1 : 0;
             }
         }
-        if (const ThingId light = street.alarm().light(); light != 0) {
-            now.insert(light);
+        if (const ThingId lit = street.alarm().light(); lit != 0) {
+            now.insert(lit);
             const Vehicle* v = life.traffic().find(street.alarm().vehicle());
             seen.hurried += v != nullptr ? v->speed * 0.1 : 0;
         }
@@ -202,6 +203,13 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
             seen.things += static_cast<double>(mine.size()) / (seconds * 10.0);
             seen.dogs += street.rounds().animals() / (seconds * 10.0);
             seen.most = std::max(seen.most, static_cast<double>(people));
+            for (const StreetLife::Venue& v : street.venues()) {
+                if (v.sort == StreetLife::Sort::shop && in_view(v.at)) {
+                    seen.planned += 1 / (seconds * 10.0);
+                    seen.opened += v.open ? 1 / (seconds * 10.0) : 0;
+                }
+            }
+            seen.shops += static_cast<double>(std::ranges::count_if(street.venues(), [&](const StreetLife::Venue& v) { return v.sort == StreetLife::Sort::shop && !v.people.empty() && in_view(v.at); })) / (seconds * 10.0);
         }
         seen.summary = street.summary();
         if (ready_at < 0) {
@@ -216,10 +224,21 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
     answers.viewers.clear();
     answers.hour = hour;
     for (int i = 0; i < 6; ++i) {  // it looks round twice a second
-        for (const ThingId id : life.step(answers).remove) {
+        const Orders last = life.step(answers);
+        for (const ThingId id : last.remove) {
             CHECK(all.erase(id) == 1);
             mine.erase(id);
         }
+        for (const SpawnModel& m : last.models) {  // who was on the way still comes, and must go as well
+            CHECK(all.emplace(m.id, m.at).second);
+        }
+        for (const SpawnMob& m : last.mobs) {
+            CHECK(all.emplace(m.id, m.at).second);
+        }
+        answers.models.assign(last.models.size(), true);
+        answers.mobs.assign(last.mobs.size(), true);
+        answers.steps.assign(last.steps.size(), true);
+        answers.grounds.assign(last.questions.size(), Ground{});
     }
     CHECK(mine.empty() && street.people() == 0);
     return seen;
@@ -272,6 +291,7 @@ void look_at_plan(const Regions& regions, const RealRoads& roads) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
     const char* folder = std::getenv("TILES");
     const std::filesystem::path tiles = folder != nullptr ? std::filesystem::path(folder) : std::filesystem::path(PROJECT_DIR) / "data/tiles";
     const auto roads = std::make_shared<const RealRoads>(tiles);
@@ -296,7 +316,7 @@ int main(int argc, char** argv) {
             const Seen s = visit(roads, regions, static_cast<std::uint64_t>(seed), hour, station, up_swanston, 200);
             std::println("seed {} at {}: {:.0f} people of ours on average, {:.0f} at most, {:.0f} things; {} in a wall, {} on the road, {} popped up or vanished in view, {} stuck of {} looks; longest step {:.2f}; slowest step {:.0f} ms\n    {}", seed, hour, s.people, s.most, s.things,
                          s.walls, s.roads, s.popped, s.stuck, s.looked, s.longest, s.slowest * 1000, s.summary);
-            std::println("    seen: pigeons {}, gulls {}, magpies {}, dogs {}, cats {}, possums {}; {} strayed; one hurried {:.0f} blocks", s.of_sort[0], s.of_sort[1], s.of_sort[2], s.of_sort[3], s.of_sort[4], s.of_sort[5], s.strayed, s.hurried);
+            std::println("    seen: pigeons {}, gulls {}, magpies {}, dogs {}, cats {}, possums {}; {} strayed; one hurried {:.0f} blocks; of the shops in view {:.1f} are planned, {:.1f} open, {:.1f} with people", s.of_sort[0], s.of_sort[1], s.of_sort[2], s.of_sort[3], s.of_sort[4], s.of_sort[5], s.strayed, s.hurried, s.planned, s.opened, s.shops);
             by_hour[hour] += s.people / seeds;
             CHECK(s.walls == 0 && s.roads == 0 && s.popped == 0 && s.stuck == 0 && s.strayed == 0);
             CHECK(s.longest < 0.6 && s.most <= 82);
@@ -306,6 +326,12 @@ int main(int argc, char** argv) {
             }
         }
     }
+    // Along the shops of Swanston Street at noon: most of those one comes to are open and have people in them.
+    const Seen shopping = visit(roads, regions, 1, 13, {-32, 9, -108}, {-108, 11, -250}, 115);
+    std::println("along the shops: in view {:.1f} planned, {:.1f} open, {:.1f} with people; {:.0f} people of ours on average; {} in a wall, {} on the road, {} popped up, {} stuck\n    {}", shopping.planned, shopping.opened, shopping.shops, shopping.people, shopping.walls, shopping.roads, shopping.popped,
+                 shopping.stuck, shopping.summary);
+    CHECK(shopping.planned > 1 && shopping.shops >= 0.6 * shopping.planned);
+    CHECK(shopping.walls == 0 && shopping.roads == 0 && shopping.popped == 0 && shopping.stuck == 0);
     CHECK(by_hour[13.0] > by_hour[8.0] && by_hour[8.0] > by_hour[22.0] * 0.8);
     std::println("street_life_test passed");
 }

@@ -92,7 +92,9 @@ void StreetRounds::advance(Scene& scene, Party& p) {
     // Round the corner, but never over the road: they keep to their side of it.
     std::vector<Walkway::Link> links;
     for (const Walkway::Link& link : next < 0 ? way.from_start : way.from_end) {
-        if (!way_of(scene, link.walkway).crossing) {
+        const Walkway& other = way_of(scene, link.walkway);
+        constexpr double kMeets = 0.8;  // farther apart, the straight line between them may lead over a corner of the road
+        if (!other.crossing && flat(other.path.at(link.at).at, way.path.at(next < 0 ? 0 : way.path.length()).at) < kMeets) {
             links.push_back(link);
         }
     }

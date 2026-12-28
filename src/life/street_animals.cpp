@@ -182,7 +182,7 @@ void StreetAnimals::live(Scene& scene, Flock& f, const Haunt& haunt) {
     for (Animal& a : f.animals) {
         const double pace = a.flies ? kFlight : pace_of(f.sort);
         if (is_bird(f.sort) && !a.flies && scene.nearest_viewer(a.at.x, a.at.z) < kTooNear) {
-            const auto refuge = std::ranges::max_element(haunt.cells, {}, [&](const Spot& s) { return std::min(8.0, scene.nearest_viewer(s.x, s.z)) + hash_at(a.id, static_cast<int>(s.x), 1, static_cast<int>(s.z)) % 100 / 50.0; });
+            const auto refuge = std::ranges::max_element(haunt.cells, {}, [&](const Spot& s) { return std::min(8.0, scene.nearest_viewer(s.x, s.z)) + 2 * unit_at(a.id, static_cast<int>(s.x), 1, static_cast<int>(s.z)); });
             if (flat(*refuge, a.at) > 1.5) {
                 a.way = {*refuge};
                 a.flies = true;

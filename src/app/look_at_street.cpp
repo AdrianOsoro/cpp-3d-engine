@@ -171,7 +171,7 @@ int main(int argc, char** argv) {
     std::map<ThingId, Thing> things;
     Answers answers;
     for (int ready = 0; ready < 500;) {
-        answers.viewers = {{"Looker", eye, static_cast<float>(yaw), 0}};
+        answers.viewers = {{ready < 100 ? "Early" : "Looker", eye, static_cast<float>(yaw), 0}};
         answers.hour = hour;
         const Orders orders = life.step(answers);
         answers = {};
@@ -203,6 +203,35 @@ int main(int argc, char** argv) {
         }
     }
     std::println("{}", life.summary());
+    // Where to stand to see something.
+    std::vector<std::pair<double, std::string>> sights;
+    for (const auto& [key, world] : worlds) {
+        const WorkPlan* work = life.network().work(key);
+        if (work == nullptr) {
+            continue;
+        }
+        const auto add = [&](std::string_view what, const Stand& s) {
+            if (const double away = std::hypot(s.at.x - eye.x, s.at.z - eye.z); away < 90) {
+                sights.emplace_back(away, std::format("  {} at {:.1f} {:.1f} {:.1f}, turned {:.0f}", what, s.at.x, s.at.y, s.at.z, s.yaw));
+            }
+        };
+        for (const WorkPlan::Shop& s : work->shops) {
+            add(std::format("shop of trade {} with {} seats, customer", static_cast<int>(s.trade), s.seats.size()), s.before);
+        }
+        for (const WorkPlan::Table& t : work->tables) {
+            add("table", t.at);
+        }
+        for (const WorkPlan::Pitch& p : work->pitches) {
+            add("vendor", p.at);
+        }
+        for (const WorkPlan::Music& m : work->music) {
+            add("music", m.at);
+        }
+    }
+    std::ranges::sort(sights);
+    for (std::size_t i = 0; i < std::min<std::size_t>(sights.size(), 24); ++i) {
+        std::println("{}", sights[i].second);
+    }
     std::map<std::string, std::string> places;
     for (const auto& [id, t] : things) {
         if (t.model >= 0) {
