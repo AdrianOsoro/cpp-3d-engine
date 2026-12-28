@@ -6,6 +6,7 @@
 struct Limits {
     // Everyone counts here: strollers, people in squares, those who find their own way, and people at work.
     int people = 260, all_people = 520;
+    int crowding = 100;   // hundredths of the usual number of people for each block of pavement or square
     int in_squares = 45;  // hundredths of `people`
     int at_work = 50;     // the same, for people at their posts
     int roaming_people = 26, all_roaming_people = 60;

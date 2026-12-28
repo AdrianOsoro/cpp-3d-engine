@@ -93,6 +93,7 @@ public:
     void run() {
         measure();
         if (t_.kind == PlaceKind::city) {
+            modern_ = true;
             night_market();
         }
         struct Candidate {
@@ -103,7 +104,7 @@ public:
         constexpr float kFromLane = 11;
         for (int z = 3; z < region_size - 3; ++z) {
             for (int x = 3; x < region_size - 3; ++x) {
-                if (t_.busy(x, z) > 0.02F && t_.lane(x, z) == 0 && t_.taken(x, z) == 0 && from_lane_(x, z) <= kFromLane) {
+                if (t_.busy(x, z) > 0.02F && t_.lane(x, z) == 0 && t_.taken(x, z) == 0 && t_.beach(x, z) == 0 && (from_lane_(x, z) <= kFromLane || (t_.kind == PlaceKind::country && t_.modern(x, z) != 0))) {
                     candidates.push_back({hash_at(t_.seed ^ 0x5a11, t_.x(x), 1, t_.z(z)), x, z});
                 }
             }
@@ -217,12 +218,13 @@ private:
     }
 
     bool one(int x, int z, Rng& rng) {
+        modern_ = t_.modern(x, z) != 0;
         const std::array<Dir, 4> dirs = towards_people(x, z);
         const bool natural = s_.is(t_.x(x), bottom_y + t_.level(x, z) / 2 - 1, t_.z(z), Survey::kNatural);
         const double roll = rng.unit();
         for (std::size_t i = 0; i < 2; ++i) {
             const Dir out = dirs[i];
-            if (t_.kind == PlaceKind::city) {
+            if (modern_) {
                 if (roll < 0.1 && fits(x, z, out, 6, 3, 2)) {
                     return truck(take(x, z, out, 6, 3, 2), rng), true;
                 }
@@ -275,7 +277,7 @@ private:
 
     std::string_view wood(Rng& rng) const {
         static constexpr std::array<std::string_view, 3> kOld{"spruce", "oak", "dark_oak"}, kNew{"birch", "oak", "spruce"};
-        return t_.kind == PlaceKind::city ? rng.of(kNew) : rng.of(kOld);
+        return modern_ ? rng.of(kNew) : rng.of(kOld);
     }
 
     // A counter under a striped awning. The keeper stands behind it and comes and goes at the back.
@@ -422,7 +424,7 @@ private:
         w_.posts().begin_scene();
         static constexpr std::array<std::string_view, 6> kPaint{"red", "green", "blue", "yellow", "white", "cyan"};
         static constexpr std::array<std::string_view, 8> kServed{"cookie", "pumpkin_pie", "bread", "mushroom_stew", "honey_bottle", "cooked_salmon", "potion", "beetroot_soup"};
-        const std::string timber(wood(rng)), paint(rng.of(kPaint)), corner = rng.chance(0.5) ? paint : t_.kind == PlaceKind::city ? "white" : "brown";
+        const std::string timber(wood(rng)), paint(rng.of(kPaint)), corner = rng.chance(0.5) ? paint : modern_ ? "white" : "brown";
         for (int n = 0; n < sets; ++n) {
             const int a = n * 4 + 1;
             p.put(a, 1, 1, timber + "_slab[type=top]");
@@ -540,12 +542,13 @@ private:
             for (int x = 4; x < region_size - 4; ++x) {
                 const std::uint64_t own = hash_at(t_.seed ^ 0xbe9c, t_.x(x), 2, t_.z(z));
                 const double busy = t_.busy(x, z);
-                if (own % 23 != 0 || busy < 0.1 || t_.lane(x, z) != 0 || t_.taken(x, z) != 0 || from_lane_(x, z) > 6 ||
+                if (own % 23 != 0 || busy < 0.1 || t_.lane(x, z) != 0 || t_.taken(x, z) != 0 || (from_lane_(x, z) > 6 && (t_.kind != PlaceKind::country || t_.modern(x, z) == 0)) ||
                     std::ranges::any_of(benches, [&](const Vec3& p) { return std::hypot(p.x - x, p.z - z) < lerp(30, 13, busy); })) {
                     continue;
                 }
                 const Dir out = towards_people(x, z)[0];
-                if (!fits(x, z, out, 2, 1, 1)) {
+                modern_ = t_.modern(x, z) != 0;
+                if (t_.beach(x, z) != 0 || !fits(x, z, out, 2, 1, 1)) {
                     continue;
                 }
                 const Pitch p = take(x, z, out, 2, 1, 1);
@@ -565,6 +568,7 @@ private:
     World& w_;
     Rng rng_;
     Map<float> from_lane_;
+    bool modern_ = false;       // what is being put up now
     std::vector<Vec3> placed_;  // y is 1 for the night market
 };
 

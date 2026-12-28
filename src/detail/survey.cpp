@@ -81,18 +81,15 @@ std::uint16_t traits_of(const BlockState& state) {
 }  // namespace
 
 Survey::Survey(const World& world) : world_(world), roof_(static_cast<std::size_t>(region_size) * region_size, bottom_y), reached_(static_cast<std::size_t>(region_size) * region_size * kHalves) {
-    for (const std::string& state : world.palette().states()) {
-        traits_.push_back(traits_of(BlockState(state)));
-    }
-    traits_[air] = 0;
+    learn();
     // From the top down, a layer at a time, which is how sections lie in memory.
     std::size_t open = roof_.size();
     for (int y = top_y - 1; y >= bottom_y && open > 0; --y) {
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
                 std::int16_t& roof = roof_[static_cast<std::size_t>(z) * region_size + static_cast<std::size_t>(x)];
-                if (roof == bottom_y && (traits_[world.get(world.x0() + x, y, world.z0() + z)] & (kLow | kHigh)) != 0 &&
-                    (traits_[world.get(world.x0() + x, y, world.z0() + z)] & kFoliage) == 0) {
+                if (roof == bottom_y && (traits(world.get(world.x0() + x, y, world.z0() + z)) & (kLow | kHigh)) != 0 &&
+                    (traits(world.get(world.x0() + x, y, world.z0() + z)) & kFoliage) == 0) {
                     roof = static_cast<std::int16_t>(y);
                     --open;
                 }
@@ -101,13 +98,20 @@ Survey::Survey(const World& world) : world_(world), roof_(static_cast<std::size_
     }
 }
 
-bool Survey::filled(int x, int half, int z) const { return (traits_[world_.get(x, bottom_y + half / 2, z)] & (half % 2 == 0 ? kLow : kHigh)) != 0; }
+void Survey::learn() const {
+    const auto& states = world_.palette().states();
+    for (std::size_t i = traits_.size(); i < states.size(); ++i) {
+        traits_.push_back(i == air ? std::uint16_t{0} : traits_of(BlockState(states[i])));
+    }
+}
+
+bool Survey::filled(int x, int half, int z) const { return (traits(world_.get(x, bottom_y + half / 2, z)) & (half % 2 == 0 ? kLow : kHigh)) != 0; }
 
 bool Survey::can_stand(int x, int half, int z) const {
     if (half < 1 || half + kBody >= kHalves || !world_.inside(x, bottom_y, z) || !filled(x, half - 1, z)) {
         return false;
     }
-    if ((traits_[world_.get(x, bottom_y + (half - 1) / 2, z)] & kNoFeet) != 0) {
+    if ((traits(world_.get(x, bottom_y + (half - 1) / 2, z)) & kNoFeet) != 0) {
         return false;
     }
     for (int h = half; h < half + kBody; ++h) {
@@ -145,7 +149,7 @@ void Survey::explore_from(int x, int half, int z) {
     if (world_.inside(x, bottom_y, z) && can_stand(x, half, z)) {
         visit(x, half, z);
     }
-    const auto natural = [&](int cx, int h, int cz) { return (traits_[world_.get(cx, bottom_y + (h - 1) / 2, cz)] & kNatural) != 0; };
+    const auto natural = [&](int cx, int h, int cz) { return (traits(world_.get(cx, bottom_y + (h - 1) / 2, cz)) & kNatural) != 0; };
     while (!queue.empty()) {
         const At at = queue.back();
         queue.pop_back();

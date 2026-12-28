@@ -2,14 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <string>
-#include <string_view>
 
+#include "country/resort.hpp"
+#include "country/sites.hpp"
 #include "detail/town.hpp"
 
 namespace {
-
-constexpr std::string_view kPrefix = "minecraft:";  // of every state's name
 
 // The streets of a modern city, as metro/metro.cpp lays them: one every 64 blocks, the middle one a boulevard.
 constexpr int kStreets = 64, kFirst = 64, kLast = 448, kBoulevard = 256;
@@ -52,13 +50,6 @@ void populate(Town& town) {
         // Two passes over the region cost less than keeping the first one up to date with everything the stalls change.
         set_up_stalls(town, before);
     }
-    // A survey knows only the states there are when it is made, and shops are going to open their doors.
-    for (std::size_t i = 0, count = town.world.palette().states().size(); i < count; ++i) {
-        std::string state = town.world.palette().states()[i];
-        if (const auto at = state.find("open=false"); state.contains("_door[") && at != std::string::npos) {
-            town.world.id(state.replace(at, 10, "open=true").substr(kPrefix.size()));
-        }
-    }
     Survey after(town.world);
     explore(town, after);
     fill_open_ground(town, after);
@@ -88,6 +79,7 @@ void bring_to_city(World& world, const Atlas& atlas, const CitySite& site) {
             const bool within = x > kFirst - 40 && x < kLast + 40 && z > kFirst - 40 && z < kLast + 40;
             const StreetHere ns = street_at(x), ew = street_at(z);
             town.level(x, z) = static_cast<std::int16_t>(within ? feet : 0);
+            town.modern(x, z) = 1;
             town.road(x, z) = ns.on_road() || ew.on_road() ? 1 : 0;
             town.lane(x, z) = town.road(x, z) == 0 && (ns.on_lane() || ew.on_lane() || (ns.at_corner() && ew.at_corner())) ? 1 : 0;
             const double out = std::max(std::abs(x - region_size / 2), std::abs(z - region_size / 2));
@@ -105,6 +97,81 @@ void bring_to_city(World& world, const Atlas& atlas, const CitySite& site) {
         }
     }
     populate(town);
+}
+
+// How many people a big place draws, or 0 where only those who work there belong.
+float visitors_of(SiteKind kind) {
+    switch (kind) {
+        case SiteKind::theme_park: return 0.75F;
+        case SiteKind::festival: return 0.9F;
+        case SiteKind::zoo: return 0.55F;
+        case SiteKind::race_track:
+        case SiteKind::ski_resort:
+        case SiteKind::camp_site: return 0.25F;
+        case SiteKind::airport:
+        case SiteKind::monastery:
+        case SiteKind::castle_ruin: return 0.12F;
+        default: return 0;
+    }
+}
+
+void open_sites(Town& town, const Atlas& atlas, int region_x, int region_z) {
+    for (const Site& site : sites_in(atlas, region_x, region_z)) {
+        for (int z = site.z0; z <= site.z1; ++z) {
+            for (int x = site.x0; x <= site.x1; ++x) {
+                const int cx = x - town.world.x0(), cz = z - town.world.z0();
+                if (Map<int>::inside(cx, cz)) {
+                    town.level(cx, cz) = static_cast<std::int16_t>(Survey::half_of(site.ground + 1));
+                    // Their edges are fences and hedges.
+                    constexpr int kEdge = 5;
+                    const bool within = std::min({x - site.x0, site.x1 - x, z - site.z0, site.z1 - z}) >= kEdge;
+                    town.busy(cx, cz) = within ? visitors_of(site.kind) : 0;
+                    town.modern(cx, cz) = 1;
+                }
+            }
+        }
+        add_start(town, site.road_x, site.road_z, Survey::half_of(site.road_height + 1));
+        // The gate may be shut, or the way in too steep for this map; begin inside as well.
+        for (const auto& [part_x, part_z] : {std::pair{0.5, 0.5}, {0.25, 0.5}, {0.75, 0.5}, {0.5, 0.25}, {0.5, 0.75}}) {
+            add_start(town, lerp(site.x0, site.x1, part_x), lerp(site.z0, site.z1, part_z), Survey::half_of(site.ground + 1));
+        }
+    }
+}
+
+void open_beaches(Town& town, const Atlas& atlas, int region_x, int region_z) {
+    for (const Resort& resort : find_coast(atlas, region_x, region_z).resorts) {
+        const bool warm = resort.kind != ResortKind::winter_harbour;
+        for (const Zone& zone : resort.zones) {
+            const float busy = zone.kind == ZoneKind::promenade  ? 0.8F
+                               : zone.kind == ZoneKind::funfair  ? 0.8F
+                               : zone.kind == ZoneKind::sand     ? (warm ? 0.6F : 0.05F)
+                               : zone.kind == ZoneKind::marina   ? 0.3F
+                               : zone.kind == ZoneKind::pier     ? 0.5F
+                               : zone.kind == ZoneKind::car_park || zone.kind == ZoneKind::swimming ? 0.0F
+                                                                                                    : 0.3F;
+            const bool along_x = zone.x1 - zone.x0 > zone.z1 - zone.z0;
+            for (int z = zone.z0; z <= zone.z1; ++z) {
+                for (int x = zone.x0; x <= zone.x1; ++x) {
+                    const int cx = x - town.world.x0(), cz = z - town.world.z0();
+                    if (!Map<int>::inside(cx, cz) || zone.kind == ZoneKind::swimming) {
+                        continue;
+                    }
+                    town.modern(cx, cz) = 1;
+                    town.busy(cx, cz) = std::max(town.busy(cx, cz), busy);
+                    town.road(cx, cz) = zone.kind == ZoneKind::car_park ? 1 : 0;
+                    if (zone.kind == ZoneKind::sand) {
+                        town.beach(cx, cz) = warm ? 1 : 0;
+                        continue;  // it slopes to the water, as the atlas says
+                    }
+                    town.level(cx, cz) = static_cast<std::int16_t>(Survey::half_of(zone.y + 1));
+                    // The middle of a promenade stays free, and a pier is too narrow for stalls.
+                    const int across = along_x ? z - (zone.z0 + zone.z1) / 2 : x - (zone.x0 + zone.x1) / 2;
+                    town.lane(cx, cz) = zone.kind == ZoneKind::pier || (zone.kind == ZoneKind::promenade && std::abs(across) <= 1) ? 1 : 0;
+                }
+            }
+            add_start(town, (zone.x0 + zone.x1) / 2.0, (zone.z0 + zone.z1) / 2.0, Survey::half_of(zone.y + 1));
+        }
+    }
 }
 
 void bring_to_country(World& world, const Atlas& atlas, int region_x, int region_z) {
@@ -141,6 +208,8 @@ void bring_to_country(World& world, const Atlas& atlas, int region_x, int region
             }
         }
     }
+    open_sites(town, atlas, region_x, region_z);
+    open_beaches(town, atlas, region_x, region_z);
     // Houses stand on ground levelled with the road before them, which may differ from the land. Paths cross roads.
     for (int z = 0; z < region_size; ++z) {
         for (int x = 0; x < region_size; ++x) {

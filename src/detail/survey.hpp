@@ -25,7 +25,7 @@ public:
     int feet_near(int x, int half, int z, int away, bool inside = true) const;
 
     bool under_sky(int x, int half, int z) const { return half / 2 + bottom_y > roof_[column(x, z)]; }
-    bool is(int x, int y, int z, std::uint16_t what) const { return (traits_[world_.get(x, y, z)] & what) != 0; }
+    bool is(int x, int y, int z, std::uint16_t what) const { return (traits(world_.get(x, y, z)) & what) != 0; }
 
     // What a block is, as far as people care. A block can be several of these.
     enum Trait : std::uint16_t {
@@ -45,9 +45,18 @@ private:
     std::size_t cell(int x, int half, int z) const { return column(x, z) * kHalves + static_cast<std::size_t>(half); }
     bool filled(int x, int half, int z) const;
 
+    // Builders go on adding kinds of blocks, so what is new is looked at when it is met.
+    std::uint16_t traits(BlockId id) const {
+        if (id >= traits_.size()) {
+            learn();
+        }
+        return traits_[id];
+    }
+    void learn() const;
+
     static constexpr int kHalves = 2 * (top_y - bottom_y);
     const World& world_;
-    std::vector<std::uint16_t> traits_;  // of each block state
+    mutable std::vector<std::uint16_t> traits_;  // of each block state
     std::vector<std::int16_t> roof_;     // the highest thing in each column that keeps the rain off
     std::vector<bool> reached_;
 };

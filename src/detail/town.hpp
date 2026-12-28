@@ -20,6 +20,8 @@ struct Town {
     Map<unsigned char> lane;       // people walk by here, so nothing stands here
     Map<unsigned char> road;       // vehicles drive here
     Map<unsigned char> taken;      // something of ours stands here or needs the room
+    Map<unsigned char> modern;     // food trucks and police rather than barrows and guards
+    Map<unsigned char> beach;      // where people lie in the sun
     Map<float> busy;               // 0 nobody, 1 the busiest corner of a city
     std::vector<Vec3> starts;      // where one surely can walk; y in half blocks
 

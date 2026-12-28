@@ -5,6 +5,8 @@
 # People, whatever they do: walking by, standing about, working. This is the one common limit.
 people_near      260
 people_all       520
+# How closely they fill pavements and squares, in hundredths: 200 is twice as dense. The limit above still holds.
+crowding         100
 # Of the people near a player, at most this share (in hundredths) stays in squares, parks and markets.
 people_in_squares 45
 # And at most this share at their posts: behind counters, in queues, on benches, at work, talking.

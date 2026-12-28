@@ -3,6 +3,7 @@
 #pragma once
 
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -12,13 +13,14 @@
 #include "life/limits.hpp"
 #include "life/network.hpp"
 #include "life/orders.hpp"
+#include "life/part.hpp"
 #include "life/ships.hpp"
 #include "life/staff.hpp"
 #include "life/traffic.hpp"
 #include "life/vehicles.hpp"
 #include "life/walkways.hpp"
 
-struct Walker {
+struct Passerby {
     ThingId id = 0;  // its followers come right after it
     Stroller stroller;
     Setting setting = Setting::city;
@@ -62,6 +64,8 @@ public:
     static constexpr double kStepSeconds = 0.1;
 
     explicit Life(std::uint64_t seed, Limits limits = {});
+    // Beside those of make_parts(); for tests.
+    void add_part(std::unique_ptr<Part> part) { parts_.push_back(std::move(part)); }
 
     // Takes in the answers to the last orders and gives the next.
     Orders step(const Answers& answers);
@@ -86,21 +90,22 @@ public:
     const Walkways& walkways() const { return walkways_; }
     const Traffic& traffic() const { return traffic_; }
     const Shipping& shipping() const { return shipping_; }
-    const std::vector<Walker>& walkers() const { return walkers_; }
+    const std::vector<Passerby>& walkers() const { return walkers_; }
     const std::vector<Idler>& idlers() const { return idlers_; }
     const std::vector<Roamer>& roamers() const { return roamers_; }
     double time() const { return time_; }
     std::string summary() const;
 
 private:
+    friend class Scene;
     // Why a question about the ground was asked.
     struct Purpose {
-        enum class Kind : std::uint8_t { is_built, new_band, join_band, next_goal, car_park, post, common, staff } kind;
+        enum class Kind : std::uint8_t { is_built, new_band, join_band, next_goal, car_park, post, common, part, staff } kind;
         RegionKey region{};       // is_built
         double expected = 0;      // height, for is_built and post
         ThingId roamer = 0;       // next_goal
         std::size_t index = 0;    // a post, a car park, a common, or a band waiting for its members
-        int member = 0;
+        int member = 0;           // or the tag of a part's question; `index` is the part
     };
     struct Watcher {
         Viewer viewer;
@@ -156,8 +161,8 @@ private:
     void run_signals();
     void run_parking();
     void run_walkers();
-    void advance(Walker& walker);
-    void order_walker(Walker& walker, bool is_new);
+    void advance(Passerby& walker);
+    void order_walker(Passerby& walker, bool is_new);
     void spawn_walkers(const Watcher& watcher);
     void run_commons();
     void run_idlers();
@@ -170,6 +175,8 @@ private:
     void run_roamers();
     void scout(const Watcher& watcher);
     void run_ships();
+    void run_parts();
+    int people_in_parts() const;
     Spot model_place(const VehicleKind& kind, const Body& body) const;
 
     Limits full_, limits_;
@@ -195,7 +202,7 @@ private:
     std::map<int, std::pair<int, ThingId>> signals_;  // by junction: the phase shown, and by which model
     std::vector<CarPark> car_parks_;
     std::set<RegionKey> with_car_parks_;
-    std::vector<Walker> walkers_;
+    std::vector<Passerby> walkers_;
     std::map<int, Common> commons_;                 // by place: region and block
     std::vector<Idler> idlers_;
     std::vector<Post> posts_;
@@ -203,6 +210,9 @@ private:
     std::vector<WaitingBand> bands_;
     int at_work_ = 0;
     Staff staff_;
+    std::vector<std::unique_ptr<Part>> parts_;
+    std::vector<Viewer> viewers_;
+    std::vector<Obstacle> obstacles_;              // from parts, for the next step
     double hour_ = 12;
     bool raining_ = false;
 };

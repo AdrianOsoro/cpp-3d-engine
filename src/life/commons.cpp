@@ -10,7 +10,7 @@
 namespace {
 
 constexpr int kReach = 3;            // blocks up or down from the expected height
-constexpr float kHighestStep = 1.05F;
+constexpr float kHighestStep = 0.6F;  // stairs and slabs, but not onto a stall
 constexpr double kShoulder = 0.32;   // half of a person's width
 constexpr std::array<std::pair<int, int>, 8> kAround{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}};
 

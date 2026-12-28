@@ -100,7 +100,11 @@ private:
         const BlockId id = w_.get(x, y, z);
         return id < things_.size() ? things_[id] : Thing::none;
     }
-const std::string& name_at(int x, int y, int z) const { return names_[w_.get(x, y, z)]; }
+const std::string& name_at(int x, int y, int z) const {
+        static const std::string kNew;  // towels and opened doors, which say nothing about who works there
+        const BlockId id = w_.get(x, y, z);
+        return id < names_.size() ? names_[id] : kNew;
+    }
     bool stands(int x, int y, int z) const { return s_.reached(x, Survey::half_of(y), z); }
     double chance(int x, int y, int z, int salt) const { return unit_at(t_.seed ^ static_cast<std::uint64_t>(salt), x, y, z); }
 
@@ -444,7 +448,10 @@ private:
     bool ground_is(int x, int z, std::uint16_t what) const { return s_.is(t_.x(x), bottom_y + (t_.level(x, z) - 1) / 2, t_.z(z), what); }
 
     bool scene(int x, int z, Rng& rng) {
-        const bool city = t_.kind == PlaceKind::city, green = ground_is(x, z, Survey::kGreen);
+        if (t_.beach(x, z) != 0) {
+            return on_the_beach(x, z, rng);
+        }
+        const bool city = t_.modern(x, z) != 0, green = ground_is(x, z, Survey::kGreen);
         const double roll = rng.unit();
         if (green && city) {
             return roll < 0.35 ? play(x, z, rng) : roll < 0.5 ? walk(x, z, Role::gardener, rng) : roll < 0.7 ? alone(x, z, Role::reader, rng) : chat(x, z, rng);
@@ -475,6 +482,43 @@ private:
             return alone(x, z, Role::reader, rng);
         }
         return chat(x, z, rng);
+    }
+
+    bool on_the_beach(int x, int z, Rng& rng) {
+        const double roll = rng.unit();
+        if (roll < 0.06 && !near(watch_, x, z, 40)) {
+            watch_.push_back({x, 0, z});
+            put(x, z, static_cast<float>(rng.pick(0, 7) * 45), Role::lifeguard);
+            return true;
+        }
+        if (roll < 0.25) {
+            return play(x, z, rng);
+        }
+        if (roll < 0.35) {
+            return chat(x, z, rng);
+        }
+        if (roll < 0.42) {
+            return alone(x, z, Role::reader, rng);
+        }
+        // One or two towels side by side, with somebody on each.
+        static constexpr std::array<std::string_view, 7> kTowels{"red", "yellow", "light_blue", "pink", "lime", "white", "orange"};
+        const Dir head = all_dirs[rng.pick(0, 3)], side = turn(head, 1);
+        const int count = rng.chance(0.6) ? 2 : 1;
+        for (int i = 0; i < count; ++i) {
+            for (int b = 0; b < 2; ++b) {
+                const int px = x + dx(side) * 2 * i + dx(head) * b, pz = z + dz(side) * 2 * i + dz(head) * b;
+                if (!is_free(px, pz) || t_.level(px, pz) != t_.level(x, z) || t_.level(x, z) % 2 != 0) {
+                    return i > 0;
+                }
+            }
+            const std::string towel = std::string(rng.of(kTowels)) + "_carpet";
+            const int feet = bottom_y + t_.level(x, z) / 2, px = x + dx(side) * 2 * i, pz = z + dz(side) * 2 * i;
+            put(px, pz, yaw_towards(head), Role::bather);
+            t_.taken(px + dx(head), pz + dz(head)) = 1;
+            t_.world.set(t_.x(px), feet, t_.z(pz), t_.world.id(towel));
+            t_.world.set(t_.x(px + dx(head)), feet, t_.z(pz + dz(head)), t_.world.id(towel));
+        }
+        return true;
     }
 
     // Two to four who face each other.
