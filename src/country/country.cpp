@@ -8,6 +8,7 @@
 #include "aussie/area.hpp"
 #include "aussie/bush.hpp"
 #include "aussie/homes.hpp"
+#include "aussie/plants.hpp"
 #include "aussie/suburb.hpp"
 #include "building/house.hpp"
 #include "building/style.hpp"
@@ -318,7 +319,11 @@ private:
         for (int z = field.z0 + 4; z <= field.z1 - 4; z += 7) {
             for (int x = field.x0 + 4; x <= field.x1 - 4; x += 7) {
                 w_.set(w_.x0() + x, field.y + 1, w_.z0() + z, air);
-                grow_tree(w_, w_.x0() + x, field.y + 1, w_.z0() + z, kind, Rng(rng_.bits()));
+                if (aussie::here(w_.x0() + x, w_.z0() + z)) {
+                    aussie::grow(w_, w_.x0() + x, field.y + 1, w_.z0() + z, aussie::Plant::lemon_tree, Rng(rng_.bits()));
+                } else {
+                    grow_tree(w_, w_.x0() + x, field.y + 1, w_.z0() + z, kind, Rng(rng_.bits()));
+                }
             }
         }
         w_.set(w_.x0() + field.x1 - 1, field.y + 1, w_.z0() + field.z1 - 1, w_.id("barrel[facing=up,open=false]"));

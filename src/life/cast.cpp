@@ -103,7 +103,14 @@ std::optional<Band> in_water(const Surroundings& here, Rng& rng) {
 
 std::optional<Band> in_the_country(const Surroundings& here, Rng& rng) {
     const std::string breed(farm_breed(here.climate));
-    const double roll = rng.unit();
+    double roll = rng.unit();
+    if (here.australian) {
+        if (!is_green(here.ground.block)) {
+            return std::nullopt;
+        }
+        // Past the wild animals of Europe: rosellas and lorikeets in the bush, cattle, sheep, hens and horses outside it.
+        roll = here.woods > 0.5 ? 0.75 + 0.25 * roll : roll < 0.4 ? roll / 2 : roll < 0.85 ? 0.2 + (roll - 0.4) / 2.05 : 0.55 + (roll - 0.85) * 1.5;
+    }
     if (here.climate == Climate::dry && is_sand(here.ground.block)) {
         if (roll < 0.35) {
             return herd(rng.pick(2, 4), [](int) { return Being{"camel", ""}; });

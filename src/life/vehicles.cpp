@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "core/noise.hpp"
+#include "life/bush_animals.hpp"
 #include "life/places.hpp"
 
 namespace {
@@ -508,5 +509,6 @@ Fleet make_fleet() {
             }
         }
     }
+    wildlife::add_models(fleet.models);
     return fleet;
 }

@@ -6,6 +6,7 @@
 #include <tuple>
 #include <numbers>
 
+#include "aussie/area.hpp"
 #include "life/places.hpp"
 
 namespace {
@@ -253,7 +254,8 @@ void Life::hear_ground(const Purpose& purpose, const GroundQuestion& question, c
                 break;
             }
             const double woods = smoothstep(0.4, 0.62, fbm2(woods_, spot.x / 85, spot.z / 85, 3));
-            const Surroundings here{setting_at(spot.x, spot.z), network_.atlas().climate(spot.x, spot.z), woods, ground};
+            const bool australian = aussie::here(spot.x, spot.z);
+            const Surroundings here{setting_at(spot.x, spot.z), network_.atlas().climate(spot.x, spot.z), australian ? (aussie::woods(spot.x, spot.z) > 0.47 ? 1 : 0) : woods, ground, australian};
             auto band = pick_band(here, rng_);
             if (!band || (band->moves != Moves::swims && ground.kind != GroundKind::water && !suits(band->moves, band->people, ground))) {
                 break;

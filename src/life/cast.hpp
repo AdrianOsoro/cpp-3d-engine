@@ -39,6 +39,7 @@ struct Surroundings {
     Climate climate;
     double woods;  // 0 open country, 1 thick forest
     Ground ground;
+    bool australian = false;  // only farm animals and parrots there; see life/bush_animals.hpp for the rest
 };
 // Nothing, if this is no place to live.
 std::optional<Band> pick_band(const Surroundings& here, Rng& rng);

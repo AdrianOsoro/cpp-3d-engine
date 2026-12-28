@@ -128,14 +128,6 @@ void shape(const BlockState& state, Look& look) {
     } else if (state.ends_with("torch") || state.ends_with("candle")) {
         box(0.42f, 0, 0.42f, 0.58f, 0.63f, 0.58f);
     } else if (state.ends_with("chain") || state.ends_with("lightning_rod") || name == "end_rod") {
-        if (state.name == "grass_block" || state.name.ends_with("short_grass") || state.name == "tall_grass" || state.name.ends_with("fern") || state.name == "bush" || state.name == "sugar_cane") {
-            look.tint = Look::Tint::grass;
-        } else if (state.name == "vine" || state.name == "oak_leaves" || state.name == "jungle_leaves" || state.name == "acacia_leaves" || state.name == "dark_oak_leaves" ||
-                   state.name == "mangrove_leaves") {
-            look.tint = Look::Tint::foliage;
-        } else if (state.name == "water") {
-            look.tint = Look::Tint::water;
-        }
         const auto axis = state.get("axis", "y");
         if (axis == "x") {
             box(0, 0.42f, 0.42f, 1, 0.58f, 0.58f);
@@ -232,6 +224,14 @@ std::vector<Look> looks_of(const Palette& palette, const std::filesystem::path& 
             if (state.name == "sea_lantern") {
                 look.top = look.side = Colour{1.1f, 1.3f, 1.3f};
             }
+        }
+        if (state.name == "grass_block" || state.name.ends_with("short_grass") || state.name == "tall_grass" || state.name.ends_with("fern") || state.name == "bush" || state.name == "sugar_cane") {
+            look.tint = Look::Tint::grass;
+        } else if (state.name == "vine" || state.name == "oak_leaves" || state.name == "jungle_leaves" || state.name == "acacia_leaves" || state.name == "dark_oak_leaves" ||
+                   state.name == "mangrove_leaves") {
+            look.tint = Look::Tint::foliage;
+        } else if (state.name == "water") {
+            look.tint = Look::Tint::water;
         }
         shape(state, look);
         looks.push_back(std::move(look));
