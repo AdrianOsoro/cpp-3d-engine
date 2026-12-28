@@ -109,7 +109,7 @@ Common failures to look for: flat walls, identical neighbours, roofs at one heig
 
 - Only build in the disposable test world. Never touch another world or save folder.
 - Ask before deleting files outside build folders, rewriting git history or force pushing.
-- Do not push to GitHub unless asked.
+- Commit and push working branches often.
 - Do not commit the server folder, worlds, build output or secrets. Keep `.gitignore` up to date.
 
 ## Scope
