@@ -498,6 +498,14 @@ private:
             }
         }
         if (plan_.lamps.size() > before) {
+            // Corners that the lamps in their rows miss get one of their own.
+            constexpr int kReaches = 8;
+            for (const auto& [x, z] : cells) {
+                const bool lit = std::any_of(plan_.lamps.begin() + static_cast<std::ptrdiff_t>(before), plan_.lamps.end(), [&](const auto& l) { return std::abs(l.first - x) + std::abs(l.second - z) <= kReaches; });
+                if (!lit && !in_doorway(x, z)) {
+                    plan_.lamps.emplace_back(x, z);
+                }
+            }
             return;
         }
         double mx = 0, mz = 0;
@@ -827,9 +835,12 @@ void build_stairs(World& world, const Stairs& t, int base, const std::vector<int
         const int y = level(k), rise = level(k + 1) - y, lane = k % 2;
         const bool even = k % 2 == 0;
         const auto at = [&](int v) { return even ? v : t.length - 1 - v; };
-        for (const int v : {0, t.length - 1}) {
-            world.set(t.x(v, 0), y, t.z(v, 0), floor);
-            world.set(t.x(v, 1), y, t.z(v, 1), floor);
+        for (const int end : {0, 1}) {
+            for (const int side : {0, 1}) {
+                // Over the place where the flight below begins the floor stays open, or low storeys leave no room for the head.
+                const bool over_start = k > 0 && end == 1 && side != lane;
+                world.set(t.x(at(end * (t.length - 1)), side), y, t.z(at(end * (t.length - 1)), side), over_start ? air : floor);
+            }
         }
         if (k > 0) {
             // The flight that arrives needs its opening.

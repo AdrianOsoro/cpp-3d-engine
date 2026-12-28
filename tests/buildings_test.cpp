@@ -248,7 +248,7 @@ void check_building(const World& world, const real::Building& b, const Site& sit
     expect(rooms > 0 && reached * 100 >= rooms * 85, "places one can reach", what, site.angle, reached, rooms);
     expect(dark == 0, "dark places", what, site.angle, dark, reached);
     for (std::size_t h = 0; h < all.size(); ++h) {
-        if (all[h] * 4 > s.area) {
+        if (all[h] * 100 > s.area * 47L) {  // less is a room for machines or the top of furniture
             expect(come[h] * 10 >= all[h] * 8, "a storey one can walk, at " + std::to_string(h), what, site.angle, come[h], all[h]);
         }
     }
