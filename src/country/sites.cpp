@@ -56,7 +56,7 @@ struct Box {
 class Finder {
 public:
     Finder(const Atlas& atlas, int region_x, int region_z)
-        : atlas_(atlas), rx_(region_x), rz_(region_z), roads_(atlas.roads(region_x, region_z)), village_(atlas.village(region_x, region_z)) {
+        : atlas_(atlas), rx_(region_x), rz_(region_z), roads_(atlas.roads(region_x, region_z)), built_(atlas.built_up(region_x, region_z)), village_(atlas.village(region_x, region_z)) {
         for (int z = 0; z < kCells; ++z) {
             for (int x = 0; x < kCells; ++x) {
                 height_[index(x, z)] = atlas.ground(rx_ * region_size + x * kStep + 0.5, rz_ * region_size + z * kStep + 0.5);
@@ -123,6 +123,11 @@ private:
         }
         if (village_ && box.near(village_->x, village_->z, kVillageRadius)) {
             return {};
+        }
+        for (const Ground& other : built_) {
+            if (box.x0 - kApart <= other.x1 && box.x1 + kApart >= other.x0 && box.z0 - kApart <= other.z1 && box.z1 + kApart >= other.z0) {
+                return {};
+            }
         }
         for (const Box& other : taken_) {
             if (box.x0 - kApart <= other.x1 && box.x1 + kApart >= other.x0 && box.z0 - kApart <= other.z1 && box.z1 + kApart >= other.z0) {
@@ -196,6 +201,7 @@ private:
     const Atlas& atlas_;
     int rx_, rz_;
     std::vector<std::shared_ptr<const Highway>> roads_;
+    std::vector<Ground> built_;
     std::optional<Village> village_;
     std::array<double, static_cast<std::size_t>(kCells) * kCells> height_{};
     std::vector<Box> taken_;
