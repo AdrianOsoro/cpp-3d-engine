@@ -12,7 +12,7 @@
 #include "country/roads.hpp"
 #include "country/sites.hpp"
 #include "country/waters.hpp"
-#include "country/wild.hpp"
+#include "country/nature.hpp"
 #include "detail/nature.hpp"
 
 namespace {

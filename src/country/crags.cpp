@@ -2,7 +2,7 @@
 #include <cmath>
 #include <numbers>
 
-#include "country/wild.hpp"
+#include "country/nature.hpp"
 
 Strata::Strata(World& world, std::uint64_t seed)
     : seed_(stream_seed(seed, "strata")),

@@ -10,7 +10,7 @@
 #include "check.hpp"
 #include "core/block_state.hpp"
 #include "country/country.hpp"
-#include "country/wild.hpp"
+#include "country/nature.hpp"
 #include "validate/validate.hpp"
 
 namespace {

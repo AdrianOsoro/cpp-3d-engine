@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "country/wild.hpp"
+#include "country/nature.hpp"
 
 namespace {
 

@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-#include "country/wild.hpp"
+#include "country/nature.hpp"
 #include "detail/trees.hpp"
 
 namespace {
