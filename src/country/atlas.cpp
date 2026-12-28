@@ -165,7 +165,11 @@ double Atlas::ground(double x, double z) const {
     double height = land_.height(x, z);
     // Nothing changes near the capital, whose own plan joins the plain land.
     double freedom = smoothstep(24, 170, std::hypot(std::max(0.0, std::abs(x - kHalfCity) - kHalfCity), std::max(0.0, std::abs(z - kHalfCity) - kHalfCity)));
-    shops::soften(x, z, land_.height(0, 330.5), height, freedom);
+    if (shops::is_centre_region(static_cast<int>(std::floor(x / region_size)), static_cast<int>(std::floor(z / region_size)))) {
+        // Neither under water nor up a mountain, whatever the land was.
+        const double natural = land_.height(region_middle(shops::kCentreX), region_middle(shops::kCentreZ));
+        shops::soften(x, z, std::clamp(natural, sea_level + 18.0, sea_level + 42.0), height, freedom);
+    }
     // Cities are far enough apart that at most one is near.
     const int cx = kCityEvery * static_cast<int>(std::lround((x - kHalfCity) / (kCityEvery * region_size)));
     const int cz = kCityEvery * static_cast<int>(std::lround((z - kHalfCity) / (kCityEvery * region_size)));
@@ -208,8 +212,12 @@ std::optional<Village> Atlas::find_village(int region_x, int region_z) const {
     Rng rng(hash_at(stream_seed(seed_, "villages"), region_x, 0, region_z));
     // A freeway crosses the middle of the region one way or the other, so villages keep to its sides.
     for (int attempt = 0; attempt < 24; ++attempt) {
-        const double x = region_x * region_size + (rng.chance(0.5) ? rng.range(90, 160) : rng.range(352, 422));
-        const double z = region_z * region_size + (rng.chance(0.5) ? rng.range(90, 160) : rng.range(352, 422));
+        double x = region_x * region_size + (rng.chance(0.5) ? rng.range(90, 160) : rng.range(352, 422));
+        double z = region_z * region_size + (rng.chance(0.5) ? rng.range(90, 160) : rng.range(352, 422));
+        if (shops::is_centre_region(region_x, region_z)) {  // to one side, so the shopping centre has room between the roads
+            x = region_x * region_size + rng.range(90, 125);
+            z = region_z * region_size + rng.range(90, 150);
+        }
         double low = 1e9, high = -1e9;
         for (const int i : {-30, 0, 30}) {
             for (const int k : {-30, 0, 30}) {

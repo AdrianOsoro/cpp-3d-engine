@@ -8,6 +8,7 @@
 #include <string>
 
 #include "country/props.hpp"
+#include "shops/lamps.hpp"
 #include "shops/letters.hpp"
 #include "shops/place.hpp"
 #include "shops/stairs.hpp"
@@ -32,7 +33,7 @@ constexpr int kHallEnd = 181;                            // Myer's front, at the
 constexpr int kVoidU0 = 8, kVoidU1 = 172;
 constexpr int kMiddle = 90;                              // of the way in and the dome
 constexpr int kDome = 12;
-constexpr int kSignU = kCarsU1 + 14;                     // the tall sign by the road, on the site
+constexpr int kSignU = kCarsU0 + 26;                     // the tall sign by the road, on the site
 constexpr int kDeck = kRise / 2, kDecks = 5;             // of the car park
 
 struct Anchor {
@@ -88,6 +89,7 @@ public:
         back_and_sides();
         car_park();
         outside();
+        brighten(w_, {site_.x0, site_.z0, site_.x1, site_.z1, site_.ground, site_.ground + 34});
         drive();
     }
 
@@ -994,9 +996,11 @@ private:
             }
             for (int v = 14; v < d - 10; v += 12) {
                 for (const int u : {9, 26}) {
-                    c.box(u, h, v, u, h, v + 3, white);  // arrows
-                    c.put(u - 1, h, v + 2, white);
-                    c.put(u + 1, h, v + 2, white);
+                    c.box(u, h, v, u, h, v + 4, white);  // arrows
+                    for (const int side : {-1, 1}) {
+                        c.put(u + side, h, v + 3, white);
+                        c.put(u + 2 * side, h, v + 2, white);
+                    }
                 }
             }
             // The level's number on the ground where people come out, and a band of its colour round the pillars.
@@ -1011,10 +1015,12 @@ private:
                     }
                 }
             }
-            if (deck + 1 < kDecks) {
-                for (int v = 6; v < d - 3; v += 6) {
-                    for (const int u : {9, 26, 40}) {
-                        c.put(u, h + kDeck, v, "sea_lantern");
+            if (deck > 0) {  // lamps in this floor light the deck below
+                for (int v = 3; v < d - 1; v += 6) {
+                    for (const int u : {7, 11, 24, 28, 40, 48}) {
+                        if (u < kCoreU || v < core0 - 1 || v > core1 + 1) {
+                            c.put(u, h, v, "sea_lantern");
+                        }
                     }
                 }
             }
@@ -1174,7 +1180,7 @@ private:
             }
         }
         for (const int side : {-1, 1}) {
-            for (const int v : {10, 21}) {
+            for (const int v : {21}) {
                 planter(s_, gate + side * 8 - 1, v, gate + side * 8 + 1, v + 2, 0, "smooth_stone", seed(side + 5, 1, v));
                 s_.put(gate + side * 8, 1, v + 1, "grass_block[snowy=false]");
                 s_.put(gate + side * 8, 2, v + 1, air);
@@ -1213,17 +1219,26 @@ private:
         s_.put(bus + 1, 5, 24, "orange_concrete");
         s_.spot("bus platform at the centre", bus + 10, 0, 25);
         s_.spot("taxi rank at the centre", bus + 36, 0, 25);
-        // Trees and hedges round the edge.
+        // The tall sign stands before the car park, where it hides no shop's name, unless the drive comes in there.
+        const int sign = from_drive(kSignU) > 26 ? kSignU : kSignU + 58;
+        for (int u = kCarsU1 + 5; u < bus; ++u) {
+            if (from_drive(u) > 11 && std::abs(u - gate) > 9 && std::abs(u - sign) > 18) {
+                s_.put(u, 1, 0, "oak_leaves[persistent=true]");
+            }
+        }
+        // Trees round the edge.
         for (int u = 6; u < kLong - 4; u += 9) {
             for (const int v : {0, kDeep - 1}) {
-                if (v == 0 && std::abs(u - kSignU) < 22) {
+                if (v == 0 && (std::abs(u - sign) < 20 || from_drive(u) < 14)) {
                     continue;
+                }
+                if (v == 0 && u > kCarsU1 + 4 && u < bus) {
+                    continue;  // trees here would hide the shops' names
                 }
                 metro::plant_tree(w_, s_.x(u, v), s_.ground() + 1, s_.z(u, v), u % 2 == 0 ? Tree::oak : Tree::birch, Rng(seed(u, 7, v)));
             }
         }
         // A tall sign by the road with the names of the largest shops.
-        constexpr int sign = kSignU;
         constexpr std::array kNames{"COLES", "WOOLIES", "ALDI", "KMART"};
         constexpr std::array kBoards{"red_concrete", "green_concrete", "blue_concrete", "white_concrete"};
         constexpr std::array kPaints{"white_concrete", "white_concrete", "orange_concrete", "red_concrete"};
@@ -1250,9 +1265,15 @@ private:
         s_.spot("centre yard", kHouseU + 100, 0, kHouseV + kThick + 11);
     }
 
-    // The road from the ring to the public road, over whatever land lies between, half a block at a time.
+    // How far a spot on the site's front row is from where the drive crosses it.
+    double from_drive(int u) const {
+        return std::hypot(s_.x(u, 0) - std::clamp(site_.road_x, site_.x0 + 5.0, site_.x1 - 5.0), s_.z(u, 0) - std::clamp(site_.road_z, site_.z0 + 5.0, site_.z1 - 5.0));
+    }
+
+    // The road from the ring to the public road, over whatever land lies between, half a block at a time. It is as wide as
+    // that road and paved like it, and both ends open out so cars can turn.
     void drive() {
-        constexpr double kHalf = 3.6;
+        constexpr double kHalf = 4, kVerge = 1, kRoadEdge = 4, kCorner = 4;
         const double ax = std::clamp(site_.road_x, site_.x0 + 5.0, site_.x1 - 5.0), az = std::clamp(site_.road_z, site_.z0 + 5.0, site_.z1 - 5.0);
         // From the middle of the ring road nearest to it.
         const double bx = site_.road_x, bz = site_.road_z, length = std::hypot(bx - ax, bz - az);
@@ -1260,30 +1281,37 @@ private:
             return;
         }
         const double tx = (bx - ax) / length, tz = (bz - az) / length;
-        const int x0 = static_cast<int>(std::min(ax, bx)) - 8, x1 = static_cast<int>(std::max(ax, bx)) + 8, z0 = static_cast<int>(std::min(az, bz)) - 8, z1 = static_cast<int>(std::max(az, bz)) + 8;
-        const BlockId asphalt = w_.id("gray_concrete"), low = w_.id("smooth_stone_slab[type=bottom]"), edge = w_.id("white_concrete"), soil = w_.id("dirt"), grass = w_.id("grass_block[snowy=false]");
+        const double end = length - kRoadEdge, start = 3;
+        const auto level_at = [&](double along) { return lerp(site_.ground, site_.road_height, smoothstep(6, length - 5, along)); };
+        const double uphill = site_.road_height > site_.ground ? 1 : -1;
+        const int x0 = static_cast<int>(std::min(ax, bx)) - 12, x1 = static_cast<int>(std::max(ax, bx)) + 12, z0 = static_cast<int>(std::min(az, bz)) - 12, z1 = static_cast<int>(std::max(az, bz)) + 12;
+        const Mix asphalt = w_.mix({{"gray_concrete", 3}, {"light_gray_concrete", 1}, {"cyan_terracotta", 1}});
+        const BlockId low = w_.id("polished_deepslate_slab[type=bottom]"), line = w_.id("yellow_concrete"), stop = w_.id("white_concrete"), soil = w_.id("dirt"), grass = w_.id("grass_block[snowy=false]");
         for (int z = z0; z <= z1; ++z) {
             for (int x = x0; x <= x1; ++x) {
                 const double px = x + 0.5 - ax, pz = z + 0.5 - az, along = px * tx + pz * tz, off = std::abs(px * tz - pz * tx);
-                const bool on_site = x >= site_.x0 + 2 && x <= site_.x1 - 2 && z >= site_.z0 + 2 && z <= site_.z1 - 2;
-                if (along < 0 || along > length - 4 || off > kHalf + 2 || (on_site && along < 3)) {
+                // Rounded corners at both ends.
+                const double to_end = std::min(along - start, end - along), in = kCorner - std::clamp(to_end, 0.0, kCorner);
+                const double half_width = kHalf + kCorner - std::sqrt(kCorner * kCorner - in * in);
+                if (to_end < 0 || off > half_width + kVerge) {
                     continue;
                 }
-                const double level = lerp(site_.ground, site_.road_height, smoothstep(6, length - 5, along));
+                const double level = level_at(along);
                 const int y = static_cast<int>(std::floor(level));
-                const bool half = level - y >= 0.5;
-                const bool verge = off > kHalf;
+                const bool verge = off > half_width;
+                const bool give_way = end - along < 2 && end - along >= 1 && off < kHalf && static_cast<int>(off + 10) % 2 == 0;
                 w_.box(x, y - 4, z, x, y - 1, z, soil);
-                w_.set(x, y, z, verge ? grass : off > kHalf - 1 ? edge : asphalt);
+                w_.set(x, y, z, verge ? grass : give_way ? stop : off < 0.6 && to_end > 5 && static_cast<int>(along) % 9 < 5 ? line : asphalt.at(x, y, z));
                 w_.box(x, y + 1, z, x, y + 8, z, air);
-                if (half) {
-                    w_.set(x, y + 1, z, verge ? air : low);
+                // A slab eases each full step.
+                if (!verge && level - y >= 0.5 && std::floor(level_at(along + uphill * 2.5)) > y) {
+                    w_.set(x, y + 1, z, low);
                 }
             }
         }
         if (report_ != nullptr) {
             const double at = length - 6;
-            const double level = lerp(site_.ground, site_.road_height, smoothstep(6, length - 5, at));
+            const double level = level_at(at);
             report_->spots.push_back({"centre drive", static_cast<int>(std::floor(ax + tx * at)), static_cast<int>(std::floor(level)) + 1, static_cast<int>(std::floor(az + tz * at))});
         }
     }

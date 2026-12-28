@@ -7,6 +7,7 @@
 #include <string>
 
 #include "country/props.hpp"
+#include "shops/lamps.hpp"
 #include "shops/letters.hpp"
 
 namespace shops {
@@ -40,7 +41,7 @@ struct Lot {
         Rng rng(own(1));
         k.box(0, 0, 0, width - 1, 0, v0 + 16, "gray_concrete");
         k.box(8, 0, 0, width - 9, 0, v0 - 1, "grass_block[snowy=false]");
-        for (int u = 10; u < width - 10; u += 9) {
+        for (int u = 10; u < width - 8; u += 18) {  // few, so the name behind stays readable
             k.tree(u, v0 / 2, u % 2 == 0 ? Tree::birch : Tree::oak, own(2, u));
         }
         for (const int v : {v0, v0 + 12}) {
@@ -102,16 +103,6 @@ struct Lot {
         k.spot(std::string(b.name) + " door", door, 0, v0);
         k.spot(std::string(b.name) + " footpath", door, 0, v0 - 4);
     }
-
-    // A tall sign at the street.
-    void pylon(const Brand& b, int u, int high) const {
-        const int wide = width_of(b.letters, Face::small) + 2;
-        for (const int a : {u, u + wide - 1}) {
-            k.box(a, 1, 1, a, high, 1, "gray_concrete");
-        }
-        k.box(u, high, 1, u + wide - 1, high + 6, 1, std::string(b.board));
-        write(k, u + 1, high + 1, 0, b.letters, Face::small, b.paint);
-    }
 };
 
 const Brand& pick(std::string_view name, std::uint64_t seed, std::initializer_list<std::string_view> from) {
@@ -137,7 +128,6 @@ void supermarket_lot(const Lot& l, const Brand& b) {
     const int back = (u1 - u0 - 1) / 2 + u0 + 1;
     l.k.door(back, 1, v1, Side::front, "spruce");
     trolleys(l.k, l.width / 2 - 2, v0 - 5, 5, Side::right);
-    l.pylon(b, 10, 9);
 }
 
 void hardware_lot(const Lot& l) {
@@ -231,7 +221,6 @@ void hardware_lot(const Lot& l) {
         }
     }
     Shop{k, brand("Sausage Sizzle"), l.own(6), l.notices}.till("", s0 + 2, v0 - 7, s0 + 2, v0 - 9);
-    l.pylon(b, 10, 9);
 }
 
 // Officeworks, Dan Murphy's, Chemist Warehouse: goods on shelves in a hall.
@@ -275,7 +264,6 @@ void shelves_lot(const Lot& l, const Brand& b, std::string_view wall, std::strin
         room.box(u, 2, 5, u + 1, 2, 5, packets(l.seed, more, u, 0));
     }
     room.spot(std::string(b.name) + " back aisle", w / 2, 0, d - 2);
-    l.pylon(b, 10, 8);
 }
 
 void servo_lot(const Lot& l, const Brand& b) {
@@ -391,8 +379,6 @@ void drive_through_lot(const Lot& l, const Brand& b) {
                 }
             }
         }
-    } else {
-        l.pylon(b, 12, 9);
     }
     const Kit room = k.part(u0 + 1, v0 + 1, u1 - 1, v1 - 1);
     fit_small(l.shop(room, b), room.width() / 2, 6);
@@ -693,6 +679,7 @@ void build_lot(World& world, const metro::Plot& plot, int ground, LotKind kind, 
         case LotKind::pub: pub_lot(l, brand("Pub")); break;
         case LotKind::club: pub_lot(l, brand("RSL")); break;
     }
+    brighten(world, {plot.x0, plot.z0, plot.x1, plot.z1, ground, ground + 24});
 }
 
 }  // namespace shops

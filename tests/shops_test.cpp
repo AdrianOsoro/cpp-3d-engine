@@ -72,11 +72,12 @@ bool lets_light_through(const BlockState& state) {
 // Lamps only: at night there is no other light. Returns how many places where people walk inside are dark.
 int dark_places(const World& world, const Walker& walker, const Site& site) {
     std::vector<int> glow;
-    std::vector<bool> clear;
+    std::vector<bool> clear, leaves;
     for (const std::string& text : world.palette().states()) {
         const BlockState state(text);
         glow.push_back(glow_of(state));
         clear.push_back(lets_light_through(state));
+        leaves.push_back(state.name.ends_with("_leaves") || state.name.ends_with("_log") || state.name.ends_with("_wood"));
     }
     const int width = site.width(), depth = site.depth(), low = site.ground, high = site.ground + 34;
     const auto index = [&](int x, int y, int z) { return static_cast<std::size_t>(((y - low) * depth + (z - site.z0)) * width + (x - site.x0)); };
@@ -109,11 +110,11 @@ int dark_places(const World& world, const Walker& walker, const Site& site) {
     for (int y = low + 1; y < low + 30; ++y) {
         for (int z = site.z0; z <= site.z1; ++z) {
             for (int x = site.x0; x <= site.x1; ++x) {
-                bool roofed = false;
+                bool roofed = false;  // a tree is no roof
                 for (int h = y + 1; h <= high && !roofed; ++h) {
-                    roofed = world.get(x, h, z) != air;
+                    roofed = world.get(x, h, z) != air && !leaves[world.get(x, h, z)];
                 }
-                if (roofed && walker.reached(x, y, z) && light[index(x, y, z)] == 0 && ++dark <= 8) {
+                if (roofed && walker.reached(x, y, z) && light[index(x, y, z)] == 0 && ++dark % 25 == 1) {
                     std::println("dark at {} {} {}", x - site.x0, y - low, z - site.z0);
                 }
             }

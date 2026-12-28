@@ -12,13 +12,12 @@ namespace shops {
 
 void soften(double x, double z, double level, double& height, double& freedom) {
     constexpr double kWest = kCentreX * region_size, kEast = kWest + region_size, kNorth = kCentreZ * region_size, kSouth = kNorth + region_size;
-    if (x <= kWest - 60 || x >= kEast || z <= kNorth || z >= kSouth) {
+    if (x <= kWest || x >= kEast || z <= kNorth || z >= kSouth) {
         return;
     }
     constexpr double kShare = 0.94;    // of all rises and dips that goes
     constexpr double kFade = 90;       // from the region's edges to the plain
-    constexpr double kCapitalFade = 130;  // nothing changes at the capital's own edge
-    const double plain = smoothstep(kWest - 60, kWest + 20, x) * smoothstep(kEast, kEast - kCapitalFade, x) * smoothstep(kNorth, kNorth + kFade, z) * smoothstep(kSouth, kSouth - kFade, z);
+    const double plain = smoothstep(kWest, kWest + kFade, x) * smoothstep(kEast, kEast - kFade, x) * smoothstep(kNorth, kNorth + kFade, z) * smoothstep(kSouth, kSouth - kFade, z);
     height += (level - height) * plain * kShare;
     freedom *= 1 - plain;
 }
@@ -93,8 +92,15 @@ std::optional<Site> centre_site(const Atlas& atlas) {
                 if (!clear || drive >= kLongestDrive) {
                     continue;
                 }
+                // The site moves up or down until cars can climb the drive.
+                const int climb = static_cast<int>(1 + 0.15 * drive), road_level = static_cast<int>(std::floor(site.road_height));
+                const int natural = site.ground;
+                site.ground = std::clamp(natural, road_level - climb, road_level + climb);
+                if (site.ground < sea_level + 3) {
+                    continue;
+                }
                 // Level land first, then a short drive, then a view of it from the freeway.
-                const double cost = (high - low) + 0.15 * drive + 0.1 * freeway + std::abs(site.ground - site.road_height);
+                const double cost = (high - low) + 0.15 * drive + 0.1 * freeway + 3 * std::abs(site.ground - natural) + std::abs(site.ground - site.road_height);
                 if (cost < least) {
                     least = cost;
                     site.seed = hash_at(stream_seed(atlas.seed(), "shopping centre"), kCentreX, 0, kCentreZ);
