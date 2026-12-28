@@ -16,7 +16,6 @@
 namespace real {
 namespace {
 
-constexpr double kSeaMargin = kMargin + 64;     // the sea is cut off this far outside a region, well beyond the tile
 constexpr std::size_t kLongOutline = 1500;      // points; longer ones are cut off out there too
 constexpr float kLakeDepth = 2, kPoolDepth = 1.5f, kTidalDepth = 4;
 
@@ -258,12 +257,19 @@ void TileMaker::find_sea() {
         const bool middle = !coast_near && is_sea({(x0 + left + kSquare / 2) * 512.0, (z0 + top + kSquare / 2) * 512.0});
         for (int row = top; row < std::min(high, top + kSquare); ++row) {
             for (int column = left; column < std::min(wide, left + kSquare); ++column) {
-                bool sea_here = middle;
+                std::uint8_t sea_here = middle ? 3 : 0;
                 if (coast_near) {
                     const int x = x0 + column, z = z0 + row;
-                    const Box box = box_at(x, z, 1);
-                    // With a coast that matters only if it is an island's, all within: then the region's corner is as good as any place.
-                    sea_here = is_sea(has_coast(box) ? Metres{box.x0, box.z0} : Metres{x * 512.0 + 256, z * 512.0 + 256});
+                    // With a coast that matters only if it is an island's, all within: then the box's corner is as good as any place.
+                    // The region has to be asked apart from its margin: a coast can touch that alone, and then the corners differ.
+                    const Box wider = box_at(x, z, 1), alone = wider.wider(-kSeaMargin);
+                    const Metres centre{x * 512.0 + 256, z * 512.0 + 256};
+                    if (!has_coast(wider)) {
+                        sea_here = is_sea(centre) ? 3 : 0;
+                    } else {
+                        const bool all_alone = is_sea(has_coast(alone) ? Metres{alone.x0, alone.z0} : centre);
+                        sea_here = static_cast<std::uint8_t>((all_alone ? 1 : 0) | (is_sea({wider.x0, wider.z0}) ? 2 : 0));
+                    }
                 }
                 all_sea_[static_cast<std::size_t>(row) * static_cast<std::size_t>(wide) + static_cast<std::size_t>(column)] = sea_here;
             }
@@ -279,7 +285,7 @@ std::vector<Outline> TileMaker::sea(int region_x, int region_z, double margin) c
     }
     int broken = 0;
     const std::size_t index = static_cast<std::size_t>(region_z - regions_[1] + 1) * static_cast<std::size_t>(regions_[2] - regions_[0] + 3) + static_cast<std::size_t>(region_x - regions_[0] + 1);
-    return sea_in(near, box, all_sea_.at(index) != 0, broken);
+    return sea_in(near, box, (all_sea_.at(index) & (margin > 0 ? 2 : 1)) != 0, broken);
 }
 
 void TileMaker::look(LandHints& hints) const {
