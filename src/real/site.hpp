@@ -1,0 +1,112 @@
+// What a builder knows about one building and what stands round it.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "real/buildings.hpp"
+#include "real/rooms.hpp"
+#include "real/shape.hpp"
+
+namespace real::built {
+
+// For every column of a tile: whose building stands there, and how far the next street is.
+class Field {
+public:
+    explicit Field(const Tile& tile);
+    static constexpr float kFarAway = 1000;
+
+    bool known(int x, int z) const { return x >= x0_ && z >= z0_ && x < x0_ + kTileSide && z < z0_ + kTileSide; }
+    // The highest building over a column, and the next lower one there; -1 for none. Indices into tile.buildings.
+    int owner(int x, int z) const { return known(x, z) ? owner_[at(x, z)] : -1; }
+    int under(int x, int z) const { return known(x, z) ? under_[at(x, z)] : -1; }
+    // From the kerb of the nearest street, 0 or less on the carriageway. Lanes are streets too narrow for a footpath.
+    float street(int x, int z) const { return known(x, z) ? street_[at(x, z)] : kFarAway; }
+    bool lane(int x, int z) const { return known(x, z) && lane_[at(x, z)] != 0; }
+    void put(int building, const Shape& shape, const std::vector<Building>& all);
+
+private:
+    std::size_t at(int x, int z) const { return static_cast<std::size_t>(z - z0_) * kTileSide + static_cast<std::size_t>(x - x0_); }
+    int x0_, z0_;
+    std::vector<int> owner_, under_;
+    std::vector<float> street_;
+    std::vector<std::uint8_t> lane_;
+};
+
+enum class Style : std::uint8_t {
+    glass_tower, concrete_tower, flats, office, victorian, warehouse_brick, terrace, weatherboard, brick_house, shed, big_box, church, school, civic, station, car_park
+};
+
+enum class Windows : std::uint8_t { none, curtain, bands, grid, sash, arched, wide, lancet, loft };
+enum class Balconies : std::uint8_t { none, some, all };
+
+// All materials are names of blocks; families have _stairs and _slab.
+struct Look {
+    Style style = Style::office;
+    std::vector<std::pair<std::string, double>> wall{{"light_gray_concrete", 1}};
+    std::string trim = "white_concrete", trim_family = "smooth_quartz", plinth = "stone_bricks";
+    std::string glass = "light_blue_stained_glass", spandrel = "gray_concrete", mullion = "gray_concrete";
+    std::string roof = "light_gray_concrete", roof_slab = "light_gray_concrete_slab", floor = "smooth_stone";
+    std::string partition = "white_concrete", wood = "oak", step = "polished_andesite";
+    Windows windows = Windows::bands;
+    Balconies balconies = Balconies::none;
+    int bay = 4, wide = 2;         // cells along the wall: from one window to the next, and of a window
+    double storey = 3.8;
+    int ground = 5;                // height of the ground storey
+    int plant = 0;                 // of the rooms for machines on the roof
+    bool shops = false, veranda = false, lace = false, parapet = true, cornice = false, fins = false, pilasters = false, pediment = false;
+    RoofKind roof_kind = RoofKind::flat;
+    Use use_ground = Use::office, use_upper = Use::office;
+};
+
+struct Job {
+    World& world;
+    const Tile& tile;
+    const Field& field;
+    const Building& b;
+    int index = 0;
+    std::uint64_t seed = 0;
+    Shape shape;
+    Look look;
+    int base = 0;                  // the block people stand on, inside
+    int high = 0;                  // the top block is base + high
+    int from = 0;                  // where it starts above the base: a bridge between towers
+    std::vector<int> floors;       // of the floor blocks, from the base; the last is the roof's
+    int front = -1;                // the face with the main door, and that door's wall spot
+    int door = -1;
+    Axis axis;
+    std::vector<Unit> units;
+    std::vector<SignText>* signs = nullptr;
+
+    int deck() const { return floors.back(); }
+    bool mine(int x, int z) const { return x >= world.x0() && z >= world.z0() && x < world.x0() + region_size && z < world.z0() + region_size; }
+    bool touches_region(int around) const {
+        return shape.x0 + shape.w + around > world.x0() && shape.x0 - around < world.x0() + region_size && shape.z0 + shape.d + around > world.z0() && shape.z0 - around < world.z0() + region_size;
+    }
+    // The height, from the base, from which this building shows at one of its columns: above a lower one it stands in.
+    int starts_at(int x, int z) const;
+    // Something that sticks out into a column outside; it gives way to other buildings, and to traffic below kClear.
+    void jut(int x, int h, int z, BlockId block) const;
+    BlockId id(std::string_view name) const { return world.id(name); }
+};
+constexpr int kClear = 4;
+
+std::string slab(const std::string& name, bool top = false);
+
+// facades.cpp
+void build_walls(Job& job);
+void build_ground_front(Job& job);  // doors, shop fronts, verandas, steps
+// roofs.cpp
+int eaves_of(const Job& job);       // the height of the walls under a pitched roof
+void build_roof(Job& job);
+// looks.cpp
+Look look_of(const Tile& tile, const Building& building, const Shape& shape, double shared_walls, const std::vector<Unit>& units, std::uint64_t seed);
+
+// landmarks/: gives a famous building its own look before it is built, and what no other has once it stands.
+void dress_landmark(Job& job);
+void crown_landmark(Job& job);
+// The things from the map's spots: statues, fountains, memorials.
+void build_monuments(World& world, const Tile& tile, const Field& field, std::vector<SignText>* signs);
+
+}  // namespace real::built
