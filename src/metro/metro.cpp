@@ -8,11 +8,13 @@
 
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "country/terminus.hpp"
 #include "metro/bus_stops.hpp"
 #include "metro/houses.hpp"
 #include "metro/layout.hpp"
 #include "metro/looks.hpp"
 #include "metro/places.hpp"
+#include "metro/subway.hpp"
 #include "metro/tower.hpp"
 
 namespace metro {
@@ -36,6 +38,8 @@ public:
         clear_bays();
         weed();
         build_bus_stops(w_, buses_, y_);
+        build_termini(w_, atlas_);
+        build_subway(w_, site_, atlas_.seed());
         settle_plants(w_);
         connect_blocks(w_);
     }

@@ -54,7 +54,7 @@ GuidedLine::Bounds GuidedLine::bounds() const {
 // ---- Railways ----
 
 GuidedLine make_railway(const Fleet& fleet, const RailPlan& plan, std::uint64_t seed) {
-    constexpr double kInStation = 9, kLayover = 34;
+    constexpr double kInStation = 9, kLayover = 34, kOnTheWay = 14;
     Rng rng(stream_seed(seed, plan.name));
     GuidedLine line{plan.name, LineKind::train, {1.1, 1.1, 1.5}, {}, {}, {}, {}, false, 1e9, 0};
     const Guide middle = line_of(plan.middle);
@@ -86,7 +86,14 @@ GuidedLine make_railway(const Fleet& fleet, const RailPlan& plan, std::uint64_t 
         };
         const double main = (back ? -1 : 1) * kKerbSide * plan.main_track;
         const double from = nearest(back ? length - stand(plan.last) : stand(plan.first), main), to = nearest(back ? stand(plan.first) : length - stand(plan.last), main);
-        trips.push_back({Course(std::move(guide), std::move(limit), {{from, 0, back ? 1 : 0}, {to, kLayover, back ? 0 : 1}}, line.motion), back});
+        std::vector<TimedStop> halts{{from, 0, back ? 1 : 0}};
+        for (std::size_t i = 0; i < plan.on_the_way.size(); ++i) {
+            const std::size_t n = back ? plan.on_the_way.size() - 1 - i : i;
+            const WayStop& s = plan.on_the_way[n];
+            halts.push_back({nearest((s.from + s.to) / 2, main), kOnTheWay, static_cast<int>(2 + 2 * n + (back ? 1 : 0))});
+        }
+        halts.push_back({to, kLayover, back ? 0 : 1});
+        trips.push_back({Course(std::move(guide), std::move(limit), std::move(halts), line.motion), back});
     }
     line.duties.emplace_back(std::move(trips));
 
@@ -96,6 +103,14 @@ GuidedLine make_railway(const Fleet& fleet, const RailPlan& plan, std::uint64_t 
         const auto on = [&](double at, double out) { return beside(middle, is_first ? at : length - at, end->track + sign * (end->platform_edge + out), end->platform_height); };
         const auto [x, z] = heading(middle, is_first ? stand(*end) : length - stand(*end));
         line.stops.push_back({end->name, on(end->platform_from + 2, 0.5), on(end->platform_to - 2, 0.5), -z * sign, x * sign, 2.4, 14, {on(end->way_out, 1.8)}, 1e9});
+    }
+    for (const WayStop& s : plan.on_the_way) {
+        for (const int way : {1, -1}) {
+            const double sign = way * kKerbSide, half = std::min(20.0, (s.to - s.from) / 2 - 2), at = (s.from + s.to) / 2;
+            const auto on = [&](double along, double out) { return beside(middle, along, sign * (plan.main_track + s.platform_edge + out), s.platform_height); };
+            const auto [x, z] = heading(middle, at);
+            line.stops.push_back({s.name, on(at - half, 0.5), on(at + half, 0.5), -z * sign, x * sign, 1.8, 6, {on(s.from + 1, 2)}, 1e9});
+        }
     }
     // A passenger train and, by turns, another one or a goods train. They keep half a round apart.
     const int livery = rng.pick(0, kTrainLiveries - 1);

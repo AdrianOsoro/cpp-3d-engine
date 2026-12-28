@@ -1,12 +1,17 @@
 #include "life/sources.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <numbers>
 
+#include "country/halt.hpp"
 #include "country/resort.hpp"
+#include "country/terminus.hpp"
+#include "country/trackside.hpp"
 #include "life/course.hpp"
+#include "metro/subway.hpp"
 
 namespace transit {
 
@@ -112,6 +117,95 @@ Found overflight(const Fleet& fleet, int region_x, int region_z, std::uint64_t s
     return {std::move(line), {}, {std::lround(x), std::lround(z)}};
 }
 
+std::string place_name(const Atlas& atlas, double x, double z) {
+    static constexpr std::array<std::string_view, 5> kAt{"Old Town", "Central", "Mill Road", "Sands", "Park"};
+    const auto city = atlas.city(static_cast<int>(std::floor(x / region_size)), static_cast<int>(std::floor(z / region_size)));
+    return std::format("{} station", kAt[static_cast<std::size_t>(city ? city->character : Character::old_town)]);
+}
+
+Terminus end_of(const Atlas& atlas, const ::Terminus& t) {
+    // Trains use the free track on the side where they come in. Seen along the line, the far end is the other way round.
+    const int way = t.at_end ? -1 : 1, arrives = t.at_end ? kKerbSide : -kKerbSide;
+    double track = 0;
+    for (const StationTrack& s : t.tracks()) {
+        if (!s.stands && (track == 0 || s.beside * way * arrives > 0)) {
+            track = s.beside * way;
+        }
+    }
+    // The platforms lie between the outer and the main tracks.
+    const int platform = (track > 0 ? 1 : -1) * (std::abs(track) > kMainTrack ? -1 : 1);
+    return {place_name(atlas, t.x, t.z), 3, kPlatformEnd - kBuffers - 1.0, kPlatformEnd + 6.0 - kBuffers, kThroatEnd - 4.0 - kBuffers, kTrainFloor, kPlatformEdge, 0.5, track, platform};
+}
+
+// Two trains on the railway between two cities, and what they cross. Found in every region that the line runs through.
+std::optional<Found> railway(const Atlas& atlas, const Fleet& fleet, const std::shared_ptr<const Highway>& rails, std::uint64_t seed) {
+    const auto region = [](const RoadPoint& p) { return std::pair{static_cast<int>(std::floor(p.x / region_size)), static_cast<int>(std::floor(p.z / region_size))}; };
+    std::optional<Terminus> first, last;
+    for (const RoadPoint* p : {&rails->points.front(), &rails->points.back()}) {
+        const auto [x, z] = region(*p);
+        for (const ::Terminus& t : termini_near(atlas, x, z)) {
+            if (t.rails->points.front().x == rails->points.front().x && t.rails->points.front().z == rails->points.front().z) {
+                (t.at_end ? last : first) = end_of(atlas, t);
+            }
+        }
+    }
+    if (!first || !last) {
+        return std::nullopt;
+    }
+    RailPlan plan{std::format("Railway {:.0f} {:.0f}", rails->points.front().x, rails->points.front().z), {}, kMainTrack, *first, *last, 20};
+    std::vector<std::pair<int, int>> regions;
+    for (const RoadPoint& p : rails->points) {
+        plan.middle.push_back({p.x, p.height + 1, p.z});
+        if (std::ranges::find(regions, region(p)) == regions.end()) {
+            regions.push_back(region(p));
+        }
+    }
+    std::vector<RoadCrossing> crossings;
+    std::vector<const Highway*> known;
+    for (const auto& [x, z] : regions) {
+        if (const auto halt = halt_in(atlas, x, z); halt && halt->rails->points.front().x == rails->points.front().x && halt->rails->points.front().z == rails->points.front().z) {
+            plan.on_the_way.push_back({"Village halt", halt->begin, halt->end, kTrainFloor, kHaltEdge - kMainTrack});
+        }
+        for (const auto& road : atlas.roads(x, z)) {
+            if (road->kind != RoadKind::paved || std::ranges::find(known, road.get()) != known.end()) {
+                continue;
+            }
+            known.push_back(road.get());
+            for (const LevelCrossing& c : level_crossings(*rails, *road)) {
+                const Spot at{c.x, c.height + 1.5, c.z};
+                if (std::ranges::any_of(crossings, [&](const RoadCrossing& other) { return std::hypot(other.at.x - at.x, other.at.z - at.z) < 8; })) {
+                    continue;
+                }
+                const RoadPoint& r = road->points[c.road_point];
+                // The bar of those who drive along the road's own direction comes first.
+                std::array<RoadCrossing::Bar, 2> bars;
+                for (const LevelCrossing::Bar& b : c.bars) {
+                    const bool before = (b.x + 0.5 - c.x) * r.along_x + (b.z + 0.5 - c.z) * r.along_z < 0;
+                    bars[before ? 0 : 1] = {{b.x + 0.5, b.y + 0.5, b.z + 0.5}, b.across_x, b.across_z};
+                }
+                crossings.push_back({at, r.along_x, r.along_z, 3.9, kMainTrack + 5, bars});
+            }
+        }
+    }
+    std::ranges::sort(plan.on_the_way, {}, &WayStop::from);
+    return Found{make_railway(fleet, plan, seed), std::move(crossings), place_of(plan.middle.front())};
+}
+
+void underground(const Fleet& fleet, const CitySite& site, std::uint64_t seed, std::vector<Found>& found) {
+    for (const metro::SubwayLine& s : metro::subway_lines(site)) {
+        ThroughPlan plan{std::format("Underground {} {} {}", site.region_x, site.region_z, static_cast<int>(s.heading)), LineKind::metro, {}, metro::kSubwayTrack, {}, {"Gate", "Market", "Museum", "Garden"}, metro::kSubwayPlatform - 2.0, kTrainFloor, kPlatformEdge};
+        const double ax = dx(s.heading), az = dz(s.heading);
+        for (int u = s.from; u <= s.to; ++u) {
+            plan.middle.push_back({s.x + ax * u, s.track + 1.0, s.z + az * u});
+        }
+        for (const int stop : s.stops) {
+            plan.stops.push_back(stop - s.from);
+        }
+        plan.ceiling = site.ground - 1.0;
+        found.push_back({make_through_line(fleet, plan, seed), {}, {std::lround(s.x), std::lround(s.z)}});
+    }
+}
+
 }  // namespace
 
 std::vector<Found> lines_in(const Atlas& atlas, const Fleet& fleet, int region_x, int region_z, std::uint64_t seed) {
@@ -125,6 +219,16 @@ std::vector<Found> lines_in(const Atlas& atlas, const Fleet& fleet, int region_x
         if (auto trip = cruise(atlas, fleet, r, own)) {
             found.push_back(std::move(*trip));
         }
+    }
+    for (const auto& road : atlas.roads(region_x, region_z)) {
+        if (road->kind == RoadKind::rail) {
+            if (auto line = railway(atlas, fleet, road, seed)) {
+                found.push_back(std::move(*line));
+            }
+        }
+    }
+    if (const auto site = atlas.city(region_x, region_z); site && !(region_x == 0 && region_z == 0)) {
+        underground(fleet, *site, own, found);
     }
     if (const auto village = atlas.village(region_x, region_z)) {
         if (const auto pad = meadow(atlas, region_x, region_z, *village, own)) {

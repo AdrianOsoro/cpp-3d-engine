@@ -75,6 +75,7 @@ add_test(NAME still_world_test COMMAND still_world_test)
 add_executable(roads_test tests/roads_test.cpp)
 target_link_libraries(roads_test PRIVATE generator)
 add_test(NAME roads_test COMMAND roads_test)
+<<<<<<< HEAD
 add_executable(transit_test tests/transit_test.cpp)
 target_link_libraries(transit_test PRIVATE life)
 add_test(NAME transit_test COMMAND transit_test)
@@ -88,3 +89,9 @@ add_executable(metro_test tests/metro_test.cpp)
 target_link_libraries(metro_test PRIVATE generator)
 target_compile_definitions(metro_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME metro_test COMMAND metro_test)
+||||||| 1099421
+=======
+add_executable(rail_test tests/rail_test.cpp)
+target_link_libraries(rail_test PRIVATE generator)
+add_test(NAME rail_test COMMAND rail_test)
+>>>>>>> rail

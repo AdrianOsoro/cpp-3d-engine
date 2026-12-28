@@ -2,6 +2,7 @@
 // way, and closes level crossings in front of them.
 #pragma once
 
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
@@ -31,6 +32,12 @@ struct RoadCrossing {
     double along_x, along_z; // the road's direction
     double half_road = 3.6;  // from the road's middle to where a barrier's post may stand
     double half_rails = 8;   // from the rails' middle to where vehicles stop
+    // Where the arms turn, if posts with lights stand there already.
+    struct Bar {
+        Spot pivot;
+        double across_x, across_z;  // unit vector over the lane
+    };
+    std::optional<std::array<Bar, 2>> bars{};
 };
 
 class Guided {

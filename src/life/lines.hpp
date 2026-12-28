@@ -55,12 +55,19 @@ struct Terminus {
     double track;
     int platform;
 };
+// A stop on the way, with a platform outside each of the two main tracks.
+struct WayStop {
+    std::string name;
+    double from, to;           // blocks along the line
+    double platform_height, platform_edge;
+};
 struct RailPlan {
     std::string name;
     std::vector<Spot> middle;  // between the two main tracks, at the height of the ballast's top, about a block apart
     double main_track;         // from the middle to each main track; trains keep to the side that cars do
     Terminus first, last;
     double top_speed = 20;
+    std::vector<WayStop> on_the_way{};
 };
 GuidedLine make_railway(const Fleet& fleet, const RailPlan& plan, std::uint64_t seed);
 

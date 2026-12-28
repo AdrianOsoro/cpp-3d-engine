@@ -318,9 +318,10 @@ void Guided::run_gates(Scene& scene) {
         gate.shut = gate.closed ? std::min(1.0, gate.shut + scene.seconds / kBarrierTakes) : std::max(0.0, gate.shut - scene.seconds / kBarrierTakes);
         const bool left_lamp = std::fmod(scene.time, 1.0) < 0.5;
         for (int side = 0; side < 2; ++side) {
-            // On the right of those who come: an arm that reaches to the middle of the road.
-            const double way = side == 0 ? 1 : -1, ax = c.along_x * way, az = c.along_z * way;
-            const Spot foot{c.at.x - ax * (c.half_rails - 0.6) - az * (c.half_road + 0.7), c.at.y, c.at.z - az * (c.half_rails - 0.6) + ax * (c.half_road + 0.7)};
+            // At the kerb of those who come: an arm that reaches to the middle of the road.
+            const double way = side == 0 ? 1 : -1, ax = c.along_x * way, az = c.along_z * way, kerb = kKerbSide * (c.half_road + 0.7);
+            const Spot foot = c.bars ? (*c.bars)[static_cast<std::size_t>(side)].pivot : Spot{c.at.x - ax * (c.half_rails - 0.6) - az * kerb, c.at.y, c.at.z - az * (c.half_rails - 0.6) + ax * kerb};
+            const double over_x = c.bars ? (*c.bars)[static_cast<std::size_t>(side)].across_x : az * kKerbSide, over_z = c.bars ? (*c.bars)[static_cast<std::size_t>(side)].across_z : -ax * kKerbSide;
             const auto ensure = [&](ThingId& id, std::uint16_t look, const Spot& at, float yaw, float pitch) {
                 if (id != 0 && scene.lost(id)) {
                     scene.orders.remove.push_back(id);
@@ -334,12 +335,16 @@ void Guided::run_gates(Scene& scene) {
                 }
                 return id != 0;
             };
-            const Spot pivot{foot.x, foot.y + 1.1, foot.z};
-            const float across = yaw_of(az, -ax), pitch = static_cast<float>(lerp(kRaised, 0, clamp01(gate.shut)));
-            ensure(gate.posts[side], post_look_, {foot.x + az * 0.35, foot.y, foot.z - ax * 0.35}, yaw_of(-ax, -az), 0);
+            const Spot pivot{foot.x, foot.y + (c.bars ? 0 : 1.1), foot.z};
+            const float across = yaw_of(over_x, over_z), pitch = static_cast<float>(lerp(kRaised, 0, clamp01(gate.shut)));
+            if (!c.bars) {
+                ensure(gate.posts[side], post_look_, {foot.x + over_x * 0.35, foot.y, foot.z + over_z * 0.35}, yaw_of(-ax, -az), 0);
+            }
             if (ensure(gate.arms[side], arm_look_, pivot, across, pitch) && before != gate.shut) {
                 scene.orders.steps.push_back({gate.arms[side], pivot, across, pitch});
             }
+            // In front of the post, at the height of its lights.
+            const Spot lamp_at = c.bars ? Spot{foot.x - ax * 0.55, foot.y - 1.2, foot.z - az * 0.55} : Spot{foot.x + over_x * 0.35, foot.y, foot.z + over_z * 0.35};
             ThingId& lamp = gate.lamps[side];
             const bool changes = std::fmod(scene.time, 0.5) < scene.seconds - 1e-9;
             if (lamp != 0 && (changes || !gate.closed)) {
@@ -348,7 +353,7 @@ void Guided::run_gates(Scene& scene) {
             }
             if (gate.closed && lamp == 0 && away < kShown) {
                 lamp = scene.take_ids(1);
-                scene.orders.models.push_back({lamp, lamp_looks_[left_lamp ? 0 : 1], {foot.x + az * 0.35, foot.y, foot.z - ax * 0.35}, yaw_of(-ax, -az), 0});
+                scene.orders.models.push_back({lamp, lamp_looks_[left_lamp ? 0 : 1], lamp_at, yaw_of(-ax, -az), 0});
             }
         }
     }
