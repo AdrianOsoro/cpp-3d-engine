@@ -229,6 +229,61 @@ Model coach(std::string_view paint) {
         .done();
 }
 
+// Half of a tram, 11.7 long; the other half is the same the other way round, so that it can leave again as it came.
+Model tram(bool leads) {
+    const double front = leads ? 1 : -1;
+    Shape s(leads ? "tram front" : "tram rear");
+    const auto wide = [&](std::string_view block, double width, double y0, double y1, double z0, double z1) {
+        s.wide(block, width, y0, y1, front > 0 ? z0 : -z1, front > 0 ? z1 : -z0);
+    };
+    wide("white_concrete", 2.5, 0.3, 1.25, -5.85, 5.2);
+    wide(kGlass, 2.46, 1.25, 2.45, -5.8, 5.2);
+    wide("white_concrete", 2.5, 2.45, 3.05, -5.85, 5.2);
+    wide("lime_concrete", 2.52, 0.95, 1.2, -5.8, 5.0);
+    wide("light_gray_concrete", 1.9, 3.05, 3.3, -4.5, 3.6);
+    for (const double z : {-3.4, -0.4, 2.6}) {
+        wide("white_concrete", 2.52, 1.2, 2.5, z - 0.12, z + 0.12);
+    }
+    // Doors on both sides, for platforms are left and right.
+    for (const double z : {-4.8, -1.9, 3.9}) {
+        wide("gray_concrete", 2.54, 0.35, 2.4, z - 0.65, z + 0.65);
+    }
+    wide("white_concrete", 2.3, 0.3, 1.2, 5.2, 5.75);
+    wide(kGlass, 2.26, 1.2, 2.5, 5.2, 5.6);
+    wide("white_concrete", 2.3, 2.5, 2.95, 5.2, 5.5);
+    wide("orange_concrete", 1.5, 2.55, 2.85, 5.45, 5.54);  // number and destination
+    for (const double x : {-0.85, 0.85}) {
+        // It drives either way, so both ends have both kinds of lamp.
+        s.box(kLamp, x - 0.15, x + 0.15, 0.7, 0.9, front > 0 ? 5.7 : -5.8, front > 0 ? 5.8 : -5.7);
+        s.box(kTail, x * 0.6 - 0.1, x * 0.6 + 0.1, 0.72, 0.88, front > 0 ? 5.7 : -5.8, front > 0 ? 5.8 : -5.7);
+    }
+    wide("black_wool", 2.1, 0.5, 2.9, -6.1, -5.85);  // the bellows
+    wide("gray_concrete", 2.1, 0.08, 0.3, 1.2, 4.2);
+    wide("gray_concrete", 2.1, 0.08, 0.3, -4.6, -1.8);
+    if (!leads) {
+        s.tipped("gray_concrete", 0, 3.75, 0.4, 0.1, 0.08, 1.7, 30).tipped("gray_concrete", 0, 4.45, 0.5, 0.1, 0.08, 1.5, -30);
+        s.wide("gray_concrete", 1.5, 4.8, 4.88, -0.3, 0.0);  // to the wire
+    }
+    return s.done();
+}
+
+Model old_tram() {
+    return Shape("old tram")
+        .wide("red_terracotta", 2.5, 0.4, 1.4, -6.4, 6.4)
+        .wide("yellow_terracotta", 2.52, 1.3, 1.5, -6.3, 6.3)
+        .wide(kGlass, 2.4, 1.5, 2.35, -6.3, 6.3)
+        .wide("red_terracotta", 2.5, 1.4, 2.4, -6.4, -6.2).wide("red_terracotta", 2.5, 1.4, 2.4, -4.2, -4.0)
+        .wide("red_terracotta", 2.5, 1.4, 2.4, -2.1, -1.5).wide("red_terracotta", 2.5, 1.4, 2.4, 1.5, 2.1)
+        .wide("red_terracotta", 2.5, 1.4, 2.4, 4.0, 4.2).wide("red_terracotta", 2.5, 1.4, 2.4, 6.2, 6.4)
+        .wide("yellow_terracotta", 2.5, 2.35, 2.7, -6.4, 6.4)
+        .wide("light_gray_concrete", 2.1, 2.7, 3.0, -6.2, 6.2)
+        .wide("gray_concrete", 2.1, 0.1, 0.4, -4.4, -1.6).wide("gray_concrete", 2.1, 0.1, 0.4, 1.6, 4.4)
+        .wide("oak_planks", 2.54, 0.35, 0.45, -1.4, 1.4)
+        .tipped("gray_concrete", 0, 3.8, -2, 0.1, 0.1, 4.2, 25)
+        .lights(1.6, 0.8, 6.4, -6.4)
+        .done();
+}
+
 Model fire_engine() {
     return Shape("fire engine")
         .wide("red_concrete", 2.5, 0.5, 2.6, 1.9, 4)
@@ -498,6 +553,11 @@ Fleet make_fleet() {
     k.push_back({"sailing boat", 8, 2.6, 10.2, 4, 3, 6, only(Way::sea), painted(sailing_boat, {"white_wool", "red_wool", "light_blue_wool"})});
     k.push_back({"fishing boat", 10, 3.2, 5.6, 5, 3, 5, only(Way::sea), painted(fishing_boat, {"blue_concrete", "green_concrete", "red_concrete"})});
     k.push_back({"freighter", 30, 7.2, 10, 15, 3.5, 1, only(Way::sea), {add(freighter())}});
+    VehicleKind city_tram{"tram", 11.7, 2.54, 3.3, 7, 11, 8, only(Way::tram), {add(tram(true))}};
+    city_tram.trailer_looks = {add(tram(false))};
+    city_tram.trailer_length = 11.7;
+    k.push_back(city_tram);
+    k.push_back({"old tram", 12.8, 2.54, 3, 6.5, 9, 1, only(Way::tram), {add(old_tram())}});
     for (const bool ns : {false, true}) {
         for (const bool ew : {false, true}) {
             for (int phase = 0; phase < kSignalPhases; ++phase) {

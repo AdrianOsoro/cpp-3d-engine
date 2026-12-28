@@ -35,13 +35,26 @@ public:
         for (std::size_t w = 0; w < tile_.ways.size(); ++w) {
             add_way(w);
         }
-        for (const RoadMouth& mouth : mouths) {
-            add_crossing(mouth);
+        const std::size_t footpaths = out_.pieces.size();
+        for (std::size_t i = 0; i < footpaths; ++i) {
+            enter(i);
         }
-        for (std::size_t i = 0; i < out_.pieces.size(); ++i) {
-            for (const Spot& p : out_.pieces[i].path.points) {
-                near_[cell_of(p)].insert(static_cast<int>(i));
+        std::vector<const RoadMouth*> without_kerbs;
+        for (const RoadMouth& mouth : mouths) {
+            if (!add_crossing(mouth) && mouth.lights && mouth.stop_at >= 0) {
+                without_kerbs.push_back(&mouth);  // there are tracks beside it, or the other half of the road
             }
+        }
+        for (std::size_t i = footpaths; i < out_.pieces.size(); ++i) {
+            enter(i);
+        }
+        for (const real::Spot& spot : tile_.spots) {
+            if (spot.kind == real::SpotKind::crossing) {
+                add_wide_crossing(spot, mouths);
+            }
+        }
+        for (const RoadMouth* mouth : without_kerbs) {
+            add_over_all_of_it(mouth->way, (mouth->clear_at + mouth->stop_at) / 2, mouths);
         }
         const std::size_t ways = out_.pieces.size();
         for (std::size_t i = 0; i < ways; ++i) {
@@ -78,7 +91,15 @@ private:
 
     void add_way(std::size_t w);
     void add_along(std::size_t w, float middle, float reach, bool beyond_kerb, bool stairs);
-    void add_crossing(const RoadMouth& mouth);
+    void enter(std::size_t piece) {
+        for (const Spot& p : out_.pieces[piece].path.points) {
+            near_[cell_of(p)].insert(static_cast<int>(piece));
+        }
+    }
+    bool is_on_a_footpath(const Spot& p, double reach) const;
+    bool add_crossing(const RoadMouth& mouth);
+    void add_wide_crossing(const real::Spot& spot, const std::vector<RoadMouth>& mouths);
+    void add_over_all_of_it(std::size_t way, float along, const std::vector<RoadMouth>& mouths);
     std::optional<Path> across(const Spot& a, const Spot& b, bool over_road) const;
     std::optional<Path> way_between(const Spot& a, const Spot& b, bool over_road) const;
     void join(int piece, bool start);
@@ -277,7 +298,7 @@ std::optional<Path> Walks::way_between(const Spot& a, const Spot& b, bool over_r
     return path;
 }
 
-void Walks::add_crossing(const RoadMouth& mouth) {
+bool Walks::add_crossing(const RoadMouth& mouth) {
     const auto way = static_cast<std::size_t>(mouth.way);
     const float length = streets_.length(way);
     const float middle = mouth.walk && mouth.stop_at >= 0 ? (mouth.clear_at + mouth.stop_at) / 2 : mouth.clear_at + 1.5F * static_cast<float>(mouth.outward);
@@ -317,8 +338,111 @@ void Walks::add_crossing(const RoadMouth& mouth) {
             }
             crossing.crosses_north_south = mouth.drives_along_x;
             out_.pieces.push_back({std::move(*path), crossing, 0, false, {}, {}});
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Walks::is_on_a_footpath(const Spot& p, double reach) const {
+    const auto [cx, cz] = cell_of(p);
+    for (int x = cx - 1; x <= cx + 1; ++x) {
+        for (int z = cz - 1; z <= cz + 1; ++z) {
+            const auto found = near_.find({x, z});
+            if (found != near_.end() && std::ranges::any_of(found->second, [&](int i) {
+                    const WalkPlan::Piece& piece = out_.pieces[static_cast<std::size_t>(i)];
+                    return !piece.crossing && std::ranges::any_of(piece.path.points, [&](const Spot& q) { return flat(p, q) < reach && std::abs(p.y - q.y) < 1.6; });
+                })) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Where the map has a crossing on a street whose two directions, and the tracks between them, are ways of their own: from
+// the footpath on one side to that on the other, over all of it.
+void Walks::add_wide_crossing(const real::Spot& spot, const std::vector<RoadMouth>& mouths) {
+    constexpr float kOnTheWay = 2.5F;
+    std::optional<std::pair<std::size_t, float>> on;
+    float least = kOnTheWay;
+    for (std::size_t w = 0; w < tile_.ways.size(); ++w) {
+        if (real::sort_of(tile_.ways[w]) != real::Sort::road) {
+            continue;
+        }
+        for (float s = 0; s <= streets_.length(w); s += 1) {
+            const auto at = streets_.place(w, s, 0);
+            if (const auto away = static_cast<float>(std::hypot(at.x - spot.at.x, at.z - spot.at.z)); away < least) {
+                least = away;
+                on = {w, s};
+            }
+        }
+    }
+    if (on) {
+        add_over_all_of_it(on->first, on->second, mouths);
+    }
+}
+
+void Walks::add_over_all_of_it(std::size_t way, float along, const std::vector<RoadMouth>& mouths) {
+    constexpr float kWidest = 32, kOnlyAShift = 6;
+    constexpr double kOnThePath = 2, kTheSame = 6;
+    const float length = streets_.length(way);
+    for (int k = 0; k <= 2 * static_cast<int>(kOnlyAShift); ++k) {
+        const float s = along + static_cast<float>(k % 2 == 0 ? k / 2 : -(k + 1) / 2);
+        if (s < 1 || s > length - 1) {
+            continue;
+        }
+        const auto side_of = [&](float sign) -> std::optional<Spot> {
+            for (float out = streets_.half_width(way, s) + 1; out < kWidest; out += 0.5F) {
+                const auto at = streets_.place(way, s, sign * out);
+                Spot p{at.x, streets_.surface(way, s, 0), at.z};
+                if (!here(p)) {
+                    return std::nullopt;
+                }
+                if (on_wheels(cover(p))) {
+                    continue;
+                }
+                const auto top = stand(p.x, p.y, p.z, 1.6);
+                p.y = top.value_or(p.y);
+                if (top && is_on_a_footpath(p, kOnThePath)) {
+                    return p;
+                }
+            }
+            return std::nullopt;
+        };
+        const auto left = side_of(-1), right = side_of(1);
+        if (!left || !right) {
+            continue;
+        }
+        const Spot &a = *left, &b = *right;
+        // The other carriageway's crossing is part of the same one, and so may be the one at the junction's mouth.
+        const auto same = [&](const WalkPlan::Piece& p) {
+            const Spot &c = p.path.points.front(), &d = p.path.points.back();
+            return p.crossing && ((flat(a, c) < kTheSame && flat(b, d) < kTheSame) || (flat(a, d) < kTheSame && flat(b, c) < kTheSame));
+        };
+        if (std::ranges::any_of(out_.pieces, same)) {
             return;
         }
+        auto path = way_between(a, b, true);
+        if (!path) {
+            continue;
+        }
+        const auto before = streets_.place(way, s - 1, 0), after = streets_.place(way, s + 1, 0);
+        WalkPlan::Crossing crossing;
+        crossing.crosses_north_south = std::abs(after.x - before.x) > std::abs(after.z - before.z);
+        const auto here_on = streets_.place(way, s, 0);
+        constexpr double kOfThisJunction = 40;
+        double nearest = kOfThisJunction;
+        for (const RoadMouth& mouth : mouths) {
+            const double away = std::hypot(mouth.junction.x - here_on.x, mouth.junction.z - here_on.z);
+            if (mouth.lights && away < nearest) {
+                nearest = away;
+                crossing.signals = mouth.junction;
+            }
+        }
+        out_.pieces.push_back({std::move(*path), crossing, 0, false, {}, {}});
+        enter(out_.pieces.size() - 1);
+        return;
     }
 }
 

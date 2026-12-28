@@ -10,7 +10,7 @@
 #include "life/orders.hpp"
 
 // Where a kind of vehicle is seen.
-enum class Way : std::uint8_t { freeway, paved, dirt, street, boulevard, old_town, sea };
+enum class Way : std::uint8_t { freeway, paved, dirt, street, boulevard, old_town, sea, tram };
 constexpr std::uint16_t only(Way way) { return static_cast<std::uint16_t>(1U << static_cast<unsigned>(way)); }
 
 // A creature that belongs to the vehicle: its rider, or the horse that pulls it.

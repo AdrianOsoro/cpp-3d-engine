@@ -36,6 +36,7 @@ double traffic_density(Way way) {
         case Way::dirt: return 1 / 130.0;
         case Way::old_town: return 1 / 60.0;
         case Way::sea: return 0;
+        case Way::tram: return 1 / 260.0;
     }
     return 0;
 }
@@ -505,23 +506,26 @@ void Life::order_vehicle(const Vehicle& v, bool is_new) {
         return;  // it stands
     }
     last = b.middle;
-    const float yaw = yaw_of(b.along_x, b.along_z), pitch = static_cast<float>(b.pitch);
+    // What was the front of a tram that has turned back is its rear now. Its two halves are alike, so each stays in place.
+    const float turned = v.backwards ? 180.0F : 0.0F, tip = v.backwards ? -1.0F : 1.0F;
+    const bool swapped = v.backwards && bodies.trailer;
+    const float yaw = yaw_of(b.along_x, b.along_z) + turned, pitch = static_cast<float>(b.pitch) * tip;
     ThingId rider_sits_on = v.id;
     if (!kind.looks.empty()) {
         const Spot at = model_place(kind, b);
         if (is_new) {
-            orders_.models.push_back({v.id, v.look, at, yaw, pitch});
+            orders_.models.push_back({v.id, v.look, at, yaw, pitch});  // nobody comes into the world backwards
         } else {
-            orders_.steps.push_back({v.id, at, yaw, pitch});
+            orders_.steps.push_back({swapped ? v.id + 1 : v.id, at, yaw, pitch});
         }
     }
     if (bodies.trailer) {
         const Body& t = *bodies.trailer;
-        const float trailer_yaw = yaw_of(t.along_x, t.along_z), trailer_pitch = static_cast<float>(t.pitch);
+        const float trailer_yaw = yaw_of(t.along_x, t.along_z) + turned, trailer_pitch = static_cast<float>(t.pitch) * tip;
         if (is_new) {
             orders_.models.push_back({v.id + 1, v.trailer_look, t.middle, trailer_yaw, trailer_pitch});
         } else {
-            orders_.steps.push_back({v.id + 1, t.middle, trailer_yaw, trailer_pitch});
+            orders_.steps.push_back({swapped ? v.id : v.id + 1, t.middle, trailer_yaw, trailer_pitch});
         }
     }
     for (std::size_t i = 0; i < kind.crew.size(); ++i) {
