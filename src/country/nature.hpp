@@ -113,9 +113,19 @@ struct Cavern {
 };
 // Digs them, each open on a hillside.
 std::vector<Cavern> dig_caves(Wild& wild, const Strata& strata);
-// Trees, forest floors and flowers.
-void plant_woods(Wild& wild);
-// Small things to come across.
-void place_finds(Wild& wild);
+// Trees, forest floors and flowers. Returns which wood each column belongs to.
+Map<Wood> plant_woods(Wild& wild);
+// Something small to come across, at its foot in world coordinates.
+struct Find {
+    std::string_view kind;
+    Vec3 at;
+};
+std::vector<Find> place_finds(Wild& wild);
+
+// What a region holds that one would want to visit or to check.
+struct Discoveries {
+    std::vector<Cavern> caverns;
+    std::vector<Find> finds;
+};
 
 }  // namespace nature

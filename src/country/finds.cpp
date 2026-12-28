@@ -3,6 +3,7 @@
 #include <cmath>
 #include <numbers>
 #include <string>
+#include <vector>
 
 #include "country/nature.hpp"
 
@@ -14,7 +15,7 @@ class Finder {
 public:
     explicit Finder(Wild& wild) : g_(wild), w_(wild.world), noise_(stream_seed(wild.atlas.seed(), "finds")), rng_(hash_at(noise_, w_.x0(), 0, w_.z0())) {}
 
-    void place() {
+    std::vector<Find> place() {
         along_rivers();
         jetties();
         shrines();
@@ -22,9 +23,11 @@ public:
         huts();
         nests();
         cairns();
+        return std::move(found_);
     }
 
 private:
+    void note(std::string_view kind, int x, int y, int z) { found_.push_back({kind, {g_.wx(x), y, g_.wz(z)}}); }
     BlockId id(std::string_view name) { return w_.id(name); }
     void set(int x, int y, int z, BlockId block) { w_.set(g_.wx(x), y, g_.wz(z), block); }
     BlockId get(int x, int y, int z) const { return w_.get(g_.wx(x), y, g_.wz(z)); }
@@ -80,6 +83,7 @@ private:
                 return;
             }
         }
+        note(trunk ? "log bridge" : "stepping stones", x, level, z);
         const BlockId log = id(dx(across) != 0 ? "oak_log[axis=x]" : "oak_log[axis=z]"), moss = id("moss_carpet");
         const Mix stone = w_.mix({{"stone", 3}, {"mossy_cobblestone", 2}, {"andesite", 2}});
         for (int i = trunk ? -a - 2 : -a + 1; i < (trunk ? b + 2 : b); ++i) {
@@ -157,6 +161,9 @@ private:
                 }
             }
         }
+        if (built > 0) {
+            note("beaver dam", x, reach.level, z);
+        }
         return built > 0;
     }
 
@@ -218,6 +225,7 @@ private:
                 g_.used(px, pz) = 1;
             }
         }
+        note("jetty", x, level, z);
         const auto [bx, bz] = at(length - 2, -2);
         set(bx, level + 2, bz, id("barrel[facing=up,open=false]"));
         set(bx, level + 1, bz, post);
@@ -278,6 +286,7 @@ private:
             set(x + dx(right) * r - dx(front), y + 4, z + dz(right) * r - dz(front), stone.at(x + r, y + 4, z));
             set(x + dx(right) * r - dx(front), y + 5, z + dz(right) * r - dz(front), id("cobblestone_slab[type=bottom]"));
         }
+        note("shrine", x, y, z);
         const int lx = x + dx(front) + dx(right), lz = z + dz(front) + dz(right);
         set(lx, y + 1, lz, id("lantern[hanging=false]"));
         set(x + dx(front) - dx(right), y + 1, z + dz(front) - dz(right), id("potted_fern"));
@@ -319,6 +328,7 @@ private:
                 set(x + dx(d), y, z + dz(d), id("mossy_cobblestone"));
             }
             set(x, y + 2, z, id("candle[candles=4,lit=true]"));
+            note("standing stones", x, y, z);
             g_.take(x, z, 10);
             return;
         }
@@ -438,6 +448,7 @@ private:
             set(fx, ground + 1, fz, id("campfire[facing=north,lit=false,signal_fire=false]"));
             set(fx + 1, ground, fz, id("coarse_dirt"));
         }
+        note("hut", x, y, z);
         g_.take(x, z, 6);
         g_.take(x + dx(front) * 7, z + dz(front) * 7, 2);
         g_.take(fx, fz, 1);
@@ -467,6 +478,7 @@ private:
                 }
             }
             set(x, y + tall + 2, z, id("white_candle[candles=3,lit=false]"));  // the eggs
+            note("stork nest", x, y, z);
             g_.take(x, z, 2);
             ++built;
         }
@@ -503,6 +515,7 @@ private:
                     }
                 }
                 set(bx, best + 5, bz, id("cobblestone_wall"));
+                note("cairn", bx, best, bz);
                 g_.take(bx, bz, 2);
             }
         }
@@ -512,10 +525,11 @@ private:
     World& w_;
     std::uint64_t noise_;
     Rng rng_;
+    std::vector<Find> found_;
 };
 
 }  // namespace
 
-void place_finds(Wild& wild) { Finder(wild).place(); }
+std::vector<Find> place_finds(Wild& wild) { return Finder(wild).place(); }
 
 }  // namespace nature

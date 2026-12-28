@@ -21,6 +21,11 @@ double roughened(std::uint64_t noise, int gx, int gz, double warm) {
     return warm + 0.075 * (fbm2(noise, gx / 30.0, gz / 30.0, 3) - 0.5) + 0.018 * (unit_at(noise, gx, 0, gz) - 0.5);
 }
 
+// The snow on high mountains ends in tongues and patches, not in a line.
+double snow_line(std::uint64_t noise, int gx, int gz) {
+    return 160 + 26 * noise2(noise ^ 3, gx / 26.0, gz / 26.0) + 14 * noise2(noise ^ 13, gx / 6.0, gz / 6.0) + 7 * unit_at(noise, gx, 13, gz);
+}
+
 bool is_lit(const BlockState& state) {
     if (state.name.contains("campfire") || state.name.contains("candle")) {
         return state.get("lit", "true") == "true";
@@ -130,7 +135,7 @@ void lay_ground(World& w, const Atlas& atlas, const Weather& weather, const Map<
                     cover(3, sandstone, h < sea_level + 0.55 ? wet_sand : sand);
                 }
             } else if (!steep) {
-                if (y1 > 172 + 12 * noise2(noise ^ 3, gx / 20.0, gz / 20.0)) {
+                if (y1 > snow_line(noise, gx, gz)) {
                     cover(3, stone, Mix(snow));
                 } else if (dry) {
                     const bool red = fbm2(noise ^ 12, gx / 170.0, gz / 170.0, 2) + 0.05 * (unit_at(noise, gx, 1, gz) - 0.5) > 0.52;

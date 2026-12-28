@@ -68,7 +68,7 @@ public:
         }
     }
 
-    void plant() {
+    Map<Wood> plant() {
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
                 wood_(x, z) = wood_at(g_.atlas, g_.wx(x), g_.wz(z), g_.height(x, z), g_.weather.rough(x, z));
@@ -82,6 +82,7 @@ public:
         mushrooms();
         undergrowth();
         snow_on_trees();
+        return std::move(wood_);
     }
 
 private:
@@ -562,6 +563,6 @@ Wood wood_at(const Atlas& atlas, double x, double z, double height, double warmt
                          : Wood::meadow;
 }
 
-void plant_woods(Wild& wild) { Planter(wild).plant(); }
+Map<Wood> plant_woods(Wild& wild) { return Planter(wild).plant(); }
 
 }  // namespace nature

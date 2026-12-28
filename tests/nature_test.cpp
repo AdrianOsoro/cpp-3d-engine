@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <print>
 #include <string>
@@ -232,14 +233,18 @@ int out_of_reach(const World& world, const std::vector<Cavern>& caverns) {
     return missed;
 }
 
-bool region_is_sound(const Atlas& atlas, int region_x, int region_z, int& caves, int& mines) {
+bool region_is_sound(const Atlas& atlas, int region_x, int region_z, int& caves, int& mines, std::map<std::string_view, int>& finds) {
     const auto world = std::make_unique<World>(region_x, region_z);
-    std::vector<Cavern> caverns;
+    Discoveries found;
+    const std::vector<Cavern>& caverns = found.caverns;
     const auto start = std::chrono::steady_clock::now();
-    generate_country(*world, atlas, &caverns);
+    generate_country(*world, atlas, &found);
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     for (const Cavern& cavern : caverns) {
         ++(cavern.is_mine ? mines : caves);
+    }
+    for (const Find& find : found.finds) {
+        ++finds[find.kind];
     }
     const int open = open_water(*world, Kinds(*world)), thin = thin_roofs(*world, caverns), missed = out_of_reach(*world, caverns);
     std::println("region {},{} in {:.1f} s: {} caves and mines; {} open edges, {} thin roofs, {} rooms out of reach", region_x, region_z, seconds, caverns.size(), open, thin, missed);
@@ -252,12 +257,13 @@ bool region_is_sound(const Atlas& atlas, int region_x, int region_z, int& caves,
 int main(int argc, char** argv) {
     const Atlas atlas(kSeed);
     int caves = 0, mines = 0;
+    std::map<std::string_view, int> finds;
     bool sound = true;
     if (argc > 1) {
         for (int i = 1; i < argc; ++i) {
             int x = 0, z = 0;
             CHECK(std::sscanf(argv[i], "%d,%d", &x, &z) == 2);
-            sound &= region_is_sound(atlas, x, z, caves, mines);
+            sound &= region_is_sound(atlas, x, z, caves, mines, finds);
         }
         return sound ? 0 : 1;
     }
@@ -265,8 +271,12 @@ int main(int argc, char** argv) {
     rivers_run_down();
     roads_cross_dry();
     for (const auto& [x, z] : {std::pair{1, -1}, {0, -1}, {1, 3}, {-3, -1}}) {
-        sound &= region_is_sound(atlas, x, z, caves, mines);
+        sound &= region_is_sound(atlas, x, z, caves, mines, finds);
     }
-    std::println("{} caves, {} mines", caves, mines);
+    std::println("{} caves, {} mines", caves, mines, finds);
+    for (const auto& [kind, count] : finds) {
+        std::println("{} x {}", count, kind);
+    }
+    CHECK(finds.size() >= 6);
     CHECK(sound && caves >= 4 && mines >= 1);
 }
