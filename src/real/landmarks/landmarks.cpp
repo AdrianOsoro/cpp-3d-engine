@@ -1,5 +1,6 @@
 #include "real/landmarks/landmarks.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -52,6 +53,9 @@ const Cathedral* cathedral_of(const Building& b) {
 }
 constexpr int kNave = 14;  // the towers stand on the walls of the nave from here on
 
+constexpr std::string_view kBand = "mud_bricks";
+constexpr int kCourses = 4;
+
 void dress_cathedral(Job& j, const Cathedral& c) {
     Look& l = j.look;
     plain(l);
@@ -63,8 +67,102 @@ void dress_cathedral(Job& j, const Cathedral& c) {
     l.use_ground = Use::church, l.use_upper = Use::empty;
     l.floor = "polished_andesite", l.partition = "spruce_planks";
     l.roof = c.roof, l.roof_slab = std::string(c.roof).substr(0, std::string_view(c.roof).size() - 1) + "_slab";
+    if (j.b.name == "St Paul's Cathedral") {
+        l.bay = 8, l.wide = 4;
+        l.parapet = l.parapet && j.high > 5;  // nobody climbs over the terrace's edge
+    }
     if (j.high >= 18) {
         l.roof_kind = RoofKind::hipped, l.parapet = false;
+    }
+}
+
+// A pointed doorway in a porch of its own, stepping back in orders. `along_u`: in an end wall; `at` and `out` say where its middle
+// lies along that wall and on which side of the building the wall is.
+struct Portal {
+    bool end_wall;
+    int out;
+    double at, half;
+};
+
+void portal(Job& j, const Cathedral& c, const Portal& p) {
+    const Frame f = frame_of(j.b.outline);
+    const Turned t{{f.cx, f.cz}, f.ux, f.uz};
+    constexpr double kProud = 2.5, kInto = 1.6;
+    const double face = p.end_wall ? f.half_u : f.half_v, spring = p.half * 1.8 + 1, rise = p.half * 1.9;
+    const int foot = j.base + j.lowest;
+    const BlockId trim = j.id(c.trim), wall = j.id(c.wall), band = j.id(kBand), leaf = j.id("dark_oak_planks"), glass = j.id("yellow_stained_glass");
+    const Point middle = p.end_wall ? Point{f.x(p.out * face, p.at), f.z(p.out * face, p.at)} : Point{f.x(p.at, p.out * face), f.z(p.at, p.out * face)};
+    each_column(j.world, middle, p.half + 6, [&](int x, int z) {
+        const double a = std::abs((p.end_wall ? t.v(x, z) : t.u(x, z)) - p.at), d = (p.end_wall ? t.u(x, z) : t.v(x, z)) * p.out - face;
+        const int owner = j.field.owner(x, z);
+        constexpr float kFootpath = 2;
+        if (d < -kInto - 1 || d > kProud || a > p.half + 2.4 || (owner == -1 && j.field.street(x, z) < kFootpath)) {
+            return;
+        }
+        // Below the sill the porch has a foot, or steps where the terrace ends.
+        const int ground = std::min(ground_y(j.tile, x, z), foot);
+        const double open = p.half * (0.72 + 0.28 * std::clamp((d + kInto) / (kProud + kInto), 0.0, 1.0));
+        const double roof = spring + rise + 3 - a * 1.1;
+        if (d >= -kInto) {
+            for (int y = ground; owner == -1 && y <= foot; ++y) {
+                j.world.set(x, y, z, wall);
+            }
+            for (int h = 1; h <= roof; ++h) {
+                const double over = std::max(0.0, (h - spring) / rise), wide = over >= 1 ? 0 : open * (1 - std::pow(over, 1.7));
+                const bool within = a < wide, tympanum = within && h > spring && d < -kInto + 1.1;
+                const BlockId stone = h > roof - 1.2 || (h <= spring + rise + 1 && a < wide + 1.1) ? trim : h % kCourses == 0 ? band : wall;
+                j.world.set(x, foot + h, z, tympanum ? glass : within ? (d < -kInto + 1.1 && a > open - 0.9 ? leaf : air) : stone);
+            }
+        } else if (a < open - 0.9) {
+            for (int h = 1; h <= 3; ++h) {
+                j.world.set(x, foot + h, z, air);  // the way in
+            }
+        }
+    });
+}
+
+// St Paul's: courses of darker stone in all walls, three doorways below the twin towers and one to Swanston Street. That the
+// side door lies where it is drawn is a guess.
+void finish_st_pauls(Job& j) {
+    const std::array plain_stone{j.id(j.look.wall.front().first), j.id(j.look.wall.back().first), j.id(j.look.trim)};
+    const BlockId band = j.id(kBand);
+    for (const WallSpot& s : j.shape.walls) {
+        for (int n = 0; n <= 1; ++n) {
+            const int x = s.x + n * dx(s.out), z = s.z + n * dz(s.out);
+            for (int h = j.lowest + 1; h < j.high && j.world.inside(x, j.base + h, z); ++h) {
+                if (h % kCourses == 0 && std::ranges::contains(plain_stone, j.world.get(x, j.base + h, z))) {
+                    j.world.set(x, j.base + h, z, band);
+                }
+            }
+        }
+    }
+    if (j.lowest == 0) {
+        // Steps in the edge of the terrace, before the doors: half a block each.
+        const Frame f = frame_of(j.b.outline);
+        const Turned t{{f.cx, f.cz}, f.ux, f.uz};
+        constexpr double kFrontHalf = 14, kSideAt = 10, kSideHalf = 4;
+        const BlockId full = j.id(j.look.wall.front().first), low = j.id("smooth_sandstone_slab[type=bottom,waterlogged=false]");
+        each_column(j.world, t.c, f.half_u + f.half_v, [&](int x, int z) {
+            if (j.field.owner(x, z) != j.index) {
+                return;
+            }
+            const double u = t.u(x, z), v = t.v(x, z), front = f.half_u - u, side = f.half_v - v;
+            const double in = std::abs(v) < kFrontHalf && front < 5 ? front : std::abs(u - kSideAt) < kSideHalf && side < 5 ? side : -1;
+            if (in < 0) {
+                return;
+            }
+            const int halves = std::clamp(static_cast<int>(in) + 1, 1, j.high * 2);
+            for (int h = 1; h <= j.high + 1; ++h) {
+                j.world.set(x, j.base + h, z, h * 2 <= halves ? full : h * 2 == halves + 1 ? low : air);
+            }
+        });
+    }
+    if (j.lowest > 0 && j.lowest < 5) {
+        const Cathedral* c = cathedral_of(j.b);
+        portal(j, *c, {true, 1, 0, 3});
+        portal(j, *c, {true, 1, -9.4, 2});
+        portal(j, *c, {true, 1, 9.4, 2});
+        portal(j, *c, {false, 1, 14, 2.4});
     }
 }
 
@@ -308,6 +406,9 @@ void crown_landmark(Job& j) {
     if (is_flinders(j.b)) {
         crown_flinders(j);
         return;
+    }
+    if (j.b.name == "St Paul's Cathedral" && j.lowest < 30) {
+        finish_st_pauls(j);
     }
     // The survey from the air missed masts. Heights with them: 120 Collins Street 265 m (roof 220), Melbourne Central Tower
     // 246 m (roof 210), both from en.wikipedia.org; other lists say up to 267 m for the first.
