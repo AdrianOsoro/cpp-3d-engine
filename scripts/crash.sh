@@ -18,6 +18,17 @@ stop_growing() {
     wait_for "random_tick_speed is now set to 0" 10
 }
 
+# How many chunks the region file of a killed server holds.
+chunks_saved() {
+    python3 -I - "$dir"/city "$1" <<'PY'
+import pathlib, sys
+files = list(pathlib.Path(sys.argv[1]).rglob("r.%s.%s.mca" % tuple(sys.argv[2].split(","))))
+files = [f for f in files if f.parent.name == "region"]
+head = files[0].read_bytes()[:4096] if files else b""
+print(sum(any(head[i:i + 4]) for i in range(0, len(head), 4)))
+PY
+}
+
 # Exploring once more must leave the region whole, whether it takes it for finished or builds it again.
 expect_whole() {
     build/city explore --around="$region" --reach=0
@@ -30,13 +41,15 @@ if [[ ${WORLD:-} == victoria ]]; then
     turn=0
     for place in ${CRASH_NEW:-20,-1 20,0 20,1 20,2 20,3 20,4}; do
         region=$place
-        seconds=$((turn++ * 2 + 3))
+        moments=(${CRASH_MOMENTS:-1.5 2 2.5 3 3.5 6})  # building one takes about four seconds
+        seconds=${moments[turn++ % ${#moments[@]}]}
         echo "== the server is killed $seconds seconds after the building of new land began"
         build/city explore --around="$region" --reach=0 &
         explorer=$!
         sleep "$seconds"
         kill_server
-        if wait "$explorer"; then echo "it was finished by then"; fi
+        if wait "$explorer"; then echo "it was finished by then"; else echo "it was not finished"; fi
+        echo "chunks in the file after the kill: $(chunks_saved "$region")"
         start_server
         expect_whole
     done
