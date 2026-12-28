@@ -35,7 +35,7 @@ add_library(life ${life_sources})
 target_link_libraries(life PUBLIC generator)
 
 # The real Victoria: map data to tiles, and tiles for everything that builds.
-file(GLOB real_sources CONFIGURE_DEPENDS src/real/*.cpp)
+file(GLOB real_sources CONFIGURE_DEPENDS src/real/*.cpp src/real/landmarks/*.cpp)
 add_library(real ${real_sources})
 target_link_libraries(real PUBLIC core PRIVATE ZLIB::ZLIB)
 add_executable(import_map src/app/import_map.cpp)
@@ -60,6 +60,10 @@ endforeach()
 
 add_executable(test_life src/app/test_life.cpp)
 target_link_libraries(test_life PRIVATE life net)
+
+add_executable(look_at_buildings src/app/look_at_buildings.cpp)
+target_link_libraries(look_at_buildings PRIVATE real generator render)
+target_compile_definitions(look_at_buildings PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
 enable_testing()
 foreach(test wire_test grid_test fuzz_test numbers_test)

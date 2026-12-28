@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <limits>
 #include <optional>
 
 #include "real/site.hpp"
@@ -117,6 +116,64 @@ struct Draft {
     Shape shape;
 };
 
+// What a later part of the same building needs to know of the one that carries it.
+struct Done {
+    int base = 0, area = 1;
+    std::vector<int> floors;
+    Look look;
+};
+
+// The building under most of a tower or an upper part; -1 if it stands on the ground or hangs between others.
+int host_of(const Job& j) {
+    std::vector<std::pair<int, int>> votes;
+    int total = 0;
+    for (const WallSpot& w : j.shape.walls) {
+        if (!j.field.known(w.x, w.z)) {
+            continue;
+        }
+        ++total;
+        const int under = j.field.owner(w.x, w.z) == j.index ? j.field.under(w.x, w.z) : -1;
+        if (under == -1 || std::abs(j.tile.buildings[static_cast<std::size_t>(under)].height - static_cast<float>(std::max(j.lowest, 3))) > (j.lowest > 0 ? 3 : 1e6F)) {
+            continue;
+        }
+        const auto found = std::ranges::find(votes, under, &std::pair<int, int>::first);
+        if (found == votes.end()) {
+            votes.emplace_back(under, 1);
+        } else {
+            ++found->second;
+        }
+    }
+    const auto most = std::ranges::max_element(votes, {}, &std::pair<int, int>::second);
+    return most != votes.end() && most->second * 2 > total ? most->first : -1;
+}
+
+// Whether something higher stands on most of it.
+bool highest_over(const Job& j) {
+    int over = 0;
+    for (const WallSpot& w : j.shape.walls) {
+        over += j.field.owner(w.x, w.z) != j.index ? 1 : 0;
+    }
+    return over * 2 > static_cast<int>(j.shape.walls.size());
+}
+
+// Outlines of underground stations and of roofs over a street are no houses.
+bool in_the_street(const Job& j, const CommonGround& common) {
+    if (j.lowest > 0) {
+        return false;
+    }
+    int street = 0, all = 0;
+    const Shape& s = j.shape;
+    for (int z = s.z0; z < s.z0 + s.d; ++z) {
+        for (int x = s.x0; x < s.x0 + s.w; ++x) {
+            if (s.cell(x, z) != Cell::outside && common.sure(x, z)) {
+                ++all;
+                street += j.field.street(x, z) < -0.5F ? 1 : 0;
+            }
+        }
+    }
+    return street * 5 > all;
+}
+
 void choose_front(Job& j, const CommonGround& common) {
     const Shape& s = j.shape;
     std::vector<double> worth(s.faces.size(), 0);
@@ -178,19 +235,28 @@ void choose_front(Job& j, const CommonGround& common) {
     j.shared_walls = s.walls.empty() ? 0 : shared / static_cast<double>(s.walls.size());
 }
 
-void divide_height(Job& j) {
+// `below` are the floors of the building it stands on, if any: the stairs of a tower serve its podium too.
+void divide_height(Job& j, const std::vector<int>& below) {
     const Look& l = j.look;
-    const int deck = std::max(j.from + 2, eaves_of(j)), ground = std::min(l.ground, deck - j.from);
-    j.floors = {j.from};
-    const int left = deck - j.from - ground;
+    if (!below.empty() && j.lowest == 0) {
+        j.lowest = below.back() + 1;  // it was measured from the ground, but starts on the roof of its podium
+    }
+    const int foot = below.empty() ? j.from : j.lowest;
+    const int deck = std::max(foot + 2, eaves_of(j)), ground = std::min(below.empty() ? l.ground : static_cast<int>(std::lround(l.storey)), deck - foot);
+    j.floors = below;
+    if (!below.empty()) {
+        j.floors.pop_back();
+    }
+    j.floors.push_back(foot);
+    const int left = deck - foot - ground;
     if (left >= 3) {
         int n = std::max(1, static_cast<int>(std::lround(left / l.storey)));
-        if (j.b.storeys > 1) {
+        if (j.b.storeys > 1 && below.empty()) {
             n = std::clamp(static_cast<int>(j.b.storeys) - 1, std::max(1, left / 6), left / 3);
         }
         n = std::clamp(n, 1, left / 3);
         for (int k = 0; k < n; ++k) {
-            j.floors.push_back(j.from + ground + static_cast<int>(std::lround(static_cast<double>(left) * k / n)));
+            j.floors.push_back(foot + ground + static_cast<int>(std::lround(static_cast<double>(left) * k / n)));
         }
     }
     j.floors.push_back(deck);
@@ -220,8 +286,8 @@ void clear_and_floor(Job& j, const Stairs& stairs) {
                     j.world.set(x, j.base + f, z, f == j.deck() ? ceiling : floor);
                 }
             }
-            if (j.from > 0) {
-                j.world.set(x, j.base + j.from, z, floor);
+            if (start > 0 && !shaft) {
+                j.world.set(x, j.base + start, z, floor);
             }
         }
     }
@@ -279,9 +345,13 @@ void furnish(Job& j, const Stairs& stairs) {
         }
     }
     const int storeys = static_cast<int>(j.floors.size()) - 1;
+    const int first = static_cast<int>(std::ranges::find(j.floors, j.lowest) - j.floors.begin());
     const auto level = [&](int k) { return j.floors[static_cast<std::size_t>(k)]; };
-    set_down(j, plan_floor(j.world, s, stairs, setup), level(0), level(1), storeys == 1);
-    if (storeys == 1) {
+    if (first == 0) {
+        set_down(j, plan_floor(j.world, s, stairs, setup), level(0), level(1), storeys == 1);
+    }
+    const int upper = std::max(first, 1);
+    if (upper >= storeys) {
         return;
     }
     // A few plans take turns, as in real towers.
@@ -290,12 +360,12 @@ void furnish(Job& j, const Stairs& stairs) {
     std::vector<Plan> plans;
     setup.use = j.look.use_upper;
     setup.keep.clear();
-    for (int n = 0; n < std::min(kPlans, storeys - 1); ++n) {
+    for (int n = 0; n < std::min(kPlans, storeys - upper); ++n) {
         setup.seed = hash_at(j.seed, n, 1, 1);
         plans.push_back(plan_floor(j.world, s, stairs, setup));
     }
-    for (int k = 1; k < storeys; ++k) {
-        const std::size_t which = static_cast<std::size_t>(k - 1) % plans.size();
+    for (int k = upper; k < storeys; ++k) {
+        const std::size_t which = static_cast<std::size_t>(k - upper) % plans.size();
         set_down(j, plans[which], level(k), level(k + 1), k == storeys - 1);
         // Lamps of the storey below that lie in this floor get a carpet.
         for (int z = std::max(s.z0, j.world.z0()); z < std::min(s.z0 + s.d, j.world.z0() + region_size); ++z) {
@@ -330,7 +400,7 @@ void build(Job& j) {
         // A lower building keeps its stairs out of the towers that stand in it.
         const auto allowed = [&](int x, int z) {
             const int owner = j.field.owner(x, z);
-            return owner == j.index || owner == -1 || j.tile.buildings[static_cast<std::size_t>(owner)].from >= j.high;
+            return owner == j.index || owner == -1;
         };
         stairs = place_stairs(j.shape, tallest, walled, liking, allowed);
         if (!stairs.any && walled) {
@@ -343,8 +413,18 @@ void build(Job& j) {
         furnish(j, stairs);
     }
     if (stairs.any) {
-        const int start = j.starts_at(stairs.x0, stairs.z0);
-        build_stairs(j.world, stairs, j.base, j.floors, l.partition, l.step, [&](int k) { return k == 0 || j.floors[static_cast<std::size_t>(k)] >= start; });
+        build_stairs(j.world, stairs, j.base, j.floors, l.partition, l.step, [](int) { return true; });
+        for (std::size_t k = 0; j.host != -1 && k + 1 < j.floors.size() && j.floors[k] < j.lowest; ++k) {
+            // The podium was furnished before the tower came: make room before the stairs' doors.
+            const int v = k % 2 == 0 ? -2 : stairs.length + 1;
+            for (int lane = 0; lane < 2; ++lane) {
+                for (int h = 1; h <= 2; ++h) {
+                    if (stairs.walled && j.shape.inner(stairs.x(v, lane), stairs.z(v, lane))) {
+                        j.world.set(stairs.x(v, lane), j.base + j.floors[k] + h, stairs.z(v, lane), air);
+                    }
+                }
+            }
+        }
     }
     build_roof(j);
     build_ground_front(j);
@@ -362,7 +442,7 @@ std::vector<Unit> units_of(const Job& j, const std::vector<const Spot*>& spots) 
         const double wish = j.axis.u(static_cast<int>(std::floor(s->at.x)), static_cast<int>(std::floor(s->at.z))) / 7 - 0.5;
         int best = -1;
         for (std::size_t n = 0; n < room; ++n) {
-            if (units[n].name.empty() && units[n].trade.empty() && (best == -1 || std::abs(static_cast<double>(n) - wish) < std::abs(best - wish))) {
+            if (units[n].name.empty() && units[n].trade.empty() && (best == -1 || std::abs(static_cast<double>(n) - wish) < std::abs(static_cast<double>(best) - wish))) {
                 best = static_cast<int>(n);
             }
         }
@@ -381,6 +461,9 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
     Field field(tile);
     std::vector<Draft> drafts;
     for (std::size_t n = 0; n < tile.buildings.size(); ++n) {
+        if (tile.buildings[n].sort == "platform") {
+            continue;  // tram stops belong to the streets
+        }
         Shape shape = shape_of(tile.buildings[n].outline);
         if (shape.area >= 4) {
             drafts.push_back({static_cast<int>(n), std::move(shape)});
@@ -410,7 +493,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
             }
         }
     }
-    std::vector<int> bases(tile.buildings.size(), std::numeric_limits<int>::min());
+    std::vector<Done> done(tile.buildings.size());
     for (Draft& d : drafts) {
         const Building& b = building(d.index);
         int covered = 0, known = 0;
@@ -423,13 +506,22 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
                 }
             }
         }
-        Job j{.world = world, .tile = tile, .field = field, .b = b, .index = d.index, .seed = stream_seed(static_cast<std::uint64_t>(b.id), "building"), .shape = std::move(d.shape), .signs = signs};
+        Job j(world, tile, field, b);
+        j.index = d.index;
+        j.seed = stream_seed(static_cast<std::uint64_t>(b.id), "building");
+        j.shape = std::move(d.shape);
+        j.signs = signs;
         if (!j.touches_region(9)) {
             continue;
         }
         const CommonGround common(j.shape);
         j.high = std::max(2, static_cast<int>(std::lround(b.height)));
-        j.from = b.from < 3 ? 0 : static_cast<int>(std::lround(b.from));
+        j.lowest = b.from < 3 ? 0 : static_cast<int>(std::lround(b.from));
+        j.host = host_of(j);
+        j.from = j.host == -1 ? j.lowest : 0;
+        if (in_the_street(j, common)) {
+            continue;
+        }
         choose_front(j, common);
         std::vector<Unit> sure;
         for (const Spot* s : shops[static_cast<std::size_t>(d.index)]) {
@@ -437,25 +529,27 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
                 sure.push_back({s->name, s->detail});
             }
         }
-        j.look = look_of(tile, b, j.shape, j.shared_walls, sure, j.seed);
+        // All parts of a building that rise from about the same outline look alike.
+        const Done* host = j.host == -1 ? nullptr : &done[static_cast<std::size_t>(j.host)];
+        const bool same = host != nullptr && j.shape.area > host->area * 6 / 10;
+        const int plant = same && b.part ? 0 : 4;
+        j.look = same ? host->look : look_of(tile, b, j.shape, j.shared_walls, sure, j.seed);
+        if (same) {
+            j.look.plant = highest_over(j) ? 0 : plant;
+        }
         j.units = units_of(j, shops[static_cast<std::size_t>(d.index)]);
         if (j.door >= 0) {
             const WallSpot& w = j.shape.walls[static_cast<std::size_t>(j.door)];
             j.base = ground_y(tile, w.x + dx(w.out), w.z + dz(w.out));
         } else {
-            j.base = ground_y(tile, common.middle_x(), common.middle_z());
-            const WallSpot& w = j.shape.walls.front();
-            const int host = field.under(w.x, w.z);
-            if (host != -1 && bases[static_cast<std::size_t>(host)] != std::numeric_limits<int>::min()) {
-                j.base = bases[static_cast<std::size_t>(host)];
-            }
+            j.base = host != nullptr && !host->floors.empty() ? host->base : ground_y(tile, common.middle_x(), common.middle_z());
         }
-        bases[static_cast<std::size_t>(d.index)] = j.base;
         if (known > 0 && covered * 100 > known * kStandsIn) {
             continue;
         }
         dress_landmark(j);
-        divide_height(j);
+        divide_height(j, host != nullptr ? host->floors : std::vector<int>{});
+        done[static_cast<std::size_t>(d.index)] = {j.base, j.shape.area, j.floors, j.look};
         build(j);
         crown_landmark(j);
     }
