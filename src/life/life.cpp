@@ -897,6 +897,18 @@ bool Life::road_is_clear(const Walkway& crossing, double seconds) const {
     });
 }
 
+// Where they really walk, which on the real map is to one side of the path; see order_walker. Else they clip whatever ends just there.
+Body Life::walking_body(const Passerby& w, double along, double size) const {
+    const Walkway& way = walkways_.all()[static_cast<std::size_t>(w.way)];
+    const Pose there = way.path.at(std::clamp(along, 0.0, way.path.length()));
+    Body body{there.at, there.along_x, there.along_z, 0, size, size};
+    if (network_.is_real() && !way.narrow) {
+        body.middle.x -= there.along_z * w.direction * w.aside;
+        body.middle.z += there.along_x * w.direction * w.aside;
+    }
+    return body;
+}
+
 void Life::advance(Passerby& w) {
     const Walkway& way = walkways_.all()[static_cast<std::size_t>(w.way)];
     const auto stand = [&] { w.waited += kStepSeconds; };
@@ -935,16 +947,7 @@ void Life::advance(Passerby& w) {
     const double next = w.along + w.direction * pace * kStepSeconds;
     if (way.crossing || network_.is_real() || w.setting != Setting::city) {
         // Do not walk into a vehicle that stands in the way, unless it has stood there for long.
-        const auto body_at = [&](double along, double size) {
-            const Pose there = way.path.at(std::clamp(along, 0.0, way.path.length()));
-            Body body{there.at, there.along_x, there.along_z, 0, size, size};
-            if (network_.is_real() && !way.narrow) {
-                // Where they really walk, which is to one side of the path; see order_walker. Else they clip whatever ends just there.
-                body.middle.x -= there.along_z * w.direction * w.aside;
-                body.middle.z += there.along_x * w.direction * w.aside;
-            }
-            return body;
-        };
+        const auto body_at = [&](double along, double size) { return walking_body(w, along, size); };
         const Body me = body_at(next + w.direction * 0.9, 0.5);
         const bool blocked = std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
             Bodies b = traffic_.bodies(v);
@@ -1170,10 +1173,28 @@ void Life::spawn_walkers(const Watcher& watcher) {
         w.way = s.lane;
         w.direction = rng_.chance(0.5) ? 1 : -1;
         w.aside = way.setting == Setting::country ? 0 : kKerbSide * rng_.range(0.12, 0.42);  // people keep to the same side as traffic
+        if (network_.is_real() && is_among_vehicles(w)) {
+            continue;
+        }
         w.id = take_ids(1 + static_cast<ThingId>(w.stroller.followers.size()));
         order_walker(w, true);
         walkers_.push_back(std::move(w));
     }
+}
+
+// Nobody appears where a vehicle is, nor on a crossing that one is just coming to.
+bool Life::is_among_vehicles(const Passerby& w) const {
+    constexpr double kSize = 0.4, kMargin = 0.2, kStepAside = 1.5, kComesNear = 10;
+    const bool crossing = walkways_.all()[static_cast<std::size_t>(w.way)].crossing;
+    const Body me = walking_body(w, w.along, kSize);
+    if (crossing && traffic_.someone_drives_near(me.middle, kComesNear)) {
+        return true;
+    }
+    return std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
+        const Bodies b = traffic_.bodies(v);
+        const double margin = crossing ? kStepAside : kMargin;
+        return touch(b.vehicle, me, margin) || (b.trailer && touch(*b.trailer, me, margin));
+    });
 }
 
 // ---- People in squares ----
