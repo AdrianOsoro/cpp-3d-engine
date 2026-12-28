@@ -316,11 +316,12 @@ void tram_wires_hang_free(const World& world, const Survey& s, const Ground& g) 
                     std::println("  a wire of a tram runs through {} at {:.0f} {:.0f} {:.0f}", there, x, y, z);
                 }
             }
-            // A tram, and a block for its pantograph, between the wire and what lies below.
-            constexpr double kTram = 4;
-            for (double down = 0.5; contact && down <= kTram; down += 0.5) {
-                if (const std::string_view under = state_at(x, y - down, z); under != "outside" && under != "minecraft:air") {
-                    ++low;
+            // A tram of 3.3 blocks, and room for its pantograph, between the wire and what lies below.
+            constexpr double kTram = 3.7;
+            for (int by = column(y) - 1; contact && by >= column(y) - 5; --by) {
+                if (const std::string_view under = state_at(x, by, z); under != "outside" && under != "minecraft:air") {
+                    const double top = by + (under.contains("_slab[type=bottom") ? 0.5 : 1);
+                    low += y - top < kTram ? 1 : 0;
                     break;
                 }
             }
@@ -347,18 +348,19 @@ void tram_wires_meet(const Tile& a, const Tile& b) {
     const std::vector<WireSpan> more = tram_wires(sb, shape_ground(sb));
     all.insert(all.end(), more.begin(), more.end());
     int twice = 0, open = 0;
-    const auto same = [](double x0, double y0, double z0, double x1, double y1, double z1) { return std::hypot(x1 - x0, y1 - y0, z1 - z0) < 0.6; };
+    const auto same = [](double x0, double y0, double z0, double x1, double y1, double z1, double off) { return std::hypot(x1 - x0, y1 - y0, z1 - z0) < off; };
+    constexpr double kTwice = 0.1, kJoined = 0.6;  // two tracks that part at a switch lie close together for a while
     const bool beside = a.region_x != b.region_x;
     const double border = region_size * static_cast<double>(beside ? std::max(a.region_x, b.region_x) : std::max(a.region_z, b.region_z));
     for (std::size_t i = 0; i < all.size(); ++i) {
         const WireSpan& w = all[i];
         for (std::size_t k = i + 1; k < all.size(); ++k) {
-            twice += w.kind == all[k].kind && same(w.x0, w.y0, w.z0, all[k].x0, all[k].y0, all[k].z0) && same(w.x1, w.y1, w.z1, all[k].x1, all[k].y1, all[k].z1) ? 1 : 0;
+            twice += w.kind == all[k].kind && same(w.x0, w.y0, w.z0, all[k].x0, all[k].y0, all[k].z0, kTwice) && same(w.x1, w.y1, w.z1, all[k].x1, all[k].y1, all[k].z1, kTwice) ? 1 : 0;
         }
         // One that reaches over the border goes on there.
         const double from = (beside ? w.x0 : w.z0) - border, to = (beside ? w.x1 : w.z1) - border;
         if (w.kind == SpanKind::contact && from * to < 0) {
-            const bool on = std::ranges::any_of(all, [&](const WireSpan& o) { return &o != &w && o.kind == SpanKind::contact && (same(w.x1, w.y1, w.z1, o.x0, o.y0, o.z0) || same(w.x0, w.y0, w.z0, o.x1, o.y1, o.z1)); });
+            const bool on = std::ranges::any_of(all, [&](const WireSpan& o) { return &o != &w && o.kind == SpanKind::contact && (same(w.x1, w.y1, w.z1, o.x0, o.y0, o.z0, kJoined) || same(w.x0, w.y0, w.z0, o.x1, o.y1, o.z1, kJoined)); });
             open += on ? 0 : 1;
         }
     }

@@ -322,6 +322,10 @@ void Furniture::thing(const Spot& spot) {
 }  // namespace
 
 bool brushes_cars(const Survey& s, int x, int z) {
+    constexpr float kTram = 2;  // from the middle of a track to the far side of the column beside a tram
+    if (const Near* tram = s.storeys.at(0).find(Sort::tram, x, z); tram != nullptr && std::abs(tram->side) < kTram && tram->out < kTram) {
+        return true;
+    }
     constexpr float kReach = 2.4f;  // from the middle of a lane to the far side of the column beside a car
     const Near* road = s.storeys.at(0).find(Sort::road, x, z);
     return road != nullptr && road->out > 0 && road->out + s.courses[static_cast<std::size_t>(road->course)].half_at(road->s) < kReach;

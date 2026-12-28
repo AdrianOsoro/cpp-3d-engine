@@ -7,6 +7,7 @@
 #include "real/pitches.hpp"
 #include "real/streets.hpp"
 #include "real/trees.hpp"
+#include "real/spans.hpp"
 
 namespace real {
 
@@ -168,7 +169,18 @@ namespace {
 
 class Planter {
 public:
-    Planter(World& world, const Ground& g) : world_(world), g_(g), s_(*g.survey), seed_(stream_seed(1, "real trees")), known_(s_.x0, s_.z0, kPad, 0) {}
+    Planter(World& world, const Ground& g) : world_(world), g_(g), s_(*g.survey), seed_(stream_seed(1, "real trees")), known_(s_.x0, s_.z0, kPad, 0), wired_(s_.x0, s_.z0, kPad, 0), wires_(tram_wires(s_, g_)) {
+        constexpr int kTrunk = 2;
+        along_wires([&](int x, int, int z, SpanKind kind) {
+            for (int oz = -kTrunk; oz <= kTrunk && kind == SpanKind::holder; ++oz) {
+                for (int ox = -kTrunk; ox <= kTrunk; ++ox) {
+                    if (wired_.has(x + ox, z + oz)) {
+                        wired_.at(x + ox, z + oz) = 1;
+                    }
+                }
+            }
+        });
+    }
 
     void mapped();
     void woods();
@@ -179,7 +191,7 @@ private:
     static constexpr int kReach = 12;  // no crown is wider
 
     bool fits(int x, int z, bool mapped) const {
-        if (!g_.cover.has(x - 1, z - 1) || !g_.cover.has(x + 2, z + 2)) {
+        if (!g_.cover.has(x - 1, z - 1) || !g_.cover.has(x + 2, z + 2) || wired_.at(x, z) != 0) {
             return false;
         }
         // Old trees have trunks two blocks wide.
@@ -194,6 +206,19 @@ private:
             return mapped || area == nullptr || area->kind != AreaKind::pitch;
         }
         return cover == Cover::strip || cover == Cover::island || (mapped && (cover == Cover::footpath || cover == Cover::path || cover == Cover::kerb));
+    }
+    // Calls use(x, y, z, kind) for the blocks that the wires of trams pass through.
+    template <typename Use>
+    void along_wires(Use use) const {
+        constexpr double kStride = 0.5;
+        for (const WireSpan& w : wires_) {
+            const double length = std::hypot(w.x1 - w.x0, w.y1 - w.y0, w.z1 - w.z0);
+            const int strides = static_cast<int>(length / kStride) + 1;
+            for (int i = 0; i <= strides; ++i) {
+                const double t = static_cast<double>(i) / strides;
+                use(column(std::lerp(w.x0, w.x1, t)), column(std::lerp(w.y0, w.y1, t)), column(std::lerp(w.z0, w.z1, t)), w.kind);
+            }
+        }
     }
     // Opens the paving for the trunk and gives its height.
     int root(int x, int z) {
@@ -212,6 +237,8 @@ private:
     const Survey& s_;
     std::uint64_t seed_;
     Field<std::uint8_t> known_;  // columns near a tree of the map
+    Field<std::uint8_t> wired_;  // columns near a pole of the trams or the wire it holds: no trunk
+    std::vector<WireSpan> wires_;
 };
 
 void Planter::mapped() {
@@ -307,7 +334,7 @@ void Planter::along_streets() {
                 const Metres p = c.at(at).at, ahead = c.ahead(at);
                 const float off = side * (c.half_at(at) + 2);
                 const int x = column(p.x - ahead.z * off), z = column(p.z + ahead.x * off);
-                if (known_.has(x, z) && known_.at(x, z) == 0 && g_.cover.at(x, z) == Cover::strip && unit_at(seed_ ^ 5, x, 1, z) < 0.7) {
+                if (known_.has(x, z) && known_.at(x, z) == 0 && wired_.at(x, z) == 0 && g_.cover.at(x, z) == Cover::strip && unit_at(seed_ ^ 5, x, 1, z) < 0.7) {
                     aussie::grow(world_, x, root(x, z), z, plant, Rng(hash_at(seed_ ^ 6, x, 0, z)));
                 }
             }
@@ -326,19 +353,31 @@ void Planter::trim() {
             const Cover cover = g_.cover.at(x, z);
             const bool wheels = cover == Cover::road || cover == Cover::lane || cover == Cover::tram || cover == Cover::train;
             const bool feet = cover == Cover::footpath || cover == Cover::path || cover == Cover::kerb;
-            constexpr int kTram = 5, kWire = 7, kHead = 2;
-            // The wire of a tram hangs higher than the tram itself; see spans.hpp.
-            const Near* tram = s_.storeys.at(0).find(Sort::tram, x, z);
-            const bool wired = tram != nullptr && tram->out <= 1;
+            constexpr int kTram = 5, kHead = 2;
             const int y = g_.y_on(x, z);
-            for (int h = 0; h < (wired ? kWire : wheels ? kTram : feet ? kHead : 0); ++h) {
+            for (int h = 0; h < (wheels ? kTram : feet ? kHead : 0); ++h) {
                 const BlockId there = world_.get(x, y + h, z);
-                if (there < grown.size() && (grown[there] == 1 || (grown[there] == 2 && (wheels || wired)))) {
+                if (there < grown.size() && (grown[there] == 1 || (grown[there] == 2 && wheels))) {
                     world_.set(x, y + h, z, air);
                 }
             }
         }
     }
+    // And they leave a block of air round the wires.
+    along_wires([&](int x, int y, int z, SpanKind) {
+        for (int oy = -1; oy <= 1; ++oy) {
+            for (int oz = -1; oz <= 1; ++oz) {
+                for (int ox = -1; ox <= 1; ++ox) {
+                    if (world_.inside(x + ox, y + oy, z + oz)) {
+                        const BlockId there = world_.get(x + ox, y + oy, z + oz);
+                        if (there < grown.size() && grown[there] != 0) {
+                            world_.set(x + ox, y + oy, z + oz, air);
+                        }
+                    }
+                }
+            }
+        }
+    });
 }
 
 }  // namespace

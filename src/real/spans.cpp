@@ -11,8 +11,8 @@ namespace {
 
 constexpr float kEvery = 40;        // from pole to pole
 constexpr double kHigh = 5.5;       // of the wire above the top of the rails
-constexpr double kLowest = 4.3;     // room for a tram and its pantograph
-constexpr double kUnderDeck = 0.4;  // from the wire up to a bridge
+constexpr double kLowest = 4.8;     // room for a tram and its pantograph, and half a block for the rounding of the rails
+constexpr double kUnderDeck = 0.2;  // from the wire up to a bridge
 
 struct Point {
     double x, y, z;
@@ -43,9 +43,29 @@ double underside(const Survey& s, int storey, int x, int z) {
 }
 
 Point wire_at(const Survey& s, const Course& c, float at) {
+    // Low from a little before the bridge until a little after it, so that the climb does not cut its edge.
+    constexpr float kBefore = 3;
+    const double rail = rail_top(s, c, at);
+    double under = 1e6;
+    for (const float ahead : {-kBefore, 0.f, kBefore}) {
+        const Metres there = c.at(std::clamp(at + ahead, 0.f, c.length())).at;
+        under = std::min(under, underside(s, c.storey, column(there.x), column(there.z)) - kUnderDeck);
+    }
     const Metres p = c.at(at).at;
-    const double rail = rail_top(s, c, at), under = underside(s, c.storey, column(p.x), column(p.z)) - kUnderDeck;
     return {p.x, std::max(rail + kLowest, std::min(rail + kHigh, under)), p.z};
+}
+
+// A house may have a veranda or an awning over the footpath, and no pole goes through that.
+bool near_house(const Ground& g, int x, int z) {
+    constexpr int kVeranda = 4;
+    for (int oz = -kVeranda; oz <= kVeranda; ++oz) {
+        for (int ox = -kVeranda; ox <= kVeranda; ++ox) {
+            if (g.cover.has(x + ox, z + oz) && g.cover.at(x + ox, z + oz) == Cover::building) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 // Straight pieces that keep near enough to the wire's course, both sideways and in height.
@@ -93,7 +113,7 @@ std::vector<TramPole> tram_poles(const Survey& s, const Ground& g) {
                 if (c.storey == 0) {
                     const Cover cover = g.cover.at(x, z);
                     const Near* other = s.storeys.at(0).find(Sort::tram, x, z);
-                    if (cover == Cover::building) {
+                    if (cover == Cover::building || near_house(g, x, z)) {
                         break;
                     }
                     if ((other != nullptr && std::abs(other->side) < 2) || cover == Cover::water || cover == Cover::road || cover == Cover::lane || cover == Cover::train || cover == Cover::tram) {
