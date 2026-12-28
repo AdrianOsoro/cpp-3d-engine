@@ -18,9 +18,8 @@
 #include "app/live.hpp"
 #include "app/numbers.hpp"
 #include "app/region_build.hpp"
+#include "app/source.hpp"
 #include "city/capital.hpp"
-#include "country/atlas.hpp"
-#include "country/region.hpp"
 #include "net/bridge.hpp"
 #include "net/send_grid.hpp"
 #include "render/render.hpp"
@@ -48,12 +47,32 @@ views: map, map:Y (cut off above height Y), corner:0 to corner:3,
        eye:X,Y,Z,TOX,TOY,TOZ              through someone's eyes
                                 walk:X,Z,TOX,TOZ  what a player standing there sees
 
-SEED=number changes the world's seed (default 1).)";
+SEED=number changes the world's seed (default 1). REGION=X,Z picks the region for render, build and verify.
+WORLD=victoria takes the real Victoria from the map tiles in data/tiles (or TILES=folder) instead of the invented world.)";
 
 // The game's world ends 30 million blocks from its middle; regions stop a little before that.
 constexpr int kFarthestRegion = 58'000;
 constexpr int kMostReach = 16;  // over a thousand regions already
 constexpr double kFarthestView = 100'000;
+
+bool wants_victoria() {
+    const char* name = std::getenv("WORLD");
+    if (name == nullptr || std::string_view(name) == "invented") {
+        return false;
+    }
+    if (std::string_view(name) != "victoria") {
+        throw std::invalid_argument(std::format("WORLD must be victoria or invented, not {}", name));
+    }
+    return true;
+}
+
+Source chosen_source(std::uint64_t seed) {
+    if (!wants_victoria()) {
+        return invented_source(seed);
+    }
+    const char* tiles = std::getenv("TILES");
+    return victoria_source(tiles != nullptr ? std::filesystem::path(tiles) : std::filesystem::path(PROJECT_DIR) / "data/tiles");
+}
 
 View parse_view(std::string_view text, const World& world) {
     const auto colon = text.find(':');
@@ -108,6 +127,9 @@ int main(int argc, char** argv) {
         const char* seed_text = std::getenv("SEED");
         const std::uint64_t seed = seed_text == nullptr ? 1 : read_number<std::uint64_t>("SEED", seed_text, 0, std::numeric_limits<std::uint64_t>::max());
         if (command == "live") {
+            if (wants_victoria()) {
+                throw std::invalid_argument("traffic and people know only the streets of the invented world so far");
+            }
             return run_live(seed, std::span(args).subspan(1));
         }
         if (command == "explore") {
@@ -133,7 +155,7 @@ int main(int argc, char** argv) {
             if (options.player.empty() && !options.around) {
                 throw std::invalid_argument("explore needs a player's name, or --around=X,Z");
             }
-            explore(seed, options);
+            explore(chosen_source(seed), options);
             return 0;
         }
         auto start = std::chrono::steady_clock::now();
@@ -144,15 +166,22 @@ int main(int argc, char** argv) {
             region_x = at[0];
             region_z = at[1];
         }
-        World world(region_x, region_z);
+        const Source source = chosen_source(seed);
         CityPlan plan;
-        if (region_x == 0 && region_z == 0) {
-            plan = generate_capital(world, seed);
-        } else if (command == "check") {
-            throw std::invalid_argument("check only knows the capital so far");
+        std::unique_ptr<World> made;
+        if (command == "check") {
+            if (region_x != 0 || region_z != 0 || wants_victoria()) {
+                throw std::invalid_argument("check only knows the capital so far");
+            }
+            made = std::make_unique<World>();
+            plan = generate_capital(*made, seed);
         } else {
-            generate_region(world, Atlas(seed), seed);
+            if (const std::string missing = source.missing({region_x, region_z}); !missing.empty()) {
+                throw std::runtime_error(std::format("region {},{} needs {}", region_x, region_z, missing));
+            }
+            made = source.make({region_x, region_z});
         }
+        const World& world = *made;
         std::println("generated in {:.2f} s, {} block states", seconds_since(start), world.palette().states().size());
 
         if (command == "render") {
@@ -198,7 +227,7 @@ int main(int argc, char** argv) {
         } else {
             Bridge bridge;
             bridge.on_progress = [](const Progress& p) { std::println("  {:.1f} million blocks placed", static_cast<double>(p.blocks_placed) / 1e6); };
-            const BuildResult result = build_region(bridge, world, arrival_in(world, Atlas(seed)));
+            const BuildResult result = build_region(bridge, world, source.arrival(world));
             std::println("placed {} blocks in {:.1f} s; slowest server tick {:.1f} ms", result.blocks_placed,
                          std::chrono::duration<double>(result.elapsed).count(),
                          std::chrono::duration<double, std::milli>(result.slowest_tick).count());
