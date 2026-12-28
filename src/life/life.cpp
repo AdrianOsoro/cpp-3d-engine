@@ -626,8 +626,10 @@ void Life::run_traffic() {
     }
     for (const Passerby& w : walkers_) {
         // On a city's pavements nobody is in the way, but on the real map a turning bus may come close to the kerb.
-        if (network_.is_real() || w.setting != Setting::city || walkways_.all()[static_cast<std::size_t>(w.way)].crossing) {
-            obstacles.push_back({w.pose.at});
+        const bool crossing = walkways_.all()[static_cast<std::size_t>(w.way)].crossing;
+        if (network_.is_real() || w.setting != Setting::city || crossing) {
+            // Who drives gives way to everyone on a crossing who is a step or two from their path.
+            obstacles.push_back({w.pose.at, network_.is_real() && crossing && w.waits_for < 0 ? 1.0 : 0.0});
         }
     }
     for (const Idler& i : idlers_) {
@@ -1002,7 +1004,14 @@ void Life::advance(Passerby& w) {
         const Pose ahead = way.path.at(std::clamp(next + w.direction * 0.9, 0.0, way.path.length()));
         const Body me{ahead.at, ahead.along_x, ahead.along_z, 0, 0.5, 0.5};
         const bool blocked = std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
-            const Bodies b = traffic_.bodies(v);
+            Bodies b = traffic_.bodies(v);
+            if (way.crossing && network_.is_real() && v.speed > 0.3) {
+                // It will be a little farther on when they get there.
+                const double farther = v.speed * 0.6;
+                b.vehicle.middle.x += b.vehicle.along_x * farther / 2;
+                b.vehicle.middle.z += b.vehicle.along_z * farther / 2;
+                b.vehicle.length += farther;
+            }
             return distance(b.vehicle.middle, me.middle) < 20 && (touch(b.vehicle, me, 0.2) || (b.trailer && touch(*b.trailer, me, 0.2)));
         });
         // Once it has lost patience it squeezes past, all the way.
