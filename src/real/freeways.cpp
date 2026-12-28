@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include "real/streets.hpp"
 
@@ -35,23 +36,36 @@ void barriers(World& world, const Ground& g) {
 }
 
 // The map does not show the frames. Where they stand is invented; what they say is the map's name and route of this very road.
-void frame(World& world, const Ground& g, const Course& c, float at) {
+// False where there is no room for one.
+bool frame(World& world, const Ground& g, const Course& c, float at) {
     constexpr int kClear = 7, kPanel = 3;  // a tall lorry passes below
     const Survey& s = *g.survey;
     const Metres middle = c.at(at).at, ahead = c.ahead(at);
     const float reach = c.half_at(at) + 2.5f;
     const auto place = [&](float side) { return std::pair{column(middle.x - ahead.z * side), column(middle.z + ahead.x * side)}; };
+    // Between close carriageways there is no room for a foot: then the beam reaches out from the one on the left.
+    for (const float side : {-reach - 1, reach + 1}) {
+        const auto [x, z] = place(side);
+        if (!world.inside(x, world.bottom(), z)) {
+            return false;  // half a frame would end at the border
+        }
+    }
     int deck = -10000;
+    std::vector<float> feet;
     for (const float side : {-reach, reach}) {
         const auto [x, z] = place(side);
         int y = 0;
-        // Both feet need ground of their own: between close carriageways there is no room for one.
         const Near* road = s.storeys.at(0).find(Sort::road, x, z);
         if (!g.cover.has(x, z) || (road != nullptr && road->out <= 0.5f) || brushes_cars(s, x, z) || !stand_on(world, g, x, z, y)) {
-            return;
+            continue;
         }
         deck = std::max(deck, y);
+        feet.push_back(side);
     }
+    if (feet.empty() || feet.front() > 0) {
+        return false;
+    }
+    const float last = feet.size() == 2 ? reach : 3;
     const int beam = deck + kClear;
     const auto put = [&](int x, int y, int z, std::string_view block) {
         if (world.inside(x, y, z) && world.get(x, y, z) == air) {
@@ -59,21 +73,21 @@ void frame(World& world, const Ground& g, const Course& c, float at) {
         }
     };
     // Nothing may hang here already: a bridge over the road serves as well.
-    for (float side = -reach; side <= reach; side += 0.5f) {
+    for (float side = -reach; side <= last; side += 0.5f) {
         const auto [x, z] = place(side);
         for (int y = beam - 2; y <= beam + kPanel; ++y) {
             if (world.inside(x, y, z) && world.get(x, y, z) != air) {
-                return;
+                return false;
             }
         }
     }
-    for (const float side : {-reach, reach}) {
+    for (const float side : feet) {
         const auto [x, z] = place(side);
         for (int y = g.y_on(x, z); y <= beam; ++y) {
             put(x, y, z, "andesite_wall");
         }
     }
-    for (float side = -reach; side <= reach; side += 0.5f) {
+    for (float side = -reach; side <= last; side += 0.5f) {
         const auto [x, z] = place(side);
         put(x, beam, z, "smooth_stone");
         if (std::abs(side) <= 3) {
@@ -113,6 +127,7 @@ void frame(World& world, const Ground& g, const Course& c, float at) {
     };
     say(beam + 3, c.way->route);
     say(beam + 2, c.way->name);
+    return true;
 }
 
 }  // namespace
@@ -122,12 +137,21 @@ void dress_freeways(World& world, const Ground& g) {
     constexpr float kEvery = 600, kShortest = 160;
     for (const Course& c : g.survey->courses) {
         // Of a road for both directions the back of the panel would be empty; those are country roads without frames.
-        if (!is_motorway(*c.way) || !c.way->one_way || c.storey != 0 || c.way->name.empty() || c.length() < kShortest) {
+        if (!is_motorway(*c.way) || !c.way->one_way || c.storey != 0 || c.way->name.empty() || c.length() < kShortest || c.way->lanes < 2) {
             continue;
         }
         const int count = std::max(1, static_cast<int>(c.length() / kEvery));
         for (int i = 0; i < count; ++i) {
-            frame(world, g, c, c.length() * (static_cast<float>(i) + 0.5f) / static_cast<float>(count));
+            const float middle = c.length() * (static_cast<float>(i) + 0.5f) / static_cast<float>(count);
+            const Metres planned = c.at(middle).at;
+            if (!world.inside(column(planned.x), world.bottom(), column(planned.z))) {
+                continue;  // the region that holds this place builds it, also when it has to move
+            }
+            for (const float shift : {0.f, -12.f, 12.f, -24.f, 24.f, -36.f, 36.f, -48.f, 48.f}) {
+                if (frame(world, g, c, middle + shift)) {
+                    break;
+                }
+            }
         }
     }
 }
