@@ -156,7 +156,7 @@ std::unique_ptr<World> build(const Tile& tile, const TileLines& lines = {}) {
 // room for a tram above it.
 void drivable(const Tile& tile, const World& world, bool strict) {
     const StreetPlan plan(tile);
-    int bad = 0, looked = 0, steps = 0, blocked = 0, rough = 0;
+    int bad = 0, looked = 0, steps = 0, blocked = 0, rough = 0, tight = 0;
     std::map<std::int64_t, int> roughs;  // by way
     for (std::size_t w = 0; w < tile.ways.size(); ++w) {
         const Way& way = tile.ways[w];
@@ -200,9 +200,19 @@ void drivable(const Tile& tile, const World& world, bool strict) {
                         break;
                     }
                 }
+                // A car is wider than one block: nothing above the kerb's height reaches into its sides.
+                for (const float side : {-0.9f, 0.9f}) {
+                    const Metres beside = plan.place(w, s, lane.middle + side);
+                    const int bx = column(beside.x), bz = column(beside.z);
+                    const BlockId there = world.inside(bx, top + 2, bz) ? world.get(bx, top + 2, bz) : air;
+                    if (there != air && ++tight <= 5) {
+                        std::println("  {} scrapes a car at {} {} {} on {} ({})", world.state(there), bx, top + 2, bz, way.name, way.id);
+                    }
+                }
             }
         }
     }
+    std::println("  {} times a car's side is scraped", tight);
     std::println("  {} places on lanes: {} without surface, {} half a block off, {} steps, {} blocked", looked, bad, rough, steps, blocked);
     // Where two carriageways part, one to dive into an underpass and one to stay up, they overlap for a few blocks at different
     // heights; the wheels of one of them are then up to a block off.
@@ -216,6 +226,7 @@ void drivable(const Tile& tile, const World& world, bool strict) {
     CHECK(bad <= allowed);
     CHECK(steps <= allowed);
     CHECK(blocked <= allowed);
+    CHECK(tight <= 2 * allowed);  // looked for on both sides
 }
 
 // Water never stands beside something it could run into.

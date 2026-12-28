@@ -53,10 +53,10 @@ public:
                 }
                 const Cover cover = g_.cover.at(px, pz);
                 const bool grass = cover == Cover::strip || cover == Cover::green || cover == Cover::island;
-                if (!grass && cover != Cover::footpath && cover != Cover::kerb) {
+                if ((!grass && cover != Cover::footpath && cover != Cover::kerb) || brushes_cars(s_, px, pz)) {
                     continue;
                 }
-                const double d = distance({px + 0.5, pz + 0.5}, at) + (grass ? 0.8 : cover == Cover::kerb ? 0.6 : 0) + ((g_.top.at(px, pz) & 1) != 0 ? 0.9 : 0);  // on a slab it would need a bump
+                const double d = distance({px + 0.5, pz + 0.5}, at) + (grass ? 0.8 : cover == Cover::kerb ? 1.2 : 0) + ((g_.top.at(px, pz) & 1) != 0 ? 0.9 : 0);  // on a slab it would need a bump
                 if (d < nearest) {
                     nearest = d;
                     x = px;
@@ -263,10 +263,12 @@ void Furniture::thing(const Spot& spot) {
     if (!known.contains(spot.kind) || !g_.cover.has(x - kRoom, z - kRoom) || !g_.cover.has(x + kRoom, z + kRoom)) {
         return;
     }
+    // Bins and benches keep off the kerb where there is pavement behind it: cars are wider than narrow lanes.
+    const bool bulky = spot.kind == SpotKind::bin || spot.kind == SpotKind::bench || spot.kind == SpotKind::letterbox;
     const bool slim = spot.kind == SpotKind::bollard || spot.kind == SpotKind::bicycle_stand;
-    if (slim && (g_.top.at(x, z) & 1) != 0 && place_near(spot.at, 2, x, y, z)) {
-        // It moved to a whole block near by.
-    } else if (taken_.at(x, z) != 0 || !stand_on(world_, g_, x, z, y)) {
+    if ((bulky && g_.cover.at(x, z) == Cover::kerb && place_near(spot.at, 2, x, y, z)) || (slim && (g_.top.at(x, z) & 1) != 0 && place_near(spot.at, 2, x, y, z))) {
+        // It moved to a better block near by.
+    } else if (taken_.at(x, z) != 0 || brushes_cars(s_, x, z) || !stand_on(world_, g_, x, z, y)) {
         if (!place_near(spot.at, 3, x, y, z)) {
             return;
         }
@@ -312,6 +314,12 @@ void Furniture::thing(const Spot& spot) {
 }
 
 }  // namespace
+
+bool brushes_cars(const Survey& s, int x, int z) {
+    constexpr float kReach = 2.4f;  // from the middle of a lane to the far side of the column beside a car
+    const Near* road = s.storeys.at(0).find(Sort::road, x, z);
+    return road != nullptr && road->out > 0 && road->out + s.courses[static_cast<std::size_t>(road->course)].half_at(road->s) < kReach;
+}
 
 bool stand_on(World& world, const Ground& g, int x, int z, int& y) {
     if (!g.top.has(x, z)) {
