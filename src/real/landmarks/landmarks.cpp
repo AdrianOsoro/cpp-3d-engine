@@ -98,7 +98,7 @@ bool is_arts_centre(const Job& j) {
 void shrine_porticoes(Job& j) {
     const Frame f = frame_of(j.b.outline);
     const Turned t{{f.cx, f.cz}, f.ux, f.uz};
-    constexpr double kDeep = 5, kColumns = 8, kApart = 2.6, kWide = kColumns * kApart / 2;
+    constexpr double kDeep = 5, kColumns = 8, kApart = 3.2, kWide = kColumns * kApart / 2;
     const int foot = j.base + j.lowest, top = j.base + j.high, beam = top - 3;
     const BlockId column = j.id("polished_diorite"), stone = j.id("polished_andesite"), wall = j.id("andesite"), floor = j.id("smooth_stone"), lamp = j.id("sea_lantern");
     each_column(j.world, t.c, f.half_u + 6, [&](int x, int z) {
@@ -120,34 +120,46 @@ void shrine_porticoes(Job& j) {
     });
 }
 
-// A wide flight cut into a terrace of this part, up from its edge: half a step a block, so that nobody has to jump. `u` and `v`
-// count from the middle, `u` along the flight; `along_v` turns it.
-void grand_steps(Job& j, bool along_v, bool both_ends, double half_wide, double deep, std::string_view stone) {
+// A wide flight from the forecourt up to a terrace, at both ends of it: half a step a block, so that nobody has to jump. It
+// starts before the wall, wherever the outline has that, and ends at `inner` from the middle.
+void grand_steps(Job& j, double half_wide, double inner, std::string_view stone) {
+    constexpr double kBefore = 6;
     const Frame f = frame_of(j.b.outline);
     const Turned t{{f.cx, f.cz}, f.ux, f.uz};
-    const double edge = along_v ? f.half_v : f.half_u;
     const int top = j.deck();
     const BlockId full = j.id(stone), low = j.id(slab(std::string(stone)));
+    std::array<double, 2> edge{inner, inner};
+    for (const int end : {0, 1}) {
+        while (edge[static_cast<std::size_t>(end)] < f.half_u) {
+            const double u = (edge[static_cast<std::size_t>(end)] + 1) * (end == 0 ? 1 : -1);
+            if (!holds(j.b.outline, f.x(u, 0), f.z(u, 0))) {
+                break;
+            }
+            edge[static_cast<std::size_t>(end)] += 1;
+        }
+    }
     each_column(j.world, t.c, f.half_u + f.half_v, [&](int x, int z) {
-        const double a = along_v ? t.v(x, z) : t.u(x, z), side = std::abs(along_v ? t.u(x, z) : t.v(x, z));
-        const double in = edge - (both_ends ? std::abs(a) : a);
-        if (in < 0 || in > deep || side > half_wide || j.field.owner(x, z) == -1) {
+        const double u = t.u(x, z), side = std::abs(t.v(x, z)), from = edge[u > 0 ? 0 : 1] + kBefore, in = from - std::abs(u);
+        const int owner = j.field.owner(x, z);
+        if (in < 0 || std::abs(u) < inner || side > half_wide || (owner != -1 && owner != j.index)) {
             return;
         }
-        const int halves = std::clamp(static_cast<int>(in / deep * top * 2) + 1, 1, top * 2);
+        const int halves = std::clamp(static_cast<int>(in / (from - inner) * top * 2) + 1, 1, top * 2);
+        const bool cheek = side > half_wide - 1 && owner != -1;
         for (int h = 1; h <= j.high + 1; ++h) {
-            j.world.set(x, j.base + h, z, h * 2 <= halves || side > half_wide - 1 ? (h <= top ? full : air) : h * 2 == halves + 1 ? low : air);
+            j.world.set(x, j.base + h, z, h * 2 <= halves || (cheek && h <= top) ? full : h * 2 == halves + 1 && !cheek ? low : air);
         }
     });
 }
 
-// Parliament's front to Spring Street: a row of Doric columns between the wings, over the steps.
+// Parliament's front to Spring Street: a row of Doric columns between the wings. Its steps are paths of the map
+// and stay as the streets have them.
 void parliament_front(Job& j) {
     const Frame f = frame_of(j.b.outline);
     const Turned t{{f.cx, f.cz}, f.ux, f.uz};
     const double street = f.uz > 0 ? 1 : -1;  // v grows to the west if the long side runs south
     constexpr double kHalf = 22, kDeep = 4, kApart = 4.4;
-    constexpr int kFoot = 5, kBeam = 18, kTop = 22;
+    constexpr int kBeam = 18, kTop = 22;
     const BlockId column = j.id("smooth_sandstone"), stone = j.id("cut_sandstone"), lamp = j.id("sea_lantern");
     each_column(j.world, t.c, 70, [&](int x, int z) {
         const double u = t.u(x, z), out = t.v(x, z) * street - f.half_v;
@@ -155,9 +167,10 @@ void parliament_front(Job& j) {
             return;
         }
         const double nearest = std::abs(std::remainder(u, kApart));
-        for (int h = kFoot + 1; h <= kTop; ++h) {
+        for (int y = ground_y(j.tile, x, z) + 1; y <= j.base + kTop; ++y) {
+            const int h = y - j.base;
             const bool pillar = out > kDeep - 1.8 && nearest < 0.95;
-            j.world.set(x, j.base + h, z, h >= kBeam ? (h == kBeam && out < 2 && nearest > 1.6 ? lamp : stone) : pillar ? column : air);
+            j.world.set(x, y, z, h >= kBeam ? (h == kBeam && out < 2 && nearest > 1.6 ? lamp : stone) : pillar ? column : air);
         }
     });
 }
@@ -320,10 +333,7 @@ void crown_landmark(Job& j) {
         rod(j.world, t.c, top + 7, 3);
     }
     if (j.b.name == "Shrine of Remembrance" && j.lowest == 0) {
-        grand_steps(j, false, true, 9, 14.2, "stone");
-    }
-    if (j.b.name == "Parliament House" && j.lowest == 0 && j.shape.area > 6000) {
-        grand_steps(j, true, false, 20, 9.5, "smooth_sandstone");
+        grand_steps(j, 9, 20, "stone");
     }
     if (j.b.name == "Parliament House" && j.lowest == 17 && j.shape.area > 3000) {
         parliament_front(j);

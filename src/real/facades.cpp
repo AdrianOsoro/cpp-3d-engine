@@ -225,7 +225,7 @@ public:
                 continue;
             }
             const int street = steps_to_street(j_, s);
-            if ((l_.shops || l_.use_ground == Use::lobby) && street > 0 && !shape.faces[static_cast<std::size_t>(s.face)].courtyard) {
+            if ((l_.shops || (l_.use_ground == Use::lobby && l_.windows != Windows::none)) && street > 0 && !shape.faces[static_cast<std::size_t>(s.face)].courtyard) {
                 shop_front(s);
             }
             if (l_.veranda && street > kVeranda) {
