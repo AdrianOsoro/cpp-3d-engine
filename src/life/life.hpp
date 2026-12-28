@@ -61,6 +61,9 @@ public:
     // Takes in the answers to the last orders and gives the next.
     Orders step(const Answers& answers);
 
+    // From 0 to 1: with less, nothing new comes until fewer are left. For a server that cannot keep up.
+    void set_busyness(double share);
+
     const Fleet& fleet() const { return fleet_; }
     const Network& network() const { return network_; }
     const Walkways& walkways() const { return walkways_; }
@@ -141,7 +144,7 @@ private:
     void run_ships();
     Spot model_place(const VehicleKind& kind, const Body& body) const;
 
-    Limits limits_;
+    Limits full_, limits_;
     Rng rng_;
     std::uint64_t woods_;
     Fleet fleet_;

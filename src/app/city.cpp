@@ -7,12 +7,14 @@
 #include <filesystem>
 #include <map>
 #include <print>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "app/live.hpp"
 #include "city/capital.hpp"
 #include "country/atlas.hpp"
 #include "country/country.hpp"
@@ -28,6 +30,9 @@ constexpr std::string_view help = R"(usage:
   city render FOLDER VIEW...    draw views to PNG files; no server needed
   city build [--verify]         generate the capital and build it on the running server;
                                 --verify then reads every block back and compares it
+  city live [--at X,Y,Z] [--seconds N]
+                                fill the running server with traffic, people and animals round
+                                every player, until stopped; --at pretends that a player is there
   city check                    generate it twice and compare, then print what was built
 
 views: map, map:Y (cut off above height Y), corner:0 to corner:3,
@@ -91,13 +96,16 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);  // show progress at once, even through a pipe
     const std::vector<std::string_view> args(argv + 1, argv + argc);
     const std::string_view command = args.empty() ? "" : args[0];
-    if (!(command == "build" || command == "check" || (command == "render" && args.size() >= 3))) {
+    if (!(command == "build" || command == "check" || command == "live" || (command == "render" && args.size() >= 3))) {
         std::println(stderr, "{}", help);
         return 2;
     }
     try {
         const char* seed_text = std::getenv("SEED");
         const std::uint64_t seed = seed_text == nullptr ? 1 : std::stoull(seed_text);
+        if (command == "live") {
+            return run_live(seed, std::span(args).subspan(1));
+        }
         auto start = std::chrono::steady_clock::now();
         // REGION=x,z picks another part of the endless world; the capital is 0,0.
         int region_x = 0, region_z = 0;
