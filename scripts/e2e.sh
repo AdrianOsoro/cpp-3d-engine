@@ -169,7 +169,7 @@ if [[ -n ${CROWD:-} ]]; then
     REGION=0,0 build/city build
     say_to_server "whitelist add Resident"  # on this throwaway server only
     wait_for "Added Resident to the whitelist" 10
-    scripts/log_in.py $((25565 + run)) Resident 460 &
+    scripts/log_in.py $((25565 + run)) Resident 900 &
     resident=$!
     wait_for "Resident\\[.*logged in with entity id" 30
     crowd() { # what, place, people near, seconds
