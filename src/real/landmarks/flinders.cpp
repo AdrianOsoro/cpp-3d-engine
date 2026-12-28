@@ -25,7 +25,7 @@ double away(const Job& j, Point p) {
 }  // namespace
 
 bool is_flinders(const Building& b) {
-    if (b.sort != "train_station" || !b.name.empty() || !b.part) {
+    if (b.sort != "train_station" || !(b.name.empty() || b.name == "Flinders Street Station") || !b.part) {
         return false;
     }
     const Metres p = b.outline.outer.front();
@@ -87,12 +87,20 @@ bool build_flinders_dome(Job& j) {
     constexpr double kHalf = 7;
     each_column(w, kDome, 16, [&](int x, int z) {
         const double px = x + 0.5 - kDome.x, pz = z + 0.5 - kDome.z, ahead = px * fx + pz * fz, side = -px * fz + pz * fx, off = std::abs(side);
-        if (ahead < 1 || off > kHalf + 2 || j.field.owner(x, z) == -1) {
+        if (ahead < 1 || off > kHalf + 2) {
             return;
         }
+        const bool outside = j.field.owner(x, z) == -1;
         bool wall = false;
         for (const Dir d : all_dirs) {
-            wall = wall || j.field.owner(x + dx(d), z + dz(d)) == -1;
+            wall = wall || (j.field.owner(x + dx(d), z + dz(d)) == -1) != outside;
+        }
+        if (outside) {
+            // Nothing the plain walls put before them may stand in front of the arch and the clocks.
+            for (int h = 1; h < j.lowest - 1 && wall; ++h) {
+                w.set(x, j.base + h, z, air);
+            }
+            return;
         }
         if (!wall) {
             for (int h = 1; h < kDoorHigh && off < kHalf; ++h) {
