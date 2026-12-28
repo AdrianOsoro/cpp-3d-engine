@@ -86,6 +86,13 @@ void Tracks::poles(const Course& c) {
             } else {
                 foot = y + 2;
             }
+            bool under_deck = false;
+            for (int py = foot; py <= y + high + 1; ++py) {
+                under_deck = under_deck || world_.get(x, py, z) != air;
+            }
+            if (under_deck) {
+                break;  // a road crosses here on a bridge, and carries the wire itself
+            }
             for (int py = foot; py <= y + high + 1; ++py) {
                 set(x, py, z, py == foot ? "polished_blackstone_wall" : "iron_bars");
             }
@@ -152,8 +159,10 @@ void Tracks::stop(const Spot& spot) {
         set(x, y + 3, z, "lime_concrete");
         set(x, y + 4, z, "yellow_concrete_slab[type=bottom,waterlogged=false]");
         const Dir faces = std::abs(on->ahead(at).x) > std::abs(on->ahead(at).z) ? Dir::east : Dir::south;
-        for (const Dir d : {faces, opposite(faces)}) {
-            if (world_.get(x + dx(d), y + 2, z + dz(d)) == air) {
+        for (const Dir d : {faces, opposite(faces), turn(faces, 1), turn(faces, -1)}) {
+            const Cover under = g_.cover.has(x + dx(d), z + dz(d)) ? g_.cover.at(x + dx(d), z + dz(d)) : Cover::road;
+            // Nothing hangs over a lane: a lorry would hit it.
+            if (under != Cover::road && under != Cover::lane && under != Cover::tram && world_.get(x + dx(d), y + 2, z + dz(d)) == air) {
                 set(x + dx(d), y + 2, z + dz(d), "birch_wall_sign[facing=" + std::string(name_of(d)) + ",waterlogged=false]");
                 SignSide side;
                 std::size_t line = 0;

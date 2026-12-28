@@ -182,6 +182,9 @@ private:
         if (!g_.cover.has(x - 1, z - 1) || !g_.cover.has(x + 2, z + 2)) {
             return false;
         }
+        if (brushes_cars(s_, x, z)) {
+            return false;
+        }
         const Cover cover = g_.cover.at(x, z);
         if (cover == Cover::green) {
             const Area* area = area_at(s_, x, z);

@@ -324,12 +324,23 @@ Beside find_beside(const Survey& s) {
     return beside;
 }
 
-// Tram tracks in a road lie level with its lanes, and the decks of one bridge level with each other.
-void level_neighbours(Survey& s, const Beside& beside) {
+// Tram tracks in a road lie level with its lanes.
+void find_street_tracks(Survey& s, const Beside& beside) {
     for (const auto& [place, others] : beside) {
         Course& c = s.courses[place.first];
         if (c.way->kind == WayKind::tram) {
             c.samples[place.second].in_road = std::ranges::any_of(others, [&](const auto& other) { return is_street(*s.courses[static_cast<std::size_t>(other.first.course)].way); });
+        }
+    }
+}
+
+// The decks of one bridge lie level with each other. Near its ends a deck may rise above its own height only as fast as a ramp does, or it would meet the ground with a step.
+template <typename Inside>
+void level_neighbours(Survey& s, const Beside& beside, Inside inside) {
+    std::vector<std::vector<float>> most_of(s.courses.size());
+    for (std::size_t c = 0; c < s.courses.size(); ++c) {
+        for (std::size_t i = 0; i < s.courses[c].samples.size(); ++i) {
+            most_of[c].push_back(s.courses[c].storey > 0 ? s.courses[c].samples[i].base + inside(c, i) * kGrade : 0);
         }
     }
     constexpr int kRounds = 4;  // across as many ways as lie side by side on a wide bridge
@@ -341,6 +352,7 @@ void level_neighbours(Survey& s, const Beside& beside) {
             for (const auto& [other, along] : others) {
                 most = std::max(most, s.courses[static_cast<std::size_t>(other.course)].samples[static_cast<std::size_t>(other.sample)].base);
             }
+            most = std::min(most, most_of[place.first][place.second]);
             if (c.storey > 0 && most > c.samples[place.second].base) {
                 higher.emplace_back(place, most);
             }
@@ -354,7 +366,7 @@ void level_neighbours(Survey& s, const Beside& beside) {
 // Lifts bridges over what they cross and sinks tunnels, with ramps along every way that is joined to them.
 void set_levels(Survey& s, const Meetings& meetings) {
     const Beside beside = find_beside(s);
-    level_neighbours(s, beside);
+    find_street_tracks(s, beside);
     if (std::ranges::all_of(s.courses, [](const Course& c) { return c.storey == 0; })) {
         return;
     }
@@ -372,6 +384,7 @@ void set_levels(Survey& s, const Meetings& meetings) {
         }
     }
     from_ground.run(meetings, 1);
+    level_neighbours(s, beside, [&](std::size_t c, std::size_t i) { return kFar - from_ground.at(c, i); });
 
     // Pieces of all ways in squares of the map, to find what crosses what.
     constexpr int kSquare = 16;

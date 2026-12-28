@@ -28,7 +28,6 @@ struct MapLine {
     float height = 0;     // metres; 0: unknown
     std::string detail;   // "chain_link", "wood", "retaining_wall"; may be empty
     std::string name;     // of a dam
-    std::vector<float> ground;  // the bare land at each point, metres above the sea; the same in every tile, as for ways
 };
 
 enum class PoleKind : std::uint8_t { tower, pole };

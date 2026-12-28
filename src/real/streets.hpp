@@ -19,6 +19,8 @@ void lay_tunnels(World& world, const Ground& ground);
 void furnish_streets(World& world, const Ground& ground);
 
 // Whether someone may put a thing here; then `y` is where it stands, on a whole block.
+// Whether something standing here would touch a car in the lane: a car is wider than the narrowest lanes.
+bool brushes_cars(const Survey& survey, int x, int z);
 bool stand_on(World& world, const Ground& ground, int x, int z, int& y);
 
 // What the surface of one column looks like. `cover` says what lies here in this storey.
