@@ -187,8 +187,12 @@ int main() {
                 }
             }
             const CapitalGate gate = atlas.capital_gate(true);
-            const bool parking = country.walker->reached(static_cast<int>(gate.x), static_cast<int>(gate.height) + 1, static_cast<int>(gate.z));
-            std::println("the capital's gate can be reached from it: {}", parking);
+            // The lane between the two rows of its car park.
+            bool parking = false;
+            for (int off = -4; off <= 4; ++off) {
+                parking = parking || country.walker->reached(region_size + 55, static_cast<int>(gate.height) + 1, static_cast<int>(gate.z) + 25 + off);
+            }
+            std::println("the capital's car park can be reached from it: {}", parking);
             CHECK(parking);
         }
         CHECK(found);

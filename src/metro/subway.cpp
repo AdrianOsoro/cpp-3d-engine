@@ -25,7 +25,7 @@ constexpr int kHeadroom = 4;                        // of the ticket hall
 constexpr int kMezzanineHalf = 24, kMezzanineSide = 15;
 constexpr int kEnd = 6;                             // solid ground left between a tunnel's end and the border
 constexpr int kSteps = kMezzanine;                  // up to the street
-constexpr int kStairFirst = 16, kStairLast = 17;    // the street stairs' columns, just behind the pavement
+constexpr int kStairFirst = 17, kStairLast = 18;    // the street stairs' columns; their wall stands just behind the pavement
 constexpr int kBoulevardHalf = 15, kStreetHalf = 6; // with their pavements
 constexpr int kStreetEvery = 64;
 
@@ -357,6 +357,18 @@ private:
         return false;
     }
 
+    // Most places have their way in at the middle of their block.
+    static bool before_entrance(int u0, int u1) {
+        constexpr int kRoom = 4;
+        for (int line = kStreetEvery; line < 448; line += kStreetEvery) {
+            const int first = line + (line == kStreet ? kBoulevardHalf : kStreetHalf), next = line + kStreetEvery, last = next - (next == kStreet ? kBoulevardHalf : kStreetHalf);
+            if (u1 >= (first + last) / 2 - kRoom && u0 <= (first + last) / 2 + kRoom) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void street_stairs(int line, int stop) {
         const Frame f = frame(line);
         const int c = stop_at(line, stop), street = depth(line);
@@ -368,7 +380,7 @@ private:
                 const int foot = c + (shift % 2 == 0 ? shift / 2 : -(shift + 1) / 2);
                 const int head = foot + way * (kSteps + 1);
                 const int low = std::min(foot, head), high = std::max(foot, head);
-                if (low - 1 < a || high + 1 > b || near_crossing(low, high)) {
+                if (low - 1 < a || high + 1 > b || near_crossing(low, high) || before_entrance(low, high)) {
                     continue;
                 }
                 bool free = true;
@@ -392,7 +404,7 @@ private:
         const std::string sign = std::string(colours(line).line) + "_concrete";
         // The passage through the hall's wall.
         for (int u = -1; u <= 0; ++u) {
-            for (int out = kStairFirst; out <= kStairLast + 1; ++out) {
+            for (int out = kMezzanineSide + 1; out <= kStairLast + 1; ++out) {
                 s.put(u, 0, side * out, floor_);
                 for (int h = 1; h <= 3; ++h) {
                     s.put(u, h, side * out, out > kStairLast ? lining_ : Mix(air));
@@ -401,7 +413,7 @@ private:
             }
         }
         for (int h = 0; h <= 4; ++h) {
-            for (int out = kStairFirst; out <= kStairLast + 1; ++out) {
+            for (int out = kMezzanineSide + 1; out <= kStairLast + 1; ++out) {
                 s.put(-2, h, side * out, lining_);
             }
         }
