@@ -8,6 +8,7 @@
 #include "life/network.hpp"
 #include "life/street_looks.hpp"
 #include "life/street_models.hpp"
+#include "life/street_places.hpp"
 #include "life/traffic.hpp"
 #include "life/vehicles.hpp"
 #include "life/walkways.hpp"
