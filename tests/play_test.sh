@@ -23,8 +23,16 @@ cat > "$root/bin/java" <<STUB
 #!/usr/bin/env bash
 echo started >> "$root/servers"
 exec python3 -u -c '
-import select, socket, sys, time
+import os, select, signal, socket, sys, time
 root, port = sys.argv[1], int(sys.argv[2])
+def save(*_):  # as the real one: no longer answers, but still writes for a while
+    listener.close()
+    time.sleep(float(os.environ.get("SAVING", 0)))
+    open(root + "/saved", "a").close()
+    os._exit(0)
+if "SAVING" in os.environ:
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, save)
 time.sleep(1)
 listener = socket.socket()
 listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -35,7 +43,7 @@ while True:
     if listener in ready:
         listener.accept()[0].close()
     if sys.stdin in ready and sys.stdin.readline().strip() in ("stop", ""):
-        sys.exit(0)
+        save()
 ' "$root" "\$MC_BRIDGE_PORT"
 STUB
 cat > "$root/tree/build/city" <<STUB
@@ -106,6 +114,27 @@ if second=$("$root/tree/scripts/play.sh" Another < /dev/null 2>&1); then fail "a
 echo stop >&7
 until_true 5 nothing_left || fail "left behind"
 finish
+
+for order in "--invented|" "|--invented"; do
+    for how in stop INT TERM; do
+        echo "== the other world is opened while the server still saves after $how: '${order%|*}', then '${order#*|}'"
+        rm -f "$root/saved"
+        # shellcheck disable=SC2086
+        SAVING=3 start ${order%|*}
+        until_true 5 test -e "$root/servers" || fail "no server"
+        until_true 5 bash -c "exec 3<> /dev/tcp/127.0.0.1/$MC_BRIDGE_PORT" 2>/dev/null || fail "the server does not answer"
+        case $how in stop) echo stop >&7 ;; INT) kill -INT -- "-$game" ;; TERM) kill -TERM "$game" ;; esac
+        sleep 1
+        # shellcheck disable=SC2086
+        if second=$("$root/tree/scripts/play.sh" Somebody ${order#*|} < /dev/null 2>&1); then fail "it was allowed"; fi
+        [[ ! -e $root/saved ]] || fail "this came too late to show anything"
+        [[ $second == *"already"* ]] || fail "no clear message: $second"
+        [[ $(wc -l < "$root/setups") == 1 ]] || fail "the other world was set up under a server that saves"
+        until_true 8 nothing_left || fail "left behind"
+        [[ -e $root/saved ]] || fail "the server could not finish saving"
+        finish
+    done
+done
 
 echo "== the agreement is not accepted"
 rm "$root/tree/server/eula.txt"
