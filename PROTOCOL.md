@@ -28,13 +28,19 @@ There is no authentication: any program on this machine can connect.
 | 0x15 | SET_EXTRAS | `u16 count, count extras` | empty |
 
 - HELLO must come first. The client should keep at most `max_waiting` requests unanswered; past that the plugin
-  stops reading.
+  stops reading. No more than that can be done in one tick, so the plugin allows 1024 for building (64 on the port for
+  vehicles and people), unless its config.yml says otherwise.
+- How much is done in one tick depends on how busy the server is; the client only waits for its answers.
 - Requests are applied in order. OK means the blocks are in the world.
 - `runs` covers the 4096 cells of a section as `u16 count, u16 block` pairs. Cells go x first, then z, then y.
 - `block` is an index into the palette. 0xffff leaves a cell alone when writing, and means "not in the palette" when
   reading. Reading always gives the first index of a block that was named in several ways. A palette part with `first_index` 0 starts a new palette; other parts must follow on.
 - Blocks are placed exactly as asked, without block updates. Chunks are loaded as needed and released at DONE.
-- After SET_ARRIVAL everyone who logs in appears there, wherever they were before. It is saved with the world.
+- After SET_ARRIVAL everyone who logs in appears there, wherever they were before. It is saved with the world. The first
+  SET_ARRIVAL of a world also takes everyone there who is in it already: until then they float, if there is no ground.
+- The world's height is whatever its dimension has: -64 to 319 in the invented world, -64 to 2031 in the replica of
+  Victoria. Outside it, error 8 says so.
+- GET_PLAYER_POS answers for a player in any dimension, and does not say in which.
 - FILL_REGION covers at most 4096 chunks.
 
 ### Extras: what signs, banners and lecterns hold

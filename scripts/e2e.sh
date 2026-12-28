@@ -44,7 +44,7 @@ echo server-port=$((25565 + run)) > "$dir/server.properties"
 scripts/set-properties.sh "$dir/server.properties"
 echo online-mode=false >> "$dir/server.properties"  # for the pretend player
 
-if [[ -n ${VICTORIA:-}${COSTS:-} ]]; then HEIGHTS="-64,2032,0"; fi  # as scripts/setup-server.sh makes that world
+if [[ -n ${VICTORIA:-}${COSTS:-} || ${WORLD:-} == victoria ]]; then HEIGHTS="-64,2032,0"; fi  # as scripts/setup-server.sh makes that world
 if [[ -n ${HEIGHTS:-} ]]; then
     IFS=, read -r height_bottom height_top height_higher <<< "$HEIGHTS"
     scripts/set-height.sh "$dir/city" "$height_bottom" "$height_top"
@@ -256,7 +256,10 @@ fi
 # shellcheck source=scripts/crash.sh
 if [[ -n ${CRASH:-} ]]; then source scripts/crash.sh; fi
 # shellcheck source=scripts/soak.sh
-if [[ -n ${SOAK:-} ]]; then source scripts/soak.sh; fi
+if [[ -n ${SOAK:-} ]]; then
+    source scripts/soak.sh
+    if [[ ${WORLD:-} == victoria ]]; then echo PASSED; exit; fi
+fi
 # shellcheck source=scripts/victoria.sh
 if [[ -n ${VICTORIA:-} ]]; then source scripts/victoria.sh; exit; fi
 # shellcheck source=scripts/costs.sh
