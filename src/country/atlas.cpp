@@ -177,6 +177,8 @@ Atlas::RoadPtr Atlas::lay(RoadKind kind, Node from, Node to, std::uint64_t noise
     for (int i = 0; i < n; ++i) {
         RoadPoint& p = road->points[static_cast<std::size_t>(i)];
         p.height = h[static_cast<std::size_t>(i)];
+        const auto before = static_cast<std::size_t>(std::max(0, i - 1)), after = static_cast<std::size_t>(std::min(n - 1, i + 1));
+        p.slope = (h[after] - h[before]) / std::max(0.1, road->points[after].travelled - road->points[before].travelled);
         const double over = p.height - land[static_cast<std::size_t>(i)];
         const bool wet = land[static_cast<std::size_t>(i)] < sea_level + 1;
         p.carried = over > kBridgeAbove || wet ? Carried::bridge : over < -kTunnelBelow ? Carried::tunnel : Carried::ground;
