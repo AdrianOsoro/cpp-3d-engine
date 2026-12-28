@@ -5,6 +5,9 @@
 #include <format>
 #include <string>
 
+#include "country/drives.hpp"
+#include "country/sites.hpp"
+
 namespace {
 
 constexpr double kReach = 34;           // how far embankments and cuttings spread
@@ -245,6 +248,10 @@ private:
 RoadLayers lay_out_roads(const Atlas& atlas, int region_x, int region_z) {
     RoadLayers layers;
     layers.roads = atlas.roads(region_x, region_z);
+    for (auto& drive : drives_of(atlas, sites_in(atlas, region_x, region_z))) {
+        layers.roads.push_back(std::move(drive));
+    }
+    std::ranges::stable_sort(layers.roads, {}, [](const auto& road) { return road->kind; });
     const int x0 = region_x * region_size, z0 = region_z * region_size;
     for (const auto& road : layers.roads) {
         Map<RoadCell>& layer = road->kind == RoadKind::freeway ? layers.freeway : layers.minor;

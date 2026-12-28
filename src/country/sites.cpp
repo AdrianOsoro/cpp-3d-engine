@@ -6,6 +6,8 @@
 #include <limits>
 #include <optional>
 
+#include "country/industry_kit.hpp"
+
 namespace {
 
 enum class Size : std::uint8_t { huge, large, medium, small };
@@ -205,7 +207,10 @@ private:
 
 std::span<const SiteKind> offered_sites() {
     // Add a kind here once build_site below can build it.
-    static const std::vector<SiteKind> kinds{};
+    static const std::vector<SiteKind> kinds{
+        SiteKind::power_station, SiteKind::wind_farm, SiteKind::solar_farm, SiteKind::quarry,
+        SiteKind::factory, SiteKind::warehouses, SiteKind::sawmill, SiteKind::oil_works,
+    };
     return kinds;
 }
 
@@ -216,8 +221,16 @@ std::vector<Site> sites_in(const Atlas& atlas, int region_x, int region_z, std::
     return Finder(atlas, region_x, region_z).find(offered);
 }
 
-void build_site(World&, const Atlas&, const Site& site) {
+void build_site(World& world, const Atlas&, const Site& site) {
     switch (site.kind) {
+        case SiteKind::power_station: build_power_station(world, site); break;
+        case SiteKind::wind_farm: build_wind_farm(world, site); break;
+        case SiteKind::solar_farm: build_solar_farm(world, site); break;
+        case SiteKind::quarry: build_quarry(world, site); break;
+        case SiteKind::factory: build_factory(world, site); break;
+        case SiteKind::warehouses: build_warehouses(world, site); break;
+        case SiteKind::sawmill: build_sawmill(world, site); break;
+        case SiteKind::oil_works: build_oil_works(world, site); break;
         default: break;
     }
 }

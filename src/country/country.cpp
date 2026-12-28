@@ -108,6 +108,9 @@ private:
             for (int z = site.z0 - w_.z0(); z <= site.z1 - w_.z0(); ++z) {
                 for (int x = site.x0 - w_.x0(); x <= site.x1 - w_.x0(); ++x) {
                     used_(x, z) = 1;
+                    if (!site.by_sea) {
+                        height_(x, z) = static_cast<float>(site.ground);  // a road's bank may have reached in
+                    }
                 }
             }
         }
