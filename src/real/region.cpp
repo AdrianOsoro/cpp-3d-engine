@@ -7,6 +7,7 @@
 #include "real/green.hpp"
 #include "real/hollow.hpp"
 #include "real/rails.hpp"
+#include "real/railway.hpp"
 #include "real/streets.hpp"
 
 #if __has_include("real/buildings.hpp")
@@ -30,6 +31,7 @@ void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
     plant_trees(world, ground);
     furnish_streets(world, ground);
     dress_rails(world, ground);
+    clear_railway(world, ground);
     dress_freeways(world, ground);
     string_power_lines(world, ground, lines);
     hollow_out(world);
