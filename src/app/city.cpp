@@ -60,7 +60,7 @@ View parse_view(std::string_view text, const World& world) {
     const std::string_view kind = text.substr(0, colon);
     const auto n = colon == text.npos ? std::vector<double>{} : read_numbers(kind, text.substr(colon + 1), 0, -kFarthestView, kFarthestView);
     if (kind == "map" && n.size() <= 1) {
-        return map_view(n.empty() ? top_y : static_cast<int>(n[0]));
+        return map_view(n.empty() ? world.top() : static_cast<int>(n[0]));
     }
     if (kind == "corner" && n.size() == 1) {
         return corner_view(static_cast<int>(n[0]) & 3);
@@ -77,8 +77,8 @@ View parse_view(std::string_view text, const World& world) {
     }
     if (kind == "walk" && n.size() == 4) {
         // Standing on the highest ground here, at a player's eye level.
-        int y = top_y - 1;
-        while (y > bottom_y && world.get(world.x0() + static_cast<int>(n[0]), y, world.z0() + static_cast<int>(n[1])) == air) {
+        int y = world.top() - 1;
+        while (y > world.bottom() && world.get(world.x0() + static_cast<int>(n[0]), y, world.z0() + static_cast<int>(n[1])) == air) {
             --y;
         }
         View view;
@@ -198,7 +198,7 @@ int main(int argc, char** argv) {
         } else {
             Bridge bridge;
             bridge.on_progress = [](const Progress& p) { std::println("  {:.1f} million blocks placed", static_cast<double>(p.blocks_placed) / 1e6); };
-            const BuildResult result = build_region(bridge, world, Atlas(seed));
+            const BuildResult result = build_region(bridge, world, arrival_in(world, Atlas(seed)));
             std::println("placed {} blocks in {:.1f} s; slowest server tick {:.1f} ms", result.blocks_placed,
                          std::chrono::duration<double>(result.elapsed).count(),
                          std::chrono::duration<double, std::milli>(result.slowest_tick).count());

@@ -34,7 +34,7 @@ std::vector<PlacedExtra> extras_of(const World& world) {
     }
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
         for (int x = world.x0(); x < world.x0() + region_size; ++x) {
-            for (int y = bottom_y; y < top_y; ++y) {
+            for (int y = world.bottom(); y < world.top(); ++y) {
                 const BlockId id = world.get(x, y, z);
                 if (id >= blanks.size() || !blanks[id]) {
                     continue;
