@@ -34,6 +34,14 @@ file(GLOB life_sources CONFIGURE_DEPENDS src/life/*.cpp)
 add_library(life ${life_sources})
 target_link_libraries(life PUBLIC generator)
 
+# The real Victoria: map data to tiles, and tiles for everything that builds.
+file(GLOB real_sources CONFIGURE_DEPENDS src/real/*.cpp)
+add_library(real ${real_sources})
+target_link_libraries(real PUBLIC core PRIVATE ZLIB::ZLIB)
+add_executable(import_map src/app/import_map.cpp)
+target_link_libraries(import_map PRIVATE real)
+target_compile_definitions(import_map PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+
 add_executable(look_at_vehicles src/app/look_at_vehicles.cpp)
 target_link_libraries(look_at_vehicles PRIVATE life render)
 target_compile_definitions(look_at_vehicles PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")

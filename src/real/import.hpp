@@ -1,0 +1,121 @@
+// Turns open map data into the tiles of tile.hpp: OpenStreetMap for everything, SRTM for the land, and over both the City of
+// Melbourne's own files, which know its buildings, trees, statues and benches better.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <iosfwd>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "real/land.hpp"
+#include "real/osm_pbf.hpp"
+#include "real/shapes.hpp"
+#include "real/tile.hpp"
+
+namespace real {
+
+// What the map leaves open about a way, for `tidy` to settle once everything is known.
+struct WayGaps {
+    bool width = true;                // no width given
+    bool left = true, right = true;   // nothing said about the footpath on this side
+    bool parking = true;              // nothing said about parked cars
+    bool lanes = true;
+    bool pavement = false;            // the way is itself a footpath beside a road
+};
+struct Address {
+    Metres at{};
+    std::string number, street;
+};
+struct MapData {
+    std::vector<Way> ways;
+    std::vector<WayGaps> gaps;        // one for each way
+    std::vector<Building> buildings;
+    std::vector<Area> areas;
+    std::vector<Spot> spots;
+    std::vector<TurnRule> rules;
+    std::vector<Metres> rule_places;  // one for each rule: its node
+    std::vector<Line> coasts;         // the land on the left, the sea on the right
+    std::vector<Address> addresses;
+    std::vector<Way> streams;         // running water that the map draws as a line
+    std::vector<LandHints::Foot> feet;
+    std::array<Degrees, 2> window{};  // where the map is complete: south-west and north-east
+    std::map<std::string, long> count;       // what was found, merged, guessed and left out
+    std::vector<std::string> problems;       // the first hundred
+    void problem(std::string what);
+};
+// Things of several files share one row of numbers: a node keeps the map's number, a relation has it with a minus, and what
+// comes from elsewhere starts here.
+inline constexpr std::int64_t kFromWay = 1LL << 52, kFromCity = 1LL << 53, kTreeRow = 1LL << 54, kNextPiece = 1LL << 45;
+
+// One thing's tags; a tag that is not there is an empty text.
+class Tags {
+public:
+    explicit Tags(std::span<const osm::Tag> tags) : tags_(tags) {}
+    std::string_view operator[](std::string_view key) const;
+    bool is(std::string_view key, std::string_view value) const { return (*this)[key] == value; }
+    bool has(std::string_view key) const { return !(*this)[key].empty(); }
+    bool empty() const { return tags_.empty(); }
+
+private:
+    std::span<const osm::Tag> tags_;
+};
+// "12", "12.5 m", "40'": metres; 0 when it is none of these.
+double metres_in(std::string_view text);
+
+// What a thing is, by its tags. Only what is public is read: names of streets, places and businesses, and house numbers.
+std::optional<Way> way_from(const Tags& tags, WayGaps& gaps);  // without its points; turned round if one-way against them
+bool runs_backwards(const Tags& tags);
+std::optional<Building> building_from(const Tags& tags, double area);
+std::optional<Area> area_from(const Tags& tags);
+std::optional<Spot> spot_from(const Tags& tags);
+
+struct ImportOptions {
+    std::filesystem::path osm, heights, city, tiles;  // without `city`, only the map is used
+    std::optional<std::array<int, 4>> regions;        // first and last region: x0, z0, x1, z1
+    std::optional<std::array<Degrees, 2>> window;     // south-west and north-east; else what the file says it covers
+    int threads = 8;
+};
+
+MapData read_map(const ImportOptions& options);
+// Puts the City of Melbourne's files over the map.
+void add_city(MapData& map, const std::filesystem::path& folder);
+// Merges what stands twice, hands addresses to buildings and fills what the map leaves open.
+void tidy(MapData& map);
+
+class TileMaker {
+public:
+    // Regions are the first and last to be made.
+    TileMaker(MapData map, const std::filesystem::path& heights, std::array<int, 4> regions);
+    Tile make(int region_x, int region_z) const;
+    const MapData& map() const { return map_; }
+    const Land& land() const { return *land_; }
+
+private:
+    std::vector<Outline> sea(int region_x, int region_z, double margin) const;
+    void find_sea();
+    LandHints hints() const;
+    void find_levels();
+
+    MapData map_;
+    std::array<int, 4> regions_;
+    CellMap cells_;
+    std::unique_ptr<Land> land_;
+    Finder ways_, buildings_, areas_, spots_, rules_, coasts_;
+    std::vector<double> sizes_;               // of the areas, whole
+    std::vector<std::uint8_t> all_sea_;       // by region, with one more on each side: what a region without coast is
+};
+
+// Every region that the map covers completely, neighbours close together.
+std::vector<std::array<int, 2>> regions_in(const std::array<Degrees, 2>& window, const std::optional<std::array<int, 4>>& only);
+
+// The whole way: reads, merges, writes every tile. Returns the counts and problems.
+MapData import_map(const ImportOptions& options, std::ostream& log);
+
+}  // namespace real

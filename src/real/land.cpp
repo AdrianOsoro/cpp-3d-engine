@@ -167,7 +167,7 @@ std::shared_ptr<const std::vector<std::int16_t>> Land::degree(int lat, int lon) 
 
 std::shared_ptr<const Land::Chunk> Land::work_out(int chunk_column, int chunk_row) const {
     const int column0 = chunk_column * kChunk - kApron, row0 = chunk_row * kChunk - kApron;
-    Field raw(kCells), bare(kCells), trust(kCells), roofs(kCells), trees(kCells), sea(kCells), river(kCells);
+    Field raw(kCells), bare(kCells), trust(kCells), roofs(kCells), trees(kCells), sea(kCells), running(kCells);
     std::shared_ptr<const std::vector<std::int16_t>> file;
     int file_lat = 999, file_lon = 999;
     for (int r = 0; r < kSide; ++r) {
@@ -182,7 +182,7 @@ std::shared_ptr<const Land::Chunk> Land::work_out(int chunk_column, int chunk_ro
             raw[i] = h < -500 ? 0 : h;  // -32768 stands for a gap
             roofs[i] = hints_.roofs.at(column, row);
             trees[i] = std::min(1.0f, hints_.trees.at(column, row));
-            river[i] = std::min(1.0f, hints_.river.at(column, row));
+            running[i] = std::min(1.0f, hints_.river.at(column, row));
             sea[i] = hints_.mapped.at(column, row) > 0 ? std::min(1.0f, hints_.sea.at(column, row)) : (h < 0 ? 1.0f : 0.0f);
         }
     }
@@ -258,7 +258,7 @@ std::shared_ptr<const Land::Chunk> Land::work_out(int chunk_column, int chunk_ro
                     }
                 }
             }
-            wet[i] = river[i] + 1e-4f;  // beside the water too, for the map and the cells never agree exactly
+            wet[i] = running[i] + 1e-4f;  // beside the water too, for the map and the cells never agree exactly
             below[i] = sea[i] > 0.5f && raw[i] < 0 ? 1.0f : 0.0f;
         }
     }

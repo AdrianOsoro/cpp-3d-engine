@@ -269,17 +269,61 @@ std::vector<std::uint8_t> read_bytes(std::ifstream& file, std::uint32_t size) {
     return bytes;
 }
 
-void check_features(const std::vector<std::uint8_t>& blob) {
+std::uint32_t read_length(const std::uint8_t (&bytes)[4]) {
+    std::uint32_t size = 0;
+    for (const std::uint8_t b : bytes) {
+        size = size << 8 | b;
+    }
+    if (size > kMostHeader) {
+        throw std::runtime_error("not a PBF file");
+    }
+    return size;
+}
+
+struct BlobHeader {
+    std::string sort;
+    std::uint32_t size = 0;
+};
+BlobHeader read_header(std::ifstream& file, std::uint32_t length) {
+    const auto bytes = read_bytes(file, length);
+    BlobHeader header;
+    Message message(bytes);
+    for (Field f; message.next(f);) {
+        if (f.number == 1) {
+            header.sort.assign(reinterpret_cast<const char*>(f.bytes.data()), f.bytes.size());
+        } else if (f.number == 3) {
+            if (f.value > kMostBlob) {
+                throw std::runtime_error("a block is too large");
+            }
+            header.size = static_cast<std::uint32_t>(f.value);
+        }
+    }
+    return header;
+}
+
+// Refuses files that need more than this reader can do, and finds the box they cover.
+std::optional<std::array<Degrees, 2>> read_first_block(const std::vector<std::uint8_t>& blob) {
     const auto raw = unpack(blob);
+    std::optional<std::array<Degrees, 2>> box;
     Message message(raw);
     for (Field f; message.next(f);) {
-        if (f.number == 4) {
+        if (f.number == 1) {
+            double sides[5]{};  // left, right, top, bottom from 1
+            Message corners(f.bytes);
+            for (Field side; corners.next(side);) {
+                if (side.number >= 1 && side.number <= 4) {
+                    sides[side.number] = 1e-9 * static_cast<double>(unfold_sign(side.value));
+                }
+            }
+            box = {{{sides[4], sides[1]}, {sides[3], sides[2]}}};
+        } else if (f.number == 4) {
             const std::string_view needs(reinterpret_cast<const char*>(f.bytes.data()), f.bytes.size());
             if (needs != "OsmSchema-V0.6" && needs != "DenseNodes") {
                 throw std::runtime_error("the file needs " + std::string(needs));
             }
         }
     }
+    return box;
 }
 
 }  // namespace
@@ -299,31 +343,11 @@ void read_pbf(const std::filesystem::path& path, const Wanted& wanted, const std
             }
         };
         for (std::uint8_t length[4]; file.read(reinterpret_cast<char*>(length), 4);) {
-            std::uint32_t size = 0;
-            for (const std::uint8_t b : length) {
-                size = size << 8 | b;
-            }
-            if (size > kMostHeader) {
-                throw std::runtime_error("not a PBF file");
-            }
-            const auto header = read_bytes(file, size);
-            std::string_view sort;
-            std::uint64_t blob_size = 0;
-            Message message(header);
-            for (Field f; message.next(f);) {
-                if (f.number == 1) {
-                    sort = {reinterpret_cast<const char*>(f.bytes.data()), f.bytes.size()};
-                } else if (f.number == 3) {
-                    blob_size = f.value;
-                }
-            }
-            if (blob_size > kMostBlob) {
-                throw std::runtime_error("a block is too large");
-            }
-            auto blob = read_bytes(file, static_cast<std::uint32_t>(blob_size));
-            if (sort == "OSMHeader") {
-                check_features(blob);
-            } else if (sort == "OSMData") {
+            const BlobHeader header = read_header(file, read_length(length));
+            auto blob = read_bytes(file, header.size);
+            if (header.sort == "OSMHeader") {
+                read_first_block(blob);
+            } else if (header.sort == "OSMData") {
                 if (ahead.size() >= static_cast<std::size_t>(std::max(1, wanted.threads))) {
                     hand_over();
                 }
@@ -339,6 +363,16 @@ void read_pbf(const std::filesystem::path& path, const Wanted& wanted, const std
     } catch (const std::runtime_error& problem) {
         throw std::runtime_error(path.string() + ": " + problem.what());
     }
+}
+
+std::optional<std::array<Degrees, 2>> covered_by(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    std::uint8_t length[4];
+    if (!file.read(reinterpret_cast<char*>(length), 4)) {
+        throw std::runtime_error("cannot read " + path.string());
+    }
+    const BlobHeader header = read_header(file, read_length(length));
+    return read_first_block(read_bytes(file, header.size));
 }
 
 }  // namespace real::osm

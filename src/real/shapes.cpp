@@ -7,7 +7,6 @@
 
 namespace real {
 namespace {
-double cross(Metres a, Metres b, Metres c) { return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x); }
 Metres between(Metres a, Metres b, double t) { return {a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t}; }
 constexpr double kFinderCell = 128;
 std::uint64_t cell_key(int x, int z) { return static_cast<std::uint64_t>(static_cast<std::uint32_t>(z)) << 32 | static_cast<std::uint32_t>(x); }
