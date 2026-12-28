@@ -5,8 +5,10 @@
 #include <iterator>
 #include <map>
 #include <string_view>
+#include <utility>
 
 #include "core/block_state.hpp"
+#include "core/columns.hpp"
 #include "core/connect.hpp"
 
 namespace {
@@ -65,34 +67,72 @@ private:
 
     void floating() {
         std::vector<bool> seen(static_cast<std::size_t>(region_size) * region_size * static_cast<std::size_t>(top_y - bottom_y));
-        const auto solid = [&](Vec3 v) {
-            const BlockId id = w_.get(v.x, v.y, v.z);
-            return id != air && states_[id].name != "water";
+        std::vector<bool> holds;
+        for (const BlockState& state : states_) {
+            holds.push_back(state.name != "air" && state.name != "water");
+        }
+        const auto solid = [&](Vec3 v) { return holds[w_.get(v.x, v.y, v.z)]; };
+        rest_on_bedrock(seen, solid);
+        each_column_block(w_, holds, [&](int x, int y, int z, BlockId) {
+            if (seen[cell(x, y, z)]) {
+                return;
+            }
+            const std::vector<Vec3> piece = flood(seen, {x, y, z}, solid);
+            const auto bad = std::ranges::find_if(piece, [&](Vec3 v) { return !may_float(states_[w_.get(v.x, v.y, v.z)]); });
+            if (bad != piece.end()) {
+                Problem problem{"floating", bad->x, bad->y, bad->z, std::format("{} blocks, with {}", piece.size(), states_[w_.get(bad->x, bad->y, bad->z)].name)};
+                std::vector<Vec3> at_edge;
+                std::ranges::copy_if(piece, std::back_inserter(at_edge), [&](Vec3 v) {
+                    return v.x == x0_ || v.z == z0_ || v.x == x0_ + region_size - 1 || v.z == z0_ + region_size - 1;
+                });
+                if (edge_pieces_ != nullptr && !at_edge.empty()) {
+                    edge_pieces_->push_back({std::move(problem), std::move(at_edge)});
+                } else {
+                    problems_.push_back(std::move(problem));
+                }
+            }
+        });
+    }
+
+    // Marks everything that is joined to the bottom layer.
+    template <typename Solid>
+    void rest_on_bedrock(std::vector<bool>& seen, Solid solid) const {
+        const auto each_column = [&](auto visit) {
+            for (int z = z0_; z < z0_ + region_size; ++z) {
+                for (int x = x0_; x < x0_ + region_size; ++x) {
+                    visit(x, z);
+                }
+            }
         };
-        flood(seen, {x0_, bottom_y, z0_}, solid);
-        for (int z = z0_; z < z0_ + region_size; ++z) {
-            for (int x = x0_; x < x0_ + region_size; ++x) {
-                for (int y = bottom_y; y < top_y; ++y) {
-                    if (seen[cell(x, y, z)] || !solid({x, y, z})) {
-                        continue;
-                    }
-                    const std::vector<Vec3> piece = flood(seen, {x, y, z}, solid);
-                    const auto bad = std::ranges::find_if(piece, [&](Vec3 v) { return !may_float(states_[w_.get(v.x, v.y, v.z)]); });
-                    if (bad != piece.end()) {
-                        Problem problem{"floating", bad->x, bad->y, bad->z, std::format("{} blocks, with {}", piece.size(), states_[w_.get(bad->x, bad->y, bad->z)].name)};
-                        std::vector<Vec3> at_edge;
-                        std::ranges::copy_if(piece, std::back_inserter(at_edge), [&](Vec3 v) {
-                            return v.x == x0_ || v.z == z0_ || v.x == x0_ + region_size - 1 || v.z == z0_ + region_size - 1;
-                        });
-                        if (edge_pieces_ != nullptr && !at_edge.empty()) {
-                            edge_pieces_->push_back({std::move(problem), std::move(at_edge)});
-                        } else {
-                            problems_.push_back(std::move(problem));
-                        }
+        bool complete = true;
+        each_column([&](int x, int z) { complete = complete && solid(Vec3{x, bottom_y, z}); });
+        if (!complete) {
+            flood(seen, {x0_, bottom_y, z0_}, solid);
+            return;
+        }
+        // The bottom layer joins all columns, so each is held up to its first gap. That is nearly everything; marking it
+        // directly saves a list of many million places.
+        Map<int> held(bottom_y);
+        each_column([&](int x, int z) {
+            int y = bottom_y;
+            for (; y < top_y && solid(Vec3{x, y, z}); ++y) {
+                seen[cell(x, y, z)] = true;
+            }
+            held(x - x0_, z - z0_) = y;
+        });
+        each_column([&](int x, int z) {
+            for (const Dir d : all_dirs) {
+                const int nx = x + dx(d), nz = z + dz(d);
+                if (!w_.inside(nx, bottom_y, nz)) {
+                    continue;
+                }
+                for (int y = at(held, nx, nz); y < at(held, x, z); ++y) {
+                    if (!seen[cell(nx, y, nz)] && solid(Vec3{nx, y, nz})) {
+                        flood(seen, {nx, y, nz}, solid);
                     }
                 }
             }
-        }
+        });
     }
 
     void overlaps() {
@@ -118,16 +158,15 @@ private:
             walker_.explore_from(start.x, start.y, start.z);
         }
 
-        for (int z = z0_; z < z0_ + region_size; ++z) {
-            for (int x = x0_; x < x0_ + region_size; ++x) {
-                for (int y = bottom_y; y < top_y; ++y) {
-                    const BlockState& state = states_[w_.get(x, y, z)];
-                    if (state.ends_with("_door") && state.get("half") == "lower" && !walker_.reached(x, y, z)) {
-                        problems_.push_back({"door out of reach", x, y, z, state.name});
-                    }
-                }
-            }
+        std::vector<bool> doors;
+        for (const BlockState& state : states_) {
+            doors.push_back(state.ends_with("_door") && state.get("half") == "lower");
         }
+        each_column_block(w_, doors, [&](int x, int y, int z, BlockId id) {
+            if (!walker_.reached(x, y, z)) {
+                problems_.push_back({"door out of reach", x, y, z, states_[id].name});
+            }
+        });
 
         // Rooms: groups of places to stand, under a ceiling, that the walk never reached.
         std::vector<bool> seen(static_cast<std::size_t>(region_size) * region_size * static_cast<std::size_t>(top_y - bottom_y));
@@ -148,7 +187,7 @@ private:
         };
         for (int z = z0_; z < z0_ + region_size; ++z) {
             for (int x = x0_; x < x0_ + region_size; ++x) {
-                for (int y = bottom_y; y < top_y; ++y) {
+                for (int y = bottom_y; y < top_y && at(layout_.rooms, x, z) != 0; ++y) {
                     if (!seen[cell(x, y, z)] && unreached({x, y, z})) {
                         const std::size_t size = flood(seen, {x, y, z}, unreached).size();
                         if (size >= kSmallestRoom) {
@@ -200,7 +239,10 @@ private:
             };
             for (int z = z0_; z < z0_ + region_size; ++z) {
                 for (int x = x0_; x < x0_ + region_size; ++x) {
-                    for (int y = bottom_y; y + kFlatLimit < at(roof, x, z); ++y) {
+                    if (at(layout_.walls, x, z) == 0) {
+                        continue;
+                    }
+                    for (int y = std::max(bottom_y, at(layout_.ground, x, z) + 1); y + kFlatLimit < at(roof, x, z); ++y) {
                         const auto square = [&](auto visit) {
                             for (int i = 0; i <= kFlatLimit; ++i) {
                                 for (int h = 0; h <= kFlatLimit; ++h) {
@@ -225,11 +267,19 @@ private:
     void connections() {
         World again = w_;
         connect_blocks(again);
-        for (int z = z0_; z < z0_ + region_size; ++z) {
-            for (int x = x0_; x < x0_ + region_size; ++x) {
-                for (int y = bottom_y; y < top_y; ++y) {
-                    if (w_.get(x, y, z) != again.get(x, y, z)) {
-                        problems_.push_back({"not connected", x, y, z, w_.state(w_.get(x, y, z))});
+        const Vec3 count = w_.grid().sections();
+        for (int sz = 0; sz < count.z; ++sz) {
+            for (int sx = 0; sx < count.x; ++sx) {
+                for (int sy = 0; sy < count.y; ++sy) {
+                    const ConstSection before = w_.grid().section(sx, sy, sz), after = std::as_const(again).grid().section(sx, sy, sz);
+                    if (std::ranges::equal(before, after)) {
+                        continue;
+                    }
+                    for (int i = 0; i < static_cast<int>(section_cells); ++i) {
+                        if (const BlockId id = before[static_cast<std::size_t>(i)]; id != after[static_cast<std::size_t>(i)]) {
+                            problems_.push_back({"not connected", x0_ + sx * section_edge + (i & 15), bottom_y + sy * section_edge + (i >> 8),
+                                                 z0_ + sz * section_edge + (i >> 4 & 15), w_.state(id)});
+                        }
                     }
                 }
             }

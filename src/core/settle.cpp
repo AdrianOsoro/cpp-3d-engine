@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/block_state.hpp"
+#include "core/columns.hpp"
 
 namespace {
 
@@ -78,26 +79,22 @@ void settle_plants(World& world) {
     const auto count = kinds.size();
     std::vector<Vec3> edge;
     std::vector<Vec3> all_leaves;
-    for (int z = world.z0(); z < world.z0() + region_size; ++z) {
-        for (int x = world.x0(); x < world.x0() + region_size; ++x) {
-            for (int y = bottom_y; y < top_y; ++y) {
-                const BlockId id = world.get(x, y, z);
-                if (id == air || id >= count) {
-                    continue;
-                }
-                if (kinds[id] == Kind::log) {
-                    edge.push_back({x, y, z});
-                } else if (kinds[id] == Kind::leaves) {
-                    all_leaves.push_back({x, y, z});
-                } else if (kinds[id] == Kind::grass) {
-                    const BlockId above = world.get(x, y + 1, z);
-                    if (above < count && smother[above]) {
-                        world.set(x, y, z, dirt);
-                    }
-                }
+    std::vector<bool> wanted;
+    for (const Kind kind : kinds) {
+        wanted.push_back(kind != Kind::other);
+    }
+    each_column_block(world, wanted, [&](int x, int y, int z, BlockId id) {
+        if (kinds[id] == Kind::log) {
+            edge.push_back({x, y, z});
+        } else if (kinds[id] == Kind::leaves) {
+            all_leaves.push_back({x, y, z});
+        } else {
+            const BlockId above = world.get(x, y + 1, z);
+            if (above < count && smother[above]) {
+                world.set(x, y, z, dirt);
             }
         }
-    }
+    });
     static constexpr std::array<Vec3, 6> kSides{Vec3{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     for (int distance = 1; distance <= kFarthestLeaf; ++distance) {
         std::vector<Vec3> next;

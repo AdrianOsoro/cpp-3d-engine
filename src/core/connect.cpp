@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/block_state.hpp"
+#include "core/columns.hpp"
 
 namespace {
 
@@ -82,7 +83,6 @@ void connect_blocks(World& world) {
         states.emplace_back(text);
         infos.push_back(classify(states.back()));
     }
-    const std::size_t original = states.size();
     const auto info_at = [&](int x, int y, int z) -> const Info& {
         const BlockId id = world.get(x, y, z);
         return infos[id];
@@ -107,80 +107,76 @@ void connect_blocks(World& world) {
         }
     };
 
-    for (int z = world.z0(); z < world.z0() + region_size; ++z) {
-        for (int x = world.x0(); x < world.x0() + region_size; ++x) {
-            for (int y = bottom_y; y < top_y; ++y) {
-                const BlockId id = world.get(x, y, z);
-                if (id == air || id >= original) {
-                    continue;
+    std::vector<bool> joins_up;
+    for (const Info& info : infos) {
+        joins_up.push_back(info.kind == Kind::fence || info.kind == Kind::pane || info.kind == Kind::wall || info.kind == Kind::stairs);
+    }
+    each_column_block(world, joins_up, [&](int x, int y, int z, BlockId id) {
+        const Info& me = infos[id];
+        if (me.kind == Kind::fence || me.kind == Kind::pane || me.kind == Kind::wall) {
+            int arms = 0;
+            for (const Dir d : all_dirs) {
+                const Info& other = info_at(x + dx(d), y, z + dz(d));
+                bool joins = other.kind == Kind::sturdy;
+                // A stair joins only with its full back.
+                joins |= other.kind == Kind::stairs && other.facing == opposite(d);
+                if (other.kind == Kind::gate) {
+                    joins |= me.kind != Kind::pane && (static_cast<int>(other.facing) & 1) != (static_cast<int>(d) & 1);
                 }
-                const Info& me = infos[id];
-                if (me.kind == Kind::fence || me.kind == Kind::pane || me.kind == Kind::wall) {
-                    int arms = 0;
-                    for (const Dir d : all_dirs) {
-                        const Info& other = info_at(x + dx(d), y, z + dz(d));
-                        bool joins = other.kind == Kind::sturdy;
-                        // A stair joins only with its full back.
-                        joins |= other.kind == Kind::stairs && other.facing == opposite(d);
-                        if (other.kind == Kind::gate) {
-                            joins |= me.kind != Kind::pane && (static_cast<int>(other.facing) & 1) != (static_cast<int>(d) & 1);
-                        }
-                        joins |= me.kind == Kind::fence && other.kind == Kind::fence && me.wooden == other.wooden;
-                        joins |= me.kind != Kind::fence && (other.kind == Kind::wall || other.kind == Kind::pane);
-                        if (joins) {
-                            arms |= 1 << static_cast<int>(d);
-                        }
-                    }
-                    if (me.kind != Kind::wall) {
-                        change(x, y, z, id, arms, [&](BlockState& state) {
-                            for (const Dir d : all_dirs) {
-                                state.properties[std::string(name_of(d))] = (arms >> static_cast<int>(d)) & 1 ? "true" : "false";
-                            }
-                        });
-                        continue;
-                    }
-                    const Info& above = info_at(x, y + 1, z);
-                    const bool covered = above.kind == Kind::sturdy || above.kind == Kind::wall;
-                    const bool straight = arms == 0b0101 || arms == 0b1010;
-                    const bool post = !straight || (world.get(x, y + 1, z) != air && above.kind != Kind::sturdy);
-                    change(x, y, z, id, arms | (covered ? 16 : 0) | (post ? 32 : 0), [&](BlockState& state) {
-                        for (const Dir d : all_dirs) {
-                            state.properties[std::string(name_of(d))] =
-                                (arms >> static_cast<int>(d)) & 1 ? (covered ? "tall" : "low") : "none";
-                        }
-                        state.properties["up"] = post ? "true" : "false";
-                    });
-                } else if (me.kind == Kind::stairs) {
-                    const auto matches = [&](Dir d) {
-                        const Info& other = info_at(x + dx(d), y, z + dz(d));
-                        return other.kind == Kind::stairs && other.top == me.top;
-                    };
-                    const auto facing_at = [&](Dir d) { return info_at(x + dx(d), y, z + dz(d)).facing; };
-                    // Same rule as the game: a neighbour with the same facing on that side keeps the stair straight.
-                    const auto free_side = [&](Dir d) { return !matches(d) || facing_at(d) != me.facing; };
-                    std::string_view shape = "straight";
-                    int variant = 0;
-                    if (matches(me.facing)) {
-                        const Dir behind = facing_at(me.facing);
-                        if (((static_cast<int>(behind) ^ static_cast<int>(me.facing)) & 1) != 0 && free_side(opposite(behind))) {
-                            const bool left = behind == turn(me.facing, -1);
-                            shape = left ? "outer_left" : "outer_right";
-                            variant = left ? 1 : 2;
-                        }
-                    }
-                    if (variant == 0 && matches(opposite(me.facing))) {
-                        const Dir front = facing_at(opposite(me.facing));
-                        if (((static_cast<int>(front) ^ static_cast<int>(me.facing)) & 1) != 0 && free_side(front)) {
-                            const bool left = front == turn(me.facing, -1);
-                            shape = left ? "inner_left" : "inner_right";
-                            variant = left ? 3 : 4;
-                        }
-                    }
-                    change(x, y, z, id, variant, [&](BlockState& state) { state.properties["shape"] = shape; });
+                joins |= me.kind == Kind::fence && other.kind == Kind::fence && me.wooden == other.wooden;
+                joins |= me.kind != Kind::fence && (other.kind == Kind::wall || other.kind == Kind::pane);
+                if (joins) {
+                    arms |= 1 << static_cast<int>(d);
                 }
             }
+            if (me.kind != Kind::wall) {
+                change(x, y, z, id, arms, [&](BlockState& state) {
+                    for (const Dir d : all_dirs) {
+                        state.properties[std::string(name_of(d))] = (arms >> static_cast<int>(d)) & 1 ? "true" : "false";
+                    }
+                });
+                return;
+            }
+            const Info& above = info_at(x, y + 1, z);
+            const bool covered = above.kind == Kind::sturdy || above.kind == Kind::wall;
+            const bool straight = arms == 0b0101 || arms == 0b1010;
+            const bool post = !straight || (world.get(x, y + 1, z) != air && above.kind != Kind::sturdy);
+            change(x, y, z, id, arms | (covered ? 16 : 0) | (post ? 32 : 0), [&](BlockState& state) {
+                for (const Dir d : all_dirs) {
+                    state.properties[std::string(name_of(d))] =
+                        (arms >> static_cast<int>(d)) & 1 ? (covered ? "tall" : "low") : "none";
+                }
+                state.properties["up"] = post ? "true" : "false";
+            });
+        } else if (me.kind == Kind::stairs) {
+            const auto matches = [&](Dir d) {
+                const Info& other = info_at(x + dx(d), y, z + dz(d));
+                return other.kind == Kind::stairs && other.top == me.top;
+            };
+            const auto facing_at = [&](Dir d) { return info_at(x + dx(d), y, z + dz(d)).facing; };
+            // Same rule as the game: a neighbour with the same facing on that side keeps the stair straight.
+            const auto free_side = [&](Dir d) { return !matches(d) || facing_at(d) != me.facing; };
+            std::string_view shape = "straight";
+            int variant = 0;
+            if (matches(me.facing)) {
+                const Dir behind = facing_at(me.facing);
+                if (((static_cast<int>(behind) ^ static_cast<int>(me.facing)) & 1) != 0 && free_side(opposite(behind))) {
+                    const bool left = behind == turn(me.facing, -1);
+                    shape = left ? "outer_left" : "outer_right";
+                    variant = left ? 1 : 2;
+                }
+            }
+            if (variant == 0 && matches(opposite(me.facing))) {
+                const Dir front = facing_at(opposite(me.facing));
+                if (((static_cast<int>(front) ^ static_cast<int>(me.facing)) & 1) != 0 && free_side(front)) {
+                    const bool left = front == turn(me.facing, -1);
+                    shape = left ? "inner_left" : "inner_right";
+                    variant = left ? 3 : 4;
+                }
+            }
+            change(x, y, z, id, variant, [&](BlockState& state) { state.properties["shape"] = shape; });
         }
-    }
+    });
     for (const Change& c : changes) {
         world.set(c.x, c.y, c.z, c.to);
     }
