@@ -5,7 +5,6 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
-#include <map>
 #include <print>
 #include <sstream>
 #include <stdexcept>
@@ -13,15 +12,14 @@
 #include <string_view>
 #include <vector>
 
+#include "app/check.hpp"
 #include "app/explore.hpp"
 #include "app/region_build.hpp"
-#include "city/capital.hpp"
 #include "country/atlas.hpp"
 #include "country/region.hpp"
 #include "net/bridge.hpp"
 #include "net/send_grid.hpp"
 #include "render/render.hpp"
-#include "validate/validate.hpp"
 
 namespace {
 
@@ -33,7 +31,10 @@ constexpr std::string_view help = R"(usage:
   city explore --around=X,Z     build the regions round this one, then stop
   city build [--verify]         generate the capital and build it on the running server;
                                 --verify then reads every block back and compares it
-  city check                    generate it twice and compare, then print what was built
+  city check [--around=X,Z] [--reach=N] [--list=N] [--memory=MB] [--jobs=N]
+                                build a region (REGION, or the capital) or all within N regions, twice, and look for
+                                faults; ends with 1 if there are any. Several are checked side by side, within so
+                                many megabytes. --list says how many places to name for each kind of fault
 
 views: map, map:Y (cut off above height Y), corner:0 to corner:3,
        near:CORNER,X,Y,Z,WIDTH            part of the city from a corner
@@ -128,21 +129,36 @@ int main(int argc, char** argv) {
             explore(seed, options);
             return 0;
         }
-        auto start = std::chrono::steady_clock::now();
         // REGION=x,z picks another part of the endless world; the capital is 0,0.
         int region_x = 0, region_z = 0;
         if (const char* region = std::getenv("REGION"); region != nullptr && std::sscanf(region, "%d,%d", &region_x, &region_z) != 2) {
             throw std::invalid_argument("REGION must look like 1,-2");
         }
-        World world(region_x, region_z);
-        CityPlan plan;
-        if (region_x == 0 && region_z == 0) {
-            plan = generate_capital(world, seed);
-        } else if (command == "check") {
-            throw std::invalid_argument("check only knows the capital so far");
-        } else {
-            generate_region(world, Atlas(seed), seed);
+        if (command == "check") {
+            CheckOptions options;
+            options.around = {region_x, region_z};
+            for (std::size_t i = 1; i < args.size(); ++i) {
+                const std::string value(args[i]);
+                int x = 0, z = 0;
+                if (std::sscanf(value.c_str(), "--around=%d,%d", &x, &z) == 2) {
+                    options.around = {x, z};
+                } else if (std::sscanf(value.c_str(), "--reach=%d", &x) == 1 && x >= 0) {
+                    options.reach = x;
+                } else if (std::sscanf(value.c_str(), "--list=%d", &x) == 1 && x > 0) {
+                    options.list = x;
+                } else if (std::sscanf(value.c_str(), "--memory=%d", &x) == 1 && x > 0) {
+                    options.memory = x;
+                } else if (std::sscanf(value.c_str(), "--jobs=%d", &x) == 1 && x > 0) {
+                    options.jobs = x;
+                } else {
+                    throw std::invalid_argument("unknown option: " + value);
+                }
+            }
+            return check_regions(seed, options) == 0 ? 0 : 1;
         }
+        auto start = std::chrono::steady_clock::now();
+        World world(region_x, region_z);
+        generate_region(world, Atlas(seed), seed);
         std::println("generated in {:.2f} s, {} block states", seconds_since(start), world.palette().states().size());
 
         if (command == "render") {
@@ -155,31 +171,6 @@ int main(int argc, char** argv) {
                 renderer.draw(parse_view(args[i], world), file);
                 std::println("{} in {:.2f} s", file.string(), seconds_since(start));
             }
-        } else if (command == "check") {
-            World again;
-            generate_capital(again, seed);
-            for (int y = bottom_y; y < top_y; ++y) {
-                for (int z = 0; z < region_size; ++z) {
-                    for (int x = 0; x < region_size; ++x) {
-                        if (world.get(x, y, z) != again.get(x, y, z)) {
-                            std::println(stderr, "two runs differ at {} {} {}", x, y, z);
-                            return 1;
-                        }
-                    }
-                }
-            }
-            std::println("two runs with seed {} are identical", seed);
-            const std::vector<Problem> problems = find_problems(world, plan);
-            std::map<std::string, int> counts;
-            for (const Problem& p : problems) {
-                if (++counts[p.check] <= 12) {
-                    std::println("{} at {} {} {}: {}", p.check, p.x, p.y, p.z, p.detail);
-                }
-            }
-            for (const auto& [check, count] : counts) {
-                std::println("total {}: {}", check, count);
-            }
-            return problems.empty() ? 0 : 1;
         } else {
             Bridge bridge;
             bridge.on_progress = [](const Progress& p) { std::println("  {:.1f} million blocks placed", static_cast<double>(p.blocks_placed) / 1e6); };

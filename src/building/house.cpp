@@ -975,4 +975,7 @@ private:
 
 }  // namespace
 
-void build_house(World& world, const Lot& lot, const Style& style, Rng rng) { House(world, lot, style, rng).build(); }
+void build_house(World& world, const Lot& lot, const Style& style, Rng rng) {
+    world.notes().building(lot.x0, lot.z0, lot.x1, lot.z1, lot.y, "house");
+    House(world, lot, style, rng).build();
+}

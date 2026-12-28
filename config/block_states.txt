@@ -1,0 +1,1286 @@
+acacia_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+acacia_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+acacia_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+acacia_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+acacia_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+acacia_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+acacia_log s axis=x,y,z
+acacia_planks s
+acacia_pressure_plate s powered=true,false
+acacia_sapling w stage=0,1
+acacia_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+acacia_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+acacia_slab s type=top,bottom,double waterlogged=true,false
+acacia_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+acacia_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+acacia_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+acacia_wall_sign - facing=north,south,west,east waterlogged=true,false
+acacia_wood s axis=x,y,z
+activator_rail w powered=true,false shape=north_south,east_west,ascending_east,ascending_west,ascending_north,ascending_south waterlogged=true,false
+air wr
+allium w
+amethyst_block s
+amethyst_cluster s facing=north,east,south,west,up,down waterlogged=true,false
+ancient_debris s
+andesite s
+andesite_slab s type=top,bottom,double waterlogged=true,false
+andesite_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+andesite_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+anvil s facing=north,south,west,east
+attached_melon_stem wf facing=north,south,west,east
+attached_pumpkin_stem wf facing=north,south,west,east
+azalea w
+azalea_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+azure_bluet w
+bamboo s age=0,1 leaves=none,small,large stage=0,1
+bamboo_block s axis=x,y,z
+bamboo_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+bamboo_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+bamboo_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+bamboo_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+bamboo_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+bamboo_mosaic s
+bamboo_mosaic_slab s type=top,bottom,double waterlogged=true,false
+bamboo_mosaic_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+bamboo_planks s
+bamboo_pressure_plate s powered=true,false
+bamboo_sapling w
+bamboo_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+bamboo_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+bamboo_slab s type=top,bottom,double waterlogged=true,false
+bamboo_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+bamboo_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+bamboo_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+bamboo_wall_sign - facing=north,south,west,east waterlogged=true,false
+barrel s facing=north,east,south,west,up,down open=true,false
+barrier s waterlogged=true,false
+basalt s axis=x,y,z
+beacon s
+bedrock s
+bee_nest s facing=north,south,west,east honey_level=0,1,2,3,4,5
+beehive s facing=north,south,west,east honey_level=0,1,2,3,4,5
+beetroots wf age=0,1,2,3
+bell s attachment=floor,ceiling,single_wall,double_wall facing=north,south,west,east powered=true,false
+big_dripleaf w facing=north,south,west,east tilt=none,unstable,partial,full waterlogged=true,false
+big_dripleaf_stem w facing=north,south,west,east waterlogged=true,false
+birch_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+birch_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+birch_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+birch_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+birch_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+birch_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+birch_log s axis=x,y,z
+birch_planks s
+birch_pressure_plate s powered=true,false
+birch_sapling w stage=0,1
+birch_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+birch_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+birch_slab s type=top,bottom,double waterlogged=true,false
+birch_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+birch_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+birch_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+birch_wall_sign - facing=north,south,west,east waterlogged=true,false
+birch_wood s axis=x,y,z
+black_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+black_bed s facing=north,south,west,east occupied=true,false part=head,foot
+black_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+black_candle_cake s lit=true,false
+black_carpet w
+black_concrete s
+black_concrete_powder s
+black_concrete_slab s type=top,bottom,double waterlogged=true,false
+black_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+black_glazed_terracotta s facing=north,south,west,east
+black_shulker_box s facing=north,east,south,west,up,down
+black_stained_glass s
+black_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+black_terracotta s
+black_wall_banner s facing=north,south,west,east
+black_wool s
+black_wool_slab s type=top,bottom,double waterlogged=true,false
+black_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+blackstone s
+blackstone_slab s type=top,bottom,double waterlogged=true,false
+blackstone_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+blackstone_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+blast_furnace s facing=north,south,west,east lit=true,false
+blue_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+blue_bed s facing=north,south,west,east occupied=true,false part=head,foot
+blue_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+blue_candle_cake s lit=true,false
+blue_carpet w
+blue_concrete s
+blue_concrete_powder s
+blue_concrete_slab s type=top,bottom,double waterlogged=true,false
+blue_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+blue_glazed_terracotta s facing=north,south,west,east
+blue_ice s
+blue_orchid w
+blue_shulker_box s facing=north,east,south,west,up,down
+blue_stained_glass s
+blue_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+blue_terracotta s
+blue_wall_banner s facing=north,south,west,east
+blue_wool s
+blue_wool_slab s type=top,bottom,double waterlogged=true,false
+blue_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+bone_block s axis=x,y,z
+bookshelf s
+brain_coral w waterlogged=true,false
+brain_coral_block s
+brain_coral_fan w waterlogged=true,false
+brain_coral_wall_fan w facing=north,south,west,east waterlogged=true,false
+brewing_stand s has_bottle_0=true,false has_bottle_1=true,false has_bottle_2=true,false
+brick_slab s type=top,bottom,double waterlogged=true,false
+brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+bricks s
+brown_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+brown_bed s facing=north,south,west,east occupied=true,false part=head,foot
+brown_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+brown_candle_cake s lit=true,false
+brown_carpet w
+brown_concrete s
+brown_concrete_powder s
+brown_concrete_slab s type=top,bottom,double waterlogged=true,false
+brown_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+brown_glazed_terracotta s facing=north,south,west,east
+brown_mushroom w
+brown_mushroom_block s down=true,false east=true,false north=true,false south=true,false up=true,false west=true,false
+brown_shulker_box s facing=north,east,south,west,up,down
+brown_stained_glass s
+brown_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+brown_terracotta s
+brown_wall_banner s facing=north,south,west,east
+brown_wool s
+brown_wool_slab s type=top,bottom,double waterlogged=true,false
+brown_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+bubble_column r drag=true,false
+bubble_coral w waterlogged=true,false
+bubble_coral_block s
+bubble_coral_fan w waterlogged=true,false
+bubble_coral_wall_fan w facing=north,south,west,east waterlogged=true,false
+budding_amethyst s
+bush wr
+cactus s age=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+cactus_flower w
+cake s bites=0,1,2,3,4,5,6
+calcite s
+calibrated_sculk_sensor s facing=north,south,west,east power=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 sculk_sensor_phase=inactive,active,cooldown waterlogged=true,false
+campfire s facing=north,south,west,east lit=true,false signal_fire=true,false waterlogged=true,false
+candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+candle_cake s lit=true,false
+carrots wf age=0,1,2,3,4,5,6,7
+cartography_table s
+carved_pumpkin s facing=north,south,west,east
+cauldron s
+cave_air wr
+cave_vines w age=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25 berries=true,false
+cave_vines_plant w berries=true,false
+chain_command_block s conditional=true,false facing=north,east,south,west,up,down
+cherry_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+cherry_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+cherry_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+cherry_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+cherry_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+cherry_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+cherry_log s axis=x,y,z
+cherry_planks s
+cherry_pressure_plate s powered=true,false
+cherry_sapling w stage=0,1
+cherry_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+cherry_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+cherry_slab s type=top,bottom,double waterlogged=true,false
+cherry_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+cherry_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+cherry_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+cherry_wall_sign - facing=north,south,west,east waterlogged=true,false
+cherry_wood s axis=x,y,z
+chest s facing=north,south,west,east type=single,left,right waterlogged=true,false
+chipped_anvil s facing=north,south,west,east
+chiseled_bookshelf s facing=north,south,west,east slot_0_occupied=true,false slot_1_occupied=true,false slot_2_occupied=true,false slot_3_occupied=true,false slot_4_occupied=true,false slot_5_occupied=true,false
+chiseled_cinnabar s
+chiseled_copper s
+chiseled_deepslate s
+chiseled_nether_bricks s
+chiseled_polished_blackstone s
+chiseled_quartz_block s
+chiseled_red_sandstone s
+chiseled_resin_bricks s
+chiseled_sandstone s
+chiseled_stone_bricks s
+chiseled_sulfur s
+chiseled_tuff s
+chiseled_tuff_bricks s
+chorus_flower w age=0,1,2,3,4,5
+chorus_plant w down=true,false east=true,false north=true,false south=true,false up=true,false west=true,false
+cinnabar s
+cinnabar_brick_slab s type=top,bottom,double waterlogged=true,false
+cinnabar_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+cinnabar_brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+cinnabar_bricks s
+cinnabar_slab s type=top,bottom,double waterlogged=true,false
+cinnabar_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+cinnabar_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+clay s
+closed_eyeblossom w
+coal_block s
+coal_ore s
+coarse_dirt s
+cobbled_deepslate s
+cobbled_deepslate_slab s type=top,bottom,double waterlogged=true,false
+cobbled_deepslate_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+cobbled_deepslate_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+cobblestone s
+cobblestone_slab s type=top,bottom,double waterlogged=true,false
+cobblestone_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+cobblestone_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+cobweb w
+cocoa w age=0,1,2 facing=north,south,west,east
+command_block s conditional=true,false facing=north,east,south,west,up,down
+comparator w facing=north,south,west,east mode=compare,subtract powered=true,false
+composter s level=0,1,2,3,4,5,6,7,8
+conduit s waterlogged=true,false
+copper_bars s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+copper_block s
+copper_bulb s lit=true,false powered=true,false
+copper_chain s axis=x,y,z waterlogged=true,false
+copper_chest s facing=north,south,west,east type=single,left,right waterlogged=true,false
+copper_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+copper_golem_statue w copper_golem_pose=standing,sitting,running,star facing=north,south,west,east waterlogged=true,false
+copper_grate s waterlogged=true,false
+copper_lantern s hanging=true,false waterlogged=true,false
+copper_ore s
+copper_torch w
+copper_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+copper_wall_torch w facing=north,south,west,east
+cornflower w
+cracked_deepslate_bricks s
+cracked_deepslate_tiles s
+cracked_nether_bricks s
+cracked_polished_blackstone_bricks s
+cracked_stone_bricks s
+crafter s crafting=true,false orientation=down_east,down_north,down_south,down_west,up_east,up_north,up_south,up_west,west_up,east_up,north_up,south_up triggered=true,false
+crafting_table s
+creaking_heart s axis=x,y,z creaking_heart_state=uprooted,dormant,awake natural=true,false
+creeper_head w powered=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+creeper_wall_head w facing=north,south,west,east powered=true,false
+crimson_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+crimson_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+crimson_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+crimson_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+crimson_fungus w
+crimson_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+crimson_hyphae s axis=x,y,z
+crimson_nylium s
+crimson_planks s
+crimson_pressure_plate s powered=true,false
+crimson_roots wr
+crimson_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+crimson_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+crimson_slab s type=top,bottom,double waterlogged=true,false
+crimson_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+crimson_stem s axis=x,y,z
+crimson_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+crimson_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+crimson_wall_sign - facing=north,south,west,east waterlogged=true,false
+crying_obsidian s
+cut_copper s
+cut_copper_slab s type=top,bottom,double waterlogged=true,false
+cut_copper_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+cut_red_sandstone s
+cut_red_sandstone_slab s type=top,bottom,double waterlogged=true,false
+cut_sandstone s
+cut_sandstone_slab s type=top,bottom,double waterlogged=true,false
+cyan_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+cyan_bed s facing=north,south,west,east occupied=true,false part=head,foot
+cyan_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+cyan_candle_cake s lit=true,false
+cyan_carpet w
+cyan_concrete s
+cyan_concrete_powder s
+cyan_concrete_slab s type=top,bottom,double waterlogged=true,false
+cyan_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+cyan_glazed_terracotta s facing=north,south,west,east
+cyan_shulker_box s facing=north,east,south,west,up,down
+cyan_stained_glass s
+cyan_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+cyan_terracotta s
+cyan_wall_banner s facing=north,south,west,east
+cyan_wool s
+cyan_wool_slab s type=top,bottom,double waterlogged=true,false
+cyan_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+damaged_anvil s facing=north,south,west,east
+dandelion w
+dark_oak_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+dark_oak_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+dark_oak_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+dark_oak_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+dark_oak_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+dark_oak_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+dark_oak_log s axis=x,y,z
+dark_oak_planks s
+dark_oak_pressure_plate s powered=true,false
+dark_oak_sapling w stage=0,1
+dark_oak_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+dark_oak_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+dark_oak_slab s type=top,bottom,double waterlogged=true,false
+dark_oak_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+dark_oak_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+dark_oak_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+dark_oak_wall_sign - facing=north,south,west,east waterlogged=true,false
+dark_oak_wood s axis=x,y,z
+dark_prismarine s
+dark_prismarine_slab s type=top,bottom,double waterlogged=true,false
+dark_prismarine_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+daylight_detector s inverted=true,false power=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+dead_brain_coral s waterlogged=true,false
+dead_brain_coral_block s
+dead_brain_coral_fan s waterlogged=true,false
+dead_brain_coral_wall_fan s facing=north,south,west,east waterlogged=true,false
+dead_bubble_coral s waterlogged=true,false
+dead_bubble_coral_block s
+dead_bubble_coral_fan s waterlogged=true,false
+dead_bubble_coral_wall_fan s facing=north,south,west,east waterlogged=true,false
+dead_bush wr
+dead_fire_coral s waterlogged=true,false
+dead_fire_coral_block s
+dead_fire_coral_fan s waterlogged=true,false
+dead_fire_coral_wall_fan s facing=north,south,west,east waterlogged=true,false
+dead_horn_coral s waterlogged=true,false
+dead_horn_coral_block s
+dead_horn_coral_fan s waterlogged=true,false
+dead_horn_coral_wall_fan s facing=north,south,west,east waterlogged=true,false
+dead_tube_coral s waterlogged=true,false
+dead_tube_coral_block s
+dead_tube_coral_fan s waterlogged=true,false
+dead_tube_coral_wall_fan s facing=north,south,west,east waterlogged=true,false
+decorated_pot s cracked=true,false facing=north,south,west,east waterlogged=true,false
+deepslate s axis=x,y,z
+deepslate_brick_slab s type=top,bottom,double waterlogged=true,false
+deepslate_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+deepslate_brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+deepslate_bricks s
+deepslate_coal_ore s
+deepslate_copper_ore s
+deepslate_diamond_ore s
+deepslate_emerald_ore s
+deepslate_gold_ore s
+deepslate_iron_ore s
+deepslate_lapis_ore s
+deepslate_redstone_ore s lit=true,false
+deepslate_tile_slab s type=top,bottom,double waterlogged=true,false
+deepslate_tile_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+deepslate_tile_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+deepslate_tiles s
+detector_rail w powered=true,false shape=north_south,east_west,ascending_east,ascending_west,ascending_north,ascending_south waterlogged=true,false
+diamond_block s
+diamond_ore s
+diorite s
+diorite_slab s type=top,bottom,double waterlogged=true,false
+diorite_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+diorite_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+dirt s
+dirt_path s
+dispenser s facing=north,east,south,west,up,down triggered=true,false
+dragon_egg s
+dragon_head w powered=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+dragon_wall_head w facing=north,south,west,east powered=true,false
+dried_ghast s facing=north,south,west,east hydration=0,1,2,3 waterlogged=true,false
+dried_kelp_block s
+dripstone_block s
+dropper s facing=north,east,south,west,up,down triggered=true,false
+emerald_block s
+emerald_ore s
+enchanting_table s
+end_gateway -
+end_portal -
+end_portal_frame s eye=true,false facing=north,south,west,east
+end_rod w facing=north,east,south,west,up,down
+end_stone s
+end_stone_brick_slab s type=top,bottom,double waterlogged=true,false
+end_stone_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+end_stone_brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+end_stone_bricks s
+ender_chest s facing=north,south,west,east waterlogged=true,false
+exposed_chiseled_copper s
+exposed_copper s
+exposed_copper_bars s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+exposed_copper_bulb s lit=true,false powered=true,false
+exposed_copper_chain s axis=x,y,z waterlogged=true,false
+exposed_copper_chest s facing=north,south,west,east type=single,left,right waterlogged=true,false
+exposed_copper_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+exposed_copper_golem_statue w copper_golem_pose=standing,sitting,running,star facing=north,south,west,east waterlogged=true,false
+exposed_copper_grate s waterlogged=true,false
+exposed_copper_lantern s hanging=true,false waterlogged=true,false
+exposed_copper_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+exposed_cut_copper s
+exposed_cut_copper_slab s type=top,bottom,double waterlogged=true,false
+exposed_cut_copper_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+exposed_lightning_rod s facing=north,east,south,west,up,down powered=true,false waterlogged=true,false
+farmland s moisture=0,1,2,3,4,5,6,7
+fern wr
+fire wr age=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 east=true,false north=true,false south=true,false up=true,false west=true,false
+fire_coral w waterlogged=true,false
+fire_coral_block s
+fire_coral_fan w waterlogged=true,false
+fire_coral_wall_fan w facing=north,south,west,east waterlogged=true,false
+firefly_bush w
+fletching_table s
+flower_pot w
+flowering_azalea w
+flowering_azalea_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+frogspawn w
+frosted_ice s age=0,1,2,3
+furnace s facing=north,south,west,east lit=true,false
+gilded_blackstone s
+glass s
+glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+glow_lichen wr down=true,false east=true,false north=true,false south=true,false up=true,false waterlogged=true,false west=true,false
+glowstone s
+gold_block s
+gold_ore s
+golden_dandelion w
+granite s
+granite_slab s type=top,bottom,double waterlogged=true,false
+granite_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+granite_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+grass_block s snowy=true,false
+gravel s
+gray_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+gray_bed s facing=north,south,west,east occupied=true,false part=head,foot
+gray_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+gray_candle_cake s lit=true,false
+gray_carpet w
+gray_concrete s
+gray_concrete_powder s
+gray_concrete_slab s type=top,bottom,double waterlogged=true,false
+gray_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+gray_glazed_terracotta s facing=north,south,west,east
+gray_shulker_box s facing=north,east,south,west,up,down
+gray_stained_glass s
+gray_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+gray_terracotta s
+gray_wall_banner s facing=north,south,west,east
+gray_wool s
+gray_wool_slab s type=top,bottom,double waterlogged=true,false
+gray_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+green_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+green_bed s facing=north,south,west,east occupied=true,false part=head,foot
+green_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+green_candle_cake s lit=true,false
+green_carpet w
+green_concrete s
+green_concrete_powder s
+green_concrete_slab s type=top,bottom,double waterlogged=true,false
+green_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+green_glazed_terracotta s facing=north,south,west,east
+green_shulker_box s facing=north,east,south,west,up,down
+green_stained_glass s
+green_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+green_terracotta s
+green_wall_banner s facing=north,south,west,east
+green_wool s
+green_wool_slab s type=top,bottom,double waterlogged=true,false
+green_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+grindstone s face=floor,wall,ceiling facing=north,south,west,east
+hanging_roots wr waterlogged=true,false
+hay_block s axis=x,y,z
+heavy_core w waterlogged=true,false
+heavy_weighted_pressure_plate s power=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+honey_block s
+honeycomb_block s
+hopper s enabled=true,false facing=down,north,south,west,east
+horn_coral w waterlogged=true,false
+horn_coral_block s
+horn_coral_fan w waterlogged=true,false
+horn_coral_wall_fan w facing=north,south,west,east waterlogged=true,false
+ice s
+infested_chiseled_stone_bricks s
+infested_cobblestone s
+infested_cracked_stone_bricks s
+infested_deepslate s axis=x,y,z
+infested_mossy_stone_bricks s
+infested_stone s
+infested_stone_bricks s
+iron_bars s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+iron_block s
+iron_chain s axis=x,y,z waterlogged=true,false
+iron_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+iron_ore s
+iron_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+jack_o_lantern s facing=north,south,west,east
+jigsaw s orientation=down_east,down_north,down_south,down_west,up_east,up_north,up_south,up_west,west_up,east_up,north_up,south_up
+jukebox s has_record=true,false
+jungle_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+jungle_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+jungle_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+jungle_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+jungle_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+jungle_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+jungle_log s axis=x,y,z
+jungle_planks s
+jungle_pressure_plate s powered=true,false
+jungle_sapling w stage=0,1
+jungle_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+jungle_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+jungle_slab s type=top,bottom,double waterlogged=true,false
+jungle_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+jungle_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+jungle_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+jungle_wall_sign - facing=north,south,west,east waterlogged=true,false
+jungle_wood s axis=x,y,z
+kelp w age=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25
+kelp_plant w
+ladder - facing=north,south,west,east waterlogged=true,false
+lantern s hanging=true,false waterlogged=true,false
+lapis_block s
+lapis_ore s
+large_amethyst_bud s facing=north,east,south,west,up,down waterlogged=true,false
+large_fern wr half=upper,lower
+lava wr level=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+lava_cauldron s
+leaf_litter wr facing=north,south,west,east segment_amount=1,2,3,4
+lectern s facing=north,south,west,east has_book=true,false powered=true,false
+lever w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+light wr level=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+light_blue_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+light_blue_bed s facing=north,south,west,east occupied=true,false part=head,foot
+light_blue_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+light_blue_candle_cake s lit=true,false
+light_blue_carpet w
+light_blue_concrete s
+light_blue_concrete_powder s
+light_blue_concrete_slab s type=top,bottom,double waterlogged=true,false
+light_blue_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+light_blue_glazed_terracotta s facing=north,south,west,east
+light_blue_shulker_box s facing=north,east,south,west,up,down
+light_blue_stained_glass s
+light_blue_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+light_blue_terracotta s
+light_blue_wall_banner s facing=north,south,west,east
+light_blue_wool s
+light_blue_wool_slab s type=top,bottom,double waterlogged=true,false
+light_blue_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+light_gray_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+light_gray_bed s facing=north,south,west,east occupied=true,false part=head,foot
+light_gray_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+light_gray_candle_cake s lit=true,false
+light_gray_carpet w
+light_gray_concrete s
+light_gray_concrete_powder s
+light_gray_concrete_slab s type=top,bottom,double waterlogged=true,false
+light_gray_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+light_gray_glazed_terracotta s facing=north,south,west,east
+light_gray_shulker_box s facing=north,east,south,west,up,down
+light_gray_stained_glass s
+light_gray_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+light_gray_terracotta s
+light_gray_wall_banner s facing=north,south,west,east
+light_gray_wool s
+light_gray_wool_slab s type=top,bottom,double waterlogged=true,false
+light_gray_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+light_weighted_pressure_plate s power=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+lightning_rod s facing=north,east,south,west,up,down powered=true,false waterlogged=true,false
+lilac w half=upper,lower
+lily_of_the_valley w
+lily_pad w
+lime_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+lime_bed s facing=north,south,west,east occupied=true,false part=head,foot
+lime_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+lime_candle_cake s lit=true,false
+lime_carpet w
+lime_concrete s
+lime_concrete_powder s
+lime_concrete_slab s type=top,bottom,double waterlogged=true,false
+lime_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+lime_glazed_terracotta s facing=north,south,west,east
+lime_shulker_box s facing=north,east,south,west,up,down
+lime_stained_glass s
+lime_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+lime_terracotta s
+lime_wall_banner s facing=north,south,west,east
+lime_wool s
+lime_wool_slab s type=top,bottom,double waterlogged=true,false
+lime_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+lodestone s
+loom s facing=north,south,west,east
+magenta_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+magenta_bed s facing=north,south,west,east occupied=true,false part=head,foot
+magenta_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+magenta_candle_cake s lit=true,false
+magenta_carpet w
+magenta_concrete s
+magenta_concrete_powder s
+magenta_concrete_slab s type=top,bottom,double waterlogged=true,false
+magenta_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+magenta_glazed_terracotta s facing=north,south,west,east
+magenta_shulker_box s facing=north,east,south,west,up,down
+magenta_stained_glass s
+magenta_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+magenta_terracotta s
+magenta_wall_banner s facing=north,south,west,east
+magenta_wool s
+magenta_wool_slab s type=top,bottom,double waterlogged=true,false
+magenta_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+magma_block s
+mangrove_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+mangrove_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+mangrove_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+mangrove_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+mangrove_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+mangrove_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+mangrove_log s axis=x,y,z
+mangrove_planks s
+mangrove_pressure_plate s powered=true,false
+mangrove_propagule w age=0,1,2,3,4 hanging=true,false stage=0,1 waterlogged=true,false
+mangrove_roots s waterlogged=true,false
+mangrove_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+mangrove_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+mangrove_slab s type=top,bottom,double waterlogged=true,false
+mangrove_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+mangrove_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+mangrove_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+mangrove_wall_sign - facing=north,south,west,east waterlogged=true,false
+mangrove_wood s axis=x,y,z
+medium_amethyst_bud s facing=north,east,south,west,up,down waterlogged=true,false
+melon s
+melon_stem wf age=0,1,2,3,4,5,6,7
+moss_block s
+moss_carpet w
+mossy_cobblestone s
+mossy_cobblestone_slab s type=top,bottom,double waterlogged=true,false
+mossy_cobblestone_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+mossy_cobblestone_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+mossy_stone_brick_slab s type=top,bottom,double waterlogged=true,false
+mossy_stone_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+mossy_stone_brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+mossy_stone_bricks s
+moving_piston sf facing=north,east,south,west,up,down type=normal,sticky
+mud s
+mud_brick_slab s type=top,bottom,double waterlogged=true,false
+mud_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+mud_brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+mud_bricks s
+muddy_mangrove_roots s axis=x,y,z
+mushroom_stem s down=true,false east=true,false north=true,false south=true,false up=true,false west=true,false
+mycelium s snowy=true,false
+nether_brick_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+nether_brick_slab s type=top,bottom,double waterlogged=true,false
+nether_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+nether_brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+nether_bricks s
+nether_gold_ore s
+nether_portal - axis=x,z
+nether_quartz_ore s
+nether_sprouts wr
+nether_wart w age=0,1,2,3
+nether_wart_block s
+netherite_block s
+netherrack s
+note_block s instrument=harp,basedrum,snare,hat,bass,flute,bell,guitar,chime,xylophone,iron_xylophone,cow_bell,didgeridoo,bit,banjo,pling,trumpet,trumpet_exposed,trumpet_oxidized,trumpet_weathered,zombie,skeleton,creeper,dragon,wither_skeleton,piglin,custom_head note=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24 powered=true,false
+oak_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+oak_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+oak_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+oak_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+oak_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+oak_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+oak_log s axis=x,y,z
+oak_planks s
+oak_pressure_plate s powered=true,false
+oak_sapling w stage=0,1
+oak_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+oak_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+oak_slab s type=top,bottom,double waterlogged=true,false
+oak_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+oak_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+oak_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+oak_wall_sign - facing=north,south,west,east waterlogged=true,false
+oak_wood s axis=x,y,z
+observer s facing=north,east,south,west,up,down powered=true,false
+obsidian s
+ochre_froglight s axis=x,y,z
+open_eyeblossom w
+orange_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+orange_bed s facing=north,south,west,east occupied=true,false part=head,foot
+orange_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+orange_candle_cake s lit=true,false
+orange_carpet w
+orange_concrete s
+orange_concrete_powder s
+orange_concrete_slab s type=top,bottom,double waterlogged=true,false
+orange_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+orange_glazed_terracotta s facing=north,south,west,east
+orange_poplar_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+orange_shulker_box s facing=north,east,south,west,up,down
+orange_stained_glass s
+orange_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+orange_terracotta s
+orange_tulip w
+orange_wall_banner s facing=north,south,west,east
+orange_wool s
+orange_wool_slab s type=top,bottom,double waterlogged=true,false
+orange_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+oxeye_daisy w
+oxidized_chiseled_copper s
+oxidized_copper s
+oxidized_copper_bars s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+oxidized_copper_bulb s lit=true,false powered=true,false
+oxidized_copper_chain s axis=x,y,z waterlogged=true,false
+oxidized_copper_chest s facing=north,south,west,east type=single,left,right waterlogged=true,false
+oxidized_copper_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+oxidized_copper_golem_statue w copper_golem_pose=standing,sitting,running,star facing=north,south,west,east waterlogged=true,false
+oxidized_copper_grate s waterlogged=true,false
+oxidized_copper_lantern s hanging=true,false waterlogged=true,false
+oxidized_copper_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+oxidized_cut_copper s
+oxidized_cut_copper_slab s type=top,bottom,double waterlogged=true,false
+oxidized_cut_copper_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+oxidized_lightning_rod s facing=north,east,south,west,up,down powered=true,false waterlogged=true,false
+packed_ice s
+packed_mud s
+pale_hanging_moss w tip=true,false
+pale_moss_block s
+pale_moss_carpet w bottom=true,false east=none,low,tall north=none,low,tall south=none,low,tall west=none,low,tall
+pale_oak_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+pale_oak_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+pale_oak_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+pale_oak_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+pale_oak_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+pale_oak_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+pale_oak_log s axis=x,y,z
+pale_oak_planks s
+pale_oak_pressure_plate s powered=true,false
+pale_oak_sapling w stage=0,1
+pale_oak_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+pale_oak_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+pale_oak_slab s type=top,bottom,double waterlogged=true,false
+pale_oak_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+pale_oak_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+pale_oak_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+pale_oak_wall_sign - facing=north,south,west,east waterlogged=true,false
+pale_oak_wood s axis=x,y,z
+pearlescent_froglight s axis=x,y,z
+peony w half=upper,lower
+petrified_oak_slab s type=top,bottom,double waterlogged=true,false
+piglin_head w powered=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+piglin_wall_head w facing=north,south,west,east powered=true,false
+pink_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+pink_bed s facing=north,south,west,east occupied=true,false part=head,foot
+pink_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+pink_candle_cake s lit=true,false
+pink_carpet w
+pink_concrete s
+pink_concrete_powder s
+pink_concrete_slab s type=top,bottom,double waterlogged=true,false
+pink_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+pink_glazed_terracotta s facing=north,south,west,east
+pink_petals w facing=north,south,west,east flower_amount=1,2,3,4
+pink_shulker_box s facing=north,east,south,west,up,down
+pink_stained_glass s
+pink_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+pink_terracotta s
+pink_tulip w
+pink_wall_banner s facing=north,south,west,east
+pink_wool s
+pink_wool_slab s type=top,bottom,double waterlogged=true,false
+pink_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+piston s extended=true,false facing=north,east,south,west,up,down
+piston_head s facing=north,east,south,west,up,down short=true,false type=normal,sticky
+pitcher_crop wf age=0,1,2,3,4 half=upper,lower
+pitcher_plant w half=upper,lower
+player_head w powered=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+player_wall_head w facing=north,south,west,east powered=true,false
+podzol s snowy=true,false
+pointed_dripstone s thickness=tip_merge,tip,frustum,middle,base vertical_direction=up,down waterlogged=true,false
+polished_andesite s
+polished_andesite_slab s type=top,bottom,double waterlogged=true,false
+polished_andesite_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+polished_basalt s axis=x,y,z
+polished_blackstone s
+polished_blackstone_brick_slab s type=top,bottom,double waterlogged=true,false
+polished_blackstone_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+polished_blackstone_brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+polished_blackstone_bricks s
+polished_blackstone_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+polished_blackstone_pressure_plate s powered=true,false
+polished_blackstone_slab s type=top,bottom,double waterlogged=true,false
+polished_blackstone_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+polished_blackstone_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+polished_cinnabar s
+polished_cinnabar_slab s type=top,bottom,double waterlogged=true,false
+polished_cinnabar_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+polished_cinnabar_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+polished_deepslate s
+polished_deepslate_slab s type=top,bottom,double waterlogged=true,false
+polished_deepslate_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+polished_deepslate_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+polished_diorite s
+polished_diorite_slab s type=top,bottom,double waterlogged=true,false
+polished_diorite_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+polished_granite s
+polished_granite_slab s type=top,bottom,double waterlogged=true,false
+polished_granite_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+polished_sulfur s
+polished_sulfur_slab s type=top,bottom,double waterlogged=true,false
+polished_sulfur_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+polished_sulfur_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+polished_tuff s
+polished_tuff_slab s type=top,bottom,double waterlogged=true,false
+polished_tuff_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+polished_tuff_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+poplar_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+poplar_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+poplar_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+poplar_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+poplar_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+poplar_log s axis=x,y,z
+poplar_planks s
+poplar_pressure_plate s powered=true,false
+poplar_sapling w stage=0,1
+poplar_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+poplar_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+poplar_slab s type=top,bottom,double waterlogged=true,false
+poplar_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+poplar_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+poplar_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+poplar_wall_sign - facing=north,south,west,east waterlogged=true,false
+poplar_wood s axis=x,y,z
+poppy w
+potatoes wf age=0,1,2,3,4,5,6,7
+potent_sulfur s potent_sulfur_state=dry,wet,dormant,erupting,continuous
+potted_acacia_sapling w
+potted_allium w
+potted_azalea_bush w
+potted_azure_bluet w
+potted_bamboo w
+potted_birch_sapling w
+potted_blue_orchid w
+potted_brown_mushroom w
+potted_cactus w
+potted_cherry_sapling w
+potted_closed_eyeblossom w
+potted_cornflower w
+potted_crimson_fungus w
+potted_crimson_roots w
+potted_dandelion w
+potted_dark_oak_sapling w
+potted_dead_bush w
+potted_fern w
+potted_flowering_azalea_bush w
+potted_golden_dandelion w
+potted_jungle_sapling w
+potted_lily_of_the_valley w
+potted_mangrove_propagule w
+potted_oak_sapling w
+potted_open_eyeblossom w
+potted_orange_tulip w
+potted_oxeye_daisy w
+potted_pale_oak_sapling w
+potted_pink_tulip w
+potted_poplar_sapling w
+potted_poppy w
+potted_red_mushroom w
+potted_red_tulip w
+potted_spruce_sapling w
+potted_torchflower w
+potted_warped_fungus w
+potted_warped_roots w
+potted_white_tulip w
+potted_wither_rose w
+powder_snow w
+powder_snow_cauldron s level=1,2,3
+powered_rail w powered=true,false shape=north_south,east_west,ascending_east,ascending_west,ascending_north,ascending_south waterlogged=true,false
+prismarine s
+prismarine_brick_slab s type=top,bottom,double waterlogged=true,false
+prismarine_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+prismarine_bricks s
+prismarine_slab s type=top,bottom,double waterlogged=true,false
+prismarine_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+prismarine_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+pumpkin s
+pumpkin_stem wf age=0,1,2,3,4,5,6,7
+purple_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+purple_bed s facing=north,south,west,east occupied=true,false part=head,foot
+purple_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+purple_candle_cake s lit=true,false
+purple_carpet w
+purple_concrete s
+purple_concrete_powder s
+purple_concrete_slab s type=top,bottom,double waterlogged=true,false
+purple_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+purple_glazed_terracotta s facing=north,south,west,east
+purple_shulker_box s facing=north,east,south,west,up,down
+purple_stained_glass s
+purple_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+purple_terracotta s
+purple_wall_banner s facing=north,south,west,east
+purple_wool s
+purple_wool_slab s type=top,bottom,double waterlogged=true,false
+purple_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+purpur_block s
+purpur_pillar s axis=x,y,z
+purpur_slab s type=top,bottom,double waterlogged=true,false
+purpur_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+quartz_block s
+quartz_bricks s
+quartz_pillar s axis=x,y,z
+quartz_slab s type=top,bottom,double waterlogged=true,false
+quartz_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+rail w shape=north_south,east_west,ascending_east,ascending_west,ascending_north,ascending_south,south_east,south_west,north_west,north_east waterlogged=true,false
+raw_copper_block s
+raw_gold_block s
+raw_iron_block s
+red_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+red_bed s facing=north,south,west,east occupied=true,false part=head,foot
+red_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+red_candle_cake s lit=true,false
+red_carpet w
+red_concrete s
+red_concrete_powder s
+red_concrete_slab s type=top,bottom,double waterlogged=true,false
+red_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+red_glazed_terracotta s facing=north,south,west,east
+red_mushroom w
+red_mushroom_block s down=true,false east=true,false north=true,false south=true,false up=true,false west=true,false
+red_nether_brick_slab s type=top,bottom,double waterlogged=true,false
+red_nether_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+red_nether_brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+red_nether_bricks s
+red_poplar_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+red_sand s
+red_sandstone s
+red_sandstone_slab s type=top,bottom,double waterlogged=true,false
+red_sandstone_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+red_sandstone_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+red_shrub wr
+red_shulker_box s facing=north,east,south,west,up,down
+red_stained_glass s
+red_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+red_terracotta s
+red_tulip w
+red_wall_banner s facing=north,south,west,east
+red_wool s
+red_wool_slab s type=top,bottom,double waterlogged=true,false
+red_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+redstone_block s
+redstone_lamp s lit=true,false
+redstone_ore s lit=true,false
+redstone_torch w lit=true,false
+redstone_wall_torch w facing=north,south,west,east lit=true,false
+redstone_wire w east=up,side,none north=up,side,none power=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 south=up,side,none west=up,side,none
+reinforced_deepslate s
+repeater w delay=1,2,3,4 facing=north,south,west,east locked=true,false powered=true,false
+repeating_command_block s conditional=true,false facing=north,east,south,west,up,down
+resin_block s
+resin_brick_slab s type=top,bottom,double waterlogged=true,false
+resin_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+resin_brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+resin_bricks s
+resin_clump wr down=true,false east=true,false north=true,false south=true,false up=true,false waterlogged=true,false west=true,false
+respawn_anchor s charges=0,1,2,3,4
+rooted_dirt s
+rose_bush w half=upper,lower
+sand s
+sandstone s
+sandstone_slab s type=top,bottom,double waterlogged=true,false
+sandstone_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+sandstone_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+scaffolding w bottom=true,false distance=0,1,2,3,4,5,6,7 waterlogged=true,false
+sculk s
+sculk_catalyst s bloom=true,false
+sculk_sensor s power=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 sculk_sensor_phase=inactive,active,cooldown waterlogged=true,false
+sculk_shrieker s can_summon=true,false shrieking=true,false waterlogged=true,false
+sculk_vein s down=true,false east=true,false north=true,false south=true,false up=true,false waterlogged=true,false west=true,false
+sea_lantern s
+sea_pickle w pickles=1,2,3,4 waterlogged=true,false
+seagrass wr
+shelf_mushroom w age=0,1 facing=north,south,west,east
+short_dry_grass wr
+short_grass wr
+shroomlight s
+shulker_box s facing=north,east,south,west,up,down
+skeleton_skull w powered=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+skeleton_wall_skull w facing=north,south,west,east powered=true,false
+slime_block s
+small_amethyst_bud s facing=north,east,south,west,up,down waterlogged=true,false
+small_dripleaf w facing=north,south,west,east half=upper,lower waterlogged=true,false
+smithing_table s
+smoker s facing=north,south,west,east lit=true,false
+smooth_basalt s
+smooth_quartz s
+smooth_quartz_slab s type=top,bottom,double waterlogged=true,false
+smooth_quartz_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+smooth_red_sandstone s
+smooth_red_sandstone_slab s type=top,bottom,double waterlogged=true,false
+smooth_red_sandstone_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+smooth_sandstone s
+smooth_sandstone_slab s type=top,bottom,double waterlogged=true,false
+smooth_sandstone_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+smooth_stone s
+smooth_stone_slab s type=top,bottom,double waterlogged=true,false
+sniffer_egg s hatch=0,1,2
+snow wr layers=1,2,3,4,5,6,7,8
+snow_block s
+soul_campfire s facing=north,south,west,east lit=true,false signal_fire=true,false waterlogged=true,false
+soul_fire wr
+soul_lantern s hanging=true,false waterlogged=true,false
+soul_sand s
+soul_soil s
+soul_torch w
+soul_wall_torch w facing=north,south,west,east
+spawner s
+sponge s
+spore_blossom w
+spruce_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+spruce_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+spruce_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+spruce_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+spruce_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+spruce_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+spruce_log s axis=x,y,z
+spruce_planks s
+spruce_pressure_plate s powered=true,false
+spruce_sapling w stage=0,1
+spruce_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+spruce_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+spruce_slab s type=top,bottom,double waterlogged=true,false
+spruce_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+spruce_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+spruce_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+spruce_wall_sign - facing=north,south,west,east waterlogged=true,false
+spruce_wood s axis=x,y,z
+sticky_piston s extended=true,false facing=north,east,south,west,up,down
+stone s
+stone_brick_slab s type=top,bottom,double waterlogged=true,false
+stone_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+stone_brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+stone_bricks s
+stone_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+stone_pressure_plate s powered=true,false
+stone_slab s type=top,bottom,double waterlogged=true,false
+stone_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+stonecutter s facing=north,south,west,east
+straw_bed sw facing=north,south,west,east occupied=true,false part=head,foot
+stripped_acacia_log s axis=x,y,z
+stripped_acacia_wood s axis=x,y,z
+stripped_bamboo_block s axis=x,y,z
+stripped_birch_log s axis=x,y,z
+stripped_birch_wood s axis=x,y,z
+stripped_cherry_log s axis=x,y,z
+stripped_cherry_wood s axis=x,y,z
+stripped_crimson_hyphae s axis=x,y,z
+stripped_crimson_stem s axis=x,y,z
+stripped_dark_oak_log s axis=x,y,z
+stripped_dark_oak_wood s axis=x,y,z
+stripped_jungle_log s axis=x,y,z
+stripped_jungle_wood s axis=x,y,z
+stripped_mangrove_log s axis=x,y,z
+stripped_mangrove_wood s axis=x,y,z
+stripped_oak_log s axis=x,y,z
+stripped_oak_wood s axis=x,y,z
+stripped_pale_oak_log s axis=x,y,z
+stripped_pale_oak_wood s axis=x,y,z
+stripped_poplar_log s axis=x,y,z
+stripped_poplar_wood s axis=x,y,z
+stripped_spruce_log s axis=x,y,z
+stripped_spruce_wood s axis=x,y,z
+stripped_warped_hyphae s axis=x,y,z
+stripped_warped_stem s axis=x,y,z
+structure_block s mode=save,load,corner,data
+structure_void r
+sugar_cane - age=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+sulfur s
+sulfur_brick_slab s type=top,bottom,double waterlogged=true,false
+sulfur_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+sulfur_brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+sulfur_bricks s
+sulfur_slab s type=top,bottom,double waterlogged=true,false
+sulfur_spike s thickness=tip_merge,tip,frustum,middle,base vertical_direction=up,down waterlogged=true,false
+sulfur_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+sulfur_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+sunflower w half=upper,lower
+suspicious_gravel s dusted=0,1,2,3
+suspicious_sand s dusted=0,1,2,3
+sweet_berry_bush w age=0,1,2,3
+tall_dry_grass wr
+tall_grass wr half=upper,lower
+tall_seagrass wr half=upper,lower
+target s power=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+terracotta s
+test_block s mode=start,log,fail,accept
+test_instance_block s
+tinted_glass s
+tnt s unstable=true,false
+torch w
+torchflower wf
+torchflower_crop wf age=0,1
+trapped_chest s facing=north,south,west,east type=single,left,right waterlogged=true,false
+trial_spawner s ominous=true,false trial_spawner_state=inactive,waiting_for_players,active,waiting_for_reward_ejection,ejecting_reward,cooldown
+tripwire w attached=true,false disarmed=true,false east=true,false north=true,false powered=true,false south=true,false west=true,false
+tripwire_hook w attached=true,false facing=north,south,west,east powered=true,false
+tube_coral w waterlogged=true,false
+tube_coral_block s
+tube_coral_fan w waterlogged=true,false
+tube_coral_wall_fan w facing=north,south,west,east waterlogged=true,false
+tuff s
+tuff_brick_slab s type=top,bottom,double waterlogged=true,false
+tuff_brick_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+tuff_brick_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+tuff_bricks s
+tuff_slab s type=top,bottom,double waterlogged=true,false
+tuff_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+tuff_wall s east=none,low,tall north=none,low,tall south=none,low,tall up=true,false waterlogged=true,false west=none,low,tall
+turtle_egg s eggs=1,2,3,4 hatch=0,1,2
+twisting_vines w age=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25
+twisting_vines_plant w
+vault s facing=north,south,west,east ominous=true,false vault_state=inactive,active,unlocking,ejecting
+verdant_froglight s axis=x,y,z
+vine wr east=true,false north=true,false south=true,false up=true,false west=true,false
+void_air wr
+wall_torch w facing=north,south,west,east
+warped_button w face=floor,wall,ceiling facing=north,south,west,east powered=true,false
+warped_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+warped_fence s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+warped_fence_gate sf facing=north,south,west,east in_wall=true,false open=true,false powered=true,false
+warped_fungus w
+warped_hanging_sign s attached=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+warped_hyphae s axis=x,y,z
+warped_nylium s
+warped_planks s
+warped_pressure_plate s powered=true,false
+warped_roots wr
+warped_shelf s facing=north,south,west,east powered=true,false side_chain=unconnected,right,center,left waterlogged=true,false
+warped_sign - rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 waterlogged=true,false
+warped_slab s type=top,bottom,double waterlogged=true,false
+warped_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+warped_stem s axis=x,y,z
+warped_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+warped_wall_hanging_sign s facing=north,south,west,east waterlogged=true,false
+warped_wall_sign - facing=north,south,west,east waterlogged=true,false
+warped_wart_block s
+water wr level=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+water_cauldron s level=1,2,3
+waxed_chiseled_copper s
+waxed_copper_bars s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+waxed_copper_block s
+waxed_copper_bulb s lit=true,false powered=true,false
+waxed_copper_chain s axis=x,y,z waterlogged=true,false
+waxed_copper_chest s facing=north,south,west,east type=single,left,right waterlogged=true,false
+waxed_copper_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+waxed_copper_golem_statue w copper_golem_pose=standing,sitting,running,star facing=north,south,west,east waterlogged=true,false
+waxed_copper_grate s waterlogged=true,false
+waxed_copper_lantern s hanging=true,false waterlogged=true,false
+waxed_copper_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+waxed_cut_copper s
+waxed_cut_copper_slab s type=top,bottom,double waterlogged=true,false
+waxed_cut_copper_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+waxed_exposed_chiseled_copper s
+waxed_exposed_copper s
+waxed_exposed_copper_bars s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+waxed_exposed_copper_bulb s lit=true,false powered=true,false
+waxed_exposed_copper_chain s axis=x,y,z waterlogged=true,false
+waxed_exposed_copper_chest s facing=north,south,west,east type=single,left,right waterlogged=true,false
+waxed_exposed_copper_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+waxed_exposed_copper_golem_statue w copper_golem_pose=standing,sitting,running,star facing=north,south,west,east waterlogged=true,false
+waxed_exposed_copper_grate s waterlogged=true,false
+waxed_exposed_copper_lantern s hanging=true,false waterlogged=true,false
+waxed_exposed_copper_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+waxed_exposed_cut_copper s
+waxed_exposed_cut_copper_slab s type=top,bottom,double waterlogged=true,false
+waxed_exposed_cut_copper_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+waxed_exposed_lightning_rod s facing=north,east,south,west,up,down powered=true,false waterlogged=true,false
+waxed_lightning_rod s facing=north,east,south,west,up,down powered=true,false waterlogged=true,false
+waxed_oxidized_chiseled_copper s
+waxed_oxidized_copper s
+waxed_oxidized_copper_bars s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+waxed_oxidized_copper_bulb s lit=true,false powered=true,false
+waxed_oxidized_copper_chain s axis=x,y,z waterlogged=true,false
+waxed_oxidized_copper_chest s facing=north,south,west,east type=single,left,right waterlogged=true,false
+waxed_oxidized_copper_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+waxed_oxidized_copper_golem_statue w copper_golem_pose=standing,sitting,running,star facing=north,south,west,east waterlogged=true,false
+waxed_oxidized_copper_grate s waterlogged=true,false
+waxed_oxidized_copper_lantern s hanging=true,false waterlogged=true,false
+waxed_oxidized_copper_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+waxed_oxidized_cut_copper s
+waxed_oxidized_cut_copper_slab s type=top,bottom,double waterlogged=true,false
+waxed_oxidized_cut_copper_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+waxed_oxidized_lightning_rod s facing=north,east,south,west,up,down powered=true,false waterlogged=true,false
+waxed_weathered_chiseled_copper s
+waxed_weathered_copper s
+waxed_weathered_copper_bars s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+waxed_weathered_copper_bulb s lit=true,false powered=true,false
+waxed_weathered_copper_chain s axis=x,y,z waterlogged=true,false
+waxed_weathered_copper_chest s facing=north,south,west,east type=single,left,right waterlogged=true,false
+waxed_weathered_copper_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+waxed_weathered_copper_golem_statue w copper_golem_pose=standing,sitting,running,star facing=north,south,west,east waterlogged=true,false
+waxed_weathered_copper_grate s waterlogged=true,false
+waxed_weathered_copper_lantern s hanging=true,false waterlogged=true,false
+waxed_weathered_copper_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+waxed_weathered_cut_copper s
+waxed_weathered_cut_copper_slab s type=top,bottom,double waterlogged=true,false
+waxed_weathered_cut_copper_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+waxed_weathered_lightning_rod s facing=north,east,south,west,up,down powered=true,false waterlogged=true,false
+weathered_chiseled_copper s
+weathered_copper s
+weathered_copper_bars s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+weathered_copper_bulb s lit=true,false powered=true,false
+weathered_copper_chain s axis=x,y,z waterlogged=true,false
+weathered_copper_chest s facing=north,south,west,east type=single,left,right waterlogged=true,false
+weathered_copper_door s facing=north,south,west,east half=upper,lower hinge=left,right open=true,false powered=true,false
+weathered_copper_golem_statue w copper_golem_pose=standing,sitting,running,star facing=north,south,west,east waterlogged=true,false
+weathered_copper_grate s waterlogged=true,false
+weathered_copper_lantern s hanging=true,false waterlogged=true,false
+weathered_copper_trapdoor s facing=north,south,west,east half=top,bottom open=true,false powered=true,false waterlogged=true,false
+weathered_cut_copper s
+weathered_cut_copper_slab s type=top,bottom,double waterlogged=true,false
+weathered_cut_copper_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+weathered_lightning_rod s facing=north,east,south,west,up,down powered=true,false waterlogged=true,false
+weeping_vines w age=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25
+weeping_vines_plant w
+wet_sponge s
+wheat wf age=0,1,2,3,4,5,6,7
+white_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+white_bed s facing=north,south,west,east occupied=true,false part=head,foot
+white_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+white_candle_cake s lit=true,false
+white_carpet w
+white_concrete s
+white_concrete_powder s
+white_concrete_slab s type=top,bottom,double waterlogged=true,false
+white_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+white_glazed_terracotta s facing=north,south,west,east
+white_shulker_box s facing=north,east,south,west,up,down
+white_stained_glass s
+white_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+white_terracotta s
+white_tulip w
+white_wall_banner s facing=north,south,west,east
+white_wool s
+white_wool_slab s type=top,bottom,double waterlogged=true,false
+white_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+wildflowers w facing=north,south,west,east flower_amount=1,2,3,4
+wither_rose w
+wither_skeleton_skull w powered=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+wither_skeleton_wall_skull w facing=north,south,west,east powered=true,false
+yellow_banner s rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+yellow_bed s facing=north,south,west,east occupied=true,false part=head,foot
+yellow_candle w candles=1,2,3,4 lit=true,false waterlogged=true,false
+yellow_candle_cake s lit=true,false
+yellow_carpet w
+yellow_concrete s
+yellow_concrete_powder s
+yellow_concrete_slab s type=top,bottom,double waterlogged=true,false
+yellow_concrete_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+yellow_glazed_terracotta s facing=north,south,west,east
+yellow_poplar_leaves s distance=1,2,3,4,5,6,7 persistent=true,false waterlogged=true,false
+yellow_shulker_box s facing=north,east,south,west,up,down
+yellow_stained_glass s
+yellow_stained_glass_pane s east=true,false north=true,false south=true,false waterlogged=true,false west=true,false
+yellow_terracotta s
+yellow_wall_banner s facing=north,south,west,east
+yellow_wool s
+yellow_wool_slab s type=top,bottom,double waterlogged=true,false
+yellow_wool_stairs s facing=north,south,west,east half=top,bottom shape=straight,inner_left,inner_right,outer_left,outer_right waterlogged=true,false
+zombie_head w powered=true,false rotation=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+zombie_wall_head w facing=north,south,west,east powered=true,false

@@ -10,6 +10,7 @@
 
 #include "core/grid.hpp"
 #include "core/noise.hpp"
+#include "core/notes.hpp"
 #include "core/palette.hpp"
 
 enum class Dir : int { north = 0, east = 1, south = 2, west = 3 };
@@ -114,8 +115,11 @@ public:
     const std::string& state(BlockId block) const { return palette_.states()[block]; }
     const Palette& palette() const { return palette_; }
     const Grid& grid() const { return grid_; }
+    Notes& notes() { return notes_; }
+    const Notes& notes() const { return notes_; }
 
 private:
+    Notes notes_;
     int x0_;
     int z0_;
     Palette palette_;

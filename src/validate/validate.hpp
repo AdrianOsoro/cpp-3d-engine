@@ -1,6 +1,7 @@
 // The automatic checks of SPEC.md section 9, run on the finished grid.
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,33 @@ struct Problem {
     std::string detail;
 };
 
+// What was meant to stand where, so that the checks need not guess it from blocks.
+struct Layout {
+    struct Building {
+        int x0, z0, x1, z1, y;  // in the world, both ends included; y is the ground floor
+    };
+    std::vector<Building> buildings;
+    // Maps use coordinates within the region; 1 means yes.
+    Map<unsigned char> rooms;       // rooms here must be reachable and lit
+    Map<unsigned char> walls;       // walls here must not be flat
+    Map<unsigned char> roads;       // no building may stand here
+    Map<int> ground;
+    std::vector<Vec3> starts;       // where people come from, in the world
+    std::vector<PlaceNote> places;  // where they must be able to get to
+};
+Layout layout_of(const CityPlan& plan);
+// From the builders' notes. Without any road in them, people start from `start`.
+Layout layout_of(const World& world, std::optional<Vec3> start);
+
+// A piece that nothing in its own region holds up, but that touches the border, so the next region may hold it.
+struct EdgePiece {
+    Problem problem;
+    std::vector<Vec3> at_edge;
+};
+
+// Floating pieces, overlapping buildings, places out of reach, flat walls and unconnected blocks.
+// Pieces at the border count as floating, unless `edge_pieces` is there to take them.
+std::vector<Problem> find_problems(const World& world, const Layout& layout, std::vector<EdgePiece>* edge_pieces = nullptr);
 std::vector<Problem> find_problems(const World& world, const CityPlan& plan);
 
 // What a player can stand on and walk through. Shared with the tests.

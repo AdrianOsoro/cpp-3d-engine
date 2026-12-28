@@ -105,6 +105,14 @@ private:
         return "";
     }
 
+    // For the automatic checks: the part of the road that wheels and feet use.
+    void note(int x, int y, int z, const RoadCell& cell) {
+        const double a = std::abs(cell.side), edge = half_width_of(cell.kind) - (cell.kind == RoadKind::path ? 0.5 : 1);
+        if (a < edge && (cell.kind != RoadKind::freeway || a >= 1)) {
+            w_.notes().road(x, y, z, static_cast<RoadUse>(cell.kind));
+        }
+    }
+
     void surface(int x, int z, const RoadCell& cell) {
         const int gx = wx(x), gz = wz(z);
         const double h = cell.point->height;
@@ -113,6 +121,7 @@ private:
         const bool freeway = cell.kind == RoadKind::freeway;
         const bool big = freeway || cell.kind == RoadKind::paved;
         const double half = half_width_of(cell.kind);
+        note(gx, y, gz, cell);
         const int land = static_cast<int>(height_(x, z));
         const bool bridge = cell.point->carried == Carried::bridge || (freeway && passes_over(x, z));
         const bool tunnel = cell.point->carried == Carried::tunnel && land > y + kTunnelHeight + 2;
