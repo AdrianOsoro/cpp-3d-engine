@@ -57,7 +57,6 @@ Options read_options(std::span<const std::string_view> args) {
 
 double milliseconds(std::chrono::microseconds time) { return std::chrono::duration<double, std::milli>(time).count(); }
 
-// Runs until the connection breaks or the time is over.
 // WORLD=victoria and TILES=folder mean the same as for the programs that build.
 std::shared_ptr<const RealRoads> real_roads() {
     const char* world = std::getenv("WORLD");
@@ -68,6 +67,7 @@ std::shared_ptr<const RealRoads> real_roads() {
     return std::make_shared<const RealRoads>(tiles != nullptr ? std::filesystem::path(tiles) : std::filesystem::path(PROJECT_DIR) / "data/tiles");
 }
 
+// Runs until the connection breaks or the time is over.
 void keep_alive(std::uint64_t seed, const Limits& limits, const Options& options) {
     LifeBridge bridge;
     Life life(seed, limits, real_roads());

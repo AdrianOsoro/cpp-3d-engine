@@ -8,9 +8,11 @@
 #include <map>
 #include <memory>
 #include <print>
+#include <thread>
 #include <vector>
 
 #include "check.hpp"
+#include "life/life.hpp"
 #include "life/network.hpp"
 #include "life/real_roads.hpp"
 #include "life/traffic.hpp"
@@ -180,6 +182,63 @@ Drive drive(const Network& network, const std::vector<RegionKey>& regions, const
     return out;
 }
 
+// The whole simulation round somebody who walks across the borders of regions, with the finished blocks as the ground.
+void live_among(const std::shared_ptr<const RealRoads>& roads, const std::map<RegionKey, std::unique_ptr<World>>& worlds) {
+    Limits limits;
+    Life life(1, limits, roads);
+    Answers answers;
+    std::map<ThingId, Spot> things;
+    std::size_t most = 0, spawned = 0;
+    double longest = 0, slowest = 0;
+    int off_the_road = 0;
+    for (int step = 0; step < 3000; ++step) {
+        const double x = 60 - step * 0.05;  // from one region into the next
+        answers.viewers = {{"Walker", {x, 16, -60}, 0, 0}};
+        const auto start = std::chrono::steady_clock::now();
+        const Orders orders = life.step(answers);
+        slowest = std::max(slowest, seconds_since(start));
+        answers = {};
+        for (const GroundQuestion& q : orders.questions) {
+            const auto world = worlds.find(region_of(q.x, q.z));
+            const auto top = world == worlds.end() ? std::nullopt : surface_near(*world->second, q.x + 0.5, q.y, q.z + 0.5, q.reach);
+            answers.grounds.push_back(top ? Ground{GroundKind::ground, static_cast<float>(*top), 0, true, "gray_concrete"} : Ground{});
+        }
+        for (const ThingId id : orders.remove) {
+            CHECK(things.erase(id) == 1);
+        }
+        for (const SpawnModel& m : orders.models) {
+            CHECK(things.emplace(m.id, m.at).second);
+            answers.models.push_back(true);
+            ++spawned;
+        }
+        for (const SpawnMob& m : orders.mobs) {
+            CHECK(things.emplace(m.id, m.at).second);
+            answers.mobs.push_back(true);
+        }
+        for (const Step& s : orders.steps) {
+            Spot& before = things.at(s.id);
+            longest = std::max(longest, std::hypot(before.x - s.to.x, before.z - s.to.z));
+            before = s.to;
+            answers.steps.push_back(true);
+        }
+        CHECK(orders.walks.empty());
+        const Traffic& traffic = life.traffic();
+        most = std::max(most, traffic.vehicles().size());
+        for (const Vehicle& v : traffic.vehicles()) {
+            const Spot at = traffic.bodies(v).vehicle.middle;
+            const auto world = worlds.find(region_of(at.x, at.z));
+            off_the_road += world != worlds.end() && !surface_near(*world->second, at.x, at.y, at.z, 1.6) ? 1 : 0;
+        }
+        if (step < 200) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));  // regions are planned in the background
+        }
+    }
+    std::println("round a walker: {}; at most {} vehicles, {} came; longest step {:.2f}, slowest step of the simulation {:.0f} ms, {} times off the road", life.summary(), most, spawned, longest, slowest * 1000, off_the_road);
+    CHECK(most >= 15 && spawned > most);
+    CHECK(longest < 3);
+    CHECK(off_the_road == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -263,5 +322,6 @@ int main() {
             CHECK(drive(network, regions, worlds, seed, 150, 60).mark == drive(network, regions, worlds, seed, 150, 60).mark);
         }
     }
+    live_among(roads, worlds);
     std::println("real_life_test passed");
 }

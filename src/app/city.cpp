@@ -38,7 +38,8 @@ constexpr std::string_view help = R"(usage:
   city verify                   compare the region on the running server with a freshly generated one
   city live [--at X,Y,Z] [--seconds N] [--limits FILE]
                                 fill the running server with traffic, people and animals round
-                                every player, until stopped; --at pretends that a player is there;
+                                every player, until stopped (in the real Victoria only
+                                traffic so far); --at pretends that a player is there;
                                 how many comes from config/life.txt
   city check                    generate it twice and compare, then print what was built
 
@@ -127,9 +128,7 @@ int main(int argc, char** argv) {
         const char* seed_text = std::getenv("SEED");
         const std::uint64_t seed = seed_text == nullptr ? 1 : read_number<std::uint64_t>("SEED", seed_text, 0, std::numeric_limits<std::uint64_t>::max());
         if (command == "live") {
-            if (wants_victoria()) {
-                throw std::invalid_argument("traffic and people know only the streets of the invented world so far");
-            }
+            wants_victoria();  // refuses a world that does not exist
             return run_live(seed, std::span(args).subspan(1));
         }
         if (command == "explore") {
