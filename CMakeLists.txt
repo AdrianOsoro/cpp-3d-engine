@@ -53,6 +53,10 @@ target_include_directories(city PRIVATE src)
 target_link_libraries(city PRIVATE generator life render net)
 target_compile_definitions(city PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
+add_executable(look_real src/app/look_real.cpp)
+target_link_libraries(look_real PRIVATE generator render)
+target_compile_definitions(look_real PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+
 foreach(app set_block test_shape)
   add_executable(${app} src/app/${app}.cpp)
   target_link_libraries(${app} PRIVATE net)
