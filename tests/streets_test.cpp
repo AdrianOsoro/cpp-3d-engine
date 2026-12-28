@@ -156,7 +156,7 @@ void drivable(const Tile& tile, const World& world, bool strict) {
     std::println("  {} places on lanes: {} without surface, {} half a block off, {} steps, {} blocked", looked, bad, rough, steps, blocked);
     // Where two carriageways part, one to dive into an underpass and one to stay up, they overlap for a few blocks at different
     // heights; the wheels of one of them are then up to a block off.
-    const int allowed = strict ? 0 : looked / 100;
+    const int allowed = strict ? 0 : looked / 200;
     CHECK(rough <= looked / 50);
     CHECK(bad <= allowed);
     CHECK(steps <= allowed);
@@ -238,41 +238,80 @@ void junctions_are_whole(const Tile& tile) {
     CHECK(holes == 0);
 }
 
-// Everyone gets everywhere on the paving on foot: from any footpath, kerb, road or path to nearly all others.
-void walkable(const Tile& tile) {
-    const Survey s = survey(tile);
-    const Ground g = shape_ground(s);
-    Field<int> group(s.x0, s.z0, 0, -1);
-    std::vector<int> sizes;
+// Everyone gets everywhere on foot, over bridges and through tunnels: climbing one block, dropping three. Whatever cannot be
+// reached in one large piece fails, unless something real parts it from the rest.
+void walkable(const World& world, const Ground& g) {
+    enum Shape : char { nothing, low, whole, barrier };
+    std::vector<Shape> shapes;
+    for (const std::string& state : world.palette().states()) {
+        const auto has = [&](std::string_view word) { return state.contains(word); };
+        const bool thin = state == "minecraft:air" || has("short_grass") || has("minecraft:fern") || has("dandelion") || has("bluet") || has("daisy") || has("cornflower") || has("tulip") || has("_sign") || has("chain");
+        shapes.push_back(thin ? nothing : has("minecraft:water") || has("_wall") || has("_fence") || has("iron_bars") ? barrier : (has("_slab") && has("type=bottom")) || has("_stairs") ? low : whole);
+    }
+    const int high = world.top() - world.bottom();
+    const auto index = [&](int x, int y, int z) { return (static_cast<std::size_t>(z - world.z0()) * region_size + static_cast<std::size_t>(x - world.x0())) * static_cast<std::size_t>(high) + static_cast<std::size_t>(y - world.bottom()); };
+    const auto shape = [&](int x, int y, int z) { return shapes[world.get(x, y, z)]; };
+    // A place to stand is named by the block underfoot.
+    const auto stands = [&](int x, int y, int z) {
+        const Shape s = shape(x, y, z);
+        return (s == low || s == whole) && shape(x, y + 1, z) == nothing && shape(x, y + 2, z) == nothing;
+    };
+    const auto feet = [&](int x, int y, int z) { return 2 * y + (shape(x, y, z) == whole ? 2 : 1); };
+    std::vector<int> piece(static_cast<std::size_t>(region_size) * region_size * static_cast<std::size_t>(high), -1);
+    struct Piece {
+        int number, columns, x, z;  // on the ground; one of its places
+    };
+    std::vector<Piece> pieces;
     int all = 0;
-    const auto open = [&](int x, int z) { return group.has(x, z) && g.cover.at(x, z) != Cover::water && g.cover.at(x, z) != Cover::building; };
-    for (int z = s.z0; z < s.z0 + region_size; ++z) {
-        for (int x = s.x0; x < s.x0 + region_size; ++x) {
-            if (!open(x, z) || group.at(x, z) >= 0) {
+    for (int z = world.z0(); z < world.z0() + region_size; ++z) {
+        for (int x = world.x0(); x < world.x0() + region_size; ++x) {
+            const int ground = kSea + Ground::floor_half(g.top.at(x, z) + 1);
+            const Cover cover = g.cover.at(x, z);
+            if (cover == Cover::water || cover == Cover::building || !stands(x, ground, z)) {
                 continue;
             }
-            const int number = static_cast<int>(sizes.size());
-            sizes.push_back(0);
-            std::queue<std::pair<int, int>> next;
-            next.emplace(x, z);
-            group.at(x, z) = number;
+            ++all;
+            int& known = piece[index(x, ground, z)];
+            if (known >= 0) {
+                ++pieces[static_cast<std::size_t>(known)].columns;
+                continue;
+            }
+            const int number = static_cast<int>(pieces.size());
+            pieces.push_back({number, 1, x, z});
+            known = number;
+            std::queue<std::array<int, 3>> next;
+            next.push({x, ground, z});
             while (!next.empty()) {
-                const auto [px, pz] = next.front();
+                const auto [px, py, pz] = next.front();
                 next.pop();
-                ++sizes.back();
-                ++all;
                 for (const Dir d : all_dirs) {
                     const int nx = px + dx(d), nz = pz + dz(d);
-                    if (open(nx, nz) && group.at(nx, nz) < 0 && std::abs(g.top.at(nx, nz) - g.top.at(px, pz)) <= 2) {
-                        group.at(nx, nz) = number;
-                        next.emplace(nx, nz);
+                    for (int ny = py + 1; ny >= py - 3; --ny) {
+                        if (!world.inside(nx, ny, nz) || !world.inside(nx, ny + 2, nz) || !stands(nx, ny, nz) || piece[index(nx, ny, nz)] >= 0) {
+                            continue;
+                        }
+                        const int rise = feet(nx, ny, nz) - feet(px, py, pz);
+                        // Both ways count as one piece only where one can also climb back.
+                        if (std::abs(rise) <= 2 && (rise <= 0 || shape(px, py + 3, pz) == nothing)) {
+                            piece[index(nx, ny, nz)] = number;
+                            next.push({nx, ny, nz});
+                        }
                     }
                 }
             }
         }
     }
-    std::ranges::sort(sizes, std::greater{});
-    std::println("  largest walkable pieces of {} open columns: {} {} {}", all, sizes[0], sizes.size() > 1 ? sizes[1] : 0, sizes.size() > 2 ? sizes[2] : 0);
+    std::ranges::sort(pieces, [](const Piece& a, const Piece& b) { return a.columns > b.columns; });
+    constexpr int kSmall = 600;  // a walled garden, a traffic island, a light well
+    int apart = 0;
+    for (std::size_t i = 1; i < pieces.size(); ++i) {
+        if (pieces[i].columns >= kSmall) {
+            ++apart;
+            std::println("  {} columns round {} {} cannot be reached", pieces[i].columns, pieces[i].x, pieces[i].z);
+        }
+    }
+    std::println("  {} of {} open columns can be reached on foot from each other", pieces.empty() ? 0 : pieces[0].columns, all);
+    CHECK(apart == 0);
 }
 
 }  // namespace
@@ -289,7 +328,8 @@ int main() {
             junctions_are_whole(*tile);
             drivable(*tile, *world, true);
             water_is_closed(*world);
-            walkable(*tile);
+            const Survey s = survey(*tile);
+            walkable(*world, shape_ground(s));
         }
     }
     const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
@@ -306,7 +346,8 @@ int main() {
         const auto world = build(tile);
         drivable(tile, *world, false);
         water_is_closed(*world);
-        walkable(tile);
+        const Survey s = survey(tile);
+        walkable(*world, shape_ground(s));
     }
     if (real_ones.size() == kRegions.size()) {
         borders_agree(real_ones[0], real_ones[1]);

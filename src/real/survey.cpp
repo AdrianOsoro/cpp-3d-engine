@@ -16,7 +16,7 @@ constexpr float kClearance = 6.5f;    // from one roadway to the next above it
 constexpr float kGrade = 1 / 6.5f;    // of ramps; steep, so that a ramp ends within the tile's margin
 constexpr float kRampReach = kClearance / kGrade;
 constexpr float kOverWater = 4;       // a bridge's roadway above the water
-constexpr float kTunnelDepth = 7;
+constexpr float kTunnelDepth = 7.6f; // room for a tram, a roof, and the surface of what lies above
 constexpr float kDry = std::numeric_limits<float>::quiet_NaN();
 
 bool on_foot(const Way& way) { return way.kind == WayKind::footway || way.kind == WayKind::cycleway || way.kind == WayKind::steps || way.kind == WayKind::pier; }
@@ -220,7 +220,8 @@ public:
             open_.push({amount, c, i});
         }
     }
-    void run(const Meetings& meetings, float grade) {
+    // Carriageways that overlap, as where one leaves another for an underpass, go up and down together until they are apart.
+    void run(const Meetings& meetings, float grade, const std::map<std::pair<std::size_t, std::size_t>, std::vector<std::pair<Place, float>>>& beside = {}) {
         while (!open_.empty()) {
             const auto [amount, c, i] = open_.top();
             open_.pop();
@@ -235,6 +236,11 @@ public:
             }
             if (i + 1 < course.samples.size()) {
                 offer(c, i + 1, amount - (course.samples[i + 1].s - course.samples[i].s) * lost);
+            }
+            if (const auto found = beside.find({c, i}); found != beside.end()) {
+                for (const auto& [p, along] : found->second) {
+                    offer(static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample), amount - along * grade);
+                }
             }
             if (const auto found = meetings.find(course.samples[i].node); found != meetings.end()) {
                 for (const Place& p : found->second) {
@@ -345,8 +351,38 @@ void set_levels(Survey& s, const Meetings& meetings) {
             }
         }
     }
-    up.run(meetings, kGrade);
-    down.run(meetings, kGrade);
+    std::map<std::pair<std::size_t, std::size_t>, std::vector<std::pair<Place, float>>> beside;
+    for (std::size_t c = 0; c < s.courses.size(); ++c) {
+        const Course& course = s.courses[c];
+        for (std::size_t i = 0; i < course.samples.size() && sort_of(*course.way) == Sort::road; ++i) {
+            const Metres here = course.samples[i].at, ahead = course.ahead(course.samples[i].s);
+            std::map<int, std::pair<double, int>> nearest;  // on each other way
+            for (int dz = -1; dz <= 1 && within(here); ++dz) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const auto found = squares.find({column(here.x / kSquare) + dx, column(here.z / kSquare) + dz});
+                    if (found == squares.end()) {
+                        continue;
+                    }
+                    for (const Place& p : found->second) {
+                        const Course& other = s.courses[static_cast<std::size_t>(p.course)];
+                        const double d = distance(here, other.samples[static_cast<std::size_t>(p.sample)].at);
+                        if (static_cast<std::size_t>(p.course) != c && other.storey == course.storey && sort_of(*other.way) == Sort::road && d < course.half + other.half + 1) {
+                            const auto [known, added] = nearest.try_emplace(p.course, d, p.sample);
+                            if (!added && d < known->second.first) {
+                                known->second = {d, p.sample};
+                            }
+                        }
+                    }
+                }
+            }
+            for (const auto& [other, best] : nearest) {
+                const Metres there = s.courses[static_cast<std::size_t>(other)].samples[static_cast<std::size_t>(best.second)].at;
+                beside[{c, i}].push_back({{other, best.second}, static_cast<float>(std::abs((there.x - here.x) * ahead.x + (there.z - here.z) * ahead.z))});
+            }
+        }
+    }
+    up.run(meetings, kGrade, beside);
+    down.run(meetings, kGrade, beside);
     for (std::size_t c = 0; c < s.courses.size(); ++c) {
         Course& course = s.courses[c];
         for (std::size_t i = 0; i < course.samples.size(); ++i) {
