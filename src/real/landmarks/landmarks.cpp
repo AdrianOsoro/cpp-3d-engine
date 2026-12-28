@@ -101,7 +101,7 @@ void shrine_porticoes(Job& j) {
     constexpr double kDeep = 5, kColumns = 8, kApart = 2.6, kWide = kColumns * kApart / 2;
     const int foot = j.base + j.lowest, top = j.base + j.high, beam = top - 3;
     const BlockId column = j.id("polished_diorite"), stone = j.id("polished_andesite"), wall = j.id("andesite"), floor = j.id("smooth_stone"), lamp = j.id("sea_lantern");
-    each_column(j.world, t.c, f.half_u + 3, [&](int x, int z) {
+    each_column(j.world, t.c, f.half_u + 6, [&](int x, int z) {
         const double u = std::abs(t.u(x, z)), v = t.v(x, z), off = std::abs(v), in = f.half_u + 1 - u;
         if (in < 0 || in > kDeep + 1.2 || off > kWide) {
             return;
@@ -116,6 +116,48 @@ void shrine_porticoes(Job& j) {
         }
         if (in > 2 && in < 3 && nearest > 1.1) {
             j.world.set(x, beam, z, lamp);
+        }
+    });
+}
+
+// A wide flight cut into a terrace of this part, up from its edge: half a step a block, so that nobody has to jump. `u` and `v`
+// count from the middle, `u` along the flight; `along_v` turns it.
+void grand_steps(Job& j, bool along_v, bool both_ends, double half_wide, double deep, std::string_view stone) {
+    const Frame f = frame_of(j.b.outline);
+    const Turned t{{f.cx, f.cz}, f.ux, f.uz};
+    const double edge = along_v ? f.half_v : f.half_u;
+    const int top = j.deck();
+    const BlockId full = j.id(stone), low = j.id(slab(std::string(stone)));
+    each_column(j.world, t.c, f.half_u + f.half_v, [&](int x, int z) {
+        const double a = along_v ? t.v(x, z) : t.u(x, z), side = std::abs(along_v ? t.u(x, z) : t.v(x, z));
+        const double in = edge - (both_ends ? std::abs(a) : a);
+        if (in < 0 || in > deep || side > half_wide || j.field.owner(x, z) == -1) {
+            return;
+        }
+        const int halves = std::clamp(static_cast<int>(in / deep * top * 2) + 1, 1, top * 2);
+        for (int h = 1; h <= j.high + 1; ++h) {
+            j.world.set(x, j.base + h, z, h * 2 <= halves || side > half_wide - 1 ? (h <= top ? full : air) : h * 2 == halves + 1 ? low : air);
+        }
+    });
+}
+
+// Parliament's front to Spring Street: a row of Doric columns between the wings, over the steps.
+void parliament_front(Job& j) {
+    const Frame f = frame_of(j.b.outline);
+    const Turned t{{f.cx, f.cz}, f.ux, f.uz};
+    const double street = f.uz > 0 ? 1 : -1;  // v grows to the west if the long side runs south
+    constexpr double kHalf = 22, kDeep = 4, kApart = 4.4;
+    constexpr int kFoot = 5, kBeam = 18, kTop = 22;
+    const BlockId column = j.id("smooth_sandstone"), stone = j.id("cut_sandstone"), lamp = j.id("sea_lantern");
+    each_column(j.world, t.c, 70, [&](int x, int z) {
+        const double u = t.u(x, z), out = t.v(x, z) * street - f.half_v;
+        if (std::abs(u) > kHalf || out < 0 || out > kDeep) {
+            return;
+        }
+        const double nearest = std::abs(std::remainder(u, kApart));
+        for (int h = kFoot + 1; h <= kTop; ++h) {
+            const bool pillar = out > kDeep - 1.8 && nearest < 0.95;
+            j.world.set(x, j.base + h, z, h >= kBeam ? (h == kBeam && out < 2 && nearest > 1.6 ? lamp : stone) : pillar ? column : air);
         }
     });
 }
@@ -174,6 +216,19 @@ void dress_landmark(Job& j) {
     } else if (name == "Manchester Unity Building" || name == "Nicholas Building" || name == "Forum Melbourne") {
         classical(l, "smooth_sandstone", "white_terracotta", "smooth_quartz");
         l.windows = Windows::grid, l.bay = 4;
+    } else if (name == "Crown Melbourne") {
+        curtain(l, "gray_stained_glass", "smooth_sandstone", "smooth_sandstone", 5);
+        l.use_upper = Use::hotel;
+    } else if (name == "Margaret Court Arena" || name == "John Cain Arena") {
+        // Under the first name the survey has Rod Laver Arena too: one roof over glass and white steel.
+        curtain(l, "light_blue_stained_glass", "white_concrete", "white_concrete", 6);
+        l.roof = "white_concrete", l.use_ground = l.use_upper = Use::lobby;
+    } else if (name == "Meat and Fish Hall") {
+        classical(l, "bricks", "granite", "smooth_sandstone");
+        l.use_ground = Use::shops, l.roof_kind = RoofKind::hipped, l.parapet = false, l.roof = "light_gray_concrete";
+    } else if (name == "Young & Jacksons") {
+        classical(l, "white_terracotta", "smooth_sandstone", "smooth_sandstone");
+        l.use_ground = Use::shops, l.shops = true, l.veranda = false, l.cornice = true;
     } else if (name == "Hamer Hall") {
         classical(l, "cut_sandstone", "smooth_sandstone", "smooth_sandstone");
         l.windows = Windows::none, l.pilasters = false;
@@ -190,7 +245,7 @@ bool build_landmark(Job& j) {
     if (const Cathedral* c = cathedral_of(j.b)) {
         return build_cathedral_tower(j, *c);
     }
-    if (build_stadium(j)) {
+    if (build_southern_cross(j) || build_market_sheds(j) || build_stadium(j)) {
         return true;
     }
     const Frame whole = frame_of(j.b.outline);
@@ -263,6 +318,15 @@ void crown_landmark(Job& j) {
         clocks(j.world, t, half, top - 4);
         spire(j.world, t, half, top, 7, false, "deepslate_tiles", "polished_deepslate");
         rod(j.world, t.c, top + 7, 3);
+    }
+    if (j.b.name == "Shrine of Remembrance" && j.lowest == 0) {
+        grand_steps(j, false, true, 9, 14.2, "stone");
+    }
+    if (j.b.name == "Parliament House" && j.lowest == 0 && j.shape.area > 6000) {
+        grand_steps(j, true, false, 20, 9.5, "smooth_sandstone");
+    }
+    if (j.b.name == "Parliament House" && j.lowest == 17 && j.shape.area > 3000) {
+        parliament_front(j);
     }
     if (j.b.name == "Shrine of Remembrance" && j.lowest > 4 && j.lowest < 12) {
         shrine_porticoes(j);

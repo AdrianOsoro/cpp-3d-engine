@@ -288,9 +288,6 @@ const std::vector<Known>& known_ones() {
         {"South African War Memorial", 2, [](const Place& p) { obelisk(p, "polished_andesite", 9); }},
         // Bowles: a tall pillar; six men carry a fallen one on their shoulders at its top.
         {"Cenotaph", 2, [](const Place& p) {
-             if (p.seed == 0) {
-                 return;
-             }
              const int h = p.courses(1, {2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}, "polished_andesite");
              for (int f = -1; f <= 1; ++f) {
                  p.put(-1, h, f, kGreen.cut);
