@@ -21,13 +21,13 @@ public:
     void run() {
         rocks();
         wreck();
-        plant();
         freeze();
+        plant();
     }
 
 private:
     void plant() {
-        const BlockId stem = w_.id("kelp_plant"), tip = w_.id("kelp[age=" + std::to_string(kFullGrown) + "]"), seagrass = w_.id("seagrass");
+        const BlockId ice = w_.id("ice"), stem = w_.id("kelp_plant"), tip = w_.id("kelp[age=" + std::to_string(kFullGrown) + "]"), seagrass = w_.id("seagrass");
         const BlockId tall_low = w_.id("tall_seagrass[half=lower]"), tall_high = w_.id("tall_seagrass[half=upper]");
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
@@ -38,7 +38,7 @@ private:
                 const int y = static_cast<int>(height_(x, z)), depth = sea_level - y;
                 bool open = depth >= 2;
                 for (int k = 1; k <= depth && open; ++k) {
-                    open = w_.get(gx, y + k, gz) == water_;  // no rock, bridge pillar or wreck here
+                    open = w_.get(gx, y + k, gz) == water_ || (k == depth && w_.get(gx, y + k, gz) == ice);  // no rock, bridge pillar or wreck here
                 }
                 if (!open) {
                     continue;
@@ -86,7 +86,7 @@ private:
         };
         // Coral that no water touches dies in the game, so only the top of a mound, which always has water above it, is alive.
         for (int k = 1; k <= tall; ++k) {
-            w_.set(gx, y + k, gz, w_.id(k == tall ? colony(k) + "_coral_block" : "calcite"));
+            w_.set(gx, y + k, gz, w_.id(k == tall ? colony(k) + "_coral_block" : "dead_" + colony(k) + "_coral_block"));
         }
         const double roll = unit_at(noise_, gx, 9, gz), lush = smoothstep(0.48, 0.58, patch);
         if (roll < 0.34 * lush && depth - tall >= 2) {
