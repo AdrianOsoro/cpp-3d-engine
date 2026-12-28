@@ -426,6 +426,45 @@ void what_lies_ahead_of_a_traveller_is_built() {
     }
 }
 
+// Somebody drives by faster than regions can be built. Once they stop, none along their way is left out.
+void what_a_traveller_passed_by_is_built_later() {
+    constexpr int kEnd = 5;
+    const auto arrives = std::chrono::steady_clock::now() + std::chrono::seconds(24);
+    FakePlugin plugin({.player_speed = 110, .player_stops = (kEnd + 0.5) * region_size});
+    CHECK(::setenv("MC_BRIDGE_PORT", std::to_string(plugin.port()).c_str(), 1) == 0);
+    const Folder folder;
+    std::vector<Source::Region> made;
+    const Source source{
+        .missing = [](Source::Region r) { return r == Source::Region{3, 1} ? std::string("its tile") : std::string(); },
+        .make = [&](Source::Region r) {
+            if (std::chrono::steady_clock::now() < arrives) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+            }
+            made.push_back(r);
+            auto world = std::make_unique<World>(r.first, r.second, 0, 16);
+            world->set(world->x0(), 0, world->z0(), world->id("stone"));
+            return world;
+        },
+        .kind = [](Source::Region) { return std::string("a place"); },
+        .arrival = [](const World&) { return std::optional<Arrival>(); },
+        .all = {},
+        .version = [](Source::Region) { return std::string("v"); },
+        .home_x = 256,
+        .home_z = 256,
+    };
+    explore(source, {.player = "Somebody", .around = {}, .reach = 1, .keep = false, .outwards = false, .folder = folder.path, .most_gigabytes = 100, .least_free = 0, .then_stop = true, .most = 0});
+    const std::set<Source::Region> all(made.begin(), made.end());
+    CHECK(all.size() == made.size());  // none twice
+    // Those round the end come before those that were passed by, or this test shows nothing.
+    const auto end_done = std::ranges::find(made, Source::Region{kEnd + 1, 1});
+    CHECK(end_done != made.end() && std::ranges::any_of(end_done, made.end(), [&](Source::Region r) { return r.first < kEnd - 1; }));
+    for (int x = 1; x <= kEnd + 1; ++x) {
+        for (int z = -1; z <= 1; ++z) {
+            CHECK(all.contains({x, z}) == (x != 3 || z != 1));
+        }
+    }
+}
+
 void a_region_is_out_of_date_when_its_files_change_and_only_then() {
     const Folder folder;
     const auto write = [&](const char* name, const char* text) { std::ofstream(folder.path / name) << text; };
@@ -486,4 +525,5 @@ int main() {
     words_are_sent_and_a_new_text_is_a_new_version();
     the_next_region_is_worked_out_while_one_is_placed();
     what_lies_ahead_of_a_traveller_is_built();
+    what_a_traveller_passed_by_is_built_later();
 }

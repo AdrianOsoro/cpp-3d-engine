@@ -31,6 +31,7 @@ struct Misbehaviour {
     bool silent = false;                                                    // reads everything, answers nothing
     std::uint16_t max_waiting = 64;
     std::optional<double> player_speed = {};  // blocks a second, eastwards from 256, 64, 256; without it nobody plays
+    double player_stops = std::numeric_limits<double>::infinity();          // at this x
     std::optional<wire::Bytes> says_instead = std::nullopt;                 // sent in place of the first answer
 };
 
@@ -216,7 +217,7 @@ private:
             case wire::Type::get_player_pos: {
                 if (how_.player_speed) {
                     const std::chrono::duration<double> since = std::chrono::steady_clock::now() - began_;
-                    for (const double at : {256 + *how_.player_speed * since.count(), 64.0, 256.0}) {
+                    for (const double at : {std::min(256 + *how_.player_speed * since.count(), how_.player_stops), 64.0, 256.0}) {
                         body.f64(at);
                     }
                     body.f32(0);

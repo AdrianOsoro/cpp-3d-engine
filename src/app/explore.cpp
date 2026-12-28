@@ -76,6 +76,12 @@ public:
                 visit(bridge, *near);
                 continue;
             }
+            if (!near && has_room() && !is_full_) {
+                if (const auto left_out = passed_by()) {
+                    visit(bridge, *left_out);
+                    continue;
+                }
+            }
             if (options_.around) {
                 if (near) {
                     throw std::runtime_error("not built, because the disk is nearly full");
@@ -155,6 +161,7 @@ private:
             x += speed_x_ * kLookAhead;
             z += speed_z_ * kLookAhead;
         }
+        wanted_.insert(wanted.begin(), wanted.end());
         std::optional<Region> best;
         const auto rank = [&](Region r) { return std::tuple{r != here, distance(r, x, z), r}; };
         for (const Region& region : wanted) {
@@ -169,6 +176,13 @@ private:
             }
         }
         return best;
+    }
+
+    // The nearest region that was wanted when somebody travelled by, but whose turn did not come before they were gone.
+    std::optional<Region> passed_by(const std::optional<Region>& but_not = {}) {
+        std::erase_if(wanted_, [&](Region r) { return checked_.contains(r) || !source_.missing(r).empty(); });
+        const auto nearest = std::ranges::min_element(wanted_, {}, [&](Region r) { return std::tuple{r == but_not, distance(r, x_, z_), r}; });
+        return nearest == wanted_.end() || *nearest == but_not ? std::nullopt : std::optional(*nearest);
     }
 
     // The nearest region to the middle of the world that was never built, then those whose data has changed since.
@@ -256,6 +270,9 @@ private:
             return;
         }
         auto next = nearest(region);
+        if (!next && !is_full_) {
+            next = passed_by(region);
+        }
         if (!next && options_.outwards && !is_full_ && !ahead_.empty()) {
             next = ahead_.back();
         }
@@ -316,6 +333,7 @@ private:
     Journal journal_;
     int made_ = 0;
     std::set<Region> checked_;       // finished, as far as is known since the connection was made
+    std::set<Region> wanted_;        // was near somebody at some time
     std::set<Region> said_missing_;
     std::vector<Region> ahead_;      // the next one last
     std::chrono::steady_clock::time_point look_again_{};
