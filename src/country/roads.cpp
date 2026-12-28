@@ -78,10 +78,10 @@ private:
     int wx(int x) const { return w_.x0() + x; }
     int wz(int z) const { return w_.z0() + z; }
 
-    // A smaller road is only seen where it passes well under the freeway; otherwise the freeway wins.
+    // A smaller road is only seen where it passes well under or over the freeway; otherwise the freeway wins.
     bool swallowed(int x, int z) const {
         const RoadCell& over = layers_.freeway(x, z);
-        return beside(over) && over.point->height - layers_.minor(x, z).point->height < 5;
+        return beside(over) && std::abs(over.point->height - layers_.minor(x, z).point->height) < 5;
     }
 
     // The freeway needs a bridge here, over the road below and the ground beside it.
@@ -298,7 +298,7 @@ private:
     // A ramp just outside this edge at the same height, so nothing may stand between them.
     bool lane_near(int x, int z, const RoadCell& cell) const {
         const RoadCell& other = layers_.minor(x, z);
-        return other.point != nullptr && other.kind == RoadKind::ramp && other.out < 1.5f && std::abs(other.point->height - cell.point->height) < 1.5;
+        return other.point != nullptr && (other.kind == RoadKind::ramp || other.kind == RoadKind::paved) && other.out < 1.5f && std::abs(other.point->height - cell.point->height) < 1.5;
     }
 
     bool shielded(const RoadCell& cell) const {

@@ -216,6 +216,20 @@ void Atlas::finish(Highway& road) const {
         road.x1 = std::max(road.x1, p.x + kMargin);
         road.z1 = std::max(road.z1, p.z + kMargin);
     }
+    // Nobody digs a tunnel for a few blocks: short ones become cuttings.
+    constexpr std::size_t kShortestTunnel = 26;
+    for (std::size_t i = 0; i < n; ++i) {
+        std::size_t end = i;
+        while (end < n && road.points[end].carried == Carried::tunnel) {
+            ++end;
+        }
+        if (end > i && end - i < kShortestTunnel) {
+            for (std::size_t k = i; k < end; ++k) {
+                road.points[k].carried = Carried::ground;
+            }
+        }
+        i = std::max(i, end);
+    }
 }
 
 Atlas::RoadPtr Atlas::lay(RoadKind kind, const std::vector<Knot>& knots, const Profile& profile, std::uint64_t noise, double bend) const {
@@ -596,7 +610,7 @@ Atlas::RoadPtr Atlas::railway(int region_x, int region_z) const {
         return beside->east ? Knot{corner_x + along, corner_z + across, 1, 0} : Knot{corner_x + across, corner_z + along, 0, 1};
     };
     const double from_height = from->ground, to_height = to->ground;
-    constexpr double kLevelAtStation = 84;
+    constexpr int kLevelAtStation = 84;
     if (std::abs(from_height - to_height) / (region_size - 2 * kLevelAtStation) > kSteepestRail) {
         return nullptr;
     }
@@ -614,7 +628,19 @@ Atlas::RoadPtr Atlas::railway(int region_x, int region_z) const {
             return nullptr;
         }
     }
-    entry->second = road;
+    // Stations lie in the open, in a cutting if need be, but not in a gorge.
+    auto open = std::make_shared<Highway>(*road);
+    for (std::size_t i = 0; i < open->points.size(); ++i) {
+        RoadPoint& p = open->points[i];
+        if (std::min(i, open->points.size() - 1 - i) < static_cast<std::size_t>(kLevelAtStation) && p.carried == Carried::tunnel) {
+            constexpr double kGorge = 34;
+            if (ground(p.x, p.z) - p.height > kGorge) {
+                return nullptr;
+            }
+            p.carried = Carried::ground;
+        }
+    }
+    entry->second = open;
     return entry->second;
 }
 
@@ -734,6 +760,12 @@ Atlas::RoadPtr Atlas::service_lane(const Spot& freeway, int travel) const {
     for (std::size_t i = freeway.point - kLength; i <= freeway.point + kLength; ++i) {
         if (line[i].carried == Carried::tunnel) {
             return nullptr;
+        }
+    }
+    // The rest area's own ground is levelled to carry the lane.
+    for (RoadPoint& p : road->points) {
+        if (std::hypot(p.x - middle.x, p.z - middle.z) < std::hypot(kServiceHalf, kServiceLane)) {
+            p.carried = Carried::ground;
         }
     }
     const auto end = [&](int along) { return Spot{freeway.road, static_cast<std::size_t>(static_cast<int>(freeway.point) + travel * along)}; };

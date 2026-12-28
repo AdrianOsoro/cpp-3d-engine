@@ -50,6 +50,9 @@ public:
         for (const Lot& lot : lots_) {
             house(lot);
         }
+        for (const Lot& garden : gardens_) {
+            plant_garden(garden);
+        }
         for (const Lot& field : fields_) {
             plant_field(field);
         }
@@ -133,8 +136,114 @@ private:
                     if (fits(lot.x0, lot.z0, lot.x1, lot.z1, lot.y, 4)) {
                         claim(lot, lot.y);
                         lots_.push_back(lot);
+                        garden_behind(lot);
                     }
                 }
+            }
+        }
+    }
+
+    // A fenced garden, if the ground behind the house is free.
+    void garden_behind(const Lot& lot) {
+        const int deep = rng_.pick(7, 11);
+        Lot garden = lot;
+        switch (opposite(lot.front)) {
+            case Dir::north: garden.z1 = lot.z0 - 2; garden.z0 = garden.z1 - deep; break;
+            case Dir::south: garden.z0 = lot.z1 + 2; garden.z1 = garden.z0 + deep; break;
+            case Dir::west: garden.x1 = lot.x0 - 2; garden.x0 = garden.x1 - deep; break;
+            case Dir::east: garden.x0 = lot.x1 + 2; garden.x1 = garden.x0 + deep; break;
+        }
+        // Its own claim reaches one block further, up to the house.
+        const auto is_open = [&](int x, int z) {
+            const bool by_house = x >= lot.x0 - 1 && x <= lot.x1 + 1 && z >= lot.z0 - 1 && z <= lot.z1 + 1;
+            constexpr int kFromBorder = 5;
+            return by_house || (x >= kFromBorder && z >= kFromBorder && x < region_size - kFromBorder && z < region_size - kFromBorder && !used_(x, z) &&
+                                !near_road(x, z, 1) && std::abs(top(x, z) - lot.y) <= 3 && top(x, z) > sea_level);
+        };
+        bool free = true;
+        for (int z = garden.z0 - 1; z <= garden.z1 + 1; ++z) {
+            for (int x = garden.x0 - 1; x <= garden.x1 + 1; ++x) {
+                free = free && is_open(x, z);
+            }
+        }
+        if (free) {
+            claim(garden, lot.y);
+            gardens_.push_back(garden);
+        }
+    }
+
+    void plant_garden(const Lot& garden) {
+        static constexpr std::array kFences{"oak_fence", "spruce_fence", "birch_fence", "cobblestone_wall"};
+        static constexpr std::array kBeds{"carrots[age=7]", "potatoes[age=7]", "beetroots[age=3]", "wheat[age=7]"};
+        static constexpr std::array kFlowers{"poppy", "oxeye_daisy", "cornflower", "red_tulip", "pink_tulip", "allium"};
+        const BlockId fence = w_.id(rng_.of(kFences)), grass = w_.id("grass_block[snowy=false]");
+        const bool beds = rng_.chance(0.6), tree = rng_.chance(0.6), bales = rng_.chance(0.3);
+        const int cx = (garden.x0 + garden.x1) / 2, cz = (garden.z0 + garden.z1) / 2;
+        for (int z = garden.z0; z <= garden.z1; ++z) {
+            for (int x = garden.x0; x <= garden.x1; ++x) {
+                const int gx = w_.x0() + x, gz = w_.z0() + z, y = garden.y;
+                w_.set(gx, y, gz, grass);
+                const bool edge = x == garden.x0 || x == garden.x1 || z == garden.z0 || z == garden.z1;
+                if (edge) {
+                    // The side by the house stays open.
+                    const bool open = (garden.front == Dir::north && z == garden.z0) || (garden.front == Dir::south && z == garden.z1) ||
+                                      (garden.front == Dir::west && x == garden.x0) || (garden.front == Dir::east && x == garden.x1);
+                    if (!open) {
+                        w_.set(gx, y + 1, gz, fence);
+                    }
+                } else if (beds && x < cx - 1 && z > garden.z0 + 1 && z < garden.z1 - 1) {
+                    // Rows of vegetables either side of a wet furrow.
+                    const int row = x - garden.x0 - 1;
+                    w_.set(gx, y, gz, w_.id(row == 1 ? "water[level=0]" : "farmland[moisture=7]"));
+                    if (row != 1) {
+                        w_.set(gx, y + 1, gz, w_.id(kBeds[static_cast<std::size_t>(row) % kBeds.size()]));
+                    }
+                } else if (unit_at(seed_, gx, 3, gz) < 0.22) {
+                    w_.set(gx, y + 1, gz, w_.id(kFlowers[hash_at(seed_, gx, 4, gz) % kFlowers.size()]));
+                }
+            }
+        }
+        const int tx = w_.x0() + garden.x1 - 3, tz = w_.z0() + cz;
+        if (tree) {
+            w_.set(tx, garden.y + 1, tz, air);
+            grow_tree(w_, tx, garden.y + 1, tz, rng_.chance(0.3) ? Tree::cherry : Tree::oak, Rng(rng_.bits()));
+        }
+        if (bales) {
+            w_.set(w_.x0() + garden.x1 - 1, garden.y + 1, w_.z0() + garden.z1 - 1, w_.id("hay_block[axis=x]"));
+            w_.set(w_.x0() + garden.x1 - 2, garden.y + 1, w_.z0() + garden.z1 - 1, w_.id("composter[level=4]"));
+        }
+    }
+
+    // Fruit trees in rows on mown grass.
+    void plant_orchard(const Lot& field) {
+        const Tree kind = rng_.chance(0.35) ? Tree::cherry : Tree::oak;
+        for (int z = field.z0 + 4; z <= field.z1 - 4; z += 7) {
+            for (int x = field.x0 + 4; x <= field.x1 - 4; x += 7) {
+                w_.set(w_.x0() + x, field.y + 1, w_.z0() + z, air);
+                grow_tree(w_, w_.x0() + x, field.y + 1, w_.z0() + z, kind, Rng(rng_.bits()));
+            }
+        }
+        w_.set(w_.x0() + field.x1 - 1, field.y + 1, w_.z0() + field.z1 - 1, w_.id("barrel[facing=up,open=false]"));
+        w_.set(w_.x0() + field.x1 - 2, field.y + 1, w_.z0() + field.z1 - 1, w_.id("composter[level=2]"));
+    }
+
+    // Round stacks and loose bales on a cut meadow.
+    void stack_hay(const Lot& field) {
+        const BlockId bale = w_.id("hay_block[axis=y]"), post = w_.id("spruce_fence");
+        for (int z = field.z0 + 4; z <= field.z1 - 4; z += 8) {
+            for (int x = field.x0 + 4; x <= field.x1 - 4; x += 8) {
+                const int gx = w_.x0() + x, gz = w_.z0() + z, tall = rng_.pick(3, 5);
+                for (int h = 1; h <= tall; ++h) {
+                    const double r = h == tall ? 0.5 : h == tall - 1 ? 1.2 : 1.9;
+                    for (int a = -2; a <= 2; ++a) {
+                        for (int b = -2; b <= 2; ++b) {
+                            if (std::hypot(a, b) <= r) {
+                                w_.set(gx + a, field.y + h, gz + b, bale);
+                            }
+                        }
+                    }
+                }
+                w_.set(gx, field.y + tall + 1, gz, post);
             }
         }
     }
@@ -247,7 +356,7 @@ private:
     void plant_field(const Lot& field) {
         static constexpr std::array kCrops{"wheat[age=7]", "carrots[age=7]", "potatoes[age=7]", "beetroots[age=3]", "wheat[age=5]"};
         const BlockId soil = w_.id("farmland[moisture=7]"), water = w_.id("water[level=0]"), fence = w_.id("oak_fence");
-        const bool pasture = rng_.chance(0.35);
+        const bool pasture = rng_.chance(0.5);
         const BlockId crop = w_.id(rng_.of(kCrops));
         const BlockId grass = w_.id("grass_block[snowy=false]"), short_grass = w_.id("short_grass");
         for (int z = field.z0; z <= field.z1; ++z) {
@@ -275,6 +384,12 @@ private:
         if (pasture) {
             w_.set(cx, field.y + 1, cz, w_.id("water_cauldron[level=3]"));
             w_.set(cx + 1, field.y + 1, cz, w_.id("hay_block[axis=x]"));
+            // Not every meadow is grazed.
+            if (const double use = rng_.unit(); use < 0.4) {
+                plant_orchard(field);
+            } else if (use < 0.65) {
+                stack_hay(field);
+            }
         } else {
             // A scarecrow.
             w_.set(cx, field.y + 1, cz, fence);
@@ -349,7 +464,7 @@ private:
     Map<float> height_;
     Map<Climate> climate_;
     Map<unsigned char> used_;
-    std::vector<Lot> lots_, fields_;
+    std::vector<Lot> lots_, gardens_, fields_;
     Site site_{w_, atlas_, height_, used_, roads_};
 };
 
