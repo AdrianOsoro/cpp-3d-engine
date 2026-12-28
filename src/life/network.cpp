@@ -218,7 +218,8 @@ void Network::add_region(RegionKey region) {
                 bridges_.insert({static_cast<int>(std::floor(p.x / kBridgeCell)), static_cast<int>(std::floor(p.z / kBridgeCell))});
             }
         }
-        // Only the kinds known here: anything else, such as rails or ramps, is no road to drive on until it gets rules of its own.
+        // Named one by one, so that a new kind of way, such as a railway, never gets cars and carts by accident. Ramps and
+        // lanes through rest areas still need merging and leaving before they can carry traffic.
         if (road->kind != RoadKind::freeway && road->kind != RoadKind::paved && road->kind != RoadKind::dirt) {
             continue;
         }
