@@ -17,8 +17,8 @@ void add_cab(Shape& s, const CabPlan& p, std::string_view paint) {
     s.wide(kDark, w - 0.7, p.bottom + 0.42, belt - 0.1, front - 0.2, front + 0.015);
     s.wide(kDark, w + 0.02, p.bottom - 0.14, p.bottom + 0.26, front - 0.5, front + 0.05);
     s.wide(kLamp, w - 0.1, p.bottom + 0.05, p.bottom + 0.21, front - 0.1, front + 0.065).wide(kDark, w - 0.98, p.bottom + 0.03, p.bottom + 0.23, front - 0.1, front + 0.08);
-    s.wide(kBlack, w - 0.1, glass_top + 0.02, glass_top + 0.09, front - 0.1, front + 0.14);
-    s.wide(kBlack, w + 0.46, belt + 0.12, belt + 0.62, front - 0.12, front - 0.03);
+    s.wide(kBlack, w - 0.1, glass_top + 0.02, glass_top + 0.09, front - 0.1, front + 0.1);
+    s.pair(kBlack, w / 2 - 0.04, w / 2 + 0.23, belt + 0.1, belt + 0.68, front - 0.12, front - 0.03);
 }
 
 LampPlan cab_lamps(const CabPlan& p, double back, double back_y) {
@@ -42,7 +42,7 @@ Shape rigid(const std::string& name, std::string_view paint, std::string_view hu
     s.wide(kDark, 1.3, 0.62, kFrame, kBack, 2.0);
     s.axle(2.45, kWide, kWheel, hub).axle(-1.95, kWide, kWheel, hub);
     s.wide(kDark, kWide - 0.14, 0.6, 0.86, kBack - 0.02, kBack + 0.12);
-    s.pair(kTail, 0.8, 1.16, 0.64, 0.82, kBack - 0.035, kBack + 0.1).wide(kWhite, 0.5, 0.67, 0.78, kBack - 0.035, kBack + 0.1);
+    s.pair(kTail, 0.8, 1.16, 0.64, 0.82, kBack - 0.035, kBack + 0.08).wide(kWhite, 0.5, 0.67, 0.78, kBack - 0.035, kBack + 0.1);
     return s;
 }
 
@@ -112,10 +112,9 @@ void building_trucks(Depot& depot) {
         // The drum lies aslant, thickest in the middle.
         constexpr double kSlant = 14;
         const auto ring = [&](std::string_view block, double along, double diameter, double length) {
-            const double a = kSlant * std::numbers::pi / 180, y = 2.15 - along * std::sin(a), z = -0.75 + along * std::cos(a), side = diameter * 0.75;
+            const double a = kSlant * std::numbers::pi / 180, y = 2.15 - along * std::sin(a), z = -0.75 + along * std::cos(a), side = diameter * 0.81, narrow = diameter * 0.6;
             s.tipped(block, 0, y, z, side, side, length, kSlant);
-            // The second square stands on its corner, so it is a little wider than high.
-            s.tipped(block, 0, y, z, diameter, diameter * 0.42, length - 0.03, kSlant).tipped(block, 0, y, z, diameter * 0.42, diameter, length - 0.05, kSlant);
+            s.tipped(block, 0, y, z, diameter, narrow, length - 0.03, kSlant).tipped(block, 0, y, z, narrow, diameter, length - 0.05, kSlant);
         };
         ring(paint, 0.35, 2.1, 1.7);
         ring("white_concrete", 1.5, 1.5, 0.9);
@@ -125,7 +124,8 @@ void building_trucks(Depot& depot) {
         return s.done();
     };
     VehicleKind mix = rigid_kind(depot, "concrete mixer", 3.4, 12, kAnywhere, depot.painted(mixer, {{"orange_concrete"}, {"light_blue_concrete"}, {"green_concrete"}}));
-    mix.length = 7.3;
+    mix.length = 7.4;
+    mix.middle = -0.14;
     depot.kind(std::move(mix));
 
     // A telescopic arm that lies over the cab, on a base that turns.
@@ -139,7 +139,7 @@ void building_trucks(Depot& depot) {
     c.wide(kTail, 2.2, 0.78, 0.96, -4.43, -4.3).wide(kDark, 1.3, 0.76, 0.98, -4.445, -4.3);
     beacon(c, 2.2, 3.3);
     c.axle(3.2, kWide, 1.05, "yellow_concrete").axle(-1.2, kWide, 1.05, "yellow_concrete").axle(-2.7, kWide, 1.05, "yellow_concrete");
-    VehicleKind crane{"crane truck", 9.4, 2.5, 3.2, 5.2, 10, 0, kMainRoads, {depot.add(c.done())}};
+    VehicleKind crane{"crane truck", 9.7, 2.5, 3.2, 5.2, 10, 0, kMainRoads, {depot.add(c.done())}};
     crane.seats = rows_of_seats(0.95, 2.3, 3.5, 1, 1);
     depot.lamps(crane.shows, cab_lamps(low, -4.43, 0.78));
     flash(depot, crane, 2.2, 3.3);
@@ -162,15 +162,34 @@ void town_trucks(Depot& depot) {
     bin.open_doors.assign(bin.looks.size(), depot.add(tipping.done()));
     depot.kind(std::move(bin));
 
+    // The council's: one arm at the kerb takes bin after bin, and nobody has to get off.
+    const auto council = [&](std::string_view body) {
+        Shape c = rigid("council rubbish truck", "white_concrete");
+        c.wide(body, kWide, kFrame, 3.0, -3.0, 0.75).slope(body, 0, kWide - 0.04, {-3.45, 1.3}, {-2.9, 2.98}, 0.6).wide(kDark, 2.2, kFrame, 2.3, 0.7, kBodyFront);
+        c.wide(kWhite, kWide + 0.015, 1.7, 2.3, -2.4, 0.2).wide("lime_concrete", kWide + 0.03, 1.85, 2.15, -1.6, -0.6);
+        c.box("orange_concrete", -1.24, -1.05, 0.8, 2.5, 0.85, 1.0).box("orange_concrete", -1.24, -1.05, 0.8, 2.5, 1.4, 1.55).box(kSteel, -1.26, -1.0, 0.75, 1.15, 0.8, 1.6);
+        beacon(c, 2.6, 2.7);
+        return c.done();
+    };
+    VehicleKind arm = rigid_kind(depot, "council rubbish truck", 3.0, 9, only(Way::street) | only(Way::boulevard) | only(Way::paved), depot.painted(council, {{"green_concrete", 2}, {"white_concrete", 1}}));
+    flash(depot, arm, 2.6, 2.7);
+    for (const std::string_view lid : {"red_concrete", "yellow_concrete", "lime_concrete"}) {
+        Shape reach(std::format("arm with a bin, {}", lid));
+        reach.box("orange_concrete", -2.2, -1.1, 1.3, 1.46, 1.12, 1.28).box(kDark, -2.3, -2.16, 1.2, 1.56, 0.8, 1.6);
+        reach.box("green_concrete", -2.9, -2.28, 0.9, 1.85, 0.9, 1.5).box(lid, -2.95, -2.24, 1.85, 1.93, 0.86, 1.54);
+        arm.open_doors.push_back(depot.add(reach.done()));
+    }
+    depot.kind(std::move(arm));
+
     const auto tow = [&](std::string_view paint, bool loaded) {
         Shape s = rigid("tow truck", paint);
         s.slope(kSteel, 0, kWide, {-3.55, 0.98}, {1.6, 1.2}, 0.14).wide(paint, 2.2, 1.1, 1.9, 1.45, 1.7);
         beacon(s, 2.6, 2.7);
         if (loaded) {
             // A broken-down car, in a few strokes.
-            s.wide("light_blue_concrete", 1.8, 1.42, 2.05, -3.4, 0.8).wide("light_blue_concrete", 1.56, 2.0, 2.6, -2.5, -0.5).wide(kGlass, 1.6, 2.1, 2.52, -2.35, -0.65);
+            s.wide("light_blue_concrete", 1.8, 1.3, 1.95, -3.4, 0.8).wide("light_blue_concrete", 1.56, 2.0, 2.6, -2.5, -0.5).wide(kGlass, 1.6, 2.1, 2.52, -2.35, -0.65);
             s.slope(kGlass, 0, 1.5, {-0.55, 2.58}, {0.1, 2.05}, 0.3).slope(kGlass, 0, 1.5, {-3.0, 2.05}, {-2.45, 2.58}, 0.3);
-            s.tipped(kTyre, 0, 1.45, -2.6, 1.84, 0.5, 0.5, 0).tipped(kTyre, 0, 1.52, 0.0, 1.84, 0.5, 0.5, 0);
+            s.tipped(kTyre, 0, 1.3, -2.6, 1.84, 0.5, 0.5, 0).tipped(kTyre, 0, 1.4, 0.0, 1.84, 0.5, 0.5, 0);
         }
         return s.done();
     };
@@ -184,7 +203,7 @@ void town_trucks(Depot& depot) {
         s.wide(kDark, 0.6, 2.98, 3.16, -2.4, 0.8).pair(kDark, 0.55, 0.7, kFrame, 1.4, -3.2, 1.4);
         return s.done();
     };
-    depot.kind(rigid_kind(depot, "tank truck", 3.16, 13, kAnywhere, depot.painted(tank, {{"blue_concrete"}, {"red_concrete"}, {"green_concrete"}})));
+    depot.kind(rigid_kind(depot, "tank truck", 3.2, 13, kAnywhere, depot.painted(tank, {{"blue_concrete"}, {"red_concrete"}, {"green_concrete"}})));
 
     // Brushes turn at its front corners.
     const CabPlan small{1.9, 0.42, 2.2, 0.9, 2.2};
@@ -208,6 +227,7 @@ void town_trucks(Depot& depot) {
 
 constexpr CabPlan kTallCab{2.44, 0.52, 3.15, 0.35, 2.4};
 constexpr double kTrailer = 8.6, kEnd = kTrailer / 2;
+constexpr double kOver = 2.4, kNose = kEnd + kOver;  // it lies on the tractor, over its rear wheels
 
 Model tractor_unit(std::string_view paint) {
     Shape s(std::format("lorry {}", paint));
@@ -222,9 +242,9 @@ Model tractor_unit(std::string_view paint) {
 // Everything a trailer has besides its load.
 Shape trailer(const std::string& name, double floor) {
     Shape s(name);
-    s.wide(kDark, 1.5, floor - 0.26, floor, -kEnd + 0.05, kEnd - 0.1);
-    s.axle(-3.2, 2.48, 0.98).axle(-2.1, 2.48, 0.98);
-    s.wide(kDark, 2.36, 0.55, 0.82, -kEnd - 0.02, -kEnd + 0.1).pair(kTail, 0.76, 1.12, 0.6, 0.78, -kEnd - 0.035, -kEnd + 0.1);
+    s.wide(kDark, 1.5, floor - 0.26, floor, -kEnd + 0.05, kNose - 0.1);
+    s.open_axle(-3.2, 2.48, 0.98, 0.5).open_axle(-2.1, 2.48, 0.98, 0.5);
+    s.wide(kDark, 2.36, 0.55, 0.82, -kEnd - 0.02, -kEnd + 0.1).pair(kTail, 0.76, 1.12, 0.6, 0.78, -kEnd - 0.035, -kEnd + 0.08);
     s.pair(kDark, 0.55, 0.7, 0.1, floor - 0.2, 1.9, 2.05);  // the legs it rests on alone
     return s;
 }
@@ -233,17 +253,17 @@ LampPlan trailer_lamps() { return {0.76, 1.12, 0.6, 0.78, kEnd, 0.76, 1.12, 0.6,
 
 Model box_trailer(std::string_view cover, std::string_view sign) {
     Shape s = trailer(std::format("trailer {}", cover), 1.1);
-    s.wide(cover, 2.5, 1.08, 3.65, -kEnd, kEnd);
-    s.wide(sign, 2.516, 1.75, 2.75, -2.6, 2.6).wide(kSteel, 2.516, 1.08, 1.2, -kEnd + 0.03, kEnd - 0.03);
+    s.wide(cover, 2.5, 1.08, 3.65, -kEnd, kNose);
+    s.wide(sign, 2.516, 1.75, 2.75, -2.4, 4.8).wide(kSteel, 2.516, 1.08, 1.2, -kEnd + 0.03, kNose - 0.03);
     s.wide(kSteel, 2.3, 1.2, 3.55, -kEnd - 0.015, -kEnd + 0.1).wide(kDark, 0.03, 1.2, 3.55, -kEnd - 0.03, -kEnd + 0.1);
     return s.done();
 }
 
 Model container_trailer(std::string_view paint) {
     Shape s = trailer(std::format("container trailer {}", paint), 1.1);
-    s.wide(paint, 2.42, 1.12, 3.6, -kEnd + 0.05, kEnd - 0.2);
-    for (int i = 0; i < 5; ++i) {
-        const double z = -3.6 + i * 1.75;
+    s.wide(paint, 2.42, 1.12, 3.6, -kEnd + 0.05, kNose - 0.1);
+    for (int i = 0; i < 6; ++i) {
+        const double z = -3.6 + i * 1.8;
         s.wide(paint, 2.5, 1.2, 3.52, z, z + 0.5);  // the folds of its walls
     }
     s.wide(kDark, 0.04, 1.2, 3.5, -kEnd + 0.03, -kEnd + 0.1).pair(kSteel, 0.4, 0.45, 1.2, 3.5, -kEnd + 0.02, -kEnd + 0.1);
@@ -252,11 +272,11 @@ Model container_trailer(std::string_view paint) {
 
 Model tank_trailer(std::string_view paint) {
     Shape s = trailer(std::format("tank trailer {}", paint), 1.05);
-    s.tube(kBright, 0, 2.2, 0, 2.36, 8.4);
-    for (const double z : {-3.0, 3.0}) {
+    s.tube(kBright, 0, 2.2, kOver / 2, 2.36, 8.4 + kOver);
+    for (const double z : {-3.0, 1.2, 5.4}) {
         s.tube(paint, 0, 2.2, z, 2.42, 0.45);
     }
-    s.wide(kDark, 0.6, 3.3, 3.42, -3.2, 3.2).pair(kDark, 0.62, 0.8, 1.0, 1.5, -3.9, 3.9);
+    s.wide(kDark, 0.6, 3.3, 3.42, -3.2, 5.6).pair(kDark, 0.62, 0.8, 1.0, 1.5, -3.9, 6.3);
     s.wide("orange_concrete", 0.5, 1.7, 2.0, -4.235, -4.1);
     return s.done();
 }
@@ -265,13 +285,13 @@ Model log_trailer() {
     Shape s = trailer("logging trailer", 1.1);
     constexpr std::string_view kLog = "spruce_log[axis=z]";
     for (const double x : {-0.76, 0.0, 0.76}) {
-        s.box(kLog, x - 0.36, x + 0.36, 1.12, 1.84, -kEnd + 0.1 + x * 0.2, kEnd - 0.4 + x * 0.3);
+        s.box(kLog, x - 0.36, x + 0.36, 1.12, 1.84, -kEnd + 0.1 + x * 0.2, kNose - 0.4 + x * 0.3);
     }
     for (const double x : {-0.4, 0.38}) {
-        s.box(kLog, x - 0.35, x + 0.35, 1.84, 2.54, -kEnd + 0.2 + x * 0.3, kEnd - 0.6 + x * 0.2);
+        s.box(kLog, x - 0.35, x + 0.35, 1.84, 2.54, -kEnd + 0.2 + x * 0.3, kNose - 0.6 + x * 0.2);
     }
-    s.box(kLog, -0.36, 0.33, 2.54, 3.2, -kEnd + 0.3, kEnd - 0.9);
-    for (const double z : {-3.2, 0.0, 3.2}) {
+    s.box(kLog, -0.36, 0.33, 2.54, 3.2, -kEnd + 0.3, kNose - 0.9);
+    for (const double z : {-3.2, 0.9, 5.0}) {
         s.pair(kDark, 1.16, 1.25, 1.0, 3.0, z, z + 0.12);
     }
     return s.done();
@@ -279,14 +299,14 @@ Model log_trailer() {
 
 // Two decks with cars on them, each in a few strokes.
 Model car_transporter(int mix) {
-    Shape s = trailer("car transporter", 0.95);
-    s.wide(kSteel, 2.4, 0.93, 1.02, -kEnd, kEnd).wide(kSteel, 2.4, 2.42, 2.52, -kEnd, kEnd);
-    for (const double z : {-kEnd + 0.05, -0.05, kEnd - 0.15}) {
-        s.pair(kBlack, 1.14, 1.24, 0.95, 2.6, z, z + 0.1);
+    Shape s = trailer("car transporter", 1.05);
+    s.wide(kSteel, 2.4, 1.0, 1.1, -kEnd, kNose).wide(kSteel, 2.4, 2.42, 2.52, -kEnd, kNose);
+    for (const double z : {-kEnd + 0.05, 1.15, kNose - 0.15}) {
+        s.pair(kBlack, 1.14, 1.24, 1.0, 2.6, z, z + 0.1);
     }
     constexpr std::array<std::string_view, 6> kPaints{"red_concrete", "white_concrete", "blue_concrete", "clay", "yellow_concrete", "gray_concrete"};
     for (int i = 0; i < 4; ++i) {
-        const double y = i < 2 ? 1.02 : 2.52, z = i % 2 == 0 ? -2.1 : 2.15;
+        const double y = i < 2 ? 1.1 : 2.52, z = i % 2 == 0 ? -1.6 : 4.0;
         const std::string_view paint = kPaints[static_cast<std::size_t>(i * 2 + mix) % kPaints.size()];
         s.wide(kTyre, 1.8, y, y + 0.4, z - 1.5, z - 0.95).wide(kTyre, 1.8, y, y + 0.4, z + 0.95, z + 1.5);
         s.wide(paint, 1.78, y + 0.2, y + 0.75, z - 1.95, z + 1.95).wide(kGlass, 1.6, y + 0.75, y + 1.22, z - 1.3, z + 0.7).wide(paint, 1.62, y + 1.2, y + 1.28, z - 1.1, z + 0.4);
@@ -296,17 +316,71 @@ Model car_transporter(int mix) {
 
 Model tipping_trailer(std::string_view paint) {
     Shape s = trailer(std::format("tipping trailer {}", paint), 1.1);
-    s.wide(paint, 2.46, 1.1, 2.7, -kEnd, kEnd - 0.1).wide("gravel", 2.2, 2.4, 2.78, -kEnd + 0.15, kEnd - 0.25).tipped("gravel", 0, 2.6, -1.5, 1.6, 0.8, 0.8, 45).tipped("gravel", 0, 2.6, 1.7, 1.6, 0.8, 0.8, 45);
-    s.wide(kDark, 2.5, 2.6, 2.72, -kEnd + 0.02, kEnd - 0.12);
+    s.wide(paint, 2.46, 1.1, 2.7, -kEnd, kNose - 0.1).wide("gravel", 2.2, 2.4, 2.78, -kEnd + 0.15, kNose - 0.25).tipped("gravel", 0, 2.6, -1.5, 1.6, 0.8, 0.8, 45).tipped("gravel", 0, 2.6, 2.9, 1.6, 0.8, 0.8, 45);
+    s.wide(kDark, 2.5, 2.6, 2.72, -kEnd + 0.02, kNose - 0.12);
     for (int i = 0; i < 4; ++i) {
-        s.wide(kDark, 2.49, 1.15, 2.62, -3.4 + i * 2.2, -3.28 + i * 2.2);
+        s.wide(kDark, 2.49, 1.15, 2.62, -3.4 + i * 3.0, -3.28 + i * 3.0);
     }
     return s.done();
+}
+
+// ---- Road trains: a bonnet, a bull bar and two trailers. On the wide bends of a freeway they may be one stiff model. ----
+
+constexpr double kTrain = 15.0, kTrainEnd = kTrain / 2, kTrainFront = 2.8;
+
+Model road_train_tractor(std::string_view paint) {
+    Shape s(std::format("road train {}", paint));
+    s.wide(paint, 1.5, 0.95, 1.95, 1.2, kTrainFront - 0.05).wide(kBright, 1.1, 0.9, 1.85, kTrainFront - 0.15, kTrainFront).pair(paint, 0.7, 1.22, 0.95, 1.2, 1.3, kTrainFront - 0.1);
+    s.wide(paint, 2.4, 0.7, 2.0, -0.7, 1.25).wide(paint, 2.38, 1.95, 3.1, -0.7, 1.1).slope(kGlass, 0, 2.2, {1.0, 2.95}, {1.27, 2.05}, 0.2).wide(kGlass, 2.41, 2.1, 2.8, 0.2, 1.0).wide(kBlack, 2.3, 2.95, 3.03, 1.0, 1.35);
+    s.wide(kDark, 1.3, 0.6, 0.95, -2.75, 1.3).wide(kDark, 1.0, 0.95, 1.04, -2.3, -1.2).wide(kDark, 2.4, 0.4, 0.75, kTrainFront - 0.3, kTrainFront + 0.04);
+    s.pair(kLamp, 0.78, 1.08, 0.98, 1.14, kTrainFront - 0.2, kTrainFront - 0.085).pair(kBright, 1.02, 1.18, 0.95, 3.7, -0.92, -0.76);
+    s.wide(kBright, 2.2, 0.72, 0.84, kTrainFront + 0.04, kTrainFront + 0.16).wide(kBright, 1.7, 1.55, 1.65, kTrainFront + 0.05, kTrainFront + 0.15).pair(kBright, 0.5, 0.6, 0.8, 1.6, kTrainFront + 0.05, kTrainFront + 0.14);
+    s.pair(kSteel, 0.72, 1.18, 0.45, 0.9, -0.5, 0.8).pair(kBlack, 1.18, 1.43, 2.1, 2.7, 1.12, 1.2);
+    s.wide(kTail, 2.2, 0.66, 0.82, -2.82, -2.7).wide(kDark, 1.5, 0.64, 0.84, -2.835, -2.7);
+    s.axle(2.0, 2.44, 1.0, kBright).axle(-1.25, 2.48, 1.0, kBright).axle(-2.3, 2.48, 1.0, kBright);
+    return s.done();
+}
+
+Model road_train_trailers(std::string_view walls, bool cattle) {
+    Shape s(std::format("road train trailers {}", walls));
+    const double nose = kTrainEnd + kOver;
+    struct Half {
+        double from, to;
+    };
+    for (const Half& half : {Half{-kTrainEnd, 0.75}, Half{1.6, nose}}) {
+        s.wide(kDark, 1.5, 0.84, 1.1, half.from + 0.05, half.to - 0.1).wide(walls, 2.44, 1.1, 3.6, half.from, half.to);
+        if (cattle) {
+            for (int i = 0; i < 4; ++i) {
+                s.wide(kBlack, 2.456, 1.45 + i * 0.5, 1.6 + i * 0.5, half.from + 0.1, half.to - 0.1);  // air between the slats
+            }
+        } else {
+            s.wide("red_concrete", 2.456, 1.7, 2.2, half.from + 0.3, half.to - 0.3);
+        }
+        s.axle(half.from + 0.8, 2.48, 0.98).axle(half.from + 1.9, 2.48, 0.98);
+    }
+    s.axle(-0.3, 2.48, 0.98).wide(kDark, 0.3, 0.6, 0.75, 0.2, 1.8);  // the dolly that carries the second one
+    s.wide(kDark, 2.36, 0.55, 0.82, -kTrainEnd - 0.02, -kTrainEnd + 0.1).pair(kTail, 0.76, 1.12, 0.6, 0.78, -kTrainEnd - 0.035, -kTrainEnd + 0.08);
+    s.wide("yellow_concrete", 1.9, 1.15, 1.45, -kTrainEnd - 0.03, -kTrainEnd + 0.08);  // a board that warns of its length
+    return s.done();
+}
+
+void road_trains(Depot& depot) {
+    VehicleKind train{"road train", 5.75, 2.52, 3.7, 3.8, 13, 0, only(Way::freeway), depot.painted(road_train_tractor, {{"white_concrete", 2}, {"red_concrete", 2}, {"blue_concrete", 1}})};
+    train.length = 2 * kTrainFront + 0.25;
+    train.trailer_looks = {depot.add(road_train_trailers("white_concrete", false)), depot.add(road_train_trailers("iron_block", true)), depot.add(road_train_trailers("light_gray_concrete", false))};
+    train.trailer_length = kTrain;
+    train.trailer_over = kOver;
+    train.seats = rows_of_seats(1.6, 2.4, 0.5, 1, 1);
+    depot.lamps(train.shows, {0.78, 1.08, 0.98, 1.14, kTrainFront - 0.1, 0.78, 1.08, 0.66, 0.82, -2.82});
+    depot.steering(train.shows, 1.05, 2.0, 0.32, 1.0);
+    depot.rear_lamps(train.trailer_shows, {0.76, 1.12, 0.6, 0.78, kTrainEnd, 0.76, 1.12, 0.6, 0.78, -kTrainEnd - 0.03});
+    depot.kind(std::move(train));
 }
 
 void articulated(Depot& depot) {
     VehicleKind lorry{"lorry", 4.8, 2.52, 3.65, 2.8, 14, 0, only(Way::freeway), depot.painted(tractor_unit, {{"blue_concrete", 2}, {"white_concrete", 3}, {"red_concrete", 2}, {"green_concrete", 1}, {"gray_concrete", 1}})};
     lorry.trailer_length = kTrailer;
+    lorry.trailer_over = kOver;
     lorry.seats = rows_of_seats(1.5, 2.4, 1.5, 1, 1);
     depot.lamps(lorry.shows, cab_lamps(kTallCab, -2.36, 0.66));
     depot.steering(lorry.shows, 1.07, 1.45, 0.32, 1.0);
@@ -332,4 +406,5 @@ void add_trucks(Depot& depot) {
     building_trucks(depot);
     town_trucks(depot);
     articulated(depot);
+    road_trains(depot);
 }

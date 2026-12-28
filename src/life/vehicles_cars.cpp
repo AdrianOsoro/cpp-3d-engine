@@ -14,6 +14,7 @@ constexpr std::uint16_t kInTown = only(Way::street) | only(Way::boulevard);
 constexpr std::uint16_t kRough = kAnywhere | only(Way::dirt);
 
 constexpr double kLampWidth = 0.36, kEdge = 0.05;  // of the lamps, and from there to the vehicle's side
+constexpr double kLowest = 0.06;                  // of a cushion: in a low car one nearly sits on the ground
 constexpr double kHead = 1.2;                      // from a cushion to the top of a head
 
 }  // namespace
@@ -50,7 +51,7 @@ Shape car_shape(const std::string& name, const CarPlan& p, std::string_view pain
     // The windscreen: dark at the sides, framed by thin pillars.
     const Shape::Line top{p.roof_front, p.height}, foot{p.cowl, p.belt};
     const double deep = std::min(0.45, (p.cowl - p.roof_front) * 0.8 + 0.1);
-    s.slope(kGlass, 0, cabin - 0.02, top, foot, deep);
+    s.slope(kGlass, 0, cabin - 0.02, top, foot, deep, 0, 0.03);
     s.slope(roof, 0, cabin + 0.01, top, foot, 0.09, 0.005);
     s.slope(kGlass, 0, cabin - 0.17, top, foot, 0.09, 0.02, 0.07);
     if (p.tail < p.roof_back - 0.1) {
@@ -91,7 +92,7 @@ VehicleKind car_kind(Depot& depot, std::string name, const CarPlan& p, double to
     VehicleKind kind{std::move(name), p.length + 0.1, p.width + 0.08, p.height, p.front_axle - p.back_axle, top_speed, 0, ways, std::move(looks)};
     const double first = p.roof_front - 0.35, room = first - p.roof_back;
     const int rows = std::max(1, 1 + static_cast<int>((room - 0.15) / 0.85));
-    kind.seats = rows_of_seats(p.height - kHead - 0.04, p.width, first, rows > 1 ? (room - 0.15) / (rows - 1) : 1, rows);
+    kind.seats = rows_of_seats(std::max(kLowest, p.height - kHead - 0.04), p.width, first, rows > 1 ? (room - 0.15) / (rows - 1) : 1, rows);
     depot.lamps(kind.shows, car_lamps(p));
     depot.steering(kind.shows, p.width / 2 - 0.08, p.front_axle, 0.26, p.wheel);
     return kind;
@@ -162,10 +163,10 @@ void ordinary_cars(Depot& depot) {
 
     const CarPlan coupe{4.45, 1.88, 1.4, 0.22, 0.7, 0.88, 0.85, 0.05, -0.75, -1.85, 1.38, -1.32, 0.68, {{-0.72, 0.1}}, 0.35, 0.85};
     depot.kind(add({"coupe", coupe, 19, kAnywhere}, {{"gray_concrete", 2}, {"red_concrete", 2}, {"white_concrete", 2}, {"blue_concrete", 1}}, plain));
-    const CarPlan sports{4.3, 1.98, 1.18, 0.16, 0.54, 0.76, 0.95, 0.0, -0.45, -1.75, 1.35, -1.3, 0.66, {{-0.42, 0.06}}, 0.4, 0.8, true, {}, kBlack, kBlack};
+    const CarPlan sports{4.3, 1.98, 1.28, 0.16, 0.56, 0.8, 0.95, 0.0, -0.45, -1.75, 1.35, -1.3, 0.66, {{-0.42, 0.06}}, 0.4, 0.8, true, {}, kBlack, kBlack};
     depot.kind(add({"sports car", sports, 20, kAnywhere}, {{"red_concrete", 2}, {"yellow_concrete"}, {"purple_concrete"}, {"white_concrete"}, {"lime_concrete"}}, [&](Shape& s, std::string_view paint) {
-        s.wide(paint, 1.8, 1.02, 1.08, -2.15, -1.8);
-        s.pair(kBlack, 0.62, 0.7, 0.74, 1.03, -2.02, -1.92);
+        s.wide(paint, 1.8, 1.08, 1.14, -2.15, -1.8);
+        s.pair(kBlack, 0.62, 0.7, 0.78, 1.09, -2.02, -1.92);
         s.wide(kBlack, 2.0, 0.42, 0.62, -0.85, -0.5);  // air for the engine, behind the doors
     }));
 
@@ -194,10 +195,12 @@ void ordinary_cars(Depot& depot) {
         s.pair(paint, 0.72, 0.86, 0.9, 1.12, -2.24, -1.5);  // tail fins
         s.wide(kBright, 1.826, 0.72, 0.76, -2.2, 1.9);
     }));
-    depot.kind(add({"taxi", saloon_plan(), 15, kInTown}, {{"yellow_concrete", 1}}, [&](Shape& s, std::string_view) {
+    VehicleKind taxi = add({"taxi", saloon_plan(), 15, kInTown}, {{"yellow_concrete", 1}}, [&](Shape& s, std::string_view) {
         s.wide(kBlack, saloon_plan().width + 0.018, 0.64, 0.74, -1.9, 1.3);
         s.wide(kWhite, 0.6, 1.5, 1.68, -0.42, -0.2);
-    }));
+    });
+    taxi.height = 1.68;
+    depot.kind(std::move(taxi));
 }
 
 // No roof, so its inside and its driver are seen.

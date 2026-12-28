@@ -61,7 +61,10 @@ class LifeMessagesTest {
         })).parts();
         assertEquals(List.of(false, true, false), parts.stream().map(LifeMessages.Part::shines).toList());
         assertEquals("minecraft:sea_lantern", parts.get(1).block());
-        assertEquals(List.of(128.0, 110.0, 110.0), parts.stream().map(LifeMessages.Part::seenFrom).toList());
+        assertEquals(128, parts.getFirst().seenFrom());
+        float[] none = new float[4];
+        assertEquals(100, new LifeMessages.Part("", false, none, new float[] {0.5f, 0.1f, 0.5f}, none).seenFrom(), 0.01);
+        assertEquals(32, new LifeMessages.Part("", false, none, new float[] {0.1f, 0.1f, 0.1f}, none).seenFrom());
     }
 
     @Test

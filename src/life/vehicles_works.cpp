@@ -17,7 +17,7 @@ void tracks(Shape& s, double x0, double x1, double height, double half) {
     const double end = height * 0.72;
     s.pair(kTyre, x0, x1, 0.02, height, -half + height / 2, half - height / 2);
     for (const double z : {-half + height / 2, half - height / 2}) {
-        s.wide(kDark, 2 * x1 - 0.02, 0.18, height - 0.16, z - 0.12, z + 0.12);
+        s.wide(kDark, 2 * x1 + 0.03, 0.18, height - 0.16, z - 0.12, z + 0.12);
         s.tipped(kTyre, (x0 + x1) / 2, height / 2, z, x1 - x0 - 0.02, end, end, 45).tipped(kTyre, -(x0 + x1) / 2, height / 2, z, x1 - x0 - 0.02, end, end, 45);
     }
 }
@@ -65,7 +65,7 @@ void diggers(Depot& depot) {
     b.pair(kDark, 0.7, 0.9, 0.3, 1.1, -1.6, -1.42).box(kDark, 0.3, 0.4, 1.5, 2.1, 1.2, 1.3);
     beacon(b, 0, 2.75, -0.4);
     b.wide(kLamp, 1.0, 2.5, 2.62, 0.44, 0.52).wide(kTail, 1.4, 1.06, 1.18, -1.13, -1.0);
-    b.axle(1.35, 1.9, 0.86, kWhite).axle(-0.75, 2.16, 1.35, kWhite);
+    b.open_axle(1.35, 1.9, 0.86, 0.36, kWhite).open_axle(-0.75, 2.16, 1.35, 0.45, kWhite);
     VehicleKind backhoe{"backhoe loader", 6.4, 2.34, 2.95, 2.1, 7, 0, kCountry, {depot.add(b.done())}};
     backhoe.middle = 0.2;
     backhoe.seats = {{0, 1.25, -0.4}};
@@ -81,7 +81,7 @@ void diggers(Depot& depot) {
     w.wide(kDark, 2.5, 0.12, 1.2, 2.85, 3.0).tipped(kDark, 0, 0.16, 3.4, 2.5, 0.1, 0.95, 4).pair(kDark, 1.17, 1.24, 0.15, 0.9, 2.95, 3.7).wide("gravel", 2.3, 0.2, 0.75, 2.98, 3.6);
     beacon(w, 0.4, 3.0, -0.2);
     w.pair(kLamp, 0.5, 0.75, 1.5, 1.7, 0.55, 0.7).wide(kTail, 1.7, 1.5, 1.64, -2.63, -2.5);
-    w.axle(1.35, 2.3, 1.4, kYellow, 0.5).axle(-1.6, 2.3, 1.4, kYellow, 0.5);
+    w.open_axle(1.35, 2.3, 1.4, 0.55, kYellow, 0.5).open_axle(-1.6, 2.3, 1.4, 0.55, kYellow, 0.5);
     VehicleKind loader{"wheel loader", 6.6, 2.54, 3.2, 2.95, 6, 0, only(Way::dirt), {depot.add(w.done())}};
     loader.middle = 0.55;
     loader.seats = {{0, 1.7, -0.3}};
@@ -92,10 +92,10 @@ void diggers(Depot& depot) {
     tracks(d, 0.6, 1.15, 1.0, 1.9);
     d.wide(kYellow, 1.1, 0.7, 1.75, 0.0, 1.85).wide(kDark, 1.12, 0.85, 1.55, 1.4, 1.87).wide(kYellow, 1.7, 0.9, 1.5, -1.6, 0.05);
     cabin(d, 0, 1.4, 1.4, 2.85, -1.2, 0.05, kYellow);
-    d.wide(kYellow, 2.6, 0.12, 1.3, 2.25, 2.4).tipped(kSteel, 0, 0.2, 2.46, 2.62, 0.3, 0.12, 20).pair(kYellow, 1.16, 1.32, 0.45, 0.65, -0.3, 2.3).box(kDark, 0.25, 0.37, 1.75, 2.6, 1.0, 1.12);
+    d.wide(kYellow, 2.5, 0.12, 1.3, 2.25, 2.4).tipped(kSteel, 0, 0.2, 2.46, 2.52, 0.3, 0.12, 20).pair(kYellow, 1.16, 1.26, 0.45, 0.65, -0.3, 2.3).box(kDark, 0.25, 0.37, 1.75, 2.6, 1.0, 1.12);
     d.wide(kDark, 0.5, 0.5, 1.3, -2.4, -1.6).pair(kDark, 0.35, 0.5, 0.1, 1.2, -2.55, -2.4);
     beacon(d, 0, 2.85, -0.8);
-    VehicleKind dozer{"bulldozer", 5.1, 2.66, 3.05, 2.4, 1.5, 0, kNowhere, {depot.add(d.done())}};
+    VehicleKind dozer{"bulldozer", 5.1, 2.56, 3.05, 2.4, 1.5, 0, kNowhere, {depot.add(d.done())}};
     dozer.seats = {{0, 1.5, -0.5}};
     depot.beacon(dozer.shows, 0, 2.85, 3.03, -0.8);
     depot.kind(std::move(dozer));
@@ -104,13 +104,13 @@ void diggers(Depot& depot) {
 void other_machines(Depot& depot) {
     Shape r("road roller");
     r.wide(kYellow, 1.3, 0.9, 1.7, -2.0, -0.35).wide(kDark, 1.32, 1.05, 1.5, -1.9, -1.5).wide(kDark, 0.7, 0.6, 1.0, -0.6, 0.6).pair(kYellow, 0.98, 1.1, 0.45, 0.85, 0.3, 2.15).wide(kYellow, 2.1, 0.75, 0.98, 0.35, 0.55);
-    r.tipped(kSteel, 0, 0.62, 1.3, 1.9, 0.93, 0.93, 0).tipped(kSteel, 0, 0.62, 1.3, 1.88, 0.93, 0.93, 45).tipped(kDark, 0, 0.62, 1.3, 2.16, 0.24, 0.24, 0);
-    r.pair(kBlack, 0.62, 0.7, 1.0, 2.55, -0.5, -0.42).pair(kBlack, 0.62, 0.7, 1.6, 2.55, -1.5, -1.42).wide(kYellow, 1.55, 2.55, 2.66, -1.65, 0.0).wide(kBlack, 0.6, 1.68, 1.8, -1.1, -0.65).wide(kBlack, 0.6, 1.8, 2.2, -1.22, -1.1);
-    beacon(r, 0, 2.66, -0.8);
-    r.axle(-1.2, 1.9, 1.2, kYellow);
-    VehicleKind roller{"road roller", 4.4, 2.24, 2.85, 2.5, 1.5, 0, kNowhere, {depot.add(r.done())}};
+    r.tipped(kSteel, 0, 0.62, 1.3, 1.9, 1.24, 0.74, 0).tipped(kSteel, 0, 0.62, 1.3, 1.88, 0.74, 1.24, 0).tipped(kSteel, 0, 0.62, 1.3, 1.86, 1.0, 1.0, 0).tipped(kDark, 0, 0.62, 1.3, 2.16, 0.24, 0.24, 0);
+    r.pair(kBlack, 0.62, 0.7, 1.0, 3.05, -0.5, -0.42).pair(kBlack, 0.62, 0.7, 1.6, 3.05, -1.5, -1.42).wide(kYellow, 1.55, 3.05, 3.16, -1.65, 0.0).wide(kBlack, 0.6, 1.68, 1.8, -1.1, -0.65).wide(kBlack, 0.6, 1.8, 2.2, -1.22, -1.1);
+    beacon(r, 0, 3.16, -0.8);
+    r.open_axle(-1.2, 1.9, 1.2, 0.5, kYellow);
+    VehicleKind roller{"road roller", 4.4, 2.24, 3.34, 2.5, 1.5, 0, kNowhere, {depot.add(r.done())}};
     roller.seats = {{0, 1.8, -0.85}};
-    depot.beacon(roller.shows, 0, 2.66, 2.84, -0.8);
+    depot.beacon(roller.shows, 0, 3.16, 3.34, -0.8);
     depot.kind(std::move(roller));
 
     // Its skip is ahead of the driver.
@@ -119,7 +119,7 @@ void other_machines(Depot& depot) {
     d.wide(kYellow, 1.7, 0.9, 1.5, 0.2, 1.75).slope(kYellow, 0, 1.68, {1.5, 1.5}, {2.05, 1.5}, 0.3).slope(kYellow, 0, 1.66, {1.3, 0.9}, {2.0, 1.42}, 0.1).wide("coarse_dirt", 1.5, 1.3, 1.66, 0.3, 1.85);
     d.pair(kBlack, 0.5, 0.58, 0.8, 2.6, -1.0, -0.92).wide(kBlack, 1.16, 2.5, 2.6, -1.01, -0.91).bar(kBlack, 0, 0.06, {-0.2, 1.62}, {0.05, 0.85}, 0.06);
     beacon(d, 0, 2.6, -0.96);
-    d.axle(1.0, 1.9, 0.95, kWhite).axle(-1.0, 1.8, 0.95, kWhite);
+    d.open_axle(1.0, 1.9, 0.95, 0.45, kWhite).open_axle(-1.0, 1.8, 0.95, 0.45, kWhite);
     VehicleKind dumper{"dumper", 3.7, 2.0, 2.8, 2.0, 4, 0, kNowhere, {depot.add(d.done())}};
     dumper.seats = {{0, 1.36, -0.5}};
     depot.beacon(dumper.shows, 0, 2.6, 2.78, -0.96);
@@ -128,20 +128,20 @@ void other_machines(Depot& depot) {
     const auto forklift = [](std::string_view paint, std::string_view load) {
         Shape s(std::format("forklift {}", paint));
         s.wide(paint, 1.1, 0.25, 0.75, -1.1, 0.75).wide(paint, 1.08, 0.72, 1.1, -1.12, -0.2).wide(kDark, 1.12, 0.3, 0.6, -1.14, -0.9).wide(kBlack, 0.55, 1.08, 1.18, -0.6, -0.15).wide(kBlack, 0.55, 1.15, 1.55, -0.72, -0.6);
-        s.pair(kBlack, 0.46, 0.54, 0.7, 2.2, 0.55, 0.63).pair(kBlack, 0.46, 0.54, 1.05, 2.2, -0.95, -0.87).wide(kBlack, 1.1, 2.2, 2.28, -1.0, 0.7);
+        s.pair(kBlack, 0.46, 0.54, 0.7, 2.42, 0.55, 0.63).pair(kBlack, 0.46, 0.54, 1.05, 2.42, -0.95, -0.87).wide(kBlack, 1.1, 2.42, 2.5, -1.0, 0.7);
         s.pair(kSteel, 0.3, 0.42, 0.1, 2.45, 0.8, 0.94).wide(kSteel, 0.8, 2.35, 2.45, 0.82, 0.92).wide(kDark, 0.9, 0.3, 0.7, 0.93, 1.0).pair(kDark, 0.2, 0.34, 0.24, 0.3, 0.98, 1.95);
         s.bar(kBlack, 0, 0.06, {0.12, 1.42}, {0.4, 0.75}, 0.06);
         if (!load.empty()) {
             s.wide("oak_planks", 1.0, 0.3, 0.42, 1.02, 1.95).wide(load, 0.92, 0.42, 1.2, 1.06, 1.9);
         }
-        beacon(s, 0, 2.28, -0.2);
+        beacon(s, 0, 2.5, -0.2);
         s.axle(0.5, 1.14, 0.6, kWhite).axle(-0.75, 1.06, 0.5, kWhite);
         return s.done();
     };
-    VehicleKind lift{"forklift", 3.2, 1.2, 2.48, 1.25, 3, 0, kNowhere, {depot.add(forklift("orange_concrete", "barrel[facing=up]")), depot.add(forklift("orange_concrete", "")), depot.add(forklift(kYellow, "bricks")), depot.add(forklift("red_concrete", "white_wool"))}};
+    VehicleKind lift{"forklift", 3.2, 1.2, 2.68, 1.25, 3, 0, kNowhere, {depot.add(forklift("orange_concrete", "barrel[facing=up]")), depot.add(forklift("orange_concrete", "")), depot.add(forklift(kYellow, "bricks")), depot.add(forklift("red_concrete", "white_wool"))}};
     lift.middle = 0.4;
     lift.seats = {{0, 1.18, -0.35}};
-    depot.beacon(lift.shows, 0, 2.28, 2.46, -0.2);
+    depot.beacon(lift.shows, 0, 2.5, 2.68, -0.2);
     depot.kind(std::move(lift));
 
     // A platform on crossed arms, for work at a wall.
@@ -174,7 +174,7 @@ Model farm_tractor(std::string_view paint, bool cab) {
     } else {
         s.bar(kBlack, 0, 0.06, {-0.15, 1.72}, {0.15, 1.4}, 0.06).tipped(kBlack, 0, 1.72, -0.16, 0.42, 0.42, 0.05, -50);
     }
-    s.axle(-0.8, 2.2, 1.55, rim, 0.5).axle(1.25, 1.7, 0.95, rim, 0.5);
+    s.open_axle(-0.8, 2.2, 1.55, 0.5, rim, 0.5).open_axle(1.25, 1.7, 0.95, 0.34, rim, 0.5);
     return s.done();
 }
 
@@ -183,7 +183,7 @@ Model hay_trailer() {
     s.wide("oak_planks", 2.2, 0.95, 1.08, -2.4, 2.2).wide(kDark, 1.0, 0.72, 0.95, -2.2, 2.2).wide(kDark, 0.16, 0.6, 0.76, 2.1, 3.1).wide("oak_planks", 2.1, 1.05, 2.0, 2.08, 2.18);
     s.wide("hay_block", 2.1, 1.08, 2.0, -2.3, -0.1).wide("hay_block", 2.1, 1.08, 2.0, -0.06, 2.0).wide("hay_block", 1.96, 2.0, 2.85, -2.1, 0.3).wide("hay_block", 1.96, 2.0, 2.85, 0.34, 1.8);
     s.wide(kTail, 2.0, 0.78, 0.9, -2.42, -2.3).wide("oak_planks", 1.3, 0.76, 0.92, -2.435, -2.3);
-    s.axle(1.3, 2.24, 0.85, kWhite).axle(-1.4, 2.24, 0.85, kWhite);
+    s.open_axle(1.3, 2.24, 0.85, 0.32, kWhite).open_axle(-1.4, 2.24, 0.85, 0.32, kWhite);
     return s.done();
 }
 
@@ -193,7 +193,7 @@ Model grain_trailer(std::string_view paint, std::string_view load) {
     s.wide(kDark, 1.0, 0.7, 0.96, -2.2, 2.2).wide(kDark, 0.16, 0.6, 0.76, 2.1, 3.1);
     s.wide(kDark, 2.32, 1.0, 1.7, -0.8, -0.72).wide(kDark, 2.32, 1.0, 1.7, 0.7, 0.78);
     s.wide(kTail, 2.1, 1.02, 1.14, -2.32, -2.2).wide(paint, 1.3, 1.0, 1.16, -2.335, -2.2);
-    s.axle(0.55, 2.2, 0.95, kWhite).axle(-0.65, 2.2, 0.95, kWhite);
+    s.open_axle(0.6, 2.2, 0.95, 0.36, kWhite).open_axle(-0.7, 2.2, 0.95, 0.36, kWhite);
     return s.done();
 }
 
@@ -228,7 +228,7 @@ void farm_tractors(Depot& depot) {
     };
     VehicleKind hay = pulling("tractor with trailer", 5, 4.9, {depot.add(hay_trailer()), depot.add(grain_trailer("red_terracotta", "smooth_sandstone")), depot.add(grain_trailer("green_concrete", "raw_gold_block"))});
     depot.rear_lamps(hay.trailer_shows, {0.7, 1.0, 0.8, 0.9, 2.4, 0.7, 1.0, 0.8, 0.9, -2.42});
-    VehicleKind with_plough = pulling("tractor with plough", 5, 2.6, {depot.add(plough())});
+    VehicleKind with_plough = pulling("tractor with plough", 5, 2.8, {depot.add(plough())});
     depot.kind(plain);
     depot.kind(std::move(hay));
     depot.kind(std::move(with_plough));
@@ -246,23 +246,23 @@ void harvesters(Depot& depot) {
         Shape s(std::format("combine harvester {}{}", paint, in_the_field ? ", cutting" : ""));
         const std::string_view rim = paint == "green_concrete" ? kYellow : kWhite;
         s.wide(paint, 2.3, 1.0, 2.7, -2.9, 1.1).slope(paint, 0, 2.28, {-3.7, 1.7}, {-2.8, 2.7}, 0.9).wide(kDark, 2.32, 1.2, 1.6, -2.6, 0.6).wide(paint, 2.0, 2.7, 3.05, -2.2, 0.2).wide("raw_gold_block", 1.8, 3.0, 3.1, -2.1, 0.1);
-        s.wide(kGlass, 1.7, 1.75, 2.95, 1.05, 2.3).wide(paint, 1.82, 2.93, 3.1, 0.95, 2.5).wide(paint, 1.74, 1.5, 1.95, 1.0, 2.32).pair(kGlass, 0.95, 1.2, 2.3, 2.75, 2.2, 2.28);
+        s.wide(kGlass, 1.7, 1.75, 2.95, 1.05, 2.3).wide(paint, 1.82, 2.93, 3.12, 0.95, 2.5).wide(paint, 1.74, 1.5, 1.95, 1.0, 2.32).pair(kGlass, 0.95, 1.2, 2.3, 2.75, 2.2, 2.28);
         s.bar(paint, 1.0, 0.3, {-2.6, 2.85}, {0.4, 2.95}, 0.3).bar(kDark, 0, 1.1, {1.4, 1.5}, {3.0, 0.65}, 0.5);
         const double head = in_the_field ? 5.0 : 2.5;
         s.wide(paint, head, 0.25, 1.05, 2.95, 3.15).wide(kDark, head - 0.1, 0.2, 0.32, 3.1, 4.0);
         for (const double turn : {0.0, 45.0}) {
             s.tipped("red_concrete", 0, 0.85, 3.65, head - 0.2, 0.08, 0.9, turn).tipped("red_concrete", 0, 0.85, 3.65, head - 0.22, 0.9, 0.08, turn);
         }
-        beacon(s, 0.6, 3.1, 1.6);
+        beacon(s, 0.6, 3.12, 1.6);
         s.wide(kLamp, 1.6, 2.97, 3.07, 2.4, 2.52).pair(kTail, 0.8, 1.05, 1.75, 1.9, -3.75, -3.4);
-        s.axle(1.2, 2.5, 1.6, rim, 0.5).axle(-2.2, 2.2, 1.05, rim, 0.5);
+        s.open_axle(1.2, 2.5, 1.6, 0.6, rim, 0.5).open_axle(-2.2, 2.2, 1.05, 0.4, rim, 0.5);
         return s.done();
     };
     for (const bool in_the_field : {false, true}) {
         VehicleKind kind{in_the_field ? "combine harvester at work" : "combine harvester", 7.9, in_the_field ? 5.0 : 2.54, 3.3, 3.4, in_the_field ? 2.0 : 5.0, 0, in_the_field ? kNowhere : kCountry, {depot.add(combine("green_concrete", in_the_field)), depot.add(combine("red_concrete", in_the_field))}};
         kind.middle = 0.2;
         kind.seats = {{0, 1.75, 1.6}};
-        works_lamps(depot, kind, 0.7, 2.94, 2.52, 1.75, -3.75, 0.6, 3.1, 1.6);
+        works_lamps(depot, kind, 0.7, 2.92, 2.52, 1.75, -3.75, 0.6, 3.12, 1.6);
         depot.kind(std::move(kind));
     }
 }

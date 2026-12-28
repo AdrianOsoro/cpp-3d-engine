@@ -49,6 +49,18 @@ constexpr std::array kTable{
     Sighting{"pickup", work,                    {3, 5, 5, 9, 16, 4, 14, 0, 0}, 1},
     Sighting{"double cab pickup", work,         {2, 4, 5, 7, 10, 4, 12, 0, 0}, 1},
 
+    // Australia
+    Sighting{"tray ute", work,                  {4, 7, 6, 10, 16, 5, 18, 0, 0}, 2},
+    Sighting{"canopy ute", work,                {4, 7, 6, 6, 4, 3, 14, 0, 0}, 2},
+    Sighting{"ute with trailer", work,          {0.7, 2.5, 1.5, 2, 4, 0.5, 5, 0, 0}},
+    Sighting{"touring four-wheel drive", leisure, {2.5, 5, 5, 9, 7, 1, 1, 0, 0}, 2},
+    Sighting{"four-wheel drive with caravan", leisure, {0, 0, 2.5, 3, 0, 0, 0, 0, 0}},
+    Sighting{"four-wheel drive with boat", leisure, {0, 0, 1, 1.5, 0, 0.5, 0, 0, 0}},
+    Sighting{"coffee van", early,               {1.5, 1, 0, 0, 0, 0.3, 1, 0, 0}},
+    Sighting{"country fire tanker", always,     {0, 0.1, 0.15, 0.6, 0.6, 0, 0, 0, 0}},
+    Sighting{"council rubbish truck", early,    {1.5, 3.5, 0, 0.6, 0, 0, 0, 0, 0}},
+    Sighting{"road train", always,              {0, 0, 2, 0, 0, 5, 0, 0, 0}},
+
     Sighting{"police car", always,              {3, 2, 2.5, 1.5, 0.2, 1, 0, 0, 0}},
     Sighting{"police van", always,              {1, 0.5, 0.5, 0.2, 0, 0.5, 0, 0, 0}},
     Sighting{"ambulance", always,               {1.5, 1.2, 1, 0.8, 0, 0.2, 0.1, 0, 0}},
@@ -82,7 +94,7 @@ constexpr std::array kTable{
     Sighting{"car transporter", work,           {0, 0, 1.5, 0, 0, 6, 0, 0, 0}},
     Sighting{"tipping lorry", work,             {0, 0, 2.5, 0, 0, 5, 8, 0, 0}},
 
-    Sighting{"motorcycle", leisure,             {4, 3, 4, 5, 1, 1, 0, 0, 0}, 0.5},
+    Sighting{"motorcycle", leisure,             {4, 3, 4, 5, 1, 1, 0, 0, 0}},
     Sighting{"sports motorcycle", leisure,      {2, 1.5, 3, 3, 0, 0, 0, 0, 0}},
     Sighting{"touring motorcycle", leisure,     {1.5, 1, 3, 4, 0, 0, 0, 0, 0}},
     Sighting{"police motorcycle", always,       {1, 0.4, 0.8, 0.4, 0, 0, 0, 0, 0}},

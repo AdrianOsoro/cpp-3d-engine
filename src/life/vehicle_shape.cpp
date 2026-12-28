@@ -4,13 +4,16 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <span>
 #include <utility>
 
 namespace {
 
 constexpr float f(double v) { return static_cast<float>(v); }
 // Two squares of this share of the diameter, an eighth of a turn apart, fill a circle best.
-constexpr double kSquareInCircle = 0.75;
+constexpr double kNarrow = 0.6, kFill = 0.81;  // the sides of the bars and of the square, for a circle of 1
+constexpr double kLarge = 1.1;                 // from which width a circle gets the square
+constexpr double kStep = 0.03;
 
 bool same(const ModelPart& a, const ModelPart& b) {
     return a.block == b.block && a.shines == b.shines &&
@@ -76,43 +79,183 @@ Shape& Shape::plank(std::string_view block, double from_x, double from_z, double
     return facing(block, (from_x + to_x) / 2, (y0 + y1) / 2, (from_z + to_z) / 2, thickness, y1 - y0, std::hypot(dx, dz), std::atan2(dx, dz) * 180 / std::numbers::pi);
 }
 
+// Blocks make a circle as pixels do: a lying and a standing bar, and for a large one a square that fills the corners.
+Shape& Shape::disc(std::string_view block, double x, double y, double z, double width, double diameter) {
+    const double narrow = diameter * kNarrow;
+    tipped(block, x, y, z, width, narrow, diameter, 0);
+    tipped(block, x, y, z, width - kStep, diameter, narrow, 0);
+    if (diameter > kLarge) {
+        tipped(block, x, y, z, width - 2 * kStep, diameter * kFill, diameter * kFill, 0);
+    }
+    return *this;
+}
+
 Shape& Shape::axle(double z, double width, double diameter, std::string_view hub, double hub_share) {
-    const double side = diameter * kSquareInCircle, hub_side = diameter * hub_share;
-    tipped(vehicle_blocks::kTyre, 0, diameter / 2, z, width, side, side, 0);
-    tipped(vehicle_blocks::kTyre, 0, diameter / 2, z, width - 0.02, side, side, 45);
-    return tipped(hub, 0, diameter / 2, z, width + 0.03, hub_side, hub_side, 22.5);
+    disc(vehicle_blocks::kTyre, 0, diameter / 2, z, width, diameter);
+    return tipped(hub, 0, diameter / 2, z, width + 0.03, diameter * hub_share, diameter * hub_share, 0);
+}
+
+Shape& Shape::open_axle(double z, double width, double diameter, double tyre, std::string_view hub, double hub_share) {
+    for (const double side : {1.0, -1.0}) {
+        disc(vehicle_blocks::kTyre, side * (width - tyre) / 2, diameter / 2, z, tyre, diameter);
+    }
+    return tipped(hub, 0, diameter / 2, z, width + 0.03, diameter * hub_share, diameter * hub_share, 0);
 }
 
 Shape& Shape::wheel(double x, double z, double width, double diameter, std::string_view tyre, std::string_view hub, double hub_share, double degrees) {
-    const double side = diameter * kSquareInCircle;
     if (degrees != 0) {
-        facing(tyre, x, diameter / 2, z, width, side, diameter * 0.96, degrees);
+        facing(tyre, x, diameter / 2, z, width, diameter * 0.72, diameter * 0.96, degrees);
         return facing(hub, x, diameter / 2, z, width + 0.04, diameter * hub_share, diameter * hub_share, degrees);
     }
-    tipped(tyre, x, diameter / 2, z, width, side, side, 0);
-    tipped(tyre, x, diameter / 2, z, width - 0.02, side, side, 45);
-    return tipped(hub, x, diameter / 2, z, width + 0.05, diameter * hub_share, diameter * hub_share, 22.5);
+    disc(tyre, x, diameter / 2, z, width, diameter);
+    return tipped(hub, x, diameter / 2, z, width + 0.05, diameter * hub_share, diameter * hub_share, 0);
+}
+
+Shape& Shape::ring(std::string_view block, double z, double width, double diameter, double thickness, std::string_view hub) {
+    constexpr int kSides = 8;
+    const double middle = (diameter - thickness) / 2, side = diameter * std::tan(std::numbers::pi / kSides);
+    for (int i = 0; i < kSides; ++i) {
+        const double turn = 2 * std::numbers::pi * i / kSides;
+        // Every other piece is a hair narrower, for their ends lie in each other.
+        tipped(block, 0, diameter / 2 - middle * std::cos(turn), z - middle * std::sin(turn), width - 0.012 * (i % 2), thickness, side, turn * 180 / std::numbers::pi);
+    }
+    return tipped(hub, 0, diameter / 2, z, width + 0.04, 0.09, 0.09, 0);
 }
 
 Shape& Shape::tube(std::string_view block, double x, double y, double z, double diameter, double length) {
-    const double side = diameter * kSquareInCircle;
-    leaning(block, x, y, z, side, side, length, 0);
-    return leaning(block, x, y, z, side, side, length - 0.04, 45);
+    const double narrow = diameter * kNarrow;
+    leaning(block, x, y, z, diameter, narrow, length, 0).leaning(block, x, y, z, narrow, diameter, length - kStep, 0);
+    return diameter > kLarge ? leaning(block, x, y, z, diameter * kFill, diameter * kFill, length - 2 * kStep, 0) : *this;
 }
 
 Shape& Shape::post(std::string_view block, double x, double z, double diameter, double y0, double y1) {
-    const double side = diameter * kSquareInCircle;
-    facing(block, x, (y0 + y1) / 2, z, side, y1 - y0, side, 0);
-    return facing(block, x, (y0 + y1) / 2, z, side, y1 - y0 - 0.02, side, 45);
+    const double narrow = diameter * kNarrow;
+    facing(block, x, (y0 + y1) / 2, z, diameter, y1 - y0, narrow, 0);
+    return facing(block, x, (y0 + y1) / 2, z, narrow, y1 - y0 - 0.02, diameter, 0);
 }
 
+namespace {
+
+struct Face {
+    std::array<double, 3> normal, origin;
+};
+using Triple = std::array<double, 3>;
+double dot(const Triple& a, const Triple& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+struct Turned {
+    Triple corner;
+    std::array<Triple, 3> edge;
+    Triple size;
+
+    explicit Turned(const ModelPart& p) : corner{p.x, p.y, p.z}, size{p.width, p.height, p.length} {
+        const double x = p.qx, y = p.qy, z = p.qz, w = p.qw;
+        edge = {Triple{1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)}, Triple{2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)},
+                Triple{2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)}};
+    }
+    Face face(std::size_t n) const {
+        const std::size_t axis = n / 2;
+        const double sign = n % 2 == 0 ? -1 : 1, far = n % 2 == 0 ? 0 : size[axis];
+        Face f;
+        for (std::size_t i = 0; i < 3; ++i) {
+            f.normal[i] = sign * edge[axis][i];
+            f.origin[i] = corner[i] + edge[axis][i] * far;
+        }
+        return f;
+    }
+    std::pair<double, double> reach(const Triple& along) const {
+        double low = dot(corner, along), high = low;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const double d = dot(edge[k], along) * size[k];
+            (d < 0 ? low : high) += d;
+        }
+        return {low, high};
+    }
+};
+
+// Two faces in one plane flicker in the game. The later part is meant to lie on top, so it grows by a hair there.
+void lift_off(ModelPart& part, std::span<const ModelPart> others) {
+    constexpr double kHair = 0.006;
+    constexpr int kRounds = 4;
+    for (int round = 0; round < kRounds; ++round) {
+        bool grew = false;
+        for (const ModelPart& under : others) {
+            if (under.block == part.block) {
+                continue;
+            }
+            const Turned below(under);
+            for (std::size_t n = 0; n < 6; ++n) {
+                const Turned mine(part);
+                const Face face = mine.face(n);
+                for (std::size_t m = 0; m < 6; ++m) {
+                    const Face other = below.face(m);
+                    const double above = dot(face.origin, face.normal) - dot(other.origin, face.normal);
+                    if (dot(face.normal, other.normal) < 0.99999 || std::abs(above) > kHair - 0.0005) {
+                        continue;
+                    }
+                    bool meet = true;
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        const auto [low, high] = below.reach(mine.edge[k]);
+                        const double from = dot(mine.corner, mine.edge[k]);
+                        meet = meet && (k == n / 2 || (low < from + mine.size[k] && high > from));
+                    }
+                    if (!meet) {
+                        continue;
+                    }
+                    const double by = kHair - above;
+                    float& length = n / 2 == 0 ? part.width : n / 2 == 1 ? part.height : part.length;
+                    length += f(by);
+                    if (n % 2 == 0) {
+                        part.x += f(face.normal[0] * by);
+                        part.y += f(face.normal[1] * by);
+                        part.z += f(face.normal[2] * by);
+                    }
+                    grew = true;
+                    break;
+                }
+            }
+        }
+        if (!grew) {
+            break;
+        }
+    }
+}
+
+}  // namespace
+
 std::uint16_t Depot::add(Model model) {
+    for (std::size_t i = 1; i < model.parts.size(); ++i) {
+        lift_off(model.parts[i], std::span(model.parts).first(i));
+    }
     const auto known = std::ranges::find_if(fleet_.models, [&](const Model& m) { return std::ranges::equal(m.parts, model.parts, same); });
     if (known != fleet_.models.end()) {
         return static_cast<std::uint16_t>(known - fleet_.models.begin());
     }
     fleet_.models.push_back(std::move(model));
     return static_cast<std::uint16_t>(fleet_.models.size() - 1);
+}
+
+void Depot::lift_what_is_laid_over() {
+    const auto lift = [&](std::uint16_t over, std::uint16_t base) {
+        if (over != kNoModel) {
+            for (ModelPart& part : fleet_.models[over].parts) {
+                lift_off(part, fleet_.models[base].parts);
+            }
+        }
+    };
+    // Kinds share these models, and what is lifted for one may meet a plane of another.
+    for (int round = 0; round < 3; ++round) {
+        for (const VehicleKind& kind : fleet_.kinds) {
+            for (const std::uint16_t show : kind.shows.models) {
+                std::ranges::for_each(kind.looks, [&](std::uint16_t look) { lift(show, look); });
+            }
+            for (const std::uint16_t show : kind.trailer_shows.models) {
+                std::ranges::for_each(kind.trailer_looks, [&](std::uint16_t look) { lift(show, look); });
+            }
+            for (std::size_t i = 0; i < kind.open_doors.size(); ++i) {
+                lift(kind.open_doors[i], kind.looks[i]);
+            }
+        }
+    }
 }
 
 VehicleKind& Depot::kind(VehicleKind kind) {
@@ -144,12 +287,13 @@ namespace {
 
 constexpr double kProud = 0.045;  // how far a lit lamp stands out, so that it covers the dark one
 constexpr double kDeep = 0.06;
+constexpr double kOver = 0.009;    // and how far it reaches over its edges
 
 void both(Shape& s, std::string_view block, const LampPlan& p, bool front, double y0, double y1) {
     if (front) {
-        s.pair(block, p.x0, p.x1, y0, y1, p.front - kDeep, p.front + kProud);
+        s.pair(block, p.x0 - kOver, p.x1 + kOver, y0 - kOver, y1 + kOver, p.front - kDeep, p.front + kProud);
     } else {
-        s.pair(block, p.back_x0, p.back_x1, y0, y1, p.back - kProud, p.back + kDeep);
+        s.pair(block, p.back_x0 - kOver, p.back_x1 + kOver, y0 - kOver, y1 + kOver, p.back - kProud, p.back + kDeep);
     }
 }
 
@@ -160,7 +304,7 @@ void Depot::rear_lamps(Shows& shows, const LampPlan& p) {
     const double low = p.back_y0, high = p.back_y1, third = (high - low) / 3;
     Shape night("rear lamps"), brake("brake lamps");
     both(night, kTail, p, false, low, low + third);
-    brake.pair(kShiningTail, p.back_x0 - 0.01, p.back_x1 + 0.01, low - 0.01, high + 0.01, p.back - kProud - 0.015, p.back + kDeep);
+    brake.pair(kShiningTail, p.back_x0 - 0.018, p.back_x1 + 0.018, low - 0.018, high + 0.018, p.back - kProud - 0.015, p.back + kDeep);
     if (shows[Show::night_lights] == kNoModel) {
         shows[Show::night_lights] = add(shining(night));
     }
@@ -168,7 +312,7 @@ void Depot::rear_lamps(Shows& shows, const LampPlan& p) {
     for (const bool left : {true, false}) {
         Shape s(left ? "left rear signal" : "right rear signal");
         const double middle = (p.back_x0 + p.back_x1) / 2, x0 = left ? middle : -p.back_x1, x1 = left ? p.back_x1 : -middle;
-        s.box(kShiningAmber, x0, x1, low, high, p.back - kProud - 0.03, p.back + kDeep);
+        s.box(kShiningAmber, left ? std::max(0.0, x0 - 0.027) : x0 - 0.027, left ? x1 + 0.027 : std::min(0.0, x1 + 0.027), low - 0.027, high + 0.027, p.back - kProud - 0.03, p.back + kDeep);
         std::uint16_t& show = shows[left ? Show::left_signal : Show::right_signal];
         if (show == kNoModel) {
             show = add(shining(s));
@@ -185,9 +329,9 @@ void Depot::lamps(Shows& shows, const LampPlan& p) {
     for (const bool left : {true, false}) {
         Shape s(left ? "left signal" : "right signal");
         const double wide = std::min(0.16, p.x1 - p.x0), x0 = left ? p.x1 - wide : -p.x1;
-        s.box(kShiningAmber, x0, x0 + wide, p.y0, p.y1, p.front - kDeep, p.front + kProud + 0.015);
+        s.box(kShiningAmber, left ? std::max(0.0, x0 - 0.018) : x0 - 0.018, left ? x0 + wide + 0.018 : std::min(0.0, x0 + wide + 0.018), p.y0 - 0.018, p.y1 + 0.018, p.front - kDeep, p.front + kProud + 0.015);
         const double middle = (p.back_x0 + p.back_x1) / 2;
-        s.box(kShiningAmber, left ? middle : -p.back_x1, left ? p.back_x1 : -middle, p.back_y0, p.back_y1, p.back - kProud - 0.03, p.back + kDeep);
+        s.box(kShiningAmber, (left ? middle : -p.back_x1) - 0.027, (left ? p.back_x1 : -middle) + 0.027, p.back_y0 - 0.027, p.back_y1 + 0.027, p.back - kProud - 0.03, p.back + kDeep);
         shows[left ? Show::left_signal : Show::right_signal] = add(shining(s));
     }
     rear_lamps(shows, p);

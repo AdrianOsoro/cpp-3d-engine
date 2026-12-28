@@ -45,6 +45,12 @@ std::optional<double> corridor(const Lane& l) {
 
 float yaw_of(double along_x, double along_z) { return static_cast<float>(std::atan2(-along_x, along_z) * 180 / std::numbers::pi); }
 
+Spot model_place(const VehicleKind& kind, const Body& b) {
+    const double ahead = kind.seat_z - kind.middle, left = kind.seat_x;
+    const double climb = -std::tan(b.pitch * std::numbers::pi / 180);
+    return {b.middle.x + b.along_x * ahead + b.along_z * left, b.middle.y + kind.seat_y + climb * ahead, b.middle.z + b.along_z * ahead - b.along_x * left};
+}
+
 bool touch(const Body& a, const Body& b, double margin) {
     constexpr double kTall = 3.5;
     if (std::abs(a.middle.y - b.middle.y) > kTall) {

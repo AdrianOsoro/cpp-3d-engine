@@ -1,4 +1,5 @@
 // Boats and ships. A model's own place is at the water's surface.
+#include <algorithm>
 #include <array>
 #include <format>
 
@@ -29,14 +30,20 @@ Shape hull(std::string name, std::string_view planks, double length, double widt
 }
 
 Model sailing_boat(std::string_view sail) {
-    return hull(std::format("sailing boat {}", sail), "white_concrete", 8, 2.6, 0.7)
-        .wide("oak_planks", 2.2, 0.7, 0.78, -3.8, 1.4)
-        .wide("stripped_spruce_wood", 1.5, 0.78, 1.2, -1.0, 1.2)
-        .box("stripped_spruce_wood", -0.09, 0.09, 0.7, 10.2, 0.6, 0.78)
-        .box("stripped_spruce_wood", -0.07, 0.07, 1.75, 1.89, -3.4, 0.6)
-        .box(sail, -0.03, 0.03, 1.9, 4.6, -3.2, 0.6).box(sail, -0.03, 0.03, 4.6, 7.2, -2.2, 0.6).box(sail, -0.03, 0.03, 7.2, 9.6, -1.1, 0.6)
-        .box("white_wool", -0.02, 0.02, 1.6, 4.0, 0.8, 3.2).box("white_wool", -0.02, 0.02, 4.0, 6.4, 0.8, 2.1)
-        .done();
+    constexpr std::string_view kMast = "stripped_spruce_wood";
+    Shape s = hull(std::format("sailing boat {}", sail), "white_concrete", 8, 2.6, 0.7);
+    s.wide("oak_planks", 2.2, 0.7, 0.78, -3.8, 1.4).wide(kMast, 1.5, 0.78, 1.2, -1.0, 1.2);
+    s.box(kMast, -0.09, 0.09, 0.7, 10.2, 0.6, 0.78).box(kMast, -0.07, 0.07, 1.75, 1.89, -3.4, 0.6);
+    // Strips that get shorter towards the top; their edges are seen as steps, so there are many.
+    const auto strips = [&](std::string_view cloth, int count, double low, double high, double mast, double foot, double thick) {
+        for (int i = 0; i < count; ++i) {
+            const double end = lerp(foot, mast, (i + 0.35) / count);
+            s.box(cloth, -thick, thick, lerp(low, high, static_cast<double>(i) / count), lerp(low, high, (i + 1.0) / count), std::min(mast, end), std::max(mast, end));
+        }
+    };
+    strips(sail, 9, 1.89, 10.0, 0.6, -3.35, 0.03);
+    strips("white_wool", 7, 1.5, 7.6, 0.8, 3.5, 0.02);
+    return s.done();
 }
 
 Model fishing_boat(std::string_view paint) {

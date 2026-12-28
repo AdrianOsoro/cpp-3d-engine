@@ -48,7 +48,7 @@ Shape bus_body(const std::string& name, const BusPlan& p, std::string_view paint
     }
     for (const Door& d : p.doors) {
         s.box(kGlass, -kWide / 2 - 0.015, -kWide / 2 + 0.05, kDoorFoot, p.eaves - 0.08, d.from, d.to);
-        s.box(kSteel, -kWide / 2 - 0.03, -kWide / 2 + 0.05, kDoorFoot, p.eaves - 0.08, (d.from + d.to) / 2 - 0.03, (d.from + d.to) / 2 + 0.03);
+        s.box(kSteel, -kWide / 2 - 0.03, -kWide / 2 + 0.03, kDoorFoot + 0.02, p.eaves - 0.08, (d.from + d.to) / 2 - 0.03, (d.from + d.to) / 2 + 0.03);
     }
     return s;
 }
@@ -58,11 +58,23 @@ void bus_front(Shape& s, const BusPlan& p, double front, std::string_view paint)
     s.wide(kLamp, kWide - 0.1, 0.6, 0.78, front - 0.1, front + 0.015).wide(paint, kWide - 0.96, 0.58, 0.8, front - 0.1, front + 0.03);
     s.wide(kBlack, kWide - 0.3, p.eaves + 0.05, p.eaves + 0.33, front - 0.1, front + 0.015);
     s.wide("orange_wool", 1.5, p.eaves + 0.1, p.eaves + 0.27, front - 0.1, front + 0.03);  // where it goes
-    s.wide(kBlack, kWide + 0.46, p.eaves - 0.55, p.eaves - 0.05, front - 0.04, front + 0.06);
+    s.pair(kBlack, kWide / 2 - 0.04, kWide / 2 + 0.23, p.eaves - 0.6, p.eaves - 0.05, front - 0.06, front + 0.05);
 }
 
 void bus_back(Shape& s, double back, std::string_view paint) {
     s.wide(kTail, kWide - 0.1, 0.72, 0.94, back - 0.015, back + 0.1).wide(paint, kWide - 0.96, 0.7, 0.96, back - 0.03, back + 0.1);
+}
+
+// The city's own buses are silver, with orange at the front and the back.
+constexpr std::string_view kSilver = "light_gray_concrete", kOrange = "orange_concrete";
+constexpr std::string_view silver_or(std::string_view paint) { return paint == kSilver ? kOrange : paint; }
+void in_orange(Shape& s, const BusPlan& p, double front, double back) {
+    if (front < 8) {
+        s.wide(kOrange, kWide + 0.01, 0.44, p.belt, front - 0.85, front + 0.01);
+    }
+    if (back > -8) {
+        s.wide(kOrange, kWide + 0.01, 0.31, p.belt, back - 0.01, back + 1.4).slope(kOrange, 0, kWide + 0.02, {back + 1.2, 0.36}, {back + 2.0, p.belt}, 0.4);
+    }
 }
 
 LampPlan bus_lamps(double front, double back) {
@@ -75,8 +87,8 @@ std::uint16_t open_bus_doors(Depot& depot, const std::vector<Door>& doors, doubl
     Shape s("open bus doors");
     const double side = -kWide / 2;
     for (const Door& d : doors) {
-        s.box(kDark, side - 0.045, side + 0.1, kDoorFoot, height, d.from, d.to);
-        s.box("yellow_concrete", side - 0.06, side + 0.1, kDoorFoot, kDoorFoot + 0.05, d.from, d.to);
+        s.box(kDark, side - 0.045, side + 0.1, kDoorFoot - 0.01, height + 0.01, d.from, d.to);
+        s.box("yellow_concrete", side - 0.06, side + 0.08, kDoorFoot - 0.02, kDoorFoot + 0.05, d.from, d.to);
         for (const double z : {d.from, d.to}) {
             s.box(kClear, side - 0.42, side - 0.05, kDoorFoot + 0.04, height, z - 0.03, z + 0.03);
         }
@@ -97,6 +109,7 @@ std::vector<VehicleSeat> bus_seats(double cushion, double front, double from, do
 VehicleKind bus_kind(Depot& depot, std::string name, const BusPlan& p, double speed, std::uint16_t ways, std::vector<std::uint16_t> looks) {
     const double half = p.length / 2;
     VehicleKind kind{std::move(name), p.length + 0.1, kWide + 0.04, p.top, p.front_axle - p.back_axle, speed, 0, ways, std::move(looks)};
+    kind.height += 0.17;  // with what stands on the roof
     kind.seats = bus_seats(p.belt - 0.35, half - 0.75, -half + 0.9, half - 2.3, 1.2);
     depot.lamps(kind.shows, bus_lamps(half, -half));
     depot.steering(kind.shows, kWide / 2 - 0.17, p.front_axle, 0.34, p.wheel);
@@ -110,28 +123,37 @@ void city_buses(Depot& depot) {
     const BusPlan p{10, 1.1, 2.4, 2.95, {{3.25, 4.45}, {-0.75, 0.55}}, {-3.2, -1.3, 1.1, 3.0}, 2.55, -3.0};
     depot.kind(bus_kind(depot, "bus", p, 12, kMainRoads, depot.painted([&](std::string_view paint) {
         Shape s = bus_body("bus", p, paint, "white_concrete", "blue_wool", 5, -5);
-        bus_front(s, p, 5, paint);
-        bus_back(s, -5, paint);
+        bus_front(s, p, 5, silver_or(paint));
+        bus_back(s, -5, silver_or(paint));
+        if (paint == kSilver) {
+            in_orange(s, p, 5, -5);
+        }
         s.wide(kSteel, 1.7, 2.94, 3.12, -4.2, -1.6);
         wheels(s, p);
         return s.done();
-    }, {{"red_concrete", 2}, {"green_concrete", 1}, {"blue_concrete", 1}, {"yellow_concrete", 1}})));
+    }, {{kSilver, 5}, {"red_concrete", 1}, {"green_concrete", 1}, {"blue_concrete", 1}})));
 
     // Two halves that turn against each other, with bellows between them.
     BusPlan front{8.4, 1.1, 2.4, 2.95, {{2.45, 3.65}, {-1.6, -0.3}}, {-2.6, 0.2, 2.2}, 1.8, -3.0};
     const BusPlan rear{7.2, 1.1, 2.4, 2.95, {{0.4, 1.7}}, {-1.6, 0.2, 2.0}, 0, -1.5};
     VehicleKind bendy = bus_kind(depot, "articulated bus", front, 11, kMainRoads, depot.painted([&](std::string_view paint) {
         Shape s = bus_body("articulated bus", front, paint, "white_concrete", "red_wool", 4.2, -4.2);
-        bus_front(s, front, 4.2, paint);
+        bus_front(s, front, 4.2, silver_or(paint));
+        if (paint == kSilver) {
+            in_orange(s, front, 4.2, -9);
+        }
         wheels(s, front);
         return s.done();
-    }, {{"red_concrete"}, {"cyan_concrete"}}));
-    for (const std::string_view paint : {"red_concrete", "cyan_concrete"}) {
+    }, {{kSilver}, {"red_concrete"}}));
+    for (const std::string_view paint : {kSilver, std::string_view("red_concrete")}) {
         Shape s = bus_body("rear of an articulated bus", rear, paint, "white_concrete", "red_wool", 3.6, -3.6, false);
         for (int i = 0; i < 3; ++i) {
             s.wide(kDark, i % 2 == 0 ? 2.3 : 2.1, 0.4, 2.85, 3.55 + i * 0.2, 3.75 + i * 0.2);
         }
-        bus_back(s, -3.6, paint);
+        bus_back(s, -3.6, silver_or(paint));
+        if (paint == kSilver) {
+            in_orange(s, rear, 9, -3.6);
+        }
         s.wide(kSteel, 1.7, 2.94, 3.1, -3.0, -1.2);
         s.axle(rear.back_axle, kWide + 0.04, rear.wheel);
         bendy.trailer_looks.push_back(depot.add(s.done()));
@@ -201,7 +223,7 @@ void other_buses(Depot& depot) {
         s.slope("white_concrete", 0, kWide + 0.02, {-4.6, 0.7}, {-2.6, 2.95}, 0.5).slope("white_concrete", 0, kWide + 0.03, {-3.5, 0.7}, {-1.5, 2.95}, 0.2);
         s.wide(kBlack, kWide + 0.012, 0.5, 1.1, -1.9, -1.88).wide(kBlack, kWide + 0.012, 0.5, 1.1, 0.4, 0.42);
         s.box(kGlass, -1.27, -1.15, 0.4, 2.8, 4.1, 5.0);
-        s.wide(kLamp, 2.4, 0.6, 0.8, 5.3, 5.435).wide(paint, 1.5, 0.58, 0.82, 5.3, 5.45).wide(kDark, 2.52, 0.28, 0.44, -5.54, 5.48);
+        s.wide(kLamp, 2.4, 0.6, 0.8, 5.3, 5.435).wide(paint, 1.5, 0.58, 0.82, 5.3, 5.45).wide(kDark, 2.55, 0.28, 0.44, -5.54, 5.48);
         s.pair(kBlack, 1.28, 1.5, 2.2, 2.8, 5.3, 5.5).pair(kBlack, 1.1, 1.35, 2.78, 2.88, 4.9, 5.45);
         bus_back(s, -5.5, paint);
         s.wide(kGlass, 2.1, 2.0, 2.7, -5.515, -5.4).wide(kSteel, 1.7, 3.24, 3.4, -3.6, -1.4);

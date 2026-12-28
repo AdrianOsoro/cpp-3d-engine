@@ -36,11 +36,19 @@ void band(Shape& s, double width, double y0, double y1, double back, double fron
     }
 }
 
+// Two rows of blue and white checks. The car is white, so only the blue ones are parts.
+void checks(Shape& s, double width, double y0, double y1, double back, double front, int columns) {
+    const double middle = (y0 + y1) / 2, step = (front - back) / columns;
+    for (int i = 0; i < columns; ++i) {
+        s.wide(kBlue, width + 0.016, i % 2 == 0 ? y0 : middle, i % 2 == 0 ? middle : y1, back + i * step, back + (i + 1) * step);
+    }
+}
+
 void police(Depot& depot) {
     const LightBar bar{1.52, 0.05};
     VehicleKind car = car_kind(depot, "police car", saloon_plan(), 18, kAnywhere, depot.painted([&](std::string_view) {
         Shape s = car_shape("police car", saloon_plan(), "white_concrete");
-        band(s, saloon_plan().width, 0.5, 0.72, -2.0, 1.0, kBlue, "yellow_concrete");
+        checks(s, saloon_plan().width, 0.48, 0.78, -2.1, 1.65, 13);
         add_bar(s, bar);
         return s.done();
     }, {{"white_concrete"}}));
@@ -52,7 +60,7 @@ void police(Depot& depot) {
     van_with_windows.windows = {{-1.7, -0.4}, {0.72, 1.5}};
     VehicleKind van = car_kind(depot, "police van", van_with_windows, 16, kAnywhere, depot.painted([&](std::string_view) {
         Shape s = car_shape("police van", van_with_windows, "white_concrete");
-        band(s, van_with_windows.width, 0.78, 1.08, -2.5, 1.9, kBlue, "yellow_concrete");
+        checks(s, van_with_windows.width, 0.74, 1.1, -2.6, 2.0, 13);
         add_bar(s, high);
         s.pair(kDark, 0.84, 0.9, 2.18, 2.3, -2.3, 0.6);
         return s.done();
@@ -170,13 +178,34 @@ void fire_brigade(Depot& depot) {
         s.wide(kWhite, 1.3, 2.86, 3.5, 4.3, 4.95).wide(kBlack, 1.1, 3.4, 3.52, 4.4, 4.85);
         add_bar(s, low);
         s.axle(2.7, 2.5, 0.98, kWhite).axle(-2.3, 2.5, 0.98, kWhite);
-        VehicleKind ladder{"ladder engine", 9.2, 2.54, 3.55, 5.0, 14, 0, kMainRoads, {depot.add(s.done())}};
+        VehicleKind ladder{"ladder engine", 9.05, 2.54, 3.55, 5.0, 14, 0, kMainRoads, {depot.add(s.done())}};
         ladder.seats = rows_of_seats(1.4, 2.4, 3.1, 1, 1);
         depot.lamps(ladder.shows, cab_lamps(kFireCab, -4.0, 0.62));
         depot.steering(ladder.shows, 1.07, 2.7, 0.34, 0.98);
         flash(depot, ladder, low);
         ladder.height = 3.55;
+        ladder.middle = 0.46;
         depot.kind(std::move(ladder));
+    }
+    {
+        // The tanker of a country brigade: water, hoses, and a frame that shelters its crew on the deck.
+        const CabPlan crew_cab{2.4, 0.6, 2.6, 1.0, 3.45};
+        const LightBar on_cab{2.6, 2.6, 0.9, 0.18, 0.3};
+        Shape s("country fire tanker");
+        add_cab(s, crew_cab, "red_concrete");
+        s.wide("red_concrete", 2.38, 0.7, 1.55, -3.42, 0.95).wide(kWhite, 2.396, 1.02, 1.18, -3.38, 3.35).wide("lime_concrete", 2.402, 0.9, 1.0, -3.38, 0.9);
+        s.wide(kSteel, 2.41, 1.22, 1.5, -0.9, 0.7).wide("red_concrete", 1.7, 1.5, 2.3, -1.9, 0.6).wide(kWhite, 1.716, 1.8, 1.95, -1.85, 0.55);
+        s.pair(kDark, 1.06, 1.16, 1.5, 2.72, -3.38, -3.28).pair(kDark, 1.06, 1.16, 1.5, 2.72, 0.75, 0.85).pair(kDark, 1.06, 1.16, 2.64, 2.72, -3.38, 0.85).wide(kDark, 2.3, 2.64, 2.72, -3.39, -3.29);
+        s.disc("yellow_concrete", 0.6, 1.95, -2.6, 0.4, 0.8).disc("yellow_concrete", -0.6, 1.95, -2.6, 0.4, 0.8);  // hose reels
+        s.wide(kTail, 2.2, 0.76, 0.94, -3.44, -3.3).wide("red_concrete", 1.4, 0.74, 0.96, -3.455, -3.3);
+        add_bar(s, on_cab);
+        s.axle(2.35, 2.44, 1.06, kWhite).axle(-1.95, 2.44, 1.06, kWhite);
+        VehicleKind tanker{"country fire tanker", 7.0, 2.5, 2.9, 4.3, 15, 0, kAnywhere | only(Way::dirt), {depot.add(s.done())}};
+        tanker.seats = rows_of_seats(1.35, 2.3, 2.7, 1.0, 2);
+        depot.lamps(tanker.shows, cab_lamps(crew_cab, -3.44, 0.76));
+        depot.steering(tanker.shows, 1.05, 2.35, 0.32, 1.06);
+        flash(depot, tanker, on_cab);
+        depot.kind(std::move(tanker));
     }
     const LightBar low{1.84, 0.2};
     VehicleKind chief = car_kind(depot, "fire chief's car", suv_plan(), 17, kAnywhere, depot.painted([&](std::string_view paint) {

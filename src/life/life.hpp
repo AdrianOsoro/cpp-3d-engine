@@ -171,7 +171,6 @@ private:
     void run_ships();
     void run_parts();
     int people_in_parts() const;
-    Spot model_place(const VehicleKind& kind, const Body& body) const;
 
     Limits full_, limits_;
     Rng rng_;

@@ -59,6 +59,7 @@ struct VehicleKind {
     std::vector<VehicleSeat> seats = {};      // the driver's first
     Shows shows = {}, trailer_shows = {};
     std::vector<std::uint16_t> open_doors = {};  // laid over the look with the same index; empty if its doors stay shut
+    double trailer_over = 0;  // how far a trailer reaches over the vehicle in front, beyond that length
 
     bool uses(Way way) const { return (ways & only(way)) != 0; }
     bool is_long() const { return length > 7; }  // cannot turn within an ordinary street
@@ -80,6 +81,10 @@ struct Fleet {
 
     const VehicleKind* find(std::string_view name) const;
 };
+
+// All vehicles are drawn with the driver on the left and doors on the right, and are turned about if traffic keeps left.
+// To be replaced by kDriveOnLeft of country/atlas.hpp as soon as that is there.
+inline constexpr bool kTrafficOnTheLeft = true;
 
 Fleet make_fleet();
 

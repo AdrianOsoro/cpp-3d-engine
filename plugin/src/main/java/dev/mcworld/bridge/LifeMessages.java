@@ -35,7 +35,7 @@ final class LifeMessages {
         double seenFrom() {
             float[] sides = size.clone();
             Arrays.sort(sides);
-            return Math.clamp(Math.sqrt((double) sides[1] * sides[2]) * 110, 32, 128);
+            return Math.clamp(Math.sqrt((double) sides[1] * sides[2]) * 200, 32, 128);
         }
     }
 

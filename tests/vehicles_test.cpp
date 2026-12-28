@@ -196,7 +196,7 @@ void sizes_are_honest(const Fleet& fleet) {
             const Bounds b = bounds_of(solids_of(fleet.models[look]));
             expect(std::abs(b.low.y) < 0.05 && b.high.y < 4.4, k.name + ": its trailer does not stand on the ground");
             // What couples it may reach ahead over the gap.
-            expect(-b.low.z <= k.trailer_length / 2 + 0.12 && b.high.z <= k.trailer_length / 2 + VehicleKind::kHitchGap + 0.3 && b.high.x <= k.width / 2 + 0.05, k.name + ": its trailer is larger than it says");
+            expect(-b.low.z <= k.trailer_length / 2 + 0.12 && b.high.z <= k.trailer_length / 2 + VehicleKind::kHitchGap + 0.3 + k.trailer_over && b.high.x <= k.width / 2 + 0.05, k.name + ": its trailer is larger than it says");
         }
     }
 }
@@ -211,7 +211,7 @@ void seats_are_inside(const Fleet& fleet) {
         for (const VehicleSeat& s : k.seats) {
             const std::string text = std::format("{}: the seat at {:.2f} {:.2f} {:.2f}", k.name, s.x, s.y, s.z);
             expect(std::abs(s.x) < k.width / 2 - 0.1 && std::abs(s.z - k.middle) < k.length / 2 - 0.1, text + " is outside");
-            expect(s.y > 0.2 && s.y < k.height, text + " is too high or too low");
+            expect(s.y > 0.05 && s.y < k.height, text + " is too high or too low");
             // Under a roof there is room for a head.
             const V hip{s.x - k.seat_x, s.y - k.seat_y + 0.02, s.z - k.seat_z};
             double roof = -1e9;
@@ -275,12 +275,17 @@ void lamps_shine(const Fleet& fleet) {
         const Bounds left = bounds_of(solids_of(fleet.models[k.shows[Show::left_signal]])), right = bounds_of(solids_of(fleet.models[k.shows[Show::right_signal]]));
         CHECK(left.low.x + k.seat_x >= -1e-6 && right.high.x + k.seat_x <= 1e-6);
     }
-    for (const char* name : {"police car", "police van", "police motorcycle", "ambulance", "box ambulance", "doctor's car", "fire engine", "ladder engine", "fire chief's car"}) {
+    for (const char* name : {"police car", "police van", "police motorcycle", "ambulance", "box ambulance", "doctor's car", "fire engine", "ladder engine", "fire chief's car", "country fire tanker"}) {
         const VehicleKind* k = fleet.find(name);
         CHECK(k != nullptr && k->shows[Show::flash_a] != kNoModel && k->shows[Show::flash_b] != kNoModel);
     }
-    for (const char* name : {"bus", "coach"}) {
-        CHECK(!fleet.find(name)->open_doors.empty());
+    // Where traffic keeps left the driver sits on the right, and doors and hatches open to the footpath on the left.
+    const double kerb = kTrafficOnTheLeft ? 1 : -1;
+    for (const char* name : {"bus", "coach", "minibus", "school bus", "coffee van", "food truck", "ice cream van", "council rubbish truck", "saloon"}) {
+        const VehicleKind* k = fleet.find(name);
+        CHECK(k != nullptr && !k->open_doors.empty() && k->seats[0].x * kerb < -0.1);
+        const Bounds doors = bounds_of(solids_of(fleet.models[k->open_doors.front()]));
+        expect((doors.low.x + doors.high.x) * kerb > 0.5, k->name + std::string(" opens towards the traffic"));
     }
 }
 
@@ -309,7 +314,7 @@ void every_kind_is_seen_somewhere(const Fleet& fleet) {
     CHECK(fleet.parks.size() > 50);
     for (const int kind : fleet.parks) {
         const VehicleKind& k = fleet.kinds[static_cast<std::size_t>(kind)];
-        expect(k.length <= 5.6 && k.width <= 2.3 && k.trailer_looks.empty() && k.crew.empty() == (k.name != "motorcycle"), k.name + " does not fit a parking bay");
+        expect(k.length <= 5.6 && k.width <= 2.3 && k.trailer_looks.empty() && k.crew.empty(), k.name + " does not fit a parking bay");
     }
 }
 

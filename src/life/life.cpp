@@ -7,6 +7,7 @@
 #include <numbers>
 
 #include "life/places.hpp"
+#include "life/sightings.hpp"
 
 namespace {
 
@@ -468,12 +469,6 @@ void Life::explore() {
 
 // ---- Vehicles ----
 
-Spot Life::model_place(const VehicleKind& kind, const Body& b) const {
-    const double ahead = kind.seat_z - kind.middle;
-    const double climb = -std::tan(b.pitch * std::numbers::pi / 180);
-    return {b.middle.x + b.along_x * ahead, b.middle.y + kind.seat_y + climb * ahead, b.middle.z + b.along_z * ahead};
-}
-
 void Life::order_vehicle(const Vehicle& v, bool is_new) {
     const VehicleKind& kind = fleet_.kinds[static_cast<std::size_t>(v.kind)];
     const Bodies bodies = traffic_.bodies(v);
@@ -622,11 +617,14 @@ void Life::spawn_vehicles(const Watcher& w) {
         }
         double total = 0;
         std::vector<double> weights;
+        const Spot& there = lane.path.at(front).at;
+        const RegionKey region = region_of(there.x, there.z);
+        const Area area = area_of(lane.way, std::hypot(there.x - (region.first + 0.5) * region_size, there.z - (region.second + 0.5) * region_size));
         for (const VehicleKind& kind : fleet_.kinds) {
             const bool slow = kind.is_long() || !kind.trailer_looks.empty();
             // There is no overtaking, so the heavy ones keep to the outer lane.
             const bool fits = kind.uses(lane.way) && !(slow && lane.number == 0 && (lane.way == Way::freeway || lane.way == Way::boulevard));
-            total += fits ? kind.weight : 0;
+            total += fits ? share(kind.name, area, hour_) : 0;
             weights.push_back(total);
         }
         const auto kind = std::ranges::lower_bound(weights, rng_.unit() * total) - weights.begin();
@@ -785,8 +783,7 @@ void Life::run_parking() {
                     if (!rng_.chance(kBusy) || parked >= limits_.all_parked || static_cast<int>(park.cars.size()) >= limits_.parked) {
                         continue;
                     }
-                    static constexpr std::array<std::size_t, 7> kParks{0, 0, 1, 1, 2, 3, 11};  // saloon, hatchback, suv, sports car, pickup
-                    const VehicleKind& kind = fleet_.kinds[rng_.of(kParks)];
+                    const VehicleKind& kind = fleet_.kinds[static_cast<std::size_t>(rng_.of(fleet_.parks))];
                     const ThingId id = take_ids(1);
                     const float yaw = rng_.chance(0.5) ? 0.0f : 180.0f;
                     orders_.models.push_back({id, rng_.of(kind.looks), {x + bay_every_x / 2.0 + centre, park.y, z + bay_length / 2.0}, yaw, 0});
@@ -1312,7 +1309,7 @@ void Life::run_ships() {
         double total = 0;
         std::vector<double> weights;
         for (const VehicleKind& kind : fleet_.kinds) {
-            total += kind.uses(Way::sea) ? kind.weight : 0;
+            total += kind.uses(Way::sea) ? share(kind.name, Area::water, hour_) : 0;
             weights.push_back(total);
         }
         const auto kind = static_cast<int>(std::ranges::lower_bound(weights, rng_.unit() * total) - weights.begin());

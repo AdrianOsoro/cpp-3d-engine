@@ -52,8 +52,13 @@ public:
     Shape& bar(std::string_view block, double x, double width, Line behind, Line ahead, double thickness) { return slope(block, x, width, behind, ahead, thickness, thickness / 2); }
     // An upright plank between two places on the ground.
     Shape& plank(std::string_view block, double from_x, double from_z, double to_x, double to_z, double y0, double y1, double thickness);
-    // Two square bars, one turned by an eighth, look round. One bar reaches from the left wheel to the right one.
+    // A disc that stands along the vehicle.
+    Shape& disc(std::string_view block, double x, double y, double z, double width, double diameter);
+    // Both wheels of an axle: one bar reaches from the left wheel to the right one, or one sees between them.
     Shape& axle(double z, double width, double diameter, std::string_view hub = vehicle_blocks::kSteel, double hub_share = 0.46);
+    Shape& open_axle(double z, double width, double diameter, double tyre, std::string_view hub = vehicle_blocks::kSteel, double hub_share = 0.46);
+    // A thin wheel that one can look through.
+    Shape& ring(std::string_view block, double z, double width, double diameter, double thickness, std::string_view hub);
     Shape& wheel(double x, double z, double width, double diameter, std::string_view tyre, std::string_view hub, double hub_share = 0.35, double degrees = 0);
     // A lying tube along the vehicle, and a standing one.
     Shape& tube(std::string_view block, double x, double y, double z, double diameter, double length);
@@ -107,6 +112,9 @@ public:
         }
     }
 
+    // Lamps and doors must not share a plane with any vehicle they are laid over. Call it when all kinds are there.
+    void lift_what_is_laid_over();
+
     // Adds a kind. Its models are moved so that the driver's seat is their own place if someone is seen sitting there.
     VehicleKind& kind(VehicleKind kind);
 
@@ -132,6 +140,7 @@ void add_machines(Depot& depot);
 void add_farm_vehicles(Depot& depot);
 void add_carts(Depot& depot);
 void add_boats(Depot& depot);
+void add_australians(Depot& depot);
 
 // The front of a lorry, its engine under the seats. Its width is `width`, and its floor lies `bottom` above the ground.
 struct CabPlan {

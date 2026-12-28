@@ -446,7 +446,8 @@ void models_are_within_the_limits() {
         }
     }
     for (const VehicleKind& k : fleet.kinds) {
-        CHECK(k.wheelbase < k.length && k.width < 2.6 + (k.uses(Way::sea) ? 5 : 0));
+        // What has no way of its own, such as a combine with its cutter spread out in a field, may be wider than a lane.
+        CHECK(k.wheelbase < k.length && k.width < 2.6 + (k.uses(Way::sea) || k.ways == 0 ? 5 : 0));
     }
 }
 
@@ -457,6 +458,68 @@ void bodies_touch_when_they_should() {
     CHECK(!touch(a, {{0, 5, 0}, 0, 1, 0, 4, 2}));  // on a bridge above
     CHECK(touch(a, {{2.9, 0, 0}, 1, 0, 0, 4, 2}));
     CHECK(!touch(a, {{3.1, 0, 0}, 1, 0, 0, 4, 2}));
+}
+
+// Lamps are models laid over a vehicle: by night there are many, each at the very place of a vehicle or its trailer.
+void lamps_follow_their_vehicles() {
+    WorldRun run(1);
+    const CitySite city = *run.life.network().atlas().city(2, 0);
+    const Fleet& fleet = run.life.fleet();
+    std::map<std::uint16_t, Show> shows;
+    for (const VehicleKind& kind : fleet.kinds) {
+        for (const Shows* of : {&kind.shows, &kind.trailer_shows}) {
+            for (std::size_t i = 0; i < kShows; ++i) {
+                if (of->models[i] != kNoModel) {
+                    shows.emplace(of->models[i], static_cast<Show>(i));
+                }
+            }
+        }
+    }
+    std::map<ThingId, Show> lit;
+    std::map<Show, int> seen;
+    std::size_t most = 0;
+    const auto steps = [&](int count, double hour) {
+        for (int i = 0; i < count; ++i) {
+            run.answers.hour = hour;
+            const Orders orders = run.step(city.x, city.ground + 1, city.z);
+            for (const ThingId id : orders.remove) {
+                lit.erase(id);
+            }
+            for (const SpawnModel& m : orders.models) {
+                if (const auto show = shows.find(m.model); show != shows.end()) {
+                    lit.emplace(m.id, show->second);
+                    ++seen[show->second];
+                }
+            }
+            most = std::max(most, lit.size());
+            // What was laid over a vehicle in this step has yet to glide to where the vehicle is now, so look at the others.
+            for (const auto& [id, show] : lit) {
+                if (std::ranges::any_of(orders.models, [&](const SpawnModel& m) { return m.id == id; })) {
+                    continue;
+                }
+                const Spot at = run.server.things.at(id);
+                double nearest = 1e9;
+                for (const Vehicle& v : run.life.traffic().vehicles()) {
+                    const Bodies b = run.life.traffic().bodies(v);
+                    const Spot place = model_place(fleet.kinds[static_cast<std::size_t>(v.kind)], b.vehicle);
+                    nearest = std::min(nearest, std::hypot(place.x - at.x, place.y - at.y, place.z - at.z));
+                    if (b.trailer) {
+                        nearest = std::min(nearest, std::hypot(b.trailer->middle.x - at.x, b.trailer->middle.y - at.y, b.trailer->middle.z - at.z));
+                    }
+                }
+                CHECK(nearest < 0.02);
+            }
+        }
+    };
+    steps(600, 12);
+    CHECK(seen[Show::night_lights] == 0 && seen[Show::brake_lights] > 0 && seen[Show::left_signal] + seen[Show::right_signal] > 0);
+    steps(300, 22);
+    CHECK(seen[Show::night_lights] > 5);
+    CHECK(std::ranges::count(lit, Show::night_lights, &std::pair<const ThingId, Show>::second) > 3);
+    steps(20, 12);
+    CHECK(std::ranges::count(lit, Show::night_lights, &std::pair<const ThingId, Show>::second) == 0);
+    std::println("lamps in a city: at most {} at once; {} night lights, {} brake lights, {} signals, {} turned wheels came on", most, seen[Show::night_lights], seen[Show::brake_lights],
+                 seen[Show::left_signal] + seen[Show::right_signal], seen[Show::wheels_left] + seen[Show::wheels_right]);
 }
 
 // The middle and the edge of the nearest city, a village, a freeway and the capital's market.
@@ -496,6 +559,7 @@ int main(int argc, char** argv) {
     everyone_makes_way_for_a_siren();
     lanes_can_be_closed_and_vehicles_held();
     parts_are_stepped();
+    lamps_follow_their_vehicles();
     bodies_touch_when_they_should();
     lanes_follow_the_roads();
     vehicles_stop_for_people();

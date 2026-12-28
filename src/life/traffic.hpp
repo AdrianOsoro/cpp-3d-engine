@@ -42,6 +42,9 @@ struct Body {
 bool touch(const Body& a, const Body& b, double margin = 0);
 float yaw_of(double along_x, double along_z);
 
+// Where the model of a vehicle of this kind has its own place.
+Spot model_place(const VehicleKind& kind, const Body& body);
+
 struct Bodies {
     Body vehicle;
     std::optional<Body> trailer;
