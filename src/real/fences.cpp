@@ -111,7 +111,8 @@ void Lines::barrier(const MapLine& line) {
 
 // The land already falls here; what is steep of it shows bare rock, or earth on an embankment.
 void Lines::cliff(const MapLine& line) {
-    constexpr int kBeside = 3, kSteep = 2;
+    // The land's heights are smooth, so a cliff can be a stair of single blocks: its slope is measured over two.
+    constexpr int kBeside = 3, kSteep = 2, kOver = 2;
     const Mix rock = line.kind == LineKind::cliff ? world_.mix({{"stone", 4}, {"andesite", 2}, {"tuff", 1}}) : world_.mix({{"coarse_dirt", 2}, {"dirt", 3}});
     along(line, [&](int x, int z, std::size_t) {
         for (int oz = -kBeside; oz <= kBeside; ++oz) {
@@ -127,10 +128,19 @@ void Lines::cliff(const MapLine& line) {
                         lowest = std::min(lowest, g_.y_on(px + dx(d), pz + dz(d)) - 1);
                     }
                 }
-                for (int py = lowest + 1; py <= y && y - lowest >= kSteep; ++py) {
+                int below = y;
+                for (int bz = pz - kOver; bz <= pz + kOver; ++bz) {
+                    for (int bx = px - kOver; bx <= px + kOver; ++bx) {
+                        if (g_.top.has(bx, bz)) {
+                            below = std::min(below, g_.y_on(bx, bz) - 1);
+                        }
+                    }
+                }
+                const bool steep = y - below >= kSteep;
+                for (int py = std::min(lowest + 1, y); py <= y && steep; ++py) {
                     world_.set(px, py, pz, rock.at(px, py, pz));
                 }
-                if (y - lowest >= kSteep) {
+                if (steep) {
                     world_.set(px, y + 1, pz, air);  // no grass grows on it
                 }
             }
@@ -163,17 +173,19 @@ void Lines::dam(const MapLine& line) {
                 }
                 // Where the land lies too low for the wall, the water beside it tells how high it must be.
                 constexpr int kShore = 4;
-                int top = kSea + column(crest);
+                int top = kSea + column(crest), foot = g_.y_on(px, pz);
                 for (int wz = pz - kShore; wz <= pz + kShore; ++wz) {
                     for (int wx = px - kShore; wx <= px + kShore; ++wx) {
                         if (g_.cover.has(wx, wz) && g_.cover.at(wx, wz) == Cover::water) {
                             top = std::max(top, g_.y_on(wx, wz) + 1);
+                        } else if (g_.top.has(wx, wz)) {
+                            foot = std::min(foot, g_.y_on(wx, wz));  // no soil shows in the wall's face
                         }
                     }
                 }
                 for (int py = std::max(world_.bottom() + 1, top - kDeepest); py <= top; ++py) {
                     const BlockId there = world_.get(px, py, pz);
-                    if (py >= g_.y_on(px, pz) || cover == Cover::water || there == air) {
+                    if (py >= foot || cover == Cover::water || there == air) {
                         world_.set(px, py, pz, concrete.at(px, py, pz));
                     }
                 }
