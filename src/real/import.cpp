@@ -208,26 +208,7 @@ void TileMaker::find_sea() {
             }
         }
     }
-    const auto is_sea = [&](Metres p) {
-        double best = std::numeric_limits<double>::infinity();
-        bool sea = false;
-        for (const Line& coast : map_.coasts) {
-            for (std::size_t k = 1; k < coast.size(); ++k) {
-                const Metres a = coast[k - 1], b = coast[k];
-                const double apart = distance_to_segment(p, a, b);
-                const double side = (b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x);
-                if (apart < best - 1e-6) {
-                    best = apart, sea = side > 0;
-                } else if (apart < best + 1e-6 && k > 1) {
-                    // Nearest is the corner between two pieces: at an outward corner either side will do, at an inward one both must.
-                    const Metres o = coast[k - 2];
-                    const bool right_turn = (a.x - o.x) * (b.z - a.z) - (a.z - o.z) * (b.x - a.x) > 0;
-                    sea = right_turn ? sea && side > 0 : sea || side > 0;
-                }
-            }
-        }
-        return sea;
-    };
+    const auto is_sea = [&](Metres p) { return on_sea_side(map_.coasts, p); };
     for (int z = z0; z < z0 + high; ++z) {
         for (int x = x0; x < x0 + wide; ++x) {
             if (known[index(x, z)] != -1) {
