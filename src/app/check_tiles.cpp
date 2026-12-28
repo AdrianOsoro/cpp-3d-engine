@@ -1,6 +1,7 @@
 // Judges all tiles of an import: check_tiles TILES REPORT.csv [x0 z0 x1 z1]
 //   - every tile can be read, and none is missing in the middle of others
 //   - neighbours hold the same land where they overlap, and the same ways and buildings across their border
+//   - no pit is deeper than can be built (Land::kPitFloor), and no lake in one has its level less than a bed above that
 //   - the land follows the radar: every place more than 15 m away from it is counted, unless the sea, a lake or a river lies
 //     within 200 m, where the land is drawn otherwise on purpose
 // The report has a line for each tile with such places, the worst first. Environment: THREADS.
@@ -11,6 +12,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -21,6 +23,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "real/houses.hpp"
 #include "real/lines.hpp"
 #include "real/radar.hpp"
 #include "real/shapes.hpp"
@@ -57,6 +60,39 @@ std::string cause_of(const Tile& tile, Metres p, float land, float radar) {
     return std::ranges::any_of(tile.areas, [](const Area& a) { return a.kind == AreaKind::sea; }) ? "coast" : "unknown";
 }
 
+// How far a pit in the tile goes below what can be built; empty if none does. Only a quarry can be dry below the sea.
+std::string too_deep(const Tile& tile) {
+    std::vector<const Area*> pits, water;
+    for (const Area& a : tile.areas) {
+        if (a.kind == AreaKind::quarry) {
+            pits.push_back(&a);
+        } else if (a.kind == AreaKind::sea || a.kind == AreaKind::lake || a.kind == AreaKind::river || a.kind == AreaKind::swimming_pool) {
+            water.push_back(&a);
+        }
+    }
+    if (pits.empty()) {
+        return {};
+    }
+    constexpr float kBed = 3;  // a lake's bed lies up to 6 blocks under its level, and -47 can still be built
+    for (const Area* lake : water) {
+        if (lake->kind != AreaKind::sea && lake->level < Land::kPitFloor + kBed) {
+            return std::format("area {} has its water at {}", lake->id, lake->level);
+        }
+    }
+    float lowest = Land::kPitFloor;
+    long columns = 0;
+    const Box box = tile_box(tile.region_x, tile.region_z);
+    for (int z = static_cast<int>(box.z0); z < static_cast<int>(box.z1); ++z) {
+        for (int x = static_cast<int>(box.x0); x < static_cast<int>(box.x1); ++x) {
+            const float land = tile.height(x, z);
+            if (land < Land::kPitFloor && std::ranges::none_of(water, [&](const Area* a) { return inside(a->outline, {x + 0.5, z + 0.5}); })) {
+                lowest = std::min(lowest, land), ++columns;
+            }
+        }
+    }
+    return columns ? std::format("{} columns down to {}", columns, lowest) : std::string{};
+}
+
 // What differs between a tile and its neighbour in the east or south; empty if nothing does.
 std::string differ(const Tile& a, const Tile& b) {
     const Box one = tile_box(a.region_x, a.region_z), other = tile_box(b.region_x, b.region_z);
@@ -88,7 +124,7 @@ std::string differ(const Tile& a, const Tile& b) {
     const auto way_meets = [&](const Way& w) { return line_meets(w.points, both); };
     const auto way_same = [](const Way& v, const Way& w) { return v.name == w.name && v.width == w.width && v.points.size() == w.points.size() && v.ground == w.ground; };
     const auto building_meets = [&](const Building& v) { return outline_meets(v.outline, both); };
-    const auto building_same = [](const Building& v, const Building& w) { return v.height == w.height && v.from == w.from && v.name == w.name; };
+    const auto building_same = [](const Building& v, const Building& w) { return v.height == w.height && v.from == w.from && v.name == w.name && v.sort == w.sort && std::ranges::equal(v.outline.outer, w.outline.outer, [](Metres p, Metres q) { return p.x == q.x && p.z == q.z; }); };
     for (const auto& [mine, its] : {std::pair{&a, &b}, {&b, &a}}) {
         if (const auto id = lacks(mine->ways, its->ways, way_meets, way_same)) {
             return std::format("way {}", id);
@@ -139,7 +175,7 @@ int main(int argc, char** argv) try {
     Radar radar(std::filesystem::path(PROJECT_DIR) / "data/height");
     std::mutex lock;
     std::vector<Fault> faults;
-    long unread = 0, seams = 0, borders = 0, read = 0;
+    long unread = 0, seams = 0, deep = 0, borders = 0, read = 0;
     std::atomic<std::size_t> next = 0;
     const auto work = [&] {
         for (std::size_t n = next++; n < all_z.size(); n = next++) {
@@ -147,6 +183,7 @@ int main(int argc, char** argv) try {
             std::vector<Fault> found;
             std::vector<std::string> wrong;
             long bad = 0, looked = 0, unreadable = 0;
+            std::vector<std::string> pits;
             const auto load = [&](int x, int row) -> std::optional<Tile> {
                 if (!there(x, row)) {
                     return std::nullopt;
@@ -155,7 +192,9 @@ int main(int argc, char** argv) try {
                     if (row == z) {
                         load_lines(tiles, x, row);
                     }
-                    return load_tile(tiles, x, row);
+                    std::optional<Tile> tile = load_tile(tiles, x, row);
+                    std::ranges::move(load_houses(tiles, x, row).houses, std::back_inserter(tile->buildings));
+                    return tile;
                 } catch (const std::exception& problem) {
                     if (row == z) {
                         ++unreadable, wrong.push_back(problem.what());
@@ -169,6 +208,9 @@ int main(int argc, char** argv) try {
                 if (!tile) {
                     west.reset();
                     continue;
+                }
+                if (const auto what = too_deep(*tile); !what.empty()) {
+                    pits.push_back(std::format("too deep: {}_{} {}", x, z, what));
                 }
                 if (west && west->region_x == x - 1) {
                     ++looked;
@@ -231,7 +273,10 @@ int main(int argc, char** argv) try {
                     std::println("{}", line);
                 }
             }
-            unread += unreadable, seams += bad, borders += looked;
+            for (const auto& line : pits) {  // all of them: they have to be made again
+                std::println("{}", line);
+            }
+            deep += static_cast<long>(pits.size()), unread += unreadable, seams += bad, borders += looked;
             const long before = read;
             read += static_cast<long>(rows.at(z).size());
             if (before / 50000 != read / 50000) {
@@ -256,11 +301,12 @@ int main(int argc, char** argv) try {
         places += f.places, ++causes[f.cause];
     }
     std::println("{} tiles, {} unreadable, {} missing among others, {} borders of which {} differ", count, unread, holes, borders, seams);
+    std::println("{} tiles with a pit deeper than {} m", deep, Land::kPitFloor);
     std::println("{} tiles have {} places more than {} m from the radar and more than {} m from water", faults.size(), places, kRadarOff, kRadarFromWater);
     for (const auto& [cause, n] : causes) {
         std::println("  {:7} tiles: {}", n, cause);
     }
-    return unread + holes + seams > 0;
+    return unread + holes + seams + deep > 0;
 } catch (const std::exception& problem) {
     std::println(stderr, "check_tiles: {}", problem.what());
     return 1;

@@ -1,15 +1,19 @@
 // Draws tiles as a plain map: draw_map TILES OUT.png x0 z0 x1 z1 [blocks per pixel]; the first and last region.
+// Houses from aerial pictures are orange; HOUSES names their folder if it is not TILES.
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <exception>
+#include <iterator>
 #include <print>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "real/houses.hpp"
 #include "real/shapes.hpp"
 #include "render/png.hpp"
 
@@ -122,7 +126,7 @@ void draw(Sheet& sheet, const Tile& tile) {
     }
     for (const Building& b : tile.buildings) {  // the higher, the darker
         const double dark = std::min(1.0, std::sqrt(b.height / 250.0));
-        const Ink ink{205 - 130 * dark, 190 - 140 * dark, 175 - 80 * dark};
+        const Ink ink = b.id >= kFromPicture ? Ink{225, 120, 70} : Ink{205 - 130 * dark, 190 - 140 * dark, 175 - 80 * dark};
         sheet.paint_where(box_of(b.outline.outer), ink, 1, [&](Metres p) { return inside(b.outline, p); });
     }
     for (const Spot& spot : tile.spots) {
@@ -163,7 +167,10 @@ int main(int argc, char** argv) try {
                 continue;
             }
             Sheet sheet{x, z};
-            draw(sheet, load_tile(argv[1], x, z));
+            Tile tile = load_tile(argv[1], x, z);
+            const char* houses = std::getenv("HOUSES");
+            std::ranges::move(load_houses(houses ? houses : argv[1], x, z).houses, std::back_inserter(tile.buildings));
+            draw(sheet, tile);
             for (int row = 0; row < side; ++row) {
                 for (int column = 0; column < side; ++column) {
                     Ink sum{};

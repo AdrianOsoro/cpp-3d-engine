@@ -5,6 +5,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -17,6 +18,7 @@
 
 #include "check.hpp"
 #include "real/bytes.hpp"
+#include "real/houses.hpp"
 #include "real/import.hpp"
 
 using namespace real;
@@ -265,6 +267,167 @@ void files_of_tiles() {
     for (const auto& entry : std::filesystem::directory_iterator(kFolder)) {
         CHECK(entry.path().extension() != ".part");
     }
+}
+
+// ---- houses from aerial pictures ----
+
+std::string feature(const Line& ring, const std::string& height = "-1.0", const std::string& sure = "null") {
+    std::string points;
+    for (std::size_t i = 0; i <= ring.size(); ++i) {
+        const Degrees d = Projection::to_degrees(ring[i % ring.size()]);
+        points += std::format("{}[{:.12f}, {:.12f}]", i ? ", " : "", d.lon, d.lat);
+    }
+    return R"({"type": "Feature", "properties": { "height": )" + height + R"(, "confidence": )" + sure + R"(},"geometry": {"type": "Polygon","coordinates": [[)" + points + "]]}}";
+}
+Line block_at(double x, double z, double wide = 12, double deep = 10) { return {{x, z}, {x + wide, z}, {x + wide, z + deep}, {x, z + deep}}; }
+
+void houses() {
+    Footprint one;
+    CHECK(read_footprint(feature(block_at(100, 100), "4.5"), one) && one.outline.size() == 4 && one.height == 4.5f);
+    CHECK(distance(one.outline[2], {112, 110}) < 0.01);
+    CHECK(read_footprint(feature(block_at(100, 100), "0.0", "0.9"), one) && one.height == 0);
+    CHECK(!read_footprint(feature(block_at(100, 100), "4", "0.3"), one));
+    // Whatever stands in the file, it is refused or read, and never more than that.
+    const std::string whole = feature(block_at(100, 100), "4.5");
+    for (std::size_t i = 0; i < whole.size(); ++i) {
+        read_footprint(whole.substr(0, i), one);
+        for (const char c : {'[', ']', '"', '9', '-', 'e', ' '}) {
+            std::string bad = whole;
+            bad[i] = c;
+            read_footprint(bad, one);
+        }
+    }
+    CHECK(!read_footprint("", one) && !read_footprint("{}", one) && !read_footprint(whole.substr(0, whole.size() - 30), one));
+
+    // Walls become straight and square, whichever way the house stands.
+    const auto square = [](const Line& ring) {
+        for (std::size_t i = 0; i < ring.size(); ++i) {
+            const Metres a = ring[i], b = ring[(i + 1) % ring.size()], c = ring[(i + 2) % ring.size()];
+            if (std::abs((b.x - a.x) * (c.x - b.x) + (b.z - a.z) * (c.z - b.z)) > 0.02 * distance(a, b) * distance(b, c)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    for (const double angle : {0.0, 0.3, 0.8, 1.5}) {
+        const auto turn = [&](Line ring) {
+            for (Metres& p : ring) {
+                p = {1000 + p.x * std::cos(angle) - p.z * std::sin(angle), 2000 + p.x * std::sin(angle) + p.z * std::cos(angle)};
+            }
+            return ring;
+        };
+        const Line plain = squared(turn({{0, 0}, {15, 0.4}, {14.7, 10}, {0.3, 9.8}}));
+        CHECK(plain.size() == 4 && square(plain) && std::abs(std::abs(signed_area(plain)) - 143) < 6);
+        const Line bent = squared(turn({{0, 0}, {20, 0.3}, {20, 8}, {8.2, 8.2}, {8, 20}, {0.2, 20}}));
+        CHECK(bent.size() == 6 && square(bent) && std::abs(std::abs(signed_area(bent)) - 256) < 12);
+    }
+    CHECK(squared({{0, 0}, {30, 0}, {0, 0.1}}).empty());
+
+    // What stands in the way.
+    Tile tile;
+    tile.region_x = 2, tile.region_z = 2;
+    tile.land.assign(static_cast<std::size_t>(kTileSide) * kTileSide, 5);
+    Building theirs;
+    theirs.id = 7, theirs.outline.outer = block_at(1100, 1100), theirs.height = 5;
+    tile.buildings = {theirs};
+    Way road;
+    road.id = 8, road.kind = WayKind::residential, road.width = 8, road.points = {{1024, 1200}, {1536, 1200}}, road.ground = {5, 5};
+    Way rails = road;
+    rails.id = 9, rails.kind = WayKind::train, rails.points = {{1024, 1300}, {1536, 1300}};
+    Way below = road;
+    below.id = 10, below.tunnel = true, below.points = {{1024, 1400}, {1536, 1400}};
+    tile.ways = {road, rails, below};
+    const auto area = [](std::int64_t id, AreaKind kind, const Line& ring) {
+        Area a;
+        a.id = id, a.kind = kind, a.outline.outer = ring;
+        return a;
+    };
+    tile.areas = {area(11, AreaKind::lake, block_at(1300, 1050, 50, 50)), area(12, AreaKind::park, block_at(1400, 1050, 50, 50)), area(13, AreaKind::pitch, block_at(1470, 1050, 50, 50)),
+                  area(14, AreaKind::quarry, block_at(1300, 1450, 50, 50)), area(15, AreaKind::residential, block_at(1024, 1024, 512, 512))};
+    CHECK(why_not(tile, block_at(1150, 1100)).empty() && why_not(tile, block_at(1113.5, 1100)).empty() && why_not(tile, block_at(1150, 1395)).empty());
+    CHECK(!why_not(tile, block_at(1112.5, 1100)).empty() && !why_not(tile, block_at(1103, 1103, 4, 4)).empty() && !why_not(tile, block_at(1090, 1090, 40, 40)).empty());
+    CHECK(!why_not(tile, block_at(1150, 1195)).empty() && !why_not(tile, block_at(1150, 1296)).empty());
+    CHECK(!why_not(tile, block_at(1345, 1060)).empty() && !why_not(tile, block_at(1410, 1060)).empty() && !why_not(tile, block_at(1480, 1060)).empty() && !why_not(tile, block_at(1310, 1460)).empty());
+    CHECK(why_not(tile, block_at(1530, 1440, 60)).empty() && !why_not(tile, block_at(1530, 1440, 70)).empty());
+
+    CHECK(sort_by_ground(tile, block_at(1150, 1100)) == "yes");
+    tile.areas.push_back(area(16, AreaKind::industrial, block_at(1400, 1210, 130, 80))), tile.areas.push_back(area(17, AreaKind::school, block_at(1460, 1210, 50, 50)));
+    tile.areas.push_back(area(18, AreaKind::hospital, block_at(1400, 1310, 50, 50)));
+    CHECK(sort_by_ground(tile, block_at(1410, 1220)) == "industrial" && sort_by_ground(tile, block_at(1470, 1220)) == "school" && sort_by_ground(tile, block_at(1410, 1320)) == "hospital");
+    CHECK(sort_by_ground(tile, block_at(1470, 1220, 6, 5)) == "shed" && sort_by_ground(tile, block_at(1392, 1220)) == "yes" && sort_by_ground(tile, block_at(1396, 1220)) == "industrial");
+
+    // From files to files: one house on the border is in both tiles, the larger of two that overlap stays, and again gives the same.
+    const auto tiles = kFolder / "houses", pictures = kFolder / "pictures";
+    std::filesystem::create_directories(tiles), std::filesystem::create_directories(pictures);
+    save_tile(tiles, tile);
+    Tile beside;
+    beside.region_x = 3, beside.region_z = 2, beside.land = tile.land;
+    save_tile(tiles, beside);
+    const std::vector<std::string> lines{feature(block_at(1528, 1450)), feature(block_at(1150, 1100), "6.04"), feature(block_at(1155, 1105, 20, 20)), feature(block_at(1100, 1100)), feature(block_at(1200, 1100, 4, 4)), "not a house", feature(block_at(9000, 9000))};
+    const auto write = [&](const std::string& name, const std::vector<std::string>& some) {
+        const gzFile file = gzopen((pictures / name).c_str(), "wb");
+        for (const auto& line : some) {
+            gzputs(file, (line + "\n").c_str());
+        }
+        gzclose(file);
+    };
+    write("a.geojsonl.gz", lines);
+    const std::vector<std::array<int, 2>> both{{2, 2}, {3, 2}};
+    auto count = add_houses(pictures, tiles, tiles, both, 2);
+    CHECK(count["outlines read"] == 7 && count["houses added"] == 2 && count["left out: a larger one of them is there"] == 1 && count["left out: under 20 square metres"] == 1);
+    const auto here = load_houses(tiles, 2, 2), there = load_houses(tiles, 3, 2);
+    CHECK(here.houses.size() == 2 && there.houses.size() == 1 && here.houses[0].id < here.houses[1].id && here.houses[0].id >= kFromPicture);
+    CHECK(here.houses[1].id == there.houses[0].id && std::ranges::equal(here.houses[1].outline.outer, there.houses[0].outline.outer, [](Metres a, Metres b) { return a.x == b.x && a.z == b.z; }) && here.houses[1].height == there.houses[0].height);
+    CHECK(here.houses[1].height == 5.5f && !here.houses[1].height_measured && here.houses[1].sort == "yes");
+    CHECK(load_houses(tiles, 5, 5).houses.empty());
+    // Each house has one owner, the tile its middle lies in: a neighbour made alone comes to the same, and what the owner's map
+    // refuses is in neither, though the neighbour's own map would let it stand.
+    const auto alone = kFolder / "alone";
+    std::filesystem::create_directories(alone);
+    add_houses(pictures, tiles, alone, {{3, 2}}, 1);
+    const auto file_text = [](const std::filesystem::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::string{std::istreambuf_iterator<char>(in), {}};
+    };
+    CHECK(!file_text(houses_file(alone, 3, 2)).empty() && file_text(houses_file(alone, 3, 2)) == file_text(houses_file(tiles, 3, 2)));
+    Tile owner = tile;
+    owner.buildings.push_back(theirs);
+    owner.buildings.back().id = 70, owner.buildings.back().outline.outer = block_at(1520, 1450, 7.5);
+    save_tile(tiles, owner);
+    add_houses(pictures, tiles, alone, both, 2);
+    CHECK(load_houses(alone, 2, 2).houses.size() == 1 && load_houses(alone, 3, 2).houses.empty());
+    save_tile(tiles, tile);
+    const auto bytes = [](const std::filesystem::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::string{std::istreambuf_iterator<char>(in), {}};
+    };
+    const std::string first = bytes(houses_file(tiles, 2, 2));
+    std::filesystem::remove(pictures / "a.geojsonl.gz");
+    write("a.geojsonl.gz", {lines.rbegin(), lines.rbegin() + 3}), write("b.geojsonl.gz", {lines.begin(), lines.begin() + 4});  // another order, other files
+    add_houses(pictures, tiles, tiles, {{2, 2}}, 1);
+    CHECK(bytes(houses_file(tiles, 2, 2)) == first);
+    std::filesystem::create_directories(kFolder / "again");
+    std::size_t refused = 0, unseen = 0;
+    for (std::size_t i = 0; i < first.size(); ++i) {
+        std::string bad = first;
+        bad[i] = static_cast<char>(bad[i] ^ 0x10);
+        for (const std::string& text : {bad, first.substr(0, i)}) {
+            std::ofstream(houses_file(tiles, 2, 2), std::ios::binary) << text;
+            // Only the last, unused bits of the packed part may change unseen: then every house is still the same.
+            std::string seen = "refused";
+            try {
+                const auto read = load_houses(tiles, 2, 2);
+                save_houses(kFolder / "again", read);
+                seen = bytes(houses_file(kFolder / "again", 2, 2)) == first && text.size() == first.size() ? "the same" : "changed";
+            } catch (const std::runtime_error&) {
+            }
+            CHECK(seen != "changed");
+            refused += seen == "refused", unseen += seen == "the same";
+        }
+    }
+    CHECK(unseen <= 1 && refused + unseen == 2 * first.size());
+    save_houses(tiles, {2, 2, {}});
+    CHECK(!std::filesystem::exists(houses_file(tiles, 2, 2)));
 }
 
 void roads() {
@@ -822,6 +985,7 @@ int main() {
     std::filesystem::create_directories(kFolder);
     there_and_back();
     files_of_tiles();
+    houses();
     roads();
     outlines();
     parks();

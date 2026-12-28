@@ -68,7 +68,7 @@ public:
     std::shared_ptr<const std::vector<std::int16_t>> degree(int lat, int lon) const;
     static constexpr float kDeep = -25;
     static constexpr float kShore = 0.5f;
-    static constexpr float kPitFloor = -56;  // an open cut can lie below the sea; the world ends at -64
+    static constexpr float kPitFloor = -44;  // an open cut can lie below the sea; why no deeper: Tile::land
 
 private:
     struct Chunk {
