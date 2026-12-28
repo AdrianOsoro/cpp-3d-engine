@@ -253,7 +253,10 @@ if [[ -n ${EXPLORE:-} ]]; then
 fi
 
 # shellcheck source=scripts/crash.sh
-if [[ -n ${CRASH:-} ]]; then source scripts/crash.sh; fi
+if [[ -n ${CRASH:-} ]]; then
+    source scripts/crash.sh
+    if [[ ${WORLD:-} == victoria ]]; then echo PASSED; exit; fi
+fi
 # shellcheck source=scripts/soak.sh
 if [[ -n ${SOAK:-} ]]; then
     source scripts/soak.sh

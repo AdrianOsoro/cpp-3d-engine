@@ -24,6 +24,25 @@ expect_whole() {
     REGION=$region build/city verify
 }
 
+if [[ ${WORLD:-} == victoria ]]; then
+    # Land that never existed is created together with its blocks, so every time it must be another piece of it. There
+    # the server is killed at several moments, before, while and after most of its chunks are saved.
+    turn=0
+    for place in ${CRASH_NEW:-20,-1 20,0 20,1 20,2 20,3 20,4}; do
+        region=$place
+        seconds=$((turn++ * 2 + 3))
+        echo "== the server is killed $seconds seconds after the building of new land began"
+        build/city explore --around="$region" --reach=0 &
+        explorer=$!
+        sleep "$seconds"
+        kill_server
+        if wait "$explorer"; then echo "it was finished by then"; fi
+        start_server
+        expect_whole
+    done
+    return
+fi
+
 stop_growing
 say_to_server "whitelist add Witness"  # on this throwaway server only
 wait_for "Added Witness to the whitelist" 10
