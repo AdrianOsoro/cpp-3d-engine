@@ -428,7 +428,8 @@ double Traffic::clear_of_obstacles(const Vehicle& v, double horizon) const {
     if (obstacles_.empty()) {
         return kLoss;
     }
-    const double half = kind(v).width / 2 + 0.2;
+    // On the real map a path may lie right beside the lane, so there the whole person counts and not only their middle.
+    const double half = kind(v).width / 2 + (network_.is_real() ? 0.45 : 0.2);
     double s = v.front;
     int id = v.lanes.back();
     for (double d = 0.5; d < horizon; d += 1) {
@@ -456,7 +457,7 @@ double Traffic::clear_of_obstacles(const Vehicle& v, double horizon) const {
                 for (const Obstacle& o : found->second) {
                     const double ox = o.at.x - pose.at.x, oz = o.at.z - pose.at.z;
                     const double ahead = ox * pose.along_x + oz * pose.along_z, side = std::abs(-ox * pose.along_z + oz * pose.along_x);
-                    if (std::abs(ahead) <= 0.6 && side < half && std::abs(o.at.y - pose.at.y) < 2.5) {
+                    if (std::abs(ahead) <= 0.6 && side < half + o.moves && std::abs(o.at.y - pose.at.y) < 2.5) {
                         return d + ahead;
                     }
                 }
