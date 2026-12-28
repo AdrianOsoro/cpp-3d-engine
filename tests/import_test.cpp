@@ -350,6 +350,14 @@ void coasts() {
     // An island that reaches over the edge.
     seas = sea_in({{{80, 40}, {80, 60}, {120, 60}, {120, 40}, {80, 40}}}, box, true, broken);
     CHECK(seas.size() == 1 && near(area_of(seas[0]), 9600, 1));
+    // A long pier, wherever its line begins: off its tip lies the sea, though each of its long sides alone would say land.
+    Line pier{{50, 90}, {52, 0}, {48, 0}};
+    for (int start = 0; start < 3; ++start) {
+        Line ring = pier;
+        ring.push_back(ring.front());
+        CHECK(on_sea_side({ring}, {50, 200}) && on_sea_side({ring}, {58, 200}) && on_sea_side({ring}, {42, 200}) && on_sea_side({ring}, {0, 50}) && !on_sea_side({ring}, {50, 20}));
+        std::ranges::rotate(pier, pier.begin() + 1);
+    }
     CHECK(near(area_of({clip(square(-50, -50, 100), box), {}}), 2500, 0.01));
 }
 
@@ -371,6 +379,23 @@ void damaged_maps() {
     }
     std::ofstream(path, std::ios::binary) << whole.substr(0, whole.size() - 3);
     CHECK(throws<std::runtime_error>([&] { osm::read_pbf(path, {}, [](const osm::Block&) {}); }));
+}
+
+// The file cuts a coast off in the middle of the map: beyond its end nothing parts the land in the north from the sea in the
+// south, and each region must still know which it is.
+void coast_that_ends() {
+    MapWriter w;
+    w.way({{-3000, 200}, {-1000, 200}, {400, 200}}, {{"natural", "coastline"}});
+    const auto path = kFolder / "map.osm.pbf";
+    w.write(path);
+    ImportOptions options;
+    options.osm = path;
+    const TileMaker maker(read_map(options), kFolder, {-3, -3, 3, 3});
+    for (int z = -3; z <= 3; ++z) {
+        for (const int x : {-3, -2, -1, 2, 3}) {  // not the two regions in which the end itself lies
+            CHECK((maker.make(x, z).height(x * 512 + 256, z * 512 + 256) < 0) == (z * 512 + 256 > 200));
+        }
+    }
 }
 
 // ---- the city's files over the map ----
@@ -649,6 +674,7 @@ int main() {
     outlines();
     buildings();
     coasts();
+    coast_that_ends();
     damaged_maps();
     city_over_map();
     real_map();

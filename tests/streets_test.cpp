@@ -168,7 +168,7 @@ void water_is_closed(const World& world) {
     std::vector<int> kind;  // 1: water, 2: open to it
     for (const std::string& state : world.palette().states()) {
         const bool plant = state.contains("short_grass") || state.contains("fern") || state.contains("dandelion") || state.contains("tulip");
-        kind.push_back(state.starts_with("minecraft:water") ? 1 : state == "minecraft:air" || plant ? 2 : 0);
+        kind.push_back(state.starts_with("minecraft:water[") || state == "minecraft:water" ? 1 : state == "minecraft:air" || plant ? 2 : 0);
     }
     int leaks = 0;
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
@@ -260,6 +260,7 @@ void walkable(const World& world, const Ground& g) {
     std::vector<int> piece(static_cast<std::size_t>(region_size) * region_size * static_cast<std::size_t>(high), -1);
     struct Piece {
         int number, columns, x, z;  // on the ground; one of its places
+        bool edge = false;          // it goes on in the next region, which may join it to the rest
     };
     std::vector<Piece> pieces;
     int all = 0;
@@ -284,6 +285,7 @@ void walkable(const World& world, const Ground& g) {
             while (!next.empty()) {
                 const auto [px, py, pz] = next.front();
                 next.pop();
+                pieces.back().edge = pieces.back().edge || px == world.x0() || pz == world.z0() || px == world.x0() + region_size - 1 || pz == world.z0() + region_size - 1;
                 for (const Dir d : all_dirs) {
                     const int nx = px + dx(d), nz = pz + dz(d);
                     for (int ny = py + 1; ny >= py - 3; --ny) {
@@ -306,8 +308,9 @@ void walkable(const World& world, const Ground& g) {
     int apart = 0;
     for (std::size_t i = 1; i < pieces.size(); ++i) {
         if (pieces[i].columns >= kSmall) {
-            ++apart;
-            std::println("  {} columns round {} {} cannot be reached", pieces[i].columns, pieces[i].x, pieces[i].z);
+            const bool edge = pieces[i].edge && pieces[i].columns * 20 < all;
+            apart += edge ? 0 : 1;
+            std::println("  {} columns round {} {} {}", pieces[i].columns, pieces[i].x, pieces[i].z, edge ? "may be reached from the next region" : "cannot be reached");
         }
     }
     std::println("  {} of {} open columns can be reached on foot from each other", pieces.empty() ? 0 : pieces[0].columns, all);

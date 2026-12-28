@@ -50,6 +50,10 @@ Cover cover_at(const Survey& s, const Storey& ground, int x, int z) {
     if (train != nullptr && train->out <= 0) {
         return on_lane ? Cover::lane : Cover::train;
     }
+    // Tracks in the road have no kerb between them and the lanes.
+    if (tram != nullptr && tram->out <= 1.2f && s.courses[static_cast<std::size_t>(tram->course)].at(tram->s).in_road && !(path != nullptr && path->out <= 0)) {
+        return Cover::tram;
+    }
     const float skirt = road != nullptr ? skirt_of(s.courses[static_cast<std::size_t>(road->course)], road->side) : 0;
     if (beyond <= std::min(skirt, 1.5f)) {
         return on_lane ? Cover::lane : Cover::kerb;  // a dropped kerb for driveways
@@ -141,7 +145,12 @@ Ground shape_ground(const Survey& s) {
                 case Cover::island: level += own(Sort::road); break;
                 case Cover::lane: level += own(Sort::lane); break;
                 case Cover::path: level += own(Sort::path); break;
-                case Cover::tram: level += own(Sort::tram); break;
+                case Cover::tram: {
+                    const Near* tram = ground.find(Sort::tram, x, z);
+                    level += raise_of(s, *tram);
+                    sunk = s.courses[static_cast<std::size_t>(tram->course)].at(tram->s).in_road ? kKerbHalves : 0;
+                    break;
+                }
                 case Cover::train: level += own(Sort::train); break;
                 case Cover::water: level = s.water.at(x, z); break;
                 case Cover::green:

@@ -34,6 +34,20 @@ private:
     std::vector<std::uint8_t> lane_;
 };
 
+// The lanes of the streets, kept as they were before the buildings came.
+class Passages {
+public:
+    Passages(const World& world, const Tile& tile, const Field& field);
+    // Takes away what stands on a lane; a building over it becomes a bridge.
+    void clear(World& world, const Field& field) const;
+
+private:
+    static constexpr int kNone = -100000;
+    int floor_at(const World& world, int x, int z) const;
+    std::vector<int> floor_;       // for each column of the region the block that carries the street
+    std::vector<BlockId> before_;  // the blocks round it, column by column
+};
+
 enum class Style : std::uint8_t {
     glass_tower, concrete_tower, flats, office, victorian, warehouse_brick, terrace, weatherboard, brick_house, shed, big_box, church, school, civic, station, car_park
 };
