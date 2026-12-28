@@ -1,0 +1,180 @@
+// Decks and tunnels: the storeys of the street map above and below the ground.
+#include "real/streets.hpp"
+
+namespace real {
+
+namespace {
+
+constexpr int kNone = -10000;
+
+float phase(float v, float period) {
+    const float rest = std::fmod(v, period);
+    return rest < 0 ? rest + period : rest;
+}
+
+struct Deck {
+    Cover cover = Cover::green;
+    const Course* course = nullptr;  // null: no deck here
+    float s = 0;
+    int halves = 0;
+};
+
+// What of this storey lies on a column. `wide` widens everything, for walls and parapets.
+Deck deck_at(const Survey& s, const Storey& storey, int x, int z, float wide) {
+    Deck best;
+    const auto take = [&](Sort sort, Cover on, Cover beside) {
+        const Near* near = best.course == nullptr ? storey.find(sort, x, z) : nullptr;
+        if (near == nullptr) {
+            return;
+        }
+        const Course& course = s.courses[static_cast<std::size_t>(near->course)];
+        constexpr float kWalkway = 4, kShoulder = 1, kTrackside = 0.6f;
+        const float edge = sort == Sort::road ? std::clamp(skirt_of(course, near->side), kShoulder, kWalkway) : sort == Sort::train || sort == Sort::tram ? kTrackside : 0;
+        if (near->out <= edge + wide) {
+            const Sample at = course.at(near->s);
+            const bool sunk = near->out <= 0 && has_kerb(*course.way);
+            best = {near->out <= 0 ? on : sort == Sort::road && near->out <= 1 ? Cover::kerb : beside, &course, near->s, half_blocks(at.base + at.raise) - (sunk ? kKerbHalves : 0)};
+        }
+    };
+    // What people drive on goes before what they walk on; within the wider part whatever is really there goes first.
+    for (const float extra : {0.f, wide}) {
+        wide = extra;
+        take(Sort::road, Cover::road, Cover::footpath);
+        take(Sort::lane, Cover::lane, Cover::footpath);
+        take(Sort::train, Cover::train, Cover::footpath);
+        take(Sort::tram, Cover::tram, Cover::footpath);
+        take(Sort::path, Cover::path, Cover::path);
+    }
+    return best;
+}
+
+}  // namespace
+
+void lay_bridges(World& world, const Ground& g) {
+    const Survey& s = *g.survey;
+    const Surfaces surfaces(world, s);
+    const BlockId beam = world.id("smooth_stone"), rail = world.id("iron_bars"), wall = world.id("andesite_wall"), timber = world.id("dark_oak_planks"), pile = world.id("spruce_log[axis=y]");
+    const Mix concrete = world.mix({{"light_gray_concrete", 5}, {"andesite", 1}});
+    Field<int> decks(s.x0, s.z0, kPad, kNone);  // the highest so far
+    for (const auto& [number, storey] : s.storeys) {
+        if (number <= 0) {
+            continue;
+        }
+        Field<int> own(s.x0, s.z0, kPad, kNone);
+        for (int z = own.z0(); z < own.z0() + own.side(); ++z) {
+            for (int x = own.x0(); x < own.x0() + own.side(); ++x) {
+                if (const Deck deck = deck_at(s, storey, x, z, 0); deck.course != nullptr) {
+                    own.at(x, z) = deck.halves;
+                }
+            }
+        }
+        for (int z = world.z0(); z < world.z0() + region_size; ++z) {
+            for (int x = world.x0(); x < world.x0() + region_size; ++x) {
+                const bool rim = own.at(x, z) == kNone;
+                constexpr float kRim = 1.2f;
+                const Deck deck = deck_at(s, storey, x, z, rim ? kRim : 0);
+                if (deck.course == nullptr) {
+                    continue;
+                }
+                const Way& way = *deck.course->way;
+                const bool pier = way.kind == WayKind::pier, slim = pier || way.kind == WayKind::footway || way.kind == WayKind::cycleway;
+                const Cover below = g.cover.at(x, z);
+                const bool wet = below == Cover::water;
+                int halves = deck.halves;
+                if (rim) {
+                    halves = kNone;
+                    for (int dz = -1; dz <= 1; ++dz) {
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            halves = std::max(halves, own.at(x + dx, z + dz));
+                        }
+                    }
+                    // Where the bridge comes ashore, or another deck lies alongside, no parapet bars the way.
+                    const int land = wet ? kNone : g.top.at(x, z);
+                    if (halves == kNone || land >= halves - 3 || decks.at(x, z) >= halves - 3 || pier) {
+                        continue;
+                    }
+                }
+                const int y = kSea + Ground::floor_half(halves), ground = kSea + Ground::floor_half(g.top.at(x, z)), thick = slim ? 1 : 2;
+                // No crawl space where the deck leaves the bank.
+                const bool solid = !wet && y - ground <= 3;
+                for (int k = 1; k < (solid ? y - ground : thick); ++k) {
+                    world.set(x, y - k, z, pier ? timber : beam);
+                }
+                if (rim) {
+                    const int foot = y + 1 + (halves & 1);
+                    for (int py = y; py < foot; ++py) {
+                        world.set(x, py, z, beam);
+                    }
+                    world.set(x, foot, z, slim || way.kind == WayKind::train ? rail : wall);
+                    continue;
+                }
+                constexpr int kClear = 5;
+                for (int k = 1; k <= kClear; ++k) {
+                    world.set(x, y + k, z, air);
+                }
+                pave(world, x, z, halves, surfaces.at(storey, deck.cover, x, z));
+                // Piers stand clear of whatever passes below.
+                const Near* near = storey.find(sort_of(way), x, z);
+                const bool free = wet || below == Cover::green || below == Cover::footpath || below == Cover::strip;
+                const float every = slim ? 12 : 26, half = deck.course->half_at(deck.s), off = near == nullptr ? 100 : std::abs(near->side);
+                const bool stands = phase(deck.s + every / 2, every) < (slim ? 1 : 2.2f) && (slim ? off > half - 1.2f && off <= half : off < std::max(1.f, half * 0.7f));
+                if (free && stands) {
+                    constexpr int kFooting = 8;
+                    for (int py = y - thick; py > (wet ? ground - kFooting : ground); --py) {
+                        const BlockId there = world.get(x, py, z);
+                        if (there != air && !world.state(there).starts_with("minecraft:water")) {
+                            break;
+                        }
+                        world.set(x, py, z, pier ? pile : concrete.at(x, py, z));
+                    }
+                }
+            }
+        }
+        for (std::size_t i = 0; i < own.cells().size(); ++i) {
+            decks.cells()[i] = std::max(decks.cells()[i], own.cells()[i]);
+        }
+    }
+}
+
+void lay_tunnels(World& world, const Ground& g) {
+    const Survey& s = *g.survey;
+    const Surfaces surfaces(world, s);
+    const BlockId lining = world.id("light_gray_concrete"), lamp = world.id("sea_lantern");
+    constexpr int kHigh = 5, kLow = 3;
+    // First all walls, then all insides, so that tunnels that meet open into each other.
+    for (const bool inside : {false, true}) {
+        for (const auto& [number, storey] : s.storeys) {
+            if (number >= 0) {
+                continue;
+            }
+            for (int z = world.z0(); z < world.z0() + region_size; ++z) {
+                for (int x = world.x0(); x < world.x0() + region_size; ++x) {
+                    constexpr float kWall = 1.5f;
+                    const Deck deck = deck_at(s, storey, x, z, inside ? 0 : kWall);
+                    if (deck.course == nullptr) {
+                        continue;
+                    }
+                    const int y = kSea + Ground::floor_half(deck.halves), ground = kSea + Ground::floor_half(g.top.at(x, z));
+                    // What lies above keeps its surface and one block below it.
+                    const int roof = std::min(y + (sort_of(*deck.course->way) == Sort::path ? kLow : kHigh) + 1, ground - 1);
+                    if (!inside) {
+                        for (int py = y - 1; py <= roof; ++py) {
+                            world.set(x, py, z, lining);
+                        }
+                        continue;
+                    }
+                    for (int py = y + 1; py < roof; ++py) {
+                        world.set(x, py, z, air);
+                    }
+                    pave(world, x, z, deck.halves, surfaces.at(storey, deck.cover, x, z));
+                    const Near* near = storey.find(sort_of(*deck.course->way), x, z);
+                    if (near != nullptr && std::abs(near->side) < 0.5f && phase(near->s, 10) < 1) {
+                        world.set(x, roof, z, lamp);
+                    }
+                }
+            }
+        }
+    }
+}
+
+}  // namespace real
