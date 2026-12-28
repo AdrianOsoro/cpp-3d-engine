@@ -54,7 +54,7 @@ struct RoadPoint {
 
 struct Highway;
 // A place on a road: the road and an index into its points.
-struct Spot {
+struct RoadSpot {
     std::shared_ptr<const Highway> road;
     std::size_t point = 0;
 };
@@ -64,12 +64,12 @@ struct Highway {
     std::vector<RoadPoint> points;  // about one block apart
     double x0, z0, x1, z1;          // everything it touches lies within these
     // Only for ramps: where traffic comes from and where it goes. All driving is towards the last point.
-    Spot from{}, to{};
+    RoadSpot from{}, to{};
 };
 
 // Where a paved road crosses a freeway. With ramps it is a full interchange; without, just a bridge.
-struct Junction {
-    Spot freeway, paved;
+struct Interchange {
+    RoadSpot freeway, paved;
     bool over = false;  // the paved road passes above the freeway
     // Off and on for traffic going forward along the freeway, then off and on for the other way. All or none exist.
     std::array<std::shared_ptr<const Highway>, 4> ramps{};
@@ -78,7 +78,7 @@ struct Junction {
 
 // A rest area beside a freeway. A side's lane is one ramp that leaves the freeway, runs through and joins it again.
 struct ServiceArea {
-    Spot freeway;
+    RoadSpot freeway;
     std::array<std::shared_ptr<const Highway>, 2> lanes{};  // right of the freeway's direction, then left; null where there is none
 };
 constexpr double kServiceHalf = 50;    // half the length of a service area
@@ -122,7 +122,7 @@ struct CapitalGate {
 };
 
 // A rectangle of ground in the world, both corners included.
-struct Ground {
+struct Footprint {
     double x0, z0, x1, z1;
 };
 
@@ -153,13 +153,13 @@ public:
     // Every road that touches this region, widest first.
     std::vector<std::shared_ptr<const Highway>> roads(int region_x, int region_z) const;
     // A freeway has at most one of each, and both lie within the region it crosses.
-    std::optional<Junction> junction(int region_x, int region_z) const;
+    std::optional<Interchange> junction(int region_x, int region_z) const;
     std::optional<ServiceArea> service_area(int region_x, int region_z) const;
     std::vector<Sight> sights(int region_x, int region_z) const;
     CapitalGate capital_gate(bool east) const;
     // What is built beside this region's roads at fixed places: rest areas, stations, the capital's car park and the
     // sights at the ends of tracks. Anything else that wants land must keep clear of it, as it must of the roads.
-    std::vector<Ground> built_up(int region_x, int region_z) const;
+    std::vector<Footprint> built_up(int region_x, int region_z) const;
     std::uint64_t seed() const { return seed_; }
 
 private:
@@ -212,8 +212,8 @@ private:
     RoadPtr capital_road(bool east) const;
     std::vector<RoadPtr> tracks(int region_x, int region_z) const;
     std::vector<RoadPtr> ramps(int region_x, int region_z) const;
-    RoadPtr ramp(const Spot& freeway, const Spot& paved, int travel, bool leaving, double longest) const;
-    RoadPtr service_lane(const Spot& freeway, int travel) const;
+    RoadPtr ramp(const RoadSpot& freeway, const RoadSpot& paved, int travel, bool leaving, double longest) const;
+    RoadPtr service_lane(const RoadSpot& freeway, int travel) const;
     std::optional<Node> country_node(int region_x, int region_z, Node towards) const;
     std::vector<RoadPtr> freeways_near(int region_x, int region_z) const;
     RoadPtr lay(RoadKind kind, const std::vector<Knot>& knots, const Profile& profile, std::uint64_t noise, double bend) const;

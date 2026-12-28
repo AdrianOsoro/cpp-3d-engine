@@ -647,7 +647,7 @@ Atlas::RoadPtr Atlas::railway(int region_x, int region_z) const {
 }
 
 // Beside the freeway for a while, then down (or up) to the paved road. Follows the freeway's own bends.
-Atlas::RoadPtr Atlas::ramp(const Spot& freeway, const Spot& paved, int travel, bool leaving, double longest) const {
+Atlas::RoadPtr Atlas::ramp(const RoadSpot& freeway, const RoadSpot& paved, int travel, bool leaving, double longest) const {
     const auto& line = freeway.road->points;
     const auto n = static_cast<double>(line.size());
     const double level = paved.road->points[paved.point].height;
@@ -711,7 +711,7 @@ Atlas::RoadPtr Atlas::ramp(const Spot& freeway, const Spot& paved, int travel, b
                 return nullptr;
             }
         }
-        const Spot on{freeway.road, static_cast<std::size_t>(leaving ? first : last)};
+        const RoadSpot on{freeway.road, static_cast<std::size_t>(leaving ? first : last)};
         road->from = leaving ? on : paved;
         road->to = leaving ? paved : on;
         return road;
@@ -719,7 +719,7 @@ Atlas::RoadPtr Atlas::ramp(const Spot& freeway, const Spot& paved, int travel, b
     return nullptr;
 }
 
-Atlas::RoadPtr Atlas::service_lane(const Spot& freeway, int travel) const {
+Atlas::RoadPtr Atlas::service_lane(const RoadSpot& freeway, int travel) const {
     const auto& line = freeway.road->points;
     const RoadPoint& middle = line[freeway.point];
     constexpr int kLength = 106;  // half of it
@@ -773,7 +773,7 @@ Atlas::RoadPtr Atlas::service_lane(const Spot& freeway, int travel) const {
             p.carried = Carried::ground;
         }
     }
-    const auto end = [&](int along) { return Spot{freeway.road, static_cast<std::size_t>(static_cast<int>(freeway.point) + travel * along)}; };
+    const auto end = [&](int along) { return RoadSpot{freeway.road, static_cast<std::size_t>(static_cast<int>(freeway.point) + travel * along)}; };
     road->from = end(-kLength);
     road->to = end(kLength);
     return road;
@@ -802,11 +802,11 @@ std::vector<Atlas::RoadPtr> Atlas::ramps(int region_x, int region_z) const {
         const RoadPtr paved = freeway->east ? country_road(region_x, region_z - (forwards ? 0 : 1), false) : country_road(region_x - (forwards ? 0 : 1), region_z, true);
         const RoadPoint& q = freeway->road->points[freeway->crossing];
         if (paved) {
-            const Spot on{freeway->road, freeway->crossing};
+            const RoadSpot on{freeway->road, freeway->crossing};
             for (std::size_t i = 0; i < 4; ++i) {
                 const int travel = i < 2 ? 1 : -1;
                 const RoadPtr& road = paved;
-                const Spot meets{road, nearest_point(*road, q.x - q.along_z * travel * kRampLane, q.z + q.along_x * travel * kRampLane)};
+                const RoadSpot meets{road, nearest_point(*road, q.x - q.along_z * travel * kRampLane, q.z + q.along_x * travel * kRampLane)};
                 // Ramps towards the rest area must end before its own lanes begin.
                 const bool ahead = (travel > 0) == (i % 2 == 1), rest_ahead = freeway->rest > freeway->crossing;
                 constexpr double kAnyLength = 1000, kBeforeRest = 130;
@@ -820,7 +820,7 @@ std::vector<Atlas::RoadPtr> Atlas::ramps(int region_x, int region_z) const {
     return found;
 }
 
-std::optional<Junction> Atlas::junction(int region_x, int region_z) const {
+std::optional<Interchange> Atlas::junction(int region_x, int region_z) const {
     const auto freeway = through(region_x, region_z);
     const auto how = freeway ? crossing(*freeway) : std::nullopt;
     if (!how) {
@@ -840,7 +840,7 @@ std::optional<Junction> Atlas::junction(int region_x, int region_z) const {
         const RoadPoint& p = paved->points[on_paved];
         on_freeway = nearest_point(*freeway->road, p.x, p.z);
     }
-    Junction found{{freeway->road, on_freeway}, {paved, on_paved}, how->over};
+    Interchange found{{freeway->road, on_freeway}, {paved, on_paved}, how->over};
     const std::vector<RoadPtr> all = ramps(region_x, region_z);
     std::copy_n(all.begin(), 4, found.ramps.begin());
     return found;
@@ -999,8 +999,8 @@ std::vector<Sight> Atlas::sights(int region_x, int region_z) const {
     return sights_[{region_x, region_z}];
 }
 
-std::vector<Ground> Atlas::built_up(int region_x, int region_z) const {
-    std::vector<Ground> found;
+std::vector<Footprint> Atlas::built_up(int region_x, int region_z) const {
+    std::vector<Footprint> found;
     // From one corner to the other, in blocks ahead and to the right of a place.
     const auto add = [&](double x, double z, double ahead_x, double ahead_z, double u0, double v0, double u1, double v1) {
         const double ax = x + ahead_x * u0 - ahead_z * v0, az = z + ahead_z * u0 + ahead_x * v0;
