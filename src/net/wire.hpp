@@ -28,6 +28,7 @@ enum class Type : std::uint8_t {
     set_blocks = 0x11,
     fill_region = 0x12,
     done = 0x13,
+    set_arrival = 0x14,
     ok = 0x80,
     error = 0x81,
     progress = 0xc1,

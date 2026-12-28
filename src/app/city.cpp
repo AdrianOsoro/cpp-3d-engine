@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "app/explore.hpp"
+#include "app/region_build.hpp"
 #include "city/capital.hpp"
 #include "country/atlas.hpp"
 #include "country/region.hpp"
@@ -26,8 +27,9 @@ namespace {
 
 constexpr std::string_view help = R"(usage:
   city render FOLDER VIEW...    draw views to PNG files; no server needed
-  city explore PLAYER [--reach=N] [--most=N]
-                                keep building the endless world round this player
+  city explore PLAYER [--reach=N] [--most=N] [--keep]
+                                keep building the endless world round this player; regions that an
+                                older version built are built again, unless --keep is given
   city explore --around=X,Z     build the regions round this one, then stop
   city build [--verify]         generate the capital and build it on the running server;
                                 --verify then reads every block back and compares it
@@ -112,6 +114,8 @@ int main(int argc, char** argv) {
                     options.reach = x;
                 } else if (std::sscanf(value.c_str(), "--most=%d", &x) == 1 && x > 0) {
                     options.most = x;
+                } else if (value == "--keep") {
+                    options.keep = true;
                 } else if (!value.starts_with("--") && options.player.empty()) {
                     options.player = value;
                 } else {
@@ -179,7 +183,7 @@ int main(int argc, char** argv) {
         } else {
             Bridge bridge;
             bridge.on_progress = [](const Progress& p) { std::println("  {:.1f} million blocks placed", static_cast<double>(p.blocks_placed) / 1e6); };
-            const BuildResult result = send_grid(bridge, world.palette(), world.grid(), EmptySections::clear);
+            const BuildResult result = build_region(bridge, world, Atlas(seed));
             std::println("placed {} blocks in {:.1f} s; slowest server tick {:.1f} ms", result.blocks_placed,
                          std::chrono::duration<double>(result.elapsed).count(),
                          std::chrono::duration<double, std::milli>(result.slowest_tick).count());

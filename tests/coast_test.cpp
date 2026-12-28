@@ -15,6 +15,7 @@
 #include "country/country.hpp"
 #include "country/resort.hpp"
 #include "country/roads.hpp"
+#include "country/sites.hpp"
 #include "validate/validate.hpp"
 
 namespace {
@@ -304,12 +305,47 @@ void can_be_walked(const Atlas& atlas, const Built& b, int rx, int rz) {
     }
 }
 
+// Whatever kinds of big places get built one day, none may take the land of a resort, a lighthouse or a lane.
+void sites_keep_off(const Atlas& atlas) {
+    std::vector<SiteKind> all;
+    for (int kind = 0; kind <= static_cast<int>(SiteKind::camp_site); ++kind) {
+        all.push_back(static_cast<SiteKind>(kind));
+    }
+    constexpr int kReach = 4;
+    int pairs = 0;
+    for (int rz = -kReach; rz <= kReach; ++rz) {
+        for (int rx = -kReach; rx <= kReach; ++rx) {
+            const Coast coast = find_coast(atlas, rx, rz);
+            for (const Site& site : sites_in(atlas, rx, rz, all)) {
+                const auto apart = [&](int x0, int z0, int x1, int z1) { return site.x1 < x0 || site.x0 > x1 || site.z1 < z0 || site.z0 > z1; };
+                for (const Resort& r : coast.resorts) {
+                    ++pairs;
+                    for (const Zone& zone : r.zones) {
+                        CHECK(apart(zone.x0, zone.z0, zone.x1, zone.z1));
+                    }
+                    for (const RoadPoint& p : r.lane->points) {
+                        const int x = static_cast<int>(std::floor(p.x)), z = static_cast<int>(std::floor(p.z));
+                        CHECK(apart(x - 3, z - 3, x + 3, z + 3));
+                    }
+                }
+                if (coast.lighthouse) {
+                    ++pairs;
+                    CHECK(apart(coast.lighthouse->x - 20, coast.lighthouse->z - 20, coast.lighthouse->x + 20, coast.lighthouse->z + 20));
+                }
+            }
+        }
+    }
+    std::println("sites: {} pairs with resorts and lighthouses, all apart", pairs);
+    CHECK(pairs > 0);
+}
+
 }  // namespace
 
 int main() {
     const Atlas atlas(kSeed);
     // A beach, a cold bay with a coastal neighbour to the east, and that neighbour.
     const Built west = build(atlas, -4, 3), east = build(atlas, -3, 3), north = build(atlas, 3, 3), south = build(atlas, 3, 4), beach = build(atlas, 0, 1), desert = build(atlas, -3, -3), reef = build(atlas, 4, 3);
+    sites_keep_off(atlas);
     borders_match(atlas, west, east, true);
     borders_match(atlas, north, south, false);
     borders_match(atlas, north, reef, true);

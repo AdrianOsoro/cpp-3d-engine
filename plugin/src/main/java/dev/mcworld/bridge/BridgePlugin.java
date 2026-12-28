@@ -2,7 +2,6 @@ package dev.mcworld.bridge;
 
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import java.io.IOException;
-import java.util.List;
 import java.util.logging.Level;
 import org.bukkit.GameRules;
 import org.bukkit.World;
@@ -23,13 +22,10 @@ public final class BridgePlugin extends JavaPlugin implements Listener {
         World world = getServer().getWorlds().getFirst();
         // Ivy stays where it was planted.
         world.setGameRule(GameRules.SPREAD_VINES, false);
-        List<Integer> spawn = config.getIntegerList("spawn");
-        if (spawn.size() == 3) {
-            world.setSpawnLocation(spawn.get(0), spawn.get(1), spawn.get(2));
-        }
+        Arrival arrival = new Arrival(this, world, config.getIntegerList("spawn"));
 
         int port = config.getInt("port");
-        builder = new WorldBuilder(this, world, Math.max(1, config.getInt("blocks-per-tick")),
+        builder = new WorldBuilder(this, world, arrival, Math.max(1, config.getInt("blocks-per-tick")),
                 Math.max(1, config.getInt("max-milliseconds-per-tick")));
         try {
             server = new BridgeServer(port, Math.clamp(config.getInt("max-waiting-batches"), 1, 1024), builder,
@@ -41,6 +37,7 @@ public final class BridgePlugin extends JavaPlugin implements Listener {
         }
         getServer().getScheduler().runTaskTimer(this, builder::tick, 1, 1);
         getServer().getPluginManager().registerEvents(this, this);
+        getServer().getPluginManager().registerEvents(arrival, this);
         server.start();
         getLogger().info("Listening on 127.0.0.1:" + port + ", building in world " + world.getName());
     }
