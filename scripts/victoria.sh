@@ -60,8 +60,15 @@ fi
 echo "== a player arrives, stays for a minute, and comes back after a restart"
 visit() { # label
     scripts/log_in.py $((25565 + run)) Visitor 60 > "build/victoria-$run-player.txt" 2>&1 &
-    local visitor=$!
-    sleep 40
+    local visitor=$! traffic=
+    if [[ -n ${LIFE:-} ]]; then
+        sleep 3
+        build/city live --seconds 50 > "build/victoria-$run-visit.txt" 2>&1 &  # round the player
+        traffic=$!
+        sleep 27
+    else
+        sleep 40
+    fi
     say_to_server "tick query"
     wait_for "Average time per tick" 10
     say_to_server "data get entity Visitor Pos"
@@ -69,7 +76,12 @@ visit() { # label
     place=$(grep -oE "Visitor has the following entity data: .*" "$log" | tail -n 1 | sed -E 's/\x1b?\[[0-9;]*m//g' | grep -oE "\[.*\]")
     echo "$1: at $place; $(grep -oE "Average time per tick: [0-9.]+ms" "$log" | tail -n 1); $(grep -oE "P50.*" "$log" | tail -n 1)"
     wait "$visitor"
-    tail -n 1 "build/victoria-$run-player.txt"
+    tail -n 2 "build/victoria-$run-player.txt"
+    if [[ -n $traffic ]]; then
+        wait "$traffic"
+        grep -E "vehicles driving|ticks a second" "build/victoria-$run-visit.txt" | tail -n 2
+        nothing_moves "CHECK_LEFT_VISIT_${1// /_}"
+    fi
 }
 say_to_server "forceload remove all"
 say_to_server "whitelist add Visitor"  # on this throwaway server only

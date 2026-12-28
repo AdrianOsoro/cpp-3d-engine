@@ -27,6 +27,7 @@ struct Source {
     // A word that changes when, and only when, the data this region is made from does.
     std::function<std::string(Region)> version;
     double home_x = 0, home_z = 0;  // built round this place while the player is not in the game
+    bool beside = false;            // make may run in one thread while another thread works with a finished region
 };
 
 Source invented_source(std::uint64_t seed);
