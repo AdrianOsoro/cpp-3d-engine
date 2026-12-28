@@ -148,7 +148,8 @@ void shape(const BlockState& state, Look& look) {
                name == "allium" || name == "lily_of_the_valley" || name == "blue_orchid" || name == "wheat" ||
                name == "carrots" || name == "potatoes" || name == "beetroots" || name == "sugar_cane" ||
                name.ends_with("bush") || name == "peony" || name == "lilac" || name == "cobweb" ||
-               name == "sunflower" || name == "fire") {
+               name == "sunflower" || name == "fire" || name == "small_dripleaf" || name.ends_with("pumpkin_stem") ||
+               name.ends_with("melon_stem") || name == "tripwire_hook") {
         box(0.25f, 0, 0.25f, 0.75f, 0.75f, 0.75f);
     }
     look.full = look.boxes.empty();

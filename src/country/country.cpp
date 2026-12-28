@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 #include "building/house.hpp"
 #include "building/style.hpp"
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "country/farms.hpp"
 #include "country/roads.hpp"
 #include "country/sites.hpp"
 #include "detail/nature.hpp"
@@ -25,6 +27,24 @@ public:
           rng_(hash_at(seed_, rx_, 0, rz_)), roads_(lay_out_roads(atlas, rx_, rz_)) {}
 
     void build() {
+        survey();
+        const FarmPlan farms = plan_farms(farm_land());
+        ground();
+        build_roads(w_, height_, roads_);
+        for (const Lot& lot : lots_) {
+            house(lot);
+        }
+        build_farms(w_, farm_land(), farms);
+        for (const Site& site : sites_) {
+            build_site(w_, atlas_, site);
+        }
+        green();
+        settle_plants(w_);
+        connect_blocks(w_);
+    }
+
+    // Everything that is decided before a block is placed, except the farms, which take what is left.
+    void survey() {
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
                 height_(x, z) = static_cast<float>(std::clamp(atlas_.ground(w_.x0() + x + 0.5, w_.z0() + z + 0.5), bottom_y + 3.0, top_y - 30.0));
@@ -35,24 +55,18 @@ public:
         shape_land(height_, roads_);
         claim_sites();
         choose_lots();
-        choose_fields();
-        ground();
-        build_roads(w_, height_, roads_);
-        for (const Lot& lot : lots_) {
-            house(lot);
-        }
-        for (const Lot& field : fields_) {
-            plant_field(field);
-        }
-        for (const Site& site : sites_) {
-            build_site(w_, atlas_, site);
-        }
-        green();
-        settle_plants(w_);
-        connect_blocks(w_);
+    }
+
+    // Where the farms are, without anything else; what stands on them is the same as in the finished region.
+    Farms farms_only() {
+        survey();
+        return build_farms(w_, farm_land(), plan_farms(farm_land()));
     }
 
 private:
+    FarmLand farm_land() {
+        return {atlas_, w_.x0(), w_.z0(), height_, used_, roads_, [this](int x, int z, float margin) { return !near_road(x, z, margin) && top(x, z) > sea_level; }};
+    }
     int top(int x, int z) const { return static_cast<int>(height_(x, z)); }
     bool near_road(int x, int z, float margin) const {
         const RoadCell& a = roads_.freeway(x, z);
@@ -160,29 +174,6 @@ private:
         }
     }
 
-    // Fields lie beside the dirt tracks, further out.
-    void choose_fields() {
-        for (const auto& road : roads_.roads) {
-            if (road->kind != RoadKind::dirt && road->kind != RoadKind::paved) {
-                continue;
-            }
-            for (std::size_t i = 20; i < road->points.size(); i += 14) {
-                const RoadPoint& p = road->points[i];
-                for (const int side : {-1, 1}) {
-                    const int w = rng_.pick(14, 26), d = rng_.pick(14, 26);
-                    const double off = half_width_of(road->kind) + 3 + std::max(w, d) * 0.72;
-                    const int cx = static_cast<int>(p.x - w_.x0() - p.along_z * side * off), cz = static_cast<int>(p.z - w_.z0() + p.along_x * side * off);
-                    const Lot field{cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, static_cast<int>(p.height), Dir::north, District::slums};
-                    if (cx > 0 && cz > 0 && cx < region_size && cz < region_size && climate_(cx, cz) != Climate::cold &&
-                        fits(field.x0, field.z0, field.x1, field.z1, field.y, 2)) {
-                        claim(field, field.y);
-                        fields_.push_back(field);
-                    }
-                }
-            }
-        }
-    }
-
     void ground() {
         const std::uint64_t noise = stream_seed(atlas_.seed(), "country ground");
         const BlockId bedrock = w_.id("bedrock"), stone = w_.id("stone"), dirt = w_.id("dirt"), snow = w_.id("snow_block"), sandstone = w_.id("sandstone");
@@ -265,45 +256,6 @@ private:
         }
     }
 
-    void plant_field(const Lot& field) {
-        static constexpr std::array kCrops{"wheat[age=7]", "carrots[age=7]", "potatoes[age=7]", "beetroots[age=3]", "wheat[age=5]"};
-        const BlockId soil = w_.id("farmland[moisture=7]"), water = w_.id("water[level=0]"), fence = w_.id("oak_fence");
-        const bool pasture = rng_.chance(0.35);
-        const BlockId crop = w_.id(rng_.of(kCrops));
-        const BlockId grass = w_.id("grass_block[snowy=false]"), short_grass = w_.id("short_grass");
-        for (int z = field.z0; z <= field.z1; ++z) {
-            for (int x = field.x0; x <= field.x1; ++x) {
-                const int gx = w_.x0() + x, gz = w_.z0() + z, y = field.y;
-                const bool edge = x == field.x0 || x == field.x1 || z == field.z0 || z == field.z1;
-                const bool gate = edge && (x == (field.x0 + field.x1) / 2);
-                w_.set(gx, y, gz, grass);
-                if (edge) {
-                    w_.set(gx, y + 1, gz, gate ? w_.id("oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]") : fence);
-                } else if (pasture) {
-                    if (unit_at(seed_, gx, 1, gz) < 0.3) {
-                        w_.set(gx, y + 1, gz, short_grass);
-                    }
-                } else if ((x - field.x0) % 8 == 4 || (x == field.x1 - 1 && (x - field.x0) % 8 > 0 && (x - field.x0) % 8 < 4)) {
-                    // A channel every 8 blocks, and one more at the end if the last rows would be too far from water.
-                    w_.set(gx, y, gz, water);
-                } else {
-                    w_.set(gx, y, gz, soil);
-                    w_.set(gx, y + 1, gz, crop);
-                }
-            }
-        }
-        const int cx = w_.x0() + field.x0 + 2, cz = w_.z0() + field.z0 + 2;
-        if (pasture) {
-            w_.set(cx, field.y + 1, cz, w_.id("water_cauldron[level=3]"));
-            w_.set(cx + 1, field.y + 1, cz, w_.id("hay_block[axis=x]"));
-        } else {
-            // A scarecrow.
-            w_.set(cx, field.y + 1, cz, fence);
-            w_.set(cx, field.y + 2, cz, w_.id("hay_block[axis=y]"));
-            w_.set(cx, field.y + 3, cz, w_.id("carved_pumpkin[facing=south]"));
-        }
-    }
-
     void green() {
         const std::uint64_t noise = stream_seed(atlas_.seed(), "country green");
         const BlockId grass_block = w_.id("grass_block[snowy=false]"), snow = w_.id("snow_block"), podzol = w_.id("podzol[snowy=false]"), moss = w_.id("moss_block");
@@ -370,10 +322,18 @@ private:
     Map<float> height_;
     Map<Climate> climate_;
     Map<unsigned char> used_;
-    std::vector<Lot> lots_, fields_;
+    std::vector<Lot> lots_;
     std::vector<Site> sites_;
 };
 
 }  // namespace
 
 void generate_country(World& world, const Atlas& atlas) { Country(world, atlas).build(); }
+
+Farms farms_in(const Atlas& atlas, int region_x, int region_z) {
+    if ((region_x == 0 && region_z == 0) || atlas.city(region_x, region_z)) {
+        return {};
+    }
+    const auto scratch = std::make_unique<World>(region_x, region_z);
+    return Country(*scratch, atlas).farms_only();
+}
