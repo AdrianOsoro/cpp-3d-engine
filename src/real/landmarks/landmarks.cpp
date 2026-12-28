@@ -85,7 +85,9 @@ bool build_cathedral_tower(Job& j, const Cathedral& c) {
     return true;
 }
 
-bool is_fed_square(std::string_view name) { return name.contains("Fed Square") || name == "ACMI" || name.contains("Ian Potter Centre") || name == "Federation Square"; }
+bool is_fed_square(std::string_view name) {
+    return name.contains("Fed Square") || name.contains("Ian Potter Centre") || name == "ACMI" || name == "SBS" || name == "East Shard" || name.contains("Alfred Deakin Buildi") || name == "Birrarung Building" || name == "Federation Square";
+}
 
 }  // namespace
 
