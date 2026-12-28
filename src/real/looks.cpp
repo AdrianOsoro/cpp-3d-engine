@@ -67,6 +67,7 @@ void concrete_tower(Look& l, Rng& rng) {
     l.trim = rng.chance(0.5) ? "white_concrete" : "gray_concrete";
     l.spandrel = l.trim;
     l.windows = rng.chance(0.5) ? Windows::grid : Windows::bands;
+    l.bands = rng.chance(0.5);
     l.bay = rng.pick(4, 7), l.wide = l.bay - rng.pick(1, 2);
     l.storey = 3.6, l.ground = 6;
     l.plinth = "polished_andesite";
@@ -82,7 +83,7 @@ void victorian(Look& l, Rng& rng) {
     l.glass = rng.chance(0.5) ? "gray_stained_glass" : "light_gray_stained_glass";
     l.bay = rng.pick(4, 5), l.wide = 2;
     l.storey = 4.3, l.ground = 5;
-    l.cornice = true, l.pilasters = rng.chance(0.6), l.pediment = rng.chance(0.7);
+    l.cornice = true, l.bands = rng.chance(0.4), l.pilasters = rng.chance(0.5), l.pediment = rng.chance(0.7);
     l.shops = true, l.veranda = rng.chance(0.7), l.lace = l.veranda && rng.chance(0.45);
     l.use_ground = Use::shops, l.use_upper = rng.chance(0.5) ? Use::office : Use::flats;
     l.partition = "white_terracotta", l.wood = "spruce", l.floor = "spruce_planks";
@@ -144,7 +145,7 @@ Look look_of(const Tile& tile, const Building& b, const Shape& shape, double sha
     } else if (any_of(sort, {"school", "university", "college", "kindergarten", "hospital"}) || ((ground == AreaKind::school || ground == AreaKind::hospital) && high < 40 && area > 60)) {
         l.style = Style::school;
         l.wall = rng.of(kBricks);
-        l.windows = Windows::bands, l.bay = 6, l.wide = 5, l.glass = "light_blue_stained_glass";
+        l.bands = rng.chance(0.4), l.windows = Windows::bands, l.bay = 6, l.wide = 5, l.glass = "light_blue_stained_glass";
         l.storey = 4, l.ground = 4;
         l.use_ground = l.use_upper = Use::school;
         if (high < 9 && area < 900) {

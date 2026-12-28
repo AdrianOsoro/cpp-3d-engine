@@ -1,9 +1,200 @@
-#include "real/site.hpp"
+#include "real/landmarks/landmarks.hpp"
+
+#include <array>
+#include <cmath>
+
+#include "real/landmarks/pieces.hpp"
 
 namespace real::built {
 
-void dress_landmark(Job&) {}
-void crown_landmark(Job&) {}
-void build_monuments(World&, const Tile&, const Field&, std::vector<SignText>*) {}
+namespace {
+
+// Everything a builder of houses might have hung on the walls comes off.
+void plain(Look& l) {
+    l.shops = l.veranda = l.lace = l.fins = l.cornice = l.pilasters = l.pediment = l.bands = false;
+    l.balconies = Balconies::none, l.roof_kind = RoofKind::flat, l.parapet = true;
+}
+
+void classical(Look& l, const char* wall, const char* second, const char* trim) {
+    plain(l);
+    l.style = Style::civic;
+    l.wall = {{wall, 4}, {second, 1}};
+    l.trim = trim, l.trim_family = trim;
+    l.windows = Windows::arched, l.bay = 5, l.wide = 2, l.glass = "gray_stained_glass";
+    l.cornice = l.pilasters = l.bands = true;
+}
+
+void curtain(Look& l, const char* glass, const char* spandrel, const char* mullion, int bay) {
+    plain(l);
+    l.style = Style::glass_tower;
+    l.windows = Windows::curtain;
+    l.glass = glass, l.spandrel = spandrel, l.mullion = mullion, l.trim = mullion;
+    l.wall = {{mullion, 1}};
+    l.bay = bay, l.wide = bay - 1;
+}
+
+struct Cathedral {
+    std::string_view name;
+    const char *wall, *second, *trim, *roof;
+    int main_top, side_top;  // of the spires: the survey from the air missed those of St Patrick's
+};
+constexpr std::array kCathedrals{Cathedral{"Paul's Cathedral", "sandstone", "cut_sandstone", "smooth_sandstone", "deepslate_tiles", 93, 54},
+                                 Cathedral{"Patrick's Cathedral", "deepslate_bricks", "polished_deepslate", "smooth_sandstone", "deepslate_tiles", 104, 62}};
+const Cathedral* cathedral_of(const Building& b) {
+    for (const Cathedral& c : kCathedrals) {
+        if (b.name.contains(c.name)) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+constexpr int kNave = 14;  // the towers stand on the walls of the nave from here on
+
+void dress_cathedral(Job& j, const Cathedral& c) {
+    Look& l = j.look;
+    plain(l);
+    l.style = Style::church;
+    l.wall = {{c.wall, 4}, {c.second, 1}};
+    l.trim = c.trim, l.trim_family = "smooth_sandstone", l.plinth = c.second;
+    l.windows = Windows::lancet, l.bay = 5, l.wide = 2, l.glass = "yellow_stained_glass";
+    l.storey = l.ground = 100, l.pilasters = true;
+    l.use_ground = Use::church, l.use_upper = Use::empty;
+    l.floor = "polished_andesite", l.partition = "spruce_planks";
+    l.roof = c.roof, l.roof_slab = std::string(c.roof).substr(0, std::string_view(c.roof).size() - 1) + "_slab";
+    if (j.high >= 18) {
+        l.roof_kind = RoofKind::hipped, l.parapet = false;
+    }
+}
+
+// Towers are measured as boxes that begin in the air above the nave; here they stand on it.
+bool build_cathedral_tower(Job& j, const Cathedral& c) {
+    if (j.lowest < 20 || j.shape.area > 260) {
+        return false;
+    }
+    const Frame f = frame_of(j.b.outline);
+    const Turned t{{f.cx, f.cz}, f.ux, f.uz};
+    const double half = std::max(3.4, std::sqrt(j.shape.area) / 2);
+    if (j.lowest > 50) {
+        return true;  // the spire itself, which the part below it has built already
+    }
+    const bool main = j.shape.area > 100;
+    const int top = main ? c.main_top : c.side_top;
+    const int shaft = std::min(j.high, kNave + (top - kNave) * 6 / 10);
+    belfry(j.world, t, half, j.base + kNave, shaft - kNave, c.wall, c.trim);
+    spire(j.world, t, half - 1, j.base + shaft, top - shaft, true, c.wall, c.trim);
+    return true;
+}
+
+bool is_fed_square(std::string_view name) {
+    return name.contains("Fed Square") || name.contains("Ian Potter Centre") || name == "ACMI" || name == "SBS" || name == "East Shard" || name.contains("Alfred Deakin Buildi") || name == "Birrarung Building" || name == "Federation Square";
+}
+
+}  // namespace
+
+void dress_landmark(Job& j) {
+    if (is_flinders(j.b)) {
+        dress_flinders(j);
+        return;
+    }
+    const std::string_view name = j.b.name;
+    Look& l = j.look;
+    if (name.empty()) {
+        return;
+    }
+    if (const Cathedral* c = cathedral_of(j.b)) {
+        dress_cathedral(j, *c);
+    } else if (is_fed_square(name)) {
+        // Its walls are a puzzle of triangles in sandstone, zinc and glass.
+        plain(l);
+        l.style = Style::civic, l.windows = Windows::triangles, l.parapet = false;
+        l.trim = "gray_concrete", l.plinth = "red_sandstone", l.roof = "gray_concrete", l.glass = "light_gray_stained_glass";
+        l.use_ground = Use::lobby, l.use_upper = Use::office, l.storey = 5, l.ground = 6;
+    } else if (name == "Eureka Tower") {
+        // Blue glass with white lines; the highest storeys are plated with gold.
+        curtain(l, "light_blue_stained_glass", "white_concrete", "white_concrete", 5);
+        if (j.lowest > 200) {
+            curtain(l, "yellow_stained_glass", "gold_block", "gold_block", 4);
+        }
+        l.use_upper = Use::flats;
+    } else if (name == "Rialto Towers") {
+        curtain(l, "blue_stained_glass", "blue_terracotta", "light_blue_terracotta", 4);
+    } else if (name == "Australia 108") {
+        curtain(l, "gray_stained_glass", "light_gray_concrete", "gray_concrete", 5);
+        l.use_upper = Use::flats;
+    } else if (name == "Prima Pearl Tower") {
+        curtain(l, "light_gray_stained_glass", "white_concrete", "white_concrete", 4);
+        l.use_upper = Use::flats;
+    } else if (name == "120 Collins" || name == "101 Collins") {
+        curtain(l, "gray_stained_glass", "polished_granite", "polished_granite", 3);
+    } else if (name == "Parliament House" || name == "State Library Victoria" || name == "Melbourne Town Hall" || name == "Old Treasury Building") {
+        classical(l, "smooth_sandstone", "cut_sandstone", "smooth_sandstone");
+    } else if (name == "Melbourne's GPO" || name == "Princess Theatre" || name == "Royal Exhibition Building" || name == "Windsor Hotel") {
+        classical(l, "white_terracotta", "calcite", "smooth_quartz");
+    } else if (name == "Manchester Unity Building" || name == "Nicholas Building" || name == "Forum Melbourne") {
+        classical(l, "smooth_sandstone", "white_terracotta", "smooth_quartz");
+        l.windows = Windows::grid, l.bay = 4;
+    } else if (name == "Hamer Hall") {
+        classical(l, "cut_sandstone", "smooth_sandstone", "smooth_sandstone");
+        l.windows = Windows::none, l.pilasters = false;
+    } else if (name == "NGV International") {
+        classical(l, "deepslate_bricks", "polished_deepslate", "polished_deepslate");
+        l.windows = Windows::none, l.pilasters = l.cornice = l.bands = false;
+    }
+}
+
+bool build_landmark(Job& j) {
+    if (is_flinders(j.b)) {
+        return build_flinders_dome(j);
+    }
+    if (const Cathedral* c = cathedral_of(j.b)) {
+        return build_cathedral_tower(j, *c);
+    }
+    if (j.b.name == "State Library Victoria" && j.lowest >= 22 && j.high >= 30) {
+        // The reading room's dome, and the lantern on it, which is measured as a part of its own.
+        const Frame f = frame_of(j.b.outline);
+        const double radius = std::sqrt(j.shape.area / 3.1416);
+        if (j.lowest < 25) {
+            drum(j.world, {f.cx, f.cz}, radius, j.base + j.lowest - 1, 4, "smooth_sandstone", "smooth_sandstone", "gray_stained_glass", 32);
+            dome(j.world, {f.cx, f.cz}, radius - 1, j.base + j.lowest + 3, 14, "light_gray_concrete", "white_concrete", 16);
+        } else {
+            drum(j.world, {f.cx, f.cz}, radius - 1, j.base + 38, j.high - 40, "white_concrete", "white_concrete", "glass", 8);
+            dome(j.world, {f.cx, f.cz}, radius - 1, j.base + j.high - 2, 2, "light_gray_concrete", "light_gray_concrete", 8);
+        }
+        return true;
+    }
+    return false;
+}
+
+void crown_landmark(Job& j) {
+    if (is_flinders(j.b)) {
+        crown_flinders(j);
+        return;
+    }
+    // The survey from the air missed masts; they have their published heights.
+    struct Mast {
+        std::string_view name;
+        int above, true_height;  // the part whose top lies above the first height carries it
+    };
+    static constexpr std::array kMasts{Mast{"120 Collins", 216, 264}, Mast{"Melbourne Central office tower", 210, 246}};
+    for (const Mast& m : kMasts) {
+        if (j.b.name == m.name && j.high >= m.above) {
+            const Frame f = frame_of(j.b.outline);
+            spire(j.world, {{f.cx, f.cz}, f.ux, f.uz}, 1.6, j.base + j.high, m.true_height - j.high, false, "light_gray_concrete", "white_concrete");
+        }
+    }
+    if (j.b.name == "Australia 108" && j.lowest > 30 && j.high < 230) {
+        // The golden star breaks out of the tower below the sky lounge.
+        const BlockId gold = j.id("gold_block");
+        constexpr int kLow = 205, kHigh = 218;
+        for (const WallSpot& s : j.shape.walls) {
+            for (int h = kLow; h < kHigh; ++h) {
+                const double bulge = 1 - std::abs(2.0 * h - kLow - kHigh) / (kHigh - kLow);
+                for (int n = 1; n <= 1 + static_cast<int>(2.6 * bulge); ++n) {
+                    j.jut(s.x + n * dx(s.out), h, s.z + n * dz(s.out), gold);
+                }
+            }
+        }
+    }
+}
 
 }  // namespace real::built

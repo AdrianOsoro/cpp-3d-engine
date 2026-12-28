@@ -96,10 +96,14 @@ double StreetPlan::surface(std::size_t index, float along, float side) const {
         return 0;
     }
     const Course& course = survey_->courses[static_cast<std::size_t>(c)];
+    // A block has one height, that of its middle.
+    const Metres at = place(index, along, side), ahead = course.ahead(along);
+    const double dx = column(at.x) + 0.5 - at.x, dz = column(at.z) + 0.5 - at.z;
+    along = std::clamp(along + static_cast<float>(dx * ahead.x + dz * ahead.z), 0.f, course.length());
+    side += static_cast<float>(dz * ahead.x - dx * ahead.z);
     const Sample middle = course.at(along);
     float level = middle.base + middle.raise;
     if (course.storey == 0) {
-        const Metres at = place(index, along, side);
         level = survey_->land.near(column(at.x), column(at.z)) + middle.raise;
     }
     const bool sunk = has_kerb(*course.way) && std::abs(side) <= course.half_at(along);
