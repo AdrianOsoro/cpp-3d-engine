@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # The four regions of the real Melbourne that meet at Flinders Street Station, in a world as high as the replica's: they
 # must arrive whole, a player must land by the station and again after a restart, and nothing may change while they look
-# round. With LIFE=1 there are traffic and people for a while too. Part of scripts/e2e.sh: VICTORIA=1 scripts/e2e.sh
+# round. With LIFE=1 there are traffic and people for a while too, and with TRAVEL=1 a player who drives and flies past. Part of scripts/e2e.sh: VICTORIA=1 scripts/e2e.sh
 
 export WORLD=victoria
 regions=${VICTORIA_REGIONS:-0,-1 0,0 -1,-1 -1,0}
@@ -55,6 +55,48 @@ if [[ -n ${LIFE:-} ]]; then
     walking=$(grep -oE "[0-9]+ people walking by" "build/victoria-$run-live.txt" | tail -n 1 | grep -oE "^[0-9]+")
     ((walking >= 60)) || { echo "only $walking people" >&2; false; }
     nothing_moves CHECK_LEFT_VICTORIA
+fi
+
+if [[ -n ${TRAVEL:-} ]]; then
+    echo "== traffic and people keep up with a player who drives and flies"
+    say_to_server "forceload remove all"
+    say_to_server "whitelist add Traveller"  # on this throwaway server only
+    wait_for "Added Traveller to the whitelist" 10
+    scripts/log_in.py $((25565 + run)) Traveller 240 > "build/victoria-$run-traveller.txt" 2>&1 &
+    traveller=$!
+    wait_for "Traveller\[.*logged in with entity id" 30
+    say_to_server "gamemode spectator Traveller"
+    x=12 z=-58
+    say_to_server "tp Traveller $x 24 $z 152 10"
+    sleep 5
+    build/city live --seconds 215 > "build/victoria-$run-travel.txt" &
+    living=$!
+    sleep 35
+    # Swanston Street north, then Flinders Street west. Each leg: blocks a second, seconds, and where to: x, z and facing.
+    for leg in "5 20 -0.473 -0.881 152" "10 18 -0.473 -0.881 152" "28 8 -0.473 -0.881 152" "0 15 420 -270 118" "5 30 -0.882 0.471 118" "10 32 -0.882 0.471 118" "28 19 -0.882 0.471 118"; do
+        read -r speed seconds along_x along_z facing <<< "$leg"
+        if ((speed == 0)); then  # to where the next street begins
+            x=$along_x z=$along_z
+            say_to_server "tp Traveller $x 24 $z $facing 10"
+            sleep "$seconds"
+            continue
+        fi
+        for ((i = 0; i < seconds * 5; ++i)); do
+            read -r x z < <(awk -v x="$x" -v z="$z" -v v="$speed" -v ax="$along_x" -v az="$along_z" 'BEGIN {print x + ax * v / 5, z + az * v / 5}')
+            say_to_server "tp Traveller $x 24 $z $facing 10"
+            sleep 0.19
+        done
+        echo "at $x $z after $seconds seconds at $speed blocks a second"
+    done
+    wait "$living"
+    wait "$traveller"
+    grep -E "within|things of" "build/victoria-$run-travel.txt"
+    # The first reports are from before the first region was ready.
+    fewest() { grep "within 128" "build/victoria-$run-travel.txt" | tail -n +4 | grep -oE "[0-9]+ $1" | cut -d' ' -f1 | sort -n | head -n 1; }
+    echo "fewest within 128 blocks: $(fewest vehicles) vehicles, $(fewest people) people"
+    (($(fewest vehicles) >= 8 && $(fewest people) >= 15))
+    nothing_moves CHECK_LEFT_TRAVEL
+    for region in $regions; do REGION=$region build/city verify; done
 fi
 
 echo "== a player arrives, stays for a minute, and comes back after a restart"
