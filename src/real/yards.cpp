@@ -124,6 +124,23 @@ void build_yard(Job& j, const std::function<bool(int, int)>& sure) {
             }
         }
     }
+    // Shrubs under the front windows, and here and there one in the grass.
+    if (house) {
+        static constexpr std::array<std::string_view, 3> kShrubs{"azalea", "flowering_azalea", "oak_leaves[distance=1,persistent=true,waterlogged=false]"};
+        const BlockId shrub = j.id(kShrubs[j.seed / 11 % kShrubs.size()]);
+        for (int u = 0; u < count; ++u) {
+            const int depth = g.garden_depth(u);
+            if (depth < 4 || std::abs(u - door_u) < 2.5) {
+                continue;
+            }
+            for (int n = 1; n < depth - 1; ++n) {
+                const int cx = g.x(u, -n), cz = g.z(u, -n);
+                if (hash_at(j.seed, cx, 1, cz) % (n == 1 ? 2 : 23) == 0) {
+                    g.stand(cx, cz, 1, shrub);
+                }
+            }
+        }
+    }
     // Pickets, low brick, a hedge or nothing; iron before terraces.
     static constexpr std::array<std::string_view, 5> kFences{"birch_fence", "brick_wall", "pale_oak_fence", "stone_brick_wall", "oak_leaves[distance=1,persistent=true,waterlogged=false]"};
     const std::uint64_t taste = j.seed / 7 % 7;
