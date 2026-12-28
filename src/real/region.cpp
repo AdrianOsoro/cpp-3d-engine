@@ -30,6 +30,9 @@ void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
     furnish_streets(world, ground);
     dress_rails(world, ground);
     string_power_lines(world, ground, lines);
+#if __has_include("real/buildings.hpp")
+    mend_shop_signs(world, tile);
+#endif
     hollow_out(world);
     connect_blocks(world);
     settle_plants(world);

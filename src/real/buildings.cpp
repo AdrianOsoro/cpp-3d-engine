@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 
+#include "real/landmarks/landmarks.hpp"
 #include "real/site.hpp"
 
 namespace real {
@@ -330,6 +331,16 @@ void furnish(Job& j, const Stairs& stairs) {
     setup.partition = j.look.partition;
     setup.wood = j.look.wood;
     setup.seed = j.seed;
+    setup.platforms = j.look.open_sides;
+    if (is_flinders(j.b)) {
+        for (int z = s.z0; z < s.z0 + s.d; ++z) {
+            for (int x = s.x0; x < s.x0 + s.w; ++x) {
+                if (s.inner(x, z) && in_flinders_hall(x, z)) {
+                    setup.keep.emplace_back(x, z);  // the hall has its own things
+                }
+            }
+        }
+    }
     for (std::size_t n = 0; n < s.walls.size(); ++n) {
         const WallSpot& w = s.walls[n];
         const int count = s.faces[static_cast<std::size_t>(w.face)].count;
@@ -592,6 +603,8 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
     build_st_kilda(world, tile, field);
     build_monuments(world, tile, field, signs);
     passages.clear(world, field);
+    open_courtyards(world, tile, field);
+    name_shops(world, tile, field);
 }
 
 }  // namespace real

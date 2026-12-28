@@ -465,6 +465,7 @@ void crown_landmark(Job& j) {
     }
     crown_arena(j);
     crown_palais(j);
+    crown_corner_pub(j);
     crown_southbank(j);
     if (j.b.name == "St Paul's Cathedral" && j.lowest < 30) {
         finish_st_pauls(j);
