@@ -1,7 +1,8 @@
 #include "app/live.hpp"
 
 #include <chrono>
-#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <print>
 #include <stdexcept>
@@ -9,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "app/numbers.hpp"
 #include "life/life.hpp"
 #include "net/life_bridge.hpp"
 
@@ -19,12 +21,14 @@ using Clock = std::chrono::steady_clock;
 constexpr std::chrono::milliseconds kStep{100};
 constexpr int kGlideTicks = 3;                        // a little more than a step, so that movement never stops between two
 constexpr std::chrono::seconds kReport{10}, kTryAgain{5};
-constexpr double kBusyTick = 38, kCalmTick = 28;      // milliseconds; a tick may take 50
+// Ticks a second. How long a tick takes says little: while something is built, the builder fills every tick on purpose.
+constexpr double kSlow = 18.5, kFullSpeed = 19.5;
 constexpr double kLess = 0.8, kMore = 1.1, kFewest = 0.2;
 
 struct Options {
     std::vector<Viewer> pretended;  // for trying it without players
     std::optional<double> seconds;
+    std::string limits;  // another file than config/life.txt
 };
 
 Options read_options(std::span<const std::string_view> args) {
@@ -34,11 +38,14 @@ Options read_options(std::span<const std::string_view> args) {
             throw std::invalid_argument(std::string(args[i]) + " needs a value");
         }
         const std::string value(args[i + 1]);
-        double x = 0, y = 0, z = 0;
-        if (args[i] == "--at" && std::sscanf(value.c_str(), "%lf,%lf,%lf", &x, &y, &z) == 3) {
-            options.pretended.push_back({"pretended " + std::to_string(options.pretended.size()), {x, y, z}, 0, 0});
+        if (args[i] == "--at") {
+            constexpr double kWorldEnd = 29'999'000;
+            const auto at = read_numbers("--at", value, 3, -kWorldEnd, kWorldEnd);
+            options.pretended.push_back({"pretended " + std::to_string(options.pretended.size()), {at[0], at[1], at[2]}, 0, 0});
         } else if (args[i] == "--seconds") {
-            options.seconds = std::stod(value);
+            options.seconds = read_number("--seconds", value, 0.0, 1e9);
+        } else if (args[i] == "--limits") {
+            options.limits = value;
         } else {
             throw std::invalid_argument("unknown option: " + std::string(args[i]) + " " + value);
         }
@@ -49,9 +56,9 @@ Options read_options(std::span<const std::string_view> args) {
 double milliseconds(std::chrono::microseconds time) { return std::chrono::duration<double, std::milli>(time).count(); }
 
 // Runs until the connection breaks or the time is over.
-void keep_alive(std::uint64_t seed, const Options& options) {
+void keep_alive(std::uint64_t seed, const Limits& limits, const Options& options) {
     LifeBridge bridge;
-    Life life(seed);
+    Life life(seed, limits);
     bridge.define_models(life.fleet().models);
     bridge.status();  // starts its measurements
     std::println("connected; {} models of vehicles defined", life.fleet().models.size());
@@ -70,17 +77,23 @@ void keep_alive(std::uint64_t seed, const Options& options) {
         const auto now = Clock::now();
         const bool over = options.seconds && std::chrono::duration<double>(now - start).count() >= *options.seconds;
         if (now >= report || over) {
+            const double seconds = std::chrono::duration<double>(now - report + kReport).count();
             report = now + kReport;
             const ServerStatus status = bridge.status();
-            const double tick = milliseconds(status.average_tick);
-            if (tick > kBusyTick) {
+            const double tick = milliseconds(status.average_tick), rate = status.ticks / seconds;
+            if (over) {
+                // The last stretch is shorter than the others, so it says nothing.
+            } else if (rate < kSlow) {
                 busyness = std::max(kFewest, busyness * kLess);
-            } else if (tick < kCalmTick) {
+            } else if (rate > kFullSpeed) {
                 busyness = std::min(1.0, busyness * kMore);
             }
             life.set_busyness(busyness);
-            std::println("{} players: {}\n  server: {} things of {} entities, ticks of {:.1f} ms on average, {:.1f} at worst; {} of {} steps late; filled to {:.0f}%", answers.viewers.size(), life.summary(),
-                         status.things, status.entities, tick, milliseconds(status.slowest_tick), late, steps, busyness * 100);
+            std::println("{} players: {}\n  server: {} things of {} entities, {:.1f} ticks a second of {:.1f} ms on average, {:.1f} at worst; {} of {} steps late; filled to {:.0f}%", answers.viewers.size(), life.summary(),
+                         status.things, status.entities, rate, tick, milliseconds(status.slowest_tick), late, steps, busyness * 100);
+            for (const Viewer& viewer : answers.viewers) {
+                std::println("  within 48 blocks of {}: {} people, {} vehicles, {} animals", viewer.name, life.people_near(viewer.at, 48), life.vehicles_near(viewer.at, 48), life.animals_near(viewer.at, 48));
+            }
             late = steps = 0;
         }
         if (over) {
@@ -99,10 +112,16 @@ void keep_alive(std::uint64_t seed, const Options& options) {
 
 int run_live(std::uint64_t seed, std::span<const std::string_view> args) {
     const Options options = read_options(args);
+    const std::filesystem::path config = std::filesystem::path(PROJECT_DIR) / "config/life.txt";
+    std::ifstream file(options.limits.empty() ? config : std::filesystem::path(options.limits));
+    if (!file) {
+        throw std::invalid_argument("cannot read the limits");
+    }
+    const Limits limits = read_limits(file);
     std::println("bringing the world with seed {} to life; stop with Ctrl+C, and everyone goes home", seed);
     while (true) {
         try {
-            keep_alive(seed, options);
+            keep_alive(seed, limits, options);
             return 0;
         } catch (const RequestError& error) {
             std::println(stderr, "refused (error {}): {}", error.code, error.what());
