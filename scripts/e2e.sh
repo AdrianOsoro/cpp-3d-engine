@@ -40,7 +40,7 @@ sed -e "s/^port: .*/port: $MC_BRIDGE_PORT/" -e "s/^life-port: .*/life-port: $MC_
 BLUEMAP_PORT=$((8100 + run)) scripts/get-plugins.sh "$dir/plugins"
 echo server-port=$((25565 + run)) > "$dir/server.properties"
 scripts/set-properties.sh "$dir/server.properties"
-scripts/set-generator.sh "$dir" city
+if [[ -n ${VICTORIA:-}${COSTS:-} || ${WORLD:-} == victoria ]]; then scripts/set-generator.sh "$dir" city; fi
 echo online-mode=false >> "$dir/server.properties"  # for the pretend player
 
 if [[ -n ${VICTORIA:-}${COSTS:-} || ${WORLD:-} == victoria ]]; then HEIGHTS="-64,2032,0"; fi  # as scripts/setup-server.sh makes that world
