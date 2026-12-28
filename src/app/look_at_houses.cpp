@@ -1,5 +1,9 @@
 // Draws the buildings of one culture side by side, to judge them without the game:
 //   look_at_houses FOLDER CULTURE [SEED] [SLOPE]
+// or lists where its nearest villages are, for `city render`:
+//   look_at_houses villages CULTURE [SEED]
+#include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <print>
@@ -9,12 +13,29 @@
 #include "building/culture.hpp"
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "country/atlas.hpp"
 #include "render/render.hpp"
 
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::println(stderr, "usage: look_at_houses FOLDER CULTURE [SEED] [SLOPE]");
         return 2;
+    }
+    if (std::string_view(argv[1]) == "villages") {
+        const Atlas atlas(argc > 3 ? std::stoull(argv[3]) : 1);
+        int shown = 0;
+        for (int far = 0; far < 24 && shown < 3; ++far) {
+            for (int z = -far; z <= far; ++z) {
+                for (int x = -far; x <= far; ++x) {
+                    const auto village = std::max(std::abs(x), std::abs(z)) == far ? atlas.village(x, z) : std::nullopt;
+                    if (village && shown < 3 && culture::name_of(culture::culture_at(atlas, village->x, village->z)) == argv[2]) {
+                        std::println("{} {},{} {} {} {}", argv[2], x, z, static_cast<int>(village->x), static_cast<int>(village->ground), static_cast<int>(village->z));
+                        ++shown;
+                    }
+                }
+            }
+        }
+        return 0;
     }
     const std::filesystem::path folder(argv[1]);
     std::filesystem::create_directories(folder);

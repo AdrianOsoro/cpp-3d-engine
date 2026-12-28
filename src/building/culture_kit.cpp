@@ -1226,6 +1226,22 @@ void Builder::furnish(Role role) {
                     table();
                 }
             }
+            // Larger rooms get more along their walls, so that none looks empty.
+            constexpr int kCellsApiece = 11, kFurnished = 14;
+            for (int n = 0; n < std::min(5, (size - kFurnished) / kCellsApiece); ++n) {
+                switch (rng_.pick(0, 4)) {
+                    case 0: shelf(); break;
+                    case 1: bench_by_wall(); break;
+                    case 2: single("decorated_pot[cracked=false,facing=north,waterlogged=false]"); break;
+                    case 3:
+                        by_wall(1, 1, false, [&](int u, int v, Side, Side) {
+                            put(u, y + 1, v, top_slab);
+                            put(u, y + 2, v, "potted_azalea_bush");
+                        });
+                        break;
+                    default: chest(); break;
+                }
+            }
             if (number++ == 0 || rng_.chance(0.5)) {
                 rug();
             }
