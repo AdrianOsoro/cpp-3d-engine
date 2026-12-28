@@ -5,6 +5,8 @@
 #include "country/industry_kit.hpp"
 #include "country/lines.hpp"
 
+namespace industry {
+
 void build_dam(World& world, const DamPlace& place) {
     // u runs along the wall and v upstream, both from the middle of the river; heights count from the lower water.
     const Works s(Frame(world, place.x, place.below, place.z, place.downstream), 1, 1, hash_at(0xda3, place.x, place.below, place.z));
@@ -131,3 +133,5 @@ void build_dam(World& world, const DamPlace& place) {
         s.box(u, 2, hall.v1 + 1, u + 1, 3, std::max(low, hall.v1 + 1), "green_concrete");
     }
 }
+
+}  // namespace industry

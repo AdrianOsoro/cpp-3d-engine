@@ -8,6 +8,8 @@
 
 #include "detail/nature.hpp"
 
+namespace industry {
+
 namespace {
 
 constexpr int kGateInset = 11;  // the drive stays this far from a site's corners, clear of the bend in its ring road
@@ -1040,3 +1042,5 @@ void Works::container(int u, int y, int v, bool in_u, std::string_view colour) c
         }
     }
 }
+
+}  // namespace industry

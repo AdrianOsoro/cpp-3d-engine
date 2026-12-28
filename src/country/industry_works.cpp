@@ -6,6 +6,8 @@
 
 #include "country/industry_kit.hpp"
 
+namespace industry {
+
 namespace {
 
 // A belt at waist height with goods on it, and what works on them.
@@ -629,3 +631,5 @@ std::vector<Vec3> build_sawmill(World& world, const Site& site) {
     s.meadow();
     return s.visits;
 }
+
+}  // namespace industry

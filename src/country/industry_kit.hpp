@@ -13,6 +13,8 @@
 #include "core/world.hpp"
 #include "country/sites.hpp"
 
+namespace industry {
+
 // Where the drive comes in: the middle block of the opening in a site's fence.
 struct SiteGate {
     int x, z;
@@ -152,3 +154,5 @@ std::vector<Vec3> build_factory(World& world, const Site& site);
 std::vector<Vec3> build_warehouses(World& world, const Site& site);
 std::vector<Vec3> build_sawmill(World& world, const Site& site);
 std::vector<Vec3> build_oil_works(World& world, const Site& site);
+
+}  // namespace industry

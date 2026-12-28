@@ -7,6 +7,8 @@
 
 #include "country/industry_kit.hpp"
 
+namespace industry {
+
 namespace {
 
 std::optional<RoadKind> drive_kind(SiteKind kind) {
@@ -127,3 +129,5 @@ std::vector<std::shared_ptr<const Highway>> drives_of(const Atlas& atlas, std::s
     }
     return drives;
 }
+
+}  // namespace industry

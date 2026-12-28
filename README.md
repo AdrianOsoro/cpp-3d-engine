@@ -48,6 +48,9 @@ scripts/play.sh PLAYER        # opens the newest world: updates everything, star
 Logging in leads straight to the newest build. After the generator changes, regions near you that would now look different
 are built again, **which also removes what players changed there**; `scripts/play.sh PLAYER --keep` leaves them alone.
 
+It also brings the world to life: cars, buses, lorries, people and animals round every player. They are never saved in the
+world, and are gone when the program stops. By hand: `build/city live`.
+
 To build with a server that is running already:
 
 ```bash

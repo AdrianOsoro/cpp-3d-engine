@@ -16,6 +16,8 @@
 #include "country/drives.hpp"
 #include "country/sites.hpp"
 
+namespace industry {
+
 enum class PostKind : std::uint8_t {
     pylon,       // a steel tower in a straight stretch
     corner,      // the line turns a right angle here
@@ -49,6 +51,7 @@ private:
     // What a post must keep clear of, on a net of small squares.
     struct Region {
         std::vector<Site> sites;
+        std::vector<Footprint> built;  // rest areas, stations, resorts and the like
         std::optional<Village> village;
         std::vector<std::shared_ptr<const Highway>> roads;
         std::vector<unsigned char> near_road;
@@ -111,3 +114,5 @@ struct DamPlace {
 // A curved wall from bank to bank with a road on top, spillways, and a powerhouse with turbines at its foot. It takes
 // up half_width + 14 blocks to either side, 16 upstream and 34 downstream. The river must already be in place.
 void build_dam(World& world, const DamPlace& place);
+
+}  // namespace industry

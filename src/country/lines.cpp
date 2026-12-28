@@ -4,8 +4,12 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <tuple>
 
 #include "country/industry_kit.hpp"
+#include "country/resort.hpp"
+
+namespace industry {
 
 namespace {
 
@@ -29,6 +33,21 @@ constexpr int kInsulator = 2;
 
 int region_of(double v) { return static_cast<int>(std::floor(v / region_size)); }
 double sag_of(double span) { return span * 0.055; }
+bool within(const Footprint& f, double x, double z, double margin) { return x > f.x0 - margin && x < f.x1 + margin && z > f.z0 - margin && z < f.z1 + margin; }
+
+// Slow to work out, and every region asks about all its neighbours.
+const Coast& coast_of(const Atlas& atlas, int region_x, int region_z) {
+    constexpr std::size_t kMost = 1024;
+    thread_local std::map<std::tuple<std::uint64_t, int, int>, Coast> known;
+    if (known.size() > kMost) {
+        known.clear();
+    }
+    const auto [entry, is_new] = known.try_emplace({atlas.seed(), region_x, region_z});
+    if (is_new) {
+        entry->second = find_coast(atlas, region_x, region_z);
+    }
+    return entry->second;
+}
 
 }  // namespace
 
@@ -52,6 +71,20 @@ const Lines::Region& Lines::region(int region_x, int region_z) const {
     r.sites = sites_in(atlas_, region_x, region_z);
     r.village = atlas_.village(region_x, region_z);
     r.roads = atlas_.roads(region_x, region_z);
+    r.built = atlas_.built_up(region_x, region_z);
+    const Coast& coast = coast_of(atlas_, region_x, region_z);
+    for (const Resort& resort : coast.resorts) {
+        std::erase_if(r.roads, [&](const auto& road) { return in_the_way(resort, *road); });
+        r.roads.push_back(resort.lane);
+        const double ax = resort.wx(0, resort.sea_end), az = resort.wz(0, resort.sea_end);
+        const double bx = resort.wx(resort.length - 1, resort.back), bz = resort.wz(resort.length - 1, resort.back);
+        r.built.push_back({std::min(ax, bx), std::min(az, bz), std::max(ax, bx), std::max(az, bz)});
+    }
+    if (coast.lighthouse) {
+        constexpr int kLighthouse = 16;
+        const Lighthouse& light = *coast.lighthouse;
+        r.built.push_back({light.x - 1.0 * kLighthouse, light.z - 1.0 * kLighthouse, light.x + 1.0 * kLighthouse, light.z + 1.0 * kLighthouse});
+    }
     for (auto& drive : drives_of(atlas_, r.sites)) {
         r.roads.push_back(std::move(drive));
     }
@@ -92,6 +125,10 @@ double Lines::trouble_over(int x, int z, const Site* own) const {
         if (!is_own && x > site.x0 - kMargin && x < site.x1 + kMargin && z > site.z0 - kMargin && z < site.z1 + kMargin) {
             trouble += 60;
         }
+    }
+    for (const Footprint& built : r.built) {
+        constexpr double kMargin = 12;
+        trouble += within(built, x, z, kMargin) ? 70 : 0;
     }
     constexpr double kVillage = 85;
     if (r.village && std::hypot(x - r.village->x, z - r.village->z) < kVillage) {
@@ -415,6 +452,7 @@ std::vector<Lines::LinePtr> Lines::beside(const std::shared_ptr<const Highway>& 
             for (const Site& site : here.sites) {
                 free = free && (x < site.x0 - 2 || x > site.x1 + 2 || z < site.z0 - 2 || z > site.z1 + 2);
             }
+            free = free && std::ranges::none_of(here.built, [&](const Footprint& f) { return within(f, x, z, 3); });
             for (const auto& other : here.roads) {
                 if (!free || x < other->x0 || x > other->x1 || z < other->z0 || z > other->z1) {
                     continue;
@@ -955,3 +993,5 @@ void build_water_tower(World& w, const Atlas& atlas, const FreeLand& land) {
         return;
     }
 }
+
+}  // namespace industry

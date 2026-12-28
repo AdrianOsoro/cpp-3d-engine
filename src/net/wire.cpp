@@ -36,6 +36,8 @@ T get(std::span<const std::uint8_t> bytes) {
 void Writer::u16(std::uint16_t value) { put(bytes_, value); }
 void Writer::u32(std::uint32_t value) { put(bytes_, value); }
 
+void Writer::f64(double value) { put(bytes_, std::bit_cast<std::uint64_t>(value)); }
+
 void Writer::vec3(Vec3 value) {
     i32(value.x);
     i32(value.y);

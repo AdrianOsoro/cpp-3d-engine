@@ -13,6 +13,8 @@
 #include "country/lines.hpp"
 #include "validate/validate.hpp"
 
+using namespace industry;
+
 namespace {
 
 constexpr std::array kKinds{SiteKind::power_station, SiteKind::wind_farm, SiteKind::solar_farm, SiteKind::quarry,
@@ -86,11 +88,11 @@ void check_sites() {
     const Atlas atlas(1);
     std::map<SiteKind, int> done;
     int problems = 0;
-    constexpr int kEach = 3;
+    constexpr int kEach = 3;  // quarries differ most from each other
     for (int rz = -3; rz <= 3; ++rz) {
         for (int rx = -3; rx <= 3; ++rx) {
             for (const Site& site : sites_in(atlas, rx, rz, kKinds)) {
-                if (done[site.kind]++ < kEach) {
+                if (done[site.kind]++ < (site.kind == SiteKind::quarry ? 3 * kEach : kEach)) {
                     problems += check_site(site, kNames[static_cast<std::size_t>(std::ranges::find(kKinds, site.kind) - kKinds.begin())]);
                 }
             }

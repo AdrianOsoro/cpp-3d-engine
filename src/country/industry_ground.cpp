@@ -6,12 +6,14 @@
 
 #include "country/industry_kit.hpp"
 
+namespace industry {
+
 namespace {
 
 constexpr double kPi = std::numbers::pi;
 
-constexpr int kStepDown = 5;    // from one terrace to the next
-constexpr double kTerrace = 6;  // how wide each is
+constexpr int kStepDown = 6;    // from one terrace to the next
+constexpr double kTerrace = 5.4; // how wide each is
 
 struct Pit {
     double u, v, ru, rv;  // the middle and half the size at the rim
@@ -59,7 +61,7 @@ std::vector<Vec3> build_quarry(World& world, const Site& site) {
         }
     }
     const int deepest = (site.ground - bottom_y - 4) / kStepDown;
-    const Pit pit{41, (D - 1) / 2.0, 34, D / 2.0 - 7, std::min(5, deepest), pick.unit(), pick.bits()};
+    const Pit pit{41, (D - 1) / 2.0, 34, D / 2.0 - 7, std::min(4, deepest), pick.unit(), pick.bits()};
 
     // Dig, and show the layers of rock in the walls.
     static constexpr std::array<std::array<std::string_view, 6>, 3> kLayers{{
@@ -135,14 +137,21 @@ std::vector<Vec3> build_quarry(World& world, const Site& site) {
     const Frame& f = s.frame();
     Works deep(Frame(world, f.x(0, 0), site.ground + low, f.z(0, 0), f.dir(Side::front)), L, D, site.seed ^ 7);
     const Mix rubble = world.mix({{layers[1], 3}, {"cobblestone", 2}, {layers[2], 1}});
-    deep.clear(cu - 7, 1, cv - 13, cu + 7, 4, cv + 9);
+    // Only on the level bottom: further out it would cut through the way down.
+    for (int v = cv - 13; v <= cv + 13; ++v) {
+        for (int u = cu - 12; u <= cu + 12; ++u) {
+            if (pit.halves_down(u, v) == bottom) {
+                deep.clear(u, 1, v, u, 4, v);
+            }
+        }
+    }
     deep.excavator(cu - 3, cv - 5, Side::front);
     deep.heap(cu - 3, cv - 10, 5, 4, 3, rubble);
     deep.dump_truck(cu + 4, cv - 6, Side::front, rubble);
-    deep.disc(cu + 1, cv + 13, 4.2, 0, Mix(world.id("water[level=0]")));
-    deep.disc(cu + 1, cv + 13, 5, -1, Mix(world.id("stone")));
-    deep.box(cu - 6, 1, cv + 8, cu - 6, 1, cv + 9, "yellow_concrete");  // the pump that keeps it dry
-    deep.set(cu - 6, 2, cv + 8, "iron_bars");
+    deep.disc(cu + 1, cv + 9, 3.2, 0, Mix(world.id("water[level=0]")));
+    deep.disc(cu + 1, cv + 9, 4, -1, Mix(world.id("stone")));
+    deep.box(cu - 5, 1, cv + 6, cu - 5, 1, cv + 7, "yellow_concrete");  // the pump that keeps it dry
+    deep.set(cu - 5, 2, cv + 6, "iron_bars");
 
     // Halfway: a drill on a terrace is set where the terrace is level.
     // On the rim: stone is tipped, crushed, sieved and heaped by size.
@@ -296,7 +305,8 @@ void process_frame(Works& s, int u0, int v0, int u1, int v1, int floors) {
     }
     for (int k = 0; k < floors; ++k) {
         const bool right = k % 2 == 0;
-        s.steps(right ? u0 + 2 : u0 + 9, v0 + 1, k * kFloor, right ? Side::right : Side::left, kFloor, 2, "polished_andesite", false);
+        // Every other flight lies further back, or it would run into the one below.
+        s.steps(right ? u0 + 2 : u0 + 9, right ? v0 + 1 : v0 + 4, k * kFloor, right ? Side::right : Side::left, kFloor, 2, "polished_andesite", false);
         // What stands on this floor.
         const Works floor(Frame(s.world(), s.frame().x(0, 0), s.frame().y() + k * kFloor, s.frame().z(0, 0), s.frame().dir(Side::front)), s.length(), s.depth(), 1);
         floor.drum(u0 + 3, v1 - 3, true, u1 - u0 - 6, 1 + k % 2, 3, Mix(s.world().id(k % 2 == 0 ? "white_concrete" : "light_gray_concrete")), k % 2 == 0 ? "green_concrete" : "red_concrete");
@@ -465,3 +475,5 @@ std::vector<Vec3> build_oil_works(World& world, const Site& site) {
     s.meadow();
     return s.visits;
 }
+
+}  // namespace industry

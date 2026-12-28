@@ -9,5 +9,9 @@
 #include "country/atlas.hpp"
 #include "country/sites.hpp"
 
+namespace industry {
+
 // One drive for each site whose kind leaves its drive to this file. All lie within the region.
 std::vector<std::shared_ptr<const Highway>> drives_of(const Atlas& atlas, std::span<const Site> sites);
+
+}  // namespace industry

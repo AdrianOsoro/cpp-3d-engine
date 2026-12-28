@@ -7,6 +7,8 @@
 
 #include "country/industry_kit.hpp"
 
+namespace industry {
+
 namespace {
 
 constexpr double kPi = std::numbers::pi;
@@ -410,7 +412,7 @@ std::vector<Vec3> build_power_station(World& world, const Site& site) {
     s.visit(66, 1, 58);            // the turbine hall
     s.visit(90, 7, 59);            // its gallery
     s.visit(92, 7, 61);            // the control room
-    for (int y = 1; y < 34; y += 8) {
+    for (int y = 1; y < 30; y += 8) {
         s.visit(90, y, 68);        // every floor of the boiler house
     }
     s.visit(73, 40, 78);           // and its roof
@@ -690,3 +692,5 @@ std::vector<Vec3> build_solar_farm(World& world, const Site& site) {
     s.meadow();
     return s.visits;
 }
+
+}  // namespace industry
