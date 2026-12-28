@@ -6,6 +6,7 @@
 #include "core/connect.hpp"
 #include "core/settle.hpp"
 #include "detail/nature.hpp"
+#include "detail/people.hpp"
 #include "detail/streets.hpp"
 #include "landmarks/landmarks.hpp"
 #include "landmarks/walls.hpp"
@@ -37,6 +38,7 @@ CityPlan generate_capital(World& world, std::uint64_t seed) {
     }
     dress_streets(world, plan, seed);
     plant_everything(world, plan, seed);
+    bring_people_to_capital(world, plan, seed);
     settle_plants(world);
     connect_blocks(world);
     return plan;

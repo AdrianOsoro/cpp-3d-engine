@@ -11,6 +11,7 @@
 #include "core/settle.hpp"
 #include "country/roads.hpp"
 #include "detail/nature.hpp"
+#include "detail/people.hpp"
 
 namespace {
 
@@ -42,6 +43,7 @@ public:
             plant_field(field);
         }
         green();
+        bring_people(w_, atlas_);
         settle_plants(w_);
         connect_blocks(w_);
     }
