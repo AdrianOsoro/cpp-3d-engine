@@ -27,6 +27,9 @@ namespace {
 
 constexpr int kEdge = region_size;
 
+std::unique_ptr<World> build(const Tile& tile, const TileLines& lines = {});
+void water_is_closed(const World& world);
+
 Metres turned(double along, double across, double degrees, Metres middle) {
     const double a = degrees * std::numbers::pi / 180;
     return {middle.x + along * std::cos(a) - across * std::sin(a), middle.z + along * std::sin(a) + across * std::cos(a)};
@@ -121,6 +124,82 @@ TileLines small_lines(int region_x) {
     return lines;
 }
 
+// A reservoir behind a wall whose ends climb the banks, the outline of a dam of earth, and a cliff twelve blocks high.
+void dams_and_cliffs_stand() {
+    constexpr int kWall = 100, kCliff = 300, kLow = 10, kHigh = 22, kWater = 14;
+    const auto land = [](double x, double z) {
+        const double bank = std::max({0.0, (120 - x) / 4, (x - 240) / 4});
+        return static_cast<float>(z >= kCliff ? kHigh : z < 200 ? kLow + bank : kLow);
+    };
+    Tile tile;
+    for (int z = -kMargin; z < kTileSide - kMargin; ++z) {
+        for (int x = -kMargin; x < kTileSide - kMargin; ++x) {
+            tile.land.push_back(land(x, z));
+        }
+    }
+    Area water;
+    water.id = 1;
+    water.kind = AreaKind::lake;
+    water.outline.outer = {{106, 40}, {254, 40}, {254, kWall}, {106, kWall}};
+    water.level = kWater;
+    tile.areas = {water};
+    TileLines lines;
+    const auto add = [&](LineKind kind, Line points) {
+        MapLine line;
+        line.id = static_cast<std::int64_t>(lines.lines.size()) + 1;
+        line.kind = kind;
+        for (const Metres p : points) {
+            line.ground.push_back(land(p.x, p.z));
+        }
+        line.points = std::move(points);
+        lines.lines.push_back(std::move(line));
+    };
+    add(LineKind::dam_wall, {{60, kWall}, {130, kWall}, {180, kWall}, {230, kWall}, {300, kWall}});
+    add(LineKind::dam_wall, {{350, 150}, {420, 150}, {420, 190}, {350, 190}, {350, 150}});
+    add(LineKind::cliff, {{450, kCliff}, {60, kCliff}});
+    const auto world = build(tile, lines);
+    const Survey s = survey(tile);
+    const Ground g = shape_ground(s);
+    const auto is = [&](int x, int y, int z, std::string_view word) { return world->state(world->get(x, y, z)).contains(word); };
+    const auto wall_at = [&](int x, int y, int z) { return is(x, y, z, "light_gray_concrete") || is(x, y, z, "andesite"); };
+    int low = 0, high = 0, open = 0;
+    for (int x = 130; x <= 230; ++x) {
+        int top = kSea + kWater + 12;
+        while (top > kSea && !wall_at(x, top, kWall)) {
+            --top;
+        }
+        low += top < kSea + kWater + 1 ? 1 : 0;   // the water would run over it
+        high += top > kSea + kWater + 3 ? 1 : 0;  // the banks at its ends are far higher
+        for (int y = g.y_on(x, kWall + 1); y <= top; ++y) {
+            open += wall_at(x, y, kWall) ? 0 : 1;
+        }
+    }
+    int on_earth = 0;
+    for (int x = 345; x <= 425; ++x) {
+        for (int z = 145; z <= 195; ++z) {
+            for (int y = kSea + kLow; y < kSea + kLow + 60; ++y) {
+                on_earth += is(x, y, z, "concrete") ? 1 : 0;
+            }
+        }
+    }
+    int soft = 0;
+    for (int x = 100; x <= 400; ++x) {
+        for (int y = kSea + kLow + 3; y < kSea + kHigh - 1; ++y) {
+            for (int z = kCliff - 3; z <= kCliff + 3; ++z) {
+                const bool bare = world->get(x, y, z) != air && world->get(x, y, z - 1) == air;
+                soft += bare && !is(x, y, z, "stone") && !is(x, y, z, "andesite") && !is(x, y, z, "tuff") ? 1 : 0;
+            }
+        }
+    }
+    std::println("dam: {} places too low, {} too high, {} holes, {} blocks on the dam of earth; cliff: {} blocks of soil", low, high, open, on_earth, soft);
+    CHECK(low == 0);
+    CHECK(high == 0);
+    CHECK(open == 0);
+    CHECK(on_earth == 0);
+    CHECK(soft == 0);
+    water_is_closed(*world);
+}
+
 // The fence stands on both sides of the border, and every wire that reaches it goes on at the same height or one block off.
 void lines_agree(const World& west, const World& east) {
     const auto has = [](const World& w, int x, int y, int z, std::string_view word) { return w.state(w.get(x, y, z)).contains(word); };
@@ -145,7 +224,7 @@ void lines_agree(const World& west, const World& east) {
     CHECK(fence >= 1);
 }
 
-std::unique_ptr<World> build(const Tile& tile, const TileLines& lines = {}) {
+std::unique_ptr<World> build(const Tile& tile, const TileLines& lines) {
     const Span span = span_of(tile);
     auto world = std::make_unique<World>(tile.region_x, tile.region_z, span.bottom, span.top);
     build_real_region(*world, tile, lines);
@@ -445,27 +524,53 @@ void walkable(const World& world, const Ground& g) {
 // Where two named streets meet, a sign near by tells the name of each.
 void corners_are_named(const Tile& tile, const World& world) {
     std::map<std::string, std::vector<Metres>> signs;
-    for (const auto& [place, what] : world.written()) {
-        if (const auto* sign = std::get_if<SignText>(&what)) {
-            std::string text;
-            for (const std::string& line : sign->front.lines) {
-                text += (line.empty() || text.empty() ? "" : " ") + line;
+    const auto read = [&](const World& from) {
+        for (const auto& [place, what] : from.written()) {
+            if (const auto* sign = std::get_if<SignText>(&what)) {
+                std::string text;
+                for (const std::string& line : sign->front.lines) {
+                    text += (line.empty() || text.empty() ? "" : " ") + line;
+                }
+                signs[text].push_back({place.x + 0.5, place.z + 0.5});
             }
-            signs[text].push_back({place.x + 0.5, place.z + 0.5});
         }
-    }
+    };
+    read(world);
     std::map<std::int64_t, std::pair<Metres, std::set<std::string>>> meetings;
     for (const Way& way : tile.ways) {
         const bool street = sort_of(way) == Sort::road || way.kind == WayKind::service || way.kind == WayKind::laneway || way.kind == WayKind::pedestrian;
         for (std::size_t i = 0; i < way.points.size() && street && !is_motorway(way) && !way.name.empty() && !way.bridge && !way.tunnel; ++i) {
             const Metres at = way.points[i];
-            constexpr double kInside = 20;  // signs of a corner at the edge may stand in the next region
             const double x = at.x - world.x0(), z = at.z - world.z0();
-            if (std::min(x, z) > kInside && std::max(x, z) < region_size - kInside) {
+            if (std::min(x, z) >= 0 && std::max(x, z) < region_size) {
                 auto& meeting = meetings[way.nodes[i]];
                 meeting.first = at;
                 meeting.second.insert(way.name);
             }
+        }
+    }
+    constexpr double kNear = 32;
+    const auto named = [&](const std::string& name, Metres at) {
+        const auto found = signs.find(name);
+        return found != signs.end() && std::ranges::any_of(found->second, [&](Metres m) { return distance(m, at) < kNear; });
+    };
+    // The signs of a corner at the edge may stand in the next region.
+    std::set<std::pair<int, int>> beyond;
+    for (const auto& [node, meeting] : meetings) {
+        if (meeting.second.size() < 2 || std::ranges::all_of(meeting.second, [&](const std::string& name) { return named(name, meeting.first); })) {
+            continue;
+        }
+        for (const double oz : {-kNear, 0.0, kNear}) {
+            for (const double ox : {-kNear, 0.0, kNear}) {
+                beyond.emplace(column((meeting.first.x + ox) / region_size), column((meeting.first.z + oz) / region_size));
+            }
+        }
+    }
+    beyond.erase({tile.region_x, tile.region_z});
+    const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
+    for (const auto& [x, z] : beyond) {
+        if (has_tile(tiles, x, z)) {
+            read(*build(load_tile(tiles, x, z)));
         }
     }
     int asked = 0, missing = 0;
@@ -475,9 +580,7 @@ void corners_are_named(const Tile& tile, const World& world) {
                 continue;
             }
             ++asked;
-            constexpr double kNear = 32;
-            const auto found = signs.find(name);
-            if ((found == signs.end() || std::ranges::none_of(found->second, [&](Metres m) { return distance(m, meeting.first) < kNear; })) && ++missing <= 5) {
+            if (!named(name, meeting.first) && ++missing <= 5) {
                 std::println("  no sign for {} at {:.0f} {:.0f}", name, meeting.first.x, meeting.first.z);
             }
         }
@@ -518,6 +621,9 @@ int main(int argc, char** argv) {
             const Survey s = survey(*tile);
             walkable(*world, shape_ground(s));
         }
+    }
+    if (argc == 1) {
+        dams_and_cliffs_stand();
     }
     const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
     std::vector<Tile> real_ones;

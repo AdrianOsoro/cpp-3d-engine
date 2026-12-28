@@ -138,18 +138,18 @@ void Lines::cliff(const MapLine& line) {
     });
 }
 
-// A wall from the bed up to a level crest, which runs between the banks at the wall's ends.
+// A wall from the bed up to a level crest. Its ends climb the banks, so the crest is the height of most of its points, not of the
+// highest. A closed line is the outline of a dam of earth: the land has its body already.
 void Lines::dam(const MapLine& line) {
     constexpr int kHalf = 1, kDeepest = 90;
-    float crest = 0;
-    for (std::size_t i = 0; i < line.ground.size(); ++i) {
-        crest = i == 0 ? line.ground[i] : std::max(crest, line.ground[i]);
-    }
-    if (line.ground.empty()) {
+    const bool closed = line.points.size() > 2 && distance(line.points.front(), line.points.back()) < 0.01;
+    if (line.ground.empty() || closed) {
         return;
     }
+    std::vector<float> heights = line.ground;
+    std::ranges::nth_element(heights, heights.begin() + static_cast<std::ptrdiff_t>(heights.size() / 2));
+    const float crest = heights[heights.size() / 2];
     const Mix concrete = world_.mix({{"light_gray_concrete", 4}, {"andesite", 1}});
-    const int top = kSea + column(crest);
     along(line, [&](int x, int z, std::size_t) {
         for (int oz = -kHalf; oz <= kHalf; ++oz) {
             for (int ox = -kHalf; ox <= kHalf; ++ox) {
@@ -160,6 +160,16 @@ void Lines::dam(const MapLine& line) {
                 const Cover cover = g_.cover.at(px, pz);
                 if (!free_ground(g_, px, pz) && cover != Cover::water) {
                     continue;  // a road along the crest keeps its surface
+                }
+                // Where the land lies too low for the wall, the water beside it tells how high it must be.
+                constexpr int kShore = 4;
+                int top = kSea + column(crest);
+                for (int wz = pz - kShore; wz <= pz + kShore; ++wz) {
+                    for (int wx = px - kShore; wx <= px + kShore; ++wx) {
+                        if (g_.cover.has(wx, wz) && g_.cover.at(wx, wz) == Cover::water) {
+                            top = std::max(top, g_.y_on(wx, wz) + 1);
+                        }
+                    }
                 }
                 for (int py = std::max(world_.bottom() + 1, top - kDeepest); py <= top; ++py) {
                     const BlockId there = world_.get(px, py, pz);
