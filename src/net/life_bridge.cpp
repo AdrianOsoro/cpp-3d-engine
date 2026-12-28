@@ -1,6 +1,7 @@
 #include "net/life_bridge.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <utility>
 
@@ -89,6 +90,32 @@ wire::Writer spawn_mobs(std::span<const SpawnMob> mobs) {
         out.string(m.options);
         put(out, m.at);
         out.f32(m.yaw);
+    });
+}
+
+wire::Writer spawn_items(std::span<const SpawnItem> items) {
+    return list(items, [](wire::Writer& out, const SpawnItem& i) {
+        out.u32(i.id);
+        out.string("minecraft:" + i.item);
+        put(out, i.at);
+        out.f32(i.yaw);
+        out.f32(i.pitch);
+        out.f32(i.scale);
+    });
+}
+
+wire::Writer acts(std::span<const Act> acts) {
+    return list(acts, [](wire::Writer& out, const Act& a) {
+        out.u32(a.id);
+        out.u8(std::to_underlying(a.gesture));
+    });
+}
+
+wire::Writer effects(std::span<const Effect> effects) {
+    return list(effects, [](wire::Writer& out, const Effect& e) {
+        out.u8(std::to_underlying(e.kind));
+        put(out, e.at);
+        out.f32(e.pitch);
     });
 }
 
@@ -200,6 +227,10 @@ Answers LifeBridge::carry_out(const Orders& orders, int glide_ticks) {
     const auto steps = send(bridge_, wire::Type::move, orders.steps, most_items, [&](std::span<const Step> part) { return life_wire::move(part, glide_ticks); });
     const auto walks = send(bridge_, wire::Type::walk_mobs, orders.walks, most_items, life_wire::walk);
     const auto where = send(bridge_, wire::Type::get_places, orders.where, most_items, life_wire::ids);
+    const auto items = send(bridge_, wire::Type::spawn_items, orders.items, most_items, life_wire::spawn_items);
+    const auto acts = send(bridge_, wire::Type::act, orders.acts, most_items, life_wire::acts);
+    const auto effects = send(bridge_, wire::Type::effect, orders.effects, most_items, life_wire::effects);
+    const auto clock = bridge_.queue(wire::Type::get_clock, {});
     const auto players = bridge_.queue(wire::Type::list_players, {});
 
     Answers answers;
@@ -212,6 +243,17 @@ Answers LifeBridge::carry_out(const Orders& orders, int glide_ticks) {
     collect(bridge_, steps, answers.steps, life_wire::read_done);
     collect(bridge_, walks, answers.walks, life_wire::read_done);
     collect(bridge_, where, answers.places, life_wire::read_places);
+    collect(bridge_, items, answers.items, life_wire::read_done);
+    for (const auto* batches : {&acts, &effects}) {
+        for (const Batch& batch : *batches) {
+            bridge_.answer_to(batch.request);
+        }
+    }
+    const wire::Bytes time = bridge_.answer_to(clock);
+    wire::Reader in(time);
+    constexpr double kTicksInHour = 1000, kDawn = 6;
+    answers.hour = std::fmod(in.u32() / kTicksInHour + kDawn, 24);
+    answers.raining = in.u8() != 0;
     answers.viewers = life_wire::read_viewers(bridge_.answer_to(players));
     return answers;
 }

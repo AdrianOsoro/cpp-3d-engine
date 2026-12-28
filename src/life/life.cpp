@@ -50,7 +50,7 @@ constexpr double kElbowRoom = 1.1;       // between two who walk the same way
 }  // namespace
 
 Life::Life(std::uint64_t seed, Limits limits)
-    : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed) {
+    : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed), staff_(seed, fleet_.seat) {
     woods_ = stream_seed(network_.atlas().seed(), "country green");  // the noise that country.cpp plants trees by
 }
 
@@ -166,6 +166,7 @@ Orders Life::step(const Answers& answers) {
     run_commons();
     run_idlers();
     run_posts();
+    run_staff();
     run_roamers();
     run_ships();
     sent_ = orders_;
@@ -196,6 +197,9 @@ void Life::hear(const Answers& answers) {
     note(sent_.models, answers.models);
     note(sent_.mobs, answers.mobs);
     note(sent_.steps, answers.steps);
+    note(sent_.items, answers.items);
+    hour_ = answers.hour;
+    raining_ = answers.raining;
     for (std::size_t i = 0; i < sent_.walks.size() && i < answers.walks.size(); ++i) {
         if (!answers.walks[i]) {
             if (const auto r = std::ranges::find(roamers_, sent_.walks[i].id, &Roamer::id); r != roamers_.end()) {
@@ -332,7 +336,7 @@ void Life::hear_ground(const Purpose& purpose, const GroundQuestion& question, c
             }
             Common& common = found->second;
             common.unloaded = common.unloaded || ground.kind == GroundKind::not_loaded;
-            common.next.hear(purpose.member, ground, setting_at(spot.x, spot.z) == Setting::old_town && on_roadway(spot.x, spot.z));
+            common.next.hear(purpose.member, ground, staff_.is_post(spot.x, spot.z) || (setting_at(spot.x, spot.z) == Setting::old_town && on_roadway(spot.x, spot.z)));
             if (++common.heard == common.next.size()) {
                 common.next.finish();
                 common.map = common.next;
@@ -343,6 +347,7 @@ void Life::hear_ground(const Purpose& purpose, const GroundQuestion& question, c
             }
             break;
         }
+        case Kind::staff: staff_.hear(purpose.index, ground); break;
         case Kind::post: {
             Post& post = posts_[purpose.index];
             post.asked = false;
@@ -745,8 +750,36 @@ int Life::animals_near(const Spot& at, double reach) const {
 
 bool Life::room_for_people(const Watcher& w) const {
     const auto roaming = std::ranges::count_if(roamers_, &Roamer::people);
-    return people_near(w.viewer.at, kWalkerRing.gone) + at_work_ < limits_.people &&
-           static_cast<int>(walkers_.size() + idlers_.size()) + static_cast<int>(roaming) + at_work_ < limits_.all_people;
+    return people_near(w.viewer.at, kWalkerRing.gone) + staff_.people_near(w.viewer.at, kWalkerRing.gone) + at_work_ < people_limit(w) &&
+           static_cast<int>(walkers_.size() + idlers_.size()) + static_cast<int>(roaming) + staff_.people() + at_work_ < limits_.all_people;
+}
+
+// Fewer at night, and fewer where the streets are narrow.
+int Life::people_limit(const Watcher& w) const {
+    constexpr double kOldTown = 0.6;
+    return static_cast<int>(limits_.people * day_rhythm(hour_) * (setting_at(w.viewer.at.x, w.viewer.at.z) == Setting::old_town ? kOldTown : 1));
+}
+
+// ---- People at their posts ----
+
+void Life::learn(RegionKey region, std::shared_ptr<const Posts> posts) {
+    const double x = (region.first + 0.5) * region_size, z = (region.second + 0.5) * region_size;
+    staff_.learn(region, setting_at(x, z), network_.atlas().climate(x, z), std::move(posts));
+}
+
+void Life::run_staff() {
+    Staff::Moment now;
+    now.hour = hour_;
+    now.raining = raining_;
+    now.people = limits_.all_people * limits_.at_work / 100;
+    now.lost = &lost_;
+    for (const Watcher& w : watchers_) {
+        now.watchers.push_back({w.viewer.at, w.viewer.yaw, time_ - w.since < kSettlingIn, people_limit(w) * limits_.at_work / 100});
+    }
+    staff_.step(now, orders_);
+    for (const Staff::Question& q : staff_.take_questions()) {
+        ask(q.ground, {Purpose::Kind::staff, {}, 0, 0, q.number, 0});
+    }
 }
 
 // People wanted for each block of pavement: crowds in the middle of a city, quiet at its edge.
@@ -1092,7 +1125,7 @@ void Life::spawn_idlers(const Watcher& watcher) {
         ++there[i.common];
     }
     const auto near = std::ranges::count_if(idlers_, [&](const Idler& i) { return distance(i.at, eye) < kWalkerRing.gone; });
-    int left = std::min(6, limits_.people * limits_.in_squares / 100 - static_cast<int>(near));
+    int left = std::min(6, people_limit(watcher) * limits_.in_squares / 100 - static_cast<int>(near));
     for (const auto& [key, common] : commons_) {
         if (!common.usable || common.map.open().empty()) {
             continue;

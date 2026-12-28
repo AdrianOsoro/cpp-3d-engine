@@ -14,6 +14,10 @@ struct Being {
     std::string type, options;
 };
 
+// Anyone, with empty hands: like a player, and like a villager.
+Being person_of(bool child, Rng& rng);
+Being people_of(Climate climate, Rng& rng);
+
 // Someone who walks along the ways, perhaps with animals behind them.
 struct Stroller {
     Being who;

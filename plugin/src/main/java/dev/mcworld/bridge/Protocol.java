@@ -31,6 +31,10 @@ final class Protocol {
     static final int WALK_MOBS = 0x24;
     static final int REMOVE = 0x25;
     static final int GET_PLACES = 0x26;
+    static final int ACT = 0x27;
+    static final int SPAWN_ITEMS = 0x28;
+    static final int EFFECT = 0x29;
+    static final int GET_CLOCK = 0x2a;
     static final int OK = 0x80;
     static final int ERROR = 0x81;
     static final int PROGRESS = 0xc1;

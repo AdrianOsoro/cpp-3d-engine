@@ -18,6 +18,7 @@ final class LifeMessages {
     static final int MAX_GROUND_REACH = 64;
     static final double MAX_HORIZONTAL = 29_999_000;
     static final double MAX_SPEED = 4;
+    static final float MAX_ITEM_SCALE = 8;
 
     /** How much of its own mind a mob keeps. */
     enum Mind {
@@ -44,6 +45,17 @@ final class LifeMessages {
     record NewMob(int id, String type, Mind mind, Map<String, String> options, Place at, float yaw) {}
 
     record Walk(int id, Place to, float speed) {}
+
+    /** What a mob does for a moment, or how it holds itself from now on. */
+    enum Gesture { SWING, SWING_OFF_HAND, STAND, CROUCH, LIE }
+
+    record Act(int id, Gesture gesture) {}
+
+    record NewItem(int id, String item, Place at, float yaw, float pitch, float scale) {}
+
+    enum EffectKind { SMOKE, STEAM, SPARKS, MUSIC, SIZZLE, KNOCK, SWEEP }
+
+    record Effect(EffectKind kind, Place at, float pitch) {}
 
     record Column(int x, int y, int z) {}
 
@@ -138,6 +150,40 @@ final class LifeMessages {
             }
             return walk;
         });
+    }
+
+    static List<Act> readActs(ByteBuffer in) {
+        return readItems(in, item -> new Act(item.getInt(), readChoice(item, Gesture.values())));
+    }
+
+    static List<NewItem> readNewItems(ByteBuffer in) {
+        return readItems(in, item -> {
+            NewItem one = new NewItem(item.getInt(), Protocol.readString(item), readPlace(item), readFinite(item),
+                    readFinite(item), readFinite(item));
+            if (one.scale() <= 0 || one.scale() > MAX_ITEM_SCALE) {
+                throw new Protocol.MalformedPayload("the scale of an item is above 0 and at most " + MAX_ITEM_SCALE);
+            }
+            return one;
+        });
+    }
+
+    static List<Effect> readEffects(ByteBuffer in) {
+        return readItems(in, item -> {
+            Effect effect = new Effect(readChoice(item, EffectKind.values()), readPlace(item), readFinite(item));
+            if (effect.pitch() < 0.5f || effect.pitch() > 2) {
+                throw new Protocol.MalformedPayload("the pitch of a sound is from 0.5 to 2");
+            }
+            return effect;
+        });
+    }
+
+    private static <T> T readChoice(ByteBuffer in, T[] choices) {
+        int index = Byte.toUnsignedInt(in.get());
+        if (index >= choices.length) {
+            throw new Protocol.MalformedPayload(
+                    "unknown " + choices[0].getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT) + " " + index);
+        }
+        return choices[index];
     }
 
     static List<Integer> readIds(ByteBuffer in) {

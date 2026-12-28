@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <optional>
 #include <print>
@@ -11,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "app/census.hpp"
 #include "life/life.hpp"
 #include "net/life_bridge.hpp"
 
@@ -55,7 +57,7 @@ Options read_options(std::span<const std::string_view> args) {
 double milliseconds(std::chrono::microseconds time) { return std::chrono::duration<double, std::milli>(time).count(); }
 
 // Runs until the connection breaks or the time is over.
-void keep_alive(std::uint64_t seed, const Limits& limits, const Options& options) {
+void keep_alive(std::uint64_t seed, const Limits& limits, const Options& options, Census& census) {
     LifeBridge bridge;
     Life life(seed, limits);
     bridge.define_models(life.fleet().models);
@@ -69,6 +71,12 @@ void keep_alive(std::uint64_t seed, const Limits& limits, const Options& options
     const auto start = Clock::now();
     auto next = start, report = start + kReport;
     while (true) {
+        for (Census::Found& found : census.take()) {
+            life.learn(found.region, std::move(found.posts));
+        }
+        if (steps % 10 == 0) {
+            census.want(life.staff().unknown());
+        }
         const Orders orders = life.step(answers);
         answers = bridge.carry_out(orders, kGlideTicks);
         answers.viewers.insert(answers.viewers.end(), options.pretended.begin(), options.pretended.end());
@@ -91,7 +99,14 @@ void keep_alive(std::uint64_t seed, const Limits& limits, const Options& options
             std::println("{} players: {}\n  server: {} things of {} entities, {:.1f} ticks a second of {:.1f} ms on average, {:.1f} at worst; {} of {} steps late; filled to {:.0f}%", answers.viewers.size(), life.summary(),
                          status.things, status.entities, rate, tick, milliseconds(status.slowest_tick), late, steps, busyness * 100);
             for (const Viewer& viewer : answers.viewers) {
-                std::println("  within 48 blocks of {}: {} people, {} vehicles, {} animals", viewer.name, life.people_near(viewer.at, 48), life.vehicles_near(viewer.at, 48), life.animals_near(viewer.at, 48));
+                std::println("  within 48 blocks of {}: {} people, {} vehicles, {} animals", viewer.name, life.people_near(viewer.at, 48) + life.staff().people_near(viewer.at, 48), life.vehicles_near(viewer.at, 48), life.animals_near(viewer.at, 48));
+            }
+            for (const Viewer& viewer : answers.viewers) {
+                std::string roles;
+                for (const auto& [role, count] : life.staff().roles_near(viewer.at, 48)) {
+                    roles += std::format("{}{} {}", roles.empty() ? "" : ", ", count, role);
+                }
+                std::println("  of these at their posts, at {:.1f} o'clock: {}: {}", answers.hour, life.staff().people_near(viewer.at, 48), roles);
             }
             late = steps = 0;
         }
@@ -118,9 +133,10 @@ int run_live(std::uint64_t seed, std::span<const std::string_view> args) {
     }
     const Limits limits = read_limits(file);
     std::println("bringing the world with seed {} to life; stop with Ctrl+C, and everyone goes home", seed);
+    Census census(seed);
     while (true) {
         try {
-            keep_alive(seed, limits, options);
+            keep_alive(seed, limits, options, census);
             return 0;
         } catch (const RequestError& error) {
             std::println(stderr, "refused (error {}): {}", error.code, error.what());

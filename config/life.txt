@@ -7,6 +7,8 @@ people_near      260
 people_all       520
 # Of the people near a player, at most this share (in hundredths) stays in squares, parks and markets.
 people_in_squares 45
+# And at most this share at their posts: behind counters, in queues, on benches, at work, talking.
+people_at_posts   50
 # People who find their own way with the server's path finder, mostly indoors. They cost the most.
 pathfinders_near  26
 pathfinders_all   60

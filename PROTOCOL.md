@@ -88,6 +88,10 @@ the messages below are known there. It also serves one client at a time.
 | 0x24 | WALK_MOBS | list of `id, place, f32 speed` | `done`; 0 also if no way was found |
 | 0x25 | REMOVE | list of `id` | empty |
 | 0x26 | GET_PLACES | list of `id` | for each: `u8 state, place`; state 0 gone, 1 there, 2 walking |
+| 0x27 | ACT | list of `id, u8 gesture` | `done` |
+| 0x28 | SPAWN_ITEMS | list of `id, string item, place, f32 yaw, f32 pitch, f32 scale` | `done` |
+| 0x29 | EFFECT | list of `u8 kind, place, f32 pitch` | `done` |
+| 0x2a | GET_CLOCK | empty | `u32 time_of_day` in ticks (0 is 6 in the morning, 18000 midnight), `u8 raining` |
 
 - A model has 1 to 64 parts and a number below 1024. A part is a block, turned by a unit quaternion (x, y, z, w) about its
   lowest corner, scaled, and moved by `offset` from the model's place. A model at yaw 0 faces +z, with its left at +x.
@@ -99,6 +103,11 @@ the messages below are known there. It also serves one client at a time.
 - `options` is empty or `key=value;key=value`: `variant` (coat, colour or biome type; for `mannequin` one of the game's
   skins, such as `wide/kai` or `slim/zuri`), `profession`, `scale` (0.1 to 4), `baby=true`, `name`, `hand`, `offhand`,
   `head`, `chest`, `legs`, `feet` (item names; leather clothes may have a colour, `leather_boots#aa3322`), and `ride` (the id of the thing to sit on, which must exist already).
+- `gesture`: 0 swings the main hand, 1 the other hand; for mannequins also, from then on, 2 stands, 3 crouches, 4 lies.
+- SPAWN_ITEMS shows an item, `scale` blocks wide (above 0, at most 8), about its middle: upright at pitch 0, flat on a
+  table at pitch 90. Item names are as in `options`. MOVE and REMOVE work for it as for a model.
+- `kind` of an effect: 0 smoke, 1 steam, 2 sparks and an anvil, 3 a note on a guitar, 4 sizzling, 5 knocking on wood,
+  6 sweeping. Particles are seen from 40 blocks. The `pitch` of the sound is 0.5 to 2.
 - WALK_MOBS uses the server's path finder. `speed` multiplies the mob's own speed; above 0 and at most 4.
 - GET_GROUND finds the place to stand, or the water surface, nearest to y, up to `reach` (at most 64) blocks up or down;
   reach 0 means the highest one, not counting leaves. `kind`: 0 nothing found, 1 ground, 2 water, 3 chunk not loaded.

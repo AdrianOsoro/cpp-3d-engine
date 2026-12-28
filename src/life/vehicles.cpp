@@ -508,5 +508,6 @@ Fleet make_fleet() {
             }
         }
     }
+    fleet.seat = add({"seat", {{"air", 0, 0, 0, 0.1F, 0.1F, 0.1F}}});
     return fleet;
 }

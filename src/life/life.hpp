@@ -13,6 +13,7 @@
 #include "life/network.hpp"
 #include "life/orders.hpp"
 #include "life/ships.hpp"
+#include "life/staff.hpp"
 #include "life/traffic.hpp"
 #include "life/vehicles.hpp"
 #include "life/walkways.hpp"
@@ -65,10 +66,13 @@ public:
     // Takes in the answers to the last orders and gives the next.
     Orders step(const Answers& answers);
 
-    // Others who put people into the world (at work, behind counters) say here how many of them are near each player. They
-    // count towards the common limit, and so many fewer walk by.
+    // Tells it who belongs where in a region: the posts that generate_region() leaves behind. Without, nobody works there.
+    void learn(RegionKey region, std::shared_ptr<const Posts> posts);
+    const Staff& staff() const { return staff_; }
+    // Others who put people into the world by themselves say here how many of them are near each player. They count towards
+    // the common limit, and so many fewer walk by.
     void set_people_at_work(int near) { at_work_ = near; }
-    // Everyone within a distance, whatever they do, except those at work.
+    // Everyone within a distance, whatever they do, except those at their posts.
     int people_near(const Spot& at, double reach) const;
     int vehicles_near(const Spot& at, double reach) const;
     int animals_near(const Spot& at, double reach) const;
@@ -91,7 +95,7 @@ public:
 private:
     // Why a question about the ground was asked.
     struct Purpose {
-        enum class Kind : std::uint8_t { is_built, new_band, join_band, next_goal, car_park, post, common } kind;
+        enum class Kind : std::uint8_t { is_built, new_band, join_band, next_goal, car_park, post, common, staff } kind;
         RegionKey region{};       // is_built
         double expected = 0;      // height, for is_built and post
         ThingId roamer = 0;       // next_goal
@@ -161,6 +165,8 @@ private:
     bool room_for_people(const Watcher& watcher) const;
     double walker_density(const Walkway& way, const Spot& at) const;
     void run_posts();
+    void run_staff();
+    int people_limit(const Watcher& watcher) const;
     void run_roamers();
     void scout(const Watcher& watcher);
     void run_ships();
@@ -196,4 +202,7 @@ private:
     std::vector<Roamer> roamers_;
     std::vector<WaitingBand> bands_;
     int at_work_ = 0;
+    Staff staff_;
+    double hour_ = 12;
+    bool raining_ = false;
 };

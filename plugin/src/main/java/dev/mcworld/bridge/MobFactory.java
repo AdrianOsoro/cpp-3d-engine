@@ -220,7 +220,7 @@ final class MobFactory {
     }
 
     /** An item's name, for leather clothes also with a colour: leather_boots#aa3322. */
-    private static ItemStack item(String text) {
+    static ItemStack item(String text) {
         String[] parts = text.split("#", 2);
         Material material = Material.matchMaterial(parts[0]);
         if (material == null || !material.isItem()) {

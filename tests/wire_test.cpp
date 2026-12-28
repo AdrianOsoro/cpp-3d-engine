@@ -93,6 +93,15 @@ void moving_things_have_the_documented_bytes() {
     const wire::Bytes start{0, 1, 0, 0, 0, 1, 0, 13, 'm', 'i', 'n', 'e', 'c', 'r', 'a', 'f', 't', ':', 'c', 'o', 'w', 1, 0, 3, 'a', '=', 'b'};
     CHECK(spawned.size() == start.size() + 28 && std::equal(start.begin(), start.end(), spawned.begin()));
 
+    const Act act{258, Gesture::crouch};
+    CHECK(copy(life_wire::acts(std::span(&act, 1))) == (wire::Bytes{0, 1, 0, 0, 1, 2, 3}));
+    const SpawnItem item{1, "egg", {0, 0, 0}, 0, 0, 1};
+    const wire::Bytes shown = copy(life_wire::spawn_items(std::span(&item, 1)));
+    CHECK(shown.size() == 2 + 4 + 2 + 13 + 24 + 12 && shown[18] == 'e');
+    const Effect effect{EffectKind::music, {0, 0, 0}, 1};
+    const wire::Bytes played = copy(life_wire::effects(std::span(&effect, 1)));
+    CHECK(played.size() == 2 + 1 + 24 + 4 && played[2] == 3 && played[27] == 0x3f);
+
     const GroundQuestion question{1, 64, -1, 5};
     CHECK(copy(life_wire::questions(std::span(&question, 1))) == (wire::Bytes{5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 64, 0xff, 0xff, 0xff, 0xff}));
 

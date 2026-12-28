@@ -59,6 +59,27 @@ struct Walk {
     float speed;  // times the mob's own speed
 };
 
+// In the order of the protocol.
+enum class Gesture : std::uint8_t { swing, swing_off_hand, stand, crouch, lie };
+struct Act {
+    ThingId id;
+    Gesture gesture;
+};
+
+struct SpawnItem {
+    ThingId id;
+    std::string item;
+    Spot at;
+    float yaw, pitch, scale;
+};
+
+enum class EffectKind : std::uint8_t { smoke, steam, sparks, music, sizzle, knock, sweep };
+struct Effect {
+    EffectKind kind;
+    Spot at;
+    float pitch = 1;  // of its sound
+};
+
 enum class GroundKind : std::uint8_t { none, ground, water, not_loaded };
 
 struct GroundQuestion {
@@ -96,6 +117,9 @@ struct Orders {
     std::vector<Walk> walks;
     std::vector<GroundQuestion> questions;
     std::vector<ThingId> where;
+    std::vector<SpawnItem> items;
+    std::vector<Act> acts;
+    std::vector<Effect> effects;
 };
 
 struct Answers {
@@ -104,4 +128,7 @@ struct Answers {
     std::vector<bool> models, mobs, steps, walks;
     std::vector<Ground> grounds;
     std::vector<Whereabouts> places;
+    std::vector<bool> items;
+    double hour = 12;  // by the game's sun, 0 to 24
+    bool raining = false;
 };

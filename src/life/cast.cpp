@@ -28,8 +28,7 @@ constexpr std::array<std::string_view, 6> kTrousers{"2b3a55", "2a2a2e", "6b5b45"
 constexpr std::array<std::string_view, 5> kShoes{"1e1a18", "5a3a22", "e6e6e6", "7a2020", "3a3a3a"};
 
 // No two alike: skin, build, height, and the colours of what they wear.
-Being human(Rng& rng, bool may_carry = true) {
-    const bool child = rng.chance(0.09);
+Being human(Rng& rng, bool may_carry, bool child) {
     std::string options = std::format("variant={}/{};scale={:.2f}", rng.chance(0.5) ? "wide" : "slim", rng.of(kSkins), child ? rng.range(0.58, 0.76) : rng.range(0.9, 1.05));
     if (rng.chance(0.6)) {
         options += std::format(";chest=leather_chestplate#{}", rng.of(kCloth));
@@ -47,6 +46,11 @@ Being human(Rng& rng, bool may_carry = true) {
         options += std::format(";hand={}", rng.of(kCarried));
     }
     return {"mannequin", std::move(options)};
+}
+
+Being human(Rng& rng, bool may_carry = true) {
+    const bool child = rng.chance(0.09);
+    return human(rng, may_carry, child);
 }
 
 Being dog(Rng& rng) { return {"wolf", std::format("variant={}", rng.of(kDogs))}; }
@@ -183,6 +187,9 @@ std::optional<Band> in_the_country(const Surroundings& here, Rng& rng) {
 }
 
 }  // namespace
+
+Being person_of(bool child, Rng& rng) { return human(rng, false, child); }
+Being people_of(Climate climate, Rng& rng) { return villager(climate, rng); }
 
 Stroller pick_stroller(Setting setting, Climate climate, Rng& rng) {
     Stroller s{{}, {}, rng.chance(0.12) ? rng.range(2, 2.6) : rng.range(0.95, 1.75)};  // some are in a hurry

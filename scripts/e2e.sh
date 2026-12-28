@@ -6,6 +6,7 @@
 #   LIFE=1 scripts/e2e.sh                   also fills the server with moving things and a living city
 #   EXPLORE=2,0 scripts/e2e.sh               also builds that region the way exploring does, and reads it back
 #   CROWD=1 scripts/e2e.sh                  measures how many people a city street and the capital's market can hold
+#   JOBS=1 scripts/e2e.sh                   shows who is at work in a city street and in the market, by day and by night
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -183,6 +184,29 @@ if [[ -n ${CROWD:-} ]]; then
     crowd "the capital's market" "240 ${MARKET_Y:-90} 322" 260 60
     for most in 0 500 800; do crowd "a city street" "1290 109 262" "$most" 60; done
     nothing_moves CHECK_LEFT_5
+    kill "$resident" 2>/dev/null || true
+fi
+
+if [[ -n ${JOBS:-} ]]; then
+    REGION=2,0 build/city build
+    REGION=0,0 build/city build
+    say_to_server "whitelist add Resident"  # on this throwaway server only
+    wait_for "Added Resident to the whitelist" 10
+    scripts/log_in.py $((25565 + run)) Resident 330 &
+    resident=$!
+    wait_for "Resident\\[.*logged in with entity id" 30
+    at_work() { # what, place, time of day
+        echo "== $1 at $3"
+        say_to_server "time set $3"
+        say_to_server "tp Resident $2"
+        sleep 5
+        build/city live --seconds 50
+    }
+    at_work "a city street" "${LIFE_STREET:-1290 109 262}" 6500
+    at_work "a city street" "${LIFE_STREET:-1290 109 262}" 13000
+    at_work "a city street" "${LIFE_STREET:-1290 109 262}" 20500
+    at_work "the capital's market" "240 ${MARKET_Y:-90} 332" 6500
+    nothing_moves CHECK_LEFT_6
     kill "$resident" 2>/dev/null || true
 fi
 

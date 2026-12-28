@@ -121,6 +121,10 @@ final class LifeKeeper implements RequestHandler, Listener {
             case Protocol.WALK_MOBS -> new WalkMobs(request, LifeMessages.readWalks(in));
             case Protocol.REMOVE -> remove(request, LifeMessages.readIds(in));
             case Protocol.GET_PLACES -> places(request, LifeMessages.readIds(in));
+            case Protocol.ACT -> act(request, LifeMessages.readActs(in));
+            case Protocol.SPAWN_ITEMS -> new SpawnItems(request, LifeMessages.readNewItems(in));
+            case Protocol.EFFECT -> effects(request, LifeMessages.readEffects(in));
+            case Protocol.GET_CLOCK -> ready(in, budget -> clock(request));
             default -> null;
         };
         if (job == null) {
@@ -268,6 +272,41 @@ final class LifeKeeper implements RequestHandler, Listener {
         };
     }
 
+    private Job act(Request request, List<LifeMessages.Act> acts) {
+        return budget -> {
+            byte[] results = new byte[acts.size()];
+            for (int i = 0; i < results.length; i++) {
+                Thing thing = things.get(acts.get(i).id());
+                boolean done = thing != null && thing.isHere() && Shows.act(thing.root, acts.get(i).gesture());
+                results[i] = (byte) (done ? PLACED : NOT_PLACED);
+            }
+            request.ok(results);
+            return true;
+        };
+    }
+
+    private Job effects(Request request, List<LifeMessages.Effect> effects) {
+        return budget -> {
+            byte[] results = new byte[effects.size()];
+            for (int i = 0; i < results.length; i++) {
+                LifeMessages.Effect effect = effects.get(i);
+                Location at = location(effect.at(), 0, 0);
+                if (isLoaded(at)) {
+                    Shows.effect(world, at, effect.kind(), effect.pitch());
+                    results[i] = PLACED;
+                }
+            }
+            request.ok(results);
+            return true;
+        };
+    }
+
+    private boolean clock(Request request) {
+        request.ok(ByteBuffer.allocate(Integer.BYTES + 1).putInt((int) world.getTime())
+                .put((byte) (world.hasStorm() ? 1 : 0)).array());
+        return true;
+    }
+
     private void remember(int id, Thing thing) {
         things.put(id, thing);
         byEntity.put(thing.root.getUniqueId(), thing);
@@ -383,6 +422,43 @@ final class LifeKeeper implements RequestHandler, Listener {
                 display.setTransformation(part.shape());
                 display.setViewRange(VIEW_RANGE);
             });
+        }
+    }
+
+    private final class SpawnItems implements Job {
+        private final Request request;
+        private final List<LifeMessages.NewItem> wanted;
+        private final byte[] results;
+        private int next;
+
+        SpawnItems(Request request, List<LifeMessages.NewItem> wanted) {
+            this.request = request;
+            this.wanted = wanted;
+            this.results = new byte[wanted.size()];
+        }
+
+        @Override
+        public boolean run(TickBudget budget) {
+            if (next == 0) {
+                for (LifeMessages.NewItem one : wanted) {
+                    location(one.at(), 0, 0);
+                    MobFactory.item(one.item());
+                }
+                requireNew(wanted.stream().mapToInt(LifeMessages.NewItem::id), wanted.size());
+            }
+            for (; next < wanted.size(); next++) {
+                if (budget.isSpent()) {
+                    return false;
+                }
+                LifeMessages.NewItem one = wanted.get(next);
+                Location at = location(one.at(), one.yaw(), one.pitch());
+                if (isLoaded(at)) {
+                    remember(one.id(), new Thing(Shows.item(at, one, TAG), List.of()));
+                    results[next] = PLACED;
+                }
+            }
+            request.ok(results);
+            return true;
         }
     }
 

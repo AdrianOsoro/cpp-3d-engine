@@ -48,6 +48,39 @@ class LifeMessagesTest {
     }
 
     @Test
+    void readsGesturesItemsAndEffects() {
+        assertEquals(List.of(new LifeMessages.Act(5, LifeMessages.Gesture.CROUCH)),
+                LifeMessages.readActs(write(out -> out.putShort((short) 1).putInt(5).put((byte) 3))));
+        refuses(LifeMessages::readActs, out -> out.putShort((short) 1).putInt(5).put((byte) 9));
+
+        Consumer<ByteBuffer> place = out -> out.putDouble(1.5).putDouble(65).putDouble(-2);
+        LifeMessages.NewItem item = LifeMessages.readNewItems(write(out -> {
+            out.putShort((short) 1).putInt(6);
+            string(out, "minecraft:bread");
+            place.accept(out);
+            out.putFloat(10).putFloat(90).putFloat(0.5f);
+        })).getFirst();
+        assertEquals(new LifeMessages.NewItem(6, "minecraft:bread", new LifeMessages.Place(1.5, 65, -2), 10, 90, 0.5f), item);
+        refuses(LifeMessages::readNewItems, out -> {
+            out.putShort((short) 1).putInt(6);
+            string(out, "minecraft:bread");
+            place.accept(out);
+            out.putFloat(10).putFloat(90).putFloat(0);
+        });
+
+        assertEquals(LifeMessages.EffectKind.MUSIC, LifeMessages.readEffects(write(out -> {
+            out.putShort((short) 1).put((byte) 3);
+            place.accept(out);
+            out.putFloat(1);
+        })).getFirst().kind());
+        refuses(LifeMessages::readEffects, out -> {
+            out.putShort((short) 1).put((byte) 3);
+            place.accept(out);
+            out.putFloat(3);
+        });
+    }
+
+    @Test
     void refusesModelsThatCannotBeRight() {
         refuses(LifeMessages::readModel, out -> out.putShort((short) 7).put((byte) 0));
         refuses(LifeMessages::readModel, out -> out.putShort((short) 7).put((byte) (LifeMessages.MAX_PARTS + 1)));

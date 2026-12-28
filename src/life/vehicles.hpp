@@ -52,6 +52,7 @@ struct Fleet {
     std::vector<Model> models;
     std::vector<VehicleKind> kinds;
     SignalLooks signals;
+    std::uint16_t seat = 0;  // nothing to see; people sit on it
 };
 
 Fleet make_fleet();

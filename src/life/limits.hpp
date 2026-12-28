@@ -7,6 +7,7 @@ struct Limits {
     // Everyone counts here: strollers, people in squares, those who find their own way, and people at work.
     int people = 260, all_people = 520;
     int in_squares = 45;  // hundredths of `people`
+    int at_work = 50;     // the same, for people at their posts
     int roaming_people = 26, all_roaming_people = 60;
     int vehicles = 60, all_vehicles = 150;
     int parked = 30, all_parked = 70;

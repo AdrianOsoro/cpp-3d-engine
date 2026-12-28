@@ -17,6 +17,9 @@ namespace life_wire {
 wire::Writer model(std::uint16_t index, const Model& model);
 wire::Writer spawn_models(std::span<const SpawnModel> models);
 wire::Writer spawn_mobs(std::span<const SpawnMob> mobs);
+wire::Writer spawn_items(std::span<const SpawnItem> items);
+wire::Writer acts(std::span<const Act> acts);
+wire::Writer effects(std::span<const Effect> effects);
 wire::Writer move(std::span<const Step> steps, int ticks);
 wire::Writer walk(std::span<const Walk> walks);
 wire::Writer ids(std::span<const ThingId> ids);
