@@ -35,6 +35,7 @@ struct Style {
     bool jetty = false;     // upper floors lean out over the street
     bool timber = false;    // shows its frame
     bool crooked = false;
+    bool cellar = false;    // a store under the house; only where nothing else is underground
     bool mending = false;   // half its roof is off, with the rafters showing
     double shutters = 0.5;
     double flowers = 0.4;

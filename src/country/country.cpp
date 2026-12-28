@@ -349,7 +349,9 @@ private:
         lot.z1 += w_.z0();
         const std::vector<Style> styles = styles_for(w_, lot.district, lot.width(), lot.depth());
         const auto choice = static_cast<std::size_t>(rng_.pick(0, static_cast<int>(styles.size()) - 1));
-        build_house(w_, lot, styles[choice], Rng(rng_.bits()));
+        Style style = styles[choice];
+        style.cellar = lot.y > sea_level + 7 && hash_at(seed_, lot.x0, 5, lot.z0) % 3 != 0;
+        build_house(w_, lot, style, Rng(rng_.bits()));
         // Gravel from the door out to the road.
         const int cx = (local.x0 + local.x1) / 2, cz = (local.z0 + local.z1) / 2;
         const int out = (dx(lot.front) != 0 ? (local.x1 - local.x0) : (local.z1 - local.z0)) / 2 + 1;

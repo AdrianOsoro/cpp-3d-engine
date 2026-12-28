@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "building/frame.hpp"
+#include "interior/plan.hpp"
 
 namespace {
 
@@ -22,11 +23,6 @@ struct Wing {
     bool contains(int u, int v) const { return u >= u0 && u <= u1 && v >= v0 && v <= v1; }
 };
 
-struct Room {
-    int u0, v0, u1, v1;
-    int floor;
-};
-
 class House {
 public:
     House(World& world, const Lot& lot, const Style& style, Rng rng)
@@ -35,6 +31,7 @@ public:
 
     void build() {
         choose_shape();
+        seed_ = rng_.bits();
         cloth_ = rng_.pick(0, 7);
         patch_ = rng_.chance(style_.trade == Trade::shack ? 0.6 : stately() ? 0.05 : 0.25) ? rng_.bits() | 1 : 0;
         int y = 0;
@@ -54,7 +51,6 @@ public:
         build_stairs();
         build_chimney();
         furnish();
-        keep_rooms_open();
         doorstep();
         posts_on_ledges();
         if (style_.mending) {
@@ -1033,323 +1029,240 @@ private:
         }
     }
 
-    void furnish() {
-        for (int floor = 0; floor < tallest_; ++floor) {
-            // Each wing gives one or two rooms on each floor it has.
-            for (std::size_t i = 0; i < wings_.size(); ++i) {
-                const Wing& w = wings_[i];
-                if (floor >= w.floors) {
-                    continue;
-                }
-                Room room{w.u0 + 1, w.v0 + 1, w.u1 - 1, w.v1 - 1, floor};
-                const int length = room.v1 - room.v0 + 1;
-                if (wings_.size() == 1 && length >= 9 && style_.trade != Trade::warehouse && style_.trade != Trade::tavern) {
-                    const int wall = room.v0 + length / 2;
-                    partition(room, wall);
-                    furnish_room({room.u0, room.v0, room.u1, wall - 1, floor}, 0);
-                    furnish_room({room.u0, wall + 1, room.u1, room.v1, floor}, 1);
-                } else {
-                    furnish_room(room, static_cast<int>(i));
-                }
-            }
-        }
+    // What its people own, in the wood that the house is built of.
+    interior::Taste taste() const {
+        const bool poor = style_.trade == Trade::shack || style_.trade == Trade::netloft, rich = stately() || style_.trade == Trade::merchant;
+        interior::Taste t = interior::taste_for(interior::Manner::rustic, poor ? interior::Wealth::poor : rich ? interior::Wealth::rich : interior::Wealth::plain, seed_);
+        t.wood = t.door = m_.wood;
+        const std::string wall = world_.state(m_.wall.main()).substr(std::string_view("minecraft:").size());
+        t.partition = !poor && seed_ % 3 != 0 && interior::matter_of(wall) == interior::Matter::solid ? wall : m_.planks;
+        interior::seal(t);
+        return t;
     }
 
-    void partition(const Room& room, int wall) {
-        const int y = level_[static_cast<std::size_t>(room.floor)];
-        const int height = room.floor == 0 ? style_.ground_height : style_.upper_height;
-        // The gap goes where nothing else needs the space on either side.
-        int gap = -1;
-        for (int u = room.u1 - 1; u > room.u0; --u) {
-            if (!reserved(u, wall)) {
-                gap = u;
+    // The rooms of a floor, the one behind the front door or at the head of the stairs first.
+    std::vector<interior::RoomWish> rooms_of(int floor, int area) const {
+        using enum interior::Purpose;
+        const std::uint64_t dice = seed_ >> 8;
+        const double a = area;
+        const auto shop = [&] {
+            static constexpr std::array kShops{old_shop, bakery, apothecary, old_shop};
+            return kShops[dice % kShops.size()];
+        };
+        if (floor > 0) {
+            if (style_.trade == Trade::warehouse || style_.trade == Trade::netloft) {
+                return {{storehouse, a * 0.7}, {floor + 1 == tallest_ ? chamber : storehouse, a * 0.3}};
+            }
+            const int most = style_.trade == Trade::tavern ? area / 15 : area / 24;
+            std::vector<interior::RoomWish> rooms{{chamber, a / 3}};
+            for (int n = 1; n < std::clamp(most, 1, 6); ++n) {
+                rooms.push_back({n == 2 && style_.trade != Trade::tavern ? old_study : n == 4 ? storehouse : chamber, a / (3 + n)});
+            }
+            return rooms;
+        }
+        if (tallest_ == 1 && style_.trade != Trade::warehouse) {
+            // Everybody sleeps downstairs.
+            if (area < 34) {
+                return {{cottage, a}};
+            }
+            return {{hearth_kitchen, a * 0.5}, {chamber, a * 0.3}, {chamber, a * 0.2}};
+        }
+        interior::Purpose front = parlour;
+        switch (style_.trade) {
+            case Trade::merchant: front = shop(); break;
+            case Trade::tavern: front = tavern; break;
+            case Trade::workshop: {
+                static constexpr std::array kTrades{smithy, carpentry, weaving, pottery, cobbler};
+                front = kTrades[dice % kTrades.size()];
                 break;
             }
+            case Trade::warehouse: return {{storehouse, a * 0.8}, {old_study, a * 0.2}};
+            case Trade::netloft: front = storehouse; break;
+            case Trade::chapterhouse: front = old_study; break;
+            case Trade::townhouse: front = dice % 2 == 0 ? shop() : parlour; break;
+            case Trade::shack: case Trade::watchtower: front = hearth_kitchen; break;
+            case Trade::mansion: break;
         }
-        for (int u = room.u0; u <= room.u1; ++u) {
-            if (u == gap || reserved(u, wall)) {
-                continue;
-            }
-            for (int h = 1; h < height; ++h) {
-                f_.put(u, y + h, wall, h < 3 || style_.trade == Trade::shack ? world_.id(m_.planks) : m_.wall.main());
-            }
+        if (area < 30 || front == hearth_kitchen) {
+            return {{front, a}};
         }
-        // Over the gap, and over other cells that must stay clear, it goes on as a lintel.
-        for (int u = room.u0; u <= room.u1; ++u) {
-            for (int h = 3; h < height && !stairs_at({u, wall}); ++h) {
-                f_.put_if_air(u, y + h, wall, m_.planks);
-            }
+        std::vector<interior::RoomWish> rooms{{front, a * 0.55}, {hearth_kitchen, a * 0.4}};
+        if (area > 75) {
+            rooms.push_back({front == parlour || front == old_study ? old_study : parlour, a * 0.25});
         }
-        keep_clear_.push_back({gap, wall - 1});
-        keep_clear_.push_back({gap, wall});
-        keep_clear_.push_back({gap, wall + 1});
+        if (area > 60) {
+            rooms.push_back({storehouse, a * 0.12});
+        }
+        return rooms;
     }
 
-    enum class Purpose { shop, kitchen, tavern, workshop, storage, bedroom, study, parlour };
+    Vec3 in_world(Cell c, int y) const { return {f_.x(c.u, c.v), f_.y() + y, f_.z(c.u, c.v)}; }
 
-    Purpose purpose_of(const Room& room, int part) {
-        if (style_.trade == Trade::warehouse) {
-            return room.floor + 1 == tallest_ && part == 0 ? Purpose::study : Purpose::storage;
+    void furnish() {
+        interior::Planner planner(world_, interior::Manner::rustic, interior::Wealth::plain, seed_);
+        const interior::Taste likes = taste();
+        if (style_.cellar) {
+            dig_cellar(planner, likes);
         }
-        if (room.floor == 0) {
-            if (part == 0) {
-                switch (style_.trade) {
-                    case Trade::merchant: return Purpose::shop;
-                    case Trade::tavern: return Purpose::tavern;
-                    case Trade::workshop: return Purpose::workshop;
-                    case Trade::netloft: return Purpose::storage;
-                    case Trade::mansion: return Purpose::parlour;
-                    case Trade::chapterhouse: return Purpose::study;
-                    case Trade::townhouse: return rng_.chance(0.5) ? Purpose::shop : Purpose::parlour;
-                    default: return Purpose::kitchen;
+        const bool loft = !style_.mending && lay_attic_floor();
+        for (int floor = 0; floor < tallest_ && floor < static_cast<int>(arrivals_.size()); ++floor) {
+            const int y = level_[static_cast<std::size_t>(floor)];
+            int area = 0;
+            for (int v = -1; v < depth_; ++v) {
+                for (int u = 0; u < width_; ++u) {
+                    area += is_inside(u, v, floor) ? 1 : 0;
                 }
             }
-            return Purpose::kitchen;
+            interior::HouseFloor house{.floor = f_.y() + y, .height = floor == 0 ? style_.ground_height : style_.upper_height, .start_x = 0, .start_z = 0, .rooms = rooms_of(floor, area)};
+            const Vec3 start = in_world(arrivals_[static_cast<std::size_t>(floor)], y + 1);
+            house.start_x = start.x;
+            house.start_z = start.z;
+            for (const Cell& c : keep_clear_) {
+                house.open_way.push_back(in_world(c, y + 1));
+            }
+            house.under_roof = true;
+            house.hall = floor > 0 && area > 45 ? 0.6 : 0;
+            planner.plan_floor(house, likes, static_cast<std::uint64_t>(floor));
         }
-        if (part == 1 && rng_.chance(0.5)) {
-            return Purpose::study;
+        if (loft) {
+            furnish_attic(planner, likes);
         }
-        return Purpose::bedroom;
     }
 
-    void furnish_room(const Room& room, int part) {
-        const Purpose purpose = purpose_of(room, part);
-        const int y = level_[static_cast<std::size_t>(room.floor)] + 1;
-        const int height = room.floor == 0 ? style_.ground_height : style_.upper_height;
-        const auto free_cell = [&](int u, int v) {
-            return is_inside(u, v, room.floor) && !reserved(u, v) && f_.get(u, y, v) == air && f_.get(u, y + 1, v) == air &&
-                   f_.get(u, y - 1, v) != air;
-        };
-
-        // Things that stand against walls.
-        static constexpr std::array shop{"barrel[facing=up]", "chest", "bookshelf", "barrel[facing=up]", "composter[level=0]", "decorated_pot"};
-        static constexpr std::array kitchen{"furnace", "smoker", "crafting_table", "barrel[facing=up]", "water_cauldron[level=3]", "hay_block", "chest"};
-        static constexpr std::array tavern{"barrel[facing=up]", "barrel[facing=up]", "smoker", "chest", "decorated_pot"};
-        static constexpr std::array workshop{"blast_furnace", "anvil", "smithing_table", "grindstone[face=floor]", "stonecutter", "barrel[facing=up]", "fletching_table", "crafting_table", "loom", "cartography_table"};
-        static constexpr std::array storage{"barrel[facing=up]", "hay_block", "chest", "barrel[facing=up]", "stripped_spruce_log[axis=x]", "white_wool", "composter[level=0]"};
-        static constexpr std::array bedroom{"chest", "bookshelf", "loom", "decorated_pot", "barrel[facing=up]"};
-        static constexpr std::array study{"bookshelf", "bookshelf", "lectern", "cartography_table", "chiseled_bookshelf", "enchanting_table"};
-        static constexpr std::array parlour{"bookshelf", "decorated_pot", "chest", "jukebox", "flower_pot"};
-        const auto item = [&]() -> std::string_view {
-            switch (purpose) {
-                case Purpose::shop: return rng_.of(shop);
-                case Purpose::kitchen: return rng_.of(kitchen);
-                case Purpose::tavern: return rng_.of(tavern);
-                case Purpose::workshop: return rng_.of(workshop);
-                case Purpose::storage: return rng_.of(storage);
-                case Purpose::bedroom: return rng_.of(bedroom);
-                case Purpose::study: return rng_.of(study);
-                default: return rng_.of(parlour);
-            }
-        };
-
-        if (purpose == Purpose::bedroom) {
-            place_beds(room, y, free_cell);
+    // A ladder up a post, or down a wall, with a hatch that stands open.
+    void ladder(Cell at, Side on, int from, int to) {
+        for (int y = from; y <= to; ++y) {
+            f_.put(at.u, y, at.v, f_.facing("ladder", across(on), "waterlogged=false"));
         }
-        const double fill = purpose == Purpose::storage ? 0.75 : purpose == Purpose::workshop ? 0.55 : 0.42;
-        for (int v = room.v0; v <= room.v1; ++v) {
-            for (int u = room.u0; u <= room.u1; ++u) {
-                if (!free_cell(u, v) || !rng_.chance(fill)) {
+        f_.put(at.u, to + 1, at.v, f_.facing(m_.wood + "_trapdoor", across(on), "half=bottom,open=true,powered=false,waterlogged=false"));
+    }
+
+    // Boards under the rafters, where the roof is high enough to stand up in. The ladder comes up under the ridge.
+    bool lay_attic_floor() {
+        constexpr int kEnough = 12;
+        const int top = tallest_ - 1, y = level_.back(), below = level_[static_cast<std::size_t>(top)];
+        if (style_.trade == Trade::shack || top >= static_cast<int>(arrivals_.size()) || seed_ % 5 == 0) {
+            return false;
+        }
+        const auto high = [&](int u, int v) { return is_inside(u, v, top) && !stairs_at({u, v}) && f_.get(u, y, v) == air && f_.get(u, y + 1, v) == air && f_.get(u, y + 2, v) == air; };
+        int count = 0, best = -1;
+        Cell at{}, front{};
+        Side on = Side::back;
+        const auto open = [&](Cell c) { return is_inside(c.u, c.v, top) && !reserved(c.u, c.v) && open_to_walk(c.u, below + 1, c.v) && f_.get(c.u, below, c.v) != air; };
+        for (int v = -1; v < depth_; ++v) {
+            for (int u = 0; u < width_; ++u) {
+                if (!high(u, v)) {
                     continue;
                 }
-                // Only one side may touch a wall, or two in a corner; and there must be space to stand before it.
-                for (const Side wall : all_sides) {
-                    const int bu = u + du(wall), bv = v + dv(wall);
-                    const int cu = u - du(wall), cv = v - dv(wall);
-                    if (is_inside(bu, bv, room.floor) || !free_cell(cu, cv)) {
-                        continue;
-                    }
-                    const std::string_view what = item();
-                    if (what.contains('[') || what == "bookshelf" || what == "crafting_table" || what == "smithing_table" ||
-                        what == "fletching_table" || what == "cartography_table" || what == "hay_block" || what == "jukebox" ||
-                        what == "enchanting_table" || what == "white_wool" || what == "flower_pot") {
-                        f_.put(u, y, v, what);
-                    } else {
-                        f_.put(u, y, v, f_.facing(what, across(wall)));
-                    }
-                    if (what == "bookshelf" || (purpose == Purpose::storage && rng_.chance(0.4))) {
-                        if (f_.get(u, y + 1, v) == air && f_.get(bu, y + 1, bv) != world_.id(m_.glass)) {
-                            f_.put(u, y + 1, v, what);
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-
-        // The middle of the room.
-        const int mu = (room.u0 + room.u1) / 2;
-        const int mv = (room.v0 + room.v1) / 2;
-        const bool roomy = room.u1 - room.u0 >= 4 && room.v1 - room.v0 >= 4;
-        if (purpose == Purpose::shop && room.v1 - room.v0 >= 3) {
-            // A counter across the shop with a way past it.
-            for (int u = room.u0; u < room.u1; ++u) {
-                if (free_cell(u, mv)) {
-                    f_.put(u, y, mv, (u - room.u0) % 3 == 1 ? "barrel[facing=up]" : m_.wood + "_slab[type=top]");
-                }
-            }
-        } else if (roomy) {
-            static constexpr std::array rugs{"red_carpet", "blue_carpet", "green_carpet", "cyan_carpet", "brown_carpet", "purple_carpet"};
-            const std::string_view rug = rng_.of(rugs);
-            const int step = purpose == Purpose::tavern ? 4 : 99;
-            for (int tv = purpose == Purpose::tavern ? room.v0 + 2 : mv; tv < room.v1; tv += step) {
-                for (int tu = purpose == Purpose::tavern ? room.u0 + 2 : mu; tu < room.u1; tu += step) {
-                    if (purpose == Purpose::storage || purpose == Purpose::workshop || !free_cell(tu, tv)) {
-                        continue;
-                    }
-                    f_.put(tu, y, tv, m_.wood + "_fence");
-                    f_.put(tu, y + 1, tv, rug);
-                    for (const Side s : {Side::left, Side::right}) {
-                        if (free_cell(tu + du(s), tv + dv(s))) {
-                            f_.put(tu + du(s), y, tv + dv(s), f_.facing(m_.wood + "_stairs", s, "half=bottom"));
-                        }
-                    }
-                }
-            }
-            if (purpose == Purpose::bedroom || purpose == Purpose::parlour) {
-                for (int v = mv - 1; v <= mv + 1; ++v) {
-                    for (int u = mu - 1; u <= mu + 1; ++u) {
-                        if (free_cell(u, v)) {
-                            f_.put(u, y, v, rug);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Light: a lantern under the ceiling, or under a tie beam where the room is open to the roof.
-        const bool open_above = room.floor + 1 >= tallest_ || !solid_plan(mu, mv, room.floor + 1);
-        for (int k = 0; k < (room.v1 - room.v0 > 8 || room.u1 - room.u0 > 8 ? 2 : 1); ++k) {
-            const int lu = room.u1 - room.u0 > 8 ? (k == 0 ? (room.u0 + mu) / 2 : (room.u1 + mu) / 2) : mu;
-            int lv = room.u1 - room.u0 > 8 ? mv : room.v1 - room.v0 > 8 ? (k == 0 ? (room.v0 + mv) / 2 : (room.v1 + mv) / 2) : mv;
-            while (lv > room.v0 && stairs_at({lu, lv})) {
-                --lv;  // never where heads pass on the stairs
-            }
-            const int ceiling = y - 1 + height;
-            if (open_above) {
-                const bool along_u = room.u1 - room.u0 <= room.v1 - room.v0;
-                const std::string beam = f_.axis(m_.post.ends_with("_log") ? m_.post : "stripped_spruce_log", along_u ? Side::right : Side::back);
-                // It runs both ways to the first wall, through other wings too; with no wall at either end there is none.
-                std::vector<int> cells;
-                bool held = false;
-                for (const int step : {-1, 1}) {
-                    for (int c = step < 0 ? 0 : 1;; c += step) {
-                        const int bu = along_u ? lu + c : lu, bv = along_u ? lv : lv + c;
-                        if (!is_inside(bu, bv, room.floor)) {
-                            held |= is_wall(bu, bv, room.floor);
-                            break;
-                        }
-                        if (stairs_at({bu, bv})) {
-                            break;
-                        }
-                        cells.push_back(c);
-                    }
-                }
-                for (const int c : held ? cells : std::vector<int>{}) {
-                    const int bu = along_u ? lu + c : lu, bv = along_u ? lv : lv + c;
-                    f_.put_if_air(bu, ceiling - 1, bv, beam);
-                    // Struts from the beam to the roof.
-                    if (std::abs(c) % 3 == 2) {
-                        f_.put_if_air(bu, ceiling, bv, m_.wood + "_fence");
-                    }
-                }
-                if (f_.get(lu, ceiling - 1, lv) == air) {
-                    f_.put(lu, ceiling - 1, lv, "lantern[hanging=true]");
-                } else {
-                    f_.put_if_air(lu, ceiling, lv, "lantern[hanging=false]");
-                }
-            } else {
-                f_.put_if_air(lu, ceiling - 1, lv, "lantern[hanging=true]");
-            }
-        }
-    }
-
-    void place_beds(const Room& room, int y, auto free_cell) {
-        static constexpr std::array beds{"red_bed", "blue_bed", "green_bed", "white_bed", "yellow_bed", "brown_bed", "cyan_bed"};
-        const int wanted = (room.u1 - room.u0) * (room.v1 - room.v0) > 30 ? 2 : 1;
-        int placed = 0;
-        for (int v = room.v1; v > room.v0 && placed < wanted; --v) {
-            for (const int u : {room.u1, room.u0}) {
-                // Head against the back, foot towards the front, with a free side to get in.
-                const int beside = u == room.u1 ? u - 1 : u + 1;
-                if (placed < wanted && free_cell(u, v) && free_cell(u, v - 1) && free_cell(beside, v - 1)) {
-                    const std::string bed(rng_.of(beds));
-                    f_.put(u, y, v, f_.facing(bed, Side::back, "part=head"));
-                    f_.put(u, y, v - 1, f_.facing(bed, Side::back, "part=foot"));
-                    keep_clear_.push_back({beside, v - 1});
-                    ++placed;
-                }
-            }
-        }
-    }
-
-    // Walks every floor from its door or stair, and takes away whatever cuts part of it off.
-    void keep_rooms_open() {
-        const auto passable = [&](int u, int y, int v) {
-            const std::string_view name = world_.state(f_.get(u, y, v));
-            return name == "minecraft:air" || name.ends_with("_carpet");
-        };
-        for (int floor = 0; floor < tallest_ && floor < static_cast<int>(arrivals_.size()); ++floor) {
-            const int y = level_[static_cast<std::size_t>(floor)] + 1;
-            const auto index = [&](int u, int v) { return static_cast<std::size_t>((v + 1) * width_ + u); };
-            const auto walkable = [&](int u, int v) {
-                return is_inside(u, v, floor) && passable(u, y, v) && passable(u, y + 1, v) && f_.get(u, y - 1, v) != air;
-            };
-            const auto clear = [&](int u, int v) {
-                const bool bed = world_.state(f_.get(u, y, v)).contains("_bed");
-                f_.put(u, y, v, air);
-                f_.put(u, y + 1, v, air);
+                ++count;
                 for (const Side s : all_sides) {
-                    if (bed && world_.state(f_.get(u + du(s), y, v + dv(s))).contains("_bed")) {
-                        f_.put(u + du(s), y, v + dv(s), air);
+                    const Cell post{u + du(s), v + dv(s)}, before{u - du(s), v - dv(s)};
+                    if (!open({u, v}) || !open(post) || !open(before) || !high(before.u, before.v)) {
+                        continue;
+                    }
+                    int head = 0;
+                    while (head < 9 && f_.get(u, y + 1 + head, v) == air) {
+                        ++head;
+                    }
+                    // Near a wall the post is less in the way.
+                    int nearest = 9;
+                    for (const Side w : all_sides) {
+                        for (int k = 1; k < nearest; ++k) {
+                            if (!is_inside(post.u + du(w) * k, post.v + dv(w) * k, top)) {
+                                nearest = k;
+                            }
+                        }
+                    }
+                    if (head * 10 - nearest > best) {
+                        best = head * 10 - nearest;
+                        at = {u, v}, front = before, on = s;
                     }
                 }
-            };
-            const Cell start = arrivals_[static_cast<std::size_t>(floor)];
-            if (!is_inside(start.u, start.v, floor)) {
-                continue;
             }
-            if (!walkable(start.u, start.v)) {
-                clear(start.u, start.v);
+        }
+        if (count < kEnough || best < 0) {
+            return false;
+        }
+        for (int v = -1; v < depth_; ++v) {
+            for (int u = 0; u < width_; ++u) {
+                if (is_inside(u, v, top) && !stairs_at({u, v})) {
+                    f_.put_if_air(u, y, v, m_.planks);
+                }
             }
-            for (int round = 0; round < 40; ++round) {
-                std::vector<bool> seen(static_cast<std::size_t>((depth_ + 1) * width_), false);
-                std::vector<Cell> queue{start};
-                seen[index(start.u, start.v)] = true;
-                for (std::size_t i = 0; i < queue.size(); ++i) {
-                    for (const Side s : all_sides) {
-                        const Cell next{queue[i].u + du(s), queue[i].v + dv(s)};
-                        if (walkable(next.u, next.v) && !seen[index(next.u, next.v)]) {
-                            seen[index(next.u, next.v)] = true;
-                            queue.push_back(next);
+        }
+        const Cell post{at.u + du(on), at.v + dv(on)};
+        for (int h = below + 1; h < y; ++h) {
+            f_.put(post.u, h, post.v, "stripped_spruce_log[axis=y]");
+        }
+        ladder(at, on, below + 1, y);
+        keep_clear_.push_back(front);
+        attic_ = front;
+        return true;
+    }
+
+    // A room of its own shape; `y` is its floor.
+    void fit_out(interior::Planner& planner, const interior::Taste& likes, interior::Purpose purpose, Cell from, int y, int height, const std::vector<Cell>& clear) {
+        std::vector<Cell> cells{from};
+        std::vector<bool> seen(static_cast<std::size_t>((depth_ + 1) * width_), false);
+        const auto mark = [&](Cell c) { return seen[static_cast<std::size_t>((c.v + 1) * width_ + c.u)]; };
+        mark(from) = true;
+        Vec3 low = in_world(from, y), high = low;
+        for (std::size_t n = 0; n < cells.size(); ++n) {
+            const Vec3 at = in_world(cells[n], y);
+            low = {std::min(low.x, at.x), y, std::min(low.z, at.z)};
+            high = {std::max(high.x, at.x), y, std::max(high.z, at.z)};
+            for (const Side s : all_sides) {
+                const Cell c{cells[n].u + du(s), cells[n].v + dv(s)};
+                if (c.u >= 0 && c.u < width_ && c.v >= -1 && c.v < depth_ && !mark(c) && open_to_walk(c.u, y + 1, c.v) && f_.get(c.u, y, c.v) != air) {
+                    mark(c) = true;
+                    cells.push_back(c);
+                }
+            }
+        }
+        interior::Cells shape;
+        for (const Cell& c : cells) {
+            const Vec3 at = in_world(c, y);
+            shape.add(at.x - low.x, at.z - low.z);
+        }
+        std::vector<Vec3> keep;
+        for (const Cell& c : clear) {
+            keep.push_back(in_world(c, y + 1));
+        }
+        interior::furnish_room(planner.blocks(), planner.wording(), {low.x, low.z, high.x, high.z, f_.y() + y, height, purpose, &shape, keep}, likes, seed_ ^ static_cast<std::uint64_t>(y + 64));
+    }
+
+    void furnish_attic(interior::Planner& planner, const interior::Taste& likes) { fit_out(planner, likes, interior::Purpose::attic, attic_, level_.back(), 4, {attic_}); }
+
+    // A vaulted store under the house, down a ladder from the ground floor.
+    void dig_cellar(interior::Planner& planner, const interior::Taste& likes) {
+        constexpr int kDeep = 4, kLargest = 6;
+        const Wing& w = wings_.front();
+        for (int v = w.v1 - 1; v > w.v0; --v) {
+            for (const bool left : {true, false}) {
+                const int u = left ? w.u0 + 1 : w.u1 - 1, in = left ? 1 : -1;
+                const Side on = left ? Side::left : Side::right;
+                const Cell hatch{u, v}, front{u + in, v};
+                const auto open = [&](Cell c) { return is_inside(c.u, c.v, 0) && !reserved(c.u, c.v) && open_to_walk(c.u, 1, c.v); };
+                if (is_inside(u - in, v, 0) || !open(hatch) || !open(front) || (std::abs(v - door_v_) < 3 && std::abs(u - door_u_) < 3)) {
+                    continue;
+                }
+                const int u0 = left ? u : std::max(w.u0 + 1, u - kLargest), u1 = left ? std::min(w.u1 - 1, u + kLargest) : u, v1 = v, v0 = std::max(w.v0 + 1, v - kLargest);
+                if (u1 - u0 < 2 || v1 - v0 < 2) {
+                    return;
+                }
+                for (int cv = v0 - 1; cv <= v1 + 1; ++cv) {
+                    for (int cu = u0 - 1; cu <= u1 + 1; ++cu) {
+                        const bool wall = cu < u0 || cu > u1 || cv < v0 || cv > v1;
+                        for (int y = -kDeep; y < 0; ++y) {
+                            f_.put(cu, y, cv, wall || y == -kDeep ? m_.base : Mix(air));
                         }
                     }
                 }
-                // Look through one or two cells of furniture for somewhere not reached yet.
-                bool changed = false;
-                for (std::size_t i = 0; i < queue.size() && !changed; ++i) {
-                    for (const Side s : all_sides) {
-                        const Cell a{queue[i].u + du(s), queue[i].v + dv(s)};
-                        const Cell b{a.u + du(s), a.v + dv(s)};
-                        const Cell c{b.u + du(s), b.v + dv(s)};
-                        const auto blocked = [&](Cell at) { return is_inside(at.u, at.v, floor) && !walkable(at.u, at.v) && f_.get(at.u, y - 1, at.v) != air && !stairs_at(at); };
-                        const auto wanted = [&](Cell at) { return walkable(at.u, at.v) && !seen[index(at.u, at.v)]; };
-                        if (blocked(a) && wanted(b)) {
-                            clear(a.u, a.v);
-                            changed = true;
-                        } else if (blocked(a) && blocked(b) && wanted(c)) {
-                            clear(a.u, a.v);
-                            clear(b.u, b.v);
-                            changed = true;
-                        }
-                        if (changed) {
-                            break;
-                        }
-                    }
-                }
-                if (!changed) {
-                    break;
-                }
+                ladder(hatch, on, 1 - kDeep, 0);
+                keep_clear_.push_back(front);
+                flights_.push_back(hatch);
+                fit_out(planner, likes, interior::Purpose::cellar, front, -kDeep, kDeep, {front});
+                return;
             }
         }
     }
@@ -1476,6 +1389,8 @@ private:
     std::vector<Wing> wings_;
     std::vector<int> level_;
     int tallest_ = 0;
+    std::uint64_t seed_ = 0;       // of what is inside
+    Cell attic_{0, 0};             // where one stands beside the hatch up there
     int door_u_ = 0, door_v_ = 0;
     int cloth_ = 0;                // colour of its awnings
     std::uint64_t patch_ = 0;      // where the roof has been mended, or 0
