@@ -34,16 +34,16 @@ bool try_again_later() { return errno == EAGAIN || errno == EWOULDBLOCK || errno
 
 }  // namespace
 
-std::uint16_t port_from_environment() {
-    const char* text = std::getenv("MC_BRIDGE_PORT");
+std::uint16_t port_from_environment(const char* variable, std::uint16_t otherwise) {
+    const char* text = std::getenv(variable);
     if (text == nullptr) {
-        return default_port;
+        return otherwise;
     }
     const std::string_view digits = text;
     std::uint16_t port = 0;
     const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), port);
     if (error != std::errc{} || end != digits.data() + digits.size() || port == 0) {
-        throw std::invalid_argument(std::format("MC_BRIDGE_PORT is not a port number: {}", digits));
+        throw std::invalid_argument(std::format("{} is not a port number: {}", variable, digits));
     }
     return port;
 }

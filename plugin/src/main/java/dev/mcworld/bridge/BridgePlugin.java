@@ -14,6 +14,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class BridgePlugin extends JavaPlugin implements Listener {
     private BridgeServer server;
     private WorldBuilder builder;
+    private BridgeServer lifeServer;
+    private LifeKeeper life;
 
     @Override
     public void onEnable() {
@@ -40,22 +42,48 @@ public final class BridgePlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(arrival, this);
         server.start();
         getLogger().info("Listening on 127.0.0.1:" + port + ", building in world " + world.getName());
+        startLife(config, world);
+    }
+
+    /** Vehicles, people and animals have a port of their own, so that building can go on while they move. */
+    private void startLife(FileConfiguration config, World world) {
+        int port = config.getInt("life-port");
+        life = new LifeKeeper(this, world, Math.max(1, config.getInt("life-milliseconds-per-tick")));
+        life.removeLeftovers();
+        try {
+            lifeServer = new BridgeServer(port, Math.clamp(config.getInt("max-waiting-batches"), 1, 1024), life, getLogger());
+        } catch (IOException problem) {
+            getLogger().log(Level.SEVERE, "Cannot listen on 127.0.0.1:" + port + "; nothing will move", problem);
+            return;
+        }
+        getServer().getScheduler().runTaskTimer(this, life::tick, 1, 1);
+        getServer().getPluginManager().registerEvents(life, this);
+        lifeServer.start();
+        getLogger().info("Listening on 127.0.0.1:" + port + " for vehicles, people and animals");
     }
 
     @Override
     public void onDisable() {
-        if (server == null) {
-            return;
+        for (BridgeServer each : new BridgeServer[] {server, lifeServer}) {
+            if (each == null) {
+                continue;
+            }
+            try {
+                each.close();
+            } catch (IOException problem) {
+                getLogger().log(Level.WARNING, "Could not close the bridge cleanly", problem);
+            }
         }
-        try {
-            server.close();
-        } catch (IOException problem) {
-            getLogger().log(Level.WARNING, "Could not close the bridge cleanly", problem);
+        if (life != null) {
+            life.removeAll();
         }
     }
 
     @EventHandler
     public void onTickEnd(ServerTickEndEvent event) {
         builder.tickEnded(event.getTickDuration());
+        if (life != null) {
+            life.tickEnded(event.getTickDuration());
+        }
     }
 }
