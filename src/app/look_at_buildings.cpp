@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
     World world(tile.region_x, tile.region_z, span.bottom, span.top);
     if (std::string_view(argv[5]) == "names") {
         for (const real::Building& b : tile.buildings) {
-            if (!b.name.empty()) {
+            if (!b.name.empty() || b.sort == "train_station" || b.height > 60) {
                 const real::Metres p = b.outline.outer.front();
                 std::println("{} | {} | {} | {:.0f}..{:.0f} m{} | at {:.0f},{:.0f}", b.id, b.name, b.sort, b.from, b.height, b.part ? " part" : "", p.x - world.x0(), p.z - world.z0());
             }
