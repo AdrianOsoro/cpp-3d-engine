@@ -290,8 +290,8 @@ void windmill(const Plot& p, Rng& rng) {
     }
     // Floors, a stair hole with ladders, and the millstones.
     for (int h = 1; h < kHigh; ++h) {
-        mill.put(3, h, 0, mill.facing("ladder", Way::back, "waterlogged=false"));
-        mill.put(4, h, 0, "spruce_planks");
+        mill.put(2, h, 0, mill.facing("ladder", Way::back, "waterlogged=false"));
+        mill.put(3, h, 0, "spruce_planks");
     }
     mill.box(-1, 1, -1, 0, 1, 1, "smooth_stone");
     mill.box(-1, 2, 0, 0, 2, 0, "smooth_stone_slab[type=bottom]");

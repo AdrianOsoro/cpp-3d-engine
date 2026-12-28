@@ -31,7 +31,7 @@ void build_side(const Site& site, const Plot& plot, bool main_side, bool bridge,
     plot.box(-kHalf + 3, 0, kLaneEdge - 2, kHalf - 3, 0, kLaneEdge - 1, asphalt);
     // A hedge and trees keep the freeway out of sight.
     for (int u = -kHalf + 2; u <= kHalf - 2; ++u) {
-        if (std::abs(u - 41) > 6) {
+        if (!bridge || std::abs(u + 5) > 10) {
             plot.put(u, 1, kStrip + 1, "azalea_leaves[persistent=true]");
             if ((u + 100) % 14 == 0) {
                 tree(plot, u, 18, Tree::birch, rng);
@@ -113,7 +113,7 @@ void build_side(const Site& site, const Plot& plot, bool main_side, bool bridge,
 
     if (bridge) {
         // Half of a footbridge over the freeway: a stair in the strip beside it, then the deck to the middle.
-        constexpr int kUp = 11, kDeckU = 40;
+        constexpr int kUp = 11, kDeckU = -2, kDeckEnd = 2;
         for (int h = 1; h <= kUp; ++h) {
             for (const int v : {16, 17, 18}) {
                 const int u = kDeckU - kUp + h - 1;
@@ -125,10 +125,10 @@ void build_side(const Site& site, const Plot& plot, bool main_side, bool bridge,
                 plot.put(kDeckU - kUp + h - 1, h + 1, v, "stone_brick_wall");
             }
         }
-        plot.box(kDeckU, 1, 15, kDeckU + 3, kUp, 19, "smooth_stone");
+        plot.box(kDeckU, 1, 15, kDeckEnd, kUp, 19, "smooth_stone");
         for (int v = 0; v <= 19; ++v) {
-            for (int u = kDeckU; u <= kDeckU + 3; ++u) {
-                const bool rail = u == kDeckU || u == kDeckU + 3;
+            for (int u = kDeckU; u <= kDeckEnd; ++u) {
+                const bool rail = u == kDeckU || u == kDeckEnd;
                 plot.put(u, kUp, v, rail ? "gray_concrete" : "light_gray_concrete");
                 const bool stair_end = u == kDeckU && v >= 16 && v <= 18;
                 const bool closed = (rail && !stair_end) || v == 19;

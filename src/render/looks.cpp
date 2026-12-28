@@ -95,6 +95,8 @@ void shape(const BlockState& state, Look& look) {
     } else if (state.ends_with("_door")) {
         const Dir side = state.get("open") == "true" ? turn(facing, state.get("hinge") == "right" ? -1 : 1) : facing;
         look.boxes.push_back(rotated({{0, 0, 0.81f}, {1, 1, 1}}, side));
+    } else if (state.ends_with("_button") || name == "tripwire_hook") {
+        look.boxes.push_back(rotated({{0.36f, 0.36f, name == "tripwire_hook" ? 0.6f : 0.88f}, {0.64f, 0.64f, 1}}, facing));
     } else if (state.ends_with("rail")) {
         const auto rising = state.get("shape");
         if (rising.starts_with("ascending_")) {

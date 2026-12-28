@@ -33,7 +33,7 @@ bool Site::is_free(const Plot& plot, int u0, int v0, int u1, int v1, int slope, 
 }
 
 void Site::level(const Plot& plot, int u0, int v0, int u1, int v1, double bank_slope) {
-    constexpr int kReach = 28;
+    constexpr int kReach = 46;
     for (int v = v0 - kReach; v <= v1 + kReach; ++v) {
         for (int u = u0 - kReach; u <= u1 + kReach; ++u) {
             const int x = plot.x(u, v), z = plot.z(u, v);
