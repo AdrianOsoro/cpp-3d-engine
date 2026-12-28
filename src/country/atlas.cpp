@@ -871,6 +871,22 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
         }
         return true;
     };
+    // What stands at the end needs room, and a track beside a paved road is no use to anyone.
+    const std::array paved{country_road(region_x, region_z, true), country_road(region_x, region_z, false), country_road(region_x - 1, region_z, true),
+                           country_road(region_x, region_z - 1, false)};
+    const auto from_paved = [&](double x, double z) {
+        double least = 1e9;
+        for (const RoadPtr& road : paved) {
+            if (road) {
+                const RoadPoint& p = road->points[nearest_point(*road, x, z)];
+                least = std::min(least, std::hypot(p.x - x, p.z - z));
+            }
+        }
+        return least;
+    };
+    const auto apart = [&](double x, double z, double room) {
+        return from_paved(x, z) > room && from_paved((x + place->x) / 2, (z + place->z) / 2) > 16;
+    };
     Rng rng(hash_at(stream_seed(seed_, "tracks"), region_x, 0, region_z));
     const auto add = [&](RoadKind kind, const Knot& from, double from_height, double x, double z, double bend, SightKind sight) {
         const double end = ground(x, z);
@@ -886,7 +902,7 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
     for (int i = 0; i < 72; ++i) {
         const double angle = i * 2 * std::numbers::pi / 24 + rng.range(-0.1, 0.1), length = rng.range(100, 280);
         const double x = place->x + std::cos(angle) * length, z = place->z + std::sin(angle) * length;
-        if (open(place->x, place->z, x, z) && std::abs(ground(x, z) - place->ground) < kSteepHike * length) {
+        if (open(place->x, place->z, x, z) && std::abs(ground(x, z) - place->ground) < kSteepHike * length && apart(x, z, 24)) {
             const double score = ground(x, z) - length * 0.03;
             if (score > best) {
                 best = score;
@@ -903,7 +919,7 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
             const RoadPoint p = hike->points[hike->points.size() * static_cast<std::size_t>(camp ? 5 : 7) / 10];
             const double side = camp ? 1 : -1, length = rng.range(42, 70);
             const double x = p.x - p.along_z * side * length, z = p.z + p.along_x * side * length;
-            if (open(p.x, p.z, x, z) && std::abs(ground(x, z) - p.height) < kSteepHike * length && std::hypot(x - place->x, z - place->z) > 90) {
+            if (open(p.x, p.z, x, z) && std::abs(ground(x, z) - p.height) < kSteepHike * length && from_paved(x, z) > 36 && std::hypot(x - place->x, z - place->z) > 90) {
                 add(RoadKind::path, {p.x, p.z}, p.height, x, z, 6, camp ? SightKind::campsite : SightKind::ruin);
             }
         }
@@ -911,10 +927,10 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
     constexpr int kFarmTracks = 3;
     bool mill = false;
     for (int i = 0; i < kFarmTracks; ++i) {
-        for (int attempt = 0; attempt < 6; ++attempt) {
+        for (int attempt = 0; attempt < 20; ++attempt) {
             const double angle = (i + rng.range(0.1, 0.9)) * 2 * std::numbers::pi / kFarmTracks, length = rng.range(85, 170);
             const double x = place->x + std::cos(angle) * length, z = place->z + std::sin(angle) * length;
-            if (open(place->x, place->z, x, z) && std::abs(ground(x, z) - place->ground) < kSteepTrack * length) {
+            if (open(place->x, place->z, x, z) && std::abs(ground(x, z) - place->ground) < kSteepTrack * length && apart(x, z, 40)) {
                 const SightKind end = mill ? SightKind::farmstead : SightKind::windmill;
                 mill = true;
                 add(RoadKind::dirt, {place->x, place->z}, place->ground, x, z, 20, end);
