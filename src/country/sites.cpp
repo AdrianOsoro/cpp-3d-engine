@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "country/airsea.hpp"
+#include "country/leisure.hpp"
 #include "country/resort.hpp"
 
 namespace {
@@ -235,7 +236,10 @@ private:
 
 std::span<const SiteKind> offered_sites() {
     // Add a kind here once build_site below can build it.
-    static const std::vector<SiteKind> kinds{SiteKind::airport, SiteKind::seaport, SiteKind::airfield};
+    static const std::vector<SiteKind> kinds{
+        SiteKind::airport,    SiteKind::seaport,   SiteKind::airfield,   SiteKind::castle_ruin, SiteKind::camp_site, SiteKind::theme_park,
+        SiteKind::zoo,        SiteKind::golf_course, SiteKind::race_track, SiteKind::ski_resort, SiteKind::festival,  SiteKind::monastery,
+    };
     return kinds;
 }
 
@@ -251,6 +255,15 @@ void build_site(World& world, const Atlas& atlas, const Site& site) {
         case SiteKind::airport: build_airport(world, atlas, site); break;
         case SiteKind::airfield: build_airfield(world, atlas, site); break;
         case SiteKind::seaport: build_seaport(world, atlas, site); break;
+        case SiteKind::castle_ruin: build_castle_ruin(world, atlas, site); break;
+        case SiteKind::zoo: build_zoo(world, atlas, site); break;
+        case SiteKind::golf_course: build_golf_course(world, atlas, site); break;
+        case SiteKind::ski_resort: build_ski_resort(world, atlas, site); break;
+        case SiteKind::race_track: build_race_track(world, atlas, site); break;
+        case SiteKind::festival: build_festival(world, atlas, site); break;
+        case SiteKind::monastery: build_monastery(world, atlas, site); break;
+        case SiteKind::theme_park: build_theme_park(world, atlas, site); break;
+        case SiteKind::camp_site: build_camp_site(world, atlas, site); break;
         default: break;
     }
 }
