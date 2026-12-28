@@ -136,6 +136,8 @@ void shape(const BlockState& state, Look& look) {
         } else {
             box(0.42f, 0, 0.42f, 0.58f, 1, 0.58f);
         }
+    } else if (name == "heavy_core") {
+        box(0.25f, 0, 0.25f, 0.75f, 0.5f, 0.75f);
     } else if (name == "tripwire") {
         // Drawn thicker than in the game, where it is as thin as a string, or small pictures would lose it.
         for (const Dir d : all_dirs) {

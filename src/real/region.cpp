@@ -4,8 +4,11 @@
 #include "core/settle.hpp"
 #include "real/fences.hpp"
 #include "real/freeways.hpp"
+#include "real/gardens.hpp"
 #include "real/green.hpp"
 #include "real/hollow.hpp"
+#include "real/laneways.hpp"
+#include "real/landmarks/statues.hpp"
 #include "real/rails.hpp"
 #include "real/streets.hpp"
 
@@ -17,7 +20,7 @@ namespace real {
 
 void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
     const Survey s = survey(tile);
-    const Ground ground = shape_ground(s);
+    Ground ground = shape_ground(s);
     lay_land(world, ground);
     lay_areas(world, ground);
     lay_streets(world, ground);
@@ -27,8 +30,12 @@ void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
 #endif
     lay_bridges(world, ground);
     build_lines(world, ground, lines);
-    plant_trees(world, ground);
+    const std::vector<statues::Statue> works = statues::raise_statues(world, ground);
+    plant_trees(world, statues::ground_for_trees(ground, works));
+    statues::free_from_trees(world, works);
     furnish_streets(world, ground);
+    laneways::dress_laneways(world, ground);
+    gardens::plant_gardens(world, ground);
     dress_rails(world, ground);
     dress_freeways(world, ground);
     string_power_lines(world, ground, lines);

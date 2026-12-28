@@ -65,7 +65,7 @@ Info classify(const BlockState& state) {
                                     "brewing", "enchanting", "melon", "pumpkin", "litter", "peony", "lilac", "orchid",
                                     "dripstone", "egg", "propagule", "sapling", "scaffolding", "shelf", "cake",
                                     "lichen", "clump", "pickle", "kelp", "seagrass", "fire", "statue", "wildflowers",
-                                    "moss_carpet", "shroom", "dripleaf"}) ||
+                                    "moss_carpet", "shroom", "dripleaf", "heavy_core"}) ||
                name == "grass_block" || name == "snow_block" || name == "bedrock" || name == "bookshelf" ||
                name == "chiseled_bookshelf" || name == "shroomlight") {
         info.kind = Kind::sturdy;

@@ -151,7 +151,5 @@ Mix mix_of(World& world, const std::vector<std::pair<std::string, double>>& part
 void build_yard(Job& job, const std::function<bool(int, int)>& sure);
 bool build_landmark(Job& job);  // true if nothing more is to be built of this part
 void crown_landmark(Job& job);
-// The things from the map's spots: statues, fountains, memorials.
-void build_monuments(World& world, const Tile& tile, const Field& field, std::vector<SignText>* signs);
 
 }  // namespace real::built

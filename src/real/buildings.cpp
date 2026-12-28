@@ -590,7 +590,6 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
     }
     build_grounds(world, tile, field);
     build_st_kilda(world, tile, field);
-    build_monuments(world, tile, field, signs);
     passages.clear(world, field);
 }
 

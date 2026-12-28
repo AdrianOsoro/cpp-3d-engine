@@ -1,0 +1,73 @@
+name,x,z,region_x,region_z,sort,stands_on,made_as,what_was_built,moved_blocks,built_x,built_y,built_z,looks
+"Street Art",-179.0,-138.5,-1,-1,"",ground,"plaque only","a plaque; the walls are the work",4.3,-178,7,-135,south
+"Children's Tree",-319.0,-152.1,-1,-1,"sculpture",ground,"own figure","a shape of our own",0.6,-320,7,-153,east
+"Larry La Trobe",-120.7,-349.4,-1,-1,"statue",ground,"own figure","a small dog in bronze",2.9,-124,13,-349,west
+"Mercury Rising",-379.4,-280.1,-1,-1,"installation",ground,"own figure","a shape of our own",1.2,-381,8,-281,east
+"Conducting Spheres, 2020",-366.9,-152.1,-1,-1,"mural",ground,"plaque only","a plaque; the work lies flat or covers a wall or a garden",1.5,-367,8,-154,south
+"When We Are Seen, We Are Heard",-53.6,-234.0,-1,-1,"installation",ground,"own figure","a shape of our own",2.0,-56,12,-234,west
+"Smoking Dish",-18.5,-200.4,-1,-1,"sculpture",ground,"own figure","a shape of our own",0.1,-19,12,-201,west
+"Burke and Wills Monument",-73.2,-238.1,-1,-1,"statue",ground,"after the old work","Burke standing, his arm on the shoulder of Wills, who sits with a journal; bronze on rough granite with four reliefs",2.7,-71,12,-239,west
+"Weathervanes",-198.4,-455.5,-1,-1,"sculpture",ground,"own figure","two vanes on tall poles",8.8,-191,12,-460,west
+"Coat of Arms",-101.9,-293.4,-1,-1,"pavement inlay",ground,"plaque only","brass tiles in the paving",0.4,-102,12,-294,west
+"Beyond the Ocean of Existence",-29.8,-155.7,-1,-1,"sculpture",ground,"own figure","a shape of our own",2.8,-30,11,-159,south
+"Painted Poles 2",-62.0,-225.9,-1,-1,"sculpture",ground,"own figure","a shape of our own",0.8,-62,12,-227,west
+"Three Businessmen Who Brought Their Own Lunch: Batman, Swanston & Hoddle",-201.9,-438.4,-1,-1,"sculpture",ground,"own figure","three thin men in a row with their boxes; bronze",0.4,-202,12,-439,east
+"Electric Supply Box D",-174.8,-460.2,-1,-1,"sculpture",ground,"own figure","a shape of our own",5.2,-173,12,-456,west
+"The Public Purse",-385.0,-366.3,-1,-1,"sculpture / seat",ground,"own figure","a round red purse to sit on",5.7,-388,10,-372,west
+"Time and Tide",-131.8,-368.3,-1,-1,"sculpture",ground,"own figure","a shape of our own",0.4,-132,13,-369,south
+"Australia Today and Tomorrow",-42.3,-419.4,-1,-1,"sculpture",ground,"plaque only","a plaque; there is no room for a figure",2.7,-41,18,-418,south
+"John Mockridge Fountain",-49.6,-253.9,-1,-1,"fountain",ground,"own figure","a wall of ribbed bronze over a long trough",0.4,-50,13,-254,north
+"CH2 Rooftop Landscape",-93.5,-400.8,-1,-1,"sculpture",building,"own figure","a shape of our own",up,-94,roof,-401,south
+"Warin the Wombat",-24.6,-192.7,-1,-1,"sculpture",ground,"own figure","a wombat; bronze",0.2,-25,12,-193,west
+"Looking Glass",-12.7,-189.9,-1,-1,"sculpture",ground,"own figure","a shape of our own",0.4,-13,12,-190,south
+"Larry LaTrobe",-58.1,-249.8,-1,-1,"art",ground,"own figure","a small dog in bronze",0.5,-59,12,-250,north
+"Maxims of Behaviour",-182.7,-450.4,-1,-1,"art",ground,"own figure","a shape of our own",0.3,-183,12,-451,west
+"Street Art",127.8,-173.8,0,-1,"graffiti",building,"plaque only","a plaque; the walls are the work",up,127,roof,-174,south
+"Hosier Lane",144.6,-190.9,0,-1,"",ground,"plaque only","a plaque; the lane's walls are the work",2.0,146,17,-192,east
+"Scots Church War Memorial",82.1,-366.8,0,-1,"war_memorial",ground,"own figure","an obelisk on steps",2.7,83,24,-365,south
+"Captain Matthew Flinders Statue",15.7,-101.6,0,-1,"statue",ground,"after the old work","Flinders in the bow of a boat that two seamen bring ashore; bronze on granite",0.2,15,9,-102,west
+"Another View Site 17",60.2,-349.8,0,-1,"sculpture",ground,"own figure","a shape of our own",0.4,60,24,-350,south
+"Ceremony and Vehicle for Conveying Spirit",54.5,-473.3,0,-1,"sculpture",ground,"own figure","a shape of our own",0.2,54,22,-474,south
+"Nearamnew",168.6,-10.4,0,-1,"artwork",ground,"own figure","a shape of our own",0.1,168,10,-11,north
+"Futurescape",405.8,-29.0,0,-1,"sculpture",ground,"own figure","a shape of our own",0.6,405,6,-29,west
+"Georges Fountain",59.0,-354.1,0,-1,"fountain",ground,"own figure","a small bowl on a stem",1.5,57,24,-355,south
+"Gayip",-416.0,413.2,-1,0,"sculpture",ground,"own figure","a shape of our own",0.6,-417,5,413,west
+"Akira House",-406.8,109.2,-1,0,"blue_plaque",ground,"plaque only","a plaque; the work lies flat or covers a wall or a garden",2.2,-409,5,110,west
+"No One Man's Land",-137.7,419.8,-1,0,"sculpture",ground,"own figure","a shape of our own",0.3,-138,4,419,north
+"Queen Bee",-171.9,407.5,-1,0,"installation",ground,"own figure","a golden bee",6.6,-175,4,401,south
+"Walker and His Tucker Bag",-355.5,328.4,-1,0,"sculpture",bridge,"own figure","a walker of steel",2.3,-354,6,329,south
+"Butterfly Girl",-325.1,285.3,-1,0,"sculpture",bridge,"own figure","a figure with coloured wings",2.0,-324,6,286,north
+"Technoman",-317.6,274.7,-1,0,"sculpture",bridge,"own figure","a man of iron blocks",2.2,-317,6,276,north
+"Urban Wheel",-341.6,308.9,-1,0,"sculpture",bridge,"own figure","a blue wheel with a yellow hub",2.0,-341,6,310,west
+"Settler",-365.2,342.2,-1,0,"sculpture",bridge,"own figure","a settler with a bundle",2.1,-364,8,343,south
+"Walking Sun",-310.6,264.7,-1,0,"sculpture",bridge,"own figure","a yellow disc on legs",2.1,-310,6,266,north
+"Shelter",-348.6,318.7,-1,0,"sculpture",bridge,"own figure","a small roof over a figure",2.1,-348,6,320,south
+"Melbourne Beauty",-360.2,335.1,-1,0,"sculpture",bridge,"own figure","a woman in a red dress",2.2,-359,6,336,south
+"Faultline",-202.7,398.8,-1,0,"sculpture",ground,"own figure","a shape of our own",0.3,-203,4,398,south
+"The Travellers",-330.7,296.5,-1,0,"sculpture",bridge,"own figure","a traveller with a case; steel",0.2,-331,6,296,north
+"Ecophene",-306.7,262.4,-1,0,"sculpture",bridge,"own figure","a shape of our own",0.2,-307,7,262,north
+"Ophelia",-71.7,247.5,-1,0,"sculpture",ground,"own figure","a bright face of coloured tiles",0.2,-72,3,247,south
+"World Within, World Without (Forgotten Australians)",-307.8,353.7,-1,0,"sculpture",ground,"own figure","a shape of our own",0.3,-308,4,353,south
+"The Travellers",-386.6,373.9,-1,0,"art",ground,"own figure","a traveller with a case; steel",0.4,-387,3,373,west
+"Forward Surge",139.8,287.1,0,0,"",ground,"own figure","a shape of our own",0.5,139,9,287,west
+"MPavillion",352.4,395.9,0,0,"architecture",ground,"plaque only","a plaque at the pavilion",0.4,352,11,395,west
+"Dervish",30.6,224.9,0,0,"sculpture",ground,"own figure","a shape of our own",0.4,30,4,224,south
+"Nautilus",222.7,411.7,0,0,"fountain",water,"own figure","a round basin with a bowl",0.3,222,9,411,east
+"Shared Grounds",263.9,486.9,0,0,"sculpture",ground,"own figure","a shape of our own",0.6,263,9,486,east
+"Isomorphic impressions",181.9,435.0,0,0,"installation",ground,"own figure","a shape of our own",0.6,181,9,434,east
+"Australian Birds",284.3,477.0,0,0,"installation",ground,"own figure","coloured birds on posts",0.9,283,10,477,east
+"The Water Nymph",432.4,427.8,0,0,"sculpture",water,"after the old work","a kneeling young woman, arms at her hair, on a sandstone pedestal; bronze",0.3,432,11,427,south
+"Farnex Hercules",270.4,327.2,0,0,"sculpture",ground,"after the old work","copy of an ancient bust: strong shoulders, head turned; marble on two granite blocks",0.3,270,9,327,west
+"Apollo Belvedere",277.0,320.7,0,0,"sculpture",ground,"after the old work","copy of an ancient bust; marble on granite",0.5,277,9,320,north
+"King Edward VII Memorial",409.3,482.8,0,0,"monument",ground,"after the old work","the King on his charger with a field marshal's baton; bronze on a high granite pedestal with two spouting lions",0.4,409,12,482,south
+"The Pathfinder",344.1,419.8,0,0,"sculpture",ground,"own figure","an athlete with outstretched arms; bronze",0.5,344,11,419,west
+"The Phoenix",398.0,426.3,0,0,"sculpture",ground,"own figure","a bird with spread wings",1.3,397,11,427,east
+"Water Children",372.4,426.6,0,0,"sculpture",ground,"own figure","two children by the water; bronze",0.2,372,11,426,west
+"The Genie",409.0,350.1,0,0,"sculpture",ground,"own figure","a crouching cat to climb on; bronze",0.6,408,10,350,north
+"Janet Lady Clarke Memorial Sculpture",477.9,435.4,0,0,"rotunda",ground,"after the old work","a round open pavilion on columns under a green dome",0.4,477,11,435,east
+"Children's Lake Waterfall",375.1,457.7,0,0,"waterfall",ground,"own figure","rocks with a shallow pool",0.5,375,11,457,west
+"Lake Waterfall",472.0,408.3,0,0,"waterfall",ground,"own figure","rocks with a shallow pool",0.5,471,10,408,south
+"Birrarung Wilam [Common Ground]",418.9,24.6,0,0,"sculpture",ground,"own figure","a shape of our own",0.4,418,7,24,west
+"Red Centre",147.7,58.9,0,0,"sculpture",ground,"own figure","a stand of red rods like desert grass",0.4,147,10,58,west
+"Frog",344.1,460.6,0,0,"artwork",ground,"own figure","a green frog, two blocks high",0.4,344,11,460,west
+"Once Upon a Slime",400.8,7.7,0,0,"sculpture / seat",ground,"own figure","a seat of coloured stone",0.4,400,6,7,west
