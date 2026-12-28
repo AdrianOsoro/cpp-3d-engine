@@ -154,8 +154,9 @@ void drivable(const Tile& tile, const World& world, bool strict) {
         }
     }
     std::println("  {} places on lanes: {} without surface, {} half a block off, {} steps, {} blocked", looked, bad, rough, steps, blocked);
-    // Where true roads lie over one another in the map's own drawing, a few places stay ambiguous.
-    const int allowed = strict ? 0 : looked / 200;
+    // Where two carriageways part, one to dive into an underpass and one to stay up, they overlap for a few blocks at different
+    // heights; the wheels of one of them are then up to a block off.
+    const int allowed = strict ? 0 : looked / 100;
     CHECK(rough <= looked / 50);
     CHECK(bad <= allowed);
     CHECK(steps <= allowed);
