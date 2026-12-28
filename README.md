@@ -39,14 +39,29 @@ Measured with `scripts/e2e.sh` on a Ryzen 7 PRO 250 (100x50x100 shape, 802,816 c
 
 The default is 80,000 with a 25 ms cap.
 
-## The endless world
+## The real Victoria
+
+`scripts/play.sh PLAYER` opens a life-size replica of Melbourne, one block to the metre, which grows outwards from
+Flinders Street. `scripts/play.sh PLAYER --invented` opens the invented world described below instead. Heights are true:
+y is the height above the sea in metres.
+
+The map data is not in this repository. It lies in `data/`, and `import_map` turns it into tiles.
+
+### Where the map comes from
+
+- Streets, railways, water, land use and buildings: © OpenStreetMap contributors, under the
+  [Open Database License](https://www.openstreetmap.org/copyright).
+- Building heights, trees, artworks, memorials and street furniture in the city: City of Melbourne Open Data, CC BY.
+- Heights of the land: SRTM, courtesy of NASA and the U.S. Geological Survey, from the Terrain Tiles on AWS.
+
+## The invented endless world
 
 ```bash
-scripts/play.sh PLAYER        # opens the newest world: updates everything, starts the server, keeps building round you
+scripts/play.sh PLAYER --invented   # opens the newest world: updates everything, starts the server, keeps building round you
 ```
 
 Logging in leads straight to the newest build. After the generator changes, regions near you that would now look different
-are built again, **which also removes what players changed there**; `scripts/play.sh PLAYER --keep` leaves them alone.
+are built again, **which also removes what players changed there**; `--keep` leaves them alone.
 
 It also brings the world to life: cars, buses, lorries, people and animals round every player. They are never saved in the
 world, and are gone when the program stops. By hand: `build/city live`.
@@ -61,3 +76,13 @@ A region is 512x512 blocks. The old capital is region 0,0. Every second region e
 open sea), joined by freeways; the regions between are countryside with villages, farms and smaller roads. Finished
 regions that are up to date are recognised in the world itself and skipped. To look at one without the game:
 `REGION=2,0 build/city render FOLDER map corner:0`.
+
+## The real Victoria: where the data comes from
+
+The replica is built from open data. These credits belong with every copy of the world and on a sign in it.
+
+- Streets, buildings, names and places: © OpenStreetMap contributors, under the Open Database License (ODbL), openstreetmap.org/copyright. The extract of Australia is from Geofabrik, an earlier one of Melbourne from BBBike.
+- Buildings with heights, trees, street furniture, works of art and memorials in the city: City of Melbourne Open Data, under CC BY 4.0. Changed: joined with the map, turned to blocks.
+- Heights of the land: SRTM, 1 arc second, by NASA and the USGS (public domain), with sea depths, from the Terrain Tiles on AWS. Changed: roofs and tree tops taken off, smoothed.
+
+`build/import_map` turns the files in `data/` into tiles (`VICTORIA=1` for the whole state), `build/draw_map` draws them.

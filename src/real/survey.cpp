@@ -12,7 +12,7 @@ namespace real {
 namespace {
 
 constexpr float kStep = 4;            // between samples of a way
-constexpr float kClearance = 6.5f;    // from one roadway to the next above it
+constexpr float kClearance = 7;       // from one roadway to the next above it
 constexpr float kGrade = 1 / 6.5f;    // of ramps; steep, so that a ramp ends within the tile's margin
 constexpr float kRampReach = kClearance / kGrade;
 constexpr float kOverWater = 4;       // a bridge's roadway above the water

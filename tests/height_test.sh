@@ -15,6 +15,10 @@ assert (kind["min_y"], kind["height"], kind["logical_height"]) == (-64, 2096, 20
 json.load(open(sys.argv[1] + "/pack.mcmeta"))
 CHECK
 touch "$root/new/level.dat"
+# The rules that keep it still reach a world that was made before there were any.
+rm -r "$root/new/datapacks/heights/data/replica"
+scripts/set-height.sh "$root/new" -64 2032
+grep -qx "gamerule random_tick_speed 0" "$root/new/datapacks/heights/data/replica/function/still.mcfunction" || fail "no rules for an existing world"
 before=$(state)
 scripts/set-height.sh "$root/new" -64 2032
 if scripts/set-height.sh "$root/new" -64 448 2> /dev/null; then fail "changed the heights of a world that exists"; fi

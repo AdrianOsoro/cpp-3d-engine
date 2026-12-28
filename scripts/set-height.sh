@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gives a world its height, with a small datapack: set-height.sh WORLD_FOLDER BOTTOM TOP. The world holds the blocks from y
+# Gives a world its height, with a small datapack, and stops all growth and wild animals there: set-height.sh WORLD_FOLDER BOTTOM TOP. The world holds the blocks from y
 # BOTTOM up to, but not including, TOP; both are multiples of 16, and Minecraft allows -2032 to 2032. Run it before the
 # server first makes the world, and never with other heights afterwards: chunks that exist would lose blocks.
 set -euo pipefail
@@ -18,6 +18,11 @@ fi
 mkdir -p "$(dirname "$type")"
 # The numbers are the data pack version of Minecraft 26.3.
 echo '{"pack": {"description": "Heights of the world", "min_format": [121, 0], "max_format": [121, 0]}}' > "$pack/pack.mcmeta"
+# A replica stays as it was built: no grass spreads, no crop or tree grows, no water freezes, and no sheep appear by
+# themselves on the lawns and eat them. Runs at every start, so a world that exists already gets it too.
+mkdir -p "$pack/data/minecraft/tags/function" "$pack/data/replica/function"
+echo '{"values": ["replica:still"]}' > "$pack/data/minecraft/tags/function/load.json"
+printf 'gamerule random_tick_speed 0\ngamerule spawn_mobs false\n' > "$pack/data/replica/function/still.mcfunction"
 # Everything else is as Minecraft 26.3 has it, except that the clouds float above the towers.
 cat > "$type" <<JSON
 {

@@ -93,6 +93,27 @@ void belfry(World& world, const Turned& t, double half, int y, int high, const s
     });
 }
 
+void steel_net(World& world, Point c, double skirt, double needle, int y, int high) {
+    const BlockId steel = world.id("white_concrete"), light = world.id("sea_lantern");
+    constexpr int kStrands = 8;
+    constexpr double kTwist = 9;  // blocks up from one crossing to the next
+    each_column(world, c, skirt + 1, [&](int x, int z) {
+        const double r = from(c, x, z);
+        for (int h = 1; h <= high; ++h) {
+            const double up = static_cast<double>(h) / high, wide = (skirt - needle) * std::exp(-up * 8) + needle * (1 - up) + 0.5;
+            const double next = (skirt - needle) * std::exp(-(up + 1.0 / high) * 8) + needle * (1 - up) + 0.5;
+            if (r > wide || r < std::min(next, wide - 1) - 0.2) {
+                continue;
+            }
+            const double turn = (std::atan2(z + 0.5 - c.z, x + 0.5 - c.x) / (2 * std::numbers::pi) + 1) * kStrands;
+            const auto near = [&](double t) { return std::abs(t - std::round(t)) * 2 * std::numbers::pi * std::max(r, 0.5) / kStrands < 0.62; };
+            if (wide < 1.8 || near(turn + h / kTwist) || near(turn - h / kTwist)) {
+                world.set(x, y + h, z, h % 18 == 0 && wide < 4 ? light : steel);
+            }
+        }
+    });
+}
+
 void rod(World& world, Point c, int y, int high) {
     const int x = static_cast<int>(std::floor(c.x)), z = static_cast<int>(std::floor(c.z));
     for (int h = 1; h < high; ++h) {

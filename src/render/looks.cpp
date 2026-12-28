@@ -136,6 +136,13 @@ void shape(const BlockState& state, Look& look) {
         } else {
             box(0.42f, 0, 0.42f, 0.58f, 1, 0.58f);
         }
+    } else if (name == "tripwire") {
+        // Drawn thicker than in the game, where it is as thin as a string, or small pictures would lose it.
+        for (const Dir d : all_dirs) {
+            if (state.get(name_of(d)) == "true") {
+                look.boxes.push_back(rotated({{0.47f, 0.06f, 0}, {0.53f, 0.12f, 0.53f}}, d));
+            }
+        }
     } else if (name == "ladder" || state.ends_with("wall_sign") || state.ends_with("wall_banner")) {
         look.boxes.push_back(rotated({{0.03f, state.ends_with("wall_sign") ? 0.28f : 0, 0.88f}, {0.97f, state.ends_with("wall_sign") ? 0.78f : 1, 1}}, facing));
     } else if (name == "vine" || name == "glow_lichen") {

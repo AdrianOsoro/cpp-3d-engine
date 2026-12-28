@@ -138,7 +138,7 @@ Ground shape_ground(const Survey& s) {
             switch (cover) {
                 case Cover::road:
                     level += raise_of(s, *road);
-                    sunk = has_kerb(*s.courses[static_cast<std::size_t>(road->course)].way) ? kKerbHalves : 0;
+                    sunk = kKerbHalves;
                     break;
                 case Cover::kerb:
                 case Cover::strip:
