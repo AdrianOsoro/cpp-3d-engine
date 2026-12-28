@@ -196,11 +196,64 @@ void check_dam() {
     }
 }
 
+// The tank holds its water, and the ladder leads to a gallery all the way round it.
+void check_water_towers() {
+    const Atlas atlas(1);
+    constexpr int kGround = 90, kMost = 4;
+    int built = 0;
+    for (int rz = -3; rz <= 3; ++rz) {
+        for (int rx = -3; rx <= 3 && built < kMost; ++rx) {
+            if (!atlas.village(rx, rz)) {
+                continue;
+            }
+            const auto world = std::make_unique<World>(rx, rz);
+            const BlockId stone = world->id("stone");
+            world->box(world->x0(), bottom_y, world->z0(), world->x0() + region_size - 1, kGround, world->z0() + region_size - 1, Mix(stone));
+            int tx = 0, tz = 0;
+            bool taken = false;
+            const FreeLand land{
+                [&](int x, int z, int half, int) { return world->inside(x - half, kGround, z - half) && world->inside(x + half, kGround, z + half); },
+                [&](int x, int z, int) { tx = x; tz = z; taken = true; },
+                [](int, int) { return kGround; },
+            };
+            build_water_tower(*world, atlas, land);
+            if (!taken) {
+                continue;
+            }
+            ++built;
+            int water = 0, spills = 0, gallery = 0;
+            for (int y = kGround + 1; y < top_y - 1; ++y) {
+                for (int z = tz - 7; z <= tz + 7; ++z) {
+                    for (int x = tx - 7; x <= tx + 7; ++x) {
+                        if (world->state(world->get(x, y, z)).contains("water[")) {
+                            ++water;
+                            spills += world->get(x, y - 1, z) == air ? 1 : 0;
+                            for (const Dir d : all_dirs) {
+                                spills += world->get(x + dx(d), y, z + dz(d)) == air ? 1 : 0;
+                            }
+                            gallery = gallery == 0 ? y : gallery;  // the lowest water is level with the gallery
+                        }
+                    }
+                }
+            }
+            CHECK(water > 0 && spills == 0);
+            Walker walker(*world);
+            walker.explore_from(tx, kGround + 1, tz - 10 < world->z0() ? tz + 10 : tz - 10);
+            for (const Dir d : all_dirs) {
+                CHECK(walker.reached(tx + 6 * dx(d), gallery, tz + 6 * dz(d)));
+            }
+        }
+    }
+    std::println("{} water towers hold their water", built);
+    CHECK(built > 0);
+}
+
 }  // namespace
 
 int main() {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     check_lines();
     check_dam();
+    check_water_towers();
     check_sites();
 }

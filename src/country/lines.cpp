@@ -978,18 +978,17 @@ void build_water_tower(World& w, const Atlas& atlas, const FreeLand& land) {
                 s.disc(0, 0, 4, high + k, Mix(w.id("water[level=0]")));
             }
         }
-        s.disc(0, 0, 5.9, high + 2, old ? stone : Mix(w.id("light_gray_concrete")));
-        s.ring(0, 0, 6, high + 3, high + 3, Mix(w.id("iron_bars")));
+        s.disc(0, 0, 7.3, high + 2, old ? stone : Mix(w.id("light_gray_concrete")));
+        s.ring(0, 0, 7.3, high + 3, high + 3, Mix(w.id("iron_bars")));
         for (int step = 0; step < 6; ++step) {
             s.disc(0, 0, 5.6 - step, high + kTank + 1 + (old ? step : step / 2), Mix(w.id(std::string(roof) + (old || step % 2 == 1 ? "_slab[type=double]" : "_slab[type=bottom]"))));
         }
         s.set(0, high + kTank + (old ? 7 : 4), 0, "waxed_lightning_rod[facing=up,powered=false,waterlogged=false]");
-        // The ladder, on a rail of its own up to the gallery.
+        // The ladder, on a rail of its own, comes up through the gallery's floor. The tank's wall must stay whole.
         for (int k = 1; k <= high + 2; ++k) {
             s.set(0, k, -5, old ? "stone_bricks" : "light_gray_concrete");
             s.set(0, k, -6, s.facing("ladder", Side::front));
         }
-        s.clear(0, high + 3, -6, 0, high + 4, -5);
         return;
     }
 }
