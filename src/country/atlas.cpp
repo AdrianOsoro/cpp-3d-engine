@@ -8,6 +8,7 @@
 #include "core/noise.hpp"
 #include "core/world.hpp"
 #include "country/relief.hpp"
+#include "shops/place.hpp"
 
 namespace {
 
@@ -164,6 +165,7 @@ double Atlas::ground(double x, double z) const {
     double height = land_.height(x, z);
     // Nothing changes near the capital, whose own plan joins the plain land.
     double freedom = smoothstep(24, 170, std::hypot(std::max(0.0, std::abs(x - kHalfCity) - kHalfCity), std::max(0.0, std::abs(z - kHalfCity) - kHalfCity)));
+    shops::soften(x, z, land_.height(0, 330.5), height, freedom);
     // Cities are far enough apart that at most one is near.
     const int cx = kCityEvery * static_cast<int>(std::lround((x - kHalfCity) / (kCityEvery * region_size)));
     const int cz = kCityEvery * static_cast<int>(std::lround((z - kHalfCity) / (kCityEvery * region_size)));
@@ -939,7 +941,7 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
     const auto [entry, is_new] = tracks_.try_emplace({region_x, region_z});
     std::vector<RoadPtr>& found = entry->second;
     const auto place = village(region_x, region_z);
-    if (!is_new || !place) {
+    if (!is_new || !place || shops::is_centre_region(region_x, region_z)) {  // the shopping centre needs that land
         return found;
     }
     std::vector<Sight>& sights = sights_[{region_x, region_z}];
