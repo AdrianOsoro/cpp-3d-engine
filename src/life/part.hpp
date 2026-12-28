@@ -66,6 +66,8 @@ public:
     // The same for vehicles. Life drives this one from now on, and removes it when it is far from everyone; ask
     // traffic.find(id) whether it is still there. Nothing if there is no room on that lane just now.
     std::optional<ThingId> add_vehicle(int lane, double front, std::string_view kind);
+    void drop_vehicle(ThingId id);    // at once; only where nobody looks
+    double busyness() const;          // from 0 to 1; with less, a part should start fewer things
 
     bool is_built(double x, double z) const;        // the region has been built, and is loaded
     bool may_appear(const Spot& at) const;          // nobody would see it pop up there
@@ -87,6 +89,12 @@ public:
     virtual ~Part() = default;
     virtual const char* name() const = 0;
     virtual void step(Scene& scene) = 0;
+    // Once, before anything else: vehicles and models of its own.
+    virtual void equip(Fleet&) {}
+    // Whether a passer-by stands still for now, to look at something. Asked in each step.
+    virtual bool holds_up(ThingId, const Spot&) { return false; }
+    // Whether the lights of a junction have failed. The part shows them itself then.
+    virtual bool signals_out(int /*junction*/) const { return false; }
     // People this part has in the world now. So many fewer walk by.
     virtual int people() const { return 0; }
     // For the report every few seconds, such as "3 patrols"; may be empty.

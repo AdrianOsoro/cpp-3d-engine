@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "life/life.hpp"
+#include "life/services.hpp"
 #include "net/life_bridge.hpp"
 
 namespace {
@@ -29,6 +30,7 @@ struct Options {
     std::vector<Viewer> pretended;  // for trying it without players
     std::optional<double> seconds;
     std::string limits;  // another file than config/life.txt
+    std::vector<services::Happening> happenings;  // to be seen at once, near a player
 };
 
 Options read_options(std::span<const std::string_view> args) {
@@ -45,6 +47,12 @@ Options read_options(std::span<const std::string_view> args) {
             options.seconds = std::stod(value);
         } else if (args[i] == "--limits") {
             options.limits = value;
+        } else if (args[i] == "--happen") {
+            const auto what = services::happening_named(value);
+            if (!what) {
+                throw std::invalid_argument("nothing of this name can happen: " + value);
+            }
+            options.happenings.push_back(*what);
         } else {
             throw std::invalid_argument("unknown option: " + std::string(args[i]) + " " + value);
         }
@@ -58,6 +66,9 @@ double milliseconds(std::chrono::microseconds time) { return std::chrono::durati
 void keep_alive(std::uint64_t seed, const Limits& limits, const Options& options) {
     LifeBridge bridge;
     Life life(seed, limits);
+    for (const services::Happening what : options.happenings) {
+        dynamic_cast<services::Services&>(*life.part("services")).request(what);
+    }
     bridge.define_models(life.fleet().models);
     bridge.status();  // starts its measurements
     std::println("connected; {} models of vehicles defined", life.fleet().models.size());

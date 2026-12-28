@@ -1,10 +1,12 @@
 // Draws the vehicles much enlarged, to check their shapes without the game: look_at_vehicles FOLDER
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <format>
 #include <print>
 
 #include "core/world.hpp"
+#include "life/service_fleet.hpp"
 #include "life/vehicles.hpp"
 #include "render/render.hpp"
 
@@ -47,7 +49,23 @@ int main(int argc, char** argv) {
     }
     const std::filesystem::path folder(argv[1]);
     std::filesystem::create_directories(folder);
-    const Fleet fleet = make_fleet();
+    Fleet fleet = make_fleet();
+    const std::size_t others = fleet.models.size();
+    services::add_services(fleet);
+    // The things that belong to no vehicle, as if each were one.
+    std::size_t with_vehicle = others;
+    for (const VehicleKind& kind : fleet.kinds) {
+        for (const std::uint16_t look : kind.looks) {
+            with_vehicle = std::max<std::size_t>(with_vehicle, look + 1U);
+        }
+    }
+    for (std::size_t i = with_vehicle; i < fleet.models.size(); ++i) {
+        VehicleKind& thing = fleet.kinds.emplace_back();
+        thing.name = fleet.models[i].name;
+        thing.length = 4;
+        thing.width = 2.4;
+        thing.looks = {static_cast<std::uint16_t>(i)};
+    }
     std::size_t next = 0;
     for (int page = 0; next < fleet.kinds.size(); ++page) {
         World world;

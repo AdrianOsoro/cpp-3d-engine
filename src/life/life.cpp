@@ -51,11 +51,24 @@ constexpr double kElbowRoom = 1.1;       // between two who walk the same way
 
 Life::Life(std::uint64_t seed, Limits limits)
     : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed) {
-    parts_ = make_parts(stream_seed(seed, "parts"));
+    for (std::unique_ptr<Part>& part : make_parts(stream_seed(seed, "parts"))) {
+        add_part(std::move(part));
+    }
     woods_ = stream_seed(network_.atlas().seed(), "country green");  // the noise that country.cpp plants trees by
 }
 
+void Life::add_part(std::unique_ptr<Part> part) {
+    part->equip(fleet_);
+    parts_.push_back(std::move(part));
+}
+
+Part* Life::part(std::string_view name) {
+    const auto found = std::ranges::find_if(parts_, [&](const auto& part) { return part->name() == name; });
+    return found == parts_.end() ? nullptr : found->get();
+}
+
 void Life::set_busyness(double share) {
+    busyness_ = share;
     limits_ = full_;
     for (int* limit : {&limits_.vehicles, &limits_.all_vehicles, &limits_.parked, &limits_.all_parked, &limits_.people, &limits_.all_people, &limits_.roaming_people,
                        &limits_.all_roaming_people, &limits_.animals, &limits_.all_animals, &limits_.ships, &limits_.all_ships}) {
@@ -574,7 +587,7 @@ void Life::run_traffic() {
         const bool lost = lost_.lower_bound(v.id) != lost_.lower_bound(v.id + kIdsForVehicle);
         const double nose = b.length / 2 + 1;
         const bool off_the_edge = !is_built(b.middle.x + b.along_x * nose, b.middle.z + b.along_z * nose);
-        if (lost || off_the_edge || away > kVehicleRing.gone || (v.patience > kPatience && away > kInView && !v.held && !v.urgent)) {
+        if (lost || off_the_edge || away > kVehicleRing.gone || (v.patience > kPatience && away > kInView && !v.held && !v.urgent && !v.halt)) {
             drop_vehicle(i);
         } else {
             order_vehicle(v, false);
@@ -659,6 +672,15 @@ Scene::Scene(Life& life, std::size_t part)
     : time(life.time_), seconds(Life::kStepSeconds), hour(life.hour_), raining(life.raining_), viewers(life.viewers_), network(life.network_), walkways(life.walkways_), fleet(life.fleet_),
       limits(life.limits_), traffic(life.traffic_), orders(life.orders_), life_(life), part_(part) {}
 
+double Scene::busyness() const { return life_.busyness_; }
+
+void Scene::drop_vehicle(ThingId id) {
+    const auto found = std::ranges::find(life_.traffic_.vehicles(), id, &Vehicle::id);
+    if (found != life_.traffic_.vehicles().end()) {
+        life_.drop_vehicle(static_cast<std::size_t>(found - life_.traffic_.vehicles().begin()));
+    }
+}
+
 ThingId Scene::take_ids(ThingId count) { return life_.take_ids(count); }
 bool Scene::lost(ThingId id) const { return life_.lost_.contains(id); }
 bool Scene::is_built(double x, double z) const { return life_.is_built(x, z); }
@@ -703,7 +725,7 @@ void Life::run_signals() {
                 }
                 for (const int id : network_.junctions_in(region)) {
                     const Junction& j = network_.junctions()[static_cast<std::size_t>(id)];
-                    if (j.signals && distance(j.at, eye) < kReach) {
+                    if (j.signals && distance(j.at, eye) < kReach && std::ranges::none_of(parts_, [&](const auto& part) { return part->signals_out(id); })) {
                         near.insert(id);
                     }
                 }
@@ -1008,7 +1030,9 @@ void Life::run_walkers() {
             walkers_.erase(walkers_.begin() + static_cast<std::ptrdiff_t>(i));
             continue;
         }
-        advance(w);
+        if (std::ranges::none_of(parts_, [&](const auto& part) { return part->holds_up(w.id, w.pose.at); })) {
+            advance(w);
+        }
         order_walker(w, false);
     }
     for (const Watcher& w : watchers_) {

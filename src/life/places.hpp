@@ -43,6 +43,8 @@ namespace country {
 inline constexpr std::array<double, 2> freeway_lanes{4.0, 8.0};
 inline constexpr std::array<double, 1> paved_lanes{2.2};
 inline constexpr std::array<double, 1> dirt_lanes{1.25};
+// From the middle to the edge of the asphalt, which on a freeway is that of the hard shoulder.
+inline constexpr double freeway_edge = 12, paved_edge = 4, dirt_edge = 2.5;
 // Walkers keep to the left verge, facing the traffic; reflector posts stand on the other one.
 inline constexpr double paved_verge = -3.72;
 

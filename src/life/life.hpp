@@ -64,7 +64,7 @@ public:
 
     explicit Life(std::uint64_t seed, Limits limits = {});
     // Beside those of make_parts(); for tests.
-    void add_part(std::unique_ptr<Part> part) { parts_.push_back(std::move(part)); }
+    void add_part(std::unique_ptr<Part> part);
 
     // Takes in the answers to the last orders and gives the next.
     Orders step(const Answers& answers);
@@ -89,6 +89,8 @@ public:
     const std::vector<Passerby>& walkers() const { return walkers_; }
     const std::vector<Idler>& idlers() const { return idlers_; }
     const std::vector<Roamer>& roamers() const { return roamers_; }
+    // One of make_parts() or add_part(), by its name; null if there is none.
+    Part* part(std::string_view name);
     double time() const { return time_; }
     std::string summary() const;
 
@@ -206,6 +208,6 @@ private:
     std::vector<std::unique_ptr<Part>> parts_;
     std::vector<Viewer> viewers_;
     std::vector<Obstacle> obstacles_;              // from parts, for the next step
-    double hour_ = 12;
+    double hour_ = 12, busyness_ = 1;
     bool raining_ = false;
 };
