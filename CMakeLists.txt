@@ -21,11 +21,11 @@ add_library(net src/net/wire.cpp src/net/bridge.cpp src/net/send_grid.cpp src/ne
 target_link_libraries(net PUBLIC core)
 
 find_package(ZLIB REQUIRED)
-add_library(render src/render/looks.cpp src/render/render.cpp)
+add_library(render src/render/looks.cpp src/render/png.cpp src/render/render.cpp)
 target_link_libraries(render PUBLIC core PRIVATE ZLIB::ZLIB)
 
 file(GLOB generator_sources CONFIGURE_DEPENDS
-  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp)
+  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp src/aussie/*.cpp)
 add_library(generator ${generator_sources})
 target_link_libraries(generator PUBLIC core)
 
@@ -33,6 +33,16 @@ target_link_libraries(generator PUBLIC core)
 file(GLOB life_sources CONFIGURE_DEPENDS src/life/*.cpp)
 add_library(life ${life_sources})
 target_link_libraries(life PUBLIC generator)
+
+# The real Victoria: map data to tiles, and tiles for everything that builds.
+file(GLOB real_sources CONFIGURE_DEPENDS src/real/*.cpp src/real/landmarks/*.cpp)
+add_library(real ${real_sources})
+target_link_libraries(real PUBLIC generator PRIVATE ZLIB::ZLIB)
+add_executable(import_map src/app/import_map.cpp)
+target_link_libraries(import_map PRIVATE real)
+target_compile_definitions(import_map PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+add_executable(draw_map src/app/draw_map.cpp)
+target_link_libraries(draw_map PRIVATE real render)
 
 add_executable(look_at_vehicles src/app/look_at_vehicles.cpp)
 target_link_libraries(look_at_vehicles PRIVATE life render)
@@ -50,6 +60,14 @@ endforeach()
 
 add_executable(test_life src/app/test_life.cpp)
 target_link_libraries(test_life PRIVATE life net)
+
+add_executable(look_at_place src/app/look_at_place.cpp)
+target_link_libraries(look_at_place PRIVATE real render)
+target_compile_definitions(look_at_place PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+
+add_executable(look_at_buildings src/app/look_at_buildings.cpp)
+target_link_libraries(look_at_buildings PRIVATE real generator render)
+target_compile_definitions(look_at_buildings PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
 enable_testing()
 foreach(test wire_test grid_test fuzz_test numbers_test)

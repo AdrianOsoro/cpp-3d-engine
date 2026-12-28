@@ -1,0 +1,280 @@
+#include "real/tile.hpp"
+
+#include <unistd.h>
+#include <zlib.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <type_traits>
+
+#include "real/bytes.hpp"
+
+namespace real {
+namespace {
+
+// File: "MCRT", version, size of the content, its CRC-32, then the content packed by zlib. Numbers are little-endian.
+constexpr std::uint8_t kMagic[]{'M', 'C', 'R', 'T'};
+constexpr std::uint32_t kVersion = 1;
+constexpr std::size_t kHeader = 16;
+constexpr std::uint32_t kMostBytes = 1U << 30;  // refuses a damaged size before memory is taken for it
+constexpr double kPointSteps = 100;             // places are kept to the centimetre
+constexpr double kLandSteps = 32;               // heights to 1/32 m: exact as a float
+constexpr std::size_t kLandCells = static_cast<std::size_t>(kTileSide) * kTileSide;
+
+std::filesystem::path file_of(const std::filesystem::path& tiles, int x, int z) {
+    return tiles / (std::to_string(x) + "_" + std::to_string(z) + ".bin");
+}
+
+// One description of each struct serves both directions, so writing and reading cannot drift apart.
+struct Writing {
+    ByteWriter bytes;
+    std::int64_t last_x = 0, last_z = 0, last_id = 0;
+
+    void operator()(bool& v) { bytes.byte(v ? 1 : 0); }
+    void operator()(std::uint8_t& v) { bytes.byte(v); }
+    void operator()(std::int8_t& v) { bytes.whole(v); }
+    void operator()(std::uint16_t& v) { bytes.count(v); }
+    void operator()(std::int64_t& v) {
+        bytes.whole(v - last_id);
+        last_id = v;
+    }
+    void operator()(float& v) { bytes.real(v); }
+    void operator()(std::string& v) { bytes.text(v); }
+    void operator()(Metres& v) {
+        const std::int64_t x = std::llround(v.x * kPointSteps), z = std::llround(v.z * kPointSteps);
+        bytes.whole(x - last_x);
+        bytes.whole(z - last_z);
+        last_x = x, last_z = z;
+    }
+    template <typename Kind>
+    void choice(Kind& v, Kind) { bytes.byte(static_cast<std::uint8_t>(v)); }
+    template <typename T>
+    std::size_t items(std::vector<T>& v) {
+        bytes.count(v.size());
+        return v.size();
+    }
+    void heights(std::vector<float>& v) {
+        std::int64_t last = 0;
+        bytes.count(v.size());
+        for (const float h : v) {
+            const std::int64_t now = std::llround(static_cast<double>(h) * kLandSteps);
+            bytes.whole(now - last);
+            last = now;
+        }
+    }
+    // Each height as the difference from the plane through its three neighbours, which is nearly always 0 or 1.
+    void land(std::vector<float>& v) {
+        std::vector<std::int64_t> steps(v.size());
+        std::ranges::transform(v, steps.begin(), [](float h) { return std::llround(static_cast<double>(h) * kLandSteps); });
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            bytes.whole(steps[i] - foreseen(steps, i));
+        }
+    }
+    static std::int64_t foreseen(const std::vector<std::int64_t>& steps, std::size_t i) {
+        const bool has_left = i % kTileSide > 0, has_up = i >= kTileSide;
+        return (has_left ? steps[i - 1] : 0) + (has_up ? steps[i - kTileSide] : 0) - (has_left && has_up ? steps[i - kTileSide - 1] : 0);
+    }
+};
+
+struct Reading {
+    ByteReader bytes;
+    std::int64_t last_x = 0, last_z = 0, last_id = 0;
+
+    void operator()(bool& v) { v = bytes.byte() != 0; }
+    void operator()(std::uint8_t& v) { v = bytes.byte(); }
+    void operator()(std::int8_t& v) { v = static_cast<std::int8_t>(bytes.whole()); }
+    void operator()(std::uint16_t& v) { v = static_cast<std::uint16_t>(bytes.count()); }
+    void operator()(std::int64_t& v) { v = last_id += bytes.whole(); }
+    void operator()(float& v) { v = bytes.real(); }
+    void operator()(std::string& v) { v = bytes.text(); }
+    void operator()(Metres& v) {
+        last_x += bytes.whole();
+        last_z += bytes.whole();
+        v = {static_cast<double>(last_x) / kPointSteps, static_cast<double>(last_z) / kPointSteps};
+    }
+    template <typename Kind>
+    void choice(Kind& v, Kind last) {
+        const std::uint8_t n = bytes.byte();
+        if (n > static_cast<std::uint8_t>(last)) {
+            throw std::runtime_error("an unknown kind");
+        }
+        v = static_cast<Kind>(n);
+    }
+    template <typename T>
+    std::size_t items(std::vector<T>& v) {
+        v.resize(bytes.items());
+        return v.size();
+    }
+    void heights(std::vector<float>& v) {
+        std::int64_t last = 0;
+        v.resize(bytes.items());
+        for (float& h : v) {
+            last += bytes.whole();
+            h = static_cast<float>(static_cast<double>(last) / kLandSteps);
+        }
+    }
+    void land(std::vector<float>& v) {
+        std::vector<std::int64_t> steps(kLandCells);
+        v.resize(kLandCells);
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            steps[i] = bytes.whole() + Writing::foreseen(steps, i);
+            v[i] = static_cast<float>(static_cast<double>(steps[i]) / kLandSteps);
+        }
+    }
+};
+
+void describe(auto& file, Metres& v) { file(v); }
+void describe(auto& file, std::int64_t& v) { file(v); }
+template <typename T>
+void describe(auto& file, std::vector<T>& things) {
+    const std::size_t n = file.items(things);
+    for (std::size_t i = 0; i < n; ++i) {
+        describe(file, things[i]);
+    }
+}
+void describe(auto& file, Outline& v) {
+    describe(file, v.outer);
+    describe(file, v.holes);
+}
+void describe(auto& file, Way& v) {
+    file(v.id);
+    file.choice(v.kind, WayKind::pier);
+    describe(file, v.points);
+    file.heights(v.ground);
+    file(v.name), file(v.route), file(v.width), file(v.lanes), file(v.lanes_back);
+    file(v.turn_lanes), file(v.turn_lanes_back), file(v.parking_left), file(v.parking_right);
+    file(v.one_way), file(v.bridge), file(v.tunnel), file(v.roundabout), file(v.tram_inside), file(v.paved);
+    file(v.footpath_left), file(v.footpath_right), file(v.layer), file(v.speed);
+    describe(file, v.nodes);
+}
+void describe(auto& file, Building& v) {
+    file(v.id);
+    describe(file, v.outline);
+    file(v.height), file(v.from), file(v.height_measured), file(v.storeys);
+    file.choice(v.roof, RoofKind::spire);
+    file(v.sort), file(v.name), file(v.house_number), file(v.street);
+    file(v.material), file(v.colour), file(v.roof_colour), file(v.part);
+}
+void describe(auto& file, Area& v) {
+    file(v.id);
+    file.choice(v.kind, AreaKind::snowfield);
+    describe(file, v.outline);
+    file(v.name), file(v.sport), file(v.level);
+}
+void describe(auto& file, Spot& v) {
+    file(v.id);
+    file.choice(v.kind, SpotKind::place_name);
+    file(v.at), file(v.name), file(v.detail), file(v.size);
+}
+void describe(auto& file, TurnRule& v) { file(v.from_way), file(v.node), file(v.to_way), file(v.only); }
+void describe(auto& file, Tile& v) {
+    file.land(v.land);
+    describe(file, v.ways);
+    describe(file, v.buildings);
+    describe(file, v.areas);
+    describe(file, v.spots);
+    describe(file, v.turn_rules);
+}
+
+}  // namespace
+
+float Tile::height(int x, int z) const {
+    const int column = std::clamp(x - region_x * region_size + kMargin, 0, kTileSide - 1);
+    const int row = std::clamp(z - region_z * region_size + kMargin, 0, kTileSide - 1);
+    return land[static_cast<std::size_t>(row) * kTileSide + static_cast<std::size_t>(column)];
+}
+
+bool has_tile(const std::filesystem::path& tiles, int region_x, int region_z) { return std::filesystem::exists(file_of(tiles, region_x, region_z)); }
+
+void save_tile(const std::filesystem::path& tiles, const Tile& tile) {
+    const auto path = file_of(tiles, tile.region_x, tile.region_z);
+    if (tile.land.size() != kLandCells) {
+        throw std::runtime_error("no land for " + path.string());
+    }
+    Writing content;
+    content.bytes.whole(tile.region_x);
+    content.bytes.whole(tile.region_z);
+    describe(content, const_cast<Tile&>(tile));  // writing changes nothing
+    const auto& raw = content.bytes.bytes();
+    if (raw.size() > kMostBytes) {
+        throw std::runtime_error("too much for one tile: " + path.string());
+    }
+    uLongf size = compressBound(raw.size());
+    std::vector<std::uint8_t> packed(size);
+    if (compress2(packed.data(), &size, raw.data(), raw.size(), 6) != Z_OK) {
+        throw std::runtime_error("cannot pack " + path.string());
+    }
+    ByteWriter header;
+    for (const std::uint8_t b : kMagic) {
+        header.byte(b);
+    }
+    header.fixed32(kVersion);
+    header.fixed32(static_cast<std::uint32_t>(raw.size()));
+    header.fixed32(static_cast<std::uint32_t>(crc32(0, raw.data(), static_cast<uInt>(raw.size()))));
+
+    std::filesystem::create_directories(tiles);
+    // Written beside the old file and then put in its place, so nobody ever reads half a tile.
+    static std::atomic<unsigned> count = 0;
+    auto fresh = path;
+    fresh += "." + std::to_string(getpid()) + "." + std::to_string(count++) + ".part";
+    {
+        std::ofstream file(fresh, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(header.bytes().data()), static_cast<std::streamsize>(header.bytes().size()));
+        file.write(reinterpret_cast<const char*>(packed.data()), static_cast<std::streamsize>(size));
+        file.close();
+        if (!file) {
+            std::error_code ignored;
+            std::filesystem::remove(fresh, ignored);
+            throw std::runtime_error("cannot write " + fresh.string());
+        }
+    }
+    std::filesystem::rename(fresh, path);
+}
+
+Tile load_tile(const std::filesystem::path& tiles, int region_x, int region_z) {
+    const auto path = file_of(tiles, region_x, region_z);
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        throw std::runtime_error("there is no tile " + path.string());
+    }
+    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
+    try {
+        ByteReader header(bytes);
+        if (!std::ranges::equal(header.take(4), kMagic)) {
+            throw std::runtime_error("not a tile");
+        }
+        if (const auto version = header.fixed32(); version != kVersion) {
+            throw std::runtime_error("version " + std::to_string(version) + " instead of " + std::to_string(kVersion) + ": import the map again");
+        }
+        const std::uint32_t size = header.fixed32(), check = header.fixed32();
+        if (size > kMostBytes) {
+            throw std::runtime_error("damaged size");
+        }
+        std::vector<std::uint8_t> raw(size);
+        uLongf got = size;
+        if (uncompress(raw.data(), &got, bytes.data() + kHeader, bytes.size() - kHeader) != Z_OK || got != size ||
+            crc32(0, raw.data(), static_cast<uInt>(size)) != check) {
+            throw std::runtime_error("damaged content");
+        }
+        Tile tile;
+        Reading content{ByteReader(raw)};
+        tile.region_x = static_cast<int>(content.bytes.whole());
+        tile.region_z = static_cast<int>(content.bytes.whole());
+        if (tile.region_x != region_x || tile.region_z != region_z) {
+            throw std::runtime_error("it holds another region");
+        }
+        describe(content, tile);
+        if (!content.bytes.done()) {
+            throw std::runtime_error("more data than expected");
+        }
+        return tile;
+    } catch (const std::runtime_error& problem) {
+        throw std::runtime_error(path.string() + ": " + problem.what());
+    }
+}
+
+}  // namespace real

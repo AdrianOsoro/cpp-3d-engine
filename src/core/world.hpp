@@ -3,12 +3,14 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "core/extras.hpp"
 #include "core/grid.hpp"
 #include "core/noise.hpp"
 #include "core/palette.hpp"
@@ -106,6 +108,18 @@ public:
         }
     }
 
+    // What the sign, banner or lectern at this place holds. Place the block itself with set(). See src/words for easier ways.
+    void write_on(int x, int y, int z, Extra what) {
+        if (const auto problem = problem_with(what); !problem.empty()) {
+            throw std::invalid_argument(std::string(problem));
+        }
+        if (inside(x, y, z)) {
+            written_.insert_or_assign({x, y, z}, std::move(what));
+        }
+    }
+    // As written; extras_of() gives what the finished region really holds.
+    const std::map<Vec3, Extra, ByChunk>& written() const { return written_; }
+
     // Accepts names with or without states: "stone", "oak_log[axis=x]".
     BlockId id(std::string_view state) { return palette_.add("minecraft:" + std::string(state)); }
     Mix mix(std::initializer_list<std::pair<std::string_view, double>> weighted) {
@@ -134,4 +148,5 @@ private:
     int top_;
     Palette palette_;
     Grid grid_;
+    std::map<Vec3, Extra, ByChunk> written_;
 };
