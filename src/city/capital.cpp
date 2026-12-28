@@ -1,0 +1,28 @@
+#include "city/capital.hpp"
+
+#include "building/house.hpp"
+#include "building/style.hpp"
+#include "city/plan.hpp"
+#include "core/connect.hpp"
+#include "terrain/ground.hpp"
+#include "terrain/land.hpp"
+
+void generate_capital(World& world, std::uint64_t seed) {
+    const Land land(seed);
+    const CityPlan plan = plan_city(land, seed);
+    build_ground(world, plan, seed);
+    const std::uint64_t houses = stream_seed(seed, "houses");
+    std::size_t last_style = 0;
+    for (const Lot& lot : plan.lots) {
+        Rng rng(hash_at(houses, lot.x0, lot.y, lot.z0));
+        const std::vector<Style> styles = styles_for(world, lot.district, lot.width(), lot.depth());
+        // Never the same style twice in a row, so neighbours differ.
+        std::size_t choice = static_cast<std::size_t>(rng.pick(0, static_cast<int>(styles.size()) - 1));
+        if (choice == last_style && styles.size() > 1) {
+            choice = (choice + 1) % styles.size();
+        }
+        last_style = choice;
+        build_house(world, lot, styles[choice], rng);
+    }
+    connect_blocks(world);
+}

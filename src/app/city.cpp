@@ -1,0 +1,124 @@
+// Generates the capital, draws it, and builds it in Minecraft. Run without arguments for help.
+#include <charconv>
+#include <chrono>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
+#include <print>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "city/capital.hpp"
+#include "net/bridge.hpp"
+#include "net/send_grid.hpp"
+#include "render/render.hpp"
+
+namespace {
+
+constexpr std::string_view help = R"(usage:
+  city render FOLDER VIEW...    draw views to PNG files; no server needed
+  city build                    generate the capital and build it on the running server
+  city check                    generate it twice and compare, then print what was built
+
+views: map, map:Y (cut off above height Y), corner:0 to corner:3,
+       near:CORNER,X,Y,Z,WIDTH            part of the city from a corner
+       eye:X,Y,Z,TOX,TOY,TOZ              through someone's eyes
+
+SEED=number changes the world's seed (default 1).)";
+
+std::vector<double> numbers(std::string_view text) {
+    std::vector<double> out;
+    std::istringstream in{std::string(text)};
+    for (std::string part; std::getline(in, part, ',');) {
+        out.push_back(std::stod(part));
+    }
+    return out;
+}
+
+View parse_view(std::string_view text) {
+    const auto colon = text.find(':');
+    const std::string_view kind = text.substr(0, colon);
+    const auto n = colon == text.npos ? std::vector<double>{} : numbers(text.substr(colon + 1));
+    if (kind == "map" && n.size() <= 1) {
+        return map_view(n.empty() ? top_y : static_cast<int>(n[0]));
+    }
+    if (kind == "corner" && n.size() == 1) {
+        return corner_view(static_cast<int>(n[0]) & 3);
+    }
+    if (kind == "near" && n.size() == 5) {
+        return corner_view(static_cast<int>(n[0]) & 3, {n[1], n[2], n[3]}, n[4]);
+    }
+    if (kind == "eye" && n.size() == 6) {
+        View view;
+        view.from = {n[0], n[1], n[2]};
+        view.to = {n[3], n[4], n[5]};
+        view.field_of_view = 80;
+        return view;
+    }
+    throw std::invalid_argument("unknown view: " + std::string(text));
+}
+
+double seconds_since(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const std::vector<std::string_view> args(argv + 1, argv + argc);
+    const std::string_view command = args.empty() ? "" : args[0];
+    if (!(command == "build" || command == "check" || (command == "render" && args.size() >= 3))) {
+        std::println(stderr, "{}", help);
+        return 2;
+    }
+    try {
+        const char* seed_text = std::getenv("SEED");
+        const std::uint64_t seed = seed_text == nullptr ? 1 : std::stoull(seed_text);
+        auto start = std::chrono::steady_clock::now();
+        World world;
+        generate_capital(world, seed);
+        std::println("generated in {:.2f} s, {} block states", seconds_since(start), world.palette().states().size());
+
+        if (command == "render") {
+            const std::filesystem::path folder(args[1]);
+            std::filesystem::create_directories(folder);
+            const Renderer renderer(world, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
+            for (std::size_t i = 2; i < args.size(); ++i) {
+                start = std::chrono::steady_clock::now();
+                const auto file = folder / std::format("{}-{}.png", i - 1, args[i].substr(0, args[i].find(':')));
+                renderer.draw(parse_view(args[i]), file);
+                std::println("{} in {:.2f} s", file.string(), seconds_since(start));
+            }
+        } else if (command == "check") {
+            World again;
+            generate_capital(again, seed);
+            for (int y = bottom_y; y < top_y; ++y) {
+                for (int z = 0; z < region_size; ++z) {
+                    for (int x = 0; x < region_size; ++x) {
+                        if (world.get(x, y, z) != again.get(x, y, z)) {
+                            std::println(stderr, "two runs differ at {} {} {}", x, y, z);
+                            return 1;
+                        }
+                    }
+                }
+            }
+            std::println("two runs with seed {} are identical", seed);
+        } else {
+            Bridge bridge;
+            bridge.on_progress = [](const Progress& p) { std::println("  {:.1f} million blocks placed", static_cast<double>(p.blocks_placed) / 1e6); };
+            const BuildResult result = send_grid(bridge, world.palette(), world.grid(), EmptySections::clear);
+            std::println("placed {} blocks in {:.1f} s; slowest server tick {:.1f} ms", result.blocks_placed,
+                         std::chrono::duration<double>(result.elapsed).count(),
+                         std::chrono::duration<double, std::milli>(result.slowest_tick).count());
+        }
+        return 0;
+    } catch (const RequestError& error) {
+        std::println(stderr, "refused (error {}): {}", error.code, error.what());
+    } catch (const std::exception& error) {
+        std::println(stderr, "failed: {}", error.what());
+    }
+    return 1;
+}
