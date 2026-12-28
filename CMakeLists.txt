@@ -17,7 +17,7 @@ add_link_options("$<$<CONFIG:Debug>:-fsanitize=address,undefined>")
 add_library(core INTERFACE)
 target_include_directories(core INTERFACE src)
 
-add_library(net src/net/wire.cpp src/net/bridge.cpp src/net/send_grid.cpp)
+add_library(net src/net/wire.cpp src/net/bridge.cpp src/net/send_grid.cpp src/net/life_bridge.cpp)
 target_link_libraries(net PUBLIC core)
 
 find_package(ZLIB REQUIRED)
@@ -29,14 +29,27 @@ file(GLOB generator_sources CONFIGURE_DEPENDS
 add_library(generator ${generator_sources})
 target_link_libraries(generator PUBLIC core)
 
-add_executable(city src/app/city.cpp src/app/explore.cpp src/app/region_build.cpp)
-target_link_libraries(city PRIVATE generator render net)
+# What moves in the world. It knows nothing about the network.
+file(GLOB life_sources CONFIGURE_DEPENDS src/life/*.cpp)
+add_library(life ${life_sources})
+target_link_libraries(life PUBLIC generator)
+
+add_executable(look_at_vehicles src/app/look_at_vehicles.cpp)
+target_link_libraries(look_at_vehicles PRIVATE life render)
+target_compile_definitions(look_at_vehicles PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+
+add_executable(city src/app/city.cpp src/app/explore.cpp src/app/live.cpp src/app/region_build.cpp)
+target_include_directories(city PRIVATE src)
+target_link_libraries(city PRIVATE generator life render net)
 target_compile_definitions(city PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
 foreach(app set_block test_shape)
   add_executable(${app} src/app/${app}.cpp)
   target_link_libraries(${app} PRIVATE net)
 endforeach()
+
+add_executable(test_life src/app/test_life.cpp)
+target_link_libraries(test_life PRIVATE life net)
 
 enable_testing()
 foreach(test wire_test grid_test)
@@ -47,6 +60,9 @@ endforeach()
 add_executable(world_test tests/world_test.cpp)
 target_link_libraries(world_test PRIVATE generator)
 add_test(NAME world_test COMMAND world_test)
+add_executable(life_test tests/life_test.cpp)
+target_link_libraries(life_test PRIVATE life)
+add_test(NAME life_test COMMAND life_test)
 add_executable(arrival_test tests/arrival_test.cpp)
 target_link_libraries(arrival_test PRIVATE generator)
 add_test(NAME arrival_test COMMAND arrival_test)
