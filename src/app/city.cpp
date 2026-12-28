@@ -16,6 +16,7 @@
 #include "city/capital.hpp"
 #include "country/atlas.hpp"
 #include "country/country.hpp"
+#include "metro/metro.hpp"
 #include "net/bridge.hpp"
 #include "net/send_grid.hpp"
 #include "render/render.hpp"
@@ -110,7 +111,12 @@ int main(int argc, char** argv) {
         } else if (command == "check") {
             throw std::invalid_argument("check only knows the capital so far");
         } else {
-            generate_country(world, Atlas(seed));
+            const Atlas atlas(seed);
+            if (atlas.city(region_x, region_z)) {
+                generate_metro(world, atlas);
+            } else {
+                generate_country(world, atlas);
+            }
         }
         std::println("generated in {:.2f} s, {} block states", seconds_since(start), world.palette().states().size());
 
