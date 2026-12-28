@@ -87,7 +87,7 @@ std::vector<Home> homes_of(const Part& part) {
         case Exhibit::penguins: return {{"polar_bear", 2, {r.u0 + 2, r.v1 - 6, r.u1 - 2, r.v1 - 2}, 1 - kPit, false}, {"salmon", 8, pool_of(r).inset(1), -1, true}};
         case Exhibit::aquarium: {
             const Rect2 t = tank_of(r).inset(1);
-            return {{"tropical_fish", 16, {t.u0, t.v0, r.mid_u() - 4, t.v1}, 3, true}, {"dolphin", 3, {r.mid_u() + 4, t.v0, t.u1, t.v1}, 3, true}};
+            return {{"tropical_fish", 12, {t.u0, t.v0, r.mid_u() - 4, t.v1}, 3, true}, {"dolphin", 3, {r.mid_u() + 4, t.v0, t.u1, t.v1}, 3, true}};
         }
         case Exhibit::farm: {
             const auto p = pens(r);
@@ -629,11 +629,12 @@ private:
             fence_round(p_, pen, "oak_fence");
             const int gu = pen.u0 > r.mid_u() ? pen.u0 : pen.u1, gv = pen.mid_v();
             p_.put(gu, 1, gv, p_.facing("oak_fence_gate", Side::left, "in_wall=false,open=false,powered=false"));
-            const int out = pen.u0 > r.mid_u() ? pen.u1 - 1 : pen.u0 + 1;
-            p_.put(out, 1, pen.v0 + 1, "water_cauldron[level=3]");
-            p_.put(out, 1, pen.v1 - 1, "hay_block[axis=y]");
-            p_.mark(out, pen.v0 + 1, Cover::built);
-            p_.mark(out, pen.v1 - 1, Cover::built);
+            // Nothing to climb stands next to the fence.
+            const int out = pen.u0 > r.mid_u() ? pen.u1 - 3 : pen.u0 + 3;
+            p_.put(out, 1, pen.v0 + 3, "water_cauldron[level=3]");
+            p_.put(out, 1, pen.v1 - 3, "hay_block[axis=y]");
+            p_.mark(out, pen.v0 + 3, Cover::built);
+            p_.mark(out, pen.v1 - 3, Cover::built);
         }
     }
 
