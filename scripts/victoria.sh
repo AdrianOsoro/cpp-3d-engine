@@ -109,8 +109,8 @@ if [[ -n $wire ]]; then
 fi
 
 echo "== our own people and animals still come, and they change nothing"
-say_to_server "forceload add -80 -80 80 -20"
-sleep 3
+say_to_server "forceload add -80 -140 90 20"  # they go round in circles up to 67 blocks wide
+sleep 5
 build/test_life 11,8,-60 20
 say_to_server "forceload remove all"
 REGION=0,-1 build/city verify
