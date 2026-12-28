@@ -110,7 +110,12 @@ void fanlight(Job& j) {
             if (!inside(j.world, x, front) || r > kArch + 2 || j.world.get(x, j.base + h, front) == air) {
                 continue;
             }
-            const bool spoke = h <= kSpring ? std::abs(std::remainder(u, 3.0)) < 0.4 || h == kSpring : std::abs(std::remainder(std::atan2(up, u), 0.6283)) * r < 0.5;
+            const bool spoke = h == kSpring || std::abs(u) < 0.5 || (h > kSpring && std::abs(std::abs(u) - up) < 0.5);
+            for (int out = 1; out <= 2 && r <= kArch + 1; ++out) {
+                if (j.field.owner(x, front + out) == -1) {
+                    j.world.set(x, j.base + h, front + out, air);  // no pilaster runs through the arch
+                }
+            }
             j.world.set(x, j.base + h, front, r <= kArch ? (spoke ? bar : pane) : r <= kArch + 1 ? bar : wall);
         }
     }

@@ -357,7 +357,7 @@ void dress_landmark(Job& j) {
         curtain(l, "light_blue_stained_glass", "white_concrete", "white_concrete", 5);
         l.use_upper = Use::flats;
     } else if (name == "Rialto Towers") {
-        curtain(l, "blue_stained_glass", "blue_terracotta", "light_blue_terracotta", 4);
+        curtain(l, "blue_stained_glass", "cyan_terracotta", "gray_concrete", 4);
     } else if (name == "Australia 108") {
         curtain(l, "gray_stained_glass", "light_gray_concrete", "gray_concrete", 5);
         l.use_upper = Use::flats;
