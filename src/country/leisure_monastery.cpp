@@ -379,7 +379,10 @@ private:
 
     // Three wings close the cloister: cells in front, library and chapter house at the side, refectory behind.
     void ranges() {
-        const Skin skin = make_skin(w_, s_.skin);
+        Skin skin = make_skin(w_, s_.skin);
+        skin.wall = s_.wall;  // of one stone with the church
+        skin.trim = s_.trim;
+        skin.post = s_.pillar;
         const int u0 = garth_.u0 - 4, u1 = garth_.u1 + 4;
         // Cells: a corridor along the cloister side, and seven small rooms.
         const Rect2 cells{u0, garth_.v0 - 13, u1, garth_.v0 - 5};
@@ -495,7 +498,7 @@ private:
     // A roofed walk with arches round the garden, joined to every wing.
     void cloister() {
         const Rect2 g = garth_, out{g.u0 - 4, g.v0 - 4, g.u1 + 4, g.v1 + 4};
-        const std::string trim(s_.trim);
+        const std::string rail = s_.trim == "smooth_sandstone" ? "sandstone_wall" : std::string(s_.trim).append("_wall");
         for (int v = out.v0; v <= out.v1; ++v) {
             for (int u = out.u0; u <= out.u1; ++u) {
                 const int deep = std::max({g.u0 - u, u - g.u1, g.v0 - v, v - g.v1});  // 1 to 4 in the walk, 0 or less in the garden
@@ -508,13 +511,13 @@ private:
                     const int along = u == g.u0 || u == g.u1 ? v - g.v0 : u - g.u0;
                     const bool gap = along == g.width() / 2, corner = (u == g.u0 || u == g.u1) && (v == g.v0 || v == g.v1);
                     p_.put(u, 0, v, flags_.middle);
-                    p_.put(u, 1, v, gap ? "air" : trim + "_wall");
+                    p_.put(u, 1, v, gap ? "air" : rail);
                     if (corner || (along % 3 == 1 && !gap)) {
                         for (int h = 1; h <= 3; ++h) {
-                            p_.put(u, h, v, corner ? std::string(s_.pillar) : trim + "_wall");
+                            p_.put(u, h, v, corner ? std::string(s_.pillar) : rail);
                         }
                     }
-                    p_.put(u, 4, v, trim == "sandstone" || trim == "smooth_sandstone" ? "cut_sandstone" : "stone_bricks");
+                    p_.put(u, 4, v, s_.trim.contains("sandstone") ? "cut_sandstone" : "stone_bricks");
                     continue;
                 }
                 p_.put(u, 0, v, flags_.middle);

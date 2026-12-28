@@ -52,10 +52,10 @@ struct Ground {
 // A region of one climate, with a level field and a site in the middle of it.
 Ground level_ground(const Atlas& atlas, const Size& size, Climate climate, std::uint64_t seed, Dir front) {
     int rx = 0, rz = 0;
-    for (int r = 1; r < 12 && rx == 0 && rz == 0; ++r) {
+    for (int r = 1; r < 30 && rx == 0 && rz == 0; ++r) {
         for (int z = -r; z <= r && rx == 0 && rz == 0; ++z) {
             for (int x = -r; x <= r; ++x) {
-                if ((x != 0 || z != 0) && !atlas.city(x, z) && atlas.climate(x * region_size + 256, z * region_size + 256) == climate) {
+                if ((x != 0 || z != 0) && !atlas.city(x, z) && atlas.climate(x * region_size + 256, z * region_size + 256) == climate && sites_in(atlas, x, z).empty()) {  // drives keep clear of other sites
                     rx = x;
                     rz = z;
                     break;
@@ -90,15 +90,16 @@ std::string_view name_of(const World& w, BlockId id) {
     return state.starts_with("minecraft:") ? state.substr(10) : state;
 }
 
-// Nothing outside the site changes, except for the drive between its front and the road.
+// Nothing outside the site changes, except on its front side, where the drive follows the land to the road.
 void stays_inside(const Ground& g, const World& before) {
     const Site& s = g.site;
     const World& w = *g.world;
+    constexpr int kShoulder = 12;  // the drive's banks may reach a little back along the sides
     int outside = 0;
     for (int z = s.z0 - 20; z <= s.z1 + 20; ++z) {
         for (int x = s.x0 - 20; x <= s.x1 + 20; ++x) {
             const int ahead = dx(s.front) != 0 ? (dx(s.front) > 0 ? x - s.x1 : s.x0 - x) : (dz(s.front) > 0 ? z - s.z1 : s.z0 - z);
-            if ((x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1) || (ahead > 0 && ahead <= kRoadAway + 5)) {
+            if ((x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1) || ahead > -kShoulder) {
                 continue;
             }
             for (int y = bottom_y; y < top_y; ++y) {
@@ -309,13 +310,15 @@ int main(int count, char** arguments) {
         std::fflush(stdout);
         const bool small = size.wide <= 60;
         const Climate home = size.kind == SiteKind::ski_resort ? Climate::cold : Climate::mild;
-        const Climate other = size.kind == SiteKind::ski_resort || size.kind == SiteKind::castle_ruin || size.kind == SiteKind::monastery || size.kind == SiteKind::theme_park ? Climate::cold : Climate::dry;
+        // Most of these need warm weather, one needs snow, and some are found everywhere.
+        const bool anywhere = size.kind == SiteKind::castle_ruin || size.kind == SiteKind::monastery || size.kind == SiteKind::theme_park;
+        const std::array climates{home, anywhere ? Climate::cold : home == Climate::cold ? home : Climate::dry, anywhere ? Climate::dry : home};
         for (int i = 0; i < (small ? 14 : 3); ++i) {
             Size turned = size;
             if (i % 3 == 2) {
                 std::swap(turned.wide, turned.deep);
             }
-            const Climate climate = i % 4 == 1 ? other : home;
+            const Climate climate = climates[static_cast<std::size_t>(i % 3)];
             const auto seed = static_cast<std::uint64_t>(i) * 7919 + 13;
             const auto front = static_cast<Dir>((i * 3 + 2) % 4);
             const Ground before = level_ground(atlas, turned, climate, seed, front);
