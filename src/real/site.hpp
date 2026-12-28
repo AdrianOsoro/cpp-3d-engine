@@ -3,9 +3,11 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
+#include "core/extras.hpp"
 #include "real/buildings.hpp"
 #include "real/rooms.hpp"
 #include "real/shape.hpp"
@@ -99,6 +101,7 @@ struct Job {
     double shared_walls = 0;       // part of its walls that touch other buildings
     Axis axis;
     std::vector<Unit> units;
+    std::map<int, Unit> mall;      // the shops of a shopping centre by their key
     std::vector<SignText>* signs = nullptr;
 
     int deck() const { return floors.back(); }
@@ -116,12 +119,25 @@ struct Job {
 constexpr int kClear = 4;  // blocks of a veranda above the footpath
 
 std::string slab(const std::string& name, bool top = false);
+// A name broken into the lines of a sign.
+::SignText sign_of(std::string_view name, Dye ink = Dye::black);
 
 // facades.cpp
 bool can_enter(const Job& job, const WallSpot& spot);      // floor straight behind it, open ground before it
 int street_beyond(const Job& job, const WallSpot& spot);  // steps to the next street, 0 if there is none in sight
 void build_walls(Job& job);
 void build_ground_front(Job& job);  // doors, shop fronts, verandas, steps
+// grounds.cpp: what stands between the buildings
+void build_grounds(World& world, const Tile& tile, const Field& field);
+void build_st_kilda(World& world, const Tile& tile, const Field& field);  // Luna Park and the pier
+bool on_pier(double x, double z);  // where houses stand on the deck, not on the ground
+inline constexpr int kPierDeck = kSea + 2;
+bool is_christian(const Tile& tile, const Building& building);
+void crown_church(Job& job);
+std::string brand_colour(const Tile& tile, double x, double z);  // of the petrol station there, white if there is none
+// malls.cpp: shopping centres
+bool is_mall(const Building& building, int area);
+void crown_mall(Job& job);
 // roofs.cpp
 int eaves_of(const Job& job);       // the height of the walls under a pitched roof
 void build_roof(Job& job);

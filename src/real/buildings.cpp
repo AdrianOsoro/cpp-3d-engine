@@ -326,6 +326,7 @@ void furnish(Job& j, const Stairs& stairs) {
     setup.use = j.from > 0 ? j.look.use_upper : j.look.use_ground;
     setup.axis = j.axis;
     setup.units = j.units;
+    setup.mall = j.mall;
     setup.partition = j.look.partition;
     setup.wood = j.look.wood;
     setup.seed = j.seed;
@@ -521,8 +522,15 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
             continue;
         }
         const CommonGround common(j.shape);
-        j.high = std::max(2, static_cast<int>(std::lround(b.height)));
+        constexpr int kCanopy = 5;  // high enough for a van
+        j.high = std::max(b.sort == "roof" ? kCanopy : 2, static_cast<int>(std::lround(b.height)));
         j.lowest = b.from < 3 ? 0 : static_cast<int>(std::lround(b.from));
+        if (b.sort == "roof" && j.high < 12) {
+            // The map gives a canopy's lower edge; its posts still stand on the ground, unless a street runs under it.
+            const int edge = j.lowest;
+            j.lowest = 0;
+            j.lowest = in_the_street(j, common) ? edge : 0;
+        }
         j.host = host_of(j);
         j.from = j.host == -1 ? j.lowest : 0;
         if (in_the_street(j, common)) {
@@ -555,8 +563,19 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         } else {
             j.base = host != nullptr && !host->floors.empty() ? host->base : ground_y(tile, common.middle_x(), common.middle_z());
         }
+        if (on_pier(j.shape.x0 + j.shape.w / 2.0, j.shape.z0 + j.shape.d / 2.0)) {
+            j.base = kPierDeck;
+        }
         if (known > 0 && covered * 100 > known * kStandsIn) {
             continue;
+        }
+        if (j.look.use_ground == Use::mall) {
+            for (const Spot* s : shops[static_cast<std::size_t>(d.index)]) {
+                const int x = static_cast<int>(std::floor(s->at.x)), z = static_cast<int>(std::floor(s->at.z));
+                if (const int key = mall_place(j.axis.u(x, z), j.axis.v(x, z)).key; key != kAvenue) {
+                    j.mall.try_emplace(key, Unit{s->name, s->kind == SpotKind::food && s->detail.empty() ? "restaurant" : s->detail});
+                }
+            }
         }
         dress_landmark(j);
         divide_height(j, host != nullptr ? host->floors : std::vector<int>{});
@@ -566,7 +585,11 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
             build_yard(j, [&common](int x, int z) { return common.sure(x, z); });
         }
         crown_landmark(j);
+        crown_church(j);
+        crown_mall(j);
     }
+    build_grounds(world, tile, field);
+    build_st_kilda(world, tile, field);
     build_monuments(world, tile, field, signs);
     passages.clear(world, field);
 }
