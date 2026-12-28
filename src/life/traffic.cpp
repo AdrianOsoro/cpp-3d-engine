@@ -236,8 +236,33 @@ std::optional<std::size_t> Traffic::place(int lane_id, double front, int kind_id
         }
     }
     v.next_stop = static_cast<std::size_t>(std::ranges::count_if(l.stops, [&](double stop) { return stop < front; }));
+    if (!is_clear_of_people(v)) {
+        return std::nullopt;
+    }
     vehicles_.push_back(std::move(v));
     return vehicles_.size() - 1;
+}
+
+// Nobody is where it is, nor so close before it that it could not stop for them.
+bool Traffic::is_clear_of_people(const Vehicle& v) const {
+    constexpr double kSize = 0.4, kBesideACrossing = 1.5, kBesideAPath = 0.2;
+    const Bodies its = bodies(v);
+    const double reach = kind(v).whole_length() + kBesideACrossing + 1;
+    for (const auto& [cell, there] : obstacles_) {
+        for (const Obstacle& o : there) {
+            if (std::hypot(o.at.x - its.vehicle.middle.x, o.at.z - its.vehicle.middle.z) > reach) {
+                continue;
+            }
+            const Body somebody{o.at, o.along_x, o.along_z, 0, kSize, kSize};
+            // Who crosses is on the move, and may be a step farther by the time it sets off.
+            const double margin = o.crosses ? kBesideACrossing : kBesideAPath;
+            if (touch(its.vehicle, somebody, margin) || (its.trailer && touch(*its.trailer, somebody, margin))) {
+                return false;
+            }
+        }
+    }
+    const double to_stop = v.speed * v.speed / (2 * kBrake) + 2;
+    return clear_of_obstacles(v, to_stop + 1) > to_stop && clear_of_people_crossing(v, to_stop + 1) > to_stop;
 }
 
 void Traffic::remove(std::size_t index) {
