@@ -32,6 +32,11 @@ constexpr std::string_view help = R"(usage:
   city explore PLAYER [--reach=N] [--most=N] [--keep]
                                 keep building the endless world round this player; regions that an
                                 older version built are built again, unless --keep is given
+               --folder=WORLD   where that world lies on this computer: remembers there what is built
+               --outwards       also build on from Flinders Street, ring by ring, while the player has all
+                                they need, until the world takes --gigabytes=N (100); nothing at all is
+                                built when the disk has less than --leave-free=N (50) left
+               --then-stop      ends when nothing is left to build, instead of waiting for the player
   city explore --around=X,Z     build the regions round this one, then stop
   city build [--verify]         generate the capital and build it on the running server;
                                 --verify then reads every block back and compares it
@@ -144,6 +149,16 @@ int main(int argc, char** argv) {
                     options.reach = read_number("--reach", number, 0, kMostReach);
                 } else if (value.starts_with("--most=")) {
                     options.most = read_number("--most", number, 1, std::numeric_limits<int>::max());
+                } else if (value.starts_with("--folder=")) {
+                    options.folder = std::string(number);
+                } else if (value == "--then-stop") {
+                    options.then_stop = true;
+                } else if (value == "--outwards") {
+                    options.outwards = true;
+                } else if (value.starts_with("--gigabytes=")) {
+                    options.most_gigabytes = read_number("--gigabytes", number, 1, 100'000);
+                } else if (value.starts_with("--leave-free=")) {
+                    options.least_free = read_number("--leave-free", number, 0, 100'000);
                 } else if (value == "--keep") {
                     options.keep = true;
                 } else if (!value.starts_with("--") && options.player.empty()) {

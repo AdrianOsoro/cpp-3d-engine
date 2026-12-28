@@ -204,6 +204,13 @@ private:
             case wire::Type::set_arrival:
                 has_arrival_ = true;
                 break;
+            case wire::Type::get_player_pos: {
+                constexpr std::uint16_t kOffline = 5;  // nobody plays here
+                body.u16(kOffline);
+                body.string("nobody of that name is here");
+                wire::append_frame(out, wire::Type::error, frame.request_id, body.bytes());
+                return;
+            }
             default:
                 CHECK(false);
         }
