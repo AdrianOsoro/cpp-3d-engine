@@ -20,6 +20,7 @@ public:
         : k_(kit), look_(look), rng_(seed), seed_(seed), w_(kit.width()), d_(kit.depth()), back_(std::min(kFront + 10, kit.depth() - 5)), right_(w_ - 2), rooms_wall_(back_ - 4) {}
 
     void build() {
+        k_.note_building(1, kFront, right_, back_, "villa");
         for (int floor = 0; floor < 2; ++floor) {
             shell(floor);
         }
@@ -388,7 +389,6 @@ private:
 }  // namespace
 
 void build_villa(const Kit& kit, const HouseLook& look, std::uint64_t seed) {
-    kit.note_building(0, 0, kit.width() - 1, kit.depth() - 1, "villa");
     Villa(kit, look, seed).build();
 }
 

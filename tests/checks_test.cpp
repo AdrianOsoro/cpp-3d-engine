@@ -225,6 +225,9 @@ void older_checks_work_anywhere() {
     expect("walled up", check, [&](Site& s) { hut(s, false); }, {"room out of reach", "place out of reach"});
     expect("two in one place", check, [&](Site& s) { hut(s, true); s.world->notes().building(s.x + 7, s.z, s.x + 12, s.z + 5, kGround, "hut"); }, {"overlap"});
     expect("in the air", check, [](Site& s) { s.put(0, 9, 0, "stone"); }, {"floating"});
+    expect("on a pond", check, [](Site& s) { s.box(0, -1, 0, 4, 0, 4, "water[level=0]"); s.put(1, 0, 1, "ice"); s.put(3, 1, 3, "lily_pad"); }, {});
+    expect("ice in the air", check, [](Site& s) { s.box(0, -1, 0, 4, 0, 4, "water[level=0]"); s.put(1, 5, 1, "ice"); }, {"floating"});
+    expect("a wall on water", check, [](Site& s) { s.box(0, -1, 0, 4, 0, 4, "water[level=0]"); s.put(1, 1, 1, "stone"); s.put(1, 2, 1, "ice"); }, {"floating"});
     expect("bare wall", check, [&](Site& s) { hut(s, true); s.box(0, 1, 7, 7, 9, 7, "stone"); }, {"flat wall"});
     expect("unconnected", check, [](Site& s) { s.put(0, 1, 0, "oak_fence"); }, {"not connected"});
 }

@@ -71,8 +71,10 @@ private:
                 if (!ns.on_street() && !ew.on_street()) {
                     continue;
                 }
-                const bool hedge = road_ns != road_ew && (road_ns ? ns : ew).boulevard && (road_ns ? ns : ew).off == 0;
-                if ((road_ns || road_ew) && !hedge) {
+                // For the automatic checks: neither the boulevard's hedge nor its kerbs, where the lamps stand.
+                constexpr int kKerbs = 10;
+                const auto driven = [](const StreetHere& street) { return street.on_road() && (!street.boulevard || (street.off != 0 && std::abs(street.off) <= kKerbs)); };
+                if (driven(ns) || driven(ew)) {
                     w_.notes().road(w_.x0() + x, y_, w_.z0() + z, RoadUse::street);
                 }
                 if (road_ns == road_ew) {

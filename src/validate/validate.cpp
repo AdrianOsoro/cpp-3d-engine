@@ -79,7 +79,7 @@ private:
             }
             const std::vector<Vec3> piece = flood(seen, {x, y, z}, solid);
             const auto bad = std::ranges::find_if(piece, [&](Vec3 v) { return !may_float(states_[w_.get(v.x, v.y, v.z)]); });
-            if (bad != piece.end()) {
+            if (bad != piece.end() && !drifts(piece)) {
                 Problem problem{"floating", bad->x, bad->y, bad->z, std::format("{} blocks, with {}", piece.size(), states_[w_.get(bad->x, bad->y, bad->z)].name)};
                 std::vector<Vec3> at_edge;
                 std::ranges::copy_if(piece, std::back_inserter(at_edge), [&](Vec3 v) {
@@ -92,6 +92,13 @@ private:
                 }
             }
         });
+    }
+
+    // Ice and lily pads lie on water; nothing else does.
+    bool drifts(const std::vector<Vec3>& piece) const {
+        const auto name = [&](Vec3 v) -> std::string_view { return states_[w_.get(v.x, v.y, v.z)].name; };
+        return std::ranges::all_of(piece, [&](Vec3 v) { return name(v) == "ice" || name(v) == "packed_ice" || name(v) == "blue_ice" || name(v) == "lily_pad"; }) &&
+               std::ranges::any_of(piece, [&](Vec3 v) { return v.y > bottom_y && name({v.x, v.y - 1, v.z}) == "water"; });
     }
 
     // Marks everything that is joined to the bottom layer.
