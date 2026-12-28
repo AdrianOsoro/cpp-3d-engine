@@ -173,15 +173,30 @@ if [[ -n ${CROWD:-} ]]; then
     resident=$!
     wait_for "Resident\\[.*logged in with entity id" 30
     crowd() { # what, place, people near, seconds
-        echo "== $1, up to $3 people"
+        echo "== $1, up to $3 people; load of the machine: $(cut -d" " -f1-3 /proc/loadavg)"
         say_to_server "tp Resident $2"
         sleep 5
         sed -E "s/^people_near .*/people_near $3/; s/^people_all .*/people_all 1500/" config/life.txt > "$dir/life.txt"
-        build/city live --seconds "$4" --limits "$dir/life.txt"
+        sed -i "s/^crowding .*/crowding ${5:-100}/; s/^people_in_squares .*/people_in_squares 60/" "$dir/life.txt"
+        build/city live --seconds 20 --limits "$dir/life.txt" > /dev/null  # to warm up
+        # Processor time of the server's own thread: unlike the length of a tick it does not depend on what else the machine does.
+        local thread before
+        thread=$(grep -lx "Server thread" /proc/"$pid"/task/*/comm | head -n 1)
+        build/city live --seconds "$4" --limits "$dir/life.txt" > "$dir/live.txt" &
+        local live=$!
+        sleep 20  # until everyone has come
+        before=$(thread_time "$thread")
+        sleep 30
+        echo "server thread: $((($(thread_time "$thread") - before) * 10 / 600)) ms of processor time for each of 600 ticks"
+        wait "$live"
+        tail -n 3 "$dir/live.txt"
     }
+    thread_time() { awk '{print $14 + $15}' "${1%comm}stat"; }  # hundredths of a second
     crowd "a city street" "1290 109 262" 260 60
     crowd "the capital's market" "240 ${MARKET_Y:-90} 322" 260 60
-    for most in 0 500 800; do crowd "a city street" "1290 109 262" "$most" 60; done
+    crowd "a city street" "1290 109 262" 0 60
+    crowd "a city street" "1290 109 262" 500 60 200
+    crowd "a city street" "1290 109 262" 1000 60 400
     nothing_moves CHECK_LEFT_5
     kill "$resident" 2>/dev/null || true
 fi
