@@ -52,6 +52,20 @@ void main_roads_lead_out() {
     }
 }
 
+void station_land_is_free(const World& world) {
+    int used = 0;
+    for (int z = kStationLand.z0; z <= kStationLand.z1; ++z) {
+        for (int x = kStationLand.x0; x <= kStationLand.x1; ++x) {
+            for (int h = 1; h <= 40; ++h) {
+                if (world.get(kX0 + x, street_level + h, kZ0 + z) != air && ++used <= 5) {
+                    std::println("{} on the station's land at {} {} {}", world.state(world.get(kX0 + x, street_level + h, kZ0 + z)), x, h, z);
+                }
+            }
+        }
+    }
+    CHECK(used == 0);
+}
+
 void trams_run_on_tracks(const World& world) {
     for (const TramLine& line : tram_lines()) {
         CHECK(line.points.size() >= 2 && line.stops.size() >= 2);
@@ -116,16 +130,25 @@ void blocks_exist(const World& world) {
 
 void water_is_held(const World& world) {
     int loose = 0;
-    const auto is = [&](int x, int y, int z, std::string_view what) { return world.state(world.get(x, y, z)).starts_with(what); };
+    std::vector<bool> water;
+    for (const std::string& state : world.palette().states()) {
+        water.push_back(BlockState(state).name == "water");
+    }
+    int seen = 0;
     for (int y = bottom_y + 1; y < street_level + 6; ++y) {
         for (int z = kZ0 + 1; z < kZ0 + kEdge; ++z) {
             for (int x = kX0 + 1; x < kX0 + kEdge; ++x) {
-                if (is(x, y, z, "water") && (world.get(x, y - 1, z) == air || world.get(x + 1, y, z) == air || world.get(x - 1, y, z) == air || world.get(x, y, z + 1) == air || world.get(x, y, z - 1) == air) && ++loose <= 5) {
+                if (!water[world.get(x, y, z)]) {
+                    continue;
+                }
+                ++seen;
+                if ((world.get(x, y - 1, z) == air || world.get(x + 1, y, z) == air || world.get(x - 1, y, z) == air || world.get(x, y, z + 1) == air || world.get(x, y, z - 1) == air) && ++loose <= 5) {
                     std::println("water runs out at {} {} {}", x - kX0, y - street_level, z - kZ0);
                 }
             }
         }
     }
+    CHECK(seen > 10000);  // the river and the harbour
     CHECK(loose == 0);
 }
 
@@ -157,6 +180,7 @@ int main() {
     generate_melbourne(*world, atlas, &spots);
     blocks_exist(*world);
     water_is_held(*world);
+    station_land_is_free(*world);
     trams_run_on_tracks(*world);
     lanes_are_clear(*world);
     all_of_it_can_be_walked(*world, spots);

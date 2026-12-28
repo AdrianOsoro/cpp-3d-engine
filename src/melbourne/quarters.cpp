@@ -10,7 +10,10 @@ namespace {
 
 // Lawn under old trees, crossed by two long paths with lamps and benches. It only touches grass that is still free.
 void garden(const Town& t, const Block& b, Plant kind, int apart) {
-    const auto free = [&](int x, int z) { return t.empty(x, 1, z) && t.world().state(t.get(x, 0, z)).starts_with("grass_block"); };
+    const auto free = [&](int x, int z) {
+        const std::string& ground = t.world().state(t.get(x, 0, z));
+        return t.empty(x, 1, z) && (ground.contains("grass_block") || ground.contains("moss_block"));
+    };
     const auto from_path = [&](int x, int z) {
         const double s = static_cast<double>(x - b.x0) / b.width(), u = static_cast<double>(z - b.z0) / b.depth();
         return std::min(std::abs(s - u), std::abs(1 - s - u)) * std::min(b.width(), b.depth());
@@ -51,7 +54,7 @@ void build_east(const Town& t) {
     garden(t, {433, 72, 466, 190}, Plant::elm, 12);
     garden(t, {433, 192, 466, 344}, Plant::elm, 12);     // the Treasury and Fitzroy Gardens
     garden(t, {320, 452, 376, 509}, Plant::fig, 16);     // Alexandra Gardens
-    garden(t, {392, 482, 509, 509}, Plant::palm, 9);     // the Botanic Gardens
+    garden(t, {436, 488, 509, 509}, Plant::palm, 9);     // the Botanic Gardens
     garden(t, {44, 452, 120, 509}, Plant::gum, 11);
 }
 

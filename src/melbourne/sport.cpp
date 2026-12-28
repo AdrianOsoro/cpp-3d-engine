@@ -32,16 +32,16 @@ struct Bowl {
     }
 };
 
-constexpr Bowl kGround{472, 409, 22, 27, 38.6, 41.4};
-constexpr double kDeep = 16;   // blocks from the boundary to the outside
+constexpr Bowl kGround{423, 401, 15.5, 18, 29.6, 32.2};
+constexpr double kDeep = 14;   // blocks from the boundary to the outside
 constexpr int kUpperFrom = 7;  // where the upper deck begins, and how high it is there
-constexpr int kUpperHeight = 9, kRoof = 23;
+constexpr int kUpperHeight = 8, kRoof = 21;
 
 void playing_field(const Town& t) {
     const int cx = kGround.cx, cz = kGround.cz;
     const BlockId white = t.id("white_concrete"), light = t.id("moss_block"), dark = t.id("grass_block[snowy=false]"), pitch = t.id("smooth_sandstone");
-    for (int z = cz - 28; z <= cz + 28; ++z) {
-        for (int x = cx - 23; x <= cx + 23; ++x) {
+    for (int z = cz - 19; z <= cz + 19; ++z) {
+        for (int x = cx - 16; x <= cx + 16; ++x) {
             const double r = kGround.field(x, z);
             if (r > 1) {
                 continue;
@@ -49,11 +49,11 @@ void playing_field(const Town& t) {
             const int ax = std::abs(x - cx), az = std::abs(z - cz);
             // Mown in broad stripes. The lines are those of football: boundary, fifty metre arcs, square and circle.
             BlockId what = (z + 200) / 4 % 2 == 0 ? light : dark;
-            if ((r > 0.93 && r <= 0.98) || std::abs(std::hypot(ax, az - 25) - 15.5) < 0.5 || (ax == 7 && az <= 7) || (az == 7 && ax <= 7) || std::abs(std::hypot(ax, az) - 2.5) < 0.5) {
+            if ((r > 0.93 && r <= 0.98) || std::abs(std::hypot(ax, az - 16) - 9.5) < 0.5 || (ax == 5 && az <= 5) || (az == 5 && ax <= 5) || std::abs(std::hypot(ax, az) - 2.5) < 0.5) {
                 what = white;
-            } else if (ax <= 1 && az <= 6) {
+            } else if (ax <= 1 && az <= 4) {
                 what = pitch;
-            } else if ((ax == 2 && az >= 23) || (az == 22 && ax <= 2)) {
+            } else if ((ax == 2 && az >= 14) || (az == 13 && ax <= 2)) {
                 what = white;
             }
             t.set(x, 0, z, what);
@@ -61,9 +61,9 @@ void playing_field(const Town& t) {
         }
     }
     for (const int side : {-1, 1}) {
-        for (const auto& [across, high] : {std::pair{-2, 11}, std::pair{2, 11}, std::pair{-6, 7}, std::pair{6, 7}}) {
-            t.set(cx + across, 1, cz + side * 25, std::abs(across) == 2 ? "red_concrete" : "blue_concrete");
-            t.box(cx + across, 2, cz + side * 25, cx + across, high, cz + side * 25, "white_concrete");
+        for (const auto& [across, high] : {std::pair{-2, 11}, std::pair{2, 11}, std::pair{-5, 7}, std::pair{5, 7}}) {
+            t.set(cx + across, 1, cz + side * 16, std::abs(across) == 2 ? "red_concrete" : "blue_concrete");
+            t.box(cx + across, 2, cz + side * 16, cx + across, high, cz + side * 16, "white_concrete");
         }
     }
 }
@@ -72,16 +72,16 @@ void stands(const Town& t) {
     static constexpr std::array<std::string_view, 6> kSeats{"blue_concrete", "blue_concrete", "light_blue_concrete", "green_concrete", "light_gray_concrete", "yellow_concrete"};
     const Mix concrete = t.world().mix({{"light_gray_concrete", 5}, {"smooth_stone", 2}});
     const Bowl& g = kGround;
-    for (int z = g.cz - 43; z <= g.cz + 43; ++z) {
-        for (int x = g.cx - 40; x <= g.cx + 39; ++x) {
+    for (int z = g.cz - 33; z <= g.cz + 33; ++z) {
+        for (int x = g.cx - 30; x <= g.cx + 30; ++x) {
             const double s = g.at(x, z);
             if (s < 0 || s > 1) {
                 continue;
             }
             const int d = static_cast<int>(s * kDeep);
             const Dir out = g.outward(x, z);
-            const auto sector = static_cast<int>(g.turn_of(x, z) * 44);
-            const double part = g.turn_of(x, z) * 44 - sector;
+            const auto sector = static_cast<int>(g.turn_of(x, z) * 34);
+            const double part = g.turn_of(x, z) * 34 - sector;
             const bool aisle = part < 0.16;
             // The colours of the seats are mixed, bluer below and paler above.
             const auto seat = [&](int row) {
@@ -139,8 +139,8 @@ void gates(const Town& t) {
     const Bowl& g = kGround;
     for (const Dir way : all_dirs) {
         const bool x_way = dx(way) != 0;
-        const int reach = x_way ? 39 : 42;
-        for (int out = x_way ? 21 : 26; out <= reach; ++out) {
+        const int reach = x_way ? 30 : 33;
+        for (int out = x_way ? 15 : 17; out <= reach; ++out) {
             const int x = g.cx + dx(way) * out, z = g.cz + dz(way) * out;
             const double s = g.at(x, z);
             for (int side = -1; side <= 1; ++side) {
@@ -151,7 +151,7 @@ void gates(const Town& t) {
                 }
             }
             // The stair starts by the outer wall and comes up through the deck.
-            const int up = 16 - static_cast<int>(std::lround(s * kDeep));
+            const int up = static_cast<int>(kDeep) - static_cast<int>(std::lround(s * kDeep));
             if (s > 0.44 && s < 0.97 && up >= 1 && up <= kUpperHeight) {
                 for (int side = 3; side <= 4; ++side) {
                     const int px = x + (x_way ? 0 : side), pz = z + (x_way ? side : 0);
@@ -159,17 +159,29 @@ void gates(const Town& t) {
                     t.clear(px, up + 1, pz, px, up + 3, pz);
                     t.set(px, up, pz, stair("polished_andesite", opposite(way)));
                 }
+                // Its top is a small landing with half a step up to the seats.
+                if (up == kUpperHeight - 1) {
+                    for (int side = 3; side <= 6; ++side) {
+                        const int px = x + (x_way ? 0 : side), pz = z + (x_way ? side : 0);
+                        t.box(px, up - 1, pz, px, up, pz, "smooth_stone");
+                        t.clear(px, up + 1, pz, px, up + 4, pz);
+                        if (side > 4) {
+                            t.set(px, up + 1, pz, slab("smooth_stone"));
+                        }
+                    }
+                    t.spot("MCG upper deck", x + (x_way ? 0 : 4), up, z + (x_way ? 4 : 0));
+                }
             }
         }
         t.spot("MCG gate", g.cx + dx(way) * (reach - 5), 0, g.cz + dz(way) * (reach - 5));
     }
     // Name and scores on a screen at each end.
     for (const int side : {-1, 1}) {
-        const Kit k = t.kit({g.cx - 10, g.cz + side * 33, g.cx + 10, g.cz + side * 33}, side > 0 ? Dir::north : Dir::south);
-        k.box(0, 15, 0, 20, 22, 0, "black_concrete");
-        write(k, 5, 16, 0, "MCG", side > 0 ? "yellow_concrete" : "white_concrete");
-        k.box(1, 16, 0, 3, 20, 0, "blue_concrete");
-        k.box(17, 16, 0, 19, 20, 0, "red_concrete");
+        const Kit k = t.kit({g.cx - 10, g.cz + side * 25, g.cx + 10, g.cz + side * 25}, side > 0 ? Dir::north : Dir::south);
+        k.box(0, 12, 0, 20, 19, 0, "black_concrete");
+        write(k, 5, 13, 0, "MCG", side > 0 ? "yellow_concrete" : "white_concrete");
+        k.box(1, 13, 0, 3, 17, 0, "blue_concrete");
+        k.box(17, 13, 0, 19, 17, 0, "red_concrete");
     }
 }
 
@@ -177,7 +189,7 @@ void light_towers(const Town& t) {
     const Bowl& g = kGround;
     for (int n = 0; n < 6; ++n) {
         const double angle = (n + 0.5) * std::numbers::pi / 3;
-        const int x = g.cx + static_cast<int>(std::lround(std::cos(angle) * (g.outer_x - 2.5))), z = g.cz + static_cast<int>(std::lround(std::sin(angle) * (g.outer_z - 2.5)));
+        const int x = g.cx + static_cast<int>(std::lround(std::cos(angle) * (g.outer_x - 2.0))), z = g.cz + static_cast<int>(std::lround(std::sin(angle) * (g.outer_z - 2.0)));
         constexpr int kHigh = 54;
         for (int h = 1; h <= kHigh; ++h) {
             t.set(x, h, z, "white_concrete");
@@ -191,7 +203,7 @@ void light_towers(const Town& t) {
         const int in_x = wide_x ? 0 : std::cos(angle) > 0 ? -1 : 1, in_z = wide_x ? (std::sin(angle) > 0 ? -1 : 1) : 0;
         for (int row = 0; row < 7; ++row) {
             for (int a = -5; a <= 5; ++a) {
-                const int px = std::min(x + (wide_x ? a : 0), 511), pz = z + (wide_x ? 0 : a), h = kHigh - 5 + row;
+                const int px = x + (wide_x ? a : 0), pz = z + (wide_x ? 0 : a), h = kHigh - 5 + row;
                 t.set(px, h, pz, "light_gray_concrete");
                 if (row % 2 == 0) {
                     t.set(px + in_x, h, pz + in_z, a % 2 == 0 ? "sea_lantern" : "white_stained_glass");
@@ -202,7 +214,8 @@ void light_towers(const Town& t) {
 }
 
 // Rod Laver Arena: a drum of glass and white steel, its roof drawn back, blue court inside.
-constexpr Bowl kArena{411, 389, 9, 11, 20.4, 21};
+// It stands across the river from its true place, which the railway station beside the cricket ground has taken.
+constexpr Bowl kArena{412, 487, 9, 11, 20.4, 21};
 
 void arena(const Town& t) {
     const Bowl& g = kArena;
@@ -269,17 +282,17 @@ void build_sport(const Town& t) {
     gates(t);
     light_towers(t);
     arena(t);
-    // Yarra Park round about: paths along the ground's outside, and gums.
+    // Yarra Park round about: a path along the ground's outside, and gums. The railway station has the land to the east.
     const auto grass = [&](int x, int z) { return t.empty(x, 1, z) && t.world().state(t.get(x, 0, z)).contains("grass_block"); };
+    const auto free = [&](int x, int z) { return grass(x, z) && kGround.outer(x, z) > 1 && !kStationLand.holds(x, z); };
     for (int z = 367; z <= 453; ++z) {
         for (int x = 391; x <= 511; ++x) {
-            const double r = std::hypot((x - kGround.cx) / 41.0, (z - kGround.cz) / 44.0);
-            if (grass(x, z) && kGround.field(x, z) > 1.5 && (r < 1.05 || z < 370)) {
+            if (free(x, z) && (std::hypot((x - kGround.cx) / 32.0, (z - kGround.cz) / 34.6) < 1 || z < 370)) {
                 t.set(x, 0, z, t.bluestone);
             }
         }
     }
-    t.trees({391, 370, 511, 452}, Plant::gum, 8, [&](int x, int z) { return from_water(x, z) > 6 && grass(x, z) && std::hypot((x - kGround.cx) / 43.0, (z - kGround.cz) / 46.0) > 1; });
+    t.trees({391, 370, 511, 391}, Plant::gum, 8, [&](int x, int z) { return free(x, z) && kGround.outer(x, z) > 1.15 && z < kStationLand.z0 - 9; });
 }
 
 }  // namespace melbourne

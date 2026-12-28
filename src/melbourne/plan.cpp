@@ -169,6 +169,11 @@ int country_gate(Dir side, bool second) {
     return 128;
 }
 
+GateLines gate_lines(Dir side) {
+    const int station_high = side == Dir::east ? (kStationLand.z0 + kStationLand.z1) / 2 : 400;
+    return {country_gate(side, false), 192, freeway_gate(side), station_high, country_gate(side, true)};
+}
+
 const std::vector<Exit>& exits() {
     static const std::vector<Exit> kAll = [] {
         std::vector<Exit> all;
@@ -191,7 +196,7 @@ const std::vector<TramLine>& tram_lines() {
         {"19", {{256, 74}, {256, 344}}, {{"Queen Victoria Market", 256, 80}, {"Melbourne Central", 256, 148}, {"Bourke St Mall", 256, 244}, {"Flinders St Station", 256, 338}}},
         {"86", {{40, 100}, {86, 100}, {86, 228}, {424, 228}}, {{"Docklands", 58, 100}, {"Southern Cross Station", 86, 180}, {"William St", 190, 228}, {"Bourke St Mall", 280, 228}, {"Russell St", 326, 228}, {"Parliament", 406, 228}}},
         {"109", {{40, 292}, {424, 292}}, {{"Harbour Esplanade", 58, 292}, {"Southern Cross Station", 108, 292}, {"William St", 190, 292}, {"Town Hall", 280, 292}, {"Exhibition St", 366, 292}, {"Parliament", 406, 292}}},
-        {"70", {{88, 356}, {508, 356}}, {{"Spencer St", 108, 356}, {"Market St", 190, 356}, {"Flinders St Station", 280, 356}, {"Russell St", 326, 356}, {"MCG", 450, 356}}},
+        {"70", {{88, 356}, {508, 356}}, {{"Spencer St", 108, 356}, {"Market St", 190, 356}, {"Flinders St Station", 280, 356}, {"Russell St", 326, 356}, {"MCG", 440, 356}}},
         {"30", {{88, 100}, {424, 100}}, {{"Flagstaff", 150, 100}, {"Melbourne Central", 280, 100}, {"Russell St", 366, 100}}},
         {"57", {{88, 60}, {472, 60}}, {{"Queen Victoria Market", 230, 60}, {"RMIT", 326, 60}, {"Exhibition Building", 406, 60}}},
         {"58", {{170, 62}, {170, 354}}, {{"Queen Victoria Market", 170, 80}, {"Lonsdale St", 170, 148}, {"Bourke St", 170, 244}, {"Flinders Ln", 170, 338}}},

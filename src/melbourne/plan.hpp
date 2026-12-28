@@ -105,13 +105,22 @@ double shape_ground(double x, double z, double land);
 // The ways from here to neighbouring regions: the middle of the street that leads out on that side, from the corner.
 int freeway_gate(Dir side);
 int country_gate(Dir side, bool second);
+// The same as one table for each side, in the order of Atlas::lines_of: the lower of the two country roads, the station
+// before it, the freeway, the station after it, the higher country road. Where both roads are one, it is given twice.
+struct GateLines {
+    int low, station_low, freeway, station_high, high;
+};
+GateLines gate_lines(Dir side);
 
 // Ground between streets, both corners included.
 struct Block {
     int x0, z0, x1, z1;
     int width() const { return x1 - x0 + 1; }
     int depth() const { return z1 - z0 + 1; }
+    bool holds(int x, int z) const { return x >= x0 && x <= x1 && z >= z0 && z <= z1; }
 };
+// The railway builds its station here, beside the cricket ground; nothing else may stand on it.
+inline constexpr Block kStationLand{454, 392, 511, 452};
 
 // Trams: both tracks keep `kTrack` from these points. Stops lie at distances along them.
 struct TramStop {
