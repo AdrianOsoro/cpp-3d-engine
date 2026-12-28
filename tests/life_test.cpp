@@ -294,6 +294,49 @@ void people_share_one_limit() {
     CHECK(people > 100 && people + 120 <= run.life.limits().people + 2);
 }
 
+// Where the next region is not known yet, neither are the junctions on its side. Traffic keeps clear of them, also at the
+// moment when they appear.
+void unknown_junctions_are_kept_clear() {
+    int waiting = 0;
+    for (const RegionKey& start : {RegionKey{2, 0}, RegionKey{1, 1}, RegionKey{-2, 1}}) {
+        Network network(1);
+        const Fleet fleet = make_fleet();
+        network.add_region(start);
+        Traffic traffic(network, fleet, 1);
+        ThingId id = 1;
+        for (std::size_t i = 0; i < network.lanes().size(); ++i) {
+            const Lane& l = network.lanes()[i];
+            if (!l.is_turn() && l.junction < 0) {
+                traffic.place(static_cast<int>(i), std::max(l.begin + 20, l.end - 30), static_cast<int>(id % fleet.kinds.size()), id);
+                ++id;
+            }
+        }
+        const auto drive = [&](int from, int to) {
+            for (int i = from; i < to; ++i) {
+                traffic.step(i * 0.1, 0.1, {});
+                const auto& all = traffic.vehicles();
+                for (std::size_t a = 0; a < all.size(); ++a) {
+                    for (std::size_t b = a + 1; b < all.size(); ++b) {
+                        CHECK(!touch(traffic.bodies(all[a]).vehicle, traffic.bodies(all[b]).vehicle));
+                    }
+                }
+            }
+        };
+        drive(0, 300);
+        for (const Vehicle& v : traffic.vehicles()) {
+            waiting += v.next_turn < 0 && v.speed == 0 ? 1 : 0;
+        }
+        std::println("region {} {}: {} vehicles on lanes with an unknown end, {} waiting in all", start.first, start.second, traffic.vehicles().size(), waiting);
+        for (int x = -1; x <= 1; ++x) {
+            for (int z = -1; z <= 1; ++z) {
+                network.add_region({start.first + x, start.second + z});
+            }
+        }
+        drive(300, 900);
+    }
+    CHECK(waiting > 3);
+}
+
 // A queue on a street, and one that comes the other way: an ambulance passes between them and touches nobody.
 void everyone_makes_way_for_a_siren() {
     Network network(1);
@@ -561,6 +604,7 @@ int main(int argc, char** argv) {
     people_find_their_way_across_a_square();
     limits_are_read();
     people_share_one_limit();
+    unknown_junctions_are_kept_clear();
     everyone_makes_way_for_a_siren();
     lanes_can_be_closed_and_vehicles_held();
     parts_are_stepped();
