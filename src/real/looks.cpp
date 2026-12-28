@@ -99,8 +99,8 @@ void house(Look& l, Rng& rng, bool brick) {
     l.windows = Windows::wide, l.glass = "glass";
     l.bay = 5, l.wide = 3;
     l.storey = 4, l.ground = 4;
-    static constexpr std::array<std::pair<const char*, const char*>, 6> kTiles{{{"terracotta", "brick_slab"}, {"red_terracotta", "granite_slab"}, {"brown_concrete", "brown_concrete_slab"}, {"gray_concrete", "gray_concrete_slab"}, {"red_nether_bricks", "red_nether_brick_slab"}, {"mud_bricks", "mud_brick_slab"}}};
-    static constexpr std::array<std::pair<const char*, const char*>, 4> kSheets{{{"light_gray_concrete", "light_gray_concrete_slab"}, {"gray_concrete", "gray_concrete_slab"}, {"green_terracotta", "green_concrete_slab"}, {"red_terracotta", "red_concrete_slab"}}};
+    static constexpr std::array<std::pair<const char*, const char*>, 6> kTiles{{{"terracotta", "brick_slab"}, {"red_terracotta", "granite_slab"}, {"brown_concrete", "brown_concrete_slab"}, {"gray_concrete", "gray_concrete_slab"}, {"granite", "granite_slab"}, {"mud_bricks", "mud_brick_slab"}}};
+    static constexpr std::array<std::pair<const char*, const char*>, 4> kSheets{{{"light_gray_concrete", "light_gray_concrete_slab"}, {"gray_concrete", "gray_concrete_slab"}, {"white_concrete", "light_gray_concrete_slab"}, {"red_terracotta", "granite_slab"}}};
     const auto& roof = rng.chance(brick ? 0.85 : 0.35) ? kTiles[static_cast<std::size_t>(rng.pick(0, 5))] : kSheets[static_cast<std::size_t>(rng.pick(0, 3))];
     l.roof = roof.first, l.roof_slab = roof.second;
     l.parapet = false;
