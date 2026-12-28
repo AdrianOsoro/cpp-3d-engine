@@ -81,6 +81,8 @@ void build_school(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
         kit.ring(cu - 2 + i, top + 10 + i, 14 + i, cu + 2 - i, top + 10 + i, 18 - i, i == 2 ? "waxed_oxidized_copper" : "waxed_oxidized_cut_copper");
     }
 
+    roof_plant(kit, wing.u0, wing.v0 + 1, wing.u1, wing.v1, top, seed);
+
     // Behind: a sports court and a playground, reached round the side and through the garden gate.
     const int back = 31;
     sports_court(kit, 2, back, middle - 3, depth - 3, Sport::basketball);
@@ -443,6 +445,7 @@ void build_library(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
         kit.put(m1 - 1, 1, v, "glass_pane");
         kit.put(m1 - 1, 2, v, "glass_pane");
     }
+    roof_plant(kit, u0, v0, u1, v1, kHigh, seed);
     kit.spot("museum", m0 + 1, 0, v1 - 3);
     for (const int side : {-1, 1}) {
         kit.tree(middle + side * (width / 2 - 4), 4, Tree::oak, hash_at(seed, side, 0, 0));

@@ -194,6 +194,8 @@ void build_mall(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
     kit.spot("mall top gallery", cu - 7, 2 * kRise, vm);
     kit.spot("mall first gallery", cu - 7, kRise, vm);
 
+    roof_plant(kit, u0, v0 + 3, u1, v1, kTop, seed);
+
     // Out at the back: doors below, and the footbridge to the car park above the street.
     kit.clear(cu - 1, 1, v1, cu + 1, 3, v1 + 1);
     kit.door(cu, 1, v1, Side::front, shell.wood);
@@ -387,6 +389,7 @@ void build_supermarket(const Kit& kit, const CityLooks& looks, std::uint64_t see
     for (const int u : {u0 + 6, u1 - 8}) {
         air_conditioning(kit, u, kHigh, v1 - 7);
     }
+    roof_plant(kit, u0, v0, u1, v1, kHigh, seed);
     kit.spot("supermarket aisle", middle, 0, v0 + 7);
 }
 
@@ -438,6 +441,9 @@ void build_fuel_station(const Kit& kit, const CityLooks& looks, std::uint64_t se
     const std::string petrol = std::to_string(170 + static_cast<int>(seed / 7 % 20)), diesel = std::to_string(150 + static_cast<int>(seed / 5 % 20));
     kit.text(pu + 1, 12, 2, petrol, "lime_concrete");
     kit.text(pu + 1, 6, 2, diesel, "yellow_concrete");
+    const Kit behind = kit.part(pu, 0, pu + 12, 3, 2);
+    behind.text(1, 12, -1, petrol, "lime_concrete");
+    behind.text(1, 6, -1, diesel, "yellow_concrete");
     // The shop.
     Shell shell = looks.civic[seed % looks.civic.size()];
     shell.wall = Mix(kit.id("white_concrete"));
@@ -639,6 +645,31 @@ void build_station(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
     }
     for (int u = u1 - 9; u < u1 - 1; u += 3) {
         kit.bench(u, 1, v1 - 2, Side::back);
+    }
+    // A kiosk with an awning, a departures board on two posts, and trees in tubs under the glass.
+    const int kiosk = middle + 6;
+    kit.ring(kiosk, 1, v1 - 6, kiosk + 4, 1, v1 - 3, "spruce_planks");
+    kit.box(kiosk + 1, 2, v1 - 3, kiosk + 3, 3, v1 - 3, "bookshelf");
+    for (const int u : {kiosk, kiosk + 4}) {
+        kit.box(u, 2, v1 - 6, u, 3, v1 - 6, "spruce_fence");
+        kit.box(u, 2, v1 - 3, u, 3, v1 - 3, "spruce_planks");
+    }
+    for (int u = kiosk; u <= kiosk + 4; ++u) {
+        kit.box(u, 4, v1 - 6, u, 4, v1 - 3, u % 2 == 0 ? "red_wool" : "white_wool");
+    }
+    kit.box(middle - 5, 4, v0 + 6, middle + 5, 6, v0 + 6, "black_concrete");
+    for (int u = middle - 4; u <= middle + 4; ++u) {
+        if (u % 4 != 0) {
+            kit.put(u, 5, v0 + 6, "yellow_concrete");
+        }
+    }
+    for (const int u : {middle - 5, middle + 5}) {
+        kit.box(u, 1, v0 + 6, u, 3, v0 + 6, "iron_block");
+    }
+    for (int u = middle + 3; u < u1 - 10; u += 6) {
+        kit.furnish(u, 1, v0 + 2, "grass_block[snowy=false]");
+        kit.furnish(u, 2, v0 + 2, "flowering_azalea");
+        kit.furnish(u + 1, 1, v0 + 2, kit.stairs("spruce", Side::left));
     }
     // Down to the trains: tiled walls, one platform between two tracks.
     constexpr int kDeep = 10;  // platform below the street

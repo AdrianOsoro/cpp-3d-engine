@@ -154,6 +154,8 @@ struct Wing {
 int corridor_building(const Kit& kit, const Wing& wing, const Shell& shell, std::string_view name, const std::function<void(const Room&)>& fit);
 
 void grow_palm(World& world, int x, int y, int z, std::uint64_t seed);
+// Rows of solar panels, air units and vents on whatever is free of a flat roof, with room to walk between them.
+void roof_plant(const Kit& kit, int u0, int v0, int u1, int v1, int h, std::uint64_t seed);
 void air_conditioning(const Kit& kit, int u, int h, int v);
 
 }  // namespace metro
