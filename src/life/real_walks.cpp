@@ -35,12 +35,19 @@ public:
         for (std::size_t w = 0; w < tile_.ways.size(); ++w) {
             add_way(w);
         }
+        const std::size_t footpaths = out_.pieces.size();
+        for (std::size_t i = 0; i < footpaths; ++i) {
+            enter(i);
+        }
         for (const RoadMouth& mouth : mouths) {
             add_crossing(mouth);
         }
-        for (std::size_t i = 0; i < out_.pieces.size(); ++i) {
-            for (const Spot& p : out_.pieces[i].path.points) {
-                near_[cell_of(p)].insert(static_cast<int>(i));
+        for (std::size_t i = footpaths; i < out_.pieces.size(); ++i) {
+            enter(i);
+        }
+        for (const real::Spot& spot : tile_.spots) {
+            if (spot.kind == real::SpotKind::crossing) {
+                add_wide_crossing(spot, mouths);
             }
         }
         const std::size_t ways = out_.pieces.size();
@@ -78,7 +85,14 @@ private:
 
     void add_way(std::size_t w);
     void add_along(std::size_t w, float middle, float reach, bool beyond_kerb, bool stairs);
+    void enter(std::size_t piece) {
+        for (const Spot& p : out_.pieces[piece].path.points) {
+            near_[cell_of(p)].insert(static_cast<int>(piece));
+        }
+    }
+    bool is_on_a_footpath(const Spot& p, double reach) const;
     void add_crossing(const RoadMouth& mouth);
+    void add_wide_crossing(const real::Spot& spot, const std::vector<RoadMouth>& mouths);
     std::optional<Path> across(const Spot& a, const Spot& b, bool over_road) const;
     std::optional<Path> way_between(const Spot& a, const Spot& b, bool over_road) const;
     void join(int piece, bool start);
@@ -319,6 +333,104 @@ void Walks::add_crossing(const RoadMouth& mouth) {
             out_.pieces.push_back({std::move(*path), crossing, 0, false, {}, {}});
             return;
         }
+    }
+}
+
+bool Walks::is_on_a_footpath(const Spot& p, double reach) const {
+    const auto [cx, cz] = cell_of(p);
+    for (int x = cx - 1; x <= cx + 1; ++x) {
+        for (int z = cz - 1; z <= cz + 1; ++z) {
+            const auto found = near_.find({x, z});
+            if (found != near_.end() && std::ranges::any_of(found->second, [&](int i) {
+                    const WalkPlan::Piece& piece = out_.pieces[static_cast<std::size_t>(i)];
+                    return !piece.crossing && std::ranges::any_of(piece.path.points, [&](const Spot& q) { return flat(p, q) < reach && std::abs(p.y - q.y) < 1.6; });
+                })) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Where the map has a crossing on a street whose two directions, and the tracks between them, are ways of their own: from
+// the footpath on one side to that on the other, over all of it.
+void Walks::add_wide_crossing(const real::Spot& spot, const std::vector<RoadMouth>& mouths) {
+    constexpr float kWidest = 32, kOnTheWay = 2.5F, kOnlyAShift = 6;
+    constexpr double kOnThePath = 2, kTheSame = 6;
+    std::optional<std::pair<std::size_t, float>> on;
+    float least = kOnTheWay;
+    for (std::size_t w = 0; w < tile_.ways.size(); ++w) {
+        if (real::sort_of(tile_.ways[w]) != real::Sort::road) {
+            continue;
+        }
+        for (float s = 0; s <= streets_.length(w); s += 1) {
+            const auto at = streets_.place(w, s, 0);
+            if (const auto away = static_cast<float>(std::hypot(at.x - spot.at.x, at.z - spot.at.z)); away < least) {
+                least = away;
+                on = {w, s};
+            }
+        }
+    }
+    if (!on) {
+        return;
+    }
+    const auto [way, along] = *on;
+    const float length = streets_.length(way);
+    for (int k = 0; k <= 2 * static_cast<int>(kOnlyAShift); ++k) {
+        const float s = along + static_cast<float>(k % 2 == 0 ? k / 2 : -(k + 1) / 2);
+        if (s < 1 || s > length - 1) {
+            continue;
+        }
+        const auto side_of = [&](float sign) -> std::optional<Spot> {
+            for (float out = streets_.half_width(way, s) + 1; out < kWidest; out += 0.5F) {
+                const auto at = streets_.place(way, s, sign * out);
+                Spot p{at.x, streets_.surface(way, s, 0), at.z};
+                if (!here(p)) {
+                    return std::nullopt;
+                }
+                if (on_wheels(cover(p))) {
+                    continue;
+                }
+                const auto top = stand(p.x, p.y, p.z, 1.6);
+                p.y = top.value_or(p.y);
+                if (top && is_on_a_footpath(p, kOnThePath)) {
+                    return p;
+                }
+            }
+            return std::nullopt;
+        };
+        const auto left = side_of(-1), right = side_of(1);
+        if (!left || !right) {
+            continue;
+        }
+        const Spot &a = *left, &b = *right;
+        // The other carriageway's crossing is part of the same one, and so may be the one at the junction's mouth.
+        const auto same = [&](const WalkPlan::Piece& p) {
+            const Spot &c = p.path.points.front(), &d = p.path.points.back();
+            return p.crossing && ((flat(a, c) < kTheSame && flat(b, d) < kTheSame) || (flat(a, d) < kTheSame && flat(b, c) < kTheSame));
+        };
+        if (std::ranges::any_of(out_.pieces, same)) {
+            return;
+        }
+        auto path = way_between(a, b, true);
+        if (!path) {
+            continue;
+        }
+        const auto before = streets_.place(way, s - 1, 0), after = streets_.place(way, s + 1, 0);
+        WalkPlan::Crossing crossing;
+        crossing.crosses_north_south = std::abs(after.x - before.x) > std::abs(after.z - before.z);
+        constexpr double kOfThisJunction = 40;
+        double nearest = kOfThisJunction;
+        for (const RoadMouth& mouth : mouths) {
+            const double away = std::hypot(mouth.junction.x - spot.at.x, mouth.junction.z - spot.at.z);
+            if (mouth.lights && away < nearest) {
+                nearest = away;
+                crossing.signals = mouth.junction;
+            }
+        }
+        out_.pieces.push_back({std::move(*path), crossing, 0, false, {}, {}});
+        enter(out_.pieces.size() - 1);
+        return;
     }
 }
 
