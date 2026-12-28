@@ -1206,6 +1206,9 @@ private:
                     }
                 }
             }
+            if (purpose == Purpose::parlour && room.floor == 0 && free_cell(mu, mv + 1)) {
+                f_.put(mu, y - 1, mv + 1, "shroomlight");  // glows through the edge of the carpet
+            }
             if (purpose == Purpose::bedroom || purpose == Purpose::parlour) {
                 for (int v = mv - 1; v <= mv + 1; ++v) {
                     for (int u = mu - 1; u <= mu + 1; ++u) {
@@ -1498,12 +1501,39 @@ static bool is_plant(std::string_view state) {
 
 void close_gaps(World& world, const Lot& lot) {
     const auto open = [&](int x, int y, int z) {
-        const auto free = [&](int h) { return is_plant(world.state(world.get(x, h, z))); };
+        // A flower pot is low enough to step over.
+        const auto free = [&](int h) {
+            const std::string_view there = world.state(world.get(x, h, z));
+            return is_plant(there) || there.contains("potted_");
+        };
         return free(y) && free(y + 1) && world.get(x, y - 1, z) != air;
     };
     const auto solid = [&](int x, int y, int z) {
         return !is_plant(world.state(world.get(x, y, z)));
     };
+    // The places that one can walk to from here and back again, up to a limit.
+    const auto walk_from = [&](int x, int y, int z, std::size_t limit) {
+        std::vector<std::array<int, 3>> seen{{x, y, z}};
+        for (std::size_t i = 0; i < seen.size() && seen.size() < limit; ++i) {
+            const auto [cx, cy, cz] = seen[i];
+            for (const Dir d : all_dirs) {
+                for (const int up : {0, 1, -1}) {
+                    const std::array<int, 3> next{cx + dx(d), cy + up, cz + dz(d)};
+                    if (!open(next[0], next[1], next[2])) {
+                        continue;
+                    }
+                    // Jumping up a step needs room overhead, on the way out or on the way back.
+                    const bool climbs = up == 0 || (up > 0 ? !solid(cx, cy + 2, cz) : !solid(next[0], next[1] + 2, next[2]));
+                    if (climbs && std::ranges::find(seen, next) == seen.end()) {
+                        seen.push_back(next);
+                    }
+                    break;
+                }
+            }
+        }
+        return seen;
+    };
+    const auto dead_end = [&](int x, int y, int z) { return walk_from(x, y, z, 14).size() < 14; };
     const BlockId post = world.id("spruce_fence");
     const bool grand = lot.district == District::nobles || lot.district == District::cathedral;
     for (int z = lot.z0; z <= lot.z1; ++z) {
@@ -1519,8 +1549,9 @@ void close_gaps(World& world, const Lot& lot) {
             // A strip beside the house that leads nowhere, because a wall, a bank or a drop shuts it in: hedges for the
             // rich, firewood for the rest.
             const int y = lot.y + 1;
-            const auto level = [&](int h) { return open(x + ox, h, z + oz) || (!solid(x + ox, h, z + oz) && solid(x + ox, h - 1, z + oz)); };
-            if (!front && open(x, y, z) && solid(x - ox, y, z - oz) && !level(y) && !level(y - 1) && !(level(y + 1) && !solid(x, y + 2, z))) {
+            const auto wall = [&](int out) { return solid(x + ox * out, y, z + oz * out) && solid(x + ox * out, y + 1, z + oz * out); };
+            const bool narrow = wall(1) || wall(2) || wall(3);  // squeezed between this house and the next one
+            if (!front && open(x, y, z) && solid(x - ox, y, z - oz) && (narrow || dead_end(x, y, z))) {
                 world.set(x, y, z, world.id(grand ? "flowering_azalea_leaves[persistent=true]" : side_x ? "spruce_log[axis=x]" : "spruce_log[axis=z]"));
                 if (!grand && solid(x + ox, y, z + oz)) {
                     world.set(x, y + 1, z, world.get(x, y, z));
@@ -1540,6 +1571,40 @@ void close_gaps(World& world, const Lot& lot) {
                         world.set(x, h, z, post);
                         break;
                     }
+                }
+            }
+        }
+    }
+    // What is still a closed slot or yard between houses gets bushes or stacks of logs under the eaves, posts if it is a ledge.
+    const auto covered = [&](const std::array<int, 3>& p) {
+        for (int up = 2; up <= 14; ++up) {
+            if (solid(p[0], p[1] + up, p[2])) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (int z = lot.z0; z <= lot.z1; ++z) {
+        for (int x = lot.x0; x <= lot.x1; ++x) {
+            if (x != lot.x0 && x != lot.x1 && z != lot.z0 && z != lot.z1) {
+                continue;
+            }
+            for (int y = lot.y; y < lot.y + 25; ++y) {
+                if (!open(x, y, z)) {
+                    continue;
+                }
+                constexpr std::size_t yard = 14;
+                const auto slot = walk_from(x, y, z, yard);
+                if (slot.size() >= yard || std::ranges::count_if(slot, covered) < 6) {
+                    continue;
+                }
+                for (const std::array<int, 3>& p : slot) {
+                    const auto [px, py, pz] = p;
+                    if ((px + pz) % 3 != 0 || !covered(p)) {
+                        continue;
+                    }
+                    const bool ground = world.state(world.get(px, py - 1, pz)).contains("grass_block");
+                    world.set(px, py, pz, !ground && py > lot.y + 1 ? post : world.id(grand ? "flowering_azalea_leaves[persistent=true]" : "spruce_log[axis=x]"));
                 }
             }
         }

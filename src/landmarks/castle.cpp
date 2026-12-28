@@ -33,11 +33,12 @@ public:
         style_.banner = "red";
     }
 
-    void build(const CityPlan& plan) {
+    void build(CityPlan& plan) {
         courtyard(plan);
         curtain_wall();
         towers();
         gatehouse();
+        drawbridge(plan);
         keep();
         yard();
     }
@@ -100,6 +101,15 @@ private:
                         put(x, 7, z, "iron_chain[axis=y]");
                         put(x, 8, z, "iron_chain[axis=y]");
                         put(x, 9, z, wall_);
+                    }
+                    if (phase == 3) {
+                        // An arrow slit through the wall at the back of the niche, one block wide.
+                        for (int k = 1; k <= 3; ++k) {
+                            for (int h = 3; h <= 5; ++h) {
+                                const int sx = x - dx(in) * k, sz = z - dz(in) * k;
+                                put(sx, h, sz, k == 3 ? (h == 3 ? "stone_bricks" : "iron_bars") : "air");
+                            }
+                        }
                     }
                     put(x, curtain + 1, z, "stone_brick_wall");
                 }
@@ -213,6 +223,50 @@ private:
             }
         }
         put(x0_, 17, gate_z, "lantern[hanging=true]");
+    }
+
+    // A wet ditch in front of the gate, and the bridge let down over it on its chains.
+    void drawbridge(CityPlan& plan) {
+        const int east = plan.castle.x0 - 1, west = east - 3, north = gate_z - 14, south = gate_z + 2;
+        for (int z = north - 1; z <= south + 1; ++z) {
+            for (int x = west - 1; x <= east + 1; ++x) {
+                const bool bridge = z >= gate_z - 4;
+                if (x < west || x > east || z < north || z > south) {
+                    for (int h = -6; h <= -2; ++h) {
+                        put(x, h, z, foot_);
+                    }
+                    if (z != south + 1 || x < west || x > east) {
+                        continue;
+                    }
+                } else {
+                    put(x, -6, z, foot_);
+                    put(x, -5, z, "water[level=0]");
+                    for (int h = -4; h <= (bridge ? -2 : plan.ground(x, z) - y_ + 1); ++h) {
+                        put(x, h, z, air);
+                    }
+                    if (!bridge) {
+                        plan.use(x, z) = Use::apron;  // no tree or lamp may be put here
+                    }
+                }
+                if (bridge) {
+                    put(x, -1, z, z == gate_z - 4 || z == south + 1 ? "stripped_dark_oak_log[axis=x]" : "spruce_planks");
+                    for (int h = 0; h <= 4; ++h) {
+                        put(x, h, z, air);
+                    }
+                }
+            }
+        }
+        for (const int z : {gate_z - 4, south + 1}) {
+            for (int k = 0; k <= 3; ++k) {
+                put(west + k, 2 * k, z, "iron_chain[axis=y]");
+                put(west + k, 2 * k + 1, z, "iron_chain[axis=y]");
+                put(west + k, 2 * k + 2, z, "iron_chain[axis=x]");
+            }
+        }
+        // For whoever falls in.
+        for (int h = -4; h <= plan.ground(west - 1, north + 1) - y_; ++h) {
+            put(west, h, north + 1, "ladder[facing=east]");
+        }
     }
 
     void keep() {
@@ -550,4 +604,4 @@ private:
 
 }  // namespace
 
-void build_castle(World& world, const CityPlan& plan, std::uint64_t seed) { Castle(world, plan, seed).build(plan); }
+void build_castle(World& world, CityPlan& plan, std::uint64_t seed) { Castle(world, plan, seed).build(plan); }

@@ -43,6 +43,7 @@ void build_ground(World& world, const CityPlan& plan, std::uint64_t seed) {
     const Mix alley_paving = world.mix({{"packed_mud", 2}, {"coarse_dirt", 3}, {"gravel", 3}, {"cobblestone", 2}, {"mud_bricks", 1}});
     const Mix plaza_paving = world.mix({{"polished_andesite", 4}, {"stone_bricks", 3}, {"smooth_stone", 1}, {"andesite", 2}});
     const Mix quay_paving = world.mix({{"stone_bricks", 5}, {"cobblestone", 2}, {"andesite", 2}, {"cracked_stone_bricks", 1}, {"mossy_stone_bricks", 1}});
+    const Mix gutter = world.mix({{"cobbled_deepslate", 3}, {"tuff", 2}, {"mossy_cobblestone", 2}});  // where the rain runs off a street
     const BlockId kerb = world.id("polished_deepslate");
     const BlockId step_main = world.id("stone_brick_slab[type=bottom]");
     const BlockId step_street = world.id("cobblestone_slab[type=bottom]");
@@ -126,7 +127,7 @@ void build_ground(World& world, const CityPlan& plan, std::uint64_t seed) {
                                 plan.use(x + dx(d), z + dz(d)) != Use::apron;
                     }
                     const Mix& paving = use == Use::main_road ? main_paving : use == Use::alley ? alley_paving : street_paving;
-                    world.set(x, top, z, use == Use::main_road && kerbed ? kerb : paving.at(x, top, z));
+                    world.set(x, top, z, use == Use::main_road && kerbed ? kerb : use == Use::street && kerbed ? gutter.at(x, top, z) : paving.at(x, top, z));
                     if (plan.height(x, z) - static_cast<float>(top) >= 0.5f) {
                         world.set(x, top + 1, z, use == Use::main_road ? step_main : use == Use::alley ? step_alley : step_street);
                     }
