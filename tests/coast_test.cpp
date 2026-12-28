@@ -15,6 +15,7 @@
 #include "country/country.hpp"
 #include "country/resort.hpp"
 #include "country/roads.hpp"
+#include "validate/validate.hpp"
 
 namespace {
 
@@ -236,6 +237,73 @@ void resorts_keep_their_word(const Atlas& atlas, const Built& b, int rx, int rz)
     std::println("region {},{}: {} resorts as described", rx, rz, coast.resorts.size());
 }
 
+// A visitor who leaves the car on the car park can get everywhere on foot.
+void can_be_walked(const Atlas& atlas, const Built& b, int rx, int rz) {
+    const Coast coast = find_coast(atlas, rx, rz);
+    for (const Resort& r : coast.resorts) {
+        const auto of = [&](ZoneKind kind) { return std::ranges::find(r.zones, kind, &Zone::kind); };
+        const auto park = of(ZoneKind::car_park);
+        CHECK(park != r.zones.end());
+        Walker walker(*b.world);
+        walker.explore_from((park->x0 + park->x1) / 2, park->y + 1, (park->z0 + park->z1) / 2);
+        const auto count = [&](const Zone& zone, int low, int high) {
+            int reached = 0;
+            for (int z = zone.z0; z <= zone.z1; ++z) {
+                for (int x = zone.x0; x <= zone.x1; ++x) {
+                    bool here = false;
+                    for (int y = low; y <= high && !here; ++y) {
+                        here = walker.reached(x, y, z);
+                    }
+                    reached += here ? 1 : 0;
+                }
+            }
+            return reached;
+        };
+        for (const Zone& zone : r.zones) {
+            const int area = (zone.x1 - zone.x0 + 1) * (zone.z1 - zone.z0 + 1);
+            if (zone.kind == ZoneKind::swimming) {
+                continue;
+            }
+            const bool ground = zone.kind == ZoneKind::sand;
+            const int reached = count(zone, ground ? sea_level : zone.y + 1, zone.y + 1);
+            if (reached * 5 < area) {
+                std::println("zone {} at {},{}: only {} of {} columns reached", static_cast<int>(zone.kind), zone.x0 - b.world->x0(), zone.z0 - b.world->z0(), reached, area);
+            }
+            CHECK(reached * 5 >= area);
+            if (zone.kind == ZoneKind::hotel) {
+                int floors = 0;
+                const int mx = (zone.x0 + zone.x1) / 2, mz = (zone.z0 + zone.z1) / 2;
+                constexpr int kStorey = 4;
+                for (int y = zone.y + kStorey; b.at(mx, y, mz).name != "air"; y += kStorey, ++floors) {
+                    const int there = count(zone, y + 1, y + 1);
+                    if (there < 120) {
+                        std::println("hotel floor {}: only {} columns reached", floors + 1, there);
+                    }
+                    CHECK(there >= 120);
+                }
+                std::println("  hotel: {} upper floors and the roof reached", floors - 1);
+                CHECK(floors >= 3);
+            }
+        }
+    }
+    if (coast.lighthouse) {
+        const Lighthouse& l = *coast.lighthouse;
+        Walker walker(*b.world);
+        walker.explore_from(l.x + dx(l.land) * 7, l.y + 1, l.z + dz(l.land) * 7);
+        int top = 0;
+        for (int z = l.z - 5; z <= l.z + 5; ++z) {
+            for (int x = l.x - 5; x <= l.x + 5; ++x) {
+                for (int y = l.y + 24; y < l.y + 40; ++y) {
+                    top += walker.reached(x, y, z) ? 1 : 0;
+                }
+            }
+        }
+        std::println("  lighthouse: {} places on the gallery and in the lamp room reached", top);
+        constexpr int kLampRoom = 12;
+        CHECK(top > 3 * kLampRoom);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -252,4 +320,21 @@ int main() {
     resorts_keep_their_word(atlas, beach, 0, 1);
     resorts_keep_their_word(atlas, west, -4, 3);
     resorts_keep_their_word(atlas, south, 3, 4);
+    can_be_walked(atlas, beach, 0, 1);
+    can_be_walked(atlas, west, -4, 3);
+    can_be_walked(atlas, south, 3, 4);
+
+    // Places that went wrong once: a tunnel under loose sand, roads below the sea, a garden under a road's bank, a door
+    // behind deep snow.
+    struct Place {
+        std::uint64_t seed;
+        int rx, rz;
+    };
+    for (const Place& place : {Place{2, 3, -4}, Place{3, 3, 2}, Place{3, -4, 3}, Place{3, -3, 1}, Place{1, 1, 4}}) {
+        const Atlas other(place.seed);
+        const Built b = build(other, place.rx, place.rz);
+        stays_as_built(b);
+        can_be_walked(other, b, place.rx, place.rz);
+    }
+    CHECK(all_faults == 0);
 }

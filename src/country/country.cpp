@@ -39,7 +39,16 @@ public:
         if (coast_.lighthouse) {
             level_lighthouse(*coast_.lighthouse, w_.x0(), w_.z0(), height_, used_);
         }
+        const Map<float> planned = height_;
         shape_land(height_, roads_);
+        // The bank of a road higher up must not bury a resort: there the slope ends in a wall.
+        for (int z = 0; z < region_size; ++z) {
+            for (int x = 0; x < region_size; ++x) {
+                if (used_(x, z) != 0 && !near_road(x, z, 3)) {
+                    height_(x, z) = planned(x, z);
+                }
+            }
+        }
         choose_lots();
         choose_fields();
         const FreeColumn is_free = [this](int x, int z) { return used_(x, z) == 0 && !near_road(x, z, kTreeRoom); };
@@ -62,6 +71,7 @@ public:
         furnish_shore(w_, atlas_, weather_, height_, used_);
         grow_wild(w_, atlas_, weather_, height_, used_, is_free, Rng(rng_.bits()));
         furnish_sea(w_, atlas_, weather_, height_, used_);
+        make_it_last(w_);
         let_it_snow(w_, atlas_, weather_);
         settle_plants(w_);
         connect_blocks(w_);
