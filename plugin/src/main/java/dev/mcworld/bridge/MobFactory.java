@@ -78,6 +78,8 @@ final class MobFactory {
                 scale(value);
             } else if (option.equals("ride")) {
                 rideOn(value);
+            } else if (option.equals("collar")) {
+                choice(DyeColor.class, value);
             } else if (option.equals("profession")) {
                 named(Registry.VILLAGER_PROFESSION, value);
             }
@@ -126,6 +128,9 @@ final class MobFactory {
         }
         if (entity instanceof Chicken chicken) {
             chicken.setEggLayTime(Integer.MAX_VALUE); // eggs would stay in the world
+        }
+        if (options.containsKey("collar")) {
+            Pets.wear(entity, choice(DyeColor.class, options.get("collar")));
         }
         if (options.containsKey("scale")) {
             AttributeInstance scale = entity.getAttribute(Attribute.SCALE);

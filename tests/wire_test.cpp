@@ -93,6 +93,9 @@ void moving_things_have_the_documented_bytes() {
     const wire::Bytes start{0, 1, 0, 0, 0, 1, 0, 13, 'm', 'i', 'n', 'e', 'c', 'r', 'a', 'f', 't', ':', 'c', 'o', 'w', 1, 0, 3, 'a', '=', 'b'};
     CHECK(spawned.size() == start.size() + 28 && std::equal(start.begin(), start.end(), spawned.begin()));
 
+    const PetState pet{7, Posture::lie, 258};
+    CHECK(copy(life_wire::pets(std::span(&pet, 1))) == (wire::Bytes{0, 1, 0, 0, 0, 7, 2, 0, 0, 1, 2}));
+
     const GroundQuestion question{1, 64, -1, 5};
     CHECK(copy(life_wire::questions(std::span(&question, 1))) == (wire::Bytes{5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 64, 0xff, 0xff, 0xff, 0xff}));
 

@@ -113,6 +113,14 @@ wire::Writer walk(std::span<const Walk> walks) {
     });
 }
 
+wire::Writer pets(std::span<const PetState> pets) {
+    return list(pets, [](wire::Writer& out, const PetState& p) {
+        out.u32(p.id);
+        out.u8(std::to_underlying(p.posture));
+        out.u32(p.holder);
+    });
+}
+
 wire::Writer ids(std::span<const ThingId> ids) {
     return list(ids, [](wire::Writer& out, ThingId id) { out.u32(id); });
 }
@@ -197,6 +205,7 @@ Answers LifeBridge::carry_out(const Orders& orders, int glide_ticks) {
     const auto removed = send(bridge_, wire::Type::remove, orders.remove, most_items, life_wire::ids);
     const auto models = send(bridge_, wire::Type::spawn_models, orders.models, most_items, life_wire::spawn_models);
     const auto mobs = send(bridge_, wire::Type::spawn_mobs, orders.mobs, mobs_at_once, life_wire::spawn_mobs);
+    const auto pets = send(bridge_, wire::Type::set_pets, orders.pets, most_items, life_wire::pets);
     const auto steps = send(bridge_, wire::Type::move, orders.steps, most_items, [&](std::span<const Step> part) { return life_wire::move(part, glide_ticks); });
     const auto walks = send(bridge_, wire::Type::walk_mobs, orders.walks, most_items, life_wire::walk);
     const auto where = send(bridge_, wire::Type::get_places, orders.where, most_items, life_wire::ids);
@@ -209,6 +218,9 @@ Answers LifeBridge::carry_out(const Orders& orders, int glide_ticks) {
     }
     collect(bridge_, models, answers.models, life_wire::read_done);
     collect(bridge_, mobs, answers.mobs, life_wire::read_done);
+    for (const Batch& batch : pets) {
+        bridge_.answer_to(batch.request);
+    }
     collect(bridge_, steps, answers.steps, life_wire::read_done);
     collect(bridge_, walks, answers.walks, life_wire::read_done);
     collect(bridge_, where, answers.places, life_wire::read_places);

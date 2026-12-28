@@ -88,6 +88,7 @@ the messages below are known there. It also serves one client at a time.
 | 0x24 | WALK_MOBS | list of `id, place, f32 speed` | `done`; 0 also if no way was found |
 | 0x25 | REMOVE | list of `id` | empty |
 | 0x26 | GET_PLACES | list of `id` | for each: `u8 state, place`; state 0 gone, 1 there, 2 walking |
+| 0x50 | SET_PETS | list of `id, u8 posture, u32 holder` | `done`; 0 also if this animal cannot do that |
 
 - A model has 1 to 64 parts and a number below 1024. A part is a block, turned by a unit quaternion (x, y, z, w) about its
   lowest corner, scaled, and moved by `offset` from the model's place. A model at yaw 0 faces +z, with its left at +x.
@@ -97,8 +98,11 @@ the messages below are known there. It also serves one client at a time.
 - `mind`: 0 a puppet that only MOVE moves; 1 it looks about and swims, but walks only where WALK_MOBS sends it; 2 it
   behaves as in the ordinary game. A MOVE does not stop a mob from thinking, so use it on puppets.
 - `options` is empty or `key=value;key=value`: `variant` (coat, colour or biome type; for `mannequin` one of the game's
-  skins, such as `wide/kai` or `slim/zuri`), `profession`, `scale` (0.1 to 4), `baby=true`, `name`, `hand`, `offhand`,
+  skins, such as `wide/kai` or `slim/zuri`), `profession`, `collar` (a dye colour; makes a dog or cat tame, but nobody's), `scale` (0.1 to 4), `baby=true`, `name`, `hand`, `offhand`,
   `head`, `chest`, `legs`, `feet` (item names; leather clothes may have a colour, `leather_boots#aa3322`), and `ride` (the id of the thing to sit on, which must exist already).
+- SET_PETS says how an animal holds itself from now on, and who holds its lead. `posture`: 0 stands, 1 sits, 2 lies (cats), 3
+  tilts its head (dogs). `holder` is the id of the thing that holds the lead, 0 for no lead. The lead never leaves an item
+  behind. Players cannot take it, nor tame, feed or dye our animals. 0x51 to 0x57 are kept for pets.
 - WALK_MOBS uses the server's path finder. `speed` multiplies the mob's own speed; above 0 and at most 4.
 - GET_GROUND finds the place to stand, or the water surface, nearest to y, up to `reach` (at most 64) blocks up or down;
   reach 0 means the highest one, not counting leaves. `kind`: 0 nothing found, 1 ground, 2 water, 3 chunk not loaded.

@@ -40,6 +40,7 @@ enum class Type : std::uint8_t {
     walk_mobs = 0x24,
     remove = 0x25,
     get_places = 0x26,
+    set_pets = 0x50,
     ok = 0x80,
     error = 0x81,
     progress = 0xc1,

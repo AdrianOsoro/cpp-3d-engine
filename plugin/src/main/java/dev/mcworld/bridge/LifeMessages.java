@@ -29,6 +29,11 @@ final class LifeMessages {
         FULL
     }
 
+    /** How a pet holds itself. */
+    enum Posture { STAND, SIT, LIE, LISTEN }
+
+    record PetState(int id, Posture posture, int holder) {}
+
     record Part(String block, float[] offset, float[] size, float[] rotation) {}
 
     record Model(int index, List<Part> parts) {}
@@ -50,7 +55,7 @@ final class LifeMessages {
     record GroundQuestions(int reach, List<Column> columns) {}
 
     private static final Set<String> OPTIONS = Set.of("variant", "profession", "scale", "baby", "name", "hand", "offhand",
-            "head", "chest", "legs", "feet", "ride");
+            "head", "chest", "legs", "feet", "ride", "collar");
 
     private LifeMessages() {}
 
@@ -137,6 +142,17 @@ final class LifeMessages {
                 throw new Protocol.MalformedPayload("a walking speed is above 0 and at most " + MAX_SPEED);
             }
             return walk;
+        });
+    }
+
+    static List<PetState> readPetStates(ByteBuffer in) {
+        return readItems(in, item -> {
+            int id = item.getInt();
+            int posture = Byte.toUnsignedInt(item.get());
+            if (posture >= Posture.values().length) {
+                throw new Protocol.MalformedPayload("unknown posture " + posture);
+            }
+            return new PetState(id, Posture.values()[posture], item.getInt());
         });
     }
 

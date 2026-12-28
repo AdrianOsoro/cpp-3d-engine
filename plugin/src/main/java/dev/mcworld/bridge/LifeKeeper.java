@@ -32,6 +32,9 @@ import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityBreedEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityInteractEvent;
+import org.bukkit.event.entity.EntityUnleashEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerUnleashEntityEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.util.Transformation;
@@ -120,6 +123,7 @@ final class LifeKeeper implements RequestHandler, Listener {
             case Protocol.SPAWN_MOBS -> new SpawnMobs(request, LifeMessages.readNewMobs(in));
             case Protocol.WALK_MOBS -> new WalkMobs(request, LifeMessages.readWalks(in));
             case Protocol.REMOVE -> remove(request, LifeMessages.readIds(in));
+            case Protocol.SET_PETS -> setPets(request, LifeMessages.readPetStates(in));
             case Protocol.GET_PLACES -> places(request, LifeMessages.readIds(in));
             default -> null;
         };
@@ -169,6 +173,7 @@ final class LifeKeeper implements RequestHandler, Listener {
 
     void removeAll() {
         for (Thing thing : things.values()) {
+            Pets.letGo(thing.root);
             thing.others.forEach(Entity::remove);
             thing.root.remove();
         }
@@ -252,6 +257,22 @@ final class LifeKeeper implements RequestHandler, Listener {
         };
     }
 
+    private Job setPets(Request request, List<LifeMessages.PetState> pets) {
+        return budget -> {
+            byte[] results = new byte[pets.size()];
+            for (int i = 0; i < results.length; i++) {
+                LifeMessages.PetState pet = pets.get(i);
+                Thing thing = things.get(pet.id());
+                Thing holder = things.get(pet.holder());
+                boolean possible = thing != null && thing.isHere() && (pet.holder() == 0 || holder != null && holder.isHere());
+                results[i] = (byte) (possible && Pets.set(thing.root, pet.posture(), holder == null ? null : holder.root)
+                        ? PLACED : NOT_PLACED);
+            }
+            request.ok(results);
+            return true;
+        };
+    }
+
     private Job places(Request request, List<Integer> ids) {
         return budget -> {
             ByteBuffer out = ByteBuffer.allocate(ids.size() * (1 + 3 * Double.BYTES));
@@ -277,6 +298,7 @@ final class LifeKeeper implements RequestHandler, Listener {
     private void discard(int id) {
         Thing thing = things.remove(id);
         if (thing != null) {
+            Pets.letGo(thing.root);
             forget(thing);
             thing.others.forEach(Entity::remove);
             thing.root.remove();
@@ -647,6 +669,29 @@ final class LifeKeeper implements RequestHandler, Listener {
     @EventHandler
     public void onBreed(EntityBreedEvent event) {
         if (isOurs(event.getMother()) || isOurs(event.getFather())) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** A lead of ours is only a picture: it leaves no item behind, however it ends. */
+    @EventHandler
+    public void onUnleash(EntityUnleashEvent event) {
+        if (isOurs(event.getEntity())) {
+            event.setDropLeash(false);
+        }
+    }
+
+    /** Nobody takes a dog from its owner, ties up our animals, or tames, feeds and dyes them. */
+    @EventHandler
+    public void onTouchPet(PlayerInteractEntityEvent event) {
+        if (isOurs(event.getRightClicked()) && Pets.isPet(event.getRightClicked())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onTakeLead(PlayerUnleashEntityEvent event) {
+        if (isOurs(event.getEntity())) {
             event.setCancelled(true);
         }
     }

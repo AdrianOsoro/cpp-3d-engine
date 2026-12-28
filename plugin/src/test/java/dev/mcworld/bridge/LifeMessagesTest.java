@@ -106,6 +106,15 @@ class LifeMessagesTest {
     }
 
     @Test
+    void readsHowPetsHoldThemselves() {
+        assertEquals(List.of(new LifeMessages.PetState(7, LifeMessages.Posture.LIE, 258)),
+                LifeMessages.readPetStates(write(out -> out.putShort((short) 1).putInt(7).put((byte) 2).putInt(258))));
+        refuses(LifeMessages::readPetStates, out -> out.putShort((short) 1).putInt(7).put((byte) 4).putInt(0));
+        assertThrows(BufferUnderflowException.class,
+                () -> LifeMessages.readPetStates(write(out -> out.putShort((short) 1).putInt(7).put((byte) 1))));
+    }
+
+    @Test
     void readsQuestionsAboutTheGround() {
         assertEquals(new LifeMessages.GroundQuestions(6, List.of(new LifeMessages.Column(1, 70, -3))),
                 LifeMessages.readGroundQuestions(write(out -> out.put((byte) 6).putShort((short) 1).putInt(1).putInt(70)

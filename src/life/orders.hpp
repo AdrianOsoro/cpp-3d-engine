@@ -87,6 +87,19 @@ struct Whereabouts {
     Spot at;
 };
 
+// How a pet holds itself, and whose hand its lead is in. In the order of the protocol.
+enum class Posture : std::uint8_t {
+    stand,
+    sit,
+    lie,    // cats
+    listen  // a dog that tilts its head
+};
+struct PetState {
+    ThingId id;
+    Posture posture;
+    ThingId holder = 0;  // 0: no lead
+};
+
 // Everything to send after one step of the simulation. Each list is answered in Answers, in the same order.
 struct Orders {
     std::vector<ThingId> remove;
@@ -96,6 +109,7 @@ struct Orders {
     std::vector<Walk> walks;
     std::vector<GroundQuestion> questions;
     std::vector<ThingId> where;
+    std::vector<PetState> pets;  // carried out once everything new is there
 };
 
 struct Answers {

@@ -31,6 +31,7 @@ final class Protocol {
     static final int WALK_MOBS = 0x24;
     static final int REMOVE = 0x25;
     static final int GET_PLACES = 0x26;
+    static final int SET_PETS = 0x50;
     static final int OK = 0x80;
     static final int ERROR = 0x81;
     static final int PROGRESS = 0xc1;

@@ -19,6 +19,7 @@ wire::Writer spawn_models(std::span<const SpawnModel> models);
 wire::Writer spawn_mobs(std::span<const SpawnMob> mobs);
 wire::Writer move(std::span<const Step> steps, int ticks);
 wire::Writer walk(std::span<const Walk> walks);
+wire::Writer pets(std::span<const PetState> pets);
 wire::Writer ids(std::span<const ThingId> ids);
 wire::Writer questions(std::span<const GroundQuestion> questions);  // all with the same reach
 std::vector<Viewer> read_viewers(const wire::Bytes& payload);
