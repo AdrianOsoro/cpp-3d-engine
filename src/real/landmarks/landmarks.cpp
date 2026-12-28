@@ -178,8 +178,27 @@ void crown_landmark(Job& j) {
     static constexpr std::array kMasts{Mast{"120 Collins", 216, 264}, Mast{"Melbourne Central office tower", 210, 246}};
     for (const Mast& m : kMasts) {
         if (j.b.name == m.name && j.high >= m.above) {
-            const Frame f = frame_of(j.b.outline);
-            spire(j.world, {{f.cx, f.cz}, f.ux, f.uz}, 1.6, j.base + j.high, m.true_height - j.high, false, "light_gray_concrete", "white_concrete");
+            const Frame at = frame_of(j.b.outline);
+            spire(j.world, {{at.cx, at.cz}, at.ux, at.uz}, 1.6, j.base + j.high, m.true_height - j.high, false, "light_gray_concrete", "white_concrete");
+        }
+    }
+    const Frame f = frame_of(j.b.outline);
+    const Turned t{{f.cx, f.cz}, f.ux, f.uz};
+    const int top = j.base + j.high;
+    if ((j.b.name == "Melbourne's GPO" && j.high > 45) || (j.b.name == "Melbourne Town Hall" && j.high > 31 && j.shape.area < 60)) {
+        // Clock towers; the survey gives their walls, the caps are drawn here.
+        const double half = std::sqrt(j.shape.area) / 2;
+        clocks(j.world, t, half, top - 4);
+        spire(j.world, t, half, top, 7, false, "deepslate_tiles", "polished_deepslate");
+        rod(j.world, t.c, top + 7, 3);
+    }
+    if (j.b.name == "Princess Theatre" && j.lowest >= 21) {
+        // Three domes in a row over the front, the middle one the largest.
+        for (const int place : {-1, 0, 1}) {
+            const Point c{f.x(place * 7.5, 0), f.z(place * 7.5, 0)};
+            const int rise = place == 0 ? 7 : 5;
+            dome(j.world, c, place == 0 ? 4.5 : 3.5, top, rise, "light_gray_concrete", "white_concrete", 8);
+            rod(j.world, c, top + rise, 3);
         }
     }
     if (j.b.name == "Australia 108" && j.lowest > 30 && j.high < 230) {

@@ -5,6 +5,8 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <map>
+#include <numeric>
 #include <print>
 #include <queue>
 #include <string>
@@ -240,7 +242,18 @@ void junctions_are_whole(const Tile& tile) {
 
 // Everyone gets everywhere on foot, over bridges and through tunnels: climbing one block, dropping three. Whatever cannot be
 // reached in one large piece fails, unless something real parts it from the rest.
-void walkable(const World& world, const Ground& g) {
+struct Walks {
+    struct Piece {
+        int number, columns, x, z;  // on the ground; one of its places
+    };
+    std::vector<Piece> pieces;
+    // For the outermost columns: which piece stands on which block. The key is x, y, z.
+    std::map<std::array<int, 3>, int> border;
+    int all = 0;
+};
+
+Walks walks_of(const World& world, const Ground& g) {
+    Walks out;
     enum Shape : char { nothing, low, whole, barrier };
     std::vector<Shape> shapes;
     for (const std::string& state : world.palette().states()) {
@@ -258,12 +271,8 @@ void walkable(const World& world, const Ground& g) {
     };
     const auto feet = [&](int x, int y, int z) { return 2 * y + (shape(x, y, z) == whole ? 2 : 1); };
     std::vector<int> piece(static_cast<std::size_t>(region_size) * region_size * static_cast<std::size_t>(high), -1);
-    struct Piece {
-        int number, columns, x, z;  // on the ground; one of its places
-        bool edge = false;          // it goes on in the next region, which may join it to the rest
-    };
-    std::vector<Piece> pieces;
-    int all = 0;
+    std::vector<Walks::Piece>& pieces = out.pieces;
+    int& all = out.all;
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
         for (int x = world.x0(); x < world.x0() + region_size; ++x) {
             const int ground = kSea + Ground::floor_half(g.top.at(x, z) + 1);
@@ -285,7 +294,9 @@ void walkable(const World& world, const Ground& g) {
             while (!next.empty()) {
                 const auto [px, py, pz] = next.front();
                 next.pop();
-                pieces.back().edge = pieces.back().edge || px == world.x0() || pz == world.z0() || px == world.x0() + region_size - 1 || pz == world.z0() + region_size - 1;
+if (px == world.x0() || pz == world.z0() || px == world.x0() + region_size - 1 || pz == world.z0() + region_size - 1) {
+                    out.border.emplace(std::array{px, py, pz}, number);
+                }
                 for (const Dir d : all_dirs) {
                     const int nx = px + dx(d), nz = pz + dz(d);
                     for (int ny = py + 1; ny >= py - 3; --ny) {
@@ -303,18 +314,66 @@ void walkable(const World& world, const Ground& g) {
             }
         }
     }
-    std::ranges::sort(pieces, [](const Piece& a, const Piece& b) { return a.columns > b.columns; });
+    return out;
+}
+
+// What a region cannot join by itself may be joined through the next one, so that is built too and walked across the border.
+void walkable(const World& world, const Ground& g, const std::filesystem::path& tiles = {}) {
+    const Walks here = walks_of(world, g);
+    if (here.pieces.empty()) {
+        return;
+    }
+    const auto main = std::ranges::max_element(here.pieces, {}, &Walks::Piece::columns);
     constexpr int kSmall = 600;  // a walled garden, a traffic island, a light well
-    int apart = 0;
-    for (std::size_t i = 1; i < pieces.size(); ++i) {
-        if (pieces[i].columns >= kSmall) {
-            const bool edge = pieces[i].edge && pieces[i].columns * 20 < all;
-            apart += edge ? 0 : 1;
-            std::println("  {} columns round {} {} {}", pieces[i].columns, pieces[i].x, pieces[i].z, edge ? "may be reached from the next region" : "cannot be reached");
+    std::vector<const Walks::Piece*> open;
+    for (const Walks::Piece& p : here.pieces) {
+        if (&p != &*main && p.columns >= kSmall) {
+            open.push_back(&p);
         }
     }
-    std::println("  {} of {} open columns can be reached on foot from each other", pieces.empty() ? 0 : pieces[0].columns, all);
-    CHECK(apart == 0);
+    const int rx = world.x0() / region_size, rz = world.z0() / region_size;
+    for (const Dir d : all_dirs) {
+        const auto touches = [&](const Walks::Piece& p) {
+            return std::ranges::any_of(here.border, [&](const auto& b) {
+                const auto& [at, number] = b;
+                const int x = at[0] + dx(d), z = at[2] + dz(d);
+                return number == p.number && !world.inside(x, world.bottom(), z);
+            });
+        };
+        if (tiles.empty() || std::ranges::none_of(open, [&](const Walks::Piece* p) { return touches(*p); }) || !has_tile(tiles, rx + dx(d), rz + dz(d))) {
+            continue;
+        }
+        const Tile tile = load_tile(tiles, rx + dx(d), rz + dz(d));
+        const auto next = build(tile);
+        const Survey s = survey(tile);
+        const Walks there = walks_of(*next, shape_ground(s));
+        // Pieces of both regions, joined where one steps from a border column to the one beyond.
+        std::vector<int> root(here.pieces.size() + there.pieces.size());
+        std::iota(root.begin(), root.end(), 0);
+        const auto find = [&](int n) {
+            while (root[static_cast<std::size_t>(n)] != n) {
+                n = root[static_cast<std::size_t>(n)];
+            }
+            return n;
+        };
+        for (const auto& [at, number] : here.border) {
+            for (int y = at[1] - 1; y <= at[1] + 1; ++y) {
+                if (const auto beyond = there.border.find({at[0] + dx(d), y, at[2] + dz(d)}); beyond != there.border.end()) {
+                    root[static_cast<std::size_t>(find(number))] = find(static_cast<int>(here.pieces.size()) + beyond->second);
+                }
+            }
+        }
+        std::erase_if(open, [&](const Walks::Piece* p) {
+            const bool joined = find(p->number) == find(main->number);
+            std::println("  {} columns round {} {} {} through region {},{}", p->columns, p->x, p->z, joined ? "are reached" : "are not reached", tile.region_x, tile.region_z);
+            return joined;
+        });
+    }
+    for (const Walks::Piece* p : open) {
+        std::println("  {} columns round {} {} cannot be reached", p->columns, p->x, p->z);
+    }
+    std::println("  {} of {} open columns can be reached on foot from each other", main->columns, here.all);
+    CHECK(open.empty());
 }
 
 }  // namespace
@@ -350,7 +409,7 @@ int main() {
         drivable(tile, *world, false);
         water_is_closed(*world);
         const Survey s = survey(tile);
-        walkable(*world, shape_ground(s));
+        walkable(*world, shape_ground(s), tiles);
     }
     if (real_ones.size() == kRegions.size()) {
         borders_agree(real_ones[0], real_ones[1]);

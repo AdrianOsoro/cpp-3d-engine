@@ -367,7 +367,18 @@ private:
         if (outside > j_.floors[1] - 3 || outside < -kMostSteps) {
             return;
         }
-        const int sill = std::max(0, outside);
+        // Steps go down into the footpath only where two blocks of it stay free; elsewhere they lie behind a lower door.
+        constexpr float kFootpathFree = 2.5F;
+        bool room = true;
+        for (int n = 1; n <= -outside + 1 && outside < 0; ++n) {
+            room = room && j_.field.street(s.x + n * dx(s.out), s.z + n * dz(s.out)) > kFootpathFree;
+        }
+        for (int n = 1; n <= -outside + 1 && !room; ++n) {
+            if (!j_.shape.inner(s.x - n * dx(s.out), s.z - n * dz(s.out))) {
+                return;
+            }
+        }
+        const int sill = room ? std::max(0, outside) : outside;
         World& w = j_.world;
         const auto column = [&](int x, int z, int low, int high, BlockId block) {
             for (int h = low; h <= high; ++h) {
@@ -386,7 +397,13 @@ private:
             column(x, z, sill - n + 2, std::min(j_.floors[1] - 1, sill + 3), air);
         }
         const BlockId up = j_.id(stair(l_.step, opposite(s.out)));
-        for (int n = 1; n <= -outside + 2; ++n) {
+        for (int n = 1; n <= -outside + 1 && !room; ++n) {
+            const int x = s.x - n * dx(s.out), z = s.z - n * dz(s.out), h = std::min(0, outside + n);
+            w.set(x, j_.base + h - 1, z, stone);
+            w.set(x, j_.base + h, z, n <= -outside ? up : floor);
+            column(x, z, h + 1, h + 3, air);
+        }
+        for (int n = 1; n <= -outside + 2 && room; ++n) {
             const int x = s.x + n * dx(s.out), z = s.z + n * dz(s.out), ground = ground_y(j_.tile, x, z) - j_.base;
             const int h = 1 - n;  // the first step is level with the floor
             if (h <= ground || j_.field.owner(x, z) != -1) {
