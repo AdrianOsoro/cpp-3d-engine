@@ -13,6 +13,9 @@ constexpr int kLength = 188;     // of a wonder's land, which is square
 constexpr int kUnevenness = 64;  // of the land before it is levelled
 constexpr int kHighest = 130;    // above this, the sky is too near for a tower or a peak
 
+// The region that Melbourne fills, for every seed: aussie::kMelbourneX and kMelbourneZ.
+constexpr int kMelbourneX = -2, kMelbourneZ = 0;
+
 // The builders in site order. Neighbouring blocks always get different ones.
 constexpr std::array kWonders{SiteKind::space_centre, SiteKind::mountain_temple, SiteKind::palace, SiteKind::observatory, SiteKind::great_statue};
 
@@ -27,6 +30,9 @@ std::optional<Site> find(const Atlas& atlas, int bx, int bz) {
     std::ranges::sort(order);
     for (const auto& [draw, i] : order) {
         const int rx = bx * kBlock - 1 + i % kBlock, rz = bz * kBlock - 1 + i / kBlock;
+        if (beside_melbourne(rx, rz)) {
+            continue;
+        }
         if (std::optional<Site> site = roomiest(atlas, rx, rz, kLength, kLength, kUnevenness); site && site->ground <= kHighest) {
             const auto shift = static_cast<int>(stream_seed(atlas.seed(), "first wonder") % kWonders.size());
             const int count = static_cast<int>(kWonders.size()), turn = ((bx + 2 * bz + shift) % count + count) % count;
@@ -48,6 +54,8 @@ const std::optional<Site>& wonder_of_block(const Atlas& atlas, int bx, int bz) {
 }
 
 }  // namespace
+
+bool beside_melbourne(int region_x, int region_z) { return std::abs(region_x - kMelbourneX) <= 1 && std::abs(region_z - kMelbourneZ) <= 1; }
 
 bool is_wonder(SiteKind kind) { return std::ranges::contains(kWonders, kind); }
 

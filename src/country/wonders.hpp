@@ -20,3 +20,6 @@ bool is_wonder(SiteKind kind);
 std::optional<Site> wonder_of_region(const Atlas& atlas, int region_x, int region_z);
 // Those nearest to a place, nearest first. It looks at the 25 blocks around, so it always finds some.
 std::vector<Wonder> nearest_wonders(const Atlas& atlas, double x, double z, std::size_t most = 3);
+
+// Whether a region is Melbourne's or touches it. Its suburbs belong there, so nothing invented is built in them.
+bool beside_melbourne(int region_x, int region_z);

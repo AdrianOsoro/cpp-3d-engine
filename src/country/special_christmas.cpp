@@ -66,7 +66,7 @@ private:
                 for (const int v : {11, 12, 13, 14, 15, 16}) {
                     if (u == cu_ - 6 + k || u == cu_ + 6 - k) {
                         p_.put(u, 11 + k, v, p_.stairs("dark_oak", u < cu_ ? Side::right : Side::left));
-                        p_.put(u, 12 + k, v, "snow[layers=1]");
+                        p_.put(u, 12 + k, v, "white_carpet");
                     }
                 }
             }
@@ -113,7 +113,7 @@ private:
                     }
                     p_.put_if_air(cu_ + a, h, kSquareV + b, needles);
                     if (d > radius - 1.0 && tier > 0.75) {
-                        p_.put_if_air(cu_ + a, h + 1, kSquareV + b, "snow[layers=2]");
+                        p_.put_if_air(cu_ + a, h + 1, kSquareV + b, "white_carpet");
                     }
                     if (d <= radius - 1.1) {
                         continue;
@@ -474,17 +474,19 @@ private:
     }
 
     void snowmen() {
-        for (int i = 0; i < 4; ++i) {
-            const auto spot = free_spot(p_, 3, 3, {rng_.range(6, p_.width() - 6.0), rng_.range(22, p_.depth() - 6.0)}, 0, 30);
-            if (!spot) {
+        int left = 4;
+        for (int i = 0; i < 60 && left > 0; ++i) {
+            const int u = rng_.pick(6, p_.width() - 7), v = rng_.pick(22, p_.depth() - 7);
+            const Rect2 spot{u - 1, v - 1, u + 1, v + 1};
+            if (!p_.all_free(spot)) {
                 continue;
             }
-            const int u = spot->mid_u(), v = spot->mid_v();
+            --left;
             p_.put(u, 1, v, "snow_block");
             p_.put(u, 2, v, "snow_block");
             p_.put(u, 3, v, p_.facing("carved_pumpkin", Side::front));
             p_.put(u, 4, v, "black_carpet");
-            p_.mark(*spot, Cover::built);
+            p_.mark(spot, Cover::built);
         }
     }
 
