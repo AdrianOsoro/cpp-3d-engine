@@ -895,7 +895,7 @@ private:
 
     void volleyball(int u0, int v0, int u1, int v1) {
         const int y = kBeachY + 1, net = (u0 + u1) / 2;
-        claim(u0, v0, u1, v1);
+        taken_.push_back({u0 - 2, v0 - 1, u1 + 2, v1 + 1});  // whatever else is near: no parasol hangs over the lines
         // The court is level even where the beach already slopes.
         fill(u0, sea_level - 1, v0, u1, kBeachY - 1, v1, "sandstone");
         fill(u0, kBeachY, v0, u1, kBeachY, v1, "sand");
@@ -1628,10 +1628,10 @@ void build_lighthouse(World& w, const Lighthouse& light) {
         for (int ox = -6; ox <= 6; ++ox) {
             const double d = std::hypot(ox, oz);
             const bool hatch = ox == -dx(land) && oz == -dz(land);
-            if (d < 5.2 && !hatch) {
+            if (d < 6.2 && !hatch) {
                 w.set(x + ox, top, z + oz, w.id("smooth_stone"));
             }
-            if (d < 5.2 && d >= 4.2) {
+            if (d < 6.2 && d >= 5.2) {  // the walk is two wide, so one can go all the way round
                 w.set(x + ox, top + 1, z + oz, w.id("iron_bars"));
             }
             for (int h = 1; h <= 4 && d < 3.2 && d >= 2.2; ++h) {

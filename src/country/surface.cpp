@@ -202,6 +202,50 @@ void furnish_shore(World& w, const Atlas& atlas, const Weather& weather, const M
     }
 }
 
+void make_it_last(World& w) {
+    const BlockId sand = w.id("sand"), red_sand = w.id("red_sand"), gravel = w.id("gravel"), cactus = w.id("cactus[age=0]");
+    const BlockId sandstone = w.id("sandstone"), red_sandstone = w.id("red_sandstone"), andesite = w.id("andesite"), dam = w.id("stone_bricks"), water = w.id("water[level=0]");
+    std::vector<bool> wet, touches, needs_sand;
+    for (const std::string& text : w.palette().states()) {
+        const BlockState state(text);
+        wet.push_back(state.name == "water" || state.name.starts_with("kelp") || state.name.ends_with("seagrass") || state.get("waterlogged") == "true");
+        needs_sand.push_back(state.name == "cactus" || state.name.ends_with("dry_grass") || state.name == "dead_bush");
+        touches.push_back(state.name != "air" && !needs_sand.back());
+    }
+    constexpr int kDeepestRoad = 14;
+    for (int z = w.z0(); z < w.z0() + region_size; ++z) {
+        for (int x = w.x0(); x < w.x0() + region_size; ++x) {
+            const auto beside = [&](int y, const auto& test) {
+                return std::ranges::any_of(all_dirs, [&](Dir d) { return w.inside(x + dx(d), y, z + dz(d)) && test(w.get(x + dx(d), y, z + dz(d))); });
+            };
+            for (int y = sea_level - kDeepestRoad; y <= sea_level; ++y) {
+                if (wet[w.get(x, y, z)] && (w.get(x, y - 1, z) == air || beside(y, [](BlockId id) { return id == air; }))) {
+                    w.set(x, y, z, dam);
+                    for (int down = y - 1; w.get(x, down, z) != water && wet[w.get(x, down, z)]; --down) {
+                        w.set(x, down, z, dam);  // weed cannot live with its top cut off
+                    }
+                }
+            }
+            for (int y = bottom_y + 1; y < top_y - 1; ++y) {
+                const BlockId id = w.get(x, y, z);
+                if (id == sand || id == red_sand || id == gravel) {
+                    const BlockId below = w.get(x, y - 1, z);
+                    if (below == air || wet[below]) {
+                        w.set(x, y, z, id == sand ? sandstone : id == red_sand ? red_sandstone : andesite);
+                        for (int up = y + 1; needs_sand[w.get(x, up, z)]; ++up) {
+                            w.set(x, up, z, air);
+                        }
+                    }
+                } else if (id == cactus && beside(y, [&](BlockId other) { return touches[other]; })) {
+                    for (int up = y; w.get(x, up, z) == cactus; ++up) {
+                        w.set(x, up, z, air);
+                    }
+                }
+            }
+        }
+    }
+}
+
 void let_it_snow(World& w, const Atlas& atlas, const Weather& weather) {
     const std::uint64_t noise = stream_seed(atlas.seed(), "snow");
     // Snow lies only on whole blocks of the wild; anything man-made and level, such as a road, has been swept.
@@ -223,9 +267,10 @@ void let_it_snow(World& w, const Atlas& atlas, const Weather& weather) {
     // Lamps and fires melt snow and ice round them, so none is laid there and the ice is of the kind that stays.
     const BlockId ice = w.id("ice"), packed_ice = w.id("packed_ice");
     constexpr int kMelts = 4;
-    std::vector<bool> shines;
+    std::vector<bool> shines, doors;
     for (const std::string& text : states) {
         shines.push_back(is_lit(BlockState(text)));
+        doors.push_back(BlockState(text).ends_with("_door"));
     }
     std::vector<unsigned char> warmed(static_cast<std::size_t>(region_size) * region_size, 0);
     for (int z = 0; z < region_size; ++z) {
@@ -273,7 +318,13 @@ void let_it_snow(World& w, const Atlas& atlas, const Weather& weather) {
             if (under >= beds.size() || beds[under] == Bed::no) {
                 continue;
             }
-            const auto deep = static_cast<std::size_t>(clamp01(noise2(noise, gx / 8.0, gz / 8.0) * 1.3 - 0.2) * 3.9);
+            auto deep = static_cast<std::size_t>(clamp01(noise2(noise, gx / 8.0, gz / 8.0) * 1.3 - 0.2) * 3.9);
+            for (const Dir d : all_dirs) {
+                const BlockId next = w.get(gx + dx(d), y + 1, gz + dz(d));
+                if (next < doors.size() && doors[next]) {
+                    deep = 0;  // nobody fits through a door from the top of deep snow
+                }
+            }
             w.set(gx, y + 1, gz, layers[beds[under] == Bed::grass ? deep : deep / 2]);
             if (beds[under] == Bed::grass) {
                 w.set(gx, y, gz, snowy[under]);
