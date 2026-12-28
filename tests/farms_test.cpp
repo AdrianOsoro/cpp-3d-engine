@@ -36,7 +36,7 @@ bool is_any(std::string_view state, std::initializer_list<std::string_view> name
 bool is_solid(std::string_view s) {
     const std::string_view name = s.substr(0, s.find('['));
     return !(name == "air" || name.ends_with("carpet") || name.ends_with("grass") || name.ends_with("tulip") || name.ends_with("stem") || name.ends_with("bush") ||
-             is_any(s, {"wheat", "carrots", "potatoes", "beetroots", "fern", "poppy", "dandelion", "cornflower", "allium", "water", "lantern", "oxeye_daisy", "blue_orchid"}));
+             is_any(s, {"wheat", "carrots", "potatoes", "beetroots", "fern", "poppy", "dandelion", "cornflower", "allium", "water", "lantern", "oxeye_daisy", "blue_orchid", "azure_bluet", "lily_of_the_valley"}));
 }
 
 // Everything that could grow, dry out, fall or wash away in the live game. Returns how many places are wrong.
@@ -105,7 +105,7 @@ int unstable(const World& world, const Farms& farms) {
                         }
                         light |= open;
                     }
-                    if (!light) {
+                    if (!light && !bush) {  // bushes stay without light
                         report("crop in the dark", x, y, z);
                     }
                 } else if (here.starts_with("water[") && !below.starts_with("water[")) {
@@ -116,13 +116,16 @@ int unstable(const World& world, const Farms& farms) {
                 if (here.starts_with("water[level=0")) {
                     for (const Dir d : all_dirs) {
                         const std::string_view side = names.at(x + dx(d), y, z + dz(d));
-                        if (side == "air" || (!is_solid(side) && !side.starts_with("water"))) {
+                        const bool weed = side.contains("seagrass") || side.starts_with("kelp");
+                        if (!weed && !side.starts_with("water") && !is_solid(side)) {
                             report("water that would run", x, y, z);
                         }
                     }
                 } else if (here.starts_with("sugar_cane") && !below.starts_with("sugar_cane")) {
                     const bool drinks = std::ranges::any_of(all_dirs, [&](Dir d) { return names.at(x + dx(d), y - 1, z + dz(d)).starts_with("water"); });
-                    if (!drinks || !names.at(x, y + 2, z).starts_with("sugar_cane") || names.at(x, y + 3, z).starts_with("sugar_cane")) {
+                    const std::string_view second = names.at(x, y + 1, z), third = names.at(x, y + 2, z);
+                    const bool can_grow = second == "air" || (second.starts_with("sugar_cane") && third == "air");
+                    if (!drinks || can_grow || names.at(x, y + 3, z).starts_with("sugar_cane")) {
                         report("cane that would break or grow", x, y, z);
                     }
                 } else if (here.starts_with("pumpkin_stem") || here.starts_with("melon_stem")) {
@@ -178,6 +181,9 @@ std::set<FarmKind> check_region(const Atlas& atlas, int region_x, int region_z, 
     }
     int missed = 0;
     for (const FarmBuilding& building : farms.buildings) {
+        if (!twice) {  // looking at one region by hand
+            std::println("  {} at {} {} {}", building.name, building.inside.x - world->x0(), building.inside.y, building.inside.z - world->z0());
+        }
         if (!walker.reached(building.inside.x, building.inside.y, building.inside.z)) {
             ++missed;
             std::println("  cannot reach the {} at {} {} {}", building.name, building.inside.x - world->x0(), building.inside.y, building.inside.z - world->z0());
@@ -258,5 +264,13 @@ int main(int argc, char** argv) {
         return 0;
     }
     CHECK(farms_in(atlas, 0, 0).steads.empty());
-    check_region(atlas, 1, 0, true);
+    // Melbourne's countryside has farms of its own.
+    const Farms australian = farms_in(atlas, -3, 1);
+    CHECK(australian.steads.empty() && australian.fields.empty());
+    const auto mild = check_region(atlas, 4, 1, true);
+    const auto dry = check_region(atlas, 3, 2, false);
+    const auto cold = check_region(atlas, 0, -5, false);
+    CHECK(mild.contains(FarmKind::mixed) && mild.contains(FarmKind::dairy));
+    CHECK(dry.contains(FarmKind::finca));
+    CHECK(cold.contains(FarmKind::northern));
 }

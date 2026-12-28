@@ -518,7 +518,7 @@ void raise_silo(Piecework& p, int cu, int cv, int radius, int height, const Mix&
 
 void build_silos(Piecework& p) {
     const bool modern = p.kind == FarmKind::dairy;
-    const Mix skin = modern ? p.w.mix({{"blue_concrete", 5}, {"blue_terracotta", 1}}) : p.w.mix({{"light_gray_concrete", 3}, {"smooth_stone", 2}, {"andesite", 1}});
+    const Mix skin = modern ? p.w.mix({{"green_concrete", 5}, {"green_terracotta", 1}}) : p.w.mix({{"light_gray_concrete", 3}, {"smooth_stone", 2}, {"andesite", 1}});
     const Mix band = modern ? p.w.mix({{"light_gray_concrete", 1}}) : p.w.mix({{"polished_andesite", 1}});
     raise_silo(p, 4, 4, 3, 13, skin, band, false);
     raise_silo(p, 11, 4, 3, modern ? 15 : 10, skin, band, false);

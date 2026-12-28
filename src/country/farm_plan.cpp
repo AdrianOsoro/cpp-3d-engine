@@ -10,6 +10,7 @@
 #include <span>
 #include <tuple>
 
+#include "aussie/area.hpp"
 #include "country/farm_yard.hpp"
 #include "country/farms.hpp"
 
@@ -27,6 +28,7 @@ constexpr double kReach = 185;       // fields lie no further than this from the
 constexpr int kGroupSize = 112;      // blocks between the middles of groups of fields
 constexpr double kSteepest = 0.62;   // rise per block that is still farmed
 constexpr double kNeedsTerraces = 0.24;
+constexpr double kStillAustralian = 0.15;  // up to this share aussie::here() is false everywhere
 constexpr int kSmallestField = 260, kSmallestInside = 110;
 
 class Planner {
@@ -59,7 +61,7 @@ private:
         for (int z = 0; z < region_size; ++z) {
             int row = 0;
             for (int x = 0; x < region_size; ++x) {
-                const bool blocked = l_.used(x, z) != 0 || road_or_water_(x, z) != 0 || top(x, z) < kLowest;
+                const bool blocked = l_.used(x, z) != 0 || closed_(x, z) != 0 || top(x, z) < kLowest;
                 row += blocked ? 1 : 0;
                 blocked_[at(x + 1, z + 1)] = blocked_[at(x + 1, z)] + row;
             }
@@ -82,7 +84,7 @@ private:
     void choose_plots() {
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
-                road_or_water_(x, z) = l_.clear(x, z, 3) ? 0 : 1;
+                closed_(x, z) = l_.clear(x, z, 3) && aussie::share(l_.x0 + x, l_.z0 + z) <= kStillAustralian ? 0 : 1;
             }
         }
         static constexpr std::array kFar{8, 16, 28, 42, 58};
@@ -216,7 +218,7 @@ private:
                 const int off = std::max({plot.box.x0 - 1 - x, x - plot.box.x1 - 1, plot.box.z0 - 1 - z, z - plot.box.z1 - 1, 0});
                 if (off == 0) {
                     l_.height(x, z) = static_cast<float>(plot.y);
-                } else if (l_.used(x, z) == 0 && road_or_water_(x, z) == 0) {
+                } else if (l_.used(x, z) == 0 && closed_(x, z) == 0) {
                     const auto share = static_cast<float>(smoothstep(0, 1, 1.0 - static_cast<double>(off) / (kApron + 1)));
                     l_.height(x, z) += (static_cast<float>(plot.y) + 0.5f - l_.height(x, z)) * share;
                 }
@@ -470,7 +472,7 @@ private:
                     parcel.cut = true;
                     continue;
                 }
-                if (l_.used(x, z) != 0 || road_or_water_(x, z) != 0 || smooth_(x, z) < sea_level + 2.0f || top(x, z) <= sea_level) {
+                if (l_.used(x, z) != 0 || closed_(x, z) != 0 || smooth_(x, z) < sea_level + 2.0f || top(x, z) <= sea_level) {
                     continue;
                 }
                 const double slope = slope_at(x, z);
@@ -680,7 +682,8 @@ private:
     Rng rng_;
     std::optional<Point> village_;
     FarmPlan plan_;
-    Map<unsigned char> road_or_water_, between_;
+    Map<unsigned char> closed_;  // near a road, under water, or Australian, where other farms are built
+    Map<unsigned char> between_;
     Map<float> smooth_;
     Map<int> parcel_{-1};
     std::vector<int> blocked_ = std::vector<int>(static_cast<std::size_t>(region_size + 1) * (region_size + 1), 0);
