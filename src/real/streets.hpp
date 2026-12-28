@@ -31,7 +31,7 @@ private:
     Paver road(const Course& course, const CrossSection& section, const Near& near) const;
     const Survey& s_;
     std::vector<CrossSection> sections_;
-    Paver asphalt_, white_, kerb_, bluestone_kerb_, rail_, between_, path_, sand_, dirt_, ballast_, sleeper_;
+    Paver asphalt_, white_, kerb_, bluestone_kerb_, rail_, bed_, path_, sand_, dirt_, ballast_, sleeper_;
     std::vector<Paver> bluestone_, cobbles_, paving_;
 };
 

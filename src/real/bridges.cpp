@@ -155,6 +155,21 @@ void lay_tunnels(World& world, const Ground& g) {
                         continue;
                     }
                     const int y = kSea + Ground::floor_half(deck.halves), ground = kSea + Ground::floor_half(g.top.at(x, z));
+                    // At its mouth, and beside it, the ground may already lie as low as the tunnel: there it has no roof, and the
+                    // other carriageway in the open cutting stays as it is.
+                    if (ground <= y + kLow + 1) {
+                        const Cover above = g.cover.at(x, z);
+                        if (above == Cover::road || above == Cover::lane || (above != Cover::green && deck.cover != Cover::road && deck.cover != Cover::lane)) {
+                            continue;
+                        }
+                        for (int py = inside ? y + 1 : y - 1; py <= (inside ? y + kHigh : ground); ++py) {
+                            world.set(x, py, z, inside ? air : lining);
+                        }
+                        if (inside) {
+                            pave(world, x, z, deck.halves, surfaces.at(storey, deck.cover, x, z));
+                        }
+                        continue;
+                    }
                     // What lies above keeps its surface and one block below it.
                     const int roof = std::min(y + (sort_of(*deck.course->way) == Sort::path ? kLow : kHigh) + 1, ground - 1);
                     if (!inside) {
