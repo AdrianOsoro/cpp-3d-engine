@@ -890,6 +890,17 @@ Survey survey_ways(const Tile& tile) {
     if (tile.land.size() == s.land.cells().size()) {
         s.land.cells() = tile.land;
     }
+    // The tile gives the bed under water that has a level; smoothing would pull the banks down with it.
+    for (const Area& area : tile.areas) {
+        if (is_water(area.kind)) {
+            const float level = area.kind == AreaKind::sea ? 0 : area.level;
+            fill_outline(area.outline, s.x0, s.z0, kMargin, [&](int x, int z) {
+                if (!std::isnan(level)) {
+                    s.land.at(x, z) = std::max(s.land.at(x, z), level + 1);
+                }
+            });
+        }
+    }
     constexpr int kSmooth = 4;
     blur(s.land, kSmooth);
     blur(s.land, kSmooth);
