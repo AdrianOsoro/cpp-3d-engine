@@ -82,8 +82,8 @@ bool build_flinders_dome(Job& j) {
 
     // The corner below: people meet under the clocks. It looks out between the two streets.
     const double nx = kAlongX + kAlongZ, nz = kAlongZ - kAlongX, length = std::hypot(nx, nz), fx = nx / length, fz = nz / length;
-    const BlockId ochre = w.id("yellow_terracotta"), cream = w.id("smooth_sandstone"), white = w.id("white_concrete"), black = w.id("black_concrete"), glass = w.id("orange_stained_glass");
-    constexpr int kDoorHigh = 6, kClocks = 8, kFan = 10;
+    const BlockId ochre = w.id("yellow_terracotta"), cream = w.id("smooth_sandstone"), white = w.id("white_concrete"), black = w.id("black_concrete"), glass = w.id("yellow_stained_glass"), glow = w.id("ochre_froglight[axis=y]"), board_wood = w.id("dark_oak_planks");
+    constexpr int kDoorHigh = 6, kClocks = 8, kFan = 11;
     constexpr double kHalf = 7;
     each_column(w, kDome, 16, [&](int x, int z) {
         const double px = x + 0.5 - kDome.x, pz = z + 0.5 - kDome.z, ahead = px * fx + pz * fz, side = -px * fz + pz * fx, off = std::abs(side);
@@ -106,6 +106,18 @@ bool build_flinders_dome(Job& j) {
             for (int h = 1; h < kDoorHigh && off < kHalf; ++h) {
                 w.set(x, j.base + h, z, air);
             }
+            // A bright wall right behind the coloured window, so that it glows and no floor shows through.
+            bool behind = false;
+            for (int a = -1; a <= 1; ++a) {
+                for (int b = -1; b <= 1; ++b) {
+                    behind = behind || j.field.owner(x + 2 * a, z + 2 * b) == -1;
+                }
+            }
+            for (int h = kFan; h <= kFan + kHalf && behind; ++h) {
+                if (std::hypot(side, h - kFan) <= kHalf + 1) {
+                    w.set(x, j.base + h, z, glow);
+                }
+            }
             return;
         }
         const int place = static_cast<int>(std::lround(side));
@@ -114,14 +126,14 @@ bool build_flinders_dome(Job& j) {
             if (h < kDoorHigh) {
                 what = std::abs(place) % 4 == 2 || off > kHalf ? cream : air;
             } else if (h < kFan) {
-                what = h == kClocks && off < kHalf ? (place % 2 == 0 ? white : black) : cream;
+                // Three large faces on a dark board; each shows three o'clock.
+                const int up = h - kClocks, across = (place + 6) % 4 - 2;
+                const bool board = std::abs(up) <= 1 && std::abs(place) <= 6;
+                what = !board ? cream : across == -2 || across == 2 ? board_wood : (across == 0 && up >= 0) || (across == 1 && up == 0) ? black : white;
             } else {
-                const double r = std::hypot(side, h - kFan), spoke = std::atan2(h - kFan + 0.01, side) / std::numbers::pi * 7;
-                if (r < kHalf) {
-                    what = r < 1.6 || (r > 2.5 && spoke - std::floor(spoke) < 0.18) ? cream : glass;
-                } else if (r < kHalf + 1.4) {
-                    what = cream;
-                }
+                const double r = std::hypot(side, h - kFan);
+                const bool bar = h == kFan || place == 0 || std::abs(place) == 3 || h == kFan + 3;
+                what = r > kHalf + 1.4 ? what : r > kHalf - 0.4 || bar ? cream : glass;
             }
             w.set(x, j.base + h, z, what);
         }
