@@ -171,7 +171,7 @@ std::shared_ptr<const std::vector<std::int16_t>> Land::degree(int lat, int lon) 
 std::shared_ptr<const Land::Chunk> Land::work_out(int chunk_column, int chunk_row) const {
     const int column0 = chunk_column * kChunk - kApron, row0 = chunk_row * kChunk - kApron;
     Field raw(kCells), bare(kCells), trust(kCells), roofs(kCells), trees(kCells), sea(kCells), running(kCells);
-    LandHints hints{column0, row0, kSide, Field(kCells), Field(kCells), Field(kCells), Field(kCells), Field(kCells)};
+    LandHints hints{column0, row0, kSide, Field(kCells), Field(kCells), Field(kCells), Field(kCells), Field(kCells), Field(kCells)};
     look_(hints);
     std::shared_ptr<const std::vector<std::int16_t>> file;
     int file_lat = 999, file_lon = 999;
@@ -189,11 +189,12 @@ std::shared_ptr<const Land::Chunk> Land::work_out(int chunk_column, int chunk_ro
             roofs[i] = hints.roofs[i];
             trees[i] = std::min(1.0f, hints.trees[i]);
             running[i] = std::min(1.0f, hints.river[i]);
-            sea[i] = hints.mapped[i] > 0 ? std::min(1.0f, hints.sea[i]) : (h < 0 ? 1.0f : 0.0f);
+            sea[i] = hints.mapped[i] > 0 ? std::min(1.0f, hints.sea[i]) : (h < 0 && h != kDeep ? 1.0f : 0.0f);  // kDeep: not known, as beyond the last file in the north
         }
     }
     // The radar's own picture is about as blurred as this.
     const Field houses = smooth(roofs, 3.0);
+    const Field pits = smooth(hints.pit, 0.4);
     roofs = smooth(roofs, 1.0), trees = smooth(trees, 1.0);
     // How high the land stands beside the sea: at a low shore it runs down to the water, but a cliff keeps its height up to
     // the edge. The sea's own cells must not drag it down there.
@@ -213,18 +214,26 @@ std::shared_ptr<const Land::Chunk> Land::work_out(int chunk_column, int chunk_ro
         }
     }
     const Mean fine = mean(bare, trust, 0.9), middle = mean(bare, trust, 3), coarse = mean(bare, trust, 8);
-    Field surface(kCells);
+    // On flat land the radar's noise of two or three metres is more than the land's own shape; on slopes it is not. The crest
+    // of a ridge and the floor of a valley are level themselves, so the slopes round a place count as well as its own.
+    Field slope(kCells);
     for (int r = 0; r < kSide; ++r) {
         for (int c = 0; c < kSide; ++c) {
             const std::size_t i = static_cast<std::size_t>(r) * kSide + static_cast<std::size_t>(c);
             const std::size_t west = c > 0 ? i - 1 : i, east = c + 1 < kSide ? i + 1 : i;
             const std::size_t north = r > 0 ? i - kSide : i, south = r + 1 < kSide ? i + kSide : i;
-            const float slope = std::hypot((middle.value[east] - middle.value[west]) / 49, (middle.value[south] - middle.value[north]) / 62);
-            // On flat land the radar's noise of two or three metres is more than the land's own shape; on slopes it is not.
-            const float steep = std::clamp((slope - 0.03f) / 0.09f, 0.0f, 1.0f);
-            const float known = middle.weight[i] / (middle.weight[i] + 0.1f);
-            surface[i] = std::lerp(std::lerp(coarse.value[i], middle.value[i], known), fine.value[i], steep * std::min(1.0f, fine.weight[i]));
+            slope[i] = std::hypot((middle.value[east] - middle.value[west]) / 49, (middle.value[south] - middle.value[north]) / 62);
         }
+    }
+    const Field round = smooth(slope, 3);
+    Field surface(kCells);
+    for (std::size_t i = 0; i < kCells; ++i) {
+        const float steep = std::clamp((std::max(slope[i], round[i]) - 0.03f) / 0.09f, 0.0f, 1.0f);
+        const float known = middle.weight[i] / (middle.weight[i] + 0.1f);
+        // A tower's cells know less than those round it and lean on them. In a forest all know equally little, and the ridges
+        // stay as sharp as the radar has them.
+        const float own = std::min(1.0f, fine.weight[i] / (middle.weight[i] + 1e-3f));
+        surface[i] = std::lerp(std::lerp(coarse.value[i], middle.value[i], known), fine.value[i], steep * own);
     }
 
     // Draw the surface through the measured feet of buildings, and lean on them near by.
@@ -290,8 +299,9 @@ std::shared_ptr<const Land::Chunk> Land::work_out(int chunk_column, int chunk_ro
         for (int c = 0; c < kChunk; ++c) {
             const std::size_t to = static_cast<std::size_t>(r) * kChunk + static_cast<std::size_t>(c);
             const std::size_t i = static_cast<std::size_t>(r + kApron) * kSide + static_cast<std::size_t>(c + kApron);
-            chunk->sheets[Land::ground][to] = surface[i];
-            chunk->sheets[Land::river][to] = stream.value[i];
+            const bool pit = pits[i] > 0;
+            chunk->sheets[Land::ground][to] = std::max(surface[i], pit ? kPitFloor : kShore);
+            chunk->sheets[Land::river][to] = std::max(stream.value[i], pit ? kPitFloor : 0.0f);
             // Shallow at the shore.
             chunk->sheets[Land::bed][to] = std::lerp(-1.0f, floor.value[i], floor.weight[i] / (floor.weight[i] + 0.1f));
         }
@@ -320,8 +330,9 @@ std::shared_ptr<const Land::Chunk> Land::chunk(int column, int row) const {
 }
 
 namespace {
-float hold(Land::Sheet sheet, float h) {
-    h = sheet == Land::bed ? std::min(h, -1.0f) : sheet == Land::river ? std::max(h, 0.0f) : std::max(h, Land::kShore);
+// `low` is the lowest of the cells that h was drawn from: only pits have cells below 0, the bed apart.
+float hold(Land::Sheet sheet, float h, float low) {
+    h = sheet == Land::bed ? std::min(h, -1.0f) : low < 0 ? std::max(h, Land::kPitFloor) : sheet == Land::river ? std::max(h, 0.0f) : std::max(h, Land::kShore);
     return std::round(h * 32) / 32;  // the step in which tiles keep heights
 }
 }  // namespace
@@ -329,7 +340,7 @@ float hold(Land::Sheet sheet, float h) {
 float Land::at(Sheet sheet, Cell cell) const {
     const int c = static_cast<int>(std::floor(cell.column)), r = static_cast<int>(std::floor(cell.row));
     const auto across = curve(static_cast<float>(cell.column - c)), down = curve(static_cast<float>(cell.row - r));
-    float sum = 0;
+    float sum = 0, low = 0;
     std::shared_ptr<const Chunk> now;
     int now_column = 0, now_row = 0;
     for (int dr = 0; dr < 4; ++dr) {
@@ -339,11 +350,12 @@ float Land::at(Sheet sheet, Cell cell) const {
                 now_column = chunk_of(column), now_row = chunk_of(row);
                 now = chunk(now_column, now_row);
             }
-            sum += across[static_cast<std::size_t>(dc)] * down[static_cast<std::size_t>(dr)] *
-                   now->sheets[sheet][static_cast<std::size_t>(row - now_row * kChunk) * kChunk + static_cast<std::size_t>(column - now_column * kChunk)];
+            const float h = now->sheets[sheet][static_cast<std::size_t>(row - now_row * kChunk) * kChunk + static_cast<std::size_t>(column - now_column * kChunk)];
+            sum += across[static_cast<std::size_t>(dc)] * down[static_cast<std::size_t>(dr)] * h;
+            low = std::min(low, h);
         }
     }
-    return hold(sheet, sum);
+    return hold(sheet, sum, low);
 }
 
 std::vector<float> Land::sheet(Sheet sheet, const CellMap& map, int region_x, int region_z) const {
@@ -374,14 +386,15 @@ std::vector<float> Land::sheet(Sheet sheet, const CellMap& map, int region_x, in
             const Cell cell = map.at({box.x0 + x + 0.5, box.z0 + z + 0.5});  // the middle of the block
             const int c = static_cast<int>(std::floor(cell.column)), r = static_cast<int>(std::floor(cell.row));
             const auto across = curve(static_cast<float>(cell.column - c)), down = curve(static_cast<float>(cell.row - r));
-            float sum = 0;
+            float sum = 0, low = 0;
             for (int dr = 0; dr < 4; ++dr) {
                 const float* row = &window[static_cast<std::size_t>(r + dr - 1 - row0) * static_cast<std::size_t>(wide) + static_cast<std::size_t>(c - 1 - column0)];
                 for (std::size_t dc = 0; dc < 4; ++dc) {
                     sum += across[dc] * down[static_cast<std::size_t>(dr)] * row[dc];
+                    low = std::min(low, row[dc]);
                 }
             }
-            out.push_back(hold(sheet, sum));
+            out.push_back(hold(sheet, sum, low));
         }
     }
     return out;

@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -92,6 +93,9 @@ struct ImportOptions {
     Line round;                                       // longitude and minus latitude: nothing outside is read. Empty: all is
     std::string state;                                // only regions in this state
     double nearest = 0, furthest = 1e9;               // only regions whose middle lies this far from 0, 0, in metres
+    // Only these regions, and those with coast in them or within so many regions of them; neither given: all.
+    std::set<std::array<int, 2>> list;
+    int near_coast = -1;
     bool keep = false;                                // leave tiles that are newer than the map as they are
     std::uintmax_t room_kept = 0;                     // stop before the disk has less room than this, in bytes
     bool only_lines = false;                          // write the files of lines and leave the tiles
@@ -106,8 +110,9 @@ void tidy(MapData& map);
 
 class TileMaker {
 public:
-    // Knows enough to make the given regions.
-    TileMaker(MapData map, const std::filesystem::path& heights, const std::vector<std::array<int, 2>>& regions);
+    // Knows enough to make the given regions. What lies on the edge of `bounds`, the first and last region of the whole map, is
+    // smoothed otherwise than in the middle of it, so runs that make parts of one map have to give the same bounds.
+    TileMaker(MapData map, const std::filesystem::path& heights, const std::vector<std::array<int, 2>>& regions, std::optional<std::array<int, 4>> bounds = {});
     Tile make(int region_x, int region_z) const;
     TileLines lines(int region_x, int region_z) const;
     // The sea in a region, with so many blocks round it: 0 or kSeaMargin.

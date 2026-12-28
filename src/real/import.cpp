@@ -189,8 +189,8 @@ std::array<int, 4> bounds_of(const std::vector<std::array<int, 2>>& regions) {
 }
 }  // namespace
 
-TileMaker::TileMaker(MapData map, const std::filesystem::path& heights, const std::vector<std::array<int, 2>>& regions)
-    : map_(std::move(map)), regions_(bounds_of(regions)), cells_(regions_[0] - 1, regions_[1] - 1, regions_[2] + 1, regions_[3] + 1) {
+TileMaker::TileMaker(MapData map, const std::filesystem::path& heights, const std::vector<std::array<int, 2>>& regions, std::optional<std::array<int, 4>> bounds)
+    : map_(std::move(map)), regions_(bounds ? *bounds : bounds_of(regions)), cells_(regions_[0] - 1, regions_[1] - 1, regions_[2] + 1, regions_[3] + 1) {
     for (std::uint32_t i = 0; i < map_.ways.size(); ++i) {
         ways_.add(box_of(map_.ways[i].points), i);
     }
@@ -318,6 +318,8 @@ void TileMaker::look(LandHints& hints) const {
         const Area& area = map_.areas[i];
         if (area.kind == AreaKind::forest) {
             cover(hints.trees, hints, area.outline, cells_);
+        } else if (area.kind == AreaKind::quarry) {
+            cover(hints.pit, hints, area.outline, cells_);
         } else if (area.kind == AreaKind::river) {
             const Line& edge = area.outline.outer;
             cover(hints.river, hints, area.outline, cells_);
@@ -370,7 +372,7 @@ void TileMaker::find_levels(const std::vector<std::array<int, 2>>& regions) {
             lowest = std::min(lowest, land_->at(Land::ground, cells_.at(along(edge, at))));
         }
         const bool dock = area.name.ends_with("Dock") || area.name.ends_with("Harbour") || area.name.ends_with("Marina");
-        const bool harbour = area.kind == AreaKind::lake && (lowest <= Land::kShore + 0.25f || (dock && is_tidal(area.outline)));
+        const bool harbour = area.kind == AreaKind::lake && ((lowest >= 0 && lowest <= Land::kShore + 0.25f) || (dock && is_tidal(area.outline)));
         area.level = harbour ? 0 : lowest;
     });
 }
@@ -561,7 +563,34 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
     }
     tidy(map);
     say("merged and filled in");
+    ImportOptions whole = options;
+    whole.regions.reset(), whole.nearest = 0, whole.furthest = 1e9;
+    const auto everywhere = regions_in(map, whole);
     auto regions = regions_in(map, options);
+    if (!options.list.empty() || options.near_coast >= 0) {
+        std::set<std::array<int, 2>> wanted = options.list;
+        for (const Line& coast : map.coasts) {
+            std::array<int, 2> last{1 << 30, 0};
+            for (std::size_t i = 1; options.near_coast >= 0 && i < coast.size(); ++i) {
+                const double step = distance(coast[i - 1], coast[i]);
+                const int parts = static_cast<int>(step / 100) + 1;
+                for (int part = 0; part < parts; ++part) {
+                    const Metres p = along({coast[i - 1], coast[i]}, step * part / parts);
+                    const std::array<int, 2> at{static_cast<int>(std::floor(p.x / region_size)), static_cast<int>(std::floor(p.z / region_size))};
+                    if (at == last) {
+                        continue;
+                    }
+                    last = at;
+                    for (int dz = -options.near_coast; dz <= options.near_coast; ++dz) {
+                        for (int dx = -options.near_coast; dx <= options.near_coast; ++dx) {
+                            wanted.insert({at[0] + dx, at[1] + dz});
+                        }
+                    }
+                }
+            }
+        }
+        std::erase_if(regions, [&](const std::array<int, 2>& r) { return !wanted.contains(r); });
+    }
     if (options.keep && !options.only_lines) {
         const auto since = std::filesystem::last_write_time(options.osm);
         map.count["tiles that were there already"] = static_cast<long>(std::erase_if(regions, [&](const std::array<int, 2>& r) { return is_current(options.tiles, r[0], r[1], since); }));
@@ -578,7 +607,7 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
     map.count["spots"] = static_cast<long>(map.spots.size());
     map.count["turn rules"] = static_cast<long>(map.rules.size());
     map.count["tiles"] = static_cast<long>(regions.size());
-    const TileMaker maker(std::move(map), options.heights, regions);
+    const TileMaker maker(std::move(map), options.heights, regions, bounds_of(everywhere));
     say("land prepared");
     std::filesystem::create_directories(options.tiles);
     in_parallel(regions.size(), options.threads, [&](std::size_t i) {

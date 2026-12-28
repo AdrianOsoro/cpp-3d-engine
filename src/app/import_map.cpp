@@ -3,9 +3,13 @@
 // VICTORIA=1 takes them from the map of Australia instead, as far as the state's border. RING="from to" in kilometres makes
 // only regions that far from the city's middle. KEEP=1 leaves tiles that are newer than the map file. It stops
 // when less than ROOM gigabytes are free on the disk. LINES=1 writes only the files of fences, cliffs, dams and power lines.
+// LIST=file makes only the regions named in it, one in a line as 12_-7, and COAST=n those within n
+// regions of the coast; given both, it makes both.
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <fstream>
 #include <iostream>
 #include <print>
 #include <sstream>
@@ -29,6 +33,20 @@ int main(int argc, char** argv) try {
         options.window = {{{-39.95, 140.55}, {-33.7, 150.35}}};
     }
     options.keep = setting("KEEP", "0") == "1";
+    options.near_coast = std::stoi(setting("COAST", "-1"));
+    if (const std::string list = setting("LIST", ""); !list.empty()) {
+        std::ifstream in(list);
+        std::string name;
+        for (int x = 0, z = 0; in >> name;) {
+            if (std::sscanf(name.c_str(), "%d_%d", &x, &z) != 2) {
+                throw std::runtime_error("LIST needs one region in each line, as 12_-7");
+            }
+            options.list.insert({x, z});
+        }
+        if (options.list.empty()) {
+            throw std::runtime_error("no regions in " + list);
+        }
+    }
     options.only_lines = setting("LINES", "0") == "1";
     options.room_kept = std::stoull(setting("ROOM", "20")) << 30;
     if (const std::string ring = setting("RING", ""); !ring.empty()) {
