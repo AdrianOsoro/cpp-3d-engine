@@ -46,7 +46,7 @@ struct Pit {
 
 }  // namespace
 
-void build_quarry(World& world, const Site& site) {
+std::vector<Vec3> build_quarry(World& world, const Site& site) {
     Rng pick(site.seed);
     Works s = Works::on(world, site, pick.chance(0.5));
     const int L = s.length(), D = s.depth();
@@ -206,9 +206,13 @@ void build_quarry(World& world, const Site& site) {
             s.set(u, 4, v, "lantern[hanging=false]");
         }
     }
+    s.visit(cu + 7, low + 1, cv + 2);  // the bottom
+    s.visit(pu + 6, 7, cr + 2);        // the crusher's floor
+    s.visit(L - 12, 1, D / 2 - 5);
     s.open_gate(site, 3);
     s.trees(30);
     s.meadow();
+    return s.visits;
 }
 
 // ---------------------------------------------------------------------------------------------------- oil
@@ -303,7 +307,7 @@ void process_frame(Works& s, int u0, int v0, int u1, int v1, int floors) {
 
 }  // namespace
 
-void build_oil_works(World& world, const Site& site) {
+std::vector<Vec3> build_oil_works(World& world, const Site& site) {
     Works s = Works::on(world, site, Rng(site.seed).chance(0.5));
     const int L = s.length(), D = s.depth(), right = L - 180, back = D - 120;
     s.yard(8, 8, L - 9, D - 9, s.concrete);
@@ -448,7 +452,16 @@ void build_oil_works(World& world, const Site& site) {
         s.lamp(u, 8, Side::front, 6);
         s.lamp(u, D - 9, Side::back, 6);
     }
+    s.visit(99, 1, 18);
+    s.visit(108, 1, 25);
+    for (int k = 1; k <= 3; ++k) {
+        s.visit(106, k * 7 + 1, 60);
+    }
+    s.visit(130, 15, 62);
+    s.visit(talls[0].u, 1 + (talls[0].high - 1) / 9 * 9, talls[0].v + 5);  // the top platform of the tallest column
+    s.visit(38, 1, 27);  // within a tank's wall
     s.open_gate(site, 3);
     s.trees(40);
     s.meadow();
+    return s.visits;
 }

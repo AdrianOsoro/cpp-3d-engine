@@ -17,7 +17,7 @@ void cooling_tower(Works& s, int cu, int cv, double foot, int high) {
     const Mix shell = w.mix({{"light_gray_concrete", 1}});
     const Mix stained = w.mix({{"smooth_stone", 2}, {"andesite", 3}});
     constexpr int kLegs = 8;
-    const double throat = foot * 0.58, waist = high * 0.78, curve = waist / std::sqrt(std::pow(foot / throat, 2) - 1);
+    const double throat = foot * 0.56, waist = high * 0.72, curve = waist / std::sqrt(std::pow(foot / throat, 2) - 1);
     const auto radius = [&](double y) { return throat * std::sqrt(1 + std::pow((y - waist) / curve, 2)); };
     s.disc(cu, cv, foot + 2, 0, s.concrete);
     const int reach = static_cast<int>(foot) + 2;
@@ -248,7 +248,20 @@ void switchyard(Works& s, int u0, int v0, int u1, int v1) {
 
 }  // namespace
 
-void build_power_station(World& world, const Site& site) {
+constexpr int kYardDepth = 26;     // of the part of the switchyard with gantries; the lines' own posts stand behind it
+constexpr int kOutletV = 44;
+
+std::array<Outlet, 2> outlets_of(const Site& site) {
+    const SiteGate corner = corner_of(site, Rng(site.seed).chance(0.5));
+    const Dir right = turn(corner.out, -1), back = opposite(corner.out);
+    const int extra = std::max(site.width(), site.depth()) - 180;
+    const auto at = [&](int u, Dir way) {
+        return Outlet{corner.x + dx(right) * u + dx(back) * kOutletV, corner.z + dz(right) * u + dz(back) * kOutletV, way};
+    };
+    return {at(162 + extra, right), at(140 + extra, corner.out)};
+}
+
+std::vector<Vec3> build_power_station(World& world, const Site& site) {
     Works s = Works::on(world, site, Rng(site.seed).chance(0.5));
     const int L = s.length(), D = s.depth(), right = L - 180, back = D - 120;
     const int tall = std::min(82, top_y - 6 - site.ground);
@@ -336,7 +349,8 @@ void build_power_station(World& world, const Site& site) {
     s.dump_truck(133 + right, D - 20, Side::front, coal);
 
     // Electricity leaves through the switchyard.
-    switchyard(s, 128 + right, 10, L - 10, 50);
+    switchyard(s, 128 + right, 10, L - 10, 10 + kYardDepth);
+    s.yard(128 + right, 11 + kYardDepth, L - 10, 51, s.gravel);
     for (int i = 0; i < 3; ++i) {
         s.transformer(98 + i * 10, 34);
         s.pipe({{98 + i * 10, 7, 34}, {98 + i * 10, 9, 34}, {98 + i * 10, 9, 38}}, "iron_chain", false);
@@ -393,9 +407,21 @@ void build_power_station(World& world, const Site& site) {
         s.lamp(8, v, Side::left, 6);
         s.lamp(L - 9, v, Side::right, 6);
     }
+    s.visit(66, 1, 58);            // the turbine hall
+    s.visit(90, 7, 59);            // its gallery
+    s.visit(92, 7, 61);            // the control room
+    for (int y = 1; y < 34; y += 8) {
+        s.visit(90, y, 68);        // every floor of the boiler house
+    }
+    s.visit(73, 40, 78);           // and its roof
+    s.visit(77, 1, 22);            // offices, both floors
+    s.visit(80, 5, 22);
+    s.visit(31, 1, 31);            // under a cooling tower
+    s.visit(38, 1, D / 2 + 2);     // the pumps
     s.open_gate(site, 3);
     s.trees(160);
     s.meadow();
+    return s.visits;
 }
 
 // ---------------------------------------------------------------------------------------------------- wind
@@ -467,11 +493,13 @@ void turbine(const Works& s, int cu, int cv, int hub, double angle) {
 
 }  // namespace
 
-void build_wind_farm(World& world, const Site& site) {
+std::vector<Vec3> build_wind_farm(World& world, const Site& site) {
     Rng pick(site.seed);
     Works s = Works::on(world, site, pick.chance(0.5));
     const int L = s.length(), D = s.depth(), hub = std::min(pick.pick(40, 47), top_y - kBlade - 8 - site.ground);
-    const auto track = [&](int u0, int v0, int u1, int v1) { s.box(u0, 0, v0, u1, 0, v1, s.gravel); };
+    const auto track = [&](int u0, int v0, int u1, int v1) {
+        s.box(std::max(u0, 0), 0, std::max(v0, 0), std::min(u1, L - 1), 0, std::min(v1, D - 1), s.gravel);
+    };
     const SiteGate gate = gate_of(site);
     const auto [gu, gv] = s.local(gate.x, gate.z);
     // A track up the middle, with a branch to every turbine.
@@ -484,23 +512,24 @@ void build_wind_farm(World& world, const Site& site) {
     }
     const double wind = pick.unit();
     struct Post {
-        int u, v;
+        int u, v, hub = 0;
     };
     std::vector<Post> posts;
     const int rows = 4, step = (D - 18) / (rows - 1);
     for (int row = 0; row < rows; ++row) {
         const int v = 10 + row * step;
         if (row % 2 == 0) {
-            posts.push_back({kBlade + 3, v});
-            posts.push_back({L - kBlade - 4, v});
+            posts.push_back({.u = kBlade + 3, .v = v});
+            posts.push_back({.u = L - kBlade - 4, .v = v});
         } else {
-            posts.push_back({mu + pick.pick(6, 9) * (row == 1 ? 1 : -1), v});
+            posts.push_back({.u = mu + pick.pick(6, 9) * (row == 1 ? 1 : -1), .v = v});
         }
     }
-    for (const Post& p : posts) {
+    for (Post& p : posts) {
+        p.hub = hub - s.rng.pick(0, 3);
         track(std::min(p.u, mu), p.v - 6, std::max(p.u, mu), p.v - 5);
         track(p.u - 1, p.v - 6, p.u + 1, p.v - 3);
-        turbine(s, p.u, p.v, hub - s.rng.pick(0, 3), (wind + s.rng.unit()) * 2 * kPi);
+        turbine(s, p.u, p.v, p.hub, (wind + s.rng.unit()) * 2 * kPi);
     }
     // Each turbine's own cabinet, and the substation by the track.
     for (const Post& p : posts) {
@@ -547,13 +576,19 @@ void build_wind_farm(World& world, const Site& site) {
             world.set(gate.x + dx(side) * k, site.ground, gate.z + dz(side) * k, s.gravel.main());
         }
     }
+    for (const Post& p : posts) {
+        s.visit(p.u, 1, p.v - 2);
+        s.visit(p.u, p.hub + 1, p.v + 3);  // the machine house, at the top of a long ladder
+    }
+    s.visit(su + 12, 1, sv + 6);
     s.trees(14);
     s.meadow();
+    return s.visits;
 }
 
 // ---------------------------------------------------------------------------------------------------- sun
 
-void build_solar_farm(World& world, const Site& site) {
+std::vector<Vec3> build_solar_farm(World& world, const Site& site) {
     Works s = Works::on(world, site, false);
     const int g = site.ground;
     s.fence("andesite_wall", "iron_bars", 2);
@@ -649,5 +684,9 @@ void build_solar_farm(World& world, const Site& site) {
             world.set(x, g, z, lane.at(x, g, z));
         }
     }
+    yard.visit(12, 1, 7);
+    yard.visit(16, 1, 9);
+    s.visits = yard.visits;
     s.meadow();
+    return s.visits;
 }

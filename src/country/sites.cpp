@@ -4,7 +4,9 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <optional>
+#include <tuple>
 
 #include "country/industry_kit.hpp"
 
@@ -218,7 +220,20 @@ std::vector<Site> sites_in(const Atlas& atlas, int region_x, int region_z, std::
     if (offered.empty() || (region_x == 0 && region_z == 0) || atlas.city(region_x, region_z)) {
         return {};
     }
-    return Finder(atlas, region_x, region_z).find(offered);
+    if (offered.data() != offered_sites().data() || offered.size() != offered_sites().size()) {
+        return Finder(atlas, region_x, region_z).find(offered);
+    }
+    // Power lines ask about the same regions again and again, so the usual question is remembered.
+    constexpr std::size_t kMost = 4096;
+    thread_local std::map<std::tuple<std::uint64_t, int, int>, std::vector<Site>> known;
+    if (known.size() > kMost) {
+        known.clear();
+    }
+    const auto [entry, is_new] = known.try_emplace({atlas.seed(), region_x, region_z});
+    if (is_new) {
+        entry->second = Finder(atlas, region_x, region_z).find(offered);
+    }
+    return entry->second;
 }
 
 void build_site(World& world, const Atlas&, const Site& site) {

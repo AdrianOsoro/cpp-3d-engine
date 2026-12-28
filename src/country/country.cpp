@@ -9,6 +9,7 @@
 #include "building/style.hpp"
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "country/lines.hpp"
 #include "country/roads.hpp"
 #include "country/sites.hpp"
 #include "detail/nature.hpp"
@@ -34,6 +35,7 @@ public:
         level_sites();
         shape_land(height_, roads_);
         claim_sites();
+        claim_lines();
         choose_lots();
         choose_fields();
         ground();
@@ -47,6 +49,7 @@ public:
         for (const Site& site : sites_) {
             build_site(w_, atlas_, site);
         }
+        power_and_signals();
         green();
         settle_plants(w_);
         connect_blocks(w_);
@@ -114,6 +117,53 @@ private:
                 }
             }
         }
+    }
+
+    // Posts get their ground before houses and fields do.
+    void claim_lines() {
+        lines_ = Lines(atlas_).in(rx_, rz_);
+        for (const auto& line : lines_) {
+            for (const Post& post : line->posts) {
+                const int half = footing_of(post), px = post.x - w_.x0(), pz = post.z - w_.z0();
+                for (int z = std::max(0, pz - half); z <= std::min(region_size - 1, pz + half); ++z) {
+                    for (int x = std::max(0, px - half); x <= std::min(region_size - 1, px + half); ++x) {
+                        used_(x, z) = 1;
+                        if (post.kind == PostKind::substation) {
+                            height_(x, z) = static_cast<float>(post.foot);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    void power_and_signals() {
+        for (const auto& line : lines_) {
+            build_line(w_, *line);
+            for (int z = std::max(0, line->z0 - w_.z0()); z <= std::min(region_size - 1, line->z1 - w_.z0()); ++z) {
+                for (int x = std::max(0, line->x0 - w_.x0()); x <= std::min(region_size - 1, line->x1 - w_.x0()); ++x) {
+                    if (under_wires(*line, w_.x0() + x, w_.z0() + z)) {
+                        no_trees_(x, z) = 1;
+                    }
+                }
+            }
+        }
+        const FreeLand land{
+            [&](int x, int z, int half, int slope) {
+                const int lx = x - w_.x0(), lz = z - w_.z0();
+                return Map<int>::inside(lx, lz) && no_trees_(lx, lz) == 0 && fits(lx - half, lz - half, lx + half, lz + half, top(lx, lz), slope);
+            },
+            [&](int x, int z, int half) {
+                for (int b = z - w_.z0() - half; b <= z - w_.z0() + half; ++b) {
+                    for (int a = x - w_.x0() - half; a <= x - w_.x0() + half; ++a) {
+                        no_trees_(a, b) = 1;
+                    }
+                }
+            },
+            [&](int x, int z) { return top(x - w_.x0(), z - w_.z0()); },
+        };
+        build_masts(w_, atlas_, land);
+        build_water_tower(w_, atlas_, land);
     }
 
     // Walks along each small road near the village and puts houses on both sides, facing it.
@@ -318,7 +368,7 @@ private:
                 const int x = gx + rng_.pick(0, kTreeSpacing - 1), z = gz + rng_.pick(0, kTreeSpacing - 1);
                 const double roll = rng_.unit();
                 Rng own(rng_.bits());
-                if (x < kEdge || z < kEdge || x >= region_size - kEdge || z >= region_size - kEdge || used_(x, z) || near_road(x, z, 4)) {
+                if (x < kEdge || z < kEdge || x >= region_size - kEdge || z >= region_size - kEdge || used_(x, z) || no_trees_(x, z) || near_road(x, z, 4)) {
                     continue;
                 }
                 const int wx = w_.x0() + x, wz = w_.z0() + z, y = top(x, z);
@@ -375,6 +425,8 @@ private:
     Map<unsigned char> used_;
     std::vector<Lot> lots_, fields_;
     std::vector<Site> sites_;
+    std::vector<std::shared_ptr<const Line>> lines_;
+    Map<unsigned char> no_trees_;  // because of wires, masts and the like
 };
 
 }  // namespace

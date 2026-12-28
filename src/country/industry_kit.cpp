@@ -53,12 +53,15 @@ Works::Works(const Frame& frame, int length, int depth, std::uint64_t seed) : rn
     brick = w.mix({{"bricks", 7}, {"granite", 1}, {"terracotta", 1}});
 }
 
-Works Works::on(World& world, const Site& site, bool turned) {
+SiteGate corner_of(const Site& site, bool turned) {
     const bool wide = site.width() >= site.depth();
     const Dir front = wide ? (turned ? Dir::north : Dir::south) : (turned ? Dir::west : Dir::east);
-    const int x = front == Dir::south || front == Dir::west ? site.x0 : site.x1;
-    const int z = front == Dir::south || front == Dir::east ? site.z1 : site.z0;
-    return Works(Frame(world, x, site.ground, z, front), std::max(site.width(), site.depth()), std::min(site.width(), site.depth()), site.seed);
+    return {front == Dir::south || front == Dir::west ? site.x0 : site.x1, front == Dir::south || front == Dir::east ? site.z1 : site.z0, front};
+}
+
+Works Works::on(World& world, const Site& site, bool turned) {
+    const SiteGate corner = corner_of(site, turned);
+    return Works(Frame(world, corner.x, site.ground, corner.z, corner.out), std::max(site.width(), site.depth()), std::min(site.width(), site.depth()), site.seed);
 }
 
 Works Works::part(int u, int v, Side front, int length, int depth, std::uint64_t salt) const {

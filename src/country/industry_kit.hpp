@@ -2,6 +2,7 @@
 // fences, roads and standing vehicles. Places are given as u (along), y (0 is the ground block) and v (inwards).
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -18,6 +19,8 @@ struct SiteGate {
     Dir out;
 };
 SiteGate gate_of(const Site& site);
+// The corner that Works::on counts from, and the side it calls the front.
+SiteGate corner_of(const Site& site, bool turned);
 
 enum class Load : std::uint8_t { box, tank, logs, bulk, flat };
 enum class Roofing : std::uint8_t { flat, gable, saw_tooth, barrel };
@@ -52,6 +55,10 @@ public:
     const Frame& frame() const { return f_; }
     std::pair<int, int> local(int x, int z) const;  // the u and v of a column in the world
     Rng rng;
+
+    // Somewhere people must be able to walk to; the tests check that they can. `y` is where their feet are.
+    void visit(int u, int y, int v) { visits.push_back({f_.x(u, v), f_.y() + y, f_.z(u, v)}); }
+    std::vector<Vec3> visits;
 
     BlockId get(int u, int y, int v) const { return f_.get(u, y, v); }
     void set(int u, int y, int v, std::string_view state) const { f_.put(u, y, v, state); }
@@ -128,11 +135,20 @@ private:
 
 std::string_view paint(Rng& rng);  // a strong colour, for vehicles and containers
 
-void build_power_station(World& world, const Site& site);
-void build_wind_farm(World& world, const Site& site);
-void build_solar_farm(World& world, const Site& site);
-void build_quarry(World& world, const Site& site);
-void build_factory(World& world, const Site& site);
-void build_warehouses(World& world, const Site& site);
-void build_sawmill(World& world, const Site& site);
-void build_oil_works(World& world, const Site& site);
+// Where power lines leave a power station's switchyard: a post for each, and the way its wires go. They pass over the
+// station's own fence.
+struct Outlet {
+    int x, z;
+    Dir way;
+};
+std::array<Outlet, 2> outlets_of(const Site& power_station);
+
+// Each returns the places in it that can be reached on foot from the gate.
+std::vector<Vec3> build_power_station(World& world, const Site& site);
+std::vector<Vec3> build_wind_farm(World& world, const Site& site);
+std::vector<Vec3> build_solar_farm(World& world, const Site& site);
+std::vector<Vec3> build_quarry(World& world, const Site& site);
+std::vector<Vec3> build_factory(World& world, const Site& site);
+std::vector<Vec3> build_warehouses(World& world, const Site& site);
+std::vector<Vec3> build_sawmill(World& world, const Site& site);
+std::vector<Vec3> build_oil_works(World& world, const Site& site);

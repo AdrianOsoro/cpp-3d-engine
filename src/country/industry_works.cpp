@@ -154,7 +154,7 @@ void crane_over(const Works& s, const Hall& h, int u, int hook) {
 
 }  // namespace
 
-void build_factory(World& world, const Site& site) {
+std::vector<Vec3> build_factory(World& world, const Site& site) {
     Works s = Works::on(world, site, Rng(site.seed).chance(0.5));
     const int L = s.length(), D = s.depth(), right = L - 180, back = D - 120;
     const BlockId grass = world.id("grass_block[snowy=false]");
@@ -288,12 +288,21 @@ void build_factory(World& world, const Site& site) {
         s.lamp(8, v, Side::left, 6);
         s.lamp(L - 9, v, Side::right, 6);
     }
+    s.visit(hall.u0 + 4, 1, hall.v0 + 12);
+    s.visit(hall.u1 - 4, 1, hall.v1 - 6);
+    s.visit(hall.u0 + 18, 6, hall.v0 + 3);  // the foreman's gallery
+    s.visit(hall.u0 + 12, 6, hall.v0 + 3);
+    for (int y = 1; y < 15; y += 5) {
+        s.visit(front.u0 + 12, y, front.v0 + 7);
+    }
+    s.visit(boiler.u1 - 2, 1, boiler.v0 + 3);
     s.open_gate(site, 3);
     s.trees(120);
     s.meadow();
+    return s.visits;
 }
 
-void build_warehouses(World& world, const Site& site) {
+std::vector<Vec3> build_warehouses(World& world, const Site& site) {
     Works s = Works::on(world, site, Rng(site.seed).chance(0.5));
     const int L = s.length(), D = s.depth(), right = L - 110;
     s.yard(1, 1, L - 2, D - 2, s.concrete);
@@ -388,9 +397,16 @@ void build_warehouses(World& world, const Site& site) {
         s.lamp(u, 7, Side::front, 6);
         s.lamp(u, D - 8, Side::back, 6);
     }
+    for (const Hall& h : halls) {
+        s.visit(h.u0 + 2, 1, h.v0 + 9);
+        s.visit(h.u1 - 2, 1, h.v1 - 9);
+    }
+    s.visit(office.u0 + 12, 1, office.v0 + 7);
+    s.visit(office.u0 + 12, 6, office.v0 + 7);
     s.open_gate(site, 3);
     s.trees(60);
     s.meadow();
+    return s.visits;
 }
 
 // ---------------------------------------------------------------------------------------------------- timber
@@ -427,7 +443,7 @@ void plank_stack(const Works& s, int u0, int v0, int size, int high, std::string
 
 }  // namespace
 
-void build_sawmill(World& world, const Site& site) {
+std::vector<Vec3> build_sawmill(World& world, const Site& site) {
     Rng pick(site.seed);
     Works s = Works::on(world, site, pick.chance(0.5));
     const int L = s.length(), D = s.depth();
@@ -606,6 +622,10 @@ void build_sawmill(World& world, const Site& site) {
             world.set(x, site.ground, z, dirt.at(x, 0, z));
         }
     }
+    s.visit(u0 + 2, 1, m + 4);
+    s.visit(u1 - 3, 1, m - 4);
+    s.visit(hu + 5, 1, hv + 2);
     s.trees(40);
     s.meadow();
+    return s.visits;
 }
