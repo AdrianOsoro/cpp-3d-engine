@@ -28,7 +28,7 @@ public:
 
 private:
     void set(int x, int y, int z, std::string_view block) { world_.set(x, y, z, world_.id(block)); }
-    void hang(int x, int y, int z) { wires_.hang(x, y, z); }
+    void hang(int x, int y, int z, Wires::Axis axis) { wires_.hang(x, y, z, axis); }
 
     World& world_;
     const Ground& g_;
@@ -48,7 +48,7 @@ void Tracks::wires(const Course& c) {
     for (std::size_t i = 0; i + 1 < c.samples.size(); ++i) {
         const Metres a = c.samples[i].at, b = c.samples[i + 1].at;
         const int y = rail_y(c, c.samples[i].s) + high;
-        along_line(a, b, [&](int x, int z) { hang(x, y, z); });
+        along_line(a, b, [&](int x, int z) { hang(x, y, z, Wires::axis_of(a, b)); });
         // Where the wire climbs, a link joins the two heights.
         const int next = i + 2 < c.samples.size() ? rail_y(c, c.samples[i + 1].s) + high : y;
         for (int py = std::min(y, next) + 1; py < std::max(y, next); ++py) {
@@ -98,7 +98,7 @@ void Tracks::poles(const Course& c) {
             }
             along_line(post, p, [&](int wx, int wz) {
                 if (wx != x || wz != z) {
-                    hang(wx, y + high, wz);
+                    hang(wx, y + high, wz, Wires::axis_of(post, p));
                 }
             });
             break;
