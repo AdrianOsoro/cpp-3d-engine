@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,9 @@ struct Way {
     std::uint8_t speed = 50;    // km/h
     // Ways that share a point here meet; the numbers are the map's own.
     std::vector<std::int64_t> nodes;  // one for each point
+    // The bare land at each point, metres above the sea; the same in every tile. A bridge's deck runs between its two ends,
+    // and an end can lie where this tile knows no land.
+    std::vector<float> ground;
 };
 
 enum class RoofKind : std::uint8_t { unknown, flat, gabled, hipped, pyramidal, dome, skillion, round, spire };
@@ -67,6 +71,9 @@ struct Area {
     AreaKind kind{};
     Outline outline;
     std::string name, sport;    // sport of a pitch: "australian_football", "cricket", "tennis"
+    // The surface of water, metres above the sea; the same in every tile. The sea, the docks and tidal rivers have 0, a lake
+    // the lowest land along its outline. Not a number where there is no single level, as along a river.
+    float level = std::numeric_limits<float>::quiet_NaN();
 };
 
 enum class SpotKind : std::uint8_t {
