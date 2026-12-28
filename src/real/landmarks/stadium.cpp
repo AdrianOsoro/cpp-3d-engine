@@ -129,6 +129,23 @@ bool build_stadium(Job& j) {
             w.set(x, j.base + h, z, what);
         }
     });
+    // Mown grass up to the fence: nothing grows between the boundary and the seats. plant_trees keeps away by itself.
+    const Outline inside{field, {}};
+    constexpr int kShrubs = 4;
+    for (int z = std::max(s.z0, w.z0()); z < std::min(s.z0 + s.d, w.z0() + region_size); ++z) {
+        for (int x = std::max(s.x0, w.x0()); x < std::min(s.x0 + s.w, w.x0() + region_size); ++x) {
+            const int y = ground_y(j.tile, x, z);
+            if (s.cell(x, z) != Cell::outside || !holds(inside, x + 0.5, z + 0.5)) {
+                continue;
+            }
+            for (int h = 1; h <= kShrubs; ++h) {
+                const std::string_view state = w.state(w.get(x, y + h, z));
+                if (state.contains("grass") || state.contains("fern") || state.contains("leaves") || state.contains("bush") || state.contains("tulip") || state.contains("daisy") || state.contains("poppy") || state.contains("dandelion") || state.contains("azalea") || state.contains("allium") || state.contains("orchid") || state.contains("bluet") || state.contains("cornflower") || state.contains("lily")) {
+                    w.set(x, y + h, z, air);
+                }
+            }
+        }
+    }
     if (j.b.name == "Shane Warne Stand") {
         light_towers(j, f);
     }
