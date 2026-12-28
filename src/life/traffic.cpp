@@ -33,7 +33,12 @@ constexpr double kUrgentHaste = 1.35;
 // Where an urgent vehicle drives, to the right of its lane's middle: between the lanes.
 std::optional<double> corridor(const Lane& l) {
     switch (l.way) {
-        case Way::street: return -streets::street_lanes[0];
+        case Way::street: {
+            // Where a street bends, long vehicles cannot pull over far enough.
+            constexpr double kStraight = 1.02;
+            const Spot &a = l.path.points.front(), &b = l.path.points.back();
+            return l.path.length() < kStraight * std::hypot(b.x - a.x, b.z - a.z) ? std::optional(-streets::street_lanes[0]) : std::nullopt;
+        }
         case Way::paved: return -country::paved_lanes[0];
         case Way::boulevard:
         case Way::freeway: return l.number == 0 ? 2.0 : -2.0;
@@ -269,7 +274,7 @@ bool Traffic::try_to_cross(Vehicle& v, double time) {
             continue;
         }
         const int its_turn = turn_of(*other);
-        const bool is_long = k.is_long() || kind(*other).is_long() || !k.trailer_looks.empty() || !kind(*other).trailer_looks.empty();
+        const bool is_long = v.urgent || other->urgent || k.is_long() || kind(*other).is_long() || !k.trailer_looks.empty() || !kind(*other).trailer_looks.empty();
         if (conflict(its_turn, is_long)) {
             return false;
         }
@@ -492,8 +497,9 @@ void Traffic::steer_aside(std::size_t index, double seconds) {
     const Lane& l = lane(v.lanes.back());
     double wanted = 0;
     if (v.urgent) {
-        // Across a junction it keeps to where it came from.
-        wanted = l.is_turn() ? v.aside : corridor(l).value_or(0);
+        // Straight across a junction it keeps to where it came from; round a corner others may wait beside its way.
+        constexpr double kCorner = 30;
+        wanted = !l.is_turn() ? corridor(l).value_or(0) : l.bend > kCorner ? 0 : v.aside;
     } else if (v.gives_way) {
         wanted = (l.way == Way::boulevard || l.way == Way::freeway) && l.number == 0 ? -kPullOver : kPullOver;
     }
@@ -501,7 +507,9 @@ void Traffic::steer_aside(std::size_t index, double seconds) {
         return;
     }
     const double before = v.aside;
-    v.aside += std::clamp(wanted - v.aside, -kDrift * seconds, kDrift * seconds);
+    // Turning the wheel for a corner anyway, it gets back into its lane sooner.
+    const double drift = (v.urgent && l.is_turn() ? 3 : 1) * kDrift * seconds;
+    v.aside += std::clamp(wanted - v.aside, -drift, drift);
     const Bodies mine = bodies(v);
     for (std::size_t i = 0; i < vehicles_.size(); ++i) {
         if (i == index) {
