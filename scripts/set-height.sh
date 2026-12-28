@@ -19,10 +19,10 @@ mkdir -p "$(dirname "$type")"
 # The numbers are the data pack version of Minecraft 26.3.
 echo '{"pack": {"description": "Heights of the world", "min_format": [121, 0], "max_format": [121, 0]}}' > "$pack/pack.mcmeta"
 # A replica stays as it was built: no grass spreads, no crop or tree grows, no water freezes, and no sheep appear by
-# themselves on the lawns and eat them. Runs at every start, so a world that exists already gets it too.
+# themselves on the lawns. Our own animals eat nothing either. Runs at every start, so a world that exists already gets it too.
 mkdir -p "$pack/data/minecraft/tags/function" "$pack/data/replica/function"
 echo '{"values": ["replica:still"]}' > "$pack/data/minecraft/tags/function/load.json"
-printf 'gamerule random_tick_speed 0\ngamerule spawn_mobs false\n' > "$pack/data/replica/function/still.mcfunction"
+printf 'gamerule random_tick_speed 0\ngamerule spawn_mobs false\ngamerule mob_griefing false\n' > "$pack/data/replica/function/still.mcfunction"
 # Everything else is as Minecraft 26.3 has it, except that the clouds float above the towers.
 cat > "$type" <<JSON
 {

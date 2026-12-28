@@ -21,6 +21,7 @@
 #include "app/source.hpp"
 #include "city/capital.hpp"
 #include "net/bridge.hpp"
+#include "net/send_extras.hpp"
 #include "net/send_grid.hpp"
 #include "render/render.hpp"
 #include "validate/validate.hpp"
@@ -32,6 +33,11 @@ constexpr std::string_view help = R"(usage:
   city explore PLAYER [--reach=N] [--most=N] [--keep]
                                 keep building the endless world round this player; regions that an
                                 older version built are built again, unless --keep is given
+               --folder=WORLD   where that world lies on this computer: remembers there what is built
+               --outwards       also build on from Flinders Street, ring by ring, while the player has all
+                                they need, until the world takes --gigabytes=N (100); nothing at all is
+                                built when the disk has less than --leave-free=N (50) left
+               --then-stop      ends when nothing is left to build, instead of waiting for the player
   city explore --around=X,Z     build the regions round this one, then stop
   city build [--verify]         generate the capital and build it on the running server;
                                 --verify then reads every block back and compares it
@@ -114,6 +120,16 @@ double seconds_since(std::chrono::steady_clock::time_point start) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
+// Reads every block and every word back from the server.
+bool matches_world(Bridge& bridge, const World& world) {
+    const std::size_t differences = count_differences(bridge, world.palette(), world.grid());
+    std::println("read the city back: {} blocks differ", differences);
+    const std::vector<PlacedExtra> extras = extras_of(world);
+    const std::size_t wrong_words = count_extra_differences(bridge, extras);
+    std::println("read {} signs, banners and books back: {} differ", extras.size(), wrong_words);
+    return differences + wrong_words == 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -143,6 +159,16 @@ int main(int argc, char** argv) {
                     options.reach = read_number("--reach", number, 0, kMostReach);
                 } else if (value.starts_with("--most=")) {
                     options.most = read_number("--most", number, 1, std::numeric_limits<int>::max());
+                } else if (value.starts_with("--folder=")) {
+                    options.folder = std::string(number);
+                } else if (value == "--then-stop") {
+                    options.then_stop = true;
+                } else if (value == "--outwards") {
+                    options.outwards = true;
+                } else if (value.starts_with("--gigabytes=")) {
+                    options.most_gigabytes = read_number("--gigabytes", number, 1, 100'000);
+                } else if (value.starts_with("--leave-free=")) {
+                    options.least_free = read_number("--leave-free", number, 0, 100'000);
                 } else if (value == "--keep") {
                     options.keep = true;
                 } else if (!value.starts_with("--") && options.player.empty()) {
@@ -220,9 +246,7 @@ int main(int argc, char** argv) {
             return problems.empty() ? 0 : 1;
         } else if (command == "verify") {
             Bridge bridge;
-            const std::size_t differences = count_differences(bridge, world.palette(), world.grid());
-            std::println("read the region back: {} blocks differ", differences);
-            return differences == 0 ? 0 : 1;
+            return matches_world(bridge, world) ? 0 : 1;
         } else {
             Bridge bridge;
             bridge.on_progress = [](const Progress& p) { std::println("  {:.1f} million blocks placed", static_cast<double>(p.blocks_placed) / 1e6); };
@@ -231,9 +255,7 @@ int main(int argc, char** argv) {
                          std::chrono::duration<double>(result.elapsed).count(),
                          std::chrono::duration<double, std::milli>(result.slowest_tick).count());
             if (args.size() > 1 && args[1] == "--verify") {
-                const std::size_t differences = count_differences(bridge, world.palette(), world.grid());
-                std::println("read the city back: {} blocks differ", differences);
-                return differences == 0 ? 0 : 1;
+                return matches_world(bridge, world) ? 0 : 1;
             }
         }
         return 0;

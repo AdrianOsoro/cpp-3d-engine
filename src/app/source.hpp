@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "core/world.hpp"
 #include "country/arrival.hpp"
@@ -21,6 +22,10 @@ struct Source {
     std::function<std::string(Region)> kind;  // in a word or two, for people
     // Where players who log in shall stand once this region is finished, if that is to change.
     std::function<std::optional<Arrival>(const World&)> arrival;
+    // Every region that can be made now, in any order. Empty function: endless, so there is no end to building ahead.
+    std::function<std::vector<Region>()> all;
+    // A word that changes when, and only when, the data this region is made from does.
+    std::function<std::string(Region)> version;
     double home_x = 0, home_z = 0;  // built round this place while the player is not in the game
 };
 
