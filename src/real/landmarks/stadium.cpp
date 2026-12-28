@@ -1,0 +1,107 @@
+// Stadiums that the map draws as a ring round their field: seats that climb from the fence to the back wall, gates through
+// them on all sides, and a roof over the upper rows. The Melbourne Cricket Ground is the largest.
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+#include "real/landmarks/landmarks.hpp"
+#include "real/landmarks/pieces.hpp"
+
+namespace real::built {
+
+namespace {
+
+constexpr int kLeastRing = 6000;  // blocks of ground; smaller rings are courtyards
+constexpr int kUnderRoof = 6;     // from the last row to the roof
+
+bool is_ring(const Building& b, int area) { return (b.sort == "stadium" || b.sort == "grandstand") && !b.outline.holes.empty() && area >= kLeastRing; }
+
+// The parts of one stadium share its name.
+const Building* ring_of(const Job& j) {
+    if (j.lowest == 0) {
+        return is_ring(j.b, j.shape.area) ? &j.b : nullptr;
+    }
+    for (const Building& b : j.tile.buildings) {
+        if (!j.b.name.empty() && b.name == j.b.name && b.from < 3 && is_ring(b, kLeastRing)) {
+            return &b;
+        }
+    }
+    return nullptr;
+}
+
+double edge_of(const Line& ring, int x, int z) { return distance_to(ring, x + 0.5, z + 0.5); }
+
+const Line& field_of(const Building& ring) {
+    return *std::ranges::max_element(ring.outline.holes, {}, [](const Line& hole) {
+        const auto [low, high] = std::ranges::minmax(hole, {}, &Metres::x);
+        return high.x - low.x;
+    });
+}
+
+}  // namespace
+
+bool build_stadium(Job& j) {
+    const Building* ring = ring_of(j);
+    if (ring == nullptr) {
+        return false;
+    }
+    const Line& field = field_of(*ring);
+    int roof = j.high;
+    for (const Building& b : j.tile.buildings) {
+        roof = !j.b.name.empty() && b.name == j.b.name ? std::max(roof, static_cast<int>(std::lround(b.height))) : roof;
+    }
+    World& w = j.world;
+    const Shape& s = j.shape;
+    const BlockId white = j.id("white_concrete"), grey = j.id("light_gray_concrete"), dark = j.id("gray_concrete"), glass = j.id("light_blue_stained_glass"), lamp = j.id("sea_lantern");
+    const auto each = [&](const auto& act) {
+        for (int z = std::max(s.z0, w.z0()); z < std::min(s.z0 + s.d, w.z0() + region_size); ++z) {
+            for (int x = std::max(s.x0, w.x0()); x < std::min(s.x0 + s.w, w.x0() + region_size); ++x) {
+                if (s.cell(x, z) != Cell::outside) {
+                    act(x, z);
+                }
+            }
+        }
+    };
+    if (j.lowest > 0) {
+        // Parts in the air are the roof. What lies lower is rows of seats, which the ring has built already.
+        if (j.lowest >= roof / 2) {
+            each([&](int x, int z) {
+                const bool rib = (x + z) % 9 == 0;
+                w.set(x, j.base + j.high, z, s.cell(x, z) == Cell::wall ? grey : white);
+                if (s.cell(x, z) == Cell::wall || rib) {
+                    w.set(x, j.base + j.high - 1, z, s.cell(x, z) == Cell::wall && !rib ? white : (x - z) % 6 == 0 ? lamp : grey);
+                }
+            });
+        }
+        return true;
+    }
+    const Frame f = frame_of(j.b.outline);
+    const int back = std::max(5, roof - kUnderRoof);
+    constexpr int kGates = 16, kSectors = 48, kFence = 1, kGateHigh = 4;
+    const BlockId seats[]{j.id("blue_concrete"), j.id("light_blue_concrete"), j.id("light_gray_concrete")};
+    const auto in_turn = [&](int x, int z, int n) {
+        const double turn = (std::atan2(z + 0.5 - f.cz, x + 0.5 - f.cx) / (2 * std::numbers::pi) + 1) * n;
+        return std::abs(turn - std::round(turn)) / n * 2 * std::numbers::pi * std::hypot(x + 0.5 - f.cx, z + 0.5 - f.cz);
+    };
+    each([&](int x, int z) {
+        const double in = edge_of(field, x, z), out = edge_of(j.b.outline.outer, x, z), part = in / std::max(1.0, in + out);
+        const int rise = std::clamp(static_cast<int>(1 + part * back), 1, back);
+        const bool wall = s.cell(x, z) == Cell::wall && out < in, gate = in_turn(x, z, kGates) < 1.6, aisle = in_turn(x, z, kSectors) < 0.8, landing = std::abs(part - 0.5) < 0.03;
+        const int top = wall ? back + 2 : rise;
+        for (int h = 0; h <= top; ++h) {
+            BlockId what = h == top && !wall ? (aisle || landing ? grey : in < kFence + 1 ? white : seats[(static_cast<int>(part * 9)) % 3]) : dark;
+            if (wall) {
+                what = h % 6 == 0 || in_turn(x, z, kSectors) < 0.8 ? white : glass;
+            }
+            if (gate && h > 0 && h <= kGateHigh) {
+                what = air;
+            } else if (gate && h == kGateHigh + 1 && !wall && h < top) {
+                what = (x + z) % 5 == 0 ? lamp : grey;
+            }
+            w.set(x, j.base + h, z, what);
+        }
+    });
+    return true;
+}
+
+}  // namespace real::built

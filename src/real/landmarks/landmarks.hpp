@@ -10,4 +10,6 @@ void dress_flinders(Job& job);
 bool build_flinders_dome(Job& job);
 void crown_flinders(Job& job);
 
+bool build_stadium(Job& job);
+
 }  // namespace real::built

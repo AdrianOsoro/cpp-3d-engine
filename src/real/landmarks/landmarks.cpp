@@ -85,6 +85,13 @@ bool build_cathedral_tower(Job& j, const Cathedral& c) {
     return true;
 }
 
+// The Arts Centre's theatres carry no name in the map; only their place tells.
+constexpr Point kArtsCentre{167, 382};
+bool is_arts_centre(const Job& j) {
+    const Frame f = frame_of(j.b.outline);
+    return j.b.name.empty() && j.b.part && std::hypot(f.cx - kArtsCentre.x, f.cz - kArtsCentre.z) < 4;
+}
+
 bool is_fed_square(std::string_view name) {
     return name.contains("Fed Square") || name.contains("Ian Potter Centre") || name == "ACMI" || name == "SBS" || name == "East Shard" || name.contains("Alfred Deakin Buildi") || name == "Birrarung Building" || name == "Federation Square";
 }
@@ -98,6 +105,12 @@ void dress_landmark(Job& j) {
     }
     const std::string_view name = j.b.name;
     Look& l = j.look;
+    if (is_arts_centre(j)) {
+        classical(l, "smooth_sandstone", "cut_sandstone", "smooth_quartz");
+        l.windows = Windows::bands, l.bay = 6, l.wide = 5, l.pilasters = false;
+        l.use_ground = Use::lobby, l.use_upper = Use::office;
+        return;
+    }
     if (name.empty()) {
         return;
     }
@@ -112,9 +125,6 @@ void dress_landmark(Job& j) {
     } else if (name == "Eureka Tower") {
         // Blue glass with white lines; the highest storeys are plated with gold.
         curtain(l, "light_blue_stained_glass", "white_concrete", "white_concrete", 5);
-        if (j.lowest > 200) {
-            curtain(l, "yellow_stained_glass", "gold_block", "gold_block", 4);
-        }
         l.use_upper = Use::flats;
     } else if (name == "Rialto Towers") {
         curtain(l, "blue_stained_glass", "blue_terracotta", "light_blue_terracotta", 4);
@@ -128,6 +138,9 @@ void dress_landmark(Job& j) {
         curtain(l, "gray_stained_glass", "polished_granite", "polished_granite", 3);
     } else if (name == "Parliament House" || name == "State Library Victoria" || name == "Melbourne Town Hall" || name == "Old Treasury Building") {
         classical(l, "smooth_sandstone", "cut_sandstone", "smooth_sandstone");
+    } else if (name == "Shrine of Remembrance") {
+        classical(l, "stone", "andesite", "polished_andesite");
+        l.windows = Windows::none, l.use_ground = l.use_upper = Use::lobby;
     } else if (name == "Melbourne's GPO" || name == "Princess Theatre" || name == "Royal Exhibition Building" || name == "Windsor Hotel") {
         classical(l, "white_terracotta", "calcite", "smooth_quartz");
     } else if (name == "Manchester Unity Building" || name == "Nicholas Building" || name == "Forum Melbourne") {
@@ -148,6 +161,34 @@ bool build_landmark(Job& j) {
     }
     if (const Cathedral* c = cathedral_of(j.b)) {
         return build_cathedral_tower(j, *c);
+    }
+    if (build_stadium(j)) {
+        return true;
+    }
+    const Frame whole = frame_of(j.b.outline);
+    const Point middle{whole.cx, whole.cz};
+    if (is_arts_centre(j) && j.lowest >= 30) {
+        if (j.lowest > 40) {
+            constexpr int kSkirtFrom = 30, kTrueHeight = 162;
+            steel_net(j.world, middle, 17, 3.4, j.base + kSkirtFrom, kTrueHeight - kSkirtFrom);
+        }
+        return true;
+    }
+    if (j.b.name == "Shrine of Remembrance" && j.lowest >= 26) {
+        // The stepped pyramid over the sanctuary.
+        spire(j.world, {middle, whole.ux, whole.uz}, whole.half_u + 0.5, j.base + j.lowest - 1, j.high - j.lowest + 1, false, "polished_andesite", "polished_diorite");
+        return true;
+    }
+    if (j.b.name == "Royal Exhibition Building" && j.lowest >= 26 && j.high > 50) {
+        const double radius = std::sqrt(j.shape.area / 3.1416);
+        const int foot = j.base + j.lowest - 1, tall = j.high - j.lowest;
+        const int walls = tall * 4 / 10, bow = tall * 4 / 10;
+        drum(j.world, middle, radius, foot, walls, "white_terracotta", "smooth_quartz", "light_blue_stained_glass", 16);
+        dome(j.world, middle, radius - 0.5, foot + walls, bow, "light_gray_concrete", "white_concrete", 8);
+        drum(j.world, middle, 2.4, foot + walls + bow - 1, tall - walls - bow - 1, "smooth_quartz", "smooth_quartz", "glass", 6);
+        dome(j.world, middle, 2.4, foot + tall - 2, 2, "light_gray_concrete", "light_gray_concrete", 4);
+        rod(j.world, middle, foot + tall, 4);
+        return true;
     }
     if (j.b.name == "State Library Victoria" && j.lowest >= 22 && j.high >= 30) {
         // The reading room's dome, and the lantern on it, which is measured as a part of its own.
@@ -191,6 +232,17 @@ void crown_landmark(Job& j) {
         clocks(j.world, t, half, top - 4);
         spire(j.world, t, half, top, 7, false, "deepslate_tiles", "polished_deepslate");
         rod(j.world, t.c, top + 7, 3);
+    }
+    if (j.b.name == "Eureka Tower" && j.high > 260) {
+        constexpr int kGoldFrom = 262;
+        const BlockId pane = j.id("light_blue_stained_glass"), gold_pane = j.id("yellow_stained_glass"), gold = j.id("gold_block");
+        for (const WallSpot& s : j.shape.walls) {
+            for (int h = std::max(kGoldFrom, j.lowest + 1); h <= j.high; ++h) {
+                if (const BlockId here = j.world.get(s.x, j.base + h, s.z); here != air) {
+                    j.world.set(s.x, j.base + h, s.z, here == pane ? gold_pane : gold);
+                }
+            }
+        }
     }
     if (j.b.name == "Princess Theatre" && j.lowest >= 21) {
         // Three domes in a row over the front, the middle one the largest.

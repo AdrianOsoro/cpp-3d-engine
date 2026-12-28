@@ -311,7 +311,8 @@ private:
                 j_.jut(x, h - 1, z, edge);
             }
             // Posts leave two blocks to walk on either side of them.
-            const bool posted = s.i % 5 == 0 && (n > kFree || j_.field.street(x, z) > kFree + 0.8F);
+            const double off = n * std::abs(s.nx * dx(s.out) + s.nz * dz(s.out));  // straight out from the wall
+            const bool posted = s.i % 5 == 0 && (off > kFree + 0.95 || j_.field.street(x, z) > kFree + 0.8F);
             for (int y = ground + 1; posted && y < h; ++y) {
                 j_.jut(x, y, z, post, true);
             }
