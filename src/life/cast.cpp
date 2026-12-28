@@ -15,10 +15,34 @@ constexpr std::array<std::string_view, 11> kCats{"tabby", "black", "red", "siame
 
 std::string_view folk(Climate climate) { return climate == Climate::dry ? "desert" : climate == Climate::cold ? "snow" : "plains"; }
 
-Being villager(Climate climate, Rng& rng) { return {"villager", std::format("variant={};profession={}", folk(climate), rng.of(kTrades))}; }
+// A city draws people from everywhere, so not all dress for its own weather.
+Being villager(Climate climate, Rng& rng) {
+    static constexpr std::array<std::string_view, 5> kAway{"plains", "savanna", "taiga", "desert", "snow"};
+    std::string options = std::format("variant={};profession={}", rng.chance(0.6) ? folk(climate) : rng.of(kAway), rng.of(kTrades));
+    options += rng.chance(0.08) ? ";baby=true" : std::format(";scale={:.2f}", rng.range(0.9, 1.04));
+    return {"villager", std::move(options)};
+}
 
+constexpr std::array<std::string_view, 16> kCloth{"b03a2e", "1f4e79", "2e6b3a", "d9a441", "3b3b45", "7a4b8c", "e8e2d4", "8c5a33", "c96f8b", "4fa3a5", "5b6b2f", "d46a28", "22304f", "9aa3ad", "6e2433", "88b5dd"};
+constexpr std::array<std::string_view, 6> kTrousers{"2b3a55", "2a2a2e", "6b5b45", "4a5a6a", "8a8577", "3d4a35"};
+constexpr std::array<std::string_view, 5> kShoes{"1e1a18", "5a3a22", "e6e6e6", "7a2020", "3a3a3a"};
+
+// No two alike: skin, build, height, and the colours of what they wear.
 Being human(Rng& rng, bool may_carry = true) {
-    std::string options = std::format("variant={}/{}", rng.chance(0.5) ? "wide" : "slim", rng.of(kSkins));
+    const bool child = rng.chance(0.09);
+    std::string options = std::format("variant={}/{};scale={:.2f}", rng.chance(0.5) ? "wide" : "slim", rng.of(kSkins), child ? rng.range(0.58, 0.76) : rng.range(0.9, 1.05));
+    if (rng.chance(0.6)) {
+        options += std::format(";chest=leather_chestplate#{}", rng.of(kCloth));
+    }
+    if (rng.chance(0.5)) {
+        options += std::format(";legs=leather_leggings#{}", rng.of(kTrousers));
+    }
+    if (rng.chance(0.55)) {
+        options += std::format(";feet=leather_boots#{}", rng.of(kShoes));
+    }
+    if (rng.chance(0.1)) {
+        options += std::format(";head=leather_helmet#{}", rng.of(kCloth));
+    }
     if (may_carry && rng.chance(0.3)) {
         options += std::format(";hand={}", rng.of(kCarried));
     }
@@ -161,10 +185,10 @@ std::optional<Band> in_the_country(const Surroundings& here, Rng& rng) {
 }  // namespace
 
 Stroller pick_stroller(Setting setting, Climate climate, Rng& rng) {
-    Stroller s{{}, {}, rng.range(1.1, 1.7)};
+    Stroller s{{}, {}, rng.chance(0.12) ? rng.range(2, 2.6) : rng.range(0.95, 1.75)};  // some are in a hurry
     switch (setting) {
         case Setting::city:
-            s.who = rng.chance(0.6) ? human(rng) : villager(climate, rng);
+            s.who = rng.chance(0.75) ? human(rng) : villager(climate, rng);
             if (rng.chance(0.1)) {
                 s.followers.push_back(dog(rng));
             }
@@ -189,7 +213,7 @@ Stroller pick_stroller(Setting setting, Climate climate, Rng& rng) {
                 }
             } else if (rng.chance(0.5)) {
                 s.who = human(rng, false);
-                s.who.options += rng.chance(0.5) ? ";chest=leather_chestplate;hand=stick" : ";feet=leather_boots;hand=filled_map";
+                s.who.options += rng.chance(0.5) ? ";hand=stick" : ";hand=filled_map";
                 if (rng.chance(0.3)) {
                     s.followers.push_back(dog(rng));
                 }
@@ -273,18 +297,6 @@ std::optional<Band> pick_band(const Surroundings& here, Rng& rng) {
         return herd(1, [&](int) { return rng.chance(0.6) ? cat(rng) : dog(rng); });
     }
     return std::nullopt;
-}
-
-Band market_crowd(int size, Rng& rng) {
-    Band band;
-    band.people = true;
-    band.pace = 0.55;
-    band.least_rest = 2;
-    band.longest_rest = 12;
-    for (int i = 0; i < size; ++i) {
-        band.members.push_back(villager(Climate::mild, rng));
-    }
-    return band;
 }
 
 bool suits(Moves moves, bool people, const Ground& g) {

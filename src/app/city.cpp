@@ -37,9 +37,10 @@ constexpr std::string_view help = R"(usage:
   city build [--verify]         generate the capital and build it on the running server;
                                 --verify then reads every block back and compares it
   city verify                   compare the region on the running server with a freshly generated one
-  city live [--at X,Y,Z] [--seconds N]
+  city live [--at X,Y,Z] [--seconds N] [--limits FILE]
                                 fill the running server with traffic, people and animals round
-                                every player, until stopped; --at pretends that a player is there
+                                every player, until stopped; --at pretends that a player is there;
+                                how many comes from config/life.txt
   city check                    generate it twice and compare, then print what was built
 
 views: map, map:Y (cut off above height Y), corner:0 to corner:3,
