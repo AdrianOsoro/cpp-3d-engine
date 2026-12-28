@@ -17,7 +17,7 @@ add_link_options("$<$<CONFIG:Debug>:-fsanitize=address,undefined>")
 add_library(core INTERFACE)
 target_include_directories(core INTERFACE src)
 
-add_library(net src/net/wire.cpp src/net/bridge.cpp src/net/send_grid.cpp)
+add_library(net src/net/wire.cpp src/net/bridge.cpp src/net/send_grid.cpp src/net/life_bridge.cpp)
 target_link_libraries(net PUBLIC core)
 
 find_package(ZLIB REQUIRED)
@@ -28,6 +28,15 @@ file(GLOB generator_sources CONFIGURE_DEPENDS
   src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp)
 add_library(generator ${generator_sources})
 target_link_libraries(generator PUBLIC core)
+
+# What moves in the world. It knows nothing about the network.
+file(GLOB life_sources CONFIGURE_DEPENDS src/life/*.cpp)
+add_library(life ${life_sources})
+target_link_libraries(life PUBLIC generator)
+
+add_executable(look_at_vehicles src/app/look_at_vehicles.cpp)
+target_link_libraries(look_at_vehicles PRIVATE life render)
+target_compile_definitions(look_at_vehicles PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
 add_executable(city src/app/city.cpp)
 target_link_libraries(city PRIVATE generator render net)

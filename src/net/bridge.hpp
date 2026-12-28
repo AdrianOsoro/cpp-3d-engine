@@ -18,8 +18,10 @@
 
 inline constexpr std::uint16_t default_port = 4711;
 
-// The port from the MC_BRIDGE_PORT environment variable, or the default.
-std::uint16_t port_from_environment();
+inline constexpr std::uint16_t default_life_port = 5711;
+
+// The port from an environment variable, or the default.
+std::uint16_t port_from_environment(const char* variable = "MC_BRIDGE_PORT", std::uint16_t otherwise = default_port);
 
 // The plugin understood the message but refused it. Codes are listed in PROTOCOL.md.
 struct RequestError : std::runtime_error {
@@ -74,6 +76,10 @@ public:
     std::size_t max_waiting() const { return max_waiting_; }
     PlayerPosition player_position(std::string_view name);
 
+    // For other kinds of message: queues one, and waits for the answer to it.
+    std::uint32_t queue(wire::Type type, const wire::Writer& payload);
+    wire::Bytes answer_to(std::uint32_t id);
+
     std::function<void(const Progress&)> on_progress;
 
 private:
@@ -88,10 +94,8 @@ private:
         int fd;
     };
 
-    std::uint32_t queue(wire::Type type, const wire::Writer& payload);
     void queue_build(wire::Type type, const wire::Writer& payload);
     wire::Bytes ask(wire::Type type, const wire::Writer& payload) { return answer_to(queue(type, payload)); }
-    wire::Bytes answer_to(std::uint32_t id);
     void pump();
     void write_some();
     void read_some();
