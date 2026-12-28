@@ -97,8 +97,8 @@ std::vector<Pavement> pavements(const CitySite& site) {
     const double ox = site.region_x * region_size + 0.5, oz = site.region_z * region_size + 0.5, y = site.ground + 1;
     std::vector<Pavement> found;
     for (const StreetLine& s : street_lines()) {
-        // Lamps and trees stand on the first row beyond the road, so people have the two behind it.
-        const double at = s.kerb() - 0.5;
+        // Lamps and trees stand outside the pavement, so all three rows are free to walk; this is the middle one.
+        const double at = s.kerb() - 1;
         for (const double side : {-at, at}) {
             found.push_back({ox + s.line + side, oz + s.from, ox + s.line + side, oz + s.to, y});
             found.push_back({ox + s.from, oz + s.line + side, ox + s.to, oz + s.line + side, y});

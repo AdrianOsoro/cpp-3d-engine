@@ -32,6 +32,7 @@ public:
         }
         street_furniture();
         trim_trees();
+        clear_bays();
         weed();
         settle_plants(w_);
         connect_blocks(w_);
@@ -221,9 +222,23 @@ private:
         return get(x, 1, z) == air && state != "minecraft:gray_concrete" && state != "minecraft:cyan_terracotta" && state != "minecraft:light_gray_concrete";
     }
 
+    // Whether something can stand here: open ground, or a fence or hedge that it takes the place of.
+    bool clear_edge(int x, int z) {
+        const std::string &above = w_.state(get(x, 1, z)), &ground = w_.state(get(x, 0, z));
+        if (ground.contains("water") || ground.contains("dirt_path") || ground.contains("gray_concrete") || ground.contains("cyan_terracotta") || get(x, 2, z) != air) {
+            return false;
+        }
+        const bool fence = above.contains("_fence") || above.contains("_wall") || above.contains("iron_bars") || above.contains("azalea_leaves");
+        if (fence && !above.contains("gate")) {
+            set(x, 1, z, air);
+        }
+        return get(x, 1, z) == air;
+    }
+
     void street_furniture() {
         for (const StreetLine& street : street_lines()) {
-            const int row = street.road() + 1;  // everything stands beside the kerb, so the rest of the pavement is free
+            // All three rows of the pavement stay free: things stand on the kerb of the boulevard, or at the edge of the blocks.
+            const int row = street.boulevard ? kBoulevard : street.kerb() + 1;
             for (int along = street.from + 6; along < street.to - 4; along += 11) {
                 const int from_crossing = std::abs((along + kBlock / 2) / kBlock * kBlock - along);
                 if (from_crossing < 19 && along > kFirst - 19 && along < kLast + 19) {
@@ -232,7 +247,8 @@ private:
                 for (const int side : {-1, 1}) {
                     for (const bool ns : {true, false}) {
                         const int x = ns ? street.line + side * row : along, z = ns ? along : street.line + side * row;
-                        if (!on_pavement(x, z)) {
+                        const int px = ns ? street.line + side * (street.road() + 1) : x, pz = ns ? z : street.line + side * (street.road() + 1);
+                        if (!on_pavement(px, pz) || !clear_edge(x, z)) {
                             continue;
                         }
                         const int turn = along / 11 % 4;
@@ -280,6 +296,24 @@ private:
                     const std::string& state = w_.state(get(x, h, z));
                     if (state.contains("_leaves") || state.contains("_log")) {
                         set(x, h, z, air);
+                    }
+                }
+            }
+        }
+    }
+
+    // Street trees reach into the open decks of the car park and over other bays.
+    void clear_bays() {
+        for (const ParkingBay& bay : parking_bays(site_, atlas_.seed())) {
+            const bool along_x = bay.heading == Dir::east || bay.heading == Dir::west;
+            const double half_x = (along_x ? bay.length : bay.width) / 2.0, half_z = (along_x ? bay.width : bay.length) / 2.0;
+            for (int x = static_cast<int>(std::floor(bay.x - half_x + 0.01)); x < bay.x + half_x - 0.01; ++x) {
+                for (int z = static_cast<int>(std::floor(bay.z - half_z + 0.01)); z < bay.z + half_z - 0.01; ++z) {
+                    for (int h = 0; h < 4; ++h) {
+                        const int y = static_cast<int>(bay.y) + h;
+                        if (w_.state(w_.get(x, y, z)).contains("_leaves")) {
+                            w_.set(x, y, z, air);
+                        }
                     }
                 }
             }
@@ -339,7 +373,7 @@ private:
             return;
         }
         const Tree kind = looks_.character == Character::garden ? Tree::cherry : looks_.character == Character::brick ? Tree::oak : Tree::birch;
-        grow_tree(w_, w_.x0() + x, y_ + 1, w_.z0() + z, kind, Rng(own));
+        plant_tree(w_, w_.x0() + x, y_ + 1, w_.z0() + z, kind, Rng(own));
     }
 
     void lamp(int x, int z, Dir over) {
