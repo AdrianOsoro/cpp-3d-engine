@@ -7,6 +7,7 @@
 #include "real/freeways.hpp"
 #include "real/green.hpp"
 #include "real/hollow.hpp"
+#include "real/landmarks/by_hand.hpp"
 #include "real/landmarks/gold_town.hpp"
 #include "real/port.hpp"
 #include "real/rails.hpp"
@@ -20,12 +21,12 @@ namespace real {
 
 void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
     const Survey s = survey(tile);
-    const Ground ground = shape_ground(s);
+    Ground ground = shape_ground(s);
     lay_land(world, ground);
     lay_areas(world, ground);
     lay_streets(world, ground);
     lay_tunnels(world, ground);
-    lay_airfields(world, ground);
+    lay_airfields(world, ground, lines);
     lay_gold_town(world, ground);
 #if __has_include("real/buildings.hpp")
     build_buildings(world, tile);
@@ -36,8 +37,10 @@ void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
     furnish_streets(world, ground);
     dress_rails(world, ground);
     dress_freeways(world, ground);
-    park_aircraft(world, ground);
+    park_aircraft(world, ground, lines);
     build_port(world, ground);
+    build_echuca(world, ground);
+    build_fountain(world, ground);
     string_power_lines(world, ground, lines);
     hollow_out(world);
     connect_blocks(world);

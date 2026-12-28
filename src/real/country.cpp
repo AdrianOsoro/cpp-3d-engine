@@ -244,6 +244,8 @@ void dress_country(Job& j, const std::vector<Unit>& trades, const std::function<
         pub(j, rng);
     } else if (j.shape.area < kLargest && (on_main_street(j, sure) || (was == Style::victorian && j.door >= 0))) {
         main_street(j.look, rng);
+    } else if (was == Style::big_box && !j.look.shops && on_main_street(j, sure)) {
+        j.look.shops = true, j.look.use_ground = Use::hall_shop;  // among shops a hall is one too, though the map does not say so
     } else if (was == Style::weatherboard || was == Style::brick_house) {
         country_house(j.look, rng);
     }
@@ -300,6 +302,7 @@ bool crown_country(Job& j) {
     }
     if (l.style == Style::big_box || l.style == Style::warehouse_brick) {
         iron_roof(j);
+        crown_store(j);
         return true;
     }
     if ((l.style == Style::weatherboard || l.style == Style::brick_house) && hash_at(j.seed, 11, 1, 3) % 100 < 55) {

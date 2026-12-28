@@ -25,6 +25,7 @@
 #include "fake_plugin.hpp"
 #include "net/bridge.hpp"
 #include "net/send_grid.hpp"
+#include "real/airfields.hpp"
 
 namespace {
 
@@ -447,6 +448,26 @@ void a_region_is_out_of_date_when_its_files_change_and_only_then() {
     write("4_-7.bin", "another tile");
     CHECK(source.version({4, -7}) != bare);
     CHECK(bare.find(' ') == bare.npos);  // one word, as the journal needs it
+
+    // One file holds the airfields of all regions: only those that have one get another version.
+    write("50_50.bin", "far away");
+    const std::string near_before = source.version({4, -7}), far_before = source.version({50, 50});
+    const real::Metres west{4 * 512 + 50.0, -7 * 512 + 100.0}, east{west.x + 300, west.z};
+    const auto runway = [&](int width) { return std::vector<real::AirStrip>{{real::StripKind::runway, "09/27", width, false, {west, east}}}; };
+    real::save_airfields(folder.path, runway(30));
+    const std::string narrow = source.version({4, -7});
+    CHECK(narrow != near_before && narrow.find(' ') == narrow.npos);
+    CHECK(source.version({50, 50}) == far_before);
+    auto more = runway(30);
+    more.push_back({real::StripKind::runway, "18/36", 100, true, {{90'000, 90'000}, {90'000, 91'000}}});
+    real::save_airfields(folder.path, more);
+    CHECK(source.version({4, -7}) == narrow);  // whatever else is in the file
+    real::save_airfields(folder.path, runway(150));
+    CHECK(source.version({4, -7}) != narrow);
+    write("airfields.txt", "damaged");
+    CHECK(source.version({4, -7}) == near_before);
+    std::filesystem::remove(folder.path / "airfields.txt");
+    CHECK(source.version({4, -7}) == near_before);
 }
 
 void words_are_sent_and_a_new_text_is_a_new_version() {

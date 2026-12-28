@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -38,12 +39,15 @@ struct Pole {  // of a power line; it stands on a point of one
     float height = 0;     // metres; 0: unknown
 };
 
+struct Airfields;  // airfields.hpp
+
 // As with ways, a line that passes through the tile, margin included, is there whole, and the same in every tile; a pole is in
 // each tile whose margin holds it.
 struct TileLines {
     int region_x = 0, region_z = 0;
     std::vector<MapLine> lines;
     std::vector<Pole> poles;
+    std::shared_ptr<const Airfields> airfields;  // of the whole state, from a file of their own: save_lines leaves them out
     bool empty() const { return lines.empty() && poles.empty(); }
 };
 

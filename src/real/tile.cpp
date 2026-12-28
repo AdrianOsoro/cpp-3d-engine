@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <type_traits>
 
+#include "real/airfields.hpp"
 #include "real/bytes.hpp"
 #include "real/lines.hpp"
 
@@ -344,6 +345,19 @@ void save_lines(const std::filesystem::path& tiles, const TileLines& lines) {
     save(path, lines, kLinesMagic, kLinesVersion);
 }
 
+namespace {
+
+std::shared_ptr<const Airfields> airfields_for(const std::filesystem::path& tiles) {
+    if (std::filesystem::exists(airfields_file(tiles))) {
+        return airfields_beside(tiles);
+    }
+    // Only until the file has come with the next exchange of the tiles.
+    static const std::shared_ptr<const Airfields> built_in = airfields_of(airfield_strips());
+    return built_in;
+}
+
+}  // namespace
+
 TileLines load_lines(const std::filesystem::path& tiles, int region_x, int region_z) {
     const auto path = lines_file(tiles, region_x, region_z);
     std::ifstream file(path, std::ios::binary);
@@ -353,9 +367,12 @@ TileLines load_lines(const std::filesystem::path& tiles, int region_x, int regio
         }
         TileLines none;
         none.region_x = region_x, none.region_z = region_z;
+        none.airfields = airfields_for(tiles);
         return none;
     }
-    return load<TileLines>(path, file, region_x, region_z, kLinesMagic, kLinesVersion);
+    TileLines lines = load<TileLines>(path, file, region_x, region_z, kLinesMagic, kLinesVersion);
+    lines.airfields = airfields_for(tiles);
+    return lines;
 }
 
 }  // namespace real

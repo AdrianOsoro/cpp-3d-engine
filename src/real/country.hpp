@@ -15,6 +15,7 @@ void dress_country(Job& job, const std::vector<Unit>& trades, const std::functio
 bool build_country(Job& job);  // true if nothing more is to be built: silos, tanks
 // Balconies, front verandahs and iron roofs. True for a shop, a hotel or a hall that has no garden.
 bool crown_country(Job& job);
+void crown_store(Job& job);  // stores.cpp: porch, trolleys and a band of colour for a big modern shop
 // The same pieces for landmarks. `street`: how near the roadway the verandah may come, metres.
 void iron_roof(Job& job);
 void front_verandah(Job& job, float street = 2);

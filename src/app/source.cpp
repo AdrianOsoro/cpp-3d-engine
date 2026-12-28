@@ -6,6 +6,7 @@
 #include <iterator>
 
 #include "country/region.hpp"
+#include "real/airfields.hpp"
 #include "real/arrival.hpp"
 #include "real/region.hpp"
 #include "real/span.hpp"
@@ -78,11 +79,14 @@ Source victoria_source(const std::filesystem::path& tiles) {
             }
             return found;
         },
-        .version = [file](Source::Region r) {
+        .version = [file, tiles](Source::Region r) {
             // Fences, walls and the like lie in a file of their own beside some tiles; it can also come later or go again.
             std::filesystem::path lines = file(r);
             lines.replace_extension(".lines");
-            return std::format("tile-{}-lines-{}", content_of(file(r)), content_of(lines));
+            // The airfields of the whole state share one file; a region without any keeps the version it had before there were some.
+            const auto airfields = real::airfields_beside(tiles);
+            const std::uint32_t mark = airfields == nullptr ? 0 : real::airfields_mark(*airfields, r.first, r.second);
+            return std::format("tile-{}-lines-{}{}", content_of(file(r)), content_of(lines), mark == 0 ? "" : std::format("-air-{}", mark));
         },
         .home_x = real::kArrivalX,
         .home_z = real::kArrivalZ,

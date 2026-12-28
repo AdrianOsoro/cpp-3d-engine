@@ -1,8 +1,11 @@
 #include "real/airfields.hpp"
 
+#include <zlib.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <numbers>
 #include <ranges>
 #include <optional>
@@ -246,6 +249,8 @@ private:
 
 // ---- aircraft ----
 
+}  // namespace
+
 struct Model {
     double length, span, radius;  // metres; the radius is the body's
     double belly;                 // from the ground
@@ -262,88 +267,86 @@ struct Parked {
 struct Stands {
     std::vector<Parked> all, taken;  // those for airliners, free or not; and every aircraft that stands somewhere
 };
+namespace {
+
 // The stands of the whole state with what stands on them. Worked out in one go, so that every region sees the same.
-const Stands& stands_everywhere() {
-    static const Stands all = [] {
-        Stands stands;
-        std::vector<Parked>& out = stands.taken;
-        const std::vector<AirStrip>& strips = airfield_strips();
-        struct Terminal {
-            Metres at;
-            std::string_view tail;
-        };
-        static constexpr std::array kTerminals{Terminal{{-12490, -15056}, "red_concrete"}, Terminal{{-12747, -14884}, ""}, Terminal{{-12950, -14950}, ""}, Terminal{{-12767, -14625}, "red_terracotta"}, Terminal{{-12620, -14300}, "orange_concrete"}};
-        static constexpr std::array<std::string_view, 6> kTails{"blue_concrete", "green_concrete", "red_concrete", "purple_concrete", "light_blue_concrete", "yellow_concrete"};
-        constexpr double kKnown = 700;  // from a terminal
-        for (const AirStrip& s : strips) {
-            if (s.kind != StripKind::stand) {
-                continue;
-            }
-            // The nose points away from the taxiway.
-            double nearest = 1e9, runway = 0;
-            Metres lane{};
-            for (const AirStrip& other : strips) {
-                if (other.kind != StripKind::taxiway && other.kind != StripKind::runway) {
-                    continue;
-                }
-                if (distance(other.points.front(), s.points.front()) > 6000) {
-                    continue;
-                }
-                if (other.kind == StripKind::runway) {
-                    runway = std::max(runway, length_of(other.points));
-                    continue;
-                }
-                const OnLine near = on_line(other.points, s.points.back().x, s.points.back().z);
-                if (near.off < nearest) {
-                    nearest = near.off, lane = near.at;
-                }
-            }
-            Parked p;
-            Metres back{};
-            if (s.points.size() > 1) {
-                const bool turned = distance(s.points.front(), lane) > distance(s.points.back(), lane);
-                p.nose = turned ? s.points.front() : s.points.back();
-                const Metres before = place_at(turned ? Line(s.points.rbegin(), s.points.rend()) : s.points, std::max(0.0, length_of(s.points) - 12));
-                back = {before.x - p.nose.x, before.z - p.nose.z};
-            } else {
-                p.nose = s.points.front();
-                back = {lane.x - p.nose.x, lane.z - p.nose.z};
-            }
-            const double long_way = std::hypot(back.x, back.z);
-            const std::uint64_t roll = hash_at(0xa1f, column(p.nose.x), 1, column(p.nose.z));
-            if (long_way < 0.5 || nearest > 400) {
-                continue;
-            }
-            p.back = {back.x / long_way, back.z / long_way};
-            constexpr double kJets = 1700, kBig = 3000;  // the runway an airliner needs, and a large one
-            const Terminal* home = nullptr;
-            for (const Terminal& t : kTerminals) {
-                if (const double d = distance(t.at, p.nose); d < kKnown && (home == nullptr || d < distance(home->at, p.nose))) {
-                    home = &t;
-                }
-            }
-            p.model = runway < kJets ? &kLight : runway >= kBig && home != nullptr && home->tail.empty() && roll % 4 != 0 ? &kWide : &kNarrow;
-            p.tail = home != nullptr && !home->tail.empty() ? home->tail : kTails[(roll >> 8) % kTails.size()];
-            if (runway >= kJets) {
-                stands.all.push_back(p);
-            }
-            if (roll % 100 >= (home != nullptr ? 78U : 55U)) {
-                continue;  // empty
-            }
-            // Stands overlap where a large aircraft can take the place of two small ones.
-            const auto middle = [](const Parked& q) { return Metres{q.nose.x + q.back.x * q.model->length / 2, q.nose.z + q.back.z * q.model->length / 2}; };
-            const auto clash = [&](const Parked& q) { return distance(middle(p), middle(q)) < (p.model->span + q.model->span) / 2 + 2; };
-            if (std::ranges::any_of(out, clash)) {
-                p.model = p.model == &kWide ? &kNarrow : p.model;
-                if (std::ranges::any_of(out, clash)) {
-                    continue;
-                }
-            }
-            out.push_back(p);
+Stands stands_of(const std::vector<AirStrip>& strips) {
+    Stands stands;
+    std::vector<Parked>& out = stands.taken;
+    struct Terminal {
+        Metres at;
+        std::string_view tail;
+    };
+    static constexpr std::array kTerminals{Terminal{{-12490, -15056}, "red_concrete"}, Terminal{{-12747, -14884}, ""}, Terminal{{-12950, -14950}, ""}, Terminal{{-12767, -14625}, "red_terracotta"}, Terminal{{-12620, -14300}, "orange_concrete"}};
+    static constexpr std::array<std::string_view, 6> kTails{"blue_concrete", "green_concrete", "red_concrete", "purple_concrete", "light_blue_concrete", "yellow_concrete"};
+    constexpr double kKnown = 700;  // from a terminal
+    for (const AirStrip& s : strips) {
+        if (s.kind != StripKind::stand) {
+            continue;
         }
-        return stands;
-    }();
-    return all;
+        // The nose points away from the taxiway.
+        double nearest = 1e9, runway = 0;
+        Metres lane{};
+        for (const AirStrip& other : strips) {
+            if (other.kind != StripKind::taxiway && other.kind != StripKind::runway) {
+                continue;
+            }
+            if (distance(other.points.front(), s.points.front()) > 6000) {
+                continue;
+            }
+            if (other.kind == StripKind::runway) {
+                runway = std::max(runway, length_of(other.points));
+                continue;
+            }
+            const OnLine near = on_line(other.points, s.points.back().x, s.points.back().z);
+            if (near.off < nearest) {
+                nearest = near.off, lane = near.at;
+            }
+        }
+        Parked p;
+        Metres back{};
+        if (s.points.size() > 1) {
+            const bool turned = distance(s.points.front(), lane) > distance(s.points.back(), lane);
+            p.nose = turned ? s.points.front() : s.points.back();
+            const Metres before = place_at(turned ? Line(s.points.rbegin(), s.points.rend()) : s.points, std::max(0.0, length_of(s.points) - 12));
+            back = {before.x - p.nose.x, before.z - p.nose.z};
+        } else {
+            p.nose = s.points.front();
+            back = {lane.x - p.nose.x, lane.z - p.nose.z};
+        }
+        const double long_way = std::hypot(back.x, back.z);
+        const std::uint64_t roll = hash_at(0xa1f, column(p.nose.x), 1, column(p.nose.z));
+        if (long_way < 0.5 || nearest > 400) {
+            continue;
+        }
+        p.back = {back.x / long_way, back.z / long_way};
+        constexpr double kJets = 1700, kBig = 3000;  // the runway an airliner needs, and a large one
+        const Terminal* home = nullptr;
+        for (const Terminal& t : kTerminals) {
+            if (const double d = distance(t.at, p.nose); d < kKnown && (home == nullptr || d < distance(home->at, p.nose))) {
+                home = &t;
+            }
+        }
+        p.model = runway < kJets ? &kLight : runway >= kBig && home != nullptr && home->tail.empty() && roll % 4 != 0 ? &kWide : &kNarrow;
+        p.tail = home != nullptr && !home->tail.empty() ? home->tail : kTails[(roll >> 8) % kTails.size()];
+        if (runway >= kJets) {
+            stands.all.push_back(p);
+        }
+        if (roll % 100 >= (home != nullptr ? 78U : 55U)) {
+            continue;  // empty
+        }
+        // Stands overlap where a large aircraft can take the place of two small ones.
+        const auto middle = [](const Parked& q) { return Metres{q.nose.x + q.back.x * q.model->length / 2, q.nose.z + q.back.z * q.model->length / 2}; };
+        const auto clash = [&](const Parked& q) { return distance(middle(p), middle(q)) < (p.model->span + q.model->span) / 2 + 2; };
+        if (std::ranges::any_of(out, clash)) {
+            p.model = p.model == &kWide ? &kNarrow : p.model;
+            if (std::ranges::any_of(out, clash)) {
+                continue;
+            }
+        }
+        out.push_back(p);
+    }
+    return stands;
 }
 
 void build_aircraft(World& w, const Parked& p, int floor) {
@@ -414,11 +417,11 @@ void build_aircraft(World& w, const Parked& p, int floor) {
 }
 
 // The map's aprons leave strips of lawn before the terminals; where airliners stand all is concrete.
-void lay_aprons(World& world, const Ground& ground) {
+void lay_aprons(World& world, const Ground& ground, const Airfields& fields) {
     constexpr double kAround = 44, kLong = 50;
     constexpr int kSlab = 8;
     const BlockId stone = world.id("stone"), smooth = world.id("smooth_stone");
-    for (const Parked& p : stands_everywhere().all) {
+    for (const Parked& p : fields.stands->all) {
         const Line line{p.nose, {p.nose.x + p.back.x * kLong, p.nose.z + p.back.z * kLong}};
         if (!reaches(world, line, kAround)) {
             continue;
@@ -440,7 +443,70 @@ void lay_aprons(World& world, const Ground& ground) {
     }
 }
 
+// No tree, fence or bench may stand on what is paved here. Trees next to the region reach into it, so the ground beyond its edge
+// is closed as well.
+void close_ground(Ground& ground, const World& world, const Airfields& fields) {
+    constexpr double kTrunk = 2, kHelipad = 9 + kTrunk, kStand = 34, kLong = 50;
+    const auto close = [&](const Line& line, double around) {
+        if (!reaches(world, line, around + kPad)) {
+            return;
+        }
+        for (std::size_t i = 0; i == 0 || i + 1 < line.size(); ++i) {
+            const Metres a = line[i], b = line[std::min(i + 1, line.size() - 1)];
+            for (int z = std::max(world.z0() - kPad, column(std::min(a.z, b.z) - around)); z <= std::min(world.z0() + region_size + kPad - 1, column(std::max(a.z, b.z) + around)); ++z) {
+                for (int x = std::max(world.x0() - kPad, column(std::min(a.x, b.x) - around)); x <= std::min(world.x0() + region_size + kPad - 1, column(std::max(a.x, b.x) + around)); ++x) {
+                    if (ground.cover.at(x, z) == Cover::green && on_line({a, b}, x + 0.5, z + 0.5).off <= around) {
+                        ground.cover.at(x, z) = Cover::lane;
+                    }
+                }
+            }
+        }
+    };
+    for (const AirStrip& s : fields.strips) {
+        if (s.kind == StripKind::runway || s.kind == StripKind::taxiway) {
+            close(s.points, width_of(s) / 2 + kTrunk);
+        } else if (s.kind == StripKind::helipad && s.points.size() == 1) {
+            close(s.points, kHelipad);
+        }
+    }
+    for (const Parked& p : fields.stands->all) {
+        close({p.nose, {p.nose.x + p.back.x * kLong, p.nose.z + p.back.z * kLong}}, kStand);
+    }
+}
+
 }  // namespace
+
+std::shared_ptr<const Airfields> airfields_of(std::vector<AirStrip> strips) {
+    auto stands = std::make_shared<const Stands>(stands_of(strips));
+    return std::make_shared<const Airfields>(Airfields{std::move(strips), std::move(stands)});
+}
+
+std::uint32_t airfields_mark(const Airfields& airfields, int region_x, int region_z) {
+    constexpr double kAround = 100;  // more than a wide aircraft, an apron or the ground closed to trees reaches
+    const double x0 = region_x * static_cast<double>(region_size) - kAround, z0 = region_z * static_cast<double>(region_size) - kAround, side = region_size + 2 * kAround;
+    const auto reach = [&](const Line& line) {
+        const auto [west, east] = std::ranges::minmax(line | std::views::transform(&Metres::x));
+        const auto [north, south] = std::ranges::minmax(line | std::views::transform(&Metres::z));
+        return east >= x0 && west <= x0 + side && south >= z0 && north <= z0 + side;
+    };
+    std::string found;
+    for (const AirStrip& s : airfields.strips) {
+        if (reach(s.points)) {
+            found += std::format("{}|{}|{}|{}", static_cast<int>(s.kind), s.ref, s.width, s.grass);
+            for (const Metres p : s.points) {
+                found += std::format(" {:.1f} {:.1f}", p.x, p.z);
+            }
+        }
+    }
+    for (const auto* list : {&airfields.stands->all, &airfields.stands->taken}) {
+        for (const Parked& p : *list) {
+            if (reach({p.nose})) {
+                found += std::format("|{:.1f} {:.1f} {:.2f} {:.2f} {} {}", p.nose.x, p.nose.z, p.back.x, p.back.z, p.model->length, p.tail);
+            }
+        }
+    }
+    return found.empty() ? 0 : std::max(1U, static_cast<std::uint32_t>(crc32(0, reinterpret_cast<const unsigned char*>(found.data()), static_cast<uInt>(found.size()))));
+}
 
 std::string runway_number(const std::string& ref, Metres from, Metres to) {
     constexpr double kVariation = 11.5;  // magnetic north lies east of true north in Victoria
@@ -463,13 +529,17 @@ std::string runway_number(const std::string& ref, Metres from, Metres to) {
     return best;
 }
 
-void lay_airfields(World& world, const Ground& ground) {
+void lay_airfields(World& world, Ground& ground, const TileLines& lines) {
+    if (lines.airfields == nullptr) {
+        return;
+    }
+    const Airfields& fields = *lines.airfields;
     const Layer layer(world, ground);
-    lay_aprons(world, ground);
+    lay_aprons(world, ground, fields);
     for (const StripKind kind : {StripKind::taxiway, StripKind::runway}) {
         // Grass first, so that a sealed runway lies on top where two cross.
         for (const bool grass : {true, false}) {
-            for (const AirStrip& s : airfield_strips()) {
+            for (const AirStrip& s : fields.strips) {
                 if (s.kind == kind && s.grass == grass) {
                     layer.lay(s);
                 }
@@ -477,7 +547,7 @@ void lay_airfields(World& world, const Ground& ground) {
         }
     }
     const BlockId white = world.id("white_concrete"), yellow = world.id("yellow_concrete");
-    for (const AirStrip& s : airfield_strips()) {
+    for (const AirStrip& s : fields.strips) {
         constexpr double kHelipad = 9;
         if (!reaches(world, s.points, kHelipad) || (s.kind != StripKind::helipad && s.kind != StripKind::stand)) {
             continue;
@@ -508,10 +578,14 @@ void lay_airfields(World& world, const Ground& ground) {
             }
         }
     }
+    close_ground(ground, world, fields);
 }
 
-void park_aircraft(World& world, const Ground& ground) {
-    for (const Parked& p : stands_everywhere().taken) {
+void park_aircraft(World& world, const Ground& ground, const TileLines& lines) {
+    if (lines.airfields == nullptr) {
+        return;
+    }
+    for (const Parked& p : lines.airfields->stands->taken) {
         const double around = std::max(p.model->length, p.model->span) + 2;
         if (!reaches(world, {p.nose}, around)) {
             continue;
