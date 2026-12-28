@@ -182,8 +182,11 @@ private:
         if (!g_.cover.has(x - 1, z - 1) || !g_.cover.has(x + 2, z + 2)) {
             return false;
         }
-        if (brushes_cars(s_, x, z)) {
-            return false;
+        // Old trees have trunks two blocks wide.
+        for (const auto& [ox, oz] : {std::pair{0, 0}, {-1, 0}, {1, 0}, {0, -1}, {0, 1}}) {
+            if (brushes_cars(s_, x + ox, z + oz)) {
+                return false;
+            }
         }
         const Cover cover = g_.cover.at(x, z);
         if (cover == Cover::green) {

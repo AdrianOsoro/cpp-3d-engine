@@ -209,13 +209,13 @@ Meetings find_meetings(const Survey& s) {
 // Amounts for every sample of every way, which spread along the network and shrink with the distance.
 class Spread {
 public:
-    explicit Spread(const Survey& s) : s_(s) {
+    explicit Spread(const Survey& s, bool ground_only = false) : s_(s), ground_only_(ground_only) {
         for (const Course& c : s.courses) {
             best_.emplace_back(c.samples.size(), 0.f);
         }
     }
     void offer(std::size_t c, std::size_t i, float amount) {
-        if (amount > best_[c][i] + 1e-4f) {
+        if (amount > best_[c][i] + 1e-4f && !(ground_only_ && s_.courses[c].storey != 0)) {
             best_[c][i] = amount;
             open_.push({amount, c, i});
         }
@@ -258,6 +258,7 @@ private:
         bool operator<(const Step& other) const { return std::tie(amount, course, sample) < std::tie(other.amount, other.course, other.sample); }
     };
     const Survey& s_;
+    bool ground_only_;
     std::vector<std::vector<float>> best_;
     std::priority_queue<Step> open_;
 };
@@ -457,24 +458,34 @@ void set_levels(Survey& s, const Meetings& meetings) {
     }
     up.run(meetings, kGrade, beside);
     down.run(meetings, kGrade, beside);
+    // The deck starts at the map's own height of the land; the smoothed land that the road follows may differ a little. The
+    // roads on the ground make up for it as a ramp does, on through the ways they join.
+    Spread fill(s, true), cut(s, true);
+    for (std::size_t c = 0; c < s.courses.size(); ++c) {
+        const Course& course = s.courses[c];
+        const Way& way = *course.way;
+        if (course.storey != 0 || way.ground.empty()) {
+            continue;
+        }
+        const auto meet = [&](std::size_t i, float ground, Metres at) {
+            if (within(at)) {
+                fill.offer(c, i, ground - land_at(s, at));
+                cut.offer(c, i, land_at(s, at) - ground);
+            }
+        };
+        if (course.flat_start) {
+            meet(0, way.ground.front(), way.points.front());
+        }
+        if (course.flat_end) {
+            meet(course.samples.size() - 1, way.ground.back(), way.points.back());
+        }
+    }
+    fill.run(meetings, kGrade, beside);
+    cut.run(meetings, kGrade, beside);
     for (std::size_t c = 0; c < s.courses.size(); ++c) {
         Course& course = s.courses[c];
         for (std::size_t i = 0; i < course.samples.size(); ++i) {
-            course.samples[i].raise = up.at(c, i) - down.at(c, i);
-        }
-        // The deck starts at the map's own height of the land; the smoothed land that the road follows may differ a little.
-        const Way& way = *course.way;
-        if (course.storey == 0 && !way.ground.empty()) {
-            constexpr float kEaseOff = 16;
-            const auto ease = [&](bool wanted, float at, float ground, float land) {
-                for (Sample& sample : course.samples) {
-                    if (wanted) {
-                        sample.raise += (ground - land) * std::max(0.f, 1 - std::abs(sample.s - at) / std::min(kEaseOff, course.length()));
-                    }
-                }
-            };
-            ease(course.flat_start, 0, way.ground.front(), land_at(s, way.points.front()));
-            ease(course.flat_end, course.length(), way.ground.back(), land_at(s, way.points.back()));
+            course.samples[i].raise = up.at(c, i) - down.at(c, i) + (course.storey == 0 ? fill.at(c, i) - cut.at(c, i) : 0);
         }
     }
 }
