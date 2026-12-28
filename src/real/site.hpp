@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -129,6 +130,9 @@ Look look_of(const Tile& tile, const Building& building, const Shape& shape, dou
 
 // landmarks/: gives a famous building its own look before it is built, and what no other has once it stands.
 void dress_landmark(Job& job);
+Mix mix_of(World& world, const std::vector<std::pair<std::string, double>>& parts);
+// `sure` says where both regions of a border know what stands.
+void build_yard(Job& job, const std::function<bool(int, int)>& sure);
 bool build_landmark(Job& job);  // true if nothing more is to be built of this part
 void crown_landmark(Job& job);
 // The things from the map's spots: statues, fountains, memorials.

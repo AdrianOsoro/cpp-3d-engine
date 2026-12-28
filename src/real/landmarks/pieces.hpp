@@ -29,6 +29,8 @@ void dome(World& world, Point c, double radius, int y, int high, const std::stri
 void spire(World& world, const Turned& t, double half, int y, int high, bool eight_sided, const std::string& skin, const std::string& edge);
 // A square tower of masonry with buttressed corners and tall openings under its top.
 void belfry(World& world, const Turned& t, double half, int y, int high, const std::string& wall, const std::string& trim);
+// An open net of white steel that sweeps in from a wide skirt to a needle.
+void steel_net(World& world, Point c, double skirt, double needle, int y, int high);
 void rod(World& world, Point c, int y, int high);
 // A clock on every side of a square tower with this half width; its middle at `y`. Faces are 5 by 5.
 void clocks(World& world, const Turned& t, double half, int y);

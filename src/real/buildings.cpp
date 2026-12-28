@@ -150,7 +150,7 @@ int host_of(const Job& j) {
 
 // Outlines of underground stations and of roofs over a street are no houses.
 bool in_the_street(const Job& j, const CommonGround& common) {
-    if (j.lowest > 0) {
+    if (j.lowest > 0 || j.b.name == "Shrine of Remembrance") {  // paths lead over its terraces
         return false;
     }
     int street = 0, all = 0;
@@ -563,6 +563,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         done[static_cast<std::size_t>(d.index)] = {j.base, j.shape.area, j.floors, j.look};
         if (!build_landmark(j)) {
             build(j);
+            build_yard(j, [&common](int x, int z) { return common.sure(x, z); });
         }
         crown_landmark(j);
     }
