@@ -1,6 +1,7 @@
 #include "real/ground.hpp"
 
 #include <array>
+#include <limits>
 
 #include "real/lanes.hpp"
 
@@ -87,6 +88,16 @@ Cover cover_at(const Survey& s, const Storey& ground, int x, int z) {
     return Cover::green;
 }
 
+// The highest that a bank may be here: it begins gently at the water and then climbs a block at a time, as people can.
+float bank_at(const Survey& s, int x, int z) {
+    constexpr float kClimb = 1, kHighBank = kPad - 1;  // further away the neighbour region may know of water that this one does not
+    const float off = s.to_water.at(x, z);
+    if (off >= kHighBank) {
+        return std::numeric_limits<float>::infinity();
+    }
+    return water_near(s, x, z) + std::max(0.f, std::min(off, kBank) - 1) * kBankSlope + std::max(0.f, off - kBank) * kClimb;
+}
+
 }  // namespace
 
 bool in_city(int x, int z) {
@@ -144,7 +155,22 @@ Ground shape_ground(const Survey& s) {
                 case Cover::strip:
                 case Cover::island: level += own(Sort::road); break;
                 case Cover::lane: level += own(Sort::lane); break;
-                case Cover::path: level += own(Sort::path); break;
+                case Cover::path: {
+                    level += own(Sort::path);
+                    // A path along a river lies in its bank, or it would stand there like a wall; on its way to a bridge it climbs out.
+                    constexpr float kClimbOut = 0.5f;
+                    const Near* path = ground.find(Sort::path, x, z);
+                    const Course& c = s.courses[static_cast<std::size_t>(path->course)];
+                    float to_deck = 1e6f;
+                    if (c.flat_start) {
+                        to_deck = path->s;
+                    }
+                    if (c.flat_end) {
+                        to_deck = std::min(to_deck, c.length() - path->s);
+                    }
+                    level = std::min(level, std::max(bank_at(s, x, z), level - to_deck * kClimbOut));
+                    break;
+                }
                 case Cover::tram: {
                     const Near* tram = ground.find(Sort::tram, x, z);
                     level += raise_of(s, *tram);
@@ -173,11 +199,8 @@ Ground shape_ground(const Survey& s) {
                     lean(train, 1);
                     lean(road, road == nullptr ? 0 : std::max(1.f, skirt_of(s.courses[static_cast<std::size_t>(road->course)], road->side)));
                     level += bank;
-                    // Banks begin gently and then climb a block at a time, as people can, until they reach the land.
-                    constexpr float kClimb = 1, kHighBank = 20;
-                    if (const float off = s.to_water.at(x, z); cover == Cover::green && off < kHighBank) {
-                        const float gentle = std::max(0.f, std::min(off, kBank) - 1) * kBankSlope, steep = std::max(0.f, off - kBank) * kClimb;
-                        level = std::min(level, water_near(s, x, z) + gentle + steep);
+                    if (cover == Cover::green) {
+                        level = std::min(level, bank_at(s, x, z));
                     }
                 }
             }
