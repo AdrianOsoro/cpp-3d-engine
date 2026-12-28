@@ -169,7 +169,7 @@ std::vector<Block> blocks_of(const Palette& palette, const BlockBook& book) {
     for (const std::string& text : palette.states()) {
         Block b(text);
         const std::string_view n = b.state.name;
-        static const BlockBook::Entry kUnknown{.solid = true};
+        static const BlockBook::Entry kUnknown{.solid = true, .properties = {}};
         const BlockBook::Entry* entry = book.find(n);
         if (entry == nullptr) {
             entry = &kUnknown;

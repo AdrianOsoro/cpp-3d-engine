@@ -186,7 +186,7 @@ void church(const Plot& p) {
             }
         }
     }
-    p.put(3, kTower + 12, 0, "lightning_rod[facing=up,powered=false,waterlogged=false]");
+    p.put(3, kTower + 12, 0, "waxed_lightning_rod[facing=up,powered=false,waterlogged=false]");
     p.put(3, 13, 0, "bell[attachment=ceiling,facing=north,powered=false]");
     p.put(3, 14, 0, "spruce_planks");
     p.box(3, 14, -2, 3, 14, 2, "spruce_planks");
