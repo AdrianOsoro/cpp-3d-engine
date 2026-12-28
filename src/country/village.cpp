@@ -335,6 +335,10 @@ void plan_village(Groundwork& works) {
                 const int x = middle.x(u, v), z = middle.z(u, v);
                 if (std::hypot(u, v) <= kSquare && works.inside(x, z) && !works.on_road(x, z)) {
                     w.set(x, middle.y(), z, cobbles.at(x, middle.y(), z));
+                    // Where a road's bank fell away beneath the edge of the square.
+                    for (int y = middle.y() - 1; y > bottom_y && w.get(x, y, z) == air; --y) {
+                        w.set(x, y, z, w.id("cobblestone"));
+                    }
                 }
             }
         }
@@ -415,7 +419,7 @@ void plan_village(Groundwork& works) {
                             for (int u = -front; u < 0; ++u) {
                                 for (int v = -1; v <= 1; ++v) {
                                     const int px = plot.x(u, v), pz = plot.z(u, v);
-                                    if (works.inside(px, pz) && !works.on_road(px, pz) && plot.get(u, 0, v) != air && plot.get(u, 1, v) == air) {
+                                    if (works.inside(px, pz) && !works.on_road(px, pz) && plot.get(u, 0, v) != air && plot.get(u, -1, v) != air && plot.get(u, 1, v) == air) {
                                         plot.put(u, 0, v, path);
                                     }
                                 }
