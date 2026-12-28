@@ -20,7 +20,7 @@ grep -qx 'eula=true' server/eula.txt 2>/dev/null || {
 }
 run=${RUN:-1}
 export MC_BRIDGE_PORT=$((4711 + run)) MC_LIFE_PORT=$((5711 + run))
-set_block=build-debug/set_block   # with sanitizers
+set_block=${SET_BLOCK:-build-debug/set_block}   # with sanitizers
 test_shape=build/test_shape
 dir=build/e2e-server-$run
 log=$dir/console.txt
