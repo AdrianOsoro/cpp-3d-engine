@@ -94,5 +94,6 @@ Source victoria_source(const std::filesystem::path& tiles) {
         },
         .home_x = real::kArrivalX,
         .home_z = real::kArrivalZ,
+        .beside = true,
     };
 }
