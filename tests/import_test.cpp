@@ -198,7 +198,8 @@ Tile small_tile() {
     Tile tile;
     tile.region_x = -3, tile.region_z = 7;
     for (int i = 0; i < kTileSide * kTileSide; ++i) {
-        tile.land.push_back(static_cast<float>((i * 7919 % 4001) - 600) / 32);
+        // The remainder first: i * 7919 would pass the end of int, and then the compiler may let this loop run for ever.
+        tile.land.push_back(static_cast<float>((i % 4001 * 7919 % 4001) - 600) / 32);
     }
     Way way;
     way.id = 1'400'000'123, way.kind = WayKind::tram, way.points = {{-1200.25, 3600.5}, {-1100, 3700.01}}, way.ground = {3.5f, -0.25f};
