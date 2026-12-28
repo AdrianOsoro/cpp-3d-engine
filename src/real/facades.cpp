@@ -109,7 +109,7 @@ private:
         const bool corner = s.i == 0 || s.i == face.count - 1;
         const int storeys = static_cast<int>(j_.floors.size()) - 1;
         const bool street = steps_to_street(j_, s) > 0;
-        if (l_.open_sides && !street) {
+        if (l_.open_sides && (!street || l_.use_ground == Use::empty)) {
             constexpr int kPosts = 6;
             for (int h = start + 1; h <= j_.deck(); ++h) {
                 set(s, h, h >= j_.deck() || corner || s.i % kPosts == 0 ? trim_ : air);
@@ -215,8 +215,8 @@ public:
     explicit Front(Job& job) : j_(job), l_(job.look) {}
 
     void build() {
-        if (j_.from > 0) {
-            return;
+        if (j_.from > 0 || (l_.open_sides && l_.use_ground == Use::empty)) {
+            return;  // a bridge, or a canopy one walks under anywhere
         }
         const Shape& shape = j_.shape;
         constexpr int kReach = 9;  // of anything a front puts before it
@@ -377,6 +377,7 @@ private:
             }
             j_.world.set(x, y, z, j_.id("oak_wall_sign[facing=" + std::string(name_of(s.out)) + ",waterlogged=false]"));
             j_.world.set(s.x, y, s.z, j_.id(l_.trim));  // a sign wants something solid behind it
+            j_.world.write_on(x, y, z, sign_of(name));
             if (j_.signs != nullptr) {
                 j_.signs->push_back({x, y, z, name});
             }
@@ -488,5 +489,23 @@ int Job::starts_at(int x, int z) const {
 
 void build_walls(Job& job) { Walls(job).build(); }
 void build_ground_front(Job& job) { Front(job).build(); }
+
+::SignText sign_of(std::string_view name, Dye ink) {
+    ::SignText text;
+    text.front.ink = ink;
+    constexpr std::size_t kWide = 15;
+    std::size_t line = 0;
+    auto& lines = text.front.lines;
+    while (!name.empty()) {
+        const std::size_t end = std::min(name.find(' '), name.size());
+        const std::string word(name.substr(0, std::min(end, kWide)));
+        if (!lines[line].empty() && lines[line].size() + 1 + word.size() > kWide && ++line == lines.size()) {
+            break;
+        }
+        lines[line] += (lines[line].empty() ? "" : " ") + word;
+        name.remove_prefix(std::min(end + 1, name.size()));
+    }
+    return text;
+}
 
 }  // namespace real::built
