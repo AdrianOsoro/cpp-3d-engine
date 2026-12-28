@@ -63,6 +63,8 @@ public:
     // As the radar measured it, or where that is not known, a depth of kDeep.
     float raw(int column, int row) const;
 
+    // One file, by its south-west corner: 3601 rows from the north of 3601 heights each; empty where there is none.
+    std::shared_ptr<const std::vector<std::int16_t>> degree(int lat, int lon) const;
     static constexpr float kDeep = -25;
     static constexpr float kShore = 0.5f;
 
@@ -71,7 +73,7 @@ private:
         std::vector<float> sheets[kSheets];
     };
     std::shared_ptr<const Chunk> chunk(int column, int row) const;
-    std::shared_ptr<const std::vector<std::int16_t>> degree(int lat, int lon) const;
+
     std::shared_ptr<const Chunk> work_out(int column, int row) const;
 
     std::filesystem::path heights_;
