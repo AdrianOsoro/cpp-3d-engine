@@ -42,6 +42,7 @@ class Traffic;
 class Walkways;
 struct Fleet;
 struct Limits;
+struct Passerby;
 enum class Setting : std::uint8_t;
 
 class Scene {
@@ -75,6 +76,10 @@ public:
     // Nobody who walks by goes into this piece of a walkway; who is in it walks on and out. Returns what reopen needs.
     int close_walkway(int way, double from, double to);
     void reopen_walkway(int closure);
+    // The first of those who walk by there, alone and not standing about, belongs to the part from now on, which moves them
+    // and removes them; they count as its people(). And back: not if somebody or a vehicle is in that very place.
+    std::optional<Passerby> take_walker(int way, double from, double to);
+    bool give_walker(const Passerby& walker);
     bool someone_in(int way, double from, double to) const;  // with their animals
     // The answer comes to heard() in the next step, with the same tag.
     void ask(const GroundQuestion& question, int tag);

@@ -170,6 +170,8 @@ private:
     int close_walkway(int way, double from, double to);
     bool is_shut(int way, double before, double next) const;
     bool someone_in(int way, double from, double to) const;
+    Body walking_body(const Passerby& walker, double along, double size) const;
+    bool is_among_vehicles(const Passerby& walker) const;
     void order_walker(Passerby& walker, bool is_new);
     void spawn_walkers(const Watcher& watcher);
     void run_commons();

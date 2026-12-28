@@ -122,7 +122,7 @@ class FuzzTest {
         Logger log = Logger.getAnonymousLogger();
         log.setUseParentHandlers(false);
         log.addHandler(said);
-        WorldBuilder builder = new WorldBuilder(null, null, null, 1, new Pace(1, 35));  // decodes everything, and is never ticked
+        WorldBuilder builder = new WorldBuilder(null, null, null, new Pace(1, 35));  // decodes everything, and is never ticked
         try (BridgeServer server = new BridgeServer(0, 1024, builder, log)) {
             server.start();
             Random random = new Random(9);
@@ -153,7 +153,7 @@ class FuzzTest {
 
     @Test
     void onlyThisComputerCanConnect() throws IOException {
-        try (BridgeServer server = new BridgeServer(0, 8, new WorldBuilder(null, null, null, 1, new Pace(1, 35)), Logger.getAnonymousLogger())) {
+        try (BridgeServer server = new BridgeServer(0, 8, new WorldBuilder(null, null, null, new Pace(1, 35)), Logger.getAnonymousLogger())) {
             server.start();
             new Client(server.port()).close();
             for (NetworkInterface each : NetworkInterface.networkInterfaces().toList()) {
