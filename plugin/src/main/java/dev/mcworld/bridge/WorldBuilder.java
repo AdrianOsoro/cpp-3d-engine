@@ -277,6 +277,8 @@ final class WorldBuilder implements RequestHandler {
         private final int sectionY;
         private final int sectionZ;
         private final char[] cells;
+        /** Found while the section is read, beside the server's own thread; -1 if it leaves everything alone. */
+        private final int highestIndex;
         private int next;
         /** The highest block of each column when the job began; air above it is air already. */
         private int[] surface;
@@ -288,6 +290,13 @@ final class WorldBuilder implements RequestHandler {
             sectionZ = in.getInt();
             Protocol.requireSectionHorizontal(sectionX, sectionZ);
             cells = Protocol.readRuns(in);
+            int highest = -1;
+            for (char cell : cells) {
+                if (cell != Protocol.UNTOUCHED && cell > highest) {
+                    highest = cell;
+                }
+            }
+            highestIndex = highest;
         }
 
         @Override
@@ -299,10 +308,8 @@ final class WorldBuilder implements RequestHandler {
         public boolean run(TickBudget budget) {
             if (next == 0) {
                 requireSection(sectionY);
-                for (char cell : cells) {
-                    if (cell != Protocol.UNTOUCHED) {
-                        fromPalette(cell);
-                    }
+                if (highestIndex >= 0) {
+                    fromPalette(highestIndex);  // refuses the section before anything of it is placed
                 }
                 buildStarts();
             }
