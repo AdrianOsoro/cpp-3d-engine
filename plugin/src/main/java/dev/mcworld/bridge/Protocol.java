@@ -20,6 +20,7 @@ final class Protocol {
     static final int SET_BLOCKS = 0x11;
     static final int FILL_REGION = 0x12;
     static final int DONE = 0x13;
+    static final int SET_ARRIVAL = 0x14;
     static final int OK = 0x80;
     static final int ERROR = 0x81;
     static final int PROGRESS = 0xc1;
