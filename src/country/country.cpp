@@ -10,6 +10,7 @@
 #include "core/connect.hpp"
 #include "core/settle.hpp"
 #include "country/roads.hpp"
+#include "country/site.hpp"
 #include "detail/nature.hpp"
 
 namespace {
@@ -32,10 +33,20 @@ public:
             }
         }
         shape_land(height_, roads_);
+        // Places with a fixed position come first, then the village fills in around them.
+        plan_service_area(site_);
+        plan_stations(site_);
+        plan_capital_gate(site_);
+        plan_village(site_);
+        plan_sights(site_);
+        plan_village_fuel(site_);
         choose_lots();
         choose_fields();
         ground();
-        build_roads(w_, height_, roads_);
+        build_roads(w_, atlas_, height_, roads_);
+        for (const auto& work : site_.later) {
+            work();
+        }
         for (const Lot& lot : lots_) {
             house(lot);
         }
@@ -52,7 +63,8 @@ private:
     bool near_road(int x, int z, float margin) const {
         const RoadCell& a = roads_.freeway(x, z);
         const RoadCell& b = roads_.minor(x, z);
-        return (a.point != nullptr && a.out < margin) || (b.point != nullptr && b.out < margin);
+        const RoadCell& c = roads_.rail(x, z);
+        return (c.point != nullptr && c.out < margin) || (a.point != nullptr && a.out < margin) || (b.point != nullptr && b.out < margin);
     }
 
     // Level, dry, free ground?
@@ -89,7 +101,7 @@ private:
         constexpr double kVillageRadius = 105;
         constexpr std::size_t kMostHouses = 34;
         for (const auto& road : roads_.roads) {
-            if (road->kind == RoadKind::freeway) {
+            if (road->kind != RoadKind::paved && road->kind != RoadKind::dirt) {
                 continue;
             }
             for (std::size_t i = 6; i < road->points.size() && lots_.size() < kMostHouses; i += 3) {
@@ -338,6 +350,7 @@ private:
     Map<Climate> climate_;
     Map<unsigned char> used_;
     std::vector<Lot> lots_, fields_;
+    Site site_{w_, atlas_, height_, used_, roads_};
 };
 
 }  // namespace
