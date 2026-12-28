@@ -406,13 +406,17 @@ void build(Job& j) {
     }
     if (stairs.any) {
         build_stairs(j.world, stairs, j.base, j.floors, l.partition, l.step, [](int) { return true; });
+        const BlockId lantern = j.id("lantern[hanging=true,waterlogged=false]"), chain = j.id("iron_chain[axis=y,waterlogged=false]");
         for (std::size_t k = 0; j.host != -1 && k + 1 < j.floors.size() && j.floors[k] < j.lowest; ++k) {
-            // The podium was furnished before the tower came: make room before the stairs' doors.
-            const int v = k % 2 == 0 ? -2 : stairs.length + 1;
-            for (int lane = 0; lane < 2; ++lane) {
-                for (int h = 1; h <= 2; ++h) {
-                    if (stairs.walled && j.shape.inner(stairs.x(v, lane), stairs.z(v, lane))) {
-                        j.world.set(stairs.x(v, lane), j.base + j.floors[k] + h, stairs.z(v, lane), air);
+            // The podium was furnished before the tower came: a corridor round the stairs joins the rooms they cut apart.
+            const int low = j.base + j.floors[k], high = j.base + j.floors[k + 1], wall = stairs.walled ? 1 : 0;
+            for (int v = -wall - 1; v <= stairs.length + wall; ++v) {
+                for (int lane = -wall - 1; lane <= 2 + wall; ++lane) {
+                    const int x = stairs.x(v, lane), z = stairs.z(v, lane);
+                    for (int y = low + 1; y < high && j.shape.inner(x, z) && !stairs.covers(x, z, wall); ++y) {
+                        if (j.world.get(x, y, z) != lantern && j.world.get(x, y, z) != chain) {
+                            j.world.set(x, y, z, air);
+                        }
                     }
                 }
             }
@@ -470,6 +474,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
     for (const Draft& d : drafts) {
         field.put(d.index, d.shape, tile.buildings);
     }
+    const Passages passages(world, tile, field);
     std::vector<std::vector<const Spot*>> shops(tile.buildings.size());
     for (const Spot& spot : tile.spots) {
         if (spot.kind != SpotKind::shop && spot.kind != SpotKind::food && spot.kind != SpotKind::bank) {
@@ -560,6 +565,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         crown_landmark(j);
     }
     build_monuments(world, tile, field, signs);
+    passages.clear(world, field);
 }
 
 }  // namespace real
