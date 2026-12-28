@@ -359,6 +359,26 @@ void a_region_is_out_of_date_when_its_files_change_and_only_then() {
     CHECK(bare.find(' ') == bare.npos);  // one word, as the journal needs it
 }
 
+void words_are_sent_and_a_new_text_is_a_new_version() {
+    FakePlugin plugin;
+    Bridge bridge(plugin.port());
+    const auto with_text = [](const char* text) {
+        World world(3, 1, 0, 64);
+        const int x = world.x0() + 5, z = world.z0() + 5;
+        world.set(x, 9, z, world.id("stone"));
+        world.set(x, 10, z, world.id("oak_sign[rotation=0,waterlogged=false]"));
+        SignText sign;
+        sign.front.lines[0] = text;
+        world.write_on(x, 10, z, sign);
+        return world;
+    };
+    const World world = with_text("Flinders Street"), renamed = with_text("Swanston Street");
+    build_region(bridge, world, std::nullopt);
+    CHECK(plugin.extras_written() == 1);
+    CHECK(is_up_to_date(bridge, world));
+    CHECK(!is_up_to_date(bridge, renamed));
+}
+
 }  // namespace
 
 int main() {
@@ -373,4 +393,5 @@ int main() {
     the_journal_survives_a_power_cut();
     building_outwards_goes_ring_by_ring_and_resumes();
     a_region_is_out_of_date_when_its_files_change_and_only_then();
+    words_are_sent_and_a_new_text_is_a_new_version();
 }

@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+#include "net/send_extras.hpp"
+
 namespace {
 
 // Every chunk carries the version of the region it was built for, written as 64 bits of bedrock or air, 8 by 8, on its
@@ -71,9 +73,10 @@ void read_marks(Bridge& bridge, const Site& site, const std::function<bool(std::
     bridge.finish();  // lets go of the chunks, which would otherwise stay loaded for as long as this program runs
 }
 
-}  // namespace
+// Whether this fingerprint covers what signs, banners and books say, or only the blocks.
+enum class Covers : bool { blocks, everything };
 
-std::uint64_t fingerprint(const World& world) {
+std::uint64_t fingerprint(const World& world, Covers covers) {
     // FNV-1a over the names, then over whole cells.
     std::uint64_t hash = 0xcbf29ce484222325;
     const auto mix = [&](std::uint64_t value) { hash = (hash ^ value) * 0x100000001b3; };
@@ -93,17 +96,39 @@ std::uint64_t fingerprint(const World& world) {
             }
         }
     }
+    if (covers == Covers::everything) {
+        for (const PlacedExtra& extra : extras_of(world)) {
+            wire::Writer bytes;
+            extras_wire::write(bytes, extra);
+            for (const std::uint8_t byte : bytes.bytes()) {
+                mix(byte);
+            }
+        }
+    }
     return hash == 0 ? 1 : hash;  // no mark at all reads as 0
 }
 
+// `only_blocks` is what an older plugin, which cannot hold words, was given instead.
+bool marked_with(Bridge& bridge, const Site& site, std::uint64_t wanted, std::uint64_t only_blocks) {
+    bool all = true, words = true;
+    read_marks(bridge, site, [&](std::uint64_t mark) {
+        words = words && mark == wanted;
+        return all = mark == wanted || mark == only_blocks;
+    });
+    // A server with an older plugin cannot hold the words, and building again would not change that.
+    return all && (words || !knows_extras(bridge));
+}
+
+}  // namespace
+
+std::uint64_t fingerprint(const World& world) { return fingerprint(world, Covers::everything); }
+
 bool has_marks(Bridge& bridge, int region_x, int region_z, int bottom, std::uint64_t fingerprint) {
-    bool all = true;
-    read_marks(bridge, {region_x * region_size, region_z * region_size, bottom}, [&](std::uint64_t mark) { return all = mark == fingerprint; });
-    return all;
+    return marked_with(bridge, {region_x * region_size, region_z * region_size, bottom}, fingerprint, fingerprint);
 }
 
 bool is_up_to_date(Bridge& bridge, const World& world) {
-    return has_marks(bridge, world.x0() / region_size, world.z0() / region_size, world.bottom(), fingerprint(world));
+    return marked_with(bridge, site_of(world), fingerprint(world, Covers::everything), fingerprint(world, Covers::blocks));
 }
 
 bool is_finished(Bridge& bridge, const World& world) {
@@ -120,6 +145,8 @@ bool is_finished(Bridge& bridge, const World& world) {
 }
 
 BuildResult build_region(Bridge& bridge, const World& world, const std::optional<Arrival>& arrival, const std::optional<Heights>& before) {
+    const std::vector<PlacedExtra> extras = extras_of(world);
+    const bool words = extras.empty() || knows_extras(bridge);
     std::vector<std::string> states(world.palette().states().begin(), world.palette().states().end());
     const auto known = std::ranges::find(states, kMarkBlock);
     const auto mark_block = static_cast<BlockId>(known - states.begin());
@@ -127,7 +154,7 @@ BuildResult build_region(Bridge& bridge, const World& world, const std::optional
         states.emplace_back(kMarkBlock);
     }
     bridge.define_palette(states);
-    const std::uint64_t mark = fingerprint(world);
+    const std::uint64_t mark = fingerprint(world, words ? Covers::everything : Covers::blocks);
     const std::array<BlockId, section_cells> nothing{};
     static_assert(air == 0);
     for (int chunk = 0; chunk < kChunks * kChunks; ++chunk) {
@@ -152,7 +179,12 @@ BuildResult build_region(Bridge& bridge, const World& world, const std::optional
         }
     }
     const BuildResult result = bridge.finish();
-    // Before the last mark: with it, the region is never sent again, and this would never be made up for.
+    // Before the last mark: with it, the region is never sent again, and these would never be made up for.
+    if (words) {
+        send_extras(bridge, extras);
+    } else {
+        std::println("  (this server has an older plugin, so {} signs, banners and books stay empty)", extras.size());
+    }
     if (arrival) {
         try {
             bridge.set_arrival(arrival->feet, arrival->yaw);

@@ -4,7 +4,7 @@
 # round. Part of scripts/e2e.sh: VICTORIA=1 scripts/e2e.sh
 
 export WORLD=victoria
-regions="0,-1 0,0 -1,-1 -1,0"
+regions=${VICTORIA_REGIONS:-0,-1 0,0 -1,-1 -1,0}
 rules_hold() { # read back from the server itself
     say_to_server "gamerule random_tick_speed"
     say_to_server "gamerule spawn_mobs"
@@ -74,6 +74,22 @@ for region in $regions; do
     REGION=$region build/city verify || changed=1
 done
 [[ -z ${changed:-} ]]
+
+echo "== flying through the tram wires"
+wire=${VICTORIA_WIRE:-}
+if [[ -n $wire ]]; then
+    scripts/log_in.py $((25565 + run)) Visitor 30 > /dev/null 2>&1 &
+    visitor=$!
+    sleep 10
+    for step in 1 2 3; do
+        for at in $wire; do
+            say_to_server "tp Visitor ${at//,/ }"
+            sleep 1
+        done
+    done
+    wait "$visitor"
+    REGION=0,-1 build/city verify
+fi
 
 echo "== our own people and animals still come, and they change nothing"
 say_to_server "forceload add -80 -80 80 -20"

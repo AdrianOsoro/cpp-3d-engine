@@ -17,7 +17,7 @@ add_link_options("$<$<CONFIG:Debug>:-fsanitize=address,undefined>")
 add_library(core INTERFACE)
 target_include_directories(core INTERFACE src)
 
-add_library(net src/net/wire.cpp src/net/bridge.cpp src/net/send_grid.cpp src/net/life_bridge.cpp)
+add_library(net src/net/wire.cpp src/net/bridge.cpp src/net/send_grid.cpp src/net/send_extras.cpp src/net/life_bridge.cpp)
 target_link_libraries(net PUBLIC core)
 
 find_package(ZLIB REQUIRED)
