@@ -166,7 +166,9 @@ bool Network::prepare(RegionKey region) {
     if (const auto found = coming_.find(region); found != coming_.end()) {
         return found->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }
-    if (coming_.empty()) {  // one at a time: each needs much memory for a moment
+    // One at a time, for each needs much memory for a moment. One that is ready but no longer wanted, because the player
+    // has passed it, is kept and stands in nobody's way.
+    if (std::ranges::all_of(coming_, [](const auto& other) { return other.second.wait_for(std::chrono::seconds(0)) == std::future_status::ready; })) {
         coming_.emplace(region, std::async(std::launch::async, [real = real_, region] { return real->plan(region); }));
     }
     return false;
