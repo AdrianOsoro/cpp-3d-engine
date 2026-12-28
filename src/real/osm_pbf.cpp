@@ -161,6 +161,9 @@ private:
             }
         }
         n.at = place(lat, lon);
+        if (wanted_.keep && !wanted_.keep(n.at)) {
+            return;
+        }
         n.tags = tags(keys, values);
         block_.nodes.push_back(n);
     }
@@ -183,15 +186,22 @@ private:
             y += lat.whole();
             x += lon.whole();
             const std::uint32_t from = size(block_.tags);
+            const Degrees at = place(y, x);
+            const bool kept = !wanted_.keep || wanted_.keep(at);
             while (!pair.done()) {
                 const std::uint64_t key = pair.count();
                 if (key == 0) {  // the end of this node's tags
                     break;
                 }
                 const auto name = text(key);
-                block_.tags.push_back({name, text(pair.count())});
+                const auto value = text(pair.count());
+                if (kept) {
+                    block_.tags.push_back({name, value});
+                }
             }
-            block_.nodes.push_back({i, place(y, x), {from, size(block_.tags) - from}});
+            if (kept) {
+                block_.nodes.push_back({i, at, {from, size(block_.tags) - from}});
+            }
         }
     }
     void way(Bytes bytes) {

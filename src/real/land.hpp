@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -32,32 +33,24 @@ private:
 };
 
 inline constexpr int kChunk = 256;  // cells
-// A sparse map of small numbers over the cells.
-class CellLayer {
-public:
-    void add(int column, int row, float amount);
-    float at(int column, int row) const;
-
-private:
-    std::unordered_map<std::uint64_t, std::unique_ptr<std::vector<float>>> chunks_;
-};
-
+// What stands on the land, for a square of cells; the rows run along the columns.
 struct LandHints {
-    CellLayer roofs;   // metres of roof above the ground, averaged over the cell
-    CellLayer trees;   // share of the cell under forest
-    CellLayer sea;     // share of the cell that is sea
-    CellLayer river;   // share under water that has no single level
-    CellLayer mapped;  // above 0 where the map says whether there is sea
-    struct Foot {      // measured ground
-        Cell at;
-        float height;
-    };
-    std::vector<Foot> feet;
+    int column0 = 0, row0 = 0, side = 0;
+    std::vector<float> roofs;   // metres of roof above the ground, averaged over the cell
+    std::vector<float> trees;   // share of the cell under forest
+    std::vector<float> sea;     // share of the cell that is sea
+    std::vector<float> river;   // share under water that has no single level
+    std::vector<float> mapped;  // above 0 where the map says whether there is sea
+};
+struct Foot {  // measured ground
+    Cell at;
+    float height;
 };
 
 class Land {
 public:
-    Land(std::filesystem::path heights, LandHints hints);
+    // `look` fills in the hints for a square; it is asked from several threads.
+    Land(std::filesystem::path heights, std::vector<Foot> feet, std::function<void(LandHints&)> look);
     enum Sheet : std::size_t { ground, bed, river, kSheets };
     // Metres above the sea. The ground is dry land (never below kShore), the bed the sea's floor (always below 0), river the
     // surface of running water.
@@ -67,6 +60,10 @@ public:
     // How far the SRTM ground lies above the measured feet before it is drawn through them: mean and spread.
     std::pair<double, double> error_at_feet() const;
 
+    // As the radar measured it, or where that is not known, a depth of kDeep.
+    float raw(int column, int row) const;
+
+    static constexpr float kDeep = -25;
     static constexpr float kShore = 0.5f;
 
 private:
@@ -78,7 +75,8 @@ private:
     std::shared_ptr<const Chunk> work_out(int column, int row) const;
 
     std::filesystem::path heights_;
-    LandHints hints_;
+    std::vector<Foot> feet_;
+    std::function<void(LandHints&)> look_;
     std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> feet_in_;  // by chunk
     mutable std::mutex lock_;
     mutable std::unordered_map<std::uint64_t, std::shared_ptr<const Chunk>> chunks_;
