@@ -81,6 +81,8 @@ struct Course {
 };
 enum class Sort : std::uint8_t { road, lane, path, tram, train };
 Sort sort_of(const Way& way);
+// 0: on the ground, above: bridges, below: tunnels. A way in a tunnel that the map puts on layer 0 leads through a building.
+int storey_of(const Way& way);
 bool is_motorway(const Way& way);
 // Fast and no motorway: it has shoulders and guide posts where streets have kerbs and lamps.
 bool is_country_road(const Way& way);
