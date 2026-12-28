@@ -60,6 +60,7 @@ public:
 
     double ground(double x, double z) const;  // the land, levelled where a city stands
     Climate climate(double x, double z) const;
+    double warmth(double x, double z) const;  // the smooth number behind the climate, about 0.2 to 0.8
     std::optional<CitySite> city(int region_x, int region_z) const;
     std::optional<Village> village(int region_x, int region_z) const;
     // Every road that touches this region, widest first.
