@@ -34,6 +34,12 @@ int wanted(StreetRounds::Sort sort, double hour) {
     return 0;
 }
 
+// Does a footpath lead over a corner of the road near here?
+bool grazes(const Scene& scene, const Spot& at, double reach) {
+    const WorkPlan* plan = scene.network.work(region_of(at.x, at.z));
+    return plan != nullptr && std::ranges::any_of(plan->grazes, [&](const Spot& s) { return flat(s, at) < reach && std::abs(s.y - at.y) < 3; });
+}
+
 const Walkway& way_of(const Scene& scene, int id) { return scene.walkways.all()[static_cast<std::size_t>(id)]; }
 
 }  // namespace
@@ -72,6 +78,12 @@ void StreetRounds::advance(Scene& scene, Party& p) {
         const Bodies b = scene.traffic.bodies(v);
         return flat(b.vehicle.middle, me.middle) < 20 && (touch(b.vehicle, me, 0.3) || (b.trailer && touch(*b.trailer, me, 0.3)));
     });
+    // Before a corner of the road they turn round.
+    if (grazes(scene, ahead.at, 1)) {
+        p.direction = -p.direction;
+        p.pause = 1;
+        return;
+    }
     if (blocked) {
         p.waited += scene.seconds;
         if (p.waited > kPatience) {
@@ -94,7 +106,7 @@ void StreetRounds::advance(Scene& scene, Party& p) {
     for (const Walkway::Link& link : next < 0 ? way.from_start : way.from_end) {
         const Walkway& other = way_of(scene, link.walkway);
         constexpr double kMeets = 0.8;  // farther apart, the straight line between them may lead over a corner of the road
-        if (!other.crossing && flat(other.path.at(link.at).at, way.path.at(next < 0 ? 0 : way.path.length()).at) < kMeets) {
+        if (!other.crossing && flat(other.path.at(link.at).at, way.path.at(next < 0 ? 0 : way.path.length()).at) < kMeets && !grazes(scene, other.path.at(link.at).at, 3)) {
             links.push_back(link);
         }
     }
@@ -210,7 +222,7 @@ void StreetRounds::look_for_more(Scene& scene, int room) {
             p.along = rng_.range(s.from, s.to);
             p.direction = rng_.chance(0.5) ? 1 : -1;
             const Spot at = way_of(scene, p.way).path.at(p.along).at;
-            if (!scene.is_built(at.x, at.z) || !scene.may_appear(at) || !scene.room_for_people(at)) {
+            if (!scene.is_built(at.x, at.z) || !out_of_sight(scene, at, 2) || grazes(scene, at, 4) || !scene.room_for_people(at)) {
                 continue;
             }
             const auto member = [&](double left, double behind) { p.members.push_back({scene.take_ids(1), left, behind, {}}); };
@@ -261,7 +273,7 @@ void StreetRounds::step(Scene& scene, int room) {
         Party& p = parties_[i];
         const auto same = std::ranges::count(parties_, p.sort, &Party::sort);
         const bool lost = std::ranges::any_of(p.members, [&](const Member& m) { return scene.lost(m.id); }) || (p.lead != 0 && scene.lost(p.lead));
-        const bool over = same > wanted(p.sort, scene.hour) * static_cast<std::ptrdiff_t>(std::max<std::size_t>(1, scene.viewers.size())) && scene.may_appear(p.at);
+        const bool over = same > wanted(p.sort, scene.hour) * static_cast<std::ptrdiff_t>(std::max<std::size_t>(1, scene.viewers.size())) && out_of_sight(scene, p.at, 2);
         if (lost || over || scene.nearest_viewer(p.at.x, p.at.z) > kGone || !scene.is_built(p.at.x, p.at.z)) {
             leave(scene, p);
             parties_.erase(parties_.begin() + static_cast<std::ptrdiff_t>(i));

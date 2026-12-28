@@ -92,7 +92,7 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
         seen.slowest = std::max(seen.slowest, walked > 0 ? since(before) : 0);
         const auto in_view = [&](const Spot& at) {
             const double away = flat(at, viewer.at), yaw = viewer.yaw * std::numbers::pi / 180;
-            return walked > 0 && away < 50 && (-std::sin(yaw) * (at.x - viewer.at.x) + std::cos(yaw) * (at.z - viewer.at.z)) / std::max(0.01, away) > 0.45;
+            return walked > 0 && away < 55 && (-std::sin(yaw) * (at.x - viewer.at.x) + std::cos(yaw) * (at.z - viewer.at.z)) / std::max(0.01, away) > 0.36;  // as moving_life_test looks
         };
         answers = {};
         for (const GroundQuestion& q : orders.questions) {
@@ -262,6 +262,17 @@ void look_at_plan(const Regions& regions, const RealRoads& roads) {
         const auto off_the_way = [&](const Spot& at, double reach) {
             return std::ranges::none_of(plan.walks.pieces, [&](const WalkPlan::Piece& p) { return std::ranges::any_of(p.path.points, [&](const Spot& q) { return flat(q, at) < reach && std::abs(q.y - at.y) < 2; }); });
         };
+        int clipped = 0, sampled = 0;
+        for (const WalkPlan::Piece& p : plan.walks.pieces) {
+            for (double t = 0; !p.crossing && t <= p.path.length(); t += 0.1) {
+                const Spot at = p.path.at(t).at;
+                ++sampled;
+                if (on_road(regions, at) && ++clipped <= 4) {
+                    std::println("    a footpath over the road at {:.1f} {:.1f}, {:.1f} of {:.1f}", at.x, at.z, t, p.path.length());
+                }
+            }
+        }
+        std::println("  footpaths: {} of {} samples on a road", clipped, sampled);
         for (const WorkPlan::Table& t : w.tables) {
             CHECK(fine(t.at.at) && off_the_way(t.at.at, 1.1));
         }

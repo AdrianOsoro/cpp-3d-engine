@@ -46,6 +46,20 @@ public:
                 walked_[cell_of(p)].push_back(p);
             }
         }
+        for (const WalkPlan::Piece& piece : walks_.pieces) {
+            for (double t = 0; !piece.crossing && t <= piece.path.length(); t += 0.1) {
+                const Spot at = piece.path.at(t).at;
+                const int x = real::column(at.x), z = real::column(at.z);
+                if (x < built_.x0() || z < built_.z0() || x >= built_.x0() + region_size || z >= built_.z0() + region_size) {
+                    continue;
+                }
+                const real::Cover c = cover(x, z);
+                const bool road = c == real::Cover::road || c == real::Cover::tram || c == real::Cover::train;
+                if (road && std::abs(at.y - ground_at(x, z)) < 2 && (out_.grazes.empty() || flat(out_.grazes.back(), at) > 0.3)) {
+                    out_.grazes.push_back(at);
+                }
+            }
+        }
         find_shops();
         put_out_tables();
         set_up_pitches();

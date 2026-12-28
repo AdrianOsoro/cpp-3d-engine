@@ -40,3 +40,7 @@ Being dressed_as(Dress dress, Rng& rng, std::string_view in_hand) {
 }
 
 Being some_dog(Rng& rng) { return {"wolf", std::format("variant={};scale={:.2f}", rng.of(kDogs), rng.range(0.65, 1))}; }
+
+bool out_of_sight(const Scene& scene, const Spot& at, double reach) {
+    return scene.may_appear(at) && scene.may_appear({at.x - reach, at.y, at.z}) && scene.may_appear({at.x + reach, at.y, at.z}) && scene.may_appear({at.x, at.y, at.z - reach}) && scene.may_appear({at.x, at.y, at.z + reach});
+}
