@@ -477,7 +477,7 @@ void church(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
     const Mix wall = modern ? kit.world().mix({{"white_concrete", 6}, {"calcite", 1}}) : kit.world().mix({{"stone_bricks", 7}, {"mossy_stone_bricks", 1}, {"andesite", 1}});
     const std::string trim = modern ? "smooth_quartz" : "stone_brick", roof = modern ? "polished_deepslate" : "deepslate_tile", ridge = modern ? "polished_deepslate" : "deepslate_tiles";
     constexpr int kHigh = 9, kHalf = 6;
-    const int v0 = 9, v1 = std::min(depth - 6, 38);
+    const int v0 = 10, v1 = std::min(depth - 6, 39);  // leaves a way past the tower, inside the wall
     kit.box(middle - 1, 0, 0, middle + 1, 0, v0, looks.pavement);
     // The nave.
     kit.box(middle - kHalf, 0, v0, middle + kHalf, 0, v1, "polished_andesite");
@@ -776,7 +776,7 @@ void mosque(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
         for (const int side : {-1, 1}) {
             if (kit.empty(middle + side * 9, 1, v)) {
                 kit.put(middle + side * 9, 0, v, "grass_block[snowy=false]");
-                kit.tree(middle + side * 9, v, Tree::cypress, hash_at(seed, side, 0, v));
+                kit.palm(middle + side * 9, v, hash_at(seed, side, 0, v));
             }
         }
     }

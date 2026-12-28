@@ -31,6 +31,7 @@ public:
             build_block(block);
         }
         street_furniture();
+        trim_trees();
         settle_plants(w_);
         connect_blocks(w_);
     }
@@ -122,7 +123,7 @@ private:
     }
 
     // Every tower takes the next look and a shape its neighbours do not have.
-    void tower(const Kit& plot, int floors, Inside inside, bool shops, bool balconies, Rng& rng) {
+    void tower(const Kit& plot, int floors, Inside inside, bool shops, bool balconies, Rng& rng, bool open_behind = true) {
         const std::vector<TowerLook>& all = inside == Inside::offices ? looks_.towers : looks_.flats;
         std::size_t& next = inside == Inside::offices ? next_tower_ : next_flats_;
         const TowerLook& look = all[next % all.size()];
@@ -133,7 +134,7 @@ private:
         const bool tall = floors > 12;
         const Outline outline = tall ? kTall[next_outline_++ % kTall.size()] : kLow[next_outline_++ % kLow.size()];
         const int most = (top_y - 40 - y_) / kStorey;
-        build_tower(plot, {std::min(floors, most), outline, inside, shops, balconies, crown}, look, Rng(rng.bits()));
+        build_tower(plot, {std::min(floors, most), outline, inside, shops, balconies, crown, open_behind}, look, Rng(rng.bits()));
     }
 
     void towers(const Kit& kit, std::uint64_t seed, bool centre) {
@@ -156,7 +157,11 @@ private:
         }
         for (const int u : {2, width / 3, width - width / 3, width - 3}) {
             for (const int v : {2, depth - 3}) {
-                kit.tree(u, v, looks_.character == Character::sandstone ? Tree::cypress : looks_.character == Character::garden ? Tree::cherry : Tree::birch, rng.bits());
+                if (looks_.character == Character::sandstone) {
+                    kit.palm(u, v, rng.bits());
+                } else {
+                    kit.tree(u, v, looks_.character == Character::garden ? Tree::cherry : Tree::birch, rng.bits());
+                }
             }
         }
     }
@@ -165,11 +170,16 @@ private:
         Rng rng(seed);
         const int width = kit.width(), depth = kit.depth();
         if (width > 45 && depth > 40 && rng.chance(0.5)) {
-            // Two long blocks with a garden between them.
+            // Two long blocks with a garden between them, or one before a garden where the plot is shallow.
             constexpr int kDeep = 18;
-            tower(kit.part(2, 3, width - 3, 2 + kDeep), rng.pick(4, 7), Inside::flats, true, true, rng);
-            tower(kit.part(2, depth - 3 - kDeep, width - 3, depth - 4, 2), rng.pick(5, 9), Inside::flats, false, true, rng);
-            const int a = kDeep + 4, b = depth - kDeep - 5;
+            const bool two = depth > 47;
+            tower(kit.part(2, 3, width - 3, 2 + kDeep), two ? rng.pick(4, 7) : rng.pick(6, 9), Inside::flats, true, true, rng);
+            if (two) {
+                tower(kit.part(2, depth - 3 - kDeep, width - 3, depth - 4, 2), rng.pick(5, 9), Inside::flats, false, true, rng);
+            } else {
+                playground(kit, width / 2 - 8, depth - 13, width / 2 + 8, depth - 4);
+            }
+            const int a = kDeep + 4, b = two ? depth - kDeep - 5 : depth - 15;
             kit.box(1, 0, (a + b) / 2, width - 2, 0, (a + b) / 2 + 1, looks_.pavement);
             for (int u = 4; u < width - 3; u += 6) {
                 kit.tree(u, b - 1, rng.chance(0.5) ? Tree::cherry : Tree::oak, rng.bits());
@@ -182,7 +192,7 @@ private:
         int floors = rng.pick(3, 5);
         for (int n = 0; n < 4; ++n) {
             const int u0 = n % 2 == 0 ? 1 : width - 1 - half_u + 1, v0 = n < 2 ? 2 : depth - half_v;
-            tower(kit.part(u0, v0, u0 + half_u - 2, v0 + half_v - 3, n < 2 ? 0 : 2), floors, Inside::flats, rng.chance(0.6), rng.chance(0.7), rng);
+            tower(kit.part(u0, v0, u0 + half_u - 2, v0 + half_v - 3, n < 2 ? 0 : 2), floors, Inside::flats, rng.chance(0.6), rng.chance(0.7), rng, false);
             floors = 3 + (floors - 3 + rng.pick(1, 3)) % 6;
         }
     }
@@ -255,6 +265,26 @@ private:
         }
     }
 
+    // Cuts branches back from the roads, so that a bus passes under them.
+    void trim_trees() {
+        constexpr int kHeadroom = 5;
+        for (int z = 0; z < region_size; ++z) {
+            for (int x = 0; x < region_size; ++x) {
+                const StreetHere ns = street_at(x, z), ew = street_at(z, x);
+                const bool hedge = (ns.boulevard && ns.off == 0) || (ew.boulevard && ew.off == 0);
+                if ((!ns.on_road() && !ew.on_road()) || hedge) {
+                    continue;
+                }
+                for (int h = 1; h <= kHeadroom; ++h) {
+                    const std::string& state = w_.state(get(x, h, z));
+                    if (state.contains("_leaves") || state.contains("_log")) {
+                        set(x, h, z, air);
+                    }
+                }
+            }
+        }
+    }
+
     // Traffic lights at each corner, with an arm over the road.
     void traffic_lights(const StreetLine& ns, const StreetLine& ew) {
         for (const int sx : {-1, 1}) {
@@ -281,8 +311,13 @@ private:
             return;
         }
         set(x, 0, z, "grass_block[snowy=false]");
-        const Tree kind = looks_.character == Character::sandstone ? Tree::cypress : looks_.character == Character::garden ? Tree::cherry : looks_.character == Character::brick ? Tree::oak : Tree::birch;
-        grow_tree(w_, w_.x0() + x, y_ + 1, w_.z0() + z, kind, Rng(hash_at(stream_seed(atlas_.seed(), "street trees"), x, site_.region_x, z)));
+        const std::uint64_t own = hash_at(stream_seed(atlas_.seed(), "street trees"), x, site_.region_x, z);
+        if (looks_.character == Character::sandstone) {
+            grow_palm(w_, w_.x0() + x, y_ + 1, w_.z0() + z, own);
+            return;
+        }
+        const Tree kind = looks_.character == Character::garden ? Tree::cherry : looks_.character == Character::brick ? Tree::oak : Tree::birch;
+        grow_tree(w_, w_.x0() + x, y_ + 1, w_.z0() + z, kind, Rng(own));
     }
 
     void lamp(int x, int z, Dir over) {

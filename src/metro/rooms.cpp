@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <initializer_list>
+#include <format>
 #include <string>
 
 namespace metro {
@@ -110,10 +111,11 @@ private:
     }
 
     void cafe_tables(std::string_view wood) const {
+        const std::string leg = std::format("{}_fence", wood), top = std::format("{}_pressure_plate[powered=false]", wood);
         for (int v = 1; v < d_ - 3; v += 3) {
             for (int u = 1; u + 1 < w_; u += 4) {
-                if (put(u, 1, v, std::string(wood) + "_fence")) {
-                    put(u, 2, v, std::string(wood) + "_pressure_plate[powered=false]");
+                if (put(u, 1, v, leg)) {
+                    put(u, 2, v, top);
                 }
                 put(u - 1, 1, v, chair(Side::left, wood));
                 put(u + 1, 1, v, chair(Side::right, wood));

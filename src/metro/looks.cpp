@@ -12,7 +12,7 @@ CityLooks looks_of(World& w, Character character, Climate climate) {
     switch (character) {
         case Character::brick: {
             c.trim = "stone_brick";
-            c.pavement = w.mix({{"stone_bricks", 3}, {"andesite", 2}, {"polished_andesite", 1}});
+            c.pavement = w.mix({{"stone_bricks", 6}, {"polished_andesite", 1}});
             const Mix red = w.mix({{"bricks", 7}, {"granite", 1}}), brown = w.mix({{"mud_bricks", 6}, {"packed_mud", 1}}), dark = w.mix({{"deepslate_bricks", 5}, {"deepslate_tiles", 2}}),
                       grey = w.mix({{"stone_bricks", 6}, {"andesite", 1}}), rust = w.mix({{"brown_terracotta", 4}, {"brown_concrete", 1}});
             c.towers = {
@@ -43,9 +43,9 @@ CityLooks looks_of(World& w, Character character, Climate climate) {
         }
         case Character::sandstone: {
             c.trim = "smooth_sandstone";
-            c.pavement = w.mix({{"smooth_sandstone", 4}, {"cut_sandstone", 2}, {"smooth_stone", 1}});
+            c.pavement = w.mix({{"smooth_stone", 6}, {"diorite", 1}, {"polished_diorite", 1}});
             const Mix sand = w.mix({{"smooth_sandstone", 5}, {"sandstone", 1}}), white = w.mix({{"white_concrete", 5}, {"calcite", 1}}), clay = w.mix({{"terracotta", 4}, {"orange_terracotta", 1}}),
-                      rose = w.mix({{"white_terracotta", 4}, {"smooth_sandstone", 1}}), red = w.mix({{"smooth_red_sandstone", 4}, {"red_sandstone", 1}});
+                      rose(w.id("white_terracotta")), red = w.mix({{"smooth_red_sandstone", 4}, {"red_sandstone", 1}});
             c.towers = {
                 {sand, "chiseled_sandstone", "light_blue_stained_glass", "cut_sandstone", "smooth_sandstone", "smooth_sandstone", "waxed_cut_copper", "gold_block", "sandstone_wall", "birch_planks", arches, 6, {Crown::dome, Crown::pyramid}},
                 {white, "smooth_sandstone", "cyan_stained_glass", "smooth_sandstone", "light_blue_terracotta", "smooth_sandstone", "prismarine_brick", "prismarine_bricks", "glass_pane", "birch_planks", ribbon, 6, {Crown::screen, Crown::spire}},
@@ -62,8 +62,8 @@ CityLooks looks_of(World& w, Character character, Climate climate) {
                 {white, "white_concrete", "smooth_sandstone", "smooth_sandstone", "sandstone", "smooth_sandstone", "light_blue_stained_glass", "acacia", RoofKind::terrace, false, true},
                 {sand, "smooth_sandstone", "cut_sandstone", "sandstone", "sandstone", "smooth_sandstone", "glass", "birch", RoofKind::terrace, false, true},
                 {clay, "terracotta", "cut_red_sandstone", "smooth_red_sandstone", "red_sandstone", "red_sandstone", "glass", "acacia", RoofKind::terrace, true, true},
-                {rose, "white_terracotta", "terracotta", "smooth_sandstone", "resin_brick", "resin_bricks", "glass", "jungle", RoofKind::along},
-                {white, "calcite", "terracotta", "smooth_red_sandstone", "resin_brick", "resin_bricks", "light_blue_stained_glass", "acacia", RoofKind::facing},
+                {rose, "white_terracotta", "terracotta", "smooth_sandstone", "brick", "bricks", "glass", "jungle", RoofKind::along},
+                {white, "calcite", "terracotta", "smooth_red_sandstone", "brick", "bricks", "light_blue_stained_glass", "acacia", RoofKind::facing},
             };
             c.civic = {
                 {sand, "cut_sandstone", "cut_sandstone", "chiseled_sandstone", "light_blue_stained_glass", "smooth_sandstone", "polished_diorite", "white_terracotta", "birch"},
