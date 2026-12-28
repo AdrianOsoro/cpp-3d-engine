@@ -1,5 +1,6 @@
 // What the map's words mean: https://wiki.openstreetmap.org/wiki/Map_features
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -376,6 +377,39 @@ std::optional<Building> building_from(const Tags& tags, double area) {
     return b;
 }
 
+namespace {
+// A park or reserve whose ground the map does not tell. A guess: what its name says, and otherwise open bush with scattered
+// trees. Whatever is mapped more finely inside it lies on top.
+std::optional<Area> park_from(const Tags& tags) {
+    constexpr std::pair<string_view, AreaKind> kWords[]{{"grassland", AreaKind::grass}, {"grasslands", AreaKind::grass}, {"plain", AreaKind::grass}, {"plains", AreaKind::grass},
+        {"wetland", AreaKind::wetland}, {"wetlands", AreaKind::wetland}, {"swamp", AreaKind::wetland}, {"marsh", AreaKind::wetland}, {"heath", AreaKind::heath}, {"heathland", AreaKind::heath}, {"heathlands", AreaKind::heath},
+        {"desert", AreaKind::heath}, {"coast", AreaKind::heath}, {"coastal", AreaKind::heath}, {"foreshore", AreaKind::heath}, {"forest", AreaKind::forest}, {"forests", AreaKind::forest}, {"woodland", AreaKind::forest}};
+    Area area;
+    area.name = text(tags["name"]);
+    area.kind = AreaKind::scrub;
+    area.sport = "open bush";
+    bool told = false;
+    std::string word;
+    for (const char c : area.name + " ") {
+        if (std::isalpha(static_cast<unsigned char>(c))) {
+            word += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            continue;
+        }
+        if (word == "marine") {
+            return std::nullopt;  // under the sea
+        }
+        if (const auto kind = look_up(kWords, word); kind && !told) {
+            area.kind = *kind, area.sport.clear(), told = true;
+        }
+        word.clear();
+    }
+    if (!told && !tags["leaf_type"].empty()) {
+        area.kind = AreaKind::forest, area.sport.clear();
+    }
+    return area;
+}
+}  // namespace
+
 std::optional<Area> area_from(const Tags& tags) {
     constexpr std::pair<string_view, AreaKind> kNatural[]{{"wood", AreaKind::forest}, {"scrub", AreaKind::scrub}, {"heath", AreaKind::heath}, {"grassland", AreaKind::grass},
         {"wetland", AreaKind::wetland}, {"beach", AreaKind::beach}, {"shingle", AreaKind::beach}, {"sand", AreaKind::sand}, {"dune", AreaKind::sand},
@@ -386,7 +420,7 @@ std::optional<Area> area_from(const Tags& tags) {
         {"industrial", AreaKind::industrial}, {"port", AreaKind::industrial}, {"commercial", AreaKind::commercial}, {"retail", AreaKind::commercial}, {"residential", AreaKind::residential},
         {"quarry", AreaKind::quarry}, {"landfill", AreaKind::quarry}, {"basin", AreaKind::lake}, {"reservoir", AreaKind::lake}, {"winter_sports", AreaKind::snowfield}};
     constexpr std::pair<string_view, AreaKind> kLeisure[]{{"park", AreaKind::park}, {"dog_park", AreaKind::park}, {"garden", AreaKind::garden}, {"pitch", AreaKind::pitch}, {"golf_course", AreaKind::golf},
-        {"playground", AreaKind::playground}, {"swimming_pool", AreaKind::swimming_pool}, {"nature_reserve", AreaKind::forest}};
+        {"playground", AreaKind::playground}, {"swimming_pool", AreaKind::swimming_pool}};
     constexpr std::pair<string_view, AreaKind> kAmenity[]{{"parking", AreaKind::parking}, {"grave_yard", AreaKind::cemetery}, {"school", AreaKind::school}, {"kindergarten", AreaKind::school},
         {"college", AreaKind::school}, {"university", AreaKind::school}, {"hospital", AreaKind::hospital}};
     Area area;
@@ -413,8 +447,8 @@ std::optional<Area> area_from(const Tags& tags) {
         if ((paved == "pedestrian" || (tags.is("area", "yes") && one_of(paved, {"footway", "path", "service", "living_street"}))) || tags.is("place", "square") || tags.is("man_made", "pier") ||
             one_of(tags["aeroway"], {"apron", "runway", "taxiway", "helipad"})) {
             kind = AreaKind::plaza;
-        } else if (tags.is("boundary", "national_park")) {
-            kind = AreaKind::forest;
+        } else if (tags.is("boundary", "national_park") || tags.is("leisure", "nature_reserve")) {
+            return park_from(tags);
         } else if (one_of(tags["tourism"], {"zoo", "theme_park"})) {
             kind = AreaKind::park;
         } else if (tags.is("golf", "bunker")) {
@@ -432,6 +466,40 @@ std::optional<Area> area_from(const Tags& tags) {
     }
     area.sport = text(tags["sport"]);
     return area;
+}
+
+std::optional<MapLine> line_from(const Tags& tags) {
+    constexpr std::pair<string_view, LineKind> kBarrier[]{{"fence", LineKind::fence}, {"wall", LineKind::wall}, {"retaining_wall", LineKind::wall}, {"hedge", LineKind::hedge}};
+    constexpr std::pair<string_view, LineKind> kPower[]{{"line", LineKind::power_line}, {"minor_line", LineKind::street_power_line}};
+    MapLine line;
+    auto kind = look_up(kBarrier, tags["barrier"]);
+    kind = kind ? kind : look_up(kPower, tags["power"]);
+    if (!kind) {
+        kind = tags.is("natural", "cliff") ? std::optional(LineKind::cliff) : tags.is("man_made", "embankment") ? std::optional(LineKind::embankment) :
+               tags.is("waterway", "dam") ? std::optional(LineKind::dam_wall) : std::nullopt;
+    }
+    if (!kind || tags.is("location", "underground") || yes(tags["indoor"]) || yes(tags["tunnel"])) {
+        return std::nullopt;
+    }
+    line.kind = *kind;
+    line.height = static_cast<float>(std::clamp(metres_in(tags["height"]), 0.0, 300.0));
+    if (tags.has("barrier")) {
+        line.detail = tags.is("barrier", "retaining_wall") ? "retaining_wall" : text(first_of(tags, {"fence_type", "wall", "material"}));
+    }
+    if (line.kind == LineKind::dam_wall) {
+        line.name = text(tags["name"]);
+    }
+    return line;
+}
+
+std::optional<Pole> pole_from(const Tags& tags) {
+    if (!tags.is("power", "tower") && !tags.is("power", "pole")) {
+        return std::nullopt;
+    }
+    Pole pole;
+    pole.kind = tags.is("power", "tower") ? PoleKind::tower : PoleKind::pole;
+    pole.height = static_cast<float>(std::clamp(metres_in(tags["height"]), 0.0, 300.0));
+    return pole;
 }
 
 std::optional<Spot> spot_from(const Tags& tags) {

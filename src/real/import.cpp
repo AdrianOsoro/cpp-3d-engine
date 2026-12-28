@@ -214,10 +214,21 @@ TileMaker::TileMaker(MapData map, const std::filesystem::path& heights, const st
             coasts_.add(box_of({map_.coasts[i][k - 1], map_.coasts[i][k]}), i);
         }
     }
+    for (std::uint32_t i = 0; i < map_.lines.size(); ++i) {
+        for (std::size_t k = 1; k < map_.lines[i].points.size(); ++k) {  // by the piece: power lines run for many kilometres
+            lines_.add(box_of({map_.lines[i].points[k - 1], map_.lines[i].points[k]}), i);
+        }
+    }
+    for (std::uint32_t i = 0; i < map_.poles.size(); ++i) {
+        poles_.add(box_of({map_.poles[i].at}), i);
+    }
+    lines_.finish(), poles_.finish();
     ways_.finish(), buildings_.finish(), areas_.finish(), spots_.finish(), rules_.finish(), coasts_.finish();
     land_ = std::make_unique<Land>(heights, map_.feet, [this](LandHints& hints) { look(hints); });
     find_sea();
+    find_stacks();
     find_levels(regions);
+    find_line_ground(regions);
 }
 
 // A region without coast is all sea or all land: the nearest piece of coast tells. Asking the neighbours instead would be
@@ -358,6 +369,26 @@ void TileMaker::find_levels(const std::vector<std::array<int, 2>>& regions) {
     });
 }
 
+// The Twelve Apostles are narrower than the radar's cells, which show 4 to 14 m there. By the Great Ocean Road Authority's page on
+// the Twelve Apostles Marine National Park they rise "up to 45 meters above the water". No list of single heights was found, so
+// the broad ones get that and the narrower ones less by their breadth: a guess.
+void TileMaker::find_stacks() {
+    constexpr double kTallest = 45, kBroad = 800, kLeast = 80, kMost = 3000;  // metres, and square metres on the map
+    constexpr double kRound = 1200;
+    const Metres middle = Projection::to_blocks({-38.6650, 143.1015});
+    for (const Line& coast : map_.coasts) {
+        if (coast.size() < 4 || distance(coast.front(), coast.back()) > 0.005 || distance(coast.front(), middle) > kRound) {
+            continue;
+        }
+        const double area = std::abs(signed_area(coast));
+        if (area >= kLeast && area <= kMost) {
+            Outline outline;
+            outline.outer = coast;
+            stacks_.push_back({std::move(outline), static_cast<float>(std::round(kTallest * std::min(1.0, std::sqrt(area / kBroad))))});
+        }
+    }
+}
+
 Tile TileMaker::make(int region_x, int region_z) const {
     Tile tile;
     tile.region_x = region_x, tile.region_z = region_z;
@@ -370,6 +401,12 @@ Tile TileMaker::make(int region_x, int region_z) const {
             tile.land[i] = height(i);
         });
     };
+
+    for (const auto& [outline, top] : stacks_) {
+        if (outline_meets(outline, box)) {
+            lay(outline, [&](std::size_t) { return top; });
+        }
+    }
 
     // Water: under the sea its bed, under still water two metres less than its level, and along a river the water itself.
     auto seas = sea(region_x, region_z, kSeaMargin);
@@ -448,6 +485,62 @@ Tile TileMaker::make(int region_x, int region_z) const {
     return tile;
 }
 
+// The land under every line that the regions hold. All at once and place by place: a power line crosses half the state, and
+// asking for its land anew in every region that it passes would work out the same land a hundred times.
+void TileMaker::find_line_ground(const std::vector<std::array<int, 2>>& regions) {
+    struct Point {
+        int column = 0, row = 0;  // a square of land
+        std::uint32_t line = 0, at = 0;
+        auto operator<=>(const Point&) const = default;
+    };
+    std::vector<bool> wanted(map_.lines.size());
+    for (const auto& [x, z] : regions) {
+        for (const std::uint32_t i : lines_.near(tile_box(x, z))) {
+            wanted[i] = true;
+        }
+    }
+    constexpr double kSquare = 4096;
+    std::vector<Point> points;
+    for (std::uint32_t i = 0; i < map_.lines.size(); ++i) {
+        MapLine& line = map_.lines[i];
+        line.ground.assign(line.points.size(), 0.0f);
+        for (std::uint32_t k = 0; wanted[i] && k < line.points.size(); ++k) {
+            points.push_back({static_cast<int>(std::floor(line.points[k].x / kSquare)), static_cast<int>(std::floor(line.points[k].z / kSquare)), i, k});
+        }
+    }
+    std::ranges::sort(points);
+    std::vector<std::size_t> starts;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        if (i == 0 || points[i].column != points[i - 1].column || points[i].row != points[i - 1].row) {
+            starts.push_back(i);
+        }
+    }
+    starts.push_back(points.size());
+    in_parallel(starts.size() - 1, static_cast<int>(std::max(1U, std::thread::hardware_concurrency() / 2)), [&](std::size_t s) {
+        for (std::size_t i = starts[s]; i < starts[s + 1]; ++i) {
+            MapLine& line = map_.lines[points[i].line];
+            line.ground[points[i].at] = land_->at(Land::ground, cells_.at(line.points[points[i].at]));
+        }
+    });
+}
+
+TileLines TileMaker::lines(int region_x, int region_z) const {
+    TileLines found;
+    found.region_x = region_x, found.region_z = region_z;
+    const Box box = tile_box(region_x, region_z);
+    for (const std::uint32_t i : lines_.near(box)) {
+        if (line_meets(map_.lines[i].points, box)) {
+            found.lines.push_back(map_.lines[i]);
+        }
+    }
+    for (const std::uint32_t i : poles_.near(box)) {
+        if (box.holds(map_.poles[i].at)) {
+            found.poles.push_back(map_.poles[i]);
+        }
+    }
+    return found;
+}
+
 MapData import_map(const ImportOptions& options, std::ostream& log) {
     const auto start = std::chrono::steady_clock::now();
     const auto say = [&](std::string_view what) {
@@ -463,7 +556,7 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
     tidy(map);
     say("merged and filled in");
     auto regions = regions_in(map, options);
-    if (options.keep) {
+    if (options.keep && !options.only_lines) {
         const auto since = std::filesystem::last_write_time(options.osm);
         map.count["tiles that were there already"] = static_cast<long>(std::erase_if(regions, [&](const std::array<int, 2>& r) { return is_current(options.tiles, r[0], r[1], since); }));
     }
@@ -471,6 +564,8 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
         say("there is nothing to make");
         return map;
     }
+    map.count["lines of fences, cliffs, dams and power"] = static_cast<long>(map.lines.size());
+    map.count["power towers and poles"] = static_cast<long>(map.poles.size());
     map.count["ways"] = static_cast<long>(map.ways.size());
     map.count["buildings"] = static_cast<long>(map.buildings.size());
     map.count["areas"] = static_cast<long>(map.areas.size());
@@ -489,7 +584,11 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
                 say(std::to_string(i) + " of " + std::to_string(regions.size()) + " tiles");
             }
         }
-        save_tile(options.tiles, maker.make(regions[i][0], regions[i][1]));
+        // The lines first, so that nobody builds a new region without them.
+        save_lines(options.tiles, maker.lines(regions[i][0], regions[i][1]));
+        if (!options.only_lines) {
+            save_tile(options.tiles, maker.make(regions[i][0], regions[i][1]));
+        }
     });
     say(std::to_string(regions.size()) + " tiles written");
     const auto [middle, spread] = maker.land().error_at_feet();

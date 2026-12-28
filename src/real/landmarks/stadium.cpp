@@ -135,4 +135,36 @@ bool build_stadium(Job& j) {
     return true;
 }
 
+// Rod Laver Arena is the western hall under the common roof. Its two leaves slide apart over the court; their size is a guess.
+void crown_arena(Job& j) {
+    if (j.b.name != "Margaret Court Arena" || j.lowest == 0) {
+        return;
+    }
+    const Shape& s = j.shape;
+    const Frame f = frame_of(j.b.outline);
+    const int deepest = std::ranges::max(s.depth);
+    int cx = s.x0 + s.w, cz = s.z0;
+    for (int z = s.z0; z < s.z0 + s.d; ++z) {
+        for (int x = s.x0; x < s.x0 + s.w; ++x) {
+            if (s.deep(x, z) * 20 >= deepest * 17 && f.u(x, z) < f.u(cx, cz)) {
+                cx = x, cz = z;  // the western of the two halls
+            }
+        }
+    }
+    const Turned t{{cx + 0.5, cz + 0.5}, f.ux, f.uz};
+    const int top = j.base + j.high;
+    constexpr double kLong = 26, kWide = 18;
+    constexpr int kThick = 3;
+    const BlockId sheet = j.id("light_gray_concrete"), beam = j.id("white_concrete"), seam = j.id("gray_concrete");
+    each_column(j.world, t.c, kLong + kWide, [&](int x, int z) {
+        const double u = std::abs(t.u(x, z)), v = std::abs(t.v(x, z));
+        if (u >= kLong || v >= kWide || !j.world.inside(x, top, z)) {
+            return;
+        }
+        for (int h = 1; h <= kThick; ++h) {
+            j.world.set(x, top - 1 + h, z, u < 0.7 ? seam : std::abs(std::remainder(t.u(x, z), 6.5)) < 0.6 || v > kWide - 1.2 ? beam : sheet);
+        }
+    });
+}
+
 }  // namespace real::built

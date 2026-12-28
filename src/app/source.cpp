@@ -56,7 +56,7 @@ Source victoria_source(const std::filesystem::path& tiles) {
             const real::Tile tile = real::load_tile(tiles, r.first, r.second);
             const real::Span span = real::span_of(tile);
             auto world = std::make_unique<World>(r.first, r.second, span.bottom, span.top);
-            real::build_real_region(*world, tile);
+            real::build_real_region(*world, tile, real::load_lines(tiles, r.first, r.second));
             return world;
         },
         .kind = [](Source::Region) { return std::string("Victoria"); },
