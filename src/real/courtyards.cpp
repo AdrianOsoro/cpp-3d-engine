@@ -40,6 +40,7 @@ public:
 
     void open_up() {
         find_courts();
+        find_water();
         std::vector<Passage> all;
         for (int z = z0_ + 1; z < z0_ + kTileSide - 1; ++z) {
             for (int x = x0_ + 1; x < x0_ + kTileSide - 1; ++x) {
@@ -126,6 +127,27 @@ private:
         }
     }
 
+    void find_water() {
+        wet_.assign(piece_.size(), 0);
+        for (const Area& a : tile_.areas) {
+            if (a.kind > AreaKind::wetland || a.outline.outer.empty()) {
+                continue;
+            }
+            const auto [left, right] = std::ranges::minmax(a.outline.outer, {}, &Metres::x);
+            const auto [top, bottom] = std::ranges::minmax(a.outline.outer, {}, &Metres::z);
+            for (int z = std::max(z0_, static_cast<int>(top.z) - 1); z <= std::min(z0_ + kTileSide - 1, static_cast<int>(bottom.z) + 1); ++z) {
+                for (int x = std::max(x0_, static_cast<int>(left.x) - 1); x <= std::min(x0_ + kTileSide - 1, static_cast<int>(right.x) + 1); ++x) {
+                    // Only the shore matters: what lies before a wing.
+                    if (piece_[at(x, z)] != kWing && beside_wing(x, z) && holds(a.outline, x + 0.5, z + 0.5)) {
+                        wet_[at(x, z)] = 1;
+                    }
+                }
+            }
+        }
+    }
+    bool beside_wing(int x, int z) const { return std::ranges::any_of(all_dirs, [&](Dir d) { return field_.known(x + dx(d), z + dz(d)) && piece(x + dx(d), z + dz(d)) == kWing; }); }
+    bool wet(int x, int z) const { return wet_[at(x, z)] != 0; }
+
     // A passage across the region's edge needs the neighbour to know the court too, and to come to the same result. One that
     // lies on our side alone is whole whatever the neighbour does.
     bool shared(const Court& c, int x, int z) const {
@@ -140,7 +162,7 @@ private:
 
     void measure(int x, int z, Dir d, int from, std::vector<Passage>& all) const {
         const Dir right = turn(d, 1);
-        if (piece(x + dx(right), z + dz(right)) != from) {
+        if (piece(x + dx(right), z + dz(right)) != from || wet(x, z) || wet(x + dx(right), z + dz(right))) {
             return;
         }
         const Court& court = courts_[static_cast<std::size_t>(from)];
@@ -156,7 +178,7 @@ private:
                 return;  // the same court goes on behind
             }
             if (a == b && a != kWing) {
-                if (courts_[static_cast<std::size_t>(a)].size >= kSmallest && std::abs(ground_y(tile_, x, z) - ground_y(tile_, ax, az)) <= n - 1) {
+                if (!wet(ax, az) && !wet(bx, bz) && courts_[static_cast<std::size_t>(a)].size >= kSmallest && std::abs(ground_y(tile_, x, z) - ground_y(tile_, ax, az)) <= n - 1) {
                     all.push_back({n - 1 + (stairs > 0 ? kPastStairs : 0), x + dx(d), z + dz(d), d, n - 1, from, a});
                 }
                 return;
@@ -243,6 +265,7 @@ private:
     const Field& field_;
     int x0_, z0_;
     std::vector<int> piece_;
+    std::vector<std::uint8_t> wet_;  // water right before a wing: no passage leads into it
     std::vector<Court> courts_;
 };
 

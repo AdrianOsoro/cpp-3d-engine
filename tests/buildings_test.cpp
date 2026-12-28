@@ -12,6 +12,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "check.hpp"
@@ -519,6 +520,38 @@ void courts_open() {
     }
 }
 
+// A building never takes away water that it does not stand in: a pond in a court, and a lake right behind a wing.
+void water_stays() {
+    for (const double angle : {0.0, 28.0}) {
+        const Site site{256, 200, angle};
+        real::Tile tile = street_at(site);
+        add(tile, 1001, turned(site, {{-22, 0}, {22, 0}, {22, 10}, {-22, 10}}), 9, "school");
+        add(tile, 1002, turned(site, {{-22, 34}, {22, 34}, {22, 40}, {-22, 40}}), 9, "school");
+        add(tile, 1003, turned(site, {{-22, 10}, {-12, 10}, {-12, 34}, {-22, 34}}), 9, "school");
+        add(tile, 1004, turned(site, {{12, 10}, {22, 10}, {22, 34}, {12, 34}}), 9, "school");
+        const real::Span span = real::span_of(tile);
+        World world(0, 0, span.bottom, span.top);
+        const BlockId water = world.id("water[level=0]");
+        world.box(0, kGround - 5, 0, region_size - 1, kGround, region_size - 1, world.mix({{"stone", 1.0}}));
+        std::vector<std::tuple<int, int, int>> wet;
+        for (int z = 0; z < region_size; ++z) {
+            for (int x = 0; x < region_size; ++x) {
+                const bool built_on = std::ranges::any_of(tile.buildings, [&](const real::Building& b) { return real::built::shape_of(b.outline).cell(x, z) != real::built::Cell::outside; });
+                const double v = -(x + 0.5 - site.x) * std::sin(angle * std::numbers::pi / 180) + (z + 0.5 - site.z) * std::cos(angle * std::numbers::pi / 180);
+                if (!built_on && v > 12) {
+                    for (const int y : {kGround - 1, kGround, kGround + 1, kGround + 2}) {
+                        world.set(x, y, z, water);
+                        wet.emplace_back(x, y, z);
+                    }
+                }
+            }
+        }
+        real::build_buildings(world, tile);
+        const auto lost = std::ranges::count_if(wet, [&](const auto& at) { return world.get(std::get<0>(at), std::get<1>(at), std::get<2>(at)) == air; });
+        expect(lost == 0, "water taken away", "a school by a lake", angle, lost, static_cast<long>(wet.size()));
+    }
+}
+
 void nothing_changes(const World& world) {
     for (const std::string& full : world.palette().states()) {
         const std::string_view s = std::string_view(full).substr(std::string_view("minecraft:").size());
@@ -543,6 +576,7 @@ int main() {
     borders();
     same_again();
     courts_open();
+    water_stays();
     // Central Melbourne too, where its tiles are at hand.
     const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
     int real_ones = 0;

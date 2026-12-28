@@ -490,6 +490,7 @@ std::shared_ptr<const built::Field> build_buildings(World& world, const Tile& ti
         field.put(d.index, d.shape, tile.buildings);
     }
     const Passages passages(world, tile, field);
+    const WaterGuard water(world, tile, field, world.id("water[level=0]"));
     std::vector<std::vector<const Spot*>> shops(tile.buildings.size());
     for (const Spot& spot : tile.spots) {
         if (spot.kind != SpotKind::shop && spot.kind != SpotKind::food && spot.kind != SpotKind::bank) {
@@ -605,6 +606,7 @@ std::shared_ptr<const built::Field> build_buildings(World& world, const Tile& ti
     build_monuments(world, tile, field, signs);
     passages.clear(world, field);
     open_courtyards(world, tile, field);
+    water.restore(world);
     name_shops(world, tile, field);
     return kept;
 }
