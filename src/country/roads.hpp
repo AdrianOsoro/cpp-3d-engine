@@ -1,10 +1,15 @@
 // Draws the atlas's roads into a region: which columns they cover, and then their surfaces, bridges and tunnels.
 #pragma once
 
+#include <string_view>
+
 #include "city/plan.hpp"
 #include "core/world.hpp"
 #include "country/atlas.hpp"
 #include "country/resort.hpp"
+
+// Australia paints the lines between opposite directions white, countries that keep right mostly yellow.
+inline constexpr std::string_view kMiddleLine = kDriveOnLeft ? "white_concrete" : "yellow_concrete";
 
 struct RoadCell {
     const Highway* road = nullptr;
