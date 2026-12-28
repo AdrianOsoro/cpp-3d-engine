@@ -1,5 +1,6 @@
 // Invented names for everything in the world. They depend only on the seed and the place, so whoever asks, from whichever
-// region and in whatever order, gets the same answer. None is meant to be the name of a real place, person or company.
+// region and in whatever order, gets the same answer. None is meant to be the name of a real place, person or company,
+// except in the part of the world that is modelled on Victoria: see words/australia.hpp.
 //
 // `seed` is Atlas::seed() everywhere. Where there is no atlas, names::seed_of(world_seed) gives the same number.
 #pragma once
@@ -47,7 +48,8 @@ std::uint64_t at(std::uint64_t seed, int x, int y, int z);
 enum class Shop : std::uint8_t {
     bakery, books, tools, grocer, flowers, clothes, cafe, music, fish, toys, tea, lamps, maps, bicycles, pharmacy, pottery,
     // In the old towns and villages:
-    smith, carpenter, tailor, brewer, herbs, candles, general
+    smith, carpenter, tailor, brewer, herbs, candles, general,
+    electronics, furniture
 };
 Shop any_modern_shop(std::uint64_t place);
 std::string shop(std::uint64_t place, Shop kind);

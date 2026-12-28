@@ -3,6 +3,7 @@
 #include <format>
 #include <string>
 
+#include "words/australia.hpp"
 #include "words/labels.hpp"
 #include "words/letters.hpp"
 #include "words/signs.hpp"
@@ -34,6 +35,9 @@ public:
 private:
     std::string street(int line, bool runs_east) const {
         if (line == kMiddle) {
+            if (names::australia::is_here(rx_, rz_)) {
+                return runs_east ? "Commercial Rd" : "Royal Pde";
+            }
             return runs_east ? "Linden Boulevard" : "Grand Boulevard";
         }
         return names::street(atlas_.seed(), rx_, rz_, (line - kFirst) / kBlock, runs_east);
@@ -107,7 +111,7 @@ private:
         const std::uint64_t place = names::at(atlas_.seed(), w_.x0(), 1, w_.z0());
         for (int out = 4; out <= 14; ++out) {
             const int x = w_.x0() + kMiddle - kBoulevardKerb - out, z = w_.z0() + kMiddle + kBoulevardKerb + out;
-            if (book(w_, x, y_ + 1, z, Dir::east, town_history(place, name_))) {
+            if (book(w_, x, y_ + 1, z, Dir::east, names::australia::is_here(rx_, rz_) ? story(place, name_) : town_history(place, name_))) {
                 return;
             }
         }

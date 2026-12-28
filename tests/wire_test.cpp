@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "check.hpp"
+#include "net/life_bridge.hpp"
 
 namespace {
 
@@ -75,9 +76,66 @@ void bad_input_is_rejected() {
     }
 }
 
+wire::Bytes copy(const wire::Writer& written) { return {written.bytes().begin(), written.bytes().end()}; }
+
+void moving_things_have_the_documented_bytes() {
+    const Step step{7, {1, -2, 0.5}, 90, 0};
+    const wire::Bytes move{3, 0, 1, 0, 0, 0, 7,  // ticks, count, id
+                           0x3f, 0xf0, 0, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0, 0x3f, 0xe0, 0, 0, 0, 0, 0, 0,
+                           0x42, 0xb4, 0, 0, 0, 0, 0, 0};
+    CHECK(copy(life_wire::move(std::span(&step, 1), 3)) == move);
+
+    const ThingId id = 258;
+    CHECK(copy(life_wire::ids(std::span(&id, 1))) == (wire::Bytes{0, 1, 0, 0, 1, 2}));
+
+    const SpawnMob mob{1, "cow", Mind::limited, "a=b", {0, 0, 0}, 0};
+    const wire::Bytes spawned = copy(life_wire::spawn_mobs(std::span(&mob, 1)));
+    const wire::Bytes start{0, 1, 0, 0, 0, 1, 0, 13, 'm', 'i', 'n', 'e', 'c', 'r', 'a', 'f', 't', ':', 'c', 'o', 'w', 1, 0, 3, 'a', '=', 'b'};
+    CHECK(spawned.size() == start.size() + 28 && std::equal(start.begin(), start.end(), spawned.begin()));
+
+    const GroundQuestion question{1, 64, -1, 5};
+    CHECK(copy(life_wire::questions(std::span(&question, 1))) == (wire::Bytes{5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 64, 0xff, 0xff, 0xff, 0xff}));
+
+    Model model;
+    model.name = "crate";
+    model.parts.resize(2);
+    model.parts[0].block = model.parts[1].block = "stone";
+    CHECK(life_wire::model(3, model).bytes().size() == 3 + 2 * (2 + 15 + 40));
+}
+
+void answers_about_moving_things_are_read() {
+    wire::Writer grounds;
+    for (const std::string_view block : {"water", "sand"}) {
+        grounds.u8(block == "water" ? 2 : 1);
+        grounds.f32(63.5F);
+        grounds.u8(block == "water" ? 4 : 0);
+        grounds.u8(1);
+        grounds.string(block);
+    }
+    const std::vector<Ground> found = life_wire::read_grounds(copy(grounds), 2);
+    CHECK(found[0].kind == GroundKind::water && found[0].depth == 4 && found[0].height == 63.5F && found[0].open_sky);
+    CHECK(found[1].kind == GroundKind::ground && found[1].block == "sand");
+    CHECK(throws<wire::FormatError>([&] { life_wire::read_grounds(copy(grounds), 3); }));
+
+    CHECK(life_wire::read_done(wire::Bytes{1, 0, 1}, 3) == (std::vector<bool>{true, false, true}));
+
+    wire::Writer players;
+    players.u16(1);
+    players.string("someone");
+    for (const double value : {1.5, 70.0, -3.0}) {
+        players.f64(value);
+    }
+    players.f32(90);
+    players.f32(-10);
+    const std::vector<Viewer> viewers = life_wire::read_viewers(copy(players));
+    CHECK(viewers.size() == 1 && viewers[0].name == "someone" && viewers[0].at.z == -3 && viewers[0].yaw == 90);
+}
+
 }  // namespace
 
 int main() {
+    moving_things_have_the_documented_bytes();
+    answers_about_moving_things_are_read();
     fill_region_has_the_documented_bytes();
     frames_are_found_however_the_stream_is_split();
     sections_survive_the_trip();

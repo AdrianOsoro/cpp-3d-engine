@@ -7,6 +7,7 @@
 
 #include "core/noise.hpp"
 #include "country/atlas.hpp"
+#include "words/australia.hpp"
 
 namespace names {
 
@@ -95,12 +96,18 @@ int area(int value, int size) { return static_cast<int>(std::floor(static_cast<d
 std::uint64_t seed_of(std::uint64_t world_seed) { return stream_seed(world_seed, "atlas"); }
 
 std::string city(std::uint64_t seed, int region_x, int region_z) {
+    if (australia::is_here(region_x, region_z)) {
+        return std::string(australia::town(region_x, region_z));
+    }
     const auto& all = city_names();
     // Cities stand at every second region only.
     return all[place_in_list(stream_seed(seed, "city names"), region_x / 2, region_z / 2, all.size())];
 }
 
 std::string village(std::uint64_t seed, int region_x, int region_z) {
+    if (australia::is_here(region_x, region_z)) {
+        return std::string(australia::town(region_x, region_z));
+    }
     const auto& all = village_names();
     return all[place_in_list(stream_seed(seed, "village names"), region_x, region_z, all.size())];
 }
@@ -140,6 +147,9 @@ std::string feature(std::uint64_t seed, Feature kind, int x, int z) {
 }
 
 std::string street(std::uint64_t seed, int region_x, int region_z, int number, bool runs_east) {
+    if (australia::is_here(region_x, region_z)) {
+        return australia::street(region_x, region_z, number, runs_east);
+    }
     static constexpr std::array<std::string_view, 32> kWords{"Maple", "Orchard", "Station", "Mill", "Harbour", "Garden", "Chestnut", "Market", "Observatory", "Fountain", "Juniper",
                                                              "Museum", "River", "Lantern", "Poplar", "Theatre", "Bakers", "Canal", "Acacia", "Foundry", "Sunset", "Library",
                                                              "Copper", "Weavers", "Magnolia", "College", "Tower", "Meadow", "Printers", "Violet", "Bridge", "Academy"};
@@ -167,7 +177,10 @@ int freeway_number(int region_x, int region_z, bool runs_east) {
     return runs_east ? 2 * counted + 2 : 2 * counted + 1;
 }
 
-std::string freeway(int region_x, int region_z, bool runs_east) { return std::format("F{}", freeway_number(region_x, region_z, runs_east)); }
+std::string freeway(int region_x, int region_z, bool runs_east) {
+    const std::string_view real = australia::freeway(region_x, region_z, runs_east);
+    return real.empty() ? std::format("F{}", freeway_number(region_x, region_z, runs_east)) : std::string(real);
+}
 
 std::string given_name(std::uint64_t seed) {
     static constexpr std::array<std::string_view, 48> kGiven{
@@ -196,7 +209,7 @@ Shop any_modern_shop(std::uint64_t place) {
 }
 
 std::string shop(std::uint64_t place, Shop kind) {
-    static const std::array<std::vector<std::string_view>, 23> kTrades{{
+    static const std::array<std::vector<std::string_view>, 25> kTrades{{
         {"Bakery", "Bread & Buns", "Pastry Shop"},
         {"Books", "Bookshop", "Books & Maps"},
         {"Tools", "Hardware", "Nuts & Bolts"},
@@ -220,6 +233,8 @@ std::string shop(std::uint64_t place, Shop kind) {
         {"Herbs", "Roots & Herbs", "Apothecary"},
         {"Candles", "Wax & Wick", "Chandler"},
         {"General Store", "Wares", "Goods & Gear"},
+        {"Radio & TV", "Gadgets", "Wires & Plugs"},
+        {"Furniture", "Sofas & Beds", "Tables"},
     }};
     static constexpr std::array<std::string_view, 24> kMoods{"Blue", "Merry", "Little", "Old", "Golden", "Quiet", "Green", "Corner",
                                                              "Lucky", "Copper", "Honest", "Busy", "Sunny", "Tidy", "Crooked", "Humble",
@@ -235,8 +250,8 @@ std::string shop(std::uint64_t place, Shop kind) {
 }
 
 std::string_view word_for(Shop kind) {
-    static constexpr std::array<std::string_view, 23> kShort{"BREAD", "BOOKS", "TOOLS", "FRUIT", "ROSES", "SHOES", "CAFE", "MUSIC", "FISH", "TOYS", "TEA", "LAMPS",
-                                                             "MAPS", "BIKES", "PHARMACY", "POTS", "SMITH", "CHAIRS", "CLOTH", "ALE", "HERBS", "WAX", "WARES"};
+    static constexpr std::array<std::string_view, 25> kShort{"BREAD", "BOOKS", "TOOLS", "FRUIT", "ROSES", "SHOES", "CAFE", "MUSIC", "FISH", "TOYS", "TEA", "LAMPS",
+                                                             "MAPS", "BIKES", "PHARMACY", "POTS", "SMITH", "CHAIRS", "CLOTH", "ALE", "HERBS", "WAX", "WARES", "RADIO", "SOFAS"};
     return kShort[static_cast<std::size_t>(kind)];
 }
 

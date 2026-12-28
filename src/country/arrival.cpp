@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "city/plan.hpp"
+#include "metro/layout.hpp"
 #include "words/names.hpp"
 #include "words/signs.hpp"
 
@@ -142,6 +143,17 @@ void welcome_visitors(World& world, const Atlas& atlas) {
     }
     std::ranges::stable_sort(sights, {}, &Nearby::away);
 
+    // Where the people of a modern city walk.
+    const auto city = atlas.city(region_x, region_z);
+    const std::vector<metro::Pavement> walks = city ? metro::pavements(*city) : std::vector<metro::Pavement>{};
+    const auto walked = [&](int x, int z) {
+        constexpr double kElbow = 1.5;
+        return std::ranges::any_of(walks, [&](const metro::Pavement& p) {
+            const double px = x + 0.5, pz = z + 0.5;
+            return px > std::min(p.x0, p.x1) - kElbow && px < std::max(p.x0, p.x1) + kElbow && pz > std::min(p.z0, p.z1) - kElbow && pz < std::max(p.z0, p.z1) + kElbow;
+        });
+    };
+
     // The board stands ahead and to one side, so that the view stays open, and beyond the free room round the arrival.
     constexpr std::array kAsides{40, -40, 60, -60, 85, -85, 110, -110, 140, -140};
     for (int away = 6; away <= 12; ++away) {
@@ -162,7 +174,8 @@ void welcome_visitors(World& world, const Atlas& atlas) {
             const Dir along = turn(faces, 1);
             const auto paved = [&](int off) {
                 const BlockId under = world.get(x + dx(along) * off, feet.y - 1, z + dz(along) * off);
-                return under != air && is_footing(world.state(under));
+                return under != air && is_footing(world.state(under)) && !walked(x + dx(along) * off, z + dz(along) * off) &&
+                       !walked(x + dx(along) * off + dx(faces), z + dz(along) * off + dz(faces));
             };
             if (paved(-1) && paved(0) && paved(1) && notice_board(world, x, feet.y, z, faces, notices, 3, {"dark_oak", Dye::white, true})) {
                 return;

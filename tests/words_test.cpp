@@ -11,6 +11,8 @@
 #include "core/connect.hpp"
 #include "country/region.hpp"
 #include "net/send_extras.hpp"
+#include "words/australia.hpp"
+#include "words/labels.hpp"
 #include "words/letters.hpp"
 #include "words/names.hpp"
 #include "words/signs.hpp"
@@ -141,7 +143,7 @@ void names_differ_and_repeat() {
 
 void words_fit_their_signs() {
     for (std::uint64_t i = 0; i < 4000; ++i) {
-        for (const std::string& text : {names::shop(i, static_cast<names::Shop>(i % 23)), names::inn(i)}) {
+        for (const std::string& text : {names::shop(i, static_cast<names::Shop>(i % 25)), names::inn(i)}) {
             const auto lines = wrapped(text, kHangingSignWidth);
             CHECK(lines.size() <= 4);
             for (const std::string& line : lines) {
@@ -154,6 +156,67 @@ void words_fit_their_signs() {
         CHECK(problem_with(story(i, "Hollowmarch")).empty() && problem_with(town_history(i, "Hollowmarch")).empty());
         CHECK(text_width(names::family_name(i) + "'s") <= kSignWidth);
     }
+}
+
+void victoria_has_its_own_names() {
+    namespace au = names::australia;
+    for (const std::uint64_t seed : {names::seed_of(1), names::seed_of(77)}) {
+        CHECK(names::city(seed, -2, 0) == "Melbourne" && names::village(seed, -2, 1) == "St Kilda" && names::freeway(-1, 0, true) == "M1");
+        CHECK(names::city(seed, 0, 0) != "" && !au::is_here(0, 0));  // the old capital is not Australian
+    }
+    std::set<std::string> towns;
+    int count = 0;
+    for (int x = -8; x <= 4; ++x) {
+        for (int z = -6; z <= 6; ++z) {
+            const std::string town(au::town(x, z));
+            if (town.empty()) {
+                continue;
+            }
+            ++count;
+            towns.insert(town);
+            CHECK(text_width(town) <= kSignWidth);
+            CHECK(x % 2 != 0 || z % 2 != 0 || static_cast<int>(town.size()) <= names::kMostCityLetters);
+            std::set<std::string> streets;
+            for (int n = 0; n < 7; ++n) {
+                streets.insert(names::street(1, x, z, n, true));
+                streets.insert(names::street(1, x, z, n, false));
+            }
+            CHECK(streets.size() == 14);
+        }
+    }
+    CHECK(static_cast<int>(towns.size()) == count && count == 48);
+    for (const au::RailLine& line : au::suburban_lines()) {
+        CHECK(line.stations.back() == line.name);
+        for (const std::string_view station : line.stations) {
+            CHECK(!station.empty() && wrapped(station).size() <= 2);
+        }
+    }
+    CHECK(problem_with(au::guide()).empty());
+}
+
+void melbourne_gets_signs_where_it_says() {
+    World world(names::australia::kMelbourneX, names::australia::kMelbourneZ);
+    const int x0 = world.x0(), z0 = world.z0(), y = 68;
+    for (int z = 0; z < region_size; ++z) {
+        for (int x = 0; x < region_size; ++x) {
+            world.set(x0 + x, y, z0 + z, world.id("andesite"));
+        }
+    }
+    world.set(x0 + 40, y + 3, z0 + 40, world.id("white_concrete"));
+    world.set(x0 + 40, y + 4, z0 + 40, world.id("lime_concrete"));
+    const std::vector<StreetCorner> corners{{x0 + 200, z0 + 200, 10, 6, "Swanston St", "Lt Bourke St"}};
+    const std::vector<TramStopSign> stops{{x0 + 44, z0 + 36, "Bourke St Mall", "86"}};
+    label_melbourne(world, y, corners, stops);
+    const auto extras = extras_of(world);
+    int tram = 0, street = 0, books = 0;
+    for (const PlacedExtra& extra : extras) {
+        if (const auto* sign = std::get_if<SignText>(&extra.what)) {
+            tram += sign->front.lines[0] == "Tram stop" || sign->front.lines[1] == "Tram stop";
+            street += std::ranges::any_of(sign->front.lines, [](const std::string& line) { return line == "Swanston St" || line == "Lt Bourke St"; });
+        }
+        books += std::holds_alternative<Book>(extra.what);
+    }
+    CHECK(tram == 4 && street == 8 && books == 1);
 }
 
 // Every sign of a whole region is readable and holds on to something, and a second run says the same.
@@ -176,7 +239,11 @@ void a_region_is_labelled(int region_x, int region_z) {
         };
         if (state.ends_with("_wall_sign") || state.ends_with("_wall_banner")) {
             const Dir faces = state.get("facing") == "north" ? Dir::north : state.get("facing") == "east" ? Dir::east : state.get("facing") == "south" ? Dir::south : Dir::west;
-            loose += !is_sturdy(world->state(world->get(at.x - dx(faces), at.y, at.z - dz(faces))));
+            const std::string& behind = world->state(world->get(at.x - dx(faces), at.y, at.z - dz(faces)));
+            if (!is_sturdy(behind)) {
+                std::println("{} at {} {} {} hangs on {}", world->state(world->get(at.x, at.y, at.z)), at.x, at.y, at.z, behind);
+                ++loose;
+            }
         } else if (!state.ends_with("hanging_sign")) {
             loose += !holds(at.x, at.y - 1, at.z);
         }
@@ -212,8 +279,11 @@ int main() {
     letters_are_even();
     names_differ_and_repeat();
     words_fit_their_signs();
+    victoria_has_its_own_names();
+    melbourne_gets_signs_where_it_says();
     a_region_is_labelled(0, 0);
     a_region_is_labelled(2, 0);
     a_region_is_labelled(1, 0);
-    a_region_is_labelled(-1, 1);
+    a_region_is_labelled(-1, 1);  // Brighton
+    a_region_is_labelled(-4, 0);  // Melton
 }

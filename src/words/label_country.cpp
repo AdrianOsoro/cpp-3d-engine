@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "words/australia.hpp"
 #include "words/labels.hpp"
 #include "words/letters.hpp"
 #include "words/signs.hpp"
@@ -68,9 +69,9 @@ private:
     struct Spot {
         int x, y, z;
     };
-    // Beside a road, on the right of those who travel it `way` (1 forward, -1 back).
+    // Beside a road, on the kerb side of those who travel it `way` (1 forward, -1 back).
     std::optional<Spot> beside(const RoadPoint& p, RoadKind kind, int way, double out) const {
-        const double side = way * (half_width_of(kind) + out);
+        const double side = way * kKerbSide * (half_width_of(kind) + out);
         const int x = static_cast<int>(std::floor(p.x - p.along_z * side)), z = static_cast<int>(std::floor(p.z + p.along_x * side));
         const int y = foot(x, static_cast<int>(p.height) + 1, z);
         return y == 0 ? std::nullopt : std::optional(Spot{x, y, z});
@@ -103,7 +104,11 @@ private:
         const std::uint64_t place = names::at(atlas_.seed(), rx_, 2, rz_);
         Rng rng(place);
         const std::string twin = names::village(atlas_.seed(), rx_ + 7, rz_ - 5);
-        const std::vector<Lines> notices{{"Welcome", "to"}, {name}, {"Please", "drive slowly"},
+        const bool real = names::australia::is_here(rx_, rz_);
+        // Nothing is claimed about real towns.
+        const std::vector<Lines> notices = real ? std::vector<Lines>{{"Welcome", "to"}, {name}, {"Please", "drive slowly"},
+                                                                     {"Drowsy?", "Take a break"}, {"Wildlife", "next 5 km"}, {"Take your", "rubbish home"}}
+                                                : std::vector<Lines>{{"Welcome", "to"}, {name}, {"Please", "drive slowly"},
                                          {"Founded", std::format("in {}", rng.pick(780, 1420))}, {"Twinned with", twin}, {std::format("{} people", rng.pick(38, 160)), std::format("{} sheep", rng.pick(90, 700))}};
         for (int i = 0; i < count; ++i) {
             const RoadPoint& p = road.points[static_cast<std::size_t>(begins ? i : count - 1 - i)];
@@ -206,13 +211,15 @@ private:
         });
     }
 
-    // Tall blue boards with the freeway's number, and what lies ahead.
+    // Tall boards with the freeway's number, and what lies ahead: blue ones, or green with yellow numbers as in Victoria.
     void freeway(const Highway& road) {
         const RoadPoint& from = road.points.front();
         const bool runs_east = std::abs(road.points.back().x - from.x) > std::abs(road.points.back().z - from.z);
-        const std::string number = names::freeway(static_cast<int>(std::floor(from.x / region_size)), static_cast<int>(std::floor(from.z / region_size)), runs_east);
+        const int from_rx = static_cast<int>(std::floor(from.x / region_size)), from_rz = static_cast<int>(std::floor(from.z / region_size));
+        const std::string number = names::freeway(from_rx, from_rz, runs_east);
+        const std::string_view real = names::australia::freeway_name(from_rx, from_rz, runs_east);
         const std::array towns{town_at(road, false), town_at(road, true)};
-        const Mix blue(w_.id("blue_concrete")), white(w_.id("white_concrete"));
+        const Mix face(w_.id(real.empty() ? "blue_concrete" : "green_concrete")), white(w_.id("white_concrete")), ink(w_.id(real.empty() ? "white_concrete" : "yellow_concrete"));
         const BlockId post = w_.id("light_gray_concrete");
         const int width = letters_width(number) + 4;
         constexpr int kUnder = 3, kHigh = kLetterHeight + 5;  // free height below the board, and the board's own
@@ -246,7 +253,7 @@ private:
                     const int bx = at->x + dx(along) * side, bz = at->z + dz(along) * side;
                     for (int h = 0; h < kHigh; ++h) {
                         const bool rim = side == left || side == left + width - 1 || h == 0 || h == kHigh - 1;
-                        w_.set(bx, y + kUnder + h, bz, rim ? white.main() : blue.main());
+                        w_.set(bx, y + kUnder + h, bz, rim ? white.main() : face.main());
                     }
                     if (side == left + 1 || side == left + width - 2) {
                         for (int h = y + kUnder - 1; h > y - 12 && w_.get(bx, h, bz) != post; --h) {
@@ -259,9 +266,9 @@ private:
                     }
                 }
                 const int start = left + 2;
-                big_letters(w_, at->x + dx(along) * start + dx(faces), y + kUnder + 3, at->z + dz(along) * start + dz(faces), faces, number, white);
+                big_letters(w_, at->x + dx(along) * start + dx(faces), y + kUnder + 3, at->z + dz(along) * start + dz(faces), faces, number, ink);
                 const double to_go = way > 0 ? road.points.back().travelled - p.travelled : p.travelled;
-                const std::array<Lines, 3> plates{Lines{"Next town:"}, Lines{ahead}, Lines{distance_text(to_go)}};
+                const std::array<Lines, 3> plates{real.empty() ? Lines{"Next town:"} : wrapped(real), Lines{ahead}, Lines{distance_text(to_go)}};
                 for (int n = 0; n < 3; ++n) {
                     const int side = left + width / 2 - 1 + n;
                     hang_sign(w_, at->x + dx(along) * side + dx(faces), y + kUnder + 1, at->z + dz(along) * side + dz(faces), faces, plates[static_cast<std::size_t>(n)], night_sign());

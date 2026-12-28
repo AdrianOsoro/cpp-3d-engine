@@ -93,7 +93,7 @@ void label_shop(World& world, int x, int y, int z, Dir street, std::uint64_t pla
                     return;
                 }
             }
-            held += h < 2 && world.get(lx - dx(street), letters_y + h, lz - dz(street)) != air;
+            held += h == 0 && world.get(lx - dx(street), letters_y + h, lz - dz(street)) != air;
         }
     }
     if (held < width) {

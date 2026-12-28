@@ -107,7 +107,7 @@ private:
             const bool arriving = faces == out;
             for (int away = 9; away <= 26; ++away) {
                 const int off = road.width / 2 + 2;
-                const int x = static_cast<int>(at->x) + dx(faces) * away + dx(right_of_reader(faces)) * off, z = static_cast<int>(at->z) + dz(faces) * away + dz(right_of_reader(faces)) * off;
+                const int x = static_cast<int>(at->x) + dx(faces) * away + dx(right_of_reader(faces)) * kKerbSide * off, z = static_cast<int>(at->z) + dz(faces) * away + dz(right_of_reader(faces)) * kKerbSide * off;
                 if (!Map<int>::inside(x, z) || plan_.use(x, z) == Use::lot) {
                     continue;
                 }

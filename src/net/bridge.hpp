@@ -18,8 +18,10 @@
 
 inline constexpr std::uint16_t default_port = 4711;
 
-// The port from the MC_BRIDGE_PORT environment variable, or the default.
-std::uint16_t port_from_environment();
+inline constexpr std::uint16_t default_life_port = 5711;
+
+// The port from an environment variable, or the default.
+std::uint16_t port_from_environment(const char* variable = "MC_BRIDGE_PORT", std::uint16_t otherwise = default_port);
 
 // The plugin understood the message but refused it. Codes are listed in PROTOCOL.md.
 struct RequestError : std::runtime_error {
