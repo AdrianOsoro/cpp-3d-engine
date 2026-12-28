@@ -1,11 +1,13 @@
 // Draws tiles as a plain map: draw_map TILES OUT.png x0 z0 x1 z1 [blocks per pixel]; the first and last region.
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <exception>
 #include <print>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "real/shapes.hpp"
@@ -83,7 +85,18 @@ void draw(Sheet& sheet, const Tile& tile) {
         }
     }
     for (const Area& area : tile.areas) {
-        sheet.paint_where(box_of(area.outline.outer), area_ink(area.kind), 1, [&](Metres p) { return inside(area.outline, p); });
+        // Only the piece within the region: a suburb's edge has thousands of points far away.
+        const Box region = tile_box(tile.region_x, tile.region_z);
+        Outline here{clip(area.outline.outer, region), {}};
+        if (here.outer.empty()) {
+            continue;
+        }
+        for (const Line& hole : area.outline.holes) {
+            if (Line piece = clip(hole, region); !piece.empty()) {
+                here.holes.push_back(std::move(piece));
+            }
+        }
+        sheet.paint_where(box_of(here.outer), area_ink(area.kind), 1, [&](Metres p) { return inside(here, p); });
     }
     // Light from the north-west on the land, and a line at every tenth metre.
     for (int z = tile.region_z * region_size; z < (tile.region_z + 1) * region_size; ++z) {
@@ -141,8 +154,11 @@ int main(int argc, char** argv) try {
         throw std::runtime_error("no picture of that size");
     }
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 3, 90);
-    for (int z = z0; z <= z1; ++z) {
-        for (int x = x0; x <= x1; ++x) {
+    const int across = x1 - x0 + 1;
+    std::atomic<int> next = 0;
+    const auto work = [&] {  // each tile fills its own square of the picture
+        for (int i = next++; i < across * (z1 - z0 + 1); i = next++) {
+            const int x = x0 + i % across, z = z0 + i / across;
             if (!has_tile(argv[1], x, z)) {
                 continue;
             }
@@ -151,8 +167,8 @@ int main(int argc, char** argv) try {
             for (int row = 0; row < side; ++row) {
                 for (int column = 0; column < side; ++column) {
                     Ink sum{};
-                    for (int i = 0; i < step * step; ++i) {
-                        const Ink& ink = sheet.ink[static_cast<std::size_t>(row * step + i / step) * region_size + static_cast<std::size_t>(column * step + i % step)];
+                    for (int k = 0; k < step * step; ++k) {
+                        const Ink& ink = sheet.ink[static_cast<std::size_t>(row * step + k / step) * region_size + static_cast<std::size_t>(column * step + k % step)];
                         for (std::size_t c = 0; c < 3; ++c) {
                             sum[c] += ink[c];
                         }
@@ -163,6 +179,12 @@ int main(int argc, char** argv) try {
                     }
                 }
             }
+        }
+    };
+    {
+        std::vector<std::jthread> crew;
+        for (int t = 0; t < 6; ++t) {
+            crew.emplace_back(work);
         }
     }
     write_png(argv[2], width, height, pixels);

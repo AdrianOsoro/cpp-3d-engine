@@ -129,12 +129,12 @@ void keeping_leaves_a_region_with_only_the_old_mark_alone() {
     }
     const std::size_t before = plugin.sections_written();
     CHECK(::setenv("MC_BRIDGE_PORT", std::to_string(plugin.port()).c_str(), 1) == 0);
-    explore(kSeed, {.player = "", .around = std::pair{kRegion, kRegion}, .reach = 0, .keep = true, .most = 0});
+    explore(invented_source(kSeed), {.player = "", .around = std::pair{kRegion, kRegion}, .reach = 0, .keep = true, .most = 0});
     CHECK(plugin.sections_written() == before);
     CHECK(plugin.block(kRegion * region_size + 5 * 16, 5 * 16, kRegion * region_size + 5 * 16) == "minecraft:gold_block");
     CHECK(!plugin.has_arrival());
     // The other way round, so that this test cannot pass by never building anything.
-    explore(kSeed, {.player = "", .around = std::pair{kRegion, kRegion}, .reach = 0, .keep = false, .most = 0});
+    explore(invented_source(kSeed), {.player = "", .around = std::pair{kRegion, kRegion}, .reach = 0, .keep = false, .most = 0});
     CHECK(plugin.sections_written() > before && plugin.has_arrival());
 }
 
@@ -188,6 +188,37 @@ void a_second_client_is_told_why_it_waits() {
     first.finish();
 }
 
+// Regions of the real world have heights of their own, and some have no map yet.
+void explore_builds_what_the_source_has() {
+    FakePlugin plugin;
+    CHECK(::setenv("MC_BRIDGE_PORT", std::to_string(plugin.port()).c_str(), 1) == 0);
+    constexpr int kBottom = 1488, kTop = 1744;
+    int made = 0;
+    const Source source{
+        .missing = [](Source::Region r) { return r.first == 8 ? std::string("its tile") : std::string(); },
+        .make = [&](Source::Region r) {
+            CHECK(r.first != 8);
+            ++made;
+            auto world = std::make_unique<World>(r.first, r.second, kBottom, kTop);
+            const BlockId stone = world->id("stone");
+            world->set(world->x0(), kBottom, world->z0(), stone);
+            world->set(world->x0(), kTop - 1, world->z0(), stone);
+            return world;
+        },
+        .kind = [](Source::Region) { return std::string("a mountain"); },
+        .arrival = [](const World&) { return std::optional<Arrival>(); },
+    };
+    explore(source, {.player = "", .around = std::pair{9, 2}, .reach = 1, .keep = false, .most = 0});
+    CHECK(made == 6);  // three of the nine have no tile
+    CHECK(plugin.block(9 * region_size, kBottom, 2 * region_size) == "minecraft:stone");
+    CHECK(plugin.block(9 * region_size, kTop - 1, 2 * region_size) == "minecraft:stone");
+    CHECK(!plugin.has_arrival());
+    // Known again by its marks, which lie under its own lowest section.
+    const std::size_t before = plugin.sections_written();
+    explore(source, {.player = "", .around = std::pair{9, 2}, .reach = 0, .keep = false, .most = 0});
+    CHECK(plugin.sections_written() == before);
+}
+
 }  // namespace
 
 int main() {
@@ -198,4 +229,5 @@ int main() {
     a_chunk_that_was_never_saved_is_missed();
     keeping_leaves_a_region_with_only_the_old_mark_alone();
     a_broken_connection_never_leaves_a_region_marked();
+    explore_builds_what_the_source_has();
 }
