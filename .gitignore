@@ -3,3 +3,4 @@ build/
 .gradle/
 build-debug/
 players/
+build-tsan/

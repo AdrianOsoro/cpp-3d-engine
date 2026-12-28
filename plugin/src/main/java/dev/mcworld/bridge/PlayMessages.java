@@ -160,7 +160,7 @@ final class PlayMessages {
 
     private static LifeMessages.Column readBlock(ByteBuffer in) {
         LifeMessages.Column at = new LifeMessages.Column(in.getInt(), in.getInt(), in.getInt());
-        LifeMessages.requireHorizontal(at.x(), at.z());
+        Protocol.requireHorizontal(at.x(), at.z());
         return at;
     }
 
