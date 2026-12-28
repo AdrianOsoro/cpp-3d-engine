@@ -282,8 +282,12 @@ Atlas::RoadPtr Atlas::lay(RoadKind kind, const std::vector<Knot>& knots, const P
             highest[i] = lowest[i] = *pin;
         }
     }
-    highest.front() = lowest.front() = profile.from;
-    highest.back() = lowest.back() = profile.to;
+    // A wide road is level where it meets a city's street, so both sides of it arrive at the same height.
+    const std::size_t level = kind == RoadKind::freeway ? 4 : 1;
+    for (std::size_t i = 0; i < level; ++i) {
+        highest[i] = lowest[i] = profile.from;
+        highest[n - 1 - i] = lowest[n - 1 - i] = profile.to;
+    }
 
     double grade = profile.grade, gentleness = profile.gentle.empty() ? 1 : 0.35;
     std::vector<bool> gentle(n, false);
