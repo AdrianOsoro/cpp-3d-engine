@@ -61,8 +61,9 @@ std::vector<Line> join_lines(std::vector<Piece> pieces);
 // empty box is. A coast that ends inside the box is counted in `broken` and left out.
 std::vector<Outline> sea_in(const std::vector<Line>& coasts, const Box& box, bool all_sea, int& broken);
 
-// Whether a place lies in the sea, by the coast nearest to it.
-bool on_sea_side(const std::vector<Line>& coasts, Metres p);
+// Whether a place lies in the sea, by the coast nearest to it. Beyond the end of a coast that is cut off nobody can tell.
+enum class Side : std::uint8_t { land, sea, unknown };
+Side side_of(const std::vector<Line>& coasts, Metres p);
 
 // Finds things near a place.
 class Finder {

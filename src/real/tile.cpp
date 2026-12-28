@@ -4,6 +4,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <fstream>
@@ -190,6 +191,22 @@ float Tile::height(int x, int z) const {
 
 bool has_tile(const std::filesystem::path& tiles, int region_x, int region_z) { return std::filesystem::exists(file_of(tiles, region_x, region_z)); }
 
+bool is_current(const std::filesystem::path& tiles, int region_x, int region_z, std::filesystem::file_time_type since) {
+    const auto path = file_of(tiles, region_x, region_z);
+    std::error_code missing;
+    const auto written = std::filesystem::last_write_time(path, missing);
+    if (missing || written < since) {
+        return false;
+    }
+    std::ifstream file(path, std::ios::binary);
+    std::array<std::uint8_t, 8> start{};
+    if (!file.read(reinterpret_cast<char*>(start.data()), start.size())) {
+        return false;
+    }
+    ByteReader header(start);
+    return std::ranges::equal(header.take(4), kMagic) && header.fixed32() == kVersion;
+}
+
 void save_tile(const std::filesystem::path& tiles, const Tile& tile) {
     const auto path = file_of(tiles, tile.region_x, tile.region_z);
     if (tile.land.size() != kLandCells) {
@@ -216,6 +233,13 @@ void save_tile(const std::filesystem::path& tiles, const Tile& tile) {
     header.fixed32(static_cast<std::uint32_t>(raw.size()));
     header.fixed32(static_cast<std::uint32_t>(crc32(0, raw.data(), static_cast<uInt>(raw.size()))));
 
+    // A tile that has not changed keeps its file, for whoever built from it would have to build again.
+    if (std::ifstream old(path, std::ios::binary); old) {
+        const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(old), {}};
+        if (bytes.size() == kHeader + size && std::equal(header.bytes().begin(), header.bytes().end(), bytes.begin()) && std::equal(bytes.begin() + kHeader, bytes.end(), packed.begin())) {
+            return;
+        }
+    }
     std::filesystem::create_directories(tiles);
     // Written beside the old file and then put in its place, so nobody ever reads half a tile.
     static std::atomic<unsigned> count = 0;
