@@ -10,6 +10,7 @@
 #include "core/save.hpp"
 #include "core/settle.hpp"
 #include "core/world.hpp"
+#include "validate/validate.hpp"
 
 namespace {
 
@@ -58,6 +59,23 @@ void neighbours_connect() {
     CHECK(state_at(world, 20, 80, 20) == "minecraft:oak_stairs[facing=north,half=bottom,shape=outer_right]");
 }
 
+// "stairs" contains "air", and the walker once took every stair for empty space.
+void stairs_can_be_climbed() {
+    World world;
+    const BlockId stone = world.id("stone");
+    world.box(0, 80, 0, 9, 80, 2, stone);
+    for (int i = 0; i < 4; ++i) {
+        world.set(2 + i, 81 + i, 1, world.id("oak_stairs[facing=east,half=bottom]"));
+    }
+    world.set(6, 84, 1, stone);
+    Walker walker(world);
+    walker.explore_from(0, 80, 1);
+    CHECK(walker.reached(0, 81, 1));
+    CHECK(!walker.reached(2, 81, 1));  // inside the first step
+    CHECK(walker.reached(5, 85, 1));   // on top of the last
+    CHECK(walker.reached(6, 85, 1));
+}
+
 void streams_are_separate_and_repeat() {
     Rng a(stream_seed(1, "trees")), b(stream_seed(1, "trees")), other(stream_seed(1, "houses"));
     const auto first = a.bits();
@@ -99,6 +117,7 @@ int main() {
     leaves_know_their_trunk();
     covered_grass_is_dirt();
     neighbours_connect();
+    stairs_can_be_climbed();
     streams_are_separate_and_repeat();
     a_grid_survives_saving();
 }

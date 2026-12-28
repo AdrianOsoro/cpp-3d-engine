@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <numbers>
+#include <map>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 TowerStyle stone_tower(World& world) {
@@ -15,8 +17,97 @@ TowerStyle stone_tower(World& world) {
     return s;
 }
 
+namespace {
+
+struct Step {
+    std::size_t cell;  // position in the ring
+    int halves;        // height of its surface above the ground floor, in half blocks
+    int block(int floor_y) const { return floor_y + 1 + (halves - 1) / 2; }
+};
+
+// The cells just inside the wall as one closed loop, each touching the next, going round clockwise.
+std::vector<std::pair<int, int>> stair_ring(int radius, double inner) {
+    std::vector<std::pair<int, int>> cells;
+    const auto within = [&](int x, int z) { return std::hypot(x, z) <= inner; };
+    for (int x = -radius; x <= radius; ++x) {
+        for (int z = -radius; z <= radius; ++z) {
+            bool edge = false;
+            for (int i = -1; i <= 1; ++i) {
+                for (int k = -1; k <= 1; ++k) {
+                    edge |= !within(x + i, z + k);
+                }
+            }
+            if (within(x, z) && edge) {
+                cells.emplace_back(x, z);
+            }
+        }
+    }
+    std::ranges::sort(cells, {}, [](const std::pair<int, int>& c) { return std::atan2(c.second, c.first); });
+    return cells;
+}
+
+// Half a block up for each cell, with a level stretch here and there so the stair meets each door at its height.
+std::vector<Step> plan_stair(std::size_t cells, std::size_t start, const std::vector<std::pair<std::size_t, int>>& stops, int top) {
+    std::vector<Step> steps;
+    std::size_t at = (start + cells - 1) % cells;
+    int height = 0;
+    for (const auto& [cell, wanted] : stops) {
+        const int climb = wanted - height;
+        int length = static_cast<int>((cell + cells - at) % cells);
+        while (length < climb) {
+            length += static_cast<int>(cells);
+        }
+        for (int i = 1; i <= length; ++i) {
+            steps.push_back({(at + static_cast<std::size_t>(i)) % cells, height + i * climb / length});
+        }
+        at = cell;
+        height = wanted;
+    }
+    while (height < top) {
+        at = (at + 1) % cells;
+        steps.push_back({at, ++height});
+    }
+    // A level stretch at the very start is just the floor.
+    std::erase_if(steps, [](const Step& s) { return s.halves == 0; });
+    return steps;
+}
+
+// What the people who use a tower leave on its floors.
+void furnish_floor(World& world, int cx, int y, int cz, int number, bool roomy) {
+    const auto put = [&](int a, int h, int b, std::string_view what) { world.set_if_air(cx + a, y + h, cz + b, world.id(what)); };
+    if (!roomy) {
+        put(0, 1, 0, number % 2 == 0 ? "barrel[facing=up]" : "hay_block[axis=y]");
+        return;
+    }
+    switch (number % 4) {
+        case 0:  // stores
+            put(0, 1, 0, "barrel[facing=up]");
+            put(1, 1, 0, "barrel[facing=up]");
+            put(0, 2, 0, "barrel[facing=north]");
+            break;
+        case 1:  // the guards' table
+            put(0, 1, 0, "spruce_fence");
+            put(0, 2, 0, "brown_carpet");
+            put(-1, 1, 0, "spruce_stairs[facing=west,half=bottom]");
+            put(1, 1, 0, "spruce_stairs[facing=east,half=bottom]");
+            break;
+        case 2:  // beds
+            put(-1, 1, 0, "gray_bed[facing=north,part=head]");
+            put(-1, 1, 1, "gray_bed[facing=north,part=foot]");
+            put(0, 1, 0, "chest[facing=south]");
+            put(1, 1, 0, "gray_bed[facing=north,part=head]");
+            put(1, 1, 1, "gray_bed[facing=north,part=foot]");
+            break;
+        default:  // arrows and practice
+            put(0, 1, 0, "fletching_table");
+            put(1, 1, 0, "target[power=0]");
+    }
+}
+
+}  // namespace
+
 void round_tower(World& world, int cx, int cz, int foot, int floor_y, int top, int radius, const TowerStyle& style,
-                 bool pointed, Dir door) {
+                 bool pointed, Dir door, const std::vector<TowerDoor>& upper) {
     const auto distance = [&](int x, int z) { return std::hypot(x - cx, z - cz); };
     const double outer = radius + 0.4;
     const double inner = radius - 0.75;
@@ -52,76 +143,94 @@ void round_tower(World& world, int cx, int cz, int foot, int floor_y, int top, i
         }
     }
 
-    // The stair: a ring of cells just inside the wall, each half a block higher than the last.
-    std::vector<std::pair<int, int>> ring;
-    const double walk = inner - 0.6;
-    const double start = std::numbers::pi / 2 * (static_cast<int>(door) + 1);  // away from the door
-    for (int i = 0; i < 720; ++i) {
-        const double angle = start + i * std::numbers::pi / 360;
-        const int x = cx + static_cast<int>(std::lround(std::cos(angle) * walk));
-        const int z = cz + static_cast<int>(std::lround(std::sin(angle) * walk));
-        if (!ring.empty() && ring.back() == std::pair{x, z}) {
-            continue;
+    // The stair: a ring of cells just inside the wall, passing each upper door as it goes round.
+    const std::vector<std::pair<int, int>> ring = stair_ring(radius, inner);
+    const auto cell_at = [&](Dir d) {
+        std::size_t best = 0;
+        for (std::size_t i = 0; i < ring.size(); ++i) {
+            if (ring[i].first * dz(d) == ring[i].second * dx(d) && ring[i].first * dx(d) + ring[i].second * dz(d) > 0) {
+                best = i;
+            }
         }
-        if (!ring.empty() && ring.back().first != x && ring.back().second != z) {
-            const std::pair a{x, ring.back().second};
-            const std::pair b{ring.back().first, z};
-            ring.push_back(distance(a.first, a.second) < distance(b.first, b.second) ? a : b);
-        }
-        ring.emplace_back(x, z);
+        return best;
+    };
+    std::map<int, Dir> doors;  // by height; of two at one height the stair meets the first, and a floor leads to the other
+    for (const TowerDoor& each : upper) {
+        doors.try_emplace(each.y, each.side);
     }
-    if (ring.size() > 1 && ring.front() == ring.back()) {
-        ring.pop_back();
+    std::vector<std::pair<std::size_t, int>> stops;
+    for (const auto& [y, side] : doors) {
+        stops.emplace_back(cell_at(side), 2 * (y - floor_y));
     }
-    const BlockId low = world.id(style.step_slab + "[type=bottom]");
-    const BlockId high = world.id(style.step_slab + "[type=top]");
-    const BlockId floor = world.id(style.floor);
-    const auto on_ring = [&](int x, int z) { return std::ranges::find(ring, std::pair{x, z}) != ring.end(); };
+    const std::vector<Step> steps = plan_stair(ring.size(), (cell_at(door) + 2) % ring.size(), stops, 2 * (top - floor_y));
+
+    // Floors, wherever somebody walking the stair would not hit their head on them.
+    std::vector<int> levels;
     for (int y = floor_y + 6; y + 4 < top; y += 6) {
+        if (std::ranges::none_of(doors, [&](const auto& d) { return std::abs(d.first - y) < 5; })) {
+            levels.push_back(y);
+        }
+    }
+    for (const auto& [y, side] : doors) {
+        if (y > floor_y + 3 && y + 3 < top) {
+            levels.push_back(y);
+        }
+    }
+    std::ranges::sort(levels);
+    const auto in_the_way = [&](std::size_t cell, int y) {
+        return std::ranges::any_of(steps, [&](const Step& s) { return s.cell == cell && y >= s.block(floor_y) && y <= s.block(floor_y) + 3; });
+    };
+    const BlockId floor = world.id(style.floor);
+    for (const int y : levels) {
         for (int x = cx - radius; x <= cx + radius; ++x) {
             for (int z = cz - radius; z <= cz + radius; ++z) {
-                if (distance(x, z) <= inner && !on_ring(x, z)) {
+                const auto on_ring = std::ranges::find(ring, std::pair{x - cx, z - cz});
+                if (distance(x, z) <= inner && (on_ring == ring.end() || !in_the_way(static_cast<std::size_t>(on_ring - ring.begin()), y))) {
                     world.set(x, y, z, floor);
                 }
             }
         }
-        world.set(cx, y - 1, cz, world.id("lantern[hanging=true]"));
-        if (radius >= 5) {
-            world.set(cx, y + 1, cz, world.id("barrel[facing=up]"));
+    }
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+        if (in_the_way(i, top)) {
+            world.set(cx + ring[i].first, top, cz + ring[i].second, air);
         }
     }
-    for (int half = 0; half < 2 * (top - floor_y); ++half) {
-        const auto [x, z] = ring[static_cast<std::size_t>(half) % ring.size()];
-        const int y = floor_y + 1 + half / 2;
-        world.set(x, y, z, half % 2 == 0 ? low : high);
-        for (int h = 1; h <= 3 && half > 2 * (top - floor_y) - 9; ++h) {
-            if (y + h <= top + 2) {
-                world.set(x, y + h, z, air);
+    const BlockId low = world.id(style.step_slab + "[type=bottom]");
+    const BlockId high = world.id(style.step_slab + "[type=top]");
+    for (const Step& s : steps) {
+        world.set(cx + ring[s.cell].first, s.block(floor_y), cz + ring[s.cell].second, s.halves % 2 != 0 ? low : high);
+    }
+    for (std::size_t i = 0; i < levels.size(); ++i) {
+        world.set(cx, levels[i] - 1, cz, world.id("lantern[hanging=true]"));
+        furnish_floor(world, cx, levels[i], cz, static_cast<int>(i) + cx + cz, radius >= 5);
+    }
+    world.set(cx, top - 1, cz, world.id("lantern[hanging=true]"));
+
+    // Slits to look out of on every floor, then the doors.
+    for (const int level : levels) {
+        for (const Dir d : all_dirs) {
+            const int x = cx + dx(d) * radius, z = cz + dz(d) * radius;
+            if (world.get(x + dx(d), level + 2, z + dz(d)) == air) {
+                world.set(x, level + 2, z, world.id("iron_bars"));
+                world.set(x, level + 3, z, world.id("iron_bars"));
             }
         }
     }
-
-    // Slits looking out between the floors, and a way in.
-    for (int y = floor_y + 8; y + 3 < top; y += 6) {
-        for (const Dir d : all_dirs) {
-            for (int out = radius - 1; out <= radius + 1; ++out) {
-                const int x = cx + dx(d) * out;
-                const int z = cz + dz(d) * out;
-                if (distance(x, z) > inner && world.get(x, y, z) != air && distance(x, z) <= outer) {
-                    world.set(x, y, z, world.id("iron_bars"));
-                    world.set(x, y + 1, z, world.id("iron_bars"));
+    const auto open_door = [&](Dir side, int y, int reach) {
+        for (int out = radius - 1; out <= radius + reach; ++out) {
+            const int x = cx + dx(side) * out;
+            const int z = cz + dz(side) * out;
+            if (distance(x, z) > inner) {
+                for (int h = 1; h <= 3; ++h) {
+                    world.set(x, y + h, z, air);
                 }
             }
         }
-    }
-    for (int out = radius - 1; out <= radius + 2; ++out) {
-        const int x = cx + dx(door) * out;
-        const int z = cz + dz(door) * out;
-        if (distance(x, z) > inner) {
-            for (int y = floor_y + 1; y <= floor_y + 3; ++y) {
-                world.set(x, y, z, air);
-            }
-        }
+    };
+    open_door(door, floor_y, 2);
+    for (const TowerDoor& each : upper) {
+        open_door(each.side, each.y, 1);
     }
 
     if (pointed) {
@@ -145,10 +254,13 @@ void round_tower(World& world, int cx, int cz, int foot, int floor_y, int top, i
                 }
             }
         }
-        // The stair comes out under the cone; leave headroom there.
         world.set(cx, top + height + 2, cz, world.id(style.trim_wall));
         world.set(cx, top + height + 3, cz, world.id("waxed_lightning_rod[facing=up]"));
+        // A lamp on a long chain from the point of the roof.
         world.set(cx, top + 4, cz, world.id("lantern[hanging=true]"));
+        for (int y = top + 5; y < top + height && world.get(cx, y, cz) == air; ++y) {
+            world.set(cx, y, cz, world.id("iron_chain[axis=y]"));
+        }
     } else {
         world.set(cx, top + 1, cz, world.id(style.trim_wall));
         for (int h = 2; h <= 6; ++h) {

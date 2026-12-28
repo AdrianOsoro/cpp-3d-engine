@@ -59,7 +59,13 @@ void crane(World& w, int x, int z, bool to_west) {
     const int out = to_west ? -1 : 1;
     for (int i = -3; i <= 9; ++i) {
         // The jib reaches out over the water and rises a little.
-        w.set(x + (i > 5 ? out : 0), y + 11 + std::max(0, i) / 3, z + i, w.id("stripped_spruce_log[axis=z]"));
+        const int h = y + 11 + std::max(0, i) / 3;
+        w.set(x + (i > 5 ? out : 0), h, z + i, w.id("stripped_spruce_log[axis=z]"));
+        if (i > 0 && i % 3 == 0) {
+            // Scarf the pieces together where it steps up or aside.
+            w.set(x, h - 1, z + i, w.id("stripped_spruce_log[axis=z]"));
+            w.set(x + (i > 5 ? out : 0), h - 1, z + i, w.id("stripped_spruce_log[axis=z]"));
+        }
     }
     for (int h = 8; h <= 10; ++h) {
         w.set(x, y + h, z - 3, w.id(h == 8 ? "cobblestone" : "iron_chain[axis=y]"));
@@ -175,7 +181,7 @@ void ship(World& w, int x, int z, int length, int bow, int masts, std::string_vi
     put(-half + 3, deck_y + 1, -1, "cartography_table");
     put(-half + 3, deck_y + 4, 0, "lantern[hanging=true]");
     // Down to the hold.
-    const int hatch = 2;
+    const int hatch = 5;
     for (int h = deck_y; h > keel + 1; --h) {
         put(hatch, h, 0, w.id("ladder[facing=" + std::string(name_of(forward)) + "]"));
         put(hatch - 1, h, 0, "spruce_planks");
@@ -188,6 +194,35 @@ void ship(World& w, int x, int z, int length, int bow, int masts, std::string_vi
         }
     }
     put(-3, deck_y - 1, 0, "lantern[hanging=true]");
+    // A jetty from the quay and a gangway onto the main deck.
+    const int landing = 4;
+    const int rim = static_cast<int>(half_width(landing, deck_h));
+    const int gate = z - rim;
+    const int foot = gate - (deck_y - (quay_y - 1));  // one stair for each block up to the deck
+    const BlockId pile = w.id("spruce_log[axis=y]"), boards = w.id("spruce_planks");
+    for (int jz = 441; jz <= foot; ++jz) {
+        for (int a = -1; a <= 1; ++a) {
+            w.set(x + landing * bow + a, quay_y - 1, jz, boards);
+            if (a != 0 && (jz % 6 == 0 || jz == foot)) {
+                for (int y = sea_level - 14; y < quay_y - 1; ++y) {
+                    if (w.get(x + landing * bow + a, y, jz) == air || w.state(w.get(x + landing * bow + a, y, jz)).starts_with("minecraft:water")) {
+                        w.set(x + landing * bow + a, y, jz, pile);
+                    }
+                }
+                w.set(x + landing * bow + a, quay_y, jz, w.id("spruce_fence"));
+            }
+        }
+    }
+    for (int k = 1; k <= gate - foot; ++k) {
+        const int y = quay_y - 1 + k;
+        for (int a = 0; a <= 1; ++a) {
+            w.set(x + landing * bow + a, y, foot + k, k == gate - foot ? boards : w.id(stairs("spruce", Dir::south)));
+            w.set(x + landing * bow + a, y - 1, foot + k, boards);
+            for (int h = 1; h <= 3; ++h) {
+                w.set(x + landing * bow + a, y + h, foot + k, air);
+            }
+        }
+    }
 
     // Masts, each with two or three billowing sails.
     for (int m = 0; m < masts; ++m) {
@@ -239,6 +274,9 @@ void ship(World& w, int x, int z, int length, int bow, int masts, std::string_vi
     // The bowsprit.
     for (int i = 0; i < length / 6; ++i) {
         put(half + i, deck_y + 2 + i / 3, 0, w.id("stripped_spruce_log[axis=x]"));
+        if (i % 3 == 0) {
+            put(half + i, deck_y + 1 + i / 3, 0, w.id("stripped_spruce_log[axis=x]"));
+        }
     }
 }
 
