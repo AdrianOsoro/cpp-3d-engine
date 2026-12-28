@@ -38,6 +38,8 @@ final class WorldBuilder implements RequestHandler {
 
     private record Queued(Request request, Job job) {}
 
+    private static final Queued CLIENT_LEFT = new Queued(null, null);
+
     private final Plugin plugin;
     private final World world;
     private final int blocksPerTick;
@@ -93,10 +95,7 @@ final class WorldBuilder implements RequestHandler {
     @Override
     public void disconnected() {
         // Goes through the queue so that it runs on the main thread, before anything the next client sends.
-        arrived.add(new Queued(null, budget -> {
-            reset();
-            return true;
-        }));
+        arrived.add(CLIENT_LEFT);
     }
 
     private Job definePalette(Request request, ByteBuffer in) {
@@ -114,6 +113,9 @@ final class WorldBuilder implements RequestHandler {
             if (first != palette.size()) {
                 throw new Refusal(Protocol.NOT_IN_PALETTE,
                         "this part of the palette starts at " + first + ", but " + palette.size() + " are defined");
+            }
+            if (first + states.size() > Protocol.UNTOUCHED) {
+                throw new Refusal(Protocol.TOO_MANY, "a palette has at most " + Protocol.UNTOUCHED + " blocks");
             }
             ByteBuffer same = ByteBuffer.allocate(states.size() * Character.BYTES);
             for (String state : states) {
@@ -154,6 +156,7 @@ final class WorldBuilder implements RequestHandler {
         int y = in.getInt();
         int z = in.getInt();
         int yaw = in.getInt();
+        Protocol.requireHorizontal(x, z);
         return budget -> {
             requireHeight(y, y);
             arrival.set(new Location(world, x + 0.5, y, z + 0.5, yaw % 360, 0));
@@ -166,6 +169,12 @@ final class WorldBuilder implements RequestHandler {
 
     void tick() {
         for (Queued next = arrived.poll(); next != null; next = arrived.poll()) {
+            if (next == CLIENT_LEFT) {
+                // Nobody waits for the rest any more, and the next client should not have to.
+                waiting.clear();
+                reset();
+                continue;
+            }
             next.job().prepare();
             waiting.add(next);
         }
@@ -178,11 +187,8 @@ final class WorldBuilder implements RequestHandler {
         }
         if (building && ++ticksSinceProgress >= TICKS_BETWEEN_PROGRESS && !waiting.isEmpty()) {
             ticksSinceProgress = 0;
-            Request current = waiting.peek().request();
-            if (current != null) {
-                current.connection().event(Protocol.PROGRESS, ByteBuffer.allocate(Long.BYTES + Integer.BYTES)
-                        .putLong(blocksPlaced).putInt(waiting.size()).array());
-            }
+            waiting.peek().request().connection().event(Protocol.PROGRESS, ByteBuffer.allocate(Long.BYTES + Integer.BYTES)
+                    .putLong(blocksPlaced).putInt(waiting.size()).array());
         }
     }
 
@@ -200,9 +206,7 @@ final class WorldBuilder implements RequestHandler {
             queued.request().error(refusal.code, refusal.getMessage());
         } catch (RuntimeException bug) {
             plugin.getLogger().log(Level.SEVERE, "Request failed", bug);
-            if (queued.request() != null) {
-                queued.request().error(Protocol.INTERNAL, "internal error; see the server log");
-            }
+            queued.request().error(Protocol.INTERNAL, "internal error; see the server log");
         }
         return true;
     }
@@ -279,6 +283,7 @@ final class WorldBuilder implements RequestHandler {
             sectionX = in.getInt();
             sectionY = in.getInt();
             sectionZ = in.getInt();
+            Protocol.requireSectionHorizontal(sectionX, sectionZ);
             cells = Protocol.readRuns(in);
         }
 
@@ -352,6 +357,8 @@ final class WorldBuilder implements RequestHandler {
             highY = in.getInt();
             highZ = in.getInt();
             block = in.getChar();
+            Protocol.requireHorizontal(lowX, lowZ);
+            Protocol.requireHorizontal(highX, highZ);
             if (lowX > highX || lowY > highY || lowZ > highZ) {
                 throw new Protocol.MalformedPayload("the region's first corner must be its lowest");
             }
@@ -443,6 +450,7 @@ final class WorldBuilder implements RequestHandler {
             sectionX = in.getInt();
             sectionY = in.getInt();
             sectionZ = in.getInt();
+            Protocol.requireSectionHorizontal(sectionX, sectionZ);
         }
 
         @Override

@@ -139,5 +139,5 @@ if __name__ == "__main__":
     if len(sys.argv) > 3:
         stay(log_in(int(sys.argv[1]), sys.argv[2], sight=8), float(sys.argv[3]))
     else:
-        log_in(int(sys.argv[1]), sys.argv[2])
+        player = log_in(int(sys.argv[1]), sys.argv[2])  # kept in a name: Python hangs up as soon as nobody holds it
         time.sleep(8)  # stay long enough for even a busy server to place the player in the world
