@@ -4,6 +4,8 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <sstream>
+#include <stdexcept>
 #include <string>
 
 #include "check.hpp"
@@ -248,6 +250,50 @@ void vehicles_stop_for_people() {
     CHECK(traffic.vehicles()[0].speed > 1);
 }
 
+// A square with a wall across it that has one gap, and a pond.
+void people_find_their_way_across_a_square() {
+    Commons square(100, 200, 30, 20, 70);
+    for (int cell = 0; cell < square.size(); ++cell) {
+        const GroundQuestion q = square.question(cell);
+        const int x = q.x - 100, z = q.z - 200;
+        const bool wall = x == 15 && z != 17, pond = x > 20 && x < 25 && z > 3 && z < 9;
+        square.hear(cell, {pond ? GroundKind::water : wall ? GroundKind::none : GroundKind::ground, 70, 0, true, "stone"}, z == 0);
+    }
+    square.finish();
+    CHECK(square.open().size() == 30 * 20 - 19 - 4 * 5 - 29);  // walls, water and the road along the edge
+    const std::optional<Path> way = square.way(square.cell_at({101.5, 70, 202.5}), square.cell_at({128.5, 70, 202.5}));
+    CHECK(way.has_value());
+    CHECK(way->length() > 40 && way->length() < 48);  // by the gap, without zigzags
+    for (double s = 0; s < way->length(); s += 0.1) {
+        const Spot p = way->at(s).at;
+        CHECK(std::abs(p.x - 115.5) > 0.5 || std::abs(p.z - 217.5) < 0.5);
+        CHECK(!(p.x > 121 && p.x < 125 && p.z > 204 && p.z < 209));
+    }
+    CHECK(!square.way(0, square.cell_at({115.5, 70, 205.5})).has_value());
+}
+
+void limits_are_read() {
+    std::istringstream good("# people\npeople_near 12 # few\n\nships_all 3\n");
+    const Limits limits = read_limits(good);
+    CHECK(limits.people == 12 && limits.all_ships == 3 && limits.vehicles == Limits{}.vehicles);
+    for (const char* bad : {"people 5", "people_near", "people_near -1", "people_near 5 6", "people_near many"}) {
+        std::istringstream in(bad);
+        CHECK(throws<std::invalid_argument>([&] { read_limits(in); }));
+    }
+}
+
+// People at work count towards the same limit.
+void people_share_one_limit() {
+    WorldRun run(1);
+    const CitySite city = *run.life.network().atlas().city(2, 0);
+    run.life.set_people_at_work(120);
+    for (int i = 0; i < 900; ++i) {
+        run.step(city.x, city.ground + 1, city.z);
+    }
+    const int people = run.life.people_near({city.x, 0, city.z}, 1000);
+    CHECK(people > 100 && people + 120 <= run.life.limits().people + 2);
+}
+
 void models_are_within_the_limits() {
     const Fleet fleet = make_fleet();
     CHECK(fleet.models.size() < 1024);
@@ -285,7 +331,7 @@ void every_place_obeys(std::uint64_t seed) {
     }
     const std::shared_ptr<const Highway> road = atlas.roads(1, 0).front();
     const RoadPoint& freeway = road->points[road->points.size() * 3 / 5];
-    for (const Place& place : {Place{"city centre", city->x, city->z, 35, 30}, Place{"city's edge", city->x + 200, city->z + 130, 15, 15}, Place{"village", village->x, village->z, 4, seed == 1 ? 3 : 0},
+    for (const Place& place : {Place{"city centre", city->x, city->z, 35, 80}, Place{"city's edge", city->x + 200, city->z + 130, 15, 15}, Place{"village", village->x, village->z, 4, seed == 1 ? 3 : 0},
                                Place{"freeway", freeway.x, freeway.z, 12, 0}, Place{"old town", 240, 322, 3, 15}}) {
         traffic_obeys(place, seed);
     }
@@ -303,6 +349,9 @@ int main(int argc, char** argv) {
         return 0;
     }
     models_are_within_the_limits();
+    people_find_their_way_across_a_square();
+    limits_are_read();
+    people_share_one_limit();
     bodies_touch_when_they_should();
     lanes_follow_the_roads();
     vehicles_stop_for_people();

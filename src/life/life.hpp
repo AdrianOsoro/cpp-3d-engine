@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "life/cast.hpp"
+#include "life/commons.hpp"
+#include "life/limits.hpp"
 #include "life/network.hpp"
 #include "life/orders.hpp"
 #include "life/ships.hpp"
@@ -15,30 +17,32 @@
 #include "life/vehicles.hpp"
 #include "life/walkways.hpp"
 
-// How many of each there may be, round one player and altogether. Chosen so that the server keeps 20 ticks a second.
-struct Limits {
-    int vehicles = 60, all_vehicles = 150;
-    int parked = 30, all_parked = 70;
-    int strollers = 55, all_strollers = 130;
-    int roaming_people = 26, all_roaming_people = 60;
-    int animals = 34, all_animals = 80;
-    int ships = 8, all_ships = 16;
-};
-
-struct Walker {
+struct Passerby {
     ThingId id = 0;  // its followers come right after it
     Stroller stroller;
     Setting setting = Setting::city;
     int way = 0;
     double along = 0;
     int direction = 1;
-    double aside = 0;          // from the middle of the way
+    double aside = 0;          // to the right of the middle of the way
+    double held_up = 1e9;      // the pace of someone close ahead
     double pause = 0;          // seconds it still stands
     double waited = 0;         // in front of a crossing or a vehicle
     int waits_for = -1;        // the crossing it wants to take
     double arrives_at = 0;
     Pose pose;
     std::vector<Pose> trail;   // where it has been, the latest last
+};
+
+// Someone who strolls about in a square, stands for a while, and strolls on.
+struct Idler {
+    ThingId id = 0;
+    int common = 0;
+    double pace = 1.2;
+    double pause = 0;
+    Path path;           // empty while it stands
+    double along = 0;
+    Spot at;
 };
 
 struct Roamer {
@@ -61,6 +65,15 @@ public:
     // Takes in the answers to the last orders and gives the next.
     Orders step(const Answers& answers);
 
+    // Others who put people into the world (at work, behind counters) say here how many of them are near each player. They
+    // count towards the common limit, and so many fewer walk by.
+    void set_people_at_work(int near) { at_work_ = near; }
+    // Everyone within a distance, whatever they do, except those at work.
+    int people_near(const Spot& at, double reach) const;
+    int vehicles_near(const Spot& at, double reach) const;
+    int animals_near(const Spot& at, double reach) const;
+    const Limits& limits() const { return limits_; }
+
     // From 0 to 1: with less, nothing new comes until fewer are left. For a server that cannot keep up.
     void set_busyness(double share);
 
@@ -69,7 +82,8 @@ public:
     const Walkways& walkways() const { return walkways_; }
     const Traffic& traffic() const { return traffic_; }
     const Shipping& shipping() const { return shipping_; }
-    const std::vector<Walker>& walkers() const { return walkers_; }
+    const std::vector<Passerby>& walkers() const { return walkers_; }
+    const std::vector<Idler>& idlers() const { return idlers_; }
     const std::vector<Roamer>& roamers() const { return roamers_; }
     double time() const { return time_; }
     std::string summary() const;
@@ -77,11 +91,11 @@ public:
 private:
     // Why a question about the ground was asked.
     struct Purpose {
-        enum class Kind : std::uint8_t { is_built, new_band, join_band, next_goal, car_park, post } kind;
+        enum class Kind : std::uint8_t { is_built, new_band, join_band, next_goal, car_park, post, common } kind;
         RegionKey region{};       // is_built
         double expected = 0;      // height, for is_built and post
         ThingId roamer = 0;       // next_goal
-        std::size_t index = 0;    // a post, a car park, or a band waiting for its members
+        std::size_t index = 0;    // a post, a car park, a common, or a band waiting for its members
         int member = 0;
     };
     struct Watcher {
@@ -109,11 +123,14 @@ private:
         Band band;
         Spot home;
     };
-    // Spots for vehicles or people round a watcher, with how many should be there.
-    struct Nearby {
-        std::vector<const Stretch*> stretches;
-        std::vector<double> weights;
-        double wanted = 0;
+    struct Common {
+        Commons map, next;         // the one in use, and one that is being asked for
+        bool usable = false;
+        double cells_each = 60;    // ground for one person
+        int asked = 0, heard = 0;
+        bool unloaded = false;
+        double again = 0;          // when to ask once more, as something may have been built
+        Spot middle;
     };
 
     void hear(const Answers& answers);
@@ -135,9 +152,14 @@ private:
     void run_signals();
     void run_parking();
     void run_walkers();
-    void advance(Walker& walker);
-    void order_walker(Walker& walker, bool is_new);
+    void advance(Passerby& walker);
+    void order_walker(Passerby& walker, bool is_new);
     void spawn_walkers(const Watcher& watcher);
+    void run_commons();
+    void run_idlers();
+    void spawn_idlers(const Watcher& watcher);
+    bool room_for_people(const Watcher& watcher) const;
+    double walker_density(const Walkway& way, const Spot& at) const;
     void run_posts();
     void run_roamers();
     void scout(const Watcher& watcher);
@@ -167,9 +189,11 @@ private:
     std::map<int, std::pair<int, ThingId>> signals_;  // by junction: the phase shown, and by which model
     std::vector<CarPark> car_parks_;
     std::set<RegionKey> with_car_parks_;
-    std::vector<Walker> walkers_;
+    std::vector<Passerby> walkers_;
+    std::map<int, Common> commons_;                 // by place: region and block
+    std::vector<Idler> idlers_;
     std::vector<Post> posts_;
     std::vector<Roamer> roamers_;
     std::vector<WaitingBand> bands_;
-    double market_again_ = 0;
+    int at_work_ = 0;
 };
