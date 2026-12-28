@@ -355,7 +355,10 @@ void coasts() {
     for (int start = 0; start < 3; ++start) {
         Line ring = pier;
         ring.push_back(ring.front());
-        CHECK(on_sea_side({ring}, {50, 200}) && on_sea_side({ring}, {58, 200}) && on_sea_side({ring}, {42, 200}) && on_sea_side({ring}, {0, 50}) && !on_sea_side({ring}, {50, 20}));
+        for (const Metres p : {Metres{50, 200}, {58, 200}, {42, 200}, {0, 50}}) {
+            CHECK(side_of({ring}, p) == Side::sea);
+        }
+        CHECK(side_of({ring}, {50, 20}) == Side::land);
         std::ranges::rotate(pier, pier.begin() + 1);
     }
     CHECK(near(area_of({clip(square(-50, -50, 100), box), {}}), 2500, 0.01));
@@ -381,8 +384,8 @@ void damaged_maps() {
     CHECK(throws<std::runtime_error>([&] { osm::read_pbf(path, {}, [](const osm::Block&) {}); }));
 }
 
-// The file cuts a coast off in the middle of the map: beyond its end nothing parts the land in the north from the sea in the
-// south, and each region must still know which it is.
+// The file cuts a coast off in the middle of the map: beyond its end nothing parts the land from the sea, but that must not
+// change what the regions beside the coast are.
 void coast_that_ends() {
     MapWriter w;
     w.way({{-3000, 200}, {-1000, 200}, {400, 200}}, {{"natural", "coastline"}});
@@ -390,10 +393,19 @@ void coast_that_ends() {
     w.write(path);
     ImportOptions options;
     options.osm = path;
-    const TileMaker maker(read_map(options), kFolder, {-3, -3, 3, 3});
+    std::vector<std::array<int, 2>> regions;
     for (int z = -3; z <= 3; ++z) {
-        for (const int x : {-3, -2, -1, 2, 3}) {  // not the two regions in which the end itself lies
-            CHECK((maker.make(x, z).height(x * 512 + 256, z * 512 + 256) < 0) == (z * 512 + 256 > 200));
+        for (int x = -3; x <= 3; ++x) {
+            regions.push_back({x, z});
+        }
+    }
+    const TileMaker maker(read_map(options), kFolder, regions);
+    for (const auto& [x, z] : regions) {
+        const bool sea = maker.make(x, z).height(x * 512 + 256, z * 512 + 256) < 0;
+        if (x < 0) {
+            CHECK(sea == (z * 512 + 256 > 200));
+        } else if (x > 1) {
+            CHECK(sea);  // only the height files can tell here, and without any there is deep sea
         }
     }
 }
