@@ -545,7 +545,8 @@ Fleet make_fleet() {
     const std::vector<std::string> drivers{"villager|profession=farmer", "villager|profession=leatherworker", "villager|profession=fletcher", "villager|profession=mason"};
     k.push_back({"donkey cart", 5.2, 1.7, 1.9, 2.4, 1.7, 5, only(Way::old_town) | only(Way::dirt), {add(cart("hay_block")), add(cart("melon")), add(cart("oak_log")), add(cart("barrel"))}, kCartSeat, kCartSeatZ,
                  {{Crew::Role::rider, drivers}, {Crew::Role::walks_ahead, {"donkey|", "mule|"}, 2.35, 0}}, {}, 0, 1.3});
-    k.push_back({"wagon", 6.7, 1.9, 2.6, 2.6, 1.6, 2, only(Way::old_town), {add(wagon("white_wool")), add(wagon("light_gray_wool"))}, kWagonSeat, kWagonSeatZ,
+    // The horse belongs to its length: with the points that follow the lane far apart, it keeps to the road in a sharp bend.
+    k.push_back({"wagon", 6.7, 1.9, 2.6, 4.2, 1.6, 2, only(Way::old_town), {add(wagon("white_wool")), add(wagon("light_gray_wool"))}, kWagonSeat, kWagonSeatZ,
                  {{Crew::Role::rider, drivers}, {Crew::Role::walks_ahead, {"horse|variant=brown", "horse|variant=chestnut"}, 3.3, 0}}, {}, 0, 1.25});
     k.push_back({"rider", 2.6, 1.4, 2.4, 1.3, 2.6, 5, only(Way::old_town) | only(Way::dirt), {}, 0, 0,
                  {{Crew::Role::walks_ahead, {"horse|variant=brown", "horse|variant=white", "horse|variant=dark_brown", "horse|variant=gray", "horse|variant=chestnut"}, 0, 0},
