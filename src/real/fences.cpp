@@ -1,0 +1,244 @@
+#include "real/fences.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include "real/wires.hpp"
+
+namespace real {
+
+namespace {
+
+// Where a line may stand. It opens for every way and track: there is the gate.
+bool free_ground(const Ground& g, int x, int z) {
+    if (!g.cover.has(x, z)) {
+        return false;
+    }
+    const Cover cover = g.cover.at(x, z);
+    return cover == Cover::green || cover == Cover::strip || cover == Cover::island;
+}
+
+struct Look {
+    BlockId low, top;  // of all but the highest block, and of that
+    int high;
+};
+
+class Lines {
+public:
+    Lines(World& world, const Ground& g) : world_(world), g_(g) {}
+
+    void barrier(const MapLine& line);
+    void cliff(const MapLine& line);
+    void dam(const MapLine& line);
+
+private:
+    template <typename Action>
+    static void along(const MapLine& line, Action action) {
+        for (std::size_t i = 0; i + 1 < line.points.size(); ++i) {
+            along_line(line.points[i], line.points[i + 1], [&](int x, int z) { action(x, z, i); });
+        }
+    }
+    Look look_of(const MapLine& line) {
+        const auto id = [&](std::string_view name) { return world_.id(name); };
+        const auto high = [&](int usual, int most) { return line.height > 0 ? std::clamp(static_cast<int>(std::lround(line.height)), 1, most) : usual; };
+        const std::string& d = line.detail;
+        if (line.kind == LineKind::hedge) {
+            const BlockId leaves = id("oak_leaves[distance=7,persistent=true,waterlogged=false]");
+            return {leaves, leaves, high(2, 4)};
+        }
+        if (line.kind == LineKind::wall) {
+            const BlockId body = d.contains("brick") ? id("bricks") : id("stone_bricks"), top = d.contains("brick") ? id("brick_wall") : id("stone_brick_wall");
+            return {body, top, high(2, 6)};
+        }
+        if (d.contains("chain") || d.contains("metal") || d.contains("railing") || d.contains("bars")) {
+            return {id("iron_bars"), id("iron_bars"), high(2, 4)};
+        }
+        // Posts and wire on farms, palings in town: both are wood here.
+        return {id("oak_fence"), id("oak_fence"), high(1, 3)};
+    }
+
+    World& world_;
+    const Ground& g_;
+};
+
+void Lines::barrier(const MapLine& line) {
+    const Look look = look_of(line);
+    along(line, [&](int x, int z, std::size_t) {
+        if (!world_.inside(x, world_.bottom(), z) || !free_ground(g_, x, z)) {
+            return;
+        }
+        const int y = g_.y_on(x, z);
+        for (int h = 0; h < look.high; ++h) {
+            world_.set(x, y + h, z, h + 1 == look.high ? look.top : look.low);
+        }
+    });
+}
+
+// The land already falls here; what is steep of it shows bare rock, or earth on an embankment.
+void Lines::cliff(const MapLine& line) {
+    constexpr int kBeside = 3, kSteep = 2;
+    const Mix rock = line.kind == LineKind::cliff ? world_.mix({{"stone", 4}, {"andesite", 2}, {"tuff", 1}}) : world_.mix({{"coarse_dirt", 2}, {"dirt", 3}});
+    along(line, [&](int x, int z, std::size_t) {
+        for (int oz = -kBeside; oz <= kBeside; ++oz) {
+            for (int ox = -kBeside; ox <= kBeside; ++ox) {
+                const int px = x + ox, pz = z + oz;
+                if (!world_.inside(px, world_.bottom(), pz) || !free_ground(g_, px, pz)) {
+                    continue;
+                }
+                const int y = g_.y_on(px, pz) - 1;
+                int lowest = y;
+                for (const Dir d : all_dirs) {
+                    if (g_.top.has(px + dx(d), pz + dz(d))) {
+                        lowest = std::min(lowest, g_.y_on(px + dx(d), pz + dz(d)) - 1);
+                    }
+                }
+                for (int py = lowest + 1; py <= y && y - lowest >= kSteep; ++py) {
+                    world_.set(px, py, pz, rock.at(px, py, pz));
+                }
+                if (y - lowest >= kSteep) {
+                    world_.set(px, y + 1, pz, air);  // no grass grows on it
+                }
+            }
+        }
+    });
+}
+
+// A wall from the bed up to a level crest, which runs between the banks at the wall's ends.
+void Lines::dam(const MapLine& line) {
+    constexpr int kHalf = 1, kDeepest = 90;
+    float crest = 0;
+    for (std::size_t i = 0; i < line.ground.size(); ++i) {
+        crest = i == 0 ? line.ground[i] : std::max(crest, line.ground[i]);
+    }
+    if (line.ground.empty()) {
+        return;
+    }
+    const Mix concrete = world_.mix({{"light_gray_concrete", 4}, {"andesite", 1}});
+    const int top = kSea + column(crest);
+    along(line, [&](int x, int z, std::size_t) {
+        for (int oz = -kHalf; oz <= kHalf; ++oz) {
+            for (int ox = -kHalf; ox <= kHalf; ++ox) {
+                const int px = x + ox, pz = z + oz;
+                if (!world_.inside(px, world_.bottom(), pz) || !g_.cover.has(px, pz)) {
+                    continue;
+                }
+                const Cover cover = g_.cover.at(px, pz);
+                if (!free_ground(g_, px, pz) && cover != Cover::water) {
+                    continue;  // a road along the crest keeps its surface
+                }
+                for (int py = std::max(world_.bottom() + 1, top - kDeepest); py <= top; ++py) {
+                    const BlockId there = world_.get(px, py, pz);
+                    if (py >= g_.y_on(px, pz) || cover == Cover::water || there == air) {
+                        world_.set(px, py, pz, concrete.at(px, py, pz));
+                    }
+                }
+            }
+        }
+    });
+}
+
+struct Support {
+    Metres at;
+    double foot;  // the ground's height, as a block's y
+};
+
+// The supports of a line in order: every point of it, and evenly spaced ones where the map leaves a long gap. The map's own
+// poles are such points; which of them this tile knows must not matter, or its neighbour would string the wires otherwise.
+std::vector<Support> supports_of(const MapLine& line, double every) {
+    std::vector<Support> all;
+    for (std::size_t i = 0; i < line.points.size(); ++i) {
+        all.push_back({line.points[i], kSea + 1.0 + line.ground[i]});
+        if (i + 1 < line.points.size()) {
+            const Metres a = line.points[i], b = line.points[i + 1];
+            const int more = static_cast<int>(distance(a, b) / (every * 1.5));
+            for (int k = 1; k <= more; ++k) {
+                const double t = k / (more + 1.0);
+                all.push_back({{std::lerp(a.x, b.x, t), std::lerp(a.z, b.z, t)}, kSea + 1.0 + std::lerp(line.ground[i], line.ground[i + 1], t)});
+            }
+        }
+    }
+    return all;
+}
+
+}  // namespace
+
+void build_lines(World& world, const Ground& ground, const TileLines& lines) {
+    Lines builder(world, ground);
+    for (const MapLine& line : lines.lines) {
+        switch (line.kind) {
+            case LineKind::fence:
+            case LineKind::wall:
+            case LineKind::hedge: builder.barrier(line); break;
+            case LineKind::cliff:
+            case LineKind::embankment: builder.cliff(line); break;
+            case LineKind::dam_wall: builder.dam(line); break;
+            case LineKind::power_line:
+            case LineKind::street_power_line: break;
+        }
+    }
+}
+
+void string_power_lines(World& world, const Ground& g, const TileLines& lines) {
+    constexpr double kTowerEvery = 350, kPoleEvery = 45;
+    constexpr int kTowerHigh = 38, kPoleHigh = 9;
+    Wires wires;
+    for (const MapLine& line : lines.lines) {
+        const bool high = line.kind == LineKind::power_line;
+        if ((!high && line.kind != LineKind::street_power_line) || line.points.size() < 2 || line.ground.size() != line.points.size()) {
+            continue;
+        }
+        const std::vector<Support> supports = supports_of(line, high ? kTowerEvery : kPoleEvery);
+        const int tall = line.height > 0 ? std::clamp(static_cast<int>(std::lround(line.height)), 6, 44) : high ? kTowerHigh : kPoleHigh;
+        const double wire_y = tall - (high ? 6 : 1);
+        for (std::size_t i = 0; i < supports.size(); ++i) {
+            const Metres here = supports[i].at, before = supports[i == 0 ? 0 : i - 1].at, after = supports[std::min(i + 1, supports.size() - 1)].at;
+            const double length = std::max(1e-6, distance(before, after));
+            const Metres across{-(after.z - before.z) / length, (after.x - before.x) / length};
+            const int arm = high ? 6 : 1;
+            if (i + 1 < supports.size()) {
+                // Each wire keeps one direction from support to support, square to the stretch between them.
+                const Support& next = supports[i + 1];
+                const double stretch = std::max(1e-6, distance(here, next.at));
+                const Metres side{-(next.at.z - here.z) / stretch, (next.at.x - here.x) / stretch};
+                const double sag = std::min(high ? 9.0 : 1.0, stretch / 40);
+                for (const int out : {-arm, 0, arm}) {
+                    const double up = wire_y + (out == 0 && high ? 5 : 0);
+                    wires.span({here.x + side.x * out, here.z + side.z * out}, supports[i].foot + up, {next.at.x + side.x * out, next.at.z + side.z * out}, next.foot + up, sag);
+                }
+            }
+            const int x = column(here.x), z = column(here.z);
+            if (!g.cover.has(x, z) || g.cover.at(x, z) == Cover::building || g.cover.at(x, z) == Cover::road) {
+                continue;  // on a roof or in the road the map's place is not exact enough for a pole
+            }
+            const int foot = g.y_on(x, z), top = static_cast<int>(supports[i].foot) + tall;
+            if (!high) {
+                for (int y = foot; y <= top; ++y) {
+                    world.set(x, y, z, world.id("stripped_spruce_log[axis=y]"));
+                }
+            } else {
+                // Four legs that lean together, tied every six blocks.
+                for (int y = foot - 1; y <= top; ++y) {
+                    const double t = static_cast<double>(y - foot) / std::max(1, top - foot);
+                    const int half = std::max(0, static_cast<int>(std::lround(3.2 * (1 - 1.3 * t))));
+                    const bool tie = (y - foot) % 6 == 5;
+                    for (int oz = -half; oz <= half; ++oz) {
+                        for (int ox = -half; ox <= half; ++ox) {
+                            const bool leg = std::abs(ox) == half && std::abs(oz) == half, rim = std::abs(ox) == half || std::abs(oz) == half;
+                            if (leg || (tie && rim)) {
+                                world.set(x + ox, y, z + oz, world.id("iron_bars"));
+                            }
+                        }
+                    }
+                }
+            }
+            const int arm_y = static_cast<int>(supports[i].foot + wire_y) + 1;
+            along_line({here.x - across.x * arm, here.z - across.z * arm}, {here.x + across.x * arm, here.z + across.z * arm}, [&](int px, int pz) {
+                world.set_if_air(px, arm_y, pz, world.id(high ? "iron_bars" : "spruce_fence"));
+            });
+        }
+    }
+    wires.draw(world, 1);
+}
+
+}  // namespace real
