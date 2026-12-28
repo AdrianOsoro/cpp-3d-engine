@@ -5,6 +5,14 @@
 
 export WORLD=victoria
 regions="0,-1 0,0 -1,-1 -1,0"
+rules_hold() { # read back from the server itself
+    say_to_server "gamerule random_tick_speed"
+    say_to_server "gamerule spawn_mobs"
+    wait_for "random_tick_speed.*set to:? 0" 10
+    wait_for "spawn_mobs.*set to:? false" 10
+    grep -oE "Game ?rule .*" "$log" | tail -n 2
+}
+rules_hold
 echo "== Flinders Street and round it"
 for region in $regions; do
     build/city explore --around="$region" --reach=0
@@ -27,7 +35,7 @@ visit() { # label
     wait_for "Average time per tick" 10
     say_to_server "data get entity Visitor Pos"
     wait_for "Visitor has the following entity data" 10
-    place=$(grep -oE "Visitor has the following entity data: .*" "$log" | tail -n 1 | grep -oE "\[.*\]")
+    place=$(grep -oE "Visitor has the following entity data: .*" "$log" | tail -n 1 | sed -E 's/\x1b?\[[0-9;]*m//g' | grep -oE "\[.*\]")
     echo "$1: at $place; $(grep -oE "Average time per tick: [0-9.]+ms" "$log" | tail -n 1); $(grep -oE "P50.*" "$log" | tail -n 1)"
     wait "$visitor"
     tail -n 1 "build/victoria-$run-player.txt"
@@ -40,6 +48,7 @@ first=$place
 stop_server
 echo "the world takes $(du -sm "$dir/city" | cut -f1) MB"
 start_server
+rules_hold
 visit "after a restart"
 [[ -n $first && $first == "$place" ]]
 for region in $regions; do
