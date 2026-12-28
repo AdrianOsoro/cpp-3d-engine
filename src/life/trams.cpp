@@ -95,7 +95,10 @@ bool Traffic::take_crossing(Vehicle& v, std::size_t self, const Ahead& crossing,
     } else if (const auto on = on_lane_.find(-1 - crossing.key); on != on_lane_.end()) {
         for (const Taken& other : on->second) {
             for (const TrackCrossing* part : crossing.parts) {
-                clear = clear && (other.rear > part->lane_to || other.front < part->lane_from - braking_way(vehicles_[other.vehicle].speed) - 1);
+                // Whoever has stopped for this tram stands right before the track, and stays there; see clear_of_tracks.
+                const double speed = vehicles_[other.vehicle].speed;
+                const bool waits = speed < 0.05 && other.front < part->lane_from;
+                clear = clear && (other.rear > part->lane_to || waits || other.front < part->lane_from - braking_way(speed) - 1);
             }
         }
     }
