@@ -376,7 +376,7 @@ void Network::add_span(int line_id, std::size_t first, std::size_t last, bool st
     }
     for (auto& [end_here, loose] : {std::pair{&start, start_is_loose}, std::pair{&end, end_is_loose}}) {
         if (loose) {
-            loose_.push_back(*end_here);
+            leave_loose(*end_here);
         } else {
             join({*end_here}, region_of(end_here->at.x, end_here->at.z));
         }
@@ -417,6 +417,22 @@ void Network::turn_round(int junction, int from, int to) {
                   middle.z + (start.at.z - middle.z) * side + start.along_z * out});
     }
     add_turn(junction, from, to, std::move(path), -1);
+}
+
+// The other roads that come together here may not be known yet. Until they are, nobody drives as far as they could reach.
+void Network::leave_loose(LooseEnd end) {
+    for (const bool arrives : {true, false}) {
+        for (const int id : arrives ? end.arriving : end.leaving) {
+            Lane& l = lanes_[static_cast<std::size_t>(id)];
+            const double room = std::clamp((l.path.length() - kShortestLane) / 2, 0.0, kLongestTrim);
+            if (arrives) {
+                l.end = l.path.length() - room;
+            } else {
+                l.begin = room;
+            }
+        }
+    }
+    loose_.push_back(std::move(end));
 }
 
 void Network::join(std::vector<LooseEnd> ends, RegionKey region) {
@@ -507,9 +523,9 @@ void Network::join(std::vector<LooseEnd> ends, RegionKey region) {
                 }
             }
         }
-        for (const LooseEnd& end : ends) {
-            shorten(end);
-        }
+    }
+    for (const LooseEnd& end : ends) {
+        shorten(end);
     }
     for (const LooseEnd& from : ends) {
         bool leads_on = false;
@@ -595,7 +611,7 @@ void Network::add_streets(RegionKey region, const CitySite& site) {
                 arm_here->arriving = end_here->arriving;
                 arm_here->leaving = end_here->leaving;
             } else {
-                loose_.push_back(*end_here);
+                leave_loose(*end_here);
             }
         }
     };
