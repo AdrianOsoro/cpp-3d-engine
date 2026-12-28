@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -56,29 +57,72 @@ struct StreetHere {
     bool on_street() const { return off >= -(boulevard ? kBoulevardKerb : kKerb) && off <= (boulevard ? kBoulevardKerb : kKerb); }
 };
 
+// What lies between two neighbouring crossings, or between the last one and the city's edge. "Onwards" is south or east.
+enum class Piece : std::uint8_t {
+    none,       // no street: two blocks are joined into one, or the street ends on the outermost one
+    street, one_way_onwards, one_way_back,
+    bend_low,   // only the mouth at the crossing before it: a bending avenue leaves here
+    bend_high   // and only the one at the crossing after it
+};
+constexpr bool is_one_way(Piece p) { return p == Piece::one_way_onwards || p == Piece::one_way_back; }
+
+inline constexpr int kMouth = 5;                       // how far an avenue runs straight before it bends
+inline constexpr double kRing = 9.5, kIsland = 3.5;      // a roundabout's outer edge and its island
+inline constexpr double kRingLane = (kRing + kIsland) / 2;
+inline constexpr double kRingPavement = 12.5;
+inline constexpr double kOneWayLane = 1;               // from the middle to the only lane; cars park on its far side
+
+// A street that swings from one street's line to the next one's, across a block that is a park.
+struct Avenue {
+    int west, row;     // the block it crosses
+    bool falls_east;   // its northern end is on the western line
+};
+
 // The streets of one city; everything else here is worked out from it.
 struct StreetPlan {
     CitySite site;
     std::uint64_t seed;  // Atlas::seed()
     CityExits exits;
     std::array<StreetLine, kBlocks + 1> north_south, east_west;
+    // By street, then along it: number 0 lies before the first crossing, 7 after the last.
+    using Pieces = std::array<std::array<Piece, kBlocks + 2>, kBlocks + 1>;
+    Pieces north_south_pieces{}, east_west_pieces{};
+    std::array<std::array<bool, kBlocks + 1>, kBlocks + 1> roundabouts{};  // by column, then row, of the crossing
+    std::optional<Avenue> avenue{};
     // Counted from the region's corner.
-    StreetHere north_south_at(int x, int z) const { return on(north_south, x, z); }
-    StreetHere east_west_at(int x, int z) const { return on(east_west, z, x); }
+    StreetHere north_south_at(int x, int z) const { return on(north_south, north_south_pieces, x, z); }
+    StreetHere east_west_at(int x, int z) const { return on(east_west, east_west_pieces, z, x); }
+    std::array<bool, 4> arms(int column, int row) const;  // by Dir, whether a street leads that way from a crossing
 
 private:
-    static StreetHere on(const std::array<StreetLine, kBlocks + 1>& streets, int across, int along);
+    static StreetHere on(const std::array<StreetLine, kBlocks + 1>& streets, const Pieces& pieces, int across, int along);
 };
 StreetPlan street_plan(const CitySite& site, std::uint64_t seed, const CityExits& exits);
 StreetPlan street_plan(const Atlas& atlas, const CitySite& site);
 
 // Everything below is in world coordinates; y is the height of the surface that wheels or feet stand on.
+struct StreetPoint {
+    double x, z;
+};
+
+// A piece of street from one crossing to the next, or to the city's edge. All driving can be worked out from these: join
+// what meets at each crossing.
+struct Run {
+    std::vector<StreetPoint> middle;  // from the edge of one crossing's roadway to the edge of the next one's
+    Piece piece;                // street, or one way along `middle` or against it
+    bool boulevard;
+    int from = -1, to = -1;     // an index into crossings(); -1 at the city's edge
+    Dir leaves, arrives;        // the side of the crossing it starts at, and of the one it ends at
+};
+std::vector<Run> runs(const StreetPlan& plan);
+
 struct Lane {
-    double x0, z0, x1, z1;  // middle of the lane, in the direction of travel
-    Dir heading;
+    std::vector<StreetPoint> path;  // the middle of the lane, in the direction of travel
     double y;
     double width;
     bool boulevard;
+    int run;       // an index into runs()
+    bool onwards;  // drives along the run rather than against it
 };
 std::vector<Lane> lanes(const StreetPlan& plan);
 
@@ -100,19 +144,26 @@ struct Pavement {
 };
 std::vector<Pavement> pavements(const StreetPlan& plan);
 
-// Where two streets cross. Traffic stops `half + 4` from the middle; the zebra lies between 1 and 3 beyond the road's edge.
+// Where streets meet. Traffic stops `half + 4` from the middle; the zebra lies between 1 and 3 beyond the road's edge. At a
+// roundabout both are counted from its outer edge, kRing from the middle. Where only two
+// arms meet, a street passes through or turns, and there is neither.
+enum class Meeting : std::uint8_t { passes_through, signals, roundabout };
 struct Crossing {
     double x, z, y;
-    int half_x, half_z;  // half of the north-south street's roadway, and of the east-west one's
+    int half_x, half_z;        // half of the north-south street's roadway, and of the east-west one's
     std::array<bool, 4> arms;  // by Dir, whether a street leads that way; three make a T-junction
+    Meeting kind;
 };
+// By column, then row: number 7 * column + row.
 std::vector<Crossing> crossings(const StreetPlan& plan);
 
 enum class BlockUse : std::uint8_t {
     plaza, towers, flats, houses, park, school, mall, car_park, hospital, emergency, supermarket, fuel, hotel, library,
     station, construction, industry, worship, stadium,
     // On the outskirts:
-    allotments, pitches, cottages, wood, paddock, orchard, pond, solar
+    allotments, pitches, cottages, wood, paddock, orchard, pond, solar,
+    // Where the streets make room: a park that an avenue runs through, and a court between two joined blocks:
+    green, court
 };
 std::string_view name_of(BlockUse use);
 
@@ -129,7 +180,7 @@ struct Plot {
 };
 
 struct CityBlock {
-    int i, k;  // column and row; -1 and 6 are the outskirts
+    int i, k;  // column and row; -1 and 6 are the outskirts. A court has those of the block west or north of it.
     BlockUse use;
     Plot plot;
     std::uint64_t seed;  // for everything decided inside it
@@ -154,6 +205,7 @@ struct ParkingBay {
     int length, width;
 };
 std::vector<ParkingBay> bays_of(const CityBlock& block, int ground);
+std::vector<ParkingBay> kerb_bays(const StreetPlan& plan);     // along the one-way streets
 std::vector<ParkingBay> parking_bays(const StreetPlan& plan);
 
 // Shared by the generator and the bays above.

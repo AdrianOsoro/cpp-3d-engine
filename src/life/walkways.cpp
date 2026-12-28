@@ -59,6 +59,9 @@ void Walkways::add_pavements(RegionKey region, const CitySite& site) {
     const auto corner = [&](int i, int k, bool east, bool south) -> Corner& {
         return corners[static_cast<std::size_t>(((i * count + k) * 2 + (east ? 1 : 0)) * 2 + (south ? 1 : 0))];
     };
+    const metro::StreetPlan plan = metro::street_plan(network_.atlas(), site);
+    const std::vector<metro::Crossing> crossings = metro::crossings(plan);
+    const auto kind_at = [&](int i, int k) { return crossings[static_cast<std::size_t>(i * count + k)].kind; };
     std::map<std::pair<int, int>, int> junction_at;
     for (const int id : network_.junctions_in(region)) {
         const Junction& j = network_.junctions()[static_cast<std::size_t>(id)];
@@ -68,7 +71,10 @@ void Walkways::add_pavements(RegionKey region, const CitySite& site) {
     }
     for (int i = 0; i < count; ++i) {
         for (int k = 0; k < count; ++k) {
-            const double ox = pavement_corner(is_boulevard(line(i))), oz = pavement_corner(is_boulevard(line(k)));
+            // Round a roundabout the pavement lies further out.
+            constexpr double kOutside = 8;
+            const bool ring = kind_at(i, k) == metro::Meeting::roundabout;
+            const double ox = ring ? kOutside : pavement_corner(is_boulevard(line(i))), oz = ring ? kOutside : pavement_corner(is_boulevard(line(k)));
             for (const bool east : {false, true}) {
                 for (const bool south : {false, true}) {
                     corner(i, k, east, south).at = {x0 + line(i) + (east ? ox : -ox), y, z0 + line(k) + (south ? oz : -oz)};
@@ -81,44 +87,85 @@ void Walkways::add_pavements(RegionKey region, const CitySite& site) {
         a.ways.emplace_back(id, true);
         b.ways.emplace_back(id, false);
     };
-    // Along a street, on one side of it; near a boulevard's corners one walks further out than along it.
-    const auto along = [&](Corner& a, Corner& b, bool boulevard, bool north_south, double sign) {
+    // Straight from one place to the next, a point for every block.
+    const auto walk_to = [](Path& path, const Spot& to) {
+        const Spot from = path.points.back();
+        const int pieces = std::max(1, static_cast<int>(distance(from, to)));
+        for (int n = 1; n <= pieces; ++n) {
+            const double t = static_cast<double>(n) / pieces;
+            path.add({lerp(from.x, to.x, t), to.y, lerp(from.z, to.z, t)});
+        }
+    };
+    // Along a street, on one side of it: 1 for the side of the larger coordinate, -1 for the other.
+    const auto along = [&](Corner& a, Corner& b, int street, bool north_south, double sign) {
+        constexpr double kPastRing = 12.5;
+        const bool wide = is_boulevard(line(street));
+        const double across = (north_south ? x0 : z0) + line(street) + sign * pavement(wide);
         Walkway way;
         way.path.add(a.at);
-        const double shift = sign * (pavement(boulevard) - pavement_corner(boulevard));
-        const double length = distance(a.at, b.at);
-        const double dx = (b.at.x - a.at.x) / length, dz = (b.at.z - a.at.z) / length;
-        const auto point = [&](double s, double side) { return Spot{a.at.x + dx * s + (north_south ? side : 0), y, a.at.z + dz * s + (north_south ? 0 : side)}; };
-        for (double s = 1; s < length; s += 1) {
-            way.path.add(point(s, shift * std::min(clamp01((s - 3) / 4), clamp01((length - 3 - s) / 4))));
-        }
-        way.path.add(b.at);
+        const auto beyond = [&](const Corner& c, double towards) {
+            // A corner that lies beside the pavement's line belongs to a roundabout.
+            const double here = north_south ? c.at.z : c.at.x, off = std::abs((north_south ? c.at.x : c.at.z) - across);
+            const double at = here + towards * (off > 1 ? kPastRing - 8 : 0);
+            return north_south ? Spot{across, y, at} : Spot{at, y, across};
+        };
+        walk_to(way.path, beyond(a, 1));
+        walk_to(way.path, beyond(b, -1));
+        walk_to(way.path, b.at);
         connect(a, b, std::move(way));
     };
+    const auto whole = [](metro::Piece p) { return p == metro::Piece::street || metro::is_one_way(p); };
     for (int i = 0; i < count; ++i) {
         for (int k = 0; k < count; ++k) {
             for (const bool far_side : {false, true}) {
-                if (k + 1 < count) {
-                    along(corner(i, k, far_side, true), corner(i, k + 1, far_side, false), is_boulevard(line(i)), true, far_side ? 1 : -1);
+                if (k + 1 < count && whole(plan.north_south_pieces[static_cast<std::size_t>(i)][static_cast<std::size_t>(k + 1)])) {
+                    along(corner(i, k, far_side, true), corner(i, k + 1, far_side, false), i, true, far_side ? 1 : -1);
                 }
-                if (i + 1 < count) {
-                    along(corner(i, k, true, far_side), corner(i + 1, k, false, far_side), is_boulevard(line(k)), false, far_side ? 1 : -1);
+                if (i + 1 < count && whole(plan.east_west_pieces[static_cast<std::size_t>(k)][static_cast<std::size_t>(i + 1)])) {
+                    along(corner(i, k, true, far_side), corner(i + 1, k, false, far_side), k, false, far_side ? 1 : -1);
                 }
-                const int junction = junction_at.at({line(i), line(k)});
-                const auto zebra = [&](Corner& a, Corner& b, bool crosses_north_south) {
-                    Walkway way;
-                    way.junction = junction;
-                    way.crosses_north_south = crosses_north_south;
-                    const int pieces = static_cast<int>(distance(a.at, b.at));
-                    for (int n = 0; n <= pieces; ++n) {
-                        const double t = static_cast<double>(n) / pieces;
-                        way.path.add({lerp(a.at.x, b.at.x, t), y, lerp(a.at.z, b.at.z, t)});
+                // From one corner to the next: over the arm between them, or along the pavement where there is none.
+                const auto cross = [&](Corner& a, Corner& b, Dir side, bool crosses_north_south) {
+                    const bool arm = crossings[static_cast<std::size_t>(i * count + k)].arms[static_cast<std::size_t>(side)];
+                    if (arm && kind_at(i, k) != metro::Meeting::signals) {
+                        return;  // no one crosses where no signals stop the traffic
                     }
+                    Walkway way;
+                    if (arm) {
+                        way.junction = junction_at.at({line(i), line(k)});
+                        way.crosses_north_south = crosses_north_south;
+                    }
+                    way.path.add(a.at);
+                    walk_to(way.path, b.at);
                     connect(a, b, std::move(way));
                 };
-                zebra(corner(i, k, false, far_side), corner(i, k, true, far_side), true);
-                zebra(corner(i, k, far_side, false), corner(i, k, far_side, true), false);
+                cross(corner(i, k, false, far_side), corner(i, k, true, far_side), far_side ? Dir::south : Dir::north, true);
+                cross(corner(i, k, far_side, false), corner(i, k, far_side, true), far_side ? Dir::east : Dir::west, false);
             }
+        }
+    }
+    // Along the avenue that bends through a park, on both sides.
+    for (const metro::Run& run : metro::runs(plan)) {
+        if (run.middle.size() < 3) {
+            continue;
+        }
+        Path middle;
+        for (const metro::StreetPoint& p : run.middle) {
+            middle.add({p.x, y, p.z});
+        }
+        const auto ends = [&](int crossing, bool east, bool south) -> Corner& { return corner(crossing / count, crossing % count, east, south); };
+        for (const bool east : {false, true}) {
+            // It runs south, so its right is west.
+            const double right = pavement(false) * (east ? -1 : 1);
+            Corner &a = ends(run.from, east, true), &b = ends(run.to, east, false);
+            Walkway way;
+            way.path.add(a.at);
+            for (double s = 1; s < middle.length(); s += 1) {
+                const Pose p = middle.at(s);
+                walk_to(way.path, {p.at.x - p.along_z * right, y, p.at.z + p.along_x * right});
+            }
+            walk_to(way.path, b.at);
+            connect(a, b, std::move(way));
         }
     }
     for (const Corner& c : corners) {

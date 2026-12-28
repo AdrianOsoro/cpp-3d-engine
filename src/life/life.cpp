@@ -755,20 +755,25 @@ void Life::run_parking() {
         if (!site || Network::is_old_town(region) || !with_car_parks_.insert(region).second) {
             continue;
         }
-        for (const metro::CityBlock& block : metro::city_blocks(metro::street_plan(network_.atlas(), *site))) {
-            CarPark park;
-            park.bays = metro::bays_of(block, site->ground);
-            std::erase_if(park.bays, [](const metro::ParkingBay& bay) { return kFor(bay.kind).empty(); });
-            if (park.bays.empty()) {
-                continue;
+        const metro::StreetPlan plan = metro::street_plan(network_.atlas(), *site);
+        const auto add = [&](std::vector<metro::ParkingBay> bays) {
+            std::erase_if(bays, [](const metro::ParkingBay& bay) { return kFor(bay.kind).empty(); });
+            if (bays.empty()) {
+                return;
             }
-            for (const metro::ParkingBay& bay : park.bays) {
-                park.middle.x += bay.x / static_cast<double>(park.bays.size());
-                park.middle.z += bay.z / static_cast<double>(park.bays.size());
+            CarPark park;
+            for (const metro::ParkingBay& bay : bays) {
+                park.middle.x += bay.x / static_cast<double>(bays.size());
+                park.middle.z += bay.z / static_cast<double>(bays.size());
             }
             park.middle.y = site->ground + 1.0;
+            park.bays = std::move(bays);
             car_parks_.push_back(std::move(park));
+        };
+        for (const metro::CityBlock& block : metro::city_blocks(plan)) {
+            add(metro::bays_of(block, site->ground));
         }
+        add(metro::kerb_bays(plan));
     }
     int parked = 0;
     for (const CarPark& park : car_parks_) {

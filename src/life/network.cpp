@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <tuple>
 
 #include "core/noise.hpp"
 #include "life/places.hpp"
@@ -563,34 +564,75 @@ void Network::join(std::vector<LooseEnd> ends, RegionKey region) {
     }
 }
 
+namespace {
+
+// Lanes of two-way streets lie this way from the middle, seen by the driver: 1 to the right. It becomes kKerbSide when the
+// whole network, country roads and overtaking included, changes sides.
+constexpr int kCitySide = 1;
+
+// Round a roundabout's island, on the side that traffic keeps to: clockwise, seen from above, where it keeps left.
+void add_ring(Path& path, const metro::Crossing& c, const Pose& from, const Pose& to) {
+    constexpr double kEase = 0.75;  // radians on the ring before it joins, and before it leaves
+    const double turning = -kCitySide;
+    const double a = std::atan2(from.at.z - c.z, from.at.x - c.x) + turning * kEase;
+    double sweep = std::remainder(std::atan2(to.at.z - c.z, to.at.x - c.x) - turning * kEase - a, 2 * std::numbers::pi) * turning;
+    if (sweep < -0.2) {
+        sweep += 2 * std::numbers::pi;
+    }
+    const auto on_ring = [&](double angle) {
+        return Pose{{c.x + metro::kRingLane * std::cos(angle), from.at.y, c.z + metro::kRingLane * std::sin(angle)}, -std::sin(angle) * turning, std::cos(angle) * turning};
+    };
+    sweep = std::max(sweep, 0.0);
+    add_curve(path, from, on_ring(a));
+    for (double t = 0.15; t < sweep; t += 0.15) {
+        path.add(on_ring(a + turning * t).at);
+    }
+    add_curve(path, on_ring(a + turning * sweep), to);
+}
+
+}  // namespace
+
 void Network::add_streets(RegionKey region, const CitySite& site) {
     using namespace streets;
-    const double x0 = region.first * region_size, z0 = region.second * region_size, y = site.ground + 1;
     const metro::StreetPlan plan = metro::street_plan(atlas_, site);
-    const auto true_line = [](int index) { return line(index) + centre; };
+    const std::vector<metro::Crossing> crossings = metro::crossings(plan);
+    const double y = site.ground + 1;
     // Lanes that arrive at and leave each crossing, by side: 0 north, 1 east, 2 south, 3 west.
     struct Arm {
         std::vector<int> arriving, leaving;
     };
-    std::vector<std::array<Arm, 4>> arms(static_cast<std::size_t>(count * count));
-    const auto arm = [&](int i, int k, int side) -> Arm& { return arms[static_cast<std::size_t>(i * count + k)][static_cast<std::size_t>(side)]; };
+    std::vector<std::array<Arm, 4>> arms(crossings.size());
 
-    // A straight piece of street between two places along it; `along` is measured from the region's corner.
-    const auto piece = [&](bool north_south, int index, double from, double to, Arm* start, Arm* end) {
-        const bool wide = is_boulevard(line(index));
-        const std::vector<double> offsets = wide ? std::vector<double>(boulevard_lanes.begin(), boulevard_lanes.end()) : std::vector<double>(street_lanes.begin(), street_lanes.end());
-        Line street{wide ? Way::boulevard : Way::street, offsets, {}, wide ? kBoulevardSpeed : kStreetSpeed, {}};
-        const double across = true_line(index);
-        const auto place = [&](double along) { return north_south ? Spot{x0 + across, y, z0 + along} : Spot{x0 + along, y, z0 + across}; };
+    for (const metro::Run& run : metro::runs(plan)) {
+        const bool one_way = metro::is_one_way(run.piece);
+        const std::vector<double> offsets = one_way         ? std::vector<double>{metro::kOneWayLane * kKerbSide}
+                                            : run.boulevard ? std::vector<double>{kCitySide * boulevard_lanes[0], kCitySide * boulevard_lanes[1]}
+                                                            : std::vector<double>{kCitySide * street_lanes[0]};
+        // Wheels stop before the zebra, wherever there is a crossing at all.
+        const auto clear = [&](int crossing) { return crossing < 0 ? 0 : stop_before; };
+        Path all;
+        for (std::size_t i = 0; i + 1 < run.middle.size(); ++i) {
+            const metro::StreetPoint &a = run.middle[i], &b = run.middle[i + 1];
+            const int pieces = std::max(1, static_cast<int>(std::hypot(b.x - a.x, b.z - a.z)));
+            for (int n = i == 0 ? 0 : 1; n <= pieces; ++n) {
+                const double t = static_cast<double>(n) / pieces;
+                all.add({lerp(a.x, b.x, t), y, lerp(a.z, b.z, t)});
+            }
+        }
+        Line street{run.boulevard ? Way::boulevard : Way::street, offsets, {}, run.boulevard ? kBoulevardSpeed : kStreetSpeed, {}};
+        const double from = clear(run.from), to = all.length() - clear(run.to);
         const int pieces = std::max(2, static_cast<int>(to - from));
         for (int i = 0; i <= pieces; ++i) {
-            street.middle.add(place(lerp(from, to, static_cast<double>(i) / pieces)));
+            street.middle.add(all.at(lerp(from, to, static_cast<double>(i) / pieces)).at);
         }
         const int line_id = static_cast<int>(lines_.size());
         lines_.push_back(street);
-        LooseEnd at_start{line_id, true, place(from), {}, {}, 0}, at_end{line_id, false, place(to), {}, {}, 0};
+        LooseEnd at_start{line_id, true, street.middle.points.front(), {}, {}, 0}, at_end{line_id, false, street.middle.points.back(), {}, {}, 0};
         for (std::size_t number = 0; number < offsets.size(); ++number) {
             for (const bool forwards : {true, false}) {
+                if (one_way && forwards != (run.piece == metro::Piece::one_way_onwards)) {
+                    continue;
+                }
                 Lane lane;
                 lane.way = street.way;
                 lane.number = static_cast<int>(number);
@@ -606,58 +648,44 @@ void Network::add_streets(RegionKey region, const CitySite& site) {
                 (forwards ? at_end.arriving : at_end.leaving).push_back(id);
             }
         }
-        for (const auto& [arm_here, end_here] : {std::pair{start, &at_start}, std::pair{end, &at_end}}) {
-            if (arm_here != nullptr) {
-                arm_here->arriving = end_here->arriving;
-                arm_here->leaving = end_here->leaving;
+        for (const auto& [crossing, side, end_here] : {std::tuple{run.from, run.leaves, &at_start}, std::tuple{run.to, run.arrives, &at_end}}) {
+            if (crossing >= 0) {
+                arms[static_cast<std::size_t>(crossing)][static_cast<std::size_t>(side)] = {end_here->arriving, end_here->leaving};
             } else {
                 leave_loose(*end_here);
             }
         }
-    };
-
-    for (const bool north_south : {true, false}) {
-        for (int index = 0; index < count; ++index) {
-            const metro::StreetLine& street = (north_south ? plan.north_south : plan.east_west)[static_cast<std::size_t>(index)];
-            const auto clear = [&](int crossing) { return edge(is_boulevard(line(crossing))) + stop_before; };
-            const auto side_arm = [&](int crossing, int side) { return north_south ? &arm(index, crossing, side) : &arm(crossing, index, side); };
-            const int back = north_south ? 0 : 3, ahead = north_south ? 2 : 1;
-            if (street.enters()) {
-                piece(north_south, index, 0, true_line(0) - clear(0), nullptr, side_arm(0, back));
-            }
-            if (street.leaves()) {
-                piece(north_south, index, true_line(count - 1) + clear(count - 1), region_size, side_arm(count - 1, ahead), nullptr);
-            }
-            for (int crossing = 0; crossing + 1 < count; ++crossing) {
-                piece(north_south, index, true_line(crossing) + clear(crossing), true_line(crossing + 1) - clear(crossing + 1), side_arm(crossing, ahead), side_arm(crossing + 1, back));
-            }
-        }
     }
 
-    for (int i = 0; i < count; ++i) {
-        for (int k = 0; k < count; ++k) {
-            const int id = static_cast<int>(junctions_.size());
-            const std::uint64_t hash = hash_at(seed_, region.first * 16 + i, 0, region.second * 16 + k);
-            junctions_.push_back({{x0 + true_line(i), y, z0 + true_line(k)}, {}, true, is_boulevard(line(i)), is_boulevard(line(k)), static_cast<double>(hash % 310) / 10, region});
-            junctions_by_region_[region].push_back(id);
-            for (int side = 0; side < 4; ++side) {
-                for (int quarter = 1; quarter <= 3; ++quarter) {
-                    const Arm &from = arm(i, k, side), &to = arm(i, k, (side + quarter) & 3);
-                    // Coming from the north one drives south: the next side clockwise is east, which is on the left.
-                    const bool left = quarter == 1, right = quarter == 3;
-                    for (std::size_t a = 0; a < from.arriving.size(); ++a) {
-                        for (std::size_t b = 0; b < to.leaving.size(); ++b) {
-                            const bool fits = left    ? a == 0 && b == 0
-                                              : right ? a + 1 == from.arriving.size() && b + 1 == to.leaving.size()
-                                                      : a == b;
-                            if (!fits) {
-                                continue;
-                            }
-                            const Lane &in = lanes_[static_cast<std::size_t>(from.arriving[a])], &out = lanes_[static_cast<std::size_t>(to.leaving[b])];
-                            Path path;
-                            add_curve(path, in.path.at(in.end), out.path.at(out.begin));
-                            add_turn(id, from.arriving[a], to.leaving[b], std::move(path), side % 2 == 0 ? 1 : 0);
+    for (std::size_t n = 0; n < crossings.size(); ++n) {
+        const metro::Crossing& c = crossings[n];
+        const int i = static_cast<int>(n) / count, k = static_cast<int>(n) % count;
+        const int id = static_cast<int>(junctions_.size());
+        const std::uint64_t hash = hash_at(seed_, region.first * 16 + i, 0, region.second * 16 + k);
+        junctions_.push_back({{c.x, y, c.z}, {}, c.kind == metro::Meeting::signals, is_boulevard(line(i)), is_boulevard(line(k)), static_cast<double>(hash % 310) / 10, region});
+        junctions_by_region_[region].push_back(id);
+        for (int side = 0; side < 4; ++side) {
+            for (int quarter = 1; quarter <= 3; ++quarter) {
+                const Arm &from = arms[n][static_cast<std::size_t>(side)], &to = arms[n][static_cast<std::size_t>((side + quarter) & 3)];
+                // Coming from the north one drives south: the next side clockwise is east, which is on the left. `left` is
+                // the turn across the oncoming traffic, and `right` the one along the kerb.
+                const bool left = quarter == (kCitySide > 0 ? 1 : 3), right = quarter == (kCitySide > 0 ? 3 : 1);
+                for (std::size_t a = 0; a < from.arriving.size(); ++a) {
+                    for (std::size_t b = 0; b < to.leaving.size(); ++b) {
+                        const bool fits = left    ? a == 0 && b == 0
+                                          : right ? a + 1 == from.arriving.size() && b + 1 == to.leaving.size()
+                                                  : a == b;
+                        if (!fits) {
+                            continue;
                         }
+                        const Lane &in = lanes_[static_cast<std::size_t>(from.arriving[a])], &out = lanes_[static_cast<std::size_t>(to.leaving[b])];
+                        Path path;
+                        if (c.kind == metro::Meeting::roundabout) {
+                            add_ring(path, c, in.path.at(in.end), out.path.at(out.begin));
+                        } else {
+                            add_curve(path, in.path.at(in.end), out.path.at(out.begin));
+                        }
+                        add_turn(id, from.arriving[a], to.leaving[b], std::move(path), side % 2 == 0 ? 1 : 0);
                     }
                 }
             }
