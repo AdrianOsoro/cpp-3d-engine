@@ -44,6 +44,7 @@ constexpr int kStep = 8;           // between places that are tried, and between
 constexpr int kBorder = 10;        // from the region's edge
 constexpr int kApart = 14;         // between two sites
 constexpr double kRoadMargin = 8;  // beyond a road's own width
+constexpr double kRiverMargin = 10;
 constexpr double kVillageRadius = 50;
 constexpr double kLongestDrive = 170;
 constexpr int kQuay = sea_level + 2;
@@ -59,7 +60,10 @@ public:
         : atlas_(atlas), rx_(region_x), rz_(region_z), roads_(atlas.roads(region_x, region_z)), village_(atlas.village(region_x, region_z)) {
         for (int z = 0; z < kCells; ++z) {
             for (int x = 0; x < kCells; ++x) {
-                height_[index(x, z)] = atlas.ground(rx_ * region_size + x * kStep + 0.5, rz_ * region_size + z * kStep + 0.5);
+                const double wx = rx_ * region_size + x * kStep + 0.5, wz = rz_ * region_size + z * kStep + 0.5;
+                height_[index(x, z)] = atlas.ground(wx, wz);
+                const auto river = atlas.rivers().near(wx, wz);
+                river_[index(x, z)] = river && river->out < kRiverMargin;
             }
         }
     }
@@ -108,6 +112,9 @@ private:
         int wet = 0, count = 0;
         for (int cz = z / kStep; cz <= (z + depth) / kStep; ++cz) {
             for (int cx = x / kStep; cx <= (x + width) / kStep; ++cx) {
+                if (river_[index(cx, cz)]) {
+                    return {};
+                }
                 const double h = height_[index(cx, cz)];
                 low = std::min(low, h);
                 high = std::max(high, h);
@@ -198,6 +205,7 @@ private:
     std::vector<std::shared_ptr<const Highway>> roads_;
     std::optional<Village> village_;
     std::array<double, static_cast<std::size_t>(kCells) * kCells> height_{};
+    std::array<bool, static_cast<std::size_t>(kCells) * kCells> river_{};
     std::vector<Box> taken_;
 };
 

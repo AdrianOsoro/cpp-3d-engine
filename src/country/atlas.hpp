@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "country/rivers.hpp"
 #include "terrain/land.hpp"
 
 enum class RoadKind : std::uint8_t { freeway, paved, dirt, path };
@@ -57,8 +58,14 @@ enum class Climate : std::uint8_t { mild, dry, cold };
 class Atlas {
 public:
     explicit Atlas(std::uint64_t seed);
+    Atlas(const Atlas&) = delete;  // the rivers look back at it
+    Atlas& operator=(const Atlas&) = delete;
 
-    double ground(double x, double z) const;  // the land, levelled where a city stands
+    double ground(double x, double z) const;  // the land, levelled where a city stands, with the beds and valleys of rivers
+    std::optional<Volcano> volcano(double x, double z) const { return land_.volcano(x, z); }
+    const Rivers& rivers() const { return rivers_; }
+    // The height of the water that covers this place, of a river, a lake or the sea.
+    std::optional<int> water(double x, double z) const;
     Climate climate(double x, double z) const;
     std::optional<CitySite> city(int region_x, int region_z) const;
     std::optional<Village> village(int region_x, int region_z) const;
@@ -67,6 +74,8 @@ public:
     std::uint64_t seed() const { return seed_; }
 
 private:
+    double dry_ground(double x, double z) const;  // before rivers
+    bool near_city(double x, double z) const;
     using RoadPtr = std::shared_ptr<const Highway>;
     struct Node {
         double x, z, height;
@@ -82,6 +91,7 @@ private:
 
     std::uint64_t seed_;
     Land land_;
+    Rivers rivers_;
     // Remembered answers; they never change what is returned.
     mutable std::map<std::pair<int, int>, std::optional<CitySite>> cities_;
     mutable std::map<std::pair<std::pair<int, int>, int>, RoadPtr> made_;

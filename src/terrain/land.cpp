@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "core/noise.hpp"
+#include "terrain/peaks.hpp"
 
 namespace {
 
@@ -94,8 +95,10 @@ double Land::wilderness(double x, double z) const {
     double h = sea_offset(continent);
     h += (hills - 0.45) * lerp(14, 34, highland) * smoothstep(-6, 12, h);
     h += highland * smoothstep(0.55, 1.0, ridge) * 105 * smoothstep(0, 18, h);
-    return std::min(63 + h, 262.0);
+    return shape_peaks(seed_, x, z, 63 + h, highland);
 }
+
+std::optional<Volcano> Land::volcano(double x, double z) const { return volcano_near(seed_, x, z); }
 
 RiverHere Land::river(double x, double z) const {
     RiverHere here;

@@ -19,6 +19,8 @@ constexpr double kBridgeAbove = 5;       // higher than this over the ground, a 
 constexpr double kTunnelBelow = 14;
 constexpr double kUnderpass = 7;         // from the road below up to the freeway's surface
 constexpr double kOverWater = sea_level + 7;
+constexpr double kOverRiver = 5;         // from a river's surface up to the road on a bridge
+constexpr double kFootbridge = 2.5;
 constexpr double kCapitalParking = 600;  // the freeway stops here; the old town has no cars
 constexpr double kCapitalGateZ = 330;
 
@@ -26,7 +28,43 @@ double region_middle(int region) { return region * region_size + region_size / 2
 
 }  // namespace
 
-Atlas::Atlas(std::uint64_t seed) : seed_(stream_seed(seed, "atlas")), land_(seed) {}
+Atlas::Atlas(std::uint64_t seed)
+    : seed_(stream_seed(seed, "atlas")), land_(seed),
+      rivers_(seed, [this](double x, double z) { return dry_ground(x, z); }, [this](double x, double z) { return near_city(x, z); }) {
+    // The capital's river comes in over its northern edge, from a lake among the peaks.
+    Reach head{};
+    constexpr double kFromX = 398, kFromZ = -80, kToX = 392, kToZ = 3;
+    for (std::size_t i = 0; i < Reach::kPoints; ++i) {
+        const double t = static_cast<double>(i) / (Reach::kPoints - 1);
+        head.x[i] = lerp(kFromX, kToX, t);
+        head.z[i] = lerp(kFromZ, kToZ, t);
+    }
+    const RiverHere mouth = land_.river(kToX, 0);
+    head.half_from = head.half_to = mouth.half_width;
+    head.level = head.next_level = mouth.level;
+    constexpr double kTarn = 19;
+    rivers_.add_fixed(head, kTarn);
+}
+
+double Atlas::ground(double x, double z) const { return rivers_.carve(x, z, dry_ground(x, z)); }
+
+std::optional<int> Atlas::water(double x, double z) const {
+    const double height = std::floor(ground(x, z));
+    const auto here = rivers_.near(x, z);
+    if (here && here->out < 0 && height < here->level) {
+        return here->level;
+    }
+    return height < sea_level ? std::optional(sea_level) : std::nullopt;
+}
+
+// Rivers keep away from every city's level ground, and from the capital, which has its own.
+bool Atlas::near_city(double x, double z) const {
+    constexpr double kApart = 100;
+    const int cx = kCityEvery * static_cast<int>(std::lround((x - kHalfCity) / (kCityEvery * region_size)));
+    const int cz = kCityEvery * static_cast<int>(std::lround((z - kHalfCity) / (kCityEvery * region_size)));
+    const auto site = city(cx, cz);
+    return site && std::abs(x - site->x) < kHalfCity + kApart && std::abs(z - site->z) < kHalfCity + kApart;
+}
 
 std::optional<CitySite> Atlas::city(int region_x, int region_z) const {
     const auto [entry, is_new] = cities_.try_emplace({region_x, region_z});
@@ -60,7 +98,7 @@ std::optional<CitySite> Atlas::find_city(int region_x, int region_z) const {
     return site;
 }
 
-double Atlas::ground(double x, double z) const {
+double Atlas::dry_ground(double x, double z) const {
     double height = land_.height(x, z);
     // Cities are far enough apart that at most one is near.
     const int cx = kCityEvery * static_cast<int>(std::lround((x - kHalfCity) / (kCityEvery * region_size)));
@@ -89,6 +127,11 @@ std::optional<Village> Atlas::village(int region_x, int region_z) const {
     for (int attempt = 0; attempt < 24; ++attempt) {
         const double x = region_x * region_size + (rng.chance(0.5) ? rng.range(90, 160) : rng.range(352, 422));
         const double z = region_z * region_size + (rng.chance(0.5) ? rng.range(90, 160) : rng.range(352, 422));
+        const auto water = rivers_.near(x, z);
+        constexpr double kGreen = 42;  // between the middle of a village and a river
+        if (water && water->out < kGreen) {
+            continue;
+        }
         double low = 1e9, high = -1e9;
         for (const int i : {-30, 0, 30}) {
             for (const int k : {-30, 0, 30}) {
@@ -117,6 +160,7 @@ Atlas::RoadPtr Atlas::lay(RoadKind kind, Node from, Node to, std::uint64_t noise
     };
     const int count = std::max(2, static_cast<int>(length * 1.15));
     std::vector<double> land;
+    std::vector<double> least_by_water;  // the lowest the road may lie because of a river there
     double travelled = 0;
     for (int i = 0; i <= count; ++i) {
         const auto [x, z] = place(static_cast<double>(i) / count);
@@ -128,6 +172,10 @@ Atlas::RoadPtr Atlas::lay(RoadKind kind, Node from, Node to, std::uint64_t noise
         }
         road->points.push_back({x, z, 0, (nx - px) / step, (nz - pz) / step, travelled, Carried::ground});
         land.push_back(ground(x, z));
+        const auto river = rivers_.near(x, z);
+        const double beside = river ? river->out - half_width_of(kind) : 1e9;
+        const double clear = kind == RoadKind::freeway || kind == RoadKind::paved ? kOverRiver : kFootbridge;
+        least_by_water.push_back(beside < 1 ? river->level + clear : beside < 6 ? river->level + 1.5 : 0);
     }
 
     // Follow the land smoothly, clear of the sea, then limit the slope.
@@ -156,6 +204,20 @@ Atlas::RoadPtr Atlas::lay(RoadKind kind, Node from, Node to, std::uint64_t noise
             }
         }
     }
+    // Up to the bridges in good time, for the steps below only ever lower a road.
+    const auto rise = [&](int i, int step) {
+        const auto at = static_cast<std::size_t>(i);
+        least_by_water[at] = std::max(least_by_water[at], least_by_water[static_cast<std::size_t>(i + step)] - grade * 0.95);
+    };
+    for (int i = 1; i < n; ++i) {
+        rise(i, -1);
+    }
+    for (int i = n - 2; i >= 0; --i) {
+        rise(i, 1);
+    }
+    for (int i = 0; i < n; ++i) {
+        h[static_cast<std::size_t>(i)] = std::max(h[static_cast<std::size_t>(i)], least_by_water[static_cast<std::size_t>(i)]);
+    }
     h.front() = from.height;
     h.back() = to.height;
     const auto pass = [&](auto better) {
@@ -178,7 +240,8 @@ Atlas::RoadPtr Atlas::lay(RoadKind kind, Node from, Node to, std::uint64_t noise
         RoadPoint& p = road->points[static_cast<std::size_t>(i)];
         p.height = h[static_cast<std::size_t>(i)];
         const double over = p.height - land[static_cast<std::size_t>(i)];
-        const bool wet = land[static_cast<std::size_t>(i)] < sea_level + 1;
+        const auto river = rivers_.near(p.x, p.z);
+        const bool wet = land[static_cast<std::size_t>(i)] < sea_level + 1 || (river && river->out < half_width_of(kind) + 0.5);
         p.carried = over > kBridgeAbove || wet ? Carried::bridge : over < -kTunnelBelow ? Carried::tunnel : Carried::ground;
         constexpr double kMargin = 60;  // embankments reach this far
         road->x0 = std::min(road->x0, p.x - kMargin);
@@ -287,7 +350,7 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
             const double x = std::clamp(place->x + std::cos(angle) * length, region_x * region_size + kMargin, (region_x + 1) * region_size - kMargin);
             const double z = std::clamp(place->z + std::sin(angle) * length, region_z * region_size + kMargin, (region_z + 1) * region_size - kMargin);
             const double end = ground(x, z);
-            if (end > sea_level + 1 && std::hypot(x - place->x, z - place->z) > 50) {
+            if (end > sea_level + 1 && !water(x, z) && std::hypot(x - place->x, z - place->z) > 50) {
                 entry->second = lay(i == 0 ? RoadKind::path : RoadKind::dirt, {place->x, place->z, place->ground}, {x, z, end}, rng.bits(), 22, 0.4,
                                     freeways_near(region_x, region_z));
             }

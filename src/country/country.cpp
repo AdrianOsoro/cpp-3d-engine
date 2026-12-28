@@ -11,6 +11,7 @@
 #include "core/settle.hpp"
 #include "country/roads.hpp"
 #include "country/sites.hpp"
+#include "country/waters.hpp"
 #include "detail/nature.hpp"
 
 namespace {
@@ -31,12 +32,15 @@ public:
                 climate_(x, z) = atlas_.climate(w_.x0() + x, w_.z0() + z);
             }
         }
+        waters_ = lay_out_waters(atlas_, rx_, rz_, height_);
         level_sites();
         shape_land(height_, roads_);
         claim_sites();
         choose_lots();
         choose_fields();
+        hold_waters(height_, waters_, roads_, atlas_, w_);
         ground();
+        fill_waters(w_, atlas_, height_, waters_, climate_);
         build_roads(w_, height_, roads_);
         for (const Lot& lot : lots_) {
             house(lot);
@@ -47,6 +51,7 @@ public:
         for (const Site& site : sites_) {
             build_site(w_, atlas_, site);
         }
+        dress_waters(w_, atlas_, height_, waters_, climate_, used_);
         green();
         settle_plants(w_);
         connect_blocks(w_);
@@ -67,7 +72,7 @@ private:
         }
         for (int z = z0 - 1; z <= z1 + 1; ++z) {
             for (int x = x0 - 1; x <= x1 + 1; ++x) {
-                if (used_(x, z) || near_road(x, z, 1) || std::abs(top(x, z) - y) > slope || top(x, z) <= sea_level) {
+                if (used_(x, z) || waters_.out(x, z) < 4 || near_road(x, z, 1) || std::abs(top(x, z) - y) > slope || top(x, z) <= sea_level) {
                     return false;
                 }
             }
@@ -370,6 +375,7 @@ private:
     Map<float> height_;
     Map<Climate> climate_;
     Map<unsigned char> used_;
+    Waters waters_;
     std::vector<Lot> lots_, fields_;
     std::vector<Site> sites_;
 };
