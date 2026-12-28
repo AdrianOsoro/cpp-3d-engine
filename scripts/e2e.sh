@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Stage 1 check against the real server: C++ places a block, the server's own console confirms it,
-# bad requests are refused, and everything still works after both programs restart.
+# Checks the bridge against a real, throwaway Paper server in build/, on its own ports, so a server you
+# are playing on is not disturbed. Run scripts/setup-server.sh and build both CMake presets first.
+#   BLOCKS_PER_TICK=20000 scripts/e2e.sh    tries another placing speed
+#   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -8,19 +10,33 @@ grep -qx 'eula=true' server/eula.txt 2>/dev/null || {
     echo "Read https://aka.ms/MinecraftEULA and, if you accept it, put eula=true in server/eula.txt" >&2
     exit 1
 }
-client=build/set_block
-log=$(mktemp)
+run=${RUN:-1}
+export MC_BRIDGE_PORT=$((4711 + run))
+set_block=build-debug/set_block   # with sanitizers
+test_shape=build/test_shape
+dir=build/e2e-server-$run
+log=$dir/console.txt
 pid=
+
+rm -rf "$dir"
+mkdir -p "$dir/plugins/McWorldBridge"
+for shared in paper-26.3-278.jar libraries versions cache; do
+    ln -s "$PWD/server/$shared" "$dir/$shared"
+done
+cp server/eula.txt "$dir/"
+cp plugin/build/libs/mc-world-bridge-0.2.0.jar "$dir/plugins/"
+sed -e "s/^port: .*/port: $MC_BRIDGE_PORT/" \
+    -e "s/^blocks-per-tick: .*/blocks-per-tick: ${BLOCKS_PER_TICK:-$(sed -n 's/^blocks-per-tick: //p' plugin/src/main/resources/config.yml)}/" \
+    plugin/src/main/resources/config.yml > "$dir/plugins/McWorldBridge/config.yml"
+echo server-port=$((25565 + run)) > "$dir/server.properties"
+scripts/set-properties.sh "$dir/server.properties"
 
 start_server() {
     : > "$log"
-    coproc SERVER { exec scripts/run-server.sh >> "$log" 2>&1; }
+    coproc SERVER { cd "$dir" && exec java -Xms1G -Xmx3G -jar paper-26.3-278.jar --nogui >> console.txt 2>&1; }
     pid=$SERVER_PID
     exec {console}>&"${SERVER[1]}"
-    wait_for 'Done \(' 240
-    # Nobody is online, so ask the server to keep the test chunk loaded.
-    say_to_server 'forceload add 0 0'
-    sleep 2
+    wait_for 'Done \(' 120
 }
 
 stop_server() {
@@ -35,9 +51,8 @@ finish() {
     stop_server
     if ((status != 0)); then
         echo "FAILED. Server log:" >&2
-        tail -n 60 "$log" >&2
+        tail -n 40 "$log" >&2
     fi
-    rm -f "$log"
 }
 trap finish EXIT
 
@@ -49,36 +64,45 @@ wait_for() { # pattern, seconds
         kill -0 "$pid" 2>/dev/null || return 1
         sleep 0.2
     done
+    echo "never saw: $1" >&2
     return 1
 }
 
-expect_block() { # block, unique label
-    say_to_server "execute if block 0 -50 0 $1 run say $2"
-    wait_for "\\[Server\\] $2" 10  # the server's own words, not an echo of our command
-    echo "server confirms: $1 at 0 -50 0"
+expect_block() { # x y z, block, unique label
+    say_to_server "execute if block $1 $2 run say $3"
+    wait_for "\\[Server\\] $3" 10  # the server's own words, not an echo of our command
+    echo "server confirms: $2 at $1"
 }
 
 refused() { # expected code, then set_block arguments
     local code=$1 output
     shift
-    output=$("$client" "$@" 2>&1) && { echo "not refused: $*" >&2; return 1; }
+    output=$("$set_block" "$@" 2>&1) && { echo "not refused: $*" >&2; return 1; }
     echo "$output"
     [[ $output == *"(error $code)"* ]]
 }
 
+echo "== one block, and refusals"
 start_server
-say_to_server 'setblock 0 -50 0 minecraft:air'
-expect_block minecraft:air CHECK_EMPTY
-"$client" 0 -50 0 minecraft:gold_block
-expect_block minecraft:gold_block CHECK_GOLD
-refused 4 0 -50 0 minecraft:not_a_block
-refused 6 100000 -50 100000 minecraft:stone
+say_to_server 'forceload add 0 0'  # the console can only look at loaded chunks
+"$set_block" 0 70 0 minecraft:gold_block
+expect_block "0 70 0" minecraft:gold_block CHECK_GOLD
+refused 4 0 70 0 minecraft:not_a_block
 refused 8 0 5000 0 minecraft:stone
+"$set_block" 100000 70 -100000 minecraft:stone  # far from anything loaded
 
-echo "restarting the server"
+echo "== after both programs restart"
 stop_server
 start_server
-expect_block minecraft:gold_block CHECK_SAVED
-"$client" 0 -50 0 minecraft:diamond_block
-expect_block minecraft:diamond_block CHECK_DIAMOND
+expect_block "0 70 0" minecraft:gold_block CHECK_SAVED
+"$set_block" 0 70 0 minecraft:diamond_block
+expect_block "0 70 0" minecraft:diamond_block CHECK_DIAMOND
+
+echo "== a client that dies halfway, then a complete build"
+timeout --signal=KILL 0.6 "$test_shape" > /dev/null || true
+"$test_shape" --verify
+echo "== the same again, on a warmed-up server"
+"$test_shape" --verify
+
+! grep -E "Can't keep up|Request failed|Bridge error|SEVERE|Exception" "$log"
 echo "PASSED"

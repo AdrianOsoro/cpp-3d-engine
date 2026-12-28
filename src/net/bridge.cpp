@@ -8,20 +8,45 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#include <array>
 #include <cerrno>
+#include <charconv>
+#include <cstdlib>
+#include <format>
 #include <system_error>
 #include <utility>
 
 namespace {
 
-constexpr std::chrono::seconds reply_timeout{10};
+// The plugin reports progress every second while it works, so silence this long means something is wrong.
+constexpr std::chrono::seconds silence_limit{30};
 
-[[noreturn]] void fail(const std::string& what) {
-    throw ConnectionError(what + ": " + std::generic_category().message(errno));
+[[noreturn]] void fail(std::string_view what) {
+    throw ConnectionError(std::format("{}: {}", what, std::generic_category().message(errno)));
 }
 
+[[noreturn]] void throw_refusal(std::span<const std::uint8_t> payload) {
+    wire::Reader reader(payload);
+    const std::uint16_t code = reader.u16();
+    throw RequestError(code, reader.string());
+}
+
+bool try_again_later() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
+
 }  // namespace
+
+std::uint16_t port_from_environment() {
+    const char* text = std::getenv("MC_BRIDGE_PORT");
+    if (text == nullptr) {
+        return default_port;
+    }
+    const std::string_view digits = text;
+    std::uint16_t port = 0;
+    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), port);
+    if (error != std::errc{} || end != digits.data() + digits.size() || port == 0) {
+        throw std::invalid_argument(std::format("MC_BRIDGE_PORT is not a port number: {}", digits));
+    }
+    return port;
+}
 
 Bridge::Socket::Socket() : fd(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
     if (fd < 0) {
@@ -37,9 +62,8 @@ Bridge::Bridge(std::uint16_t port) {
     address.sin_port = htons(port);
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (::connect(socket_.fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0) {
-        fail("cannot connect to 127.0.0.1:" + std::to_string(port) + " (is the server running?)");
+        fail(std::format("cannot connect to 127.0.0.1:{} (is the server running?)", port));
     }
-
     const int on = 1;
     if (::setsockopt(socket_.fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on) != 0) {
         fail("cannot set TCP_NODELAY");
@@ -51,49 +75,124 @@ Bridge::Bridge(std::uint16_t port) {
 
     wire::Writer hello;
     hello.u16(wire::version);
-    wait_for(send(wire::Type::hello, hello));
+    const wire::Bytes answer = ask(wire::Type::hello, hello);
+    wire::Reader reader(answer);
+    reader.u16();
+    max_waiting_ = reader.u16();
 }
 
-Bridge::~Bridge() = default;
+void Bridge::define_palette(std::span<const std::string> states) {
+    // A large palette is split over several messages, each saying where its part starts.
+    std::size_t first = 0;
+    while (first < states.size()) {
+        std::size_t bytes = 2 * sizeof(std::uint16_t);
+        std::size_t end = first;
+        while (end < states.size() && bytes + 2 + states[end].size() <= wire::max_payload_bytes) {
+            bytes += 2 + states[end].size();
+            ++end;
+        }
+        if (end == first) {
+            throw wire::FormatError("block state is too long to send");
+        }
+        wire::Writer payload;
+        payload.u16(static_cast<std::uint16_t>(first));
+        payload.u16(static_cast<std::uint16_t>(end - first));
+        for (const std::string& state : states.subspan(first, end - first)) {
+            payload.string(state);
+        }
+        // Wait for the answer, so an unknown block stops the build before anything is placed.
+        ask(wire::Type::define_palette, payload);
+        first = end;
+    }
+}
 
-void Bridge::set_block(std::int32_t x, std::int32_t y, std::int32_t z, std::string_view block) {
+void Bridge::set_section(Vec3 section, ConstSection cells) {
     wire::Writer payload;
-    payload.i32(x);
-    payload.i32(y);
-    payload.i32(z);
-    payload.string(block);
-    wait_for(send(wire::Type::set_block, payload));
+    payload.vec3(section);
+    wire::write_runs(payload, cells);
+    queue_build(wire::Type::set_blocks, payload);
 }
 
-std::uint32_t Bridge::send(wire::Type type, const wire::Writer& payload) {
+void Bridge::fill(Vec3 lowest, Vec3 highest, BlockId block) {
+    wire::Writer payload;
+    payload.vec3(lowest);
+    payload.vec3(highest);
+    payload.u16(block);
+    queue_build(wire::Type::fill_region, payload);
+}
+
+BuildResult Bridge::finish() {
+    const wire::Bytes answer = ask(wire::Type::done, {});
+    wire::Reader reader(answer);
+    const std::uint64_t blocks = reader.u64();
+    const std::chrono::milliseconds elapsed(reader.u32());
+    const std::chrono::microseconds slowest(reader.u32());
+    return {blocks, elapsed, slowest};
+}
+
+std::array<BlockId, section_cells> Bridge::get_section(Vec3 section) {
+    wire::Writer payload;
+    payload.vec3(section);
+    const wire::Bytes answer = ask(wire::Type::get_section, payload);
+    wire::Reader reader(answer);
+    return wire::read_runs(reader);
+}
+
+PlayerPosition Bridge::player_position(std::string_view name) {
+    wire::Writer payload;
+    payload.string(name);
+    const wire::Bytes answer = ask(wire::Type::get_player_pos, payload);
+    wire::Reader reader(answer);
+    PlayerPosition position{};
+    position.x = reader.f64();
+    position.y = reader.f64();
+    position.z = reader.f64();
+    position.yaw = reader.f32();
+    position.pitch = reader.f32();
+    position.on_ground = reader.u8() != 0;
+    return position;
+}
+
+std::uint32_t Bridge::queue(wire::Type type, const wire::Writer& payload) {
+    if (sent_ == outgoing_.size()) {
+        outgoing_.clear();
+        sent_ = 0;
+        // Nothing was in flight in either direction, so the silence so far does not count.
+        if (unanswered_builds_.empty()) {
+            last_heard_ = Clock::now();
+        }
+    }
     const std::uint32_t id = next_id_++;
-    const auto bytes = wire::encode({type, id, payload.bytes()});
-    outgoing_.insert(outgoing_.end(), bytes.begin(), bytes.end());
+    wire::append_frame(outgoing_, type, id, payload.bytes());
     return id;
 }
 
-std::vector<std::uint8_t> Bridge::wait_for(std::uint32_t request_id) {
-    const auto deadline = Clock::now() + reply_timeout;
-    while (!replies_.contains(request_id)) {
-        pump(deadline);
+void Bridge::queue_build(wire::Type type, const wire::Writer& payload) {
+    while (unanswered_builds_.size() >= max_waiting_) {
+        pump();
     }
-    wire::Frame reply = std::move(replies_.extract(request_id).mapped());
-    if (reply.type == wire::Type::ok) {
-        return std::move(reply.payload);
+    unanswered_builds_.insert(queue(type, payload));
+}
+
+wire::Bytes Bridge::ask(wire::Type type, const wire::Writer& payload) {
+    const std::uint32_t id = queue(type, payload);
+    while (!answers_.contains(id)) {
+        pump();
     }
-    wire::Reader reader(reply.payload);
-    const std::uint16_t code = reader.u16();
-    throw RequestError(code, reader.string());
+    const auto answer = answers_.find(id);
+    wire::Bytes bytes = std::move(answer->second);
+    answers_.erase(answer);
+    return bytes;
 }
 
 // Waits until the socket is ready, then moves whatever bytes it can in each direction.
-void Bridge::pump(Clock::time_point deadline) {
-    const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
+void Bridge::pump() {
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(last_heard_ + silence_limit - Clock::now());
     if (left.count() <= 0) {
-        throw ConnectionError("timed out waiting for the plugin (is another client connected?)");
+        throw ConnectionError("no answer from the plugin (is another client connected?)");
     }
     pollfd watched{socket_.fd, POLLIN, 0};
-    if (!outgoing_.empty()) {
+    if (sent_ < outgoing_.size()) {
         watched.events |= POLLOUT;
     }
     if (::poll(&watched, 1, static_cast<int>(left.count())) < 0) {
@@ -113,40 +212,50 @@ void Bridge::pump(Clock::time_point deadline) {
 
 void Bridge::write_some() {
     // MSG_NOSIGNAL: a closed connection becomes an error here instead of killing us with SIGPIPE.
-    const ssize_t sent = ::send(socket_.fd, outgoing_.data(), outgoing_.size(), MSG_NOSIGNAL);
-    if (sent < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
-            return;
-        }
+    const ssize_t sent = ::send(socket_.fd, outgoing_.data() + sent_, outgoing_.size() - sent_, MSG_NOSIGNAL);
+    if (sent >= 0) {
+        sent_ += static_cast<std::size_t>(sent);
+    } else if (!try_again_later()) {
         fail("send failed");
     }
-    outgoing_.erase(outgoing_.begin(), outgoing_.begin() + sent);
 }
 
 void Bridge::read_some() {
-    std::array<std::uint8_t, 16384> chunk;
+    std::array<std::uint8_t, 65536> chunk;
     const ssize_t received = ::recv(socket_.fd, chunk.data(), chunk.size(), 0);
     if (received == 0) {
         throw ConnectionError("the plugin closed the connection");
     }
     if (received < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+        if (try_again_later()) {
             return;
         }
         fail("receive failed");
     }
-    incoming_.insert(incoming_.end(), chunk.begin(), chunk.begin() + received);
+    last_heard_ = Clock::now();
+    incoming_.append(std::span(chunk).first(static_cast<std::size_t>(received)));
+    while (auto frame = incoming_.next()) {
+        receive(std::move(*frame));
+    }
+}
 
-    while (auto frame = wire::take_frame(incoming_)) {
-        if (frame->type != wire::Type::ok && frame->type != wire::Type::error) {
-            continue;  // Events arrive in step 2 of the plan.
-        }
-        if (frame->request_id == 0) {
-            wire::Reader reader(frame->payload);
-            const std::uint16_t code = reader.u16();
-            throw RequestError(code, reader.string());
-        }
-        const std::uint32_t id = frame->request_id;
-        replies_.insert_or_assign(id, std::move(*frame));
+void Bridge::receive(wire::Frame frame) {
+    switch (frame.type) {
+        case wire::Type::ok:
+            if (unanswered_builds_.erase(frame.request_id) == 0) {
+                answers_.insert_or_assign(frame.request_id, std::move(frame.payload));
+            }
+            return;
+        case wire::Type::error:
+            throw_refusal(frame.payload);
+        case wire::Type::progress:
+            if (on_progress) {
+                wire::Reader reader(frame.payload);
+                const std::uint64_t placed = reader.u64();
+                on_progress({placed, reader.u32()});
+            }
+            return;
+        default:
+            throw wire::FormatError(std::format("unexpected message type {}", std::to_underlying(frame.type)));
     }
 }

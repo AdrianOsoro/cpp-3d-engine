@@ -1,17 +1,24 @@
-// Client for the Paper plugin: connects, sends requests and waits for their replies.
+// Client for the Paper plugin.
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstdint>
-#include <map>
+#include <flat_map>
+#include <flat_set>
+#include <functional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <vector>
 
+#include "core/grid.hpp"
 #include "net/wire.hpp"
 
 inline constexpr std::uint16_t default_port = 4711;
+
+// The port from the MC_BRIDGE_PORT environment variable, or the default.
+std::uint16_t port_from_environment();
 
 // The plugin understood the message but refused it. Codes are listed in PROTOCOL.md.
 struct RequestError : std::runtime_error {
@@ -25,15 +32,42 @@ struct ConnectionError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+struct Progress {
+    std::uint64_t blocks_placed;
+    std::uint32_t batches_waiting;
+};
+
+struct BuildResult {
+    std::uint64_t blocks_placed;
+    std::chrono::milliseconds elapsed;
+    std::chrono::microseconds slowest_tick;
+};
+
+struct PlayerPosition {
+    double x, y, z;
+    float yaw, pitch;
+    bool on_ground;
+};
+
+// Building calls return as soon as the message is queued, and wait only when too many are unanswered. If the plugin
+// refuses one, a later call throws; finish() returns only once every one has been applied.
 class Bridge {
 public:
     // Connects to 127.0.0.1 and agrees on the protocol version.
-    explicit Bridge(std::uint16_t port = default_port);
-    ~Bridge();
+    explicit Bridge(std::uint16_t port = port_from_environment());
     Bridge(const Bridge&) = delete;
     Bridge& operator=(const Bridge&) = delete;
 
-    void set_block(std::int32_t x, std::int32_t y, std::int32_t z, std::string_view block);
+    void define_palette(std::span<const std::string> states);
+    void set_section(Vec3 section, ConstSection cells);
+    void fill(Vec3 lowest, Vec3 highest, BlockId block);
+    BuildResult finish();
+
+    // Cells whose state is not in the palette come back as `untouched`.
+    std::array<BlockId, section_cells> get_section(Vec3 section);
+    PlayerPosition player_position(std::string_view name);
+
+    std::function<void(const Progress&)> on_progress;
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -47,15 +81,21 @@ private:
         int fd;
     };
 
-    std::uint32_t send(wire::Type type, const wire::Writer& payload);
-    std::vector<std::uint8_t> wait_for(std::uint32_t request_id);
-    void pump(Clock::time_point deadline);
+    std::uint32_t queue(wire::Type type, const wire::Writer& payload);
+    void queue_build(wire::Type type, const wire::Writer& payload);
+    wire::Bytes ask(wire::Type type, const wire::Writer& payload);
+    void pump();
     void write_some();
     void read_some();
+    void receive(wire::Frame frame);
 
     Socket socket_;
     std::uint32_t next_id_ = 1;
-    std::vector<std::uint8_t> incoming_;
-    std::vector<std::uint8_t> outgoing_;
-    std::map<std::uint32_t, wire::Frame> replies_;
+    std::size_t max_waiting_ = 1;
+    Clock::time_point last_heard_ = Clock::now();
+    wire::FrameParser incoming_;
+    wire::Bytes outgoing_;
+    std::size_t sent_ = 0;
+    std::flat_set<std::uint32_t> unanswered_builds_;
+    std::flat_map<std::uint32_t, wire::Bytes> answers_;
 };

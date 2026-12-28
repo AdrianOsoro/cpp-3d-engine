@@ -1,6 +1,6 @@
 # mc-world
 
-A C++20 program that generates a fantasy capital and builds it in Minecraft Java Edition through a small Paper
+A C++23 program that generates a fantasy capital and builds it in Minecraft Java Edition through a small Paper
 plugin. The full specification is in [SPEC.md](SPEC.md), the byte format in [PROTOCOL.md](PROTOCOL.md), and the
 current state in [PROGRESS.md](PROGRESS.md).
 
@@ -13,16 +13,28 @@ current state in [PROGRESS.md](PROGRESS.md).
 | Paper API | `io.papermc.paper:paper-api:26.3.build.278-stable` |
 | Java | 25 |
 | Gradle | 9.9.4, through the wrapper |
-| C++ | C++20, GCC 16, CMake 3.28 or newer |
+| C++ | C++23 (the owner's choice; SPEC.md says C++20), GCC 16, CMake 3.28 or newer |
 
 ## Use
 
-    scripts/setup-server.sh              # download Paper, build and install the plugin
-    cmake -S . -B build && cmake --build build -j
-    ctest --test-dir build               # C++ tests (the default Debug build has sanitizers on)
-    scripts/e2e.sh                       # stage 1 check on the real server
-    scripts/run-server.sh                # play: join localhost with a 26.3 client
-    build/set_block 0 -50 0 minecraft:gold_block
+    scripts/setup-server.sh                               # download Paper, install the plugin and settings
+    cmake --preset release && cmake --build build         # fast build
+    cmake --preset debug && cmake --build build-debug     # with sanitizers
+    ctest --test-dir build                                # C++ tests
+    scripts/e2e.sh                                        # checks everything on a throwaway server
+    scripts/run-server.sh                                 # play: join localhost with a 26.3 client
 
-You must accept the Minecraft EULA yourself in `server/eula.txt` before the server will start. The world in
-`server/` is disposable; do not build anything there that you want to keep.
+You must accept the Minecraft EULA yourself in `server/eula.txt` before the server will start, and add yourself in
+the server console with `whitelist add NAME` and `op NAME`. The world in `server/city` is disposable.
+
+## Placing speed
+
+Measured with `scripts/e2e.sh` on a Ryzen 7 PRO 250 (100x50x100 shape, 802,816 cells). A tick over 50 ms is lag.
+
+| Blocks per tick | Time | Slowest tick |
+|-----------------|------|--------------|
+| 5,000 | 8.0 s | 4.7 ms |
+| 40,000 | 1.0 s | 11.6 ms |
+| no limit but 30 ms | 0.15 to 0.5 s | 56.8 ms |
+
+The default is 80,000 with a 25 ms cap.

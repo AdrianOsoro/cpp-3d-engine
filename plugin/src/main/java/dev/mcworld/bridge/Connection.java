@@ -16,21 +16,25 @@ import java.util.concurrent.Semaphore;
 
 /** One client: frames are read on the calling thread and replies are written by a second thread. */
 final class Connection implements AutoCloseable {
-    /** Requests accepted but not yet answered. Past this we stop reading, so TCP slows the client down. */
-    private static final int MAX_IN_FLIGHT = 1024;
     private static final int MAX_ERROR_TEXT_BYTES = 1024;
     private static final int LINGER_MILLIS = 500;
-    private static final byte[] END = new byte[0];
+    private static final Outgoing END = new Outgoing(new byte[0], false);
+
+    private record Outgoing(byte[] frame, boolean isAnswer) {}
 
     private final Socket socket;
     private final RequestHandler handler;
-    private final BlockingQueue<byte[]> outgoing = new LinkedBlockingQueue<>();
-    private final Semaphore inFlight = new Semaphore(MAX_IN_FLIGHT);
+    private final BlockingQueue<Outgoing> outgoing = new LinkedBlockingQueue<>();
+    private final int maxWaiting;
+    /** Requests we may still accept before answering one. At zero we stop reading, so TCP holds the client back. */
+    private final Semaphore room;
     private final Thread writer = new Thread(this::writeLoop, "mc-world-bridge-writer");
 
-    Connection(Socket socket, RequestHandler handler) {
+    Connection(Socket socket, RequestHandler handler, int maxWaiting) {
         this.socket = socket;
         this.handler = handler;
+        this.maxWaiting = maxWaiting;
+        this.room = new Semaphore(maxWaiting);
         writer.setDaemon(true);
     }
 
@@ -47,7 +51,7 @@ final class Connection implements AutoCloseable {
             } catch (EOFException clientLeft) {
                 return;
             }
-            inFlight.acquireUninterruptibly();
+            room.acquireUninterruptibly();
             if (length < Protocol.HEADER_BYTES || length > Protocol.MAX_FRAME_BYTES) {
                 replyError(0, Protocol.BAD_FRAME, "illegal frame length " + Integer.toUnsignedString(length));
                 finish(in);
@@ -80,7 +84,8 @@ final class Connection implements AutoCloseable {
             request.error(Protocol.BAD_VERSION, "this plugin speaks version " + Protocol.VERSION + ", not " + version);
             return false;
         }
-        request.ok(new byte[] {0, Protocol.VERSION});
+        request.ok(ByteBuffer.allocate(2 * Short.BYTES).putShort((short) Protocol.VERSION)
+                .putShort((short) maxWaiting).array());
         return true;
     }
 
@@ -89,6 +94,8 @@ final class Connection implements AutoCloseable {
             handler.handle(request);
         } catch (BufferUnderflowException tooShort) {
             request.error(Protocol.BAD_FRAME, "payload is too short for its type");
+        } catch (Protocol.MalformedPayload malformed) {
+            request.error(Protocol.BAD_FRAME, malformed.getMessage());
         }
     }
 
@@ -102,23 +109,34 @@ final class Connection implements AutoCloseable {
     }
 
     void reply(int type, int id, byte[] body) {
-        outgoing.add(ByteBuffer.allocate(Integer.BYTES + Protocol.HEADER_BYTES + body.length)
-                .putInt(Protocol.HEADER_BYTES + body.length).put((byte) type).putInt(id).put(body).array());
+        outgoing.add(new Outgoing(frame(type, id, body), true));
+    }
+
+    /** Sends a message that answers no request. */
+    void event(int type, byte[] body) {
+        outgoing.add(new Outgoing(frame(type, 0, body), false));
+    }
+
+    private static byte[] frame(int type, int id, byte[] body) {
+        return ByteBuffer.allocate(Integer.BYTES + Protocol.HEADER_BYTES + body.length)
+                .putInt(Protocol.HEADER_BYTES + body.length).put((byte) type).putInt(id).put(body).array();
     }
 
     private void writeLoop() {
         try {
             OutputStream out = socket.getOutputStream();
-            for (byte[] frame = outgoing.take(); frame != END; frame = outgoing.take()) {
-                out.write(frame);
-                inFlight.release();
+            for (Outgoing next = outgoing.take(); next != END; next = outgoing.take()) {
+                out.write(next.frame());
+                if (next.isAnswer()) {
+                    room.release();
+                }
             }
             socket.shutdownOutput();
         } catch (IOException | InterruptedException gone) {
             close();
         } finally {
             // Wake the reader if it is waiting for a permit; its next read then sees the closed socket.
-            inFlight.release(MAX_IN_FLIGHT);
+            room.release(maxWaiting);
         }
     }
 
