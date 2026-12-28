@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 
+#include "real/bush/huts.hpp"
 #include "real/site.hpp"
 
 namespace real {
@@ -580,7 +581,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         dress_landmark(j);
         divide_height(j, host != nullptr ? host->floors : std::vector<int>{});
         done[static_cast<std::size_t>(d.index)] = {j.base, j.shape.area, j.floors, j.look};
-        if (!build_landmark(j)) {
+        if (!bush::build_beach_hut(j) && !build_landmark(j)) {
             build(j);
             build_yard(j, [&common](int x, int z) { return common.sure(x, z); });
         }

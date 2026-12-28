@@ -94,6 +94,72 @@ void boulder(World& world, int x, int y, int z, Rock rock, Rng& rng) {
     }
 }
 
+// Leaves close over the limbs, which would show from above as pale specks, and grey leaves turn green. A few limbs stay bare below.
+void close_crown(World& world, int x, int y, int z, int tall, Rng& rng) {
+    constexpr int kReach = 11, kLowest = 4, kTrunk = 3;
+    const BlockId green = leaves(world, "acacia"), other = leaves(world, "azalea"), high = world.id("birch_leaves[persistent=true]");
+    const BlockId grey = world.id("pale_oak_leaves[persistent=true]");  // the name the old plants use
+    const auto is_wood = [&world](BlockId block) { return world.palette().states()[block].contains("_wood["); };
+    const std::uint64_t seed = rng.bits();
+    for (int oz = -kReach; oz <= kReach; ++oz) {
+        for (int ox = -kReach; ox <= kReach; ++ox) {
+            const int px = x + ox, pz = z + oz;
+            if (px < world.x0() || pz < world.z0() || px >= world.x0() + region_size || pz >= world.z0() + region_size) {
+                continue;
+            }
+            for (int h = kLowest; h <= tall; ++h) {
+                const int py = y + h;
+                const BlockId block = world.get(px, py, pz);
+                if (block == air) {
+                    continue;
+                }
+                if (block == grey) {
+                    // One in eight stays, for the dusty grey-green that every gum has from afar.
+                    const double c = unit_at(seed, px, py, pz);
+                    if (c > 0.125) {
+                        world.set(px, py, pz, c < 0.65 ? green : high);
+                    }
+                } else if (world.get(px, py + 1, pz) == air && is_wood(block)) {
+                    world.set_if_air(px, py + 1, pz, unit_at(seed, px, py, pz) < 0.7 ? green : other);
+                } else if (std::abs(ox) + std::abs(oz) > kTrunk && 2 * h > tall && unit_at(seed, px, py + 1000, pz) < 0.6 && is_wood(block)) {
+                    world.set_if_air(px, py - 1, pz, green);
+                }
+            }
+        }
+    }
+}
+
+// Radiata pine: a straight dark trunk, bare below, whorls of branches above, a point at the top.
+void pine(World& world, int x, int y, int z, Rng& rng) {
+    const BlockId trunk = world.id("spruce_wood[axis=y]"), dark = leaves(world, "spruce");
+    const int tall = rng.pick(17, 23), from = rng.pick(5, 8);
+    const std::uint64_t seed = rng.bits();
+    for (int h = 0; h < tall; ++h) {
+        world.set(x, y + h, z, trunk);
+        const double wide = h < from ? 0 : 0.8 + 2.4 * (tall - h) / (tall - from) * (h % 3 == 0 ? 1.0 : 0.72);
+        for (int oz = -3; oz <= 3 && h >= from; ++oz) {
+            for (int ox = -3; ox <= 3; ++ox) {
+                if (std::hypot(ox, oz) < wide && unit_at(seed, ox, h, oz) < 0.88) {
+                    world.set_if_air(x + ox, y + h, z + oz, dark);
+                }
+            }
+        }
+    }
+    world.set_if_air(x, y + tall, z, dark);
+    world.set_if_air(x, y + tall + 1, z, dark);
+}
+
+// Monterey cypress in a windbreak: a dense dark heap down to the ground that joins its neighbours in the row.
+void cypress(World& world, int x, int y, int z, Rng& rng) {
+    const double tall = rng.range(8, 12);
+    const BlockId trunk = world.id("spruce_wood[axis=y]");
+    const Mix dark({{leaves(world, "spruce"), 4}, {leaves(world, "dark_oak"), 2}});
+    for (int h = 0; h < tall - 2; ++h) {
+        world.set(x, y + h, z, trunk);
+    }
+    tuft(world, x, y + tall * 0.52, z, rng.range(2.6, 3.4), tall * 0.5, dark, rng.bits());
+}
+
 Plant plant_of(Growth what) {
     switch (what) {
         case Growth::ash: return Plant::mountain_ash;
@@ -116,7 +182,9 @@ Plant plant_of(Growth what) {
 
 int room_of(Growth what) {
     switch (what) {
-        case Growth::tea_tree: return 5;
+        case Growth::tea_tree:
+        case Growth::pine:
+        case Growth::cypress: return 6;
         case Growth::shrub:
         case Growth::boulder: return 4;
         default: return aussie::reach_of(plant_of(what)) + 1;
@@ -128,17 +196,36 @@ void grow(World& world, int x, int y, int z, Growth what, Landscape landscape, R
         case Growth::tea_tree: tea_tree(world, x, y, z, rng); break;
         case Growth::shrub: shrub(world, x, y, z, landscape, rng); break;
         case Growth::boulder: boulder(world, x, y, z, rock, rng); break;
+        case Growth::pine: pine(world, x, y, z, rng); break;
+        case Growth::cypress: cypress(world, x, y, z, rng); break;
+        case Growth::ash:
+        case Growth::blue_gum:
+        case Growth::red_gum:
+        case Growth::ghost_gum:
+        case Growth::ironbark:
+        case Growth::snow_gum: {
+            constexpr int kTallest = 46, kMiddling = 27;
+            Rng crown(rng.bits());
+            aussie::grow(world, x, y, z, plant_of(what), rng);
+            close_crown(world, x, y, z, what == Growth::ash ? kTallest : kMiddling, crown);
+            break;
+        }
         default: aussie::grow(world, x, y, z, plant_of(what), rng);
     }
 }
 
 RockFace::RockFace(World& world, Rock rock) : rock_(rock) {
     switch (rock) {
-        case Rock::granite: solid_ = world.mix({{"granite", 4}, {"stone", 2}, {"andesite", 2}, {"diorite", 1}}); break;
+        case Rock::granite:
+            for (const std::string_view name : {"andesite", "stone", "andesite", "stone", "tuff", "andesite", "granite"}) {
+                streaks_.push_back(world.id(name));
+            }
+            break;
         case Rock::basalt: solid_ = world.mix({{"cobbled_deepslate", 3}, {"tuff", 2}, {"smooth_basalt", 2}, {"andesite", 1}}); break;
+        case Rock::trachyte: solid_ = world.mix({{"stone", 4}, {"andesite", 3}, {"tuff", 1}, {"cobblestone", 1}}); break;
         case Rock::shale: solid_ = world.mix({{"stone", 3}, {"andesite", 2}, {"tuff", 1}, {"packed_mud", 1}}); break;
         case Rock::sandstone:
-            for (const std::string_view name : {"smooth_sandstone", "andesite", "sandstone", "dripstone_block", "packed_mud", "stone", "sandstone"}) {
+            for (const std::string_view name : {"smooth_sandstone", "andesite", "sandstone", "stone", "andesite", "dripstone_block", "stone", "sandstone", "andesite"}) {
                 layers_.push_back(world.id(name));
             }
             break;
@@ -157,6 +244,11 @@ int RockFace::layer(int x, int y, int z) const {
 }
 
 BlockId RockFace::at(int x, int y, int z) const {
+    if (!streaks_.empty()) {
+        // Massive grey rock that water and lichen have streaked from top to bottom.
+        const double stain = 0.8 * noise2(0xb3, (x + 0.7 * z) / 4.0, (y + 0.3 * z) / 13.0) + 0.2 * unit_at(0xb4, x, y, z);
+        return streaks_[std::min(streaks_.size() - 1, static_cast<std::size_t>(stain * static_cast<double>(streaks_.size())))];
+    }
     if (layers_.empty()) {
         return solid_.at(x, y, z);
     }

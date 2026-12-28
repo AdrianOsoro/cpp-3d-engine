@@ -57,7 +57,7 @@ constexpr int kTreeCell = 8, kUnderCell = 5;
 constexpr std::array<Stand, kLandscapes> kStands{{
     /* mallee */ {{0.03, {{{she_oak, 1}}}}, {0.55, {{{mallee, 9}, {shrub, 3}, {dead_gum, 0.15}}}}},
     /* wheat plain */ {{0.34, {{{ironbark, 3}, {she_oak, 1}, {ghost_gum, 0.5}}}}, {0.07, {{{shrub, 3}, {mallee, 1}}}}},
-    /* box-ironbark */ {{0.62, {{{ironbark, 7}, {ghost_gum, 1.6}, {dead_gum, 0.3}}}}, {0.09, {{{shrub, 4}, {wattle, 1}}}}},
+    /* box-ironbark */ {{0.8, {{{ironbark, 7}, {ghost_gum, 1.6}, {dead_gum, 0.3}}}}, {0.16, {{{shrub, 5}, {wattle, 1}}}}},
     /* red gum */ {{0.29, {{{red_gum, 9}, {dead_gum, 0.7}}}}, {0.025, {{{shrub, 2}, {dead_gum, 0.6}, {wattle, 0.4}}}}},
     /* volcanic plain */ {{0.14, {{{red_gum, 3}, {she_oak, 3}, {blue_gum, 1}}}}, {0.05, {{{boulder, 3}, {shrub, 1}, {wattle, 0.5}}}}},
     /* grassy woodland */ {{0.4, {{{blue_gum, 4}, {red_gum, 3}, {ghost_gum, 1}, {she_oak, 1}, {dead_gum, 0.3}}}}, {0.1, {{{shrub, 4}, {wattle, 1.5}, {banksia, 0.5}, {boulder, 0.3}}}}},
@@ -65,7 +65,7 @@ constexpr std::array<Stand, kLandscapes> kStands{{
     /* mountain ash */ {{0.52, {{{ash, 10}, {dead_gum, 0.2}}}}, {0.55, {{{tree_fern, 8}, {shrub, 4}, {wattle, 0.35}}}}},
     /* alpine ash */ {{0.75, {{{ash, 10}, {dead_gum, 0.4}}}}, {0.18, {{{shrub, 6}, {wattle, 0.5}, {tree_fern, 0.6}, {boulder, 1}}}}},
     /* snow gum */ {{0, {{{snow_gum, 1}}}}, {0.42, {{{snow_gum, 9}, {shrub, 4}, {dead_gum, 0.7}, {boulder, 0.8}}}}},
-    /* alpine */ {{0, {{{boulder, 1}}}}, {0.1, {{{shrub, 5}, {boulder, 2}}}}},
+    /* alpine */ {{0, {{{boulder, 1}}}}, {0.035, {{{shrub, 3}, {boulder, 2}}}}},
     /* coast heath */ {{0.05, {{{she_oak, 2}, {ghost_gum, 1}}}}, {0.42, {{{tea_tree, 6}, {banksia, 3}, {shrub, 5}, {grass_tree, 1.2}, {she_oak, 0.4}}}}},
 }};
 
@@ -117,7 +117,7 @@ void raise_cliffs(Survey& s) {
         std::ranges::transform(what.cells(), marked.cells().begin(), [kind](std::uint8_t v) { return static_cast<std::uint8_t>(v == kind); });
         return distance_to(marked);
     };
-    const Field<float> to_beach = near_to(beach), to_path = near_to(path), to_road = near_to(road);
+    const Field<float> to_sea = near_to(wet), to_beach = near_to(beach), to_path = near_to(path), to_road = near_to(road);
     Field<float> high(s.x0, s.z0, kAround, -1000), next = high;
     const auto each = [&](auto&& act) {
         for (int z = high.z0() + 1; z < high.z0() + high.side() - 1; ++z) {
@@ -143,17 +143,30 @@ void raise_cliffs(Survey& s) {
         if (what.at(x, z) == dry && high.at(x, z) > -999) {
             const float part = std::clamp(std::min({to_path.at(x, z) - kBesidePath, to_road.at(x, z) - kBesideRoad, to_beach.at(x, z) - kBesideBeach}) / 5, 0.f, 1.f);
             s.land.at(x, z) = std::lerp(s.land.at(x, z), high.at(x, z), part * static_cast<float>(steepness(x, z)));
+        } else if (what.at(x, z) == beach) {
+            // The heights of the map blur a cove into a ramp. Its sand lies flat at the foot of the cliffs, and climbs only at the
+            // back, where the gully or the stairs come down. Further from the water than kFar both regions of a border can't know it.
+            constexpr float kFlat = 22, kFar = 34, kRise = 0.07F, kLowest = 0.6F;
+            const float from_sea = to_sea.at(x, z), part = std::clamp((kFar - from_sea) / (kFar - kFlat), 0.f, 1.f) * std::clamp((to_road.at(x, z) - kBesidePath) / 5, 0.f, 1.f);
+            const float low = std::min(s.land.at(x, z), kLowest + from_sea * kRise);
+            s.land.at(x, z) = std::lerp(s.land.at(x, z), low, part * static_cast<float>(steepness(x, z)));
         }
     });
 }
 
 Bush::Bush(const Ground& ground)
-    : g_(ground), s_(*ground.survey), landscapes_(s_.x0 - kPad, s_.z0 - kPad, s_.x0 + region_size + kPad, s_.z0 + region_size + kPad), kind_(s_.x0, s_.z0, kPad, 0), house_(distance_to(s_.built)) {
+    : g_(ground), s_(*ground.survey), landscapes_(s_.x0 - kPad, s_.z0 - kPad, s_.x0 + region_size + kPad, s_.z0 + region_size + kPad), kind_(s_.x0, s_.z0, kPad, 0), house_(distance_to(s_.built)),
+      rock_(rock_at(s_.x0 + region_size / 2.0, s_.z0 + region_size / 2.0)), stone_(s_.x0, s_.z0, kPad, 0) {
     for (int z = kind_.z0(); z < kind_.z0() + kind_.side(); ++z) {
         for (int x = kind_.x0(); x < kind_.x0() + kind_.side(); ++x) {
             if (land_at(x, z) != Land::none) {
                 kind_.at(x, z) = static_cast<std::uint8_t>(static_cast<int>(landscapes_.at(x, z, s_.land.at(x, z))) + 1);
             }
+        }
+    }
+    for (int z = kind_.z0(); z < kind_.z0() + kind_.side(); ++z) {
+        for (int x = kind_.x0(); x < kind_.x0() + kind_.side(); ++x) {
+            stone_.at(x, z) = static_cast<std::uint8_t>(stone_at(x, z, rock_));
         }
     }
 }
@@ -173,7 +186,7 @@ Bush::Land Bush::land_at(int x, int z) const {
     }
     const Area& area = s_.tile->areas[static_cast<std::size_t>(index)];
     switch (area.kind) {
-        case AreaKind::forest: return Land::woods;
+        case AreaKind::forest: return area.name.contains("lantation") || area.name.contains("Pine") || area.sport == "pine" ? Land::pines : Land::woods;
         case AreaKind::scrub: return area.sport == kOpenBush ? Land::bush : Land::scrub;
         case AreaKind::heath: return Land::scrub;
         case AreaKind::wetland: return Land::wet;
@@ -189,14 +202,18 @@ Bush::Land Bush::land_at(int x, int z) const {
 void Bush::lay(World& world) const {
     faces(world);
     surface(world);
+    rocks(world, RockFace(world, rock_));
     weather_cliffs(world);
     sea_floor(world);
+    pink_lakes(world);
+    waterfalls(world);
+    paddock_walls(world);
 }
 
 // The sea and the rain have worked on the cliffs: gullies run down them, soft beds stand back, corners have fallen away and
 // lie as blocks at the foot.
 void Bush::weather_cliffs(World& world) const {
-    const RockFace face(world, rock_at(s_.x0 + region_size / 2.0, s_.z0 + region_size / 2.0));
+    const RockFace face(world, rock_);
     constexpr int kLowest = 10, kFoot = 3;
     constexpr float kDeepest = 9;
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
@@ -229,8 +246,8 @@ void Bush::surface(World& world) const {
     const auto leaves = [&](std::string_view kind) { return id(std::string(kind) + "_leaves[distance=7,persistent=true,waterlogged=false]"); };
     const std::array heath{leaves("azalea"), leaves("spruce"), leaves("pale_oak"), leaves("dark_oak"), leaves("birch"), leaves("acacia")};
     const RockFace granite(world, Rock::granite), limestone(world, Rock::limestone), layered(world, Rock::sandstone), lava(world, Rock::basalt), shale(world, Rock::shale);
-    const auto face_of = [&](Rock rock) -> const RockFace& { return rock == Rock::granite ? granite : rock == Rock::limestone ? limestone : rock == Rock::sandstone ? layered : rock == Rock::basalt ? lava : shale; };
-    const Rock rock = rock_at(s_.x0 + region_size / 2.0, s_.z0 + region_size / 2.0);
+    const auto face_of = [&](Rock what) -> const RockFace& { return what == Rock::granite ? granite : what == Rock::limestone ? limestone : what == Rock::sandstone ? layered : what == Rock::basalt ? lava : shale; };
+    const Rock rock = rock_;
 
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
         for (int x = world.x0(); x < world.x0() + region_size; ++x) {
@@ -266,10 +283,16 @@ void Bush::surface(World& world) const {
                 }
             } else if (land == Land::rock) {
                 top = face_of(rock).at(x, y, z);
-                if (patch > 0.7) {
-                    top = grass;
-                    share(0.4, dry);
+                if (patch + (odd - 0.5) * 0.25 > 0.56) {
+                    top = odd < 0.15 ? coarse : grass;
+                    if (wide > 0.5) {
+                        low_heath(0.3);
+                    }
+                    share(0.2, dry), share(0.25, short_grass);
                 }
+            } else if (land == Land::pines) {
+                top = podzol;
+                share(0.12, litter), share(0.02, fern);
             } else if (land == Land::wet) {
                 top = patch > 0.52 ? mud : grass;
                 share(0.3, tall_low, tall_high);
@@ -277,9 +300,9 @@ void Bush::surface(World& world) const {
                 share(0.04, low_bush);
             } else if (land == Land::field || (land == Land::open && landscape == Landscape::wheat_plain && house_.at(x, z) > 40)) {
                 // Paddocks: wheat, its stubble or bare fallow on the dry plains, pasture elsewhere.
-                constexpr double kPaddockX = 340, kPaddockZ = 260;
                 const bool grain = landscape == Landscape::wheat_plain || landscape == Landscape::mallee;
-                const double year = unit_at(0xb0a, column(x / kPaddockX), 1, column(z / kPaddockZ));
+                const Paddock paddock = paddock_at(x, z);
+                const double year = paddock.to_edge < 2 ? 1 : unit_at(0xb0a, paddock.x, 1, paddock.z);  // the headland stays grass
                 if (grain && year < 0.5) {
                     top = tilled, above = wheat;
                 } else if (grain && year < 0.72) {
@@ -304,8 +327,9 @@ void Bush::surface(World& world) const {
                         share(0.3, dry), share(0.08, tall_dry), share(0.01, dead);
                         break;
                     case Landscape::box_ironbark:
-                        top = patch > 0.42 ? coarse : wide > 0.55 ? packed : grass;
-                        share(wooded ? 0.13 : 0.03, litter), share(0.08, litter2), share(0.1, dry), share(0.02, dead), share(0.012, wild_flowers);
+                        // Stony ground with thin tussocks; bare clay only in patches.
+                        top = patch > 0.66 ? packed : patch > 0.36 || odd < 0.2 ? coarse : grass;
+                        share(wooded ? 0.13 : 0.03, litter), share(0.08, litter2), share(0.24, dry), share(0.03, tall_dry), share(0.02, dead), share(0.012, wild_flowers);
                         break;
                     case Landscape::red_gum:
                         top = patch > 0.82 ? mud : patch > 0.56 ? coarse : grass;
@@ -340,13 +364,14 @@ void Bush::surface(World& world) const {
                         break;
                     case Landscape::alpine:
                         top = patch + (odd - 0.5) * 0.3 > 0.78 ? shale.at(x, y, z) : patch < 0.2 ? coarse : grass;
-                        share(0.3, short_grass), share(0.14, dry), share(0.06, wild_flowers);
-                        if (wide > 0.45) {
-                            low_heath(0.2);
+                        // Tussocks of snow grass, and heath in clumps that keep to themselves.
+                        if (wide > 0.6) {
+                            low_heath(0.4);
                         }
+                        share(0.4, short_grass), share(0.22, dry), share(0.012, wild_flowers);
                         break;
                     case Landscape::coast_heath:
-                        top = patch > 0.7 && s_.land.at(x, z) < kSandy ? sand : patch < 0.2 || patch > 0.78 ? coarse : grass;
+                        top = patch > 0.7 && s_.land.at(x, z) < kSandy && !steep_coast(x, z) ? sand : patch < 0.2 || patch > 0.78 ? coarse : grass;
                         if (land != Land::open || wide > 0.4) {
                             low_heath(land == Land::open ? 0.16 : 0.34 * (0.3 + wide));
                         }
@@ -371,7 +396,7 @@ void Bush::surface(World& world) const {
 }
 
 void Bush::faces(World& world) const {
-    const Rock rock = rock_at(s_.x0 + region_size / 2.0, s_.z0 + region_size / 2.0);
+    const Rock rock = rock_;
     const RockFace face(world, rock);
     const auto height = [&](int x, int z) { return kSea + Ground::floor_half(g_.top.at(x, z)); };
     constexpr int kFall = 3, kTurf = 2, kSplash = 2, kOverhang = 6;
@@ -420,7 +445,7 @@ void Bush::faces(World& world) const {
 
 void Bush::sea_floor(World& world) const {
     const BlockId water = world.id("water[level=0]"), sand = world.id("sand"), sandstone = world.id("sandstone"), stem = world.id("kelp_plant"), tip = world.id("kelp[age=25]"), grass = world.id("seagrass");
-    const Rock rock = rock_at(s_.x0 + region_size / 2.0, s_.z0 + region_size / 2.0);
+    const Rock rock = rock_;
     const RockFace face(world, rock);
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
         for (int x = world.x0(); x < world.x0() + region_size; ++x) {
@@ -437,11 +462,15 @@ void Bush::sea_floor(World& world) const {
             if (deep == 0 || world.get(x, floor - 1, z) == air) {
                 continue;
             }
-            const double reef = noise2(0xb20, x / 45.0, z / 45.0), c = unit_at(0xb21, x, 0, z);
-            const bool rocky = reef > 0.56;
+            // Turned and frayed, so that no reef shows the squares that the noise is made of.
+            const double fray = 9 * noise2(0xb25, x / 11.0, z / 11.0), reef = noise2(0xb20, (0.8 * x + 0.6 * z + fray) / 45, (0.8 * z - 0.6 * x + fray) / 45), c = unit_at(0xb21, x, 0, z);
+            // The bay is sandy and quiet: low reefs lie well off its bathing beaches, and nothing on them reaches the surface.
+            constexpr int kHeads = 32000;
+            constexpr float kBathing = 45;
+            const bool bay = z < kHeads, rocky = reef > (bay ? 0.68 : 0.56) && (!bay || s_.from_shore.at(x, z) > kBathing);
             world.set(x, floor, z, rocky ? face.at(x, floor, z) : sand);
             world.set(x, floor - 1, z, rocky ? face.at(x, floor - 1, z) : sandstone);
-            constexpr float kKelp = 70;
+            constexpr float kKelp = 90, kSurf = 24;
             const float shore = s_.from_shore.at(x, z);
             constexpr float kFoot = 6;
             if (shore < kFoot && noise2(0xb23, x / 3.0, z / 3.0) > 0.66 + 0.04 * shore && steep_coast(x, z)) {
@@ -450,8 +479,8 @@ void Bush::sea_floor(World& world) const {
                 for (int h = 0; h <= up; ++h) {
                     world.set(x, floor + h, z, face.at(x, floor + h, z));
                 }
-            } else if (rocky && deep >= 4 && c < 0.12 && shore < kKelp) {
-                const int tall = std::min(deep - 1, 2 + static_cast<int>(hash_at(0xb22, x, 0, z) % 7));
+            } else if (rocky && deep >= 5 && c < 0.12 && shore > kSurf && shore < kKelp) {
+                const int tall = std::min(deep - 2, bay ? 2 : 2 + static_cast<int>(hash_at(0xb22, x, 0, z) % 7));
                 for (int h = 1; h <= tall; ++h) {
                     world.set(x, floor + h, z, h == tall ? tip : stem);  // full-grown at 25, so it stays as it is
                 }
@@ -463,7 +492,7 @@ void Bush::sea_floor(World& world) const {
 }
 
 void Bush::plant(World& world) const {
-    const Rock rock = rock_at(s_.x0 + region_size / 2.0, s_.z0 + region_size / 2.0);
+    const Rock rock = rock_;
     const BlockId earth = world.id("dirt");
     const auto clear = [&](int x, int z, int around) {
         for (int oz = -around; oz <= around; ++oz) {
@@ -483,7 +512,7 @@ void Bush::plant(World& world) const {
             for (int cx = cell_of(s_.x0 - kReach, cell); cx <= cell_of(s_.x0 + region_size + kReach, cell); ++cx) {
                 Rng rng(hash_at(seed, cx, 0, cz));
                 const int x = cx * cell + rng.pick(0, cell - 1), z = cz * cell + rng.pick(0, cell - 1);
-                if (!wild(x, z) || s_.beyond_road.at(x, z) < kFromRoad || s_.to_water.at(x, z) < (s_.to_water.at(x, z) < kFromCliff && steep_coast(x, z) ? kFromCliff : kFromWater)) {
+                if (!wild(x, z) || stone_.at(x, z) != 0 || s_.beyond_road.at(x, z) < kFromRoad || s_.to_water.at(x, z) < (s_.to_water.at(x, z) < kFromCliff && steep_coast(x, z) ? kFromCliff : kFromWater)) {
                     continue;
                 }
                 // The verges of freeways have plants of their own, and nothing may touch the wires over a tram.
@@ -550,6 +579,23 @@ void Bush::plant(World& world) const {
         return stand_of(landscape).under.pick(full, rng);
     });
 
+    // Pines are planted in rows, and so are the cypresses along paddocks.
+    constexpr int kRow = 6, kInRow = 4;
+    scatter(1, 0, [&](int x, int z, Landscape landscape, Land land, Rng& rng) -> std::optional<Growth> {
+        if (land == Land::pines) {
+            const bool there = cell_of(x, kRow) * kRow == x && cell_of(z, kInRow) * kInRow == z && rng.chance(0.93);
+            return there ? std::optional(Growth::pine) : std::nullopt;
+        }
+        // What the map leaves blank is grazing land on the lava plain, but bush or a park in the hills.
+        if (land != Land::field && !(land == Land::open && landscape == Landscape::volcanic_plain)) {
+            return std::nullopt;
+        }
+        const Paddock paddock = paddock_at(x, z);
+        const bool there = paddock.to_edge < 1 && std::fmod(std::floor(paddock.along), kInRow) == 0 && border_of(paddock, landscape) == Border::cypress && rng.chance(0.95);
+        return there ? std::optional(Growth::cypress) : std::nullopt;
+    });
+    snow_poles(world);
+
     // Fallen trunks lie level on the ground, or they are not there.
     constexpr int kLogCell = 15, kLongest = 7;
     for (int cz = cell_of(s_.z0 - kReach, kLogCell); cz <= cell_of(s_.z0 + region_size + kReach, kLogCell); ++cz) {
@@ -568,7 +614,7 @@ void Bush::plant(World& world) const {
             const auto at = [&](int i) { return std::pair{x + (along ? i : 0), z + (along ? 0 : i)}; };
             for (; fits < length; ++fits) {
                 const auto [px, pz] = at(fits);
-                if (!wild(px, pz) || g_.y_on(px, pz) != g_.y_on(x, z) || !clear(px, pz, 2)) {
+                if (!wild(px, pz) || stone_.at(px, pz) != 0 || g_.y_on(px, pz) != g_.y_on(x, z) || !clear(px, pz, 2)) {
                     break;
                 }
             }
@@ -594,7 +640,7 @@ void Bush::plant(World& world) const {
             if (g_.cover.at(x, z) != Cover::green) {  // gardens too: paving came after their grass
                 continue;
             }
-            const int y = g_.y_on(x, z);
+            const int stone = stone_.at(x, z), y = stone == 0 ? g_.y_on(x, z) : kSea + Ground::floor_half(g_.top.at(x, z)) + stone + 1;
             const auto at = [&](int h) { return sort[world.get(x, y + h, z)]; };
             if (at(0) == 1 && at(-1) != 3) {
                 world.set(x, y, z, air);

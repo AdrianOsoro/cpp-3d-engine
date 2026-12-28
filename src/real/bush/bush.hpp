@@ -1,6 +1,7 @@
 // The country outside the towns: its ground, its plants and its bare rock, by the landscape that each place has.
 #pragma once
 
+#include "real/bush/growth.hpp"
 #include "real/bush/landscapes.hpp"
 #include "real/ground.hpp"
 
@@ -22,18 +23,39 @@ public:
     void plant(World& world) const;
 
 private:
-    enum class Land : std::uint8_t { none, woods, bush, scrub, open, field, wet, sand, rock };  // what the map says grows here
+    enum class Land : std::uint8_t { none, woods, bush, scrub, open, field, wet, sand, rock, pines };  // what the map says grows here
     Land land_at(int x, int z) const;
     void surface(World& world) const;
     void faces(World& world) const;
     void weather_cliffs(World& world) const;
     void sea_floor(World& world) const;
+    // rocks.cpp: how far bare rock stands out of the ground here, in blocks
+    static constexpr double kLedges = 330;  // metres: the sandstone ranges' foot
+    int stone_at(int x, int z, Rock rock) const;
+    void rocks(World& world, const RockFace& face) const;
+    // country.cpp: what people have put into the landscape
+    struct Paddock {
+        int x = 0, z = 0;        // its number
+        double to_edge = 0;      // blocks to the nearest line between two paddocks
+        bool along_x = false;    // that line runs along x
+        int line = 0;            // its number
+        double along = 0;        // where on the line
+    };
+    static Paddock paddock_at(int x, int z);
+    enum class Border : std::uint8_t { none, wall, cypress };
+    Border border_of(const Paddock& paddock, Landscape landscape) const;
+    void pink_lakes(World& world) const;
+    void paddock_walls(World& world) const;
+    void snow_poles(World& world) const;
+    void waterfalls(World& world) const;
 
     const Ground& g_;
     const Survey& s_;
     Landscapes landscapes_;
     Field<std::uint8_t> kind_;  // the landscape and one more; 0: not wild
     Field<float> house_;        // blocks to the nearest building
+    Rock rock_;                 // the region's
+    Field<std::uint8_t> stone_; // stone_at of each column
 };
 
 }  // namespace real::bush

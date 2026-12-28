@@ -26,7 +26,7 @@ enum class Landscape : std::uint8_t {
 inline constexpr int kLandscapes = 12;
 std::string_view name_of(Landscape landscape);
 
-enum class Rock : std::uint8_t { shale, granite, sandstone, limestone, basalt };
+enum class Rock : std::uint8_t { shale, granite, sandstone, limestone, basalt, trachyte };
 
 struct Climate {
     float rain = 0;      // millimetres in a year
