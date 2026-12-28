@@ -464,7 +464,8 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
     say("merged and filled in");
     auto regions = regions_in(map, options);
     if (options.keep) {
-        map.count["tiles that were there already"] = static_cast<long>(std::erase_if(regions, [&](const std::array<int, 2>& r) { return has_tile(options.tiles, r[0], r[1]); }));
+        const auto since = std::filesystem::last_write_time(options.osm);
+        map.count["tiles that were there already"] = static_cast<long>(std::erase_if(regions, [&](const std::array<int, 2>& r) { return is_current(options.tiles, r[0], r[1], since); }));
     }
     if (regions.empty()) {
         say("there is nothing to make");
@@ -478,7 +479,18 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
     map.count["tiles"] = static_cast<long>(regions.size());
     const TileMaker maker(std::move(map), options.heights, regions);
     say("land prepared");
-    in_parallel(regions.size(), options.threads, [&](std::size_t i) { save_tile(options.tiles, maker.make(regions[i][0], regions[i][1])); });
+    std::filesystem::create_directories(options.tiles);
+    in_parallel(regions.size(), options.threads, [&](std::size_t i) {
+        if (i % 1000 == 0) {
+            if (const auto room = std::filesystem::space(options.tiles).available; room < options.room_kept) {
+                throw std::runtime_error("stopped: only " + std::to_string(room >> 30) + " GiB are free");
+            }
+            if (i % 50000 == 0) {
+                say(std::to_string(i) + " of " + std::to_string(regions.size()) + " tiles");
+            }
+        }
+        save_tile(options.tiles, maker.make(regions[i][0], regions[i][1]));
+    });
     say(std::to_string(regions.size()) + " tiles written");
     const auto [middle, spread] = maker.land().error_at_feet();
     std::println(log, "SRTM without roofs against the city's measured ground, before it is corrected: {:+.2f} m, spread {:.2f} m", middle, spread);

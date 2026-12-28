@@ -87,7 +87,8 @@ struct ImportOptions {
     Line round;                                       // longitude and minus latitude: nothing outside is read. Empty: all is
     std::string state;                                // only regions in this state
     double nearest = 0, furthest = 1e9;               // only regions whose middle lies this far from 0, 0, in metres
-    bool keep = false;                                // leave tiles that are there already as they are
+    bool keep = false;                                // leave tiles that are newer than the map as they are
+    std::uintmax_t room_kept = 0;                     // stop before the disk has less room than this, in bytes
     int threads = 8;
 };
 
