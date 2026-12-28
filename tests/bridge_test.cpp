@@ -64,7 +64,7 @@ void a_broken_connection_never_leaves_a_region_marked() {
         FakePlugin plugin;
         Bridge bridge(plugin.port());
         CHECK(!is_up_to_date(bridge, *world));
-        build_region(bridge, *world, atlas);
+        build_region(bridge, *world, arrival_in(*world, atlas));
         CHECK(is_up_to_date(bridge, *world) && is_finished(bridge, *world));
         CHECK(plugin.has_arrival());
         all = plugin.answered();
@@ -84,7 +84,7 @@ void a_broken_connection_never_leaves_a_region_marked() {
         bool built = false;
         const bool failed = fails_cleanly([&] {
             Bridge bridge(plugin.port());
-            build_region(bridge, *world, atlas);
+            build_region(bridge, *world, arrival_in(*world, atlas));
             built = true;
         });
         CHECK(failed != built);
@@ -102,11 +102,11 @@ void a_chunk_that_was_never_saved_is_missed() {
     const auto world = small_region();
     FakePlugin plugin;
     Bridge bridge(plugin.port());
-    build_region(bridge, *world, atlas);
+    build_region(bridge, *world, arrival_in(*world, atlas));
     CHECK(is_up_to_date(bridge, *world) && is_finished(bridge, *world));
     plugin.forget_chunk(world->x0() / 16 + 9, world->z0() / 16 + 20);
     CHECK(!is_up_to_date(bridge, *world) && !is_finished(bridge, *world));
-    build_region(bridge, *world, atlas);
+    build_region(bridge, *world, arrival_in(*world, atlas));
     CHECK(is_up_to_date(bridge, *world) && is_whole(bridge, *world));
 }
 
