@@ -127,9 +127,9 @@ void joins(const RoadPoint& end, const RoadSpot& spot, bool on_freeway) {
     if (on_freeway) {
         CHECK(std::abs(across - kOuterLane) < 1);
         CHECK(std::abs(end.along_x * road.along_x + end.along_z * road.along_z) > 0.98);
-        // The right-hand side for the way it is driven.
+        // On the kerb's side for the way it is driven.
         const double way = end.along_x * road.along_x + end.along_z * road.along_z;
-        CHECK((dz * road.along_x - dx * road.along_z) * way > 0);
+        CHECK((dz * road.along_x - dx * road.along_z) * way * kKerbSide > 0);
     } else {
         CHECK(across < 2);
     }
