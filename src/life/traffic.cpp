@@ -236,7 +236,7 @@ std::optional<std::size_t> Traffic::place(int lane_id, double front, int kind_id
         }
     }
     v.next_stop = static_cast<std::size_t>(std::ranges::count_if(l.stops, [&](double stop) { return stop < front; }));
-    if (!is_clear_of_people(v)) {
+    if (network_.is_real() && !is_clear_of_people(v)) {
         return std::nullopt;
     }
     vehicles_.push_back(std::move(v));
