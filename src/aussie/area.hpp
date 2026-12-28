@@ -10,7 +10,7 @@
 namespace aussie {
 
 // The region that Melbourne fills, on the grid of cities (both numbers even). Everything Australian follows from it.
-inline constexpr int kMelbourneX = -2, kMelbourneZ = 0;
+inline constexpr int kMelbourneX = -16, kMelbourneZ = 0;
 
 inline constexpr double kWholly = 3.3 * region_size;    // up to here all is Australian
 inline constexpr double kNotAtAll = 4.4 * region_size;  // and from here nothing is

@@ -7,6 +7,7 @@
 #include "core/noise.hpp"
 #include "melbourne/quarters.hpp"
 #include "metro/rooms.hpp"
+#include "metro/tower.hpp"
 
 namespace melbourne {
 
@@ -200,12 +201,82 @@ void wheel(const Town& t) {
     t.spot("wheel landing", kX - 4, 1, kZ);
 }
 
+metro::TowerLook flats_look(const Town& t, int n) {
+    if (n % 2 == 0) {
+        return {Mix(t.id("white_concrete")), "white_concrete", "light_blue_stained_glass", "light_gray_concrete", "cyan_terracotta", "smooth_quartz", "smooth_quartz", "smooth_quartz", "glass_pane", "birch_planks", metro::Facade::frame, 5, {metro::Crown::garden}, true};
+    }
+    return {Mix(t.id("light_gray_concrete")), "gray_concrete", "gray_stained_glass", "orange_terracotta", "gray_concrete", "polished_andesite", "polished_andesite", "polished_andesite", "glass_pane", "oak_planks", metro::Facade::ribbon, 6, {metro::Crown::parapet}, true};
+}
+
+// Boardwalk on the harbour's edge, jetties with yachts, and flats that look over the water.
+void harbour(const Town& t) {
+    for (int z = 74; z <= 398; ++z) {
+        for (int x = 26; x <= 29; ++x) {
+            if (t.empty(x, 1, z) && std::abs(z - 128) > 7 && std::abs(z - 256) > 16 && from_water(x + 0.5, z + 0.5) >= 1) {
+                t.set(x, 0, z, x == 29 ? "polished_andesite" : "spruce_planks");
+                if (x == 29 && z % 16 == 6) {
+                    t.lamp(x, z);
+                } else if (x == 28 && z % 16 == 12) {
+                    t.set(x, 1, z, stair("dark_oak", Dir::east));
+                }
+            }
+        }
+    }
+    constexpr int kWater = sea_level - street_level;
+    for (int z = 82; z <= 380; z += 24) {
+        if (std::abs(z - 128) < 14 || std::abs(z - 256) < 22) {
+            continue;
+        }
+        // Steps from the boardwalk down to a floating jetty.
+        for (int n = 0; n < 5; ++n) {
+            t.clear(25 - n, -n, z, 25 - n, 3, z + 1);
+            t.box(25 - n, -n - 1, z, 25 - n, -n - 1, z + 1, "spruce_planks");
+            t.box(25 - n, -n, z, 25 - n, -n, z + 1, stair("spruce", Dir::east));
+        }
+        t.box(11, kWater + 1, z, 20, kWater + 1, z + 1, slab("spruce"));
+        const Kit boat = t.kit({12, z + 3, 18, z + 13}, Dir::north, kWater);
+        for (int v = 0; v <= 8; ++v) {
+            const int half = v == 0 ? 0 : v < 3 ? 1 : 2;
+            for (int i = -half; i <= half; ++i) {
+                boat.put(3 + i, 0, v, "white_concrete");
+                boat.put(3 + i, 1, v, std::abs(i) == half || v == 8 ? "white_concrete" : "birch_planks");
+            }
+        }
+        boat.box(3, 2, 3, 3, 12, 3, "stripped_birch_log[axis=y]");
+        boat.box(3, 3, 4, 3, 3, 7, "white_wool");
+        for (int h = 4; h <= 11; ++h) {
+            boat.box(3, h, 4, 3, h, 4 + (11 - h) / 3, "white_wool");
+        }
+    }
+    int n = 0;
+    for (const Block& b : {Block{44, 371, 65, 392}, Block{70, 371, 92, 392}}) {
+        metro::build_tower(t.kit({b.x0 + 1, b.z0 + 1, b.x1 - 1, b.z1 - 1}, Dir::north), {14 + n * 5, metro::Outline::notched, metro::Inside::flats, true, true, flats_look(t, n).crowns[0]}, flats_look(t, n), Rng(0xd0c + static_cast<std::uint64_t>(n)));
+        ++n;
+    }
+    // Paved round the stadium and the flats, with gums in rows.
+    for (int z = 303; z <= 408; ++z) {
+        for (int x = 30; x <= 94; ++x) {
+            if (t.empty(x, 1, z) && t.world().state(t.get(x, 0, z)).contains("grass_block")) {
+                if (x % 12 == 6 && z % 10 == 4 && z > 362) {
+                    t.plant(x, z, Plant::gum);
+                } else {
+                    t.set(x, 0, z, x % 8 == 0 || z % 8 == 0 ? Mix(t.id("polished_andesite")) : t.bluestone);
+                }
+            }
+        }
+    }
+    t.spot("Harbour boardwalk", 27, 0, 200);
+    t.spot("Harbour jetty", 15, kWater, 178);
+}
+
 }  // namespace
 
 void build_docklands(const Town& t) {
     station_inside(t);
     station_roof(t);
     wheel(t);
+    build_stadium(t);
+    harbour(t);
 }
 
 }  // namespace melbourne

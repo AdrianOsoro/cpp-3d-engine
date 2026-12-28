@@ -273,7 +273,71 @@ void arena(const Town& t) {
     }
 }
 
+// The stadium in Docklands: a closed box of glass and white steel, its roof two great leaves on four masts.
+constexpr Bowl kDocks{59, 333, 10.5, 16, 16.5, 25};
+
+void docklands_stadium(const Town& t) {
+    const Bowl& g = kDocks;
+    constexpr int kTop = 15;
+    for (int z = g.cz - 26; z <= g.cz + 26; ++z) {
+        for (int x = g.cx - 17; x <= g.cx + 17; ++x) {
+            const double s = g.at(x, z), r = g.outer(x, z);
+            if (r > 1) {
+                continue;
+            }
+            t.clear(x, 1, z, x, kTop + 9, z);
+            const double part = std::fmod(g.turn_of(x, z) * 28, 1.0);
+            if (s < 0) {
+                const double f = g.field(x, z);
+                t.set(x, 0, z, f > 0.88 && f < 0.96 ? "white_concrete" : z / 3 % 2 == 0 ? "moss_block" : "grass_block[snowy=false]");
+            } else {
+                t.set(x, 0, z, "smooth_stone");
+                if (const int d = static_cast<int>(s * 8); d < 7) {
+                    t.box(x, 1, z, x, 1 + d, z, "light_gray_concrete");
+                    t.set(x, 1 + d, z, d == 0 ? "red_concrete" : stair(part < 0.15 ? "stone_brick" : d < 4 ? "light_gray_concrete" : "red_concrete", g.outward(x, z)));
+                }
+            }
+            if (g.rim(x, z)) {
+                for (int h = 1; h <= kTop; ++h) {
+                    t.set(x, h, z, part < 0.25 || h == 5 || h == 10 || h == kTop ? "white_concrete" : h < 5 ? "gray_concrete" : "cyan_stained_glass");
+                }
+            }
+            // The leaves arch across the field and leave a slit of sky between them.
+            const double across = static_cast<double>(x - g.cx) / g.outer_x;
+            const int h = kTop + 1 + static_cast<int>(std::lround(5 * (1 - across * across)));
+            if (std::abs(z - g.cz) > 1) {
+                t.set(x, h, z, (x + 100) % 6 == 0 ? "light_gray_concrete" : "white_concrete");
+                t.set(x, h - 1, z, r < 0.95 && x % 5 == 0 && z % 6 == 0 ? "sea_lantern" : "white_concrete");
+            }
+            if (g.rim(x, z)) {
+                t.box(x, kTop, z, x, h - 1, z, "white_concrete");
+            }
+        }
+    }
+    for (const int sx : {-1, 1}) {
+        for (const int sz : {-1, 1}) {
+            const int x = g.cx + sx * 13, z = g.cz + sz * 21;
+            t.box(x, 1, z, x, 32, z, "white_concrete");
+            t.box(x, 28, z - 3, x, 28, z + 3, "iron_bars");
+            t.set(x, 33, z, "red_concrete");
+        }
+    }
+    for (const int side : {-1, 1}) {
+        for (int out = 9; out <= 17; ++out) {
+            for (int a = -1; a <= 1; ++a) {
+                if (g.at(g.cx + side * out, g.cz + a) <= 1) {
+                    t.clear(g.cx + side * out, 1, g.cz + a, g.cx + side * out, 4, g.cz + a);
+                    t.set(g.cx + side * out, 0, g.cz + a, "polished_andesite");
+                }
+            }
+        }
+        t.spot("Docklands stadium", g.cx + side * 9, 0, g.cz);
+    }
+}
+
 }  // namespace
+
+void build_stadium(const Town& t) { docklands_stadium(t); }
 
 void build_sport(const Town& t) {
     playing_field(t);

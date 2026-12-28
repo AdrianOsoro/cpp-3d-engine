@@ -3,6 +3,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "melbourne/houses.hpp"
 #include "melbourne/quarters.hpp"
 #include "metro/tower.hpp"
 
@@ -148,9 +149,56 @@ void arts_centre(const Town& t) {
     t.spot("theatre", d.cx, 0, d.cz - 1);
 }
 
+// The long riverside building with restaurants under awnings, hotels above it, and tall flats towards City Road.
+void riverside(const Town& t) {
+    using metro::RoomKind;
+    int n = 0;
+    for (int x = 137; x <= 185; x += 16) {
+        const std::uint64_t own = 0x50 + static_cast<std::uint64_t>(n) * 3;
+        // Pale stone and dark glass all along, with only the shops different.
+        build_shophouse(t.kit({x, 447, x + 15, 460}, Dir::north), {3, 2, n % 2 == 0 ? RoomKind::cafe : RoomKind::bakery, true, false}, shop_look(t, n % 2 == 0 ? 2 : 6), own);
+        ++n;
+    }
+    const metro::TowerLook hotel{Mix(t.id("smooth_sandstone")), "smooth_quartz", "brown_stained_glass", "smooth_sandstone", "brown_terracotta", "smooth_sandstone", "smooth_sandstone", "gold_block", "glass_pane", "dark_oak_planks",
+                                 metro::Facade::ribbon, 6, {metro::Crown::screen}};
+    const metro::TowerLook glass{Mix(t.id("gray_concrete")), "gray_concrete", "cyan_stained_glass", "polished_deepslate", "cyan_terracotta", "polished_deepslate", "polished_deepslate", "polished_deepslate", "glass_pane", "birch_planks",
+                                 metro::Facade::curtain, 4, {metro::Crown::screen}};
+    const metro::TowerLook white{Mix(t.id("white_concrete")), "white_concrete", "blue_stained_glass", "white_concrete", "light_gray_concrete", "smooth_quartz", "smooth_quartz", "smooth_quartz", "glass_pane", "birch_planks",
+                                 metro::Facade::frame, 5, {metro::Crown::garden}, true};
+    struct Plan {
+        Block b;
+        int floors;
+        const metro::TowerLook& look;
+        metro::Outline outline;
+        Dir front;
+    };
+    const Plan towers[]{{{138, 466, 160, 491}, 23, hotel, metro::Outline::round, Dir::south}, {{165, 468, 184, 491}, 17, glass, metro::Outline::chamfered, Dir::south},
+                        {{189, 474, 206, 492}, 27, white, metro::Outline::box, Dir::south},   {{233, 449, 256, 470}, 20, white, metro::Outline::notched, Dir::north},
+                        {{211, 475, 232, 492}, 13, glass, metro::Outline::stepped, Dir::south}, {{237, 474, 257, 492}, 16, hotel, metro::Outline::box, Dir::south}};
+    for (const Plan& p : towers) {
+        metro::build_tower(t.kit({p.b.x0 + 1, p.b.z0 + 1, p.b.x1 - 1, p.b.z1 - 1}, p.front), {p.floors, p.outline, metro::Inside::flats, true, false, p.look.crowns[0]}, p.look, Rng(0x5b + static_cast<std::uint64_t>(p.b.x0)));
+    }
+    // Everything between is paved.
+    for (int z = 442; z <= 493; ++z) {
+        for (int x = 135; x <= 288; ++x) {
+            if (t.world().state(t.get(x, 0, z)).contains("grass_block") && t.empty(x, 1, z)) {
+                t.set(x, 0, z, t.bluestone);
+            }
+        }
+    }
+    // Black towers along the water that spit fire at night.
+    for (int x = 142; x <= 198; x += 14) {
+        if (from_water(x, 439) > 0.9 && t.empty(x, 1, 439)) {
+            t.box(x, 1, 439, x, 6, 439, "polished_blackstone");
+            t.set(x, 7, 439, "shroomlight");
+        }
+    }
+}
+
 }  // namespace
 
 void build_south(const Town& t) {
+    riverside(t);
     eureka(t);
     concert_hall(t);
     arts_centre(t);

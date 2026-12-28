@@ -56,6 +56,8 @@ public:
             }
         }
         degraves();
+        royal_arcade();
+        chinatown();
     }
 
 private:
@@ -67,7 +69,7 @@ private:
 
     void block(int column, int row) {
         // The well-known places have builders of their own.
-        if ((column == kSwanston && (row == kLaTrobe || row == kLonsdaleNorth || row == kFlinders)) || (column == kElizabeth && row == kFlinders)) {
+        if ((column == kSwanston && (row == kLaTrobe || row == kLonsdaleNorth || row == kFlinders)) || (column == kElizabeth && (row == kFlinders || row == kBourkeSouth))) {
             return;
         }
         const Block b = at(column, row);
@@ -82,7 +84,7 @@ private:
             const int floors = std::min(44, static_cast<int>(rng.range(10, 24) + (collins ? rng.range(6, 18) : 0) + (column <= kWilliam ? 5 : 0)));
             tower(b, front, floors, rng);
         } else {
-            old_shops(b, front, own);
+            old_shops(column, b, front, own);
         }
     }
 
@@ -96,7 +98,7 @@ private:
     }
 
     // Two old buildings with a lane between them.
-    void old_shops(const Block& b, Dir front, std::uint64_t own) {
+    void old_shops(int column, const Block& b, Dir front, std::uint64_t own) {
         const int lane = 3, half = (b.width() - lane) / 2;
         const Block west{b.x0, b.z0, b.x0 + half - 1, b.z1}, east{b.x1 - half + 1, b.z0, b.x1, b.z1};
         int n = 0;
@@ -105,7 +107,127 @@ private:
             const auto look = shop_look(t_, mine);
             build_shophouse(t_.kit(each, front), {static_cast<int>(3 + mine / 16 % 4), 1, metro::kShops[mine / 64 % std::size(metro::kShops)], mine / 1024 % 4 != 0, mine / 4096 % 3 == 0}, look, mine);
         }
-        lane_between({west.x1 + 1, b.z0, east.x0 - 1, b.z1}, own);
+        const Block lane_here{west.x1 + 1, b.z0, east.x0 - 1, b.z1};
+        lane_between(lane_here, own);
+        // Hosier Lane beside the square, and a few more that are painted from end to end.
+        if ((column == kRussell && (b.z0 == 329 || b.z0 == 303)) || (column == kExhibition && b.z0 == 201)) {
+            street_art(lane_here, own);
+        }
+    }
+
+    // Spray paint: great soft blots of colour, outlined, with faces and letters over them. Windows stay clear.
+    void street_art(const Block& l, std::uint64_t own) const {
+        static constexpr std::array<std::string_view, 10> kPaint{"magenta", "cyan", "lime", "orange", "purple", "yellow", "light_blue", "pink", "red", "blue"};
+        for (const int side : {-1, 1}) {
+            const int x = side < 0 ? l.x0 - 1 : l.x1 + 1;
+            for (int z = l.z0 + 1; z < l.z1; ++z) {
+                for (int h = 1; h <= 6; ++h) {
+                    const std::string& wall = t_.world().state(t_.get(x, h, z));
+                    if (t_.empty(x, h, z) || wall.contains("glass") || wall.contains("door") || (h > 4 && unit_at(own, x, h, z / 2) < 0.4)) {
+                        continue;
+                    }
+                    // Every blot has a middle; the nearest one gives the colour, and between two runs a dark line.
+                    double first = 1e9, second = 1e9;
+                    std::uint64_t which = 0;
+                    for (int c = (z - l.z0) / 4 - 1; c <= (z - l.z0) / 4 + 1; ++c) {
+                        for (int r = 0; r < 2; ++r) {
+                            const double mz = l.z0 + c * 4 + 4 * unit_at(own, c, r, side), mh = 1 + r * 3 + 3 * unit_at(own ^ 7, c, r, side), away = std::hypot(z - mz, (h - mh) * 1.2);
+                            if (away < first) {
+                                second = first, first = away, which = hash_at(own ^ 9, c, r, side);
+                            } else {
+                                second = std::min(second, away);
+                            }
+                        }
+                    }
+                    const std::string colour(kPaint[which % kPaint.size()]), other(kPaint[which / 16 % kPaint.size()]);
+                    t_.set(x, h, z, second - first < 0.35 ? "black_concrete" : first < 0.8 ? std::string("white_concrete") : first < 1.4 ? other + "_concrete" : colour + "_concrete");
+                }
+            }
+        }
+        t_.spot("street-art lane", (l.x0 + l.x1) / 2, 0, (l.z0 + l.z1) / 2);
+    }
+
+    // The Royal Arcade: shops on both sides of a chequered floor under a vault of glass.
+    void royal_arcade() const {
+        const Block b = at(kElizabeth, kBourkeSouth);
+        const int x0 = 278, x1 = 282;
+        t_.box(b.x0, 0, b.z0, b.x1, 0, b.z1, t_.bluestone);
+        build_shophouse(t_.kit({b.x0, b.z0, x0 - 1, b.z1}, Dir::east), {3, 3, RoomKind::toys, false, false}, shop_look(t_, 0), 0xa11);
+        build_shophouse(t_.kit({x1 + 1, b.z0, b.x1, b.z1}, Dir::west), {3, 3, RoomKind::books, false, false}, shop_look(t_, 0), 0xa12);
+        for (int z = b.z0; z <= b.z1; ++z) {
+            for (int x = x0; x <= x1; ++x) {
+                t_.set(x, 0, z, (x + z) % 2 == 0 ? "smooth_quartz" : "polished_blackstone");
+                const int h = 13 + (x == 280 ? 2 : x == 279 || x == 281 ? 1 : 0);
+                const bool rib = (z - b.z0) % 4 == 0;
+                t_.set(x, h, z, rib ? "smooth_quartz" : "glass");
+                if (rib && x != 280) {
+                    t_.fill(x, h - 1, z, stair("smooth_quartz", x < 280 ? Dir::west : Dir::east, true));
+                }
+            }
+            if ((z - b.z0) % 4 == 2) {
+                t_.box(280, 9, z, 280, 14, z, "iron_chain[axis=y]");
+                t_.set(280, 8, z, "lantern[hanging=true]");
+            }
+        }
+        // Over each entrance an arch; over the southern one two carved giants strike the hours beside a clock.
+        for (const int z : {b.z0, b.z1}) {
+            for (int x = x0; x <= x1; ++x) {
+                for (int h = 6; h <= 14; ++h) {
+                    t_.set(x, h, z, h == 6 && (x == x0 || x == x1) ? stair("smooth_quartz", x == x0 ? Dir::west : Dir::east, true) : std::string(h == 6 ? "air" : h == 7 ? "gold_block" : "white_terracotta"));
+                }
+            }
+        }
+        const int in = b.z1 - 1;
+        t_.box(x0, 7, in, x1, 7, in, "dark_oak_planks");
+        t_.box(279, 9, in, 281, 11, in, "white_concrete");
+        t_.set(280, 10, in, "gold_block");
+        t_.set(280, 11, in, "black_concrete");
+        t_.set(281, 10, in, "black_concrete");
+        for (const int x : {x0, x1}) {
+            t_.set(x, 8, in, "brown_terracotta");
+            t_.set(x, 9, in, "red_wool");
+            t_.set(x, 10, in, "terracotta");
+            t_.set(x, 11, in, "gold_block");
+        }
+        t_.spot("Royal Arcade", 280, 0, 247);
+    }
+
+    // Little Bourke Street east of Swanston: gates with curved roofs of green tiles, and red lanterns from side to side.
+    void chinatown() const {
+        for (const int x : {317, 343}) {
+            for (const int z : {192, 193, 199, 200}) {
+                t_.clear(x - 1, 1, z, x + 1, 5, z);
+                t_.set(x, 1, z, "polished_andesite");
+                t_.box(x, 2, z, x, 8, z, "red_concrete");
+            }
+            t_.box(x, 6, 192, x, 6, 200, "red_concrete");
+            t_.box(x, 7, 194, x, 7, 198, "blue_concrete");
+            t_.box(x, 8, 192, x, 8, 200, "gold_block");
+            t_.set(x, 7, 196, "gold_block");
+            for (int z = 190; z <= 202; ++z) {
+                const int off = std::abs(z - 196), up = off == 6 ? 10 : 9;  // the ends turn up
+                t_.set(x, up, z, "waxed_oxidized_cut_copper");
+                t_.set(x - 1, up, z, stair("waxed_oxidized_cut_copper", Dir::east));
+                t_.set(x + 1, up, z, stair("waxed_oxidized_cut_copper", Dir::west));
+                if (off <= 3) {
+                    t_.set(x, 10, z, off == 3 ? "gold_block" : "red_concrete");
+                    t_.set(x, 11, z, off == 3 ? "gold_block" : "waxed_oxidized_cut_copper");
+                    t_.set(x - 1, 11, z, stair("waxed_oxidized_cut_copper", Dir::east));
+                    t_.set(x + 1, 11, z, stair("waxed_oxidized_cut_copper", Dir::west));
+                }
+            }
+        }
+        for (int x = 321; x <= 416; x += 4) {
+            if ((x > 338 && x < 354) || (x > 376 && x < 392)) {
+                continue;  // over the main streets hangs nothing
+            }
+            t_.box(x, 8, 193, x, 8, 199, "iron_chain[axis=z]");
+            for (const int z : {194, 198}) {
+                t_.set(x, 7, z, "red_wool");
+                t_.set(x, 6, z, "shroomlight");
+            }
+        }
+        t_.spot("Chinatown", 330, 0, 193);
     }
 
     // Bluestone underfoot with a gutter down the middle, bins, crates, and lights strung across.
@@ -159,14 +281,36 @@ private:
             // Small tables with a chair on either side; the way past them stays free on both sides.
             if (z % 3 == 0) {
                 t_.set(280, 1, z, "spruce_fence");
-                t_.set(280, 2, z, "brown_carpet");
+                if (z % 2 == 0) {
+                    // An umbrella over every other table.
+                    t_.box(280, 2, z, 280, 3, z, "spruce_fence");
+                    for (int x = 279; x <= 281; ++x) {
+                        t_.fill(x, 4, z, slab(colour + "_wool"));
+                        t_.fill(x, 4, z + 1, slab("white_wool"));
+                        t_.fill(x, 4, z - 1, slab("white_wool"));
+                    }
+                } else {
+                    t_.set(280, 2, z, "brown_carpet");
+                }
+            } else if (z % 5 == 0) {
+                t_.set(280, 1, z, "red_shulker_box[facing=up]");  // milk crates to sit on
             } else {
                 t_.set(280, 1, z, stair("birch", z % 3 == 1 ? Dir::south : Dir::north));
+            }
+            // Boards with today's soup, ferns by the doors, names on brackets.
+            const std::uint64_t thing = hash_at(0xde6, z, 0, 0) % 5;
+            for (const int x : {x0, x1}) {
+                if (thing == 0 && (z + x) % 2 == 0 && t_.empty(x, 1, z)) {
+                    t_.set(x, 1, z, "potted_fern");
+                } else if (thing == 1 && z % 2 == 0) {
+                    t_.fill(x, 5, z, colour + "_concrete");
+                }
             }
         }
         // The names over both ends, on a sign that hangs across the lane.
         const Kit south = t_.kit({x0, b.z1, x1, b.z1}, Dir::south);
-        south.box(0, 8, 0, 4, 8, 0, "dark_oak_planks");
+        south.box(0, 8, 0, 4, 10, 0, "dark_oak_planks");
+        south.box(1, 9, 0, 3, 9, 0, "yellow_concrete");
         t_.spot("Degraves Street", 279, 0, 337);
     }
 

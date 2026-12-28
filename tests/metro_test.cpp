@@ -229,7 +229,7 @@ void whole_cities_can_be_walked() {
     const Atlas atlas(kSeed);
     std::set<Character> seen;
     int total = 0;
-    for (const auto& [region_x, region_z] : {std::pair{2, 0}, std::pair{-2, 4}, std::pair{0, 2}, std::pair{2, 2}, std::pair{-2, 2}, std::pair{4, 0}, std::pair{0, -2}, std::pair{2, -2}}) {
+    for (const auto& [region_x, region_z] : {std::pair{2, 0}, std::pair{-2, 0}, std::pair{0, 2}, std::pair{2, 2}, std::pair{-2, 2}, std::pair{4, 0}, std::pair{0, -2}, std::pair{2, -2}}) {
         const auto site = atlas.city(region_x, region_z);
         if (!site || !seen.insert(site->character).second) {
             continue;

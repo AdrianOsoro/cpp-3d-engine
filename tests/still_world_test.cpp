@@ -7,6 +7,7 @@
 #include <string_view>
 #include <utility>
 
+#include "aussie/area.hpp"
 #include "check.hpp"
 #include "country/region.hpp"
 
@@ -127,5 +128,6 @@ int main() {
     stays_as_built(1, 0);
     stays_as_built(2, 0);
     stays_as_built(-2, 0);
+    stays_as_built(aussie::kMelbourneX, aussie::kMelbourneZ);
     stays_as_built(-3, -3);  // has narrow gardens
 }
