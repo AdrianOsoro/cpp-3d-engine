@@ -6,6 +6,9 @@
 #include <limits>
 #include <optional>
 
+#include "country/special.hpp"
+#include "country/wonders.hpp"
+
 namespace {
 
 enum class Size : std::uint8_t { huge, large, medium, small };
@@ -13,7 +16,7 @@ enum class Size : std::uint8_t { huge, large, medium, small };
 struct Offer {
     SiteKind kind;
     Size size;
-    enum class Needs : std::uint8_t { anything, sea, cold, warm } needs;
+    enum class Needs : std::uint8_t { anything, sea, cold, warm, dry } needs;
 };
 
 using Needs = Offer::Needs;
@@ -29,6 +32,7 @@ constexpr std::array kOffers{
     Offer{SiteKind::festival, Size::medium, Needs::warm},       Offer{SiteKind::monastery, Size::medium, Needs::anything},
     Offer{SiteKind::sawmill, Size::small, Needs::anything},     Offer{SiteKind::castle_ruin, Size::small, Needs::anything},
     Offer{SiteKind::camp_site, Size::small, Needs::warm},
+    Offer{SiteKind::christmas_town, Size::medium, Needs::cold}, Offer{SiteKind::stone_circle, Size::small, Needs::anything},
 };
 
 struct Wish {
@@ -67,6 +71,11 @@ public:
     std::vector<Site> find(std::span<const SiteKind> offered) {
         Rng rng(hash_at(stream_seed(atlas_.seed(), "sites"), rx_, 0, rz_));
         std::vector<Site> sites;
+        // A wonder comes first, in the place that was found for it when nothing else was there.
+        if (const auto wonder = wonder_of_region(atlas_, rx_, rz_); wonder && std::ranges::contains(offered, wonder->kind)) {
+            taken_.push_back({wonder->x0, wonder->z0, wonder->x1, wonder->z1});
+            sites.push_back(*wonder);
+        }
         for (const Wish& wish : kWishes) {
             const std::uint64_t own = rng.bits();
             std::optional<Site> site = place(wish);
@@ -77,6 +86,11 @@ public:
             }
         }
         return sites;
+    }
+
+    std::optional<Site> dry_place(const Wish& wish) {
+        dry_only_ = true;
+        return place(wish);
     }
 
 private:
@@ -117,7 +131,7 @@ private:
             }
         }
         const double water = static_cast<double>(wet) / count;
-        const bool by_sea = water > 0.25 && water < 0.55;
+        const bool by_sea = !dry_only_ && water > 0.25 && water < 0.55;
         if ((wet > 0 && !by_sea) || high - std::max(low, sea_level * 1.0) > unevenness || (!by_sea && low < sea_level + 3)) {
             return {};
         }
@@ -144,6 +158,11 @@ private:
                 // A drive joins an ordinary road, on the ground and within this region.
                 if ((road->kind != RoadKind::paved && road->kind != RoadKind::dirt) || p.carried != Carried::ground ||
                     std::floor(p.x / region_size) != rx_ || std::floor(p.z / region_size) != rz_) {
+                    continue;
+                }
+                // A wonder's drive must also be able to climb to that road, or down to it.
+                constexpr double kDriveGrade = 0.3, kDriveSlack = 4;
+                if (dry_only_ && std::abs(p.height - sum / count) > kDriveSlack + kDriveGrade * std::max({box.x0 - p.x, p.x - box.x1, box.z0 - p.z, p.z - box.z1, 0.0})) {
                     continue;
                 }
                 const double off_x = std::max({box.x0 - p.x, p.x - box.x1, 0.0}), off_z = std::max({box.z0 - p.z, p.z - box.z1, 0.0});
@@ -173,7 +192,8 @@ private:
         const Climate climate = atlas_.climate((site.x0 + site.x1) / 2.0, (site.z0 + site.z1) / 2.0);
         std::vector<SiteKind> choices;
         for (const Offer& offer : kOffers) {
-            const bool suits = offer.needs == Needs::anything || offer.needs == Needs::sea || (offer.needs == Needs::cold) == (climate == Climate::cold);
+            const bool suits = offer.needs == Needs::anything || offer.needs == Needs::sea ||
+                               (offer.needs == Needs::dry ? climate == Climate::dry : (offer.needs == Needs::cold) == (climate == Climate::cold));
             if (offer.size == size && suits && (offer.needs == Needs::sea) == site.by_sea && std::ranges::contains(offered, offer.kind) &&
                 !std::ranges::contains(before, offer.kind, &Site::kind)) {
                 choices.push_back(offer.kind);
@@ -199,13 +219,15 @@ private:
     std::optional<Village> village_;
     std::array<double, static_cast<std::size_t>(kCells) * kCells> height_{};
     std::vector<Box> taken_;
+    bool dry_only_ = false;
 };
 
 }  // namespace
 
 std::span<const SiteKind> offered_sites() {
     // Add a kind here once build_site below can build it.
-    static const std::vector<SiteKind> kinds{};
+    static const std::vector<SiteKind> kinds{SiteKind::palace, SiteKind::space_centre, SiteKind::observatory, SiteKind::mountain_temple, SiteKind::great_statue,
+                                             SiteKind::christmas_town, SiteKind::stone_circle};
     return kinds;
 }
 
@@ -216,8 +238,22 @@ std::vector<Site> sites_in(const Atlas& atlas, int region_x, int region_z, std::
     return Finder(atlas, region_x, region_z).find(offered);
 }
 
-void build_site(World&, const Atlas&, const Site& site) {
+std::optional<Site> roomiest(const Atlas& atlas, int region_x, int region_z, int length, int width, int unevenness) {
+    if ((region_x == 0 && region_z == 0) || atlas.city(region_x, region_z)) {
+        return {};
+    }
+    return Finder(atlas, region_x, region_z).dry_place({Size::huge, length, width, unevenness});
+}
+
+void build_site(World& world, const Atlas& atlas, const Site& site) {
     switch (site.kind) {
+        case SiteKind::mountain_temple: build_mountain_temple(world, atlas, site); break;
+        case SiteKind::palace: build_palace(world, atlas, site); break;
+        case SiteKind::observatory: build_observatory(world, atlas, site); break;
+        case SiteKind::space_centre: build_space_centre(world, atlas, site); break;
+        case SiteKind::christmas_town: build_christmas_town(world, atlas, site); break;
+        case SiteKind::stone_circle: build_stone_circle(world, atlas, site); break;
+        case SiteKind::great_statue: build_great_statue(world, atlas, site); break;
         default: break;
     }
 }

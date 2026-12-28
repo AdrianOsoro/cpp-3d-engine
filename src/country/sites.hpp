@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -13,6 +14,10 @@ enum class SiteKind : std::uint8_t {
     airport, seaport, airfield, rail_yard,
     power_station, wind_farm, solar_farm, quarry, factory, warehouses, sawmill, oil_works,
     theme_park, zoo, golf_course, ski_resort, race_track, festival, castle_ruin, monastery, camp_site,
+    // Wonders: rare, see wonders.hpp.
+    space_centre, observatory, mountain_temple, palace, great_statue,
+    // Special places of ordinary size.
+    christmas_town, stone_circle, botanical_garden, university, oasis_town, tree_village,
 };
 
 struct Site {
@@ -32,6 +37,9 @@ std::span<const SiteKind> offered_sites();
 
 // The sites of one countryside region, largest first; none in a city's region. Always the same for the same atlas.
 std::vector<Site> sites_in(const Atlas& atlas, int region_x, int region_z, std::span<const SiteKind> offered = offered_sites());
+
+// The most level dry place of this size in a region, clear of its roads and village, if it has one; its kind is not set.
+std::optional<Site> roomiest(const Atlas& atlas, int region_x, int region_z, int length, int width, int unevenness);
 
 // Builds one site. The land is level and bare: grass, sand or snow by climate, with nothing on it.
 void build_site(World& world, const Atlas& atlas, const Site& site);
