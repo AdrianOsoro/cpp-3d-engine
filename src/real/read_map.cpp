@@ -1,6 +1,7 @@
 // Reads the map file into the tiles' own structs, and joins what the map keeps in pieces.
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <limits>
 #include <stdexcept>
 #include <unordered_map>
@@ -12,7 +13,6 @@ namespace real {
 namespace {
 
 constexpr std::size_t kMostProblems = 100;
-constexpr double kBeyond = 0.05;  // degrees round a window within which the map's points are still kept
 
 struct Point {  // in centimetres: half the size of two doubles, and there are tens of millions
     std::int32_t x, z;
@@ -35,8 +35,9 @@ public:
     }
 
 private:
-    std::vector<std::int64_t> ids_;
-    std::vector<Point> points_;
+    // Tens of millions: a vector would hold them twice while it grows.
+    std::deque<std::int64_t> ids_;
+    std::deque<Point> points_;
     bool sorted_ = true;
 };
 
@@ -67,7 +68,7 @@ public:
     MapReader(const ImportOptions& options, MapData& map) : options_(options), map_(map) {}
 
     void run() {
-        osm::Wanted first{false, false, true, false, options_.threads};
+        osm::Wanted first{false, false, true, false, options_.threads, {}};
         osm::read_pbf(options_.osm, first, [&](const osm::Block& block) {
             for (const osm::Relation& r : block.relations) {
                 relation(block, r);
@@ -78,7 +79,13 @@ public:
                 pieces_.try_emplace(way);
             }
         }
-        osm::Wanted second{true, true, false, true, options_.threads};
+        for (const std::int64_t way : border_) {
+            pieces_.try_emplace(way);
+        }
+        osm::Wanted second{true, true, false, true, options_.threads, {}};
+        if (!options_.round.empty()) {
+            second.keep = [&](Degrees at) { return inside(options_.round, {at.lon, -at.lat}); };
+        }
         osm::read_pbf(options_.osm, second, [&](const osm::Block& block) {
             for (std::size_t i = 0; i < block.nodes.size(); ++i) {
                 node(block, block.nodes[i], block.places[i]);
@@ -89,6 +96,15 @@ public:
         });
         for (const Assembly& a : assemblies_) {
             assemble(a);
+        }
+        std::vector<Piece> border;
+        for (const std::int64_t way : border_) {
+            border.push_back(pieces_.at(way));
+        }
+        int open = 0;
+        map_.state = join_rings(std::move(border), open);
+        if (!options_.state.empty() && (map_.state.empty() || open > 0)) {
+            throw std::runtime_error("the border of " + options_.state + " is not whole in " + options_.osm.string());
         }
         map_.coasts = join_lines(std::move(coast_));
         for (const RuleDraft& rule : drafts_) {
@@ -130,6 +146,14 @@ private:
             }
             return;
         }
+        if (!options_.state.empty() && tags.is("boundary", "administrative") && tags.is("admin_level", "4") && tags.is("name", options_.state)) {
+            for (const osm::Member& m : members) {
+                if (m.kind == osm::Kind::way && m.role != "inner") {
+                    border_.push_back(m.id);
+                }
+            }
+            return;
+        }
         if (type != "multipolygon" && !(type == "boundary" && tags.is("boundary", "national_park"))) {
             return;
         }
@@ -154,10 +178,6 @@ private:
     }
 
     void node(const osm::Block& block, const osm::Node& n, Metres exact) {
-        const auto& [low, high] = map_.window;
-        if (n.at.lat < low.lat - kBeyond || n.at.lat > high.lat + kBeyond || n.at.lon < low.lon - kBeyond || n.at.lon > high.lon + kBeyond) {
-            return;
-        }
         points_.add(n.id, exact);
         if (n.tags.count == 0) {
             return;
@@ -167,6 +187,10 @@ private:
         if (auto spot = spot_from(tags)) {
             spot->id = n.id, spot->at = at;
             map_.spots.push_back(std::move(*spot));
+        }
+        if (auto pole = pole_from(tags)) {
+            pole->id = n.id, pole->at = at;
+            map_.poles.push_back(*pole);
         }
         if (const auto number = tags["addr:housenumber"]; !number.empty()) {
             map_.addresses.push_back({at, plain_text(number), plain_text(tags["addr:street"])});
@@ -205,6 +229,10 @@ private:
         }
         if (tags.is("natural", "coastline")) {
             coast_.push_back(best);
+        }
+        if (auto line = line_from(tags)) {  // beside whatever else it is: a fenced paddock is an area too
+            line->id = w.id, line->points = best.points;
+            map_.lines.push_back(std::move(*line));
         }
         const bool closed = whole && best.nodes.size() > 3 && best.nodes.front() == best.nodes.back();
         WayGaps gaps;
@@ -338,6 +366,7 @@ private:
     std::vector<Assembly> assemblies_;
     std::unordered_map<std::int64_t, Piece> pieces_;
     std::unordered_map<std::int64_t, int> outer_of_;
+    std::vector<std::int64_t> border_;
     std::vector<Piece> coast_;
     std::vector<RuleDraft> drafts_;
 };
@@ -357,6 +386,11 @@ MapData read_map(const ImportOptions& options) {
         throw std::runtime_error(options.osm.string() + " does not say what it covers: give a window");
     }
     map.window = *covered;
+    if (!options.round.empty()) {
+        // Room for a whole state at once: what is not used costs nothing, but a vector that grows holds everything twice.
+        map.buildings.reserve(2'000'000), map.ways.reserve(1'500'000), map.gaps.reserve(1'500'000), map.spots.reserve(2'500'000);
+        map.areas.reserve(1'000'000), map.addresses.reserve(5'000'000);
+    }
     MapReader(options, map).run();
     return map;
 }

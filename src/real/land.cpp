@@ -15,9 +15,15 @@ constexpr int kSecond = 3600;  // cells to a degree
 constexpr int kApron = 64;     // cells beside a chunk that its heights depend on: more than all filters together reach
 constexpr int kSide = kChunk + 2 * kApron;
 constexpr std::size_t kCells = static_cast<std::size_t>(kSide) * kSide;
-constexpr std::size_t kChunksKept = 96;
-constexpr std::size_t kDegreesKept = 6;
+constexpr std::size_t kChunksKept = 200;
+constexpr std::size_t kDegreesKept = 12;
 constexpr float kCanopy = 5;  // metres that the radar stands above the ground in a forest: a guess for open eucalypt forest
+// Garden and street trees, fences and cars: among buildings the radar stands this much higher still, whether they are dense
+// or not. Measured against 40,000 feet of buildings in the City of Melbourne; on the open airfields of Moorabbin and Point
+// Cook it agrees with the published heights to half a metre.
+constexpr float kAmongHouses = 3.6f;
+constexpr float kLowShore = 8;  // metres: a shore below this is a beach, one of twice this a cliff
+constexpr float kBuiltUp = 0.7f;  // metres of roof, averaged over the neighbourhood, from which on that holds
 
 using Field = std::vector<float>;
 
@@ -115,24 +121,21 @@ Cell CellMap::at(Metres p) const {
     return {mix(a.column, b.column, d.column, e.column), mix(a.row, b.row, d.row, e.row)};
 }
 
-void CellLayer::add(int column, int row, float amount) {
-    auto& chunk = chunks_[key_of(chunk_of(column), chunk_of(row))];
-    if (!chunk) {
-        chunk = std::make_unique<std::vector<float>>(static_cast<std::size_t>(kChunk) * kChunk);
-    }
-    (*chunk)[static_cast<std::size_t>(row - chunk_of(row) * kChunk) * kChunk + static_cast<std::size_t>(column - chunk_of(column) * kChunk)] += amount;
-}
-
-float CellLayer::at(int column, int row) const {
-    const auto chunk = chunks_.find(key_of(chunk_of(column), chunk_of(row)));
-    return chunk == chunks_.end() ? 0 : (*chunk->second)[static_cast<std::size_t>(row - chunk_of(row) * kChunk) * kChunk + static_cast<std::size_t>(column - chunk_of(column) * kChunk)];
-}
-
-Land::Land(std::filesystem::path heights, LandHints hints) : heights_(std::move(heights)), hints_(std::move(hints)) {
-    for (std::uint32_t i = 0; i < hints_.feet.size(); ++i) {
-        const Cell at = hints_.feet[i].at;
+Land::Land(std::filesystem::path heights, std::vector<Foot> feet, std::function<void(LandHints&)> look)
+    : heights_(std::move(heights)), feet_(std::move(feet)), look_(std::move(look)) {
+    for (std::uint32_t i = 0; i < feet_.size(); ++i) {
+        const Cell at = feet_[i].at;
         feet_in_[key_of(chunk_of(static_cast<int>(at.column)), chunk_of(static_cast<int>(at.row)))].push_back(i);
     }
+}
+
+float Land::raw(int column, int row) const {
+    const auto file = degree(89 - row / kSecond, column / kSecond);  // the south-west corner names the file
+    if (file->empty()) {
+        return kDeep;
+    }
+    const float h = (*file)[static_cast<std::size_t>(row % kSecond) * (kSecond + 1) + static_cast<std::size_t>(column % kSecond)];
+    return h < -500 ? kDeep : h;  // -32768 stands for a gap; in Victoria's files only the open sea has them
 }
 
 std::shared_ptr<const std::vector<std::int16_t>> Land::degree(int lat, int lon) const {
@@ -168,6 +171,8 @@ std::shared_ptr<const std::vector<std::int16_t>> Land::degree(int lat, int lon) 
 std::shared_ptr<const Land::Chunk> Land::work_out(int chunk_column, int chunk_row) const {
     const int column0 = chunk_column * kChunk - kApron, row0 = chunk_row * kChunk - kApron;
     Field raw(kCells), bare(kCells), trust(kCells), roofs(kCells), trees(kCells), sea(kCells), running(kCells);
+    LandHints hints{column0, row0, kSide, Field(kCells), Field(kCells), Field(kCells), Field(kCells), Field(kCells)};
+    look_(hints);
     std::shared_ptr<const std::vector<std::int16_t>> file;
     int file_lat = 999, file_lon = 999;
     for (int r = 0; r < kSide; ++r) {
@@ -178,20 +183,34 @@ std::shared_ptr<const Land::Chunk> Land::work_out(int chunk_column, int chunk_ro
             if (lat != file_lat || lon != file_lon) {
                 file = degree(lat, lon), file_lat = lat, file_lon = lon;
             }
-            const float h = file->empty() ? -10.0f : (*file)[static_cast<std::size_t>(row % kSecond) * (kSecond + 1) + static_cast<std::size_t>(column % kSecond)];
-            raw[i] = h < -500 ? 0 : h;  // -32768 stands for a gap
-            roofs[i] = hints_.roofs.at(column, row);
-            trees[i] = std::min(1.0f, hints_.trees.at(column, row));
-            running[i] = std::min(1.0f, hints_.river.at(column, row));
-            sea[i] = hints_.mapped.at(column, row) > 0 ? std::min(1.0f, hints_.sea.at(column, row)) : (h < 0 ? 1.0f : 0.0f);
+            float h = file->empty() ? kDeep : (*file)[static_cast<std::size_t>(row % kSecond) * (kSecond + 1) + static_cast<std::size_t>(column % kSecond)];
+            h = h < -500 ? kDeep : h;
+            raw[i] = h;
+            roofs[i] = hints.roofs[i];
+            trees[i] = std::min(1.0f, hints.trees[i]);
+            running[i] = std::min(1.0f, hints.river[i]);
+            sea[i] = hints.mapped[i] > 0 ? std::min(1.0f, hints.sea[i]) : (h < 0 ? 1.0f : 0.0f);
         }
     }
     // The radar's own picture is about as blurred as this.
+    const Field houses = smooth(roofs, 3.0);
     roofs = smooth(roofs, 1.0), trees = smooth(trees, 1.0);
+    // How high the land stands beside the sea: at a low shore it runs down to the water, but a cliff keeps its height up to
+    // the edge. The sea's own cells must not drag it down there.
+    Field dry(kCells), high(kCells);
+    for (std::size_t i = 0; i < kCells; ++i) {
+        dry[i] = raw[i] == kDeep ? 0 : 1 - sea[i], high[i] = std::max(raw[i], 0.0f);
+    }
+    const Mean shore = mean(high, dry, 1.5);
     for (std::size_t i = 0; i < kCells; ++i) {
         const float above = roofs[i] + kCanopy * trees[i] * (1 - std::min(1.0f, roofs[i]));
-        bare[i] = sea[i] > 0.5f ? 0 : raw[i] - above;
-        trust[i] = sea[i] > 0.5f ? 1 : 1 / (1 + (above / 6) * (above / 6));  // among towers it knows nothing of the ground
+        const bool wet = sea[i] > 0.5f;
+        const float cliff = std::clamp((shore.value[i] - kLowShore) / kLowShore, 0.0f, 1.0f);
+        bare[i] = wet ? 0 : raw[i] - above - kAmongHouses * std::min(1.0f, houses[i] / kBuiltUp);
+        trust[i] = wet ? 1 - cliff : raw[i] == kDeep ? 0 : 1 / (1 + (above / 6) * (above / 6));  // among towers it knows nothing of the ground
+        if (wet && cliff > 0 && raw[i] > 0) {  // a stack or a point, smaller than half a cell but higher than the sea
+            bare[i] = raw[i] * cliff, trust[i] = std::max(trust[i], 0.3f);
+        }
     }
     const Mean fine = mean(bare, trust, 0.9), middle = mean(bare, trust, 3), coarse = mean(bare, trust, 8);
     Field surface(kCells);
@@ -214,7 +233,7 @@ std::shared_ptr<const Land::Chunk> Land::work_out(int chunk_column, int chunk_ro
         for (int c = chunk_column - 1; c <= chunk_column + 1; ++c) {
             if (const auto found = feet_in_.find(key_of(c, r)); found != feet_in_.end()) {
                 for (const std::uint32_t f : found->second) {
-                    const auto& foot = hints_.feet[f];
+                    const auto& foot = feet_[f];
                     const double column = foot.at.column - column0, row = foot.at.row - row0;
                     if (column < 0 || row < 0 || column >= kSide - 1 || row >= kSide - 1) {
                         continue;
