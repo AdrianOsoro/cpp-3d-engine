@@ -37,7 +37,7 @@ Look look_of(World& w, Character character) {
         case Character::brick:
             return {w.mix({{"bricks", 7}, {"granite", 1}}), "smooth_sandstone", "polished_andesite", "smooth_sandstone_stairs", "deepslate_tiles", "deepslate_tile_stairs", "light_gray_stained_glass", "gray_concrete"};
         case Character::sandstone:
-            return {w.mix({{"smooth_sandstone", 5}, {"cut_sandstone", 2}}), "smooth_quartz", "cut_red_sandstone", "smooth_quartz_stairs", "cut_red_sandstone", "red_sandstone_stairs", "light_blue_stained_glass", "white_concrete"};
+            return {w.mix({{"smooth_sandstone", 5}, {"cut_sandstone", 2}}), "smooth_quartz", "polished_granite", "smooth_quartz_stairs", "mud_bricks", "mud_brick_stairs", "light_blue_stained_glass", "white_concrete"};
         case Character::garden:
             return {w.mix({{"calcite", 4}, {"white_concrete", 2}}), "stripped_oak_wood", "polished_tuff", "oak_stairs", "dark_prismarine", "dark_prismarine_stairs", "lime_stained_glass", "green_terracotta"};
         case Character::old_town:
@@ -534,14 +534,14 @@ private:
         clock(p_.at(kForecourt - 2, high + 6, 0, Way::back), 3);
     }
 
-    // A dial seen by someone who looks the opposite way to the plot. Its hands say ten past ten, as in every catalogue.
+    // A dial seen by someone who looks the opposite way to the plot. Its hands say three o'clock: at this size any other time looks like a face.
     void clock(const Plot& c, int radius) const {
         for (int v = -radius; v <= radius; ++v) {
             for (int h = -radius; h <= radius; ++h) {
                 const double r = std::hypot(v, h);
                 if (r < radius + 0.4) {
                     const bool rim = r > radius - 0.7, mark = !rim && r > radius - 1.6 && (v == 0 || h == 0);
-                    const bool hand = r < 0.5 || (h > 0 && h == std::abs(v) && r < radius - 1);
+                    const bool hand = (v == 0 && h >= 0 && h < radius) || (h == 0 && v <= 0 && v > 1 - radius);
                     c.put(0, h, v, rim ? "polished_blackstone" : hand || (mark && radius > 3) ? "black_concrete" : "ochre_froglight[axis=y]");
                     if (!rim) {
                         c.put(0, h, v, hand ? "black_concrete" : "smooth_quartz");
@@ -782,7 +782,9 @@ private:
             }
             // Through the car park's fence.
             if (u > kSteps && u < kSteps + 4) {
-                p_.box(u, kSteps + 1, side * (kTo + 1), u, kSteps + 4, side * (kTo + 1), air);
+                for (int n = kTo + 1; n <= kTo + 3; ++n) {
+                    p_.box(u, kSteps + 1, side * n, u, kSteps + 4, side * n, air);
+                }
             }
         }
     }
