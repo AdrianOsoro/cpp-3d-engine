@@ -25,7 +25,7 @@ add_library(render src/render/looks.cpp src/render/render.cpp)
 target_link_libraries(render PUBLIC core PRIVATE ZLIB::ZLIB)
 
 file(GLOB generator_sources CONFIGURE_DEPENDS
-  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp)
+  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp src/aussie/*.cpp src/real/*.cpp)
 add_library(generator ${generator_sources})
 target_link_libraries(generator PUBLIC core)
 
