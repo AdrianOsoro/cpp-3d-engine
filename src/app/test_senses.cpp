@@ -31,7 +31,7 @@ int run(const std::string& player, const sense::Place& at) {
         return bridge.carry_out(orders, 3).senses;
     };
     sense::Orders all;
-    for (const Voice& v : voices()) {
+    for (const sense::Voice& v : sense::voices()) {
         all.sounds.push_back({player, std::string(v.name), sense::Slider::ambient, 0.5F, 1, at, 0});
     }
     for (const char* type : {"splash", "white_smoke", "cloud", "snowflake", "tinted_leaves", "firefly", "dust"}) {

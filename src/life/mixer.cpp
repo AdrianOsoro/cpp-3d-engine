@@ -6,6 +6,8 @@
 #include <stdexcept>
 #include <string>
 
+namespace sense {
+
 namespace {
 
 // Seconds, gain and reach were read from the sound files and sounds.json of Minecraft 26.3.
@@ -102,3 +104,5 @@ bool Mixer::offer(const sense::Sound& sound, double distance, Rank rank, double 
     ++let_through_;
     return true;
 }
+
+}  // namespace sense

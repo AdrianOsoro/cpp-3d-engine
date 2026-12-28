@@ -10,6 +10,8 @@
 
 #include "life/senses.hpp"
 
+namespace sense {
+
 enum class Room : std::uint8_t { home, work, shop };
 
 // Does a lamp burn in this room at this hour? `room` is a hash that belongs to the room.
@@ -42,3 +44,5 @@ public:
 private:
     std::map<sense::Cell, std::uint8_t> off_;
 };
+
+}  // namespace sense

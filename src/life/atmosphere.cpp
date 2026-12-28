@@ -10,6 +10,8 @@
 #include "life/census.hpp"
 #include "life/network.hpp"
 
+namespace sense {
+
 namespace {
 
 constexpr double kUsualDayMinutes = 20;
@@ -26,6 +28,14 @@ constexpr double kSameEar = 60;             // a player who moved further than t
 double apart(const Spot& a, const Spot& b) { return std::hypot(a.x - b.x, a.z - b.z); }
 
 sense::ChunkKey chunk_of(double x, double z) { return {static_cast<int>(std::floor(x / 16)), static_cast<int>(std::floor(z / 16))}; }
+
+// Where Victoria's birds are heard. src/aussie/area.hpp decides where the land is Australian; once that is here, its
+// share() can take the place of this.
+double australian(double x, double z) {
+    constexpr int kMelbourneX = -2, kMelbourneZ = 0;
+    const double away = std::hypot(x - (kMelbourneX + 0.5) * region_size, z - (kMelbourneZ + 0.5) * region_size);
+    return Network::is_old_town(region_of(x, z)) ? 0 : smoothstep(4.4 * region_size, 3.3 * region_size, away);
+}
 
 }  // namespace
 
@@ -60,7 +70,7 @@ Atmosphere::Atmosphere(std::uint64_t seed, const Atlas& atlas, AirSettings setti
 
 void Atmosphere::set(const AirSettings& settings) { settings_ = settings; }
 
-Weather Atmosphere::weather_at(double x, double z) const { return fronts_.at(x, z, clock_, atlas_.climate(x, z)); }
+Weather Atmosphere::weather_at(double x, double z) const { return settings_.weather ? fronts_.at(x, z, clock_, atlas_.climate(x, z)) : Weather{}; }
 
 sense::Orders Atmosphere::step(const Scene& scene, const sense::Answers& answers, double seconds) {
     out_ = {};
@@ -116,6 +126,7 @@ sense::Orders Atmosphere::step(const Scene& scene, const sense::Answers& answers
 void Atmosphere::hear(const sense::Answers& answers) {
     if (answers.time) {
         clock_ = static_cast<double>(*answers.time);
+        knows_the_time_ = true;
     }
     for (const sense::Found& found : answers.found) {
         look_again_[found.chunk] = now_ + (found.loaded ? kSearchAgain * rng_.range(0.8, 1.2) : kNotLoadedYet);
@@ -216,7 +227,8 @@ void Atmosphere::look_around(Ear& ear) const {
     Around a;
     const Spot& at = ear.at;
     a.climate = atlas_.climate(at.x, at.z);
-    a.weather = settings_.weather ? weather_at(at.x, at.z) : Weather{};
+    a.weather = weather_at(at.x, at.z);
+    a.australia = australian(at.x, at.z);
     // How much of a town this is: full in a city, fading at its edge.
     const RegionKey region = region_of(at.x, at.z);
     if (Network::is_old_town(region)) {
@@ -373,3 +385,5 @@ std::string Atmosphere::summary() const {
     return std::format("day {}, {:02}:{:02}, {}; {} sounds played, {} held back; {} messages of sound and sight; {} chunks known; {} lamps off", day(), static_cast<int>(hour()),
                        static_cast<int>(std::fmod(hour(), 1) * 60), skies.empty() ? "nobody there" : skies, heard, held, sent_, census_.size(), unlit);
 }
+
+}  // namespace sense

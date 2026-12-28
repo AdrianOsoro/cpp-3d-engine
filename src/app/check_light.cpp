@@ -119,6 +119,8 @@ int main(int argc, char** argv) {
     std::ranges::sort(patches, std::greater{});
     std::println("{} dark patches; the largest, counted from the region's corner:", patches.size());
     for (std::size_t i = 0; i < std::min<std::size_t>(8, patches.size()); ++i) {
-        std::println("  {} blocks near {},{}", patches[i].first, patches[i].second.first, patches[i].second.second);
+        const auto [x, z] = patches[i].second;
+        const int ground = capital ? plan.ground(x, z) : site->ground;
+        std::println("  {} blocks near {},{}, on {}", patches[i].first, x, z, world.palette().states()[world.get(world.x0() + x, ground, world.z0() + z)]);
     }
 }

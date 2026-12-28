@@ -6,6 +6,8 @@
 
 #include "core/noise.hpp"
 
+namespace sense {
+
 namespace {
 
 constexpr double kFrontWidth = 2600;   // blocks
@@ -69,3 +71,5 @@ Weather Fronts::at(double x, double z, double time, Climate climate) const {
     out.wind = clamp01(0.1 + 0.55 * smoothstep(0.3, 0.75, gust) + (out.sky == Sky::storm ? 0.4 : out.sky == Sky::rain ? 0.12 : 0));
     return out;
 }
+
+}  // namespace sense

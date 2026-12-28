@@ -7,6 +7,8 @@
 
 #include "life/atmosphere.hpp"
 
+namespace sense {
+
 namespace {
 
 using sense::Place;
@@ -18,6 +20,7 @@ enum VoiceId : long {
     surf, surf_hiss, falling_water, gulls, ship_horn, paddles,
     horn, crossing, murmur, playground, stall, cafe, site, thunder, lightning,
     mist, steam, tower_steam, breath, snowfall, leaf_fall, fireflies, spray, rocket,
+    magpie, kookaburra, cicadas,
     engines = 1'000'000, sirens = 2'000'000'000L, dust = 6'000'000'000L,  // plus the id of the vehicle
 };
 
@@ -48,7 +51,27 @@ const Place* any_within(const std::vector<Place>& places, const Spot& to, double
     return chosen;
 }
 
+// The game lets a quiet sound die away within 16 blocks, so a bird three gardens on could only be heard by being loud. What
+// is farther away than this is played from this close instead, in the same direction, and softer the farther it is.
+struct Carried {
+    Place at;
+    double share;  // of the volume
+};
+
+Carried carry(const Place& from, const Spot& to, double reach) {
+    constexpr double kClose = 8;
+    const double d = away(from, to);
+    if (d <= kClose) {
+        return {from, 1};
+    }
+    const double t = kClose / d;
+    return {{lerp(to.x, from.x, t), lerp(to.y, from.y, t), lerp(to.z, from.z, t)}, std::max(0.0, 1 - (d - kClose) / (reach - kClose))};
+}
+
 double semitones(double steps) { return std::exp2(steps / 12); }
+
+// A kookaburra begins low and slow, bursts out laughing, and runs down again: length and pitch of each note.
+constexpr std::array<std::array<double, 2>, 13> kLaugh{{{0.3, 0.62}, {0.3, 0.64}, {0.2, 0.7}, {0.2, 0.8}, {0.2, 1.05}, {0.2, 0.92}, {0.2, 1.12}, {0.2, 0.96}, {0.2, 1.14}, {0.2, 0.9}, {0.2, 0.78}, {0.3, 0.7}, {0.3, 0.62}}};
 
 bool is_sunday(long day) { return day % 7 == 6; }
 
@@ -78,8 +101,12 @@ void Atmosphere::nature(Ear& ear) {
     const bool calm = !a.weather.wet(), mild = a.climate != Climate::cold;
     if (!a.trees.empty() && a.weather.wind > 0.25 && due(ear, rustle, 4 / a.weather.wind)) {
         if (const Place* tree = any_within(a.trees, ear.at, 26, rng_)) {
-            say(ear, "block.poplar_leaves.ambient", Slider::ambient, 0.12 * a.weather.wind, rng_.range(0.85, 1.1), *tree, Rank::backdrop);
+            const Carried c = carry(*tree, ear.at, 34);
+            say(ear, "block.poplar_leaves.ambient", Slider::ambient, 0.12 * a.weather.wind * c.share, rng_.range(0.85, 1.1), c.at, Rank::backdrop);
         }
+    }
+    if (a.australia > 0.5) {
+        bush(ear);
     }
     if (night < 0.4 && calm && !a.trees.empty()) {
         const double chorus = h < 8.5 ? 1.8 : h > 16.5 ? 1.2 : 0.7;  // loudest at dawn
@@ -88,9 +115,10 @@ void Atmosphere::nature(Ear& ear) {
                 // One bird: a few short notes that rise or fall, then silence.
                 const double base = rng_.range(1.45, 1.9), slope = rng_.range(-0.07, 0.07);
                 const int notes = rng_.pick(2, 5);
+                const Carried c = carry(*tree, ear.at, 45);
                 double when = 0;
                 for (int i = 0; i < notes; ++i) {
-                    say_later(ear, when, "entity.parrot.ambient", Slider::ambient, 0.32, base + slope * i, *tree, Rank::ordinary);
+                    say_later(ear, when, "entity.parrot.ambient", Slider::ambient, 0.4 * c.share, base + slope * i, c.at, Rank::ordinary);
                     when += rng_.range(0.16, 0.42);
                 }
             }
@@ -109,14 +137,61 @@ void Atmosphere::nature(Ear& ear) {
     if (night > 0.8 && calm && a.woods > 0.25 && due(ear, owl, 55)) {
         if (const Place* tree = any_within(a.trees, ear.at, 40, rng_)) {
             // Hoo, hoo-hoo.
-            say_later(ear, 0, "block.note_block.flute", Slider::ambient, 1.6, 0.56, *tree, Rank::ordinary);
-            say_later(ear, 0.9, "block.note_block.flute", Slider::ambient, 1.6, 0.56, *tree, Rank::ordinary);
-            say_later(ear, 1.2, "block.note_block.flute", Slider::ambient, 1.4, 0.53, *tree, Rank::ordinary);
+            const Carried c = carry(*tree, ear.at, 60);
+            say_later(ear, 0, "block.note_block.flute", Slider::ambient, 0.8 * c.share, 0.56, c.at, Rank::ordinary);
+            say_later(ear, 0.9, "block.note_block.flute", Slider::ambient, 0.8 * c.share, 0.56, c.at, Rank::ordinary);
+            say_later(ear, 1.2, "block.note_block.flute", Slider::ambient, 0.7 * c.share, 0.53, c.at, Rank::ordinary);
         }
     }
     if ((night > 0.4 || a.weather.wet()) && mild && !a.ponds.empty() && due(ear, frogs, 4.5)) {
         if (const Place* pond = any_within(a.ponds, ear.at, 28, rng_)) {
-            say(ear, "entity.frog.ambient", Slider::ambient, 0.7, rng_.range(0.85, 1.15), *pond, Rank::ordinary);
+            const Carried c = carry(*pond, ear.at, 34);
+            say(ear, "entity.frog.ambient", Slider::ambient, 0.7 * c.share, rng_.range(0.85, 1.15), c.at, Rank::ordinary);
+        }
+    }
+}
+
+void Atmosphere::bush(Ear& ear) {
+    const Around& a = ear.around;
+    const double h = hour();
+    if (a.weather.wet() || a.trees.empty()) {
+        return;
+    }
+    // Magpies carol in town and country, most of all in the first hours of the day.
+    if (h > 5.2 && h < 19.5 && due(ear, magpie, h < 9 ? 24 : 70)) {
+        if (const Place* tree = any_within(a.trees, ear.at, 36, rng_)) {
+            static constexpr std::array<int, 7> kSteps{0, 3, 5, 7, 10, 12, 15};
+            const Carried c = carry(*tree, ear.at, 55);
+            int step = rng_.pick(1, 4);
+            double when = 0;
+            const int notes = rng_.pick(6, 11);
+            for (int i = 0; i < notes; ++i) {
+                // Two notes that slide into each other sound like the warble; one alone would be a tune.
+                const double note = semitones(kSteps[static_cast<std::size_t>(step)] - 4);
+                say_later(ear, when, "block.note_block.flute", Slider::ambient, 0.6 * c.share, note, c.at, Rank::ordinary);
+                say_later(ear, when + 0.2, "block.note_block.flute", Slider::ambient, 0.45 * c.share, std::min(2.0, note * semitones(rng_.chance(0.5) ? 2 : -3)), c.at, Rank::ordinary);
+                step = std::clamp(step + rng_.pick(-3, 3), 0, static_cast<int>(kSteps.size()) - 1);
+                when += rng_.chance(0.25) ? 0.6 : 0.4;
+            }
+        }
+    }
+    // Kookaburras laugh at first and last light, where there are tall trees.
+    const bool first_or_last_light = (h > 5 && h < 7.5) || (h > 17.5 && h < 19.5);
+    if (a.town < 0.6 && a.woods > 0.1 && h > 5 && h < 19.5 && due(ear, kookaburra, first_or_last_light ? 45 : 240)) {
+        if (const Place* tree = any_within(a.trees, ear.at, 44, rng_)) {
+            const Carried c = carry(*tree, ear.at, 70);
+            double when = 0;
+            for (const auto& [length, pitch] : kLaugh) {
+                say_later(ear, when, "entity.parrot.ambient", Slider::ambient, 1.3 * c.share, pitch, c.at, Rank::ordinary);
+                when += length;
+            }
+        }
+    }
+    // Cicadas drone through hot afternoons: the insects of the night, an octave higher.
+    if (h > 10 && h < 19 && a.weather.sky == Sky::clear && due(ear, cicadas, 9)) {
+        if (const Place* tree = any_within(a.trees, ear.at, 18, rng_)) {
+            const Carried c = carry(*tree, ear.at, 26);
+            say(ear, "block.firefly_bush.idle", Slider::ambient, 0.07 * lerp(1, 0.4, a.town) * c.share, rng_.range(1.85, 2.0), c.at, Rank::backdrop);
         }
     }
 }
@@ -130,26 +205,27 @@ void Atmosphere::waters(Ear& ear) {
         const double swell = lerp(0.7, 1.5, a.weather.wind);
         if (due(ear, surf, 5.5 / swell)) {
             // A splash at half speed is a wave that breaks; rain at half speed is the foam that runs back.
-            const Place at{shore->x + rng_.range(-7, 7), shore->y, shore->z + rng_.range(-7, 7)};
-            say(ear, "entity.generic.splash", Slider::ambient, 0.3 * swell, rng_.range(0.5, 0.62), at, Rank::ordinary);
-            say_later(ear, 1.1, "weather.rain.above", Slider::ambient, 0.3 * swell, 0.5, at, Rank::backdrop);
+            const Carried c = carry({shore->x + rng_.range(-7, 7), shore->y, shore->z + rng_.range(-7, 7)}, ear.at, 60);
+            say(ear, "entity.generic.splash", Slider::ambient, 0.4 * swell * c.share, rng_.range(0.5, 0.62), c.at, Rank::ordinary);
+            say_later(ear, 1.1, "weather.rain.above", Slider::ambient, 0.4 * swell * c.share, 0.5, c.at, Rank::backdrop);
         }
         if (dark() < 0.4 && a.weather.sky != Sky::storm && due(ear, gulls, 13)) {
-            const Place at = about({shore->x, shore->y, shore->z}, 3, 16, rng_.range(8, 18));
+            const Carried c = carry(about({shore->x, shore->y, shore->z}, 3, 16, rng_.range(8, 18)), ear.at, 75);
             const double base = rng_.range(1.25, 1.55);
             const int cries = rng_.pick(2, 4);
             for (int i = 0; i < cries; ++i) {
-                say_later(ear, 0.55 * i, "entity.dolphin.play", Slider::ambient, 0.8, base - 0.05 * i, at, Rank::ordinary);
+                say_later(ear, 0.55 * i, "entity.dolphin.play", Slider::ambient, 0.7 * c.share, base - 0.05 * i, c.at, Rank::ordinary);
             }
         }
     }
-    if (const Place* fall = nearest(a.falls, ear.at, 34)) {
+    if (const Place* fall = nearest(a.falls, ear.at, 46)) {
         // A fountain trickles, a waterfall roars.
         const double size = clamp01(a.fall_blocks / 160.0);
+        const Carried c = carry(*fall, ear.at, lerp(20, 48, size));
         if (due(ear, falling_water, 2.2)) {
-            say(ear, "block.water.ambient", Slider::ambient, lerp(0.5, 1.6, size), lerp(1.1, 0.7, size), *fall, Rank::ordinary);
+            say(ear, "block.water.ambient", Slider::ambient, lerp(0.5, 1, size) * c.share, lerp(1.1, 0.7, size), c.at, Rank::ordinary);
             if (size > 0.3) {
-                say(ear, "weather.rain", Slider::ambient, lerp(0.3, 1.8, size), 0.6, *fall, Rank::backdrop);
+                say(ear, "weather.rain", Slider::ambient, lerp(0.3, 1, size) * c.share, 0.6, c.at, Rank::backdrop);
             }
         }
     }
@@ -161,6 +237,9 @@ void Atmosphere::traffic(Ear& ear, const Scene& scene) {
     const Around& a = ear.around;
     std::vector<std::pair<double, const Mover*>> near;
     const Mover* waiting = nullptr;
+    for (const Noise& n : scene.noises) {
+        say(ear, n.sound, Slider::neutral, n.volume, n.pitch, place(n.at), Rank::signal, n.from);
+    }
     for (const Mover& m : scene.movers) {
         const double d = flat(m.at, ear.at);
         if (m.siren && d < 150 && due(ear, sirens + static_cast<long>(m.id), 1.0)) {
@@ -265,7 +344,8 @@ void Atmosphere::town_life(Ear& ear, const Scene& scene) {
     }
     if (h > 8 && h < 19 && !a.weather.wet() && due(ear, playground, 2.6)) {
         if (const Place* at = any_within(a.playgrounds, ear.at, 34, rng_)) {
-            say(ear, rng_.chance(0.7) ? "entity.villager.celebrate" : "entity.villager.yes", Slider::voice, 0.45, rng_.range(1.55, 1.95), *at, Rank::ordinary);
+            const Carried c = carry(*at, ear.at, 45);
+            say(ear, rng_.chance(0.7) ? "entity.villager.celebrate" : "entity.villager.yes", Slider::voice, 0.5 * c.share, rng_.range(1.55, 1.95), c.at, Rank::ordinary);
         }
     }
     if (h > 7 && h < 22.5 && due(ear, stall, 7)) {
@@ -291,15 +371,16 @@ void Atmosphere::town_life(Ear& ear, const Scene& scene) {
     }
     if (h > 7 && h < 17 && !a.weather.wet() && !is_sunday(day()) && due(ear, site, 6)) {
         if (const Place* at = any_within(a.scaffolds, ear.at, 44, rng_)) {
+            const Carried c = carry(*at, ear.at, 60);
             static constexpr std::array<std::string_view, 3> kHammers{"block.wood.hit", "block.metal.hit", "block.stone.hit"};
             if (rng_.chance(0.25)) {
-                say(ear, "block.grindstone.use", Slider::blocks, 2.4, rng_.range(0.8, 1.1), *at, Rank::ordinary);
+                say(ear, "block.grindstone.use", Slider::blocks, 1.3 * c.share, rng_.range(0.8, 1.1), c.at, Rank::ordinary);
             } else {
                 const std::string_view hammer = rng_.of(kHammers);
                 const double pitch = rng_.range(0.7, 1), beat = rng_.range(0.3, 0.45);
                 const int blows = rng_.pick(3, 6);
                 for (int i = 0; i < blows; ++i) {
-                    say_later(ear, beat * i, hammer, Slider::blocks, 1.5, pitch, *at, Rank::ordinary);
+                    say_later(ear, beat * i, hammer, Slider::blocks, 0.8 * c.share, pitch, c.at, Rank::ordinary);
                 }
             }
         }
@@ -414,3 +495,5 @@ void Atmosphere::fireworks(Ear& ear) {
     out_.bursts.push_back({at, static_cast<std::uint8_t>(roll < 0.6 ? 1 : roll < 0.8 ? 3 : roll < 0.95 ? 0 : 2), rng_.of(kColours), rng_.of(kColours), rng_.chance(0.35), rng_.chance(0.5)});
     say(ear, "entity.firework_rocket.launch", Slider::ambient, 3, rng_.range(0.9, 1.1), {at.x, ear.at.y, at.z}, Rank::signal);
 }
+
+}  // namespace sense

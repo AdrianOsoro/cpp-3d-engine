@@ -7,6 +7,8 @@
 #include <sstream>
 #include <stdexcept>
 
+namespace sense {
+
 AirSettings read_air_settings(const std::string& path) {
     std::ifstream file(path);
     if (!file) {
@@ -44,3 +46,5 @@ AirSettings read_air_settings(const std::string& path) {
     }
     return out;
 }
+
+}  // namespace sense

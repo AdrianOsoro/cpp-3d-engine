@@ -10,6 +10,8 @@
 
 #include "life/senses.hpp"
 
+namespace sense {
+
 // What is known of a sound of the game. Measured from the game's own files.
 struct Voice {
     std::string_view name;
@@ -62,3 +64,5 @@ private:
     std::map<std::string, double, std::less<>> last_start_;
     long let_through_ = 0, held_back_ = 0;
 };
+
+}  // namespace sense

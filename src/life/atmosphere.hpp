@@ -19,6 +19,8 @@
 #include "life/orders.hpp"
 #include "life/weather.hpp"
 
+namespace sense {
+
 // What a player can change in config/atmosphere.txt.
 struct AirSettings {
     double day_minutes = 40;
@@ -48,10 +50,19 @@ struct Crossing {
     bool walk;  // may people cross?
 };
 
+// A single sound that somebody makes, such as a tram's bell.
+struct Noise {
+    std::string sound;
+    Spot at;
+    double volume, pitch;
+    ThingId from = 0;
+};
+
 struct Scene {
     std::vector<Viewer> viewers;
     std::vector<Mover> movers;
     std::vector<Crossing> crossings;
+    std::vector<Noise> noises;
     std::vector<Spot> people;
     std::vector<ThingId> lamps_at_dusk;  // vehicles, whose lamps go on when it gets dark
     std::vector<ThingId> always_lit;     // signals
@@ -67,12 +78,13 @@ public:
 
     // For everything that depends on the hour or the weather.
     double hour() const { return hour_of(clock_); }
+    bool knows_the_time() const { return knows_the_time_; }  // has the server told it yet?
     long day() const { return day_of(clock_); }
     double dark() const { return darkness(hour()); }
     Weather weather_at(double x, double z) const;
     // 1 on a fine day, less in bad weather: how many of the usual people are outdoors. Those who are, carry an umbrella
     // if this is below 0.7 and it does not snow.
-    double outdoors(double x, double z) const { return settings_.weather ? weather_at(x, z).outdoors() : 1; }
+    double outdoors(double x, double z) const { return knows_the_time_ ? weather_at(x, z).outdoors() : 1; }
 
     std::string summary() const;
     const Census& census() const { return census_; }
@@ -80,7 +92,7 @@ public:
 
 private:
     struct Around {  // one player's surroundings, looked at once a second
-        double town = 0, woods = 0, rock = 0;
+        double town = 0, woods = 0, rock = 0, australia = 0;
         Climate climate = Climate::mild;
         Weather weather;
         std::vector<sense::Place> trees, sea, ponds, falls, bells, hearths, cakes, scaffolds, playgrounds, towers;
@@ -118,6 +130,7 @@ private:
     // Voices. Each decides for itself when it is time.
     void backdrop(Ear& ear);
     void nature(Ear& ear);
+    void bush(Ear& ear);  // the birds and insects of Victoria
     void waters(Ear& ear);
     void traffic(Ear& ear, const Scene& scene);
     void town_life(Ear& ear, const Scene& scene);
@@ -138,6 +151,7 @@ private:
     Fronts fronts_;
     double now_ = 0;           // seconds since it began
     double clock_ = 2000;      // game ticks; eight in the morning until the server says otherwise
+    bool knows_the_time_ = false;
     double ask_clock_ = 0;
     int last_hour_ = -1;
     long steps_ = 0;
@@ -150,3 +164,5 @@ private:
     sense::Orders out_;
     long sent_ = 0;            // sounds and particles, for the summary
 };
+
+}  // namespace sense

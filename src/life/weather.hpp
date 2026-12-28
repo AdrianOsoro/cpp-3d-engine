@@ -6,6 +6,8 @@
 
 #include "country/atlas.hpp"
 
+namespace sense {
+
 inline constexpr double kTicksPerHour = 1000, kTicksPerDay = 24000;
 
 // The hour of the day, 0 to 24, from the game's clock, which begins its days at six.
@@ -42,3 +44,5 @@ private:
     std::uint64_t seed_, wind_;
     std::array<std::array<double, 4>, 3> limits_{};  // where rain is hardest comes last
 };
+
+}  // namespace sense

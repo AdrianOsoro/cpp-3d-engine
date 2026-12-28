@@ -42,7 +42,6 @@ struct Surroundings {
 };
 // Nothing, if this is no place to live.
 std::optional<Band> pick_band(const Surroundings& here, Rng& rng);
-Band market_crowd(int size, Rng& rng);
 
 // May this member of a band go there?
 bool suits(Moves moves, bool people, const Ground& ground);

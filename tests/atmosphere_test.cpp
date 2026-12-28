@@ -13,6 +13,11 @@
 
 namespace {
 
+using namespace sense;
+using Scene = sense::Scene;
+using Answers = sense::Answers;
+using Orders = sense::Orders;
+
 constexpr double kStep = 0.1;
 
 sense::Sound sound(std::string name, double volume, double pitch = 1) {
@@ -244,8 +249,8 @@ void every_place_has_its_voice() {
     AirSettings settings;
     settings.weather = false;
     constexpr double kNoon = 6000, kMidnight = 18000;
-    const double country_x = 512 + 256, country_z = 256;  // region 1,0 holds no city
-    CHECK(!atlas.city(1, 0));
+    const double country_x = 5 * 512 + 256, country_z = 256;  // region 5,0 holds no city, and is far from Melbourne
+    CHECK(!atlas.city(5, 0) && !atlas.city(-1, 0));
     // The same place always sounds the same with the same seed.
     FakeWorld wood;
     wood.everywhere[census::leaves] = {120, {{3, 78, 3}, {10, 79, 12}}};
@@ -256,11 +261,27 @@ void every_place_has_its_voice() {
 
     Atmosphere day(1, atlas, settings), night(1, atlas, settings);
     auto heard = listen(day, wood, stand, kNoon, 180);
+    std::println("a wood at noon: {} notes of birds, {} insects, {} frogs, {} of magpies or owls", heard["entity.parrot.ambient"], heard["block.firefly_bush.idle"], heard["entity.frog.ambient"], heard["block.note_block.flute"]);
     CHECK(heard["entity.parrot.ambient"] > 15 && heard["block.firefly_bush.idle"] == 0 && heard["entity.frog.ambient"] == 0 && heard["block.note_block.flute"] == 0);
     CHECK(heard["block.note_block.trumpet"] == 0 && heard["bursts"] == 0);
     heard = listen(night, wood, stand, kMidnight, 180);
     CHECK(heard["entity.parrot.ambient"] == 0 && heard["entity.frog.ambient"] > 10 && heard["block.note_block.flute"] >= 3);
     CHECK(atlas.climate(country_x, country_z) == Climate::cold || heard["block.firefly_bush.idle"] > 5);
+
+    // Round Melbourne: magpies and kookaburras at first light, cicadas on a fine afternoon, neither at night.
+    const Scene bush = scene_at(-256, 72, country_z);
+    Atmosphere dawn(1, atlas, settings), afternoon(1, atlas, settings), dark(1, atlas, settings);
+    heard = listen(dawn, wood, bush, 0, 180);
+    CHECK(heard["block.note_block.flute"] > 40 && heard["entity.parrot.ambient"] > 30 && heard["block.firefly_bush.idle"] == 0);
+    CHECK(listen(afternoon, wood, bush, 8000, 180)["block.firefly_bush.idle"] > 10);
+    CHECK(listen(dark, wood, bush, kMidnight, 180)["block.note_block.flute"] < 15);  // an owl
+
+    // A sound that somebody else makes is passed on, once.
+    Scene stop = stand;
+    stop.noises = {{"block.bell.use", {country_x + 8, 72, country_z}, 0.8, 1.7, 31}};
+    Atmosphere tram(1, atlas, settings);
+    const sense::Orders rung = tram.step(stop, {}, kStep);
+    CHECK(std::ranges::count_if(rung.sounds, [](const sense::Sound& one) { return one.name == "block.bell.use" && one.follows == 31; }) == 1);
 
     // A clock strikes the hour: from 11:55 to 12:05 it is twelve strokes, at three at night none.
     FakeWorld tower;

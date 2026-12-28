@@ -5,8 +5,24 @@
 #include "life/life.hpp"
 #include "life/places.hpp"
 
+void Scene::sound(std::string_view name, const Spot& at, double volume, double pitch, ThingId from) {
+    life_.noises_.push_back({std::string(name), at, volume, pitch, from});
+}
+
+double Life::hour() const { return atmosphere_.knows_the_time() ? atmosphere_.hour() : answered_hour_; }
+
+bool Life::is_raining() const {
+    if (!atmosphere_.knows_the_time() || viewers_.empty()) {
+        return answered_rain_;
+    }
+    const sense::Weather weather = atmosphere_.weather_at(viewers_.front().at.x, viewers_.front().at.z);
+    return weather.wet() && !weather.snow;
+}
+
 void Life::run_atmosphere(const Answers& answers) {
-    Scene scene;
+    sense::Scene scene;
+    scene.noises = std::move(noises_);
+    noises_.clear();
     scene.is_built = [this](double x, double z) { return is_built(x, z); };
     for (const Watcher& w : watchers_) {
         scene.viewers.push_back(w.viewer);
@@ -15,11 +31,11 @@ void Life::run_atmosphere(const Answers& answers) {
         const VehicleKind& kind = fleet_.kinds[static_cast<std::size_t>(v.kind)];
         const Body b = traffic_.bodies(v).vehicle;
         const Way way = network_.lanes()[static_cast<std::size_t>(v.lanes.back())].way;
-        const Engine engine = engine_of(kind.name, kind.whole_length());
-        const bool farm = engine == Engine::tractor;
+        const sense::Engine engine = sense::engine_of(kind.name, kind.whole_length());
+        const bool farm = engine == sense::Engine::tractor;
         // Whoever has no model of its own is a horse, two ids further on; see order_vehicle.
         const ThingId id = kind.looks.empty() ? v.id + 2 : v.id;
-        scene.movers.push_back({id, b.middle, b.along_x, b.along_z, v.speed, engine, way == Way::dirt || farm, sirens_.contains(v.id)});
+        scene.movers.push_back({id, b.middle, b.along_x, b.along_z, v.speed, engine, way == Way::dirt || farm, v.urgent});
         if (!kind.looks.empty()) {
             scene.lamps_at_dusk.push_back(v.id);
         }
@@ -30,7 +46,7 @@ void Life::run_atmosphere(const Answers& answers) {
     for (const Ship& s : shipping_.ships()) {
         const VehicleKind& kind = fleet_.kinds[static_cast<std::size_t>(s.kind)];
         const Body b = shipping_.body(s);
-        scene.movers.push_back({s.id, b.middle, b.along_x, b.along_z, s.speed, engine_of(kind.name, kind.length)});
+        scene.movers.push_back({s.id, b.middle, b.along_x, b.along_z, s.speed, sense::engine_of(kind.name, kind.length)});
         scene.lamps_at_dusk.push_back(s.id);
     }
     for (const auto& [junction, shown] : signals_) {
@@ -43,8 +59,11 @@ void Life::run_atmosphere(const Answers& answers) {
             scene.always_lit.push_back(shown.second);
         }
     }
-    for (const Walker& w : walkers_) {
+    for (const Passerby& w : walkers_) {
         scene.people.push_back(w.pose.at);
+    }
+    for (const Idler& i : idlers_) {
+        scene.people.push_back(i.at);
     }
     for (const Roamer& r : roamers_) {
         if (r.people) {

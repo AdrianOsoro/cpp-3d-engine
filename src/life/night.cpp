@@ -9,6 +9,8 @@
 #include "core/noise.hpp"
 #include "life/census.hpp"
 
+namespace sense {
+
 const std::vector<std::string> kUnlit{"light_gray_concrete", "air", "white_terracotta"};
 
 namespace {
@@ -140,3 +142,5 @@ void Windows::step(const std::string& player, const sense::Place& eye, double ho
         }
     }
 }
+
+}  // namespace sense
