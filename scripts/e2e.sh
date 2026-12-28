@@ -187,11 +187,11 @@ if [[ -n ${CROWD:-} ]]; then
         sleep 20  # until everyone has come
         before=$(thread_time "$thread")
         sleep 30
-        echo "server thread: $((($(thread_time "$thread") - before) * 10 / 600)) ms of processor time for each of 600 ticks"
+        awk -v used=$(($(thread_time "$thread") - before)) 'BEGIN { printf "server thread: %.1f ms of processor time for each of 600 ticks\n", used * 10 / 600 }'
         wait "$live"
         tail -n 3 "$dir/live.txt"
     }
-    thread_time() { awk '{print $14 + $15}' "${1%comm}stat"; }  # hundredths of a second
+    thread_time() { sed 's/.*) //' "${1%comm}stat" | awk '{print $12 + $13}'; }  # hundredths of a second
     crowd "a city street" "1290 109 262" 260 60
     crowd "the capital's market" "240 ${MARKET_Y:-90} 322" 260 60
     crowd "a city street" "1290 109 262" 0 60
