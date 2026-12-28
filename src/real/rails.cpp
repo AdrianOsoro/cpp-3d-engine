@@ -28,7 +28,7 @@ public:
 
 private:
     void set(int x, int y, int z, std::string_view block) { world_.set(x, y, z, world_.id(block)); }
-    void hang(int x, int y, int z, Wires::Axis axis) { wires_.hang(x, y, z, axis); }
+    void hang(int x, int y, int z) { wires_.hang(x, y, z); }
 
     World& world_;
     const Ground& g_;
@@ -48,7 +48,16 @@ void Tracks::wires(const Course& c) {
     for (std::size_t i = 0; i + 1 < c.samples.size(); ++i) {
         const Metres a = c.samples[i].at, b = c.samples[i + 1].at;
         const int y = rail_y(c, c.samples[i].s) + high;
-        along_line(a, b, [&](int x, int z) { hang(x, y, z, Wires::axis_of(a, b)); });
+        // Blocks make a clean wire only along an axis. A slanted one steps aside every few blocks, and that reads as a zigzag or as
+        // loose dashes in the sky; most streets of the city lie 28 degrees off, so there the poles stand without it.
+        constexpr float kLook = 20;
+        constexpr double kPiece = 8;  // the shortest straight piece
+        const Metres from = c.at(std::max(0.f, c.samples[i].s - kLook)).at, to = c.at(std::min(c.length(), c.samples[i].s + kLook)).at;
+        const double dx = std::abs(to.x - from.x), dz = std::abs(to.z - from.z);
+        if (std::min(dx, dz) * kPiece > std::max(dx, dz)) {
+            continue;
+        }
+        along_line(a, b, [&](int x, int z) { hang(x, y, z); });
         // Where the wire climbs, a link joins the two heights.
         const int next = i + 2 < c.samples.size() ? rail_y(c, c.samples[i + 1].s) + high : y;
         for (int py = std::min(y, next) + 1; py < std::max(y, next); ++py) {
@@ -98,7 +107,7 @@ void Tracks::poles(const Course& c) {
             }
             along_line(post, p, [&](int wx, int wz) {
                 if (wx != x || wz != z) {
-                    hang(wx, y + high, wz, Wires::axis_of(post, p));
+                    hang(wx, y + high, wz);
                 }
             });
             break;
