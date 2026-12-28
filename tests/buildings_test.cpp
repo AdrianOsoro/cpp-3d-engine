@@ -485,6 +485,14 @@ void courts_open() {
                 add(tile, 1002, turned(site, {{-22, 34}, {22, 34}, {22, 42}, {-22, 42}}), 9, "school");
                 add(tile, 1003, turned(site, {{-22, 10}, {-12, 10}, {-12, 34}, {-22, 34}}), 9, "school");
                 add(tile, 1004, turned(site, {{12, 10}, {22, 10}, {22, 34}, {12, 34}}), 9, "school");
+                // Raised parts on top, as the map draws large blocks: the court stays closed under them.
+                for (std::size_t n = 0; n < 4 && angle > 50; ++n) {
+                    real::Building part = tile.buildings[tile.buildings.size() - 4];
+                    part.id += 100;
+                    part.from = 9;
+                    part.height = 16;
+                    tile.buildings.push_back(part);
+                }
                 return tile;
             };
             const World a = built(side(0)), b = built(side(1));
@@ -552,6 +560,36 @@ void water_stays() {
     }
 }
 
+// A track along a station's wall and one through its hall: a train, 3 wide and 4 high, meets nothing.
+void trains_pass() {
+    for (const double angle : {0.0, 28.0}) {
+        const Site site{256, 200, angle};
+        real::Tile tile = street_at(site);
+        add(tile, 1001, turned(site, {{-40, 0}, {40, 0}, {40, 30}, {-40, 30}}), 8, "train_station");
+        for (const double v : {15.0, 30.5}) {
+            real::Way track;
+            track.id = 50 + static_cast<std::int64_t>(v);
+            track.kind = real::WayKind::train;
+            track.points = turned(site, {{-90, v}, {90, v}});
+            track.width = 3;
+            tile.ways.push_back(track);
+        }
+        const World world = built(tile);
+        long stands = 0, looked = 0;
+        for (const double v : {15.0, 30.5}) {
+            for (double u = -60; u <= 60; u += 0.5) {
+                for (double side = -1.5; side <= 1.5; side += 0.5) {
+                    const real::Metres at = turned(site, {{u, v + side}}).front();
+                    for (int h = 2; h <= 5; ++h, ++looked) {
+                        stands += world.get(static_cast<int>(std::floor(at.x)), kGround + h, static_cast<int>(std::floor(at.z))) != air ? 1 : 0;
+                    }
+                }
+            }
+        }
+        expect(stands == 0, "something in a train's way", "a station", angle, stands, looked);
+    }
+}
+
 void nothing_changes(const World& world) {
     for (const std::string& full : world.palette().states()) {
         const std::string_view s = std::string_view(full).substr(std::string_view("minecraft:").size());
@@ -577,6 +615,7 @@ int main() {
     same_again();
     courts_open();
     water_stays();
+    trains_pass();
     // Central Melbourne too, where its tiles are at hand.
     const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
     int real_ones = 0;
