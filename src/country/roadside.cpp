@@ -155,11 +155,11 @@ private:
             w_.set_if_air(under.x, under.y, under.z, w_.id("iron_bars"));
         }
         for (const int travel : {1, -1}) {
-            board(along(p, -travel), travel * 2.0, 4, 7, 10, "green_concrete", travel);
-            board(along(p, -travel), travel * 7.0, 5, 7, 10, "green_concrete", travel);
+            board(along(p, -travel), kKerbSide * travel * 2.0, 4, 7, 10, "green_concrete", travel);
+            board(along(p, -travel), kKerbSide * travel * 7.0, 5, 7, 10, "green_concrete", travel);
             for (const double side : {4.0, 9.0}) {
-                set(place(along(p, -travel * 3), travel * side, 10), "sea_lantern");
-                set(place(along(p, -travel * 2), travel * side, 10), "iron_bars");
+                set(place(along(p, -travel * 3), kKerbSide * travel * side, 10), "sea_lantern");
+                set(place(along(p, -travel * 2), kKerbSide * travel * side, 10), "iron_bars");
             }
         }
     }
@@ -187,13 +187,13 @@ private:
                 continue;
             }
             const RoadPoint& p = road.points[static_cast<std::size_t>(at)];
-            const Place foot = place(p, travel * (kShoulder + 1), 0);
-            if (p.carried == Carried::tunnel || bridged_over(p) || !clear(foot, 2) || !clear(place(p, travel * (kShoulder + 5), 0), 2)) {
+            const Place foot = place(p, kKerbSide * travel * (kShoulder + 1), 0);
+            if (p.carried == Carried::tunnel || bridged_over(p) || !clear(foot, 2) || !clear(place(p, kKerbSide * travel * (kShoulder + 5), 0), 2)) {
                 continue;
             }
-            pole(p, travel * (kShoulder + 1), 4, "polished_deepslate_wall", "polished_deepslate_wall");
-            pole(p, travel * (kShoulder + 4), 4, "polished_deepslate_wall", "polished_deepslate_wall");
-            board(p, travel * kShoulder, 5, 4, 8, colour, travel);
+            pole(p, kKerbSide * travel * (kShoulder + 1), 4, "polished_deepslate_wall", "polished_deepslate_wall");
+            pole(p, kKerbSide * travel * (kShoulder + 4), 4, "polished_deepslate_wall", "polished_deepslate_wall");
+            board(p, kKerbSide * travel * kShoulder, 5, 4, 8, colour, travel);
         }
     }
     static int direction(const Highway& road, const Highway& lane) {
@@ -205,9 +205,9 @@ private:
         // Lamps along the outer side, and a line to stop at where it meets another road.
         for (std::size_t i = 12; i < road.points.size(); i += 22) {
             const RoadPoint& p = road.points[i];
-            const Place at = place(p, 4.5, 0);
+            const Place at = place(p, kKerbSide * 4.5, 0);
             if (p.carried == Carried::ground && clear(at, 0.2f)) {
-                street_lamp(p, 4.5);
+                street_lamp(p, kKerbSide * 4.5);
             }
         }
         if (road.to.road->kind != RoadKind::paved || road.points.size() < 12) {
@@ -217,11 +217,11 @@ private:
         for (double side = -1.9; side <= 1.9; side += 0.5) {
             set(place(stop, side, 0), "white_concrete");
         }
-        const Place sign = place(stop, 4.6, 0);
+        const Place sign = place(stop, kKerbSide * 4.6, 0);
         if (clear(sign, 0)) {
-            pole(stop, 4.6, 2, "polished_deepslate_wall", "polished_deepslate_wall");
-            set(place(stop, 4.6, 3), "red_concrete");
-            set(place(stop, 4.6, 4), "white_concrete_slab[type=bottom]");
+            pole(stop, kKerbSide * 4.6, 2, "polished_deepslate_wall", "polished_deepslate_wall");
+            set(place(stop, kKerbSide * 4.6, 3), "red_concrete");
+            set(place(stop, kKerbSide * 4.6, 4), "white_concrete_slab[type=bottom]");
         }
     }
 
@@ -257,7 +257,7 @@ private:
                 continue;
             }
             const RoadPoint& p = paved.points[static_cast<std::size_t>(at)];
-            const double side = -way * 7.0;
+            const double side = kKerbSide * -way * 7.0;
             if (p.carried == Carried::ground && clear(place(p, side, 0), 0.5f)) {
                 pole(p, side, 2, "polished_deepslate_wall", "polished_deepslate_wall");
                 pole(p, side + std::copysign(3.0, side), 2, "polished_deepslate_wall", "polished_deepslate_wall");

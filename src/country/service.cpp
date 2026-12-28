@@ -38,7 +38,7 @@ void build_side(const Groundwork& works, const Plot& plot, bool main_side, bool 
             }
         }
     }
-    price_sign(plot.at(-kHalf + 2, 0, 16), brand);
+    price_sign(plot.at(kKerbSide > 0 ? -kHalf + 2 : kHalf - 4, 0, 16), brand);  // where drivers come in
 
     fuel_canopy(plot.at(-42, 0, 30), brand);
     // Lorries at the back, then the way round to them.

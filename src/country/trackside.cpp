@@ -307,13 +307,13 @@ private:
                 for (at.y = std::min(at.y, land(at) + 1); at.y < top; ++at.y) {
                     set(at, "smooth_stone");
                 }
-                const bool arriving = side * way * kDrivingSide > 0;
+                const bool arriving = side * way * kKerbSide > 0;
                 set(at, arriving ? "red_concrete" : "light_gray_concrete");
                 set({at.x, top + 1, at.z}, "white_concrete");
                 set({at.x, top + 2, at.z}, "redstone_lamp[lit=false]");
             }
             for (double side = 0.5; side <= 3.6; side += 0.5) {
-                set(place(*stop, kDrivingSide * way * side, 0), "white_concrete");
+                set(place(*stop, kKerbSide * way * side, 0), "white_concrete");
             }
         }
     }
@@ -352,7 +352,7 @@ std::vector<LevelCrossing> level_crossings(const Highway& rails, const Highway& 
         LevelCrossing crossing{r.x, r.z, static_cast<int>(std::floor(r.height)), best, i, {}};
         for (const int way : {-1, 1}) {
             // Towards the side on which the arriving cars drive.
-            const double sx = -p.along_z * way * kDrivingSide, sz = p.along_x * way * kDrivingSide;
+            const double sx = -p.along_z * way * kKerbSide, sz = p.along_x * way * kKerbSide;
             crossing.bars[way > 0 ? 1 : 0] = {static_cast<int>(std::floor(r.x - p.along_x * way * kStop + sx * kPost)), crossing.height + 1 + kBarHeight,
                                               static_cast<int>(std::floor(r.z - p.along_z * way * kStop + sz * kPost)), -sx, -sz, static_cast<int>(kPost)};
         }

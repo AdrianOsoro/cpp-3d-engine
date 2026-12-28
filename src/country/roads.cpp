@@ -136,7 +136,7 @@ private:
                     return w_.id("grass_block[snowy=false]");
                 }
                 if (a < 2) {
-                    return w_.id("yellow_concrete");
+                    return w_.id(kMiddleLine);
                 }
                 if (a >= 5.5 && a < 6.5 && along % kDash < 4) {
                     return w_.id("white_concrete");
@@ -147,7 +147,7 @@ private:
                 return a >= 12 && !joining ? concrete_.at(x, y, z) : asphalt_.at(x, y, z);
             case RoadKind::paved:
                 if (a < 0.6 && along % kDash < 5) {
-                    return w_.id("yellow_concrete");
+                    return w_.id(kMiddleLine);
                 }
                 return a >= 4 ? verge_.at(x, y, z) : old_asphalt_.at(x, y, z);
             case RoadKind::dirt:

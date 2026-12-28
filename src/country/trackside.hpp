@@ -5,9 +5,6 @@
 
 #include "country/roads.hpp"
 
-// Traffic keeps to the left. Road crossings here read this; it should give way to the one constant in atlas.hpp.
-inline constexpr int kDrivingSide = -1;  // 1 would be the right
-
 // Where a paved road crosses a railway on the level. The world holds the posts, lights and lines on the road, but not the
 // bars, so whatever moves the trains can lower and lift them.
 struct LevelCrossing {

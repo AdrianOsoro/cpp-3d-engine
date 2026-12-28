@@ -39,7 +39,11 @@ constexpr int rank_of(RoadKind kind) {
     }
     return 6;
 }
-// Cars keep to the right. This far from a freeway's middle line runs its outer lane, where ramps leave and join.
+// The side of the road that traffic keeps to, everywhere in the world.
+inline constexpr bool kDriveOnLeft = true;
+// Sideways distances count to the right of the way one looks, so this turns "towards the kerb" into a side.
+inline constexpr int kKerbSide = kDriveOnLeft ? -1 : 1;
+// This far from a freeway's middle line runs its outer lane, where ramps leave and join.
 constexpr double kOuterLane = 8.25;
 
 enum class Carried : std::uint8_t { ground, bridge, tunnel };
@@ -79,7 +83,7 @@ struct Interchange {
 // A rest area beside a freeway. A side's lane is one ramp that leaves the freeway, runs through and joins it again.
 struct ServiceArea {
     RoadSpot freeway;
-    std::array<std::shared_ptr<const Highway>, 2> lanes{};  // right of the freeway's direction, then left; null where there is none
+    std::array<std::shared_ptr<const Highway>, 2> lanes{};  // on its right as its points run, then on its left; null where there is none
 };
 constexpr double kServiceHalf = 50;    // half the length of a service area
 constexpr double kServiceLane = 24;    // from the freeway's middle to the lane through it
