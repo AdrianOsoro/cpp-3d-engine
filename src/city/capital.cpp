@@ -5,12 +5,14 @@
 #include "city/plan.hpp"
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "country/arrival.hpp"
 #include "detail/nature.hpp"
 #include "detail/streets.hpp"
 #include "landmarks/landmarks.hpp"
 #include "landmarks/walls.hpp"
 #include "terrain/ground.hpp"
 #include "terrain/land.hpp"
+#include "words/labels.hpp"
 
 CityPlan generate_capital(World& world, std::uint64_t seed) {
     const Land land(seed);
@@ -37,6 +39,8 @@ CityPlan generate_capital(World& world, std::uint64_t seed) {
     }
     dress_streets(world, plan, seed);
     plant_everything(world, plan, seed);
+    welcome_visitors(world, Atlas(seed));
+    label_capital(world, plan, seed);
     settle_plants(world);
     connect_blocks(world);
     return plan;

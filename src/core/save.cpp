@@ -8,12 +8,15 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
 
 constexpr std::string_view kMagic = "MCWG";
-constexpr std::uint32_t kVersion = 1;
+constexpr std::uint32_t kVersion = 2;
+constexpr std::uint32_t kOldest = 1;  // the same without signs, banners and books
 constexpr std::uint32_t kMostSections = 1U << 20;  // refuses a damaged size before it is allocated
 
 class Output {
@@ -70,9 +73,109 @@ void each_section(AnyGrid& grid, Visit visit) {
     }
 }
 
+enum class ExtraKind : std::uint8_t { sign = 1, banner = 2, book = 3 };
+
+void put_text(Output& out, std::string_view text) {
+    out.number(static_cast<std::uint16_t>(text.size()));
+    out.text(text);
+}
+
+void put_extra(Output& out, const PlacedExtra& extra) {
+    if (const auto problem = problem_with(extra.what); !problem.empty()) {
+        throw std::runtime_error(std::string(problem));
+    }
+    for (const int value : {extra.at.x, extra.at.y, extra.at.z}) {
+        out.number(static_cast<std::uint32_t>(value));
+    }
+    const auto kind = [&](ExtraKind k) { out.number(static_cast<std::uint8_t>(k)); };
+    if (const auto* sign = std::get_if<SignText>(&extra.what)) {
+        kind(ExtraKind::sign);
+        for (const SignSide* side : {&sign->front, &sign->back}) {
+            out.number(static_cast<std::uint8_t>(side->ink));
+            out.number(static_cast<std::uint8_t>(side->glowing));
+            for (const std::string& line : side->lines) {
+                put_text(out, line);
+            }
+        }
+    } else if (const auto* cloth = std::get_if<BannerCloth>(&extra.what)) {
+        kind(ExtraKind::banner);
+        out.number(static_cast<std::uint8_t>(cloth->patterns.size()));
+        for (const BannerPattern& pattern : cloth->patterns) {
+            put_text(out, pattern.shape);
+            out.number(static_cast<std::uint8_t>(pattern.colour));
+        }
+    } else if (const auto* book = std::get_if<Book>(&extra.what)) {
+        kind(ExtraKind::book);
+        put_text(out, book->title);
+        put_text(out, book->author);
+        out.number(static_cast<std::uint8_t>(book->pages.size()));
+        for (const std::string& page : book->pages) {
+            put_text(out, page);
+        }
+    }
+}
+
+std::string take_text(Input& in) {
+    const auto length = in.number<std::uint16_t>();
+    return std::string(in.text(length));
+}
+
+Dye take_dye(Input& in) {
+    const auto value = in.number<std::uint8_t>();
+    if (value >= kDyes) {
+        throw std::runtime_error("grid file has an unknown colour");
+    }
+    return static_cast<Dye>(value);
+}
+
+PlacedExtra take_extra(Input& in) {
+    PlacedExtra extra{};
+    for (int* value : {&extra.at.x, &extra.at.y, &extra.at.z}) {
+        *value = static_cast<int>(in.number<std::uint32_t>());
+    }
+    switch (static_cast<ExtraKind>(in.number<std::uint8_t>())) {
+        case ExtraKind::sign: {
+            SignText sign;
+            for (SignSide* side : {&sign.front, &sign.back}) {
+                side->ink = take_dye(in);
+                side->glowing = in.number<std::uint8_t>() != 0;
+                for (std::string& line : side->lines) {
+                    line = take_text(in);
+                }
+            }
+            extra.what = std::move(sign);
+            break;
+        }
+        case ExtraKind::banner: {
+            BannerCloth cloth;
+            for (int left = in.number<std::uint8_t>(); left > 0; --left) {
+                std::string shape = take_text(in);
+                cloth.patterns.push_back({std::move(shape), take_dye(in)});
+            }
+            extra.what = std::move(cloth);
+            break;
+        }
+        case ExtraKind::book: {
+            Book book;
+            book.title = take_text(in);
+            book.author = take_text(in);
+            for (int left = in.number<std::uint8_t>(); left > 0; --left) {
+                book.pages.push_back(take_text(in));
+            }
+            extra.what = std::move(book);
+            break;
+        }
+        default: throw std::runtime_error("grid file has an unknown kind of extra");
+    }
+    if (const auto problem = problem_with(extra.what); !problem.empty()) {
+        throw std::runtime_error("grid file: " + std::string(problem));
+    }
+    return extra;
+}
+
 }  // namespace
 
-void save_grid(const std::filesystem::path& file, const Palette& palette, const Grid& grid) {
+void save_grid(const std::filesystem::path& file, const Palette& palette, const Grid& grid, std::span<const PlacedExtra> extras) {
     Output out;
     out.text(kMagic);
     out.number(kVersion);
@@ -97,6 +200,10 @@ void save_grid(const std::filesystem::path& file, const Palette& palette, const 
             i = end;
         }
     });
+    out.number(static_cast<std::uint32_t>(extras.size()));
+    for (const PlacedExtra& extra : extras) {
+        put_extra(out, extra);
+    }
     std::ofstream stream(file, std::ios::binary);
     stream.write(out.bytes().data(), static_cast<std::streamsize>(out.bytes().size()));
     stream.close();
@@ -111,8 +218,12 @@ SavedGrid load_grid(const std::filesystem::path& file) {
         throw std::runtime_error("cannot read " + file.string());
     }
     Input in(std::vector<char>(std::istreambuf_iterator<char>(stream), {}));
-    if (in.text(kMagic.size()) != kMagic || in.number<std::uint32_t>() != kVersion) {
-        throw std::runtime_error(file.string() + " is not a version 1 grid file");
+    if (in.text(kMagic.size()) != kMagic) {
+        throw std::runtime_error(file.string() + " is not a grid file");
+    }
+    const auto version = in.number<std::uint32_t>();
+    if (version < kOldest || version > kVersion) {
+        throw std::runtime_error(file.string() + " has a version this program does not know");
     }
     std::array<std::uint32_t, 6> n{};
     for (std::uint32_t& value : n) {
@@ -122,7 +233,7 @@ SavedGrid load_grid(const std::filesystem::path& file) {
         throw std::runtime_error("grid file has an impossible size");
     }
     const auto vec = [&](std::size_t i) { return Vec3{static_cast<int>(n[i]), static_cast<int>(n[i + 1]), static_cast<int>(n[i + 2])}; };
-    SavedGrid saved{Palette(), Grid(vec(3), vec(0))};
+    SavedGrid saved{Palette(), Grid(vec(3), vec(0)), {}};
     const auto states = in.number<std::uint32_t>();
     for (std::uint32_t i = 0; i < states; ++i) {
         const auto length = in.number<std::uint16_t>();
@@ -142,6 +253,11 @@ SavedGrid load_grid(const std::filesystem::path& file) {
             }
         }
     });
+    if (version >= 2) {
+        for (auto left = in.number<std::uint32_t>(); left > 0; --left) {
+            saved.extras.push_back(take_extra(in));
+        }
+    }
     if (!in.at_end()) {
         throw std::runtime_error("grid file has extra data at its end");
     }

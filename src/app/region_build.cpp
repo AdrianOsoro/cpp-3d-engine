@@ -2,9 +2,12 @@
 
 #include <array>
 #include <print>
+#include <vector>
 
 #include "country/arrival.hpp"
+#include "net/send_extras.hpp"
 #include "net/send_grid.hpp"
+#include "net/wire.hpp"
 
 namespace {
 
@@ -48,9 +51,10 @@ std::uint64_t read_mark(Bridge& bridge, const World& world) {
     return mark;
 }
 
-}  // namespace
+// Whether this fingerprint covers what signs, banners and books say, or only the blocks.
+enum class Covers : bool { blocks, everything };
 
-std::uint64_t fingerprint(const World& world) {
+std::uint64_t fingerprint(const World& world, Covers covers) {
     // FNV-1a over the names, then over whole cells.
     std::uint64_t hash = 0xcbf29ce484222325;
     const auto mix = [&](std::uint64_t value) { hash = (hash ^ value) * 0x100000001b3; };
@@ -70,10 +74,27 @@ std::uint64_t fingerprint(const World& world) {
             }
         }
     }
+    if (covers == Covers::everything) {
+        for (const PlacedExtra& extra : extras_of(world)) {
+            wire::Writer bytes;
+            extras_wire::write(bytes, extra);
+            for (const std::uint8_t byte : bytes.bytes()) {
+                mix(byte);
+            }
+        }
+    }
     return hash == 0 ? 1 : hash;  // no mark at all reads as 0
 }
 
-bool is_up_to_date(Bridge& bridge, const World& world) { return read_mark(bridge, world) == fingerprint(world); }
+}  // namespace
+
+std::uint64_t fingerprint(const World& world) { return fingerprint(world, Covers::everything); }
+
+bool is_up_to_date(Bridge& bridge, const World& world) {
+    const std::uint64_t mark = read_mark(bridge, world);
+    // A server with an older plugin cannot hold the words, and building again would not change that.
+    return mark == fingerprint(world) || (mark == fingerprint(world, Covers::blocks) && !knows_extras(bridge));
+}
 
 bool is_finished(Bridge& bridge, const World& world) { return read_mark(bridge, world) != 0; }
 
@@ -81,7 +102,14 @@ BuildResult build_region(Bridge& bridge, const World& world, const Atlas& atlas)
     // Without a mark while it is under way, so a build that is interrupted is done again.
     write_mark(bridge, world, 0);
     const BuildResult result = send_grid(bridge, world.palette(), world.grid(), EmptySections::clear);
-    write_mark(bridge, world, fingerprint(world));
+    const std::vector<PlacedExtra> extras = extras_of(world);
+    const bool words = extras.empty() || knows_extras(bridge);
+    if (words) {
+        send_extras(bridge, extras);
+    } else {
+        std::println("  (this server has an older plugin, so {} signs, banners and books stay empty)", extras.size());
+    }
+    write_mark(bridge, world, fingerprint(world, words ? Covers::everything : Covers::blocks));
     if (const auto arrival = arrival_in(world, atlas)) {
         try {
             bridge.set_arrival(arrival->feet, arrival->yaw);

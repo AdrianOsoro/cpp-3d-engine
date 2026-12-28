@@ -29,6 +29,7 @@ public:
 private:
     struct Hit;
     bool cast(const Vec3d& origin, const Vec3d& direction, double limit, int cut_above, Hit& hit) const;
+    Colour with_writing(Colour board, const Look& look, const Vec3d& point, const Hit& hit) const;
     Colour trace(Vec3d origin, const Vec3d& direction, int cut_above, double haze_from) const;
 
     const World& world_;

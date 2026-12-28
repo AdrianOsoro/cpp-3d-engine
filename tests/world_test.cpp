@@ -3,6 +3,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "check.hpp"
 #include "core/connect.hpp"
@@ -77,8 +78,12 @@ void a_grid_survives_saving() {
     Grid grid({2, 1, 1}, {-3, 4, 5});
     grid.at(0, 0, 0) = stone;
     grid.at(31, 15, 15) = untouched;
-    save_grid(file, palette, grid);
+    SignText sign;
+    sign.back = {{"to", "", "Fernwick", ""}, Dye::blue, true};
+    const std::vector<PlacedExtra> extras{{{-40, 70, 80}, sign}, {{1, 2, 3}, BannerCloth{{{"cross", Dye::black}}}}, {{4, 5, 6}, Book{"Title", "Author", {"a page"}}}};
+    save_grid(file, palette, grid, extras);
     const SavedGrid loaded = load_grid(file);
+    CHECK(loaded.extras == extras);
     CHECK(loaded.palette.states().size() == 2 && loaded.palette.states()[1] == "minecraft:stone");
     CHECK(loaded.grid.origin_section() == grid.origin_section());
     for (int y = 0; y < 16; ++y) {
@@ -93,6 +98,28 @@ void a_grid_survives_saving() {
     std::filesystem::remove(file);
 }
 
+// Version 1 had no signs. Such files are the same up to the number of extras at the end.
+void old_grid_files_can_still_be_read() {
+    const auto file = std::filesystem::temp_directory_path() / "mc-world-old-save-test.grid";
+    Palette palette;
+    Grid grid({1, 1, 1}, {0, 4, 0});
+    grid.at(3, 2, 1) = palette.add("minecraft:stone");
+    save_grid(file, palette, grid);
+    std::filesystem::resize_file(file, std::filesystem::file_size(file) - 4);
+    CHECK(throws<std::runtime_error>([&] { load_grid(file); }));
+    const auto set_version = [&](char version) {
+        std::fstream stream(file, std::ios::binary | std::ios::in | std::ios::out);
+        stream.seekp(4);
+        stream.put(version);
+    };
+    set_version(1);
+    const SavedGrid loaded = load_grid(file);
+    CHECK(loaded.extras.empty() && loaded.grid.at(3, 2, 1) == grid.at(3, 2, 1));
+    set_version(3);
+    CHECK(throws<std::runtime_error>([&] { load_grid(file); }));
+    std::filesystem::remove(file);
+}
+
 }  // namespace
 
 int main() {
@@ -101,4 +128,5 @@ int main() {
     neighbours_connect();
     streams_are_separate_and_repeat();
     a_grid_survives_saving();
+    old_grid_files_can_still_be_read();
 }

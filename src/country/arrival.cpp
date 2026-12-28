@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "city/plan.hpp"
+#include "words/names.hpp"
+#include "words/signs.hpp"
 
 namespace {
 
@@ -99,4 +101,72 @@ std::optional<Arrival> arrival_in(const World& world, const Atlas& atlas) {
         }
     }
     return {};
+}
+
+void welcome_visitors(World& world, const Atlas& atlas) {
+    const auto arrival = arrival_in(world, atlas);
+    if (!arrival) {
+        return;
+    }
+    const Vec3 feet = arrival->feet;
+    const int region_x = world.x0() / region_size, region_z = world.z0() / region_size;
+    const std::string name = names::settlement(atlas, region_x, region_z);
+
+    // What lies around, nearest first.
+    struct Sight {
+        std::string text;
+        double x, z;
+        double away = 0;
+    };
+    std::vector<Sight> sights;
+    if (region_x == 0 && region_z == 0) {
+        const CityPlan plan;
+        sights = {{"Market", plan.market.x, plan.market.z},
+                  {"Minster", (plan.cathedral.x0 + plan.cathedral.x1) / 2.0, (plan.cathedral.z0 + plan.cathedral.z1) / 2.0},
+                  {"Castle", (plan.castle.x0 + plan.castle.x1) / 2.0, (plan.castle.z0 + plan.castle.z1) / 2.0},
+                  {"Harbour", 256, 430}};
+    }
+    for (int x = region_x - 2; x <= region_x + 2; ++x) {
+        for (int z = region_z - 2; z <= region_z + 2; ++z) {
+            if (x == region_x && z == region_z) {
+                continue;
+            }
+            const auto village = atlas.village(x, z);
+            if (std::string town = names::settlement(atlas, x, z); !town.empty()) {
+                sights.push_back({std::move(town), village ? village->x : (x + 0.5) * region_size, village ? village->z : (z + 0.5) * region_size});
+            }
+        }
+    }
+    for (Sight& sight : sights) {
+        sight.away = std::hypot(sight.x - feet.x, sight.z - feet.z);
+    }
+    std::ranges::stable_sort(sights, {}, &Sight::away);
+
+    // The board stands ahead and to one side, so that the view stays open, and beyond the free room round the arrival.
+    constexpr std::array kAsides{40, -40, 60, -60, 85, -85, 110, -110, 140, -140};
+    for (int away = 6; away <= 12; ++away) {
+        for (const int aside : kAsides) {
+            const double angle = (arrival->yaw + aside) * std::numbers::pi / 180;
+            const int x = feet.x - static_cast<int>(std::lround(std::sin(angle) * away)), z = feet.z + static_cast<int>(std::lround(std::cos(angle) * away));
+            const Dir faces = direction_to(x, z, feet.x, feet.z);
+            constexpr std::array<std::string_view, 4> kArrows{"\u2191", "\u2192", "\u2193", "\u2190"};
+            const auto notice = [&](const Sight& to) {
+                const int quarter = (static_cast<int>(direction_to(x, z, to.x, to.z)) - static_cast<int>(opposite(faces)) + 4) % 4;
+                return Lines{std::string(kArrows[static_cast<std::size_t>(quarter)]), to.text, distance_text(to.away)};
+            };
+            std::vector<Lines> notices{{"Welcome to", name.empty() ? "the wilds" : name}};
+            for (std::size_t i = 0; i < sights.size() && i < 5; ++i) {
+                notices.push_back(notice(sights[i]));
+            }
+            // Not on a road, and not in a bed of flowers.
+            const Dir along = turn(faces, 1);
+            const auto paved = [&](int off) {
+                const BlockId under = world.get(x + dx(along) * off, feet.y - 1, z + dz(along) * off);
+                return under != air && is_footing(world.state(under));
+            };
+            if (paved(-1) && paved(0) && paved(1) && notice_board(world, x, feet.y, z, faces, notices, 3, {"dark_oak", Dye::white, true})) {
+                return;
+            }
+        }
+    }
 }

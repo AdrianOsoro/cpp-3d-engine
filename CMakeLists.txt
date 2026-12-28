@@ -17,15 +17,15 @@ add_link_options("$<$<CONFIG:Debug>:-fsanitize=address,undefined>")
 add_library(core INTERFACE)
 target_include_directories(core INTERFACE src)
 
-add_library(net src/net/wire.cpp src/net/bridge.cpp src/net/send_grid.cpp)
+add_library(net src/net/wire.cpp src/net/bridge.cpp src/net/send_grid.cpp src/net/send_extras.cpp)
 target_link_libraries(net PUBLIC core)
 
 find_package(ZLIB REQUIRED)
-add_library(render src/render/looks.cpp src/render/render.cpp)
-target_link_libraries(render PUBLIC core PRIVATE ZLIB::ZLIB)
+add_library(render src/render/looks.cpp src/render/render.cpp src/render/writing.cpp)
+target_link_libraries(render PUBLIC core PRIVATE generator ZLIB::ZLIB)
 
 file(GLOB generator_sources CONFIGURE_DEPENDS
-  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp)
+  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp src/words/*.cpp)
 add_library(generator ${generator_sources})
 target_link_libraries(generator PUBLIC core)
 
@@ -56,3 +56,6 @@ add_test(NAME sites_test COMMAND sites_test)
 add_executable(still_world_test tests/still_world_test.cpp)
 target_link_libraries(still_world_test PRIVATE generator)
 add_test(NAME still_world_test COMMAND still_world_test)
+add_executable(words_test tests/words_test.cpp)
+target_link_libraries(words_test PRIVATE generator net)
+add_test(NAME words_test COMMAND words_test)

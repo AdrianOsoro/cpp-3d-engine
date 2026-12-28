@@ -29,7 +29,7 @@ final class WorldBuilder implements RequestHandler {
     private static final int TICKS_BETWEEN_PROGRESS = 20;
 
     /** One request. {@code run} does as much as the budget allows and returns true once it has answered. */
-    private interface Job {
+    interface Job {
         /** Asks for the chunks the job needs, so they load while earlier jobs run. */
         default void prepare() {}
 
@@ -37,17 +37,6 @@ final class WorldBuilder implements RequestHandler {
     }
 
     private record Queued(Request request, Job job) {}
-
-    /** A reason to refuse a request, turned into an ERROR reply. */
-    private static final class Refusal extends RuntimeException {
-        private static final long serialVersionUID = 1L;
-        private final int code;
-
-        Refusal(int code, String message) {
-            super(message);
-            this.code = code;
-        }
-    }
 
     private final Plugin plugin;
     private final World world;
@@ -88,6 +77,8 @@ final class WorldBuilder implements RequestHandler {
             case Protocol.GET_SECTION -> new GetSection(request, in);
             case Protocol.GET_PLAYER_POS -> playerPosition(request, in);
             case Protocol.SET_ARRIVAL -> setArrival(request, in);
+            case Protocol.SET_EXTRAS -> new ExtraJobs.Write(request, in, world, chunks);
+            case Protocol.GET_EXTRAS -> new ExtraJobs.Read(request, in, world, chunks);
             case Protocol.DONE -> budget -> finish(request);
             default -> null;
         };

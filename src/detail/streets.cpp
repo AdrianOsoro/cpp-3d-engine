@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "words/labels.hpp"
+
 namespace {
 
 // Room to put something: level ground, nothing on it yet.
@@ -233,6 +235,7 @@ void build_market(World& world, const CityPlan& plan, std::uint64_t seed) {
             }
         }
         world.set(sx + (along_x ? 2 : 1), y + 2, sz + (along_x ? 1 : 2), world.id("lantern[hanging=true]"));
+        label_stall(world, along_x ? sx + 1 : sx - 1, y + 1, along_x ? sz - 1 : sz + 1, along_x ? Dir::north : Dir::west, names::at(seed, sx, y, sz));
         ++stalls;
     };
     for (const auto& [radius_x, radius_z, turn] : {std::array{20.5, 17.5, 0.12}, std::array{13.0, 12.0, 0.3}, std::array{25.5, 22.0, 0.2}}) {

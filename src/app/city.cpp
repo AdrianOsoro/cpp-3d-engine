@@ -19,6 +19,7 @@
 #include "country/atlas.hpp"
 #include "country/region.hpp"
 #include "net/bridge.hpp"
+#include "net/send_extras.hpp"
 #include "net/send_grid.hpp"
 #include "render/render.hpp"
 #include "validate/validate.hpp"
@@ -33,6 +34,7 @@ constexpr std::string_view help = R"(usage:
   city explore --around=X,Z     build the regions round this one, then stop
   city build [--verify]         generate the capital and build it on the running server;
                                 --verify then reads every block back and compares it
+  city verify                   only read back and compare what the server holds already
   city check                    generate it twice and compare, then print what was built
 
 views: map, map:Y (cut off above height Y), corner:0 to corner:3,
@@ -90,13 +92,23 @@ double seconds_since(std::chrono::steady_clock::time_point start) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
+// Reads every block and every word back from the server.
+bool matches_world(Bridge& bridge, const World& world) {
+    const std::size_t differences = count_differences(bridge, world.palette(), world.grid());
+    std::println("read the city back: {} blocks differ", differences);
+    const std::vector<PlacedExtra> extras = extras_of(world);
+    const std::size_t wrong_words = count_extra_differences(bridge, extras);
+    std::println("read {} signs, banners and books back: {} differ", extras.size(), wrong_words);
+    return differences + wrong_words == 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);  // show progress at once, even through a pipe
     const std::vector<std::string_view> args(argv + 1, argv + argc);
     const std::string_view command = args.empty() ? "" : args[0];
-    if (!(command == "explore" || command == "build" || command == "check" || (command == "render" && args.size() >= 3))) {
+    if (!(command == "explore" || command == "build" || command == "verify" || command == "check" || (command == "render" && args.size() >= 3))) {
         std::println(stderr, "{}", help);
         return 2;
     }
@@ -180,6 +192,9 @@ int main(int argc, char** argv) {
                 std::println("total {}: {}", check, count);
             }
             return problems.empty() ? 0 : 1;
+        } else if (command == "verify") {
+            Bridge bridge;
+            return matches_world(bridge, world) ? 0 : 1;
         } else {
             Bridge bridge;
             bridge.on_progress = [](const Progress& p) { std::println("  {:.1f} million blocks placed", static_cast<double>(p.blocks_placed) / 1e6); };
@@ -188,9 +203,7 @@ int main(int argc, char** argv) {
                          std::chrono::duration<double>(result.elapsed).count(),
                          std::chrono::duration<double, std::milli>(result.slowest_tick).count());
             if (args.size() > 1 && args[1] == "--verify") {
-                const std::size_t differences = count_differences(bridge, world.palette(), world.grid());
-                std::println("read the city back: {} blocks differ", differences);
-                return differences == 0 ? 0 : 1;
+                return matches_world(bridge, world) ? 0 : 1;
             }
         }
         return 0;

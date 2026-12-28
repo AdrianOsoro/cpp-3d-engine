@@ -1,5 +1,7 @@
 #include "render/render.hpp"
 
+#include "render/writing.hpp"
+
 #include <zlib.h>
 
 #include <algorithm>
@@ -182,6 +184,22 @@ bool Renderer::cast(const Vec3d& origin, const Vec3d& direction, double limit, i
     return false;
 }
 
+// The colour of a sign's surface here, whether board or ink.
+Colour Renderer::with_writing(Colour board, const Look& look, const Vec3d& point, const Hit& hit) const {
+    const Dir seen = hit.axis == 0 ? (hit.side > 0 ? Dir::east : Dir::west) : (hit.side > 0 ? Dir::south : Dir::north);
+    const Dir front = static_cast<Dir>(look.writing);
+    const auto written = world_.written().find({hit.x + world_.x0(), hit.y, hit.z + world_.z0()});
+    const auto* text = written == world_.written().end() ? nullptr : std::get_if<SignText>(&written->second);
+    if (text == nullptr || (seen != front && seen != opposite(front))) {
+        return board;
+    }
+    const double along = hit.axis == 0 ? point[2] - hit.z : point[0] - hit.x;
+    const double across = seen == Dir::south || seen == Dir::west ? along : 1 - along;
+    const double down = (hit.y + static_cast<double>(look.board_high) - point[1]) / static_cast<double>(look.board_high - look.board_low);
+    const SignSide& side = seen == front ? text->front : text->back;
+    return is_ink(side, across, down) ? ink_colour(side.ink) : board;
+}
+
 Colour Renderer::trace(Vec3d origin, const Vec3d& direction, int cut_above, double haze_from) const {
     Colour tint{1, 1, 1};
     Colour light{};
@@ -205,6 +223,9 @@ Colour Renderer::trace(Vec3d origin, const Vec3d& direction, int cut_above, doub
         normal[static_cast<std::size_t>(hit.axis)] = hit.side;
         const bool is_top = hit.axis == 1 && hit.side > 0;
         Colour colour = is_top ? look.top : look.side;
+        if (look.writing >= 0 && hit.axis != 1) {
+            colour = with_writing(colour, look, point, hit);
+        }
         if (!look.glows) {
             // A little variation per block, so single blocks can be made out.
             colour = colour * static_cast<float>(0.93 + 0.14 * unit_at(5, hit.x, hit.y, hit.z));

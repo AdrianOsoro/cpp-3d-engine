@@ -120,6 +120,12 @@ if [[ -n ${EXPLORE:-} ]]; then
     REGION=$EXPLORE build/city build --verify
     [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
 
+    echo "== signs, banners and books say the same after a restart"
+    say_to_server "save-all"
+    stop_server
+    start_server
+    REGION=$EXPLORE build/city verify
+
     echo "== logging in leads to the newest build, also after a restart"
     arrive() { # name
         scripts/log_in.py $((25565 + run)) "$1" &

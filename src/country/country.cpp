@@ -9,9 +9,11 @@
 #include "building/style.hpp"
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "country/arrival.hpp"
 #include "country/roads.hpp"
 #include "country/sites.hpp"
 #include "detail/nature.hpp"
+#include "words/labels.hpp"
 
 namespace {
 
@@ -48,6 +50,8 @@ public:
             build_site(w_, atlas_, site);
         }
         green();
+        welcome_visitors(w_, atlas_);
+        label_country(w_, atlas_);
         settle_plants(w_);
         connect_blocks(w_);
     }

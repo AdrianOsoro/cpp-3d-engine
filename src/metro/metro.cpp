@@ -10,7 +10,9 @@
 #include "core/connect.hpp"
 #include "core/settle.hpp"
 #include "detail/nature.hpp"
+#include "country/arrival.hpp"
 #include "metro/tower.hpp"
+#include "words/labels.hpp"
 
 namespace {
 
@@ -48,6 +50,8 @@ public:
         }
         outskirts();
         street_furniture();
+        welcome_visitors(w_, atlas_);
+        label_city(w_, atlas_);
         settle_plants(w_);
         connect_blocks(w_);
     }

@@ -5,6 +5,8 @@
 #include <cmath>
 #include <format>
 
+#include "words/labels.hpp"
+
 namespace {
 
 constexpr int kStorey = 4;   // from one floor to the next
@@ -261,6 +263,11 @@ private:
                     w_.set(px - dx(p_.front) * in, p_.ground + h, pz - dz(p_.front) * in, air);
                 }
             }
+        }
+        if (p_.shops_below) {
+            const std::uint64_t place = rng_.bits();
+            // Over the canopy, or on the roof's edge of a building with one floor.
+            label_shop(w_, x + dx(p_.front), p_.ground + 1, z + dz(p_.front), p_.front, place, names::any_modern_shop(place), p_.ground + kLobby + 1);
         }
     }
 

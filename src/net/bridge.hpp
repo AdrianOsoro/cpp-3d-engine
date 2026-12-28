@@ -76,6 +76,10 @@ public:
     // Everyone who logs in from now on appears here, also after a restart. Yaw is in degrees; 0 looks south.
     void set_arrival(Vec3 feet, int yaw);
 
+    // For other kinds of message: queues one, and waits for the answer to it.
+    std::uint32_t queue(wire::Type type, const wire::Writer& payload);
+    wire::Bytes answer_to(std::uint32_t id);
+
     std::function<void(const Progress&)> on_progress;
 
 private:
@@ -90,10 +94,8 @@ private:
         int fd;
     };
 
-    std::uint32_t queue(wire::Type type, const wire::Writer& payload);
     void queue_build(wire::Type type, const wire::Writer& payload);
     wire::Bytes ask(wire::Type type, const wire::Writer& payload) { return answer_to(queue(type, payload)); }
-    wire::Bytes answer_to(std::uint32_t id);
     void pump();
     void write_some();
     void read_some();

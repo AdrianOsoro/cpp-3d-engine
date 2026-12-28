@@ -27,6 +27,9 @@ struct Look {
     bool glows = false;
     bool full = true;           // fills its cell, so `boxes` is unused
     std::vector<Aabb> boxes;
+    // Signs: the side with the front text (a Dir, or -1 for no sign), and where the board lies in its cell.
+    int writing = -1;
+    float board_low = 0, board_high = 1;
 };
 
 // Colours come from config/block_colours.txt. Blocks missing there are drawn magenta, and reported.

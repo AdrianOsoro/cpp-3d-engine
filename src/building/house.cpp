@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "building/frame.hpp"
+#include "words/labels.hpp"
 
 namespace {
 
@@ -51,6 +52,7 @@ public:
         build_chimney();
         furnish();
         ivy();
+        label_house(world_, style_.trade, f_.x(door_u_, door_v_ - 1), f_.y() + 1, f_.z(door_u_, door_v_ - 1), f_.dir(Side::front), rng_.bits());
     }
 
 private:

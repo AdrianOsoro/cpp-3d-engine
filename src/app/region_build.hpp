@@ -6,7 +6,7 @@
 #include "core/world.hpp"
 #include "net/bridge.hpp"
 
-// A number that changes whenever any block of the region does.
+// A number that changes whenever any block of the region does, or anything written on one.
 std::uint64_t fingerprint(const World& world);
 
 // Whether the server already holds exactly this version of the region (apart from what players changed since).

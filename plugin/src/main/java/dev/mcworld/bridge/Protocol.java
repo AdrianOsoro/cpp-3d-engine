@@ -16,11 +16,13 @@ final class Protocol {
     static final int HELLO = 0x01;
     static final int GET_SECTION = 0x03;
     static final int GET_PLAYER_POS = 0x04;
+    static final int GET_EXTRAS = 0x08;
     static final int DEFINE_PALETTE = 0x10;
     static final int SET_BLOCKS = 0x11;
     static final int FILL_REGION = 0x12;
     static final int DONE = 0x13;
     static final int SET_ARRIVAL = 0x14;
+    static final int SET_EXTRAS = 0x15;
     static final int OK = 0x80;
     static final int ERROR = 0x81;
     static final int PROGRESS = 0xc1;
@@ -33,6 +35,7 @@ final class Protocol {
     static final int INTERNAL = 7;
     static final int OUTSIDE_HEIGHT = 8;
     static final int NOT_IN_PALETTE = 9;
+    static final int WRONG_BLOCK = 12;
 
     private Protocol() {}
 

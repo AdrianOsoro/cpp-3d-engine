@@ -118,6 +118,24 @@ void shape(const BlockState& state, Look& look) {
         } else {
             box(0.42f, 0, 0.42f, 0.58f, 1, 0.58f);
         }
+    } else if (state.ends_with("hanging_sign") || (state.ends_with("_sign") && !state.ends_with("wall_sign")) ||
+               (state.ends_with("_banner") && !state.ends_with("wall_banner"))) {
+        // Turned by sixteenths; drawn to the nearest quarter.
+        const auto sixteenths = state.get("rotation", "");
+        const Dir front = sixteenths.empty() ? facing : turn(Dir::south, (std::stoi(std::string(sixteenths)) + 2) / 4);
+        const auto part = [&](float x0, float y0, float z0, float x1, float y1, float z1) { look.boxes.push_back(rotated({{x0, y0, z0}, {x1, y1, z1}}, front)); };
+        if (state.ends_with("hanging_sign")) {
+            part(0.06f, 0, 0.44f, 0.94f, 0.62f, 0.56f);
+            part(0, 0.88f, 0.4f, 1, 1, 0.6f);
+            part(0.15f, 0.62f, 0.47f, 0.2f, 0.88f, 0.53f);
+            part(0.8f, 0.62f, 0.47f, 0.85f, 0.88f, 0.53f);
+        } else if (state.ends_with("_sign")) {
+            part(0, 0.5f, 0.45f, 1, 1, 0.55f);
+            part(0.45f, 0, 0.45f, 0.55f, 0.5f, 0.55f);
+        } else {
+            part(0.08f, 0, 0.4f, 0.92f, 1, 0.46f);
+            part(0.46f, 0, 0.46f, 0.54f, 1, 0.54f);
+        }
     } else if (name == "ladder" || state.ends_with("wall_sign") || state.ends_with("wall_banner")) {
         look.boxes.push_back(rotated({{0.03f, state.ends_with("wall_sign") ? 0.28f : 0, 0.88f}, {0.97f, state.ends_with("wall_sign") ? 0.78f : 1, 1}}, facing));
     } else if (name == "vine" || name == "glow_lichen") {
@@ -151,6 +169,13 @@ void shape(const BlockState& state, Look& look) {
                name == "sunflower" || name == "fire") {
         box(0.25f, 0, 0.25f, 0.75f, 0.75f, 0.75f);
     }
+    if (state.ends_with("_sign")) {
+        const auto sixteenths = state.get("rotation", "");
+        look.writing = static_cast<int>(sixteenths.empty() ? facing : turn(Dir::south, (std::stoi(std::string(sixteenths)) + 2) / 4));
+        const bool hanging = state.ends_with("hanging_sign"), wall = !hanging && state.ends_with("wall_sign");
+        look.board_low = hanging ? 0 : wall ? 0.28f : 0.5f;
+        look.board_high = hanging ? 0.62f : wall ? 0.78f : 1;
+    }
     look.full = look.boxes.empty();
 }
 
@@ -180,7 +205,10 @@ std::vector<Look> looks_of(const Palette& palette, const std::filesystem::path& 
             looks.push_back(look);
             continue;
         }
-        if (const auto found = table.find(state.name); found != table.end()) {
+        // A banner's own texture is only its pole; the cloth has the colour of wool.
+        const bool cloth = state.ends_with("_banner");
+        const std::string source = cloth ? state.name.substr(0, state.name.find(state.ends_with("_wall_banner") ? "_wall_banner" : "_banner")) + "_wool" : state.name;
+        if (const auto found = table.find(source); found != table.end()) {
             look.top = found->second.first;
             look.side = found->second.second;
         } else {
