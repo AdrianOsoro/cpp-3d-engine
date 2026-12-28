@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <print>
@@ -230,7 +231,8 @@ void explore_builds_what_the_source_has() {
 
 // A folder that goes away with the test.
 struct Folder {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / ("mc-world-test-" + std::to_string(::getpid()));
+    static inline int next = 0;
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("mc-world-test-" + std::to_string(::getpid()) + "-" + std::to_string(next++));
     Folder() {
         std::filesystem::remove_all(path);
         std::filesystem::create_directories(path);
@@ -318,7 +320,8 @@ void building_outwards_goes_ring_by_ring_and_resumes() {
     height = 128;
     made.clear();
     explore(source, options);
-    CHECK(made == (std::vector<Source::Region>{{0, 2}, {1, 1}, {-1, 0}}));
+    // All were built within minutes, so all are looked at again, the nearest first; what the marks prove is not made again.
+    CHECK(made == (std::vector<Source::Region>{{-1, 0}, {1, 1}, {0, 2}}));
     CHECK(plugin.block(-region_size, 255, 0) == "minecraft:air" && plugin.block(-region_size, 127, 0) == "minecraft:stone");
 
     // Both limits stop it before anything is made.
@@ -331,6 +334,29 @@ void building_outwards_goes_ring_by_ring_and_resumes() {
     options.most_gigabytes = 0;
     explore(source, options);
     CHECK(made.empty());
+}
+
+void a_region_is_out_of_date_when_its_files_change_and_only_then() {
+    const Folder folder;
+    const auto write = [&](const char* name, const char* text) { std::ofstream(folder.path / name) << text; };
+    const Source source = victoria_source(folder.path);
+    write("4_-7.bin", "a tile");
+    write("readme.bin", "not a tile");
+    CHECK(source.all() == (std::vector<Source::Region>{{4, -7}}));
+    const std::string bare = source.version({4, -7});
+    std::filesystem::last_write_time(folder.path / "4_-7.bin", std::filesystem::file_time_type::clock::now() + std::chrono::hours(1));
+    CHECK(source.version({4, -7}) == bare);
+    write("4_-7.lines", "");
+    const std::string empty = source.version({4, -7});
+    write("4_-7.lines", "a fence");
+    const std::string fenced = source.version({4, -7});
+    CHECK(empty != bare && fenced != bare && fenced != empty);
+    CHECK(source.all().size() == 1);
+    std::filesystem::remove(folder.path / "4_-7.lines");
+    CHECK(source.version({4, -7}) == bare);
+    write("4_-7.bin", "another tile");
+    CHECK(source.version({4, -7}) != bare);
+    CHECK(bare.find(' ') == bare.npos);  // one word, as the journal needs it
 }
 
 }  // namespace
@@ -346,4 +372,5 @@ int main() {
     explore_builds_what_the_source_has();
     the_journal_survives_a_power_cut();
     building_outwards_goes_ring_by_ring_and_resumes();
+    a_region_is_out_of_date_when_its_files_change_and_only_then();
 }
