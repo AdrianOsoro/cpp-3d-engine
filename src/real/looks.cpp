@@ -89,6 +89,19 @@ void victorian(Look& l, Rng& rng) {
     l.partition = "white_terracotta", l.wood = "spruce", l.floor = "spruce_planks";
 }
 
+// The shops of the suburbs' own streets: plain brick or tiles, one awning on rods, a flat front over it.
+void strip_shop(Look& l, Rng& rng) {
+    static const std::array<Mixed, 6> kFronts{{{{"bricks", 1}}, {{"white_terracotta", 1}}, {{"smooth_sandstone", 1}}, {{"light_gray_concrete", 1}}, {{"brown_terracotta", 1}}, {{"white_concrete", 1}}}};
+    l.style = Style::victorian;
+    l.wall = rng.of(kFronts);
+    l.trim = rng.chance(0.5) ? "polished_andesite" : "smooth_sandstone", l.trim_family = l.trim;
+    l.windows = Windows::wide, l.bay = 5, l.wide = 3, l.glass = "light_gray_stained_glass";
+    l.storey = 4, l.ground = 5;
+    l.shops = l.veranda = true;
+    l.use_ground = Use::shops, l.use_upper = rng.chance(0.4) ? Use::office : Use::flats;
+    l.partition = "white_terracotta", l.wood = "spruce", l.floor = "polished_andesite";
+}
+
 void house(Look& l, Rng& rng, bool brick) {
     static const std::array<Mixed, 7> kBoards{{{{"white_concrete", 1}}, {{"birch_planks", 1}}, {{"light_gray_concrete", 1}}, {{"smooth_sandstone", 1}}, {{"light_blue_terracotta", 1}}, {{"pale_oak_planks", 1}}, {{"green_terracotta", 1}}}};
     l.style = brick ? Style::brick_house : Style::weatherboard;
@@ -129,7 +142,21 @@ Look look_of(const Tile& tile, const Building& b, const Shape& shape, double sha
     const bool lives = any_of(sort, {"apartments", "residential", "dormitory", "flats"}), stays = any_of(sort, {"hotel", "hostel"});
     const bool trades = !units.empty() || any_of(sort, {"retail", "shop", "supermarket", "commercial", "kiosk", "restaurant", "pub"});
 
-    if (any_of(sort, {"church", "cathedral", "chapel"})) {
+    if (sort == "roof" && high < 12) {
+        l.style = Style::shed;  // a canopy: a roof on posts, open all round
+        l.wall = {{"white_concrete", 1}}, l.trim = brand_colour(tile, mx, mz), l.roof = "light_gray_concrete", l.floor = "smooth_stone";
+        l.windows = Windows::none, l.open_sides = true, l.parapet = false;
+        l.storey = l.ground = 100;
+        l.use_ground = l.use_upper = Use::empty;
+        return l;
+    }
+    if (is_mall(b, area)) {
+        l.style = Style::big_box;
+        l.wall = {{rng.chance(0.5) ? "white_concrete" : "light_gray_concrete", 1}}, l.trim = "smooth_sandstone";
+        l.windows = Windows::none, l.bay = 8, l.pilasters = true;
+        l.storey = l.ground = 100;
+        l.use_ground = l.use_upper = Use::mall, l.shops = true, l.floor = "polished_diorite";
+    } else if (any_of(sort, {"church", "cathedral", "chapel"})) {
         l.style = Style::church;
         l.wall = rng.chance(0.5) ? kBluestone : rng.of(kBricks);
         l.trim = "smooth_sandstone", l.trim_family = "smooth_sandstone";
@@ -217,7 +244,9 @@ Look look_of(const Tile& tile, const Building& b, const Shape& shape, double sha
         }
         l.plant = l.style == Style::victorian || high < 20 ? 0 : 3;
     } else if (trades || ground == AreaKind::commercial) {
-        victorian(l, rng);
+        // The old shopping streets lie within some kilometres of the city; further out the shops are younger.
+        const double out = std::hypot(mx, mz);
+        rng.chance(out < 5000 ? 0.75 : out < 9000 ? 0.5 : 0.2) ? victorian(l, rng) : strip_shop(l, rng);
     } else if (sort == "terrace" || (shared_walls > 0.22 && area < 260)) {
         l.style = Style::terrace;
         // Bare brick, painted render or bluestone; the mouldings seldom in white.
