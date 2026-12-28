@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "life/places.hpp"
+#include "life/real_walks.hpp"
 
 namespace {
 
@@ -23,7 +24,7 @@ const std::vector<Stretch>& Walkways::stretches(RegionKey region) const {
 
 int Walkways::add(Walkway way) {
     const int id = static_cast<int>(walkways_.size());
-    if (way.junction < 0) {
+    if (!way.crossing) {
         for (double s = 0; s + kStretch <= way.path.length(); s += kStretch) {
             const Stretch stretch{id, s, s + kStretch, way.path.at(s + kStretch / 2).at};
             stretches_[region_of(stretch.middle.x, stretch.middle.z)].push_back(stretch);
@@ -35,6 +36,10 @@ int Walkways::add(Walkway way) {
 
 void Walkways::add_region(RegionKey region) {
     if (!regions_.insert(region).second) {
+        return;
+    }
+    if (network_.is_real()) {
+        add_real(region);
         return;
     }
     const auto site = network_.atlas().city(region.first, region.second);
@@ -108,6 +113,7 @@ void Walkways::add_pavements(RegionKey region, const CitySite& site) {
                 const auto zebra = [&](Corner& a, Corner& b, bool crosses_north_south) {
                     Walkway way;
                     way.junction = junction;
+                    way.crossing = true;
                     way.crosses_north_south = crosses_north_south;
                     const int pieces = static_cast<int>(distance(a.at, b.at));
                     for (int n = 0; n <= pieces; ++n) {
@@ -128,6 +134,78 @@ void Walkways::add_pavements(RegionKey region, const CitySite& site) {
                 if (other != way) {
                     links.push_back({other, other_starts ? 0 : walkways_[static_cast<std::size_t>(other)].path.length()});
                 }
+            }
+        }
+    }
+}
+
+void Walkways::add_real(RegionKey region) {
+    const WalkPlan* plan = network_.walks(region);
+    if (plan == nullptr) {
+        return;
+    }
+    const std::size_t first = walkways_.size();
+    const auto length = [&](int id) { return walkways_[static_cast<std::size_t>(id)].path.length(); };
+    for (const WalkPlan::Piece& piece : plan->pieces) {
+        Walkway way;
+        way.path = piece.path;
+        way.density = piece.density;
+        if (piece.crossing) {
+            way.crossing = true;
+            way.signals_at = piece.crossing->signals;
+            way.crosses_north_south = piece.crossing->crosses_north_south;
+        }
+        for (const auto& [from, to] : {std::pair{&piece.from_start, &way.from_start}, {&piece.from_end, &way.from_end}}) {
+            for (const WalkPlan::Link& link : *from) {
+                to->push_back({static_cast<int>(first) + link.piece, link.at});
+            }
+        }
+        add(std::move(way));
+    }
+    // At the border the ends of two regions' pieces lie beside each other.
+    constexpr double kBeside = 2.2;
+    const auto by_the_border = [](const Spot& p) {
+        const auto near = [](double v) {
+            const double in = v - std::floor(v / region_size) * region_size;
+            return in < kBeside || in > region_size - kBeside;
+        };
+        return near(p.x) || near(p.z);
+    };
+    for (std::size_t i = first; i < walkways_.size(); ++i) {
+        for (const bool start : {true, false}) {
+            const Spot end = start ? walkways_[i].path.points.front() : walkways_[i].path.points.back();
+            if (!by_the_border(end) || walkways_[i].crossing) {
+                continue;
+            }
+            for (std::size_t k = 0; k < first; ++k) {
+                Walkway& other = walkways_[k];
+                for (const bool its_start : {true, false}) {
+                    const Spot& there = its_start ? other.path.points.front() : other.path.points.back();
+                    if (!other.crossing && distance(there, end) < kBeside && std::abs(there.y - end.y) < 1.1) {
+                        (start ? walkways_[i].from_start : walkways_[i].from_end).push_back({static_cast<int>(k), its_start ? 0 : length(static_cast<int>(k))});
+                        (its_start ? other.from_start : other.from_end).push_back({static_cast<int>(i), start ? 0 : length(static_cast<int>(i))});
+                    }
+                }
+            }
+        }
+    }
+    for (std::size_t i = first; i < walkways_.size(); ++i) {
+        for (const bool start : {true, false}) {
+            for (const Walkway::Link& link : start ? walkways_[i].from_start : walkways_[i].from_end) {
+                if (link.at > 1 && link.at < length(link.walkway) - 1) {
+                    walkways_[static_cast<std::size_t>(link.walkway)].branches.push_back({link.at, {static_cast<int>(i), start ? 0 : length(static_cast<int>(i))}});
+                }
+            }
+        }
+    }
+    for (Walkway& way : walkways_) {
+        if (way.junction >= 0 || !way.signals_at) {
+            continue;
+        }
+        for (const int id : network_.junctions_in(region_of(way.signals_at->x, way.signals_at->z))) {
+            const Junction& j = network_.junctions()[static_cast<std::size_t>(id)];
+            if (j.signals && distance(j.at, *way.signals_at) < 0.01) {
+                way.junction = id;
             }
         }
     }

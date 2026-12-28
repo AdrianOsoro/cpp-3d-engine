@@ -7,6 +7,7 @@
 #include <numeric>
 #include <string_view>
 
+#include "real/ground.hpp"
 #include "real/lanes.hpp"
 #include "real/region.hpp"
 #include "real/span.hpp"
@@ -424,6 +425,21 @@ void Planner::make_pieces() {
 }
 
 void Planner::make_meetings() {
+    for (const real::JunctionShape& j : plan_.junctions()) {
+        const int g = group(node_of_.at(j.node));
+        const bool lights = std::ranges::any_of(nodes_, [&](const Node& n) { return n.lights && group(static_cast<int>(&n - nodes_.data())) == g; });
+        const real::Metres at = nodes_[static_cast<std::size_t>(g)].at;
+        for (const real::ArmEnd& arm : j.arms) {
+            const auto way = std::ranges::find(tile_.ways, arm.way, &real::Way::id);
+            if (way == tile_.ways.end() || !drivable(*way)) {
+                continue;
+            }
+            const auto w = static_cast<std::size_t>(way - tile_.ways.begin());
+            const float length = plan_.length(w), s = std::clamp(arm.clear_at, 0.F, length);
+            const real::Metres p = plan_.place(w, std::max(0.F, s - 1), 0), q = plan_.place(w, std::min(length, s + 1), 0);
+            out_.mouths.push_back({w, arm.clear_at, arm.stop_at, arm.outward, arm.walk, lights, std::abs(q.x - p.x) > std::abs(q.z - p.z), {at.x, 0, at.z}});
+        }
+    }
     std::map<std::int64_t, std::pair<int, std::vector<int>>> groups;  // by the map's number, so that the order is always the same
     for (std::size_t i = 0; i < segments_.size(); ++i) {
         for (const int n : {segments_[i].a, segments_[i].b}) {
@@ -583,6 +599,23 @@ void Planner::make_meeting(int g, const std::vector<int>& segments) {
             }
             if (std::ranges::any_of(exits, [](const Exit& e) { return std::abs(e.bend) < kBack; })) {
                 std::erase_if(exits, [](const Exit& e) { return std::abs(e.bend) >= kBack; });
+            }
+            // What the signs forbid, or say is the only way.
+            const std::int64_t here = tile_.ways[seg.way].id;
+            for (const real::TurnRule& rule : tile_.turn_rules) {
+                const auto at = node_of_.find(rule.node);
+                if (rule.from_way != here || at == node_of_.end() || group(at->second) != g) {
+                    continue;
+                }
+                const auto takes_it = [&](const Exit& e) {
+                    const auto is_it = [&](int s) { return tile_.ways[of(s).way].id == rule.to_way; };
+                    return rule.to_way != here && (is_it(e.segment) || std::ranges::any_of(e.hops, [&](const Hop& hop) { return is_it(hop.segment); }));
+                };
+                if (!rule.only) {
+                    std::erase_if(exits, takes_it);
+                } else if (std::ranges::any_of(exits, takes_it)) {
+                    std::erase_if(exits, [&](const Exit& e) { return !takes_it(e); });
+                }
             }
             exits_in_all += static_cast<int>(exits.size());
             const auto n = static_cast<int>(lanes.size());
@@ -893,12 +926,11 @@ void Planner::leave_out_blocked() {
 
 }  // namespace
 
-std::optional<double> surface_near(const World& built, double x, double y, double z, double reach) {
+std::optional<double> surface_near(const World& built, double x, double y, double z, double reach, int tall) {
     const int bx = static_cast<int>(std::floor(x)), bz = static_cast<int>(std::floor(z)), low = static_cast<int>(std::floor(y - reach)) - 1, high = static_cast<int>(std::ceil(y + reach));
     std::optional<double> best;
-    constexpr int kTall = 3;  // blocks that a vehicle needs above the road
     for (int k = low; k <= high; ++k) {
-        if (!built.inside(bx, k, bz) || !built.inside(bx, k + kTall, bz)) {
+        if (!built.inside(bx, k, bz) || !built.inside(bx, k + tall, bz)) {
             continue;
         }
         const BlockId block = built.get(bx, k, bz);
@@ -907,7 +939,7 @@ std::optional<double> surface_near(const World& built, double x, double y, doubl
             continue;
         }
         bool open = true;
-        for (int h = 1; h <= kTall; ++h) {
+        for (int h = 1; h <= tall; ++h) {
             open = open && built.get(bx, k + h, bz) == air;
         }
         const double top = k + (state.contains("_slab[type=bottom") ? 0.5 : 1.0);
@@ -945,5 +977,8 @@ RoadPlan RealRoads::plan(RegionKey region) const {
     const real::Span span = real::span_of(tile);
     World world(tile.region_x, tile.region_z, span.bottom, span.top);
     real::build_real_region(world, tile);
-    return plan_roads(tile, &world);
+    RoadPlan plan = plan_roads(tile, &world);
+    const real::Survey survey = real::survey(tile);
+    plan.walks = plan_walks(tile, real::StreetPlan(tile), real::shape_ground(survey), world, plan.mouths);
+    return plan;
 }

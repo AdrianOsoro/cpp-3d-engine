@@ -14,6 +14,7 @@
 #include "life/network.hpp"
 #include "life/orders.hpp"
 #include "life/part.hpp"
+#include "life/real_walks.hpp"
 #include "life/ships.hpp"
 #include "life/traffic.hpp"
 #include "life/vehicles.hpp"
@@ -139,6 +140,9 @@ private:
         Spot middle;
     };
 
+    std::map<const WalkPlan::Square*, int> square_keys_;  // only looked up, never gone through: addresses differ from run to run
+    std::map<int, const WalkPlan::Square*> squares_;
+
     void hear(const Answers& answers);
     void hear_ground(const Purpose& purpose, const GroundQuestion& question, const Ground& ground);
     void explore();
@@ -158,6 +162,8 @@ private:
     void run_signals();
     void run_parking();
     void run_walkers();
+    Stroller pick_someone(Setting setting, const Spot& at);
+    bool road_is_clear(const Walkway& crossing, double seconds) const;
     void advance(Passerby& walker);
     void order_walker(Passerby& walker, bool is_new);
     void spawn_walkers(const Watcher& watcher);

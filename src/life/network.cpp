@@ -153,6 +153,11 @@ double Junction::left_in_phase(double time) const {
 Network::Network(std::uint64_t seed, std::shared_ptr<const RealRoads> real) : world_seed_(seed), seed_(stream_seed(seed, "life network")), real_(std::move(real)), atlas_(seed) {}
 Network::~Network() = default;
 
+const WalkPlan* Network::walks(RegionKey region) const {
+    const auto found = walks_.find(region);
+    return found == walks_.end() ? nullptr : found->second.get();
+}
+
 bool Network::prepare(RegionKey region) {
     if (!real_ || regions_.contains(region) || !real_->has(region)) {
         return true;
@@ -223,6 +228,7 @@ void Network::find_ends() {
 
 void Network::add_real_region(RegionKey region, RoadPlan plan) {
     const std::size_t first = junctions_.size();
+    walks_[region] = std::make_unique<WalkPlan>(std::move(plan.walks));
     std::vector<int> ids;
     const auto hand_over = [&](int from, int to) {
         const int id = static_cast<int>(junctions_.size());
