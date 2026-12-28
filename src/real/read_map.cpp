@@ -169,7 +169,7 @@ private:
             map_.spots.push_back(std::move(*spot));
         }
         if (const auto number = tags["addr:housenumber"]; !number.empty()) {
-            map_.addresses.push_back({at, std::string(number), std::string(tags["addr:street"])});
+            map_.addresses.push_back({at, plain_text(number), plain_text(tags["addr:street"])});
         }
     }
 
@@ -225,7 +225,7 @@ private:
             int i = 0;
             for (double at = 0; at <= all && i < 1000; at += kApart, ++i) {
                 const Metres p = along(best.points, at);
-                map_.spots.push_back({kTreeRow + w.id * 1000 + i, SpotKind::tree, {std::round(p.x * 100) / 100, std::round(p.z * 100) / 100}, {}, std::string(tags["species"]), static_cast<float>(metres_in(tags["height"]))});
+                map_.spots.push_back({kTreeRow + w.id * 1000 + i, SpotKind::tree, {std::round(p.x * 100) / 100, std::round(p.z * 100) / 100}, {}, plain_text(tags["species"]), static_cast<float>(metres_in(tags["height"]))});
             }
             return;
         }
@@ -233,7 +233,7 @@ private:
             const float usual = word == "river" ? 12.0f : word == "canal" ? 6.0f : word == "stream" ? 2.5f : word == "drain" ? 2.0f : word == "ditch" ? 1.2f : 0.0f;
             if (usual > 0) {
                 Way stream;
-                stream.id = w.id, stream.name = std::string(tags["name"]), stream.points = std::move(best.points);
+                stream.id = w.id, stream.name = plain_text(tags["name"]), stream.points = std::move(best.points);
                 const auto width = static_cast<float>(metres_in(tags["width"]));
                 stream.width = width > 0.5f && width < 200 ? width : usual;
                 map_.streams.push_back(std::move(stream));
