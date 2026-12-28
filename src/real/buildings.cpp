@@ -326,6 +326,7 @@ void furnish(Job& j, const Stairs& stairs) {
     setup.use = j.from > 0 ? j.look.use_upper : j.look.use_ground;
     setup.axis = j.axis;
     setup.units = j.units;
+    setup.mall = j.mall;
     setup.partition = j.look.partition;
     setup.wood = j.look.wood;
     setup.seed = j.seed;
@@ -558,6 +559,14 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         if (known > 0 && covered * 100 > known * kStandsIn) {
             continue;
         }
+        if (j.look.use_ground == Use::mall) {
+            for (const Spot* s : shops[static_cast<std::size_t>(d.index)]) {
+                const int x = static_cast<int>(std::floor(s->at.x)), z = static_cast<int>(std::floor(s->at.z));
+                if (const int key = mall_place(j.axis.u(x, z), j.axis.v(x, z)).key; key != kAvenue) {
+                    j.mall.try_emplace(key, Unit{s->name, s->kind == SpotKind::food && s->detail.empty() ? "restaurant" : s->detail});
+                }
+            }
+        }
         dress_landmark(j);
         divide_height(j, host != nullptr ? host->floors : std::vector<int>{});
         done[static_cast<std::size_t>(d.index)] = {j.base, j.shape.area, j.floors, j.look};
@@ -566,7 +575,11 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
             build_yard(j, [&common](int x, int z) { return common.sure(x, z); });
         }
         crown_landmark(j);
+        crown_church(j);
+        crown_mall(j);
     }
+    build_grounds(world, tile, field);
+    build_st_kilda(world, tile, field);
     build_monuments(world, tile, field, signs);
     passages.clear(world, field);
 }
