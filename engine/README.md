@@ -10,9 +10,9 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), timing (`timing`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), timing (`timing`). Knows nothing of cells. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. |
-| `view/` | What to draw: `camera`, and `levels` (five levels of detail, and the choice by distance and field of view). |
+| `view/` | What to draw: `camera`, and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games). |
 | `platform/screen.hpp` | The line behind which a window and a graphics card will sit. Only an interface. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks. |
@@ -28,6 +28,24 @@ build/engine/engine_export data/tiles build/regions 0,0 0,-1 -1,0 -1,-1        #
 build/engine/engine_bench build/regions/0_-1.vox
 build/engine/engine_look build/regions/0_0.vox,build/regions/0_-1.vox 1200,700,256  -60,40,120,40,20,-60  build/look.png
 ```
+
+## Loading round the player
+
+```cpp
+engine::Errands errands(threads);                       // work beside the frames
+engine::WorldLoader loader(world, painter, errands, {});  // world: a WorldSource, such as replica::RegionFolder
+// in each frame:
+loader.update(eye, velocity);     // takes what has arrived, asks for what is missing, lets go of the rest
+loader.choose(camera, items);     // what to draw, nearest first
+painter.draw(camera, items);
+loader.state();                   // memory, gaps, what comes late, regions that could not be read
+```
+
+All calls to the `Painter` come from the thread that calls `update`. `LoadRules` holds the limits: how far one sees, bytes in
+memory, bytes handed to the painter in a frame. The world is cut into columns, each inside a coarser one. A coarse column is
+let go only when all four within it are ready, so a slow machine costs detail and never leaves a hole. If the memory does not
+suffice, fine detail reaches less far. The memory limit counts cells and meshes that are kept, not what errands hold while
+they work.
 
 ## Decisions and why
 
@@ -56,9 +74,7 @@ build/engine/engine_look build/regions/0_0.vox,build/regions/0_-1.vox 1200,700,2
 2. **Graphics card.** A second `Painter`. All meshes in one large buffer, one draw call for each layer. Compare its pictures with
    the software painter's.
 3. **Camera and walking.** Turn with the mouse, fly first.
-4. **Loading round the player.** Region files in and out as one walks, on the job threads. `Jobs` needs work that goes on beside
-   the frame for this; today it only splits work that the frame waits for. One list of names for the whole world, and levels
-   that cross the borders between regions.
+4. **Loading round the player.** Done: `view/world_loader`.
 5. **Physics.** Boxes against cells: gravity, steps, stairs. Needs a quick way to ask for a single cell.
 6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
 7. **Sound**, then **things that move** (trams, walkers), then **changing the world**.
