@@ -5,6 +5,9 @@
 #   CITY=1 scripts/e2e.sh                   also builds the whole city and reads it back
 #   LIFE=1 scripts/e2e.sh                   also fills the server with moving things and a living city
 #   EXPLORE=2,0 scripts/e2e.sh               also builds that region the way exploring does, and reads it back
+#   CRASH=1 scripts/e2e.sh                  also kills the server at bad moments and checks what is left (scripts/crash.sh)
+#   SOAK=20 scripts/e2e.sh                  also lets a player travel for that many minutes (scripts/soak.sh)
+#   PLUGIN=old.jar scripts/e2e.sh           tries another version of the plugin
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -27,7 +30,7 @@ for shared in paper-26.3-278.jar libraries versions cache; do
     ln -s "$PWD/server/$shared" "$dir/$shared"
 done
 cp server/eula.txt "$dir/"
-cp plugin/build/libs/mc-world-bridge-0.2.0.jar "$dir/plugins/"
+cp "${PLUGIN:-plugin/build/libs/mc-world-bridge-0.2.0.jar}" "$dir/plugins/mc-world-bridge.jar"
 sed -e "s/^port: .*/port: $MC_BRIDGE_PORT/" -e "s/^life-port: .*/life-port: $MC_LIFE_PORT/" \
     -e "s/^blocks-per-tick: .*/blocks-per-tick: ${BLOCKS_PER_TICK:-$(sed -n 's/^blocks-per-tick: //p' plugin/src/main/resources/config.yml)}/" \
     plugin/src/main/resources/config.yml > "$dir/plugins/McWorldBridge/config.yml"
@@ -191,6 +194,11 @@ if [[ -n ${EXPLORE:-} ]]; then
     echo "arrived at $first, after a restart at $again"
     [[ -n $first && $first == "$again" ]]
 fi
+
+# shellcheck source=scripts/crash.sh
+if [[ -n ${CRASH:-} ]]; then source scripts/crash.sh; fi
+# shellcheck source=scripts/soak.sh
+if [[ -n ${SOAK:-} ]]; then source scripts/soak.sh; fi
 
 echo "== the other plugins"
 curl -fsS -m 10 -o /dev/null "http://127.0.0.1:$((8100 + run))/" && echo "BlueMap page answers" || echo "BlueMap page does not answer"

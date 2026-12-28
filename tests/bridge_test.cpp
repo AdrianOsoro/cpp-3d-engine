@@ -50,6 +50,8 @@ void a_grid_arrives_through_a_narrow_pipe() {
     }
 }
 
+bool is_whole(Bridge& bridge, const World& world) { return count_differences(bridge, world.palette(), world.grid()) == 0; }
+
 void a_broken_connection_never_leaves_a_region_marked() {
     const Atlas atlas(kSeed);
     const auto world = small_region();
@@ -82,19 +84,26 @@ void a_broken_connection_never_leaves_a_region_marked() {
             built = true;
         });
         CHECK(failed != built);
-        const bool marked = [&] {
-            for (int bit = 0; bit < 64; ++bit) {
-                if (plugin.block(world->x0() + region_size - 16 + bit % 8, bottom_y - 1, world->z0() + region_size - 16 + bit / 8) == "minecraft:bedrock") {
-                    return true;
-                }
-            }
-            return false;
-        }();
-        if (marked) {
-            CHECK(plugin.block(world->x0() + region_size - 1, sea_level, world->z0() + region_size - 1) == "minecraft:grass_block[snowy=false]");
+        plugin.behave();
+        Bridge bridge(plugin.port());
+        if (is_up_to_date(bridge, *world) || is_finished(bridge, *world)) {
             CHECK(plugin.has_arrival());  // it is never built again, so this was the only chance
+            CHECK(is_whole(bridge, *world));
         }
     }
+}
+
+void a_chunk_that_was_never_saved_is_missed() {
+    const Atlas atlas(kSeed);
+    const auto world = small_region();
+    FakePlugin plugin;
+    Bridge bridge(plugin.port());
+    build_region(bridge, *world, atlas);
+    CHECK(is_up_to_date(bridge, *world) && is_finished(bridge, *world));
+    plugin.forget_chunk(world->x0() / 16 + 9, world->z0() / 16 + 20);
+    CHECK(!is_up_to_date(bridge, *world) && !is_finished(bridge, *world));
+    build_region(bridge, *world, atlas);
+    CHECK(is_up_to_date(bridge, *world) && is_whole(bridge, *world));
 }
 
 void looking_at_regions_does_not_keep_them_loaded() {
@@ -154,5 +163,6 @@ int main() {
     a_second_client_is_told_why_it_waits();
     nonsense_is_an_error();
     looking_at_regions_does_not_keep_them_loaded();
+    a_chunk_that_was_never_saved_is_missed();
     a_broken_connection_never_leaves_a_region_marked();
 }
