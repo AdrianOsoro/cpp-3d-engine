@@ -1,5 +1,7 @@
-// Where a real place lies in the world of blocks: one block is one metre, x runs east, z runs south, and 0, 0 is the
-// corner of Flinders Street and Swanston Street in Melbourne.
+// Where a real place lies in the world of blocks: one block is one metre and 0, 0 is the corner of Flinders Street and
+// Swanston Street in Melbourne. The map is turned by kTurned: x runs 8 degrees south of east, z 8 degrees west of south.
+// Measured on the City of Melbourne's building outlines, the suburbs' streets and walls run that way and so follow the
+// blocks; the city's own grid is 20 degrees off north to the other side, so 28 degrees off the blocks.
 #pragma once
 
 #include <cmath>
@@ -16,11 +18,15 @@ struct Metres {
 
 // A transverse Mercator projection round one meridian through the middle of Victoria. Shapes and angles are true everywhere;
 // lengths are true at the meridian and about 0.2 % too long at the borders of the state.
+inline constexpr double kTurned = 8.0;  // degrees, clockwise as seen on a map
+
 class Projection {
 public:
     static Metres to_blocks(Degrees place) {
         const Metres here = project(place), origin = project(kOrigin);
-        return {here.x - origin.x, here.z - origin.z};
+        const double turned = kTurned * std::numbers::pi / 180, along = std::cos(turned), across = std::sin(turned);
+        const double east = here.x - origin.x, south = here.z - origin.z;
+        return {east * along + south * across, south * along - east * across};
     }
 
 private:
