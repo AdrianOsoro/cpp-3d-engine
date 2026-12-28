@@ -24,6 +24,13 @@ std::uint8_t shape_of(const BlockState& state) {
     if (name == "ladder") {
         return kLadder;
     }
+    if (name == "air" || name == "cave_air") {
+        return kEmpty;  // by the whole name: "stairs" has "air" in it too
+    }
+    if (name == "snow") {
+        const std::string_view layers = state.get("layers", "1");  // thin snow is walked over, deep snow is a step
+        return layers <= "2" ? kEmpty : layers <= "5" ? kLower : kFull;
+    }
     if (name == "water" || name == "lava") {
         return kFull | kNoStanding;
     }
@@ -36,7 +43,7 @@ std::uint8_t shape_of(const BlockState& state) {
     }
     if (state.ends_with("_door") || state.ends_with("_carpet") || state.ends_with("_sign") || state.ends_with("_button") ||
         state.ends_with("_banner") || state.ends_with("_plate") || state.ends_with("torch") || state.ends_with("_tulip") ||
-        name_has(name, {"air", "vine", "short_grass", "tall_grass", "fern", "poppy", "dandelion", "cornflower", "daisy", "bluet", "allium", "lichen",
+        name_has(name, {"vine", "short_grass", "tall_grass", "fern", "poppy", "dandelion", "cornflower", "daisy", "bluet", "allium", "lichen",
                         "petals", "wildflowers", "rail", "sugar_cane", "wheat", "carrots", "potatoes", "beetroots", "roots", "litter", "bush"})) {
         return kEmpty;
     }

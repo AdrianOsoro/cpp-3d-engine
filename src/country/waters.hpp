@@ -5,6 +5,7 @@
 #include "city/plan.hpp"
 #include "country/atlas.hpp"
 #include "country/roads.hpp"
+#include "country/surface.hpp"
 
 struct Waters {
     Map<float> out;      // beyond the edge of the nearest river or lake; negative in it, large where none is near
@@ -21,6 +22,6 @@ Waters lay_out_waters(const Atlas& atlas, int region_x, int region_z, const Map<
 // Roads and building sites move the land about; this puts the beds back, and the banks that hold the water.
 void hold_waters(Map<float>& height, Waters& waters, const RoadLayers& roads, const Atlas& atlas, const World& world);
 // Beds, banks, the water itself and its falls. Run once the ground is in place.
-void fill_waters(World& world, const Atlas& atlas, const Map<float>& height, const Waters& waters, const Map<Climate>& climate);
+void fill_waters(World& world, const Atlas& atlas, const Map<float>& height, const Waters& waters, const Weather& weather);
 // Reeds, lilies, stones and what else grows and lies there. `used` marks where nothing may be put.
-void dress_waters(World& world, const Atlas& atlas, const Map<float>& height, const Waters& waters, const Map<Climate>& climate, const Map<unsigned char>& used);
+void dress_waters(World& world, const Atlas& atlas, const Map<float>& height, const Waters& waters, const Weather& weather, const Map<unsigned char>& used);

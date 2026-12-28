@@ -8,12 +8,14 @@
 #include <utility>
 #include <vector>
 
+#include "country/relief.hpp"
+
 namespace {
 
 constexpr std::array<std::pair<int, int>, 8> kAround{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}};
 
 bool on_ground_road(const RoadLayers& roads, int x, int z) {
-    for (const RoadCell* cell : {&roads.freeway(x, z), &roads.minor(x, z)}) {
+    for (const RoadCell* cell : {&roads.freeway(x, z), &roads.rail(x, z), &roads.minor(x, z)}) {
         if (cell->point != nullptr && cell->out <= 0 && cell->point->carried == Carried::ground) {
             return true;
         }
@@ -75,7 +77,7 @@ void hold_waters(Map<float>& height, Waters& waters, const RoadLayers& roads, co
     }
 }
 
-void fill_waters(World& world, const Atlas& atlas, const Map<float>& height, const Waters& waters, const Map<Climate>& climate) {
+void fill_waters(World& world, const Atlas& atlas, const Map<float>& height, const Waters& waters, const Weather& weather) {
     const std::uint64_t noise = stream_seed(atlas.seed(), "waters");
     const BlockId water = world.id("water[level=0]"), spill = world.id("water[level=1]"), falling = world.id("water[level=8]"), ice = world.id("ice");
     const BlockId dirt = world.id("dirt"), grass = world.id("grass_block[snowy=false]"), sandstone = world.id("sandstone");
@@ -103,7 +105,7 @@ void fill_waters(World& world, const Atlas& atlas, const Map<float>& height, con
                         world.set(gx, y, gz, wall.at(gx, y, gz));
                     }
                 } else if (above >= -1 && out < strip + 2.5 * (kind - 0.5)) {
-                    const bool dry = climate(x, z) == Climate::dry;
+                    const bool dry = weather.rough(x, z) > kDryFrom;
                     const Mix& stuff = dry || kind > 0.62 ? sandy : kind > 0.4 ? muddy : pebbles;
                     world.set(gx, top, gz, stuff.at(gx, top, gz));
                     world.set(gx, top - 1, gz, dry ? sandstone : dirt);
@@ -118,7 +120,7 @@ void fill_waters(World& world, const Atlas& atlas, const Map<float>& height, con
             for (int y = std::max(bottom_y + 1, top - 2); y <= top; ++y) {
                 world.set(gx, y, gz, (rough ? stony : silty).at(gx, y, gz));
             }
-            const bool freezes = climate(x, z) == Climate::cold && noise2(noise ^ 3, gx / 19.0, gz / 19.0) + (waters.still(x, z) ? 0.12 : 0) - 0.03 * out > 0.72;
+            const bool freezes = weather.rough(x, z) < kColdFrom && noise2(noise ^ 3, gx / 19.0, gz / 19.0) + (waters.still(x, z) ? 0.12 : 0) - 0.03 * out > 0.72;
             for (int y = top + 1; y <= level; ++y) {
                 world.set(gx, y, gz, y == level && freezes ? ice : water);
             }
@@ -151,7 +153,7 @@ void fill_waters(World& world, const Atlas& atlas, const Map<float>& height, con
     }
 }
 
-void dress_waters(World& world, const Atlas& atlas, const Map<float>& height, const Waters& waters, const Map<Climate>& climate, const Map<unsigned char>& used) {
+void dress_waters(World& world, const Atlas& atlas, const Map<float>& height, const Waters& waters, const Weather& weather, const Map<unsigned char>& used) {
     const std::uint64_t noise = stream_seed(atlas.seed(), "water plants");
     const BlockId water = world.id("water[level=0]"), lily = world.id("lily_pad"), seagrass = world.id("seagrass");
     const BlockId tall_low = world.id("tall_seagrass[half=lower]"), tall_high = world.id("tall_seagrass[half=upper]");
@@ -173,7 +175,7 @@ void dress_waters(World& world, const Atlas& atlas, const Map<float>& height, co
             }
             const int gx = world.x0() + x, gz = world.z0() + z, top = static_cast<int>(height(x, z));
             const double roll = unit_at(noise, gx, 0, gz), patch = noise2(noise ^ 1, gx / 12.0, gz / 12.0);
-            const bool cold = climate(x, z) == Climate::cold;
+            const bool cold = weather.rough(x, z) < kColdFrom;
             if (waters.wet(x, z)) {
                 const int level = waters.level(x, z), deep = level - top;
                 if (world.get(gx, level, gz) != water || world.get(gx, level + 1, gz) != air) {

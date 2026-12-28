@@ -69,7 +69,7 @@ public:
     void plant() {
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
-                wood_(x, z) = wood_at(g_.atlas, g_.wx(x), g_.wz(z), g_.height(x, z));
+                wood_(x, z) = wood_at(g_.atlas, g_.wx(x), g_.wz(z), g_.height(x, z), g_.weather.rough(x, z));
             }
         }
         note_soils();
@@ -77,6 +77,7 @@ public:
         giants();
         trees();
         litter();
+        mushrooms();
         undergrowth();
         snow_on_trees();
     }
@@ -155,6 +156,9 @@ private:
     // regions know counts.
     std::optional<int> footing(int x, int z) const {
         const int gx = g_.wx(x), gz = g_.wz(z);
+        if (g_.inside(x, z) && (g_.used(x, z) || w_.get(gx, g_.top(x, z) + 1, gz) != air)) {
+            return std::nullopt;
+        }
         if (g_.inside(x, z, kBand)) {
             const int y = g_.top(x, z);
             const BlockId above = w_.get(gx, y + 1, gz);
@@ -242,7 +246,7 @@ private:
                     continue;
                 }
                 const bool within = g_.inside(x, z, kBand);
-                const Wood wood = within ? wood_(x, z) : wood_at(g_.atlas, gx, gz, *y);
+                const Wood wood = within ? wood_(x, z) : wood_at(g_.atlas, gx, gz, *y, rough_warmth(g_.atlas, gx, gz));
                 const Stand& stand = stand_of(wood);
                 const double thin = smoothstep(kTreeLine + 6, kTreeLine - 40, *y);
                 if (stand.trees.empty() || roll > stand.density * (stand.density > 0.3 ? 0.06 + 0.94 * clearing(gx, gz) : 1) * thin) {
@@ -334,6 +338,40 @@ private:
                     } else if (rng.chance(0.25)) {
                         w_.set_if_air(px + dx(turn(along, 1)), y, pz + dz(turn(along, 1)), shelf);
                     }
+                }
+            }
+        }
+    }
+
+    // Mushrooms in rings. On podzol they bear daylight, and where five or more stand close together none spreads.
+    void mushrooms() {
+        constexpr int kEvery = 32, kLeast = 6;
+        const BlockId podzol = w_.id("podzol[snowy=false]"), brown = w_.id("brown_mushroom"), red = w_.id("red_mushroom");
+        static constexpr std::array<std::pair<int, int>, 12> kRing{{{2, 0}, {2, 1}, {1, 2}, {0, 2}, {-1, 2}, {-2, 1}, {-2, 0}, {-2, -1}, {-1, -2}, {0, -2}, {1, -2}, {2, -1}}};
+        for (int cz = 0; cz < region_size / kEvery; ++cz) {
+            for (int cx = 0; cx < region_size / kEvery; ++cx) {
+                Rng rng(hash_at(noise_ ^ 0x94, w_.x0() + cx, 0, w_.z0() + cz));
+                const int x = cx * kEvery + rng.pick(4, kEvery - 4), z = cz * kEvery + rng.pick(4, kEvery - 4), y = g_.top(x, z);
+                const Wood wood = wood_(x, z);
+                const bool grows = wood == Wood::oak || wood == Wood::beech || wood == Wood::pine || wood == Wood::dark_spruce || wood == Wood::autumn || wood == Wood::birch;
+                if (!grows || !rng.chance(0.5) || g_.weather.rough(x, z) < kColdFrom + 0.02) {
+                    continue;
+                }
+                std::vector<std::pair<int, int>> spots;
+                for (const auto& [ox, oz] : kRing) {
+                    const int px = x + ox, pz = z + oz;
+                    if (g_.top(px, pz) == y && !g_.used(px, pz) && g_.road_distance(px, pz) > 2 && g_.waters.out(px, pz) > 2 && w_.get(g_.wx(px), y + 1, g_.wz(pz)) == air &&
+                        is_soil(w_.get(g_.wx(px), y, g_.wz(pz)))) {
+                        spots.emplace_back(px, pz);
+                    }
+                }
+                if (spots.size() < kLeast) {
+                    continue;
+                }
+                const BlockId kind = rng.chance(0.45) ? red : brown;
+                for (const auto& [px, pz] : spots) {
+                    w_.set(g_.wx(px), y, g_.wz(pz), podzol);
+                    w_.set(g_.wx(px), y + 1, g_.wz(pz), kind);
                 }
             }
         }
@@ -442,8 +480,8 @@ private:
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
                 const int low = g_.top(x, z);
-                if (g_.climate(x, z) != Climate::cold && low < 158) {
-                    continue;
+                if (low < 158 || g_.weather.rough(x, z) < kColdFrom + 0.012) {
+                    continue;  // in the cold everything gets its cover later
                 }
                 const int gx = g_.wx(x), gz = g_.wz(z);
                 for (int y = std::min(top_y - 2, low + 44); y > low + 1; --y) {
@@ -470,9 +508,8 @@ private:
 
 }  // namespace
 
-Wood wood_at(const Atlas& atlas, double x, double z, double height) {
-    const Climate here = atlas.climate(x, z);
-    if (here == Climate::dry || height <= sea_level + 2) {
+Wood wood_at(const Atlas& atlas, double x, double z, double height, double warmth) {
+    if (warmth > kSavannaFrom || height <= sea_level + 2) {
         return Wood::none;
     }
     const std::uint64_t seed = stream_seed(atlas.seed(), "kinds of wood");
@@ -500,16 +537,15 @@ Wood wood_at(const Atlas& atlas, double x, double z, double height) {
     if (line > kTreeLine) {
         return Wood::open;
     }
-    if (here == Climate::cold) {
+    if (warmth < kColdFrom) {
         return pick < 0.4 ? Wood::dark_spruce : pick < 0.65 ? Wood::pine : pick < 0.76 ? Wood::birch : pick < 0.88 ? Wood::moor : Wood::open;
     }
     if (line > 118) {
         return pick < 0.38 ? Wood::pine : pick < 0.66 ? Wood::dark_spruce : pick < 0.8 ? Wood::heath : Wood::open;
     }
     // Warm pockets lie where dry country is not far.
-    constexpr double kNearby = 260;
-    const bool warm = atlas.climate(mid_x + kNearby, mid_z) == Climate::dry || atlas.climate(mid_x - kNearby, mid_z) == Climate::dry ||
-                      atlas.climate(mid_x, mid_z + kNearby) == Climate::dry || atlas.climate(mid_x, mid_z - kNearby) == Climate::dry;
+    constexpr double kWarmPocket = 0.51;
+    const bool warm = atlas.warmth(mid_x, mid_z) > kWarmPocket;
     if (warm && pick < 0.6) {
         return pick < 0.36 ? Wood::jungle : Wood::bamboo;
     }

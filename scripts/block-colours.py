@@ -19,7 +19,8 @@ GRASS, LEAVES, WATER = (145, 189, 89), (119, 171, 47), (63, 118, 228)
 TINTS = {"grass_block": GRASS, "short_grass": GRASS, "tall_grass": GRASS, "fern": GRASS, "large_fern": GRASS,
          "bush": GRASS, "sugar_cane": GRASS, "vine": LEAVES, "oak_leaves": LEAVES, "jungle_leaves": LEAVES,
          "acacia_leaves": LEAVES, "dark_oak_leaves": LEAVES, "mangrove_leaves": LEAVES, "lily_pad": (32, 128, 48),
-         "spruce_leaves": (97, 153, 97), "birch_leaves": (128, 167, 85), "water": WATER}
+         "spruce_leaves": (97, 153, 97), "birch_leaves": (128, 167, 85), "water": WATER,
+         "leaf_litter": (161, 116, 72)}
 
 jar = zipfile.ZipFile(sys.argv[1])
 names = set(jar.namelist())

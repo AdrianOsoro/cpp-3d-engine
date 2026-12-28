@@ -283,7 +283,7 @@ private:
     }
 
     bool is_open_country(int x, int z) const {
-        const Wood wood = wood_at(g_.atlas, g_.wx(x), g_.wz(z), g_.height(x, z));
+        const Wood wood = wood_at(g_.atlas, g_.wx(x), g_.wz(z), g_.height(x, z), g_.weather.rough(x, z));
         return wood == Wood::open || wood == Wood::meadow || wood == Wood::heath || wood == Wood::moor;
     }
 

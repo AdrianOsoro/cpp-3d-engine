@@ -11,6 +11,7 @@
 
 namespace {
 
+constexpr double kOpenWay = 13;  // the way in may be nearer to the surface than the rest
 constexpr int kDeepest = bottom_y + 5;
 
 enum class Theme : std::uint8_t { plain, dripstone, crystal, grotto, lake, mine };
@@ -40,6 +41,24 @@ public:
     }
 
     void dig() {
+        // How high the rock is beside each column, since a cave may break out through a cliff as well as upwards.
+        const auto lowest = [&](int x, int z, int reach) {
+            int low = top_y;
+            for (int oz = -reach; oz <= reach; ++oz) {
+                for (int ox = -reach; ox <= reach; ++ox) {
+                    if (ox * ox + oz * oz <= reach * reach) {
+                        low = std::min(low, g_.inside(x + ox, z + oz) ? g_.top(x + ox, z + oz) : bottom_y);
+                    }
+                }
+            }
+            return low;
+        };
+        for (int z = 0; z < region_size; ++z) {
+            for (int x = 0; x < region_size; ++x) {
+                constexpr int kWall = 4;
+                highest_(x, z) = static_cast<short>(std::min(lowest(x, z, 1) - kCaveCover - 1, lowest(x, z, kWall) - 2));
+            }
+        }
         veins();
         Rng rng(hash_at(noise_, w_.x0(), 0, w_.z0()));
         const int wanted = rng.pick(2, 3);
@@ -98,7 +117,7 @@ private:
     // May this column be hollow from the floor up to this height? Enough rock must stay above, and nothing else be near.
     bool sound(int x, int z, int roof) const {
         constexpr int kMargin = 9;
-        return g_.inside(x, z, kMargin) && !g_.used(x, z) && g_.road_distance(x, z) > 4 && g_.waters.out(x, z) > 4 && g_.top(x, z) - roof > kCaveCover;
+        return g_.inside(x, z, kMargin) && !g_.used(x, z) && g_.road_distance(x, z) > 4 && g_.waters.out(x, z) > 4 && roof <= highest_(x, z);
     }
     bool sound_disc(double x, double z, double radius, int roof) const {
         const int reach = static_cast<int>(radius) + 2;
@@ -136,7 +155,7 @@ private:
     }
 
     void hollow(int x, int y, int z, Theme theme, bool path, bool at_mouth) {
-        if (!g_.inside(x, z, 4) || y <= bottom_y + 1 || y >= top_y || (!at_mouth && g_.top(x, z) - y <= kCaveCover)) {
+        if (!g_.inside(x, z, 4) || y <= bottom_y + 1 || y >= top_y || (!at_mouth && y > highest_(x, z))) {
             return;
         }
         const auto [entry, is_new] = hollow_.try_emplace(key(x, y, z), Hollow{theme, path});
@@ -158,7 +177,7 @@ private:
             const double part = clamp01((at - level0) / std::max(1.0, length - level0 - level1));
             const int floor = static_cast<int>(std::lround(lerp(floor0, floor1, part)));
             const double radius = 2.1 + 1.3 * noise2(noise_ ^ 2, x / 7, z / 7) + (mouth ? 1.2 * smoothstep(7, 0, at) : 0);
-            const bool at_mouth = mouth && at < 13;
+            const bool at_mouth = mouth && at < kOpenWay;
             const int reach = static_cast<int>(radius) + 1;
             for (int oz = -reach; oz <= reach; ++oz) {
                 for (int ox = -reach; ox <= reach; ++ox) {
@@ -218,6 +237,14 @@ private:
             first.theme = Theme::plain;
             first.from = mouth->angle;
             if (!sound_disc(first.x, first.z, first.radius, first.floor + static_cast<int>(first.high) + 3)) {
+                continue;
+            }
+            bool covered = true;
+            for (double at = kOpenWay; at < length && covered; at += 1) {
+                const int floor = static_cast<int>(lerp(mouth->floor, first.floor, at / length)) + 1;
+                covered = sound_disc(lerp(mouth->x, first.x, at / length), lerp(mouth->z, first.z, at / length), 4, floor + 4);
+            }
+            if (!covered) {
                 continue;
             }
             std::vector<Room> rooms{first};
@@ -828,6 +855,7 @@ private:
     std::vector<unsigned char> loose_;
     std::unordered_map<std::uint32_t, Hollow> hollow_;
     std::vector<std::uint32_t> order_;
+    Map<short> highest_;  // up to where each column may be hollow
     Map<unsigned char> marks_;
 };
 

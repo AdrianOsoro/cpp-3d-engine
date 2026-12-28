@@ -10,25 +10,31 @@
 #include "city/plan.hpp"
 #include "core/world.hpp"
 #include "country/atlas.hpp"
+#include "country/relief.hpp"
 #include "country/roads.hpp"
+#include "country/surface.hpp"
 #include "country/waters.hpp"
 
 struct Wild {
     World& world;
     const Atlas& atlas;
     const Map<float>& height;  // of the finished ground, in coordinates within the region, as all maps here
-    const Map<Climate>& climate;
+    const Weather& weather;
     const RoadLayers& roads;
     const Waters& waters;
     Map<unsigned char>& used;  // builders mark what they take
 
     static bool inside(int x, int z, int margin = 0) { return x >= margin && z >= margin && x < region_size - margin && z < region_size - margin; }
     int top(int x, int z) const { return static_cast<int>(height(x, z)); }
+    Climate climate(int x, int z) const {
+        const double warm = weather.rough(x, z);
+        return warm > kDryFrom ? Climate::dry : warm < kColdFrom ? Climate::cold : Climate::mild;
+    }
     int wx(int x) const { return world.x0() + x; }
     int wz(int z) const { return world.z0() + z; }
     double road_distance(int x, int z) const {
         double nearest = 1e6;
-        for (const RoadCell* cell : {&roads.freeway(x, z), &roads.minor(x, z)}) {
+        for (const RoadCell* cell : {&roads.freeway(x, z), &roads.rail(x, z), &roads.minor(x, z)}) {
             if (cell->point != nullptr) {
                 nearest = std::min(nearest, static_cast<double>(cell->out));
             }
@@ -76,7 +82,8 @@ struct Wild {
 enum class Wood : std::uint8_t { none, open, meadow, oak, beech, birch, pine, dark_spruce, blossom, autumn, jungle, bamboo, heath, moor };
 
 // Which kind of wood or open country lies here, by seed and place alone. None in dry places and by the sea.
-Wood wood_at(const Atlas& atlas, double x, double z, double height);
+// `warmth` is the roughened number, see rough_warmth.
+Wood wood_at(const Atlas& atlas, double x, double z, double height, double warmth);
 
 // Layered rock for cliffs, in world coordinates.
 class Strata {
