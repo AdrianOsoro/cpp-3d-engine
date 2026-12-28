@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -24,10 +25,21 @@ enum class Type : std::uint8_t {
     hello = 0x01,
     get_section = 0x03,
     get_player_pos = 0x04,
+    list_players = 0x05,
+    get_status = 0x06,
+    get_ground = 0x07,
     define_palette = 0x10,
     set_blocks = 0x11,
     fill_region = 0x12,
     done = 0x13,
+    set_arrival = 0x14,
+    define_model = 0x20,
+    spawn_models = 0x21,
+    move = 0x22,
+    spawn_mobs = 0x23,
+    walk_mobs = 0x24,
+    remove = 0x25,
+    get_places = 0x26,
     ok = 0x80,
     error = 0x81,
     progress = 0xc1,
@@ -47,6 +59,8 @@ public:
     void u32(std::uint32_t value);
     // C++20 and later guarantee two's complement, so this keeps the bit pattern of negative numbers.
     void i32(std::int32_t value) { u32(static_cast<std::uint32_t>(value)); }
+    void f32(float value) { u32(std::bit_cast<std::uint32_t>(value)); }
+    void f64(double value);
     void vec3(Vec3 value);
     void string(std::string_view text);
 

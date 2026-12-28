@@ -88,7 +88,7 @@ void noble_garden(const Plot& p, int gate, Rng& rng) {
 }
 
 void vegetables(const Plot& p, int gate, bool poor, Rng& rng) {
-    static constexpr std::array crops{"wheat[age=7]", "carrots[age=7]", "potatoes[age=7]", "beetroots[age=3]", "wheat[age=4]"};
+    static constexpr std::array crops{"wheat[age=7]", "carrots[age=7]", "potatoes[age=7]", "beetroots[age=3]"};
     fence(p, poor ? "spruce_fence" : "oak_fence");
     for (int a = 1; a < p.width - 1; ++a) {
         const std::string_view crop = rng.of(crops);
