@@ -7,6 +7,7 @@
 #include <numeric>
 #include <string_view>
 
+#include "life/real_trams.hpp"
 #include "real/ground.hpp"
 #include "real/lanes.hpp"
 #include "real/region.hpp"
@@ -736,6 +737,16 @@ void Planner::clear_of_turns() {
                             return true;
                         }
                     }
+                    // The back of a long vehicle is still on its lane when the front turns away from the one beside.
+                    constexpr double kTail = 8;
+                    const Path& before = out_.pieces[static_cast<std::size_t>(t.from)].lane.path;
+                    for (double back = 1; back <= kTail && back < before.length(); back += 1) {
+                        const Pose there = before.at(before.length() - back);
+                        const double away = std::hypot(p.x - there.at.x, p.z - there.at.z), across = std::abs(here.along_x * there.along_z - here.along_z * there.along_x);
+                        if (std::abs(p.y - there.at.y) < 3 && across > 0.08 && away < kSweptInAMerge) {
+                            return true;
+                        }
+                    }
                     return false;
                 });
             };
@@ -981,7 +992,11 @@ std::optional<Spot> first_block(const World& built, const Path& path, double fro
     return std::nullopt;
 }
 
-RoadPlan plan_roads(const real::Tile& tile, const World* built) { return Planner(tile, built).run(); }
+RoadPlan plan_roads(const real::Tile& tile, const World* built) {
+    RoadPlan plan = Planner(tile, built).run();
+    add_tracks(plan, tile, built);
+    return plan;
+}
 
 bool RealRoads::has(RegionKey region) const { return real::has_tile(tiles_, region.first, region.second); }
 

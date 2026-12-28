@@ -17,6 +17,7 @@ constexpr int kCell = 8;
 constexpr double kSharpestWay = 150;   // degrees; sharper than this is turning back
 constexpr double kLoss = 1e9;
 constexpr double kTurningBack = 8;     // room left free behind one that turns round at a road's end
+constexpr double kComingTogether = 25;  // from this far before a track and a lane meet, they keep behind each other
 constexpr double kFairWait = 12, kUnfairWait = 45;  // seconds; whoever waited this long goes before the others
 
 std::pair<int, int> cell_of(double x, double z) { return {static_cast<int>(std::floor(x / kCell)), static_cast<int>(std::floor(z / kCell))}; }
@@ -125,6 +126,12 @@ void Traffic::index_lanes() {
         for (std::size_t n = v.lanes.size(); n-- > 0;) {
             const Lane& l = lane(v.lanes[n]);
             on_lane_[v.lanes[n]].push_back({front, front - left, i});
+            // Whoever shares the road with a track sees the tram, and the tram sees them, as if on the same lane.
+            for (const SharedStretch& s : network_.tracks().shared(v.lanes[n])) {
+                if (front > s.from - kComingTogether && front - left < s.to) {
+                    on_lane_[s.other].push_back({front + s.shift, front - left + s.shift, i, s.from + s.shift});
+                }
+            }
             left -= front - l.begin;
             if (n > 0) {
                 front = lane(v.lanes[n - 1]).end;
@@ -191,7 +198,16 @@ std::optional<std::size_t> Traffic::place(int lane_id, double front, int kind_id
     if (l.is_turn() || l.leads_nowhere || front > l.end || front - length < l.begin + 4) {
         return std::nullopt;
     }
+    // Not in the middle of a crossing, nor where a track cuts across.
+    const auto touches = [&](const auto& from, const auto& to) { return from < front + 2 && to > front - length - 2; };
+    if (std::ranges::any_of(network_.tracks().crossings(lane_id), [&](const TrackCrossing& c) { return touches(c.from, c.to); }) ||
+        std::ranges::any_of(network_.tracks().cuts(lane_id), [&](const auto& cut) { return touches(cut.first, cut.second); })) {
+        return std::nullopt;
+    }
     index_lanes();
+    if (!platform_is_free(lane_id, 0)) {
+        return std::nullopt;
+    }
     const double room = 6 + l.limit_at(front) * 1.6;
     if (const auto found = on_lane_.find(lane_id); found != on_lane_.end()) {
         for (const Taken& other : found->second) {
@@ -213,6 +229,12 @@ std::optional<std::size_t> Traffic::place(int lane_id, double front, int kind_id
     v.eagerness = rng_.range(0.85, 1.05);
     v.next_turn = choose_turn(v);
     v.speed = std::min({k.top_speed, static_cast<double>(l.limit_at(front)) * 0.8, stopping_speed(l.end - front - 1)});
+    for (const TrackCrossing& c : network_.tracks().crossings(lane_id)) {
+        if (c.from > front) {
+            v.speed = std::min(v.speed, stopping_speed(c.from - front - 2));
+        }
+    }
+    v.next_stop = static_cast<std::size_t>(std::ranges::count_if(l.stops, [&](double stop) { return stop < front; }));
     vehicles_.push_back(std::move(v));
     return vehicles_.size() - 1;
 }
@@ -222,11 +244,26 @@ void Traffic::remove(std::size_t index) {
     for (auto& [junction, inside] : crossing_) {
         std::erase(inside, id);
     }
+    for (auto* list : {&granted_, &asking_}) {
+        for (auto& [key, trams] : *list) {
+            std::erase_if(trams, [&](const Grant& g) { return g.tram == id; });
+        }
+    }
     vehicles_.erase(vehicles_.begin() + static_cast<std::ptrdiff_t>(index));
 }
 
 // Asks for the junction ahead. Whoever has it can cross without stopping for another vehicle.
 bool Traffic::try_to_cross(Vehicle& v, double time) {
+    if (is_tram(v) && !platform_is_free(lane(v.next_turn).to, v.id)) {
+        for (const int other : lane(v.lanes.back()).turns) {
+            if (lane(lane(other).to).turns_back >= 0 && platform_is_free(lane(other).to, v.id)) {
+                v.next_turn = other;
+            }
+        }
+        if (!platform_is_free(lane(v.next_turn).to, v.id)) {
+            return false;
+        }
+    }
     const Lane& turn = lane(v.next_turn);
     const Junction& junction = network_.junctions()[static_cast<std::size_t>(turn.junction)];
     if (junction.flows) {
@@ -248,6 +285,9 @@ bool Traffic::try_to_cross(Vehicle& v, double time) {
         }
     }
     std::vector<ThingId>& inside = crossing_[turn.junction];
+    if (tram_comes(turn.junction, v.next_turn)) {
+        return false;
+    }
     if (turn.bend > kSharpestWay && !inside.empty()) {
         return false;  // it swings out over the whole road
     }
@@ -362,7 +402,7 @@ double Traffic::free_way(const Vehicle& v, std::size_t self, double horizon) con
         if (const auto found = on_lane_.find(id); found != on_lane_.end()) {
             for (const Taken& other : found->second) {
                 if (other.vehicle != self && other.front > from + 1e-6) {
-                    nearest = std::min(nearest, other.rear - from);
+                    nearest = std::min(nearest, std::max(other.rear, other.not_before) - from);
                 }
             }
         }
@@ -474,6 +514,11 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
             }
         }
     }
+    if (is_tram(v)) {
+        room = std::min({room, way_for_a_tram(v, index, time, horizon), way_to_stop(v, seconds)});
+    } else {
+        room = std::min(room, clear_of_tracks(v));
+    }
     if (!l.is_turn()) {
         // Decide in time to stop in front of the junction.
         const double back = v.next_turn >= 0 && lane(v.next_turn).bend > kSharpestWay ? kTurningBack : 0;
@@ -491,7 +536,7 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
     }
     v.speed = std::min({wanted, v.speed + kSpeedUp * seconds, room / seconds});
     v.speed = std::max(0.0, v.speed);
-    v.patience = v.speed < 0.1 ? v.patience + seconds : 0;
+    v.patience = v.speed < 0.1 && v.stood <= 0 ? v.patience + seconds : 0;
     v.front += v.speed * seconds;
 
     // On to the next lane, and off the last ones.
@@ -501,6 +546,8 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
         const double over = v.front - done.end;
         v.lanes.push_back(onto);
         v.front = lane(onto).begin + over;
+        v.next_stop = 0;
+        v.stood = 0;
         if (!lane(onto).is_turn()) {
             v.next_turn = choose_turn(v);
             v.may_cross = false;
@@ -522,6 +569,9 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
                 std::erase(crossing_[left.junction], v.id);
             }
         }
+    }
+    if (is_tram(v)) {
+        leave_crossings(v);
     }
 }
 
