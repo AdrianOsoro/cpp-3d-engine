@@ -139,6 +139,16 @@ std::string brand_colour(const Tile& tile, double x, double z);  // of the petro
 // malls.cpp: shopping centres
 bool is_mall(const Building& building, int area);
 void crown_mall(Job& job);
+// Remembers the water on open ground and gives it back where a building took it. water_guard.cpp
+class WaterGuard {
+public:
+    WaterGuard(const World& world, const Tile& tile, const Field& field, BlockId water);
+    void restore(World& world) const;
+
+private:
+    BlockId water_;
+    std::vector<Vec3> wet_;
+};
 // courtyards.cpp
 void open_courtyards(World& world, const Tile& tile, const Field& field);
 // shop_signs.cpp
