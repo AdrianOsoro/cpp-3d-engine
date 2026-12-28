@@ -61,6 +61,8 @@ struct Look {
 };
 
 struct Job {
+    Job(World& w, const Tile& t, const Field& f, const Building& building) : world(w), tile(t), field(f), b(building) {}
+
     World& world;
     const Tile& tile;
     const Field& field;
@@ -71,7 +73,9 @@ struct Job {
     Look look;
     int base = 0;                  // the block people stand on, inside
     int high = 0;                  // the top block is base + high
-    int from = 0;                  // where it starts above the base: a bridge between towers
+    int from = 0;                  // where it starts above the base if nothing carries it: a bridge between towers
+    int lowest = 0;                // the same for any building, such as a tower on its podium
+    int host = -1;                 // the building it stands on
     std::vector<int> floors;       // of the floor blocks, from the base; the last is the roof's
     int front = -1;                // the face with the main door, and that door's wall spot
     int door = -1;

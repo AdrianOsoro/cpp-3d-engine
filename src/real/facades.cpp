@@ -71,7 +71,7 @@ int hidden_to(const Job& job, const WallSpot& s) {
         }
         if (other != -1) {
             const Building& o = job.tile.buildings[static_cast<std::size_t>(other)];
-            if (o.from < 3) {
+            if (o.from < 3 || o.part) {
                 most = std::max(most, ground_y(job.tile, x, z) + static_cast<int>(std::lround(o.height)) - job.base);
             }
         }
@@ -432,10 +432,10 @@ void Job::jut(int x, int h, int z, BlockId block, bool low) const {
 
 int Job::starts_at(int x, int z) const {
     const int below = field.owner(x, z) == index ? field.under(x, z) : -1;
-    if (below == -1 || tile.buildings[static_cast<std::size_t>(below)].from >= 3) {
-        return from;
+    if (below == -1 || tile.buildings[static_cast<std::size_t>(below)].from >= high) {
+        return lowest;
     }
-    return std::max(from, static_cast<int>(std::lround(tile.buildings[static_cast<std::size_t>(below)].height)));
+    return std::max(lowest, static_cast<int>(std::lround(tile.buildings[static_cast<std::size_t>(below)].height)));
 }
 
 void build_walls(Job& job) { Walls(job).build(); }
