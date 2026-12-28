@@ -4,12 +4,11 @@
 #include <array>
 #include <deque>
 #include <functional>
+#include <optional>
 #include <print>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#include "country/arrival.hpp"
 
 namespace {
 
@@ -18,12 +17,11 @@ namespace {
 // times, so after a crash some may be new and others old or empty: the region is finished only if all of them agree.
 constexpr int kSide = 8;
 constexpr int kChunks = region_size / 16;
-constexpr int kSections = (top_y - bottom_y) / 16;
 constexpr int kTopLayer = 15 * 256;  // of the section just below the region
 constexpr std::string_view kMarkBlock = "minecraft:bedrock";
 
 Vec3 mark_section(const World& world, int chunk) {
-    return {world.x0() / 16 + chunk % kChunks, bottom_y / 16 - 1, world.z0() / 16 + chunk / kChunks};
+    return {world.x0() / 16 + chunk % kChunks, world.bottom() / 16 - 1, world.z0() / 16 + chunk / kChunks};
 }
 
 int mark_cell(int bit) { return kTopLayer + bit / kSide * 16 + bit % kSide; }
@@ -112,7 +110,7 @@ bool is_finished(Bridge& bridge, const World& world) {
     return last_is_marked && (marked == seen || marked == 1);
 }
 
-BuildResult build_region(Bridge& bridge, const World& world, const Atlas& atlas) {
+BuildResult build_region(Bridge& bridge, const World& world, const std::optional<Arrival>& arrival) {
     std::vector<std::string> states(world.palette().states().begin(), world.palette().states().end());
     const auto known = std::ranges::find(states, kMarkBlock);
     const auto mark_block = static_cast<BlockId>(known - states.begin());
@@ -124,10 +122,10 @@ BuildResult build_region(Bridge& bridge, const World& world, const Atlas& atlas)
     for (int chunk = 0; chunk < kChunks * kChunks; ++chunk) {
         // Without a mark while it changes, so that a chunk saved halfway is known for what it is.
         write_mark(bridge, world, chunk, 0, mark_block);
-        for (int y = 0; y < kSections; ++y) {
+        for (int y = 0; y < world.grid().sections().y; ++y) {
             const ConstSection cells = world.grid().section(chunk % kChunks, y, chunk / kChunks);
             if (std::ranges::any_of(cells, [](BlockId cell) { return cell != untouched; })) {
-                bridge.set_section({world.x0() / 16 + chunk % kChunks, bottom_y / 16 + y, world.z0() / 16 + chunk / kChunks}, cells);
+                bridge.set_section({world.x0() / 16 + chunk % kChunks, world.bottom() / 16 + y, world.z0() / 16 + chunk / kChunks}, cells);
             }
         }
         if (chunk < kChunks * kChunks - 1) {
@@ -136,7 +134,7 @@ BuildResult build_region(Bridge& bridge, const World& world, const Atlas& atlas)
     }
     const BuildResult result = bridge.finish();
     // Before the last mark: with it, the region is never sent again, and this would never be made up for.
-    if (const auto arrival = arrival_in(world, atlas)) {
+    if (arrival) {
         try {
             bridge.set_arrival(arrival->feet, arrival->yaw);
         } catch (const RequestError& error) {

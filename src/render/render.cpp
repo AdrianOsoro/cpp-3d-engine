@@ -93,8 +93,8 @@ Renderer::Renderer(const World& world, const std::filesystem::path& colours)
     : world_(world), looks_(looks_of(world.palette(), colours)) {}
 
 bool Renderer::cast(const Vec3d& origin, const Vec3d& direction, double limit, int cut_above, Hit& hit) const {
-    const Vec3d low{0, bottom_y, 0};
-    const Vec3d high{region_size, static_cast<double>(std::min(cut_above, top_y)), region_size};
+    const Vec3d low{0, static_cast<double>(world_.bottom()), 0};
+    const Vec3d high{region_size, static_cast<double>(std::min(cut_above, world_.top())), region_size};
     double enter = 0;
     double leave = limit;
     int axis = 1;
@@ -134,7 +134,7 @@ bool Renderer::cast(const Vec3d& origin, const Vec3d& direction, double limit, i
     double now = enter;
     const Grid& grid = world_.grid();
     while (now < leave) {
-        const BlockId block = grid.at(cell[0], cell[1] - bottom_y, cell[2]);
+        const BlockId block = grid.at(cell[0], cell[1] - world_.bottom(), cell[2]);
         const Look& look = looks_[block];
         if (!look.empty) {
             if (look.full) {
@@ -215,7 +215,7 @@ Colour Renderer::trace(Vec3d origin, const Vec3d& direction, int cut_above, doub
                 Hit blocker;
                 Vec3d at = outside;
                 lit = static_cast<float>(facing_sun);
-                for (int i = 0; i < 6 && cast(at, sun, 400, top_y, blocker); ++i) {
+                for (int i = 0; i < 6 && cast(at, sun, 400, world_.top(), blocker); ++i) {
                     const float opacity = looks_[blocker.block].opacity;
                     if (opacity >= 1) {
                         lit = 0;

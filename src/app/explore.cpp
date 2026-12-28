@@ -80,7 +80,7 @@ void build_round(std::uint64_t seed, const Atlas& atlas, const ExploreOptions& o
             continue;
         }
         std::println("region {},{}: {}", next.first, next.second, kind_of(atlas, next));
-        const BuildResult result = build_region(bridge, *world, atlas);
+        const BuildResult result = build_region(bridge, *world, arrival_in(*world, atlas));
         std::println("  {:.1f} million blocks in {:.1f} s, slowest tick {:.0f} ms", static_cast<double>(result.blocks_placed) / 1e6,
                      std::chrono::duration<double>(result.elapsed).count(), std::chrono::duration<double, std::milli>(result.slowest_tick).count());
         built.insert(next);

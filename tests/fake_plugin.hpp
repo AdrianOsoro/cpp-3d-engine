@@ -57,6 +57,7 @@ public:
 
     std::uint16_t port() const { return port_; }
     std::size_t answered() const { return answered_; }
+    std::size_t sections_written() const { return written_; }
     bool has_arrival() const { return has_arrival_; }
     // Sections that hold a chunk loaded: asked for and not yet let go by DONE or by leaving.
     std::size_t held() const { return held_; }
@@ -177,6 +178,7 @@ private:
                     }
                 }
                 ++held_;
+                ++written_;
                 break;
             }
             case wire::Type::get_section: {
@@ -211,7 +213,7 @@ private:
     Misbehaviour how_;
     int listener_;
     std::uint16_t port_ = 0;
-    std::atomic<std::size_t> answered_ = 0, held_ = 0;
+    std::atomic<std::size_t> answered_ = 0, held_ = 0, written_ = 0;
     std::atomic<bool> has_arrival_ = false, behaves_ = false;
     std::mutex guard_;
     std::vector<std::string> names_{""};
