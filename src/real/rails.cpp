@@ -2,31 +2,13 @@
 
 #include "real/lanes.hpp"
 #include "real/streets.hpp"
-
-#include <array>
-#include <set>
+#include "real/wires.hpp"
 
 namespace real {
 
 namespace {
 
 constexpr int kTramWire = 7, kTrainWire = 7;  // blocks above the rails
-
-// Every column that a straight line passes, one step at a time, never across a corner.
-template <typename Action>
-void along_line(Metres from, Metres to, Action action) {
-    int x = column(from.x), z = column(from.z);
-    const int x1 = column(to.x), z1 = column(to.z), sx = x1 > x ? 1 : -1, sz = z1 > z ? 1 : -1;
-    const int nx = std::abs(x1 - x), nz = std::abs(z1 - z);
-    int ix = 0, iz = 0;
-    action(x, z);
-    while (ix < nx || iz < nz) {
-        const bool step_x = (1 + 2 * ix) * nz < (1 + 2 * iz) * nx;
-        (step_x ? x : z) += step_x ? sx : sz;
-        ++(step_x ? ix : iz);
-        action(x, z);
-    }
-}
 
 class Tracks {
 public:
@@ -42,18 +24,17 @@ public:
     void poles(const Course& c);
     void stop(const Spot& spot);
     void crossing(const Course& road, const Course& rail, const Sample& at);
-    void draw_wires();
+    void draw_wires() { wires_.draw(world_, 4); }  // under a low bridge the wire is fixed to the deck
 
 private:
     void set(int x, int y, int z, std::string_view block) { world_.set(x, y, z, world_.id(block)); }
-    // Remembers one step of a wire; draw_wires places them all together, when it is known what each one joins.
-    void hang(int x, int y, int z) { wires_.insert({x, y, z}); }
+    void hang(int x, int y, int z) { wires_.hang(x, y, z); }
 
     World& world_;
     const Ground& g_;
     const Survey& s_;
     BlockId upright_;
-    std::set<std::array<int, 3>> wires_;
+    Wires wires_;
 };
 
 void Tracks::wires(const Course& c) {
@@ -73,27 +54,6 @@ void Tracks::wires(const Course& c) {
         for (int py = std::min(y, next) + 1; py < std::max(y, next); ++py) {
             world_.set_if_air(column(b.x), py, column(b.z), upright_);
         }
-    }
-}
-
-// Tripwire is the one block as thin as a contact wire, and it joins at corners, so that a slanted wire reads as one line.
-// Its arms are worked out from the wires' own courses, which reach past the region's edge.
-void Tracks::draw_wires() {
-    std::erase_if(wires_, [&](const std::array<int, 3>& at) {
-        // Where a bridge passes between the track and its wire, the wire is fixed under the deck.
-        for (int down = 1; down <= 4; ++down) {
-            if (world_.get(at[0], at[1] - down, at[2]) != air) {
-                return true;
-            }
-        }
-        return world_.inside(at[0], at[1], at[2]) && world_.get(at[0], at[1], at[2]) != air;
-    });
-    for (const auto& [x, y, z] : wires_) {
-        std::string state = "tripwire[attached=false,disarmed=false";
-        for (const Dir d : {Dir::east, Dir::north, Dir::south, Dir::west}) {
-            state += (d == Dir::south ? ",powered=false," : ",") + std::string(name_of(d)) + (wires_.contains({x + dx(d), y, z + dz(d)}) ? "=true" : "=false");
-        }
-        world_.set(x, y, z, world_.id(state + "]"));
     }
 }
 
@@ -125,6 +85,13 @@ void Tracks::poles(const Course& c) {
                 continue;
             } else {
                 foot = y + 2;
+            }
+            bool under_deck = false;
+            for (int py = foot; py <= y + high + 1; ++py) {
+                under_deck = under_deck || world_.get(x, py, z) != air;
+            }
+            if (under_deck) {
+                break;  // a road crosses here on a bridge, and carries the wire itself
             }
             for (int py = foot; py <= y + high + 1; ++py) {
                 set(x, py, z, py == foot ? "polished_blackstone_wall" : "iron_bars");
@@ -192,8 +159,10 @@ void Tracks::stop(const Spot& spot) {
         set(x, y + 3, z, "lime_concrete");
         set(x, y + 4, z, "yellow_concrete_slab[type=bottom,waterlogged=false]");
         const Dir faces = std::abs(on->ahead(at).x) > std::abs(on->ahead(at).z) ? Dir::east : Dir::south;
-        for (const Dir d : {faces, opposite(faces)}) {
-            if (world_.get(x + dx(d), y + 2, z + dz(d)) == air) {
+        for (const Dir d : {faces, opposite(faces), turn(faces, 1), turn(faces, -1)}) {
+            const Cover under = g_.cover.has(x + dx(d), z + dz(d)) ? g_.cover.at(x + dx(d), z + dz(d)) : Cover::road;
+            // Nothing hangs over a lane: a lorry would hit it.
+            if (under != Cover::road && under != Cover::lane && under != Cover::tram && world_.get(x + dx(d), y + 2, z + dz(d)) == air) {
                 set(x + dx(d), y + 2, z + dz(d), "birch_wall_sign[facing=" + std::string(name_of(d)) + ",waterlogged=false]");
                 SignSide side;
                 std::size_t line = 0;

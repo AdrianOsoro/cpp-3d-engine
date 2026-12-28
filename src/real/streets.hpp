@@ -18,6 +18,8 @@ void lay_tunnels(World& world, const Ground& ground);
 // Traffic lights, give-way signs, the names of the streets at their corners, lamps, benches, statues and the rest.
 void furnish_streets(World& world, const Ground& ground);
 
+// Whether something standing here would touch a car in the lane: a car is wider than the narrowest lanes.
+bool brushes_cars(const Survey& survey, int x, int z);
 // Whether someone may put a thing here; then `y` is where it stands, on a whole block.
 bool stand_on(World& world, const Ground& ground, int x, int z, int& y);
 

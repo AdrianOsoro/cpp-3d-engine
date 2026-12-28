@@ -74,8 +74,8 @@ finish
 
 echo "== the real Victoria is what opens without an option, in a world of its own"
 start --keep
-only_explore() { [[ $(cat "$root/programs" 2>/dev/null) == "victoria explore Somebody --keep --outwards --folder=server/victoria" ]]; }
-until_true 10 only_explore || fail "the wrong programs were started: $(cat "$root/programs")"
+both_in_victoria() { [[ $(sort "$root/programs" 2>/dev/null | tr '\n' ',') == "victoria explore Somebody --keep --outwards --folder=server/victoria,victoria live," ]]; }
+until_true 10 both_in_victoria || fail "the wrong programs were started: $(cat "$root/programs")"
 [[ $(cat "$root/setups") == "setup victoria" ]] || fail "the wrong world was set up: $(cat "$root/setups")"
 echo stop >&7
 until_true 5 nothing_left || fail "left behind"

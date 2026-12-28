@@ -300,7 +300,8 @@ private:
     void veranda(const WallSpot& s) {
         const int number = unit(s);
         const bool home = l_.style == Style::terrace, storeyed = j_.floors.size() > 2;
-        const BlockId roof = j_.id(slab(home || dice(number) % 2 == 0 ? "waxed_oxidized_cut_copper" : "light_gray_concrete", true));
+        static constexpr std::array<const char*, 4> kIron{"waxed_oxidized_cut_copper", "light_gray_concrete", "gray_concrete", "granite"};
+        const BlockId roof = j_.id(slab(home ? kIron[j_.seed / 13 % kIron.size()] : dice(number) % 2 == 0 ? kIron[0] : kIron[1], true));
         const BlockId bars = j_.id("iron_bars"), floor = j_.id(l_.trim);
         const BlockId edge = home || l_.lace ? bars : j_.id(slab(board(number), true));
         const BlockId post = home || l_.lace ? j_.id("warped_fence") : bars;
@@ -316,7 +317,7 @@ private:
             if (h - ground < kHead) {
                 return;
             }
-            j_.jut(x, h, z, home ? floor : roof);
+            j_.jut(x, h, z, home && storeyed ? floor : roof);
             if (home && storeyed) {
                 j_.jut(x, j_.floors[2], z, roof);
             }

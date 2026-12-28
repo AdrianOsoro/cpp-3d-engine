@@ -1,11 +1,13 @@
 #include "life/network.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <numbers>
 
 #include "core/noise.hpp"
 #include "life/places.hpp"
+#include "life/real_roads.hpp"
 
 namespace {
 
@@ -35,29 +37,14 @@ double speed_of(Way way) {
     }
 }
 
-// The right-hand side of the direction of travel.
-Spot beside(const Pose& p, double right) { return {p.at.x - p.along_z * right, p.at.y, p.at.z + p.along_x * right}; }
+// Towards the kerb, as seen in the direction of travel.
+Spot beside(const Pose& p, double out) {
+    const double right = kKerbSide * out;
+    return {p.at.x - p.along_z * right, p.at.y, p.at.z + p.along_x * right};
+}
 
 double degrees_between(const Pose& a, const Pose& b) {
     return std::acos(std::clamp(a.along_x * b.along_x + a.along_z * b.along_z, -1.0, 1.0)) * 180 / std::numbers::pi;
-}
-
-// A smooth curve from one pose to another.
-void add_curve(Path& path, const Pose& from, const Pose& to) {
-    const double reach = distance(from.at, to.at);
-    if (reach < 0.5) {
-        return;
-    }
-    // Gives nearly a circle for a quarter turn, and a straight line for a straight one.
-    const double k = reach * lerp(0.34, 0.39, clamp01(degrees_between(from, to) / 90));
-    const Spot a = from.at, d = to.at;
-    const Spot b{a.x + from.along_x * k, 0, a.z + from.along_z * k}, c{d.x - to.along_x * k, 0, d.z - to.along_z * k};
-    const int pieces = std::max(2, static_cast<int>(reach * 1.6));
-    for (int i = 0; i <= pieces; ++i) {
-        const double t = static_cast<double>(i) / pieces, u = 1 - t;
-        const auto mix = [&](double p, double q, double r, double s) { return u * u * u * p + 3 * u * u * t * q + 3 * u * t * t * r + t * t * t * s; };
-        path.add({mix(a.x, b.x, c.x, d.x), lerp(a.y, d.y, t), mix(a.z, b.z, c.z, d.z)});
-    }
 }
 
 // Speeds along a path, slower where it bends; returns the tightest radius.
@@ -81,6 +68,23 @@ double limit_speeds(Lane& lane, double speed) {
 }
 
 }  // namespace
+
+void add_curve(Path& path, const Pose& from, const Pose& to) {
+    const double reach = distance(from.at, to.at);
+    if (reach < 0.5) {
+        return;
+    }
+    // Gives nearly a circle for a quarter turn, and a straight line for a straight one.
+    const double k = reach * lerp(0.34, 0.39, clamp01(degrees_between(from, to) / 90));
+    const Spot a = from.at, d = to.at;
+    const Spot b{a.x + from.along_x * k, 0, a.z + from.along_z * k}, c{d.x - to.along_x * k, 0, d.z - to.along_z * k};
+    const int pieces = std::max(2, static_cast<int>(reach * 1.6));
+    for (int i = 0; i <= pieces; ++i) {
+        const double t = static_cast<double>(i) / pieces, u = 1 - t;
+        const auto mix = [&](double p, double q, double r, double s) { return u * u * u * p + 3 * u * u * t * q + 3 * u * t * t * r + t * t * t * s; };
+        path.add({mix(a.x, b.x, c.x, d.x), lerp(a.y, d.y, t), mix(a.z, b.z, c.z, d.z)});
+    }
+}
 
 RegionKey region_of(double x, double z) {
     return {static_cast<int>(std::floor(x / region_size)), static_cast<int>(std::floor(z / region_size))};
@@ -146,7 +150,138 @@ double Junction::left_in_phase(double time) const {
     return 0;
 }
 
-Network::Network(std::uint64_t seed) : world_seed_(seed), seed_(stream_seed(seed, "life network")), atlas_(seed) {}
+Network::Network(std::uint64_t seed, std::shared_ptr<const RealRoads> real) : world_seed_(seed), seed_(stream_seed(seed, "life network")), real_(std::move(real)), atlas_(seed) {}
+Network::~Network() = default;
+
+const WalkPlan* Network::walks(RegionKey region) const {
+    const auto found = walks_.find(region);
+    return found == walks_.end() ? nullptr : found->second.get();
+}
+
+bool Network::prepare(RegionKey region) {
+    if (!real_ || regions_.contains(region) || !real_->has(region)) {
+        return true;
+    }
+    if (const auto found = coming_.find(region); found != coming_.end()) {
+        return found->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    }
+    if (coming_.empty()) {  // one at a time: each needs much memory for a moment
+        coming_.emplace(region, std::async(std::launch::async, [real = real_, region] { return real->plan(region); }));
+    }
+    return false;
+}
+
+// Junctions of the real map can lie so close together that vehicles in one are in the way of those in the other.
+// Degrees from which on a long vehicle needs more than its lane.
+constexpr double kSwingsOut = 8;
+
+void Network::find_near(std::size_t first) {
+    struct Box {
+        double x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+        bool apart(const Box& b) const { return x0 > b.x1 + kVehicleRoom || b.x0 > x1 + kVehicleRoom || z0 > b.z1 + kVehicleRoom || b.z0 > z1 + kVehicleRoom; }
+    };
+    std::map<int, Box> of_turn;
+    std::vector<Box> of_junction(junctions_.size());
+    for (std::size_t j = 0; j < junctions_.size(); ++j) {
+        for (const int t : junctions_[j].turns) {
+            Box& box = of_turn[t];
+            for (const Spot& p : lanes_[static_cast<std::size_t>(t)].path.points) {
+                for (Box* b : {&box, &of_junction[j]}) {
+                    *b = {std::min(b->x0, p.x), std::min(b->z0, p.z), std::max(b->x1, p.x), std::max(b->z1, p.z)};
+                }
+            }
+        }
+    }
+    const auto meet = [&](int a, int b) {
+        const Lane &one = lanes_[static_cast<std::size_t>(a)], &two = lanes_[static_cast<std::size_t>(b)];
+        // One after the other on the same way: there the second simply stays behind.
+        return one.to != two.from && two.to != one.from && !of_turn[a].apart(of_turn[b]) && in_conflict(a, b, false);
+    };
+    for (std::size_t b = first; b < junctions_.size(); ++b) {
+        for (std::size_t a = 0; a < b; ++a) {
+            if (of_junction[a].apart(of_junction[b]) ||
+                !std::ranges::any_of(junctions_[a].turns, [&](int t) { return std::ranges::any_of(junctions_[b].turns, [&](int u) { return meet(t, u); }); })) {
+                continue;
+            }
+            junctions_[a].near.push_back(static_cast<int>(b));
+            junctions_[b].near.push_back(static_cast<int>(a));
+            junctions_[a].flows = junctions_[b].flows = false;
+        }
+    }
+}
+
+void Network::find_ends() {
+    for (Lane& l : lanes_) {
+        l.leads_nowhere = false;
+    }
+    for (const auto& [key, id] : handed_over_) {
+        Lane& l = lanes_[static_cast<std::size_t>(id)];
+        // Only once it is known what the next region has.
+        l.leads_nowhere = l.turns.empty() && l.hands_to && (regions_.contains(*l.hands_to) || !real_->has(*l.hands_to));
+    }
+    for (bool again = true; again;) {
+        again = false;
+        for (Lane& l : lanes_) {
+            if (!l.is_turn() && !l.leads_nowhere && !l.turns.empty() && std::ranges::all_of(l.turns, [&](int t) { return lanes_[static_cast<std::size_t>(lanes_[static_cast<std::size_t>(t)].to)].leads_nowhere; })) {
+                l.leads_nowhere = again = true;
+            }
+        }
+    }
+}
+
+void Network::add_real_region(RegionKey region, RoadPlan plan) {
+    const std::size_t first = junctions_.size();
+    walks_[region] = std::make_unique<WalkPlan>(std::move(plan.walks));
+    std::vector<int> ids;
+    const auto hand_over = [&](int from, int to) {
+        const int id = static_cast<int>(junctions_.size());
+        const Path &a = lanes_[static_cast<std::size_t>(from)].path, &b = lanes_[static_cast<std::size_t>(to)].path;
+        junctions_.push_back({b.points.front(), {}, false, true, false, false, 0, region, {}});
+        junctions_by_region_[region].push_back(id);
+        Path path;
+        path.add(a.points.back());
+        path.add(b.points.front());
+        add_turn(id, from, to, std::move(path), -1);
+    };
+    for (RoadPlan::Piece& piece : plan.pieces) {
+        limit_speeds(piece.lane, piece.speed);
+        ids.push_back(add_lane(std::move(piece.lane)));
+        const int id = ids.back();
+        if (piece.to) {
+            const auto key = std::tuple(piece.to->way, piece.to->cut, piece.to->lane);
+            handed_over_[key] = id;
+            if (const auto other = taken_over_.find(key); other != taken_over_.end()) {
+                hand_over(id, other->second);
+            }
+        }
+        if (piece.from) {
+            const auto key = std::tuple(piece.from->way, piece.from->cut, piece.from->lane);
+            taken_over_[key] = id;
+            if (const auto other = handed_over_.find(key); other != handed_over_.end()) {
+                hand_over(other->second, id);
+            }
+        }
+    }
+    for (RoadPlan::Meeting& m : plan.meetings) {
+        const int id = static_cast<int>(junctions_.size());
+        const std::uint64_t hash = hash_at(seed_, static_cast<int>(m.at.x), 0, static_cast<int>(m.at.z));
+        junctions_.push_back({m.at, {}, m.signals, m.flows, false, false, static_cast<double>(hash % 310) / 10, region, {}});
+        junctions_by_region_[region].push_back(id);
+        for (RoadPlan::Turn& t : m.turns) {
+            const int turn = add_turn(id, ids[static_cast<std::size_t>(t.from)], ids[static_cast<std::size_t>(t.to)], std::move(t.path), t.north_south);
+            lanes_[static_cast<std::size_t>(turn)].rank = t.rank;
+            lanes_[static_cast<std::size_t>(turn)].real = true;
+        }
+        // Round a corner, vehicles side by side come into each other's way; there they go one after the other.
+        const auto& turns = junctions_[static_cast<std::size_t>(id)].turns;
+        const bool open = std::ranges::all_of(turns, [&](int t) {
+            return std::abs(lanes_[static_cast<std::size_t>(t)].bend) <= kSwingsOut && std::ranges::none_of(turns, [&](int u) { return u != t && in_conflict(t, u, false); });
+        });
+        junctions_[static_cast<std::size_t>(id)].flows = m.flows && open;
+    }
+    find_near(first);
+    find_ends();
+}
 
 const std::vector<Stretch>& Network::stretches(RegionKey region) const {
     static const std::vector<Stretch> none;
@@ -180,6 +315,16 @@ bool Network::near_bridge(double x, double z) const {
 
 void Network::add_region(RegionKey region) {
     if (!regions_.insert(region).second) {
+        return;
+    }
+    if (real_) {
+        if (const auto found = coming_.find(region); found != coming_.end()) {
+            RoadPlan plan = found->second.get();
+            coming_.erase(found);
+            add_real_region(region, std::move(plan));
+        } else if (real_->has(region)) {
+            add_real_region(region, real_->plan(region));
+        }
         return;
     }
     const auto [rx, rz] = region;
@@ -402,10 +547,7 @@ int Network::add_turn(int junction, int from, int to, Path path, int north_south
     return id;
 }
 
-// Half a circle at the end of the road.
-void Network::turn_round(int junction, int from, int to) {
-    const Lane &a = lanes_[static_cast<std::size_t>(from)], &b = lanes_[static_cast<std::size_t>(to)];
-    const Pose start = a.path.at(a.end), goal = b.path.at(b.begin);
+Path half_circle(const Pose& start, const Pose& goal) {
     const double radius = distance(start.at, goal.at) / 2;
     const Spot middle{(start.at.x + goal.at.x) / 2, 0, (start.at.z + goal.at.z) / 2};
     Path path;
@@ -416,7 +558,13 @@ void Network::turn_round(int junction, int from, int to) {
         path.add({middle.x + (start.at.x - middle.x) * side + start.along_x * out, lerp(start.at.y, goal.at.y, static_cast<double>(i) / kPieces),
                   middle.z + (start.at.z - middle.z) * side + start.along_z * out});
     }
-    add_turn(junction, from, to, std::move(path), -1);
+    return path;
+}
+
+// At the end of the road.
+void Network::turn_round(int junction, int from, int to) {
+    const Lane &a = lanes_[static_cast<std::size_t>(from)], &b = lanes_[static_cast<std::size_t>(to)];
+    add_turn(junction, from, to, half_circle(a.path.at(a.end), b.path.at(b.begin)), -1);
 }
 
 // The other roads that come together here may not be known yet. Until they are, nobody drives as far as they could reach.
@@ -479,7 +627,7 @@ void Network::join(std::vector<LooseEnd> ends, RegionKey region) {
         }
     }
     const int id = static_cast<int>(junctions_.size());
-    junctions_.push_back({ends.front().at, {}, false, false, false, 0, region});
+    junctions_.push_back({ends.front().at, {}, false, false, false, false, 0, region, {}});
     junctions_by_region_[region].push_back(id);
     const auto is_old = [&](const LooseEnd& end) { return line_of(end).way == Way::old_town; };
     if (ends.size() > 1) {
@@ -635,18 +783,19 @@ void Network::add_streets(RegionKey region, const CitySite& site) {
         for (int k = 0; k < count; ++k) {
             const int id = static_cast<int>(junctions_.size());
             const std::uint64_t hash = hash_at(seed_, region.first * 16 + i, 0, region.second * 16 + k);
-            junctions_.push_back({{x0 + true_line(i), y, z0 + true_line(k)}, {}, true, is_boulevard(line(i)), is_boulevard(line(k)), static_cast<double>(hash % 310) / 10, region});
+            junctions_.push_back({{x0 + true_line(i), y, z0 + true_line(k)}, {}, true, false, is_boulevard(line(i)), is_boulevard(line(k)), static_cast<double>(hash % 310) / 10, region, {}});
             junctions_by_region_[region].push_back(id);
             for (int side = 0; side < 4; ++side) {
                 for (int quarter = 1; quarter <= 3; ++quarter) {
                     const Arm &from = arm(i, k, side), &to = arm(i, k, (side + quarter) & 3);
                     // Coming from the north one drives south: the next side clockwise is east, which is on the left.
-                    const bool left = quarter == 1, right = quarter == 3;
+                    // One turn is short and stays at the kerb; the other crosses those who come the other way.
+                    const bool short_turn = quarter == (kDriveOnLeft ? 1 : 3), wide_turn = quarter == (kDriveOnLeft ? 3 : 1);
                     for (std::size_t a = 0; a < from.arriving.size(); ++a) {
                         for (std::size_t b = 0; b < to.leaving.size(); ++b) {
-                            const bool fits = left    ? a == 0 && b == 0
-                                              : right ? a + 1 == from.arriving.size() && b + 1 == to.leaving.size()
-                                                      : a == b;
+                            const bool fits = wide_turn    ? a == 0 && b == 0
+                                              : short_turn ? a + 1 == from.arriving.size() && b + 1 == to.leaving.size()
+                                                           : a == b;
                             if (!fits) {
                                 continue;
                             }
@@ -662,18 +811,22 @@ void Network::add_streets(RegionKey region, const CitySite& site) {
     }
 }
 
+// Those that pass above or below are not in the way.
+constexpr double kUnderBridge = 3.5;
+
 bool Network::in_conflict(int turn, int other, bool long_vehicle) const {
     if (turn == other) {
         return false;  // one behind the other
     }
     const Lane &a = lanes_[static_cast<std::size_t>(turn)], &b = lanes_[static_cast<std::size_t>(other)];
-    if (a.from == b.from || a.to == b.to || (long_vehicle && (a.bend > 20 || b.bend > 20))) {
+    if (a.from == b.from || a.to == b.to || (long_vehicle && std::max(std::abs(a.bend), std::abs(b.bend)) > (a.real ? kSwingsOut : 20))) {
         return true;
     }
     for (double s = 0; s <= a.path.length(); s += 1) {
         const Spot p = a.path.at(s).at;
         for (double t = 0; t <= b.path.length(); t += 1) {
-            if (distance(p, b.path.at(t).at) < kVehicleRoom) {
+            const Spot q = b.path.at(t).at;
+            if (distance(p, q) < kVehicleRoom && std::abs(p.y - q.y) < kUnderBridge) {
                 return true;
             }
         }
