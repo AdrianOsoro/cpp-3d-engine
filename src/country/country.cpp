@@ -33,13 +33,13 @@ public:
           rng_(hash_at(seed_, rx_, 0, rz_)), coast_(find_coast(atlas, rx_, rz_)), roads_(lay_out_roads(atlas, rx_, rz_, coast_)),
           weather_(weather_of(atlas, world.x0(), world.z0())), strata_(world, atlas.seed()) {}
 
-    void build(std::vector<Cavern>* caverns) {
+    void build(std::vector<nature::Cavern>* caverns) {
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
                 height_(x, z) = static_cast<float>(std::clamp(atlas_.ground(w_.x0() + x + 0.5, w_.z0() + z + 0.5), bottom_y + 3.0, top_y - 30.0));
             }
         }
-        waters_ = lay_out_waters(atlas_, rx_, rz_, height_);
+        waters_ = nature::lay_out_waters(atlas_, rx_, rz_, height_);
         level_sites();
         for (const Resort& resort : coast_.resorts) {
             level_resort(resort, height_, used_);
@@ -71,9 +71,9 @@ public:
         const FreeColumn is_free = [this](int x, int z) { return used_(x, z) == 0 && waters_.out(x, z) > 3 && !near_road(x, z, kTreeRoom); };
         const std::vector<Oasis> oases = dig_oases(w_, atlas_, weather_, height_, is_free);
         keep_off_water(false);
-        hold_waters(height_, waters_, roads_, atlas_, w_);
+        nature::hold_waters(height_, waters_, roads_, atlas_, w_);
         lay_ground(w_, atlas_, weather_, height_, used_, strata_);
-        fill_waters(w_, atlas_, height_, waters_, weather_);
+        nature::fill_waters(w_, atlas_, height_, waters_, weather_);
         build_roads(w_, atlas_, height_, roads_);
         for (const auto& work : works_.later) {
             work();
@@ -97,15 +97,16 @@ public:
             build_lighthouse(w_, *coast_.lighthouse);
         }
         fill_oases(w_, oases, seed_);
-        Wild wild{w_, atlas_, height_, weather_, roads_, waters_, used_};
-        shape_crags(wild, strata_);
-        std::vector<Cavern> found = dig_caves(wild, strata_);
+        nature::Wild wild{w_, atlas_, height_, weather_, roads_, waters_, used_};
+        nature::shape_crags(wild, strata_);
+        std::vector<nature::Cavern> found = nature::dig_caves(wild, strata_);
         if (caverns != nullptr) {
             *caverns = std::move(found);
         }
-        place_finds(wild);
-        plant_woods(wild);
-        dress_waters(w_, atlas_, height_, waters_, weather_, used_);
+        nature::place_finds(wild);
+        nature::plant_woods(wild);
+        nature::dam_waters(w_, height_, waters_);
+        nature::dress_waters(w_, atlas_, height_, waters_, weather_, used_);
         // The coast, the dry country and the sea get what is theirs; rivers and the woods inland are done.
         Map<unsigned char> no_sea = used_, done = used_;
         for (int z = 0; z < region_size; ++z) {
@@ -114,7 +115,7 @@ public:
                 if (river) {
                     no_sea(x, z) = 1;
                 }
-                if (river || wood_at(atlas_, w_.x0() + x, w_.z0() + z, height_(x, z), weather_.rough(x, z)) != Wood::none) {
+                if (river || nature::wood_at(atlas_, w_.x0() + x, w_.z0() + z, height_(x, z), weather_.rough(x, z)) != nature::Wood::none) {
                     done(x, z) = 1;
                 }
             }
@@ -458,8 +459,8 @@ private:
     Coast coast_;
     RoadLayers roads_;
     Weather weather_;
-    Strata strata_;
-    Waters waters_;
+    nature::Strata strata_;
+    nature::Waters waters_;
     Map<float> height_;
     Map<unsigned char> used_;
     std::vector<Lot> lots_, gardens_, fields_;
@@ -469,4 +470,4 @@ private:
 
 }  // namespace
 
-void generate_country(World& world, const Atlas& atlas, std::vector<Cavern>* caverns) { Country(world, atlas).build(caverns); }
+void generate_country(World& world, const Atlas& atlas, std::vector<nature::Cavern>* caverns) { Country(world, atlas).build(caverns); }

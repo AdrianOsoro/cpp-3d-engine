@@ -26,7 +26,7 @@ public:
     double height(double x, double z) const;
     // The river through the capital. Falls are where the level drops quickly from one point to the next.
     RiverHere river(double x, double z) const;
-    std::optional<Volcano> volcano(double x, double z) const;
+    std::optional<nature::Volcano> volcano(double x, double z) const;
 
 private:
     double capital(double x, double z) const;

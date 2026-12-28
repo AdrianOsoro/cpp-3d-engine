@@ -13,6 +13,8 @@
 #include "country/nature.hpp"
 #include "validate/validate.hpp"
 
+using namespace nature;
+
 namespace {
 
 constexpr std::uint64_t kSeed = 1;
@@ -63,6 +65,42 @@ void rivers_run_down() {
     }
     std::println("{} reaches, {} falls", reaches, falls);
     CHECK(reaches > 200 && falls > 40);
+}
+
+// Roads cross rivers on bridges clear of the water or in tunnels well under the bed. Where neither fits between a
+// road's fixed heights it cuts through, and walls hold the water back; that has to stay rare.
+void roads_cross_dry() {
+    const Atlas atlas(kSeed);
+    int over = 0, under = 0, through = 0, wrong = 0;
+    constexpr int kFar = 4;
+    for (int region_z = -kFar; region_z <= kFar; ++region_z) {
+        for (int region_x = -kFar; region_x <= kFar; ++region_x) {
+            for (const auto& road : atlas.roads(region_x, region_z)) {
+                bool told = false;
+                for (const RoadPoint& p : road->points) {
+                    const auto river = atlas.rivers().near(p.x, p.z);
+                    if (!river || river->out > 0) {
+                        continue;
+                    }
+                    if (p.carried == Carried::ground) {
+                        ++through;
+                        if (!told) {
+                            told = true;
+                            std::println("  kind {} cuts through at {:.1f}, water at {}, at {:.0f} {:.0f}", static_cast<int>(road->kind), p.height, river->level, p.x, p.z);
+                        }
+                    } else if (p.carried == Carried::bridge) {
+                        ++over;
+                        wrong += p.height < river->level ? 1 : 0;
+                    } else {
+                        ++under;
+                        wrong += p.height > atlas.ground(p.x, p.z) - 8.9 ? 1 : 0;
+                    }
+                }
+            }
+        }
+    }
+    std::println("over rivers {} blocks of road, under them {}, cut through {}, wrong {}", over, under, through, wrong);
+    CHECK(over > 500 && wrong == 0 && through * 12 < over + under);
 }
 
 struct Kinds {
@@ -225,6 +263,7 @@ int main(int argc, char** argv) {
     }
     rivers_agree();
     rivers_run_down();
+    roads_cross_dry();
     for (const auto& [x, z] : {std::pair{1, -1}, {0, -1}, {1, 3}, {-3, -1}}) {
         sound &= region_is_sound(atlas, x, z, caves, mines);
     }

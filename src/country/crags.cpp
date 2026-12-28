@@ -4,6 +4,8 @@
 
 #include "country/nature.hpp"
 
+namespace nature {
+
 Strata::Strata(World& world, std::uint64_t seed)
     : seed_(stream_seed(seed, "strata")),
       rocks_{world.mix({{"stone", 6}, {"andesite", 2}, {"cobblestone", 1}}),
@@ -291,3 +293,5 @@ private:
 }  // namespace
 
 void shape_crags(Wild& wild, const Strata& strata) { Mason(wild, strata).build(); }
+
+}  // namespace nature

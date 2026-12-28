@@ -150,8 +150,8 @@ public:
     Atlas& operator=(const Atlas&) = delete;
 
     double ground(double x, double z) const;  // the land, levelled where a city stands, with the beds and valleys of rivers
-    std::optional<Volcano> volcano(double x, double z) const { return land_.volcano(x, z); }
-    const Rivers& rivers() const { return rivers_; }
+    std::optional<nature::Volcano> volcano(double x, double z) const { return land_.volcano(x, z); }
+    const nature::Rivers& rivers() const { return rivers_; }
     // The height of the water that covers this place, of a river, a lake or the sea.
     std::optional<int> water(double x, double z) const;
     bool by_river(double x, double z, double margin) const;  // within this many blocks of a river or lake
@@ -234,7 +234,7 @@ private:
     std::uint64_t world_seed_;
     std::uint64_t seed_;
     Land land_;
-    Rivers rivers_;
+    nature::Rivers rivers_;
     // Remembered answers; they never change what is returned.
     using Key = std::pair<std::pair<int, int>, int>;
     mutable std::map<std::pair<int, int>, std::optional<CitySite>> cities_;

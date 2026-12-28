@@ -10,6 +10,8 @@
 
 #include "country/relief.hpp"
 
+namespace nature {
+
 namespace {
 
 constexpr std::array<std::pair<int, int>, 8> kAround{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}};
@@ -153,6 +155,27 @@ void fill_waters(World& world, const Atlas& atlas, const Map<float>& height, con
     }
 }
 
+void dam_waters(World& world, const Map<float>& height, const Waters& waters) {
+    const BlockId water = world.id("water[level=0]");
+    const Mix wall = world.mix({{"stone", 3}, {"cobblestone", 3}, {"mossy_cobblestone", 2}, {"andesite", 1}});
+    for (int z = 0; z < region_size; ++z) {
+        for (int x = 0; x < region_size; ++x) {
+            if (!waters.wet(x, z)) {
+                continue;
+            }
+            const int gx = world.x0() + x, gz = world.z0() + z;
+            for (int y = static_cast<int>(height(x, z)) + 1; y <= waters.level(x, z); ++y) {
+                const bool open = world.get(gx, y - 1, gz) == air || std::ranges::any_of(all_dirs, [&](Dir d) {
+                                      return world.inside(gx + dx(d), y, gz + dz(d)) && world.get(gx + dx(d), y, gz + dz(d)) == air;
+                                  });
+                if (open && world.get(gx, y, gz) == water) {
+                    world.set(gx, y, gz, wall.at(gx, y, gz));
+                }
+            }
+        }
+    }
+}
+
 void dress_waters(World& world, const Atlas& atlas, const Map<float>& height, const Waters& waters, const Weather& weather, const Map<unsigned char>& used) {
     const std::uint64_t noise = stream_seed(atlas.seed(), "water plants");
     const BlockId water = world.id("water[level=0]"), lily = world.id("lily_pad"), seagrass = world.id("seagrass");
@@ -232,3 +255,5 @@ void dress_waters(World& world, const Atlas& atlas, const Map<float>& height, co
         }
     }
 }
+
+}  // namespace nature

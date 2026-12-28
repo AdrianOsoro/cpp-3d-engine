@@ -15,6 +15,8 @@
 #include "country/surface.hpp"
 #include "country/waters.hpp"
 
+namespace nature {
+
 struct Wild {
     World& world;
     const Atlas& atlas;
@@ -115,3 +117,5 @@ std::vector<Cavern> dig_caves(Wild& wild, const Strata& strata);
 void plant_woods(Wild& wild);
 // Small things to come across.
 void place_finds(Wild& wild);
+
+}  // namespace nature

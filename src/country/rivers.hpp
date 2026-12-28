@@ -11,6 +11,8 @@
 #include <unordered_set>
 #include <vector>
 
+namespace nature {
+
 struct Water {
     double out;  // distance beyond the water's edge; negative in it
     int level;   // height of the highest block of water
@@ -92,3 +94,5 @@ private:
     mutable std::vector<Lake> lakes_;
     mutable std::unordered_map<Key, Cell> cells_;
 };
+
+}  // namespace nature

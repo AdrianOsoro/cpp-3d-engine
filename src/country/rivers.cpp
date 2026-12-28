@@ -9,6 +9,8 @@
 #include "core/noise.hpp"
 #include "core/world.hpp"
 
+namespace nature {
+
 namespace {
 
 constexpr int kNode = 32;              // between the points a river may pass
@@ -463,3 +465,5 @@ void Rivers::add_fixed(const Reach& reach, double pool_radius) {
         add_lake(lake);
     }
 }
+
+}  // namespace nature

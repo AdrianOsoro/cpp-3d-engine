@@ -9,6 +9,8 @@
 
 #include "country/nature.hpp"
 
+namespace nature {
+
 namespace {
 
 constexpr double kOpenWay = 13;  // the way in may be nearer to the surface than the rest
@@ -222,17 +224,17 @@ private:
     }
 
     void cave(Rng rng) {
-        for (int attempt = 0; attempt < 14; ++attempt) {
+        for (int attempt = 0; attempt < 60; ++attempt) {
             const auto mouth = find_mouth(rng, false, 400);
             if (!mouth) {
                 return;
             }
             Room first{};
             first.radius = rng.range(4.5, 6.5);
-            const double length = rng.range(17, 24);
+            const double length = rng.range(19, 27);
             first.x = mouth->x + std::cos(mouth->angle) * length;
             first.z = mouth->z + std::sin(mouth->angle) * length;
-            first.floor = mouth->floor - rng.pick(2, 5);
+            first.floor = mouth->floor - rng.pick(5, 9);
             first.high = rng.range(4.5, 6.5);
             first.theme = Theme::plain;
             first.from = mouth->angle;
@@ -866,3 +868,5 @@ std::vector<Cavern> dig_caves(Wild& wild, const Strata& strata) {
     Digger(wild, strata, caverns).dig();
     return caverns;
 }
+
+}  // namespace nature

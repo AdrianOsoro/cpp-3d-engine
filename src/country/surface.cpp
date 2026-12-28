@@ -47,7 +47,7 @@ Weather weather_of(const Atlas& atlas, int x0, int z0) {
     return w;
 }
 
-void lay_ground(World& w, const Atlas& atlas, const Weather& weather, const Map<float>& height, const Map<unsigned char>& used, const Strata& strata) {
+void lay_ground(World& w, const Atlas& atlas, const Weather& weather, const Map<float>& height, const Map<unsigned char>& used, const nature::Strata& strata) {
     const std::uint64_t noise = stream_seed(atlas.seed(), "country ground");
     const BlockId bedrock = w.id("bedrock"), stone = w.id("stone"), dirt = w.id("dirt"), snow = w.id("snow_block"), sandstone = w.id("sandstone");
     const BlockId red_sandstone = w.id("red_sandstone"), water = w.id("water[level=0]"), clay = w.id("clay");

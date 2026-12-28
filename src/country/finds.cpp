@@ -6,6 +6,8 @@
 
 #include "country/nature.hpp"
 
+namespace nature {
+
 namespace {
 
 class Finder {
@@ -515,3 +517,5 @@ private:
 }  // namespace
 
 void place_finds(Wild& wild) { Finder(wild).place(); }
+
+}  // namespace nature

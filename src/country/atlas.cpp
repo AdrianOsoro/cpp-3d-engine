@@ -29,6 +29,7 @@ constexpr double kUnderpass = 7;         // from the road below up to the freewa
 constexpr double kOverpass = 9;          // and from the freeway up to a road above it
 constexpr double kOverWater = sea_level + 7;
 constexpr double kOverRiver = 5;         // from a river's surface up to the road on a bridge
+constexpr double kUnderRiver = 11;       // and from its bed down to the road in a tunnel
 constexpr double kFootbridge = 2.5;
 constexpr double kLevelCrossing = 36;    // the paved road is level this far either side of a junction, past the ramps
 constexpr double kRampLane = 31;         // ramps meet the paved road this far from the freeway's middle
@@ -104,10 +105,10 @@ Atlas::Atlas(std::uint64_t seed)
     : world_seed_(seed), seed_(stream_seed(seed, "atlas")), land_(seed),
       rivers_(seed, [this](double x, double z) { return dry_ground(x, z); }, [this](double x, double z) { return near_city(x, z); }) {
     // The capital's river comes in over its northern edge, from a lake among the peaks.
-    Reach head{};
+    nature::Reach head{};
     constexpr double kFromX = 398, kFromZ = -80, kToX = 392, kToZ = 3;
-    for (std::size_t i = 0; i < Reach::kPoints; ++i) {
-        const double t = static_cast<double>(i) / (Reach::kPoints - 1);
+    for (std::size_t i = 0; i < nature::Reach::kPoints; ++i) {
+        const double t = static_cast<double>(i) / (nature::Reach::kPoints - 1);
         head.x[i] = lerp(kFromX, kToX, t);
         head.z[i] = lerp(kFromZ, kToZ, t);
     }
@@ -201,7 +202,12 @@ double Atlas::dry_ground(double x, double z) const {
 double Atlas::warmth(double x, double z) const {
     // The capital's own weather is mild.
     const double away = smoothstep(500, 1100, std::hypot(x - kHalfCity, z - kHalfCity));
-    return 0.5 + (fbm2(seed_ ^ 0x71, x / 1300, z / 1300, 3) - 0.5) * away;
+    const double warm = 0.5 + (fbm2(seed_ ^ 0x71, x / 1300, z / 1300, 3) - 0.5) * away;
+    if (const auto fire = land_.volcano(x, z)) {
+        // Warm rock on which no snow lies, and no desert either.
+        return lerp(warm, std::clamp(warm, 0.44, 0.52), smoothstep(nature::Volcano::kFoot + 60, nature::Volcano::kFoot - 30, std::hypot(x - fire->x, z - fire->z)));
+    }
+    return warm;
 }
 
 Climate Atlas::climate(double x, double z) const {
@@ -272,7 +278,9 @@ void Atlas::finish(Highway& road) const {
         const double over = p.height - land;
         const auto river = rivers_.near(p.x, p.z);
         const bool wet = land < sea_level + 1 || (river && river->out < half_width_of(road.kind) + 0.5);
-        p.carried = over > kBridgeAbove || wet ? Carried::bridge : over < -kTunnelBelow ? Carried::tunnel : Carried::ground;
+        const bool below = river && wet && over < -kUnderRiver + 2;
+        const bool drowned = river && wet && !below && p.height < river->level + 0.9;  // no way over or under: it cuts through behind walls
+        p.carried = below || over < -kTunnelBelow ? Carried::tunnel : (over > kBridgeAbove || wet) && !drowned ? Carried::bridge : Carried::ground;
         constexpr double kMargin = 60;  // embankments reach this far
         road.x0 = std::min(road.x0, p.x - kMargin);
         road.z0 = std::min(road.z0, p.z - kMargin);
@@ -286,7 +294,9 @@ void Atlas::finish(Highway& road) const {
         while (end < n && road.points[end].carried == Carried::tunnel) {
             ++end;
         }
-        if (end > i && end - i < kShortestTunnel) {
+        const bool under_water = std::any_of(road.points.begin() + static_cast<std::ptrdiff_t>(i), road.points.begin() + static_cast<std::ptrdiff_t>(end),
+                                             [&](const RoadPoint& p) { return by_river(p.x, p.z, half_width_of(road.kind) + 0.5); });
+        if (end > i && end - i < kShortestTunnel && !under_water) {
             for (std::size_t k = i; k < end; ++k) {
                 road.points[k].carried = Carried::ground;
             }
@@ -326,7 +336,7 @@ Atlas::RoadPtr Atlas::lay(RoadKind kind, const std::vector<Knot>& knots, const P
         sums[i + 1] = sums[i] + land[i];
     }
     constexpr double kNone = 1e9;
-    std::vector<double> highest(n, kNone), lowest(n, -kNone), over_river(n, -kNone);
+    std::vector<double> highest(n, kNone), lowest(n, -kNone), over_river(n, -kNone), under_river(n, kNone);
     for (std::size_t i = 0; i < n; ++i) {
         const RoadPoint& p = road->points[i];
         const std::size_t a = i < smoothing ? 0 : i - smoothing, b = std::min(n, i + smoothing + 1);
@@ -345,6 +355,10 @@ Atlas::RoadPtr Atlas::lay(RoadKind kind, const std::vector<Knot>& knots, const P
             const double beside = river->out - half_width_of(kind);
             const double clear = kind == RoadKind::dirt || kind == RoadKind::path ? kFootbridge : kOverRiver;
             over_river[i] = beside < 1 ? river->level + clear : beside < 6 ? river->level + 1.5 : -kNone;
+            if (beside < 1) {
+                const double half = half_width_of(kind);
+                under_river[i] = std::min({land[i], ground(p.x + half, p.z), ground(p.x - half, p.z), ground(p.x, p.z + half), ground(p.x, p.z - half)}) - kUnderRiver;
+            }
         }
         if (const auto pin = profile.pins ? profile.pins(p.x, p.z) : std::nullopt) {
             highest[i] = lowest[i] = *pin;
@@ -371,6 +385,64 @@ Atlas::RoadPtr Atlas::lay(RoadKind kind, const std::vector<Knot>& knots, const P
             of[i] = better(of[i], of[i + 1], step(i + 1));
         }
     };
+    // A road crosses a river above it or, where it is far below anyway, in a tunnel under its bed. Never in between.
+    const auto possible = [&](std::vector<double> high, std::vector<double> low, double steeper) {
+        const double step = profile.grade * steeper;
+        for (std::size_t i = 1; i < n; ++i) {
+            high[i] = std::min(high[i], high[i - 1] + step);
+            low[i] = std::max(low[i], low[i - 1] - step);
+        }
+        for (std::size_t i = n - 1; i-- > 0;) {
+            high[i] = std::min(high[i], high[i + 1] + step);
+            low[i] = std::max(low[i], low[i + 1] - step);
+        }
+        return std::ranges::equal(low, high, [](double a, double b) { return a <= b + 1e-9; });
+    };
+    constexpr double kSteeper = 1.3, kSteepest = 1.7;
+    const bool always = !possible(highest, lowest, kSteepest);  // too steep already; then rivers do not matter
+    std::vector<double> likely = highest;
+    spread(likely, [](double mine, double next, double step) { return std::min(mine, next + step); });
+    for (std::size_t from = 0; from < n && !always; ++from) {
+        if (under_river[from] >= kNone) {
+            continue;
+        }
+        std::size_t end = from;
+        double up = -kNone, down = kNone, natural = 0;
+        for (; end < n && under_river[end] < kNone; ++end) {
+            up = std::max(up, over_river[end]);
+            down = std::min(down, under_river[end]);
+            natural += std::min(h[end], likely[end]);
+        }
+        natural /= static_cast<double>(end - from);
+        const bool over_first = natural > (up + down) / 2;
+        // First with room to spare; if that is too steep, as close to the water as can be.
+        bool settled = false;
+        for (const auto& [steeper, closer] : {std::pair{kSteeper, 0.0}, {kSteeper, 1.0}, {kSteepest, 1.0}}) {
+            for (const bool over : {over_first, !over_first}) {
+                if (settled || (!over && (down < sea_level + 1 || kind == RoadKind::path || kind == RoadKind::dirt))) {
+                    continue;
+                }
+                constexpr double kLowBridge = 2.5, kThinRoof = 1.8;  // what can be saved above the water and below the bed
+                std::vector<double> high = highest, low = lowest;
+                for (std::size_t i = from; i < end; ++i) {
+                    if (over) {
+                        low[i] = std::max(low[i], over_river[i] - closer * kLowBridge);
+                    } else {
+                        high[i] = std::min(high[i], under_river[i] + closer * kThinRoof);
+                    }
+                }
+                if (possible(high, low, steeper)) {
+                    highest = std::move(high);
+                    lowest = std::move(low);
+                    settled = true;
+                }
+            }
+        }
+        if (highest[from] < over_river[from]) {
+            std::fill(over_river.begin() + static_cast<std::ptrdiff_t>(from), over_river.begin() + static_cast<std::ptrdiff_t>(end), -kNone);
+        }
+        from = end - 1;
+    }
     // Every fixed height limits how high and how low the road can be near it. Where two of them are too close for the
     // wanted slope, the whole road gets the smallest slope that joins them.
     std::vector<double> top, floor_;

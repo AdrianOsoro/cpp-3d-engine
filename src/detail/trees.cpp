@@ -5,6 +5,8 @@
 #include <numbers>
 #include <string>
 
+namespace nature {
+
 namespace {
 
 struct Spot {
@@ -397,3 +399,5 @@ int reach_of(WildTree kind) {
 }
 
 void grow_wild_tree(World& world, int x, int y, int z, WildTree kind, Rng rng) { Grower(world, x, y, z, rng).grow(kind); }
+
+}  // namespace nature

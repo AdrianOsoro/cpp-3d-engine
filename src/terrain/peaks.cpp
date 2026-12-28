@@ -5,6 +5,8 @@
 
 #include "core/noise.hpp"
 
+namespace nature {
+
 namespace {
 
 constexpr double kSea = 63;
@@ -76,3 +78,5 @@ double shape_peaks(std::uint64_t seed, double x, double z, double h, double high
     }
     return h;
 }
+
+}  // namespace nature

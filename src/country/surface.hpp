@@ -5,7 +5,9 @@
 #include "core/world.hpp"
 #include "country/atlas.hpp"
 
+namespace nature {
 class Strata;
+}
 
 // How warm each column is; the smooth number, and the same roughened so that two climates mix where they meet.
 struct Weather {
@@ -18,7 +20,7 @@ Weather weather_of(const Atlas& atlas, int x0, int z0);
 
 // `used` marks columns that buildings, fields or resorts have claimed.
 // `strata` is the rock of the inland cliffs.
-void lay_ground(World& world, const Atlas& atlas, const Weather& weather, const Map<float>& height, const Map<unsigned char>& used, const Strata& strata);
+void lay_ground(World& world, const Atlas& atlas, const Weather& weather, const Map<float>& height, const Map<unsigned char>& used, const nature::Strata& strata);
 // Weed, reefs, rocks, wrecks and ice. Leaves used columns alone.
 void furnish_sea(World& world, const Atlas& atlas, const Weather& weather, const Map<float>& height, const Map<unsigned char>& used);
 // Shells, driftwood and dune grass on the beaches.

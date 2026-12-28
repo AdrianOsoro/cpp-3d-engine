@@ -8,6 +8,8 @@
 #include "country/nature.hpp"
 #include "detail/trees.hpp"
 
+namespace nature {
+
 namespace {
 
 constexpr int kGrid = 6;      // between trees
@@ -561,3 +563,5 @@ Wood wood_at(const Atlas& atlas, double x, double z, double height, double warmt
 }
 
 void plant_woods(Wild& wild) { Planter(wild).plant(); }
+
+}  // namespace nature
