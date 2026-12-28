@@ -262,8 +262,99 @@ private:
     std::priority_queue<Step> open_;
 };
 
+bool is_street(const Way& way) { return sort_of(way) == Sort::road && !is_motorway(way); }
+
+// Which samples of other ways lie right beside each sample, at how great a distance along it. Carriageways, tracks and
+// footpaths of one street are ways of their own in the map, but one surface in truth.
+using Beside = std::map<std::pair<std::size_t, std::size_t>, std::vector<std::pair<Place, float>>>;
+Beside find_beside(const Survey& s) {
+    constexpr int kSquare = 16;
+    constexpr double kGap = 4, kParallel = 0.85;
+    std::map<std::pair<int, int>, std::vector<Place>> squares;
+    std::vector<std::vector<Metres>> directions(s.courses.size());
+    const auto within = [&](Metres at) { return at.x >= s.x0 - kMargin && at.z >= s.z0 - kMargin && at.x < s.x0 + region_size + kMargin && at.z < s.z0 + region_size + kMargin; };
+    const auto joins = [](const Course& c) { return sort_of(*c.way) != Sort::train && c.way->kind != WayKind::pier && c.way->kind != WayKind::steps; };
+    for (std::size_t c = 0; c < s.courses.size(); ++c) {
+        for (std::size_t i = 0; i < s.courses[c].samples.size(); ++i) {
+            const Sample& sample = s.courses[c].samples[i];
+            directions[c].push_back(within(sample.at) ? s.courses[c].ahead(sample.s) : Metres{});
+            if (within(sample.at) && joins(s.courses[c])) {
+                squares[{column(sample.at.x / kSquare), column(sample.at.z / kSquare)}].push_back({static_cast<int>(c), static_cast<int>(i)});
+            }
+        }
+    }
+    Beside beside;
+    for (const auto& [square, places] : squares) {
+        for (const Place& place : places) {
+            const auto c = static_cast<std::size_t>(place.course), i = static_cast<std::size_t>(place.sample);
+            const Course& course = s.courses[c];
+            const Metres here = course.samples[i].at, ahead = directions[c][i];
+            std::map<int, std::pair<double, int>> nearest;  // on each other way
+            for (int dz = -1; dz <= 1; ++dz) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const auto found = squares.find({square.first + dx, square.second + dz});
+                    for (std::size_t k = 0; found != squares.end() && k < found->second.size(); ++k) {
+                        const Place& p = found->second[k];
+                        const auto o = static_cast<std::size_t>(p.course), n = static_cast<std::size_t>(p.sample);
+                        const Course& other = s.courses[o];
+                        const double d = distance(here, other.samples[n].at);
+                        if (o == c || other.storey != course.storey || d >= course.half + other.half + kGap) {
+                            continue;
+                        }
+                        const bool overlap = sort_of(*course.way) == Sort::road && sort_of(*other.way) == Sort::road && d < course.half + other.half + 1;
+                        if (!overlap && std::abs(ahead.x * directions[o][n].x + ahead.z * directions[o][n].z) < kParallel) {
+                            continue;
+                        }
+                        const auto [known, added] = nearest.try_emplace(p.course, d, p.sample);
+                        if (!added && std::pair(d, p.sample) < known->second) {
+                            known->second = {d, p.sample};
+                        }
+                    }
+                }
+            }
+            for (const auto& [other, best] : nearest) {
+                const Metres there = s.courses[static_cast<std::size_t>(other)].samples[static_cast<std::size_t>(best.second)].at;
+                const auto along = static_cast<float>(std::abs((there.x - here.x) * ahead.x + (there.z - here.z) * ahead.z));
+                if (along <= kStep) {
+                    beside[{c, i}].push_back({{other, best.second}, along});
+                }
+            }
+        }
+    }
+    return beside;
+}
+
+// Tram tracks in a road lie level with its lanes, and the decks of one bridge level with each other.
+void level_neighbours(Survey& s, const Beside& beside) {
+    for (const auto& [place, others] : beside) {
+        Course& c = s.courses[place.first];
+        if (c.way->kind == WayKind::tram) {
+            c.samples[place.second].in_road = std::ranges::any_of(others, [&](const auto& other) { return is_street(*s.courses[static_cast<std::size_t>(other.first.course)].way); });
+        }
+    }
+    constexpr int kRounds = 4;  // across as many ways as lie side by side on a wide bridge
+    for (int round = 0; round < kRounds; ++round) {
+        std::vector<std::pair<std::pair<std::size_t, std::size_t>, float>> higher;
+        for (const auto& [place, others] : beside) {
+            const Course& c = s.courses[place.first];
+            float most = c.samples[place.second].base;
+            for (const auto& [other, along] : others) {
+                most = std::max(most, s.courses[static_cast<std::size_t>(other.course)].samples[static_cast<std::size_t>(other.sample)].base);
+            }
+            if (c.storey > 0 && most > c.samples[place.second].base) {
+                higher.emplace_back(place, most);
+            }
+        }
+        for (const auto& [place, base] : higher) {
+            s.courses[place.first].samples[place.second].base = base;
+        }
+    }
+}
+
 // Lifts bridges over what they cross and sinks tunnels, with ramps along every way that is joined to them.
 void set_levels(Survey& s, const Meetings& meetings) {
+    const Beside beside = find_beside(s);
+    level_neighbours(s, beside);
     if (std::ranges::all_of(s.courses, [](const Course& c) { return c.storey == 0; })) {
         return;
     }
@@ -348,36 +439,6 @@ void set_levels(Survey& s, const Meetings& meetings) {
                         }
                     }
                 }
-            }
-        }
-    }
-    std::map<std::pair<std::size_t, std::size_t>, std::vector<std::pair<Place, float>>> beside;
-    for (std::size_t c = 0; c < s.courses.size(); ++c) {
-        const Course& course = s.courses[c];
-        for (std::size_t i = 0; i < course.samples.size() && sort_of(*course.way) == Sort::road; ++i) {
-            const Metres here = course.samples[i].at, ahead = course.ahead(course.samples[i].s);
-            std::map<int, std::pair<double, int>> nearest;  // on each other way
-            for (int dz = -1; dz <= 1 && within(here); ++dz) {
-                for (int dx = -1; dx <= 1; ++dx) {
-                    const auto found = squares.find({column(here.x / kSquare) + dx, column(here.z / kSquare) + dz});
-                    if (found == squares.end()) {
-                        continue;
-                    }
-                    for (const Place& p : found->second) {
-                        const Course& other = s.courses[static_cast<std::size_t>(p.course)];
-                        const double d = distance(here, other.samples[static_cast<std::size_t>(p.sample)].at);
-                        if (static_cast<std::size_t>(p.course) != c && other.storey == course.storey && sort_of(*other.way) == Sort::road && d < course.half + other.half + 1) {
-                            const auto [known, added] = nearest.try_emplace(p.course, d, p.sample);
-                            if (!added && d < known->second.first) {
-                                known->second = {d, p.sample};
-                            }
-                        }
-                    }
-                }
-            }
-            for (const auto& [other, best] : nearest) {
-                const Metres there = s.courses[static_cast<std::size_t>(other)].samples[static_cast<std::size_t>(best.second)].at;
-                beside[{c, i}].push_back({{other, best.second}, static_cast<float>(std::abs((there.x - here.x) * ahead.x + (there.z - here.z) * ahead.z))});
             }
         }
     }
@@ -806,7 +867,7 @@ Sample Course::at(float s) const {
     }
     const Sample &a = *(after - 1), &b = *after;
     const float t = (s - a.s) / std::max(1e-6f, b.s - a.s);
-    return {{std::lerp(a.at.x, b.at.x, static_cast<double>(t)), std::lerp(a.at.z, b.at.z, static_cast<double>(t))}, s, 0, std::lerp(a.base, b.base, t), std::lerp(a.raise, b.raise, t)};
+    return {{std::lerp(a.at.x, b.at.x, static_cast<double>(t)), std::lerp(a.at.z, b.at.z, static_cast<double>(t))}, s, 0, std::lerp(a.base, b.base, t), std::lerp(a.raise, b.raise, t), t < 0.5f ? a.in_road : b.in_road};
 }
 
 Metres Course::ahead(float s) const {
