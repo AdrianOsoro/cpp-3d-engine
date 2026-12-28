@@ -113,12 +113,12 @@ void welcome_visitors(World& world, const Atlas& atlas) {
     const std::string name = names::settlement(atlas, region_x, region_z);
 
     // What lies around, nearest first.
-    struct Sight {
+    struct Nearby {
         std::string text;
         double x, z;
         double away = 0;
     };
-    std::vector<Sight> sights;
+    std::vector<Nearby> sights;
     if (region_x == 0 && region_z == 0) {
         const CityPlan plan;
         sights = {{"Market", plan.market.x, plan.market.z},
@@ -137,10 +137,10 @@ void welcome_visitors(World& world, const Atlas& atlas) {
             }
         }
     }
-    for (Sight& sight : sights) {
+    for (Nearby& sight : sights) {
         sight.away = std::hypot(sight.x - feet.x, sight.z - feet.z);
     }
-    std::ranges::stable_sort(sights, {}, &Sight::away);
+    std::ranges::stable_sort(sights, {}, &Nearby::away);
 
     // The board stands ahead and to one side, so that the view stays open, and beyond the free room round the arrival.
     constexpr std::array kAsides{40, -40, 60, -60, 85, -85, 110, -110, 140, -140};
@@ -150,7 +150,7 @@ void welcome_visitors(World& world, const Atlas& atlas) {
             const int x = feet.x - static_cast<int>(std::lround(std::sin(angle) * away)), z = feet.z + static_cast<int>(std::lround(std::cos(angle) * away));
             const Dir faces = direction_to(x, z, feet.x, feet.z);
             constexpr std::array<std::string_view, 4> kArrows{"\u2191", "\u2192", "\u2193", "\u2190"};
-            const auto notice = [&](const Sight& to) {
+            const auto notice = [&](const Nearby& to) {
                 const int quarter = (static_cast<int>(direction_to(x, z, to.x, to.z)) - static_cast<int>(opposite(faces)) + 4) % 4;
                 return Lines{std::string(kArrows[static_cast<std::size_t>(quarter)]), to.text, distance_text(to.away)};
             };
