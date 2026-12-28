@@ -125,7 +125,7 @@ void shard(const Town& t, const Shard& s, const Skins& skins, RoomKind kind, boo
 }
 
 void federation_square(const Town& t) {
-    const Skins skins{t.id("light_gray_concrete"), t.id("gray_concrete"), t.id("orange_terracotta"), t.id("light_blue_stained_glass"), t.id("iron_block")};
+    const Skins skins{t.id("light_gray_concrete"), t.id("gray_concrete"), t.id("packed_mud"), t.id("light_gray_stained_glass"), t.id("iron_block")};
     // The square itself: sandstone from the Kimberley in pink, ochre and purple, laid in long bent stripes.
     const std::array stones{t.id("polished_granite"), t.id("terracotta"), t.id("granite"), t.id("white_terracotta"), t.id("pink_terracotta"), t.id("brown_terracotta")};
     const auto paving = [&](int x, int z) {

@@ -25,7 +25,7 @@ Town::Town(World& world, std::uint64_t seed, std::vector<metro::Spot>* spots) : 
 
 void Town::spot(std::string name, int x, int h, int z) const {
     if (spots_ != nullptr) {
-        spots_->push_back({std::move(name), kX0 + x, street_level + h, kZ0 + z});
+        spots_->push_back({std::move(name), kX0 + x, street_level + h + 1, kZ0 + z});
     }
 }
 

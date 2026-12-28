@@ -33,6 +33,20 @@ int beyond_crossing(const Street& s, int at) {
     return best;
 }
 
+// Do lights guard the crossing that is nearest? The little streets give way without any, and nothing is marked across the main one.
+bool has_lights(const Crossing& c) { return c.half_x() != 2 && c.half_z() != 2 && !is_roundabout(c); }
+bool lights_near(const Street& s, int at) {
+    const Crossing* nearest = nullptr;
+    int best = 1000;
+    for (const Crossing& c : crossings()) {
+        const int away = std::abs(at - (s.north_south ? c.z : c.x));
+        if ((s.north_south ? c.x : c.z) == s.line && away < best) {
+            best = away, nearest = &c;
+        }
+    }
+    return nearest != nullptr && has_lights(*nearest);
+}
+
 // Does a car in this half of the road drive towards the crossing that is nearest?
 bool approaching(const Street& s, int across, int at) {
     int best = 1000, side = 0;
@@ -55,6 +69,7 @@ void paint(const Town& t, const Street& s) {
     const Mix mall = t.world().mix({{"smooth_stone", 4}, {"light_gray_concrete", 2}, {"polished_diorite", 1}});
     for (int at = s.from; at <= s.to; ++at) {
         const int beyond = beyond_crossing(s, at);
+        const bool lights = lights_near(s, at);
         for (int across = -road; across <= road; ++across) {
             const int off = std::abs(across), x = a.x(across, at), z = a.z(across, at);
             Mix what = t.asphalt;
@@ -71,11 +86,13 @@ void paint(const Town& t, const Street& s) {
             }
             if (on_track) {
                 what = off == 1 || off == 3 ? rail : between;
-            } else if (beyond == 1 || beyond == 4) {
+            } else if (lights && (beyond == 1 || beyond == 4)) {
                 what = Mix(white);  // people cross between these lines
-            } else if (beyond == 6 && s.kind != StreetKind::mall && approaching(s, across, at)) {
+            } else if (lights && beyond == 6 && s.kind != StreetKind::mall && approaching(s, across, at)) {
                 what = Mix(white);  // and cars wait before this one
-            } else if (beyond > 4) {
+            } else if (!lights && beyond == 1 && s.kind == StreetKind::little && approaching(s, across, at)) {
+                what = off % 2 == 0 ? Mix(white) : what;  // give way
+            } else if (beyond > 4 || !lights) {
                 switch (s.kind) {
                     case StreetKind::tram: what = off == 4 && at % 12 != 0 ? Mix(yellow) : what; break;
                     case StreetKind::car: what = off == 0 && at % 6 < 3 ? Mix(white) : what; break;
@@ -205,7 +222,7 @@ void overhead(const Town& t, const Street& s) {
 
 // Lights at each corner, on the posts where src/life lays its changing lamps over blocks 4 to 6.
 void signals(const Town& t, const Crossing& c) {
-    if (c.half_x() == 2 || c.half_z() == 2 || is_roundabout(c)) {
+    if (!has_lights(c)) {
         return;  // here one gives way
     }
     for (const int sx : {-1, 1}) {

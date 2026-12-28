@@ -96,7 +96,7 @@ void concert_hall(const Town& t) {
 void arts_centre(const Town& t) {
     constexpr Drum d{274, 480, 12.6};
     constexpr int kHall = 8, kSpire = 86;
-    const BlockId white = t.id("white_concrete"), bars = t.id("iron_bars");
+    const BlockId white = t.id("white_concrete");
     for (int z = d.cz - 13; z <= d.cz + 13; ++z) {
         for (int x = d.cx - 13; x <= d.cx + 13; ++x) {
             const double r = d.from(x, z);
@@ -119,21 +119,27 @@ void arts_centre(const Town& t) {
             }
         }
     }
-    for (int h = 0; h <= kSpire; ++h) {
-        // Wide below, soon narrow, then a needle.
-        const double r = 11.8 * std::exp(-h / 9.0) + 1.9 * (1 - static_cast<double>(h) / kSpire);
-        const int reach = static_cast<int>(std::ceil(r)) + 1;
-        for (int dz = -reach; dz <= reach; ++dz) {
-            for (int dx = -reach; dx <= reach; ++dx) {
-                const double away = std::hypot(dx, dz), before = 11.8 * std::exp(-(h + 1) / 9.0) + 1.9 * (1 - (h + 1.0) / kSpire);
-                if (r < 1 ? dx == 0 && dz == 0 : away <= r + 0.5 && away >= std::min(before, r - 1) + 0.5) {
-                    const double turn = (std::atan2(dz, dx) + std::numbers::pi) / (2 * std::numbers::pi) * 16;
-                    const bool beam = r < 2.2 || std::fmod(turn + h * 0.34, 2.0) < 0.75 || std::fmod(turn - h * 0.34 + 320, 2.0) < 0.75;
-                    t.fill(d.cx + dx, kHall + 1 + h, d.cz + dz, beam ? white : bars);
+    // Two sets of tubes wind round it in opposite ways and cross each other: a skirt below, soon narrow, then a needle.
+    const auto radius = [](double h) { return 11.6 * std::exp(-h / 8.0) + 1.9 * (1 - h / kSpire); };
+    for (const int way : {-1, 1}) {
+        for (int n = 0; n < 9; ++n) {
+            for (double h = 0; h <= 34; h += 0.12) {
+                const double a = n * 2 * std::numbers::pi / 9 + way * h * 0.085, r = radius(h);
+                t.fill(d.cx + static_cast<int>(std::lround(std::cos(a) * r)), kHall + 1 + static_cast<int>(h), d.cz + static_cast<int>(std::lround(std::sin(a) * r)), white);
+            }
+        }
+    }
+    for (int h = 18; h <= kSpire; ++h) {
+        const int r = h < 50 ? 1 : 0;
+        for (int dx = -r; dx <= r; ++dx) {
+            for (int dz = -r; dz <= r; ++dz) {
+                if (std::abs(dx) + std::abs(dz) < 2) {
+                    t.set(d.cx + dx, kHall + 1 + h, d.cz + dz, white);
                 }
             }
         }
     }
+    t.box(d.cx, kHall + 1, d.cz, d.cx, kHall + 18, d.cz, white);
     t.box(d.cx, kHall + 2 + kSpire, d.cz, d.cx, kHall + 5 + kSpire, d.cz, "waxed_lightning_rod[facing=up,powered=false,waterlogged=false]");
     for (int i = -1; i <= 1; ++i) {
         t.clear(d.cx + 10, 1, d.cz + i, d.cx + 13, 4, d.cz + i);
