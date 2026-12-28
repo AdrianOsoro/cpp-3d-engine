@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <tuple>
 
 #include "city/plan.hpp"
 #include "core/noise.hpp"
@@ -670,6 +671,34 @@ Atlas::RoadPtr Atlas::country_road(int region_x, int region_z, bool east) const 
 
 // Between two modern cities, beside the freeway and on the far side from the village. It ends in a station at each
 // city's edge, where the second street comes out.
+CityLines Atlas::lines_of(const CitySite&, Dir) { return {}; }
+
+std::vector<CityExit> Atlas::exits(int region_x, int region_z) const {
+    std::vector<CityExit> found;
+    const auto site = city(region_x, region_z);
+    if (!site || site->character == Character::old_town) {
+        return found;
+    }
+    const double corner_x = region_x * region_size, corner_z = region_z * region_size;
+    for (const auto& [side, dx, dz] : {std::tuple{Dir::north, 0, -1}, {Dir::east, 1, 0}, {Dir::south, 0, 1}, {Dir::west, -1, 0}}) {
+        const double edge = dx != 0 ? site->x + dx * kHalfCity : site->z + dz * kHalfCity;
+        for (const RoadPtr& road : roads(region_x + dx, region_z + dz)) {
+            const bool station = road->kind == RoadKind::rail;
+            if (!station && road->kind != RoadKind::freeway && road->kind != RoadKind::paved) {
+                continue;
+            }
+            for (const RoadPoint* end : {&road->points.front(), &road->points.back()}) {
+                const double beyond = std::abs((dx != 0 ? end->x : end->z) - edge), along = dx != 0 ? end->z - corner_z : end->x - corner_x;
+                if (beyond < (station ? kStationForecourt : 0) + 1.5 && along > 0 && along < region_size) {
+                    found.push_back({side, static_cast<int>(std::floor(along)), road->kind, static_cast<int>(std::floor(end->height))});
+                }
+            }
+        }
+    }
+    std::ranges::sort(found, {}, [](const CityExit& exit) { return std::pair{exit.side, exit.line}; });
+    return found;
+}
+
 Atlas::RoadPtr Atlas::railway(int region_x, int region_z) const {
     const auto [entry, is_new] = made_.try_emplace({{region_x, region_z}, kRailway});
     if (!is_new) {
