@@ -2,6 +2,7 @@
 #include "real/hollow.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 
 #include "check.hpp"
@@ -19,6 +20,11 @@ int main() {
     world.box(x0 + 200, 40, z0 + 100, x0 + 260, kGround, z0 + 160, air);
     world.box(x0 + 300, 20, z0 + 300, x0 + 400, 26, z0 + 306, wall);
     world.box(x0 + 300, 21, z0 + 301, x0 + 400, 25, z0 + 305, air);
+    // Single blocks at every rim, where a spread is cut off.
+    const std::array lone{Vec3{x0, 30, z0 + 50}, Vec3{x0 + last, 30, z0 + 80}, Vec3{x0 + 60, 30, z0}, Vec3{x0 + 90, 30, z0 + last}, Vec3{x0 + 130, 1, z0 + 200}, Vec3{x0, 1, z0 + last}};
+    for (const Vec3& at : lone) {
+        world.set(at.x, at.y, at.z, wall);
+    }
     const World before = world;
     real::hollow_out(world);
 
@@ -45,6 +51,15 @@ int main() {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+    for (const Vec3& at : lone) {
+        for (int y = at.y - kCrust; y <= at.y + kCrust; ++y) {
+            for (int z = at.z - kCrust; z <= at.z + kCrust; ++z) {
+                for (int x = at.x - kCrust; x <= at.x + kCrust; ++x) {
+                    CHECK(!world.inside(x, y, z) || world.get(x, y, z) == before.get(x, y, z));
                 }
             }
         }

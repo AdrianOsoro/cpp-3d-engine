@@ -396,6 +396,36 @@ void the_next_region_is_worked_out_while_one_is_placed() {
     }
 }
 
+void what_lies_ahead_of_a_traveller_is_built() {
+    for (const double speed : {0.0, 28.0}) {  // 28 blocks a second are 100 km/h
+        FakePlugin plugin({.player_speed = speed});
+        CHECK(::setenv("MC_BRIDGE_PORT", std::to_string(plugin.port()).c_str(), 1) == 0);
+        const Folder folder;
+        std::set<Source::Region> made;
+        const Source source{
+            .missing = [](Source::Region) { return std::string(); },
+            .make = [&](Source::Region r) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                made.insert(r);
+                auto world = std::make_unique<World>(r.first, r.second, 0, 16);
+                world->set(world->x0(), 0, world->z0(), world->id("stone"));
+                return world;
+            },
+            .kind = [](Source::Region) { return std::string("a place"); },
+            .arrival = [](const World&) { return std::optional<Arrival>(); },
+            .all = {},
+            .version = [](Source::Region) { return std::string("v"); },
+            .home_x = 0,
+            .home_z = 0,
+        };
+        explore(source, {.player = "Somebody", .around = {}, .reach = 1, .keep = false, .outwards = false, .folder = folder.path, .most_gigabytes = 100, .least_free = 0, .then_stop = true, .most = 0});
+        for (int z = -1; z <= 1; ++z) {
+            CHECK(made.contains({1, z}) && made.contains({-1, z}));
+            CHECK(made.contains({2, z}) == (speed > 0));
+        }
+    }
+}
+
 void a_region_is_out_of_date_when_its_files_change_and_only_then() {
     const Folder folder;
     const auto write = [&](const char* name, const char* text) { std::ofstream(folder.path / name) << text; };
@@ -455,4 +485,5 @@ int main() {
     a_region_is_out_of_date_when_its_files_change_and_only_then();
     words_are_sent_and_a_new_text_is_a_new_version();
     the_next_region_is_worked_out_while_one_is_placed();
+    what_lies_ahead_of_a_traveller_is_built();
 }

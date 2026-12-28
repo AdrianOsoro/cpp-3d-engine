@@ -73,10 +73,20 @@ void read_marks(Bridge& bridge, const Site& site, const std::function<bool(std::
     bridge.finish();  // lets go of the chunks, which would otherwise stay loaded for as long as this program runs
 }
 
-// Whether this fingerprint covers what signs, banners and books say, or only the blocks.
-enum class Covers : bool { blocks, everything };
+// `only_blocks` is what an older plugin, which cannot hold words, was given instead.
+bool marked_with(Bridge& bridge, const Site& site, std::uint64_t wanted, std::uint64_t only_blocks) {
+    bool all = true, words = true;
+    read_marks(bridge, site, [&](std::uint64_t mark) {
+        words = words && mark == wanted;
+        return all = mark == wanted || mark == only_blocks;
+    });
+    // A server with an older plugin cannot hold the words, and building again would not change that.
+    return all && (words || !knows_extras(bridge));
+}
 
-std::uint64_t fingerprint(const World& world, Covers covers) {
+}  // namespace
+
+Contents contents_of(const World& world) {
     // FNV-1a over the names, then over whole cells.
     std::uint64_t hash = 0xcbf29ce484222325;
     const auto mix = [&](std::uint64_t value) { hash = (hash ^ value) * 0x100000001b3; };
@@ -96,39 +106,29 @@ std::uint64_t fingerprint(const World& world, Covers covers) {
             }
         }
     }
-    if (covers == Covers::everything) {
-        for (const PlacedExtra& extra : extras_of(world)) {
-            wire::Writer bytes;
-            extras_wire::write(bytes, extra);
-            for (const std::uint8_t byte : bytes.bytes()) {
-                mix(byte);
-            }
+    const auto mark = [&] { return hash == 0 ? 1 : hash; };  // no mark at all reads as 0
+    Contents contents{extras_of(world), mark(), 0};
+    for (const PlacedExtra& extra : contents.extras) {
+        wire::Writer bytes;
+        extras_wire::write(bytes, extra);
+        for (const std::uint8_t byte : bytes.bytes()) {
+            mix(byte);
         }
     }
-    return hash == 0 ? 1 : hash;  // no mark at all reads as 0
+    contents.fingerprint = mark();
+    return contents;
 }
 
-// `only_blocks` is what an older plugin, which cannot hold words, was given instead.
-bool marked_with(Bridge& bridge, const Site& site, std::uint64_t wanted, std::uint64_t only_blocks) {
-    bool all = true, words = true;
-    read_marks(bridge, site, [&](std::uint64_t mark) {
-        words = words && mark == wanted;
-        return all = mark == wanted || mark == only_blocks;
-    });
-    // A server with an older plugin cannot hold the words, and building again would not change that.
-    return all && (words || !knows_extras(bridge));
-}
-
-}  // namespace
-
-std::uint64_t fingerprint(const World& world) { return fingerprint(world, Covers::everything); }
+std::uint64_t fingerprint(const World& world) { return contents_of(world).fingerprint; }
 
 bool has_marks(Bridge& bridge, int region_x, int region_z, int bottom, std::uint64_t fingerprint) {
     return marked_with(bridge, {region_x * region_size, region_z * region_size, bottom}, fingerprint, fingerprint);
 }
 
-bool is_up_to_date(Bridge& bridge, const World& world) {
-    return marked_with(bridge, site_of(world), fingerprint(world, Covers::everything), fingerprint(world, Covers::blocks));
+bool is_up_to_date(Bridge& bridge, const World& world) { return is_up_to_date(bridge, world, contents_of(world)); }
+
+bool is_up_to_date(Bridge& bridge, const World& world, const Contents& contents) {
+    return marked_with(bridge, site_of(world), contents.fingerprint, contents.blocks_only);
 }
 
 bool is_finished(Bridge& bridge, const World& world) {
@@ -145,7 +145,11 @@ bool is_finished(Bridge& bridge, const World& world) {
 }
 
 BuildResult build_region(Bridge& bridge, const World& world, const std::optional<Arrival>& arrival, const std::optional<Heights>& before) {
-    const std::vector<PlacedExtra> extras = extras_of(world);
+    return build_region(bridge, world, contents_of(world), arrival, before);
+}
+
+BuildResult build_region(Bridge& bridge, const World& world, const Contents& contents, const std::optional<Arrival>& arrival, const std::optional<Heights>& before) {
+    const std::vector<PlacedExtra>& extras = contents.extras;
     const bool words = extras.empty() || knows_extras(bridge);
     std::vector<std::string> states(world.palette().states().begin(), world.palette().states().end());
     const auto known = std::ranges::find(states, kMarkBlock);
@@ -154,7 +158,7 @@ BuildResult build_region(Bridge& bridge, const World& world, const std::optional
         states.emplace_back(kMarkBlock);
     }
     bridge.define_palette(states);
-    const std::uint64_t mark = fingerprint(world, words ? Covers::everything : Covers::blocks);
+    const std::uint64_t mark = words ? contents.fingerprint : contents.blocks_only;
     const std::array<BlockId, section_cells> nothing{};
     static_assert(air == 0);
     for (int chunk = 0; chunk < kChunks * kChunks; ++chunk) {
