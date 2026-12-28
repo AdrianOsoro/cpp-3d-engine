@@ -4,7 +4,7 @@
 #include <array>
 #include <vector>
 
-#include "metro/rooms.hpp"
+#include "interior/room.hpp"
 
 namespace metro {
 
@@ -26,6 +26,7 @@ public:
         roof();
         inside();
         openings();
+        furnish();
         front_garden();
         back_garden();
     }
@@ -111,48 +112,49 @@ private:
         // Upstairs: two bedrooms in front, the landing and a bathroom behind.
         k_.box(2, kRise + 1, rooms_wall_, right_ - 1, 2 * kRise - 1, rooms_wall_, wall);
         k_.box(split, kRise + 1, kFront + 1, split, 2 * kRise - 1, rooms_wall_ - 1, wall);
-        k_.box(right_ - 3, kRise + 1, rooms_wall_ + 1, right_ - 3, 2 * kRise - 1, back_ - 1, wall);
+        k_.box(right_ - 4, kRise + 1, rooms_wall_ + 1, right_ - 4, 2 * kRise - 1, back_ - 1, wall);
         k_.door(split - 2, kRise + 1, rooms_wall_, Side::front, look_.wood);
         k_.door(split + 2, kRise + 1, rooms_wall_, Side::front, look_.wood);
-        k_.door(right_ - 3, kRise + 1, rooms_wall_ + 1, Side::right, look_.wood);
+        k_.door(right_ - 4, kRise + 1, rooms_wall_ + 1, Side::right, look_.wood);
 
         stairs_up(0);
         if (look_.kind == RoofKind::terrace) {
             stairs_up(kRise);
         }
 
-        const auto room = [&](int u0, int v0, int u1, int v1, int h, int turned, RoomKind kind, int door) {
-            fit_room(k_.raised(h).part(u0, v0, u1, v1, turned), kind, door, hash_at(seed_, u0, h, v0));
-        };
-        room(door_u(), kFront + 2, right_ - 1, rooms_wall_ - 1, 0, 2, RoomKind::living, right_ - 1 - door_u());
-        room(2, kFront + 1, split - 1, rooms_wall_ - 1, kRise, 2, RoomKind::bedroom, 1);
-        room(split + 1, kFront + 1, right_ - 1, rooms_wall_ - 1, kRise, 2, RoomKind::bedroom, right_ - 1 - (split + 2));
-        room(right_ - 2, rooms_wall_ + 1, right_ - 1, back_ - 1, kRise, 1, RoomKind::bath, 2);
-        // The kitchen, with a table for four.
-        for (int u = 9; u < right_; ++u) {
-            static constexpr std::array kUnits{"smoker", "water_cauldron[level=3]", "crafting_table", "barrel[facing=up]"};
-            const std::size_t unit = static_cast<std::size_t>(u - 9);
-            k_.furnish(u, 1, back_ - 1, unit == 0 ? k_.facing("smoker", Side::front, "lit=false") : std::string(kUnits[unit % kUnits.size()]));
-        }
-        k_.furnish(right_ - 1, 1, rooms_wall_ + 1, "potted_fern");
-        // Tools in the garage.
-        k_.furnish(2, 1, rooms_wall_ - 1, "smithing_table");
-        k_.furnish(kGarage - 1, 1, rooms_wall_ - 1, k_.facing("chest", Side::front));
-        for (const int h : {kRise, 2 * kRise}) {
-            for (const int v : {kFront + 3, back_ - 3}) {
-                for (const int u : {3, split + 3}) {
-                    if (k_.empty(u, h - 1, v) && !k_.empty(u, h, v)) {
-                        k_.put(u, h - 1, v, "lantern[hanging=true]");
-                    }
-                }
-            }
-        }
         k_.spot("house living room", door_u(), 0, kFront + 2);
         k_.spot("house kitchen", door_u(), 0, back_ - 3);
         k_.spot("house garage", 3, 0, kFront + 2);
         k_.spot("house bedroom", split - 2, kRise, rooms_wall_ - 1);
         k_.spot("house second bedroom", split + 2, kRise, rooms_wall_ - 1);
-        k_.spot("house bathroom", right_ - 2, kRise, rooms_wall_ + 1);
+        k_.spot("house bathroom", right_ - 3, kRise, rooms_wall_ + 1);
+    }
+
+    // The rooms are read from the walls, doors and windows that stand now.
+    void furnish() const {
+        using enum interior::Purpose;
+        const int split = (1 + right_) / 2;
+        interior::Blocks blocks(k_.world());
+        interior::Wording wording(k_.world());
+        const auto wealth = seed_ % 3 == 0 ? interior::Wealth::rich : interior::Wealth::plain;
+        const interior::Taste taste = interior::taste_for(static_cast<interior::Manner>(seed_ / 3 % 6), wealth, seed_);
+        const auto room = [&](int u0, int v0, int u1, int v1, int h, interior::Purpose purpose, const std::vector<std::pair<int, int>>& clear) {
+            const int xs[]{k_.x(u0, v0), k_.x(u1, v1)}, zs[]{k_.z(u0, v0), k_.z(u1, v1)};
+            interior::Room r{std::min(xs[0], xs[1]), std::min(zs[0], zs[1]), std::max(xs[0], xs[1]), std::max(zs[0], zs[1]), k_.ground() + h, kRise, purpose};
+            for (const auto& [u, v] : clear) {
+                r.keep_clear.push_back({k_.x(u, v), k_.ground() + h + 1, k_.z(u, v)});
+            }
+            interior::furnish_room(blocks, wording, r, taste, hash_at(seed_, u0, h, v0));
+        };
+        constexpr int kStairFoot = 2, kStairHead = 7;
+        const std::vector<std::pair<int, int>> stairs{{kStairFoot, back_ - 1}, {kStairFoot, back_ - 2}, {kStairFoot, back_ - 3}, {kStairHead - 1, back_ - 1}, {kStairHead, back_ - 1}, {kStairHead, back_ - 2}, {kStairHead, back_ - 3}};
+        room(kGarage + 1, kFront + 1, right_ - 1, rooms_wall_ - 1, 0, living, {});
+        room(2, rooms_wall_ + 1, right_ - 1, back_ - 1, 0, kitchen, stairs);
+        room(2, kFront + 1, kGarage - 1, rooms_wall_ - 1, 0, garage, {});
+        room(2, kFront + 1, split - 1, rooms_wall_ - 1, kRise, bedroom, {});
+        room(split + 1, kFront + 1, right_ - 1, rooms_wall_ - 1, kRise, seed_ % 4 == 0 ? guest : child, {});
+        room(right_ - 3, rooms_wall_ + 1, right_ - 1, back_ - 1, kRise, bath, {});
+        room(2, rooms_wall_ + 1, right_ - 5, back_ - 1, kRise, hall, stairs);
     }
 
     void openings() {

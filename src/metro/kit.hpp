@@ -96,6 +96,7 @@ public:
     static int text_width(std::string_view words);
 
     void spot(std::string name, int u, int h, int v) const;  // h is the floor to stand on
+    void spot(std::string name, Vec3 feet) const;            // the same in world coordinates
 
 private:
     static Mix as_mix(BlockId block) { return Mix(block); }

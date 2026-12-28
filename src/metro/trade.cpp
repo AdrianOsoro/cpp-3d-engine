@@ -4,6 +4,7 @@
 #include <cmath>
 #include <string>
 
+#include "interior/plan.hpp"
 #include "metro/places.hpp"
 #include "metro/rooms.hpp"
 
@@ -509,10 +510,16 @@ void build_hotel(const Kit& kit, const CityLooks& looks, std::uint64_t seed) {
     std::vector<int> rises(static_cast<std::size_t>(floors), 4);
     rises[0] = 6;
     const Wing wing{4, 8, width - 5, 28, rises, 6, 7};
+    interior::Planner planner(kit.world(), static_cast<interior::Manner>(seed % 6), seed % 2 == 0 ? interior::Wealth::rich : interior::Wealth::plain, seed);
     const int top = corridor_building(kit, wing, shell, "hotel", [&](const Room& room) {
+        if (room.floor > 0) {
+            const int v = room.at_front ? room.v1 : room.v0;
+            planner.plan_home(kit.ground() + room.h, room.height, kit.x(room.door_u, v), kit.z(room.door_u, v), interior::Use::hotel, static_cast<std::uint64_t>(room.floor * 31 + room.index));
+            return;
+        }
         const Kit inside = kit.raised(room.h).part(room.u0, room.v0, room.u1, room.v1, room.at_front ? 2 : 0);
         static constexpr std::array kGround{RoomKind::cafe, RoomKind::lounge, RoomKind::cafe, RoomKind::gym, RoomKind::office};
-        const RoomKind kind = room.floor > 0 ? RoomKind::hotel : kGround[static_cast<std::size_t>(room.index + (room.at_front ? 0 : 2)) % kGround.size()];
+        const RoomKind kind = kGround[static_cast<std::size_t>(room.index + (room.at_front ? 0 : 2)) % kGround.size()];
         fit_room(inside, kind, room.at_front ? room.u1 - room.door_u : room.door_u - room.u0, hash_at(seed, room.u0, room.floor, room.v0));
     });
     // Balconies run up the front between two tall fins.

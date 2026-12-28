@@ -337,6 +337,12 @@ void Kit::spot(std::string name, int u, int h, int v) const {
     }
 }
 
+void Kit::spot(std::string name, Vec3 feet) const {
+    if (spots_ != nullptr) {
+        spots_->push_back({std::move(name), feet.x, feet.y, feet.z});
+    }
+}
+
 namespace {
 
 // Calls f(u, v, outwards, along, length) for every cell of a rectangle's walls; corners come up once for each side.

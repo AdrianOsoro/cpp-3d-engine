@@ -6,6 +6,7 @@
 #include <format>
 #include <optional>
 
+#include "interior/plan.hpp"
 #include "metro/rooms.hpp"
 
 namespace metro {
@@ -20,7 +21,8 @@ constexpr int kHutTop = 4;  // height of the stair hut on the roof
 class Builder {
 public:
     Builder(const Kit& kit, const TowerPlan& plan, const TowerLook& look, Rng rng)
-        : k_(kit), p_(plan), look_(look), rng_(rng), seed_(rng_.bits()), w_(kit.width()), d_(kit.depth()), cu_((w_ - 1) / 2), cv_((d_ - 1) / 2) {
+        : k_(kit), p_(plan), look_(look), rng_(rng), seed_(rng_.bits()), w_(kit.width()), d_(kit.depth()), cu_((w_ - 1) / 2), cv_((d_ - 1) / 2),
+          planner_(kit.world(), manner(), wealth(), seed_) {
         for (int floor = 0; floor < p_.floors; ++floor) {
             levels_.push_back(top_);
             rises_.push_back(floor == 0 ? kLobby : kStorey);
@@ -100,7 +102,7 @@ private:
                 if (!within(u, v, floor)) {
                     continue;
                 }
-                const bool lit = floor > 0 && (u - cu_) % 5 == 0 && (v - cv_) % 5 == 0;
+                const bool lit = floor > 0 && (floor == 1 || p_.inside == Inside::offices) && (u - cu_) % 5 == 0 && (v - cv_) % 5 == 0;
                 k_.put(u, level(floor), v, rim(u, v, floor) ? band : lit ? light : boards);
                 if (!rim(u, v, floor)) {
                     k_.clear(u, level(floor) + 1, v, u, level(floor) + rise(floor) - 1, v);
@@ -488,63 +490,78 @@ private:
     }
 
     void inside(int floor) {
-        const int y = level(floor), s = inset(floor);
-        const Corridor c = corridor();
-        k_.spot(std::format("tower floor {}", floor), stair_u_ + 1, y, stair_v_ - 1);
-        const bool homes = floor > 0 && p_.inside == Inside::flats;
-        const bool shops = floor == 0 && p_.shops_below;
-        const bool closed = homes || shops || hash_at(seed_, 7, floor, 7) % 3 == 0;
-        if (floor == 0 && !shops) {
+        k_.spot(std::format("tower floor {}", floor), stair_u_ + 1, level(floor), stair_v_ - 1);
+        if (floor > 0) {
+            terrace_door(floor);
+            storey_plan(floor);
+        } else if (p_.shops_below) {
+            shops();
+        } else {
             hall();
-            return;
         }
-        if (closed) {
-            const std::string_view wall = homes || shops ? "white_concrete" : "glass";
-            partition(c.u0, c.v0, c.u1, c.v0, floor, wall);
-            partition(c.u0, c.v1, c.u1, c.v1, floor, wall);
-            partition(c.u0, c.v0, c.u0, c.v1, floor, wall);
-            partition(c.u1, c.v0, c.u1, c.v1, floor, wall);
-            // Party walls from the corridor out to the facade.
-            const int count = rooms_across(floor);
-            for (int n = 1; n < count; ++n) {
-                partition(party_wall(n, count), s, party_wall(n, count), c.v0, floor, wall);
-                partition(party_wall(n, count), c.v1, party_wall(n, count), d_ - 1 - s, floor, wall);
-            }
-            for (const int v : {c.v0, c.v1}) {
-                partition(s, v, c.u0, v, floor, wall);
-                partition(c.u1, v, w_ - 1 - s, v, floor, wall);
-            }
+    }
+
+    // Shops round the ground floor, with a corridor round the stairs behind them.
+    void shops() {
+        const Corridor c = corridor();
+        constexpr std::string_view kWall = "white_concrete";
+        partition(c.u0, c.v0, c.u1, c.v0, 0, kWall);
+        partition(c.u0, c.v1, c.u1, c.v1, 0, kWall);
+        partition(c.u0, c.v0, c.u0, c.v1, 0, kWall);
+        partition(c.u1, c.v0, c.u1, c.v1, 0, kWall);
+        // Party walls from the corridor out to the facade.
+        const int count = rooms_across(0), s = inset(0);
+        for (int n = 1; n < count; ++n) {
+            partition(party_wall(n, count), s, party_wall(n, count), c.v0, 0, kWall);
+            partition(party_wall(n, count), c.v1, party_wall(n, count), d_ - 1 - s, 0, kWall);
         }
-        int n = 0;
-        for (const Space& space : spaces(floor)) {
-            const std::uint64_t pick = hash_at(seed_, n++, floor, 5);
-            if (shops) {
-                shop(space);
-                continue;
-            }
-            if (closed) {
-                corridor_door(space, y + 1, homes ? "oak" : "birch");
-            }
-            static constexpr std::array kWork{RoomKind::desks, RoomKind::desks, RoomKind::desks, RoomKind::meeting, RoomKind::lounge, RoomKind::office};
-            furnish(space, floor, homes ? RoomKind::home : floor == 1 ? RoomKind::canteen : closed ? kWork[pick % kWork.size()] : pick % 5 == 0 ? RoomKind::lounge : RoomKind::desks);
+        for (const int v : {c.v0, c.v1}) {
+            partition(s, v, c.u0, v, 0, kWall);
+            partition(c.u1, v, w_ - 1 - s, v, 0, kWall);
         }
-        if (shops) {
-            // A passage from the front door to the stairs, between the front shops.
-            for (int v = 1; v <= c.v0; ++v) {
-                for (int u = cu_ - 2; u <= cu_ + 2; ++u) {
-                    if (within(u, v, 0) && !rim(u, v, 0)) {
-                        k_.clear(u, 1, v, u, kLobby - 1, v);
-                    }
+        for (const Space& space : spaces(0)) {
+            shop(space);
+        }
+        // A passage from the front door to the stairs, between the front shops.
+        for (int v = 1; v <= c.v0; ++v) {
+            for (int u = cu_ - 2; u <= cu_ + 2; ++u) {
+                if (within(u, v, 0) && !rim(u, v, 0)) {
+                    k_.clear(u, 1, v, u, kLobby - 1, v);
                 }
-                partition(cu_ - 2, v, cu_ - 2, v, 0, "white_concrete");
-                partition(cu_ + 2, v, cu_ + 2, v, 0, "white_concrete");
             }
+            partition(cu_ - 2, v, cu_ - 2, v, 0, kWall);
+            partition(cu_ + 2, v, cu_ + 2, v, 0, kWall);
         }
+    }
+
+    void terrace_door(int floor) {
         if (std::ranges::contains(terrace_floors_, floor)) {
             const int along = clear_of_piers(cu_ + 4, floor);
             if (cut_door(floor, Side::front, along, "birch")) {
-                k_.spot(std::format("tower terrace {}", floor), along, y, s - 1);
+                k_.spot(std::format("tower terrace {}", floor), along, level(floor), inset(floor) - 1);
             }
+        }
+    }
+
+    // What the people inside like, and can pay for.
+    interior::Manner manner() const {
+        static constexpr std::array kWork{interior::Manner::modern, interior::Manner::loft, interior::Manner::nordic, interior::Manner::modern};
+        return p_.inside == Inside::offices ? kWork[seed_ / 7 % kWork.size()] : static_cast<interior::Manner>(seed_ / 7 % 6);
+    }
+    interior::Wealth wealth() const {
+        const std::uint64_t dice = seed_ / 97 % 4;
+        return dice == 0 ? interior::Wealth::poor : dice == 3 || p_.floors > 14 ? interior::Wealth::rich : interior::Wealth::plain;
+    }
+
+    // Flats or offices round the stairs, down to the last cup.
+    void storey_plan(int floor) {
+        const int xs[]{k_.x(stair_u_, stair_v_), k_.x(stair_u_ + stair_long_ - 1, stair_v_ + 4)}, zs[]{k_.z(stair_u_, stair_v_), k_.z(stair_u_ + stair_long_ - 1, stair_v_ + 4)};
+        const interior::Storey storey{.floor = k_.ground() + level(floor), .height = rise(floor), .start_x = k_.x(stair_u_ + 1, stair_v_ - 1), .start_z = k_.z(stair_u_ + 1, stair_v_ - 1),
+                                      .core_x0 = std::min(xs[0], xs[1]), .core_z0 = std::min(zs[0], zs[1]), .core_x1 = std::max(xs[0], xs[1]), .core_z1 = std::max(zs[0], zs[1]), .number = floor, .first = floor == 1};
+        const bool top = floor + 1 == p_.floors && p_.floors > 5;
+        const interior::StoreyPlan plan = planner_.plan_storey(storey, p_.inside == Inside::offices ? interior::Use::offices : top ? interior::Use::penthouse : interior::Use::flats);
+        for (const interior::PlannedRoom& room : plan.rooms) {
+            k_.spot(room.unit < 0 ? "tower room" : "flat room", room.stand);
         }
     }
 
@@ -580,13 +597,25 @@ private:
         for (int i = 2; i <= 6; ++i) {
             careful.furnish(cu_ + i, 1, v, i == 4 ? "dark_oak_planks" : "smooth_quartz_slab[type=top]");
         }
-        for (int u = 4; u < w_ - 4; u += 4) {
-            if (std::abs(u - cu_) > 4) {
-                careful.furnish(u, 1, 3, k_.stairs("quartz", Side::back));
-                careful.furnish(u + 1, 1, 3, "potted_azalea_bush");
-                careful.furnish(u, 1, d_ - 4, k_.stairs("quartz", Side::front));
+        // Everything between the facade and the stairs is one lounge, but for the way in and the desk.
+        const int s = inset(0), xs[]{k_.x(s, s), k_.x(w_ - 1 - s, d_ - 1 - s)}, zs[]{k_.z(s, s), k_.z(w_ - 1 - s, d_ - 1 - s)};
+        interior::Room room{std::min(xs[0], xs[1]), std::min(zs[0], zs[1]), std::max(xs[0], xs[1]), std::max(zs[0], zs[1]), k_.ground(), kLobby, interior::Purpose::lounge};
+        interior::Cells shape;
+        for (int j = s; j < d_ - s; ++j) {
+            for (int u = s; u < w_ - s; ++u) {
+                if (!within(u, j, 0) || rim(u, j, 0) || in_stairs(u, j) || !k_.empty(u, 1, j)) {
+                    continue;
+                }
+                shape.add(k_.x(u, j) - room.x0, k_.z(u, j) - room.z0);
+                const bool way_in = std::abs(u - cu_) <= 2 && j < stair_v_, by_stairs = j == stair_v_ - 1 && u <= cu_ + 2 && u >= stair_u_, by_desk = std::abs(j - v) <= 1 && u >= cu_ && u <= cu_ + 7;
+                if (way_in || by_stairs || by_desk) {
+                    room.keep_clear.push_back({k_.x(u, j), k_.ground() + 1, k_.z(u, j)});
+                }
             }
         }
+        room.shape = &shape;
+        interior::Wording wording(k_.world());
+        interior::furnish_room(planner_.blocks(), wording, room, interior::taste_for(manner(), wealth(), seed_), seed_);
     }
 
     void entrance() {
@@ -860,6 +889,7 @@ private:
     int top_ = 0;
     std::vector<int> levels_, rises_;
     std::vector<int> terrace_floors_;
+    interior::Planner planner_;
 };
 
 }  // namespace
