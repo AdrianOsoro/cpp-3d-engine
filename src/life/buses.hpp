@@ -52,10 +52,11 @@ public:
         std::size_t next;         // call
         double stands = -1;       // seconds at the stop, -1 while it drives
         double late = 0;          // seconds behind its timetable when it left the last stop
-        ThingId doors = 0;
+        ThingId doors = 0, badge = 0;
         bool open = false;
         double due = 0;           // when it leaves the next stop, by the world's clock
         Carriage body{};
+        Spot badge_at{};
     };
     struct Coach {
         ThingId id;

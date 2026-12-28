@@ -56,7 +56,7 @@ GuidedLine::Bounds GuidedLine::bounds() const {
 GuidedLine make_railway(const Fleet& fleet, const RailPlan& plan, std::uint64_t seed) {
     constexpr double kInStation = 9, kLayover = 34, kOnTheWay = 14;
     Rng rng(stream_seed(seed, plan.name));
-    GuidedLine line{plan.name, LineKind::train, {1.1, 1.1, 1.5}, {}, {}, {}, {}, false, 1e9, 0};
+    GuidedLine line{plan.name, LineKind::train, {1.1, 1.1, 1.5}, {}, {}, {}, {}, false, 1e9};
     const Guide middle = line_of(plan.middle);
     const double length = middle.length();
 
@@ -124,15 +124,15 @@ GuidedLine make_railway(const Fleet& fleet, const RailPlan& plan, std::uint64_t 
     return line;
 }
 
-// ---- Underground lines and trams ----
+// ---- Underground lines ----
 
 GuidedLine make_through_line(const Fleet& fleet, const ThroughPlan& plan, std::uint64_t seed) {
     constexpr double kAtStop = 13;
     Rng rng(stream_seed(seed, plan.name));
-    GuidedLine line{plan.name, plan.kind, {1.3, 1.3, 1.6}, {}, {}, {}, {}, true, plan.ceiling, 0};
+    GuidedLine line{plan.name, LineKind::metro, {1.3, 1.3, 1.6}, {}, {}, {}, {}, true, plan.ceiling};
     const Guide middle = line_of(plan.middle);
     const int livery = rng.pick(0, kTrainLiveries - 1);
-    line.consists.push_back(plan.kind == LineKind::tram ? tram(fleet, livery) : metro_train(fleet, livery, plan.cars));
+    line.consists.push_back(metro_train(fleet, livery, plan.cars));
     const double half = line.consists[0].length() / 2 + 0.5;
     for (const bool back : {false, true}) {
         const Guide own = back ? reversed(middle) : middle;
@@ -164,13 +164,76 @@ GuidedLine make_through_line(const Fleet& fleet, const ThroughPlan& plan, std::u
     return line;
 }
 
+// ---- Trams ----
+
+GuidedLine make_tram_line(const Fleet& fleet, const TramPlan& plan, std::uint64_t seed) {
+    // Longer than people need, because a tram that had to wait at red lights leaves sooner.
+    constexpr double kAtStop = 19, kLayover = 22, kGoesRound = 4;
+    Rng rng(stream_seed(seed, plan.name));
+    GuidedLine line{plan.name, LineKind::tram, {1.2, 1.3, 1.1}, {}, {}, {}, {}, false, 1e9};
+    line.tracks = plan.tracks;
+    line.consists.push_back(tram(fleet, plan.type, plan.route));
+    const Guide middle = line_of(plan.middle);
+    const double half = line.consists[0].length() / 2 + 1, length = middle.length();
+    for (const bool back : {false, true}) {
+        const Guide own = back ? reversed(middle) : middle;
+        for (std::size_t i = 0; i < plan.stops.size(); ++i) {
+            const TramStop& s = plan.stops[i];
+            const double at = back ? length - s.at : s.at, out = kKerbSide * (plan.track + s.kerb);
+            const auto [x, z] = heading(own, at);
+            line.stops.push_back({s.name, beside(own, at - s.half, out), beside(own, at + s.half, out), -z * kKerbSide, x * kKerbSide, s.depth, 7});
+            line.cars_wait.push_back(s.cars_wait);
+        }
+    }
+    std::vector<Trip> trips;
+    for (const bool back : {false, true}) {
+        const Guide own = back ? reversed(middle) : middle;
+        Guide guide;
+        std::vector<double> limit;
+        for (const double at : own.travelled) {
+            // It came by the other track, and is on its own one after the crossover.
+            const double side = lerp(-1, 1, smoothstep(2 * half - 1, std::max(2 * half + 8, plan.crossover), at));
+            guide.add(beside(own, at, side * kKerbSide * plan.track));
+            if (limit.size() < guide.points.size()) {
+                limit.push_back(at < plan.crossover + half ? kGoesRound : plan.top_speed * 0.85);
+            }
+        }
+        const auto on_guide = [&](double at) {
+            const Spot p = beside(own, at, kKerbSide * plan.track);
+            const auto best = std::ranges::min_element(guide.points, {}, [&](const Spot& q) { return flat(p, q); });
+            return guide.travelled[static_cast<std::size_t>(best - guide.points.begin())];
+        };
+        const int first = back ? static_cast<int>(plan.stops.size()) : 0;
+        std::vector<TimedStop> halts{{half, 0, -1}};
+        for (std::size_t i = 0; i < plan.stops.size(); ++i) {
+            const std::size_t n = back ? plan.stops.size() - 1 - i : i;
+            const double at = back ? length - plan.stops[n].at : plan.stops[n].at;
+            // Where the tracks still cross there is no way to its own kerb.
+            if (at > plan.crossover + half && at < length - 1.5 * half) {
+                halts.push_back({on_guide(at), kAtStop, first + static_cast<int>(n)});
+            }
+        }
+        halts.push_back({guide.length() - half, kLayover, -1});
+        trips.push_back({Course(std::move(guide), std::move(limit), std::move(halts), line.motion), back});
+    }
+    line.duties.emplace_back(std::move(trips));
+    // Evenly spread over the round, so that they come every so many seconds.
+    const double cycle = line.duties[0].cycle;
+    const int trams = std::max(1, static_cast<int>(std::floor(cycle / plan.headway)));
+    const double offset = rng.range(0, cycle);
+    for (int i = 0; i < trams; ++i) {
+        line.runs.push_back({0, offset + i * cycle / trams, 0, true});
+    }
+    return line;
+}
+
 // ---- On the water ----
 
 std::optional<GuidedLine> make_ferry(const Fleet& fleet, const std::string& name, const Pier& a, const Pier& b, const std::vector<Spot>& way, bool river, std::uint64_t seed) {
     const double radius = river ? 12 : 24, ahead = river ? 22 : 34, fast = river ? 4 : 6.5, slow = 2;
     const bool round_trip = a.name == b.name;  // back to where it came from
     const int first = 0, second = round_trip ? 0 : 1;
-    GuidedLine line{name, river ? LineKind::river_boat : LineKind::ferry, {0.4, 0.4, 0.9}, round_trip ? std::vector{a.place} : std::vector{a.place, b.place}, {}, {}, {}, false, 1e9, 0};
+    GuidedLine line{name, river ? LineKind::river_boat : LineKind::ferry, {0.4, 0.4, 0.9}, round_trip ? std::vector{a.place} : std::vector{a.place, b.place}, {}, {}, {}, false, 1e9};
     const int livery = static_cast<int>(stream_seed(seed, name) % kBoatLiveries);
     line.consists.push_back(river ? river_boat(fleet, livery) : ferry(fleet, livery));
     std::vector<Trip> trips;
@@ -251,7 +314,7 @@ std::optional<GuidedLine> make_circuit(const Fleet& fleet, const Airstrip& strip
         return std::nullopt;
     }
     const double rx = (strip.end.x - strip.start.x) / run, rz = (strip.end.z - strip.start.z) / run;
-    GuidedLine line{strip.name, LineKind::aircraft, how.motion, {strip.place}, {}, {}, {}, false, 1e9, 0};
+    GuidedLine line{strip.name, LineKind::aircraft, how.motion, {strip.place}, {}, {}, {}, false, 1e9};
     const int livery = rng.pick(0, kPlaneLiveries - 1);
     line.consists.push_back(strip.size == Size::airliner ? airliner(fleet, livery) : strip.size == Size::light ? propeller_plane(fleet, livery) : strip.size == Size::glider ? glider(fleet) : seaplane(fleet));
 
@@ -381,7 +444,7 @@ std::optional<GuidedLine> tour(const Pad& pad, Consist consist, std::vector<Spot
         limit.push_back(std::abs(q.y - p.y) > flat(p, q) || i + 1 == guide.points.size() ? rising : fast);
     }
     const double length = guide.length();
-    GuidedLine line{pad.name, LineKind::aircraft, motion, {pad.place}, {}, {}, {}, false, 1e9, 0};
+    GuidedLine line{pad.name, LineKind::aircraft, motion, {pad.place}, {}, {}, {}, false, 1e9};
     line.consists.push_back(std::move(consist));
     std::vector<Trip> trips;
     trips.push_back({Course(std::move(guide), std::move(limit), {{0, 0, 0}, {length, rest, 0}}, motion), false});

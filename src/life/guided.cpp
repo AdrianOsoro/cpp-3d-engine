@@ -7,6 +7,7 @@
 
 #include "core/noise.hpp"
 #include "life/network.hpp"
+#include "life/places.hpp"
 #include "life/ships.hpp"
 #include "life/walkways.hpp"
 
@@ -79,6 +80,11 @@ Duty::Now Guided::when(const Vehicle& v, double time) const {
 Body Guided::body(const Vehicle& v, const Duty::Now& now, const Car& car) const {
     const Trip& trip = lines_[v.line].duties[lines_[v.line].runs[v.run].duty].trips[now.trip];
     Body b = body_on(trip.course.guide(), now.moment.at, trip.backwards, car.ahead, car.base, car.length, car.width);
+    if (car.flipped) {
+        b.along_x = -b.along_x;
+        b.along_z = -b.along_z;
+        b.pitch = -b.pitch;
+    }
     if (car.attitude == Car::Attitude::level || car.attitude == Car::Attitude::steady) {
         b.pitch = 0;
     }
@@ -121,6 +127,9 @@ bool Guided::must_wait(const Scene& scene, const Vehicle& v) const {
             }
         }
     }
+    if (line.kind == LineKind::tram && !street_is_clear(scene, v, front, braking)) {
+        return true;
+    }
     for (double s = 1; s < braking; s += 1.5) {
         const Spot p = way.guide().at(front + s);
         for (const Viewer& player : scene.viewers) {
@@ -144,8 +153,114 @@ bool Guided::must_wait(const Scene& scene, const Vehicle& v) const {
     return false;
 }
 
+// For trams: red lights ahead, and cars that stand on the rails.
+bool Guided::street_is_clear(const Scene& scene, const Vehicle& v, double front, double braking) const {
+    const Guide& guide = course(v).guide();
+    const Spot nose = guide.at(front);
+    const RegionKey region = region_of(nose.x, nose.z);
+    if (scene.network.has(region)) {
+        for (const int id : scene.network.junctions_in(region)) {
+            const Junction& j = scene.network.junctions()[static_cast<std::size_t>(id)];
+            if (!j.signals || flat(j.at, nose) > braking + 30) {
+                continue;
+            }
+            const double wide = streets::half_road(j.boulevard_ns) + streets::stop_before, deep = streets::half_road(j.boulevard_ew) + streets::stop_before;
+            const auto inside = [&](const Spot& p) { return std::abs(p.x - j.at.x) < wide && std::abs(p.z - j.at.z) < deep; };
+            if (inside(nose)) {
+                continue;  // it clears the crossing, whatever the lights say
+            }
+            // It must be able to cross before the lights change.
+            for (double s = 1; s < braking; s += 1) {
+                const Spot p = guide.at(front + s);
+                if (inside(p)) {
+                    const Spot q = guide.at(front + s + 2);
+                    const bool north_south = std::abs(q.z - p.z) > std::abs(q.x - p.x);
+                    if (lamp_for(j.phase(scene.time), north_south) != Lamp::green) {
+                        return false;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    for (const ::Vehicle& car : scene.traffic.vehicles()) {
+        const Bodies bodies = scene.traffic.bodies(car);
+        if (flat(bodies.vehicle.middle, nose) > braking + 25) {
+            continue;
+        }
+        for (double s = 1; s < braking; s += 1.5) {
+            const Spot p = guide.at(front + s), q = guide.at(front + s + 1);
+            const double step = std::max(1e-6, flat(p, q));
+            const Body here{p, (q.x - p.x) / step, (q.z - p.z) / step, 0, 1.5, consist(v).cars.front().width + 0.3};
+            if (touch(bodies.vehicle, here) || (bodies.trailer && touch(*bodies.trailer, here))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Cars see the tram, wait behind its open doors, and are told by its bell.
+void Guided::share_the_street(Scene& scene, Vehicle& v) {
+    const Consist& all = consist(v);
+    for (std::size_t i = 0; i < v.cars.size(); ++i) {
+        const Body& b = v.cars[i].body;
+        for (double s = -b.length / 2; s <= b.length / 2; s += 1) {
+            for (const double out : {-0.8, 0.8}) {
+                scene.obstacle({b.middle.x + b.along_x * s + b.along_z * out, b.middle.y, b.middle.z + b.along_z * s - b.along_x * out});
+            }
+        }
+    }
+    const GuidedLine& line = lines_[v.line];
+    const Moment& m = v.now.moment;
+    const bool at_stop = m.stands && m.stop >= 0 && m.left > kDoorsBefore && line.cars_wait[static_cast<std::size_t>(m.stop)];
+    if (at_stop && v.closures.empty()) {
+        // The lanes between it and the kerb, along the whole of it.
+        const Guide& guide = course(v).guide();
+        const double half = all.length() / 2;
+        const Spot middle = guide.at(m.at), rear = guide.at(m.at - half), front = guide.at(m.at + half);
+        const double ax = (front.x - rear.x) / (2 * half), az = (front.z - rear.z) / (2 * half);
+        for (const Stretch& s : scene.network.stretches(region_of(middle.x, middle.z))) {
+            if (flat(s.middle, middle) > 60) {
+                continue;
+            }
+            const Lane& lane = scene.network.lanes()[static_cast<std::size_t>(s.lane)];
+            double best = 1e9, where = 0;
+            for (double t = lane.begin; t <= lane.end; t += 1) {
+                if (const double off = flat(lane.path.at(t).at, middle); off < best) {
+                    best = off;
+                    where = t;
+                }
+            }
+            const Pose pose = lane.path.at(where);
+            const double right = (pose.at.x - middle.x) * -az + (pose.at.z - middle.z) * ax;
+            constexpr double kWidest = 12;
+            if (pose.along_x * ax + pose.along_z * az > 0.9 && right * kKerbSide > 1.5 && right * kKerbSide < kWidest && best < kWidest) {
+                v.closures.push_back(scene.traffic.close_lane(s.lane, where - half - 1, where + half));
+            }
+        }
+        if (v.closures.empty()) {
+            v.closures.push_back(0);  // none here; do not look again
+        }
+    } else if (!at_stop && !v.closures.empty()) {
+        for (const int closure : v.closures) {
+            scene.traffic.reopen(closure);
+        }
+        v.closures.clear();
+    }
+    // Two strokes when it sets off, and one more when something is in its way.
+    const Shown& cab = v.cars.front();
+    const bool sets_off = m.stands && m.left < 0.6 && m.left >= 0.6 - scene.seconds;
+    const bool blocked = !m.stands && v.rate < 0.5 && v.speed > 0.5;
+    if (cab.id != 0 && scene.time >= v.bell && (sets_off || blocked)) {
+        v.bell = scene.time + 6;
+        heard_.push_back({"block.bell.use", cab.id, cab.body.middle, 0.8, 1.7});
+        heard_.push_back({"block.bell.use", cab.id, cab.body.middle, 0.6, 1.9});
+    }
+}
+
 void Guided::hide(Scene& scene, Shown& shown) {
-    for (ThingId* id : {&shown.id, &shown.doors, &shown.rotor, &shown.leaving}) {
+    for (ThingId* id : {&shown.id, &shown.doors, &shown.rotor, &shown.badge, &shown.leaving}) {
         if (*id != 0) {
             scene.orders.remove.push_back(*id);
             *id = 0;
@@ -173,7 +288,7 @@ void Guided::show(Scene& scene, Vehicle& v) {
         }
         const Body& b = shown.body;
         const double away = nearest_below(scene, b.middle.x, b.middle.z, line.ceiling);
-        if (shown.id != 0 && (scene.lost(shown.id) || (shown.rotor != 0 && scene.lost(shown.rotor)))) {
+        if (shown.id != 0 && (scene.lost(shown.id) || (shown.rotor != 0 && scene.lost(shown.rotor)) || (shown.badge != 0 && scene.lost(shown.badge)))) {
             hide(scene, shown);
             shown.again = scene.time + (v.ridden > 0 ? 0.2 : 2);
         }
@@ -207,6 +322,10 @@ void Guided::show(Scene& scene, Vehicle& v) {
             shown.id = scene.take_ids(1);
             shown.sideways = sideways;
             scene.orders.models.push_back({shown.id, look, at, yaw, pitch});
+            if (car.badge != kNoLook) {
+                shown.badge = scene.take_ids(1);
+                scene.orders.models.push_back({shown.badge, car.badge, at, yaw, pitch});
+            }
             if (car.rotor != kNoLook) {
                 shown.rotor = scene.take_ids(1);
                 scene.orders.models.push_back({shown.rotor, car.rotor, {at.x, at.y + car.rotor_y, at.z}, yaw, 0});
@@ -220,6 +339,9 @@ void Guided::show(Scene& scene, Vehicle& v) {
             continue;
         } else if (std::abs(shown.sent.x - at.x) + std::abs(shown.sent.y - at.y) + std::abs(shown.sent.z - at.z) > 0.004 || std::abs(shown.yaw - yaw) > 0.05 || std::abs(shown.pitch - pitch) > 0.05) {
             scene.orders.steps.push_back({shown.id, at, yaw, pitch});
+            if (shown.badge != 0) {
+                scene.orders.steps.push_back({shown.badge, at, yaw, pitch});
+            }
         }
         if (shown.rotor != 0 && !scene.lost(shown.rotor)) {
             constexpr double kSpin = 830;  // degrees a second; more than half a turn in a step would look as if it turned back
@@ -229,7 +351,8 @@ void Guided::show(Scene& scene, Vehicle& v) {
         shown.yaw = yaw;
         shown.pitch = pitch;
 
-        const std::uint16_t doors = v.open_side > 0 ? car.open_left : v.open_side < 0 ? car.open_right : kNoLook;
+        const int side = car.flipped ? -v.open_side : v.open_side;
+        const std::uint16_t doors = side > 0 ? car.open_left : side < 0 ? car.open_right : kNoLook;
         if (doors != kNoLook && shown.doors == 0) {
             shown.doors = scene.take_ids(1);
             scene.orders.models.push_back({shown.doors, doors, at, yaw, pitch});
@@ -346,6 +469,9 @@ void Guided::run_gates(Scene& scene) {
             // In front of the post, at the height of its lights.
             const Spot lamp_at = c.bars ? Spot{foot.x - ax * 0.55, foot.y - 1.2, foot.z - az * 0.55} : Spot{foot.x + over_x * 0.35, foot.y, foot.z + over_z * 0.35};
             ThingId& lamp = gate.lamps[side];
+            if (side == 0 && gate.closed && gate.shut < 1 && lamp != 0 && std::fmod(scene.time, 0.5) < scene.seconds - 1e-9) {
+                heard_.push_back({"block.note_block.bell", 0, lamp_at, 1.2, 1.2});
+            }
             const bool changes = std::fmod(scene.time, 0.5) < scene.seconds - 1e-9;
             if (lamp != 0 && (changes || !gate.closed)) {
                 scene.orders.remove.push_back(lamp);
@@ -360,6 +486,7 @@ void Guided::run_gates(Scene& scene) {
 }
 
 void Guided::step(Scene& scene, const Stops& stops, std::vector<Berth>& berths) {
+    heard_.clear();
     std::vector<bool> line_near;
     for (std::size_t i = 0; i < lines_.size(); ++i) {
         const auto& b = bounds_[i];
@@ -373,6 +500,10 @@ void Guided::step(Scene& scene, const Stops& stops, std::vector<Berth>& berths) 
             for (Shown& shown : v.cars) {
                 hide(scene, shown);
             }
+            for (const int closure : v.closures) {
+                scene.traffic.reopen(closure);
+            }
+            v.closures.clear();
             v.near = false;
             v.delay = 0;
             v.rate = 1;
@@ -390,8 +521,9 @@ void Guided::step(Scene& scene, const Stops& stops, std::vector<Berth>& berths) 
         if (was_near) {
             // It keeps to its timetable, unless something is in its way. Then it makes up for the delay bit by bit.
             const bool wait = must_wait(scene, v);
-            constexpr double kCatchUp = 1.06, kHurriedStop = 1.8;
-            const double catching_up = v.delay > 0.05 ? (now.moment.stands && now.moment.left > 5 ? kHurriedStop : kCatchUp) : 1;
+            const bool in_traffic = line.kind == LineKind::tram;
+            const double catch_up = in_traffic ? 1.17 : 1.06, hurried_stop = in_traffic ? 2.6 : 1.8;
+            const double catching_up = v.delay > 0.05 ? (now.moment.stands && now.moment.left > 5 ? hurried_stop : catch_up) : 1;
             const double goal = wait ? 0 : catching_up;
             const double ease = line.motion.brake * scene.seconds / std::max(now.moment.speed, 1.5);
             v.rate = now.moment.stands ? goal : v.rate + std::clamp(goal - v.rate, -ease, ease);
@@ -418,20 +550,23 @@ void Guided::step(Scene& scene, const Stops& stops, std::vector<Berth>& berths) 
         const bool open = m.stands && m.stop >= 0 && line.runs[v.run].carries_people && m.since > kDoorsAfter && m.left > kDoorsBefore;
         if (open) {
             const int stop = stop_ids_[v.line][static_cast<std::size_t>(m.stop)];
-            v.open_side = side_of_stop(stops.place(stop), v.cars[v.cars.size() / 2].body);
+            v.open_side = side_of_stop(stops.place(stop), v.cars.front().body) * (all.cars.front().flipped ? -1 : 1);
             v.open_since = m.since - kDoorsAfter;
             v.open_left = m.left - kDoorsBefore;
             Berth berth{stop, {}, v.open_since, v.open_left, key_of(static_cast<std::size_t>(&v - vehicles_.data()), 0)};
             for (std::size_t i = 0; i < v.cars.size(); ++i) {
                 const Body& b = v.cars[i].body;
                 for (const double door : all.cars[i].doors) {
-                    const double out = v.open_side * (all.cars[i].width / 2 + 0.7);
+                    const double out = v.open_side * (all.cars[i].flipped ? -1 : 1) * (all.cars[i].width / 2 + 0.7);
                     berth.doors.push_back({b.middle.x + b.along_x * door + b.along_z * out, stops.place(stop).from.y, b.middle.z + b.along_z * door - b.along_x * out});
                 }
             }
             berths.push_back(std::move(berth));
         } else {
             v.open_side = 0;
+        }
+        if (line.kind == LineKind::tram) {
+            share_the_street(scene, v);
         }
         show(scene, v);
     }
@@ -468,7 +603,7 @@ std::optional<std::uint64_t> Guided::open_door_near(const Spot& at, double reach
             const Body& b = v.cars[k].body;
             const Car& car = consist(v).cars[k];
             for (const double door : car.doors) {
-                const double out = v.open_side * car.width / 2;
+                const double out = v.open_side * (car.flipped ? -1 : 1) * car.width / 2;
                 const double away = std::hypot(b.middle.x + b.along_x * door + b.along_z * out - at.x, b.middle.z + b.along_z * door - b.along_x * out - at.z);
                 if (away < reach && std::abs(at.y - b.middle.y - car.floor) < 4) {
                     reach = away;

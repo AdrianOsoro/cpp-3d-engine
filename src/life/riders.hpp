@@ -23,7 +23,7 @@ public:
         int got_on = -1;           // the stop
         bool gets_off = true;      // at the next stop; otherwise at the one after that
         bool moved = false;        // it has left the stop where the rider got on
-        Spot at;                   // of the seat
+        Spot at{};                 // of the seat
     };
     const std::map<std::string, Rider>& riders() const { return riders_; }
 

@@ -2,6 +2,7 @@
 // Models are found by name, so that a better one with the same name can take the place of any of these.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string_view>
 #include <vector>
@@ -32,6 +33,8 @@ struct Car {
     std::uint16_t sideways = kNoLook;
     std::uint16_t rotor = kNoLook;  // turns above it
     double rotor_y = 0;
+    bool flipped = false;       // it stands the other way round, as the last car of a train does
+    std::uint16_t badge = kNoLook;  // its route number, laid over it
 };
 
 struct Consist {
@@ -39,6 +42,7 @@ struct Consist {
     double length() const;
 };
 
+inline constexpr int kBusLines = 9;  // their numbers begin with 1
 // Adds every model, and the kinds of road vehicle that only run on lines, to the fleet.
 void add_transit_models(Fleet& fleet);
 std::uint16_t look_named(const Fleet& fleet, std::string_view name);  // throws if there is none
@@ -47,7 +51,14 @@ Consist express_train(const Fleet& fleet, int livery, int cars);   // counts bot
 Consist local_train(const Fleet& fleet, int livery, int cars);
 Consist freight_train(const Fleet& fleet, std::uint64_t seed, int wagons);
 Consist metro_train(const Fleet& fleet, int livery, int cars);
-Consist tram(const Fleet& fleet, int livery);
+// Trams with their route number at both ends, for the numbers in kTramRoutes and 0 for none.
+enum class TramType : std::uint8_t {
+    old,       // green and cream, one car with its doors in the middle
+    single,    // a plain one of the eighties
+    modern,    // three low, white and green sections
+};
+inline constexpr std::array<int, 15> kTramRoutes{1, 11, 16, 19, 48, 57, 59, 64, 67, 70, 72, 75, 86, 96, 109};
+Consist tram(const Fleet& fleet, TramType type, int route);
 
 // Aircraft: one piece each.
 Consist airliner(const Fleet& fleet, int livery);

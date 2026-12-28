@@ -275,21 +275,101 @@ constexpr double kExpressHead = 20, kExpressCar = 18, kLocalCar = 18, kMetroCar 
 const std::vector<double> kExpressHeadDoors{-7.5}, kExpressDoors{-6.6, 6.6}, kLocalDoors{-4.5, 4.5}, kMetroDoors{-4.8, 0, 4.8}, kTramDoors{0};
 
 // A tram runs on the street, so its floor is low.
-constexpr double kTramWidth = 2.5, kTramFloor = 0.45;
-Model tram_car(string_view colour, string_view name, bool cab) {
-    Build b(std::format("tram {} {}", cab ? "cab" : "middle", name));
-    b.wide(colour, kTramWidth, 0.2, 1.25, -4.2, cab ? 4.3 : 4.2).wide(kGlass, kTramWidth - 0.06, 1.25, 2.4, -4.2, cab ? 4.2 : 4.2).wide(colour, kTramWidth, 2.4, 2.8, -4.2, cab ? 4.0 : 4.2);
-    b.wide("white_concrete", kTramWidth + 0.04, 0.85, 1.05, -4.1, 4.1).wide(kFrame, 1.5, 2.8, 3.1, -2.4, 1.6);
-    b.wide("black_wool", 1.9, 0.3, 2.6, -4.5, cab ? -4.1 : 4.5);
-    for (const double z : {-2.2, 2.0}) {
-        b.wide(colour, kTramWidth + 0.02, 1.2, 2.5, z - 0.12, z + 0.12);
-        b.wide(kTyre, 2.0, 0.02, 0.45, z - 0.9, z + 0.9);
+constexpr double kTramWidth = 2.5, kTramFloor = 0.45, kOldTram = 13.6, kSingleTram = 15;
+const std::vector<double> kOldTramDoors{-0.9, 0.9}, kSingleTramDoors{5.4, 0, -5.4};
+
+// Three sections of these; the ends slope.
+Model tram_section(bool cab) {
+    constexpr string_view white = "white_concrete", green = "lime_concrete", dark = "green_concrete";
+    Build b(std::format("tram modern {}", cab ? "cab" : "middle"));
+    b.wide(white, kTramWidth, 0.2, 1.15, -4.2, cab ? 4.1 : 4.2).wide(kGlass, kTramWidth - 0.06, 1.15, 2.45, -4.2, cab ? 3.9 : 4.2).wide(white, kTramWidth, 2.45, 2.85, -4.2, cab ? 3.7 : 4.2);
+    b.wide(green, kTramWidth + 0.04, 0.2, 0.62, -4.2, cab ? 4.0 : 4.2).wide(dark, kTramWidth + 0.05, 0.62, 0.7, -4.2, cab ? 4.0 : 4.2).wide(kFrame, 1.6, 2.85, 3.15, -2.4, 1.8);
+    b.wide("black_wool", 1.9, 0.3, 2.65, -4.5, cab ? -4.1 : 4.5);
+    for (const double z : {-2.4, 2.1}) {
+        b.wide(white, kTramWidth + 0.02, 1.1, 2.5, z - 0.14, z + 0.14).wide(kTyre, 2.0, 0.02, 0.45, z - 0.9, z + 0.9);
     }
-    b.wide("light_gray_concrete", kTramWidth + 0.06, kTramFloor, 2.45, -kDoor / 2, kDoor / 2).wide(kGlass, kTramWidth + 0.08, 0.8, 2.3, -kDoor / 2 + 0.2, kDoor / 2 - 0.2);
+    b.wide(green, kTramWidth + 0.06, kTramFloor, 2.45, -kDoor / 2, kDoor / 2).wide(kGlass, kTramWidth + 0.08, 0.7, 2.3, -kDoor / 2 + 0.12, -0.04).wide(kGlass, kTramWidth + 0.08, 0.7, 2.3, 0.04, kDoor / 2 - 0.12);
     if (cab) {
-        b.both(kLamp, 0.6, 1.0, 0.65, 0.9, 4.25, 4.36).both(kTail, 0.3, 0.5, 0.65, 0.8, 4.25, 4.35).wide("orange_concrete", 1.5, 2.45, 2.7, 3.95, 4.06);
+        b.wide(white, kTramWidth - 0.2, 0.25, 1.1, 4.0, 4.4).turned_box(kGlass, {0, 1.8, 4.0}, kTramWidth - 0.25, 1.5, 0.16, turn_about(Axis::x, -22)).wide(green, kTramWidth - 0.24, 0.3, 0.5, 4.3, 4.43);
+        b.both(kLamp, 0.65, 1.05, 0.72, 0.92, 4.3, 4.44).both(kTail, 0.45, 0.6, 0.72, 0.88, 4.3, 4.43);
     } else {
-        b.turned_box("iron_block", {0, 3.5, -0.5}, 0.1, 0.1, 1.6, turn_about(Axis::x, -38)).wide("iron_block", 1.6, 4.0, 4.1, -1.2, -1.05);
+        b.turned_box("iron_block", {0, 3.55, -0.5}, 0.1, 0.1, 1.6, turn_about(Axis::x, -38)).wide("iron_block", 1.6, 4.05, 4.15, -1.2, -1.05);
+    }
+    return b.done();
+}
+
+// Green below, cream above, a curved roof, and the way in at the middle, where the floor is lower.
+Model old_tram() {
+    constexpr string_view green = "green_terracotta", cream = "smooth_sandstone", roof = "light_gray_concrete", wood = "brown_terracotta";
+    Build b("tram old");
+    b.wide(green, kTramWidth, 0.45, 1.4, -6.5, 6.5).wide(kGlass, kTramWidth - 0.1, 1.4, 2.3, -6.5, 6.5).wide(cream, kTramWidth, 2.3, 2.7, -6.6, 6.6).wide(cream, kTramWidth + 0.03, 1.32, 1.46, -6.5, 6.5);
+    b.wide(roof, 2.2, 2.7, 2.9, -6.6, 6.6).wide(roof, 1.4, 2.9, 3.05, -6.3, 6.3).wide(wood, 2.0, 0.2, 0.5, -6.3, 6.3);
+    for (const double z : {-5.4, -4.2, -3.0, 3.0, 4.2, 5.4}) {
+        b.wide(cream, kTramWidth + 0.01, 1.4, 2.35, z - 0.09, z + 0.09);
+    }
+    for (const double z : {-1.9, 0.0, 1.9}) {
+        b.wide(green, kTramWidth + 0.02, 0.4, 2.35, z - 0.14, z + 0.14);
+    }
+    for (const double way : {-1.0, 1.0}) {
+        const double z = way * 6.5;
+        // Rounded ends, a big lamp, and a bar that catches whoever does not look.
+        b.wide(green, 2.0, 0.5, 1.4, std::min(z, z + way * 0.3), std::max(z, z + way * 0.3)).wide(kGlass, 1.9, 1.4, 2.25, std::min(z, z + way * 0.22), std::max(z, z + way * 0.22));
+        b.wide(cream, 2.0, 2.25, 2.7, std::min(z, z + way * 0.28), std::max(z, z + way * 0.28)).wide(kLamp, 0.36, 0.85, 1.2, std::min(z, z + way * 0.36), std::max(z, z + way * 0.36));
+        b.wide(kFrame, 2.1, 0.2, 0.36, std::min(z, z + way * 0.38), std::max(z, z + way * 0.38)).wide(kTyre, 1.9, 0.02, 0.5, way * 3.9 - 1.1, way * 3.9 + 1.1);
+    }
+    b.turned_box("iron_block", {0, 3.5, -1.8}, 0.08, 0.08, 3.6, turn_about(Axis::x, 17));
+    return b.done();
+}
+
+Model single_tram() {
+    constexpr string_view white = "white_concrete", green = "green_concrete", gold = "yellow_concrete";
+    Build b("tram single");
+    b.wide(green, kTramWidth, 0.3, 1.2, -7.2, 7.2).wide(kGlass, kTramWidth - 0.06, 1.2, 2.35, -7.2, 7.2).wide(white, kTramWidth, 2.35, 2.85, -7.2, 7.2).wide(gold, kTramWidth + 0.03, 1.12, 1.24, -7.2, 7.2);
+    b.wide(kFrame, 1.7, 2.85, 3.15, 1.5, 4.2).wide(kFrame, 1.7, 2.85, 3.15, -5.2, -2.6);
+    for (const double z : {-3.6, -1.9, 1.9, 3.6}) {
+        b.wide(white, kTramWidth + 0.01, 1.2, 2.4, z - 0.1, z + 0.1);
+    }
+    for (const double z : kSingleTramDoors) {
+        b.wide(kSteel, kTramWidth + 0.05, kTramFloor, 2.4, z - kDoor / 2, z + kDoor / 2).wide(kGlass, kTramWidth + 0.07, 0.8, 2.25, z - 0.55, z - 0.05).wide(kGlass, kTramWidth + 0.07, 0.8, 2.25, z + 0.05, z + 0.55);
+    }
+    for (const double way : {-1.0, 1.0}) {
+        const double z = way * 7.2;
+        b.wide(green, 2.2, 0.35, 1.2, std::min(z, z + way * 0.25), std::max(z, z + way * 0.25)).wide(kGlass, 2.2, 1.2, 2.3, std::min(z, z + way * 0.15), std::max(z, z + way * 0.15)).wide(white, 2.2, 2.3, 2.85, std::min(z, z + way * 0.1), std::max(z, z + way * 0.1));
+        b.both(kLamp, 0.6, 0.95, 0.6, 0.88, std::min(z, z + way * 0.3), std::max(z, z + way * 0.3)).wide(kTyre, 1.9, 0.02, 0.5, way * 4.2 - 1.1, way * 4.2 + 1.1);
+    }
+    b.turned_box("iron_block", {0, 3.5, 0}, 0.1, 0.1, 1.6, turn_about(Axis::x, -38)).wide("iron_block", 1.6, 4.0, 4.1, -0.7, -0.55);
+    return b.done();
+}
+
+// A number in lit bars on a black board, readable from in front, `at` ahead of the middle and `high` above the ground.
+// With `both_ends` there is another one at the back.
+Model route_sign(std::string name, int number, double at, double high, bool both_ends) {
+    // Which of the seven bars: top, upper left, upper right, middle, lower left, lower right, bottom.
+    static constexpr std::array<std::array<bool, 7>, 10> kBars{{{true, true, true, false, true, true, true}, {false, false, true, false, false, true, false}, {true, false, true, true, true, false, true}, {true, false, true, true, false, true, true},
+                                                                {false, true, true, true, false, true, false}, {true, true, false, true, false, true, true}, {true, true, false, true, true, true, true}, {true, false, true, false, false, true, false},
+                                                                {true, true, true, true, true, true, true}, {true, true, true, true, false, true, true}}};
+    constexpr double kTall = 0.44, kWide = 0.24, kStroke = 0.06, kApart = 0.36;
+    const std::string digits = std::to_string(number);
+    Build b(std::move(name));
+    for (const double way : both_ends ? std::vector{1.0, -1.0} : std::vector{1.0}) {
+        const auto flat_box = [&](string_view block, double x, double y, double width, double height, double from, double to) {
+            // x counts to the reader's right; whoever looks at the front sees the vehicle's left there.
+            b.box(block, way * x - width / 2, way * x + width / 2, high + y - height / 2, high + y + height / 2, std::min(way * from, way * to), std::max(way * from, way * to));
+        };
+        flat_box("black_concrete", 0, 0, 0.3 + kApart * static_cast<double>(digits.size()), 0.6, at - 0.12, at);
+        for (std::size_t i = 0; i < digits.size(); ++i) {
+            const double x = (static_cast<double>(i) - (static_cast<double>(digits.size()) - 1) / 2) * kApart;
+            const auto& bars = kBars[static_cast<std::size_t>(digits[i] - '0')];
+            for (std::size_t bar = 0; bar < bars.size(); ++bar) {
+                if (!bars[bar]) {
+                    continue;
+                }
+                const bool level = bar == 0 || bar == 3 || bar == 6;
+                const double y = bar == 0 ? kTall / 2 : bar == 6 ? -kTall / 2 : bar == 3 ? 0 : bar < 3 ? kTall / 4 : -kTall / 4;
+                const double side = level ? 0 : bar == 1 || bar == 4 ? -kWide / 2 : kWide / 2;
+                flat_box(kLamp, x + side, y, level ? kWide + kStroke : kStroke, level ? kStroke : kTall / 2, at, at + 0.03);
+            }
+        }
     }
     return b.done();
 }
@@ -586,12 +666,22 @@ void add_transit_models(Fleet& fleet) {
     for (std::size_t i = 0; i < kLoads.size(); ++i) {
         add(wagon(static_cast<Load>(i)));
     }
-    for (const auto& [colour, name] : {std::pair{"red_concrete", "red"}, {"green_concrete", "green"}, {"light_blue_concrete", "blue"}}) {
-        add(tram_car(colour, name, true));
-        add(tram_car(colour, name, false));
-    }
+    add(tram_section(true));
+    add(tram_section(false));
+    add(old_tram());
+    add(single_tram());
     for (const int side : {-1, 1}) {
-        add(open_doors(std::format("tram doors open {}", side), kSteel, kTramWidth + 0.08, kTramFloor, 2.45, kTramDoors, side));
+        add(open_doors(std::format("tram modern doors open {}", side), kSteel, kTramWidth + 0.08, kTramFloor, 2.45, kTramDoors, side));
+        add(open_doors(std::format("tram old doors open {}", side), "brown_terracotta", kTramWidth + 0.06, 0.5, 2.3, kOldTramDoors, side));
+        add(open_doors(std::format("tram single doors open {}", side), kSteel, kTramWidth + 0.08, kTramFloor, 2.4, kSingleTramDoors, side));
+    }
+    for (const int route : kTramRoutes) {
+        add(route_sign(std::format("route {} old", route), route, 6.86, 2.62, true));
+        add(route_sign(std::format("route {} single", route), route, 7.42, 2.62, true));
+        add(route_sign(std::format("route {} modern", route), route, 3.95, 2.72, false));
+    }
+    for (int line = 1; line <= kBusLines; ++line) {
+        add(route_sign(std::format("route {} bus", line), line, 4.86, 2.62, false));
     }
     for (const auto& [paint, trim, name] : {std::tuple{"red_concrete", "white_concrete", "red"}, {"green_concrete", "yellow_concrete", "green"}, {"light_blue_concrete", "white_concrete", "blue"}, {"orange_concrete", "black_concrete", "orange"}}) {
         const std::string whole = std::format("city bus {}", name);
@@ -638,6 +728,7 @@ Consist express_train(const Fleet& fleet, int livery, int cars) {
     std::vector<Car> all{head};
     all.insert(all.end(), static_cast<std::size_t>(std::max(0, cars - 2)), car);
     all.push_back(head);
+    all.back().flipped = true;
     return coupled(std::move(all));
 }
 
@@ -648,6 +739,7 @@ Consist multiple_unit(const Fleet& fleet, std::string_view kind, std::string_vie
             look_named(fleet, std::format("{} doors open -1", kind)), rows(kTrainFloor + 0.35, 1.5, -length / 2 + 2.5, length / 2 - 2.5, 2)};
     std::vector<Car> all(static_cast<std::size_t>(cars), car);
     all.front().look = all.back().look = look_named(fleet, std::format("{} cab {}", kind, paint));
+    all.back().flipped = true;
     return coupled(std::move(all));
 }
 
@@ -656,13 +748,24 @@ Consist multiple_unit(const Fleet& fleet, std::string_view kind, std::string_vie
 Consist local_train(const Fleet& fleet, int livery, int cars) { return multiple_unit(fleet, "local", kLocalPaint[static_cast<std::size_t>(livery)].name, kLocalCar, 12.4, kLocalDoors, cars); }
 Consist metro_train(const Fleet& fleet, int livery, int cars) { return multiple_unit(fleet, "metro", kMetroPaint[static_cast<std::size_t>(livery)].name, kMetroCar, 10.4, kMetroDoors, cars); }
 
-Consist tram(const Fleet& fleet, int livery) {
-    static constexpr std::array<string_view, 3> kNames{"red", "green", "blue"};
-    const std::string_view name = kNames[static_cast<std::size_t>(livery)];
-    Car car{look_named(fleet, std::format("tram middle {}", name)), 0, kTramCar, kTramWidth, 4.2, kTramFloor, kTramDoors, look_named(fleet, "tram doors open 1"), look_named(fleet, "tram doors open -1"),
-            rows(kTramFloor + 0.35, 0.8, -3, 3, 1.5)};
-    std::vector<Car> all(3, car);
-    all.front().look = all.back().look = look_named(fleet, std::format("tram cab {}", name));
+Consist tram(const Fleet& fleet, TramType type, int route) {
+    const std::string name = type == TramType::old ? "old" : type == TramType::single ? "single" : "modern";
+    const auto looks = [&](Car car) {
+        car.open_left = look_named(fleet, std::format("tram {} doors open 1", name));
+        car.open_right = look_named(fleet, std::format("tram {} doors open -1", name));
+        return car;
+    };
+    const std::uint16_t badge = route == 0 ? kNoLook : look_named(fleet, std::format("route {} {}", route, name));
+    if (type != TramType::modern) {
+        const bool old = type == TramType::old;
+        Car car = looks({look_named(fleet, "tram " + name), 0, old ? kOldTram : kSingleTram, kTramWidth, old ? 7.8 : 8.4, kTramFloor, old ? kOldTramDoors : kSingleTramDoors, kNoLook, kNoLook, rows(kTramFloor + 0.35, 0.8, -4.8, 4.8, 1.2)});
+        car.badge = badge;
+        return coupled({std::move(car)});
+    }
+    std::vector<Car> all(3, looks({look_named(fleet, "tram modern middle"), 0, kTramCar, kTramWidth, 4.2, kTramFloor, kTramDoors, kNoLook, kNoLook, rows(kTramFloor + 0.35, 0.8, -3, 3, 1.5)}));
+    all.front().look = all.back().look = look_named(fleet, "tram modern cab");
+    all.front().badge = all.back().badge = badge;
+    all.back().flipped = true;
     return coupled(std::move(all));
 }
 

@@ -280,6 +280,18 @@ void Buses::run_bus(Scene& scene, Bus& bus, const Stops& stops, std::vector<Bert
         }
     }
     doors(scene, bus.doors, bus.open, "city bus doors open", body);
+    const float yaw = yaw_of(body.along_x, body.along_z), pitch = static_cast<float>(body.pitch);
+    if (bus.badge != 0 && scene.lost(bus.badge)) {
+        scene.orders.remove.push_back(bus.badge);
+        bus.badge = 0;
+    } else if (bus.badge == 0) {
+        bus.badge = scene.take_ids(1);
+        bus.badge_at = body.middle;
+        scene.orders.models.push_back({bus.badge, look_named(scene.fleet, std::format("route {} bus", line.number)), body.middle, yaw, pitch});
+    } else if (flat(bus.badge_at, body.middle) > 0.004) {
+        bus.badge_at = body.middle;
+        scene.orders.steps.push_back({bus.badge, body.middle, yaw, pitch});
+    }
 }
 
 void Buses::run_coaches(Scene& scene, const Stops& stops, std::vector<Berth>& berths) {
@@ -339,6 +351,11 @@ void Buses::step(Scene& scene, Stops& stops, std::vector<Berth>& berths) {
         }
         if (bus.doors != 0) {
             scene.orders.remove.push_back(bus.doors);
+        }
+        if constexpr (requires { bus.badge; }) {
+            if (bus.badge != 0) {
+                scene.orders.remove.push_back(bus.badge);
+            }
         }
         return true;
     };

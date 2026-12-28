@@ -229,14 +229,18 @@ void trains_keep_apart() {
         const GuidedLine line = make_railway(fleet, pretend_railway({0, 70, 0}, 1, 0, 700 + 40.0 * static_cast<double>(seed)), seed);
         trains_never_meet(line, line.duties[0].cycle * 1.05);
     }
-    ThroughPlan plan{"Test metro", LineKind::metro, {}, 3, {90, 200, 330, 420}, {"A", "B", "C", "D"}, 28, 2, 2, 3, 13, 60, 3, 1e9};
+    ThroughPlan plan{"Test metro", {}, 3, {90, 200, 330, 420}, {"A", "B", "C", "D"}, 28, 2, 2, 3, 13, 60, 3, 1e9};
     for (double s = 0; s <= 512; s += 1) {
         plan.middle.push_back({s, 50, 0});
     }
     trains_never_meet(make_through_line(fleet, plan, 5), 600);
     // A street with a bend for the tram.
-    ThroughPlan tram{"Test tram", LineKind::tram, round_off({{0, 70, 0}, {200, 70, 0}, {200, 70, 200}}, 30).points, 1.8, {60, 150, 280}, {"A", "B", "C"}, 16, 0.3, 1.8, 2, 10, 80, 1, 1e9};
-    trains_never_meet(make_through_line(fleet, tram, 5), 600);
+    for (const TramType type : {TramType::old, TramType::single, TramType::modern}) {
+        TramPlan tram{"Test tram", 96, type, round_off({{0, 70, 0}, {300, 70, 0}, {300, 70, 300}}, 30).points, 1.8, {{"A", 90, 5}, {"B", 210, 5}, {"C", 420, 5}}};
+        const GuidedLine line = make_tram_line(fleet, tram, 5);
+        CHECK(line.runs.size() >= 2);
+        trains_never_meet(line, line.duties[0].cycle * 1.05);
+    }
 }
 
 // A railway across a country road: the road closes, the train comes, nobody is hit.
@@ -384,6 +388,55 @@ void buses_keep_their_timetable() {
     CHECK(late.front() > -0.2);  // never early
     CHECK(late[late.size() * 9 / 10] < 25);
     CHECK(t.stops().boarded() > 10 && t.stops().left() > 10);
+}
+
+// Trams down the boulevard of a city, among the cars and through its signals.
+void trams_share_the_street() {
+    WorldRun run(1);
+    const CitySite city = *run.life.network().atlas().city(2, 0);
+    auto part = std::make_unique<Transit>(1, false);
+    const Transit& transit = *part;
+    part->add_line([&](const Fleet& fleet) {
+        TramPlan plan{"Tram", 96, TramType::modern, {}, 1.7, {{"North", 100, 10.6}, {"Middle", 226, 10.6}, {"South", 330, 10.6}}};
+        for (int s = -215; s <= 215; ++s) {
+            plan.middle.push_back({city.x + 0.5, city.ground + 1.0, city.z + 0.5 + s});
+        }
+        return make_tram_line(fleet, plan, 5);
+    });
+    run.life.add_part(std::move(part));
+    long touching = 0, stood_behind = 0, passed_doors = 0, bells = 0;
+    double most_delay = 0, total_delay = 0;
+    long samples = 0;
+    std::set<ThingId> seen;
+    for (int i = 0; i < 9000; ++i) {
+        run.step({city.x + 16, city.ground + 1.0, city.z + 30});
+        bells += static_cast<long>(transit.guided()->heard().size());
+        for (const Guided::Moving& m : transit.guided()->moving()) {
+            most_delay = std::max(most_delay, m.delay);
+            total_delay += m.delay;
+            ++samples;
+            const bool open = m.now.moment.stands && m.now.moment.stop >= 0 && m.now.moment.since > 2 && m.now.moment.left > 2;
+            for (const Vehicle& v : run.life.traffic().vehicles()) {
+                const Bodies b = run.life.traffic().bodies(v);
+                for (const Body& car : m.cars) {
+                    touching += touch(car, b.vehicle) || (b.trailer && touch(car, *b.trailer)) ? 1 : 0;
+                }
+                if (open && run.life.traffic().find(v.id) != nullptr) {
+                    const double beside = std::abs(b.vehicle.middle.x - m.cars[1].middle.x), along = b.vehicle.middle.z - m.cars[1].middle.z;
+                    if (beside < 9 && std::abs(b.vehicle.along_z) > 0.9 && b.vehicle.along_z * (m.cars[0].middle.z - m.cars[1].middle.z) > 0) {
+                        const double ahead = along * (m.cars[0].middle.z > m.cars[1].middle.z ? 1 : -1);
+                        stood_behind += v.speed < 0.1 && ahead < -12 && ahead > -40 ? 1 : 0;
+                        passed_doors += v.speed > 2 && std::abs(ahead) < 6 ? 1 : 0;
+                    }
+                }
+            }
+        }
+    }
+    std::println("trams: {} vehicle steps waiting behind open doors, {} driving past them, {} touching; {:.1f} s late on average, {:.1f} at most; {} strokes of the bell; {} got on, {} off", stood_behind, passed_doors, touching,
+                 total_delay / static_cast<double>(std::max(1L, samples)), most_delay, bells, transit.stops().boarded(), transit.stops().left());
+    CHECK(samples > 1000 && stood_behind > 0 && bells > 0);
+    CHECK(transit.stops().boarded() > 0 && transit.stops().left() > 0);
+    CHECK(most_delay < 90);
 }
 
 // Gets on, is carried, and is set down at another stop.
@@ -544,6 +597,7 @@ int main() {
     trains_keep_apart();
     road_waits_for_the_train();
     buses_keep_their_timetable();
+    trams_share_the_street();
     players_ride();
     lines_of_the_world_are_sound(1);
     guided_vehicles_are_shown(1);

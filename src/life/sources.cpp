@@ -108,7 +108,7 @@ Found overflight(const Fleet& fleet, int region_x, int region_z, std::uint64_t s
         guide.add({x + ax * s, y, z + az * s});
     }
     const double length = guide.length();
-    GuidedLine line{std::format("High flight {} {}", region_x, region_z), LineKind::aircraft, {6, 6, 4}, {}, {}, {}, {}, true, 1e9, 0};
+    GuidedLine line{std::format("High flight {} {}", region_x, region_z), LineKind::aircraft, {6, 6, 4}, {}, {}, {}, {}, true, 1e9};
     line.consists.push_back(distant_airliner(fleet));
     std::vector<Trip> trips;
     trips.push_back({Course(std::move(guide), {kSpeed}, {{0, rng.range(150, 330), -1}, {length, 1, -1}}, line.motion), false});
@@ -193,7 +193,7 @@ std::optional<Found> railway(const Atlas& atlas, const Fleet& fleet, const std::
 
 void underground(const Fleet& fleet, const CitySite& site, std::uint64_t seed, std::vector<Found>& found) {
     for (const metro::SubwayLine& s : metro::subway_lines(site)) {
-        ThroughPlan plan{std::format("Underground {} {} {}", site.region_x, site.region_z, static_cast<int>(s.heading)), LineKind::metro, {}, metro::kSubwayTrack, {}, {"Gate", "Market", "Museum", "Garden"}, metro::kSubwayPlatform - 2.0, kTrainFloor, kPlatformEdge};
+        ThroughPlan plan{std::format("Underground {} {} {}", site.region_x, site.region_z, static_cast<int>(s.heading)), {}, metro::kSubwayTrack, {}, {"Gate", "Market", "Museum", "Garden"}, metro::kSubwayPlatform - 2.0, kTrainFloor, kPlatformEdge};
         const double ax = dx(s.heading), az = dz(s.heading);
         for (int u = s.from; u <= s.to; ++u) {
             plan.middle.push_back({s.x + ax * u, s.track + 1.0, s.z + az * u});

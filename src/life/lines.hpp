@@ -32,6 +32,7 @@ struct GuidedLine {
     std::vector<Run> runs;
     bool hidden_ends = false;  // between two trips it is out of sight, in a tunnel or beyond the horizon
     double ceiling = 1e9;      // viewers above this see nothing of it
+    std::vector<bool> cars_wait{};  // by stop: cars beside it wait while the doors are open
     int tracks = 0;            // lines with the same number, other than 0, keep clear of each other's vehicles
 
     struct Bounds {
@@ -71,11 +72,10 @@ struct RailPlan {
 };
 GuidedLine make_railway(const Fleet& fleet, const RailPlan& plan, std::uint64_t seed);
 
-// ---- Underground lines and trams that run through from one end to the other, both ways ----
+// ---- Underground lines that run through from one end to the other, both ways ----
 
 struct ThroughPlan {
     std::string name;
-    LineKind kind;
     std::vector<Spot> middle;
     double track;              // from the middle to each track; they keep to the side that cars do
     std::vector<double> stops; // along the middle
@@ -90,6 +90,31 @@ struct ThroughPlan {
     double ceiling = 1e9;
 };
 GuidedLine make_through_line(const Fleet& fleet, const ThroughPlan& plan, std::uint64_t seed);
+
+// ---- Trams, on two tracks in the middle of the street ----
+
+struct TramStop {
+    std::string name;
+    double at;                 // of its middle, along the line
+    double kerb;               // from the track's middle to where people wait; on both sides, each for its own direction
+    double depth = 1.5;        // how far back they stand
+    double half = 6;           // half the length of the strip
+    bool cars_wait = true;     // there is a lane between the tram and the kerb, so cars stop while the doors are open
+};
+struct TramPlan {
+    std::string name;
+    int route = 0;             // shown at both ends; one of kTramRoutes, or 0
+    TramType type = TramType::modern;
+    std::vector<Spot> middle;  // between the tracks, at the height of the rails, a block or so apart
+    double track;              // from there to each track
+    std::vector<TramStop> stops;
+    // At each end a tram stands on the track it came by, and changes to the other one within this many blocks.
+    double crossover = 30;
+    double top_speed = 10;
+    double headway = 80;       // seconds between two of them
+    int tracks = 1;            // see GuidedLine; the same for all routes that share rails
+};
+GuidedLine make_tram_line(const Fleet& fleet, const TramPlan& plan, std::uint64_t seed);
 
 // ---- On the water ----
 

@@ -48,6 +48,15 @@ public:
     void add_crossing(RoadCrossing crossing, std::size_t line);  // of a line that was added before
     void step(Scene& scene, const Stops& stops, std::vector<Berth>& berths);
 
+    // What is heard in this step: tram bells, the horn before a crossing, doors. Whoever plays sounds may take these.
+    struct Heard {
+        std::string_view sound;    // of the game
+        ThingId from;              // goes along with this thing
+        Spot at;
+        double volume, pitch;
+    };
+    const std::vector<Heard>& heard() const { return heard_; }
+
     // For players who get on: a vehicle by one of its things, or the nearest open door.
     std::optional<std::uint64_t> find(ThingId thing) const;
     std::optional<std::uint64_t> open_door_near(const Spot& at, double reach) const;
@@ -80,7 +89,7 @@ public:
 
 private:
     struct Shown {
-        ThingId id = 0, doors = 0, rotor = 0;
+        ThingId id = 0, doors = 0, rotor = 0, badge = 0;
         ThingId leaving = 0;      // the other form of an aircraft, removed one step after it was replaced
         bool sideways = false;
         double again = 0;         // when to try once more to show it
@@ -98,6 +107,8 @@ private:
         int open_side = 0;        // 1 left, -1 right, 0 closed
         double open_since = 0, open_left = 0;
         Duty::Now now{0, {}};
+        std::vector<int> closures;  // lanes in which cars wait for its passengers
+        double bell = 0;          // not before this time once more
         std::vector<Shown> cars;
     };
     const Consist& consist(const Vehicle& v) const { return lines_[v.line].consists[lines_[v.line].runs[v.run].consist]; }
@@ -106,6 +117,8 @@ private:
     Duty::Now when(const Vehicle& v, double time) const;
     Body body(const Vehicle& v, const Duty::Now& now, const Car& car) const;
     bool must_wait(const Scene& scene, const Vehicle& v) const;
+    bool street_is_clear(const Scene& scene, const Vehicle& v, double front, double braking) const;
+    void share_the_street(Scene& scene, Vehicle& v);
     void show(Scene& scene, Vehicle& v);
     void hide(Scene& scene, Shown& shown);
     void run_gates(Scene& scene);
@@ -117,6 +130,7 @@ private:
     std::vector<std::vector<int>> stop_ids_;  // of each line, as known to Stops
     std::vector<Vehicle> vehicles_;
     std::vector<Gate> gates_;
+    std::vector<Heard> heard_;
     std::uint16_t arm_look_ = kNoLook, post_look_ = kNoLook, lamp_looks_[2] = {kNoLook, kNoLook};
 };
 
