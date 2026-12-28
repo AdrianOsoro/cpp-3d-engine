@@ -250,7 +250,8 @@ private:
                     if (unit_at(seed_, gx, 1, gz) < 0.3) {
                         w_.set(gx, y + 1, gz, short_grass);
                     }
-                } else if ((x - field.x0) % 8 == 4) {
+                } else if ((x - field.x0) % 8 == 4 || (x == field.x1 - 1 && (x - field.x0) % 8 > 0 && (x - field.x0) % 8 < 4)) {
+                    // A channel every 8 blocks, and one more at the end if the last rows would be too far from water.
                     w_.set(gx, y, gz, water);
                 } else {
                     w_.set(gx, y, gz, soil);
