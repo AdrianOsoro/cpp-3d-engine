@@ -223,7 +223,7 @@ void StreetRounds::look_for_more(Scene& scene, int room) {
             p.along = rng_.range(s.from, s.to);
             p.direction = rng_.chance(0.5) ? 1 : -1;
             const Spot at = way_of(scene, p.way).path.at(p.along).at;
-            if (!scene.is_built(at.x, at.z) || !out_of_sight(scene, at, 2) || grazes(scene, at, 4) || !scene.room_for_people(at)) {
+            if (!scene.is_built(at.x, at.z) || !out_of_sight(scene, at, 2) || among_vehicles(scene, at) || grazes(scene, at, 4) || !scene.room_for_people(at)) {
                 continue;
             }
             const auto member = [&](double left, double behind) { p.members.push_back({scene.take_ids(1), left, behind, {}}); };

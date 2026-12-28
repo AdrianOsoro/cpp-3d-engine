@@ -57,6 +57,8 @@ bool on_road(const Regions& regions, const Spot& at) {
     return (c == real::Cover::road || c == real::Cover::tram || c == real::Cover::train) && std::abs(at.y - ground.top.near(x, z) / 2.0) < 2;
 }
 
+constexpr RegionKey kSuburb{-3, -4};  // set from the count of houses
+
 struct Seen {
     double people = 0, most = 0, dogs = 0, things = 0;  // people and things on average
     int walls = 0, roads = 0, strayed = 0, popped = 0, stuck = 0, looked = 0, shoppers = 0, buyers = 0;
@@ -301,6 +303,42 @@ void look_at_plan(const Regions& regions, const RealRoads& roads) {
 
 }  // namespace
 
+// Two places of such animals with a walk of 50 to 140 blocks between them, past as many of their kind as there are.
+std::pair<Spot, Spot> walk_past(const Regions& regions, const RealRoads& roads, Haunt::Sort sort) {
+    std::vector<Spot> all;
+    for (const auto& [key, region] : regions) {
+        for (const Haunt& h : roads.plan(key).work.haunts) {
+            if (h.sort == sort) {
+                all.push_back(h.at);
+            }
+        }
+    }
+    std::pair<Spot, Spot> best;
+    std::ptrdiff_t most = 0;
+    for (const Spot& a : all) {
+        for (const Spot& b : all) {
+            if (const double length = flat(a, b); length >= 50 && length <= 140) {
+                const auto past = std::ranges::count_if(all, [&](const Spot& s) { return flat(a, s) + flat(s, b) < length + 6; });
+                if (past > most) {
+                    most = past, best = {a, b};
+                }
+            }
+        }
+    }
+    CHECK(most >= 2);
+    return best;
+}
+
+// Whoever walks past their places meets them.
+void meet(const Regions& regions, const std::shared_ptr<const RealRoads>& roads, Haunt::Sort sort, std::string_view name, double hour) {
+    const auto [from, to] = walk_past(regions, *roads, sort);
+    const Seen s = visit(roads, regions, 1, hour, from, to, 60);
+    std::println("{} at {}, from {:.0f} {:.0f} to {:.0f} {:.0f}: {} looks at them; {:.0f} people of ours; {} in a wall, {} on the road, {} strayed, {} popped up, {} stuck\n    {}", name, hour, from.x, from.z, to.x, to.z, s.of_sort[static_cast<std::size_t>(sort)], s.people, s.walls, s.roads, s.strayed, s.popped, s.stuck,
+                 s.summary);
+    CHECK(s.of_sort[static_cast<std::size_t>(sort)] > 300);
+    CHECK(s.walls == 0 && s.roads == 0 && s.strayed == 0 && s.popped == 0 && s.stuck == 0);
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     const char* folder = std::getenv("TILES");
@@ -343,6 +381,20 @@ int main(int argc, char** argv) {
                  shopping.stuck, shopping.summary);
     CHECK(shopping.planned > 1 && shopping.shops >= 0.6 * shopping.planned);
     CHECK(shopping.walls == 0 && shopping.roads == 0 && shopping.popped == 0 && shopping.stuck == 0);
+    meet(regions, roads, Haunt::Sort::gulls, "gulls by the river", 13);
+    meet(regions, roads, Haunt::Sort::magpies, "magpies in a park", 13);
+    meet(regions, roads, Haunt::Sort::dog, "dogs in a park", 17);
+    // A suburb of houses: cats by day, possums after dark, and far fewer people than in the middle of the city.
+    if (const RegionKey houses = kSuburb; roads->has(houses)) {
+        Regions suburb;
+        suburb[houses] = std::make_unique<Region>(real::load_tile(tiles, houses.first, houses.second));
+        meet(suburb, roads, Haunt::Sort::cat, "cats in a suburb", 13);
+        meet(suburb, roads, Haunt::Sort::possum, "possums in a suburb", 22);
+        const auto [from, to] = walk_past(suburb, *roads, Haunt::Sort::cat);
+        const Seen calm = visit(roads, suburb, 2, 13, from, to, 60);
+        std::println("a suburb at 13: {:.0f} people of ours on average, in the city {:.0f}\n    {}", calm.people, by_hour[13.0], calm.summary);
+        CHECK(calm.people < by_hour[13.0] / 3);
+    }
     CHECK(by_hour[13.0] > by_hour[8.0] && by_hour[8.0] > by_hour[22.0] * 0.8);
     std::println("street_life_test passed");
 }

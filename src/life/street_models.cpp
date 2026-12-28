@@ -113,3 +113,52 @@ std::vector<Model> street_models() {
     out.push_back(Build("blue light").box("sea_lantern", -0.18, 0.18, -0.02, 0.16, -0.16, 0.16).box("light_blue_stained_glass", -0.24, 0.24, -0.05, 0.2, -0.2, 0.2).done());
     return out;
 }
+
+namespace {
+
+void wheels(Build& b, double half, std::initializer_list<double> axles, double size) {
+    for (const double z : axles) {
+        b.box("coal_block", half - 0.3, half + 0.01, 0, size, z - size / 2, z + size / 2).box("coal_block", -half - 0.01, -half + 0.3, 0, size, z - size / 2, z + size / 2);
+    }
+}
+void lamps(Build& b, double half, double y, double front, double rear) {
+    for (const double x : {-half + 0.12, half - 0.42}) {
+        b.box("sea_lantern", x, x + 0.3, y, y + 0.16, front, front + 0.02).box("redstone_block", x, x + 0.3, y, y + 0.16, rear - 0.02, rear);
+    }
+}
+
+}  // namespace
+
+// The driver in front, the press behind, and an arm for the bins on the kerb side, which is the left.
+Model rubbish_truck() {
+    Build b("rubbish truck");
+    b.box("gray_concrete", -1.1, 1.1, 0.45, 0.7, -3.45, 3.45);
+    b.box("white_concrete", -1.2, 1.2, 0.6, 1.5, 1.9, 3.48).box("gray_stained_glass", -1.16, 1.16, 1.5, 2.35, 1.95, 3.42).box("white_concrete", -1.2, 1.2, 2.35, 2.5, 1.9, 3.48);
+    b.box("green_concrete", -1.22, 1.22, 0.7, 2.9, -2.6, 1.8).box("green_terracotta", -1.24, 1.24, 1.7, 1.85, -2.6, 1.8).box("green_terracotta", -1.15, 1.15, 0.6, 2.6, -3.48, -2.6);
+    b.box("yellow_concrete", 1.2, 1.25, 0.8, 1.6, 1.2, 1.5).box("gray_concrete", -0.5, 0.5, 2.9, 3.05, -1.5, 0.5);
+    b.box("orange_stained_glass", -0.15, 0.15, 2.5, 2.7, 2.4, 2.7);
+    wheels(b, 1.2, {2.6, -1.2, -2.3}, 0.95);
+    lamps(b, 1.2, 0.75, 3.48, -3.48);
+    return b.done();
+}
+
+Model parcel_van() {
+    Build b("parcel van");
+    b.box("red_concrete", -1.05, 1.05, 0.4, 2.3, -2.6, 1.2).box("red_concrete", -1.05, 1.05, 0.4, 1.2, 1.2, 2.58);
+    b.box("gray_stained_glass", -0.99, 0.99, 1.2, 2.05, 1.2, 1.95).box("red_concrete", -1.02, 1.02, 2.05, 2.15, 1.2, 1.8);
+    b.box("white_concrete", -1.07, 1.07, 1.05, 1.3, -2.61, 1.1).box("light_gray_concrete", -0.02, 0.02, 0.6, 2.2, -2.63, -2.6);
+    wheels(b, 1.05, {1.75, -1.65}, 0.74);
+    lamps(b, 1.05, 0.72, 2.58, -2.6);
+    return b.done();
+}
+
+// Brushes under it on both sides, and a tank.
+Model street_sweeper() {
+    Build b("street sweeper");
+    b.box("orange_concrete", -1, 1, 0.55, 1.1, -2.25, 2.25).box("gray_stained_glass", -0.95, 0.95, 1.1, 2.15, 0.9, 2.2).box("orange_concrete", -0.98, 0.98, 2.15, 2.3, 0.85, 2.22);
+    b.box("white_concrete", -0.98, 0.98, 1.1, 2.2, -2.25, 0.75).box("orange_stained_glass", -0.12, 0.12, 2.3, 2.5, 1.4, 1.65);
+    b.box("yellow_wool", 0.55, 1.03, 0.02, 0.3, 0.1, 0.7).box("yellow_wool", -1.03, -0.55, 0.02, 0.3, 0.1, 0.7).box("yellow_wool", -0.6, 0.6, 0.02, 0.35, -0.6, -0.2);
+    wheels(b, 0.98, {1.4, -1.4}, 0.7);
+    lamps(b, 1, 0.7, 2.25, -2.25);
+    return b.done();
+}
