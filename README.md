@@ -38,3 +38,16 @@ Measured with `scripts/e2e.sh` on a Ryzen 7 PRO 250 (100x50x100 shape, 802,816 c
 | no limit but 30 ms | 0.15 to 0.5 s | 56.8 ms |
 
 The default is 80,000 with a 25 ms cap.
+
+## The endless world
+
+With the server running:
+
+```bash
+build/city explore PLAYER     # keeps building new regions round this player; Ctrl+C stops, run it again to go on
+```
+
+A region is 512x512 blocks. The old capital is region 0,0. Every second region each way holds a modern city (unless it is
+open sea), joined by freeways; the regions between are countryside with villages, farms and smaller roads. Finished
+regions are recognised in the world itself and never built twice. To look at one without the game:
+`REGION=2,0 build/city render FOLDER map corner:0`.
