@@ -13,6 +13,7 @@
 #include <print>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -31,7 +32,7 @@ using Clock = std::chrono::steady_clock;
 
 // Measured: a region's blocks take 128 MB, the copy that is connected again as much, and the light map and the rest less.
 constexpr int kMegabytesEach = 420;
-constexpr std::size_t kCommonDetails = 3;
+constexpr std::size_t kCommonDetails = 6;
 
 struct Result {
     std::string kind;
@@ -43,6 +44,20 @@ struct Result {
 std::string kind_of(const Atlas& atlas, Region r) {
     const auto site = atlas.city(r.first, r.second);
     return !site ? "countryside" : site->character == Character::old_town ? "the old capital" : "a modern city";
+}
+
+// What faults of one kind may have in common: the detail without its sizes, or nothing if it is all size.
+std::string without_sizes(std::string_view detail) {
+    std::string kept;
+    while (!detail.empty()) {
+        const auto comma = detail.find(", ");
+        const std::string_view part = detail.substr(0, comma);
+        if (!std::isdigit(static_cast<unsigned char>(part.front()))) {
+            kept += (kept.empty() ? "" : ", ") + std::string(part);
+        }
+        detail.remove_prefix(comma == detail.npos ? detail.size() : comma + 2);
+    }
+    return kept;
 }
 
 void compare_runs(const World& world, std::uint64_t before, std::uint64_t seed, Region region, std::vector<Problem>& out) {
@@ -227,7 +242,7 @@ private:
                     tally.example = p;
                 }
                 tally.regions.insert(region);
-                ++tally.details[p.detail];
+                ++tally.details[without_sizes(p.detail)];
             }
             total += static_cast<int>(result.problems.size());
             std::println("region {},{}: {}, {} faults of {} kinds ({:.1f} s)", region.first, region.second, result.kind, result.problems.size(), by_check.size(), result.seconds);
@@ -250,7 +265,7 @@ private:
             std::println("{:7} {} ({} regions), such as {} {} {}: {}", tally.count, check, tally.regions.size(), tally.example.x, tally.example.y, tally.example.z, tally.example.detail);
             std::vector<std::pair<int, std::string>> common;
             for (const auto& [detail, count] : tally.details) {
-                if (count > 1 && (detail.empty() || !std::isdigit(static_cast<unsigned char>(detail.front())))) {
+                if (count > 1 && !detail.empty()) {
                     common.emplace_back(count, detail);
                 }
             }
