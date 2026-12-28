@@ -22,7 +22,7 @@ void build_car_park(const Kit& kit, const CityLooks& looks, std::uint64_t seed);
 void build_supermarket(const Kit& kit, const CityLooks& looks, std::uint64_t seed);
 void build_fuel_station(const Kit& kit, const CityLooks& looks, std::uint64_t seed);
 void build_hotel(const Kit& kit, const CityLooks& looks, std::uint64_t seed);
-void build_station(const Kit& kit, const CityLooks& looks, std::uint64_t seed);  // buses above, trains below
+void build_station(const Kit& kit, const CityLooks& looks, std::uint64_t seed);  // bus station; the railways are built elsewhere
 void build_construction(const Kit& kit, const CityLooks& looks, std::uint64_t seed);
 void build_industry(const Kit& kit, const CityLooks& looks, std::uint64_t seed);
 
