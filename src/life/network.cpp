@@ -166,12 +166,68 @@ bool Network::prepare(RegionKey region) {
     return false;
 }
 
+// Junctions of the real map can lie so close together that vehicles in one are in the way of those in the other.
+void Network::find_near(std::size_t first) {
+    struct Box {
+        double x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+        bool apart(const Box& b) const { return x0 > b.x1 + kVehicleRoom || b.x0 > x1 + kVehicleRoom || z0 > b.z1 + kVehicleRoom || b.z0 > z1 + kVehicleRoom; }
+    };
+    std::map<int, Box> of_turn;
+    std::vector<Box> of_junction(junctions_.size());
+    for (std::size_t j = 0; j < junctions_.size(); ++j) {
+        for (const int t : junctions_[j].turns) {
+            Box& box = of_turn[t];
+            for (const Spot& p : lanes_[static_cast<std::size_t>(t)].path.points) {
+                for (Box* b : {&box, &of_junction[j]}) {
+                    *b = {std::min(b->x0, p.x), std::min(b->z0, p.z), std::max(b->x1, p.x), std::max(b->z1, p.z)};
+                }
+            }
+        }
+    }
+    const auto meet = [&](int a, int b) {
+        const Lane &one = lanes_[static_cast<std::size_t>(a)], &two = lanes_[static_cast<std::size_t>(b)];
+        // One after the other on the same way: there the second simply stays behind.
+        return one.to != two.from && two.to != one.from && !of_turn[a].apart(of_turn[b]) && in_conflict(a, b, false);
+    };
+    for (std::size_t b = first; b < junctions_.size(); ++b) {
+        for (std::size_t a = 0; a < b; ++a) {
+            if (of_junction[a].apart(of_junction[b]) ||
+                !std::ranges::any_of(junctions_[a].turns, [&](int t) { return std::ranges::any_of(junctions_[b].turns, [&](int u) { return meet(t, u); }); })) {
+                continue;
+            }
+            junctions_[a].near.push_back(static_cast<int>(b));
+            junctions_[b].near.push_back(static_cast<int>(a));
+            junctions_[a].flows = junctions_[b].flows = false;
+        }
+    }
+}
+
+void Network::find_ends() {
+    for (Lane& l : lanes_) {
+        l.leads_nowhere = false;
+    }
+    for (const auto& [key, id] : handed_over_) {
+        Lane& l = lanes_[static_cast<std::size_t>(id)];
+        // Only once it is known what the next region has.
+        l.leads_nowhere = l.turns.empty() && l.hands_to && (regions_.contains(*l.hands_to) || !real_->has(*l.hands_to));
+    }
+    for (bool again = true; again;) {
+        again = false;
+        for (Lane& l : lanes_) {
+            if (!l.is_turn() && !l.leads_nowhere && !l.turns.empty() && std::ranges::all_of(l.turns, [&](int t) { return lanes_[static_cast<std::size_t>(lanes_[static_cast<std::size_t>(t)].to)].leads_nowhere; })) {
+                l.leads_nowhere = again = true;
+            }
+        }
+    }
+}
+
 void Network::add_real_region(RegionKey region, RoadPlan plan) {
+    const std::size_t first = junctions_.size();
     std::vector<int> ids;
     const auto hand_over = [&](int from, int to) {
         const int id = static_cast<int>(junctions_.size());
         const Path &a = lanes_[static_cast<std::size_t>(from)].path, &b = lanes_[static_cast<std::size_t>(to)].path;
-        junctions_.push_back({b.points.front(), {}, false, true, false, false, 0, region});
+        junctions_.push_back({b.points.front(), {}, false, true, false, false, 0, region, {}});
         junctions_by_region_[region].push_back(id);
         Path path;
         path.add(a.points.back());
@@ -200,7 +256,7 @@ void Network::add_real_region(RegionKey region, RoadPlan plan) {
     for (RoadPlan::Meeting& m : plan.meetings) {
         const int id = static_cast<int>(junctions_.size());
         const std::uint64_t hash = hash_at(seed_, static_cast<int>(m.at.x), 0, static_cast<int>(m.at.z));
-        junctions_.push_back({m.at, {}, m.signals, m.flows, false, false, static_cast<double>(hash % 310) / 10, region});
+        junctions_.push_back({m.at, {}, m.signals, m.flows, false, false, static_cast<double>(hash % 310) / 10, region, {}});
         junctions_by_region_[region].push_back(id);
         for (RoadPlan::Turn& t : m.turns) {
             const int turn = add_turn(id, ids[static_cast<std::size_t>(t.from)], ids[static_cast<std::size_t>(t.to)], std::move(t.path), t.north_south);
@@ -208,6 +264,8 @@ void Network::add_real_region(RegionKey region, RoadPlan plan) {
             lanes_[static_cast<std::size_t>(turn)].real = true;
         }
     }
+    find_near(first);
+    find_ends();
 }
 
 const std::vector<Stretch>& Network::stretches(RegionKey region) const {
@@ -554,7 +612,7 @@ void Network::join(std::vector<LooseEnd> ends, RegionKey region) {
         }
     }
     const int id = static_cast<int>(junctions_.size());
-    junctions_.push_back({ends.front().at, {}, false, false, false, false, 0, region});
+    junctions_.push_back({ends.front().at, {}, false, false, false, false, 0, region, {}});
     junctions_by_region_[region].push_back(id);
     const auto is_old = [&](const LooseEnd& end) { return line_of(end).way == Way::old_town; };
     if (ends.size() > 1) {
@@ -710,7 +768,7 @@ void Network::add_streets(RegionKey region, const CitySite& site) {
         for (int k = 0; k < count; ++k) {
             const int id = static_cast<int>(junctions_.size());
             const std::uint64_t hash = hash_at(seed_, region.first * 16 + i, 0, region.second * 16 + k);
-            junctions_.push_back({{x0 + true_line(i), y, z0 + true_line(k)}, {}, true, false, is_boulevard(line(i)), is_boulevard(line(k)), static_cast<double>(hash % 310) / 10, region});
+            junctions_.push_back({{x0 + true_line(i), y, z0 + true_line(k)}, {}, true, false, is_boulevard(line(i)), is_boulevard(line(k)), static_cast<double>(hash % 310) / 10, region, {}});
             junctions_by_region_[region].push_back(id);
             for (int side = 0; side < 4; ++side) {
                 for (int quarter = 1; quarter <= 3; ++quarter) {
@@ -738,6 +796,9 @@ void Network::add_streets(RegionKey region, const CitySite& site) {
     }
 }
 
+// Those that pass above or below are not in the way.
+constexpr double kUnderBridge = 3.5;
+
 bool Network::in_conflict(int turn, int other, bool long_vehicle) const {
     if (turn == other) {
         return false;  // one behind the other
@@ -749,7 +810,8 @@ bool Network::in_conflict(int turn, int other, bool long_vehicle) const {
     for (double s = 0; s <= a.path.length(); s += 1) {
         const Spot p = a.path.at(s).at;
         for (double t = 0; t <= b.path.length(); t += 1) {
-            if (distance(p, b.path.at(t).at) < kVehicleRoom) {
+            const Spot q = b.path.at(t).at;
+            if (distance(p, q) < kVehicleRoom && std::abs(p.y - q.y) < kUnderBridge) {
                 return true;
             }
         }
