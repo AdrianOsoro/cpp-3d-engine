@@ -44,7 +44,8 @@ struct MapData {
     std::vector<Line> coasts;         // the land on the left, the sea on the right
     std::vector<Address> addresses;
     std::vector<Way> streams;         // running water that the map draws as a line
-    std::vector<LandHints::Foot> feet;
+    std::vector<Foot> feet;
+    std::vector<Line> state;          // the state's border, if one was asked for
     std::array<Degrees, 2> window{};  // where the map is complete: south-west and north-east
     std::map<std::string, long> count;       // what was found, merged, guessed and left out
     std::vector<std::string> problems;       // the first hundred
@@ -81,7 +82,12 @@ std::optional<Spot> spot_from(const Tags& tags);
 struct ImportOptions {
     std::filesystem::path osm, heights, city, tiles;  // without `city`, only the map is used
     std::optional<std::array<int, 4>> regions;        // first and last region: x0, z0, x1, z1
-    std::optional<std::array<Degrees, 2>> window;     // south-west and north-east; else what the file says it covers
+    std::optional<std::array<Degrees, 2>> window;     // south-west and north-east; else what the file says it covers.
+                                                      // Only its regions are made, but what reaches into them is whole
+    Line round;                                       // longitude and minus latitude: nothing outside is read. Empty: all is
+    std::string state;                                // only regions in this state
+    double nearest = 0, furthest = 1e9;               // only regions whose middle lies this far from 0, 0, in metres
+    bool keep = false;                                // leave tiles that are there already as they are
     int threads = 8;
 };
 
@@ -93,8 +99,8 @@ void tidy(MapData& map);
 
 class TileMaker {
 public:
-    // Regions are the first and last to be made.
-    TileMaker(MapData map, const std::filesystem::path& heights, std::array<int, 4> regions);
+    // Knows enough to make the given regions.
+    TileMaker(MapData map, const std::filesystem::path& heights, const std::vector<std::array<int, 2>>& regions);
     Tile make(int region_x, int region_z) const;
     const MapData& map() const { return map_; }
     const Land& land() const { return *land_; }
@@ -102,11 +108,11 @@ public:
 private:
     std::vector<Outline> sea(int region_x, int region_z, double margin) const;
     void find_sea();
-    LandHints hints() const;
-    void find_levels();
+    void look(LandHints& hints) const;
+    void find_levels(const std::vector<std::array<int, 2>>& regions);
 
     MapData map_;
-    std::array<int, 4> regions_;
+    std::array<int, 4> regions_;              // the first and last
     CellMap cells_;
     std::unique_ptr<Land> land_;
     Finder ways_, buildings_, areas_, spots_, rules_, coasts_;
@@ -115,7 +121,7 @@ private:
 };
 
 // Every region that the map covers completely, neighbours close together.
-std::vector<std::array<int, 2>> regions_in(const std::array<Degrees, 2>& window, const std::optional<std::array<int, 4>>& only);
+std::vector<std::array<int, 2>> regions_in(const MapData& map, const ImportOptions& options);
 
 // The whole way: reads, merges, writes every tile. Returns the counts and problems.
 MapData import_map(const ImportOptions& options, std::ostream& log);

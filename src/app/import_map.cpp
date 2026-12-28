@@ -1,6 +1,7 @@
 // Turns the files in data/ into tiles: import_map [x0 z0 x1 z1]. Without numbers it makes every region the map covers.
-// Environment: OSM, TILES (files other than the usual), THREADS, WINDOW="south west north east" in degrees for a map that
-// holds more than is wanted.
+// Environment: OSM, TILES (files other than the usual), THREADS, WINDOW="south west north east" in degrees: only regions there.
+// VICTORIA=1 takes them from the map of Australia instead, as far as the state's border. RING="from to" in kilometres makes
+// only regions that far from the city's middle. KEEP=1 leaves tiles that are there already.
 #include <algorithm>
 #include <cstdlib>
 #include <exception>
@@ -10,6 +11,7 @@
 #include <string>
 
 #include "real/import.hpp"
+#include "real/victoria.hpp"
 
 int main(int argc, char** argv) try {
     const std::filesystem::path data = std::filesystem::path(PROJECT_DIR) / "data";
@@ -18,7 +20,21 @@ int main(int argc, char** argv) try {
         return value ? std::string(value) : usual;
     };
     real::ImportOptions options;
-    options.osm = setting("OSM", data / "osm/melbourne.osm.pbf");
+    const bool victoria = setting("VICTORIA", "0") == "1";
+    options.osm = setting("OSM", data / (victoria ? "osm/australia.osm.pbf" : "osm/melbourne.osm.pbf"));
+    if (victoria) {
+        options.round = real::around_victoria();
+        options.state = "Victoria";
+        options.window = {{{-39.95, 140.55}, {-33.7, 150.35}}};
+    }
+    options.keep = setting("KEEP", "0") == "1";
+    if (const std::string ring = setting("RING", ""); !ring.empty()) {
+        std::istringstream in(ring);
+        if (!(in >> options.nearest >> options.furthest)) {
+            throw std::runtime_error("RING needs two numbers");
+        }
+        options.nearest *= 1000, options.furthest *= 1000;
+    }
     options.tiles = setting("TILES", data / "tiles");
     options.heights = data / "height";
     options.city = data / "city";

@@ -403,11 +403,12 @@ std::vector<Outline> sea_in(const std::vector<Line>& coasts, const Box& box, boo
     return seas;
 }
 
-bool on_sea_side(const std::vector<Line>& coasts, Metres p) {
+Side side_of(const std::vector<Line>& coasts, Metres p) {
     constexpr double kSame = 1e-6;
     double best = std::numeric_limits<double>::infinity(), best_aside = 0;
-    bool sea = false;
+    Side found = Side::unknown;
     for (const Line& coast : coasts) {
+        const bool closed = distance(coast.front(), coast.back()) < 0.005;
         for (std::size_t i = 1; i < coast.size(); ++i) {
             const Metres a = coast[i - 1], b = coast[i];
             const double long_way = distance(a, b), apart = distance_to_segment(p, a, b);
@@ -418,11 +419,13 @@ bool on_sea_side(const std::vector<Line>& coasts, Metres p) {
             // aside of is right, whether the corner points to the sea or to the land.
             const double side = ((b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x)) / long_way;
             if (apart < best - kSame || std::abs(side) > best_aside) {
-                best = std::min(best, apart), best_aside = std::abs(side), sea = side > 0;
+                best = std::min(best, apart), best_aside = std::abs(side), found = side > 0 ? Side::sea : Side::land;
+                const bool at_end = !closed && ((i == 1 && distance(p, a) <= apart + kSame) || (i + 1 == coast.size() && distance(p, b) <= apart + kSame));
+                found = at_end ? Side::unknown : found;
             }
         }
     }
-    return sea;
+    return found;
 }
 
 void Finder::add(const Box& box, std::uint32_t thing) {
