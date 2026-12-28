@@ -110,11 +110,13 @@ public:
     TileMaker(MapData map, const std::filesystem::path& heights, const std::vector<std::array<int, 2>>& regions);
     Tile make(int region_x, int region_z) const;
     TileLines lines(int region_x, int region_z) const;
+    // The sea in a region, with so many blocks round it: 0 or kSeaMargin.
+    static constexpr double kSeaMargin = kMargin + 64;  // the sea is cut off this far outside a region, well beyond the tile
+    std::vector<Outline> sea(int region_x, int region_z, double margin) const;
     const MapData& map() const { return map_; }
     const Land& land() const { return *land_; }
 
 private:
-    std::vector<Outline> sea(int region_x, int region_z, double margin) const;
     void find_sea();
     void look(LandHints& hints) const;
     void find_stacks();
@@ -128,7 +130,7 @@ private:
     std::unique_ptr<Land> land_;
     Finder ways_, buildings_, areas_, spots_, rules_, coasts_, lines_, poles_;
     std::vector<double> sizes_;               // of the areas, whole
-    std::vector<std::uint8_t> all_sea_;       // by region, with one more on each side: what a region without coast is
+    std::vector<std::uint8_t> all_sea_;       // by region, with one more on each side: what it is without coast; 1: alone, 2: with its margin
 };
 
 // Every region that the map covers completely, neighbours close together.

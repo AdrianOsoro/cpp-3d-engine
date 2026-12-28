@@ -478,6 +478,33 @@ void lines() {
     CHECK(!std::filesystem::exists(path));
 }
 
+// A coast that passes through a region's margin but not through the region: the region is all land, however much of its
+// margin is sea. The land is smoothed by the region alone, the tile shows the margin too.
+void coast_beside_a_region() {
+    MapWriter w;
+    w.way({{2850, -3000}, {-3000, 2850}}, {{"natural", "coastline"}});  // the sea is in the north-west, x + z < -150
+    const auto path = kFolder / "map.osm.pbf";
+    w.write(path);
+    ImportOptions options;
+    options.osm = path;
+    std::vector<std::array<int, 2>> regions;
+    for (int z = -2; z <= 2; ++z) {
+        for (int x = -2; x <= 2; ++x) {
+            regions.push_back({x, z});
+        }
+    }
+    const TileMaker maker(read_map(options), kFolder, regions);
+    for (const auto& [x, z] : regions) {
+        for (const double margin : {0.0, TileMaker::kSeaMargin}) {
+            const auto sea = maker.sea(x, z, margin);
+            for (const Metres at : {Metres{20, 20}, {256, 256}, {490, 490}, {20, 490}, {490, 20}}) {
+                const Metres p{x * 512 + at.x, z * 512 + at.z};
+                CHECK(std::ranges::any_of(sea, [&](const Outline& o) { return inside(o, p); }) == (p.x + p.z < -150));
+            }
+        }
+    }
+}
+
 void coast_that_ends() {
     MapWriter w;
     w.way({{-3000, 200}, {-1000, 200}, {400, 200}}, {{"natural", "coastline"}});
@@ -780,6 +807,7 @@ int main() {
     lines();
     buildings();
     coasts();
+    coast_beside_a_region();
     coast_that_ends();
     damaged_maps();
     city_over_map();
