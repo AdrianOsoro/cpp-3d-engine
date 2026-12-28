@@ -38,14 +38,18 @@ add_executable(look_at_vehicles src/app/look_at_vehicles.cpp)
 target_link_libraries(look_at_vehicles PRIVATE life render)
 target_compile_definitions(look_at_vehicles PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
-add_executable(city src/app/city.cpp)
-target_link_libraries(city PRIVATE generator render net)
+add_executable(city src/app/city.cpp src/app/live.cpp)
+target_include_directories(city PRIVATE src)
+target_link_libraries(city PRIVATE generator life render net)
 target_compile_definitions(city PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
 foreach(app set_block test_shape)
   add_executable(${app} src/app/${app}.cpp)
   target_link_libraries(${app} PRIVATE net)
 endforeach()
+
+add_executable(test_life src/app/test_life.cpp)
+target_link_libraries(test_life PRIVATE life net)
 
 enable_testing()
 foreach(test wire_test grid_test)

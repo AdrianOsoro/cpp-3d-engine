@@ -43,8 +43,16 @@ double walker_density(Setting setting) { return setting == Setting::city ? 1 / 1
 }  // namespace
 
 Life::Life(std::uint64_t seed, Limits limits)
-    : limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed) {
+    : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed) {
     woods_ = stream_seed(network_.atlas().seed(), "country green");  // the noise that country.cpp plants trees by
+}
+
+void Life::set_busyness(double share) {
+    limits_ = full_;
+    for (int* limit : {&limits_.vehicles, &limits_.all_vehicles, &limits_.parked, &limits_.all_parked, &limits_.strollers, &limits_.all_strollers, &limits_.roaming_people,
+                       &limits_.all_roaming_people, &limits_.animals, &limits_.all_animals, &limits_.ships, &limits_.all_ships}) {
+        *limit = static_cast<int>(*limit * share);
+    }
 }
 
 ThingId Life::take_ids(ThingId count) {
