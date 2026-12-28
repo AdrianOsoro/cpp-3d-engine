@@ -45,6 +45,22 @@ void covered_grass_is_dirt() {
     CHECK(world.get(4, 80, 0) == grass);
 }
 
+void no_grass_under_anything_solid() {
+    // Grass dies in the live game under any block that lets no light through, so it must not be there to begin with.
+    World garden;
+    const BlockId grass = garden.id("grass_block[snowy=false]");
+    int column = 5;
+    for (const std::string_view over : {"polished_granite", "quartz_block[axis=y]", "white_concrete_powder", "stone_bricks", "short_grass", "oak_fence", "glass"}) {
+        garden.set(column, 70, 5, grass);
+        garden.set(column, 71, 5, garden.id(over));
+        column += 2;
+    }
+    settle_plants(garden);
+    for (int i = 0; i < 7; ++i) {
+        CHECK((garden.get(5 + 2 * i, 70, 5) == grass) == (i >= 4));
+    }
+}
+
 void neighbours_connect() {
     World world;
     world.set(5, 80, 5, world.id("oak_fence"));
@@ -98,6 +114,7 @@ void a_grid_survives_saving() {
 int main() {
     leaves_know_their_trunk();
     covered_grass_is_dirt();
+    no_grass_under_anything_solid();
     neighbours_connect();
     streams_are_separate_and_repeat();
     a_grid_survives_saving();

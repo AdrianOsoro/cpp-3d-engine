@@ -10,24 +10,18 @@
 #include <vector>
 
 #include "app/region_build.hpp"
-#include "country/region.hpp"
 #include "net/bridge.hpp"
 
 namespace {
 
-using Region = std::pair<int, int>;
+using Region = Source::Region;
 
 constexpr std::chrono::seconds kIdle{2};      // between looks at a player who has not moved on
 constexpr std::chrono::seconds kTryAgain{5};  // after the connection was lost
 constexpr std::uint16_t kPlayerOffline = 5;   // the plugin's error code
 
-const char* kind_of(const Atlas& atlas, Region r) {
-    const auto site = atlas.city(r.first, r.second);
-    return !site ? "countryside" : site->character == Character::old_town ? "the old capital" : "a modern city";
-}
-
 // Until there is nothing more to do, or the connection breaks.
-void build_round(std::uint64_t seed, const Atlas& atlas, const ExploreOptions& options, int& made) {
+void build_round(const Source& source, const ExploreOptions& options, int& made, std::set<Region>& said_missing) {
     Bridge bridge;
     std::set<Region> built;
     bool said_waiting = false;
@@ -45,16 +39,23 @@ void build_round(std::uint64_t seed, const Atlas& atlas, const ExploreOptions& o
                 if (error.code != kPlayerOffline) {
                     throw;
                 }
-                // Not in the game right now: build round the capital meanwhile.
-                x = z = region_size / 2.0;
+                // Not in the game right now: build round the middle of the world meanwhile.
+                x = source.home_x;
+                z = source.home_z;
             }
         }
         const int px = static_cast<int>(std::floor(x / region_size)), pz = static_cast<int>(std::floor(z / region_size));
         std::vector<Region> wanted;
         for (int rx = px - options.reach; rx <= px + options.reach; ++rx) {
             for (int rz = pz - options.reach; rz <= pz + options.reach; ++rz) {
-                if (!built.contains({rx, rz})) {
-                    wanted.emplace_back(rx, rz);
+                const Region region{rx, rz};
+                if (built.contains(region)) {
+                    continue;
+                }
+                if (const std::string missing = source.missing(region); missing.empty()) {
+                    wanted.push_back(region);
+                } else if (said_missing.insert(region).second) {
+                    std::println(stderr, "region {},{} stays empty until there is {}", rx, rz, missing);
                 }
             }
         }
@@ -65,7 +66,7 @@ void build_round(std::uint64_t seed, const Atlas& atlas, const ExploreOptions& o
                 return;
             }
             if (!said_waiting) {
-                std::println("everything near {} is built; waiting for them to travel (Ctrl+C stops)", options.player);
+                std::println("everything near {} that can be built is built; waiting for them to travel (Ctrl+C stops)", options.player);
                 said_waiting = true;
             }
             std::this_thread::sleep_for(kIdle);
@@ -73,14 +74,13 @@ void build_round(std::uint64_t seed, const Atlas& atlas, const ExploreOptions& o
         }
         said_waiting = false;
         const Region next = wanted.front();
-        const auto world = std::make_unique<World>(next.first, next.second);
-        generate_region(*world, atlas, seed);
+        const std::unique_ptr<World> world = source.make(next);
         if (options.keep ? is_finished(bridge, *world) : is_up_to_date(bridge, *world)) {
             built.insert(next);
             continue;
         }
-        std::println("region {},{}: {}", next.first, next.second, kind_of(atlas, next));
-        const BuildResult result = build_region(bridge, *world, arrival_in(*world, atlas));
+        std::println("region {},{}: {}", next.first, next.second, source.kind(next));
+        const BuildResult result = build_region(bridge, *world, source.arrival(*world));
         std::println("  {:.1f} million blocks in {:.1f} s, slowest tick {:.0f} ms", static_cast<double>(result.blocks_placed) / 1e6,
                      std::chrono::duration<double>(result.elapsed).count(), std::chrono::duration<double, std::milli>(result.slowest_tick).count());
         built.insert(next);
@@ -90,12 +90,12 @@ void build_round(std::uint64_t seed, const Atlas& atlas, const ExploreOptions& o
 
 }  // namespace
 
-void explore(std::uint64_t seed, const ExploreOptions& options) {
-    const Atlas atlas(seed);
+void explore(const Source& source, const ExploreOptions& options) {
     int made = 0;
+    std::set<Region> said_missing;
     while (true) {
         try {
-            build_round(seed, atlas, options, made);
+            build_round(source, options, made, said_missing);
             return;
         } catch (const ConnectionError& error) {
             if (options.around) {

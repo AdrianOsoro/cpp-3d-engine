@@ -286,6 +286,42 @@ void at_angle(double angle) {
     }
 }
 
+// On a hill, with the street only four blocks before the doors: wherever one walks past, two blocks stay free side by side.
+void footpaths(double angle) {
+    const Site site{256, 200, angle};
+    real::Tile tile = street_at(site);
+    tile.ways[0].points = turned(site, {{-90, -9}, {90, -9}});
+    const double c = std::cos(angle * std::numbers::pi / 180), n = std::sin(angle * std::numbers::pi / 180);
+    for (int z = 0; z < real::kTileSide; ++z) {
+        for (int x = 0; x < real::kTileSide; ++x) {
+            const double u = (x - real::kMargin - site.x) * c + (z - real::kMargin - site.z) * n;
+            constexpr double kSlope = 0.09;
+            tile.land[static_cast<std::size_t>(z) * real::kTileSide + static_cast<std::size_t>(x)] = kLand + static_cast<float>(std::clamp(u, -60.0, 60.0) * kSlope);
+        }
+    }
+    static constexpr std::array kSorts{"retail", "office", "terrace"};
+    for (int k = 0; k < 3; ++k) {
+        const double u = -45 + k * 30;
+        add(tile, 6001 + k, turned(site, {{u, 0}, {u + 29, 0}, {u + 29, 20}, {u, 20}}), 11, kSorts[static_cast<std::size_t>(k)]);
+    }
+    const World world = built(tile);
+    const Kinds kinds(world);
+    long narrow = 0, looked = 0;
+    for (double u = -44; u <= 43; u += 0.5) {
+        double run = 0, widest = 0;
+        for (double v = -0.25; v > -4; v -= 0.25) {
+            const real::Metres at = turned(site, {{u, v}}).front();
+            const int x = static_cast<int>(std::floor(at.x)), z = static_cast<int>(std::floor(at.z)), y = real::ground_y(tile, x, z);
+            const bool free = Kinds::is(kinds.open, world.get(x, y + 1, z)) && Kinds::is(kinds.open, world.get(x, y + 2, z));
+            run = free ? run + 0.25 : 0;
+            widest = std::max(widest, run);
+        }
+        ++looked;
+        narrow += widest < 2 ? 1 : 0;
+    }
+    expect(narrow == 0, "a footpath without two free blocks", "shops on a hill", angle, narrow, looked);
+}
+
 // Two regions build a tower, a shop and long flats on their border; each tile also has a house the other does not know.
 void borders() {
     const Site site{512, 200, 28};
@@ -370,6 +406,9 @@ void nothing_changes(const World& world) {
 int main() {
     for (const double angle : {0.0, 28.0, 45.0, 118.0, 163.0, 208.0, 270.0}) {
         at_angle(angle);
+    }
+    for (const double angle : {0.0, 28.0, 118.0, 208.0}) {
+        footpaths(angle);
     }
     borders();
     same_again();

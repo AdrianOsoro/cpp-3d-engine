@@ -24,8 +24,8 @@ void flat_roof(Job& job) {
     const Shape& s = job.shape;
     const Look& l = job.look;
     const int deck = job.deck(), top = job.high;
-    const BlockId lamp = job.id("sea_lantern");
-    const BlockId surface = job.id(l.roof), edge = job.id(l.cornice || l.style == Style::glass_tower ? l.trim : l.wall.front().first), machine = job.id("light_gray_concrete"), grille = job.id("gray_concrete");
+    const BlockId lamp = job.id("sea_lantern"), cover = job.id(l.roof == "gray_concrete" ? "gray_carpet" : l.roof.contains("red") ? "red_carpet" : "light_gray_carpet");
+    const BlockId surface = job.id(l.roof), edge = job.id(l.cornice ? l.trim : l.style == Style::terrace || l.style == Style::victorian || l.style == Style::civic ? l.wall.front().first : l.roof), machine = job.id("light_gray_concrete"), grille = job.id("gray_concrete");
     for (const WallSpot& w : s.walls) {
         if (job.mine(w.x, w.z) && job.starts_at(w.x, w.z) < deck && l.parapet) {
             job.world.set(w.x, job.base + deck + 1, w.z, edge);
@@ -39,10 +39,21 @@ void flat_roof(Job& job) {
             if (!s.inner(x, z) || !job.mine(x, z) || job.starts_at(x, z) >= deck) {
                 continue;
             }
-            if (job.world.get(x, job.base + deck, z) != lamp) {  // lamps in the ceiling of a low top storey lie in the roof
+            if (job.world.get(x, job.base + deck, z) == lamp) {  // in the ceiling of a low top storey
+                job.world.set(x, job.base + deck + 1, z, cover);
+            } else {
                 job.world.set(x, job.base + deck, z, surface);
             }
             const int in = s.deep(x, z);
+            constexpr int kDeepEnough = 4, kUnitsAlong = 9, kUnitsAcross = 7;
+            if (s.area > 200 && in >= kDeepEnough && (l.plant == 0 || in < back - 1) && !l.cornice && l.style != Style::station && l.style != Style::church && l.style != Style::civic && l.style != Style::terrace) {
+                // Coolers stand in straight rows, some places left out.
+                const int u = static_cast<int>(std::floor(job.axis.u(x, z))), v = static_cast<int>(std::floor(job.axis.v(x, z)));
+                const int a = ((u % kUnitsAlong) + kUnitsAlong) % kUnitsAlong, b = ((v % kUnitsAcross) + kUnitsAcross) % kUnitsAcross;
+                if (a < 3 && b < 2 && hash_at(job.seed, (u - a) / kUnitsAlong, 11, (v - b) / kUnitsAcross) % 12 == 0) {
+                    job.world.set(x, job.base + deck + 1, z, a == 1 ? grille : machine);
+                }
+            }
             if (l.plant > 0 && in >= back) {
                 for (int h = deck + 1; h <= top; ++h) {
                     const bool side = in == back;

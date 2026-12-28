@@ -4,6 +4,7 @@
 #include "core/settle.hpp"
 #include "real/fences.hpp"
 #include "real/green.hpp"
+#include "real/hollow.hpp"
 #include "real/rails.hpp"
 #include "real/streets.hpp"
 
@@ -29,6 +30,7 @@ void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
     furnish_streets(world, ground);
     dress_rails(world, ground);
     string_power_lines(world, ground, lines);
+    hollow_out(world);
     connect_blocks(world);
     settle_plants(world);
 }

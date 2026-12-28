@@ -121,7 +121,8 @@ bool has_tile(const std::filesystem::path& tiles, int region_x, int region_z);
 // Written in this version of the format and not before `since`.
 bool is_current(const std::filesystem::path& tiles, int region_x, int region_z, std::filesystem::file_time_type since);
 
-// The height of the sea in the world: metres above the sea plus this is a block's y.
-inline constexpr int kSea = 63;
+// The height of the sea in the world: metres above the sea plus this is a block's y. At 0 the game shows a place's true
+// height, Mount Bogong (1,986 m) fits below Minecraft's highest possible 2,031, and the City Loop fits above -64.
+inline constexpr int kSea = 0;
 
 }  // namespace real
