@@ -212,7 +212,8 @@ public:
     void each(Jobs& jobs, Work&& work) { run_each<Data...>(&jobs, work); }
 
     // The same in blocks, for work that is quicker with arrays: work(first, std::span<const Thing>, std::span<Data>...).
-    // `first` counts all things of this loop that come before the block.
+    // `first` counts all things of this loop that come before the block. All things of a block have the same kinds of data,
+    // so what get() gives for the first one is the start of an array for all of them.
     template <typename... Data, typename Work>
     void each_block(Jobs& jobs, Work&& work) {
         run_blocks<Data...>(&jobs, [&](std::size_t, const Block& block) { call_block<Data...>(block, work); });

@@ -33,7 +33,7 @@ foreach(tool bench look anatomy)
 endforeach()
 
 # Things that move, and changes to the world.
-foreach(test things_test)
+foreach(test things_test model_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
