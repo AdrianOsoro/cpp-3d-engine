@@ -218,7 +218,8 @@ void Network::add_region(RegionKey region) {
                 bridges_.insert({static_cast<int>(std::floor(p.x / kBridgeCell)), static_cast<int>(std::floor(p.z / kBridgeCell))});
             }
         }
-        if (road->kind == RoadKind::path) {
+        // Only the kinds known here: anything else, such as rails or ramps, is no road to drive on until it gets rules of its own.
+        if (road->kind != RoadKind::freeway && road->kind != RoadKind::paved && road->kind != RoadKind::dirt) {
             continue;
         }
         const RoadPoint& a = road->points.front();
