@@ -10,6 +10,7 @@ namespace {
 
 constexpr int kHeight = top_y - bottom_y;
 constexpr int kDarkStretch = 16;           // how far from any light a street may run
+constexpr std::size_t kSmallestStretch = 24;  // columns; fewer is a shadow at the kerb between two lamps
 constexpr int kLitStreet = 4;              // light level that counts as lit
 constexpr int kMeltsAbove = 11;            // ice and snow layers melt in brighter light
 constexpr int kHighestCeiling = 14;
@@ -119,7 +120,7 @@ void check_streets(const Scene& scene, const LightMap& light, std::vector<Proble
                     }
                 }
             }
-            if (inner) {
+            if (inner && stretch.size() >= kSmallestStretch) {
                 const auto [mx, mz] = stretch[stretch.size() / 2];
                 out.push_back({"street without light", x0 + mx, surface(mx, mz), z0 + mz, std::format("{} columns further than {} from any light", stretch.size(), kDarkStretch)});
             }

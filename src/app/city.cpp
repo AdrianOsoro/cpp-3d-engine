@@ -6,6 +6,7 @@
 #include <exception>
 #include <filesystem>
 #include <print>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,7 @@
 
 #include "app/check.hpp"
 #include "app/explore.hpp"
+#include "app/live.hpp"
 #include "app/region_build.hpp"
 #include "country/atlas.hpp"
 #include "country/region.hpp"
@@ -35,6 +37,10 @@ constexpr std::string_view help = R"(usage:
                                 build a region (REGION, or the capital) or all within N regions, twice, and look for
                                 faults; ends with 1 if there are any. Several are checked side by side, within so
                                 many megabytes. --list says how many places to name for each kind of fault
+  city live [--at X,Y,Z] [--seconds N] [--limits FILE]
+                                fill the running server with traffic, people and animals round
+                                every player, until stopped; --at pretends that a player is there;
+                                how many comes from config/life.txt
 
 views: map, map:Y (cut off above height Y), corner:0 to corner:3,
        near:CORNER,X,Y,Z,WIDTH            part of the city from a corner
@@ -97,13 +103,16 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);  // show progress at once, even through a pipe
     const std::vector<std::string_view> args(argv + 1, argv + argc);
     const std::string_view command = args.empty() ? "" : args[0];
-    if (!(command == "explore" || command == "build" || command == "check" || (command == "render" && args.size() >= 3))) {
+    if (!(command == "explore" || command == "build" || command == "check" || command == "live" || (command == "render" && args.size() >= 3))) {
         std::println(stderr, "{}", help);
         return 2;
     }
     try {
         const char* seed_text = std::getenv("SEED");
         const std::uint64_t seed = seed_text == nullptr ? 1 : std::stoull(seed_text);
+        if (command == "live") {
+            return run_live(seed, std::span(args).subspan(1));
+        }
         if (command == "explore") {
             ExploreOptions options;
             for (std::size_t i = 1; i < args.size(); ++i) {

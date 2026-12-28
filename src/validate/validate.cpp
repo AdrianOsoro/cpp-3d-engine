@@ -216,15 +216,8 @@ private:
                            !state.ends_with("_bars") && !state.ends_with("_leaves") && !n.contains("lantern") && !n.contains("vine") && !state.ends_with("_glass"));
         }
         Map<int> roof(bottom_y);
-        for (int z = z0_; z < z0_ + region_size; ++z) {
-            for (int x = x0_; x < x0_ + region_size; ++x) {
-                int y = top_y - 1;
-                while (y > bottom_y && w_.get(x, y, z) == air) {
-                    --y;
-                }
-                roof(x - x0_, z - z0_) = y;
-            }
-        }
+        // Each column is visited from the bottom up, so the last block stays.
+        each_column_block(w_, std::vector<bool>(states_.size(), true), [&](int x, int y, int z, BlockId) { roof(x - x0_, z - z0_) = y; });
         std::vector<bool> counted(static_cast<std::size_t>(region_size) * region_size * static_cast<std::size_t>(top_y - bottom_y));
         for (const Dir out : all_dirs) {
             const Dir along = turn(out, 1);

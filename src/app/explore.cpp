@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include "app/ahead.hpp"
 #include "app/region_build.hpp"
 #include "country/region.hpp"
 #include "net/bridge.hpp"
@@ -16,6 +17,9 @@
 namespace {
 
 using Region = std::pair<int, int>;
+
+constexpr int kThreads = 3;            // building regions while others are being sent
+constexpr std::size_t kMostAhead = 3;  // each takes about 130 MB
 
 constexpr std::chrono::seconds kIdle{2};  // between looks at a player who has not moved on
 
@@ -28,6 +32,13 @@ const char* kind_of(const Atlas& atlas, Region r) {
 
 void explore(std::uint64_t seed, const ExploreOptions& options) {
     const Atlas atlas(seed);
+    Ahead ahead(kThreads, kMostAhead, [seed] {
+        return [seed, own = std::make_shared<Atlas>(seed)](Region r) {
+            auto world = std::make_unique<World>(r.first, r.second);
+            generate_region(*world, *own, seed);
+            return world;
+        };
+    });
     Bridge bridge;
     std::set<Region> built;
     int made = 0;
@@ -71,8 +82,8 @@ void explore(std::uint64_t seed, const ExploreOptions& options) {
         }
         said_waiting = false;
         const Region next = wanted.front();
-        const auto world = std::make_unique<World>(next.first, next.second);
-        generate_region(*world, atlas, seed);
+        ahead.want(wanted);
+        const auto world = ahead.take(next);
         if (options.keep ? is_finished(bridge, *world) : is_up_to_date(bridge, *world)) {
             built.insert(next);
             continue;
