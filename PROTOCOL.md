@@ -101,7 +101,7 @@ the messages below are known there. It also serves one client at a time.
   behaves as in the ordinary game. A MOVE does not stop a mob from thinking, so use it on puppets.
 - `options` is empty or `key=value;key=value`: `variant` (coat, colour or biome type; for `mannequin` one of the game's
   skins, such as `wide/kai` or `slim/zuri`), `profession`, `scale` (0.1 to 4), `baby=true`, `name`, `hand`, `offhand`,
-  `head`, `chest`, `legs`, `feet` (item names), and `ride` (the id of the thing to sit on, which must exist already).
+  `head`, `chest`, `legs`, `feet` (item names; leather clothes may have a colour, `leather_boots#aa3322`), and `ride` (the id of the thing to sit on, which must exist already).
 - WALK_MOBS uses the server's path finder. `speed` multiplies the mob's own speed; above 0 and at most 4.
 - GET_GROUND finds the place to stand, or the water surface, nearest to y, up to `reach` (at most 64) blocks up or down;
   reach 0 means the highest one, not counting leaves. `kind`: 0 nothing found, 1 ground, 2 water, 3 chunk not loaded.
