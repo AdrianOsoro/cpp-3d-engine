@@ -3,6 +3,9 @@
 #include "real/lanes.hpp"
 #include "real/streets.hpp"
 
+#include <array>
+#include <set>
+
 namespace real {
 
 namespace {
@@ -16,19 +19,19 @@ void along_line(Metres from, Metres to, Action action) {
     const int x1 = column(to.x), z1 = column(to.z), sx = x1 > x ? 1 : -1, sz = z1 > z ? 1 : -1;
     const int nx = std::abs(x1 - x), nz = std::abs(z1 - z);
     int ix = 0, iz = 0;
-    action(x, z, nx >= nz);
+    action(x, z);
     while (ix < nx || iz < nz) {
         const bool step_x = (1 + 2 * ix) * nz < (1 + 2 * iz) * nx;
         (step_x ? x : z) += step_x ? sx : sz;
         ++(step_x ? ix : iz);
-        action(x, z, step_x);
+        action(x, z);
     }
 }
 
 class Tracks {
 public:
     Tracks(World& world, const Ground& g)
-        : world_(world), g_(g), s_(*g.survey), chain_{world.id("iron_chain[axis=x,waterlogged=false]"), world.id("iron_chain[axis=z,waterlogged=false]")} {}
+        : world_(world), g_(g), s_(*g.survey), upright_(world.id("iron_chain[axis=y,waterlogged=false]")) {}
 
     int rail_y(const Course& c, float at) const {
         const Sample p = c.at(at);
@@ -39,24 +42,18 @@ public:
     void poles(const Course& c);
     void stop(const Spot& spot);
     void crossing(const Course& road, const Course& rail, const Sample& at);
+    void draw_wires();
 
 private:
     void set(int x, int y, int z, std::string_view block) { world_.set(x, y, z, world_.id(block)); }
-    // Not where a bridge passes between the track and its wire: that wire is fixed under the deck.
-    void hang(int x, int y, int z, bool along_x) {
-        for (int down = 1; down <= 4; ++down) {
-            const BlockId there = world_.get(x, y - down, z);
-            if (there != air && there != chain_[0] && there != chain_[1]) {
-                return;
-            }
-        }
-        world_.set_if_air(x, y, z, chain_[along_x ? 0 : 1]);
-    }
+    // Remembers one step of a wire; draw_wires places them all together, when it is known what each one joins.
+    void hang(int x, int y, int z) { wires_.insert({x, y, z}); }
 
     World& world_;
     const Ground& g_;
     const Survey& s_;
-    BlockId chain_[2];
+    BlockId upright_;
+    std::set<std::array<int, 3>> wires_;
 };
 
 void Tracks::wires(const Course& c) {
@@ -70,12 +67,33 @@ void Tracks::wires(const Course& c) {
     for (std::size_t i = 0; i + 1 < c.samples.size(); ++i) {
         const Metres a = c.samples[i].at, b = c.samples[i + 1].at;
         const int y = rail_y(c, c.samples[i].s) + high;
-        along_line(a, b, [&](int x, int z, bool along_x) { hang(x, y, z, along_x); });
+        along_line(a, b, [&](int x, int z) { hang(x, y, z); });
         // Where the wire climbs, a link joins the two heights.
         const int next = i + 2 < c.samples.size() ? rail_y(c, c.samples[i + 1].s) + high : y;
         for (int py = std::min(y, next) + 1; py < std::max(y, next); ++py) {
-            world_.set_if_air(column(b.x), py, column(b.z), world_.id("iron_chain[axis=y,waterlogged=false]"));
+            world_.set_if_air(column(b.x), py, column(b.z), upright_);
         }
+    }
+}
+
+// Tripwire is the one block as thin as a contact wire, and it joins at corners, so that a slanted wire reads as one line.
+// Its arms are worked out from the wires' own courses, which reach past the region's edge.
+void Tracks::draw_wires() {
+    std::erase_if(wires_, [&](const std::array<int, 3>& at) {
+        // Where a bridge passes between the track and its wire, the wire is fixed under the deck.
+        for (int down = 1; down <= 4; ++down) {
+            if (world_.get(at[0], at[1] - down, at[2]) != air) {
+                return true;
+            }
+        }
+        return world_.inside(at[0], at[1], at[2]) && world_.get(at[0], at[1], at[2]) != air;
+    });
+    for (const auto& [x, y, z] : wires_) {
+        std::string state = "tripwire[attached=false,disarmed=false";
+        for (const Dir d : {Dir::east, Dir::north, Dir::south, Dir::west}) {
+            state += (d == Dir::south ? ",powered=false," : ",") + std::string(name_of(d)) + (wires_.contains({x + dx(d), y, z + dz(d)}) ? "=true" : "=false");
+        }
+        world_.set(x, y, z, world_.id(state + "]"));
     }
 }
 
@@ -111,9 +129,9 @@ void Tracks::poles(const Course& c) {
             for (int py = foot; py <= y + high + 1; ++py) {
                 set(x, py, z, py == foot ? "polished_blackstone_wall" : "iron_bars");
             }
-            along_line(post, p, [&](int wx, int wz, bool along_x) {
+            along_line(post, p, [&](int wx, int wz) {
                 if (wx != x || wz != z) {
-                    hang(wx, y + high + 1, wz, along_x);
+                    hang(wx, y + high, wz);
                 }
             });
             break;
@@ -282,6 +300,7 @@ void dress_rails(World& world, const Ground& g) {
             tracks.wires(c);
         }
     }
+    tracks.draw_wires();
     for (const Spot& spot : s.tile->spots) {
         if (spot.kind == SpotKind::tram_stop) {
             tracks.stop(spot);

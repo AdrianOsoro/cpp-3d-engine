@@ -36,10 +36,12 @@ void curtain(Look& l, const char* glass, const char* spandrel, const char* mulli
 struct Cathedral {
     std::string_view name;
     const char *wall, *second, *trim, *roof;
-    int main_top, side_top;  // of the spires: the survey from the air missed those of St Patrick's
+    // Of the spires. The survey from the air missed those of St Patrick's: 105 m and 61.9 m, en.wikipedia.org and
+    // churchhistories.net.au.
+    int main_top, side_top;
 };
 constexpr std::array kCathedrals{Cathedral{"Paul's Cathedral", "sandstone", "cut_sandstone", "smooth_sandstone", "deepslate_tiles", 93, 54},
-                                 Cathedral{"Patrick's Cathedral", "deepslate_bricks", "polished_deepslate", "smooth_sandstone", "deepslate_tiles", 104, 62}};
+                                 Cathedral{"Patrick's Cathedral", "deepslate_bricks", "polished_deepslate", "smooth_sandstone", "deepslate_tiles", 105, 62}};
 const Cathedral* cathedral_of(const Building& b) {
     for (const Cathedral& c : kCathedrals) {
         if (b.name.contains(c.name)) {
@@ -85,6 +87,94 @@ bool build_cathedral_tower(Job& j, const Cathedral& c) {
     return true;
 }
 
+// The Arts Centre's theatres carry no name in the map; only their place tells.
+constexpr Point kArtsCentre{167, 382};
+bool is_arts_centre(const Job& j) {
+    const Frame f = frame_of(j.b.outline);
+    return j.b.name.empty() && j.b.part && std::hypot(f.cx - kArtsCentre.x, f.cz - kArtsCentre.z) < 4;
+}
+
+// North and south, eight Doric columns carry a pediment each (Victorian Heritage Database, Shrine of Remembrance).
+void shrine_porticoes(Job& j) {
+    const Frame f = frame_of(j.b.outline);
+    const Turned t{{f.cx, f.cz}, f.ux, f.uz};
+    constexpr double kDeep = 5, kColumns = 8, kApart = 3.2, kWide = kColumns * kApart / 2;
+    const int foot = j.base + j.lowest, top = j.base + j.high, beam = top - 3;
+    const BlockId column = j.id("polished_diorite"), stone = j.id("polished_andesite"), wall = j.id("andesite"), floor = j.id("smooth_stone"), lamp = j.id("sea_lantern");
+    each_column(j.world, t.c, f.half_u + 6, [&](int x, int z) {
+        const double u = std::abs(t.u(x, z)), v = t.v(x, z), off = std::abs(v), in = f.half_u + 1 - u;
+        if (in < 0 || in > kDeep + 1.2 || off > kWide) {
+            return;
+        }
+        const int gable = top + static_cast<int>((kWide - off) * 0.42);
+        const double nearest = std::abs(std::remainder(v + kApart / 2, kApart));
+        const bool pillar = in < 1.3 && nearest < 0.55, back = in > kDeep, door = back && off < 1.6;
+        j.world.set(x, foot, z, floor);
+        for (int y = foot + 1; y <= gable; ++y) {
+            const bool open = y < beam;
+            j.world.set(x, y, z, !open ? stone : pillar ? column : back && !(door && y < foot + 7) ? wall : air);
+        }
+        if (in > 2 && in < 3 && nearest > 1.1) {
+            j.world.set(x, beam, z, lamp);
+        }
+    });
+}
+
+// A wide flight from the forecourt up to a terrace, at both ends of it: half a step a block, so that nobody has to jump. It
+// starts before the wall, wherever the outline has that, and ends at `inner` from the middle.
+void grand_steps(Job& j, double half_wide, double inner, std::string_view stone) {
+    constexpr double kBefore = 6;
+    const Frame f = frame_of(j.b.outline);
+    const Turned t{{f.cx, f.cz}, f.ux, f.uz};
+    const int top = j.deck();
+    const BlockId full = j.id(stone), low = j.id(slab(std::string(stone)));
+    std::array<double, 2> edge{inner, inner};
+    for (const int end : {0, 1}) {
+        while (edge[static_cast<std::size_t>(end)] < f.half_u) {
+            const double u = (edge[static_cast<std::size_t>(end)] + 1) * (end == 0 ? 1 : -1);
+            if (!holds(j.b.outline, f.x(u, 0), f.z(u, 0))) {
+                break;
+            }
+            edge[static_cast<std::size_t>(end)] += 1;
+        }
+    }
+    each_column(j.world, t.c, f.half_u + f.half_v, [&](int x, int z) {
+        const double u = t.u(x, z), side = std::abs(t.v(x, z)), from = edge[u > 0 ? 0 : 1] + kBefore, in = from - std::abs(u);
+        const int owner = j.field.owner(x, z);
+        if (in < 0 || std::abs(u) < inner || side > half_wide || (owner != -1 && owner != j.index)) {
+            return;
+        }
+        const int halves = std::clamp(static_cast<int>(in / (from - inner) * top * 2) + 1, 1, top * 2);
+        const bool cheek = side > half_wide - 1 && owner != -1;
+        for (int h = 1; h <= j.high + 1; ++h) {
+            j.world.set(x, j.base + h, z, h * 2 <= halves || (cheek && h <= top) ? full : h * 2 == halves + 1 && !cheek ? low : air);
+        }
+    });
+}
+
+// Parliament's front to Spring Street: a row of Doric columns between the wings. Its steps are paths of the map
+// and stay as the streets have them.
+void parliament_front(Job& j) {
+    const Frame f = frame_of(j.b.outline);
+    const Turned t{{f.cx, f.cz}, f.ux, f.uz};
+    const double street = f.uz > 0 ? 1 : -1;  // v grows to the west if the long side runs south
+    constexpr double kHalf = 22, kDeep = 4, kApart = 4.4;
+    constexpr int kBeam = 18, kTop = 22;
+    const BlockId column = j.id("smooth_sandstone"), stone = j.id("cut_sandstone"), lamp = j.id("sea_lantern");
+    each_column(j.world, t.c, 70, [&](int x, int z) {
+        const double u = t.u(x, z), out = t.v(x, z) * street - f.half_v;
+        if (std::abs(u) > kHalf || out < 0 || out > kDeep) {
+            return;
+        }
+        const double nearest = std::abs(std::remainder(u, kApart));
+        for (int y = ground_y(j.tile, x, z) + 1; y <= j.base + kTop; ++y) {
+            const int h = y - j.base;
+            const bool pillar = out > kDeep - 1.8 && nearest < 0.95;
+            j.world.set(x, y, z, h >= kBeam ? (h == kBeam && out < 2 && nearest > 1.6 ? lamp : stone) : pillar ? column : air);
+        }
+    });
+}
+
 bool is_fed_square(std::string_view name) {
     return name.contains("Fed Square") || name.contains("Ian Potter Centre") || name == "ACMI" || name == "SBS" || name == "East Shard" || name.contains("Alfred Deakin Buildi") || name == "Birrarung Building" || name == "Federation Square";
 }
@@ -98,6 +188,12 @@ void dress_landmark(Job& j) {
     }
     const std::string_view name = j.b.name;
     Look& l = j.look;
+    if (is_arts_centre(j)) {
+        classical(l, "smooth_sandstone", "cut_sandstone", "smooth_quartz");
+        l.windows = Windows::bands, l.bay = 6, l.wide = 5, l.pilasters = false;
+        l.use_ground = Use::lobby, l.use_upper = Use::office;
+        return;
+    }
     if (name.empty()) {
         return;
     }
@@ -112,9 +208,6 @@ void dress_landmark(Job& j) {
     } else if (name == "Eureka Tower") {
         // Blue glass with white lines; the highest storeys are plated with gold.
         curtain(l, "light_blue_stained_glass", "white_concrete", "white_concrete", 5);
-        if (j.lowest > 200) {
-            curtain(l, "yellow_stained_glass", "gold_block", "gold_block", 4);
-        }
         l.use_upper = Use::flats;
     } else if (name == "Rialto Towers") {
         curtain(l, "blue_stained_glass", "blue_terracotta", "light_blue_terracotta", 4);
@@ -128,11 +221,27 @@ void dress_landmark(Job& j) {
         curtain(l, "gray_stained_glass", "polished_granite", "polished_granite", 3);
     } else if (name == "Parliament House" || name == "State Library Victoria" || name == "Melbourne Town Hall" || name == "Old Treasury Building") {
         classical(l, "smooth_sandstone", "cut_sandstone", "smooth_sandstone");
+    } else if (name == "Shrine of Remembrance") {
+        classical(l, "stone", "andesite", "polished_andesite");
+        l.windows = Windows::none, l.use_ground = l.use_upper = Use::lobby;
     } else if (name == "Melbourne's GPO" || name == "Princess Theatre" || name == "Royal Exhibition Building" || name == "Windsor Hotel") {
         classical(l, "white_terracotta", "calcite", "smooth_quartz");
     } else if (name == "Manchester Unity Building" || name == "Nicholas Building" || name == "Forum Melbourne") {
         classical(l, "smooth_sandstone", "white_terracotta", "smooth_quartz");
         l.windows = Windows::grid, l.bay = 4;
+    } else if (name == "Crown Melbourne") {
+        curtain(l, "gray_stained_glass", "smooth_sandstone", "smooth_sandstone", 5);
+        l.use_upper = Use::hotel;
+    } else if (name == "Margaret Court Arena" || name == "John Cain Arena") {
+        // Under the first name the survey has Rod Laver Arena too: one roof over glass and white steel.
+        curtain(l, "light_blue_stained_glass", "white_concrete", "white_concrete", 6);
+        l.roof = "white_concrete", l.use_ground = l.use_upper = Use::lobby;
+    } else if (name == "Meat and Fish Hall") {
+        classical(l, "bricks", "granite", "smooth_sandstone");
+        l.use_ground = Use::shops, l.roof_kind = RoofKind::hipped, l.parapet = false, l.roof = "light_gray_concrete";
+    } else if (name == "Young & Jacksons") {
+        classical(l, "white_terracotta", "smooth_sandstone", "smooth_sandstone");
+        l.use_ground = Use::shops, l.shops = true, l.veranda = false, l.cornice = true;
     } else if (name == "Hamer Hall") {
         classical(l, "cut_sandstone", "smooth_sandstone", "smooth_sandstone");
         l.windows = Windows::none, l.pilasters = false;
@@ -148,6 +257,36 @@ bool build_landmark(Job& j) {
     }
     if (const Cathedral* c = cathedral_of(j.b)) {
         return build_cathedral_tower(j, *c);
+    }
+    if (build_southern_cross(j) || build_market_sheds(j) || build_stadium(j)) {
+        return true;
+    }
+    const Frame whole = frame_of(j.b.outline);
+    const Point middle{whole.cx, whole.cz};
+    if (is_arts_centre(j) && j.lowest >= 30) {
+        if (j.lowest > 40) {
+            // 162 m over the street with a mast of 10 m on it: the Arts Centre's own release of 1 October 2024.
+            constexpr int kSkirtFrom = 30, kTrueHeight = 162, kMast = 10;
+            rod(j.world, middle, j.base + kTrueHeight, kMast);
+            steel_net(j.world, middle, 17, 3.4, j.base + kSkirtFrom, kTrueHeight - kSkirtFrom);
+        }
+        return true;
+    }
+    if (j.b.name == "Shrine of Remembrance" && j.lowest >= 26) {
+        // The stepped pyramid over the sanctuary.
+        spire(j.world, {middle, whole.ux, whole.uz}, whole.half_u + 0.5, j.base + j.lowest - 1, j.high - j.lowest + 1, false, "polished_andesite", "polished_diorite");
+        return true;
+    }
+    if (j.b.name == "Royal Exhibition Building" && j.lowest >= 26 && j.high > 50) {
+        const double radius = std::sqrt(j.shape.area / 3.1416);
+        const int foot = j.base + j.lowest - 1, tall = j.high - j.lowest;
+        const int walls = tall * 4 / 10, bow = tall * 4 / 10;
+        drum(j.world, middle, radius, foot, walls, "white_terracotta", "smooth_quartz", "light_blue_stained_glass", 16);
+        dome(j.world, middle, radius - 0.5, foot + walls, bow, "light_gray_concrete", "white_concrete", 8);
+        drum(j.world, middle, 2.4, foot + walls + bow - 1, tall - walls - bow - 1, "smooth_quartz", "smooth_quartz", "glass", 6);
+        dome(j.world, middle, 2.4, foot + tall - 2, 2, "light_gray_concrete", "light_gray_concrete", 4);
+        rod(j.world, middle, foot + tall, 4);
+        return true;
     }
     if (j.b.name == "State Library Victoria" && j.lowest >= 22 && j.high >= 30) {
         // The reading room's dome, and the lantern on it, which is measured as a part of its own.
@@ -170,16 +309,56 @@ void crown_landmark(Job& j) {
         crown_flinders(j);
         return;
     }
-    // The survey from the air missed masts; they have their published heights.
+    // The survey from the air missed masts. Heights with them: 120 Collins Street 265 m (roof 220), Melbourne Central Tower
+    // 246 m (roof 210), both from en.wikipedia.org; other lists say up to 267 m for the first.
     struct Mast {
         std::string_view name;
         int above, true_height;  // the part whose top lies above the first height carries it
     };
-    static constexpr std::array kMasts{Mast{"120 Collins", 216, 264}, Mast{"Melbourne Central office tower", 210, 246}};
+    static constexpr std::array kMasts{Mast{"120 Collins", 216, 265}, Mast{"Melbourne Central office tower", 210, 246}};
     for (const Mast& m : kMasts) {
         if (j.b.name == m.name && j.high >= m.above) {
-            const Frame f = frame_of(j.b.outline);
-            spire(j.world, {{f.cx, f.cz}, f.ux, f.uz}, 1.6, j.base + j.high, m.true_height - j.high, false, "light_gray_concrete", "white_concrete");
+            const Frame at = frame_of(j.b.outline);
+            spire(j.world, {{at.cx, at.cz}, at.ux, at.uz}, 1.6, j.base + j.high, m.true_height - j.high, false, "light_gray_concrete", "white_concrete");
+        }
+    }
+    const Frame f = frame_of(j.b.outline);
+    const Turned t{{f.cx, f.cz}, f.ux, f.uz};
+    const int top = j.base + j.high;
+    if ((j.b.name == "Melbourne's GPO" && j.high > 45) || (j.b.name == "Melbourne Town Hall" && j.high > 31 && j.shape.area < 60)) {
+        // Clock towers; the survey gives their walls, the caps are drawn here.
+        const double half = std::sqrt(j.shape.area) / 2;
+        clocks(j.world, t, half, top - 4);
+        spire(j.world, t, half, top, 7, false, "deepslate_tiles", "polished_deepslate");
+        rod(j.world, t.c, top + 7, 3);
+    }
+    if (j.b.name == "Shrine of Remembrance" && j.lowest == 0) {
+        grand_steps(j, 9, 20, "stone");
+    }
+    if (j.b.name == "Parliament House" && j.lowest == 17 && j.shape.area > 3000) {
+        parliament_front(j);
+    }
+    if (j.b.name == "Shrine of Remembrance" && j.lowest > 4 && j.lowest < 12) {
+        shrine_porticoes(j);
+    }
+    if (j.b.name == "Eureka Tower" && j.high > 260) {
+        constexpr int kGoldFrom = 262;
+        const BlockId pane = j.id("light_blue_stained_glass"), gold_pane = j.id("yellow_stained_glass"), gold = j.id("gold_block");
+        for (const WallSpot& s : j.shape.walls) {
+            for (int h = std::max(kGoldFrom, j.lowest + 1); h <= j.high; ++h) {
+                if (const BlockId here = j.world.get(s.x, j.base + h, s.z); here != air) {
+                    j.world.set(s.x, j.base + h, s.z, here == pane ? gold_pane : gold);
+                }
+            }
+        }
+    }
+    if (j.b.name == "Princess Theatre" && j.lowest >= 21) {
+        // Three domes in a row over the front, the middle one the largest.
+        for (const int place : {-1, 0, 1}) {
+            const Point c{f.x(place * 7.5, 0), f.z(place * 7.5, 0)};
+            const int rise = place == 0 ? 7 : 5;
+            dome(j.world, c, place == 0 ? 4.5 : 3.5, top, rise, "light_gray_concrete", "white_concrete", 8);
+            rod(j.world, c, top + rise, 3);
         }
     }
     if (j.b.name == "Australia 108" && j.lowest > 30 && j.high < 230) {

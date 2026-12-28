@@ -75,14 +75,16 @@ public:
         set(x, y, z, std::string(wood) + "_sign" + turned_to(reader));
         world_.write_on(x, y, z, text);
     }
-    void name_plate(Metres at, Metres reader, std::string_view name) {
+    bool name_plate(Metres at, Metres reader, std::string_view name, int reach = 6) {
         int x = 0, y = 0, z = 0;
-        if (place_near(at, 5, x, y, z)) {
-            set(x, y, z, "polished_deepslate_wall");
-            set(x, y + 1, z, "polished_deepslate_wall");
+        const bool found = place_near(at, reach, x, y, z);
+        if (found) {
+            set(x, y, z, "iron_bars");
+            set(x, y + 1, z, "iron_bars");
             const SignSide side = words_on(name, Dye::white, true);
             sign(x, y + 2, z, "warped", reader, {side, side});
         }
+        return found;
     }
     void lights(Metres at, bool go) {
         int x = 0, y = 0, z = 0;
@@ -118,6 +120,7 @@ public:
     const Course& course(const Near& near) const { return s_.courses[static_cast<std::size_t>(near.course)]; }
 
     void junction(const std::vector<const Junction*>& joined);
+    void name_corners();
     void thing(const Spot& spot);
 
 private:
@@ -125,8 +128,6 @@ private:
         const Metres p = c.at(at).at, ahead = c.ahead(at);
         return {p.x - ahead.z * side, p.z + ahead.x * side};
     }
-    void statue(const Spot& spot, int x, int y, int z);
-    void fountain(int x, int z);
 
     World& world_;
     const Ground& g_;
@@ -135,18 +136,11 @@ private:
 };
 
 void Furniture::junction(const std::vector<const Junction*>& joined) {
-    std::map<std::string, const Arm*> names;
     for (const Junction* j : joined) {
         for (const Arm& arm : j->arms) {
             const Course& c = s_.courses[static_cast<std::size_t>(arm.course)];
             if (c.storey != 0) {
                 continue;
-            }
-            if (!arm.inner && !c.way->name.empty()) {
-                const auto [known, added] = names.try_emplace(c.way->name, &arm);
-                if (!added && known->second->mouth > arm.mouth) {
-                    known->second = &arm;
-                }
             }
             for (const Mouth& m : c.mouths) {
                 if (m.node != j->node || m.outward != arm.outward || m.stop < 0) {
@@ -165,61 +159,105 @@ void Furniture::junction(const std::vector<const Junction*>& joined) {
             }
         }
     }
-    if (names.size() < 2) {
-        return;
-    }
-    for (const auto& [name, arm] : names) {
-        const Course& c = s_.courses[static_cast<std::size_t>(arm->course)];
-        const float at = std::clamp(arm->s + static_cast<float>(arm->outward) * (arm->mouth + 1), 0.f, c.length()), out = c.half_at(at) + 3;
-        // The plate lies along its street, so it is read from the side.
-        const Metres ahead = c.ahead(at);
-        name_plate(beside(c, at, out), {-ahead.z, ahead.x}, name);
-        name_plate(beside(c, at, -out), {ahead.z, -ahead.x}, name);
-    }
 }
 
-void Furniture::statue(const Spot& spot, int x, int y, int z) {
-    // What the figure looks like is not in the map: a plinth with its true title, with a bronze figure for a statue.
-    for (int oz = -1; oz <= 1; ++oz) {
-        for (int ox = -1; ox <= 1; ++ox) {
-            int py = 0;
-            if (stand_on(world_, g_, x + ox, z + oz, py)) {
-                set(x + ox, y, z + oz, "polished_granite_slab[type=bottom,waterlogged=false]");
-                taken_.at(x + ox, z + oz) = 1;
+// Every corner where named streets meet carries the name of each: at both sides of each arm, as one passes it.
+void Furniture::name_corners() {
+    struct End {
+        const Course* course;
+        float s, mouth;
+        int outward;
+    };
+    const auto named = [](const Course& c) {
+        const WayKind kind = c.way->kind;
+        return c.storey == 0 && !c.way->name.empty() && !is_motorway(*c.way) && (sort_of(*c.way) == Sort::road || kind == WayKind::service || kind == WayKind::laneway || kind == WayKind::pedestrian);
+    };
+    std::map<std::int64_t, std::vector<End>> corners;
+    std::map<std::int64_t, float> widest;
+    for (const Course& c : s_.courses) {
+        for (const Sample& p : c.samples) {
+            if (p.node == 0 || !named(c)) {
+                continue;
+            }
+            float& wide = widest[p.node];
+            wide = std::max(wide, c.half_at(p.s));
+            for (const int outward : {-1, 1}) {
+                if ((outward > 0 ? c.length() - p.s : p.s) > 0.5f) {
+                    corners[p.node].push_back({&c, p.s, 0, outward});
+                }
             }
         }
     }
-    set(x, y, z, "polished_granite");
-    set(x, y + 1, z, "polished_granite");
-    if (spot.kind == SpotKind::statue) {
-        set(x, y + 2, z, "waxed_exposed_cut_copper");
-        set(x, y + 3, z, "waxed_exposed_cut_copper");
-        set(x, y + 4, z, "waxed_exposed_copper");
-    } else {
-        set(x, y + 2, z, "polished_granite_slab[type=bottom,waterlogged=false]");
-    }
-    if (!spot.name.empty()) {
-        set(x, y + 1, z + 1, "dark_oak_wall_sign[facing=south,waterlogged=false]");
-        world_.write_on(x, y + 1, z + 1, SignText{words_on(spot.name, Dye::white, true), {}});
-    }
-}
-
-void Furniture::fountain(int x, int z) {
-    const int base = kSea + Ground::floor_half(g_.top.at(x, z));
-    for (int oz = -2; oz <= 2; ++oz) {
-        for (int ox = -2; ox <= 2; ++ox) {
-            const bool stone = std::max(std::abs(ox), std::abs(oz)) == 2 || (ox == 0 && oz == 0);
-            set(x + ox, base, z + oz, "stone_bricks");
-            set(x + ox, base + 1, z + oz, stone ? "stone_bricks" : "water[level=0]");
-            taken_.at(x + ox, z + oz) = 1;
+    std::map<std::int64_t, std::int64_t> cluster;  // the junctions of divided roads are one corner
+    for (const Junction& j : s_.junctions) {
+        cluster[j.node] = s_.junctions[static_cast<std::size_t>(j.cluster)].node;
+        for (const Arm& arm : j.arms) {
+            for (End& end : corners[j.node]) {
+                if (end.course == &s_.courses[static_cast<std::size_t>(arm.course)] && end.outward == arm.outward && end.s == arm.s) {
+                    end.mouth = arm.inner ? -1 : arm.mouth;  // an arm between two halves of one junction has no corner
+                }
+            }
         }
     }
-    set(x, base + 2, z, "stone_brick_wall");
+    std::map<std::int64_t, std::vector<End>> meetings;
+    for (auto& [node, ends] : corners) {
+        const auto of = cluster.find(node);
+        for (End& end : ends) {
+            end.mouth = end.mouth == 0 ? widest[node] : end.mouth;
+            meetings[of == cluster.end() ? node : of->second].push_back(end);
+        }
+    }
+    constexpr double kApart = 11;  // one plate serves both sides of a narrow lane
+    std::map<std::string, std::vector<Metres>> plates;
+    for (const auto& [node, ends] : meetings) {
+        if (std::ranges::all_of(ends, [&](const End& end) { return end.course->way->name == ends.front().course->way->name; })) {
+            continue;
+        }
+        for (const End& end : ends) {
+            if (end.mouth < 0) {
+                continue;
+            }
+            const Course& c = *end.course;
+            const float at = std::clamp(end.s + static_cast<float>(end.outward) * (end.mouth + 1), 0.f, c.length());
+            const Metres ahead = c.ahead(at);
+            for (const float way : {1.f, -1.f}) {
+                const Metres post = beside(c, at, way * (c.half_at(at) + 3));
+                std::vector<Metres>& same = plates[c.way->name];
+                // The other carriageway of a divided road lies there, not a corner.
+                const bool median = std::ranges::any_of(ends, [&](const End& other) {
+                    const Metres p = other.course->at(std::clamp(other.s + static_cast<float>(other.outward) * (other.mouth + 1), 0.f, other.course->length())).at;
+                    const Metres here = c.at(at).at;
+                    const double side = way * ((p.z - here.z) * ahead.x - (p.x - here.x) * ahead.z), along = std::abs((p.x - here.x) * ahead.x + (p.z - here.z) * ahead.z);
+                    return other.course != &c && other.course->way->name == c.way->name && side > c.half_at(at) && along < side;
+                });
+                if (median || std::ranges::any_of(same, [&](Metres m) { return distance(m, post) < kApart; })) {
+                    continue;
+                }
+                // The plate lies along its street, so it is read from the side.
+                if (name_plate(post, {-ahead.z * way, ahead.x * way}, c.way->name)) {
+                    same.push_back(post);
+                }
+            }
+        }
+        // A slip road leaves the wider one so slowly that its own corner is far away: then the plate stands on the nearest pavement.
+        for (const End& end : ends) {
+            constexpr float kAlong = 6;
+            constexpr double kSeen = 25;
+            constexpr int kFar = 16;
+            const Course& c = *end.course;
+            const float at = std::clamp(end.s + static_cast<float>(end.outward) * kAlong, 0.f, c.length());
+            const Metres here = c.at(at).at, node_at = c.at(end.s).at, ahead = c.ahead(at);
+            std::vector<Metres>& same = plates[c.way->name];
+            if (std::ranges::none_of(same, [&](Metres m) { return distance(m, node_at) < kSeen; }) && name_plate(here, {-ahead.z, ahead.x}, c.way->name, kFar)) {
+                same.push_back(here);
+            }
+        }
+    }
 }
 
 void Furniture::thing(const Spot& spot) {
     static const std::set<SpotKind> known{SpotKind::bench, SpotKind::bin, SpotKind::bollard, SpotKind::letterbox, SpotKind::bicycle_stand, SpotKind::drinking_fountain,
-                                          SpotKind::hook_turn, SpotKind::bus_stop, SpotKind::statue, SpotKind::memorial, SpotKind::artwork, SpotKind::fountain};
+                                          SpotKind::hook_turn, SpotKind::bus_stop};
     int x = column(spot.at.x), z = column(spot.at.z), y = 0;
     constexpr int kRoom = 4;
     if (!known.contains(spot.kind) || !g_.cover.has(x - kRoom, z - kRoom) || !g_.cover.has(x + kRoom, z + kRoom)) {
@@ -269,10 +307,6 @@ void Furniture::thing(const Spot& spot) {
             sign(x, y + 2, z, bus ? "acacia" : "birch", road == nullptr ? Metres{0, 1} : course(*road).ahead(road->s), {side, side});
             break;
         }
-        case SpotKind::statue:
-        case SpotKind::memorial:
-        case SpotKind::artwork: statue(spot, x, y, z); break;
-        case SpotKind::fountain: fountain(x, z); break;
         default: break;
     }
 }
@@ -309,6 +343,7 @@ void furnish_streets(World& world, const Ground& g) {
     for (const auto& [cluster, joined] : clusters) {
         furniture.junction(joined);
     }
+    furniture.name_corners();
     const auto beside = [](const Course& c, float at, float side) {
         const Metres p = c.at(at).at, ahead = c.ahead(at);
         return Metres{p.x - ahead.z * side, p.z + ahead.x * side};

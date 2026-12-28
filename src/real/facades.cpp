@@ -7,13 +7,6 @@
 
 namespace real::built {
 
-namespace {
-
-constexpr int kLookOut = 16;   // how far a wall looks for a street
-constexpr int kVeranda = 3;    // its depth over the footpath
-constexpr int kMostSteps = 6;  // outside or inside a door that does not lie level with the footpath
-constexpr double kUnit = 7;    // width of a shop
-
 Mix mix_of(World& world, const std::vector<std::pair<std::string, double>>& parts) {
     std::vector<std::pair<BlockId, double>> blocks;
     for (const auto& [name, weight] : parts) {
@@ -21,6 +14,13 @@ Mix mix_of(World& world, const std::vector<std::pair<std::string, double>>& part
     }
     return Mix(std::move(blocks));
 }
+
+namespace {
+
+constexpr int kLookOut = 16;   // how far a wall looks for a street
+constexpr int kVeranda = 3;    // its depth over the footpath
+constexpr int kMostSteps = 6;  // outside or inside a door that does not lie level with the footpath
+constexpr double kUnit = 7;    // width of a shop
 
 // Where a place along a face falls in the rhythm of its windows. Bays are centred; what is left over is wall at both ends.
 struct Bay {
@@ -161,6 +161,17 @@ private:
     // What stands out from the wall and throws a shadow. Whole blocks only: slabs and stairs along a slanted wall look like saws.
     void relief(const WallSpot& s, const Bay& b, bool corner, int k, int low, int high, bool top, bool street) {
         const int x = s.x + dx(s.out), z = s.z + dz(s.out);
+        // Along a slanted wall anything that stands out looks like a saw: there bands and pilasters lie in the wall.
+        const bool monument = l_.style == Style::civic || l_.style == Style::station || l_.style == Style::church;
+        if (!monument && std::min(std::abs(s.nx), std::abs(s.nz)) > 0.12) {
+            for (int h = std::max(low, 0) + 1; h <= high; ++h) {
+                if ((l_.cornice && top && street && h == high) || (l_.pilasters && b.at == 0 && k > 0)) {
+                    set(s, h, trim_);
+                }
+            }
+            balcony(s, b, corner, k, low);
+            return;
+        }
         if (l_.cornice && top && street) {
             j_.jut(x, high, z, trim_);
         }
@@ -174,8 +185,13 @@ private:
                 j_.jut(x, h, z, mullion_);
             }
         }
-        const bool balcony = l_.balconies == Balconies::all ? b.at > 0 : l_.balconies == Balconies::some && b.number % 2 == 0;
-        if (balcony && k > 0 && !corner) {
+        balcony(s, b, corner, k, low);
+    }
+
+    void balcony(const WallSpot& s, const Bay& b, bool corner, int k, int low) {
+        const int x = s.x + dx(s.out), z = s.z + dz(s.out);
+        const bool here = l_.balconies == Balconies::all ? b.at > 0 : l_.balconies == Balconies::some && b.number % 2 == 0;
+        if (here && k > 0 && !corner) {
             const int fx = x + dx(s.out), fz = z + dz(s.out);
             j_.jut(x, low, z, trim_);
             j_.jut(fx, low, fz, trim_);
@@ -209,7 +225,7 @@ public:
                 continue;
             }
             const int street = steps_to_street(j_, s);
-            if ((l_.shops || l_.use_ground == Use::lobby) && street > 0 && !shape.faces[static_cast<std::size_t>(s.face)].courtyard) {
+            if ((l_.shops || (l_.use_ground == Use::lobby && l_.windows != Windows::none)) && street > 0 && !shape.faces[static_cast<std::size_t>(s.face)].courtyard) {
                 shop_front(s);
             }
             if (l_.veranda && street > kVeranda) {
@@ -294,6 +310,12 @@ private:
             if (j_.field.street(x, z) < 0.5F) {
                 return;
             }
+            // Where the street climbs along the front, the roof ends before it is too low to walk under.
+            constexpr int kHead = 3, kFree = 2;
+            const int ground = ground_y(j_.tile, x, z) - j_.base;
+            if (h - ground < kHead) {
+                return;
+            }
             j_.jut(x, h, z, home ? floor : roof);
             if (home && storeyed) {
                 j_.jut(x, j_.floors[2], z, roof);
@@ -301,9 +323,13 @@ private:
             if (n < deep) {
                 continue;
             }
-            j_.jut(x, h - 1, z, edge);
-            const bool posted = s.i % 5 == 0;
-            for (int y = ground_y(j_.tile, x, z) - j_.base + 1; posted && y < h; ++y) {
+            if (h - 1 - ground >= kHead) {
+                j_.jut(x, h - 1, z, edge);
+            }
+            // Posts leave two blocks to walk on either side of them.
+            const double off = n * std::abs(s.nx * dx(s.out) + s.nz * dz(s.out));  // straight out from the wall
+            const bool posted = s.i % 5 == 0 && (off > kFree + 0.95 || j_.field.street(x, z) > kFree + 0.8F);
+            for (int y = ground + 1; posted && y < h; ++y) {
                 j_.jut(x, y, z, post, true);
             }
             if (home && storeyed) {
@@ -314,7 +340,7 @@ private:
                 }
             }
         }
-        if (!home && s.i % 6 == 3) {
+        if (!home && s.i % 6 == 3 && h - 1 - ground_y(j_.tile, s.x + 2 * dx(s.out), s.z + 2 * dz(s.out)) + j_.base >= 3) {
             j_.jut(s.x + 2 * dx(s.out), h - 1, s.z + 2 * dz(s.out), j_.id("lantern[hanging=true,waterlogged=false]"), true);
         }
     }
@@ -367,7 +393,18 @@ private:
         if (outside > j_.floors[1] - 3 || outside < -kMostSteps) {
             return;
         }
-        const int sill = std::max(0, outside);
+        // Steps go down into the footpath only where two blocks of it stay free; elsewhere they lie behind a lower door.
+        constexpr float kFootpathFree = 2.5F;
+        bool room = true;
+        for (int n = 1; n <= -outside + 1 && outside < 0; ++n) {
+            room = room && j_.field.street(s.x + n * dx(s.out), s.z + n * dz(s.out)) > kFootpathFree;
+        }
+        for (int n = 1; n <= -outside + 1 && !room; ++n) {
+            if (!j_.shape.inner(s.x - n * dx(s.out), s.z - n * dz(s.out))) {
+                return;
+            }
+        }
+        const int sill = room ? std::max(0, outside) : outside;
         World& w = j_.world;
         const auto column = [&](int x, int z, int low, int high, BlockId block) {
             for (int h = low; h <= high; ++h) {
@@ -386,7 +423,13 @@ private:
             column(x, z, sill - n + 2, std::min(j_.floors[1] - 1, sill + 3), air);
         }
         const BlockId up = j_.id(stair(l_.step, opposite(s.out)));
-        for (int n = 1; n <= -outside + 2; ++n) {
+        for (int n = 1; n <= -outside + 1 && !room; ++n) {
+            const int x = s.x - n * dx(s.out), z = s.z - n * dz(s.out), h = std::min(0, outside + n);
+            w.set(x, j_.base + h - 1, z, stone);
+            w.set(x, j_.base + h, z, n <= -outside ? up : floor);
+            column(x, z, h + 1, h + 3, air);
+        }
+        for (int n = 1; n <= -outside + 2 && room; ++n) {
             const int x = s.x + n * dx(s.out), z = s.z + n * dz(s.out), ground = ground_y(j_.tile, x, z) - j_.base;
             const int h = 1 - n;  // the first step is level with the floor
             if (h <= ground || j_.field.owner(x, z) != -1) {
