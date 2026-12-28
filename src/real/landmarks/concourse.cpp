@@ -15,7 +15,9 @@ namespace {
 
 // Measured from the middle of the dome: u along Flinders Street to the east, v away from it. The platforms start at kGates.
 constexpr Turned kHall{{-2, -1}, 0.88, -0.47};
-constexpr double kGates = -27, kGatesDeep = 1.42, kEastEnd = 14, kSouthEnd = 103, kNorthEnd = -13, kLobbyEast = 7;
+constexpr double kGates = -27, kGatesDeep = 1.42, kEastEnd = 14, kSouthEnd = kWalkTo, kNorthEnd = kWalkFrom, kLobbyEast = 7;
+constexpr double kWalk = 5.5;             // of the walk behind the gates, across
+constexpr double kPitch = 4, kWay = 2.2;  // from gate to gate, and the way through
 constexpr int kCeiling = 6;  // the floor above lies here
 
 bool station_at(const Field& field, const Tile& tile, int x, int z) {
@@ -53,6 +55,24 @@ bool in_flinders_hall(int x, int z) {
     return u > kGates - 3 && u < kEastEnd + 2 && v > kNorthEnd - 2 && v < kSouthEnd + 2;
 }
 
+bool in_flinders_hall_or_walk(int x, int z) { return in_flinders_hall(x, z) || (behind_walk(x, z) <= 0 && kHall.u(x, z) < 0 && kHall.v(x, z) > kNorthEnd - 2 && kHall.v(x, z) < kSouthEnd + 2); }
+
+double behind_walk(int x, int z) { return kGates - kWalk - kHall.u(x, z); }
+
+Metres beyond_walk(double u, double v) {
+    const double along = kGates - kWalk - u;
+    return {kHall.c.x + along * kHall.ux - v * kHall.uz, kHall.c.z + along * kHall.uz + v * kHall.ux};
+}
+
+std::vector<GatePlace> gate_places() {
+    std::vector<GatePlace> all;
+    // The ways through begin where v + 40 is a multiple of the pitch, as they are built below.
+    for (double v = std::ceil((kNorthEnd + 40) / kPitch) * kPitch - 40; v + kWay < kSouthEnd; v += kPitch) {
+        all.push_back({beyond_walk(-kWalk - kGatesDeep / 2, v + kWay / 2), {-kHall.ux, -kHall.uz}, kWay});
+    }
+    return all;
+}
+
 void build_flinders_hall(const Job& j) {
     World& w = j.world;
     const BlockId pale = w.id("polished_diorite"), dark = w.id("polished_deepslate"), warm = w.id("polished_granite"), step = w.id(slab("smooth_stone")), cream = w.id("smooth_sandstone"), post = w.id("smooth_stone"), leaf = w.id("lime_stained_glass_pane"),
@@ -78,7 +98,6 @@ void build_flinders_hall(const Job& j) {
         const bool clear_of_walls = well_inside(j.field, j.tile, x, z, 1);
         // The line of gates: a post, a leaf of glass and the way through between two of them; the board hangs over it.
         if (u >= kGates && u < kGates + kGatesDeep && v >= kNorthEnd - 2) {
-            constexpr double kPitch = 4, kWay = 2.2;
             const double along = v + 40 - std::floor((v + 40) / kPitch) * kPitch;
             put(5, board);
             if (along >= kWay) {
@@ -148,7 +167,6 @@ void build_flinders_hall(const Job& j) {
     });
 
     // Behind the gates a walk joins the platforms. Where it ends over the tracks it has a railing.
-    constexpr double kWalk = 5.5;
     const BlockId railing = w.id("iron_bars");
     each_column(w, {-10, 45}, 78, [&](int x, int z) {
         const double u = kHall.u(x, z), v = kHall.v(x, z);

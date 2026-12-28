@@ -18,6 +18,8 @@
 #include "check.hpp"
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "real/lines.hpp"
+#include "real/region.hpp"
 #include "real/shape.hpp"
 #include "real/span.hpp"
 
@@ -613,6 +615,40 @@ void nothing_changes(const World& world) {
     }
 }
 
+// The field of the Melbourne Cricket Ground is grass up to the seats: no tree, bush or tuft between them and the boundary.
+void field_is_mown(const std::filesystem::path& tiles) {
+    long grown = 0, looked = 0;
+    for (const int rz : {-1, 0}) {
+        if (!real::has_tile(tiles, 2, rz)) {
+            return;
+        }
+        const real::Tile tile = real::load_tile(tiles, 2, rz);
+        const real::Span span = real::span_of(tile);
+        World world(2, rz, span.bottom, span.top);
+        real::build_real_region(world, tile, real::load_lines(tiles, 2, rz));
+        for (const real::Building& b : tile.buildings) {
+            if (b.name != "Shane Warne Stand" || b.outline.holes.empty() || b.from > 0) {
+                continue;
+            }
+            const real::Outline field{b.outline.holes.front(), {}};
+            for (int z = world.z0(); z < world.z0() + region_size; ++z) {
+                for (int x = world.x0(); x < world.x0() + region_size; ++x) {
+                    if (!real::built::holds(field, x + 0.5, z + 0.5)) {
+                        continue;
+                    }
+                    ++looked;
+                    constexpr int kTree = 10;
+                    for (int h = 1; h <= kTree; ++h) {
+                        const std::string_view state = world.state(world.get(x, real::ground_y(tile, x, z) + h, z));
+                        grown += state.contains("leaves") || state.contains("_wood") || state.contains("_log") || state.contains("bush") || state.contains("short_grass") || state.contains("fern") ? 1 : 0;
+                    }
+                }
+            }
+        }
+    }
+    expect(looked > 5000 && grown == 0, "something grows on the field", "MCG", 0, grown, looked);
+}
+
 }  // namespace
 
 int main() {
@@ -631,6 +667,7 @@ int main() {
     const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
     int real_ones = 0;
     yards_meet(tiles);
+    field_is_mown(tiles);
     for (const auto& [x, z] : {std::pair{-1, -1}, std::pair{0, -1}, std::pair{-1, 0}}) {
         if (real::has_tile(tiles, x, z)) {
             nothing_changes(built(real::load_tile(tiles, x, z)));

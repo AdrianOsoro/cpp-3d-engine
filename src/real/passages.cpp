@@ -5,6 +5,7 @@
 
 #include "real/lanes.hpp"
 #include "real/site.hpp"
+#include "real/station_ways.hpp"
 
 namespace real::built {
 
@@ -63,7 +64,7 @@ int Passages::floor_at(const World& world, int x, int z) const {
     return inside ? floor_[static_cast<std::size_t>(place_in(world, x, z))] : kNone;
 }
 
-void Passages::clear(World& world, const Tile& tile, const Field& field) const {
+void Passages::clear(World& world, const Tile& tile, const Field& field, const PlatformFloors& platforms) const {
     const BlockId wall = world.id("stone_bricks"), ceiling = world.id("smooth_stone"), lamp = world.id("sea_lantern");
     std::size_t next = 0;
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
@@ -72,8 +73,11 @@ void Passages::clear(World& world, const Tile& tile, const Field& field) const {
             if (y == kNone) {
                 continue;
             }
-            for (int h = -kUnder; h <= kRoom; ++h) {
-                world.set(x, y + h, z, before_[next++]);
+            const int lid = platforms.under_hall(x, z) ? kHallFloor : world.top();
+            for (int h = -kUnder; h <= kRoom; ++h, ++next) {
+                if (y + h < lid) {
+                    world.set(x, y + h, z, before_[next]);
+                }
             }
             const bool covered = field.owner(x, z) != -1;
             // Platforms and their roofs stay open towards the track.
