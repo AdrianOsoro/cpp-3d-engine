@@ -28,7 +28,7 @@ public:
         keep_ = w_.mix({{"polished_andesite", 3}, {"stone_bricks", 4}, {"andesite", 2}, {"tuff_bricks", 1}});
         quoin_ = w_.mix({{"polished_diorite", 3}, {"smooth_stone", 1}});
         slate_ = w_.mix({{"deepslate_tiles", 6}, {"cracked_deepslate_tiles", 1}, {"deepslate_bricks", 1}});
-        style_.roof = w_.mix({{"blue_terracotta", 1}, {"dark_prismarine", 6}});
+        style_.roof = w_.mix({{"dark_prismarine", 6}, {"oxidized_cut_copper", 1}});
         style_.roof_stairs = "dark_prismarine_stairs";
         style_.banner = "red";
     }
@@ -73,10 +73,11 @@ private:
                 const Dir in = std::max(x0_ - x, x - x1_) == out ? (x < 256 ? Dir::east : Dir::west) : (z < 88 ? Dir::south : Dir::north);
                 if (out == 2) {
                     // Battered foot, buttresses, and the parapet on its brackets.
-                    for (int h = -3; h <= (along % 14 < 3 ? curtain - 3 : 2); ++h) {
+                    const bool buttress = along % 7 < 2;
+                    for (int h = -3; h <= (buttress ? curtain - 3 : 2); ++h) {
                         put(x, h, z, h < 3 ? foot_ : wall_);
                     }
-                    put(x, along % 14 < 3 ? curtain - 2 : 3, z, stairs("stone_brick", in));
+                    put(x, buttress ? curtain - 2 : 3, z, stairs("stone_brick", in));
                     put(x, curtain - 1, z, stairs("stone_brick", in, true));
                     put(x, curtain, z, wall_);
                     put(x, curtain + 1, z, wall_);
@@ -107,34 +108,15 @@ private:
         // Two broad flights up to the walk.
         flight(w_, x0_ + 20, y_, z1_ - 3, Dir::east, curtain, 1, "stone_brick", wall_);
         flight(w_, x0_ + 20, y_, z1_ - 4, Dir::east, curtain, 1, "stone_brick", wall_);
+        for (int i = 4; i < 12; i += 3) {
+            // Piers against the open side of the stair.
+            for (int h = 1; h < i; ++h) {
+                put(x0_ + 20 + i, h, z1_ - 5, h == i - 1 ? Mix(w_.id(stairs("stone_brick", Dir::south))) : wall_);
+            }
+        }
         put(x0_ + 32, curtain, z1_ - 3, wall_);
         put(x0_ + 32, curtain + 1, z1_ - 2, air);
         put(x0_ + 31, curtain + 1, z1_ - 2, air);
-    }
-
-    // A doorway through a tower's wall at one of its floors.
-    void tower_door(int cx, int cz, int radius, Dir side, int floor) {
-        const Dir across = turn(side, 1);
-        for (int out = radius - 1; out <= radius + 2; ++out) {
-            for (int i = -1; i <= 1; ++i) {
-                for (int h = 1; h <= (i == 0 ? 3 : 2); ++h) {
-                    if (radius > 4 || i == 0) {
-                        put(cx + dx(side) * out + dx(across) * i, floor + h, cz + dz(side) * out + dz(across) * i, air);
-                    }
-                }
-            }
-        }
-        // Step over the stairwell, unless the stair itself passes just below.
-        for (int in = radius - 1; in >= 1; --in) {
-            const int x = cx + dx(side) * in, z = cz + dz(side) * in;
-            bool stair = false;
-            for (int h = -3; h <= 1; ++h) {
-                stair |= w_.state(w_.get(x, y_ + floor + h, z)).find("_slab") != std::string::npos;
-            }
-            if (!stair && w_.get(x, y_ + floor, z) == air) {
-                put(x, floor, z, "spruce_planks");
-            }
-        }
     }
 
     void towers() {
@@ -144,27 +126,32 @@ private:
             Dir door;
         };
         const int mid_x = (x0_ + x1_) / 2, mid_z = (z0_ + z1_) / 2 + 14;
-        const std::array spots{Spot{x0_, z0_, 7, 26, true, Dir::south},  Spot{x1_, z0_, 7, 26, true, Dir::south},
-                               Spot{x0_, z1_, 7, 26, true, Dir::north},  Spot{x1_, z1_, 7, 26, true, Dir::north},
+        // Corner towers stand on two walls. Their way in is cut at the corner that faces the yard, just before `door`
+        // going clockwise, which is where the stair leaves the floor clear.
+        const std::array spots{Spot{x0_, z0_, 7, 26, true, Dir::south},  Spot{x1_, z0_, 7, 26, true, Dir::west},
+                               Spot{x0_, z1_, 7, 26, true, Dir::east},  Spot{x1_, z1_, 7, 26, true, Dir::north},
                                Spot{mid_x, z1_, 5, 20, false, Dir::north}, Spot{x1_, mid_z, 5, 20, false, Dir::west},
                                Spot{mid_x - 30, z0_, 5, 20, false, Dir::south}, Spot{mid_x + 24, z0_, 5, 20, false, Dir::south}};
         for (const Spot& s : spots) {
-            round_tower(w_, s.x, s.z, y_ - 5, y_, y_ + s.height, s.radius, style_, s.pointed, s.door);
-            // Corner towers stand on two walls, so their ground door opens beside the wall, through its foot.
-            if (s.radius == 7) {
-                const int inward = s.x < 256 ? 1 : -1;
-                for (int out = 4; out <= 9; ++out) {
-                    for (int h = 1; h <= 3; ++h) {
-                        put(s.x + inward * 4, h, s.z + dz(s.door) * out, air);
-                    }
-                }
-            }
+            std::vector<TowerDoor> walks;
             for (const Dir d : all_dirs) {
                 // Where the wall walk meets the tower.
                 const int x = s.x + dx(d) * (s.radius + 3), z = s.z + dz(d) * (s.radius + 3);
-                const bool on_line = ((x == x0_ || x == x1_) && z >= z0_ && z <= z1_) || ((z == z0_ || z == z1_) && x >= x0_ && x <= x1_);
-                if (on_line) {
-                    tower_door(s.x, s.z, s.radius, d, curtain);
+                if (((x == x0_ || x == x1_) && z >= z0_ && z <= z1_) || ((z == z0_ || z == z1_) && x >= x0_ && x <= x1_)) {
+                    walks.push_back({d, y_ + curtain});
+                }
+            }
+            round_tower(w_, s.x, s.z, y_ - 5, y_, y_ + s.height, s.radius, style_, s.pointed, s.door, walks);
+            if (s.radius == 7) {
+                const int in_x = s.x < 256 ? 1 : -1, in_z = s.z < 88 ? 1 : -1;
+                for (int out = 0; out <= 9; ++out) {
+                    for (int h = 1; h <= 3; ++h) {
+                        if (out >= 4) {
+                            put(s.x + in_x * 4, h, s.z + in_z * out, air);
+                        } else if (out > 0) {
+                            put(s.x + dx(s.door) * (6 + out), h, s.z + dz(s.door) * (6 + out), foot_);  // no pocket inside the curtain
+                        }
+                    }
                 }
             }
         }
@@ -174,9 +161,7 @@ private:
 
     void gatehouse() {
         for (const int side : {-1, 1}) {
-            round_tower(w_, x0_, gate_z + side * 10, y_ - 5, y_, y_ + 22, 5, style_, true, Dir::east);
-            tower_door(x0_, gate_z + side * 10, 5, side < 0 ? Dir::north : Dir::south, curtain);
-            tower_door(x0_, gate_z + side * 10, 5, side < 0 ? Dir::south : Dir::north, curtain);
+            round_tower(w_, x0_, gate_z + side * 10, y_ - 5, y_, y_ + 22, 5, style_, true, Dir::east, {{Dir::north, y_ + curtain}, {Dir::south, y_ + curtain}});
         }
         for (int x = x0_ - 5; x <= x0_ + 5; ++x) {
             for (int z = gate_z - 5; z <= gate_z + 5; ++z) {
@@ -213,8 +198,18 @@ private:
                 for (int h = 9; h <= 11; ++h) {
                     put(x0_ - 6, h, z, "red_wool");
                 }
-                put(x0_ - 6, 4, z, "lantern[hanging=true]");
-                put(x0_ - 6, 5, z, stairs("stone_brick", Dir::east, true));
+                const int jamb = z + (z < gate_z ? -1 : 1);
+                put(x0_ - 6, 4, jamb, "lantern[hanging=true]");
+                put(x0_ - 6, 5, jamb, stairs("stone_brick", Dir::east, true));
+            }
+        }
+        // A course over the arch on the yard side, with the city's arms in the middle.
+        for (int z = gate_z - 4; z <= gate_z + 4; ++z) {
+            put(x0_ + 6, 12, z, stairs("stone_brick", Dir::west, true));
+            if (std::abs(z - gate_z) <= 1) {
+                for (int h = 9; h <= 11; ++h) {
+                    put(x0_ + 6, h, z, z == gate_z ? "yellow_wool" : "red_wool");
+                }
             }
         }
         put(x0_, 17, gate_z, "lantern[hanging=true]");
@@ -276,10 +271,13 @@ private:
         for (const int tx : {x0 + 2, x1 - 2}) {
             for (const int tz : {z0 + 2, z1 - 2}) {
                 const Dir door = tz < 66 ? Dir::south : Dir::north;
-                round_tower(w_, tx, tz, y_ - 4, y_, y_ + keep_top + 9, 4, style_, true, door);
+                std::vector<TowerDoor> doors;
                 for (const int f : floors) {
-                    tower_door(tx, tz, 4, door, f);
+                    if (f > 0) {
+                        doors.push_back({door, y_ + f});
+                    }
                 }
+                round_tower(w_, tx, tz, y_ - 4, y_, y_ + keep_top + 9, 4, style_, true, door, doors);
             }
         }
         // A steep roof within the battlements.
@@ -296,6 +294,24 @@ private:
                 }
             }
         }
+        // The space under it is a store, entered from the roof walk through a gap in the slates.
+        for (int x = x0 + 5; x <= x0 + 8; ++x) {
+            put(x, keep_top + 1, 66, air);
+            put(x, keep_top + 2, 66, air);
+        }
+        for (int x = x0 + 12; x <= x1 - 12; x += 3) {
+            put(x, keep_top + 1, 62, x % 2 == 0 ? "barrel[facing=up]" : "chest[facing=south]");
+            put(x, keep_top + 1, 70, x % 2 == 0 ? "hay_block[axis=x]" : "decorated_pot[facing=north]");
+            put(x + 1, keep_top + 1, 70, "white_wool");
+        }
+        for (const int x : {x0 + 13, x1 - 13}) {
+            int h = keep_top + 1;
+            while (w_.get(x, y_ + h, 66) == air && h < keep_top + 14) {
+                ++h;
+            }
+            put(x, h - 1, 66, "iron_chain[axis=y]");
+            put(x, h - 2, 66, "lantern[hanging=true]");
+        }
         // The door, with a porch of steps.
         for (int x = 256; x <= 260; ++x) {
             for (int z = z1 - 1; z <= z1 + 2; ++z) {
@@ -309,7 +325,7 @@ private:
                 }
             }
         }
-        for (const int x : {255, 261}) {
+        for (const int x : {256, 260}) {
             put(x, 3, z1 + 2, "lantern[hanging=true]");
             put(x, 4, z1 + 2, stairs("stone_brick", Dir::north, true));
         }
@@ -418,35 +434,47 @@ private:
     void yard() {
         // Lodgings for the court and the guard.
         const std::array lots{Lot{214, 112, 226, 126, y_, Dir::north, District::nobles}, Lot{232, 112, 245, 127, y_, Dir::north, District::nobles},
-                              Lot{270, 112, 283, 127, y_, Dir::north, District::nobles}, Lot{214, 50, 228, 64, y_, Dir::south, District::nobles}};
+                              Lot{270, 112, 283, 127, y_, Dir::north, District::nobles}, Lot{214, 53, 228, 67, y_, Dir::south, District::nobles}};
         std::size_t next = 0;
         for (const Lot& lot : lots) {
             const std::vector<Style> styles = styles_for(w_, lot.district, lot.width(), lot.depth());
             build_house(w_, lot, styles[next++ % styles.size()], rng_);
         }
-        // Stables along the east wall.
+        // Stables along the east wall: open stalls under a lean-to roof on rafters.
         for (int z = 78; z <= 96; ++z) {
             for (int x = 291; x <= 299; ++x) {
                 const bool post = (z - 78) % 6 == 0;
+                const int roof = 4 + (x - 291) / 2;
+                for (int h = 1; h <= roof + 1; ++h) {
+                    put(x, h, z, air);
+                }
                 put(x, 0, z, (x * 3 + z) % 4 == 0 ? "hay_block[axis=y]" : "coarse_dirt");
-                if (x == 299 || (post && x > 292)) {
-                    for (int h = 1; h <= 4; ++h) {
-                        put(x, h, z, h == 1 || x == 299 ? "spruce_planks" : h == 2 ? "spruce_fence" : "air");
+                if (post) {
+                    put(x, roof - 1, z, "stripped_spruce_log[axis=x]");
+                    if (x > 291 && roof > 4) {
+                        put(x, roof - 2, z, "stripped_spruce_log[axis=x]");
+                    }
+                    if (x == 291) {
+                        for (int h = 1; h <= 3; ++h) {
+                            put(x, h, z, "stripped_spruce_log[axis=y]");
+                        }
+                    } else if (x > 292 && x < 299) {
+                        put(x, 1, z, "spruce_planks");
+                        put(x, 2, z, "spruce_fence");
                     }
                 }
-                if (x == 291 && post) {
-                    for (int h = 1; h <= 3; ++h) {
-                        put(x, h, z, "stripped_spruce_log[axis=y]");
-                    }
-                }
-                put(x, 4 + (x - 291) / 2, z, (x - 291) % 2 == 0 ? "spruce_slab[type=bottom]" : "spruce_slab[type=top]");
                 if (x == 299) {
-                    for (int h = 5; h < 8; ++h) {
-                        put(x, h, z, "spruce_planks");
+                    // Boards between posts, with an unglazed window over each manger.
+                    for (int h = 1; h < roof; ++h) {
+                        put(x, h, z, (z - 78) % 3 == 0 ? "stripped_spruce_log[axis=y]" : h == 4 && !post ? "spruce_fence" : "spruce_planks");
                     }
                 }
-                if (x == 297 && !post) {
-                    put(x, 1, z, z % 3 == 0 ? "hay_block[axis=x]" : z % 3 == 1 ? "water_cauldron[level=3]" : "air");
+                put(x, roof, z, (x - 291) % 2 == 0 ? "spruce_slab[type=bottom]" : "spruce_slab[type=top]");
+                if (x == 298 && !post) {
+                    put(x, 1, z, z % 3 == 0 ? "hay_block[axis=x]" : z % 3 == 1 ? "water_cauldron[level=3]" : "composter[level=0]");
+                }
+                if (x == 295 && (z - 78) % 6 == 3) {
+                    put(x, roof - 1, z, "lantern[hanging=true]");
                 }
             }
         }

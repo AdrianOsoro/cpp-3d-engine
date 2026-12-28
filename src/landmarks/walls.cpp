@@ -55,7 +55,16 @@ void build_city_wall(World& world, const CityPlan& plan, std::uint64_t seed) {
     for (int z = 0; z < region_size; ++z) {
         for (int x = 0; x < region_size; ++x) {
             const float d = distance(x, z);
-            if (d > 3.9f || plan.castle.contains(x, z)) {
+            if (d > 3.9f) {
+                continue;
+            }
+            if (plan.castle.contains(x, z)) {
+                // Where the city wall dies into the castle's rock, its end is propped.
+                if (z % 3 == 0) {
+                    for (int y = plan.castle_y; y < static_cast<int>(top[static_cast<std::size_t>(nearest(x, z))]) + wall_height; ++y) {
+                        world.set(x, y, z, masonry.at(x, y, z));
+                    }
+                }
                 continue;
             }
             const auto i = static_cast<std::size_t>(nearest(x, z));
@@ -309,7 +318,9 @@ void build_bridges(World& world, const CityPlan& plan) {
                     }
                     world.set(x, eaves + half + 1, (z1 + z2) / 2, world.id("brick_slab[type=bottom]"));
                     if ((x - low_x) % 4 == 1) {
-                        world.set(x, eaves, (z1 + z2) / 2, world.id("spruce_log[axis=z]"));
+                        for (int z = z1 + 1; z < z2; ++z) {
+                            world.set(x, eaves, z, world.id("spruce_log[axis=z]"));
+                        }
                         world.set(x, eaves - 1, (z1 + z2) / 2, world.id("lantern[hanging=true]"));
                     }
                 }

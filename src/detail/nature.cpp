@@ -20,11 +20,39 @@ void leaf_ball(World& world, double cx, double cy, double cz, double rx, double 
     }
 }
 
+// A branch or leaning trunk whose blocks all touch, side to side, so the tree is one piece.
+void limb(World& world, double x0, double y0, double z0, double x1, double y1, double z1, const std::array<BlockId, 3>& log) {
+    int x = static_cast<int>(std::lround(x0)), y = static_cast<int>(std::lround(y0)), z = static_cast<int>(std::lround(z0));
+    const int steps = std::max(1, static_cast<int>(std::ceil(4 * std::max({std::abs(x1 - x0), std::abs(y1 - y0), std::abs(z1 - z0)}))));
+    // Bark runs along whichever way the branch mostly grows.
+    const double ax = std::abs(x1 - x0), ay = std::abs(y1 - y0), az = std::abs(z1 - z0);
+    const BlockId wood = ay >= ax && ay >= az ? log[1] : ax >= az ? log[0] : log[2];
+    world.set(x, y, z, wood);
+    for (int i = 1; i <= steps; ++i) {
+        const double t = static_cast<double>(i) / steps;
+        const int nx = static_cast<int>(std::lround(lerp(x0, x1, t))), ny = static_cast<int>(std::lround(lerp(y0, y1, t))), nz = static_cast<int>(std::lround(lerp(z0, z1, t)));
+        while (x != nx || y != ny || z != nz) {
+            if (y != ny) {
+                y += ny > y ? 1 : -1;
+            } else if (x != nx) {
+                x += nx > x ? 1 : -1;
+            } else {
+                z += nz > z ? 1 : -1;
+            }
+            world.set(x, y, z, wood);
+        }
+    }
+}
+
 }  // namespace
 
 void grow_tree(World& world, int x, int y, int z, Tree kind, Rng rng) {
     const auto leaves = [&](std::string_view wood) { return world.id(std::string(wood) + "_leaves[persistent=true]"); };
     const auto log = [&](std::string_view wood) { return world.id(std::string(wood) + "_log[axis=y]"); };
+    const auto logs = [&](std::string_view wood) {
+        const std::string name = std::string(wood) + "_log[axis=";
+        return std::array{world.id(name + "x]"), world.id(name + "y]"), world.id(name + "z]")};
+    };
     const std::uint64_t seed = rng.bits();
     switch (kind) {
         case Tree::spruce:
@@ -71,17 +99,13 @@ void grow_tree(World& world, int x, int y, int z, Tree kind, Rng rng) {
         }
         default: {
             const std::string_view wood = kind == Tree::birch ? "birch" : kind == Tree::cherry ? "cherry" : kind == Tree::willow ? "mangrove" : "oak";
-            const BlockId trunk = log(wood);
             const BlockId crown = leaves(wood);
             const int height = kind == Tree::birch ? rng.pick(7, 10) : rng.pick(5, 8);
             // The trunk leans, then splits into limbs that each carry a cloud of leaves.
-            double tx = x, tz = z;
+            const std::array<BlockId, 3> wooden = logs(wood);
             const double lean_x = rng.range(-0.18, 0.18), lean_z = rng.range(-0.18, 0.18);
-            for (int h = 0; h < height; ++h) {
-                world.set(static_cast<int>(std::lround(tx)), y + h, static_cast<int>(std::lround(tz)), trunk);
-                tx += lean_x;
-                tz += lean_z;
-            }
+            const double tx = x + lean_x * (height - 1), tz = z + lean_z * (height - 1);
+            limb(world, x, y, z, tx, y + height - 1, tz, {wooden[1], wooden[1], wooden[1]});
             const int limbs = kind == Tree::birch ? 2 : rng.pick(3, 4);
             const double turn = rng.range(0, 6.28);
             for (int i = 0; i < limbs; ++i) {
@@ -89,10 +113,7 @@ void grow_tree(World& world, int x, int y, int z, Tree kind, Rng rng) {
                 const double reach = kind == Tree::birch ? 1.2 : rng.range(1.8, 3.0);
                 const double ex = tx + std::cos(angle) * reach, ez = tz + std::sin(angle) * reach;
                 const double ey = y + height - 1 + rng.range(-0.5, 1.8);
-                for (double t = 0; t <= 1; t += 0.25) {
-                    world.set(static_cast<int>(std::lround(lerp(tx, ex, t))), static_cast<int>(std::lround(lerp(y + height - 2, ey, t))),
-                              static_cast<int>(std::lround(lerp(tz, ez, t))), trunk);
-                }
+                limb(world, tx, y + height - 2, tz, ex, ey, ez, wooden);
                 leaf_ball(world, ex, ey + 0.6, ez, rng.range(2.0, 2.8), rng.range(1.5, 2.1), crown, seed + static_cast<std::uint64_t>(i));
             }
             leaf_ball(world, tx, y + height + 1.2, tz, kind == Tree::birch ? 2.0 : 2.7, kind == Tree::birch ? 2.4 : 1.9, crown, seed ^ 77);
@@ -104,6 +125,10 @@ void plant_everything(World& world, const CityPlan& plan, std::uint64_t seed) {
     const std::uint64_t base = stream_seed(seed, "nature");
     Rng rng(base);
     const auto open_around = [&](int x, int z, int reach) {
+        const Rect& castle = plan.castle;
+        if (x > castle.x0 - 5 && x < castle.x1 + 5 && z > castle.z0 - 5 && z < castle.z1 + 5) {
+            return false;  // no captain lets trees grow against the walls
+        }
         for (int dz = -reach; dz <= reach; ++dz) {
             for (int dx = -reach; dx <= reach; ++dx) {
                 if (Map<int>::inside(x + dx, z + dz) && plan.use(x + dx, z + dz) != Use::open) {
