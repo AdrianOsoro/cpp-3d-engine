@@ -16,7 +16,7 @@ exit 0
 STUB
 cat > "$root/tree/scripts/setup-server.sh" <<STUB
 #!/usr/bin/env bash
-echo setup >> "$root/setups"
+echo "setup \$*" >> "$root/setups"
 STUB
 # A server that needs a second to start, then answers on the bridge's port until "stop".
 cat > "$root/bin/java" <<STUB
@@ -40,7 +40,7 @@ while True:
 STUB
 cat > "$root/tree/build/city" <<STUB
 #!/usr/bin/env bash
-echo "\$1" >> "$root/programs"
+echo "\$WORLD \$*" >> "$root/programs"
 exec python3 -c 'import time; time.sleep(600)' "$root" "\$1"
 STUB
 chmod +x "$root/bin/"* "$root/tree/build/city" "$root/tree/scripts/"*.sh
@@ -54,27 +54,42 @@ until_true() { # seconds, command...
     return 1
 }
 nothing_left() { [[ -z $(left) ]]; }
-both_run() { [[ $(sort "$root/programs" 2>/dev/null | tr '\n' ' ') == "explore live " ]]; }
+both_run() { [[ $(sort "$root/programs" 2>/dev/null | tr '\n' ',') == "invented explore Somebody,invented live," ]]; }
 
-start() { # in a session of its own, like a terminal, with a pipe to type into and Ctrl+C at work again
+start() { # options; in a session of its own, like a terminal, with a pipe to type into and Ctrl+C at work again
     rm -f "$root/programs" "$root/servers" "$root/setups" "$root/typed"
     mkfifo "$root/typed"
-    setsid env --default-signal=INT "$root/tree/scripts/play.sh" Somebody < "$root/typed" > "$root/output" 2>&1 &
+    setsid env --default-signal=INT "$root/tree/scripts/play.sh" Somebody "$@" < "$root/typed" > "$root/output" 2>&1 &
     game=$!
     exec 7> "$root/typed"
 }
 finish() { exec 7>&-; wait "$game" 2>/dev/null || true; }
 
 echo "== typing stop"
-start
+start --invented
 until_true 10 both_run || fail "the programs were not started: $(cat "$root/output")"
 echo stop >&7
 until_true 5 nothing_left || fail "left after stop: $(ps -o pid,args -p "$(left | paste -sd,)")"
 finish
 
+echo "== the real Victoria is what opens without an option, in a world of its own"
+start --keep
+only_explore() { [[ $(cat "$root/programs" 2>/dev/null) == "victoria explore Somebody --keep" ]]; }
+until_true 10 only_explore || fail "the wrong programs were started: $(cat "$root/programs")"
+[[ $(cat "$root/setups") == "setup victoria" ]] || fail "the wrong world was set up: $(cat "$root/setups")"
+echo stop >&7
+until_true 5 nothing_left || fail "left behind"
+finish
+start --invented
+until_true 10 both_run || fail "the wrong programs were started: $(cat "$root/programs")"
+[[ $(cat "$root/setups") == "setup city" ]] || fail "the wrong world was set up: $(cat "$root/setups")"
+echo stop >&7
+until_true 5 nothing_left || fail "left behind"
+finish
+
 for signal in INT HUP TERM KILL; do
     echo "== the terminal is closed or the script is stopped: $signal"
-    start
+    start --invented
     until_true 10 both_run || fail "the programs were not started"
     # A terminal sends INT and HUP to everything in front; TERM and KILL hit the script alone.
     case $signal in INT | HUP) kill -"$signal" -- "-$game" ;; *) kill -"$signal" "$game" ;; esac
@@ -83,7 +98,7 @@ for signal in INT HUP TERM KILL; do
 done
 
 echo "== a second copy while the first is still starting"
-start
+start --invented
 until_true 5 test -e "$root/servers" || fail "no server"
 if second=$("$root/tree/scripts/play.sh" Another < /dev/null 2>&1); then fail "a second copy was allowed"; fi
 [[ $second == *"already"* ]] || fail "no clear message: $second"
@@ -94,7 +109,7 @@ finish
 
 echo "== the agreement is not accepted"
 rm "$root/tree/server/eula.txt"
-start
+start --invented
 until_true 5 nothing_left || fail "went on without the agreement"
 finish
 grep -q 'eula=true' "$root/output" || fail "no clear message: $(cat "$root/output")"
