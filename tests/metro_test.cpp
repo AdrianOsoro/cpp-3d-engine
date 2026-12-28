@@ -130,6 +130,36 @@ void lanes_lie_on_asphalt(const World& world, const CitySite& site) {
     }
 }
 
+// Blocks are placed without physics, so anything loose would only break when a player comes near.
+void nothing_is_loose(const World& world, const CitySite& site) {
+    std::vector<std::string> names;
+    for (const std::string& state : world.palette().states()) {
+        names.push_back(BlockState(state).name);
+    }
+    const auto name = [&](int x, int y, int z) -> const std::string& { return names[world.get(world.x0() + x, y, world.z0() + z)]; };
+    int loose = 0;
+    for (int y = site.ground - 14; y < 280; ++y) {
+        for (int z = 1; z < region_size - 1; ++z) {
+            for (int x = 1; x < region_size - 1; ++x) {
+                if (world.get(world.x0() + x, y, world.z0() + z) == air) {
+                    continue;
+                }
+                const std::string &block = name(x, y, z), &below = name(x, y - 1, z);
+                const bool flower = (block.ends_with("_tulip") && !block.starts_with("potted_")) || block == "poppy" || block == "allium" || block == "dandelion" || block == "short_grass" || block == "cornflower";
+                const bool laid = block.ends_with("_carpet") || block == "rail" || block.ends_with("_pressure_plate");
+                bool bad = (flower && below != "grass_block" && below != "podzol" && below != "dirt" && below != "coarse_dirt" && below != "moss_block") || (laid && below == "air");
+                if (block == "water") {
+                    bad = below == "air" || name(x + 1, y, z) == "air" || name(x - 1, y, z) == "air" || name(x, y, z + 1) == "air" || name(x, y, z - 1) == "air";
+                }
+                if (bad && ++loose <= 5) {
+                    std::println("loose: {} on {} at {} {} {}", block, below, x, y, z);
+                }
+            }
+        }
+    }
+    CHECK(loose == 0);
+}
+
 void bays_are_empty(const World& world, const CitySite& site, std::uint64_t seed) {
     int blocked = 0;
     for (const ParkingBay& bay : parking_bays(site, seed)) {
@@ -181,6 +211,7 @@ void whole_cities_can_be_walked() {
         const int lost = unreached(walker, spots);
         std::println("city {},{} (character {}): {} places, {} out of reach", region_x, region_z, static_cast<int>(site->character), spots.size(), lost);
         total += lost;
+        nothing_is_loose(*world, *site);
         lanes_lie_on_asphalt(*world, *site);
         bays_are_empty(*world, *site, atlas.seed());
     }

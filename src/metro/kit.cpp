@@ -465,6 +465,37 @@ int corridor_building(const Kit& kit, const Wing& wing, const Shell& shell, std:
     return top;
 }
 
+void roof_plant(const Kit& kit, int u0, int v0, int u1, int v1, int h, std::uint64_t seed) {
+    for (int v = v0 + 3; v + 2 <= v1 - 2; v += 5) {
+        for (int u = u0 + 3; u + 4 <= u1 - 2; u += 7) {
+            bool free = true;
+            for (int b = -1; b <= 3; ++b) {
+                for (int a = -1; a <= 5; ++a) {
+                    for (int k = 1; k <= 3; ++k) {
+                        free = free && kit.empty(u + a, h + k, v + b);
+                    }
+                    free = free && !kit.empty(u + a, h, v + b);
+                }
+            }
+            const std::uint64_t kind = hash_at(seed, u, 3, v) % 8;
+            if (!free || kind == 0) {
+                continue;
+            }
+            // Panels fill the half of the roof that the seed picks; the rest holds machines.
+            if ((u < (u0 + u1) / 2) == (seed % 4 < 2)) {
+                kit.box(u, h + 1, v, u + 4, h + 1, v + 1, "deepslate_tile_slab[type=bottom]");
+            } else if (kind < 4) {
+                air_conditioning(kit, u + 1, h, v);
+            } else if (kind < 6) {
+                kit.box(u, h + 1, v, u + 3, h + 1, v, "light_gray_concrete");  // a duct
+                kit.put(u + 3, h + 2, v, "light_gray_concrete");
+            } else {
+                kit.box(u, h + 1, v, u + 2, h + 1, v + 1, "light_blue_stained_glass");
+            }
+        }
+    }
+}
+
 void air_conditioning(const Kit& kit, int u, int h, int v) {
     for (int a = 0; a < 2; ++a) {
         for (int b = 0; b < 2; ++b) {

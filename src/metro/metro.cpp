@@ -32,6 +32,7 @@ public:
         }
         street_furniture();
         trim_trees();
+        weed();
         settle_plants(w_);
         connect_blocks(w_);
     }
@@ -278,6 +279,27 @@ private:
                 for (int h = 1; h <= kHeadroom; ++h) {
                     const std::string& state = w_.state(get(x, h, z));
                     if (state.contains("_leaves") || state.contains("_log")) {
+                        set(x, h, z, air);
+                    }
+                }
+            }
+        }
+    }
+
+    // Takes away flowers and grass where a play surface or a deck was laid under them later: they would pop off.
+    void weed() {
+        static constexpr std::array kSmall{"short_grass", "fern", "poppy", "dandelion", "allium", "azure_bluet", "oxeye_daisy", "cornflower", "lily_of_the_valley", "tulip"};
+        static constexpr std::array kSoil{"grass_block", "dirt", "podzol", "moss_block", "mud"};
+        std::vector<bool> small, soil;
+        for (const std::string& state : w_.palette().states()) {
+            const auto named = [&](std::string_view part) { return state.contains(part); };
+            small.push_back(std::ranges::any_of(kSmall, named) && !named("potted_"));
+            soil.push_back(std::ranges::any_of(kSoil, named) && !named("dirt_path"));
+        }
+        for (int h = 1; h < top_y - y_; ++h) {
+            for (int z = 0; z < region_size; ++z) {
+                for (int x = 0; x < region_size; ++x) {
+                    if (small[get(x, h, z)] && !soil[get(x, h - 1, z)] && !small[get(x, h - 1, z)]) {
                         set(x, h, z, air);
                     }
                 }
