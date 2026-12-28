@@ -181,7 +181,7 @@ private:
     RoadPtr capital_road(bool east) const;
     std::vector<RoadPtr> tracks(int region_x, int region_z) const;
     std::vector<RoadPtr> ramps(int region_x, int region_z) const;
-    RoadPtr ramp(const Spot& freeway, const Spot& paved, int travel, bool leaving) const;
+    RoadPtr ramp(const Spot& freeway, const Spot& paved, int travel, bool leaving, double longest) const;
     RoadPtr service_lane(const Spot& freeway, int travel) const;
     std::optional<Node> country_node(int region_x, int region_z, Node towards) const;
     std::vector<RoadPtr> freeways_near(int region_x, int region_z) const;

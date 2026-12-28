@@ -21,7 +21,7 @@ constexpr double kHikeGrade = 0.6;
 constexpr double kRailGrade = 0.03;
 constexpr double kSteepestRail = 0.05;
 constexpr double kSteepestPaved = 0.24;  // a village that would need a steeper road past a freeway goes without
-constexpr double kSteepestRamp = 0.15;
+constexpr double kSteepestRamp = 0.16;
 constexpr double kBridgeAbove = 5;       // higher than this over the ground, a road needs a bridge
 constexpr double kTunnelBelow = 14;
 constexpr double kUnderpass = 7;         // from the road below up to the freeway's surface
@@ -178,7 +178,18 @@ std::optional<Village> Atlas::find_village(int region_x, int region_z) const {
                 high = std::max(high, h);
             }
         }
-        if (low > sea_level + 2 && high - low < 16 + attempt) {
+        // The roads to the cities next to it must not be too steep.
+        bool reachable = true;
+        for (const auto& [i, k] : {std::pair{-1, 0}, std::pair{1, 0}, std::pair{0, -1}, std::pair{0, 1}}) {
+            if (!city(region_x + i, region_z + k)) {
+                continue;
+            }
+            if (const auto gate = country_node(region_x + i, region_z + k, {x, z, 0})) {
+                constexpr double kEven = 0.17;
+                reachable = reachable && std::abs(gate->height - (low + high) / 2) < kEven * std::hypot(gate->x - x, gate->z - z);
+            }
+        }
+        if (reachable && low > sea_level + 2 && high - low < 16 + attempt) {
             return Village{x, z, (low + high) / 2};
         }
     }
@@ -330,7 +341,7 @@ CapitalGate Atlas::capital_gate(bool east) const {
 
 // The crossing lies level with the village, the rest area at the other end.
 Atlas::Stops Atlas::stops(int region_x, int region_z, bool east) const {
-    constexpr double kRoomForRamps = 140, kRestFromEnd = 134;
+    constexpr double kRoomForRamps = 165, kRestFromEnd = 111;
     const double start = region_z == 0 && region_x == 1 ? kCapitalParking : 0, end = region_size - (region_z == 0 && region_x == -1 ? kCapitalParking : 0);
     const auto near = village(region_x, region_z);
     const double wanted = near ? (east ? near->x - region_x * region_size : near->z - region_z * region_size) : hash_at(seed_, region_x, 8, region_z) % 2 == 0 ? 0 : region_size;
@@ -391,7 +402,7 @@ Atlas::RoadPtr Atlas::freeway(int region_x, int region_z, bool east) const {
         std::ranges::rotate(knots.begin() + 1, knots.begin() + 2, knots.end());
     }
     knots.push_back(place(end, end_across));
-    entry->second = lay(RoadKind::freeway, knots, {from_height, to_height, kFreewayGrade, {}, {}, {place(crossing, across_crossing), place(rest, rest_across)}, 112}, 0, 0);
+    entry->second = lay(RoadKind::freeway, knots, {from_height, to_height, kFreewayGrade, {}, {}, {place(crossing, across_crossing), place(rest, rest_across)}, 130}, 0, 0);
     return entry->second;
 }
 
@@ -444,7 +455,7 @@ std::optional<Atlas::Crossing> Atlas::crossing(const Through& freeway) const {
         return std::max(to(place->x, place->z, place->ground), to(other->x, other->z, other->height));
     };
     const Crossing under{false, std::round(std::clamp(land, surface - kUnderpass - 3, surface - kUnderpass))};
-    const Crossing over{true, std::round(std::max(surface + kOverpass, std::min(land, surface + 30)))};
+    const Crossing over{true, std::round(q.carried == Carried::tunnel ? std::max(surface + kOverpass, land) : surface + kOverpass)};
     const bool dry = under.height > sea_level + 1;
     const Crossing& wanted = land > surface + 3 || !dry ? over : under;
     const Crossing& second = &wanted == &over ? under : over;
@@ -542,6 +553,9 @@ Atlas::RoadPtr Atlas::country_road(int region_x, int region_z, bool east) const 
     }
     const double length = std::hypot(a->x - b->x, a->z - b->z);
     const RoadPtr road = lay(RoadKind::paved, knots, profile, hash_at(seed_, region_x, east ? 4 : 5, region_z), std::min(past ? 14.0 : 40.0, length / 7));
+    if (steepest(*road) > kSteepestPaved * 1.05) {
+        return nullptr;
+    }
     if (past && crossing(*past)->over) {
         // The freeway's cutting opens under it, however high the land was before.
         const RoadPoint& q = past->road->points[past->crossing];
@@ -605,17 +619,20 @@ Atlas::RoadPtr Atlas::railway(int region_x, int region_z) const {
 }
 
 // Beside the freeway for a while, then down (or up) to the paved road. Follows the freeway's own bends.
-Atlas::RoadPtr Atlas::ramp(const Spot& freeway, const Spot& paved, int travel, bool leaving) const {
+Atlas::RoadPtr Atlas::ramp(const Spot& freeway, const Spot& paved, int travel, bool leaving, double longest) const {
     const auto& line = freeway.road->points;
     const auto n = static_cast<double>(line.size());
     const double level = paved.road->points[paved.point].height;
-    constexpr double kBesidePaved = 26;  // runs level with the freeway's direction for this long before it meets the paved road
-    for (const double length : {105.0, 120.0, 135.0, 160.0}) {
+    constexpr double kBesidePaved = 26, kDiverge = 88;  // it swings out over this length, then runs beside the freeway to the paved road
+    for (const double length : {105.0, 117.0, 129.0, 145.0, 160.0}) {
+        if (length > longest) {
+            break;
+        }
         const double first = static_cast<double>(freeway.point) + travel * (leaving ? -length : 0.0), last = first + travel * length;
         if (std::min(first, last) < 3 || std::max(first, last) > n - 4) {
             break;
         }
-        const auto lane = [&](double away) { return lerp(kRampLane, kOuterLane, smoothstep(kBesidePaved, length, away)); };
+        const auto lane = [&](double away) { return lerp(kRampLane, kOuterLane, smoothstep(std::max(kBesidePaved, length - kDiverge), length, away)); };
         double split = length;  // where it stops being part of the freeway
         while (lane(split) < kMerged) {
             split -= 0.5;
@@ -628,18 +645,28 @@ Atlas::RoadPtr Atlas::ramp(const Spot& freeway, const Spot& paved, int travel, b
             return RoadPoint{lerp(p.x, q.x, t), lerp(p.z, q.z, t), lerp(p.height, q.height, t), lerp(p.along_x, q.along_x, t), lerp(p.along_z, q.along_z, t), 0, Carried::ground};
         };
         const double split_height = on_freeway(split).height;
+        // Listed from the paved road outwards. The slope counts blocks along the ramp itself, which is shorter than
+        // the freeway on the inside of a bend.
         std::vector<RoadPoint> dense;
-        for (double along = 0; along <= length; along += 0.5) {
-            const double away = leaving ? length - along : along;
+        double on_ramp = 0;
+        for (double away = 0; away <= length; away += 0.5) {
             RoadPoint p = on_freeway(away);
             const double out = travel * lane(away);
             p.x -= p.along_z * out;
             p.z += p.along_x * out;
-            if (away < split) {
-                constexpr double kAtPaved = half_width_of(RoadKind::paved);
-                p.height = lerp(level, split_height, ease((away - kAtPaved) / (split - kAtPaved)));
-            }
+            on_ramp += dense.empty() ? 0 : std::hypot(p.x - dense.back().x, p.z - dense.back().z);
+            p.travelled = on_ramp;
             dense.push_back(p);
+        }
+        const double loose = dense[static_cast<std::size_t>(split * 2)].travelled;
+        for (RoadPoint& p : dense) {
+            if (p.travelled < loose) {
+                constexpr double kAtPaved = half_width_of(RoadKind::paved);
+                p.height = lerp(level, split_height, ease((p.travelled - kAtPaved) / (loose - kAtPaved)));
+            }
+        }
+        if (leaving) {
+            std::ranges::reverse(dense);
         }
         auto road = std::make_shared<Highway>();
         road->kind = RoadKind::ramp;
@@ -727,6 +754,12 @@ std::vector<Atlas::RoadPtr> Atlas::ramps(int region_x, int region_z) const {
     if (!freeway) {
         return found;
     }
+    const bool capital = std::abs(region_x) == 1 && region_z == 0;
+    if (!capital && unit_at(seed_, region_x, 10, region_z) < 0.8) {
+        for (const int travel : {1, -1}) {
+            found[travel > 0 ? 4 : 5] = service_lane({freeway->road, freeway->rest}, travel);
+        }
+    }
     if (const auto how = crossing(*freeway)) {
         const bool forwards = freeway->village_side < 0;
         const RoadPtr paved = freeway->east ? country_road(region_x, region_z - (forwards ? 0 : 1), false) : country_road(region_x - (forwards ? 0 : 1), region_z, true);
@@ -737,17 +770,14 @@ std::vector<Atlas::RoadPtr> Atlas::ramps(int region_x, int region_z) const {
                 const int travel = i < 2 ? 1 : -1;
                 const RoadPtr& road = paved;
                 const Spot meets{road, nearest_point(*road, q.x - q.along_z * travel * kRampLane, q.z + q.along_x * travel * kRampLane)};
-                found[i] = ramp(on, meets, travel, i % 2 == 0);
+                // Ramps towards the rest area must end before its own lanes begin.
+                const bool ahead = (travel > 0) == (i % 2 == 1), rest_ahead = freeway->rest > freeway->crossing;
+                constexpr double kAnyLength = 1000, kBeforeRest = 130;
+                found[i] = ramp(on, meets, travel, i % 2 == 0, ahead == rest_ahead && (found[4] || found[5]) ? kBeforeRest : kAnyLength);
             }
             if (std::ranges::any_of(found.begin(), found.begin() + 4, [](const RoadPtr& road) { return road == nullptr; })) {
                 std::fill_n(found.begin(), 4, nullptr);
             }
-        }
-    }
-    const bool capital = std::abs(region_x) == 1 && region_z == 0;
-    if (!capital && unit_at(seed_, region_x, 10, region_z) < 0.8) {
-        for (const int travel : {1, -1}) {
-            found[travel > 0 ? 4 : 5] = service_lane({freeway->road, freeway->rest}, travel);
         }
     }
     return found;
@@ -819,11 +849,12 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
     };
 
     // The hike: up to the highest place that can be reached.
+    constexpr double kSteepHike = 0.42, kSteepTrack = 0.26;  // on average
     double best = -1e9, high_x = 0, high_z = 0;
     for (int i = 0; i < 72; ++i) {
         const double angle = i * 2 * std::numbers::pi / 24 + rng.range(-0.1, 0.1), length = rng.range(100, 280);
         const double x = place->x + std::cos(angle) * length, z = place->z + std::sin(angle) * length;
-        if (open(place->x, place->z, x, z)) {
+        if (open(place->x, place->z, x, z) && std::abs(ground(x, z) - place->ground) < kSteepHike * length) {
             const double score = ground(x, z) - length * 0.03;
             if (score > best) {
                 best = score;
@@ -840,7 +871,7 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
             const RoadPoint p = hike->points[hike->points.size() * static_cast<std::size_t>(camp ? 5 : 7) / 10];
             const double side = camp ? 1 : -1, length = rng.range(42, 70);
             const double x = p.x - p.along_z * side * length, z = p.z + p.along_x * side * length;
-            if (open(p.x, p.z, x, z) && std::hypot(x - place->x, z - place->z) > 90) {
+            if (open(p.x, p.z, x, z) && std::abs(ground(x, z) - p.height) < kSteepHike * length && std::hypot(x - place->x, z - place->z) > 90) {
                 add(RoadKind::path, {p.x, p.z}, p.height, x, z, 6, camp ? SightKind::campsite : SightKind::ruin);
             }
         }
@@ -851,7 +882,7 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
         for (int attempt = 0; attempt < 6; ++attempt) {
             const double angle = (i + rng.range(0.1, 0.9)) * 2 * std::numbers::pi / kFarmTracks, length = rng.range(85, 170);
             const double x = place->x + std::cos(angle) * length, z = place->z + std::sin(angle) * length;
-            if (open(place->x, place->z, x, z)) {
+            if (open(place->x, place->z, x, z) && std::abs(ground(x, z) - place->ground) < kSteepTrack * length) {
                 const SightKind end = mill ? SightKind::farmstead : SightKind::windmill;
                 mill = true;
                 add(RoadKind::dirt, {place->x, place->z}, place->ground, x, z, 20, end);
