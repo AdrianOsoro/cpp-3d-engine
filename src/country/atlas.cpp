@@ -6,12 +6,13 @@
 
 #include "core/noise.hpp"
 #include "core/world.hpp"
+#include "country/relief.hpp"
 
 namespace {
 
 constexpr int kCityEvery = 2;            // regions between one city and the next
 constexpr double kHalfCity = 256;
-constexpr double kCityBlend = 150;       // how far beyond its edge a city's level ground fades into the land
+constexpr double kCityBlend = 240;       // how far beyond its edge a city's level ground fades into the land
 constexpr double kLowestStreet = 68;
 constexpr double kFreewayGrade = 0.06;
 constexpr double kPavedGrade = 0.16;
@@ -62,22 +63,33 @@ std::optional<CitySite> Atlas::find_city(int region_x, int region_z) const {
 
 double Atlas::ground(double x, double z) const {
     double height = land_.height(x, z);
+    // Nothing changes near the capital, whose own plan joins the plain land.
+    double freedom = smoothstep(24, 170, std::hypot(std::max(0.0, std::abs(x - kHalfCity) - kHalfCity), std::max(0.0, std::abs(z - kHalfCity) - kHalfCity)));
     // Cities are far enough apart that at most one is near.
     const int cx = kCityEvery * static_cast<int>(std::lround((x - kHalfCity) / (kCityEvery * region_size)));
     const int cz = kCityEvery * static_cast<int>(std::lround((z - kHalfCity) / (kCityEvery * region_size)));
     const auto site = city(cx, cz);
     if (site && site->character != Character::old_town) {
-        const double out = std::hypot(std::max(0.0, std::abs(x - site->x) - kHalfCity), std::max(0.0, std::abs(z - site->z) - kHalfCity));
-        height = lerp(height, site->ground, smoothstep(kCityBlend, 8, out));
+        double out = std::hypot(std::max(0.0, std::abs(x - site->x) - kHalfCity), std::max(0.0, std::abs(z - site->z) - kHalfCity));
+        if (out < 2 * kCityBlend) {
+            // Uneven, so that a city's shore is not a straight line.
+            out *= 0.6 + 0.9 * fbm2(seed_ ^ 0x73, x / 110, z / 110, 2);
+            height = lerp(height, site->ground, smoothstep(kCityBlend, 8, out));
+            freedom *= smoothstep(8, 60, out);
+        }
     }
-    return height;
+    return shape_relief(seed_, x, z, height, warmth(x, z), freedom);
+}
+
+double Atlas::warmth(double x, double z) const {
+    // The capital's own weather is mild.
+    const double away = smoothstep(500, 1100, std::hypot(x - kHalfCity, z - kHalfCity));
+    return 0.5 + (fbm2(seed_ ^ 0x71, x / 1300, z / 1300, 3) - 0.5) * away;
 }
 
 Climate Atlas::climate(double x, double z) const {
-    // The capital's own weather is mild.
-    const double away = smoothstep(500, 1100, std::hypot(x - kHalfCity, z - kHalfCity));
-    const double warmth = 0.5 + (fbm2(seed_ ^ 0x71, x / 1300, z / 1300, 3) - 0.5) * away + 0.02 * (noise2(seed_ ^ 0x72, x / 9, z / 9) - 0.5);
-    return warmth > 0.6 ? Climate::dry : warmth < 0.4 ? Climate::cold : Climate::mild;
+    const double here = warmth(x, z) + 0.02 * (noise2(seed_ ^ 0x72, x / 9, z / 9) - 0.5);
+    return here > kDryFrom ? Climate::dry : here < kColdFrom ? Climate::cold : Climate::mild;
 }
 
 std::optional<Village> Atlas::village(int region_x, int region_z) const {
