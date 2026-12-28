@@ -29,7 +29,7 @@ file(GLOB generator_sources CONFIGURE_DEPENDS
 add_library(generator ${generator_sources})
 target_link_libraries(generator PUBLIC core)
 
-add_executable(city src/app/city.cpp src/app/explore.cpp)
+add_executable(city src/app/city.cpp src/app/explore.cpp src/app/region_build.cpp)
 target_link_libraries(city PRIVATE generator render net)
 target_compile_definitions(city PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
@@ -47,6 +47,9 @@ endforeach()
 add_executable(world_test tests/world_test.cpp)
 target_link_libraries(world_test PRIVATE generator)
 add_test(NAME world_test COMMAND world_test)
+add_executable(arrival_test tests/arrival_test.cpp)
+target_link_libraries(arrival_test PRIVATE generator)
+add_test(NAME arrival_test COMMAND arrival_test)
 add_executable(still_world_test tests/still_world_test.cpp)
 target_link_libraries(still_world_test PRIVATE generator)
 add_test(NAME still_world_test COMMAND still_world_test)
