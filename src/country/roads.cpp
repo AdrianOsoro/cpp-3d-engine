@@ -397,9 +397,14 @@ bool merges(const RoadCell& freeway, const RoadCell& other) {
     return beside(freeway) && beside(other) && other.kind == RoadKind::ramp && std::abs(freeway.point->height - other.point->height) < kLevel;
 }
 
-RoadLayers lay_out_roads(const Atlas& atlas, int region_x, int region_z) {
+RoadLayers lay_out_roads(const Atlas& atlas, int region_x, int region_z, const Coast& coast) {
     RoadLayers layers;
     layers.roads = atlas.roads(region_x, region_z);
+    for (const Resort& resort : coast.resorts) {
+        std::erase_if(layers.roads, [&](const auto& road) { return in_the_way(resort, *road); });
+        layers.roads.push_back(resort.lane);
+    }
+    std::ranges::stable_sort(layers.roads, {}, [](const auto& road) { return rank_of(road->kind); });
     const int x0 = region_x * region_size, z0 = region_z * region_size;
     for (const auto& road : layers.roads) {
         Map<RoadCell>& layer = road->kind == RoadKind::freeway ? layers.freeway : road->kind == RoadKind::rail ? layers.rail : layers.minor;

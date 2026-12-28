@@ -4,6 +4,7 @@
 #include "city/plan.hpp"
 #include "core/world.hpp"
 #include "country/atlas.hpp"
+#include "country/resort.hpp"
 
 struct RoadCell {
     const Highway* road = nullptr;
@@ -22,7 +23,8 @@ struct RoadLayers {
     std::vector<std::shared_ptr<const Highway>> roads;
 };
 
-RoadLayers lay_out_roads(const Atlas& atlas, int region_x, int region_z);
+// The atlas's roads and the lanes of the resorts.
+RoadLayers lay_out_roads(const Atlas& atlas, int region_x, int region_z, const Coast& coast);
 // Raises or lowers the land so roads on the ground meet it at a slope.
 void shape_land(Map<float>& height, const RoadLayers& layers);
 // Run after the ground is in place.
