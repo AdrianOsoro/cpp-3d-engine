@@ -82,6 +82,8 @@ struct Course {
 enum class Sort : std::uint8_t { road, lane, path, tram, train };
 Sort sort_of(const Way& way);
 bool is_motorway(const Way& way);
+// Fast and no motorway: it has shoulders and guide posts where streets have kerbs and lamps.
+bool is_country_road(const Way& way);
 
 struct Near {
     float key = 1e6f;   // decides which way owns the column

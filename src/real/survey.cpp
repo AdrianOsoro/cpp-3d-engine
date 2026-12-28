@@ -881,6 +881,7 @@ void round_corners(Survey& s) {
 
 bool is_water(AreaKind kind) { return kind == AreaKind::sea || kind == AreaKind::lake || kind == AreaKind::river || kind == AreaKind::swimming_pool; }
 
+bool is_country_road(const Way& way) { return sort_of(way) == Sort::road && !is_motorway(way) && way.speed >= 80; }
 bool is_motorway(const Way& way) { return way.kind == WayKind::motorway || (way.kind == WayKind::trunk && way.speed >= 80); }
 
 Sort sort_of(const Way& way) {
