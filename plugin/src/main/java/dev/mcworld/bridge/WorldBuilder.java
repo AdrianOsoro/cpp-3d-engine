@@ -43,7 +43,7 @@ final class WorldBuilder implements RequestHandler {
     private final Plugin plugin;
     private final World world;
     private final int blocksPerTick;
-    private final long nanosPerTick;
+    private final Pace pace;
     private final LoadedChunks chunks;
     private final Arrival arrival;
 
@@ -56,14 +56,15 @@ final class WorldBuilder implements RequestHandler {
     private long buildStarted;
     private long blocksPlaced;
     private double slowestTickMillis;
+    private double spentMillis;
     private int ticksSinceProgress;
 
-    WorldBuilder(Plugin plugin, World world, Arrival arrival, int blocksPerTick, int millisPerTick) {
+    WorldBuilder(Plugin plugin, World world, Arrival arrival, int blocksPerTick, Pace pace) {
         this.plugin = plugin;
         this.world = world;
         this.arrival = arrival;
         this.blocksPerTick = blocksPerTick;
-        this.nanosPerTick = millisPerTick * 1_000_000L;
+        this.pace = pace;
         this.chunks = new LoadedChunks(plugin, world);
     }
 
@@ -168,6 +169,7 @@ final class WorldBuilder implements RequestHandler {
     // ---- Main thread ----
 
     void tick() {
+        long began = System.nanoTime();
         for (Queued next = arrived.poll(); next != null; next = arrived.poll()) {
             if (next == CLIENT_LEFT) {
                 // Nobody waits for the rest any more, and the next client should not have to.
@@ -178,7 +180,7 @@ final class WorldBuilder implements RequestHandler {
             next.job().prepare();
             waiting.add(next);
         }
-        TickBudget budget = new TickBudget(blocksPerTick, nanosPerTick);
+        TickBudget budget = new TickBudget(blocksPerTick, (long) (pace.millis() * 1e6));
         while (!waiting.isEmpty() && !budget.isSpent()) {
             if (!run(waiting.peek(), budget)) {
                 break;
@@ -190,10 +192,13 @@ final class WorldBuilder implements RequestHandler {
             waiting.peek().request().connection().event(Protocol.PROGRESS, ByteBuffer.allocate(Long.BYTES + Integer.BYTES)
                     .putLong(blocksPlaced).putInt(waiting.size()).array());
         }
+        spentMillis = (System.nanoTime() - began) / 1e6;
     }
 
     /** Records how long a whole server tick took, including the work of everything else on the server. */
     void tickEnded(double millis) {
+        pace.tickEnded(millis, spentMillis);
+        spentMillis = 0;
         if (building) {
             slowestTickMillis = Math.max(slowestTickMillis, millis);
         }
