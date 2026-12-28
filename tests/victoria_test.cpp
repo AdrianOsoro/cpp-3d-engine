@@ -32,7 +32,7 @@ constexpr Window kWindows[]{{"Geelong", {-38.1485, 144.3605}, "Moorabool Street"
                             {"Mildura", {-34.1870, 142.1600}, "Deakin Avenue", 35, 60}, {"Mallacoota", {-37.5590, 149.7550}, "Maurice Avenue", 1, 40},
                             {"Twelve Apostles", {-38.6640, 143.1040}, "Great Ocean Road", 15, 60},
                             {"Snowy River forest", {-37.10525, 148.45690}, "", 835, 875},
-                            {"Yallourn open cut", {-38.1850, 146.3782}, "", -56, 30},
+                            {"Yallourn open cut", {-38.1850, 146.3782}, "", -44, 30},
                             {"Mount Bogong", {-36.7322, 147.3061}, "", 1900, 1995}, {"Wilsons Promontory", {-39.0310, 146.3220}, "", 0.5, 60}};
 constexpr int kReach = 4;  // regions on each side of the middle
 
@@ -116,7 +116,7 @@ int main() {
                          {"the broad stack in the east", {-38.66832, 143.10779}, 45, 45}, {"the narrower one beside it", {-38.66830, 143.10686}, 32, 32},
                          {"open sea beyond both", {-38.66950, 143.10730}, -99, -1}, {"Corio Bay", {-38.1400, 144.3750}, -99, -1},
                          {"the sea off Mallacoota", {-37.5690, 149.7750}, -99, -1}, {"Norman Bay", {-39.0310, 146.3050}, -99, -1},
-                         {"the floor of the open cut, dry below the sea", {-38.18568, 146.37816}, -56, -30}};
+                         {"the floor of the open cut, dry below the sea", {-38.18568, 146.37816}, -44, -30}};
     std::set<const Place*> seen;
     Radar radar(data / "height");
     long murray = 0, same = 0, checked = 0, made = 0, compared = 0;

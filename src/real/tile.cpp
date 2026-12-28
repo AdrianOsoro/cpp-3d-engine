@@ -13,6 +13,7 @@
 #include <type_traits>
 
 #include "real/bytes.hpp"
+#include "real/houses.hpp"
 #include "real/lines.hpp"
 
 namespace real {
@@ -24,6 +25,8 @@ constexpr std::uint32_t kVersion = 1;
 // The file of lines is made the same way.
 constexpr std::uint8_t kLinesMagic[]{'M', 'C', 'R', 'L'};
 constexpr std::uint32_t kLinesVersion = 1;
+constexpr std::uint8_t kHousesMagic[]{'M', 'C', 'R', 'H'};
+constexpr std::uint32_t kHousesVersion = 1;
 constexpr std::size_t kHeader = 16;
 constexpr std::uint32_t kMostBytes = 1U << 30;  // refuses a damaged size before memory is taken for it
 constexpr double kPointSteps = 100;             // places are kept to the centimetre
@@ -192,6 +195,7 @@ void describe(auto& file, TileLines& v) {
     describe(file, v.lines);
     describe(file, v.poles);
 }
+void describe(auto& file, TileHouses& v) { describe(file, v.houses); }
 void describe(auto& file, Tile& v) {
     file.land(v.land);
     describe(file, v.ways);
@@ -356,6 +360,33 @@ TileLines load_lines(const std::filesystem::path& tiles, int region_x, int regio
         return none;
     }
     return load<TileLines>(path, file, region_x, region_z, kLinesMagic, kLinesVersion);
+}
+
+std::filesystem::path houses_file(const std::filesystem::path& tiles, int region_x, int region_z) {
+    return file_of(tiles, region_x, region_z).replace_extension(".houses");
+}
+
+void save_houses(const std::filesystem::path& tiles, const TileHouses& houses) {
+    const auto path = houses_file(tiles, houses.region_x, houses.region_z);
+    if (houses.houses.empty()) {
+        std::filesystem::remove(path);
+        return;
+    }
+    save(path, houses, kHousesMagic, kHousesVersion);
+}
+
+TileHouses load_houses(const std::filesystem::path& tiles, int region_x, int region_z) {
+    const auto path = houses_file(tiles, region_x, region_z);
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        if (std::filesystem::exists(path)) {
+            throw std::runtime_error("cannot read " + path.string());
+        }
+        TileHouses none;
+        none.region_x = region_x, none.region_z = region_z;
+        return none;
+    }
+    return load<TileHouses>(path, file, region_x, region_z, kHousesMagic, kHousesVersion);
 }
 
 }  // namespace real
