@@ -13,6 +13,7 @@
 
 #include "core/block_state.hpp"
 #include "detail/nature.hpp"
+#include "landmarks/shapes.hpp"
 
 namespace airsea {
 
@@ -416,6 +417,30 @@ void container(const Draft& at, int length, std::uint64_t seed, bool open_end) {
     if (open_end) {
         at.clear(0, 1, 1, length - 2, 2, 1);
         at.put(length - 2, 1, 1, "barrel[facing=up,open=false]");
+    }
+}
+
+void winding_stairs(const Draft& at, int top, std::string_view core, std::string_view floor, std::string_view step) {
+    at.clear(-2, 1, -2, 2, top, 2);
+    at.box(-1, 1, -1, 1, top - 1, 1, core);
+    at.box(-1, top, -1, 1, top, 1, floor);
+    const auto ring = rectangle_ring(-2, -2, 2, 2);
+    const BlockId low = at.id(std::format("{}_slab[type=bottom]", step)), high = at.id(std::format("{}_slab[type=top]", step));
+    const int count = static_cast<int>(ring.size()), halves = 2 * top;
+    for (int i = 0; i < halves; ++i) {
+        const auto [x, z] = ring[static_cast<std::size_t>(i % count)];
+        at.put(x, 1 + i / 2, z, i % 2 == 0 ? low : high);
+    }
+    // The floor closes the opening again wherever nobody on the stairs would hit their head.
+    for (int i = 0; i < count; ++i) {
+        const int highest = halves - 1 - (halves - 1 + count - i) % count;
+        if (halves - highest > 6) {
+            at.put(ring[static_cast<std::size_t>(i)].first, top, ring[static_cast<std::size_t>(i)].second, floor);
+        }
+    }
+    for (int y = 5; y < top; y += 8) {
+        at.put(-1, y, 0, "sea_lantern");
+        at.put(1, y + 4 < top ? y + 4 : y, 0, "sea_lantern");
     }
 }
 

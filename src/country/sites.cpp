@@ -207,7 +207,7 @@ private:
 
 std::span<const SiteKind> offered_sites() {
     // Add a kind here once build_site below can build it.
-    static const std::vector<SiteKind> kinds{SiteKind::airport};
+    static const std::vector<SiteKind> kinds{SiteKind::airport, SiteKind::seaport, SiteKind::airfield};
     return kinds;
 }
 
@@ -221,6 +221,8 @@ std::vector<Site> sites_in(const Atlas& atlas, int region_x, int region_z, std::
 void build_site(World& world, const Atlas& atlas, const Site& site) {
     switch (site.kind) {
         case SiteKind::airport: build_airport(world, atlas, site); break;
+        case SiteKind::airfield: build_airfield(world, atlas, site); break;
+        case SiteKind::seaport: build_seaport(world, atlas, site); break;
         default: break;
     }
 }

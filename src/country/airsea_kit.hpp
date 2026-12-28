@@ -31,6 +31,9 @@ void tree(const Draft& draft, int x, int z, Climate climate, std::uint64_t seed)
 void wire_fence(const Draft& draft, int x0, int z0, int x1, int z1, int height);
 // A shipping container, 3 wide and 3 high; `length` blocks along local east.
 void container(const Draft& at, int length, std::uint64_t seed, bool open_end = false);
+// Stairs that wind up inside a tower, half a block at a time, from y 0 to a floor at `top` that they also lay. The draft's
+// origin is the tower's middle; they fill 5 by 5 blocks and begin beside (-2, -3), where the door belongs.
+void winding_stairs(const Draft& at, int top, std::string_view core, std::string_view floor, std::string_view step);
 // The colour of the grass, sand or snow around.
 Mix turf(World& world, Climate climate);
 

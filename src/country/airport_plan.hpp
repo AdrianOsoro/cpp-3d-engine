@@ -42,6 +42,9 @@ struct StandPlan {
 inline constexpr std::array kStands{StandPlan{148, Aircraft::wide_airliner, true, true}, StandPlan{188, Aircraft::airliner, true, true},
                                     StandPlan{217, Aircraft::regional_jet, true, false}, StandPlan{246, Aircraft::airliner, false, true}};
 inline constexpr int kFreighterX = 100;
+inline constexpr int kTowerX = 74, kTowerZ = 36;       // the middle of the control tower
+inline constexpr int kTowerTop = 34;                   // the floor of its glass room
+inline constexpr int kFireX = 260, kFireZ = 27;        // the fire station's corner
 
 // The building with check-in, security, lounges, gates and a viewing floor. Its draft's origin is its landside corner.
 void build_terminal(const Draft& draft, std::uint64_t seed);

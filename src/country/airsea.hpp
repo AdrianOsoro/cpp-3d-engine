@@ -37,7 +37,7 @@ struct ShipBerth {
     bool taken;
 };
 std::vector<ShipBerth> berths_of(const Atlas& atlas, const Site& site);
-// Where ships come in from the open sea: a point at the edge of the site, on the water.
+// The way in from the open sea to the empty ferry berth: from just beyond that berth to the edge of the site.
 std::optional<ShipBerth> fairway_of(const Atlas& atlas, const Site& site);
 
 void build_airport(World& world, const Atlas& atlas, const Site& site);

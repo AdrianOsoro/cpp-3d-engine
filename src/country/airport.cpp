@@ -9,7 +9,6 @@
 #include "country/airport_plan.hpp"
 #include "country/airsea.hpp"
 #include "country/airsea_kit.hpp"
-#include "landmarks/shapes.hpp"
 
 namespace airsea {
 
@@ -43,12 +42,9 @@ double local_x(const Lie& lie, double wx, double wz) { return (wx - lie.x) * dx(
 namespace {
 
 constexpr int kFenceZ = 25;
-constexpr int kTowerX = 74, kTowerZ = 36;   // the middle of the control tower
-constexpr int kTowerTop = 34;               // the floor of its glass room
 constexpr int kHangarZ = 26, kHangarDepth = 30, kHangarHalf = 14;
 constexpr std::array kHangarX{20, 52};
 constexpr int kShedX = 84, kShedZ = 31;
-constexpr int kFireX = 260, kFireZ = 27;
 constexpr int kFuelX = 282, kFuelZ = 27;
 constexpr int kPadX = 281, kPadZ = 72;      // the middle of the helicopter pad
 
@@ -457,12 +453,12 @@ private:
         tanker.box(3, 4, 1, 9, 4, 1, "white_concrete_slab[type=bottom]");
         tanker.box(0, 2, 0, 1, 2, 2, "orange_concrete");
         tanker.box(0, 3, 0, 1, 3, 2, "gray_stained_glass");
-        // A tug that pushes aircraft back, and cones round the free stand.
-        const Draft tug = d_.part(246, 0, 60);
+        // A tug that pushes aircraft back, and cones beside the free stand, which itself stays empty.
+        const Draft tug = d_.part(267, 0, 64);
         tug.box(-1, 1, 0, 1, 1, 4, "yellow_concrete");
         tug.box(-1, 2, 3, 1, 2, 4, "gray_stained_glass");
         tug.box(-1, 3, 3, 1, 3, 4, "yellow_concrete_slab[type=bottom]");
-        for (const int x : {232, 238, 254, 260}) {
+        for (const int x : {229, 230, 263, 264}) {
             d_.put(x, 1, 57, "orange_concrete_slab[type=bottom]");
         }
         // Crates between the shed and the freighter.
@@ -555,32 +551,7 @@ private:
         for (const auto& [a, b] : {std::pair{4, 4}, {-4, 4}, {4, -4}, {-4, -4}}) {
             t.put(a, kTowerTop + 5, b, "sea_lantern");
         }
-        // Stairs wind up inside, half a block at a time, round a core with lamps in it.
-        t.clear(-2, 1, -2, 2, kTowerTop, 2);
-        t.box(-1, 1, -1, 1, kTowerTop - 1, 1, "light_gray_concrete");
-        std::vector<std::pair<int, int>> ring;
-        for (const auto& [a, b] : rectangle_ring(-2, -2, 2, 2)) {
-            ring.emplace_back(a, b);
-        }
-        const BlockId low = t.id("smooth_stone_slab[type=bottom]"), high = t.id("smooth_stone_slab[type=top]");
-        const int halves = 2 * kTowerTop;
-        t.box(-1, kTowerTop, -1, 1, kTowerTop, 1, "gray_wool");
-        for (std::size_t i = 0; i < static_cast<std::size_t>(halves); ++i) {
-            const auto [a, b] = ring[i % ring.size()];
-            t.put(a, 1 + static_cast<int>(i) / 2, b, i % 2 == 0 ? low : high);
-        }
-        // The floor closes the opening again wherever nobody on the stairs would hit their head.
-        for (std::size_t i = 0; i < ring.size(); ++i) {
-            const auto [a, b] = ring[i];
-            const int height = static_cast<int>(static_cast<std::size_t>(halves) - 1 - (static_cast<std::size_t>(halves) - 1 + ring.size() - i) % ring.size());
-            if (halves - height > 6) {
-                t.put(a, kTowerTop, b, "gray_wool");
-            }
-        }
-        for (int y = 5; y < kTowerTop; y += 8) {
-            t.put(-1, y, 0, "sea_lantern");
-            t.put(1, y + 4 < kTowerTop ? y + 4 : y, 0, "sea_lantern");
-        }
+        winding_stairs(t, kTowerTop, "light_gray_concrete", "gray_wool", "smooth_stone");
         t.clear(-2, 1, -3, -2, 2, -3);  // the door at its foot, where the stairs begin
         // Desks with screens under the windows.
         for (int a = -4; a <= 4; ++a) {
