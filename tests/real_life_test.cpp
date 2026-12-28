@@ -223,6 +223,88 @@ Drive drive(const Network& network, const std::vector<RegionKey>& regions, const
     return out;
 }
 
+// The longest vehicles drive past each other everywhere: a coach goes through every turn while others wait at the stop
+// lines beside it. Which vehicles meet where in the drives above is luck; this looks at all places.
+void coaches_pass_those_who_wait(const Network& network) {
+    const Fleet fleet = make_fleet();
+    const VehicleKind& coach = *std::ranges::find(fleet.kinds, "coach", &VehicleKind::name);
+    const auto& lanes = network.lanes();
+    // A place so far behind the front, which has come `along` a turn, or a lane if there is no turn.
+    const auto body = [&](const Lane& before, const Lane* turn, double along) {
+        const auto at = [&](double back) {
+            const double s = along - back;
+            return turn != nullptr && s >= 0 ? turn->path.at(s).at : before.path.at(turn != nullptr ? before.end + s : s).at;
+        };
+        const double overhang = (coach.length - coach.wheelbase) / 2;
+        const Spot front = at(overhang), rear = at(overhang + coach.wheelbase);
+        const double base = std::hypot(front.x - rear.x, front.z - rear.z);
+        return Body{{(front.x + rear.x) / 2, (front.y + rear.y) / 2, (front.z + rear.z) / 2}, (front.x - rear.x) / base, (front.z - rear.z) / base, 0, coach.length, coach.width};
+    };
+    int looked = 0, touching = 0;
+    for (const Junction& j : network.junctions()) {
+        std::set<int> arriving;
+        for (const int t : j.turns) {
+            arriving.insert(lanes[static_cast<std::size_t>(t)].from);
+        }
+        for (const int t : j.turns) {
+            const Lane& turn = lanes[static_cast<std::size_t>(t)];
+            const Lane& before = lanes[static_cast<std::size_t>(turn.from)];
+            if (turn.way == Way::tram || before.end < coach.length + 1 || turn.radius < coach.wheelbase * 1.5) {
+                continue;  // no coach drives there
+            }
+            for (const int other : arriving) {
+                const Lane& beside = lanes[static_cast<std::size_t>(other)];
+                if (other == turn.from || beside.end < coach.length + 1) {
+                    continue;
+                }
+                const Body waits = body(beside, nullptr, beside.end - 0.2);
+                ++looked;
+                for (double s = 0; s < turn.end; s += 0.5) {
+                    if (const Body drives = body(before, &turn, s); touch(drives, waits)) {
+                        if (++touching <= 12) {
+                            std::println("    a coach {:.1f} along turn {} of lane {} touches one that waits on lane {} at {:.0f} {:.0f}; headings {:.2f} {:.2f} and {:.2f} {:.2f}, middles {:.1f} apart, turn {:.0f} long of radius {:.0f}, bend {:.0f}", s, t, turn.from, other, waits.middle.x, waits.middle.z,
+                                         drives.along_x, drives.along_z, waits.along_x, waits.along_z, std::hypot(drives.middle.x - waits.middle.x, drives.middle.z - waits.middle.z), turn.end, turn.radius, turn.bend);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    std::println("a coach passes others that wait at {} places and touches {}", looked, touching);
+    CHECK(looked > 0 && touching == 0);
+}
+
+// Two trams that come towards each other have room everywhere.
+void trams_pass_each_other(const Network& network) {
+    constexpr double kTram = 2.54;
+    const auto& lanes = network.lanes();
+    int looked = 0, narrow = 0;
+    for (const Lane& a : lanes) {
+        for (const Lane& b : lanes) {
+            if (a.way != Way::tram || b.way != Way::tram || a.is_turn() || b.is_turn() || &a >= &b || a.turns_back == static_cast<int>(&b - lanes.data()) || b.turns_back == static_cast<int>(&a - lanes.data())) {
+                continue;
+            }
+            for (std::size_t i = 0; i < a.path.points.size(); ++i) {
+                const Pose p = a.path.at(a.path.travelled[i]);
+                for (std::size_t k = 0; k < b.path.points.size(); ++k) {
+                    const Pose q = b.path.at(b.path.travelled[k]);
+                    const double dx = q.at.x - p.at.x, dz = q.at.z - p.at.z;
+                    if (std::hypot(dx, dz) > 3.5 || p.along_x * q.along_x + p.along_z * q.along_z > -0.9) {
+                        continue;
+                    }
+                    ++looked;
+                    if (std::abs(dx * p.along_z - dz * p.along_x) < kTram + 0.05 && std::abs(dx * p.along_x + dz * p.along_z) < 1 && ++narrow <= 5) {
+                        std::println("    tracks {:.2f} apart at {:.0f} {:.0f}", std::abs(dx * p.along_z - dz * p.along_x), p.at.x, p.at.z);
+                    }
+                }
+            }
+        }
+    }
+    std::println("{} looks at tracks side by side, {} too close for two trams", looked, narrow);
+    CHECK(narrow == 0);
+}
+
 // The whole simulation round somebody who walks across the borders of regions, with the finished blocks as the ground.
 void live_among(const std::shared_ptr<const RealRoads>& roads, const std::map<RegionKey, std::unique_ptr<World>>& worlds, const std::map<RegionKey, std::unique_ptr<Covered>>& covers, const Spot& from, std::size_t fewest_vehicles, std::size_t fewest_people) {
     Limits limits;
@@ -492,7 +574,8 @@ void check_place(const Place& place) {
     for (std::size_t a = 0; a < lanes.size(); ++a) {
         for (std::size_t b = a + 1; b < lanes.size(); ++b) {
             const auto leads_to = [&](std::size_t from, std::size_t to) { return std::ranges::any_of(lanes[from].turns, [&](int t) { return lanes[static_cast<std::size_t>(t)].to == static_cast<int>(to); }); };
-            if (lanes[a].is_turn() || lanes[b].is_turn() || (lanes[a].way == Way::tram) != (lanes[b].way == Way::tram) || leads_to(a, b) || leads_to(b, a)) {
+            const bool back_and_forth = lanes[a].turns_back == static_cast<int>(b) || lanes[b].turns_back == static_cast<int>(a);  // one tram at a time
+            if (back_and_forth || lanes[a].is_turn() || lanes[b].is_turn() || (lanes[a].way == Way::tram) != (lanes[b].way == Way::tram) || leads_to(a, b) || leads_to(b, a)) {
                 continue;
             }
             for (double s = 1; s < lanes[a].end - 1; s += 1) {
@@ -508,6 +591,7 @@ void check_place(const Place& place) {
         }
     }
     std::println("{} pairs of lanes on top of each other", overlaps);
+    CHECK(overlaps == 0);
     for (const RegionKey& r : regions) {
         const WalkPlan& walks = *network.walks(r);
         std::size_t crossings = 0, with_lights = 0, links = 0, squares = walks.squares.size();
@@ -526,6 +610,8 @@ void check_place(const Place& place) {
         }
         std::println("region {} {}: {:.1f} km to walk on in {} pieces with {} links, {} crossings, {} of them with signals; {} squares", r.first, r.second, paths / 1000, walks.pieces.size(), links, crossings, with_lights, squares);
     }
+    coaches_pass_those_who_wait(network);
+    trams_pass_each_other(network);
     int turned = 0;
     for (const std::uint64_t seed : {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}) {
         const auto start = std::chrono::steady_clock::now();

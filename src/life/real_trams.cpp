@@ -29,6 +29,7 @@ struct Segment {
     bool inside = false;
     std::int64_t switch_at = 0;  // of a track that ends: the node where trams come in and go out
     bool is_terminus = false;
+    bool used[2]{true, true};  // by direction
     int arriving[2]{-1, -1}, leaving[2]{-1, -1};  // pieces, by direction
 };
 struct Hop {
@@ -63,6 +64,7 @@ public:
         first_piece_ = out_.pieces.size();
         first_meeting_ = out_.meetings.size();
         find_segments();
+        keep_left();
         trim();
         make_pieces();
         make_switches();
@@ -87,13 +89,39 @@ private:
         return region_of(at.x, at.z);
     }
     const real::Way& way_of(const Segment& s) const { return tile_.ways[s.way]; }
-    bool runs(const Segment& s, int direction) const { return direction == 0 || !way_of(s).one_way; }
+    bool runs(const Segment& s, int direction) const { return s.used[direction] && (direction == 0 || !way_of(s).one_way); }
+    // The map draws some pairs of tracks closer than two trams are wide. Each gives way by half of what is missing.
+    std::pair<double, double> room_beside(const Segment& seg, float s) const {
+        constexpr double kEnough = 2.85, kSameTrack = 1.5;
+        if (!way_of(seg).one_way) {
+            return {0, 0};
+        }
+        const auto p = plan_.place(seg.way, s, 0);
+        const auto [ux, uz] = direction_at(seg.way, s);
+        double least = kEnough, x = 0, z = 0;
+        for (const Beside& b : tracks_) {
+            const double dx = p.x - b.x, dz = p.z - b.z, away = std::abs(dx * uz - dz * ux);
+            if (std::hypot(dx, dz) < kEnough + 0.5 && away < least && away > kSameTrack && b.along_x * ux + b.along_z * uz < -0.95) {
+                least = away;
+                const double side = -dx * uz + dz * ux > 0 ? 1 : -1;  // this one lies to the right of the other, or to the left
+                x = -uz * side * (kEnough - away) / 2;
+                z = ux * side * (kEnough - away) / 2;
+            }
+        }
+        return {x, z};
+    }
+    std::pair<double, double> direction_at(std::size_t w, float s) const {
+        const auto a = plan_.place(w, std::max(0.F, s - 1), 0), b = plan_.place(w, std::min(plan_.length(w), s + 1), 0);
+        const double base = std::max(1e-6, std::hypot(b.x - a.x, b.z - a.z));
+        return {(b.x - a.x) / base, (b.z - a.z) / base};
+    }
     void add_part(Path& path, const Segment& seg, float from, float to) const {
         const int steps = std::max(1, static_cast<int>(std::ceil(std::abs(to - from))));
         for (int i = 0; i <= steps; ++i) {
             const float s = std::lerp(from, to, static_cast<float>(i) / static_cast<float>(steps));
             const auto at = plan_.place(seg.way, s, 0);
-            path.add({at.x, plan_.surface(seg.way, s, 0), at.z});
+            const auto [aside_x, aside_z] = room_beside(seg, s);
+            path.add({at.x + aside_x, plan_.surface(seg.way, s, 0), at.z + aside_z});
         }
     }
     // The way a tram faces where it leaves or reaches the end of a segment.
@@ -107,6 +135,7 @@ private:
     }
 
     void find_segments();
+    void keep_left();
     void trim();
     void make_pieces();
     void make_switches();
@@ -121,6 +150,10 @@ private:
     std::map<std::int64_t, std::int64_t> group_;
     std::map<std::int64_t, real::Metres> at_;
     std::vector<Segment> segments_;
+    struct Beside {
+        double x, z, along_x, along_z;
+    };
+    std::vector<Beside> tracks_;  // all that go one way, a point for each block
     std::set<int> goes_out_;  // pieces on which trams leave a terminus
     std::size_t first_piece_ = 0, first_meeting_ = 0;
 };
@@ -138,6 +171,11 @@ void Planner::find_segments() {
         const real::Way& way = tile_.ways[w];
         if (way.kind != real::WayKind::tram || plan_.length(w) < 1) {
             continue;
+        }
+        for (float s = 0; way.one_way && s <= plan_.length(w); s += 1) {
+            const auto p = plan_.place(w, s, 0);
+            const auto [x, z] = direction_at(w, s);
+            tracks_.push_back({p.x, p.z, x, z});
         }
         double along = 0;
         std::size_t last = 0;
@@ -178,6 +216,32 @@ void Planner::find_segments() {
         if (s.inside) {
             unite(s.a, s.b);
         }
+    }
+}
+
+// Where the map does not say in which direction trams use a long track, two could meet on it. The track beside it tells:
+// trams keep left like everyone. A siding between two tracks stays empty.
+void Planner::keep_left() {
+    constexpr double kNextTrack = 6, kSameTrack = 1.5;
+    for (Segment& seg : segments_) {
+        if (seg.inside || seg.is_terminus || way_of(seg).one_way) {
+            continue;
+        }
+        const float middle = (seg.s0 + seg.s1) / 2;
+        const auto p = plan_.place(seg.way, middle, 0), q = plan_.place(seg.way, middle + 0.5F, 0);
+        bool on_left = false, on_right = false;
+        for (const Segment& other : segments_) {
+            for (float s = other.s0; &other != &seg && s <= other.s1; s += 1) {
+                const auto at = plan_.place(other.way, s, 0);
+                const double away = std::hypot(at.x - p.x, at.z - p.z);
+                if (away > kSameTrack && away < kNextTrack) {
+                    const double right = -(at.x - p.x) * (q.z - p.z) + (at.z - p.z) * (q.x - p.x);
+                    (right > 0 ? on_right : on_left) = true;
+                }
+            }
+        }
+        seg.used[0] = !on_left;
+        seg.used[1] = on_left && !on_right;
     }
 }
 

@@ -205,7 +205,8 @@ std::optional<std::size_t> Traffic::place(int lane_id, double front, int kind_id
         return std::nullopt;
     }
     index_lanes();
-    if (!platform_is_free(lane_id, 0)) {
+    const bool past_the_platform = l.turns_back >= 0 && (l.stops.empty() || front > l.stops.back());
+    if (past_the_platform || !platform_is_free(lane_id, 0)) {
         return std::nullopt;
     }
     const double room = 6 + l.limit_at(front) * 1.6;
