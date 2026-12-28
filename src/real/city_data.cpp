@@ -247,6 +247,7 @@ RoofKind roof_of(std::string_view word) {
 void add_buildings(MapData& map, const std::filesystem::path& file) {
     constexpr int kSamples = 60;
     std::vector<Building> rows;
+    std::map<std::array<int, 2>, std::vector<std::uint32_t>> by_place;  // rows by the metre in which their middle lies
     std::map<std::string, Structure> structures;  // by the city's number: the order must not depend on anything else
     each_feature(file, [&](const Json& feature) {
         const Json& p = feature["properties"];
@@ -273,6 +274,20 @@ void add_buildings(MapData& map, const std::filesystem::path& file) {
                 const Metres centre = centre_of(b.outline.outer);
                 map.feet.push_back({to_cell(Projection::to_degrees(centre)), static_cast<float>(ground)});
             }
+            // Some rows come twice, a few with slightly different heights: one body on one outline is built once.
+            const Metres middle = centre_of(b.outline.outer);
+            const double area = area_of(b.outline);
+            auto& twins = by_place[{static_cast<int>(std::floor(middle.x)), static_cast<int>(std::floor(middle.z))}];
+            const auto twin = std::ranges::find_if(twins, [&](std::uint32_t i) {
+                return distance(centre_of(rows[i].outline.outer), middle) < 0.3 && std::abs(area_of(rows[i].outline) - area) < 0.01 * area &&
+                       std::min(rows[i].height, b.height) - std::max(rows[i].from, b.from) > 0.5f;
+            });
+            if (twin != twins.end()) {
+                rows[*twin].from = std::min(rows[*twin].from, b.from), rows[*twin].height = std::max(rows[*twin].height, b.height);
+                ++map.count["city: building parts listed twice"];
+                continue;
+            }
+            twins.push_back(static_cast<std::uint32_t>(rows.size()));
             Structure& s = structures[p["structure_id"].text];
             s.top = std::max(s.top, b.height);
             s.rows.push_back(static_cast<std::uint32_t>(rows.size()));
@@ -325,7 +340,7 @@ void add_buildings(MapData& map, const std::filesystem::path& file) {
             top = share(n) > 0.1 ? std::max(top, s->top) : top;
         }
         // The city measured in 2018 to 2023. A tower far higher than anything measured there has been built since.
-        if (!b.part && (b.height_measured || b.storeys > 0) && b.height > 1.5f * top + 15) {
+        if (!b.part && b.storeys > 0 && static_cast<float>(b.storeys) * 3 > 1.5f * top + 15) {
             ++map.count["buildings newer than the city's survey"];
             for (const auto& [s, n] : hits) {
                 const auto on_it = samples(rows[s->widest].outline, kSamples);
@@ -375,6 +390,9 @@ void add_buildings(MapData& map, const std::filesystem::path& file) {
                 b.name = like->name, b.house_number = like->house_number, b.street = like->street;
                 b.material = like->material, b.colour = like->colour, b.roof_colour = like->roof_colour;
                 b.storeys = s.rows.size() == 1 ? like->storeys : std::uint16_t{0};
+                if (b.sort == "roof" && s.rows.size() == 1) {  // the city measured its top as if walls stood under it
+                    b.from = std::max(0.0f, b.height - 0.6f);
+                }
             }
             added.push_back(std::move(b));
         }
@@ -466,7 +484,7 @@ void add_art(MapData& map, const std::filesystem::path& folder) {
     each_feature(folder / "outdoor-artworks.geojson", [&](const Json& f) {
         const Json& p = f["properties"];
         if (f["geometry"]["coordinates"].list.size() == 2) {
-            add({kFromCity + static_cast<std::int64_t>(p["asset_id"].value()), art_kind(p["object_type"].text, SpotKind::artwork), to_place(f["geometry"]["coordinates"]), p["title"].text, lower(p["object_type"].text), 0});
+            add({kFromCity + static_cast<std::int64_t>(p["asset_id"].value()), art_kind(p["object_type"].text, SpotKind::artwork), to_place(f["geometry"]["coordinates"]), plain_text(p["title"].text), lower(p["object_type"].text), 0});
         }
     });
     std::int64_t number = kFromCity + (1LL << 40);
@@ -477,7 +495,7 @@ void add_art(MapData& map, const std::filesystem::path& folder) {
         ++number;
         if (f["geometry"]["coordinates"].list.size() == 2) {
             const std::string words = lower(p["structure"].text);
-            add({number, otherwise == SpotKind::fountain ? otherwise : has(words, "statue") || has(words, "bust") ? SpotKind::statue : otherwise, to_place(f["geometry"]["coordinates"]), p["name"].text, lower(sort), 0});
+            add({number, otherwise == SpotKind::fountain ? otherwise : has(words, "statue") || has(words, "bust") ? SpotKind::statue : otherwise, to_place(f["geometry"]["coordinates"]), plain_text(p["name"].text), lower(sort), 0});
         }
     });
     each_feature(folder / "public-memorials-and-sculptures.geojson", [&](const Json& f) {
@@ -487,7 +505,7 @@ void add_art(MapData& map, const std::filesystem::path& folder) {
         if (f["geometry"]["coordinates"].list.size() == 2 && !has(words, "Window")) {
             const auto dash = words.rfind(" - ");
             const std::string last = dash == std::string::npos ? words : words.substr(dash + 3);
-            add({number, art_kind(last, SpotKind::artwork), to_place(f["geometry"]["coordinates"]), p["title"].text, lower(last), 0});
+            add({number, art_kind(last, SpotKind::artwork), to_place(f["geometry"]["coordinates"]), plain_text(p["title"].text), lower(last), 0});
         }
     });
     map.count["city: works of art, fountains and memorials"] = static_cast<long>(art.size());
@@ -521,7 +539,7 @@ void add_trees(MapData& map, const std::filesystem::path& file) {
         if (at.sort == Json::Sort::object) {
             const Metres m = Projection::to_blocks({at["lat"].value(), at["lon"].value()});
             trees.push_back({kFromCity + (2LL << 40) + static_cast<std::int64_t>(p["com_id"].value()), SpotKind::tree, {std::round(m.x * 100) / 100, std::round(m.z * 100) / 100}, {},
-                             p["scientific_name"].text, std::round(tree_height(p) * 10) / 10});
+                             plain_text(p["scientific_name"].text), std::round(tree_height(p) * 10) / 10});
         }
     });
     add_over(map, std::move(trees), 3.5, "trees");
