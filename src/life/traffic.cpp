@@ -246,11 +246,18 @@ bool Traffic::try_to_cross(Vehicle& v, double time) {
         }
         return other.next_turn;
     };
+    // Between the lanes of a street, blue lights also need part of the lane that leads into it.
+    const auto comes_out_of = [&](const Vehicle& other, int street) {
+        constexpr double kSameStreet = 6;
+        const Lane &out = lane(other.lanes.back()), &in = lane(street);
+        const Spot a = out.path.at(out.end).at, b = in.path.at(in.begin).at;
+        return std::abs(other.aside) > 0.3 && std::hypot(a.x - b.x, a.z - b.z) < kSameStreet;
+    };
     // Whoever has blue lights goes first.
     if (!v.urgent) {
         for (const Vehicle& other : vehicles_) {
             if (other.urgent && other.next_turn >= 0 && lane(other.next_turn).junction == turn.junction && !lane(other.lanes.back()).is_turn() &&
-                lane(other.lanes.back()).end - other.front < kHeard && conflict(other.next_turn, true)) {
+                ((lane(other.lanes.back()).end - other.front < kHeard && conflict(other.next_turn, true)) || comes_out_of(other, turn.to))) {
                 return false;
             }
         }
