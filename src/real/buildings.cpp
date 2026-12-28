@@ -466,9 +466,10 @@ std::vector<Unit> units_of(const Job& j, const std::vector<const Spot*>& spots) 
 }  // namespace
 }  // namespace built
 
-void build_buildings(World& world, const Tile& tile, std::vector<SignText>* signs) {
+std::shared_ptr<const built::Field> build_buildings(World& world, const Tile& tile, std::vector<SignText>* signs) {
     using namespace built;
-    Field field(tile);
+    const auto kept = std::make_shared<Field>(tile);
+    Field& field = *kept;
     std::vector<Draft> drafts;
     for (std::size_t n = 0; n < tile.buildings.size(); ++n) {
         if (tile.buildings[n].sort == "platform") {
@@ -605,6 +606,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
     passages.clear(world, field);
     open_courtyards(world, tile, field);
     name_shops(world, tile, field);
+    return kept;
 }
 
 }  // namespace real
