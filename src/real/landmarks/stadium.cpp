@@ -38,6 +38,34 @@ const Line& field_of(const Building& ring) {
     });
 }
 
+// Six round the ground, 85 m with their frames, 4.2 m thick at the foot and 2 m at the top (mcg.org.au). Where round it they
+// stand is not in the map: evenly spread is a guess.
+void light_towers(Job& j, const Frame& f) {
+    constexpr int kTowers = 6, kPole = 75, kFrame = 10;
+    const BlockId steel = j.id("light_gray_concrete"), rim = j.id("gray_concrete"), lamp = j.id("sea_lantern");
+    for (int n = 0; n < kTowers; ++n) {
+        const double turn = (n + 0.5) / kTowers * 2 * std::numbers::pi, ax = std::cos(turn), az = std::sin(turn);
+        double r = 60;
+        while (r < 200 && (holds({j.b.outline.outer, {}}, f.cx + ax * (r + 1), f.cz + az * (r + 1)))) {
+            r += 1;
+        }
+        const Point foot{f.cx + ax * (r + 4), f.cz + az * (r + 4)};
+        const int ground = ground_y(j.tile, static_cast<int>(foot.x), static_cast<int>(foot.z));
+        each_column(j.world, foot, 8, [&](int x, int z) {
+            const double px = x + 0.5 - foot.x, pz = z + 0.5 - foot.z, off = std::hypot(px, pz), ahead = px * ax + pz * az, side = std::abs(-px * az + pz * ax);
+            for (int h = 0; h <= kPole; ++h) {
+                if (off <= std::max(0.75, 2.1 - 1.1 * h / kPole)) {
+                    j.world.set(x, ground + h, z, steel);
+                }
+            }
+            for (int h = kPole; h <= kPole + kFrame && std::abs(ahead) < 0.72 && side < 6; ++h) {
+                const bool edge = side > 5 || h == kPole || h == kPole + kFrame;
+                j.world.set(x, ground + h, z, edge ? rim : lamp);
+            }
+        });
+    }
+}
+
 }  // namespace
 
 bool build_stadium(Job& j) {
@@ -101,6 +129,9 @@ bool build_stadium(Job& j) {
             w.set(x, j.base + h, z, what);
         }
     });
+    if (j.b.name == "Shane Warne Stand") {
+        light_towers(j, f);
+    }
     return true;
 }
 

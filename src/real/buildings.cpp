@@ -150,7 +150,7 @@ int host_of(const Job& j) {
 
 // Outlines of underground stations and of roofs over a street are no houses.
 bool in_the_street(const Job& j, const CommonGround& common) {
-    if (j.lowest > 0) {
+    if (j.lowest > 0 || j.b.name == "Shrine of Remembrance") {  // paths lead over its terraces
         return false;
     }
     int street = 0, all = 0;
