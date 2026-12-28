@@ -22,7 +22,7 @@ java {
 
 tasks.withType<JavaCompile> {
     options.encoding = "UTF-8"
-    options.compilerArgs.add("-Xlint:all")
+    options.compilerArgs.add("-Xlint:all,-classfile") // joml is built for a very old Java
 }
 
 tasks.test {

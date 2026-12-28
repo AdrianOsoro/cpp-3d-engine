@@ -241,7 +241,7 @@ private:
         set(place(p, side - std::copysign(2.0, side), 6), "sea_lantern");
     }
 
-    void interchange(const Junction& junction) {
+    void interchange(const Interchange& junction) {
         const Highway& paved = *junction.paved.road;
         const RoadPoint& middle = junction.freeway.road->points[junction.freeway.point];
         for (std::size_t i = 0; i < paved.points.size(); ++i) {

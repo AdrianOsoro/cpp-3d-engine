@@ -34,7 +34,7 @@ int main() {
                     CHECK(a.kind != b.kind);
                     CHECK(a.x1 < b.x0 || b.x1 < a.x0 || a.z1 < b.z0 || b.z1 < a.z0);
                 }
-                for (const Ground& g : atlas.built_up(rx, rz)) {
+                for (const Footprint& g : atlas.built_up(rx, rz)) {
                     ++built;
                     CHECK(a.x1 < g.x0 || g.x1 < a.x0 || a.z1 < g.z0 || g.z1 < a.z0);
                 }

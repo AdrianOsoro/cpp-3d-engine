@@ -124,7 +124,7 @@ private:
         if (village_ && box.near(village_->x, village_->z, kVillageRadius)) {
             return {};
         }
-        for (const Ground& other : built_) {
+        for (const Footprint& other : built_) {
             if (box.x0 - kApart <= other.x1 && box.x1 + kApart >= other.x0 && box.z0 - kApart <= other.z1 && box.z1 + kApart >= other.z0) {
                 return {};
             }
@@ -201,7 +201,7 @@ private:
     const Atlas& atlas_;
     int rx_, rz_;
     std::vector<std::shared_ptr<const Highway>> roads_;
-    std::vector<Ground> built_;
+    std::vector<Footprint> built_;
     std::optional<Village> village_;
     std::array<double, static_cast<std::size_t>(kCells) * kCells> height_{};
     std::vector<Box> taken_;
