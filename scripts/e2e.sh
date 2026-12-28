@@ -8,7 +8,8 @@
 #   CRASH=1 scripts/e2e.sh                  also kills the server at bad moments and checks what is left (scripts/crash.sh)
 #   SOAK=20 scripts/e2e.sh                  also lets a player travel for that many minutes (scripts/soak.sh)
 #   HEIGHTS=-64,448,0 scripts/e2e.sh        also measures what a world of these heights costs (scripts/heights.sh)
-#   VICTORIA=1 scripts/e2e.sh               only builds real Melbourne round Flinders Street Station and walks in
+#   VICTORIA=1 scripts/e2e.sh               only builds real Melbourne round Flinders Street Station and walks in;
+#                                           with LIFE=1 also lets cars drive there
 #   COSTS="0,-1 28,-2" scripts/e2e.sh       only measures what regions of the real Victoria cost (scripts/costs.sh)
 #   PLUGIN=old.jar scripts/e2e.sh           tries another version of the plugin
 #   CROWD=1 scripts/e2e.sh                  measures how many people a city street and the capital's market can hold
@@ -141,7 +142,7 @@ nothing_moves() { # unique label; asks both the plugin and the server
     echo "server confirms: nothing that moves is left"
 }
 
-if [[ -n ${LIFE:-} ]]; then
+if [[ -n ${LIFE:-} && -z ${VICTORIA:-} ]]; then
     echo "== hundreds of moving things"
     say_to_server 'forceload add -80 -80 80 80'
     sleep 3

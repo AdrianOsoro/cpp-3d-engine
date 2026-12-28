@@ -22,6 +22,7 @@ constexpr float kCanopy = 5;  // metres that the radar stands above the ground i
 // or not. Measured against 40,000 feet of buildings in the City of Melbourne; on the open airfields of Moorabbin and Point
 // Cook it agrees with the published heights to half a metre.
 constexpr float kAmongHouses = 3.6f;
+constexpr float kLowShore = 8;  // metres: a shore below this is a beach, one of twice this a cliff
 constexpr float kBuiltUp = 0.7f;  // metres of roof, averaged over the neighbourhood, from which on that holds
 
 using Field = std::vector<float>;
@@ -194,10 +195,22 @@ std::shared_ptr<const Land::Chunk> Land::work_out(int chunk_column, int chunk_ro
     // The radar's own picture is about as blurred as this.
     const Field houses = smooth(roofs, 3.0);
     roofs = smooth(roofs, 1.0), trees = smooth(trees, 1.0);
+    // How high the land stands beside the sea: at a low shore it runs down to the water, but a cliff keeps its height up to
+    // the edge. The sea's own cells must not drag it down there.
+    Field dry(kCells), high(kCells);
+    for (std::size_t i = 0; i < kCells; ++i) {
+        dry[i] = raw[i] == kDeep ? 0 : 1 - sea[i], high[i] = std::max(raw[i], 0.0f);
+    }
+    const Mean shore = mean(high, dry, 1.5);
     for (std::size_t i = 0; i < kCells; ++i) {
         const float above = roofs[i] + kCanopy * trees[i] * (1 - std::min(1.0f, roofs[i]));
-        bare[i] = sea[i] > 0.5f ? 0 : raw[i] - above - kAmongHouses * std::min(1.0f, houses[i] / kBuiltUp);
-        trust[i] = sea[i] > 0.5f ? 1 : raw[i] == kDeep ? 0 : 1 / (1 + (above / 6) * (above / 6));  // among towers it knows nothing of the ground
+        const bool wet = sea[i] > 0.5f;
+        const float cliff = std::clamp((shore.value[i] - kLowShore) / kLowShore, 0.0f, 1.0f);
+        bare[i] = wet ? 0 : raw[i] - above - kAmongHouses * std::min(1.0f, houses[i] / kBuiltUp);
+        trust[i] = wet ? 1 - cliff : raw[i] == kDeep ? 0 : 1 / (1 + (above / 6) * (above / 6));  // among towers it knows nothing of the ground
+        if (wet && cliff > 0 && raw[i] > 0) {  // a stack or a point, smaller than half a cell but higher than the sea
+            bare[i] = raw[i] * cliff, trust[i] = std::max(trust[i], 0.3f);
+        }
     }
     const Mean fine = mean(bare, trust, 0.9), middle = mean(bare, trust, 3), coarse = mean(bare, trust, 8);
     Field surface(kCells);

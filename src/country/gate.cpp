@@ -98,7 +98,7 @@ void build_gate(const Groundwork& works, const Plot& plot, Rng rng) {
     plot.put(kCircle, 6, 0, "gold_block");
     plot.put(kCircle, 7, 0, "waxed_lightning_rod[facing=up,powered=false,waterlogged=false]");
     for (int u = kCircle + kCircleOuter + 2; u < kParkEnd - 3; u += 5) {
-        plot.box(u, 0, 0, u + 2, 0, 0, "yellow_concrete");
+        plot.box(u, 0, 0, u + 2, 0, 0, kMiddleLine);
     }
 
     // The car park on the right, two double rows with lanes between.

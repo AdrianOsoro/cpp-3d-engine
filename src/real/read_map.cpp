@@ -188,6 +188,10 @@ private:
             spot->id = n.id, spot->at = at;
             map_.spots.push_back(std::move(*spot));
         }
+        if (auto pole = pole_from(tags)) {
+            pole->id = n.id, pole->at = at;
+            map_.poles.push_back(*pole);
+        }
         if (const auto number = tags["addr:housenumber"]; !number.empty()) {
             map_.addresses.push_back({at, plain_text(number), plain_text(tags["addr:street"])});
         }
@@ -225,6 +229,10 @@ private:
         }
         if (tags.is("natural", "coastline")) {
             coast_.push_back(best);
+        }
+        if (auto line = line_from(tags)) {  // beside whatever else it is: a fenced paddock is an area too
+            line->id = w.id, line->points = best.points;
+            map_.lines.push_back(std::move(*line));
         }
         const bool closed = whole && best.nodes.size() > 3 && best.nodes.front() == best.nodes.back();
         WayGaps gaps;

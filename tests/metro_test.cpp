@@ -116,6 +116,16 @@ void every_city_has_what_it_needs() {
 void lanes_lie_on_asphalt(const World& world, const CitySite& site) {
     const auto state = [&](double x, double z) { return BlockState(world.state(world.get(static_cast<int>(std::floor(x)), site.ground, static_cast<int>(std::floor(z))))).name; };
     for (const Lane& lane : lanes(site)) {
+        // The street's middle lies on the other side than the kerb.
+        const double length = std::hypot(lane.x1 - lane.x0, lane.z1 - lane.z0), ax = (lane.x1 - lane.x0) / length, az = (lane.z1 - lane.z0) / length;
+        const bool north_south = std::abs(az) > 0.5;
+        const double across = north_south ? lane.x0 - world.x0() : lane.z0 - world.z0();
+        double middle = 1000;
+        for (const StreetLine& s : street_lines()) {
+            middle = std::abs(s.line + 0.5 - across) < std::abs(middle - across) ? s.line + 0.5 : middle;
+        }
+        const double to_middle = north_south ? -(middle - across) * az : (middle - across) * ax;  // to the right
+        CHECK(to_middle * kKerbSide < 0);
         for (int step = 0; step < region_size; step += 3) {
             const double t = step / static_cast<double>(region_size), x = lane.x0 + (lane.x1 - lane.x0) * t, z = lane.z0 + (lane.z1 - lane.z0) * t;
             const std::string name = state(x, z);

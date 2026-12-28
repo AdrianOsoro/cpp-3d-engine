@@ -349,7 +349,7 @@ private:
                 set(x, 1, z, "polished_deepslate_wall");
                 set(x, 2, z, "iron_bars");
                 set(x, 3, z, "iron_bars");
-                const bool go = sx == sz;
+                const bool go = (sx == sz) != kDriveOnLeft;  // for north and south; each post faces those on its own side of the road
                 set(x, 4, z, go ? "lime_concrete" : "black_concrete");
                 set(x, 5, z, "black_concrete");
                 set(x, 6, z, go ? "black_concrete" : "red_concrete");

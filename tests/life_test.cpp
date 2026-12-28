@@ -189,14 +189,27 @@ void lanes_follow_the_roads() {
             for (const auto& road : network.roads(region)) {
                 for (const RoadPoint& p : road->points) {
                     const double away = std::hypot(p.x - pose.at.x, p.z - pose.at.z);
-                    // Of the vector from the driver to the road's middle, the part to the left.
-                    const double left = (p.x - pose.at.x) * pose.along_z - (p.z - pose.at.z) * pose.along_x;
-                    follows = follows || (std::abs(away - offset) < 0.3 && left > 0 && std::abs(p.height + 1 - pose.at.y) < 0.2);
+                    // Of the vector from the driver to the road's middle, the part away from the kerb.
+                    const double inwards = kKerbSide * ((p.x - pose.at.x) * pose.along_z - (p.z - pose.at.z) * pose.along_x);
+                    follows = follows || (std::abs(away - offset) < 0.3 && inwards > 0 && std::abs(p.height + 1 - pose.at.y) < 0.2);
                 }
             }
             CHECK(follows);
         }
     }
+    // At crossings with signals one turns short towards the kerb, and the long way across the others.
+    int shorter = 0, longer = 0;
+    for (const Lane& turn : network.lanes()) {
+        if (!turn.is_turn() || turn.north_south < 0 || turn.bend < 45) {
+            continue;
+        }
+        const Pose in = turn.path.at(0), out = turn.path.at(turn.path.length());
+        const bool to_the_right = in.along_x * out.along_z - in.along_z * out.along_x > 0;
+        const bool to_the_kerb = to_the_right == (kKerbSide > 0);
+        ++(to_the_kerb ? shorter : longer);
+        CHECK(to_the_kerb ? turn.path.length() < 14 : turn.path.length() > 14);
+    }
+    CHECK(shorter > 100 && longer > 100);
     // Every lane of the city leads somewhere.
     for (const Stretch& s : network.stretches({2, 0})) {
         CHECK(!network.lanes()[static_cast<std::size_t>(s.lane)].turns.empty());
@@ -294,6 +307,27 @@ void people_share_one_limit() {
     CHECK(people > 100 && people + 120 <= run.life.limits().people + 2);
 }
 
+// Tells which two do.
+bool nobody_touches(const Traffic& traffic, const Network& network, const Fleet& fleet, int step) {
+    const auto& all = traffic.vehicles();
+    for (std::size_t a = 0; a < all.size(); ++a) {
+        for (std::size_t b = a + 1; b < all.size(); ++b) {
+            if (!touch(traffic.bodies(all[a]).vehicle, traffic.bodies(all[b]).vehicle)) {
+                continue;
+            }
+            std::println("step {}: two vehicles touch", step);
+            for (const Vehicle* v : {&all[a], &all[b]}) {
+                const Lane& l = network.lanes()[static_cast<std::size_t>(v->lanes.back())];
+                const Spot at = traffic.bodies(*v).vehicle.middle;
+                std::println("    {} {} at {:.1f} {:.1f} {:.1f}, {:.1f} along lane {} ({:.1f} to {:.1f}, way {}, number {}, {}, bend {:.0f}), next {}, speed {:.2f}, aside {:.2f}{}{}", fleet.kinds[static_cast<std::size_t>(v->kind)].name, v->id,
+                             at.x, at.y, at.z, v->front, v->lanes.back(), l.begin, l.end, static_cast<int>(l.way), l.number, l.is_turn() ? "turn" : "straight", l.bend, v->next_turn, v->speed, v->aside, v->gives_way ? ", gives way" : "", v->urgent ? ", urgent" : "");
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
 // Where the next region is not known yet, neither are the junctions on its side. Traffic keeps clear of them, also at the
 // moment when they appear.
 void unknown_junctions_are_kept_clear() {
@@ -314,12 +348,7 @@ void unknown_junctions_are_kept_clear() {
         const auto drive = [&](int from, int to) {
             for (int i = from; i < to; ++i) {
                 traffic.step(i * 0.1, 0.1, {});
-                const auto& all = traffic.vehicles();
-                for (std::size_t a = 0; a < all.size(); ++a) {
-                    for (std::size_t b = a + 1; b < all.size(); ++b) {
-                        CHECK(!touch(traffic.bodies(all[a]).vehicle, traffic.bodies(all[b]).vehicle));
-                    }
-                }
+                CHECK(nobody_touches(traffic, network, fleet, i));
             }
         };
         drive(0, 300);
@@ -338,9 +367,13 @@ void unknown_junctions_are_kept_clear() {
 }
 
 // A queue on a street, and one that comes the other way: an ambulance passes between them and touches nobody.
-void everyone_makes_way_for_a_siren() {
-    Network network(1);
+// Only on every so many streets, starting with the given one.
+void everyone_makes_way_for_a_siren(std::uint64_t seed, int every, int first) {
+    Network network(seed);
     const Fleet fleet = make_fleet();
+    if (!network.atlas().city(2, 0)) {
+        return;
+    }
     network.add_region({2, 0});
     int tried = 0, drives = 0, passed = 0;
     double with_siren = 0, without = 0;
@@ -348,10 +381,10 @@ void everyone_makes_way_for_a_siren() {
         tried = 0;
         for (const Stretch& s : network.stretches({2, 0})) {
             const Lane& l = network.lanes()[static_cast<std::size_t>(s.lane)];
-            if ((l.way != Way::street && l.way != Way::boulevard) || s.from > 0 || l.end - l.begin < 40 || ++tried % 9 != 0) {
+            if ((l.way != Way::street && l.way != Way::boulevard) || s.from > 0 || l.end - l.begin < 40 || ++tried % every != first) {
                 continue;
             }
-            Traffic traffic(network, fleet, 1);
+            Traffic traffic(network, fleet, seed);
             const auto kind = [&](std::string_view name) { return static_cast<int>(std::ranges::find(fleet.kinds, name, &VehicleKind::name) - fleet.kinds.begin()); };
             ThingId id = 1;
             for (const Lane& other : network.lanes()) {
@@ -375,14 +408,9 @@ void everyone_makes_way_for_a_siren() {
             double farthest = 0;
             for (int i = 0; i < 400; ++i) {
                 traffic.step(i * 0.1, 0.1, {});
-                const auto& all = traffic.vehicles();
-                for (std::size_t a = 0; a < all.size(); ++a) {
-                    for (std::size_t b = a + 1; b < all.size(); ++b) {
-                        CHECK(!touch(traffic.bodies(all[a]).vehicle, traffic.bodies(all[b]).vehicle));
-                    }
-                }
+                CHECK(nobody_touches(traffic, network, fleet, i));
                 const Vehicle& ambulance = *traffic.find(1000);
-                for (const Vehicle& v : all) {
+                for (const Vehicle& v : traffic.vehicles()) {
                     passed += v.gives_way && v.speed == 0 && v.lanes.back() == ambulance.lanes.back() && v.front < ambulance.front && v.front > ambulance.front - 0.8 ? 1 : 0;
                 }
                 const Spot now = traffic.bodies(ambulance).vehicle.middle;
@@ -528,7 +556,11 @@ int main(int argc, char** argv) {
     if (argc > 1) {
         for (int i = 1; i < argc; ++i) {
             std::println("seed {}", argv[i]);
-            every_place_obeys(std::stoull(argv[i]));
+            const std::uint64_t seed = std::stoull(argv[i]);
+            for (int first = 0; first < 9; ++first) {
+                everyone_makes_way_for_a_siren(seed, 9, first);
+            }
+            every_place_obeys(seed);
         }
         return 0;
     }
@@ -537,7 +569,7 @@ int main(int argc, char** argv) {
     limits_are_read();
     people_share_one_limit();
     unknown_junctions_are_kept_clear();
-    everyone_makes_way_for_a_siren();
+    everyone_makes_way_for_a_siren(1, 9, 0);
     lanes_can_be_closed_and_vehicles_held();
     parts_are_stepped();
     bodies_touch_when_they_should();
