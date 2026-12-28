@@ -7,6 +7,7 @@
 #include <cmath>
 #include <ctime>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <optional>
 #include <print>
@@ -58,13 +59,15 @@ public:
         checked_.clear();
         ahead_.clear();
         look_again_ = {};
+        look_where(bridge);
         // Where players arrive comes before everything else: until it stands, they float in the air.
         const Region home{static_cast<int>(std::floor(source_.home_x / region_size)), static_cast<int>(std::floor(source_.home_z / region_size))};
         if (!options_.around && !journal_.find(home) && source_.missing(home).empty() && has_room()) {
             visit(bridge, home);
         }
         while (options_.most == 0 || made_ < options_.most) {
-            const auto near = near_player(bridge);
+            look_where(bridge);
+            const auto near = nearest();
             if (near && has_room()) {
                 visit(bridge, *near);
                 continue;
@@ -94,30 +97,35 @@ public:
     }
 
 private:
-    // The nearest region round the player, or round the middle of the world while they are not in the game, that is not known
-    // to be finished.
-    std::optional<Region> near_player(Bridge& bridge) {
-        double x = source_.home_x, z = source_.home_z;
+    // Where to build round: the player, or the middle of the world while they are not in the game.
+    void look_where(Bridge& bridge) {
+        x_ = source_.home_x;
+        z_ = source_.home_z;
         if (options_.around) {
-            x = (options_.around->first + 0.5) * region_size;
-            z = (options_.around->second + 0.5) * region_size;
-        } else {
-            try {
-                const PlayerPosition at = bridge.player_position(options_.player);
-                x = at.x;
-                z = at.z;
-            } catch (const RequestError& error) {
-                if (error.code != kPlayerOffline) {
-                    throw;
-                }
+            x_ = (options_.around->first + 0.5) * region_size;
+            z_ = (options_.around->second + 0.5) * region_size;
+            return;
+        }
+        try {
+            const PlayerPosition at = bridge.player_position(options_.player);
+            x_ = at.x;
+            z_ = at.z;
+        } catch (const RequestError& error) {
+            if (error.code != kPlayerOffline) {
+                throw;
             }
         }
+    }
+
+    // The nearest region round there that is not known to be finished, leaving out the one that is being built.
+    std::optional<Region> nearest(const std::optional<Region>& but_not = {}) {
+        const double x = x_, z = z_;
         const int px = static_cast<int>(std::floor(x / region_size)), pz = static_cast<int>(std::floor(z / region_size));
         std::optional<Region> best;
         for (int rx = px - options_.reach; rx <= px + options_.reach; ++rx) {
             for (int rz = pz - options_.reach; rz <= pz + options_.reach; ++rz) {
                 const Region region{rx, rz};
-                if (checked_.contains(region) || (best && std::pair{distance(*best, x, z), *best} < std::pair{distance(region, x, z), region})) {
+                if (checked_.contains(region) || region == but_not || (best && std::pair{distance(*best, x, z), *best} < std::pair{distance(region, x, z), region})) {
                     continue;
                 }
                 // Asked again every time: the data may arrive while this runs.
@@ -168,18 +176,23 @@ private:
         return std::nullopt;
     }
 
+    // Built before, by this very program from this very data.
+    bool is_known(Region region, const std::string& version) const {
+        const auto entry = journal_.find(region);
+        return entry && (options_.keep || (entry->source == version && entry->program == this_program()));
+    }
+
     // Builds the region unless the server has it already.
     void visit(Bridge& bridge, Region region) {
         const auto entry = journal_.find(region);
         const std::string version = source_.version(region);
-        const bool same = entry && (options_.keep || (entry->source == version && entry->program == this_program()));
-        if (same && (!journal_.is_recent(region) || has_marks(bridge, region.first, region.second, entry->bottom, entry->fingerprint))) {
+        if (is_known(region, version) && (!journal_.is_recent(region) || has_marks(bridge, region.first, region.second, entry->bottom, entry->fingerprint))) {
             checked_.insert(region);
             return;
         }
         std::unique_ptr<World> world;
         try {
-            world = source_.make(region);
+            world = take_or_make(region, version);
         } catch (const std::exception& error) {
             if (options_.around) {
                 throw;
@@ -193,6 +206,7 @@ private:
         const bool built = options_.keep ? is_finished(bridge, *world) : is_up_to_date(bridge, *world);
         if (!built) {
             std::println("region {},{}: {}", region.first, region.second, source_.kind(region));
+            prepare_after(region);
             const auto before = entry ? std::optional(Heights{entry->bottom, entry->top}) : std::nullopt;
             const BuildResult result = build_region(bridge, *world, source_.arrival(*world), before);
             std::println("  {:.1f} million blocks in {:.1f} s, slowest tick {:.0f} ms", static_cast<double>(result.blocks_placed) / 1e6,
@@ -201,6 +215,35 @@ private:
         }
         journal_.add(region, fresh);
         checked_.insert(region);
+    }
+
+    // While the server places one region, the next is worked out already.
+    void prepare_after(Region region) {
+        if (!source_.beside || options_.most == made_ + 1) {
+            return;
+        }
+        auto next = nearest(region);
+        if (!next && options_.outwards && !is_full_ && !ahead_.empty()) {
+            next = ahead_.back();
+        }
+        if (!next || (prepared_ && prepared_->region == *next)) {
+            return;
+        }
+        const std::string version = source_.version(*next);
+        if (is_known(*next, version)) {
+            return;  // it may only need a look at its marks
+        }
+        prepared_.reset();
+        prepared_.emplace(*next, version, std::async(std::launch::async, [this, at = *next] { return source_.make(at); }));
+    }
+
+    std::unique_ptr<World> take_or_make(Region region, const std::string& version) {
+        if (!prepared_ || prepared_->region != region) {
+            return source_.make(region);
+        }
+        Prepared ready = std::move(*prepared_);
+        prepared_.reset();
+        return ready.version == version ? ready.world.get() : source_.make(region);
     }
 
     // Says it once when the disk or the world's share of it is used up, and once when there is room again.
@@ -233,6 +276,13 @@ private:
     std::set<Region> said_missing_;
     std::vector<Region> ahead_;      // the next one last
     std::chrono::steady_clock::time_point look_again_{};
+    double x_ = 0, z_ = 0;           // where to build round
+    struct Prepared {
+        Region region;
+        std::string version;
+        std::future<std::unique_ptr<World>> world;
+    };
+    std::optional<Prepared> prepared_;
     bool said_waiting_ = false, had_room_ = true, is_full_ = false;
 };
 
