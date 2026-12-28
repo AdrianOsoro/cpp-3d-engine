@@ -38,7 +38,7 @@ enum class Style : std::uint8_t {
     glass_tower, concrete_tower, flats, office, victorian, warehouse_brick, terrace, weatherboard, brick_house, shed, big_box, church, school, civic, station, car_park
 };
 
-enum class Windows : std::uint8_t { none, curtain, bands, grid, sash, arched, wide, lancet, loft };
+enum class Windows : std::uint8_t { none, curtain, bands, grid, sash, arched, wide, lancet, loft, triangles };
 enum class Balconies : std::uint8_t { none, some, all };
 
 // All materials are names of blocks; families have _stairs and _slab.
@@ -56,6 +56,8 @@ struct Look {
     int ground = 5;                // height of the ground storey
     int plant = 0;                 // of the rooms for machines on the roof
     bool shops = false, veranda = false, lace = false, parapet = true, cornice = false, fins = false, pilasters = false, pediment = false;
+    bool bands = false;            // the edges of the floors show as lines of trim
+    bool open_sides = false;       // a roof on posts wherever it does not stand at a street
     RoofKind roof_kind = RoofKind::flat;
     Use use_ground = Use::office, use_upper = Use::office;
 };
@@ -113,6 +115,7 @@ Look look_of(const Tile& tile, const Building& building, const Shape& shape, dou
 
 // landmarks/: gives a famous building its own look before it is built, and what no other has once it stands.
 void dress_landmark(Job& job);
+bool build_landmark(Job& job);  // true if nothing more is to be built of this part
 void crown_landmark(Job& job);
 // The things from the map's spots: statues, fountains, memorials.
 void build_monuments(World& world, const Tile& tile, const Field& field, std::vector<SignText>* signs);

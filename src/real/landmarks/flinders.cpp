@@ -1,0 +1,143 @@
+// Flinders Street Station (Fawcett and Ashworth, 1910). Outline and heights of all its parts are measured; by hand come the
+// ochre and cream of the front, the dome over the corner with the arch and the row of clocks under it, the pavilions, the
+// clock tower at Elizabeth Street and the open roofs over the platforms.
+#include <cmath>
+#include <numbers>
+
+#include "real/landmarks/landmarks.hpp"
+#include "real/landmarks/pieces.hpp"
+
+namespace real::built {
+
+namespace {
+
+// Where it lies in the world; its parts carry no name in the map.
+constexpr double kWest = -270, kEast = 80, kNorth = -40, kSouth = 200;
+constexpr Point kDome{-2, -1}, kClockTower{-222, 103};
+constexpr double kAlongX = 0.88, kAlongZ = -0.47;  // Flinders Street
+constexpr const char *kGreen = "waxed_oxidized_copper", *kGreenRib = "waxed_oxidized_cut_copper";
+
+double away(const Job& j, Point p) {
+    const double x = j.shape.x0 + j.shape.w / 2.0, z = j.shape.z0 + j.shape.d / 2.0;
+    return std::hypot(x - p.x, z - p.z);
+}
+
+}  // namespace
+
+bool is_flinders(const Building& b) {
+    if (b.sort != "train_station" || !b.name.empty() || !b.part) {
+        return false;
+    }
+    const Metres p = b.outline.outer.front();
+    return p.x > kWest && p.x < kEast && p.z > kNorth && p.z < kSouth;
+}
+
+void dress_flinders(Job& j) {
+    Look& l = j.look;
+    l = Look{};
+    l.style = Style::station;
+    l.wall = {{"yellow_terracotta", 6}, {"honeycomb_block", 1}};
+    l.trim = "smooth_sandstone", l.trim_family = "smooth_sandstone", l.plinth = "bricks";
+    l.glass = "light_blue_stained_glass";
+    l.windows = Windows::arched, l.bay = 6, l.wide = 3;
+    l.storey = 5.5, l.ground = 6;
+    l.partition = "smooth_sandstone", l.wood = "dark_oak", l.floor = "polished_diorite", l.roof = "red_terracotta", l.roof_slab = "brick_slab";
+    l.use_ground = Use::station, l.use_upper = Use::office;
+    l.cornice = l.pilasters = l.bands = true;
+    if (j.lowest == 0) {
+        l.open_sides = l.shops = l.veranda = true, l.parapet = l.pilasters = false;
+        l.roof = "light_gray_concrete";
+    } else if (j.lowest < 10) {
+        l.open_sides = true, l.pilasters = l.parapet = false, l.roof = "light_gray_concrete", l.use_upper = Use::empty;
+    } else if (j.lowest > 20) {
+        l.bay = 4, l.wide = 2, l.use_upper = Use::empty;
+        l.roof_kind = j.b.roof == RoofKind::pyramidal ? RoofKind::pyramidal : RoofKind::hipped;
+        l.parapet = l.pilasters = false, l.storey = 100;
+        l.roof = kGreen, l.roof_slab = "waxed_oxidized_cut_copper_slab";
+    }
+}
+
+// The dome's own part is built here from its roof up; what lies under it stands already.
+bool build_flinders_dome(Job& j) {
+    if (j.lowest < 20 || away(j, kDome) > 4) {
+        return false;
+    }
+    World& w = j.world;
+    const int roof = j.base + j.lowest, top = j.base + j.high;
+    constexpr double kRadius = 7.6;
+    constexpr int kDrum = 6, kLantern = 4;
+    const int spring = roof - 1 + kDrum;
+    drum(w, kDome, kRadius, roof - 1, kDrum, "yellow_terracotta", "smooth_sandstone", "light_blue_stained_glass", 12);
+    dome(w, kDome, kRadius - 0.4, spring, top - kLantern - spring, kGreen, kGreenRib, 8);
+    each_column(w, kDome, 2, [&](int x, int z) {
+        const double r = std::hypot(x + 0.5 - kDome.x, z + 0.5 - kDome.z);
+        for (int y = top - kLantern; y < top && r < 1.6; ++y) {
+            w.set(x, y, z, w.id("smooth_sandstone"));
+        }
+        if (r < 0.9) {
+            w.set(x, top, z, w.id(kGreen));
+        }
+    });
+    rod(w, kDome, top, 4);
+
+    // The corner below: people meet under the clocks. It looks out between the two streets.
+    const double nx = kAlongX + kAlongZ, nz = kAlongZ - kAlongX, length = std::hypot(nx, nz), fx = nx / length, fz = nz / length;
+    const BlockId ochre = w.id("yellow_terracotta"), cream = w.id("smooth_sandstone"), white = w.id("white_concrete"), black = w.id("black_concrete"), glass = w.id("orange_stained_glass");
+    constexpr int kDoorHigh = 6, kClocks = 8, kFan = 10;
+    constexpr double kHalf = 7;
+    each_column(w, kDome, 16, [&](int x, int z) {
+        const double px = x + 0.5 - kDome.x, pz = z + 0.5 - kDome.z, ahead = px * fx + pz * fz, side = -px * fz + pz * fx, off = std::abs(side);
+        if (ahead < 1 || off > kHalf + 2 || j.field.owner(x, z) == -1) {
+            return;
+        }
+        bool wall = false;
+        for (const Dir d : all_dirs) {
+            wall = wall || j.field.owner(x + dx(d), z + dz(d)) == -1;
+        }
+        if (!wall) {
+            for (int h = 1; h < kDoorHigh && off < kHalf; ++h) {
+                w.set(x, j.base + h, z, air);
+            }
+            return;
+        }
+        const int place = static_cast<int>(std::lround(side));
+        for (int h = 1; h < j.lowest; ++h) {
+            BlockId what = h % 6 == 0 ? cream : ochre;
+            if (h < kDoorHigh) {
+                what = std::abs(place) % 4 == 2 || off > kHalf ? cream : air;
+            } else if (h < kFan) {
+                what = h == kClocks && off < kHalf ? (place % 2 == 0 ? white : black) : cream;
+            } else {
+                const double r = std::hypot(side, h - kFan), spoke = std::atan2(h - kFan + 0.01, side) / std::numbers::pi * 7;
+                if (r < kHalf) {
+                    what = r < 1.6 || (r > 2.5 && spoke - std::floor(spoke) < 0.18) ? cream : glass;
+                } else if (r < kHalf + 1.4) {
+                    what = cream;
+                }
+            }
+            w.set(x, j.base + h, z, what);
+        }
+    });
+    return true;
+}
+
+void crown_flinders(Job& j) {
+    if (j.lowest <= 20 || away(j, kClockTower) > 4) {
+        return;
+    }
+    const Turned t{kClockTower, kAlongX, kAlongZ};
+    constexpr double kHalf = 3.6;
+    const BlockId ochre = j.id("yellow_terracotta"), cream = j.id("smooth_sandstone");
+    const int foot = j.base + j.lowest, top = j.base + j.high;
+    each_column(j.world, t.c, kHalf * 1.5, [&](int x, int z) {
+        const double u = std::abs(t.u(x, z)), v = std::abs(t.v(x, z));
+        for (int y = foot; y <= top && std::max(u, v) <= kHalf; ++y) {
+            j.world.set(x, y, z, y == top || y == foot || (u > kHalf - 1.2 && v > kHalf - 1.2) ? cream : ochre);
+        }
+    });
+    clocks(j.world, t, kHalf, top - 3);
+    dome(j.world, t.c, kHalf + 0.4, top, 4, kGreen, kGreenRib, 8);
+    rod(j.world, t.c, top + 4, 3);
+}
+
+}  // namespace real::built
