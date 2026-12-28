@@ -75,6 +75,8 @@ Info classify(const BlockState& state) {
 
 }  // namespace
 
+bool is_sturdy(std::string_view state) { return classify(BlockState(state)).kind == Kind::sturdy; }
+
 void connect_blocks(World& world) {
     std::vector<BlockState> states;
     std::vector<Info> infos;
