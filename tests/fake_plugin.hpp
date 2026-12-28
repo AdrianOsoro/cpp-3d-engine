@@ -30,6 +30,7 @@ struct Misbehaviour {
     std::size_t most_at_once = 65536;                                       // bytes in one send or receive
     bool silent = false;                                                    // reads everything, answers nothing
     std::uint16_t max_waiting = 64;
+    bool takes_chunks = true;                                               // false: a plugin from before that message
     std::optional<double> player_speed = {};  // blocks a second, eastwards from 256, 64, 256; without it nobody plays
     double player_stops = std::numeric_limits<double>::infinity();          // at this x
     std::optional<wire::Bytes> says_instead = std::nullopt;                 // sent in place of the first answer
@@ -171,21 +172,40 @@ private:
                 }
                 break;
             }
-            case wire::Type::set_blocks: {
-                const int x = whole(), y = whole(), z = whole();
-                const auto cells = wire::read_runs(in);
-                Names& names = sections_[{x, y, z}];
-                if (std::ranges::all_of(cells, [&](BlockId c) { return c == cells[0]; })) {
-                    names.assign(1, palette_.at(cells[0]));
-                } else {
-                    Names before = names.empty() ? Names(1, 0) : std::move(names);
-                    names.resize(section_cells);
-                    for (std::size_t i = 0; i < cells.size(); ++i) {
-                        names[i] = cells[i] == untouched ? cell(before, i) : palette_.at(cells[i]);
+            case wire::Type::set_blocks:
+            case wire::Type::set_chunk: {
+                const bool chunk = frame.type == wire::Type::set_chunk;
+                if (chunk && !how_.takes_chunks) {
+                    constexpr std::uint16_t kUnknownType = 3;
+                    body.u16(kUnknownType);
+                    body.string("unknown message type");
+                    wire::append_frame(out, wire::Type::error, frame.request_id, body.bytes());
+                    return;
+                }
+                const int x = whole();
+                int y = chunk ? 0 : whole();
+                const int z = whole();
+                if (chunk) {
+                    in.u8();  // whether more of it comes
+                }
+                for (int left = chunk ? in.u16() : 1; left > 0; --left) {
+                    if (chunk) {
+                        y = whole();
                     }
+                    const auto cells = wire::read_runs(in);
+                    Names& names = sections_[{x, y, z}];
+                    if (std::ranges::all_of(cells, [&](BlockId c) { return c == cells[0]; })) {
+                        names.assign(1, palette_.at(cells[0]));
+                    } else {
+                        Names before = names.empty() ? Names(1, 0) : std::move(names);
+                        names.resize(section_cells);
+                        for (std::size_t i = 0; i < cells.size(); ++i) {
+                            names[i] = cells[i] == untouched ? cell(before, i) : palette_.at(cells[i]);
+                        }
+                    }
+                    ++written_;
                 }
                 ++held_;
-                ++written_;
                 break;
             }
             case wire::Type::get_section: {

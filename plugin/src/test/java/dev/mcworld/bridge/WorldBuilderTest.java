@@ -22,6 +22,7 @@ import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,6 +59,12 @@ class WorldBuilderTest {
         throw new UnsupportedOperationException(method.toString());
     }
 
+    private Plugin plugin;
+    private World world;
+    private SentChunks generator;
+    /** Chunks that were saved before, so the server does not create them. */
+    private final Set<Long> existing = new HashSet<>();
+    private final Map<Long, Integer> created = new HashMap<>();
     private int ticksThatBuilt;
     private long mostBlocksInATick;
     private long nanosPerBlock;
@@ -76,6 +83,7 @@ class WorldBuilderTest {
             default -> unexpected(method);
         });
         World world = standIn(World.class, (proxy, method, args) -> switch (method.getName()) {
+            case "getGenerator" -> generator;
             case "getMinHeight" -> -64;
             case "getMaxHeight" -> 320;
             case "getHighestBlockYAt" -> -64;
@@ -84,6 +92,9 @@ class WorldBuilderTest {
                 CompletableFuture<Chunk> coming = new CompletableFuture<>();
                 asked.put(key, coming);
                 if (chunksLoadAtOnce) {
+                    if (generator != null && !existing.contains(key)) {
+                        generator.generateNoise(null, null, (int) args[0], (int) args[1], fresh(key));
+                    }
                     coming.complete(chunk(key));
                 }
                 yield coming;
@@ -94,6 +105,21 @@ class WorldBuilderTest {
             }
             default -> unexpected(method);
         });
+        this.plugin = plugin;
+        this.world = world;
+        serve();
+    }
+
+    /** Starts over with a world that has our generator, as the server sets it up when bukkit.yml names it. */
+    private void serveWithGenerator() throws Exception {
+        stop();
+        ticking = true;
+        generator = new SentChunks();
+        serve();
+    }
+
+    private void serve() throws IOException {
+        Logger quiet = plugin.getLogger();
         builder = new WorldBuilder(plugin, world, null, new Pace(25, 35));
         server = new BridgeServer(0, 8, builder, quiet);
         server.start();
@@ -131,6 +157,8 @@ class WorldBuilderTest {
 
     private Chunk chunk(long key) {
         return standIn(Chunk.class, (proxy, method, args) -> switch (method.getName()) {
+            case "getX" -> (int) key;
+            case "getZ" -> (int) (key >> 32);
             case "addPluginChunkTicket" -> held.add(key);
             case "getBlock" -> standIn(Block.class, (p, m, a) -> {
                 blocksSet++;
@@ -141,6 +169,23 @@ class WorldBuilderTest {
             });
             default -> unexpected(method);
         });
+    }
+
+    /** A chunk that is just being created; counts what is put into it. */
+    private ChunkGenerator.ChunkData fresh(long key) {
+        created.put(key, 0);
+        return standIn(ChunkGenerator.ChunkData.class, (proxy, method, args) -> method.getName().equals("setBlock")
+                ? created.merge(key, 1, Integer::sum)
+                : unexpected(method));
+    }
+
+    private static Consumer<ByteBuffer> chunk(int x, int z, boolean more, int... sections) {
+        return body -> {
+            body.putInt(x).putInt(z).put((byte) (more ? 1 : 0)).putShort((short) sections.length);
+            for (int y : sections) {
+                body.putInt(y).putShort((short) Protocol.SECTION_CELLS).putShort((short) STONE);
+            }
+        };
     }
 
     private static void palette(ByteBuffer body, int first, String... states) {
@@ -198,6 +243,86 @@ class WorldBuilderTest {
             assertEquals(blocks, blocksSet);  // none left out and none twice where a tick ended
             assertTrue(mostBlocksInATick <= 12_500 + 256, "a tick placed " + mostBlocksInATick);
             assertTrue(ticksThatBuilt >= blocks / (12_500 + 256));
+        }
+    }
+
+    @Test
+    void aNewChunkIsCreatedWithItsBlocksAndAnOldOneIsBuiltOver() throws Exception {
+        serveWithGenerator();
+        existing.add(Chunk.getChunkKey(5, 5));
+        client.send(Protocol.SET_CHUNK, 3, chunk(4, 5, true, 0, 1));
+        client.send(Protocol.SET_CHUNK, 4, chunk(4, 5, false, 2));
+        client.send(Protocol.SET_CHUNK, 5, chunk(5, 5, false, 0, 7));
+        for (int id = 3; id <= 5; id++) {
+            client.expectOk(id);
+        }
+        synchronized (this) {
+            assertEquals(Map.of(Chunk.getChunkKey(4, 5), 3 * Protocol.SECTION_CELLS), created);
+            assertEquals(2 * Protocol.SECTION_CELLS, blocksSet);
+        }
+        client.send(Protocol.DONE, 6, body -> {});
+        client.expectOk(6);
+        eventually(held::isEmpty);
+    }
+
+    @Test
+    void withoutOurGeneratorAChunkIsPlaced() throws Exception {
+        client.send(Protocol.SET_CHUNK, 3, chunk(4, 5, false, 0, 1));
+        client.expectOk(3);
+        synchronized (this) {
+            assertEquals(2 * Protocol.SECTION_CELLS, blocksSet);
+        }
+    }
+
+    @Test
+    void aChunkIsNotBegunBeforeThoseBesideItAreHere() throws Exception {
+        serveWithGenerator();
+        synchronized (this) {  // no tick in between
+            client.send(Protocol.SET_CHUNK, 3, chunk(0, 0, false, 0));
+            Thread.sleep(200);
+            builder.tick();
+            assertTrue(asked.isEmpty());
+        }
+        client.expectOk(3);  // nothing more comes, so it goes ahead
+    }
+
+    @Test
+    void nonsenseInAChunkIsRefusedBeforeAnythingIsPlaced() throws Exception {
+        serveWithGenerator();
+        client.send(Protocol.SET_CHUNK, 3, chunk(0, 0, true, 0));
+        client.send(Protocol.SET_CHUNK, 4, chunk(0, 0, false, 5000));
+        client.expectError(3, Protocol.OUTSIDE_HEIGHT);
+        client.expectError(4, Protocol.OUTSIDE_HEIGHT);
+        client.send(Protocol.SET_CHUNK, 5, chunk(0, 0, true, 0));
+        client.send(Protocol.SET_CHUNK, 6, chunk(1, 0, false, 0));
+        client.expectError(6, Protocol.BAD_FRAME);
+        client.send(Protocol.SET_CHUNK, 7, body -> body.putInt(0).putInt(0).put((byte) 0).putShort((short) 0));  // its end
+        client.expectOk(5);
+        client.expectOk(7);
+        synchronized (this) {
+            assertEquals(0, blocksSet);
+            assertEquals(Map.of(Chunk.getChunkKey(0, 0), Protocol.SECTION_CELLS), created);
+        }
+        client.send(Protocol.SET_CHUNK, 8, body -> body.putInt(0).putInt(0).put((byte) 0).putShort((short) 0));
+        client.expectOk(8);  // asks whether this message is known
+    }
+
+    @Test
+    void whatAClientThatLeftHadSentIsForgotten() throws Exception {
+        serveWithGenerator();
+        synchronized (this) {
+            chunksLoadAtOnce = false;
+        }
+        client.send(Protocol.SET_CHUNK, 3, chunk(0, 0, false, 0));
+        eventually(() -> asked.size() == 1);
+        client.close();
+        try (Client next = Client.greeted(server.port())) {
+            next.send(Protocol.DEFINE_PALETTE, 2, body -> palette(body, 0, "minecraft:stone"));
+            next.expectOk(2);
+        }
+        synchronized (this) {
+            generator.generateNoise(null, null, 0, 0, fresh(Chunk.getChunkKey(0, 0)));
+            assertEquals(Map.of(Chunk.getChunkKey(0, 0), 0), created);  // empty, so nobody takes it for finished
         }
     }
 

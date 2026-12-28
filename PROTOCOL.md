@@ -26,6 +26,7 @@ There is no authentication: any program on this machine can connect.
 | 0x13 | DONE | empty | `u64 blocks_placed, u32 elapsed_ms, u32 slowest_tick_us` |
 | 0x14 | SET_ARRIVAL | `xyz feet, i32 yaw` (degrees, 0 looks south) | empty |
 | 0x15 | SET_EXTRAS | `u16 count, count extras` | empty |
+| 0x16 | SET_CHUNK | `i32 chunk_x, i32 chunk_z, u8 more, u16 count, count times (i32 section_y, runs)` | empty |
 
 - HELLO must come first. The client should keep at most `max_waiting` requests unanswered; past that the plugin
   stops reading. No more than that can be done in one tick, so the plugin allows 1024 for building (64 on the port for
@@ -42,6 +43,22 @@ There is no authentication: any program on this machine can connect.
   Victoria. Outside it, error 8 says so.
 - GET_PLAYER_POS answers for a player in any dimension, and does not say in which.
 - FILL_REGION covers at most 4096 chunks.
+
+### Whole chunks
+
+- SET_CHUNK sends all that is to be written into one chunk, in this order, so a later section goes over an earlier one.
+  When it does not fit into one message, `more` is 1 in all but the last, and no other chunk may come in between. They
+  are answered together, once the chunk is in the world.
+- A chunk the server has never made is created with these blocks in it, on the server's helper threads; light is worked
+  out once. That is several times less work for the main thread. A chunk that exists is changed block by block, as by
+  SET_BLOCKS. It all looks the same to the client.
+- The server begins empty neighbours, two deep, round each chunk it creates, and those can only be built block by block
+  afterwards. So send neighbours together: the plugin waits for those of the same region until nothing has come for 5
+  ticks.
+- This needs `generator: McWorldBridge` for the world in the server's `bukkit.yml` (`scripts/set-generator.sh`). Without
+  it every chunk is changed block by block. The generator makes nothing up: a chunk nobody sent stays empty.
+- A SET_CHUNK without sections does nothing. It is a way to ask whether the plugin knows it: older ones answer with
+  error 3.
 
 ### Extras: what signs, banners and lecterns hold
 

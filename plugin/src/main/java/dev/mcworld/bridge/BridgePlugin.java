@@ -8,6 +8,8 @@ import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.server.ServerLoadEvent;
+import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Reads the settings and connects the socket server to the world. */
@@ -20,8 +22,29 @@ public final class BridgePlugin extends JavaPlugin implements Listener {
     private BridgeServer lifeServer;
     private LifeKeeper life;
 
+    /** The server asks for this before it opens a world for which bukkit.yml names this plugin as the generator. */
+    @Override
+    public ChunkGenerator getDefaultWorldGenerator(String world, String id) {
+        return new SentChunks();
+    }
+
     @Override
     public void onEnable() {
+        if (getServer().getWorlds().isEmpty()) {
+            getServer().getPluginManager().registerEvents(new Listener() {
+                @EventHandler
+                public void onServerLoad(ServerLoadEvent event) {
+                    if (builder == null) {  // and not again after a reload
+                        begin();
+                    }
+                }
+            }, this);
+        } else {
+            begin();
+        }
+    }
+
+    private void begin() {
         saveDefaultConfig();
         FileConfiguration config = getConfig();
         World world = getServer().getWorlds().getFirst();

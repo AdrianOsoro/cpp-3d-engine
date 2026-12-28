@@ -120,6 +120,56 @@ void Bridge::set_section(Vec3 section, ConstSection cells) {
     queue_build(wire::Type::set_blocks, payload);
 }
 
+bool Bridge::takes_chunks() {
+    if (!takes_chunks_) {
+        constexpr std::uint16_t kUnknownType = 3;
+        try {
+            // A chunk of nothing changes nothing.
+            wire::Writer none;
+            none.i32(0);
+            none.i32(0);
+            none.u8(0);
+            none.u16(0);
+            ask(wire::Type::set_chunk, none);
+            takes_chunks_ = true;
+        } catch (const RequestError& error) {
+            if (error.code != kUnknownType) {
+                throw;
+            }
+            takes_chunks_ = false;
+        }
+    }
+    return *takes_chunks_;
+}
+
+void Bridge::set_chunk(int x, int z, std::span<const SectionAt> sections) {
+    std::vector<wire::Bytes> packed;
+    for (const auto& [y, cells] : sections) {
+        wire::Writer section;
+        section.i32(y);
+        wire::write_runs(section, cells);
+        packed.emplace_back(section.bytes().begin(), section.bytes().end());
+    }
+    constexpr std::size_t kHead = 2 * sizeof(std::int32_t) + 1 + sizeof(std::uint16_t);
+    std::size_t first = 0;
+    do {
+        std::size_t end = first;
+        for (std::size_t bytes = kHead; end < packed.size() && bytes + packed[end].size() <= wire::max_payload_bytes; ++end) {
+            bytes += packed[end].size();
+        }
+        wire::Writer payload;
+        payload.i32(x);
+        payload.i32(z);
+        payload.u8(end < packed.size() ? 1 : 0);  // more of it comes
+        payload.u16(static_cast<std::uint16_t>(end - first));
+        for (const wire::Bytes& section : std::span(packed).subspan(first, end - first)) {
+            payload.raw(section);
+        }
+        queue_build(wire::Type::set_chunk, payload);
+        first = end;
+    } while (first < packed.size());
+}
+
 void Bridge::fill(Vec3 lowest, Vec3 highest, BlockId block) {
     wire::Writer payload;
     payload.vec3(lowest);

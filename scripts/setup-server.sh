@@ -33,4 +33,5 @@ scripts/get-plugins.sh server/plugins
 # shellcheck disable=SC2086  # two numbers
 [[ -z ${heights:-} ]] || scripts/set-height.sh "server/$world" $heights
 scripts/set-properties.sh server/server.properties "$world"
+scripts/set-generator.sh server "$world"
 echo "Server ready in server/ ($jar)"

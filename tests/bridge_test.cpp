@@ -148,6 +148,20 @@ void keeping_leaves_a_region_with_only_the_old_mark_alone() {
     CHECK(plugin.sections_written() > before && plugin.has_arrival());
 }
 
+// A plugin that takes whole chunks and one from before that end up with the same blocks.
+void whole_chunks_and_single_sections_build_the_same() {
+    const auto world = small_region();
+    FakePlugin now, before({.takes_chunks = false});
+    for (FakePlugin* plugin : {&now, &before}) {
+        Bridge bridge(plugin->port());
+        CHECK(bridge.takes_chunks() == (plugin == &now));
+        build_region(bridge, *world, std::nullopt);
+        CHECK(is_up_to_date(bridge, *world));
+        CHECK(count_differences(bridge, world->palette(), world->grid()) == 0);
+    }
+    CHECK(now.sections_written() == before.sections_written());
+}
+
 void looking_at_regions_does_not_keep_them_loaded() {
     FakePlugin plugin;
     Bridge bridge(plugin.port());
@@ -514,6 +528,7 @@ int main() {
     a_grid_arrives_through_a_narrow_pipe();
     a_second_client_is_told_why_it_waits();
     nonsense_is_an_error();
+    whole_chunks_and_single_sections_build_the_same();
     looking_at_regions_does_not_keep_them_loaded();
     a_chunk_that_was_never_saved_is_missed();
     keeping_leaves_a_region_with_only_the_old_mark_alone();

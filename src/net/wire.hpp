@@ -35,6 +35,7 @@ enum class Type : std::uint8_t {
     done = 0x13,
     set_arrival = 0x14,
     set_extras = 0x15,
+    set_chunk = 0x16,
     define_model = 0x20,
     spawn_models = 0x21,
     move = 0x22,
@@ -65,6 +66,7 @@ public:
     void f64(double value);
     void vec3(Vec3 value);
     void string(std::string_view text);
+    void raw(std::span<const std::uint8_t> bytes) { bytes_.append_range(bytes); }
 
     std::span<const std::uint8_t> bytes() const { return bytes_; }
 

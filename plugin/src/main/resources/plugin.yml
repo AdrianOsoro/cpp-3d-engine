@@ -3,3 +3,5 @@ version: 0.2.0
 main: dev.mcworld.bridge.BridgePlugin
 api-version: '26.3'
 description: Lets a local C++ program build in the world over a loopback socket.
+# Before the worlds are opened, because it creates their chunks.
+load: STARTUP

@@ -34,13 +34,13 @@ Vec3 mark_section(const Site& site, int chunk) {
 
 int mark_cell(int bit) { return kTopLayer + bit / kSide * 16 + bit % kSide; }
 
-void write_mark(Bridge& bridge, const World& world, int chunk, std::uint64_t mark, BlockId block) {
+std::array<BlockId, section_cells> mark_cells(std::uint64_t mark, BlockId block) {
     std::array<BlockId, section_cells> cells;
     cells.fill(untouched);
     for (int bit = 0; bit < 64; ++bit) {
         cells[static_cast<std::size_t>(mark_cell(bit))] = (mark >> bit & 1) != 0 ? block : air;
     }
-    bridge.set_section(mark_section(site_of(world), chunk), cells);
+    return cells;
 }
 
 // The marks of all chunks, the last one first, because that one is missing whenever a build did not get to its end.
@@ -161,25 +161,36 @@ BuildResult build_region(Bridge& bridge, const World& world, const Contents& con
     const std::uint64_t mark = words ? contents.fingerprint : contents.blocks_only;
     const std::array<BlockId, section_cells> nothing{};
     static_assert(air == 0);
+    // Without a mark while it changes, so that a chunk saved halfway is known for what it is.
+    const auto no_mark = mark_cells(0, mark_block), new_mark = mark_cells(mark, mark_block);
+    const bool whole = bridge.takes_chunks();
+    std::vector<Bridge::SectionAt> sections;
     for (int chunk = 0; chunk < kChunks * kChunks; ++chunk) {
-        // Without a mark while it changes, so that a chunk saved halfway is known for what it is.
-        write_mark(bridge, world, chunk, 0, mark_block);
+        const Vec3 marked = mark_section(site_of(world), chunk);
+        sections.assign({{marked.y, no_mark}});
         for (int y = 0; y < world.grid().sections().y; ++y) {
             const ConstSection cells = world.grid().section(chunk % kChunks, y, chunk / kChunks);
             if (std::ranges::any_of(cells, [](BlockId cell) { return cell != untouched; })) {
-                bridge.set_section({world.x0() / 16 + chunk % kChunks, world.bottom() / 16 + y, world.z0() / 16 + chunk / kChunks}, cells);
+                sections.push_back({world.bottom() / 16 + y, cells});
             }
         }
         if (before) {
             // From the section with the old marks up to the old top. Where there is air already this costs next to nothing.
             for (int y = before->bottom / 16 - 1; y < before->top / 16; ++y) {
                 if (y < world.bottom() / 16 - 1 || y >= world.top() / 16) {
-                    bridge.set_section({world.x0() / 16 + chunk % kChunks, y, world.z0() / 16 + chunk / kChunks}, nothing);
+                    sections.push_back({y, nothing});
                 }
             }
         }
         if (chunk < kChunks * kChunks - 1) {
-            write_mark(bridge, world, chunk, mark, mark_block);
+            sections.push_back({marked.y, new_mark});
+        }
+        if (whole) {
+            bridge.set_chunk(marked.x, marked.z, sections);
+        } else {
+            for (const auto& [y, cells] : sections) {
+                bridge.set_section({marked.x, y, marked.z}, cells);
+            }
         }
     }
     const BuildResult result = bridge.finish();
@@ -200,7 +211,7 @@ BuildResult build_region(Bridge& bridge, const World& world, const Contents& con
             std::println("  (this server has an older plugin, so logging in will not lead here; use scripts/play.sh)");
         }
     }
-    write_mark(bridge, world, kChunks * kChunks - 1, mark, mark_block);
+    bridge.set_section(mark_section(site_of(world), kChunks * kChunks - 1), new_mark);
     bridge.finish();
     return result;
 }

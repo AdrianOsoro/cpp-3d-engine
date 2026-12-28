@@ -1,6 +1,7 @@
 // Client for the Paper plugin.
 #pragma once
 
+#include <optional>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -68,6 +69,14 @@ public:
     // The first palette entry that names the same block: "oak_log" and "oak_log[axis=y]" are one.
     BlockId first_name(BlockId block) const { return block < first_names_.size() ? first_names_[block] : block; }
     void set_section(Vec3 section, ConstSection cells);
+    // All of one chunk, written in this order. A chunk that does not exist yet is created with it, which costs the server
+    // much less. Only for a plugin that takes_chunks().
+    struct SectionAt {
+        int y;
+        ConstSection cells;
+    };
+    bool takes_chunks();
+    void set_chunk(int x, int z, std::span<const SectionAt> sections);
     void fill(Vec3 lowest, Vec3 highest, BlockId block);
     BuildResult finish();
 
@@ -110,6 +119,7 @@ private:
     std::chrono::milliseconds silence_limit_;
     std::uint32_t next_id_ = 1;
     std::vector<BlockId> first_names_;
+    std::optional<bool> takes_chunks_;
     std::size_t max_waiting_ = 1;
     Clock::time_point last_heard_ = Clock::now();
     wire::FrameParser incoming_;
