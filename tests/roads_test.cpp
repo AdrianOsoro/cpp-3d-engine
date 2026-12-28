@@ -3,14 +3,18 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <iterator>
 #include <memory>
+#include <numeric>
 #include <print>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "check.hpp"
 #include "core/world.hpp"
 #include "country/atlas.hpp"
+#include "country/joints.hpp"
 #include "country/region.hpp"
 
 namespace {
@@ -211,6 +215,128 @@ void exits_go_on(std::uint64_t seed) {
     CHECK(found > 0);
 }
 
+bool for_cars(RoadKind kind) { return kind == RoadKind::freeway || kind == RoadKind::paved || kind == RoadKind::dirt; }
+
+// No road for cars just stops: each end lies on another road, on a city's street or at the capital's gate, at the same
+// height. And all of them hang together, so one can drive from anywhere to anywhere. Ramps are the only one-way roads
+// and lead from one road of this network to another, so they cannot trap anyone.
+void roads_never_end(std::uint64_t seed) {
+    constexpr int kFar = 8, kInner = kFar - 2, kCell = 8;
+    constexpr double kTogether = 3;
+    const Atlas atlas(seed);
+    std::vector<RoadPtr> all;
+    std::map<std::pair<int, int>, std::vector<std::pair<std::size_t, const RoadPoint*>>> near;
+    std::map<std::pair<int, int>, std::size_t> cities;
+    const auto cell = [](double v) { return static_cast<int>(std::floor(v / kCell)); };
+    const auto region = [](double v) { return static_cast<int>(std::floor(v / region_size)); };
+    for (int z = -kFar; z <= kFar; ++z) {
+        for (int x = -kFar; x <= kFar; ++x) {
+            for (const RoadPtr& road : atlas.roads(x, z)) {
+                // Every region lists the same road; its first point says which of them counts it.
+                const RoadPoint& first = road->points.front();
+                if (for_cars(road->kind) && region(first.x) == x && region(first.z) == z) {
+                    for (const RoadPoint& p : road->points) {
+                        near[{cell(p.x), cell(p.z)}].push_back({all.size(), &p});
+                    }
+                    all.push_back(road);
+                }
+            }
+        }
+    }
+    std::vector<std::size_t> group(all.size());
+    std::iota(group.begin(), group.end(), std::size_t{0});
+    const auto leader = [&](std::size_t i) {
+        while (group[i] != i) {
+            i = group[i] = group[group[i]];
+        }
+        return i;
+    };
+    int ends = 0;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        for (const RoadPoint* end : {&all[i]->points.front(), &all[i]->points.back()}) {
+            bool goes_on = false;
+            for (int dz = -1; dz <= 1; ++dz) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    for (const auto& [other, p] : near[{cell(end->x) + dx, cell(end->z) + dz}]) {
+                        if (other != i && std::hypot(p->x - end->x, p->z - end->z) < kTogether) {
+                            goes_on = true;
+                            CHECK(std::abs(p->height - end->height) < 1);
+                            group[leader(i)] = leader(other);
+                        }
+                    }
+                }
+            }
+            for (const auto& [ox, oz] : {std::pair{2, 0}, {-2, 0}, {0, 2}, {0, -2}}) {
+                const std::pair at{region(end->x + ox), region(end->z + oz)};
+                const bool on_border = at != std::pair{region(end->x - ox), region(end->z - oz)};
+                if (!on_border || !atlas.city(at.first, at.second)) {
+                    continue;
+                }
+                if (at != std::pair{0, 0}) {
+                    const auto exits = atlas.exits(at.first, at.second);
+                    const double along = ox != 0 ? end->z - at.second * region_size : end->x - at.first * region_size;
+                    const bool listed = std::ranges::contains(exits, static_cast<int>(std::floor(along)), &CityExit::line);
+                    if (!listed) {
+                        std::println("seed {}: city {},{} has no exit at {:.1f} {:.1f}, where a road of kind {} ends", seed, at.first, at.second, end->x, end->z, static_cast<int>(all[i]->kind));
+                    }
+                    CHECK(listed);
+                }
+                goes_on = true;
+                const auto [known, is_new] = cities.try_emplace(at, i);
+                group[leader(i)] = leader(known->second);
+            }
+            // The capital's own roads end inside its region.
+            goes_on = goes_on || (region(end->x) == 0 && region(end->z) == 0);
+            if (std::max(std::abs(region(end->x)), std::abs(region(end->z))) >= kFar) {
+                continue;
+            }
+            ++ends;
+            if (!goes_on) {
+                std::println("seed {}: a road of kind {} stops at {:.0f} {:.0f}", seed, static_cast<int>(all[i]->kind), end->x, end->z);
+            }
+            CHECK(goes_on);
+        }
+    }
+    std::map<std::size_t, int> sizes;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const RoadPoint& p = all[i]->points.front();
+        if (std::max(std::abs(region(p.x)), std::abs(region(p.z))) <= kInner) {
+            ++sizes[leader(i)];
+        }
+    }
+    std::println("seed {}: {} ends of roads go on, {} roads in {} networks", seed, ends, all.size(), sizes.size());
+    CHECK(sizes.size() == 1);
+}
+
+// Where roads meet they do so under the sky, all of them at nearly the same height, and every kind of junction occurs.
+void junctions_are_neat(std::uint64_t seed) {
+    const Atlas atlas(seed);
+    std::map<JointKind, int> seen;
+    double steepest_joint = 0;
+    int buried = 0;
+    for (int z = -kReach; z <= kReach; ++z) {
+        for (int x = -kReach; x <= kReach; ++x) {
+            for (const Joint& joint : atlas.city(x, z) ? std::vector<Joint>{} : joints_in(atlas, x, z)) {
+                ++seen[joint.kind];
+                CHECK(joint.reach < 30);
+                for (const JointArm& arm : joint.arms) {
+                    const RoadPoint& p = arm.road->points[arm.point];
+                    if (p.carried == Carried::tunnel) {
+                        ++buried;
+                        std::println("seed {}: a junction under ground at {:.0f} {:.0f} {:.0f}, land {:.0f}", seed, joint.x, joint.height, joint.z, atlas.ground(joint.x, joint.z));
+                    }
+                    steepest_joint = std::max(steepest_joint, std::abs(p.height - joint.height));
+                }
+            }
+        }
+    }
+    std::println("seed {}: {} bends, {} T-junctions, {} forks, {} crossroads, {} roundabouts; heights differ by at most {:.2f}", seed, seen[JointKind::bend], seen[JointKind::tee], seen[JointKind::fork],
+                 seen[JointKind::crossroads], seen[JointKind::roundabout], steepest_joint);
+    CHECK(buried == 0);
+    CHECK(steepest_joint < 1);  // never a full block
+    CHECK(seen[JointKind::tee] > 0 && seen[JointKind::crossroads] > 0 && seen[JointKind::roundabout] > 0);
+}
+
 // In the finished world a car can turn from the paved road into every ramp and out of it again.
 void ramps_are_open(const Atlas& atlas, int region_x, int region_z) {
     const auto junction = atlas.junction(region_x, region_z);
@@ -235,6 +361,59 @@ void ramps_are_open(const Atlas& atlas, int region_x, int region_z) {
     }
 }
 
+// In the finished world the wheels of both lanes of every road find a surface without steps or gaps and nothing in the
+// way, through every junction and on over the border into the next region.
+void surface_goes_on(const Atlas& atlas, int region_x, int region_z) {
+    const auto build = [&](int x, int z) {
+        auto world = std::make_unique<World>(x, z);
+        generate_region(*world, atlas, atlas.seed());
+        return world;
+    };
+    const std::array worlds{build(region_x, region_z), build(region_x + 1, region_z)};
+    const auto world_at = [&](int x, int z) -> const World* {
+        const auto found = std::ranges::find_if(worlds, [&](const auto& w) { return x >= w->x0() && x < w->x0() + region_size && z >= w->z0() && z < w->z0() + region_size; });
+        return found == worlds.end() ? nullptr : found->get();
+    };
+    std::vector<RoadPtr> roads = atlas.roads(region_x, region_z);
+    std::ranges::copy_if(atlas.roads(region_x + 1, region_z), std::back_inserter(roads), [&](const RoadPtr& road) { return std::ranges::find(roads, road) == roads.end(); });
+    int looked = 0, wrong = 0;
+    for (const RoadPtr& road : roads) {
+        if (!for_cars(road->kind)) {
+            continue;
+        }
+        const double lane = road->kind == RoadKind::freeway ? 4 : road->kind == RoadKind::paved ? 2.2 : 1.25;
+        for (const double side : {-lane, lane}) {
+            double before = -1;
+            for (const RoadPoint& p : road->points) {
+                const int x = static_cast<int>(std::floor(p.x - p.along_z * side)), z = static_cast<int>(std::floor(p.z + p.along_x * side)), y = static_cast<int>(p.height);
+                const World* world = world_at(x, z);
+                if (world == nullptr || atlas.city(static_cast<int>(std::floor(p.x / region_size)), static_cast<int>(std::floor(p.z / region_size)))) {
+                    before = -1;
+                    continue;
+                }
+                const auto name = [&](int up) { return std::string_view(world->palette().states()[world->get(x, up, z)]); };
+                // The highest thing a wheel can stand on near the road's own height.
+                double top = -1;
+                for (int k = 2; k >= -2 && top < 0; --k) {
+                    const std::string_view block = name(y + k);
+                    top = block == "air" ? -1 : y + k + (block.contains("_slab[type=bottom") ? 0.5 : block.starts_with("snow[") ? 0.1 : 1.0);
+                }
+                ++looked;
+                const bool free = name(y + 3) == "air" && name(y + 4) == "air";
+                if (top < 0 || !free || std::abs(top - y - 1) > 1.01 || (before > 0 && std::abs(top - before) > 1.01)) {
+                    if (++wrong <= 12) {
+                        std::println("region {},{}: a wheel on a road of kind {} meets {} at {} {} {} (road {:.1f}, before {:.1f}, now {:.1f})", region_x, region_z, static_cast<int>(road->kind), name(y + 1), x, y, z, p.height, before, top);
+                    }
+                }
+                before = top;
+            }
+        }
+    }
+    std::println("region {},{} and its neighbour: {} of {} places on roads are not neat", region_x, region_z, wrong, looked);
+    CHECK(looked > 1000);
+    CHECK(wrong == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -242,8 +421,14 @@ int main() {
         neighbours_agree(seed);
         network_holds(seed);
         exits_go_on(seed);
+        roads_never_end(seed);
+        junctions_are_neat(seed);
     }
     const Atlas atlas(1);
+    surface_goes_on(atlas, 1, 0);
+    surface_goes_on(atlas, -3, -4);
+    surface_goes_on(atlas, 0, 1);
+    surface_goes_on(atlas, 1, 3);
     ramps_are_open(atlas, -4, -1);  // the paved road is a bridge where the ramps meet it
     ramps_are_open(atlas, 5, 0);    // and here it passes below
 }

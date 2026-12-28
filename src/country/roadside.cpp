@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "country/bridges.hpp"
+#include "country/joints.hpp"
 
 namespace {
 
@@ -42,6 +43,9 @@ public:
         const int rx = w_.x0() / region_size, rz = w_.z0() / region_size;
         if (const auto junction = atlas_.junction(rx, rz); junction && junction->has_ramps()) {
             interchange(*junction);
+        }
+        for (const Joint& joint : joints_in(atlas_, rx, rz)) {
+            markings(joint);
         }
     }
 
@@ -239,6 +243,39 @@ private:
             set(place(p, side - std::copysign(in, side), 7), "smooth_stone_slab[type=bottom]");
         }
         set(place(p, side - std::copysign(2.0, side), 6), "sea_lantern");
+    }
+
+    // Broken lines and signs where traffic gives way, and a lamp over the junction. Ramps have their own; see above.
+    void markings(const Joint& joint) {
+        for (const JointArm& arm : joint.arms) {
+            const auto last = static_cast<std::ptrdiff_t>(arm.road->points.size()) - 1;
+            const std::ptrdiff_t at = static_cast<std::ptrdiff_t>(arm.point) + arm.way * static_cast<std::ptrdiff_t>(arm.stop);
+            if (arm.road->kind != RoadKind::paved || at < 1 || at > last - 1) {
+                continue;
+            }
+            const RoadPoint& p = arm.road->points[static_cast<std::size_t>(at)];
+            const double kerb = kKerbSide * -arm.way;  // on the left of those who arrive, who drive against `way`
+            if (arm.gives_way) {
+                for (double out = 0.6; out < arm.half; out += 0.4) {
+                    const Place spot = place(p, kerb * out, 0);
+                    const RoadCell* cell = minor_at(spot);
+                    if (static_cast<int>(out / 0.8) % 2 == 0 && cell != nullptr && cell->road == arm.road.get() && cell->out <= -1) {
+                        set(spot, "white_concrete");
+                    }
+                }
+            }
+            const Place post = place(p, kerb * (half_width_of(RoadKind::paved) + 1.2), 0);
+            if (p.carried != Carried::ground || !clear(post, 0.2f) || std::abs(land(post) - post.y) > 2) {
+                continue;
+            }
+            if (arm.gives_way) {
+                pole(p, kerb * (half_width_of(RoadKind::paved) + 1.2), 2, "polished_deepslate_wall", "polished_deepslate_wall");
+                set(place(p, kerb * (half_width_of(RoadKind::paved) + 1.2), 3), "white_concrete");
+                set(place(p, kerb * (half_width_of(RoadKind::paved) + 1.2), 4), "red_concrete");
+            } else if (joint.kind != JointKind::roundabout) {
+                street_lamp(p, kerb * (half_width_of(RoadKind::paved) + 1.2));
+            }
+        }
     }
 
     void interchange(const Interchange& junction) {

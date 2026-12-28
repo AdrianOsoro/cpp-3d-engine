@@ -19,6 +19,7 @@
 #include "app/region_build.hpp"
 #include "city/capital.hpp"
 #include "country/atlas.hpp"
+#include "country/groundwork.hpp"
 #include "country/region.hpp"
 #include "net/bridge.hpp"
 #include "net/send_grid.hpp"
@@ -147,6 +148,7 @@ int main(int argc, char** argv) {
         CityPlan plan;
         if (region_x == 0 && region_z == 0) {
             plan = generate_capital(world, seed);
+            finish_capital_roads(world, Atlas(seed));
         } else if (command == "check") {
             throw std::invalid_argument("check only knows the capital so far");
         } else {
@@ -167,6 +169,7 @@ int main(int argc, char** argv) {
         } else if (command == "check") {
             World again;
             generate_capital(again, seed);
+            finish_capital_roads(again, Atlas(seed));
             for (int y = bottom_y; y < top_y; ++y) {
                 for (int z = 0; z < region_size; ++z) {
                     for (int x = 0; x < region_size; ++x) {

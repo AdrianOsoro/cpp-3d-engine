@@ -199,3 +199,25 @@ void plan_capital_gate(Groundwork& works) {
     const std::uint64_t seed = hash_at(stream_seed(works.atlas.seed(), "gate"), rx, 0, 0);
     works.later.push_back([&works, plot, seed] { build_gate(works, plot, Rng(seed)); });
 }
+
+void finish_capital_roads(World& world, const Atlas& atlas) {
+    const Mix cobbles = world.mix({{"cobblestone", 4}, {"stone_bricks", 3}, {"andesite", 2}, {"mossy_cobblestone", 1}});
+    for (const bool east : {true, false}) {
+        const CapitalGate gate = atlas.capital_gate(east);
+        // The old town's road ends in a half circle some blocks before the edge; start where it still has its full width.
+        constexpr int kOverlap = 2;
+        const int y = static_cast<int>(gate.height), z = static_cast<int>(std::floor(gate.z));
+        const int first = east ? static_cast<int>(gate.x) - kOverlap : 0, last = east ? region_size - 1 : static_cast<int>(gate.x) + kOverlap;
+        for (int x = first; x <= last; ++x) {
+            for (int v = -kHalfRoad - 1; v <= kHalfRoad + 1; ++v) {
+                for (int k = 1; k <= 5; ++k) {
+                    world.set(x, y + k, z + v, air);
+                }
+                world.set(x, y, z + v, std::abs(v) > kHalfRoad ? world.id("polished_andesite") : cobbles.at(x, y, z + v));
+                for (int k = 1; k <= 8 && (k == 1 || world.get(x, y - k, z + v) == air); ++k) {
+                    world.set(x, y - k, z + v, world.id("cobblestone"));
+                }
+            }
+        }
+    }
+}

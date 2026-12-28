@@ -1,6 +1,7 @@
 #include "country/roads.hpp"
 
 #include "country/bridges.hpp"
+#include "country/joints.hpp"
 #include "country/roadside.hpp"
 
 #include <algorithm>
@@ -47,6 +48,7 @@ public:
                 }
             }
         }
+        joints_ = joints_in(atlas, rx, rz);
         asphalt_ = w_.mix({{"gray_concrete", 7}, {"cyan_terracotta", 1}});
         old_asphalt_ = w_.mix({{"gray_concrete", 3}, {"light_gray_concrete", 1}, {"cyan_terracotta", 1}});
         dirt_ = w_.mix({{"coarse_dirt", 4}, {"packed_mud", 3}, {"gravel", 2}, {"dirt_path", 1}});
@@ -72,6 +74,7 @@ public:
                 }
             }
         }
+        std::ranges::for_each(joints_, [&](const Joint& joint) { round_corners(joint); });
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
                 if (const RoadCell& cell = layers_.freeway(x, z); beside(cell)) {
@@ -112,6 +115,83 @@ private:
                    return ahead > 0 && ahead < kDepth && aside < kHalfOpening && std::abs(m.height - cell.point->height) < 2;
                });
     }
+    // How far a column lies beyond the carriageway of a junction's arm; negative on it.
+    static double beyond(const JointArm& arm, double reach, double x, double z) {
+        const auto count = static_cast<std::ptrdiff_t>(arm.road->points.size()), at = static_cast<std::ptrdiff_t>(arm.point);
+        double away = 1e9;
+        for (std::ptrdiff_t k = 0; k <= static_cast<std::ptrdiff_t>(reach) + 2; ++k) {
+            const std::ptrdiff_t i = at + arm.way * k;
+            if (i < 0 || i >= count) {
+                break;
+            }
+            const RoadPoint& p = arm.road->points[static_cast<std::size_t>(i)];
+            away = std::min(away, std::hypot(p.x - x, p.z - z));
+        }
+        return away - arm.half;
+    }
+    const Joint* joint_at(int gx, int gz, double height) const {
+        for (const Joint& joint : joints_) {
+            if (std::hypot(gx + 0.5 - joint.x, gz + 0.5 - joint.z) < joint.reach && std::abs(joint.height - height) < 3) {
+                return &joint;
+            }
+        }
+        return nullptr;
+    }
+    static constexpr double kCorner = 1.8;  // the asphalt is this much wider in the corners, so long vehicles stay on it
+    // Whether two roads are so close here that the ground between them belongs to the junction.
+    static bool in_corner(const Joint& joint, double x, double z) {
+        return std::ranges::count_if(joint.arms, [&](const JointArm& arm) { return arm.road->kind != RoadKind::dirt && beyond(arm, joint.reach, x, z) < kCorner; }) > 1;
+    }
+
+    // What a junction changes about the surface of the roads that meet there, or air for nothing.
+    BlockId junction_top(int gx, int y, int gz, const RoadCell& cell) const {
+        const Joint* joint = cell.kind == RoadKind::path || cell.kind == RoadKind::rail ? nullptr : joint_at(gx, gz, cell.point->height);
+        if (joint == nullptr) {
+            return air;
+        }
+        const double x = gx + 0.5, z = gz + 0.5, from_middle = std::hypot(x - joint->x, z - joint->z), a = std::abs(cell.side);
+        if (joint->kind == JointKind::roundabout && from_middle < kIsland + 5) {
+            return from_middle > kIsland ? asphalt_.at(gx, y, gz) : w_.id(from_middle > kIsland - 1 ? "white_concrete" : "bricks");
+        }
+        if (cell.kind == RoadKind::dirt) {
+            // The first blocks of a track are paved, so that no mud is carried onto the road.
+            constexpr double kApron = 9;
+            return from_middle < kApron ? old_asphalt_.at(gx, y, gz) : air;
+        }
+        if (a >= 4) {
+            const bool crossed = std::ranges::any_of(joint->arms, [&](const JointArm& arm) { return arm.road.get() != cell.road && beyond(arm, joint->reach, x, z) < 0.3; });
+            return crossed || in_corner(*joint, x, z) ? old_asphalt_.at(gx, y, gz) : air;
+        }
+        // The middle line stops where other traffic crosses it; a mere track does not interrupt it.
+        const bool busy = std::ranges::any_of(joint->arms, [&](const JointArm& arm) { return arm.road.get() != cell.road && arm.road->kind != RoadKind::dirt; });
+        const auto here = static_cast<std::ptrdiff_t>(cell.point - cell.road->points.data());
+        const bool crossing = busy && std::ranges::any_of(joint->arms, [&](const JointArm& arm) {
+                                  const auto along = (here - static_cast<std::ptrdiff_t>(arm.point)) * arm.way;
+                                  return arm.road.get() == cell.road && along >= 0 && static_cast<double>(along) < arm.stop + 1;
+                              });
+        return cell.kind == RoadKind::paved && crossing ? old_asphalt_.at(gx, y, gz) : air;
+    }
+
+    // Asphalt in the corners between two roads, where neither of them covers the ground.
+    void round_corners(const Joint& joint) {
+        const int reach = static_cast<int>(joint.reach), y = static_cast<int>(joint.height);
+        for (int z = static_cast<int>(std::floor(joint.z)) - reach - w_.z0(); z <= static_cast<int>(std::floor(joint.z)) + reach - w_.z0(); ++z) {
+            for (int x = static_cast<int>(std::floor(joint.x)) - reach - w_.x0(); x <= static_cast<int>(std::floor(joint.x)) + reach - w_.x0(); ++x) {
+                if (!Map<int>::inside(x, z) || beside(layers_.minor(x, z)) || beside(layers_.freeway(x, z)) || beside(layers_.rail(x, z)) || std::abs(height_(x, z) - static_cast<float>(y)) > 2.5f ||
+                    !in_corner(joint, wx(x) + 0.5, wz(z) + 0.5)) {
+                    continue;
+                }
+                for (int k = 1; k <= 5; ++k) {
+                    w_.set(wx(x), y + k, wz(z), air);
+                }
+                w_.set(wx(x), y, wz(z), old_asphalt_.at(wx(x), y, wz(z)));
+                for (int k = 1; k <= 4; ++k) {
+                    w_.set(wx(x), y - k, wz(z), lining_.at(wx(x), y - k, wz(z)));
+                }
+            }
+        }
+    }
+
     // Does the ground beside this edge of the road fall away?
     bool drop_beside(int x, int z, const RoadCell& cell) const {
         const double outwards = std::copysign(3.0, cell.side);
@@ -242,7 +322,8 @@ private:
             }
         }
         const bool plank = bridge && !big;
-        BlockId top = plank ? wood().at(gx, y, gz) : !freeway && at_mouth(x, z, cell) ? asphalt_.at(gx, y, gz) : top_block(gx, y, gz, cell, joining);
+        const BlockId joined = freeway || plank ? air : junction_top(gx, y, gz, cell);
+        BlockId top = joined != air ? joined : plank ? wood().at(gx, y, gz) : !freeway && at_mouth(x, z, cell) ? asphalt_.at(gx, y, gz) : top_block(gx, y, gz, cell, joining);
         if (!freeway && top == w_.id("grass_block[snowy=false]") && atlas_.climate(gx, gz) == Climate::dry) {
             top = w_.id("coarse_dirt");
         }
@@ -356,6 +437,12 @@ private:
         if (at_mouth(x, z, cell)) {
             return;
         }
+        if (const Joint* joint = joint_at(wx(x), wz(z), cell.point->height); joint != nullptr) {
+            const double gx = wx(x) + 0.5, gz = wz(z) + 0.5;
+            if (std::ranges::any_of(joint->arms, [&](const JointArm& arm) { return arm.road.get() != cell.road && beyond(arm, joint->reach, gx, gz) < kCorner + 1; })) {
+                return;  // nothing may stand where vehicles turn
+            }
+        }
         if (cell.point->carried == Carried::ground && std::abs(cell.side) >= 4 && std::abs(cell.side) < 5 && drop_beside(x, z, cell)) {
             w_.set(wx(x), static_cast<int>(cell.point->height) + 1, wz(z), w_.id(along % 4 == 0 ? "stripped_oak_wood" : "oak_fence"));
             return;
@@ -386,6 +473,7 @@ private:
     std::map<const Highway*, std::vector<BridgeStyle>> bridges_;  // only looked up, never walked through
     std::vector<Village> villages_;
     std::vector<Mouth> mouths_;
+    std::vector<Joint> joints_;
     Mix asphalt_, old_asphalt_, dirt_, path_, concrete_, verge_, lining_, ballast_, masonry_, wood_;
     bool wood_made_ = false;
 };

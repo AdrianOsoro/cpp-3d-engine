@@ -35,6 +35,8 @@ struct Groundwork {
 void plan_service_area(Groundwork& works);
 void plan_stations(Groundwork& works);
 void plan_capital_gate(Groundwork& works);
+// In the capital's own region: leads its main road on to the edge, where the road from the gateway arrives.
+void finish_capital_roads(World& world, const Atlas& atlas);
 void plan_village(Groundwork& works);
 void plan_sights(Groundwork& works);
 // A small fuel station beside a paved road near the village; not every village has one.

@@ -148,6 +148,7 @@ struct Village {
 // The streets through which roads may enter a city on one of its sides: the middle block of each, counted from the
 // region's corner. Stations stand before the streets named after them, without a road that goes on.
 struct CityLines {
+    // `low` and `high` are the same where a city has only one country street on that side.
     int low = 64, station_low = 128, freeway = 256, station_high = 384, high = 448;
 };
 // A street that goes on past the city's edge. Every other street must end on another street.
@@ -204,6 +205,8 @@ private:
         // Where the road should be nearly level: around these places, this far. Given up if the ends are too far apart.
         std::vector<Knot> gentle{};
         double gentle_reach = 0;
+        // How far the road stays level at each end. In a village several roads share the same ground before they part.
+        double level_from = 5, level_to = 5;
     };
     // The one freeway that crosses a region, and how the region's paved road gets past it.
     struct Through {
@@ -224,6 +227,9 @@ private:
     };
     // Cities with a plan of their own list their streets here; all others are laid out alike.
     static CityLines lines_of(const CitySite& site, Dir side);
+    // A city may have a single country street on one side: low and high are then the same. The region there gets one road,
+    // on this side (-1 or 1) of its freeway. 0 where both sides are free.
+    int only_side(int region_x, int region_z) const;
     std::optional<CitySite> find_city(int region_x, int region_z) const;
     std::optional<Village> find_village(int region_x, int region_z) const;
     std::optional<Through> through(int region_x, int region_z) const;
@@ -231,8 +237,23 @@ private:
     // The road from this region towards its eastern (or southern) neighbour; null if there is none.
     RoadPtr freeway(int region_x, int region_z, bool east) const;
     RoadPtr country_road(int region_x, int region_z, bool east) const;
+    // The same for places before it is known whether they are worth a road: those where all but one way would end are left out.
+    RoadPtr possible_road(int region_x, int region_z, bool east) const;
+    std::optional<Village> possible_village(int region_x, int region_z) const;
+    // How many ways out of a village lead on for ever, not counting the one towards `from`; stops counting at two.
+    int ways_on(int region_x, int region_z, std::pair<int, int> from, int depth) const;
+    // The road from city to city beside the region's freeway, on its low (-1) or high (1) side, if no village's roads do that.
+    RoadPtr side_road(int region_x, int region_z, int side) const;
+    // From this region's village to the city that touches it only at the corner (dx, dz), where nothing else leads out there.
+    RoadPtr corner_road(int region_x, int region_z, int dx, int dz) const;
     RoadPtr railway(int region_x, int region_z) const;
     RoadPtr capital_road(bool east) const;
+    // Past the capital: the freeway from the city west of it to the one east of it, on a bridge across the harbour's mouth,
+    // and the road from each of those cities over that freeway to the capital's car park.
+    RoadPtr bypass() const;
+    RoadPtr capital_approach(bool east) const;
+    // Where the two cross, for the region beside the capital; without its ramps.
+    std::optional<Interchange> capital_junction(int region_x, int region_z) const;
     std::vector<RoadPtr> tracks(int region_x, int region_z) const;
     std::vector<RoadPtr> ramps(int region_x, int region_z) const;
     RoadPtr ramp(const RoadSpot& freeway, const RoadSpot& paved, int travel, bool leaving, double longest) const;
@@ -242,6 +263,8 @@ private:
     RoadPtr lay(RoadKind kind, const std::vector<Knot>& knots, const Profile& profile, std::uint64_t noise, double bend) const;
     // Fills in everything about a road that follows from its points' places and heights.
     void finish(Highway& road) const;
+    // Turns tunnels into cuttings within `reach` of a place where roads meet, unless they lie deeper than `deepest`.
+    void open_up(Highway& road, double x, double z, double reach, double deepest) const;
 
     std::uint64_t world_seed_;
     std::uint64_t seed_;
@@ -250,6 +273,7 @@ private:
     using Key = std::pair<std::pair<int, int>, int>;
     mutable std::map<std::pair<int, int>, std::optional<CitySite>> cities_;
     mutable std::map<std::pair<int, int>, std::optional<Village>> villages_;
+    mutable std::map<std::pair<int, int>, bool> kept_;
     mutable std::map<Key, RoadPtr> made_;
     mutable std::map<std::pair<int, int>, std::vector<RoadPtr>> ramps_, tracks_;
     mutable std::map<std::pair<int, int>, std::vector<Sight>> sights_;

@@ -25,7 +25,6 @@ constexpr double kMostSwing = 100;          // how far the natural waterline may
 constexpr double kSwing = 13;               // and how far it still does, either way, once the beach is laid out
 constexpr double kNearEnough = 330;         // a resort needs a village or city within this distance
 constexpr double kHalfCity = region_size / 2.0;
-constexpr double kSecondStreet = 128;       // the streets that leave a city; see the atlas
 constexpr int kTurnIn = 13;                 // a lane faces a city street this far before it
 constexpr double kLaneGrade = 0.16;
 
@@ -41,7 +40,7 @@ struct End {
 };
 
 // Tracks and footpaths end where a resort needs the room; bigger roads do not.
-bool gives_way(RoadKind kind) { return kind == RoadKind::dirt || kind == RoadKind::path; }
+bool gives_way(RoadKind kind) { return kind == RoadKind::path; }
 
 // A lane can neither end on these nor cross them.
 bool is_closed(RoadKind kind) { return kind == RoadKind::freeway || kind == RoadKind::ramp || kind == RoadKind::rail; }
@@ -461,19 +460,6 @@ private:
                 const RoadPoint& p = road->points[i];
                 if (p.carried == Carried::ground && inside(p.x, p.z, 6) && !in_the_way(r, *road)) {
                     ends.push_back({std::hypot(p.x - out.x, p.z - out.z) + (road->kind == RoadKind::dirt ? 25 : 0), {p.x, p.z, p.height, {p.x, p.z}}});
-                }
-            }
-        }
-        for (const CitySite& city : cities_) {
-            for (const double street : {-kSecondStreet, 0.0, kSecondStreet}) {
-                for (const double side : {-kHalfCity, kHalfCity}) {
-                    const double front = side + std::copysign(kTurnIn, side);
-                    for (const End& end : {End{city.x + street, city.z + side, 0.0 + city.ground, {city.x + street, city.z + front}},
-                                           End{city.x + side, city.z + street, 0.0 + city.ground, {city.x + front, city.z + street}}}) {
-                        if (inside(end.x, end.z, -0.5)) {
-                            ends.push_back({std::hypot(end.x - out.x, end.z - out.z), end});
-                        }
-                    }
                 }
             }
         }
