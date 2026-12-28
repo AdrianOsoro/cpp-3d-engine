@@ -30,6 +30,7 @@ struct RoadPoint {
     double along_x, along_z;  // unit vector
     double travelled;         // blocks from the start
     Carried carried;
+    double slope = 0;         // rise for each block travelled
 };
 
 struct Highway {

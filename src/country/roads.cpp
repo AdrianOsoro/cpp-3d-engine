@@ -105,6 +105,12 @@ private:
         return "";
     }
 
+    // A slab eases each full step. It covers only the last blocks before the step, so the painted lines stay visible.
+    static bool half_step(const RoadPoint& p) {
+        constexpr double kEase = 2;
+        return p.height - std::floor(p.height) >= std::max(0.5, 1 - kEase * std::abs(p.slope));
+    }
+
     void surface(int x, int z, const RoadCell& cell) {
         const int gx = wx(x), gz = wz(z);
         const double h = cell.point->height;
@@ -150,7 +156,7 @@ private:
         }
         const bool plank = bridge && !big;
         w_.set(gx, y, gz, plank ? wood().at(gx, y, gz) : top_block(gx, y, gz, cell));
-        if (h - y >= 0.5 && !(freeway && a < 1)) {
+        if (half_step(*cell.point) && !(freeway && a < 1)) {
             w_.set(gx, y + 1, gz, w_.id((plank ? std::string("spruce_slab") : slab(cell)) + "[type=bottom]"));
         }
         if (bridge && a > half - 1) {

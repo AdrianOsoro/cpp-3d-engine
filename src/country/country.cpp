@@ -15,6 +15,7 @@
 namespace {
 
 constexpr int kTreeSpacing = 6;
+constexpr float kClearOfFreeway = 11;
 constexpr int kEdge = 5;  // trees keep this far from the border, so none is cut in half
 
 class Country {
@@ -61,7 +62,8 @@ private:
         }
         for (int z = z0 - 1; z <= z1 + 1; ++z) {
             for (int x = x0 - 1; x <= x1 + 1; ++x) {
-                if (used_(x, z) || near_road(x, z, 1) || std::abs(top(x, z) - y) > slope || top(x, z) <= sea_level) {
+                const RoadCell& freeway = roads_.freeway(x, z);
+                if (used_(x, z) || near_road(x, z, 1) || (freeway.point != nullptr && freeway.out < kClearOfFreeway) || std::abs(top(x, z) - y) > slope || top(x, z) <= sea_level) {
                     return false;
                 }
             }
