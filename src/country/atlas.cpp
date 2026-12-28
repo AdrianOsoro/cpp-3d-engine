@@ -837,6 +837,9 @@ Atlas::RoadPtr Atlas::possible_road(int region_x, int region_z, bool east) const
         if (const RoadPtr along = side_road(home_x, home_z, -past->village_side)) {
             const RoadPoint& r = along->points[level_with(*along, q, east)];
             open_up(*open, r.x, r.z, kOpenCrossroads, kDeepCutting);
+            if (open->points[nearest_point(*open, r.x, r.z)].carried == Carried::tunnel) {
+                return nullptr;  // nobody builds a crossroads deep inside a mountain
+            }
         }
         road = open;
     }

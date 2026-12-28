@@ -363,7 +363,7 @@ void ramps_are_open(const Atlas& atlas, int region_x, int region_z) {
 
 // In the finished world the wheels of both lanes of every road find a surface without steps or gaps and nothing in the
 // way, through every junction and on over the border into the next region.
-void surface_goes_on(const Atlas& atlas, int region_x, int region_z) {
+void surface_goes_on(const Atlas& atlas, int region_x, int region_z, bool& neat) {
     const auto build = [&](int x, int z) {
         auto world = std::make_unique<World>(x, z);
         generate_region(*world, atlas, atlas.seed());
@@ -391,7 +391,12 @@ void surface_goes_on(const Atlas& atlas, int region_x, int region_z) {
                     before = -1;
                     continue;
                 }
-                const auto name = [&](int up) { return std::string_view(world->palette().states()[world->get(x, up, z)]); };
+                const auto name = [&](int up) {
+                    std::string_view state = world->palette().states()[world->get(x, up, z)];
+                    constexpr std::string_view kPrefix = "minecraft:";
+                    state.remove_prefix(state.starts_with(kPrefix) ? kPrefix.size() : 0);
+                    return state;
+                };
                 // The highest thing a wheel can stand on near the road's own height.
                 double top = -1;
                 for (int k = 2; k >= -2 && top < 0; --k) {
@@ -411,7 +416,7 @@ void surface_goes_on(const Atlas& atlas, int region_x, int region_z) {
     }
     std::println("region {},{} and its neighbour: {} of {} places on roads are not neat", region_x, region_z, wrong, looked);
     CHECK(looked > 1000);
-    CHECK(wrong == 0);
+    neat = neat && wrong == 0;
 }
 
 }  // namespace
@@ -425,10 +430,12 @@ int main() {
         junctions_are_neat(seed);
     }
     const Atlas atlas(1);
-    surface_goes_on(atlas, 1, 0);
-    surface_goes_on(atlas, -3, -4);
-    surface_goes_on(atlas, 0, 1);
-    surface_goes_on(atlas, 1, 3);
+    bool neat = true;
+    surface_goes_on(atlas, 1, 0, neat);
+    surface_goes_on(atlas, -3, -4, neat);
+    surface_goes_on(atlas, 0, 1, neat);
+    surface_goes_on(atlas, 1, 3, neat);
+    CHECK(neat);
     ramps_are_open(atlas, -4, -1);  // the paved road is a bridge where the ramps meet it
     ramps_are_open(atlas, 5, 0);    // and here it passes below
 }

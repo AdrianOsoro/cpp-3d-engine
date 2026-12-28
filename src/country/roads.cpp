@@ -277,7 +277,8 @@ private:
                 w_.set(gx, y + 3, gz, w_.id("white_concrete"));  // a pale band, as in real tunnels
             }
         } else {
-            for (int k = 1; k <= 6 && !bridge; ++k) {
+            // Bridges need this only at their ends, where they run into a hillside.
+            for (int k = 1; k <= std::max(6, land - y) && (!bridge || land >= y); ++k) {
                 w_.set(gx, y + k, gz, air);
             }
         }
