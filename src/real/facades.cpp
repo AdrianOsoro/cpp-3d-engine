@@ -215,8 +215,8 @@ public:
     explicit Front(Job& job) : j_(job), l_(job.look) {}
 
     void build() {
-        if (j_.from > 0) {
-            return;
+        if (j_.from > 0 || (l_.open_sides && l_.use_ground == Use::empty)) {
+            return;  // a bridge, or a canopy one walks under anywhere
         }
         const Shape& shape = j_.shape;
         constexpr int kReach = 9;  // of anything a front puts before it
