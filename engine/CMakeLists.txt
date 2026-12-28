@@ -2,7 +2,7 @@
 # generator. tests/layers.cmake makes sure that it stays so in both directions.
 find_package(Threads REQUIRED)
 
-file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp view/*.cpp draw/*.cpp)
+file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp things/*.cpp change/*.cpp view/*.cpp draw/*.cpp)
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR})  # so that every path begins with engine/
 target_link_libraries(engine PUBLIC Threads::Threads)
@@ -31,3 +31,12 @@ foreach(tool bench look anatomy)
   target_link_libraries(engine_${tool} PRIVATE engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
+
+# Things that move, and changes to the world.
+foreach(test things_test)
+  add_executable(engine_${test} tests/${test}.cpp)
+  target_link_libraries(engine_${test} PRIVATE engine)
+  add_test(NAME engine_${test} COMMAND engine_${test})
+endforeach()
+add_executable(engine_things_bench tools/things_bench.cpp)
+target_link_libraries(engine_things_bench PRIVATE engine)
