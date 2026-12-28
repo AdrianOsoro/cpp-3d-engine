@@ -7,13 +7,6 @@
 
 namespace real::built {
 
-namespace {
-
-constexpr int kLookOut = 16;   // how far a wall looks for a street
-constexpr int kVeranda = 3;    // its depth over the footpath
-constexpr int kMostSteps = 6;  // outside or inside a door that does not lie level with the footpath
-constexpr double kUnit = 7;    // width of a shop
-
 Mix mix_of(World& world, const std::vector<std::pair<std::string, double>>& parts) {
     std::vector<std::pair<BlockId, double>> blocks;
     for (const auto& [name, weight] : parts) {
@@ -21,6 +14,13 @@ Mix mix_of(World& world, const std::vector<std::pair<std::string, double>>& part
     }
     return Mix(std::move(blocks));
 }
+
+namespace {
+
+constexpr int kLookOut = 16;   // how far a wall looks for a street
+constexpr int kVeranda = 3;    // its depth over the footpath
+constexpr int kMostSteps = 6;  // outside or inside a door that does not lie level with the footpath
+constexpr double kUnit = 7;    // width of a shop
 
 // Where a place along a face falls in the rhythm of its windows. Bays are centred; what is left over is wall at both ends.
 struct Bay {

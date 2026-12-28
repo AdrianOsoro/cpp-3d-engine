@@ -25,7 +25,7 @@ void flat_roof(Job& job) {
     const Look& l = job.look;
     const int deck = job.deck(), top = job.high;
     const BlockId lamp = job.id("sea_lantern"), cover = job.id(l.roof == "gray_concrete" ? "gray_carpet" : l.roof.contains("red") ? "red_carpet" : "light_gray_carpet");
-    const BlockId surface = job.id(l.roof), edge = job.id(l.cornice || l.style == Style::glass_tower ? l.trim : l.wall.front().first), machine = job.id("light_gray_concrete"), grille = job.id("gray_concrete");
+    const BlockId surface = job.id(l.roof), edge = job.id(l.cornice ? l.trim : l.style == Style::terrace || l.style == Style::victorian || l.style == Style::civic ? l.wall.front().first : l.roof), machine = job.id("light_gray_concrete"), grille = job.id("gray_concrete");
     for (const WallSpot& w : s.walls) {
         if (job.mine(w.x, w.z) && job.starts_at(w.x, w.z) < deck && l.parapet) {
             job.world.set(w.x, job.base + deck + 1, w.z, edge);
