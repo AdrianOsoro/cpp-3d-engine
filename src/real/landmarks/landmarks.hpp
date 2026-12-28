@@ -17,6 +17,8 @@ void crown_arena(Job& job);
 bool build_southern_cross(Job& job);
 bool build_market_sheds(Job& job);
 
+bool build_carousel(Job& job);
+void crown_ghost_train(Job& job);
 void crown_corner_pub(Job& job);
 void crown_palais(Job& job);
 void crown_southbank(Job& job);

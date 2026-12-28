@@ -99,17 +99,6 @@ bool build_flinders_dome(Job& j) {
             for (int h = 1; h < j.lowest - 1 && wall; ++h) {
                 w.set(x, j.base + h, z, air);
             }
-            // No lawn at the foot of the steps: the paving of the footpath comes up to the wall.
-            const BlockId grass = w.id("grass_block[snowy=false]");
-            const int y = ground_y(j.tile, x, z);
-            constexpr int kSpread = 7;
-            for (int n = 1; n <= kSpread && w.inside(x, y, z) && w.get(x, y, z) == grass; ++n) {
-                const int to_x = x + static_cast<int>(std::lround(n * fx)), to_z = z + static_cast<int>(std::lround(n * fz)), py = ground_y(j.tile, to_x, to_z);
-                if (const BlockId there = w.inside(to_x, py, to_z) ? w.get(to_x, py, to_z) : grass; there != grass && there != air) {
-                    w.set(x, y, z, there);
-                    w.set(x, y + 1, z, air);
-                }
-            }
             return;
         }
         if (!wall) {
@@ -151,6 +140,27 @@ bool build_flinders_dome(Job& j) {
                 what = r > kHalf + 1.4 ? what : r > kHalf - 0.4 || bar ? cream : glass;
             }
             w.set(x, j.base + h, z, what);
+        }
+    });
+    // No lawn at the foot of the station: the paving of the footpath comes up to the wall.
+    const BlockId grass = w.id("grass_block[snowy=false]");
+    constexpr double kFront = 34;
+    each_column(w, kDome, kFront, [&](int x, int z) {
+        const int y = ground_y(j.tile, x, z);
+        if (j.field.owner(x, z) != -1 || !w.inside(x, y, z) || w.get(x, y, z) != grass) {
+            return;
+        }
+        constexpr int kSpread = 9;
+        for (int n = 1; n <= kSpread; ++n) {
+            for (const Dir d : all_dirs) {
+                const int to_x = x + n * dx(d), to_z = z + n * dz(d), to_y = ground_y(j.tile, to_x, to_z);
+                const BlockId there = w.inside(to_x, to_y, to_z) && j.field.owner(to_x, to_z) == -1 && j.field.street(to_x, to_z) > 0.5F ? w.get(to_x, to_y, to_z) : grass;
+                if (there != grass && there != air && !w.state(there).contains("slab")) {
+                    w.set(x, y, z, there);
+                    w.set(x, y + 1, z, air);
+                    return;
+                }
+            }
         }
     });
     build_flinders_hall(j);

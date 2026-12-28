@@ -389,6 +389,90 @@ void same_again() {
     CHECK(alone == print_of(true));
 }
 
+// Fences, sheds and yards on the true map: where two regions meet, no more breaks off than anywhere else inside them.
+void yards_meet(const std::filesystem::path& tiles) {
+    struct Pair {
+        int x, z;
+        bool east;  // the neighbour lies to the east, or else to the south
+    };
+    for (const Pair& p : {Pair{-10, -9, true}, Pair{-9, -9, false}}) {
+        const int nx = p.x + (p.east ? 1 : 0), nz = p.z + (p.east ? 0 : 1);
+        if (!real::has_tile(tiles, p.x, p.z) || !real::has_tile(tiles, nx, nz)) {
+            continue;
+        }
+        const real::Tile first = real::load_tile(tiles, p.x, p.z), second = real::load_tile(tiles, nx, nz);
+        const World a = built(first), b = built(second);
+        // What stands one and two blocks over the ground at `across` from the border's line and `along` it.
+        const auto stands = [&](int across, int along, bool fences) {
+            const World& w = across < region_size ? a : b;
+            const real::Tile& tile = across < region_size ? first : second;
+            const int x = p.x * region_size + (p.east ? across : along), z = p.z * region_size + (p.east ? along : across), y = real::ground_y(tile, x, z);
+            const std::string_view one = w.state(w.get(x, y + 1, z)), two = w.state(w.get(x, y + 2, z));
+            return fences ? one.contains("_fence[") || one.contains("_wall[") || one.contains("iron_bars") : one != "minecraft:air" && two != "minecraft:air";
+        };
+        for (const bool fences : {true, false}) {
+            // Things in one column that nothing within a block goes on from in the next, both ways.
+            const auto broken = [&](int across) {
+                int count = 0;
+                for (int along = 2; along < region_size - 2; ++along) {
+                    for (const int side : {0, 1}) {
+                        const int here = across + side, next = across + 1 - side, behind = here + (side == 0 ? -1 : 1);
+                        const bool comes = stands(here, along, fences) && (stands(behind, along, fences) || stands(behind, along - 1, fences) || stands(behind, along + 1, fences)) && !stands(here, along - 1, fences) && !stands(here, along + 1, fences);
+                        count += comes && !stands(next, along, false) && !stands(next, along - 1, false) && !stands(next, along + 1, false) && !stands(next, along, true) && !stands(next, along - 1, true) && !stands(next, along + 1, true) ? 1 : 0;
+                    }
+                }
+                return count;
+            };
+            int most = 0;
+            for (int across = 20; across < 2 * region_size - 20; across += 11) {
+                most = std::abs(across - region_size) > 20 ? std::max(most, broken(across)) : most;
+            }
+            const int edge = broken(region_size - 1);
+            std::println("border of {},{}: {} {} broken off, at most {} inside", p.x, p.z, edge, fences ? "fences" : "things", most);
+            expect(edge <= most + 1, fences ? "fences that break off" : "things that break off", "the true border", 0, edge, most);
+        }
+        // A shed is three by three with a door: none may be cut in two.
+        int cut = 0, sheds = 0;
+        for (int along = 1; along < region_size - 1; ++along) {
+            for (const int across : {region_size - 3, region_size - 2, region_size - 1, region_size, region_size + 1, region_size + 2}) {
+                const auto roof = [&](int c, int l) {
+                    const World& w = c < region_size ? a : b;
+                    const int x = p.x * region_size + (p.east ? c : l), z = p.z * region_size + (p.east ? l : c), y = real::ground_y(c < region_size ? first : second, x, z);
+                    for (int h = 2; h <= 4; ++h) {
+                        if (w.state(w.get(x, y + h, z)).contains("concrete_slab[type=bottom")) {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                const World& w = across < region_size ? a : b;
+                const int x = p.x * region_size + (p.east ? across : along), z = p.z * region_size + (p.east ? along : across), y = real::ground_y(across < region_size ? first : second, x, z);
+                const bool middle = w.get(x, y, z) != air && w.state(w.get(x, y, z)).contains("smooth_stone") && w.get(x, y + 1, z) == air && w.get(x, y + 2, z) == air && w.state(w.get(x, y + 3, z)).contains("concrete_slab[type=bottom");
+                // Verandas have such a floor and roof too, but no door of a shed beside every place on them.
+                int doors = 0, walls = 0;
+                for (const Dir d : all_dirs) {
+                    const int c = across + (p.east ? dx(d) : dz(d)), l = along + (p.east ? dz(d) : dx(d));
+                    const World& beside = c < region_size ? a : b;
+                    const std::string_view s = beside.state(beside.get(x + dx(d), y + 1, z + dz(d)));
+                    doors += s.contains("spruce_door") ? 1 : 0;
+                    walls += l >= 0 && s != "minecraft:air" ? 1 : 0;
+                }
+                if (!middle || doors != 1 || walls < 3) {
+                    continue;
+                }
+                ++sheds;
+                for (int c = -1; c <= 1; ++c) {
+                    for (int l = -1; l <= 1; ++l) {
+                        cut += roof(across + c, along + l) ? 0 : 1;
+                    }
+                }
+            }
+        }
+        std::println("border of {},{}: {} sheds on it", p.x, p.z, sheds);
+        expect(cut == 0, "sheds cut in two", "the true border", 0, cut, sheds * 9L);
+    }
+}
+
 // Four wings round a court, by themselves and across a border: one can walk out without opening a door.
 void courts_open() {
     for (const double angle : {0.0, 28.0, 62.0}) {
@@ -462,6 +546,7 @@ int main() {
     // Central Melbourne too, where its tiles are at hand.
     const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
     int real_ones = 0;
+    yards_meet(tiles);
     for (const auto& [x, z] : {std::pair{-1, -1}, std::pair{0, -1}, std::pair{-1, 0}}) {
         if (real::has_tile(tiles, x, z)) {
             nothing_changes(built(real::load_tile(tiles, x, z)));

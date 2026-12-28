@@ -12,7 +12,8 @@ namespace real::built {
 namespace {
 
 constexpr float kFenceFrom = 4.2F;  // from the kerb: behind the footpath
-constexpr int kFarthest = 16;       // a house further back has no front fence of its own
+constexpr int kFarthest = 22;       // a house further back has no front fence of its own
+constexpr double kStripWide = 2.5, kStripDeep = 5;
 constexpr int kGarageWide = 5, kGarageDeep = 7, kGarageHigh = 3;
 
 struct Garden {
@@ -68,6 +69,23 @@ struct Garden {
         return std::nullopt;
     }
 
+    // No room for a garage: a strip beside the house where a car can stand, from the street to behind the front wall.
+    std::optional<double> strip(int count) const {
+        for (const double from : {count + 0.5, -0.5 - kStripWide}) {
+            bool room = true;
+            for (double u = from; u <= from + kStripWide && room; u += 0.5) {
+                for (double v = 0; v <= kStripDeep && room; v += 0.5) {
+                    room = free(x(u, v), z(u, v)) && j.field.street(x(u, v), z(u, v)) > kFenceFrom;
+                }
+                room = room && garden_depth(u) > 0;
+            }
+            if (room) {
+                return from;
+            }
+        }
+        return std::nullopt;
+    }
+
     void build_garage(double from) const {
         const int foot = ground_y(j.tile, x(from + kGarageWide / 2.0, 2), z(from + kGarageWide / 2.0, 2));
         const Look& l = j.look;
@@ -113,6 +131,7 @@ void build_yard(Job& j, const std::function<bool(int, int)>& sure) {
     if (garage) {
         g.build_garage(*garage);
     }
+    const std::optional<double> strip = house && !garage ? g.strip(count) : std::nullopt;
     const BlockId path = j.id(j.seed % 3 == 0 ? "bricks" : "smooth_stone"), drive = j.id(j.seed % 5 < 3 ? "light_gray_concrete" : "polished_andesite");
     for (int n = 1; n <= g.garden_depth(door_u) + 1; ++n) {
         g.pave(g.x(door_u, -n), g.z(door_u, -n), path);
@@ -120,6 +139,13 @@ void build_yard(Job& j, const std::function<bool(int, int)>& sure) {
     if (garage) {
         for (double u = *garage + 1; u < *garage + kGarageWide - 0.5; u += 0.5) {
             for (double v = 1.75; v >= -g.garden_depth(u) - 1; v -= 0.5) {
+                g.pave(g.x(u, v), g.z(u, v), drive);
+            }
+        }
+    }
+    if (strip) {
+        for (double u = *strip; u <= *strip + kStripWide; u += 0.5) {
+            for (double v = kStripDeep; v >= -g.garden_depth(u) - 1; v -= 0.5) {
                 g.pave(g.x(u, v), g.z(u, v), drive);
             }
         }
@@ -151,7 +177,7 @@ void build_yard(Job& j, const std::function<bool(int, int)>& sure) {
     std::optional<std::pair<int, int>> last;
     for (double u = terrace ? 0 : -2.5; u <= count + (terrace ? 0 : 2.5); u += 0.5) {
         const int depth = g.garden_depth(u);
-        const bool open = std::abs(u - door_u) < 1.3 || (garage && u > *garage && u < *garage + kGarageWide);
+        const bool open = std::abs(u - door_u) < 1.3 || (garage && u > *garage && u < *garage + kGarageWide) || (strip && u > *strip - 0.5 && u < *strip + kStripWide + 0.5);
         if (depth < 2 || open) {
             last.reset();
             continue;
