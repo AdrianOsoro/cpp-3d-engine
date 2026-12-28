@@ -36,6 +36,7 @@ struct WalkPlan {
         Path path;
         std::optional<Crossing> crossing;
         double density = 0;  // people for each block
+        bool narrow = false; // no room to keep to one side
         std::vector<Link> from_start, from_end;
     };
     struct Square {

@@ -17,6 +17,7 @@ struct Walkway {
     int junction = -1;
     bool crossing = false;           // over a road, with signals or without
     std::optional<Spot> signals_at;  // on the real map: where its junction is, which may become known later
+    bool narrow = false;             // no room to keep to one side
     double density = 0;              // people wanted for each block; 0: it follows from the place
     bool crosses_north_south = false;
     // Where one can go on from each end: a walkway, and how far along it one arrives.

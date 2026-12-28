@@ -703,7 +703,7 @@ void Planner::make_meeting(int g, const std::vector<int>& segments) {
 
 // Nobody waits, or has just arrived, where the turn of another sweeps over the road.
 void Planner::clear_of_turns() {
-    constexpr double kSwept = 3.1, kSweptAtAnAngle = 4.2, kSweptInABend = 5.6, kMost = 45, kLeft = 4;
+    constexpr double kSwept = 3.1, kSweptAtAnAngle = 4.2, kSweptInABend = 6.4, kMost = 45, kLeft = 4;
     std::vector<double> begin(out_.pieces.size(), 0), end;
     for (const RoadPlan::Piece& piece : out_.pieces) {
         end.push_back(piece.lane.path.length());
@@ -722,18 +722,17 @@ void Planner::clear_of_turns() {
                     if (t.from == piece || t.to == piece) {
                         return false;
                     }
-                    // The back of a bus cuts the corner by more than a block.
-                    const bool sharp = std::abs(bend_between(t.path.at(0), t.path.at(t.path.length()))) > 45;
                     for (std::size_t i = 0; i < t.path.points.size(); ++i) {
                         const Spot& q = t.path.points[i];
                         const double away = std::hypot(p.x - q.x, p.z - q.z);
-                        if (away >= (sharp ? kSweptInABend : kSweptAtAnAngle) || std::abs(p.y - q.y) >= 3) {
+                        if (away >= kSweptInABend || std::abs(p.y - q.y) >= 3) {
                             continue;
                         }
                         // The ends of long vehicles swing out; those that drive side by side need less room.
                         const Pose there = t.path.at(t.path.travelled[i]);
                         const double across = std::abs(here.along_x * there.along_z - here.along_z * there.along_x);
-                        if (away < kSwept || across > 0.25) {
+                        // The back of a bus cuts a corner by more than a block.
+                        if (away < kSwept || (across > 0.25 && away < kSweptAtAnAngle) || across > 0.5) {
                             return true;
                         }
                     }
