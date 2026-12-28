@@ -16,6 +16,7 @@ namespace {
 constexpr double kShown = 62, kGone = 100;
 constexpr int kMostAnimals = 26, kMostModels = 14;
 constexpr double kKept = 12;         // so much nearer another flock must be to take the place of one that is here
+constexpr double kSpread = 6;         // so far from the middle of its haunt an animal may be
 constexpr double kTooNear = 3.2;     // birds fly up
 constexpr double kFlight = 5, kHighest = 2.6;
 
@@ -129,7 +130,7 @@ void StreetAnimals::choose(Scene& scene, int room) {
             }
         } else if (awake(f.sort, scene.hour) && !(scene.raining && f.sort == Sort::cat) && (f.here || away < kShown)) {
             choices.push_back({away - (f.here ? kKept : 0), i});
-        } else if (f.here && scene.may_appear(f.at)) {
+        } else if (f.here && out_of_sight(scene, f.at, kSpread)) {
             leave(scene, f);
         }
     }
@@ -143,7 +144,7 @@ void StreetAnimals::choose(Scene& scene, int room) {
         const bool built = f.sort == Sort::gulls || f.sort == Sort::magpies || f.sort == Sort::possum;
         int& same = of_sort[static_cast<std::size_t>(f.sort)];
         const bool fits = animals + own <= kMostAnimals && (!built || models + own <= kMostModels) && same < kFlocks[static_cast<std::size_t>(f.sort)];
-        const bool unseen = scene.may_appear(f.at);
+        const bool unseen = out_of_sight(scene, f.at, kSpread);
         if (!fits && f.here && unseen) {
             leave(scene, f);
         }

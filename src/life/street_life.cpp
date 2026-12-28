@@ -162,6 +162,8 @@ void StreetLife::choose(Scene& scene) {
         double rank, away;
         std::size_t venue;
     };
+    // A shop is larger than the place at its till.
+    const auto hidden = [&](const Venue& v) { return out_of_sight(scene, v.at, 1.5) && std::ranges::all_of(v.people, [&](const Person& p) { return scene.may_appear(p.at); }); };
     std::vector<Choice> choices;
     for (std::size_t i = 0; i < venues_.size(); ++i) {
         Venue& v = venues_[i];
@@ -175,7 +177,7 @@ void StreetLife::choose(Scene& scene) {
         }
         if (away < (v.open ? (shop ? kShopGone : kGone) : shop ? kShopShown : kShown) && fullness(v, scene.hour) > 0) {
             choices.push_back({away + (lies_ahead(scene, v.at) ? 0 : kBehind) - (v.open ? kKeptOpen : 0), away, i});
-        } else if (v.open && scene.may_appear(v.at)) {
+        } else if (v.open && hidden(v)) {
             close(scene, v);
         }
     }
@@ -199,7 +201,7 @@ void StreetLife::choose(Scene& scene) {
         }
         const bool fits = things + own_things <= kMostThings && displays + own_displays <= kMostDisplays && people + own_people <= kMostPeople - kMostOnRounds;
         if (!fits) {
-            if (v.open && scene.may_appear(v.at)) {
+            if (v.open && hidden(v)) {
                 close(scene, v);
             }
             if (!v.open) {
@@ -209,7 +211,7 @@ void StreetLife::choose(Scene& scene) {
         things += own_things;
         displays += own_displays;
         people += own_people;
-        if (!v.open && scene.may_appear(v.at)) {
+        if (!v.open && out_of_sight(scene, v.at, 1.5)) {
             open(scene, v);
         }
     }

@@ -63,6 +63,7 @@ struct WorkPlan {
     std::vector<Music> music;
     std::vector<Stand> benches;
     std::vector<Haunt> haunts;
+    std::vector<Spot> grazes;  // where the line of a footpath leads over a corner of the road
     double busy_at(double x, double z) const;    // 0 quiet, 1 the middle of town
     std::vector<std::pair<Spot, double>> bustle; // shops, stops and stations, by weight
 };
