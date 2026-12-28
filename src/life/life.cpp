@@ -431,10 +431,17 @@ void Life::explore() {
             const double x = region.first * region_size + 256, z = region.second * region_size + 256;
             places.emplace_back(0, Spot{x, expected_ground(x, z), z});
         }
-        const std::size_t count = std::min<std::size_t>(3, places.size());
-        std::ranges::partial_sort(places, places.begin() + static_cast<std::ptrdiff_t>(count), {}, &std::pair<double, Spot>::first);
-        for (std::size_t i = 0; i < count; ++i) {
-            const Spot& p = places[i].second;
+        // Not all in one spot: something may stand there.
+        std::ranges::sort(places, {}, &std::pair<double, Spot>::first);
+        constexpr std::size_t kProbes = 6;
+        constexpr double kApart = 14;
+        std::vector<Spot> probes;
+        for (const auto& [away, p] : places) {
+            if (probes.size() < kProbes && std::ranges::all_of(probes, [&](const Spot& other) { return distance(other, p) > kApart; })) {
+                probes.push_back(p);
+            }
+        }
+        for (const Spot& p : probes) {
             ask({static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)), static_cast<int>(std::floor(p.z)), 3}, {Purpose::Kind::is_built, region, p.y, 0, 0, 0});
         }
     }
@@ -523,7 +530,7 @@ void Life::run_traffic() {
     for (const Watcher& w : watchers_) {
         obstacles.push_back({w.viewer.at});
     }
-    for (const Walker& w : walkers_) {
+    for (const Passerby& w : walkers_) {
         // On a city's pavements nobody is in the way.
         if (w.setting != Setting::city || walkways_.all()[static_cast<std::size_t>(w.way)].junction >= 0) {
             obstacles.push_back({w.pose.at});
@@ -723,7 +730,7 @@ void Life::run_parking() {
 
 int Life::people_near(const Spot& at, double reach) const {
     int count = 0;
-    for (const Walker& w : walkers_) {
+    for (const Passerby& w : walkers_) {
         count += distance(w.pose.at, at) < reach ? 1 : 0;
     }
     for (const Idler& i : idlers_) {
@@ -764,7 +771,7 @@ double Life::walker_density(const Walkway& way, const Spot& at) const {
     return village && std::hypot(at.x - village->x, at.z - village->z) < 80 ? 1 / 12.0 : 1 / 55.0;
 }
 
-void Life::advance(Walker& w) {
+void Life::advance(Passerby& w) {
     const Walkway& way = walkways_.all()[static_cast<std::size_t>(w.way)];
     const auto stand = [&] { w.waited += kStepSeconds; };
     if (w.pause > 0) {
@@ -836,7 +843,7 @@ void Life::advance(Walker& w) {
     w.direction = link.at < 1 ? 1 : link.at > onto.path.length() - 1 ? -1 : rng_.chance(0.5) ? 1 : -1;
 }
 
-void Life::order_walker(Walker& w, bool is_new) {
+void Life::order_walker(Passerby& w, bool is_new) {
     const Walkway& way = walkways_.all()[static_cast<std::size_t>(w.way)];
     Pose pose = way.path.at(w.along);
     pose.along_x *= w.direction;
@@ -904,7 +911,7 @@ void Life::run_walkers() {
     // Who walks close behind a slower one slows down too.
     std::vector<std::tuple<int, int, double, std::size_t>> in_line;  // way, direction, how far, who
     for (std::size_t i = 0; i < walkers_.size(); ++i) {
-        Walker& w = walkers_[i];
+        Passerby& w = walkers_[i];
         w.held_up = 1e9;
         if (w.waits_for < 0 && w.pause <= 0) {
             in_line.emplace_back(w.way, w.direction, w.along * w.direction, i);
@@ -919,7 +926,7 @@ void Life::run_walkers() {
         }
     }
     for (std::size_t i = walkers_.size(); i-- > 0;) {
-        Walker& w = walkers_[i];
+        Passerby& w = walkers_[i];
         const ThingId last = w.id + static_cast<ThingId>(w.stroller.followers.size());
         const bool lost = lost_.lower_bound(w.id) != lost_.upper_bound(last);
         if (lost || nearest_viewer(w.pose.at.x, w.pose.at.z) > kWalkerRing.gone || !is_built(w.pose.at.x, w.pose.at.z)) {
@@ -939,7 +946,7 @@ void Life::run_walkers() {
 
 void Life::spawn_walkers(const Watcher& watcher) {
     const Spot& eye = watcher.viewer.at;
-    const auto near = static_cast<int>(std::ranges::count_if(walkers_, [&](const Walker& w) { return distance(w.pose.at, eye) < kWalkerRing.to; }));
+    const auto near = static_cast<int>(std::ranges::count_if(walkers_, [&](const Passerby& w) { return distance(w.pose.at, eye) < kWalkerRing.to; }));
     double wanted = 0;
     std::vector<std::pair<double, const Stretch*>> choices;
     const RegionKey low = region_of(eye.x - kWalkerRing.to, eye.z - kWalkerRing.to), high = region_of(eye.x + kWalkerRing.to, eye.z + kWalkerRing.to);
@@ -950,7 +957,7 @@ void Life::spawn_walkers(const Watcher& watcher) {
             }
             for (const Stretch& s : walkways_.stretches({rx, rz})) {
                 if (distance(s.middle, eye) < kWalkerRing.to) {
-                    wanted += (s.to - s.from) * walker_density(walkways_.all()[static_cast<std::size_t>(s.lane)], s.middle);
+                    wanted += (s.to - s.from) * walker_density(walkways_.all()[static_cast<std::size_t>(s.lane)], s.middle) * limits_.crowding / 100;
                     choices.emplace_back(wanted, &s);
                 }
             }
@@ -965,7 +972,7 @@ void Life::spawn_walkers(const Watcher& watcher) {
         }
         const Stretch& s = *pick->second;
         const Walkway& way = walkways_.all()[static_cast<std::size_t>(s.lane)];
-        Walker w;
+        Passerby w;
         w.along = rng_.range(s.from, s.to);
         const Pose pose = way.path.at(w.along);
         if (!may_appear(pose.at)) {
@@ -1097,7 +1104,7 @@ void Life::spawn_idlers(const Watcher& watcher) {
         if (!common.usable || common.map.open().empty()) {
             continue;
         }
-        const int goal = static_cast<int>(static_cast<double>(common.map.open().size()) / common.cells_each);
+        const int goal = static_cast<int>(static_cast<double>(common.map.open().size()) / common.cells_each * limits_.crowding / 100);
         for (int tries = 0; tries < 3 && left > 0 && there[key] < goal && room_for_people(watcher); ++tries) {
             const Spot at = common.map.place(rng_.of(common.map.open()));
             if (distance(at, eye) > kWalkerRing.to || !may_appear(at)) {

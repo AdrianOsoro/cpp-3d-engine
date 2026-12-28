@@ -17,7 +17,7 @@
 #include "life/vehicles.hpp"
 #include "life/walkways.hpp"
 
-struct Walker {
+struct Passerby {
     ThingId id = 0;  // its followers come right after it
     Stroller stroller;
     Setting setting = Setting::city;
@@ -82,7 +82,7 @@ public:
     const Walkways& walkways() const { return walkways_; }
     const Traffic& traffic() const { return traffic_; }
     const Shipping& shipping() const { return shipping_; }
-    const std::vector<Walker>& walkers() const { return walkers_; }
+    const std::vector<Passerby>& walkers() const { return walkers_; }
     const std::vector<Idler>& idlers() const { return idlers_; }
     const std::vector<Roamer>& roamers() const { return roamers_; }
     double time() const { return time_; }
@@ -152,8 +152,8 @@ private:
     void run_signals();
     void run_parking();
     void run_walkers();
-    void advance(Walker& walker);
-    void order_walker(Walker& walker, bool is_new);
+    void advance(Passerby& walker);
+    void order_walker(Passerby& walker, bool is_new);
     void spawn_walkers(const Watcher& watcher);
     void run_commons();
     void run_idlers();
@@ -189,7 +189,7 @@ private:
     std::map<int, std::pair<int, ThingId>> signals_;  // by junction: the phase shown, and by which model
     std::vector<CarPark> car_parks_;
     std::set<RegionKey> with_car_parks_;
-    std::vector<Walker> walkers_;
+    std::vector<Passerby> walkers_;
     std::map<int, Common> commons_;                 // by place: region and block
     std::vector<Idler> idlers_;
     std::vector<Post> posts_;
