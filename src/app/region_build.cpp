@@ -39,6 +39,7 @@ void write_mark(Bridge& bridge, const World& world, std::uint64_t mark) {
 std::uint64_t read_mark(Bridge& bridge, const World& world) {
     bridge.define_palette(mark_palette().states());
     const auto cells = bridge.get_section(mark_section(world));
+    bridge.finish();  // lets go of the chunk, which would otherwise stay loaded for as long as this program runs
     std::uint64_t mark = 0;
     for (int bit = 0; bit < 64; ++bit) {
         if (cells[static_cast<std::size_t>(mark_cell(bit))] == kBedrock) {
@@ -81,7 +82,7 @@ BuildResult build_region(Bridge& bridge, const World& world, const Atlas& atlas)
     // Without a mark while it is under way, so a build that is interrupted is done again.
     write_mark(bridge, world, 0);
     const BuildResult result = send_grid(bridge, world.palette(), world.grid(), EmptySections::clear);
-    write_mark(bridge, world, fingerprint(world));
+    // Before the mark: with it, the region is never sent again, and this would never be made up for.
     if (const auto arrival = arrival_in(world, atlas)) {
         try {
             bridge.set_arrival(arrival->feet, arrival->yaw);
@@ -93,5 +94,6 @@ BuildResult build_region(Bridge& bridge, const World& world, const Atlas& atlas)
             std::println("  (this server has an older plugin, so logging in will not lead here; use scripts/play.sh)");
         }
     }
+    write_mark(bridge, world, fingerprint(world));
     return result;
 }
