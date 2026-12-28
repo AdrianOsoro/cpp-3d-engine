@@ -79,6 +79,30 @@ constexpr double steepest_allowed(RoadKind kind) {
     return 0;
 }
 
+// The smallest radius a road may bend with, for the vehicles and the speed it is made for.
+constexpr double tightest_allowed(RoadKind kind) {
+    switch (kind) {
+        case RoadKind::freeway: return 100;
+        case RoadKind::paved: return 30;
+        case RoadKind::dirt: return 12;
+        case RoadKind::path: return 5;
+        case RoadKind::ramp: return 25;
+        case RoadKind::rail: return 150;
+    }
+    return 0;
+}
+
+// Measured over four blocks before and after each point.
+void bends_gently(const Highway& road) {
+    constexpr std::size_t kSpan = 4;
+    for (std::size_t i = kSpan; i + kSpan < road.points.size(); ++i) {
+        const RoadPoint &a = road.points[i - kSpan], &b = road.points[i], &c = road.points[i + kSpan];
+        const double px = b.x - a.x, pz = b.z - a.z, qx = c.x - b.x, qz = c.z - b.z;
+        const double turned = std::abs(std::atan2(px * qz - pz * qx, px * qx + pz * qz));
+        CHECK((std::hypot(px, pz) + std::hypot(qx, qz)) / 2 >= tightest_allowed(road.kind) * turned);
+    }
+}
+
 void is_smooth(const Highway& road) {
     CHECK(road.points.size() > 1);
     for (std::size_t i = 1; i < road.points.size(); ++i) {
@@ -128,6 +152,7 @@ void network_holds(std::uint64_t seed) {
             const std::vector<RoadPtr> roads = atlas.roads(x, z);
             for (const RoadPtr& road : roads) {
                 is_smooth(*road);
+                bends_gently(*road);
                 ++seen[road->kind];
                 if (road->kind == RoadKind::ramp) {
                     ramp_joins(*road);

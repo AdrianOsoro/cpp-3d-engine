@@ -242,7 +242,7 @@ private:
             }
         }
         const bool plank = bridge && !big;
-        BlockId top = plank ? wood().at(gx, y, gz) : top_block(gx, y, gz, cell, joining);
+        BlockId top = plank ? wood().at(gx, y, gz) : !freeway && at_mouth(x, z, cell) ? asphalt_.at(gx, y, gz) : top_block(gx, y, gz, cell, joining);
         if (!freeway && top == w_.id("grass_block[snowy=false]") && atlas_.climate(gx, gz) == Climate::dry) {
             top = w_.id("coarse_dirt");
         }
