@@ -3,6 +3,7 @@
 #include <array>
 
 #include "aussie/plants.hpp"
+#include "real/freeways.hpp"
 #include "real/lanes.hpp"
 #include "real/pitches.hpp"
 #include "real/streets.hpp"
@@ -288,6 +289,22 @@ void Planter::woods() {
             }
             double chance = 0;
             Plant plant = Plant::blue_gum;
+            // The verges of a freeway are planted: low in front of the sound wall, tall behind it. Which plants is invented.
+            constexpr float kVerge = 24, kLow = 3.5f, kFromWall = 2;
+            const Near* road = s_.storeys.at(0).find(Sort::road, x, z);
+            if (road != nullptr && road->course >= 0 && road->out < kVerge && is_motorway(*s_.courses[static_cast<std::size_t>(road->course)].way)) {
+                constexpr float kStretch = 140;
+                const Way& way = *s_.courses[static_cast<std::size_t>(road->course)].way;
+                const auto sort = hash_at(seed_ ^ 0x79, static_cast<int>(way.id % 1000003), static_cast<int>(road->s / kStretch), road->side > 0 ? 1 : 0) % 4;
+                const bool low = road->out > kLow && road->out < kSoundWall - 1, high = road->out > kSoundWall + 1.2f + kFromWall;
+                constexpr std::array kTall{Plant::she_oak, Plant::blue_gum, Plant::wattle, Plant::wattle};
+                plant = low ? (sort % 2 == 0 ? Plant::bottlebrush : Plant::banksia) : kTall[sort];
+                // Every fourth stretch stays open grass.
+                if ((low || high) && sort != 3 && !house_within(s_, x, z, 3) && s_.to_water.at(x, z) > 2 && rng.chance(low ? 0.3 : 0.16)) {
+                    aussie::grow(world_, x, root(x, z), z, plant, rng);
+                }
+                continue;
+            }
             switch (area == nullptr ? AreaKind::residential : area->kind) {
                 case AreaKind::residential:
                     // Back yards: a small tree here and there, clear of the walls.

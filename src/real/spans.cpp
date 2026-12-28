@@ -68,6 +68,19 @@ bool near_house(const Ground& g, int x, int z) {
     return false;
 }
 
+bool indoors(const Survey& s, const Point& p) {
+    constexpr int kWall = 2;  // with the eaves
+    for (int oz = -kWall; oz <= kWall; ++oz) {
+        for (int ox = -kWall; ox <= kWall; ++ox) {
+            const int x = column(p.x) + ox, z = column(p.z) + oz;
+            if (s.built.has(x, z) && s.built.at(x, z) != 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // Straight pieces that keep near enough to the wire's course, both sideways and in height.
 void add_pieces(const std::vector<Point>& course, std::size_t from, std::size_t to, std::vector<std::size_t>& ends) {
     constexpr double kOff = 0.35;
@@ -159,12 +172,22 @@ std::vector<WireSpan> tram_wires(const Survey& s, const Ground& g) {
                 for (int i = 0; i <= strides; ++i) {
                     course.push_back(wire_at(s, c, std::lerp(from, to, static_cast<float>(i) / static_cast<float>(strides))));
                 }
-                std::vector<std::size_t> ends;
-                add_pieces(course, 0, course.size() - 1, ends);
-                std::size_t last = 0;
-                for (const std::size_t end : ends) {
-                    add(course[last], course[end], SpanKind::contact);
-                    last = end;
+                // The wire ends at the wall of a depot: inside it hangs from a roof that is not known here.
+                for (std::size_t first = 0; first < course.size();) {
+                    std::size_t beyond = first;
+                    while (beyond < course.size() && !indoors(s, course[beyond])) {
+                        ++beyond;
+                    }
+                    if (beyond > first + 1) {
+                        std::vector<std::size_t> ends;
+                        add_pieces(course, first, beyond - 1, ends);
+                        std::size_t last = first;
+                        for (const std::size_t end : ends) {
+                            add(course[last], course[end], SpanKind::contact);
+                            last = end;
+                        }
+                    }
+                    first = beyond + 1;
                 }
             }
             from = to;
