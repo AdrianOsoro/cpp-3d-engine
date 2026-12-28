@@ -3,6 +3,7 @@
 # are playing on is not disturbed. Run scripts/setup-server.sh and build both CMake presets first.
 #   BLOCKS_PER_TICK=20000 scripts/e2e.sh    tries another placing speed
 #   CITY=1 scripts/e2e.sh                   also builds the whole city and reads it back
+#   EXPLORE=2,0 scripts/e2e.sh               also builds that region the way exploring does, and reads it back
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -109,6 +110,13 @@ echo "== the same again, on a warmed-up server"
 if [[ -n ${CITY:-} ]]; then
     echo "== the whole city"
     build/city build --verify
+fi
+
+if [[ -n ${EXPLORE:-} ]]; then
+    echo "== new regions, then nothing left to do the second time"
+    build/city explore --around="$EXPLORE" --reach=0
+    [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
+    REGION=$EXPLORE build/city build --verify
 fi
 
 echo "== the other plugins"

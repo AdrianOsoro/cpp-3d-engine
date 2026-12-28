@@ -29,7 +29,7 @@ file(GLOB generator_sources CONFIGURE_DEPENDS
 add_library(generator ${generator_sources})
 target_link_libraries(generator PUBLIC core)
 
-add_executable(city src/app/city.cpp)
+add_executable(city src/app/city.cpp src/app/explore.cpp)
 target_link_libraries(city PRIVATE generator render net)
 target_compile_definitions(city PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 

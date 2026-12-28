@@ -9,4 +9,4 @@ max-milliseconds-per-tick: 25
 max-waiting-batches: 64
 
 # Where new players appear. The world is empty, so a build should put ground here. Use [] to leave it alone.
-spawn: [8, 120, 8]
+spawn: [240, 90, 352]

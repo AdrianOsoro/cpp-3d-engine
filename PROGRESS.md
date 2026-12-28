@@ -9,13 +9,15 @@ Test seed: 1
 
 - One block, batched sending, PNG renderer, land, roads, plots, houses in seven districts, market, city wall,
   bridges, cathedral, castle, harbour with three ships and a lighthouse, street furniture, trees.
+- An endless world: modern cities, countryside, villages, farms, freeways, paved and dirt roads, footpaths.
+  `city explore PLAYER` builds it round the player.
 - `scripts/e2e.sh` builds on a real, throwaway server and reads every block back. `CITY=1` does the whole capital.
 - `city check` runs the checks of SPEC.md section 9.
 
 ## Next
 
 - Fix what `city check` reports (below).
-- Several cities, joined by freeways, paved roads, dirt roads and footpaths.
+- Richer cities (schools, shopping centres, hospitals), beaches, freeway junctions and service areas.
 - Moving vehicles, people and animals, steered by a C++ program.
 - Underground: sewers, dwarven hall, hidden route.
 
@@ -23,6 +25,8 @@ Test seed: 1
 
 - `city check` fails: 404 floating pieces, 561 places out of reach (mostly tower floors), 3 ship cabin doors,
   9 flat walls. Some of the 561 may be attics or the check being too strict; not yet sorted.
+- `city check` only knows the capital. Modern cities and countryside have no automatic checks yet.
+- Freeways have no ramps yet.
 - No building has been scored against SPEC.md section 8 yet.
 
 ## Decisions (what and why)
