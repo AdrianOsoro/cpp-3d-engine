@@ -8,6 +8,8 @@
 
 #include "life/vehicles.hpp"
 
+namespace transit {
+
 inline constexpr std::uint16_t kNoLook = 0xffff;
 
 // One rigid piece of a vehicle. `ahead` and `left` count from the middle of the whole vehicle and of this piece.
@@ -60,3 +62,5 @@ Consist ferry(const Fleet& fleet, int livery);
 Consist river_boat(const Fleet& fleet, int livery);
 
 inline constexpr int kTrainLiveries = 3, kPlaneLiveries = 3, kBalloonLiveries = 4, kBoatLiveries = 2;
+
+}  // namespace transit

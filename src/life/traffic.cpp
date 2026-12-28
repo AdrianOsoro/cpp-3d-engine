@@ -137,6 +137,11 @@ int Traffic::choose_turn(const Vehicle& v) {
     if (l.is_turn() || l.turns.empty()) {
         return -1;
     }
+    for (const int id : l.turns) {
+        if (std::ranges::find(v.route, id) != v.route.end()) {
+            return id;
+        }
+    }
     const VehicleKind& k = kind(v);
     const double wheelbase = k.trailer_looks.empty() ? k.wheelbase : k.trailer_length * 0.8;
     double total = 0;
@@ -397,12 +402,18 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
     // Between the lanes it passes beside those who have pulled over; elsewhere it stays behind the one in front.
     const bool between = std::abs(v.aside) > 0.3 && !l.is_turn() && !v.gives_way;
     double room = (between ? clear_ahead(v, index, horizon + 20) : free_way(v, index, horizon + 20)) - kGap;
+    // Whoever is too close to stop when a lane is closed still drives through.
+    constexpr double kHardest = 6;
     for (const auto& [id, closed] : closures_) {
-        if (closed.lane == v.lanes.back() && v.front < closed.from) {
-            room = std::min(room, closed.from - v.front - 0.5);
-        } else if (closed.lane == next) {
-            room = std::min(room, to_end + closed.from - lane(next).begin - 0.5);
+        const double to_closure = closed.lane == v.lanes.back() && v.front < closed.from ? closed.from - v.front - 0.5 : closed.lane == next ? to_end + closed.from - lane(next).begin - 0.5 : kLoss;
+        if (to_closure > v.speed * v.speed / (2 * kHardest) - 0.3) {
+            room = std::min(room, to_closure);
         }
+    }
+    // The mark of its bus stop. It rolls up to it exactly, without the usual gap.
+    if (v.halt_lane >= 0) {
+        const double to_halt = v.halt_lane == v.lanes.back() ? v.halt_front - v.front : v.halt_lane == next ? to_end + v.halt_front - lane(next).begin : kLoss;
+        room = std::min(room, to_halt > -1 ? std::max(0.0, to_halt) : kLoss);
     }
     room = std::min(room, clear_of_obstacles(v, std::min(horizon, 24.0)) - kObstacleRoom);
     if (!l.is_turn()) {
@@ -561,6 +572,22 @@ void Traffic::send_to(ThingId id, std::optional<Spot> place) {
         if (!v->may_cross && !lane(v->lanes.back()).is_turn()) {
             v->next_turn = choose_turn(*v);
         }
+    }
+}
+
+void Traffic::follow(ThingId id, std::vector<int> turns) {
+    if (const auto v = std::ranges::find(vehicles_, id, &Vehicle::id); v != vehicles_.end()) {
+        v->route = std::move(turns);
+        if (!v->may_cross && !lane(v->lanes.back()).is_turn()) {
+            v->next_turn = choose_turn(*v);
+        }
+    }
+}
+
+void Traffic::halt_at(ThingId id, int at_lane, double front) {
+    if (const auto v = std::ranges::find(vehicles_, id, &Vehicle::id); v != vehicles_.end()) {
+        v->halt_lane = at_lane;
+        v->halt_front = front;
     }
 }
 

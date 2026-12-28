@@ -509,6 +509,6 @@ Fleet make_fleet() {
             }
         }
     }
-    add_transit_models(fleet);
+    transit::add_transit_models(fleet);
     return fleet;
 }

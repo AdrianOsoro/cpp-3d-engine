@@ -8,6 +8,8 @@
 #include "life/orders.hpp"
 #include "life/traffic.hpp"
 
+namespace transit {
+
 // A line through the air as well as over the ground; distances count along its slope.
 struct Guide {
     std::vector<Spot> points;
@@ -22,7 +24,7 @@ struct Guide {
 };
 
 // A stop on the way: at which distance, for how long, and which of the line's stops it is; -1 is none that people use.
-struct Halt {
+struct TimedStop {
     double at;
     double seconds;
     int stop = -1;
@@ -46,10 +48,10 @@ struct Moment {
 // point, differs along the way.
 class Course {
 public:
-    Course(Guide guide, std::vector<double> limit, std::vector<Halt> halts, const Motion& motion);
+    Course(Guide guide, std::vector<double> limit, std::vector<TimedStop> halts, const Motion& motion);
 
     const Guide& guide() const { return guide_; }
-    const std::vector<Halt>& halts() const { return halts_; }
+    const std::vector<TimedStop>& halts() const { return halts_; }
     double seconds() const { return seconds_; }
     Moment at(double clock) const;  // before the start and after the end it stands there
     double arrives(std::size_t halt) const { return halt_begins_[halt]; }
@@ -59,7 +61,7 @@ private:
         double at, speed, clock;
     };
     Guide guide_;
-    std::vector<Halt> halts_;
+    std::vector<TimedStop> halts_;
     std::vector<double> halt_begins_;
     std::vector<Mark> marks_;
     double seconds_ = 0;
@@ -90,3 +92,5 @@ Body body_on(const Guide& guide, double at, bool backwards, double ahead, double
 
 // Curves through the given places with bends no tighter than `radius` where there is room for them.
 Guide round_off(const std::vector<Spot>& places, double radius, double step = 1);
+
+}  // namespace transit

@@ -87,6 +87,22 @@ struct Whereabouts {
     Spot at;
 };
 
+// Someone wants to get on a thing, or off it.
+struct Boarding {
+    std::string player;
+    ThingId thing = 0;  // 0: they clicked, but hit nothing
+    bool off = false;
+};
+struct Seat {
+    std::string player;
+    ThingId on = 0;
+};
+struct SetDown {
+    std::string player;
+    Spot at;
+    float yaw = 0;
+};
+
 // Everything to send after one step of the simulation. Each list is answered in Answers, in the same order.
 struct Orders {
     std::vector<ThingId> remove;
@@ -96,6 +112,8 @@ struct Orders {
     std::vector<Walk> walks;
     std::vector<GroundQuestion> questions;
     std::vector<ThingId> where;
+    std::vector<Seat> seats;         // once everything new is there
+    std::vector<SetDown> set_downs;  // before anything is removed
 };
 
 struct Answers {
@@ -104,6 +122,7 @@ struct Answers {
     std::vector<bool> models, mobs, steps, walks;
     std::vector<Ground> grounds;
     std::vector<Whereabouts> places;
+    std::vector<Boarding> boardings;
     double hour = 12;  // by the game's sun, 0 to 24
     bool raining = false;
 };

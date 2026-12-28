@@ -38,6 +38,7 @@
 
 class Life;
 class Network;
+class Shipping;
 class Traffic;
 class Walkways;
 struct Fleet;
@@ -56,7 +57,9 @@ public:
     const Fleet& fleet;
     const Limits& limits;      // from config/life.txt
     Traffic& traffic;
+    Shipping& shipping;        // ships that go where they like
     Orders& orders;            // add to these
+    const std::vector<Boarding>& boardings;  // players who want to get on or off something
 
     ThingId take_ids(ThingId count);  // the first of so many new ids
     // Something that was ordered could not be made, or is gone. Told once, in the step after.

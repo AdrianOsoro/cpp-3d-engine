@@ -190,6 +190,7 @@ void Life::hear(const Answers& answers) {
     viewers_ = answers.viewers;
     hour_ = answers.hour;
     raining_ = answers.raining;
+    boardings_ = answers.boardings;
 
     const auto note = [&](const auto& sent, const std::vector<bool>& done) {
         for (std::size_t i = 0; i < sent.size() && i < done.size(); ++i) {
@@ -657,7 +658,7 @@ int Life::people_in_parts() const {
 
 Scene::Scene(Life& life, std::size_t part)
     : time(life.time_), seconds(Life::kStepSeconds), hour(life.hour_), raining(life.raining_), viewers(life.viewers_), network(life.network_), walkways(life.walkways_), fleet(life.fleet_),
-      limits(life.limits_), traffic(life.traffic_), orders(life.orders_), life_(life), part_(part) {}
+      limits(life.limits_), traffic(life.traffic_), shipping(life.shipping_), orders(life.orders_), boardings(life.boardings_), life_(life), part_(part) {}
 
 ThingId Scene::take_ids(ThingId count) { return life_.take_ids(count); }
 bool Scene::lost(ThingId id) const { return life_.lost_.contains(id); }

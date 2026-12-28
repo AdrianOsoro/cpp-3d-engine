@@ -6,6 +6,8 @@
 
 #include "core/noise.hpp"
 
+namespace transit {
+
 namespace {
 
 double flat(const Spot& a, const Spot& b) { return std::hypot(a.x - b.x, a.z - b.z); }
@@ -123,7 +125,7 @@ GuidedLine make_through_line(const Fleet& fleet, const ThroughPlan& plan, std::u
             guide.add(beside(own, at, plan.track));
         }
         const double scale = guide.length() / own.length();
-        std::vector<Halt> halts{{half, 0, -1}};
+        std::vector<TimedStop> halts{{half, 0, -1}};
         for (std::size_t i = 0; i < plan.stops.size(); ++i) {
             const std::size_t n = back ? plan.stops.size() - 1 - i : i;
             const double at = back ? middle.length() - plan.stops[n] : plan.stops[n];
@@ -150,7 +152,9 @@ GuidedLine make_through_line(const Fleet& fleet, const ThroughPlan& plan, std::u
 
 std::optional<GuidedLine> make_ferry(const Fleet& fleet, const std::string& name, const Pier& a, const Pier& b, const std::vector<Spot>& way, bool river, std::uint64_t seed) {
     const double radius = river ? 12 : 24, ahead = river ? 22 : 34, fast = river ? 4 : 6.5, slow = 2;
-    GuidedLine line{name, river ? LineKind::river_boat : LineKind::ferry, {0.4, 0.4, 0.9}, {a.place, b.place}, {}, {}, {}, false, 1e9, 0};
+    const bool round_trip = a.name == b.name;  // back to where it came from
+    const int first = 0, second = round_trip ? 0 : 1;
+    GuidedLine line{name, river ? LineKind::river_boat : LineKind::ferry, {0.4, 0.4, 0.9}, round_trip ? std::vector{a.place} : std::vector{a.place, b.place}, {}, {}, {}, false, 1e9, 0};
     const int livery = static_cast<int>(stream_seed(seed, name) % kBoatLiveries);
     line.consists.push_back(river ? river_boat(fleet, livery) : ferry(fleet, livery));
     std::vector<Trip> trips;
@@ -171,7 +175,7 @@ std::optional<GuidedLine> make_ferry(const Fleet& fleet, const std::string& name
             limit.push_back(std::min(s, guide.length() - s) < ahead ? slow : fast);
         }
         const double length = guide.length();
-        trips.push_back({Course(std::move(guide), std::move(limit), {{0, 0, back ? 1 : 0}, {length, 40, back ? 0 : 1}}, line.motion), false});
+        trips.push_back({Course(std::move(guide), std::move(limit), {{0, 0, back ? second : first}, {length, 40, back ? first : second}}, line.motion), false});
     }
     line.duties.emplace_back(std::move(trips));
     const double cycle = line.duties[0].cycle, offset = unit_at(seed, 3, 1, 4) * cycle;
@@ -319,7 +323,7 @@ std::optional<GuidedLine> make_circuit(const Fleet& fleet, const Airstrip& strip
                 }
             }
             const double length = guide.length();
-            std::vector<Halt> halts{{0, trips.empty() ? 2.0 : 0.0, -1}, {off_from + 1, 3, -1}, {length, strip.size == Size::airliner ? 48.0 : 32.0, 0}};
+            std::vector<TimedStop> halts{{0, trips.empty() ? 2.0 : 0.0, -1}, {off_from + 1, 3, -1}, {length, strip.size == Size::airliner ? 48.0 : 32.0, 0}};
             trips.push_back({Course(std::move(guide), std::move(limit), std::move(halts), how.motion), false});
             line.duties.emplace_back(std::move(trips));
             line.runs.push_back({0, rng.range(0, line.duties[0].cycle), 0, true});
@@ -388,3 +392,5 @@ std::optional<GuidedLine> make_balloon_flight(const Fleet& fleet, const Pad& pad
     }
     return tour(pad, balloon(fleet, static_cast<int>(seed % kBalloonLiveries)), ring, highest, 38, 14, 2.6, 1.7, 50, {0.35, 0.35, 0.5}, seed);
 }
+
+}  // namespace transit

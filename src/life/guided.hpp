@@ -11,6 +11,8 @@
 #include "life/part.hpp"
 #include "life/stops.hpp"
 
+namespace transit {
+
 // What a player inside a vehicle needs to know about it. Buses give the same.
 struct Carriage {
     Spot at;                     // where its model stands
@@ -110,3 +112,5 @@ private:
     std::vector<Gate> gates_;
     std::uint16_t arm_look_ = kNoLook, post_look_ = kNoLook, lamp_looks_[2] = {kNoLook, kNoLook};
 };
+
+}  // namespace transit

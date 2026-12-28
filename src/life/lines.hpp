@@ -11,6 +11,8 @@
 #include "life/stops.hpp"
 #include "life/transit_models.hpp"
 
+namespace transit {
+
 enum class LineKind : std::uint8_t { metro, tram, train, ferry, river_boat, aircraft };
 
 struct Run {
@@ -116,3 +118,5 @@ struct Pad {
 };
 std::optional<GuidedLine> make_helicopter_tour(const Fleet& fleet, const Pad& pad, const std::vector<Spot>& past, const Obstruction& highest, std::uint64_t seed);
 std::optional<GuidedLine> make_balloon_flight(const Fleet& fleet, const Pad& pad, const Obstruction& highest, std::uint64_t seed);
+
+}  // namespace transit

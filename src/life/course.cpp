@@ -7,6 +7,8 @@
 
 #include "core/noise.hpp"
 
+namespace transit {
+
 namespace {
 
 double away(const Spot& a, const Spot& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
@@ -45,7 +47,7 @@ double Guide::bend_at(double distance, double reach) const {
     return std::atan2(z0 * x1 - x0 * z1, x0 * x1 + z0 * z1) / reach;
 }
 
-Course::Course(Guide guide, std::vector<double> limit, std::vector<Halt> halts, const Motion& motion) : guide_(std::move(guide)), halts_(std::move(halts)) {
+Course::Course(Guide guide, std::vector<double> limit, std::vector<TimedStop> halts, const Motion& motion) : guide_(std::move(guide)), halts_(std::move(halts)) {
     if (guide_.points.size() < 2 || halts_.size() < 2 || limit.empty() || (limit.size() > 1 && limit.size() != guide_.points.size())) {
         throw std::invalid_argument("a course needs a line, a start, an end and speed limits");
     }
@@ -213,3 +215,5 @@ Guide round_off(const std::vector<Spot>& places, double radius, double step) {
     straight(places.back());
     return guide;
 }
+
+}  // namespace transit

@@ -89,6 +89,7 @@ public:
     const std::vector<Passerby>& walkers() const { return walkers_; }
     const std::vector<Idler>& idlers() const { return idlers_; }
     const std::vector<Roamer>& roamers() const { return roamers_; }
+    const std::vector<std::unique_ptr<Part>>& parts() const { return parts_; }
     double time() const { return time_; }
     std::string summary() const;
 
@@ -205,6 +206,7 @@ private:
     int at_work_ = 0;
     std::vector<std::unique_ptr<Part>> parts_;
     std::vector<Viewer> viewers_;
+    std::vector<Boarding> boardings_;
     std::vector<Obstacle> obstacles_;              // from parts, for the next step
     double hour_ = 12;
     bool raining_ = false;

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/connect.hpp"
+#include "metro/bus_stops.hpp"
 #include "core/settle.hpp"
 #include "detail/nature.hpp"
 #include "metro/tower.hpp"
@@ -48,6 +49,7 @@ public:
         }
         outskirts();
         street_furniture();
+        metro::build_bus_stops(w_, buses_, y_);
         settle_plants(w_);
         connect_blocks(w_);
     }
@@ -555,6 +557,9 @@ private:
                 for (const int side : {-1, 1}) {
                     for (const bool ns : {true, false}) {
                         const int x = ns ? line + side * kerb : along, z = ns ? along : line + side * kerb;
+                        if (metro::at_bus_stop(buses_, w_.x0() + x, w_.z0() + z)) {
+                            continue;
+                        }
                         if (along / 11 % 2 == 0) {
                             lamp(x, z, ns ? (side > 0 ? Dir::west : Dir::east) : (side > 0 ? Dir::north : Dir::south));
                         } else if (boulevard || along / 11 % 4 == 1) {
@@ -601,6 +606,7 @@ private:
     const Atlas& atlas_;
     CitySite site_;
     int y_;
+    metro::BusPlan buses_ = metro::bus_plan(site_);
     Rng rng_;
     Mix asphalt_, pavement_;
     std::vector<TowerLook> looks_;

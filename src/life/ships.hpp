@@ -20,6 +20,8 @@ struct Ship {
 
 class Shipping {
 public:
+    // Those that keep a timetable; the others stay well clear of them.
+    void set_ferries(std::vector<Body> ferries) { ferries_ = std::move(ferries); }
     Shipping(const Network& network, const Fleet& fleet, std::uint64_t seed);
     void step(double seconds);
     bool place(double x, double z, int kind, ThingId id);
@@ -28,6 +30,7 @@ public:
     Body body(const Ship& ship) const;
 
 private:
+    std::vector<Body> ferries_;
     const VehicleKind& kind(const Ship& s) const { return fleet_.kinds[static_cast<std::size_t>(s.kind)]; }
     bool open_water(double x, double z, double draught) const;
     bool clear_of_others(const Ship& ship, double x, double z) const;

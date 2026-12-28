@@ -30,6 +30,9 @@ struct Vehicle {
     bool urgent = false, held = false;  // see set_urgent and hold
     bool gives_way = false;        // it has pulled over, or is about to, for an urgent one
     std::optional<Spot> goal;
+    std::vector<int> route;        // turns it takes wherever it comes to one of them
+    int halt_lane = -1;            // where its front bumper stops, see halt_at
+    double halt_front = 0;
 };
 
 // A box on the ground, for drawing a vehicle and for checking that no two touch.
@@ -66,6 +69,10 @@ public:
     void hold(ThingId id, bool held);
     // At every junction it takes the turn that leads nearest to this place. Without a place it wanders again.
     void send_to(ThingId id, std::optional<Spot> place);
+    // It takes these turns wherever it comes to one of them, as on a bus line.
+    void follow(ThingId id, std::vector<int> turns);
+    // It stops with its front bumper exactly here, and goes on when told lane -1.
+    void halt_at(ThingId id, int lane, double front);
     // Nobody drives into this piece of a lane; those who are in it drive out. Returns what reopen() needs.
     int close_lane(int lane, double from, double to);
     void reopen(int closure);

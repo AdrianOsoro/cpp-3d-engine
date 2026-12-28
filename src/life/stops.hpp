@@ -8,6 +8,8 @@
 #include "life/orders.hpp"
 #include "life/part.hpp"
 
+namespace transit {
+
 // A strip of pavement, platform or pier along which a vehicle's doors open. Heights are where feet are.
 struct StopPlace {
     std::string name;
@@ -77,3 +79,5 @@ private:
     std::vector<Person> people_;
     long boarded_ = 0, left_ = 0;
 };
+
+}  // namespace transit

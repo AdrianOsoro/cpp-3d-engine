@@ -6,6 +6,11 @@
 #include <numbers>
 
 #include "core/noise.hpp"
+#include "life/network.hpp"
+#include "life/ships.hpp"
+#include "life/walkways.hpp"
+
+namespace transit {
 
 namespace {
 
@@ -107,6 +112,15 @@ bool Guided::must_wait(const Scene& scene, const Vehicle& v) const {
             }
         }
     }
+    if (!on_rails) {
+        const Spot ahead = way.guide().at(front + braking / 2 + 4);
+        for (const Ship& ship : scene.shipping.ships()) {
+            const Body body = scene.shipping.body(ship);
+            if (flat(body.middle, ahead) < (braking + body.length) / 2 + 6) {
+                return true;
+            }
+        }
+    }
     for (double s = 1; s < braking; s += 1.5) {
         const Spot p = way.guide().at(front + s);
         for (const Viewer& player : scene.viewers) {
@@ -186,7 +200,7 @@ void Guided::show(Scene& scene, Vehicle& v) {
         // A little too low for its floor on a slope is better than a jump: the model stands on its line.
         const Spot at = b.middle;
         if (shown.id == 0) {
-            const bool may = away < kShown && !out_of_sight && scene.time >= shown.again && (flies || scene.is_built(at.x, at.z)) && (scene.may_appear(at) || line.ceiling < 1e8);
+            const bool may = away < kShown && !out_of_sight && scene.time >= shown.again && (flies || scene.is_built(at.x, at.z)) && (scene.may_appear(at) || line.ceiling < 1e8 || (flies && v.speed > 8));
             if (!may && !(v.ridden > 0 && scene.time >= shown.again)) {
                 continue;
             }
@@ -416,6 +430,13 @@ void Guided::step(Scene& scene, const Stops& stops, std::vector<Berth>& berths) 
         }
         show(scene, v);
     }
+    std::vector<Body> ferries;
+    for (const Vehicle& v : vehicles_) {
+        if (v.near && (lines_[v.line].kind == LineKind::ferry || lines_[v.line].kind == LineKind::river_boat)) {
+            ferries.push_back(v.cars.front().body);
+        }
+    }
+    scene.shipping.set_ferries(std::move(ferries));
     run_gates(scene);
 }
 
@@ -514,3 +535,5 @@ std::string Guided::summary() const {
     }
     return trains + boats + aircraft == 0 ? "" : std::format("{} trains and trams, {} ferries, {} aircraft", trains, boats, aircraft);
 }
+
+}  // namespace transit

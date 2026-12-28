@@ -11,7 +11,7 @@ namespace {
 
 constexpr double kSurface = sea_level + 0.9;
 constexpr double kTurnRate = 0.22;       // radians a second
-constexpr double kBetweenShips = 3;
+constexpr double kBetweenShips = 3, kFromFerries = 14;
 constexpr double kSmallDraught = 3, kLargeDraught = 6;
 
 }  // namespace
@@ -27,6 +27,9 @@ bool Shipping::open_water(double x, double z, double draught) const {
 }
 
 bool Shipping::clear_of_others(const Ship& ship, double x, double z) const {
+    if (std::ranges::any_of(ferries_, [&](const Body& f) { return std::hypot(f.middle.x - x, f.middle.z - z) < (kind(ship).length + f.length) / 2 + kFromFerries; })) {
+        return false;
+    }
     return std::ranges::none_of(ships_, [&](const Ship& other) {
         return other.id != ship.id && std::hypot(other.x - x, other.z - z) < (kind(ship).length + kind(other).length) / 2 + kBetweenShips;
     });

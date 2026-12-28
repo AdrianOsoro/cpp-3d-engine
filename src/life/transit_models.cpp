@@ -10,6 +10,8 @@
 
 #include "core/noise.hpp"
 
+namespace transit {
+
 namespace {
 
 using std::string_view;
@@ -577,15 +579,14 @@ void add_transit_models(Fleet& fleet) {
     for (const int side : {-1, 1}) {
         add(open_doors(std::format("tram doors open {}", side), kSteel, kTramWidth + 0.08, kTramFloor, 2.45, kTramDoors, side));
     }
-    std::vector<std::uint16_t> buses;
     for (const auto& [paint, trim, name] : {std::tuple{"red_concrete", "white_concrete", "red"}, {"green_concrete", "yellow_concrete", "green"}, {"light_blue_concrete", "white_concrete", "blue"}, {"orange_concrete", "black_concrete", "orange"}}) {
+        const std::string whole = std::format("city bus {}", name);
         add(city_bus(paint, trim, name));
-        buses.push_back(look_named(fleet, std::format("city bus {}", name)));
+        // Its weight is 0: it only comes where a line needs it.
+        fleet.kinds.push_back({whole, kBusLength, kBusWidth + 0.06, 3.15, 5.1, 10, 0, static_cast<std::uint16_t>(only(Way::street) | only(Way::boulevard)), {look_named(fleet, whole)}});
     }
     add(bus_doors_open("city bus doors open", kBusWidth + 0.1, 0.35, 2.4, kBusDoors));
     add(bus_doors_open("coach doors open", kBusWidth + 0.1, 0.4, 2.7, {4.3}));
-    // Its weight is 0: it only comes where a line needs it.
-    fleet.kinds.push_back({"city bus", kBusLength, kBusWidth + 0.06, 3.15, 5.1, 10, 0, static_cast<std::uint16_t>(only(Way::street) | only(Way::boulevard)), buses});
     add(barrier_arm());
     add(crossing_post());
     add(crossing_lamp(0));
@@ -693,3 +694,5 @@ Consist ferry(const Fleet& fleet, int livery) {
 Consist river_boat(const Fleet& fleet, int livery) {
     return {{{look_named(fleet, livery == 0 ? "river boat green" : "river boat brown"), 0, 17, 4.5, 9, 0.6, {-7.2}, kNoLook, kNoLook, rows(0.9, 1.1, -5.4, 1.4, 1.3)}}};
 }
+
+}  // namespace transit

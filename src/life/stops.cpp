@@ -8,6 +8,8 @@
 #include "life/traffic.hpp"
 #include "life/walkways.hpp"
 
+namespace transit {
+
 namespace {
 
 constexpr double kSeen = 64, kGone = 90;
@@ -225,3 +227,5 @@ void Stops::step(Scene& scene, const std::vector<Berth>& berths) {
         }
     }
 }
+
+}  // namespace transit
