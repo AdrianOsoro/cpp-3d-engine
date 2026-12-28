@@ -14,6 +14,14 @@ struct Obstacle {
     Spot at;
 };
 
+// Where a vehicle goes when somebody has asked for it, instead of anywhere it likes.
+struct Errand {
+    std::map<int, int> turns;  // at the end of this lane, take that turn
+    int last_lane = -1;        // where it stops, and stays until it is told to go on
+    double stop_at = 0;        // along that lane
+    bool hold = false;         // stop as soon as it can
+};
+
 struct Vehicle {
     ThingId id = 0;                // of its model; trailer and crew follow it
     int kind = 0;
@@ -26,6 +34,7 @@ struct Vehicle {
     bool may_cross = false;        // it has the junction ahead, or the one it is on
     double patience = 0;           // seconds it has stood still
     double eagerness = 1;          // of its driver: a factor on the speed limit
+    std::optional<Errand> errand = std::nullopt;
 };
 
 // A box on the ground, for drawing a vehicle and for checking that no two touch.
@@ -52,6 +61,8 @@ public:
     // Puts a vehicle on a lane if there is room; returns its index.
     std::optional<std::size_t> place(int lane, double front, int kind, ThingId id);
     void remove(std::size_t index);
+    // Sends a vehicle on an errand, or lets it go its own way again. False if there is no such vehicle.
+    bool send(ThingId id, std::optional<Errand> errand);
 
     const std::vector<Vehicle>& vehicles() const { return vehicles_; }
     Bodies bodies(const Vehicle& vehicle) const;

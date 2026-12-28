@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "life/cast.hpp"
@@ -14,6 +15,7 @@
 #include "life/traffic.hpp"
 #include "life/vehicles.hpp"
 #include "life/walkways.hpp"
+#include "play/play.hpp"
 
 // How many of each there may be, round one player and altogether. Chosen so that the server keeps 20 ticks a second.
 struct Limits {
@@ -60,6 +62,14 @@ public:
 
     // Takes in the answers to the last orders and gives the next.
     Orders step(const Answers& answers);
+
+    // What players do with it all. Its orders and news travel beside the others, and twice as often while somebody steers:
+    // then play_half_step() comes between two steps.
+    Play& play() { return play_; }
+    const Play& play() const { return play_; }
+    PlayOrders take_play_orders() { return std::exchange(play_orders_, {}); }
+    void hear_play(PlayNews news) { play_news_ = std::move(news); }
+    void play_half_step();
 
     // From 0 to 1: with less, nothing new comes until fewer are left. For a server that cannot keep up.
     void set_busyness(double share);
@@ -142,6 +152,7 @@ private:
     void run_roamers();
     void scout(const Watcher& watcher);
     void run_ships();
+    void run_play(double now, bool whole);
     Spot model_place(const VehicleKind& kind, const Body& body) const;
 
     Limits full_, limits_;
@@ -172,4 +183,11 @@ private:
     std::vector<Roamer> roamers_;
     std::vector<WaitingBand> bands_;
     double market_again_ = 0;
+
+    Play play_;
+    PlayNews play_news_;
+    PlayOrders play_orders_;
+    std::vector<Seat> seats_to_come_;       // on things that are only made in this step
+    std::map<ThingId, ParkedCar> parked_;   // every car in a car park
+    std::map<ThingId, std::string> roles_;  // of people, by what they were made from
 };

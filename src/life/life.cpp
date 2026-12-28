@@ -43,7 +43,7 @@ double walker_density(Setting setting) { return setting == Setting::city ? 1 / 1
 }  // namespace
 
 Life::Life(std::uint64_t seed, Limits limits)
-    : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed) {
+    : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(with_play_models(make_fleet())), network_(seed), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed), play_(network_, fleet_, seed) {
     woods_ = stream_seed(network_.atlas().seed(), "country green");  // the noise that country.cpp plants trees by
 }
 
@@ -159,6 +159,7 @@ Orders Life::step(const Answers& answers) {
     run_posts();
     run_roamers();
     run_ships();
+    run_play(time_, true);
     sent_ = orders_;
     sent_purposes_ = purposes_;
     lost_.clear();
@@ -504,6 +505,7 @@ void Life::run_traffic() {
             obstacles.push_back({r.at});
         }
     }
+    obstacles.append_range(play_.obstacles());
     traffic_.step(time_, kStepSeconds, obstacles);
     for (std::size_t i = traffic_.vehicles().size(); i-- > 0;) {
         const Vehicle& v = traffic_.vehicles()[i];
@@ -512,7 +514,7 @@ void Life::run_traffic() {
         const bool lost = lost_.lower_bound(v.id) != lost_.lower_bound(v.id + kIdsForVehicle);
         const double nose = b.length / 2 + 1;
         const bool off_the_edge = !is_built(b.middle.x + b.along_x * nose, b.middle.z + b.along_z * nose);
-        if (lost || off_the_edge || away > kVehicleRing.gone || (v.patience > kPatience && away > kInView)) {
+        if (lost || off_the_edge || away > kVehicleRing.gone || (v.patience > kPatience && away > kInView && !play_.is_needed(v.id))) {
             drop_vehicle(i);
         } else {
             order_vehicle(v, false);
@@ -647,6 +649,9 @@ void Life::run_parking() {
         const double away = nearest_viewer((park.x0 + park.x1) / 2, (park.z0 + park.z1) / 2);
         if (park.filled && (away > kStillRing.gone || std::ranges::any_of(park.cars, [&](ThingId id) { return lost_.contains(id); }))) {
             orders_.remove.insert(orders_.remove.end(), park.cars.begin(), park.cars.end());
+            for (const ThingId id : park.cars) {
+                parked_.erase(id);
+            }
             park.cars.clear();
             park.filled = false;
         }
@@ -677,6 +682,8 @@ void Life::run_parking() {
                     const float yaw = rng_.chance(0.5) ? 0.0f : 180.0f;
                     orders_.models.push_back({id, rng_.of(kind.looks), {x + bay_every_x / 2.0 + centre, park.y, z + bay_length / 2.0}, yaw, 0});
                     park.cars.push_back(id);
+                    const SpawnModel& car = orders_.models.back();
+                    parked_[id] = {id, static_cast<int>(&kind - fleet_.kinds.data()), car.model, {car.at, 0, yaw == 0 ? 1.0 : -1.0, 0, kind.length, kind.width}};
                     ++parked;
                 }
             }
@@ -719,7 +726,7 @@ void Life::advance(Walker& w) {
         const bool blocked = std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
             const Bodies b = traffic_.bodies(v);
             return distance(b.vehicle.middle, me.middle) < 20 && (touch(b.vehicle, me, 0.2) || (b.trailer && touch(*b.trailer, me, 0.2)));
-        });
+        }) || std::ranges::any_of(play_.bodies(), [&](const Body& b) { return touch(b, me, 0.2); });
         // Once it has lost patience it squeezes past, all the way.
         if (blocked) {
             stand();
@@ -983,6 +990,98 @@ void Life::scout(const Watcher& w) {
         }
         ask({static_cast<int>(std::floor(x)), static_cast<int>(y), static_cast<int>(std::floor(z)), 8}, {Purpose::Kind::new_band, {}, 0, 0, 0, 0});
     }
+}
+
+// ---- What players do ----
+
+namespace {
+
+// "profession=baker" makes a baker; whoever has no trade has no role.
+std::string role_of(const std::string& type, const std::string& options) {
+    constexpr std::string_view kKey = "profession=";
+    const auto at = options.find(kKey);
+    if (at == std::string::npos) {
+        return type == "wandering_trader" ? type : "";
+    }
+    const auto from = at + kKey.size();
+    return options.substr(from, options.find(';', from) - from);
+}
+
+}  // namespace
+
+void Life::run_play(double now, bool whole) {
+    std::vector<Viewer> viewers;
+    for (const Watcher& w : watchers_) {
+        viewers.push_back(w.viewer);
+    }
+    for (const SpawnMob& m : orders_.mobs) {
+        roles_[m.id] = m.type + '|' + role_of(m.type, m.options) + (m.options.contains("baby=true") ? "|child" : "|");
+    }
+    std::vector<Somebody> people;
+    std::map<ThingId, std::string> roles;
+    const auto add = [&](ThingId id, const Spot& at) {
+        const auto known = roles_.find(id);
+        if (known == roles_.end()) {
+            return;
+        }
+        const std::string& text = known->second;
+        const auto first = text.find('|'), second = text.rfind('|');
+        people.push_back({id, text.substr(0, first), text.substr(first + 1, second - first - 1), at, text.ends_with("child"), true});
+        roles.insert(*known);
+    };
+    for (const Walker& w : walkers_) {
+        add(w.id, w.pose.at);
+    }
+    for (const Roamer& r : roamers_) {
+        add(r.id, r.at);
+    }
+    for (const Post& p : posts_) {
+        if (p.id != 0) {
+            add(p.id, p.at);
+        }
+    }
+    if (whole) {
+        roles_ = std::move(roles);
+    }
+    std::vector<ParkedCar> parked;
+    for (const auto& [id, car] : parked_) {
+        parked.push_back(car);
+    }
+    const PlayScene scene{now, whole, viewers, people, parked, traffic_, network_, walkways_,
+                          [this](ThingId count) { return take_ids(count); },
+                          [this](ThingId id) {
+                              parked_.erase(id);
+                              for (CarPark& park : car_parks_) {
+                                  std::erase(park.cars, id);
+                              }
+                          },
+                          [this](double x, double z) { return is_built(x, z); },
+                          [this](double x, double z) { return on_roadway(x, z); }};
+    play_orders_ = play_.step(std::exchange(play_news_, {}), scene);
+    // Whoever rides on something of Life's own. What players do is sent first, so they are put down before a thing goes,
+    // and can only sit on it a step after it was made.
+    for (const Seat& seat : std::exchange(seats_to_come_, {})) {
+        const auto viewer = std::ranges::find(viewers, seat.player, &Viewer::name);
+        if (viewer != viewers.end() && !(whole && std::ranges::contains(orders_.set_downs, seat.player, &SetDown::player))) {
+            play_orders_.seats.push_back({seat.player, seat.on, viewer->at});
+        }
+    }
+    if (!whole) {
+        return;  // the ordinary orders are not sent now
+    }
+    play_orders_.set_downs.append_range(orders_.set_downs);
+    seats_to_come_ = orders_.seats;
+    for (const ThingId id : play_.take_new_vehicles()) {
+        const auto v = std::ranges::find(traffic_.vehicles(), id, &Vehicle::id);
+        if (v != traffic_.vehicles().end()) {
+            order_vehicle(*v, true);
+        }
+    }
+    orders_.steps.append_range(play_.take_slow_steps());
+}
+
+void Life::play_half_step() {
+    run_play(time_ + kStepSeconds / 2, false);
 }
 
 // ---- The sea ----

@@ -17,7 +17,7 @@ add_link_options("$<$<CONFIG:Debug>:-fsanitize=address,undefined>")
 add_library(core INTERFACE)
 target_include_directories(core INTERFACE src)
 
-add_library(net src/net/wire.cpp src/net/bridge.cpp src/net/send_grid.cpp src/net/life_bridge.cpp)
+add_library(net src/net/wire.cpp src/net/bridge.cpp src/net/send_grid.cpp src/net/life_bridge.cpp src/net/play_bridge.cpp)
 target_link_libraries(net PUBLIC core)
 
 find_package(ZLIB REQUIRED)
@@ -30,7 +30,7 @@ add_library(generator ${generator_sources})
 target_link_libraries(generator PUBLIC core)
 
 # What moves in the world. It knows nothing about the network.
-file(GLOB life_sources CONFIGURE_DEPENDS src/life/*.cpp)
+file(GLOB life_sources CONFIGURE_DEPENDS src/life/*.cpp src/play/*.cpp)
 add_library(life ${life_sources})
 target_link_libraries(life PUBLIC generator)
 
@@ -50,6 +50,9 @@ endforeach()
 
 add_executable(test_life src/app/test_life.cpp)
 target_link_libraries(test_life PRIVATE life net)
+
+add_executable(find_lift src/app/find_lift.cpp)
+target_link_libraries(find_lift PRIVATE life)
 
 enable_testing()
 foreach(test wire_test grid_test)
@@ -72,3 +75,6 @@ add_test(NAME sites_test COMMAND sites_test)
 add_executable(still_world_test tests/still_world_test.cpp)
 target_link_libraries(still_world_test PRIVATE generator)
 add_test(NAME still_world_test COMMAND still_world_test)
+add_executable(play_test tests/play_test.cpp)
+target_link_libraries(play_test PRIVATE life)
+add_test(NAME play_test COMMAND play_test)

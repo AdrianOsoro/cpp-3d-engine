@@ -2,11 +2,13 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <print>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "life/life.hpp"
@@ -17,6 +19,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr std::chrono::milliseconds kStep{100};
+constexpr int kQuickGlideTicks = 2;                   // the same for what players steer, which moves twice as often
 constexpr int kGlideTicks = 3;                        // a little more than a step, so that movement never stops between two
 constexpr std::chrono::seconds kReport{10}, kTryAgain{5};
 constexpr double kBusyTick = 38, kCalmTick = 28;      // milliseconds; a tick may take 50
@@ -48,10 +51,56 @@ Options read_options(std::span<const std::string_view> args) {
 
 double milliseconds(std::chrono::microseconds time) { return std::chrono::duration<double, std::milli>(time).count(); }
 
+// Keeps the players' coins in a file, outside the world, so that they outlast this program.
+class Bank {
+public:
+    explicit Bank(Play& play) : play_(play), path_(path()) {
+        load_ledger(path_, play_.ledger());
+        saved_ = play_.ledger().changes();
+    }
+    // Also when the connection breaks: money for what was never handed over goes back first.
+    ~Bank() {
+        play_.settle_up();
+        try {
+            save_changes();
+        } catch (const std::exception& error) {
+            std::println(stderr, "the players' coins could not be saved: {}", error.what());
+        }
+    }
+    Bank(const Bank&) = delete;
+    Bank& operator=(const Bank&) = delete;
+
+    void save_changes() const {
+        if (play_.ledger().changes() != saved_) {
+            save_ledger(path_, play_.ledger());
+            saved_ = play_.ledger().changes();
+            when_ = Clock::now();
+        }
+    }
+    // Writing takes a few milliseconds, so not in every step.
+    void save_now_and_then() const {
+        if (Clock::now() - when_ > std::chrono::seconds(1)) {
+            save_changes();
+        }
+    }
+
+private:
+    static std::string path() {
+        const char* chosen = std::getenv("MC_PLAYERS_FILE");
+        return chosen != nullptr && *chosen != '\0' ? chosen : PROJECT_DIR "/players/coins.txt";
+    }
+
+    Play& play_;
+    std::string path_;
+    mutable std::uint64_t saved_ = 0;
+    mutable Clock::time_point when_{};
+};
+
 // Runs until the connection breaks or the time is over.
 void keep_alive(std::uint64_t seed, const Options& options) {
     LifeBridge bridge;
     Life life(seed);
+    const Bank bank(life.play());
     bridge.define_models(life.fleet().models);
     bridge.status();  // starts its measurements
     std::println("connected; {} models of vehicles defined", life.fleet().models.size());
@@ -64,7 +113,17 @@ void keep_alive(std::uint64_t seed, const Options& options) {
     auto next = start, report = start + kReport;
     while (true) {
         const Orders orders = life.step(answers);
-        answers = bridge.carry_out(orders, kGlideTicks);
+        const bool quick = life.play().is_quick();
+        PlayNews news;
+        std::tie(answers, news) = bridge.carry_out(orders, kGlideTicks, life.take_play_orders(), quick ? kQuickGlideTicks : kGlideTicks);
+        life.hear_play(std::move(news));
+        answers.boardings = life.play().take_boardings();
+        if (quick) {
+            std::this_thread::sleep_until(next + kStep / 2);
+            life.play_half_step();
+            life.hear_play(bridge.carry_out(life.take_play_orders(), kQuickGlideTicks));
+        }
+        bank.save_now_and_then();
         answers.viewers.insert(answers.viewers.end(), options.pretended.begin(), options.pretended.end());
         ++steps;
         const auto now = Clock::now();
@@ -81,6 +140,7 @@ void keep_alive(std::uint64_t seed, const Options& options) {
             life.set_busyness(busyness);
             std::println("{} players: {}\n  server: {} things of {} entities, ticks of {:.1f} ms on average, {:.1f} at worst; {} of {} steps late; filled to {:.0f}%", answers.viewers.size(), life.summary(),
                          status.things, status.entities, tick, milliseconds(status.slowest_tick), late, steps, busyness * 100);
+            std::println("  {}", life.play().summary());
             late = steps = 0;
         }
         if (over) {

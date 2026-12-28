@@ -4,6 +4,9 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <optional>
+
+#include "building/lift.hpp"
 
 namespace {
 
@@ -17,6 +20,7 @@ public:
         : w_(world), p_(plan), look_(look), rng_(rng), seed_(rng_.bits()), cx_((plan.x0 + plan.x1) / 2), cz_((plan.z0 + plan.z1) / 2) {}
 
     void build() {
+        plan_lift();
         int y = p_.ground;
         for (int floor = 0; floor < p_.floors; ++floor) {
             const int height = floor == 0 ? kLobby : kStorey;
@@ -26,9 +30,43 @@ public:
         roof(y);
         entrance();
         core(y);
+        if (lift_) {
+            build_lift(w_, *lift_);
+        }
     }
 
 private:
+    // Beside the stairs, wherever every floor has room for it; low houses and narrow tops do without.
+    void plan_lift() {
+        if (p_.floors < 4) {
+            return;
+        }
+        // The shaft's far wall is the stairwell's.
+        LiftPlan lift{cx_ + kCoreLong / 2 + 2, cz_ + kCoreWide / 2, Dir::south, -1, {}, 0};
+        int y = p_.ground;
+        for (int floor = 0; floor < p_.floors; ++floor) {
+            const LiftFootprint need = footprint(lift);
+            for (int x = need.x0; x <= need.x1; ++x) {
+                for (int z = need.z0; z <= need.z1; ++z) {
+                    if (!within(x, z, floor) || edge(x, z, floor)) {
+                        return;
+                    }
+                }
+            }
+            lift.floors.push_back(y);
+            y += floor == 0 ? kLobby : kStorey;
+        }
+        lift.top = y - 1;
+        lift_ = lift;
+    }
+    bool in_lift(int x, int z) const {
+        if (!lift_) {
+            return false;
+        }
+        const LiftFootprint f = footprint(*lift_);
+        return x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1;
+    }
+
     bool within(int x, int z, int floor) const {
         const int in = std::min({x - p_.x0, p_.x1 - x, z - p_.z0, p_.z1 - z});
         if (in < 0) {
@@ -76,7 +114,7 @@ private:
                     const bool sill = !look_.full_height_glass && floor > 0 && h == 1;
                     w_.set(x, y + h, z, pier || sill || (shop && h == height - 1) ? look_.wall.at(x, y + h, z) : shop ? clear : glass);
                 }
-                if (!rim && floor + 1 < p_.floors + 1 && (x - cx_) % 5 == 0 && (z - cz_) % 5 == 0 && !in_core(x, z)) {
+                if (!rim && floor + 1 < p_.floors + 1 && (x - cx_) % 5 == 0 && (z - cz_) % 5 == 0 && !in_core(x, z) && !in_lift(x, z)) {
                     lights_.push_back({x, y + height, z});
                 }
                 // Balconies and ledges give the front some depth.
@@ -176,7 +214,7 @@ private:
     }
 
     void put(int x, int y, int z, std::string_view state, int floor) {
-        if (within(x, z, floor) && !edge(x, z, floor)) {
+        if (within(x, z, floor) && !edge(x, z, floor) && !in_lift(x, z)) {
             w_.set(x, y, z, w_.id(state));
         }
     }
@@ -332,6 +370,7 @@ private:
     Rng rng_;
     std::uint64_t seed_;
     int cx_, cz_;
+    std::optional<LiftPlan> lift_;
     std::vector<Vec3> lights_, pending_;
     BlockId last_ceiling_ = air;
 };

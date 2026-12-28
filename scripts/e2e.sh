@@ -5,6 +5,7 @@
 #   CITY=1 scripts/e2e.sh                   also builds the whole city and reads it back
 #   LIFE=1 scripts/e2e.sh                   also fills the server with moving things and a living city
 #   EXPLORE=2,0 scripts/e2e.sh               also builds that region the way exploring does, and reads it back
+#   PLAY=1 scripts/e2e.sh                   also lets a pretend player drive, buy and take a lift
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,6 +20,7 @@ set_block=build-debug/set_block   # with sanitizers
 test_shape=build/test_shape
 dir=build/e2e-server-$run
 log=$dir/console.txt
+export MC_PLAYERS_FILE=$PWD/$dir/coins.txt  # not the real players' coins
 pid=
 
 rm -rf "$dir"
@@ -161,6 +163,24 @@ if [[ -n ${LIFE:-} ]]; then
     nothing_moves CHECK_LEFT_4
     wait "$resident"
     wait "$explorer"
+fi
+
+if [[ -n ${PLAY:-} ]]; then
+    echo "== a pretend player who drives, buys and takes a lift"
+    REGION=${LIFE_REGION:-2,0} build/city build
+    region=${LIFE_REGION:-2,0}
+    lift=$(build/find_lift "${region%,*}" "${region#*,}")
+    say_to_server "whitelist add Player_One"  # on this throwaway server only
+    wait_for "Added Player_One to the whitelist" 10
+    say_to_server "op Player_One"             # so that it can jump about with /tp
+    build/city live &
+    life=$!
+    # shellcheck disable=SC2086 # six numbers
+    scripts/play_along.py $((25565 + run)) Player_One $lift
+    echo "the coins file says: $(cat "$MC_PLAYERS_FILE")"
+    kill "$life"
+    wait "$life" || true
+    nothing_moves CHECK_LEFT_5
 fi
 
 if [[ -n ${EXPLORE:-} ]]; then

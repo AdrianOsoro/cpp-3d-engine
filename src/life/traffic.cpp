@@ -117,6 +117,11 @@ int Traffic::choose_turn(const Vehicle& v) {
     if (l.is_turn() || l.turns.empty()) {
         return -1;
     }
+    if (v.errand) {
+        if (const auto told = v.errand->turns.find(v.lanes.back()); told != v.errand->turns.end()) {
+            return told->second;
+        }
+    }
     const VehicleKind& k = kind(v);
     const double wheelbase = k.trailer_looks.empty() ? k.wheelbase : k.trailer_length * 0.8;
     double total = 0;
@@ -178,6 +183,18 @@ std::optional<std::size_t> Traffic::place(int lane_id, double front, int kind_id
     v.speed = std::min({k.top_speed, static_cast<double>(l.limit_at(front)) * 0.8, stopping_speed(l.end - front - 1)});
     vehicles_.push_back(std::move(v));
     return vehicles_.size() - 1;
+}
+
+bool Traffic::send(ThingId id, std::optional<Errand> errand) {
+    const auto v = std::ranges::find(vehicles_, id, &Vehicle::id);
+    if (v == vehicles_.end()) {
+        return false;
+    }
+    v->errand = std::move(errand);
+    if (!v->may_cross && !lane(v->lanes.back()).is_turn()) {
+        v->next_turn = choose_turn(*v);
+    }
+    return true;
 }
 
 void Traffic::remove(std::size_t index) {
@@ -362,6 +379,12 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
         if (!v.may_cross) {
             room = std::min(room, to_end - back - 0.2);
         }
+    }
+    if (v.errand && v.errand->last_lane == v.lanes.back()) {
+        room = std::min(room, v.errand->stop_at - v.front);
+    }
+    if (v.errand && v.errand->hold && !l.is_turn()) {
+        wanted = std::min(wanted, v.speed - kBrake * seconds);
     }
     room = std::max(0.0, room);
     wanted = std::min({wanted, stopping_speed(room), room / kHeadway + 0.5});

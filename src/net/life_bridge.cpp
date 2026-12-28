@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <utility>
 
+#include "net/play_bridge.hpp"
+
 namespace {
 
 constexpr std::size_t most_items = 1024;  // in one message, set by the plugin
@@ -215,6 +217,14 @@ Answers LifeBridge::carry_out(const Orders& orders, int glide_ticks) {
     answers.viewers = life_wire::read_viewers(bridge_.answer_to(players));
     return answers;
 }
+
+std::pair<Answers, PlayNews> LifeBridge::carry_out(const Orders& orders, int glide_ticks, const PlayOrders& play, int play_glide_ticks) {
+    PlayExchange exchange(bridge_, play, play_glide_ticks);
+    Answers answers = carry_out(orders, glide_ticks);
+    return {std::move(answers), exchange.receive()};
+}
+
+PlayNews LifeBridge::carry_out(const PlayOrders& play, int glide_ticks) { return PlayExchange(bridge_, play, glide_ticks).receive(); }
 
 ServerStatus LifeBridge::status() {
     const wire::Bytes answer = bridge_.answer_to(bridge_.queue(wire::Type::get_status, {}));
