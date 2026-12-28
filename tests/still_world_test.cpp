@@ -56,4 +56,5 @@ void stays_as_built(int region_x, int region_z) {
 int main() {
     stays_as_built(1, 0);
     stays_as_built(2, 0);
+    stays_as_built(-3, -3);  // has narrow gardens
 }
