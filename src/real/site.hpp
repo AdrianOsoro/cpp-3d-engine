@@ -138,6 +138,12 @@ std::string brand_colour(const Tile& tile, double x, double z);  // of the petro
 // malls.cpp: shopping centres
 bool is_mall(const Building& building, int area);
 void crown_mall(Job& job);
+// courtyards.cpp
+void open_courtyards(World& world, const Tile& tile, const Field& field);
+// shop_signs.cpp
+bool wants_a_sign(const Spot& spot);
+bool has_sign(const World& world, const Spot& spot);  // with its name on it, near its place
+void name_shops(World& world, const Tile& tile, const Field& field);
 // roofs.cpp
 int eaves_of(const Job& job);       // the height of the walls under a pitched roof
 void build_roof(Job& job);

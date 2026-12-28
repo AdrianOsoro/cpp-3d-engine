@@ -22,4 +22,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
 // The highest block of the bare land; people stand on the one above. Buildings and the streets before them must agree on it.
 int ground_y(const Tile& tile, int x, int z);
 
+// Once streets, poles and wires stand, some of which take the place of a shop's sign: hangs up those again elsewhere.
+void mend_shop_signs(World& world, const Tile& tile);
+
 }  // namespace real
