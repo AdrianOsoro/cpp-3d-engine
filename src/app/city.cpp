@@ -36,6 +36,7 @@ constexpr std::string_view help = R"(usage:
   city explore --around=X,Z     build the regions round this one, then stop
   city build [--verify]         generate the capital and build it on the running server;
                                 --verify then reads every block back and compares it
+  city verify                   compare the region on the running server with a freshly generated one
   city live [--at X,Y,Z] [--seconds N]
                                 fill the running server with traffic, people and animals round
                                 every player, until stopped; --at pretends that a player is there
@@ -98,7 +99,7 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);  // show progress at once, even through a pipe
     const std::vector<std::string_view> args(argv + 1, argv + argc);
     const std::string_view command = args.empty() ? "" : args[0];
-    if (!(command == "explore" || command == "build" || command == "check" || command == "live" || (command == "render" && args.size() >= 3))) {
+    if (!(command == "explore" || command == "build" || command == "verify" || command == "check" || command == "live" || (command == "render" && args.size() >= 3))) {
         std::println(stderr, "{}", help);
         return 2;
     }
@@ -188,6 +189,11 @@ int main(int argc, char** argv) {
                 std::println("total {}: {}", check, count);
             }
             return problems.empty() ? 0 : 1;
+        } else if (command == "verify") {
+            Bridge bridge;
+            const std::size_t differences = count_differences(bridge, world.palette(), world.grid());
+            std::println("read the region back: {} blocks differ", differences);
+            return differences == 0 ? 0 : 1;
         } else {
             Bridge bridge;
             bridge.on_progress = [](const Progress& p) { std::println("  {:.1f} million blocks placed", static_cast<double>(p.blocks_placed) / 1e6); };

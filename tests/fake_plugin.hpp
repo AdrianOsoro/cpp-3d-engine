@@ -60,6 +60,13 @@ public:
     bool has_arrival() const { return has_arrival_; }
     // Sections that hold a chunk loaded: asked for and not yet let go by DONE or by leaving.
     std::size_t held() const { return held_; }
+    // From now on it does as it should.
+    void behave() { behaves_ = true; }
+    // What a server that is killed does to a chunk it had not saved yet.
+    void forget_chunk(int x, int z) {
+        const std::scoped_lock lock(guard_);
+        std::erase_if(sections_, [&](const auto& entry) { return std::get<0>(entry.first) == x && std::get<2>(entry.first) == z; });
+    }
     // The state of one block, by name. Empty if nothing was ever put there.
     std::string block(int x, int y, int z) {
         const std::scoped_lock lock(guard_);
@@ -115,7 +122,7 @@ private:
             }
             parser.append(std::span(chunk).first(static_cast<std::size_t>(got)));
             while (const auto frame = parser.next()) {
-                if (answered_ >= how_.break_off_after) {
+                if (!behaves_ && answered_ >= how_.break_off_after) {
                     return;
                 }
                 wire::Bytes out;
@@ -205,7 +212,7 @@ private:
     int listener_;
     std::uint16_t port_ = 0;
     std::atomic<std::size_t> answered_ = 0, held_ = 0;
-    std::atomic<bool> has_arrival_ = false;
+    std::atomic<bool> has_arrival_ = false, behaves_ = false;
     std::mutex guard_;
     std::vector<std::string> names_{""};
     std::vector<std::uint16_t> palette_;
