@@ -918,7 +918,7 @@ private:
                     } else if (k == 6 && ring == 0) {
                         p_.put(hu, h, cv, skin.roof_fill);
                     } else if (k == 7 && ring == 0) {
-                        p_.put(hu, h, cv, "lightning_rod[facing=up,powered=false]");
+                        p_.put(hu, h, cv, "waxed_lightning_rod[facing=up,powered=false]");
                     }
                 }
             }

@@ -269,7 +269,7 @@ private:
             }
         }
         p_.put(cu, top + tip + 2, v0, "gold_block");
-        p_.put(cu, top + tip + 3, v0, "lightning_rod[facing=up,powered=false]");
+        p_.put(cu, top + tip + 3, v0, "waxed_lightning_rod[facing=up,powered=false]");
         p_.put(cu, top - 5, v0, "bell[attachment=ceiling,facing=north,powered=false]");
         for (int h = top - 4; h < top; ++h) {
             p_.put(cu, h, v0, "spruce_log[axis=y]");

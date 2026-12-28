@@ -104,12 +104,16 @@ void stays_inside(const Ground& g, const World& before) {
             }
             for (int y = bottom_y; y < top_y; ++y) {
                 if (before.palette().states()[before.get(x, y, z)] != w.palette().states()[w.get(x, y, z)]) {
-                    if (++outside == 1) {
-                        std::println("  first block outside at {},{},{}: {}", x - s.x0, y - kGround, z - s.z0, w.palette().states()[w.get(x, y, z)]);
+                    if (++outside <= 3) {
+                        std::println("  outside at {},{},{}: {} was {}, under {}", x - s.x0, y - kGround, z - s.z0, w.palette().states()[w.get(x, y, z)],
+                                     before.palette().states()[before.get(x, y, z)], w.palette().states()[w.get(x, y + 1, z)]);
                     }
                 }
             }
         }
+    }
+    if (outside > 0) {
+        std::println("  {} blocks outside", outside);
     }
     EXPECT(outside == 0);
 }
