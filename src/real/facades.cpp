@@ -161,6 +161,17 @@ private:
     // What stands out from the wall and throws a shadow. Whole blocks only: slabs and stairs along a slanted wall look like saws.
     void relief(const WallSpot& s, const Bay& b, bool corner, int k, int low, int high, bool top, bool street) {
         const int x = s.x + dx(s.out), z = s.z + dz(s.out);
+        // Along a slanted wall anything that stands out looks like a saw: there bands and pilasters lie in the wall.
+        const bool monument = l_.style == Style::civic || l_.style == Style::station || l_.style == Style::church;
+        if (!monument && std::min(std::abs(s.nx), std::abs(s.nz)) > 0.12) {
+            for (int h = std::max(low, 0) + 1; h <= high; ++h) {
+                if ((l_.cornice && top && street && h == high) || (l_.pilasters && b.at == 0 && k > 0)) {
+                    set(s, h, trim_);
+                }
+            }
+            balcony(s, b, corner, k, low);
+            return;
+        }
         if (l_.cornice && top && street) {
             j_.jut(x, high, z, trim_);
         }
@@ -174,8 +185,13 @@ private:
                 j_.jut(x, h, z, mullion_);
             }
         }
-        const bool balcony = l_.balconies == Balconies::all ? b.at > 0 : l_.balconies == Balconies::some && b.number % 2 == 0;
-        if (balcony && k > 0 && !corner) {
+        balcony(s, b, corner, k, low);
+    }
+
+    void balcony(const WallSpot& s, const Bay& b, bool corner, int k, int low) {
+        const int x = s.x + dx(s.out), z = s.z + dz(s.out);
+        const bool here = l_.balconies == Balconies::all ? b.at > 0 : l_.balconies == Balconies::some && b.number % 2 == 0;
+        if (here && k > 0 && !corner) {
             const int fx = x + dx(s.out), fz = z + dz(s.out);
             j_.jut(x, low, z, trim_);
             j_.jut(fx, low, fz, trim_);

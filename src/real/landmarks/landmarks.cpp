@@ -36,10 +36,12 @@ void curtain(Look& l, const char* glass, const char* spandrel, const char* mulli
 struct Cathedral {
     std::string_view name;
     const char *wall, *second, *trim, *roof;
-    int main_top, side_top;  // of the spires: the survey from the air missed those of St Patrick's
+    // Of the spires. The survey from the air missed those of St Patrick's: 105 m and 61.9 m, en.wikipedia.org and
+    // churchhistories.net.au.
+    int main_top, side_top;
 };
 constexpr std::array kCathedrals{Cathedral{"Paul's Cathedral", "sandstone", "cut_sandstone", "smooth_sandstone", "deepslate_tiles", 93, 54},
-                                 Cathedral{"Patrick's Cathedral", "deepslate_bricks", "polished_deepslate", "smooth_sandstone", "deepslate_tiles", 104, 62}};
+                                 Cathedral{"Patrick's Cathedral", "deepslate_bricks", "polished_deepslate", "smooth_sandstone", "deepslate_tiles", 105, 62}};
 const Cathedral* cathedral_of(const Building& b) {
     for (const Cathedral& c : kCathedrals) {
         if (b.name.contains(c.name)) {
@@ -90,6 +92,32 @@ constexpr Point kArtsCentre{167, 382};
 bool is_arts_centre(const Job& j) {
     const Frame f = frame_of(j.b.outline);
     return j.b.name.empty() && j.b.part && std::hypot(f.cx - kArtsCentre.x, f.cz - kArtsCentre.z) < 4;
+}
+
+// North and south, eight Doric columns carry a pediment each (Victorian Heritage Database, Shrine of Remembrance).
+void shrine_porticoes(Job& j) {
+    const Frame f = frame_of(j.b.outline);
+    const Turned t{{f.cx, f.cz}, f.ux, f.uz};
+    constexpr double kDeep = 5, kColumns = 8, kApart = 2.6, kWide = kColumns * kApart / 2;
+    const int foot = j.base + j.lowest, top = j.base + j.high, beam = top - 3;
+    const BlockId column = j.id("polished_diorite"), stone = j.id("polished_andesite"), wall = j.id("andesite"), floor = j.id("smooth_stone"), lamp = j.id("sea_lantern");
+    each_column(j.world, t.c, f.half_u + 3, [&](int x, int z) {
+        const double u = std::abs(t.u(x, z)), v = t.v(x, z), off = std::abs(v), in = f.half_u + 1 - u;
+        if (in < 0 || in > kDeep + 1.2 || off > kWide) {
+            return;
+        }
+        const int gable = top + static_cast<int>((kWide - off) * 0.42);
+        const double nearest = std::abs(std::remainder(v + kApart / 2, kApart));
+        const bool pillar = in < 1.3 && nearest < 0.55, back = in > kDeep, door = back && off < 1.6;
+        j.world.set(x, foot, z, floor);
+        for (int y = foot + 1; y <= gable; ++y) {
+            const bool open = y < beam;
+            j.world.set(x, y, z, !open ? stone : pillar ? column : back && !(door && y < foot + 7) ? wall : air);
+        }
+        if (in > 2 && in < 3 && nearest > 1.1) {
+            j.world.set(x, beam, z, lamp);
+        }
+    });
 }
 
 bool is_fed_square(std::string_view name) {
@@ -169,7 +197,9 @@ bool build_landmark(Job& j) {
     const Point middle{whole.cx, whole.cz};
     if (is_arts_centre(j) && j.lowest >= 30) {
         if (j.lowest > 40) {
-            constexpr int kSkirtFrom = 30, kTrueHeight = 162;
+            // 162 m over the street with a mast of 10 m on it: the Arts Centre's own release of 1 October 2024.
+            constexpr int kSkirtFrom = 30, kTrueHeight = 162, kMast = 10;
+            rod(j.world, middle, j.base + kTrueHeight, kMast);
             steel_net(j.world, middle, 17, 3.4, j.base + kSkirtFrom, kTrueHeight - kSkirtFrom);
         }
         return true;
@@ -211,12 +241,13 @@ void crown_landmark(Job& j) {
         crown_flinders(j);
         return;
     }
-    // The survey from the air missed masts; they have their published heights.
+    // The survey from the air missed masts. Heights with them: 120 Collins Street 265 m (roof 220), Melbourne Central Tower
+    // 246 m (roof 210), both from en.wikipedia.org; other lists say up to 267 m for the first.
     struct Mast {
         std::string_view name;
         int above, true_height;  // the part whose top lies above the first height carries it
     };
-    static constexpr std::array kMasts{Mast{"120 Collins", 216, 264}, Mast{"Melbourne Central office tower", 210, 246}};
+    static constexpr std::array kMasts{Mast{"120 Collins", 216, 265}, Mast{"Melbourne Central office tower", 210, 246}};
     for (const Mast& m : kMasts) {
         if (j.b.name == m.name && j.high >= m.above) {
             const Frame at = frame_of(j.b.outline);
@@ -232,6 +263,9 @@ void crown_landmark(Job& j) {
         clocks(j.world, t, half, top - 4);
         spire(j.world, t, half, top, 7, false, "deepslate_tiles", "polished_deepslate");
         rod(j.world, t.c, top + 7, 3);
+    }
+    if (j.b.name == "Shrine of Remembrance" && j.lowest > 4 && j.lowest < 12) {
+        shrine_porticoes(j);
     }
     if (j.b.name == "Eureka Tower" && j.high > 260) {
         constexpr int kGoldFrom = 262;

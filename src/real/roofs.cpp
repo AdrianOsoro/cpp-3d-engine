@@ -46,11 +46,11 @@ void flat_roof(Job& job) {
             }
             const int in = s.deep(x, z);
             constexpr int kDeepEnough = 4, kUnitsAlong = 9, kUnitsAcross = 7;
-            if (s.area > 200 && in >= kDeepEnough && (l.plant == 0 || in < back - 1) && l.style != Style::station && l.style != Style::church) {
+            if (s.area > 200 && in >= kDeepEnough && (l.plant == 0 || in < back - 1) && !l.cornice && l.style != Style::station && l.style != Style::church && l.style != Style::civic && l.style != Style::terrace) {
                 // Coolers stand in straight rows, some places left out.
                 const int u = static_cast<int>(std::floor(job.axis.u(x, z))), v = static_cast<int>(std::floor(job.axis.v(x, z)));
                 const int a = ((u % kUnitsAlong) + kUnitsAlong) % kUnitsAlong, b = ((v % kUnitsAcross) + kUnitsAcross) % kUnitsAcross;
-                if (a < 3 && b < 2 && hash_at(job.seed, (u - a) / kUnitsAlong, 11, (v - b) / kUnitsAcross) % 5 < 2) {
+                if (a < 3 && b < 2 && hash_at(job.seed, (u - a) / kUnitsAlong, 11, (v - b) / kUnitsAcross) % 12 == 0) {
                     job.world.set(x, job.base + deck + 1, z, a == 1 ? grille : machine);
                 }
             }
