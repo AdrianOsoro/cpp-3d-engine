@@ -5,7 +5,7 @@
 
 namespace {
 
-constexpr int kLanding = 3;  // blocks in front of the doors that stay clear
+constexpr int kLanding = 2;  // blocks in front of the doors that stay clear
 
 // `along` counts from the button's wall block towards the doors, `in` from the front wall into the shaft.
 struct Frame {

@@ -123,4 +123,6 @@ struct Answers {
     std::vector<Ground> grounds;
     std::vector<Whereabouts> places;
     std::vector<Boarding> boardings;
+    double hour = 12;  // by the game's sun, 0 to 24
+    bool raining = false;
 };

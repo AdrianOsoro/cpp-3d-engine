@@ -38,8 +38,8 @@ public:
     // screens takes `glide_ticks`.
     Answers carry_out(const Orders& orders, int glide_ticks);
     // The same for what players do; `play` is sent together with `orders`, or alone between two steps.
-    std::pair<Answers, PlayNews> carry_out(const Orders& orders, int glide_ticks, const PlayOrders& play, int play_glide_ticks);
-    PlayNews carry_out(const PlayOrders& play, int glide_ticks);
+    std::pair<Answers, play::PlayNews> carry_out(const Orders& orders, int glide_ticks, const play::PlayOrders& play, int play_glide_ticks);
+    play::PlayNews carry_out(const play::PlayOrders& play, int glide_ticks);
     ServerStatus status();
 
 private:

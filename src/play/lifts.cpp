@@ -8,6 +8,8 @@
 #include "core/world.hpp"
 #include "life/traffic.hpp"
 
+namespace play {
+
 namespace {
 
 constexpr std::string_view kButton = "polished_blackstone_button", kDoor = "iron_door";
@@ -278,3 +280,5 @@ void Lifts::forget(const std::string& player) {
     offers_.erase(player);
     std::erase_if(asked_, [&](const Asked& a) { return a.player == player; });
 }
+
+}  // namespace play

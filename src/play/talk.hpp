@@ -9,6 +9,8 @@
 #include "play/guide.hpp"
 #include "play/scene.hpp"
 
+namespace play {
+
 struct Moment {
     Setting setting = Setting::city;
     double hour = 12;
@@ -19,3 +21,5 @@ struct Moment {
 
 // One or two short sentences that fit the person, the place, the hour and the weather. Sometimes it is directions.
 std::string line_for(const Somebody& who, const Moment& moment, Rng& rng);
+
+}  // namespace play

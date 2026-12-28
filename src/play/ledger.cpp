@@ -14,6 +14,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+namespace play {
+
 namespace {
 
 constexpr std::string_view kFirstLine = "mc-world players 1";
@@ -195,3 +197,5 @@ void save_ledger(const std::string& path, const Ledger& ledger) {
     }
     std::filesystem::rename(beside, target);
 }
+
+}  // namespace play

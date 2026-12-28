@@ -14,6 +14,8 @@
 #include "play/scene.hpp"
 #include "play/seats.hpp"
 
+namespace play {
+
 struct LanePlace {
     int lane = -1;
     double along = 0, away = 1e9;
@@ -90,3 +92,5 @@ private:
     std::set<std::string> stopping_, wants_out_soon_;
     std::vector<std::string> journeys_;  // in the order of the journeys last sent
 };
+
+}  // namespace play

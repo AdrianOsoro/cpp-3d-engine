@@ -7,6 +7,8 @@
 
 #include "core/noise.hpp"
 
+namespace play {
+
 namespace {
 
 constexpr double kGravity = 22;
@@ -126,7 +128,7 @@ Handling handling_of(const VehicleKind& kind) {
         h.sharpest = kind.length > 7 ? 0.75 : 0.62;
         // Eyes just under the roof, so that one looks out over the bonnet; the dark glass is only seen from outside.
         const double up = std::clamp(kind.height - 0.24, 1.0, 2.6) - kEyesAboveSeat;
-        const double side = kind.width * 0.21;
+        const double side = kind.width * 0.21 * kKerbSide;  // the driver sits away from the kerb
         const bool van = kind.height > 2.1;
         const double front = van ? kind.length * 0.26 : -0.02 * kind.length;
         h.seats = {{side, up, front}, {-side, up, front}};
@@ -309,3 +311,5 @@ WayOut way_out(const Body& b, double from_left, const Terrain& terrain, std::spa
     // Nothing near is free: where it stands itself there is room, for it is not solid.
     return {b.middle, yaw};
 }
+
+}  // namespace play

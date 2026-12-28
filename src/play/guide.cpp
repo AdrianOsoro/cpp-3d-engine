@@ -10,6 +10,8 @@
 #include "core/noise.hpp"
 #include "country/sites.hpp"
 
+namespace play {
+
 namespace {
 
 std::string made_up(std::uint64_t roll, std::span<const std::string_view> first, std::span<const std::string_view> last) {
@@ -134,3 +136,5 @@ std::string_view arrow(const Spot& from, float yaw, const Spot& to) {
     const double turn = std::remainder(wanted - yaw, 360.0) / 45;
     return kArrows[static_cast<std::size_t>((static_cast<int>(std::lround(turn)) + 8) % 8)];
 }
+
+}  // namespace play

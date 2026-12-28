@@ -8,6 +8,8 @@
 #include <queue>
 #include <set>
 
+namespace play {
+
 namespace {
 
 constexpr double kStreet = 45;          // a lane this near will do
@@ -465,8 +467,7 @@ void Taxis::end(const std::string& player, const PlayScene& scene, PlayOrders& o
         if (const Vehicle* v = vehicle(sitter->on, scene)) {
             body = scene.traffic.bodies(*v).vehicle;
         }
-        // To the pavement: traffic keeps right, so that is the side away from the other lanes.
-        const WayOut out = way_out(body, -1);
+        const WayOut out = way_out(body, -kKerbSide);  // to the footpath
         seats_.stand_up(player, out.at, out.yaw, orders);
     }
     scene.traffic.send(trip->second.vehicle, std::nullopt);
@@ -618,3 +619,5 @@ void Taxis::step(const PlayScene& scene, PlayOrders& orders) {
         stopping_.erase(player);
     }
 }
+
+}  // namespace play

@@ -10,6 +10,8 @@
 #include "life/orders.hpp"
 #include "play/orders.hpp"
 
+namespace play {
+
 enum class Carrier : std::uint8_t { machine, traffic, lift };
 
 struct Sitter {
@@ -46,3 +48,5 @@ private:
     std::vector<Step>& slow_steps_;
     std::map<std::string, Sitter> sitters_;
 };
+
+}  // namespace play

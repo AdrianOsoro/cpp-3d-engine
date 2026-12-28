@@ -15,6 +15,7 @@ import java.util.Set;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.Keyed;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -47,6 +48,7 @@ import org.bukkit.entity.Wolf;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.LeatherArmorMeta;
 import org.bukkit.profile.PlayerTextures;
 
 /** Turns a mob's name and options into an entity. Main thread only. */
@@ -217,12 +219,21 @@ final class MobFactory {
         return RegistryAccess.registryAccess().getRegistry(key);
     }
 
-    static ItemStack item(String name) {
-        Material material = Material.matchMaterial(name);
+    /** An item's name, for leather clothes also with a colour: leather_boots#aa3322. */
+    static ItemStack item(String text) {
+        String[] parts = text.split("#", 2);
+        Material material = Material.matchMaterial(parts[0]);
         if (material == null || !material.isItem()) {
-            throw new Refusal(Protocol.BAD_THING, "unknown item: " + name);
+            throw new Refusal(Protocol.BAD_THING, "unknown item: " + text);
         }
-        return new ItemStack(material);
+        ItemStack item = new ItemStack(material);
+        if (parts.length == 2) {
+            if (!parts[1].matches("[0-9a-fA-F]{6}") || !(item.getItemMeta() instanceof LeatherArmorMeta)) {
+                throw new Refusal(Protocol.BAD_THING, "only leather clothes take a colour, such as #aa3322: " + text);
+            }
+            item.editMeta(LeatherArmorMeta.class, meta -> meta.setColor(Color.fromRGB(Integer.parseInt(parts[1], 16))));
+        }
+        return item;
     }
 
     private static double scale(String text) {

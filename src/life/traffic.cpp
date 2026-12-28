@@ -24,6 +24,23 @@ std::pair<int, int> cell_of(double x, double z) { return {static_cast<int>(std::
 // The speed from which it can still stop within this distance.
 double stopping_speed(double distance) { return distance <= 0 ? 0 : std::sqrt(2 * kBrake * distance); }
 
+// For vehicles with blue lights.
+constexpr double kHeard = 45, kPassed = 14;      // from this far ahead of them others pull over, until they are this far past
+constexpr double kPullOver = 0.7;
+constexpr double kDrift = 1.1;                   // sideways, blocks a second
+constexpr double kUrgentHaste = 1.35;
+
+// Where an urgent vehicle drives, to the right of its lane's middle: between the lanes.
+std::optional<double> corridor(const Lane& l) {
+    switch (l.way) {
+        case Way::street: return -streets::street_lanes[0];
+        case Way::paved: return -country::paved_lanes[0];
+        case Way::boulevard:
+        case Way::freeway: return l.number == 0 ? 2.0 : -2.0;
+        default: return std::nullopt;
+    }
+}
+
 }  // namespace
 
 float yaw_of(double along_x, double along_z) { return static_cast<float>(std::atan2(-along_x, along_z) * 180 / std::numbers::pi); }
@@ -54,7 +71,10 @@ Pose Traffic::behind(const Vehicle& v, double distance) const {
     for (std::size_t i = v.lanes.size(); i-- > 0;) {
         const Lane& l = lane(v.lanes[i]);
         if (s >= l.begin || i == 0) {
-            return l.path.at(s);
+            Pose pose = l.path.at(s);
+            pose.at.x -= pose.along_z * v.aside;
+            pose.at.z += pose.along_x * v.aside;
+            return pose;
         }
         s = lane(v.lanes[i - 1]).end - (l.begin - s);
     }
@@ -137,9 +157,19 @@ int Traffic::choose_turn(const Vehicle& v) {
         if (turn.radius < wheelbase * 1.5 || turn.bend > kSharpestWay || !k.uses(next.way)) {
             continue;
         }
-        const double weight = turn.bend < 30 ? 3 : 1;  // most drive straight on
+        double weight = turn.bend < 30 ? 3 : 1;  // most drive straight on
+        for (const auto& [closure, closed] : closures_) {
+            weight = closed.lane == turn.to ? 0.05 : weight;
+        }
         total += weight;
         choices.emplace_back(id, weight);
+    }
+    if (v.goal && !choices.empty()) {
+        return std::ranges::min_element(choices, {}, [&](const auto& choice) {
+            const Lane& next = lane(lane(choice.first).to);
+            const Spot end = next.path.at(next.end).at;
+            return std::hypot(end.x - v.goal->x, end.z - v.goal->z);
+        })->first;
     }
     double pick = rng_.unit() * total;
     for (const auto& [id, weight] : choices) {
@@ -209,7 +239,7 @@ void Traffic::remove(std::size_t index) {
 bool Traffic::try_to_cross(Vehicle& v, double time) {
     const Lane& turn = lane(v.next_turn);
     const Junction& junction = network_.junctions()[static_cast<std::size_t>(turn.junction)];
-    if (junction.signals && turn.north_south >= 0 && lamp_for(junction.phase(time), turn.north_south == 1) != Lamp::green) {
+    if (!v.urgent && junction.signals && turn.north_south >= 0 && lamp_for(junction.phase(time), turn.north_south == 1) != Lamp::green) {
         return false;
     }
     std::vector<ThingId>& inside = crossing_[turn.junction];
@@ -233,6 +263,15 @@ bool Traffic::try_to_cross(Vehicle& v, double time) {
         }
         return other.next_turn;
     };
+    // Whoever has blue lights goes first.
+    if (!v.urgent) {
+        for (const Vehicle& other : vehicles_) {
+            if (other.urgent && other.next_turn >= 0 && lane(other.next_turn).junction == turn.junction && !lane(other.lanes.back()).is_turn() &&
+                lane(other.lanes.back()).end - other.front < kHeard && conflict(other.next_turn, true)) {
+                return false;
+            }
+        }
+    }
     double needed = k.whole_length() + kGap + 1;
     for (const ThingId id : inside) {
         const auto other = std::ranges::find(vehicles_, id, &Vehicle::id);
@@ -251,6 +290,9 @@ bool Traffic::try_to_cross(Vehicle& v, double time) {
     // There must be room for all of it on the other side, so that nobody has to stop in the middle.
     if (const auto beyond = on_lane_.find(turn.to); beyond != on_lane_.end()) {
         for (const Taken& other : beyond->second) {
+            if (v.urgent && vehicles_[other.vehicle].gives_way && corridor(lane(turn.to))) {
+                continue;
+            }
             if (other.rear < lane(turn.to).begin + needed && other.front > lane(turn.to).begin && lane(vehicles_[other.vehicle].lanes.front()).junction != turn.junction) {
                 return false;
             }
@@ -354,21 +396,31 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
     const double horizon = v.speed * v.speed / (2 * kBrake) + v.speed * 1.5 + 8;
 
     // The speed that the road allows, here and in the bends ahead.
-    double wanted = std::min(k.top_speed, l.limit_at(v.front) * v.eagerness);
+    const double haste = v.urgent ? kUrgentHaste : v.eagerness;
+    double wanted = std::min(k.top_speed, l.limit_at(v.front) * haste);
     double d = 2;
     for (double s = v.front + 2; s < l.end && d < horizon; s += 2, d += 2) {
-        wanted = std::min(wanted, std::sqrt(std::pow(l.limit_at(s) * v.eagerness, 2) + 2 * kBrake * d));
+        wanted = std::min(wanted, std::sqrt(std::pow(l.limit_at(s) * haste, 2) + 2 * kBrake * d));
     }
     const double to_end = l.end - v.front;
     const int next = l.is_turn() ? l.to : v.next_turn;
     if (next >= 0 && to_end < horizon) {
         const Lane& after = lane(next);
         for (double s = 0; s < after.end - after.begin && to_end + s < horizon; s += 2) {
-            wanted = std::min(wanted, std::sqrt(std::pow(after.limit_at(after.begin + s) * v.eagerness, 2) + 2 * kBrake * (to_end + s)));
+            wanted = std::min(wanted, std::sqrt(std::pow(after.limit_at(after.begin + s) * haste, 2) + 2 * kBrake * (to_end + s)));
         }
     }
 
-    double room = free_way(v, index, horizon + 20) - kGap;
+    // Between the lanes it passes beside those who have pulled over; elsewhere it stays behind the one in front.
+    const bool between = std::abs(v.aside) > 0.3 && !l.is_turn() && !v.gives_way;
+    double room = (between ? clear_ahead(v, index, horizon + 20) : free_way(v, index, horizon + 20)) - kGap;
+    for (const auto& [id, closed] : closures_) {
+        if (closed.lane == v.lanes.back() && v.front < closed.from) {
+            room = std::min(room, closed.from - v.front - 0.5);
+        } else if (closed.lane == next) {
+            room = std::min(room, to_end + closed.from - lane(next).begin - 0.5);
+        }
+    }
     room = std::min(room, clear_of_obstacles(v, std::min(horizon, 24.0)) - kObstacleRoom);
     if (!l.is_turn()) {
         // Decide in time to stop in front of the junction.
@@ -388,6 +440,9 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
     }
     room = std::max(0.0, room);
     wanted = std::min({wanted, stopping_speed(room), room / kHeadway + 0.5});
+    if (v.held || (v.gives_way && !l.is_turn())) {
+        wanted = std::min(wanted, std::max(0.0, v.speed - kBrake * seconds));  // gently, wherever that is
+    }
     v.speed = std::min({wanted, v.speed + kSpeedUp * seconds, room / seconds});
     v.speed = std::max(0.0, v.speed);
     v.patience = v.speed < 0.1 ? v.patience + seconds : 0;
@@ -421,13 +476,133 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
     }
 }
 
+// Who hears a siren and pulls over.
+void Traffic::make_way() {
+    for (Vehicle& v : vehicles_) {
+        v.gives_way = false;
+    }
+    for (const Vehicle& urgent : vehicles_) {
+        if (!urgent.urgent || !corridor(lane(urgent.lanes.back()))) {
+            continue;
+        }
+        const Body siren = bodies(urgent).vehicle;
+        for (Vehicle& v : vehicles_) {
+            if (v.urgent || lane(v.lanes.back()).is_turn() || v.lanes.size() > 1 || !corridor(lane(v.lanes.back()))) {
+                continue;  // it clears the junction first
+            }
+            const Body body = bodies(v).vehicle;
+            const double ox = body.middle.x - siren.middle.x, oz = body.middle.z - siren.middle.z;
+            const double ahead = ox * siren.along_x + oz * siren.along_z, side = std::abs(ox * siren.along_z - oz * siren.along_x);
+            const bool same_road = std::abs(siren.along_x * body.along_x + siren.along_z * body.along_z) > 0.8 && side < 14;
+            const bool ahead_of_it = ahead > -(kPassed + kind(v).whole_length() / 2) && ahead < kHeard;
+            if (std::abs(body.middle.y - siren.middle.y) < 4 && same_road && ahead_of_it) {
+                v.gives_way = true;
+            }
+        }
+    }
+}
+
+// Moves it sideways, unless that would touch somebody.
+void Traffic::steer_aside(std::size_t index, double seconds) {
+    Vehicle& v = vehicles_[index];
+    const Lane& l = lane(v.lanes.back());
+    double wanted = 0;
+    if (v.urgent) {
+        // Across a junction it keeps to where it came from.
+        wanted = l.is_turn() ? v.aside : corridor(l).value_or(0);
+    } else if (v.gives_way) {
+        wanted = (l.way == Way::boulevard || l.way == Way::freeway) && l.number == 0 ? -kPullOver : kPullOver;
+    }
+    if (std::abs(v.aside - wanted) < 1e-9 || (v.speed < 0.2 && !v.gives_way && !v.urgent)) {
+        return;
+    }
+    const double before = v.aside;
+    v.aside += std::clamp(wanted - v.aside, -kDrift * seconds, kDrift * seconds);
+    const Bodies mine = bodies(v);
+    for (std::size_t i = 0; i < vehicles_.size(); ++i) {
+        if (i == index) {
+            continue;
+        }
+        const Bodies other = bodies(vehicles_[i]);
+        if (std::hypot(other.vehicle.middle.x - mine.vehicle.middle.x, other.vehicle.middle.z - mine.vehicle.middle.z) > 40) {
+            continue;
+        }
+        constexpr double kMargin = 0.05;
+        if (touch(mine.vehicle, other.vehicle, kMargin) || (other.trailer && touch(mine.vehicle, *other.trailer, kMargin)) || (mine.trailer && touch(*mine.trailer, other.vehicle, kMargin))) {
+            v.aside = before;
+            return;
+        }
+    }
+}
+
+// The same as free_way for one that drives between the lanes: whoever is really in front of it counts.
+double Traffic::clear_ahead(const Vehicle& v, std::size_t self, double horizon) const {
+    const Body me = bodies(v).vehicle;
+    double nearest = kLoss;
+    for (std::size_t i = 0; i < vehicles_.size(); ++i) {
+        if (i == self) {
+            continue;
+        }
+        const Bodies theirs = bodies(vehicles_[i]);
+        for (const Body* body : {&theirs.vehicle, theirs.trailer ? &*theirs.trailer : nullptr}) {
+            if (body == nullptr || std::abs(body->middle.y - me.middle.y) > 4) {
+                continue;
+            }
+            const double ox = body->middle.x - me.middle.x, oz = body->middle.z - me.middle.z;
+            const double ahead = ox * me.along_x + oz * me.along_z, side = std::abs(oz * me.along_x - ox * me.along_z);
+            const double cos = std::abs(body->along_x * me.along_x + body->along_z * me.along_z), sin = std::abs(body->along_x * me.along_z - body->along_z * me.along_x);
+            const double half_length = (body->length * cos + body->width * sin) / 2, half_width = (body->width * cos + body->length * sin) / 2;
+            constexpr double kBeside = 0.12;
+            if (ahead > 0 && ahead < horizon + 20 && side < half_width + me.width / 2 + kBeside) {
+                nearest = std::min(nearest, ahead - half_length - me.length / 2);
+            }
+        }
+    }
+    return nearest;
+}
+
+const Vehicle* Traffic::find(ThingId id) const {
+    const auto found = std::ranges::find(vehicles_, id, &Vehicle::id);
+    return found == vehicles_.end() ? nullptr : &*found;
+}
+
+void Traffic::set_urgent(ThingId id, bool urgent) {
+    if (const auto v = std::ranges::find(vehicles_, id, &Vehicle::id); v != vehicles_.end()) {
+        v->urgent = urgent;
+    }
+}
+
+void Traffic::hold(ThingId id, bool held) {
+    if (const auto v = std::ranges::find(vehicles_, id, &Vehicle::id); v != vehicles_.end()) {
+        v->held = held;
+    }
+}
+
+void Traffic::send_to(ThingId id, std::optional<Spot> place) {
+    if (const auto v = std::ranges::find(vehicles_, id, &Vehicle::id); v != vehicles_.end()) {
+        v->goal = place;
+        if (!v->may_cross && !lane(v->lanes.back()).is_turn()) {
+            v->next_turn = choose_turn(*v);
+        }
+    }
+}
+
+int Traffic::close_lane(int closed, double from, double to) {
+    closures_[next_closure_] = {closed, from, to};
+    return next_closure_++;
+}
+
+void Traffic::reopen(int closure) { closures_.erase(closure); }
+
 void Traffic::step(double time, double seconds, const std::vector<Obstacle>& obstacles) {
     obstacles_.clear();
     for (const Obstacle& o : obstacles) {
         obstacles_[cell_of(o.at.x, o.at.z)].push_back(o);
     }
+    make_way();
     for (std::size_t i = 0; i < vehicles_.size(); ++i) {
         index_lanes();
+        steer_aside(i, seconds);
         drive(i, time, seconds);
     }
 }

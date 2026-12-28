@@ -7,6 +7,8 @@
 #include "country/region.hpp"
 #include "play/lifts.hpp"
 
+using namespace play;
+
 int main(int count, char** arguments) {
     if (count != 3) {
         std::println(stderr, "usage: find_lift REGION_X REGION_Z");

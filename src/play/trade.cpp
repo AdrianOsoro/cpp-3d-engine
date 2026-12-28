@@ -4,6 +4,8 @@
 #include <format>
 #include <map>
 
+namespace play {
+
 namespace {
 
 using Shops = std::vector<Shop>;
@@ -96,3 +98,5 @@ Menu menu_of(const Shop& shop, const std::string& player, std::uint32_t number, 
     menu.choices.push_back({"oak_sign", "Just a chat", "Free of charge"});
     return menu;
 }
+
+}  // namespace play

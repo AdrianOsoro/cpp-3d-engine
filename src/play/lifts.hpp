@@ -12,6 +12,8 @@
 #include "play/scene.hpp"
 #include "play/seats.hpp"
 
+namespace play {
+
 struct LiftShaft {
     int button_x = 0, button_z = 0;
     double cabin_x = 0, cabin_z = 0;      // the middle of the shaft
@@ -74,3 +76,5 @@ private:
     std::map<ShaftKey, Ride> rides_;
     double now_ = 0;
 };
+
+}  // namespace play

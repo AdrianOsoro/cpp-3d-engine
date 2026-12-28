@@ -7,6 +7,8 @@
 
 #include "play/guide.hpp"
 
+namespace play {
+
 namespace {
 
 constexpr int kLitter = 8, kEars = 12;
@@ -307,3 +309,5 @@ void Work::forget(const std::string& player, PlayOrders& orders) {
         tasks_.erase(task);
     }
 }
+
+}  // namespace play

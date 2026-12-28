@@ -12,6 +12,8 @@
 #include "play/orders.hpp"
 #include "play/terrain.hpp"
 
+namespace play {
+
 enum class Medium : std::uint8_t { road, water, hooves };
 
 // What the driver of each kind can do; found by name and measures, so that new kinds work as well.
@@ -59,3 +61,5 @@ struct WayOut {
 WayOut way_out(const Body& body, double from_left, const Terrain& terrain, std::span<const Body> others);
 // Is there room for a person here? Gives the height of the feet.
 std::optional<double> standing_room(double x, double z, double near_y, const Terrain& terrain);
+
+}  // namespace play

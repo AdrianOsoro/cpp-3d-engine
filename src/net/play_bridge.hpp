@@ -8,24 +8,24 @@
 #include "play/orders.hpp"
 
 namespace play_wire {
-wire::Writer seatings(std::span<const Seating> seatings);
+wire::Writer seatings(std::span<const play::Seating> seatings);
 wire::Writer set_downs(std::span<const SetDown> set_downs);
-wire::Writer words(std::span<const Words> words);
-wire::Writer menu(const Menu& menu);
-wire::Writer exchanges(std::span<const Exchange> exchanges);
-wire::Writer handles(std::span<const Handle> handles);
-wire::Writer search(const Search& search);
-wire::Writer doors(std::span<const DoorOrder> doors);
+wire::Writer words(std::span<const play::Words> words);
+wire::Writer menu(const play::Menu& menu);
+wire::Writer exchanges(std::span<const play::Exchange> exchanges);
+wire::Writer handles(std::span<const play::Handle> handles);
+wire::Writer search(const play::Search& search);
+wire::Writer doors(std::span<const play::DoorOrder> doors);
 wire::Writer journey(const SetDown& journey);
-void read_events(const wire::Bytes& payload, PlayNews& news);
-std::vector<FoundBlock> read_found(const wire::Bytes& payload);
+void read_events(const wire::Bytes& payload, play::PlayNews& news);
+std::vector<play::FoundBlock> read_found(const wire::Bytes& payload);
 }  // namespace play_wire
 
 // Sends everything at once; the answers are read by receive(), after whatever else was queued in between.
 class PlayExchange {
 public:
-    PlayExchange(Bridge& bridge, const PlayOrders& orders, int glide_ticks);
-    PlayNews receive();
+    PlayExchange(Bridge& bridge, const play::PlayOrders& orders, int glide_ticks);
+    play::PlayNews receive();
 
 private:
     struct Batch {

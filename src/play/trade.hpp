@@ -9,6 +9,8 @@
 #include "play/ledger.hpp"
 #include "play/orders.hpp"
 
+namespace play {
+
 struct Good {
     std::string item;   // what one gets
     std::string label;  // what it is called
@@ -30,3 +32,5 @@ std::optional<Shop> shop_of(std::string_view role, std::uint64_t variety);
 // Every role that sells something.
 const std::vector<std::string>& selling_roles();
 Menu menu_of(const Shop& shop, const std::string& player, std::uint32_t number, Coins balance);
+
+}  // namespace play

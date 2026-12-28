@@ -16,6 +16,8 @@
 
 namespace {
 
+using namespace play;
+
 constexpr double kStep = 0.05;
 
 // ---- The rules of driving alone, on ground made up for each test ----

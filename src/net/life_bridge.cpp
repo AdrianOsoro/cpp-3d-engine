@@ -218,13 +218,13 @@ Answers LifeBridge::carry_out(const Orders& orders, int glide_ticks) {
     return answers;
 }
 
-std::pair<Answers, PlayNews> LifeBridge::carry_out(const Orders& orders, int glide_ticks, const PlayOrders& play, int play_glide_ticks) {
+std::pair<Answers, play::PlayNews> LifeBridge::carry_out(const Orders& orders, int glide_ticks, const play::PlayOrders& play, int play_glide_ticks) {
     PlayExchange exchange(bridge_, play, play_glide_ticks);
     Answers answers = carry_out(orders, glide_ticks);
     return {std::move(answers), exchange.receive()};
 }
 
-PlayNews LifeBridge::carry_out(const PlayOrders& play, int glide_ticks) { return PlayExchange(bridge_, play, glide_ticks).receive(); }
+play::PlayNews LifeBridge::carry_out(const play::PlayOrders& play, int glide_ticks) { return PlayExchange(bridge_, play, glide_ticks).receive(); }
 
 ServerStatus LifeBridge::status() {
     const wire::Bytes answer = bridge_.answer_to(bridge_.queue(wire::Type::get_status, {}));

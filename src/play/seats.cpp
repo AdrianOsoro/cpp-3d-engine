@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+namespace play {
+
 bool Seats::sit(const std::string& player, Sitter sitter, const Spot& refuge, PlayOrders& orders) {
     if (sitters_.contains(player)) {
         return false;
@@ -75,3 +77,5 @@ std::vector<std::string> Seats::on(Carrier carrier, ThingId on) const {
     }
     return players;
 }
+
+}  // namespace play

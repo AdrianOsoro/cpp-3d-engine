@@ -5,6 +5,8 @@
 #include <cmath>
 #include <string_view>
 
+namespace play {
+
 namespace {
 
 constexpr int kReach = 6;              // blocks up or down
@@ -98,3 +100,5 @@ void Terrain::hear(const std::vector<Ground>& answers, double now) {
 void Terrain::forget_old(double now) {
     std::erase_if(known_, [&](const auto& entry) { return now - entry.second.when > kForget; });
 }
+
+}  // namespace play

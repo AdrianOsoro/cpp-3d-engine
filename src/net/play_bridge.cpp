@@ -41,8 +41,8 @@ std::string_view shortened(std::string_view text) {
 
 namespace play_wire {
 
-wire::Writer seatings(std::span<const Seating> seatings) {
-    return list(seatings, [](wire::Writer& out, const Seating& s) {
+wire::Writer seatings(std::span<const play::Seating> seatings) {
+    return list(seatings, [](wire::Writer& out, const play::Seating& s) {
         out.string(s.player);
         out.u32(s.on);
         put(out, s.refuge);
@@ -57,21 +57,21 @@ wire::Writer set_downs(std::span<const SetDown> set_downs) {
     });
 }
 
-wire::Writer words(std::span<const Words> words) {
-    return list(words, [](wire::Writer& out, const Words& w) {
+wire::Writer words(std::span<const play::Words> words) {
+    return list(words, [](wire::Writer& out, const play::Words& w) {
         out.string(w.player);
         out.u8(std::to_underlying(w.where));
         out.string(shortened(w.text));
     });
 }
 
-wire::Writer menu(const Menu& menu) {
+wire::Writer menu(const play::Menu& menu) {
     wire::Writer out;
     out.string(menu.player);
     out.u32(menu.number);
     out.string(shortened(menu.title));
     out.u16(static_cast<std::uint16_t>(menu.choices.size()));
-    for (const Choice& c : menu.choices) {
+    for (const play::Choice& c : menu.choices) {
         out.string(c.item);
         out.string(shortened(c.name));
         out.string(shortened(c.note));
@@ -79,8 +79,8 @@ wire::Writer menu(const Menu& menu) {
     return out;
 }
 
-wire::Writer exchanges(std::span<const Exchange> exchanges) {
-    return list(exchanges, [](wire::Writer& out, const Exchange& e) {
+wire::Writer exchanges(std::span<const play::Exchange> exchanges) {
+    return list(exchanges, [](wire::Writer& out, const play::Exchange& e) {
         out.string(e.player);
         out.u8(e.gives ? 1 : 0);
         out.string(e.item);
@@ -90,8 +90,8 @@ wire::Writer exchanges(std::span<const Exchange> exchanges) {
     });
 }
 
-wire::Writer handles(std::span<const Handle> handles) {
-    return list(handles, [](wire::Writer& out, const Handle& h) {
+wire::Writer handles(std::span<const play::Handle> handles) {
+    return list(handles, [](wire::Writer& out, const play::Handle& h) {
         out.u32(h.id);
         put(out, h.at);
         out.f32(h.width);
@@ -99,7 +99,7 @@ wire::Writer handles(std::span<const Handle> handles) {
     });
 }
 
-wire::Writer search(const Search& search) {
+wire::Writer search(const play::Search& search) {
     wire::Writer out;
     out.vec3({search.x0, search.y0, search.z0});
     out.vec3({search.x1, search.y1, search.z1});
@@ -110,8 +110,8 @@ wire::Writer search(const Search& search) {
     return out;
 }
 
-wire::Writer doors(std::span<const DoorOrder> doors) {
-    return list(doors, [](wire::Writer& out, const DoorOrder& d) {
+wire::Writer doors(std::span<const play::DoorOrder> doors) {
+    return list(doors, [](wire::Writer& out, const play::DoorOrder& d) {
         out.vec3({d.x, d.y, d.z});
         out.u8(d.open ? 1 : 0);
     });
@@ -125,21 +125,21 @@ wire::Writer journey(const SetDown& journey) {
     return out;
 }
 
-void read_events(const wire::Bytes& payload, PlayNews& news) {
+void read_events(const wire::Bytes& payload, play::PlayNews& news) {
     constexpr std::uint8_t kLeftButton = 1, kSneaking = 2;
     wire::Reader in(payload);
     const auto count = in.u16();
     for (int i = 0; i < count; ++i) {
-        PlayerEvent e{};
+        play::PlayerEvent e{};
         const auto kind = in.u8();
-        if (kind < std::to_underlying(Happening::joined) || kind > std::to_underlying(Happening::used)) {
+        if (kind < std::to_underlying(play::Happening::joined) || kind > std::to_underlying(play::Happening::used)) {
             throw wire::FormatError("unknown kind of event");
         }
-        e.what = static_cast<Happening>(kind);
+        e.what = static_cast<play::Happening>(kind);
         e.player = in.string();
         e.thing = in.u32();
         const auto flags = in.u8();
-        if (e.what == Happening::sent) {
+        if (e.what == play::Happening::sent) {
             e.arrived = flags != 0;
         } else {
             e.left_button = (flags & kLeftButton) != 0;
@@ -153,7 +153,7 @@ void read_events(const wire::Bytes& payload, PlayNews& news) {
     }
     const auto riders = in.u16();
     for (int i = 0; i < riders; ++i) {
-        Keys k;
+        play::Keys k;
         k.player = in.string();
         k.thing = in.u32();
         const auto bits = in.u8();
@@ -170,10 +170,10 @@ void read_events(const wire::Bytes& payload, PlayNews& news) {
     news.raining = in.u8() != 0;
 }
 
-std::vector<FoundBlock> read_found(const wire::Bytes& payload) {
+std::vector<play::FoundBlock> read_found(const wire::Bytes& payload) {
     wire::Reader in(payload);
-    std::vector<FoundBlock> found(in.u16());
-    for (FoundBlock& f : found) {
+    std::vector<play::FoundBlock> found(in.u16());
+    for (play::FoundBlock& f : found) {
         for (int* at : {&f.x, &f.y, &f.z}) {
             *at = static_cast<std::int32_t>(in.u32());
         }
@@ -194,7 +194,7 @@ std::vector<PlayExchange::Batch> PlayExchange::send(wire::Type type, const std::
     return sent;
 }
 
-PlayExchange::PlayExchange(Bridge& bridge, const PlayOrders& orders, int glide_ticks) : bridge_(bridge) {
+PlayExchange::PlayExchange(Bridge& bridge, const play::PlayOrders& orders, int glide_ticks) : bridge_(bridge) {
     // Items with texts are long, and may not overfill a message.
     constexpr std::size_t kMany = 512, kFew = 24;
     // Questions with the same reach go together, in the order they were asked.
@@ -207,7 +207,7 @@ PlayExchange::PlayExchange(Bridge& bridge, const PlayOrders& orders, int glide_t
         questions_.push_back({bridge_.queue(wire::Type::get_ground, life_wire::questions(part)), part.size()});
         first = end;
     }
-    for (const Search& s : orders.searches) {
+    for (const play::Search& s : orders.searches) {
         searches_.push_back({bridge_.queue(wire::Type::find_blocks, play_wire::search(s)), 1});
     }
     const auto also = [&](std::vector<Batch> sent) { others_.insert(others_.end(), sent.begin(), sent.end()); };
@@ -221,7 +221,7 @@ PlayExchange::PlayExchange(Bridge& bridge, const PlayOrders& orders, int glide_t
     also(send(wire::Type::set_doors, orders.doors, kMany, play_wire::doors));
     exchanges_ = send(wire::Type::exchange, orders.exchanges, kFew, play_wire::exchanges);
     also(send(wire::Type::tell, orders.words, kFew, play_wire::words));
-    for (const Menu& m : orders.menus) {
+    for (const play::Menu& m : orders.menus) {
         menus_.push_back({bridge_.queue(wire::Type::show_menu, play_wire::menu(m)), 1});
     }
     for (const SetDown& j : orders.journeys) {
@@ -237,8 +237,8 @@ void PlayExchange::collect(const std::vector<Batch>& sent, std::vector<bool>& ou
     }
 }
 
-PlayNews PlayExchange::receive() {
-    PlayNews news;
+play::PlayNews PlayExchange::receive() {
+    play::PlayNews news;
     for (const Batch& batch : questions_) {
         const auto part = life_wire::read_grounds(bridge_.answer_to(batch.request), batch.count);
         news.grounds.insert(news.grounds.end(), part.begin(), part.end());

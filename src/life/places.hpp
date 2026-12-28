@@ -51,7 +51,9 @@ inline constexpr double paved_verge = -3.72;
 namespace old_town {
 
 inline constexpr double cart_lane = 1.0;
-inline constexpr double market_x = 240, market_z = 322, market_radius = 17;
+// Carts and passers-by stay out of the market, where a monument and stalls stand; those who shop there find their own way.
+inline constexpr double market_x = 240, market_z = 322, market_radius = 25;
+constexpr bool in_market(double x, double z) { return (x - market_x) * (x - market_x) + (z - market_z) * (z - market_z) < market_radius * market_radius; }
 inline constexpr int quay_z0 = 429, quay_z1 = 439, quay_x0 = 80, quay_x1 = 430;
 inline constexpr int no_ships_below_z = 640, no_ships_x0 = -60, no_ships_x1 = 580;  // the harbour has ships of its own
 

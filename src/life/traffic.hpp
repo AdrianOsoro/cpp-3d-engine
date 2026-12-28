@@ -35,6 +35,10 @@ struct Vehicle {
     double patience = 0;           // seconds it has stood still
     double eagerness = 1;          // of its driver: a factor on the speed limit
     std::optional<Errand> errand = std::nullopt;
+    double aside = 0;              // to the right of its lane's middle
+    bool urgent = false, held = false;  // see set_urgent and hold
+    bool gives_way = false;        // it has pulled over, or is about to, for an urgent one
+    std::optional<Spot> goal;
 };
 
 // A box on the ground, for drawing a vehicle and for checking that no two touch.
@@ -64,6 +68,19 @@ public:
     // Sends a vehicle on an errand, or lets it go its own way again. False if there is no such vehicle.
     bool send(ThingId id, std::optional<Errand> errand);
 
+    // For parts. Vehicles are known by their id; those that are gone are ignored.
+    const Vehicle* find(ThingId id) const;
+    // Blue lights: it passes red signals and drives between the others, who pull over and stop. On dirt roads and in the
+    // old town there is no room for that.
+    void set_urgent(ThingId id, bool urgent);
+    // It brakes and stays where it is, or goes on. Those behind it wait.
+    void hold(ThingId id, bool held);
+    // At every junction it takes the turn that leads nearest to this place. Without a place it wanders again.
+    void send_to(ThingId id, std::optional<Spot> place);
+    // Nobody drives into this piece of a lane; those who are in it drive out. Returns what reopen() needs.
+    int close_lane(int lane, double from, double to);
+    void reopen(int closure);
+
     const std::vector<Vehicle>& vehicles() const { return vehicles_; }
     Bodies bodies(const Vehicle& vehicle) const;
     // The way past a crossing's zebra is clear of vehicles that move.
@@ -82,6 +99,9 @@ private:
     bool try_to_cross(Vehicle& v, double time);
     double free_way(const Vehicle& v, std::size_t self, double horizon) const;
     double clear_of_obstacles(const Vehicle& v, double horizon) const;
+    double clear_ahead(const Vehicle& v, std::size_t self, double horizon) const;
+    void make_way();
+    void steer_aside(std::size_t index, double seconds);
     void drive(std::size_t index, double time, double seconds);
 
     const Network& network_;
@@ -92,4 +112,10 @@ private:
     std::map<int, std::vector<ThingId>> crossing_;        // by junction
     std::map<std::pair<int, int>, std::vector<Obstacle>> obstacles_;
     mutable std::map<std::tuple<int, int, bool>, bool> conflicts_;
+    struct Closure {
+        int lane;
+        double from, to;
+    };
+    std::map<int, Closure> closures_;
+    int next_closure_ = 1;
 };

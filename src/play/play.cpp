@@ -12,6 +12,8 @@
 #include "life/cast.hpp"
 #include "play/talk.hpp"
 
+namespace play {
+
 namespace {
 
 constexpr double kGripReach = 7.5;          // things nearer than this can be clicked
@@ -136,7 +138,7 @@ PlayOrders Play::step(const PlayNews& news, const PlayScene& scene) {
     lifts_.step(seconds, scene, orders);
     run_machines(seconds, scene, orders);
     if (scene.whole) {
-        taxis_.way_out = [&](const Body& body, double side) { return ::way_out(body, side, terrain_, others_near(body.middle, 0, scene)); };
+        taxis_.way_out = [&](const Body& body, double side) { return play::way_out(body, side, terrain_, others_near(body.middle, 0, scene)); };
         for (const auto& [player, sitter] : seats_.all()) {
             if (sitter.carrier == Carrier::traffic) {
                 terrain_.look_round(sitter.at.x, sitter.at.z, sitter.at.y - 0.5, 6, scene.now, 30);
@@ -352,6 +354,15 @@ void Play::clicked_thing(const PlayerEvent& e, const PlayScene& scene, PlayOrder
             return;
         }
         boardings_.push_back({e.player, of, false});
+        return;
+    }
+    // Whoever sits at the wheel answers for the vehicle.
+    constexpr ThingId kIdsOfAVehicle = 8;
+    const auto driven = std::ranges::find_if(scene.traffic.vehicles(), [&](const Vehicle& v) { return e.thing >= v.id && e.thing < v.id + kIdsOfAVehicle; });
+    if (driven != scene.traffic.vehicles().end()) {
+        if (!keys_.contains(e.player) && !taxis_.clicked(e.player, driven->id, scene, orders)) {
+            boardings_.push_back({e.player, driven->id, false});
+        }
         return;
     }
     const auto person = std::ranges::find(scene.people, e.thing, &Somebody::id);
@@ -604,7 +615,7 @@ void Play::get_out(const std::string& player, const PlayScene& scene, PlayOrders
         return;
     }
     if (sitter.carrier == Carrier::traffic) {
-        taxis_.way_out = [&](const Body& body, double side) { return ::way_out(body, side, terrain_, others_near(body.middle, 0, scene)); };
+        taxis_.way_out = [&](const Body& body, double side) { return play::way_out(body, side, terrain_, others_near(body.middle, 0, scene)); };
         taxis_.wants_out(player, scene, orders);
         return;
     }
@@ -622,7 +633,7 @@ void Play::get_out(const std::string& player, const PlayScene& scene, PlayOrders
     const Handling handling = handling_of(kind);
     const Body body = body_of(m->ride, kind);
     const double left = handling.seats[std::min(sitter.place, handling.seats.size() - 1)].left;
-    const WayOut out = ::way_out(body, left < 0 ? -1 : 1, terrain_, others_near(body.middle, m->id, scene));
+    const WayOut out = play::way_out(body, left < 0 ? -1 : 1, terrain_, others_near(body.middle, m->id, scene));
     seats_.stand_up(player, out.at, out.yaw, orders);
 }
 
@@ -691,7 +702,7 @@ void Play::run_machines(double seconds, const PlayScene& scene, PlayOrders& orde
         m.abandoned = lost ? m.abandoned : aboard.empty() && nearest > kGripReach * 3 ? m.abandoned + seconds : 0;
         if (lost || (aboard.empty() && (nearest > kGone || m.abandoned > kStaysAlone))) {
             for (const std::string& player : aboard) {
-                const WayOut out = ::way_out(body_of(m.ride, kind), 1, terrain_, {});
+                const WayOut out = play::way_out(body_of(m.ride, kind), 1, terrain_, {});
                 seats_.stand_up(player, out.at, out.yaw, orders);
             }
             remove(m, orders);
@@ -728,7 +739,7 @@ void Play::run_machines(double seconds, const PlayScene& scene, PlayOrders& orde
                 say(player, Where::action_bar, std::format("{} km/h", static_cast<int>(std::lround(std::abs(m.ride.speed) * 3.6))), orders);
             }
             if (scene.whole && std::fmod(scene.now, 2) < 0.1) {
-                seats_.refuge(player, ::way_out(body, 1, terrain_, {}).at, orders);
+                seats_.refuge(player, play::way_out(body, 1, terrain_, {}).at, orders);
             }
         }
         for (const auto& [seat, on] : passengers_) {
@@ -1002,3 +1013,5 @@ std::string Play::summary() const {
     }
     return std::format("{} players drive, {} are driven, {} in lifts; {} things to drive", driving, riding, lifted, machines_.size());
 }
+
+}  // namespace play

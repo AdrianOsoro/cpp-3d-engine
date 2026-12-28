@@ -9,6 +9,8 @@
 
 #include "life/orders.hpp"
 
+namespace play {
+
 class Terrain {
 public:
     enum class Kind : std::uint8_t { unknown, ground, water, blocked };
@@ -38,3 +40,5 @@ private:
     std::vector<GroundQuestion> to_ask_, asked_;
     std::set<Key> waiting_;
 };
+
+}  // namespace play

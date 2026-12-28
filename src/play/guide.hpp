@@ -10,6 +10,8 @@
 #include "life/network.hpp"
 #include "life/traffic.hpp"
 
+namespace play {
+
 enum class PlaceKind : std::uint8_t { capital, city, village, site, landmark };
 
 struct KnownPlace {
@@ -29,3 +31,5 @@ std::string_view direction(double dx, double dz);          // "north-east"
 std::string way_to(const Spot& from, const Spot& to);      // "about 250 blocks north-east"
 // Which way to turn for someone who looks this way: an arrow for a line of text.
 std::string_view arrow(const Spot& from, float yaw, const Spot& to);
+
+}  // namespace play

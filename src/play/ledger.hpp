@@ -8,6 +8,8 @@
 #include <string>
 #include <string_view>
 
+namespace play {
+
 using Coins = std::int64_t;
 
 struct Account {
@@ -50,3 +52,5 @@ private:
 // The file, written beside the old one and then put in its place, so that a crash leaves one of the two whole.
 bool load_ledger(const std::string& path, Ledger& into);  // false if there is none; throws if it is damaged
 void save_ledger(const std::string& path, const Ledger& ledger);
+
+}  // namespace play

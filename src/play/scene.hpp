@@ -9,6 +9,8 @@
 #include "life/traffic.hpp"
 #include "life/walkways.hpp"
 
+namespace play {
+
 // Anybody who can be clicked. `role` is what they do for a living, as the names in core/posts.hpp or a villager's
 // profession; empty for those who just walk about.
 struct Somebody {
@@ -41,3 +43,5 @@ struct PlayScene {
     std::function<bool(double, double)> is_built;
     std::function<bool(double, double)> on_roadway;
 };
+
+}  // namespace play

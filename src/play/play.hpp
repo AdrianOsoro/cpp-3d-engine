@@ -23,6 +23,8 @@
 #include "play/trade.hpp"
 #include "play/work.hpp"
 
+namespace play {
+
 // The few shapes this part needs besides the vehicles: a seat that cannot be seen, a lift's cabin, a parcel, litter, a ball.
 Fleet with_play_models(Fleet fleet);
 
@@ -149,3 +151,5 @@ private:
     bool raining_ = false;
     std::uint16_t seat_model_, ball_model_;
 };
+
+}  // namespace play

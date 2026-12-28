@@ -8,6 +8,8 @@
 
 #include "life/orders.hpp"
 
+namespace play {
+
 enum class Happening : std::uint8_t {
     joined = 1,
     left,
@@ -120,3 +122,5 @@ struct PlayNews {
     std::vector<std::vector<FoundBlock>> found;
     std::vector<bool> models, mobs, handles, steps, seats, exchanges, menus, journeys;
 };
+
+}  // namespace play

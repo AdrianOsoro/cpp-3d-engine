@@ -6,6 +6,8 @@
 #include <map>
 #include <string_view>
 
+namespace play {
+
 namespace {
 
 using Lines = std::vector<std::string_view>;
@@ -121,3 +123,5 @@ std::string line_for(const Somebody& who, const Moment& m, Rng& rng) {
     }
     return pick(m.setting == Setting::city ? kCity : m.setting == Setting::old_town ? kOldTown : kCountry);
 }
+
+}  // namespace play

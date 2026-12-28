@@ -15,6 +15,8 @@
 #include "play/scene.hpp"
 #include "play/seats.hpp"
 
+namespace play {
+
 struct WorkModels {
     std::uint16_t parcel, litter;
 };
@@ -87,3 +89,5 @@ private:
     std::map<std::tuple<int, int, int>, double> cut_;
     double now_ = 0;
 };
+
+}  // namespace play
