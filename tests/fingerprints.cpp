@@ -21,9 +21,11 @@ int main(int argc, char** argv) {
     constexpr int kMostThreads = 64, kFarthest = 58'000;
     const std::vector<std::string_view> regions(argv + 2, argv + argc);
     std::vector<std::uint64_t> found(regions.size());
-    const Atlas atlas(kSeed);
     std::atomic<std::size_t> next = 0;
     const auto work = [&] {
+        // One for each thread, because it remembers what it was asked. The regions reach it in another order each time,
+        // which must not matter either: exploring asks in the order the player happens to travel.
+        const Atlas atlas(kSeed);
         for (std::size_t i = next++; i < regions.size(); i = next++) {
             const auto at = read_numbers("a region", regions[i], 2, -kFarthest, kFarthest);
             const auto world = std::make_unique<World>(at[0], at[1]);

@@ -1,10 +1,14 @@
 // The C++ side of the connection against a plugin that breaks off, dribbles, says nothing or says nonsense. Whatever
 // happens, the program must end with a clear error, and a region must never look finished when it is not.
+#include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <memory>
 #include <print>
+#include <string>
 #include <vector>
 
+#include "app/explore.hpp"
 #include "app/region_build.hpp"
 #include "check.hpp"
 #include "core/noise.hpp"
@@ -106,6 +110,34 @@ void a_chunk_that_was_never_saved_is_missed() {
     CHECK(is_up_to_date(bridge, *world) && is_whole(bridge, *world));
 }
 
+// Such as every region from before chunks had marks of their own. The owner may have built in it since.
+void keeping_leaves_a_region_with_only_the_old_mark_alone() {
+    FakePlugin plugin;
+    constexpr int kRegion = 1, kMarkY = bottom_y - 1, kCorner = kRegion * region_size + region_size - 16;
+    {
+        // As the earlier version wrote it: bits of bedrock under the last chunk only, here for some other world.
+        std::vector<BlockId> cells(section_cells, untouched);
+        for (int bit = 0; bit < 64; ++bit) {
+            cells[static_cast<std::size_t>((kMarkY & 15) << 8 | bit / 8 << 4 | bit % 8)] = bit % 3 == 0 ? 1 : air;
+        }
+        Bridge bridge(plugin.port());
+        bridge.define_palette(std::vector<std::string>{"minecraft:air", "minecraft:bedrock", "minecraft:gold_block"});
+        bridge.set_section({kCorner >> 4, kMarkY >> 4, kCorner >> 4}, ConstSection(cells));
+        std::ranges::fill(cells, BlockId{2});
+        bridge.set_section({kRegion * region_size / 16 + 5, 5, kRegion * region_size / 16 + 5}, ConstSection(cells));
+        bridge.finish();
+    }
+    const std::size_t before = plugin.sections_written();
+    CHECK(::setenv("MC_BRIDGE_PORT", std::to_string(plugin.port()).c_str(), 1) == 0);
+    explore(kSeed, {.player = "", .around = std::pair{kRegion, kRegion}, .reach = 0, .keep = true, .most = 0});
+    CHECK(plugin.sections_written() == before);
+    CHECK(plugin.block(kRegion * region_size + 5 * 16, 5 * 16, kRegion * region_size + 5 * 16) == "minecraft:gold_block");
+    CHECK(!plugin.has_arrival());
+    // The other way round, so that this test cannot pass by never building anything.
+    explore(kSeed, {.player = "", .around = std::pair{kRegion, kRegion}, .reach = 0, .keep = false, .most = 0});
+    CHECK(plugin.sections_written() > before && plugin.has_arrival());
+}
+
 void looking_at_regions_does_not_keep_them_loaded() {
     FakePlugin plugin;
     Bridge bridge(plugin.port());
@@ -164,5 +196,6 @@ int main() {
     nonsense_is_an_error();
     looking_at_regions_does_not_keep_them_loaded();
     a_chunk_that_was_never_saved_is_missed();
+    keeping_leaves_a_region_with_only_the_old_mark_alone();
     a_broken_connection_never_leaves_a_region_marked();
 }
