@@ -63,7 +63,7 @@ void carousel(World& w, Point c, int floor) {
 
 }  // namespace
 
-bool build_carousel(Job& j) {
+bool build_geelong_carousel(Job& j) {
     if (j.b.name != "The Carousel") {
         return false;
     }

@@ -16,7 +16,7 @@ void lay_piers(World& world, const Tile& tile, const Field& field);
 bool on_deck(const Tile& tile, double x, double z);
 
 // geelong.cpp
-bool build_carousel(Job& job);
+bool build_geelong_carousel(Job& job);
 void dress_geelong(Job& job);
 // airport.cpp
 bool build_airport(Job& job);

@@ -358,6 +358,8 @@ void dress_landmark(Job& j) {
         // Blue glass with white lines; the highest storeys are plated with gold.
         curtain(l, "light_blue_stained_glass", "white_concrete", "white_concrete", 5);
         l.use_upper = Use::flats;
+    } else if (name == "Melbourne Central office tower") {
+        curtain(l, "gray_stained_glass", "black_concrete", "gray_concrete", 4);
     } else if (name == "Rialto Towers") {
         curtain(l, "blue_stained_glass", "cyan_terracotta", "gray_concrete", 4);
     } else if (name == "Australia 108") {
@@ -414,7 +416,7 @@ bool build_landmark(Job& j) {
     if (const Cathedral* c = cathedral_of(j.b)) {
         return build_cathedral_tower(j, *c);
     }
-    if (build_southern_cross(j) || build_market_sheds(j) || build_stadium(j) || build_town_landmark(j)) {
+    if (build_carousel(j) || build_southern_cross(j) || build_market_sheds(j) || build_stadium(j) || build_town_landmark(j)) {
         return true;
     }
     const Frame whole = frame_of(j.b.outline);
@@ -467,6 +469,8 @@ void crown_landmark(Job& j) {
     }
     crown_arena(j);
     crown_palais(j);
+    crown_corner_pub(j);
+    crown_ghost_train(j);
     crown_southbank(j);
     crown_town_landmark(j);
     if (j.b.name == "St Paul's Cathedral" && j.lowest < 30) {
@@ -477,12 +481,15 @@ void crown_landmark(Job& j) {
     struct Mast {
         std::string_view name;
         int above, true_height;  // the part whose top lies above the first height carries it
+        double apart;            // above 0: two masts, this far from the middle
     };
-    static constexpr std::array kMasts{Mast{"120 Collins", 216, 265}, Mast{"Melbourne Central office tower", 210, 246}};
+    static constexpr std::array kMasts{Mast{"120 Collins", 216, 265, 0}, Mast{"Melbourne Central office tower", 210, 246, 6}};
     for (const Mast& m : kMasts) {
         if (j.b.name == m.name && j.high >= m.above) {
             const Frame at = frame_of(j.b.outline);
-            spire(j.world, {{at.cx, at.cz}, at.ux, at.uz}, 1.6, j.base + j.high, m.true_height - j.high, false, "light_gray_concrete", "white_concrete");
+            for (const double side : m.apart > 0 ? std::vector{-m.apart, m.apart} : std::vector{0.0}) {
+                spire(j.world, {{at.x(side, 0), at.z(side, 0)}, at.ux, at.uz}, m.apart > 0 ? 1.1 : 1.6, j.base + j.high, m.true_height - j.high, false, "light_gray_concrete", "white_concrete");
+            }
         }
     }
     const Frame f = frame_of(j.b.outline);

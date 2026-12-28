@@ -447,8 +447,19 @@ void lay_aprons(World& world, const Ground& ground, const Airfields& fields) {
 // is closed as well.
 void close_ground(Ground& ground, const World& world, const Airfields& fields) {
     constexpr double kTrunk = 2, kHelipad = 9 + kTrunk, kStand = 34, kLong = 50;
-    constexpr float kSigns = 6;  // beside the service roads of an apron their names and lamps still stand; trees keep further off
-    const auto close = [&](const Line& line, double around, float from_road = 0) {
+    // Beside the service roads of an apron their names still stand.
+    const Field<Cover> before = ground.cover;
+    const auto beside_road = [&](int x, int z) {
+        for (const int reach : {1, 3, 5}) {
+            for (const auto& [ox, oz] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}) {
+                if (before.has(x + ox * reach, z + oz * reach) && (before.at(x + ox * reach, z + oz * reach) == Cover::lane || before.at(x + ox * reach, z + oz * reach) == Cover::road)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    const auto close = [&](const Line& line, double around, bool signs = false) {
         if (!reaches(world, line, around + kPad)) {
             return;
         }
@@ -456,7 +467,7 @@ void close_ground(Ground& ground, const World& world, const Airfields& fields) {
             const Metres a = line[i], b = line[std::min(i + 1, line.size() - 1)];
             for (int z = std::max(world.z0() - kPad, column(std::min(a.z, b.z) - around)); z <= std::min(world.z0() + region_size + kPad - 1, column(std::max(a.z, b.z) + around)); ++z) {
                 for (int x = std::max(world.x0() - kPad, column(std::min(a.x, b.x) - around)); x <= std::min(world.x0() + region_size + kPad - 1, column(std::max(a.x, b.x) + around)); ++x) {
-                    if (ground.cover.at(x, z) == Cover::green && ground.survey->beyond_road.at(x, z) >= from_road && on_line({a, b}, x + 0.5, z + 0.5).off <= around) {
+                    if (ground.cover.at(x, z) == Cover::green && on_line({a, b}, x + 0.5, z + 0.5).off <= around && !(signs && beside_road(x, z))) {
                         ground.cover.at(x, z) = Cover::lane;
                     }
                 }
@@ -471,7 +482,7 @@ void close_ground(Ground& ground, const World& world, const Airfields& fields) {
         }
     }
     for (const Parked& p : fields.stands->all) {
-        close({p.nose, {p.nose.x + p.back.x * kLong, p.nose.z + p.back.z * kLong}}, kStand, kSigns);
+        close({p.nose, {p.nose.x + p.back.x * kLong, p.nose.z + p.back.z * kLong}}, kStand, true);
     }
 }
 

@@ -10,6 +10,7 @@
 #include "real/arrival.hpp"
 #include "real/region.hpp"
 #include "real/span.hpp"
+#include "real/whole_tile.hpp"
 
 namespace {
 
@@ -54,7 +55,7 @@ Source victoria_source(const std::filesystem::path& tiles) {
     return {
         .missing = [file, tiles](Source::Region r) { return real::has_tile(tiles, r.first, r.second) ? "" : "the map tile " + file(r).string(); },
         .make = [tiles](Source::Region r) -> std::unique_ptr<World> {
-            const real::Tile tile = real::load_tile(tiles, r.first, r.second);
+            const real::Tile tile = real::load_whole_tile(tiles, r.first, r.second);
             const real::Span span = real::span_of(tile);
             auto world = std::make_unique<World>(r.first, r.second, span.bottom, span.top);
             real::build_real_region(*world, tile, real::load_lines(tiles, r.first, r.second));
@@ -64,7 +65,7 @@ Source victoria_source(const std::filesystem::path& tiles) {
         .arrival = [tiles](const World& world) {
             // Only one region has it, so its tile is simply read again.
             return world.inside(real::kArrivalX, world.bottom(), real::kArrivalZ)
-                       ? real::arrival_in(world, real::load_tile(tiles, world.x0() / region_size, world.z0() / region_size))
+                       ? real::arrival_in(world, real::load_whole_tile(tiles, world.x0() / region_size, world.z0() / region_size))
                        : std::nullopt;
         },
         .all = [tiles] {
@@ -83,10 +84,20 @@ Source victoria_source(const std::filesystem::path& tiles) {
             // Fences, walls and the like lie in a file of their own beside some tiles; it can also come later or go again.
             std::filesystem::path lines = file(r);
             lines.replace_extension(".lines");
+            std::string version = std::format("tile-{}-lines-{}", content_of(file(r)), content_of(lines));
+            // So do the houses from aerial pictures. A region without any keeps the version it had before there were such files.
+            std::filesystem::path houses = file(r);
+            houses.replace_extension(".houses");
+            if (std::filesystem::exists(houses)) {
+                version += std::format("-houses-{}", content_of(houses));
+            }
             // The airfields of the whole state share one file; a region without any keeps the version it had before there were some.
             const auto airfields = real::airfields_beside(tiles);
             const std::uint32_t mark = airfields == nullptr ? 0 : real::airfields_mark(*airfields, r.first, r.second);
-            return std::format("tile-{}-lines-{}{}", content_of(file(r)), content_of(lines), mark == 0 ? "" : std::format("-air-{}", mark));
+            if (mark != 0) {
+                version += std::format("-air-{}", mark);
+            }
+            return version;
         },
         .home_x = real::kArrivalX,
         .home_z = real::kArrivalZ,
