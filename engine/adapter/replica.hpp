@@ -3,6 +3,7 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -11,6 +12,7 @@
 #include "core/extras.hpp"
 #include "core/world.hpp"
 #include "engine/base/jobs.hpp"
+#include "engine/view/world_loader.hpp"
 #include "engine/voxel/looks.hpp"
 #include "engine/voxel/region_file.hpp"
 
@@ -39,6 +41,19 @@ private:
 
     std::filesystem::path colours_;
     std::vector<engine::Material> materials_;
+};
+
+// Regions that engine_export has saved in a folder as X_Z.vox. The world ends where no file is.
+class RegionFolder : public engine::WorldSource {
+public:
+    RegionFolder(std::filesystem::path folder, std::filesystem::path colours) : folder_(std::move(folder)), appearance_(std::move(colours)) {}
+    std::optional<engine::Region> load(int x, int z) override;
+    std::vector<engine::Look> looks_of(std::span<const std::string> names) override { return appearance_.looks_of(names); }
+    std::vector<engine::Material> materials() override { return {appearance_.materials().begin(), appearance_.materials().end()}; }
+
+private:
+    std::filesystem::path folder_;
+    Appearance appearance_;
 };
 
 }  // namespace replica
