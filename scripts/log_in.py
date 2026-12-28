@@ -15,6 +15,11 @@ import uuid
 import zlib
 
 
+# What arrives for ears and eyes, counted by stay().
+SENSES = {119: "sounds", 118: "sounds of moving things", 48: "particles", 86: "changes of several blocks", 8: "changes of one block",
+          39: "changes of the sky", 115: "times of day"}
+
+
 def varint(value):
     out = b""
     while True:
@@ -106,11 +111,14 @@ def log_in(port, name, sight=2):
 
 def stay(player, seconds):
     seen, here, moved, moves = set(), set(), set(), 0
+    senses = dict.fromkeys(SENSES.values(), 0)
     player.send(44)
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         number, payload = player.receive()
         body = io.BytesIO(payload)
+        if number in SENSES:
+            senses[SENSES[number]] += 1
         if number == 32:
             raise ConnectionError(f"thrown out: {payload!r}")
         if number == 45:
@@ -133,6 +141,7 @@ def stay(player, seconds):
             moved.add(player.read_varint(body))
             moves += 1
     print(f"the player saw {len(seen)} entities, {len(moved)} of them moving, {moves / seconds:.0f} movements a second; {len(here)} are still there")
+    print("sent to the player: " + ", ".join(f"{count} {name}" for name, count in senses.items()))
 
 
 if __name__ == "__main__":

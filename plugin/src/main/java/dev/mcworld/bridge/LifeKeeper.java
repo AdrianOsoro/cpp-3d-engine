@@ -94,6 +94,8 @@ final class LifeKeeper implements RequestHandler, Listener {
     private final Map<Integer, Thing> things = new HashMap<>();
     private final Map<UUID, Thing> byEntity = new HashMap<>();
     private int entityCount;
+    /** Sound, sight, weather and light: messages 0x40 to 0x48. */
+    private final AirKeeper air;
 
     private double tickMillis;
     private double slowestMillis;
@@ -103,6 +105,18 @@ final class LifeKeeper implements RequestHandler, Listener {
         this.plugin = plugin;
         this.world = world;
         this.nanosPerTick = millisPerTick * 1_000_000L;
+        this.air = new AirKeeper(plugin, world, TAG, this::entitiesOf);
+        plugin.getServer().getPluginManager().registerEvents(air, plugin);
+    }
+
+    private List<Entity> entitiesOf(int id) {
+        Thing thing = things.get(id);
+        if (thing == null || !thing.isHere()) {
+            return List.of();
+        }
+        List<Entity> all = new ArrayList<>(thing.others);
+        all.addFirst(thing.root);
+        return all;
     }
 
     // ---- Socket thread ----
@@ -121,13 +135,21 @@ final class LifeKeeper implements RequestHandler, Listener {
             case Protocol.WALK_MOBS -> new WalkMobs(request, LifeMessages.readWalks(in));
             case Protocol.REMOVE -> remove(request, LifeMessages.readIds(in));
             case Protocol.GET_PLACES -> places(request, LifeMessages.readIds(in));
-            default -> null;
+            default -> airJob(request);
         };
         if (job == null) {
             request.error(Protocol.UNKNOWN_TYPE, "message type " + request.type() + " is not known on this port");
             return;
         }
         arrived.add(new Queued(request, job));
+    }
+
+    private Job airJob(Request request) {
+        Runnable action = air.read(request);
+        return action == null ? null : budget -> {
+            action.run();
+            return true;
+        };
     }
 
     private static Job ready(ByteBuffer in, Job job) {
@@ -176,6 +198,7 @@ final class LifeKeeper implements RequestHandler, Listener {
         byEntity.clear();
         models.clear();
         entityCount = 0;
+        air.reset();
     }
 
     private boolean run(Queued queued, TickBudget budget) {

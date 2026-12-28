@@ -200,6 +200,7 @@ Answers LifeBridge::carry_out(const Orders& orders, int glide_ticks) {
     const auto steps = send(bridge_, wire::Type::move, orders.steps, most_items, [&](std::span<const Step> part) { return life_wire::move(part, glide_ticks); });
     const auto walks = send(bridge_, wire::Type::walk_mobs, orders.walks, most_items, life_wire::walk);
     const auto where = send(bridge_, wire::Type::get_places, orders.where, most_items, life_wire::ids);
+    senses_.send(bridge_, orders.senses);
     const auto players = bridge_.queue(wire::Type::list_players, {});
 
     Answers answers;
@@ -212,6 +213,7 @@ Answers LifeBridge::carry_out(const Orders& orders, int glide_ticks) {
     collect(bridge_, steps, answers.steps, life_wire::read_done);
     collect(bridge_, walks, answers.walks, life_wire::read_done);
     collect(bridge_, where, answers.places, life_wire::read_places);
+    answers.senses = senses_.collect(bridge_);
     answers.viewers = life_wire::read_viewers(bridge_.answer_to(players));
     return answers;
 }

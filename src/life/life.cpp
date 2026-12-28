@@ -43,7 +43,7 @@ double walker_density(Setting setting) { return setting == Setting::city ? 1 / 1
 }  // namespace
 
 Life::Life(std::uint64_t seed, Limits limits)
-    : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed) {
+    : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed), atmosphere_(seed, network_.atlas()) {
     woods_ = stream_seed(network_.atlas().seed(), "country green");  // the noise that country.cpp plants trees by
 }
 
@@ -159,6 +159,7 @@ Orders Life::step(const Answers& answers) {
     run_posts();
     run_roamers();
     run_ships();
+    run_atmosphere(answers);
     sent_ = orders_;
     sent_purposes_ = purposes_;
     lost_.clear();
@@ -853,7 +854,7 @@ void Life::spawn_walkers(const Watcher& watcher) {
             }
         }
     }
-    const int goal = std::min(limits_.strollers, static_cast<int>(wanted + 0.5));
+    const int goal = static_cast<int>(std::min(static_cast<double>(limits_.strollers), wanted + 0.5) * atmosphere_.outdoors(eye.x, eye.z));
     const int tries = near < goal / 2 ? 4 : near < goal ? 1 : 0;
     for (int i = 0; i < tries && near + i < goal && static_cast<int>(walkers_.size()) < limits_.all_strollers; ++i) {
         const auto pick = std::ranges::lower_bound(choices, rng_.unit() * wanted, {}, &std::pair<double, const Stretch*>::first);

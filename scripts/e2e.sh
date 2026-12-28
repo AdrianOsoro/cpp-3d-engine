@@ -4,6 +4,7 @@
 #   BLOCKS_PER_TICK=20000 scripts/e2e.sh    tries another placing speed
 #   CITY=1 scripts/e2e.sh                   also builds the whole city and reads it back
 #   LIFE=1 scripts/e2e.sh                   also fills the server with moving things and a living city
+#   SENSES=1 scripts/e2e.sh                 also plays, shows and lights everything round a player in a city
 #   EXPLORE=2,0 scripts/e2e.sh               also builds that region the way exploring does, and reads it back
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
 set -euo pipefail
@@ -161,6 +162,37 @@ if [[ -n ${LIFE:-} ]]; then
     nothing_moves CHECK_LEFT_4
     wait "$resident"
     wait "$explorer"
+fi
+
+if [[ -n ${SENSES:-} ]]; then
+    street=${SENSES_STREET:-"1290 109 262"}
+    echo "== every sound, particle and lamp"
+    REGION=${LIFE_REGION:-2,0} build/city build
+    say_to_server "whitelist add Listener"  # on this throwaway server only
+    wait_for "Added Listener to the whitelist" 10
+    listen() { # seconds
+        scripts/log_in.py $((25565 + run)) Listener "$1" &
+        listener=$!
+        wait_for "Listener\[.*logged in with entity id" 30
+        say_to_server "tp Listener $street"
+        wait_for "Teleported Listener" 10
+        sleep 8  # until the chunks are there
+    }
+    listen 30
+    build/test_senses Listener "${street// /,}"
+    sleep 1
+    say_to_server "gamerule minecraft:advance_weather"
+    wait_for "advance_weather is currently set to: true" 10  # as it was before
+    wait "$listener"
+
+    echo "== an afternoon, an evening and a night in a city, sped up"
+    : > "$log"
+    say_to_server "time set 9000"
+    sed -E 's/^day_minutes .*/day_minutes 3/' config/atmosphere.txt > "$dir/atmosphere.txt"
+    listen "$((${SENSES_SECONDS:-120} + 15))"
+    build/city live --air "$dir/atmosphere.txt" --seconds "${SENSES_SECONDS:-120}"
+    nothing_moves CHECK_LEFT_SENSES
+    wait "$listener"
 fi
 
 if [[ -n ${EXPLORE:-} ]]; then

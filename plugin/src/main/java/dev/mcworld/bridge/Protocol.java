@@ -31,6 +31,15 @@ final class Protocol {
     static final int WALK_MOBS = 0x24;
     static final int REMOVE = 0x25;
     static final int GET_PLACES = 0x26;
+    static final int PLAY_SOUNDS = 0x40;
+    static final int SHOW_PARTICLES = 0x41;
+    static final int SET_SKY = 0x42;
+    static final int SET_WEATHER = 0x43;
+    static final int BURST_FIREWORKS = 0x44;
+    static final int STRIKE_LIGHTNING = 0x45;
+    static final int FIND_BLOCKS = 0x46;
+    static final int SHOW_BLOCKS = 0x47;
+    static final int SHINE = 0x48;
     static final int OK = 0x80;
     static final int ERROR = 0x81;
     static final int PROGRESS = 0xc1;

@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "life/atmosphere.hpp"
 #include "life/cast.hpp"
 #include "life/network.hpp"
 #include "life/orders.hpp"
@@ -72,6 +73,10 @@ public:
     const std::vector<Walker>& walkers() const { return walkers_; }
     const std::vector<Roamer>& roamers() const { return roamers_; }
     double time() const { return time_; }
+    // Hour, weather, sounds and lights. Whoever has a siren on puts the id of its vehicle into sirens().
+    Atmosphere& atmosphere() { return atmosphere_; }
+    const Atmosphere& atmosphere() const { return atmosphere_; }
+    std::set<ThingId>& sirens() { return sirens_; }
     std::string summary() const;
 
 private:
@@ -142,6 +147,7 @@ private:
     void run_roamers();
     void scout(const Watcher& watcher);
     void run_ships();
+    void run_atmosphere(const Answers& answers);  // in life_air.cpp
     Spot model_place(const VehicleKind& kind, const Body& body) const;
 
     Limits full_, limits_;
@@ -172,4 +178,6 @@ private:
     std::vector<Roamer> roamers_;
     std::vector<WaitingBand> bands_;
     double market_again_ = 0;
+    Atmosphere atmosphere_;
+    std::set<ThingId> sirens_;
 };

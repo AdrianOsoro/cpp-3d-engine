@@ -1,0 +1,13 @@
+# Sound, weather and light of "build/city live". Change a number and start it again. 1 is on, 0 is off.
+
+day_minutes           40   # how long a day and a night take together; the game's own is 20
+weather                1   # fronts with rain, snow and storm
+lit_windows            1   # rooms go dark at night, one by one
+
+sounds                 1
+sounds_per_second      5   # at most, on average, for one player
+volume               100   # percent, of everything played here
+
+sights                 1   # steam, spray, leaves, fireflies, dust, snow
+particles_per_second 160
+fireworks_every        3   # days, in towns at half past eight in the evening; 0 for never

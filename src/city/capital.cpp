@@ -6,6 +6,7 @@
 #include "core/connect.hpp"
 #include "core/settle.hpp"
 #include "detail/nature.hpp"
+#include "detail/street_light.hpp"
 #include "detail/streets.hpp"
 #include "landmarks/landmarks.hpp"
 #include "landmarks/walls.hpp"
@@ -39,5 +40,6 @@ CityPlan generate_capital(World& world, std::uint64_t seed) {
     plant_everything(world, plan, seed);
     settle_plants(world);
     connect_blocks(world);
+    light_up_paving(world, [&](int x, int z) { return is_road(plan.use(x, z)) && plan.deck(x, z) == 0 ? plan.ground(x, z) : -1; });
     return plan;
 }

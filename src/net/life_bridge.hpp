@@ -5,6 +5,7 @@
 
 #include "life/orders.hpp"
 #include "net/bridge.hpp"
+#include "net/senses_wire.hpp"
 
 struct ServerStatus {
     std::uint32_t ticks;
@@ -39,4 +40,5 @@ public:
 
 private:
     Bridge bridge_;
+    SensesBridge senses_;
 };

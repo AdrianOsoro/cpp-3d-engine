@@ -24,6 +24,9 @@ std::uint8_t shape_of(const BlockState& state) {
     if (name == "ladder") {
         return kLadder;
     }
+    if (name == "light") {
+        return kEmpty;
+    }
     if (name == "water" || name == "lava") {
         return kFull | kNoStanding;
     }

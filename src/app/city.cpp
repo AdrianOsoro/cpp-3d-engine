@@ -35,7 +35,7 @@ constexpr std::string_view help = R"(usage:
   city explore --around=X,Z     build the regions round this one, then stop
   city build [--verify]         generate the capital and build it on the running server;
                                 --verify then reads every block back and compares it
-  city live [--at X,Y,Z] [--seconds N]
+  city live [--at X,Y,Z] [--seconds N] [--air FILE]
                                 fill the running server with traffic, people and animals round
                                 every player, until stopped; --at pretends that a player is there
   city check                    generate it twice and compare, then print what was built

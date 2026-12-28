@@ -17,7 +17,7 @@ constexpr int kHighestCeiling = 14;
 // The approved exceptions to "nothing floats": things that hang, sails, and leaves.
 bool may_float(const BlockState& state) {
     return state.ends_with("_leaves") || state.name.contains("lantern") || state.ends_with("chain") || state.ends_with("_wool") ||
-           state.name.contains("vine") || state.name == "water";
+           state.name.contains("vine") || state.name == "water" || state.name == "light";
 }
 
 class Checks {

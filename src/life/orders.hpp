@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "life/senses.hpp"
+
 struct Spot {
     double x = 0, y = 0, z = 0;
     friend bool operator==(const Spot&, const Spot&) = default;
@@ -96,6 +98,7 @@ struct Orders {
     std::vector<Walk> walks;
     std::vector<GroundQuestion> questions;
     std::vector<ThingId> where;
+    sense::Orders senses;  // sound, sight, weather and light
 };
 
 struct Answers {
@@ -104,4 +107,5 @@ struct Answers {
     std::vector<bool> models, mobs, steps, walks;
     std::vector<Ground> grounds;
     std::vector<Whereabouts> places;
+    sense::Answers senses;
 };

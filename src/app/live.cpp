@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include "life/air_settings.hpp"
 #include "life/life.hpp"
 #include "net/life_bridge.hpp"
 
@@ -25,6 +26,7 @@ constexpr double kLess = 0.8, kMore = 1.1, kFewest = 0.2;
 struct Options {
     std::vector<Viewer> pretended;  // for trying it without players
     std::optional<double> seconds;
+    std::string air = PROJECT_DIR "/config/atmosphere.txt";
 };
 
 Options read_options(std::span<const std::string_view> args) {
@@ -39,6 +41,8 @@ Options read_options(std::span<const std::string_view> args) {
             options.pretended.push_back({"pretended " + std::to_string(options.pretended.size()), {x, y, z}, 0, 0});
         } else if (args[i] == "--seconds") {
             options.seconds = std::stod(value);
+        } else if (args[i] == "--air") {
+            options.air = value;
         } else {
             throw std::invalid_argument("unknown option: " + std::string(args[i]) + " " + value);
         }
@@ -52,6 +56,7 @@ double milliseconds(std::chrono::microseconds time) { return std::chrono::durati
 void keep_alive(std::uint64_t seed, const Options& options) {
     LifeBridge bridge;
     Life life(seed);
+    life.atmosphere().set(read_air_settings(options.air));
     bridge.define_models(life.fleet().models);
     bridge.status();  // starts its measurements
     std::println("connected; {} models of vehicles defined", life.fleet().models.size());
@@ -81,6 +86,7 @@ void keep_alive(std::uint64_t seed, const Options& options) {
             life.set_busyness(busyness);
             std::println("{} players: {}\n  server: {} things of {} entities, ticks of {:.1f} ms on average, {:.1f} at worst; {} of {} steps late; filled to {:.0f}%", answers.viewers.size(), life.summary(),
                          status.things, status.entities, tick, milliseconds(status.slowest_tick), late, steps, busyness * 100);
+            std::println("  air: {}", life.atmosphere().summary());
             late = steps = 0;
         }
         if (over) {

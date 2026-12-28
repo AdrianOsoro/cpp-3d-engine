@@ -104,3 +104,47 @@ the messages below are known there. It also serves one client at a time.
   reach 0 means the highest one, not counting leaves. `kind`: 0 nothing found, 1 ground, 2 water, 3 chunk not loaded.
   `height` is where feet or a hull would be, `depth` counts water blocks up to 32, `block` is without `minecraft:`.
 - Mobs cannot be hurt, and do not change blocks, lay eggs or breed. They may open doors.
+
+# Sound, sight, weather and light
+
+Also on port 5711. Everything here is for the players' eyes and ears: no block of the world changes, and ordinary clients
+need no resource pack. All of it ends when the client disconnects: the clock runs as before, players see the world's own
+weather and blocks. The client decides what is played, when and to whom; the plugin adds and leaves out nothing.
+
+`player` is a player's name. A message for a player who has just left does nothing and is answered with 0, not refused.
+
+| Type | Name | Payload | OK payload |
+|------|------|---------|------------|
+| 0x40 | PLAY_SOUNDS | `string player`, list of `string sound, u8 category, f32 volume, f32 pitch, place, u32 follows` | `u8 done` |
+| 0x41 | SHOW_PARTICLES | `string player`, list of `string particle, u16 count, place, 3 f32 spread, f32 speed, u32 colour, f32 size` | `u8 done` |
+| 0x42 | SET_SKY | `i64 time, f32 rate` | `i64 time` as it is now |
+| 0x43 | SET_WEATHER | list of `string player, u8 weather` | `done` |
+| 0x44 | BURST_FIREWORKS | list of `place, u8 shape, u32 colour, u32 fade, u8 flags` | `done`; 0 if the chunk is not loaded |
+| 0x45 | STRIKE_LIGHTNING | list of `place` | `done`; 0 if the chunk is not loaded |
+| 0x46 | FIND_BLOCKS | `i32 chunk_x, i32 chunk_z, u8 count`, each `string names, u8 where, u16 most` | `u8 loaded`, and if that is 1, for each: `u32 total, u16 given`, each `u8 x + 16 z, i16 y` |
+| 0x47 | SHOW_BLOCKS | `string player, string block`, list of `xyz` | `u8 done` |
+| 0x48 | SHINE | `u8 on`, list of `id` | `done` |
+
+- PLAY_SOUNDS: `sound` is one of the game's own. `category`, the slider in the sound settings: 0 master, 1 music, 2 records,
+  3 weather, 4 blocks, 5 hostile, 6 neutral, 7 players, 8 ambient, 9 voice. Volume is above 0 and at most 16; above 1 it
+  carries further, 16 blocks for each 1. Pitch is from 0.5 to 2. `follows` is 0, or the id of a moving thing that the sound
+  goes along with; if that thing is gone, the sound is played at `place`.
+- SHOW_PARTICLES: at most 500 at one place, spread at most 32 blocks, speed 0 to 10, size 0.01 to 4. `colour` (alpha, red,
+  green, blue) and `size` only count for particles that have them. Particles that need a block or an item are refused.
+- SET_SKY: a day has 24000 ticks, and time 0 is six in the morning of the first day. A time below 0 changes only the
+  rate, which is above 0 and at most 100; 1 is a day of 20 minutes. From the first SET_SKY on, the world has no weather of
+  its own, because real storms freeze water, lay snow and start fires.
+- `weather`: 0 as in the world, 1 clear, 2 rain. The game's rain falls only where a biome has rain.
+- `shape`: 0 ball, 1 large ball, 2 star, 3 burst, 4 creeper; `flags`: 1 flickers, 2 leaves trails. They burst at once at the
+  place given, and hurt nobody.
+- Lightning strikes two blocks above the highest block of the column, so it touches neither copper nor lightning rods. It
+  burns and hurts nothing. The game adds the thunder.
+- FIND_BLOCKS: `names` are block names without `minecraft:`, separated by `|`; `*_leaves` means every name that ends so.
+  `where`: 0 anywhere, 1 air above, 2 the same block above and below and air on a side (the outside of falling water), 3 air
+  below, 4 in a room: a block other than leaves somewhere above, and something within 16 blocks on each of the four sides.
+  `total` is complete; at most `most` places are given, spread evenly over all of them. 1 to 32 kinds, 8192 places in all.
+  The chunk is copied on the main thread and read on another, so answers to later messages may arrive before this one.
+- SHOW_BLOCKS: to this one player the blocks look like `block`, and their game works out the light from it. An empty name
+  shows what is really there. At most 16384 blocks can look different to one player. A client that lets a chunk go and
+  loads it again sees the real blocks, so put them back before the player is out of sight.
+- SHINE: the parts of a model that are made of a block that gives light are as bright at night as by day.
