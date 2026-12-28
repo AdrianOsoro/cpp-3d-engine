@@ -120,7 +120,7 @@ void things_stay_as_built() {
         {"coral", [](Site& s) { s.put(0, 0, 0, "tube_coral_block"); }, [](Site& s) { s.put(0, 0, 0, "tube_coral_block"); s.put(1, 0, 0, "water[level=0]"); s.put(5, 0, 0, "dead_tube_coral_block"); }, "coral will die"},
         {"dry field", [](Site& s) { s.put(0, 0, 0, "farmland[moisture=7]"); s.put(5, 0, 0, "water[level=0]"); }, [](Site& s) { s.put(0, 0, 0, "farmland[moisture=7]"); s.put(4, 0, 4, "water[level=0]"); }, "farmland will dry out"},
         {"path under a block", [](Site& s) { s.put(0, 0, 0, "dirt_path"); s.put(0, 1, 0, "stone"); }, [](Site& s) { s.put(0, 0, 0, "dirt_path"); }, "soil will change"},
-        {"covered grass", [](Site& s) { s.put(0, 1, 0, "stone"); }, [](Site& s) { s.put(0, 1, 0, "glass"); }, "soil will change"},
+        {"covered grass", [](Site& s) { s.put(0, 1, 0, "stone"); }, [](Site& s) { s.put(0, 1, 0, "glass"); s.put(3, 1, 0, "composter"); }, "soil will change"},
         {"bare dirt", [](Site& s) { s.put(0, 0, 0, "dirt"); }, [](Site& s) { s.put(0, 0, 0, "coarse_dirt"); }, "soil will change"},
         {"lamp", [](Site& s) { s.put(0, 1, 0, "redstone_lamp[lit=true]"); s.put(0, 0, 0, "stone"); }, [](Site& s) { s.put(0, 1, 0, "redstone_lamp[lit=true]"); s.put(0, 0, 0, "redstone_block"); }, "lamp will go out"},
         {"fire", [](Site& s) { s.put(0, 0, 0, "stone"); s.put(0, 1, 0, "fire"); }, [](Site& s) { s.put(0, 0, 0, "netherrack"); s.put(0, 1, 0, "fire"); }, "fire will burn out or spread"},

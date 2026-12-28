@@ -99,7 +99,9 @@ void shape(Block& b) {
         b.centre |= kDown;
     }
     const bool clear = n.ends_with("glass") ? n != "tinted_glass" : one_of(n, {"ice", "frosted_ice", "slime_block", "honey_block", "barrier", "beacon", "spawner", "mangrove_roots"}) || n.ends_with("copper_grate");
-    b.dark = clear ? 0 : b.whole;
+    // The game lets light past every other shape, however full its faces are (useShapeForLightOcclusion in its code).
+    const bool shades = b.cube || ends_with_any(n, {"_slab", "_stairs"}) || one_of(n, {"farmland", "dirt_path", "snow"});
+    b.dark = clear || !shades ? 0 : b.whole;
     b.dims = b.leaves || b.water ? 1 : 0;
 }
 
