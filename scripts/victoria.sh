@@ -84,9 +84,14 @@ if [[ -n $wire ]]; then
     for step in 1 2 3; do
         for at in $wire; do
             say_to_server "tp Visitor ${at//,/ }"
+            # Something falls through the wire as well, which the server certainly sees touching it.
+            say_to_server "summon minecraft:armor_stand ${at//,/ } {Tags:[wire_check]}"
             sleep 1
         done
     done
+    say_to_server "execute if entity @e[tag=wire_check] run say CHECK_FELL"
+    wait_for "\\[Server\\] CHECK_FELL" 10
+    say_to_server "kill @e[tag=wire_check]"
     wait "$visitor"
     REGION=0,-1 build/city verify
 fi
