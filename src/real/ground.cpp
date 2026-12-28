@@ -90,7 +90,7 @@ Cover cover_at(const Survey& s, const Storey& ground, int x, int z) {
 
 // The highest that a bank may be here: it begins gently at the water and then climbs a block at a time, as people can.
 float bank_at(const Survey& s, int x, int z) {
-    constexpr float kClimb = 1, kHighBank = 20;
+    constexpr float kClimb = 1, kHighBank = kPad - 1;  // further away the neighbour region may know of water that this one does not
     const float off = s.to_water.at(x, z);
     if (off >= kHighBank) {
         return std::numeric_limits<float>::infinity();
