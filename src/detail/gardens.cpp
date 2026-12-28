@@ -6,6 +6,9 @@
 #include <format>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 #include "core/noise.hpp"
 
@@ -17,6 +20,7 @@ struct Plot {
     int x0, z0;  // the corner where a = b = 0
     Dir away;    // from the house
     int width, depth, y;
+    int gate_a = 0, gate_b = 0;  // where one comes in
 
     int x(int a, int b) const { return x0 + dx(away) * b + dx(turn(away, 1)) * a; }
     int z(int a, int b) const { return z0 + dz(away) * b + dz(turn(away, 1)) * a; }
@@ -24,21 +28,20 @@ struct Plot {
     bool edge(int a, int b) const { return a == 0 || a == width - 1 || b == depth - 1; }
 };
 
-void fence(const Plot& p, std::string_view kind, int gate) {
+void fence(const Plot& p, std::string_view kind) {
     for (int b = 0; b < p.depth; ++b) {
         for (int a = 0; a < p.width; ++a) {
             if (!p.edge(a, b)) {
                 continue;
             }
-            const bool way_in = b == p.depth - 1 && a == gate;
-            if (way_in) {
+            if (a == p.gate_a && b == p.gate_b) {
                 if (kind != "hedge") {
-                    p.put(a, 1, b, std::format("oak_fence_gate[facing={},open=true,in_wall=false,powered=false]", name_of(p.away)));
+                    p.put(a, 1, b, std::format("oak_fence_gate[facing={},open=true,in_wall=false,powered=false]", name_of(b == p.depth - 1 ? p.away : turn(p.away, 1))));
                 }
                 continue;
             }
             p.put(a, 1, b, kind == "hedge" ? "dark_oak_leaves[persistent=true]" : kind);
-            if (kind == "hedge" && b == p.depth - 1 && (a == 0 || a == p.width - 1 || std::abs(a - gate) == 1)) {
+            if (kind == "hedge" && b == p.depth - 1 && (a == 0 || a == p.width - 1 || std::abs(a - p.gate_a) == 1)) {
                 p.put(a, 2, b, "dark_oak_leaves[persistent=true]");  // piers of clipped hedge at the corners and the gate
             }
         }
@@ -47,7 +50,7 @@ void fence(const Plot& p, std::string_view kind, int gate) {
 
 void noble_garden(const Plot& p, int gate, Rng& rng) {
     static constexpr std::array flowers{"red_tulip", "white_tulip", "pink_tulip", "allium", "blue_orchid", "lily_of_the_valley", "cornflower", "oxeye_daisy"};
-    fence(p, "hedge", gate);
+    fence(p, "hedge");
     const std::string_view one = rng.of(flowers), two = rng.of(flowers);
     const int middle = p.depth / 2;
     for (int b = 0; b < p.depth - 1; ++b) {
@@ -86,7 +89,7 @@ void noble_garden(const Plot& p, int gate, Rng& rng) {
 
 void vegetables(const Plot& p, int gate, bool poor, Rng& rng) {
     static constexpr std::array crops{"wheat[age=7]", "carrots[age=7]", "potatoes[age=7]", "beetroots[age=3]", "wheat[age=4]"};
-    fence(p, poor ? "spruce_fence" : "oak_fence", gate);
+    fence(p, poor ? "spruce_fence" : "oak_fence");
     for (int a = 1; a < p.width - 1; ++a) {
         const std::string_view crop = rng.of(crops);
         for (int b = 0; b < p.depth - 1; ++b) {
@@ -157,6 +160,24 @@ void plant_gardens(World& world, CityPlan& plan, std::uint64_t seed) {
         if (p.depth == 0) {
             continue;
         }
+        // The gate goes where one can walk on from it: at the far end, or beside the house. A plot without one is no use.
+        std::vector<std::pair<int, int>> ways;
+        const auto offer = [&](int a, int b, int out_a, int out_b) {
+            const int x = p.x(a + out_a, b + out_b), z = p.z(a + out_a, b + out_b);
+            if (Map<int>::inside(x, z) && (plan.use(x, z) == Use::open || is_road(plan.use(x, z))) && std::abs(plan.ground(x, z) - p.y) <= 1 &&
+                world.get(x, plan.ground(x, z) + 1, z) == air) {
+                ways.emplace_back(a, b);
+            }
+        };
+        for (int a = 2; a <= p.width - 3; ++a) {
+            offer(a, p.depth - 1, 0, 1);
+        }
+        offer(0, 0, -1, 0);
+        offer(p.width - 1, 0, 1, 0);
+        if (ways.empty()) {
+            continue;
+        }
+        std::tie(p.gate_a, p.gate_b) = ways[static_cast<std::size_t>(rng.pick(0, static_cast<int>(ways.size()) - 1))];
         const Mix bank = world.mix({{"cobblestone", 3}, {"mossy_cobblestone", 2}, {"stone_bricks", 1}});
         for (int b = 0; b < p.depth; ++b) {
             for (int a = 0; a < p.width; ++a) {
@@ -173,7 +194,7 @@ void plant_gardens(World& world, CityPlan& plan, std::uint64_t seed) {
                 plan.height(x, z) = static_cast<float>(p.y);
             }
         }
-        const int gate = rng.pick(2, p.width - 3);
+        const int gate = p.gate_b == 0 ? p.width / 2 : p.gate_a;  // the path down the middle
         if (lot.district == District::nobles || lot.district == District::cathedral) {
             noble_garden(p, gate, rng);
         } else {

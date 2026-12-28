@@ -75,7 +75,7 @@ void gate_room(World& world, const RoadSample& s, int road_width, int floor) {
 
 }  // namespace
 
-void build_city_wall(World& world, const CityPlan& plan, std::uint64_t seed) {
+void build_city_wall(World& world, CityPlan& plan, std::uint64_t seed) {
     (void)seed;
     const Mix masonry = world.mix({{"stone_bricks", 7}, {"cracked_stone_bricks", 1}, {"mossy_stone_bricks", 1}, {"andesite", 2}, {"stone", 1}, {"cobblestone", 1}});
     const Mix foot = world.mix({{"cobblestone", 4}, {"mossy_cobblestone", 3}, {"stone_bricks", 2}, {"andesite", 1}});
@@ -88,6 +88,21 @@ void build_city_wall(World& world, const CityPlan& plan, std::uint64_t seed) {
     for (std::size_t i = 0; i < line.size(); ++i) {
         top[i] = plan.height(std::clamp(static_cast<int>(line[i].x), 0, region_size - 1), std::clamp(static_cast<int>(line[i].z), 0, region_size - 1));
         joined[i] = i > 0 && std::hypot(line[i].x - line[i - 1].x, line[i].z - line[i - 1].z) < 3;
+    }
+    // Up to the castle the land is steeper than anybody could walk along the top: there the wall is built higher below.
+    constexpr double steepest = 0.7;
+    const auto no_steeper = [&](std::size_t i, std::size_t next) {
+        top[i] = std::max(top[i], top[next] - steepest * std::hypot(line[i].x - line[next].x, line[i].z - line[next].z));
+    };
+    for (std::size_t i = 1; i < line.size(); ++i) {
+        if (joined[i]) {
+            no_steeper(i, i - 1);
+        }
+    }
+    for (std::size_t i = line.size(); i-- > 1;) {
+        if (joined[i]) {
+            no_steeper(i - 1, i);
+        }
     }
     for (int round = 0; round < 80; ++round) {
         for (std::size_t i = 1; i + 1 < top.size(); ++i) {
@@ -214,7 +229,30 @@ void build_city_wall(World& world, const CityPlan& plan, std::uint64_t seed) {
                 low = std::min(low, plan.ground(x, z));
             }
         }
-        const Dir door = std::abs(256 - p.x) > std::abs(300 - p.z) ? (p.x < 256 ? Dir::east : Dir::west) : Dir::south;
+        // The door is on the city's side, where there is a level way out that is not the wall itself or somebody's house.
+        const Dir across = p.x < 256 ? Dir::east : Dir::west, along = p.z < 300 ? Dir::south : Dir::north;
+        const bool more_across = std::abs(256 - p.x) > std::abs(300 - p.z);
+        Dir door = more_across ? across : along;
+        const auto leads_out = [&](Dir d) {
+            for (int out = radius + 2; out <= radius + 5; ++out) {
+                const int x = cx + dx(d) * out, z = cz + dz(d) * out;
+                if (!Map<int>::inside(x, z) || distance(x, z) <= 3.9f || (plan.use(x, z) != Use::open && !is_road(plan.use(x, z))) ||
+                    (out > radius + 2 && std::abs(plan.ground(x, z) - plan.ground(x - dx(d), z - dz(d))) > 1)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        if (!leads_out(door) && leads_out(more_across ? along : across)) {
+            door = more_across ? along : across;
+        }
+        const bool path = leads_out(door);
+        for (int out = radius + 2; path && out <= radius + 5; ++out) {
+            const int x = cx + dx(door) * out, z = cz + dz(door) * out;
+            if (plan.use(x, z) == Use::open) {
+                plan.use(x, z) = Use::apron;  // nobody plants a tree or a garden in front of it
+            }
+        }
         style.banner = placed.size() % 2 == 0 ? "red" : "blue";
         // Doors onto the wall walk, wherever the wall meets this tower.
         std::vector<TowerDoor> walks;

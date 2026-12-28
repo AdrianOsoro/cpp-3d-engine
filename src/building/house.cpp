@@ -1501,12 +1501,12 @@ static bool is_plant(std::string_view state) {
 
 void close_gaps(World& world, const Lot& lot) {
     const auto open = [&](int x, int y, int z) {
-        // A flower pot is low enough to step over.
+        // A flower pot is low enough to step over, and an open shutter lies flat against the wall.
         const auto free = [&](int h) {
             const std::string_view there = world.state(world.get(x, h, z));
-            return is_plant(there) || there.contains("potted_");
+            return is_plant(there) || there.contains("potted_") || there.contains("open=true");
         };
-        return free(y) && free(y + 1) && world.get(x, y - 1, z) != air;
+        return free(y) && free(y + 1) && !free(y - 1);
     };
     const auto solid = [&](int x, int y, int z) {
         return !is_plant(world.state(world.get(x, y, z)));
