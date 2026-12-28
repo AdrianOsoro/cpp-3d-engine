@@ -497,15 +497,44 @@ private:
                 plan_.lamps.emplace_back(x, z);
             }
         }
-        if (plan_.lamps.size() > before) {
-            return;
+        if (plan_.lamps.size() == before) {
+            double mx = 0, mz = 0;
+            for (const auto& [x, z] : cells) {
+                mx += x, mz += z;
+            }
+            const double n = static_cast<double>(cells.size());
+            plan_.lamps.push_back(*std::ranges::min_element(cells, {}, [&](const auto& c) { return std::hypot(c.first - mx / n, c.second - mz / n) + (in_doorway(c.first, c.second) ? 100 : 0); }));
         }
-        double mx = 0, mz = 0;
-        for (const auto& [x, z] : cells) {
-            mx += x, mz += z;
+        // Corners that the light does not reach on its way round the walls get a lamp of their own.
+        constexpr int kReaches = 8;
+        std::map<std::pair<int, int>, int> steps;
+        for (const auto& c : cells) {
+            steps.emplace(c, kReaches + 1);
         }
-        const double n = static_cast<double>(cells.size());
-        plan_.lamps.push_back(*std::ranges::min_element(cells, {}, [&](const auto& c) { return std::hypot(c.first - mx / n, c.second - mz / n) + (in_doorway(c.first, c.second) ? 100 : 0); }));
+        Cells queue;
+        const auto spread = [&](const std::pair<int, int>& lamp) {
+            steps[lamp] = 0;
+            queue.assign(1, lamp);
+            for (std::size_t n = 0; n < queue.size(); ++n) {
+                const auto [x, z] = queue[n];
+                const int next = steps[{x, z}] + 1;
+                for (const Dir d : all_dirs) {
+                    if (const auto found = steps.find({x + dx(d), z + dz(d)}); found != steps.end() && next < found->second) {
+                        found->second = next;
+                        queue.push_back(found->first);
+                    }
+                }
+            }
+        };
+        for (std::size_t n = before; n < plan_.lamps.size(); ++n) {
+            spread(plan_.lamps[n]);
+        }
+        for (const auto& c : cells) {
+            if (steps[c] > kReaches && !in_doorway(c.first, c.second)) {
+                plan_.lamps.push_back(c);
+                spread(c);
+            }
+        }
     }
 
     void fit(Purpose purpose, const Cells& cells, std::uint64_t roll) {
@@ -827,9 +856,12 @@ void build_stairs(World& world, const Stairs& t, int base, const std::vector<int
         const int y = level(k), rise = level(k + 1) - y, lane = k % 2;
         const bool even = k % 2 == 0;
         const auto at = [&](int v) { return even ? v : t.length - 1 - v; };
-        for (const int v : {0, t.length - 1}) {
-            world.set(t.x(v, 0), y, t.z(v, 0), floor);
-            world.set(t.x(v, 1), y, t.z(v, 1), floor);
+        for (const int end : {0, 1}) {
+            for (const int side : {0, 1}) {
+                // Over the place where the flight below begins the floor stays open, or low storeys leave no room for the head.
+                const bool over_start = k > 0 && end == 1 && side != lane;
+                world.set(t.x(at(end * (t.length - 1)), side), y, t.z(at(end * (t.length - 1)), side), over_start ? air : floor);
+            }
         }
         if (k > 0) {
             // The flight that arrives needs its opening.
