@@ -121,10 +121,21 @@ void travel(const std::map<RegionKey, std::unique_ptr<World>>& worlds, const std
             people_near.add(near);
             people.add(far);
         }
-        enough = enough && (&leg != &trip.legs.back() || cars.least >= trip.vehicles_at_the_end);
         std::println("{:4.0f} blocks/s, to {:.0f} {:.0f}: vehicles within 48 blocks {:.1f} (least {}), within 128 {:.1f} (least {}); people within 48 {:.1f} (least {}), within 128 {:.1f} (least {})", leg.speed, at.x, at.z, cars_near.mean(), cars_near.least,
                      cars.mean(), cars.least, people_near.mean(), people_near.least, people.mean(), people.least);
-        enough = enough && cars.least >= trip.vehicles && people.least >= trip.people && cars_near.mean() >= trip.vehicles_near && people_near.mean() >= trip.people_near;
+        const auto needs = [&](double found, double least, std::string_view what) {
+            if (found < least) {
+                std::println("    too few: {} {:.2f}, and it must be {:.2f}", what, found, least);
+                enough = false;
+            }
+        };
+        needs(cars.least, trip.vehicles, "vehicles within 128, least");
+        needs(people.least, trip.people, "people within 128, least");
+        needs(cars_near.mean(), trip.vehicles_near, "vehicles within 48, on average");
+        needs(people_near.mean(), trip.people_near, "people within 48, on average");
+        if (&leg == &trip.legs.back()) {
+            needs(cars.least, trip.vehicles_at_the_end, "vehicles within 128 at the end, least");
+        }
     }
     std::println("{} things appeared in view; slowest step {:.0f} ms", popped_up, slowest * 1000);
     CHECK(enough);
