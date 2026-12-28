@@ -4,7 +4,7 @@
 # round. Part of scripts/e2e.sh: VICTORIA=1 scripts/e2e.sh
 
 export WORLD=victoria
-regions="0,-1 0,0 -1,-1 -1,0"
+regions=${VICTORIA_REGIONS:-0,-1 0,0 -1,-1 -1,0}
 rules_hold() { # read back from the server itself
     say_to_server "gamerule random_tick_speed"
     say_to_server "gamerule spawn_mobs"
@@ -13,10 +13,29 @@ rules_hold() { # read back from the server itself
     grep -oE "Game ?rule .*" "$log" | tail -n 2
 }
 rules_hold
+
+echo "== a player who comes before there is any ground"
+say_to_server "whitelist add Early"  # on this throwaway server only
+wait_for "Added Early to the whitelist" 10
+scripts/log_in.py $((25565 + run)) Early 150 > "build/victoria-$run-early.txt" 2>&1 &
+early=$!
+wait_for "Early\[.*logged in with entity id" 30
+sleep 2
+say_to_server "data get entity Early abilities.flying"
+wait_for "Early has the following entity data: 1b" 10
+echo "they float"
+
 echo "== Flinders Street and round it"
 for region in $regions; do
     build/city explore --around="$region" --reach=0
     REGION=$region build/city verify
+    if [[ -n $early ]]; then
+        say_to_server "data get entity Early Pos"
+        wait_for "Early has the following entity data: \\[.*11\\.5" 10
+        echo "and are taken to the station when it is there"
+        wait "$early"
+        early=
+    fi
 done
 echo "== once more: nothing is built twice"
 again=$(build/city explore --around=0,-1 --reach=0)
@@ -55,4 +74,32 @@ for region in $regions; do
     REGION=$region build/city verify || changed=1
 done
 [[ -z ${changed:-} ]]
+
+echo "== flying through the tram wires"
+wire=${VICTORIA_WIRE:-}
+if [[ -n $wire ]]; then
+    scripts/log_in.py $((25565 + run)) Visitor 30 > /dev/null 2>&1 &
+    visitor=$!
+    sleep 10
+    for step in 1 2 3; do
+        for at in $wire; do
+            say_to_server "tp Visitor ${at//,/ }"
+            # Something falls through the wire as well, which the server certainly sees touching it.
+            say_to_server "summon minecraft:armor_stand ${at//,/ } {Tags:[wire_check]}"
+            sleep 1
+        done
+    done
+    say_to_server "execute if entity @e[tag=wire_check] run say CHECK_FELL"
+    wait_for "\\[Server\\] CHECK_FELL" 10
+    say_to_server "kill @e[tag=wire_check]"
+    wait "$visitor"
+    REGION=0,-1 build/city verify
+fi
+
+echo "== our own people and animals still come, and they change nothing"
+say_to_server "forceload add -80 -80 80 -20"
+sleep 3
+build/test_life 11,8,-60 20
+say_to_server "forceload remove all"
+REGION=0,-1 build/city verify
 echo PASSED

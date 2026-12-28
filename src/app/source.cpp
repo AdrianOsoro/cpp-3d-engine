@@ -1,11 +1,31 @@
 #include "app/source.hpp"
 
+#include <cstdio>
 #include <format>
+#include <fstream>
+#include <iterator>
 
 #include "country/region.hpp"
 #include "real/arrival.hpp"
 #include "real/region.hpp"
 #include "real/span.hpp"
+
+namespace {
+
+// A word for what is in the file; "none" if there is no such file.
+std::string content_of(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        return "none";
+    }
+    std::uint64_t hash = 0xcbf29ce484222325;
+    for (std::istreambuf_iterator<char> at(in), end; at != end; ++at) {
+        hash = (hash ^ static_cast<unsigned char>(*at)) * 0x100000001b3;
+    }
+    return std::format("{:016x}", hash);
+}
+
+}  // namespace
 
 Source invented_source(std::uint64_t seed) {
     const auto atlas = std::make_shared<const Atlas>(seed);
@@ -21,6 +41,8 @@ Source invented_source(std::uint64_t seed) {
             return !site ? "countryside" : site->character == Character::old_town ? "the old capital" : "a modern city";
         },
         .arrival = [atlas](const World& world) { return arrival_in(world, *atlas); },
+        .all = {},
+        .version = [seed](Source::Region) { return std::format("seed-{}", seed); },
         .home_x = region_size / 2.0,
         .home_z = region_size / 2.0,
     };
@@ -43,6 +65,24 @@ Source victoria_source(const std::filesystem::path& tiles) {
             return world.inside(real::kArrivalX, world.bottom(), real::kArrivalZ)
                        ? real::arrival_in(world, real::load_tile(tiles, world.x0() / region_size, world.z0() / region_size))
                        : std::nullopt;
+        },
+        .all = [tiles] {
+            std::vector<Source::Region> found;
+            std::error_code none;  // no folder: no tiles
+            for (const auto& entry : std::filesystem::directory_iterator(tiles, none)) {
+                const std::string name = entry.path().filename().string();
+                int x = 0, z = 0, end = 0;
+                if (std::sscanf(name.c_str(), "%d_%d.bin%n", &x, &z, &end) == 2 && end == static_cast<int>(name.size())) {
+                    found.emplace_back(x, z);
+                }
+            }
+            return found;
+        },
+        .version = [file](Source::Region r) {
+            // Fences, walls and the like lie in a file of their own beside some tiles; it can also come later or go again.
+            std::filesystem::path lines = file(r);
+            lines.replace_extension(".lines");
+            return std::format("tile-{}-lines-{}", content_of(file(r)), content_of(lines));
         },
         .home_x = real::kArrivalX,
         .home_z = real::kArrivalZ,

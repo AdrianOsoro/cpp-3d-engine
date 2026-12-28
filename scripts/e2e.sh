@@ -83,7 +83,8 @@ say_to_server() { echo "$1" >&"$console"; }
 
 wait_for() { # pattern, seconds
     for ((i = 0; i < $2 * 5; i++)); do
-        grep -qE "$1" "$log" && return 0
+        # The server colours numbers in some answers. Not grep -q: it would stop sed halfway, and pipefail calls that a failure.
+        sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E "$1" > /dev/null && return 0
         kill -0 "$pid" 2>/dev/null || return 1
         sleep 0.2
     done
@@ -214,11 +215,20 @@ if [[ -n ${CROWD:-} ]]; then
 fi
 
 if [[ -n ${EXPLORE:-} ]]; then
+    echo "== the read-back notices that nothing is there yet"
+    REGION=$EXPLORE build/city verify && { echo "an empty region passed" >&2; exit 1; }
+
     echo "== new regions, then nothing left to do the second time"
     build/city explore --around="$EXPLORE" --reach=0
     [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
     REGION=$EXPLORE build/city build --verify
     [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
+
+    echo "== signs, banners and books say the same after a restart"
+    say_to_server "save-all"
+    stop_server
+    start_server
+    REGION=$EXPLORE build/city verify
 
     echo "== logging in leads to the newest build, also after a restart"
     arrive() { # name
