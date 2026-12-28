@@ -341,23 +341,19 @@ private:
         }
     }
 
-    // Traffic lights at each corner, with an arm over the road.
+    // Traffic lights at each corner. src/life lays changing lamps over blocks 4 to 6 of these posts.
     void traffic_lights(const StreetLine& ns, const StreetLine& ew) {
         for (const int sx : {-1, 1}) {
             for (const int sz : {-1, 1}) {
                 const int x = ns.line + sx * (ns.road() + 1), z = ew.line + sz * (ew.road() + 1);
                 set(x, 1, z, "polished_deepslate_wall");
-                for (int h = 2; h <= 6; ++h) {
-                    set(x, h, z, "iron_bars");
-                }
-                // The signal faces the traffic that comes towards this corner.
-                const bool faces_ns = sx == sz;
-                const int ax = faces_ns ? x - sx : x, az = faces_ns ? z : z - sz;
-                set(ax, 6, az, "iron_bars");
-                const int bx = faces_ns ? ax - sx : x, bz = faces_ns ? z : az - sz;
-                set(bx, 7, bz, "smooth_stone_slab[type=bottom]");
-                set(bx, 6, bz, faces_ns ? "black_concrete" : "red_concrete");
-                set(bx, 5, bz, faces_ns ? "lime_concrete" : "black_concrete");
+                set(x, 2, z, "iron_bars");
+                set(x, 3, z, "iron_bars");
+                const bool go = sx == sz;
+                set(x, 4, z, go ? "lime_concrete" : "black_concrete");
+                set(x, 5, z, "black_concrete");
+                set(x, 6, z, go ? "black_concrete" : "red_concrete");
+                set(x, 7, z, "smooth_stone_slab[type=bottom]");
             }
         }
     }
