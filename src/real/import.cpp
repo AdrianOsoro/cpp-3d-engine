@@ -9,7 +9,9 @@
 #include <mutex>
 #include <ostream>
 #include <print>
+#include <set>
 #include <thread>
+#include <tuple>
 
 namespace real {
 namespace {
@@ -90,17 +92,16 @@ void fill(const Outline& outline, const Box& within, Use&& use) {
     }
 }
 
-const Box kEverywhere{-1e9, -1e9, 1e9, 1e9};
-
 // Adds the share of each height cell that the outline covers.
-void cover(CellLayer& layer, const Outline& outline, const CellMap& cells) {
+void cover(std::vector<float>& layer, const LandHints& square, const Outline& outline, const CellMap& cells) {
     constexpr int kFine = 3;  // parts of a cell in each direction
     Outline fine;
     const auto turn = [&](const Line& ring) {
         Line out;
+        out.reserve(ring.size());
         for (const Metres p : ring) {
             const Cell cell = cells.at(p);
-            out.push_back({cell.column * kFine, cell.row * kFine});
+            out.push_back({(cell.column - square.column0) * kFine, (cell.row - square.row0) * kFine});
         }
         return out;
     };
@@ -108,7 +109,8 @@ void cover(CellLayer& layer, const Outline& outline, const CellMap& cells) {
     for (const Line& hole : outline.holes) {
         fine.holes.push_back(turn(hole));
     }
-    fill(fine, kEverywhere, [&](int column, int row) { layer.add(column / kFine, row / kFine, 1.0f / (kFine * kFine)); });
+    const double side = square.side * kFine;
+    fill(fine, {0, 0, side, side}, [&](int column, int row) { layer[static_cast<std::size_t>(row / kFine) * static_cast<std::size_t>(square.side) + static_cast<std::size_t>(column / kFine)] += 1.0f / (kFine * kFine); });
 }
 
 Outline box_outline(const Box& b) { return {{{b.x0, b.z0}, {b.x1, b.z0}, {b.x1, b.z1}, {b.x0, b.z1}}, {}}; }
@@ -126,13 +128,28 @@ bool is_tidal(const Outline& outline) {
 
 }  // namespace
 
-std::vector<std::array<int, 2>> regions_in(const std::array<Degrees, 2>& window, const std::optional<std::array<int, 4>>& only) {
-    const auto& [low, high] = window;
+std::vector<std::array<int, 2>> regions_in(const MapData& map, const ImportOptions& options) {
+    const auto& [low, high] = map.window;
+    const auto& only = options.regions;
     Box box;
     for (const Degrees corner : {low, high, Degrees{low.lat, high.lon}, Degrees{high.lat, low.lon}}) {
         box.take(Projection::to_blocks(corner));
     }
     const auto floor = [](double v) { return static_cast<int>(std::floor(v / region_size)); };
+    // In the state: the regions through which its border passes, and those with their middle inside.
+    std::set<std::array<int, 2>> within;
+    for (const Line& ring : map.state) {
+        Outline small;
+        for (std::size_t i = 0; i < ring.size(); ++i) {
+            const Metres a = ring[i], b = ring[(i + 1) % ring.size()];
+            const int steps = static_cast<int>(distance(a, b) / 100) + 1;
+            for (int s = 0; s <= steps; ++s) {
+                within.insert({floor(a.x + (b.x - a.x) * s / steps), floor(a.z + (b.z - a.z) * s / steps)});
+            }
+            small.outer.push_back({a.x / region_size, a.z / region_size});
+        }
+        fill(small, {-1e6, -1e6, 1e6, 1e6}, [&](int x, int z) { within.insert({x, z}); });
+    }
     std::vector<std::array<int, 2>> regions;
     for (int z = floor(box.z0); z <= floor(box.z1); ++z) {
         for (int x = floor(box.x0); x <= floor(box.x1); ++x) {
@@ -140,11 +157,15 @@ std::vector<std::array<int, 2>> regions_in(const std::array<Degrees, 2>& window,
                 continue;
             }
             const Box tile = tile_box(x, z);
+            const double away = std::hypot(x * 512.0 + 256, z * 512.0 + 256);
+            if (away < options.nearest || away >= options.furthest) {
+                continue;
+            }
             const bool whole = std::ranges::all_of(std::array<Metres, 4>{{{tile.x0, tile.z0}, {tile.x1, tile.z0}, {tile.x0, tile.z1}, {tile.x1, tile.z1}}}, [&](Metres corner) {
                 const Degrees at = Projection::to_degrees(corner);
                 return at.lat >= low.lat && at.lat <= high.lat && at.lon >= low.lon && at.lon <= high.lon;
             });
-            if (whole) {
+            if (whole && (map.state.empty() || within.contains({x, z}))) {
                 regions.push_back({x, z});
             }
         }
@@ -152,12 +173,25 @@ std::vector<std::array<int, 2>> regions_in(const std::array<Degrees, 2>& window,
     // Neighbours need the same pieces of land, so squares of about a piece's size are done one after another.
     constexpr int kSquare = 12;
     const auto square = [](int v) { return v >= 0 ? v / kSquare : -((-v + kSquare - 1) / kSquare); };
-    std::ranges::stable_sort(regions, {}, [&](const std::array<int, 2>& r) { return std::array{square(r[1]), square(r[0])}; });
+    std::ranges::stable_sort(regions, {}, [&](const std::array<int, 2>& r) { 
+        const double x = square(r[0]) * kSquare + kSquare / 2, z = square(r[1]) * kSquare + kSquare / 2;
+        return std::tuple{std::hypot(x, z), square(r[1]), square(r[0])};  // from the middle outwards
+    });
     return regions;
 }
 
-TileMaker::TileMaker(MapData map, const std::filesystem::path& heights, std::array<int, 4> regions)
-    : map_(std::move(map)), regions_(regions), cells_(regions[0] - 1, regions[1] - 1, regions[2] + 1, regions[3] + 1) {
+namespace {
+std::array<int, 4> bounds_of(const std::vector<std::array<int, 2>>& regions) {
+    std::array<int, 4> all{regions.at(0)[0], regions[0][1], regions[0][0], regions[0][1]};
+    for (const auto& [x, z] : regions) {
+        all = {std::min(all[0], x), std::min(all[1], z), std::max(all[2], x), std::max(all[3], z)};
+    }
+    return all;
+}
+}  // namespace
+
+TileMaker::TileMaker(MapData map, const std::filesystem::path& heights, const std::vector<std::array<int, 2>>& regions)
+    : map_(std::move(map)), regions_(bounds_of(regions)), cells_(regions_[0] - 1, regions_[1] - 1, regions_[2] + 1, regions_[3] + 1) {
     for (std::uint32_t i = 0; i < map_.ways.size(); ++i) {
         ways_.add(box_of(map_.ways[i].points), i);
     }
@@ -181,9 +215,9 @@ TileMaker::TileMaker(MapData map, const std::filesystem::path& heights, std::arr
         }
     }
     ways_.finish(), buildings_.finish(), areas_.finish(), spots_.finish(), rules_.finish(), coasts_.finish();
+    land_ = std::make_unique<Land>(heights, map_.feet, [this](LandHints& hints) { look(hints); });
     find_sea();
-    land_ = std::make_unique<Land>(heights, hints());
-    find_levels();
+    find_levels(regions);
 }
 
 // A region without coast is all sea or all land: the nearest piece of coast tells. Asking the neighbours instead would be
@@ -194,12 +228,35 @@ void TileMaker::find_sea() {
     if (map_.coasts.empty()) {
         return;
     }
-    in_parallel(all_sea_.size(), static_cast<int>(std::max(1U, std::thread::hardware_concurrency() / 2)), [&](std::size_t i) {
-        const int x = x0 + static_cast<int>(i % static_cast<std::size_t>(wide)), z = z0 + static_cast<int>(i / static_cast<std::size_t>(wide));
-        const Box box = Box{x * 512.0, z * 512.0, x * 512.0 + 512, z * 512.0 + 512}.wider(kSeaMargin);
-        const bool coast = std::ranges::any_of(coasts_.near(box), [&](std::uint32_t c) { return line_meets(map_.coasts[c], box); });
-        // With a coast that matters only if it is an island's, all within: then the region's corner is as good as any place.
-        all_sea_[i] = on_sea_side(map_.coasts, coast ? Metres{box.x0, box.z0} : Metres{x * 512.0 + 256, z * 512.0 + 256});
+    const auto box_at = [&](int x, int z, int regions) { return Box{x * 512.0, z * 512.0, (x + regions) * 512.0, (z + regions) * 512.0}.wider(kSeaMargin); };
+    const auto has_coast = [&](const Box& box) { return std::ranges::any_of(coasts_.near(box), [&](std::uint32_t c) { return line_meets(map_.coasts[c], box); }); };
+    const auto is_sea = [&](Metres p) {
+        const Side side = side_of(map_.coasts, p);
+        if (side != Side::unknown) {
+            return side == Side::sea;
+        }
+        const Cell cell = to_cell(Projection::to_degrees(p));  // the height files know the depth of the sea
+        return land_->raw(static_cast<int>(cell.column), static_cast<int>(cell.row)) < 0;
+    };
+    // Far from every coast a whole square of regions is asked at once.
+    constexpr int kSquare = 16;
+    const int across = (wide + kSquare - 1) / kSquare, down = (high + kSquare - 1) / kSquare;
+    in_parallel(static_cast<std::size_t>(across) * static_cast<std::size_t>(down), static_cast<int>(std::max(1U, std::thread::hardware_concurrency() / 2)), [&](std::size_t i) {
+        const int left = static_cast<int>(i % static_cast<std::size_t>(across)) * kSquare, top = static_cast<int>(i / static_cast<std::size_t>(across)) * kSquare;
+        const bool coast_near = has_coast(box_at(x0 + left, z0 + top, kSquare));
+        const bool middle = !coast_near && is_sea({(x0 + left + kSquare / 2) * 512.0, (z0 + top + kSquare / 2) * 512.0});
+        for (int row = top; row < std::min(high, top + kSquare); ++row) {
+            for (int column = left; column < std::min(wide, left + kSquare); ++column) {
+                bool sea_here = middle;
+                if (coast_near) {
+                    const int x = x0 + column, z = z0 + row;
+                    const Box box = box_at(x, z, 1);
+                    // With a coast that matters only if it is an island's, all within: then the region's corner is as good as any place.
+                    sea_here = is_sea(has_coast(box) ? Metres{box.x0, box.z0} : Metres{x * 512.0 + 256, z * 512.0 + 256});
+                }
+                all_sea_[static_cast<std::size_t>(row) * static_cast<std::size_t>(wide) + static_cast<std::size_t>(column)] = sea_here;
+            }
+        }
     });
 }
 
@@ -214,53 +271,76 @@ std::vector<Outline> TileMaker::sea(int region_x, int region_z, double margin) c
     return sea_in(near, box, all_sea_.at(index) != 0, broken);
 }
 
-LandHints TileMaker::hints() const {
-    LandHints hints;
+void TileMaker::look(LandHints& hints) const {
     constexpr double kCell = 30.9 * 24.4;  // square metres
-    for (const Building& b : map_.buildings) {
-        const auto places = samples(b.outline, static_cast<int>(std::clamp(area_of(b.outline) / 100, 1.0, 200.0)));
-        const double volume = area_of(b.outline) * static_cast<double>(b.height - b.from) / static_cast<double>(places.size());
+    constexpr double kPerDegree = 1.0 / 3600;
+    Box box;
+    for (const int row : {hints.row0, hints.row0 + hints.side}) {
+        for (const int column : {hints.column0, hints.column0 + hints.side}) {
+            box.take(Projection::to_blocks({90 - row * kPerDegree, column * kPerDegree}));
+        }
+    }
+    box = box.wider(60);  // the square's edges are not quite straight in blocks
+    const auto add = [&](std::vector<float>& layer, long column, long row, float amount) {
+        column -= hints.column0, row -= hints.row0;
+        if (column >= 0 && row >= 0 && column < hints.side && row < hints.side) {
+            layer[static_cast<std::size_t>(row) * static_cast<std::size_t>(hints.side) + static_cast<std::size_t>(column)] += amount;
+        }
+    };
+    for (const std::uint32_t i : buildings_.near(box)) {
+        const Building& b = map_.buildings[i];
+        const double area = area_of(b.outline);
+        const auto places = samples(b.outline, static_cast<int>(std::clamp(area / 100, 1.0, 200.0)));
+        const double volume = area * static_cast<double>(b.height - b.from) / static_cast<double>(places.size());
         for (const Metres p : places) {
             const Cell cell = cells_.at(p);
-            hints.roofs.add(static_cast<int>(std::floor(cell.column + 0.5)), static_cast<int>(std::floor(cell.row + 0.5)), static_cast<float>(volume / kCell));
+            add(hints.roofs, std::lround(cell.column), std::lround(cell.row), static_cast<float>(volume / kCell));
         }
     }
-    for (const Area& area : map_.areas) {
+    for (const std::uint32_t i : areas_.near(box)) {
+        const Area& area = map_.areas[i];
         if (area.kind == AreaKind::forest) {
-            cover(hints.trees, area.outline, cells_);
+            cover(hints.trees, hints, area.outline, cells_);
         } else if (area.kind == AreaKind::river) {
             const Line& edge = area.outline.outer;
-            cover(hints.river, area.outline, cells_);
-            const double all = length_of(edge);
-            for (double at = 0; at < all; at += 10) {  // a brook is far narrower than a cell
-                const Cell cell = cells_.at(along(edge, at));
-                hints.river.add(static_cast<int>(std::lround(cell.column)), static_cast<int>(std::lround(cell.row)), 0.2f);
+            cover(hints.river, hints, area.outline, cells_);
+            for (std::size_t k = 1; k < edge.size(); ++k) {  // a brook is far narrower than a cell
+                const double step = distance(edge[k - 1], edge[k]);
+                const int parts = static_cast<int>(step / 10) + 1;
+                for (int part = 0; part < parts; ++part) {
+                    const Cell cell = cells_.at(along({edge[k - 1], edge[k]}, step * part / parts));
+                    add(hints.river, std::lround(cell.column), std::lround(cell.row), static_cast<float>(0.02 * step / parts));
+                }
             }
         }
     }
-    for (int z = regions_[1] - 1; z <= regions_[3] + 1; ++z) {
-        for (int x = regions_[0] - 1; x <= regions_[2] + 1; ++x) {
-            cover(hints.mapped, box_outline({x * 512.0, z * 512.0, x * 512.0 + 512, z * 512.0 + 512}), cells_);
+    for (int z = std::max(regions_[1] - 1, static_cast<int>(std::floor(box.z0 / 512))); z <= std::min(regions_[3] + 1, static_cast<int>(std::floor(box.z1 / 512))); ++z) {
+        for (int x = std::max(regions_[0] - 1, static_cast<int>(std::floor(box.x0 / 512))); x <= std::min(regions_[2] + 1, static_cast<int>(std::floor(box.x1 / 512))); ++x) {
+            cover(hints.mapped, hints, box_outline({x * 512.0, z * 512.0, x * 512.0 + 512, z * 512.0 + 512}), cells_);
             for (const Outline& sea_here : sea(x, z, 0)) {
-                cover(hints.sea, sea_here, cells_);
+                cover(hints.sea, hints, sea_here, cells_);
             }
         }
     }
-    hints.feet = map_.feet;
-    return hints;
 }
 
-void TileMaker::find_levels() {
-    std::vector<Area*> water;
-    const Box box = tile_box(regions_[0], regions_[1]), last = tile_box(regions_[2], regions_[3]);
-    const Box all{box.x0, box.z0, last.x1, last.z1};
-    for (Area& area : map_.areas) {
-        if (is_water(area.kind) && box_of(area.outline.outer).meets(all)) {
-            water.push_back(&area);
+void TileMaker::find_levels(const std::vector<std::array<int, 2>>& regions) {
+    std::vector<std::uint32_t> water;
+    for (const auto& [x, z] : regions) {
+        for (const std::uint32_t i : areas_.near(tile_box(x, z))) {
+            if (is_water(map_.areas[i].kind)) {
+                water.push_back(i);  // in the order of the regions, so that neighbours follow each other
+            }
         }
     }
+    std::vector<bool> seen(map_.areas.size());
+    std::erase_if(water, [&](std::uint32_t i) {
+        const bool again = seen[i];
+        seen[i] = true;
+        return again;
+    });
     in_parallel(water.size(), static_cast<int>(std::max(1U, std::thread::hardware_concurrency() / 2)), [&](std::size_t i) {
-        Area& area = *water[i];
+        Area& area = map_.areas[water[i]];
         if (area.kind == AreaKind::river) {
             area.level = is_tidal(area.outline) ? 0 : std::numeric_limits<float>::quiet_NaN();
             return;
@@ -382,13 +462,14 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
     }
     tidy(map);
     say("merged and filled in");
-    const auto regions = regions_in(map.window, options.regions);
-    if (regions.empty()) {
-        throw std::runtime_error("the map covers none of these regions");
+    auto regions = regions_in(map, options);
+    if (options.keep) {
+        const auto since = std::filesystem::last_write_time(options.osm);
+        map.count["tiles that were there already"] = static_cast<long>(std::erase_if(regions, [&](const std::array<int, 2>& r) { return is_current(options.tiles, r[0], r[1], since); }));
     }
-    std::array<int, 4> all{regions[0][0], regions[0][1], regions[0][0], regions[0][1]};
-    for (const auto& [x, z] : regions) {
-        all = {std::min(all[0], x), std::min(all[1], z), std::max(all[2], x), std::max(all[3], z)};
+    if (regions.empty()) {
+        say("there is nothing to make");
+        return map;
     }
     map.count["ways"] = static_cast<long>(map.ways.size());
     map.count["buildings"] = static_cast<long>(map.buildings.size());
@@ -396,9 +477,20 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
     map.count["spots"] = static_cast<long>(map.spots.size());
     map.count["turn rules"] = static_cast<long>(map.rules.size());
     map.count["tiles"] = static_cast<long>(regions.size());
-    const TileMaker maker(std::move(map), options.heights, all);
+    const TileMaker maker(std::move(map), options.heights, regions);
     say("land prepared");
-    in_parallel(regions.size(), options.threads, [&](std::size_t i) { save_tile(options.tiles, maker.make(regions[i][0], regions[i][1])); });
+    std::filesystem::create_directories(options.tiles);
+    in_parallel(regions.size(), options.threads, [&](std::size_t i) {
+        if (i % 1000 == 0) {
+            if (const auto room = std::filesystem::space(options.tiles).available; room < options.room_kept) {
+                throw std::runtime_error("stopped: only " + std::to_string(room >> 30) + " GiB are free");
+            }
+            if (i % 50000 == 0) {
+                say(std::to_string(i) + " of " + std::to_string(regions.size()) + " tiles");
+            }
+        }
+        save_tile(options.tiles, maker.make(regions[i][0], regions[i][1]));
+    });
     say(std::to_string(regions.size()) + " tiles written");
     const auto [middle, spread] = maker.land().error_at_feet();
     std::println(log, "SRTM without roofs against the city's measured ground, before it is corrected: {:+.2f} m, spread {:.2f} m", middle, spread);

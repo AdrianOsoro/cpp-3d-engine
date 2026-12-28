@@ -115,8 +115,11 @@ struct Tile {
 
 // Tiles lie in data/tiles/<region_x>_<region_z>.bin. Loading one that does not exist throws and names the file.
 Tile load_tile(const std::filesystem::path& tiles, int region_x, int region_z);
+// Leaves the file alone when nothing has changed; else it is replaced in one step.
 void save_tile(const std::filesystem::path& tiles, const Tile& tile);
 bool has_tile(const std::filesystem::path& tiles, int region_x, int region_z);
+// Written in this version of the format and not before `since`.
+bool is_current(const std::filesystem::path& tiles, int region_x, int region_z, std::filesystem::file_time_type since);
 
 // The height of the sea in the world: metres above the sea plus this is a block's y. At 0 the game shows a place's true
 // height, Mount Bogong (1,986 m) fits below Minecraft's highest possible 2,031, and the City Loop fits above -64.
