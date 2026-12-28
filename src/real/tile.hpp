@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,12 @@ struct Way {
     std::uint8_t speed = 50;    // km/h
     // Ways that share a point here meet; the numbers are the map's own.
     std::vector<std::int64_t> nodes;  // one for each point
+    // What the arrows on each lane allow, from the left as one drives; the map's words, "left;through|right". May be empty.
+    std::string turn_lanes, turn_lanes_back;
+    bool parking_left = false, parking_right = false;  // parked cars along the kerb; the width includes them
+    // The bare land at each point, metres above the sea; the same in every tile. A bridge's deck runs between its two ends,
+    // and an end can lie where this tile knows no land.
+    std::vector<float> ground;
 };
 
 enum class RoofKind : std::uint8_t { unknown, flat, gabled, hipped, pyramidal, dome, skillion, round, spire };
@@ -67,10 +74,13 @@ struct Area {
     AreaKind kind{};
     Outline outline;
     std::string name, sport;    // sport of a pitch: "australian_football", "cricket", "tennis"
+    // The surface of water, metres above the sea; the same in every tile. The sea, the docks and tidal rivers have 0, a lake
+    // the lowest land along its outline. Not a number where there is no single level, as along a river.
+    float level = std::numeric_limits<float>::quiet_NaN();
 };
 
 enum class SpotKind : std::uint8_t {
-    tree, statue, fountain, memorial, artwork, signals, crossing, tram_stop, bus_stop, station, station_entrance, shop, food, bench, bin, bollard,
+    tree, statue, fountain, memorial, artwork, signals, stop_sign, give_way_sign, hook_turn, crossing, tram_stop, bus_stop, station, station_entrance, shop, food, bench, bin, bollard,
     drinking_fountain, bicycle_stand, lamp, letterbox, fuel, bank, school, hospital, police, fire_station, library, place_of_worship,
     toilets, windmill, lighthouse, tower, peak, place_name
 };
@@ -83,6 +93,12 @@ struct Spot {
     float size = 0;             // a tree's height; 0: unknown
 };
 
+// A turn that is forbidden, or the only one allowed, from one way into another at a node.
+struct TurnRule {
+    std::int64_t from_way = 0, node = 0, to_way = 0;
+    bool only = false;  // false: this turn is forbidden; true: every other one is
+};
+
 struct Tile {
     int region_x = 0, region_z = 0;
     // The bare land in metres above the sea, for each block column from x0 - kMargin; rows run along x.
@@ -91,6 +107,7 @@ struct Tile {
     std::vector<Building> buildings;
     std::vector<Area> areas;    // the largest first, so that later ones lie on top
     std::vector<Spot> spots;
+    std::vector<TurnRule> turn_rules;
 
     // World coordinates; anything outside the margin gives the nearest known height.
     float height(int x, int z) const;
