@@ -26,7 +26,7 @@ void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
     lay_streets(world, ground);
     lay_tunnels(world, ground);
 #if __has_include("real/buildings.hpp")
-    build_buildings(world, tile);
+    const auto field = build_buildings(world, tile);
 #endif
     lay_bridges(world, ground);
     build_lines(world, ground, lines);
@@ -36,6 +36,9 @@ void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
     dress_rails(world, ground);
     dress_freeways(world, ground);
     string_power_lines(world, ground, lines);
+#if __has_include("real/buildings.hpp")
+    mend_shop_signs(world, tile, *field);
+#endif
     hollow_out(world);
     connect_blocks(world);
     settle_plants(world);

@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "real/bush/huts.hpp"
+#include "real/landmarks/landmarks.hpp"
 #include "real/site.hpp"
 
 namespace real {
@@ -41,6 +42,7 @@ Field::Field(const Tile& tile)
     constexpr std::size_t kCount = static_cast<std::size_t>(kTileSide) * kTileSide;
     owner_.assign(kCount, -1);
     under_.assign(kCount, -1);
+    stands_.assign(kCount, 0);
     street_.assign(kCount, kFarAway);
     lane_.assign(kCount, 0);
     for (const Way& way : tile.ways) {
@@ -68,6 +70,10 @@ Field::Field(const Tile& tile)
 }
 
 void Field::put(int building, const Shape& shape, const std::vector<Building>& all) {
+    // Roofs on posts and stations are open, and people walk under a part that hangs three metres up.
+    constexpr float kOverhead = 3;
+    const Building& part = all[static_cast<std::size_t>(building)];
+    const bool closed = part.from < kOverhead && part.sort != "roof" && part.sort != "train_station";
     const auto higher = [&](int a, int b) {
         const Building &p = all[static_cast<std::size_t>(a)], &q = all[static_cast<std::size_t>(b)];
         return p.height != q.height ? p.height > q.height : p.id > q.id;
@@ -77,6 +83,7 @@ void Field::put(int building, const Shape& shape, const std::vector<Building>& a
             if (shape.cell(x, z) == Cell::outside) {
                 continue;
             }
+            stands_[at(x, z)] |= closed ? 1 : 0;
             int &top = owner_[at(x, z)], &low = under_[at(x, z)];
             if (top == -1 || higher(building, top)) {
                 low = top;
@@ -331,6 +338,16 @@ void furnish(Job& j, const Stairs& stairs) {
     setup.partition = j.look.partition;
     setup.wood = j.look.wood;
     setup.seed = j.seed;
+    setup.platforms = j.look.open_sides;
+    if (is_flinders(j.b)) {
+        for (int z = s.z0; z < s.z0 + s.d; ++z) {
+            for (int x = s.x0; x < s.x0 + s.w; ++x) {
+                if (s.inner(x, z) && in_flinders_hall(x, z)) {
+                    setup.keep.emplace_back(x, z);  // the hall has its own things
+                }
+            }
+        }
+    }
     for (std::size_t n = 0; n < s.walls.size(); ++n) {
         const WallSpot& w = s.walls[n];
         const int count = s.faces[static_cast<std::size_t>(w.face)].count;
@@ -456,9 +473,10 @@ std::vector<Unit> units_of(const Job& j, const std::vector<const Spot*>& spots) 
 }  // namespace
 }  // namespace built
 
-void build_buildings(World& world, const Tile& tile, std::vector<SignText>* signs) {
+std::shared_ptr<const built::Field> build_buildings(World& world, const Tile& tile, std::vector<SignText>* signs) {
     using namespace built;
-    Field field(tile);
+    const auto kept = std::make_shared<Field>(tile);
+    Field& field = *kept;
     std::vector<Draft> drafts;
     for (std::size_t n = 0; n < tile.buildings.size(); ++n) {
         if (tile.buildings[n].sort == "platform") {
@@ -479,6 +497,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         field.put(d.index, d.shape, tile.buildings);
     }
     const Passages passages(world, tile, field);
+    const WaterGuard water(world, tile, field, world.id("water[level=0]"));
     std::vector<std::vector<const Spot*>> shops(tile.buildings.size());
     for (const Spot& spot : tile.spots) {
         if (spot.kind != SpotKind::shop && spot.kind != SpotKind::food && spot.kind != SpotKind::bank) {
@@ -592,7 +611,11 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
     build_grounds(world, tile, field);
     build_st_kilda(world, tile, field);
     build_monuments(world, tile, field, signs);
-    passages.clear(world, field);
+    passages.clear(world, tile, field);
+    open_courtyards(world, tile, field);
+    water.restore(world);
+    name_shops(world, tile, field);
+    return kept;
 }
 
 }  // namespace real
