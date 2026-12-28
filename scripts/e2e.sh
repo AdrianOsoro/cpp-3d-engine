@@ -141,9 +141,9 @@ if [[ -n ${LIFE:-} ]]; then
     echo "== a living city"
     REGION=${LIFE_REGION:-2,0} build/city build
     # shellcheck disable=SC2086 # two corners, four numbers
-    for area in ${LIFE_AREAS:-"1160,136,1399,375"}; do say_to_server "forceload add ${area//,/ }"; done
+    for area in ${LIFE_AREAS:-"1160,104,1399,343"}; do say_to_server "forceload add ${area//,/ }"; done
     sleep 5
-    build/city live --at "${LIFE_AT:-1280,120,256}" --seconds "${LIFE_SECONDS:-60}"
+    build/city live --at "${LIFE_AT:-1270,120,215}" --seconds "${LIFE_SECONDS:-60}"
     nothing_moves CHECK_LEFT_3
 
     echo "== life round a real player, while new regions are built on the other connection"

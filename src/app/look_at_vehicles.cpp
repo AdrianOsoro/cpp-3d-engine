@@ -61,9 +61,6 @@ int main(int argc, char** argv) {
         for (; next < fleet.kinds.size(); ++next) {
             const VehicleKind& kind = fleet.kinds[next];
             const double width = kind.width * kScale;
-            if (kind.name == "freighter") {
-                continue;
-            }
             if (x + width > 500) {
                 break;
             }
