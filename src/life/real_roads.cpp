@@ -737,13 +737,18 @@ void Planner::clear_of_turns() {
                             return true;
                         }
                     }
-                    // The back of a long vehicle is still on its lane when the front turns away from the one beside.
-                    constexpr double kTail = 8;
+                    // A long vehicle does not lie along the lane under its nose, but along the last blocks of its way: its back
+                    // is still on the lane it came by, and its nose comes round on the next one.
+                    constexpr double kTail = 8, kNose = 5, kChord = 6;
                     const Path& before = out_.pieces[static_cast<std::size_t>(t.from)].lane.path;
-                    for (double back = 1; back <= kTail && back < before.length(); back += 1) {
-                        const Pose there = before.at(before.length() - back);
-                        const double away = std::hypot(p.x - there.at.x, p.z - there.at.z), across = std::abs(here.along_x * there.along_z - here.along_z * there.along_x);
-                        if (std::abs(p.y - there.at.y) < 3 && across > 0.08 && away < kSweptInAMerge) {
+                    const Path& after = out_.pieces[static_cast<std::size_t>(t.to)].lane.path;
+                    const double over = t.path.length();
+                    const auto on = [&](double at) { return at < 0 ? before.at(before.length() + at).at : at <= over ? t.path.at(at).at : after.at(at - over).at; };
+                    for (double at = -kTail; at <= over + std::min(kNose, after.length() - 1); at += 1) {
+                        const Spot nose = on(at), back = on(at - kChord);
+                        const double base = std::max(0.1, std::hypot(nose.x - back.x, nose.z - back.z));
+                        const double across = std::abs(here.along_x * (nose.z - back.z) - here.along_z * (nose.x - back.x)) / base;
+                        if (std::abs(p.y - nose.y) < 3 && across > 0.08 && std::hypot(p.x - nose.x, p.z - nose.z) < kSweptInAMerge) {
                             return true;
                         }
                     }
