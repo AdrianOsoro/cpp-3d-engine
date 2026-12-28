@@ -1,6 +1,7 @@
 // Generates the capital, draws it, and builds it in Minecraft. Run without arguments for help.
 #include <charconv>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -13,6 +14,8 @@
 #include <vector>
 
 #include "city/capital.hpp"
+#include "country/atlas.hpp"
+#include "country/country.hpp"
 #include "net/bridge.hpp"
 #include "net/send_grid.hpp"
 #include "render/render.hpp"
@@ -65,7 +68,7 @@ View parse_view(std::string_view text, const World& world) {
     if (kind == "walk" && n.size() == 4) {
         // Standing on the highest ground here, at a player's eye level.
         int y = top_y - 1;
-        while (y > bottom_y && world.get(static_cast<int>(n[0]), y, static_cast<int>(n[1])) == air) {
+        while (y > bottom_y && world.get(world.x0() + static_cast<int>(n[0]), y, world.z0() + static_cast<int>(n[1])) == air) {
             --y;
         }
         View view;
@@ -95,8 +98,20 @@ int main(int argc, char** argv) {
         const char* seed_text = std::getenv("SEED");
         const std::uint64_t seed = seed_text == nullptr ? 1 : std::stoull(seed_text);
         auto start = std::chrono::steady_clock::now();
-        World world;
-        const CityPlan plan = generate_capital(world, seed);
+        // REGION=x,z picks another part of the endless world; the capital is 0,0.
+        int region_x = 0, region_z = 0;
+        if (const char* region = std::getenv("REGION"); region != nullptr && std::sscanf(region, "%d,%d", &region_x, &region_z) != 2) {
+            throw std::invalid_argument("REGION must look like 1,-2");
+        }
+        World world(region_x, region_z);
+        CityPlan plan;
+        if (region_x == 0 && region_z == 0) {
+            plan = generate_capital(world, seed);
+        } else if (command == "check") {
+            throw std::invalid_argument("check only knows the capital so far");
+        } else {
+            generate_country(world, Atlas(seed));
+        }
         std::println("generated in {:.2f} s, {} block states", seconds_since(start), world.palette().states().size());
 
         if (command == "render") {
