@@ -92,6 +92,7 @@ struct CityBlock {
 };
 // Every block of the city, then those of the outskirts. Each city has at least one school, shopping centre, hospital,
 // fire and police station, supermarket, station and fuel station.
+// `seed` is Atlas::seed(), which differs from the number the atlas was made with.
 std::vector<CityBlock> city_blocks(const CitySite& site, std::uint64_t seed);
 
 // The plots of a block of houses, each with its own front.
@@ -110,6 +111,7 @@ struct ParkingBay {
     int length, width;
 };
 std::vector<ParkingBay> bays_of(const CityBlock& block, int ground);
+// `seed` is Atlas::seed() here too.
 std::vector<ParkingBay> parking_bays(const CitySite& site, std::uint64_t seed);
 
 // Shared by the generator and the bays above.

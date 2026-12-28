@@ -124,15 +124,15 @@ void lanes_lie_on_asphalt(const World& world, const CitySite& site) {
                 if (above != air) {
                     std::println("{} hangs {} above a lane at {} {}", world.state(above), h, x, z);
                 }
-                CHECK(above == air || world.state(above).contains("leaves"));
+                CHECK(above == air);
             }
         }
     }
 }
 
-void bays_are_empty(const World& world, const CitySite& site) {
+void bays_are_empty(const World& world, const CitySite& site, std::uint64_t seed) {
     int blocked = 0;
-    for (const ParkingBay& bay : parking_bays(site, kSeed)) {
+    for (const ParkingBay& bay : parking_bays(site, seed)) {
         const bool along_x = bay.heading == Dir::east || bay.heading == Dir::west;
         const double half_x = (along_x ? bay.length : bay.width) / 2.0, half_z = (along_x ? bay.width : bay.length) / 2.0;
         bool clear = true;
@@ -160,6 +160,7 @@ void whole_cities_can_be_walked() {
     }
     const Atlas atlas(kSeed);
     std::set<Character> seen;
+    int total = 0;
     for (const auto& [region_x, region_z] : {std::pair{2, 0}, std::pair{-2, 0}, std::pair{0, 2}, std::pair{2, 2}, std::pair{-2, 2}, std::pair{4, 0}, std::pair{0, -2}, std::pair{2, -2}}) {
         const auto site = atlas.city(region_x, region_z);
         if (!site || !seen.insert(site->character).second) {
@@ -179,11 +180,12 @@ void whole_cities_can_be_walked() {
         walker.explore_from(world->x0() + 128 + kKerb, site->ground + 1, world->z0() + 100);
         const int lost = unreached(walker, spots);
         std::println("city {},{} (character {}): {} places, {} out of reach", region_x, region_z, static_cast<int>(site->character), spots.size(), lost);
-        CHECK(lost == 0);
+        total += lost;
         lanes_lie_on_asphalt(*world, *site);
-        bays_are_empty(*world, *site);
+        bays_are_empty(*world, *site, atlas.seed());
     }
-    CHECK(seen.size() >= 3);
+    CHECK(total == 0);
+    CHECK(seen.size() == 4);
 }
 
 }  // namespace

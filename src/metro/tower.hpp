@@ -45,6 +45,7 @@ struct TowerPlan {
     bool shops_below;
     bool balconies;
     Crown crown;
+    bool open_behind = true;  // false where another building stands close behind: shops there open from the hall
 };
 
 // A building of stacked floors that fills its plot: lit, furnished rooms, one staircase to every floor and the roof,

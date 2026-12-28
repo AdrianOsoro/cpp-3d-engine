@@ -189,6 +189,38 @@ void Kit::tree(int u, int v, Tree kind, std::uint64_t seed, int h) const {
     grow_tree(*w_, x(u, v), y_ + h + 1, z(u, v), kind, Rng(seed));
 }
 
+void grow_palm(World& world, int x, int y, int z, std::uint64_t seed) {
+    const BlockId trunk = world.id("stripped_jungle_log[axis=y]"), ringed = world.id("jungle_log[axis=y]"), leaf = world.id("jungle_leaves[persistent=true]");
+    const int height = 7 + static_cast<int>(seed % 4);
+    for (int h = 0; h < height; ++h) {
+        world.set(x, y + h, z, h % 3 == 2 ? ringed : trunk);
+    }
+    // Fronds arch up, out and down again; the diagonal ones are shorter.
+    world.set(x, y + height, z, leaf);
+    for (int dz = -1; dz <= 1; ++dz) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            const bool diagonal = dx != 0 && dz != 0;
+            for (int i = 1; (dx != 0 || dz != 0) && i <= (diagonal ? 2 : 4); ++i) {
+                const int droop = i == 1 ? 0 : i - (diagonal ? 0 : 1);
+                world.set_if_air(x + dx * i, y + height - droop, z + dz * i, leaf);
+                if (diagonal || i > 1) {
+                    world.set_if_air(x + dx * i, y + height - droop + 1, z + dz * i, leaf);
+                }
+                if (diagonal) {
+                    world.set_if_air(x + dx * i, y + height - droop, z + dz * (i - 1), leaf);
+                }
+            }
+        }
+    }
+}
+
+void Kit::palm(int u, int v, std::uint64_t seed, int h) const {
+    if (empty(u, h + 1, v) && empty(u, h + 6, v)) {
+        put(u, h, v, "grass_block[snowy=false]");
+        grow_palm(*w_, x(u, v), y_ + h + 1, z(u, v), seed);
+    }
+}
+
 void Kit::lamp(int u, int v, int height) const {
     put(u, 1, v, "polished_deepslate_wall");
     box(u, 2, v, u, height - 1, v, "iron_bars");

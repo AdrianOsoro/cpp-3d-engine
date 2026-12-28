@@ -88,6 +88,7 @@ public:
     static int stairwell_length(std::span<const int> rises);
 
     void tree(int u, int v, Tree kind, std::uint64_t seed, int h = 0) const;
+    void palm(int u, int v, std::uint64_t seed, int h = 0) const;
     void lamp(int u, int v, int height = 6) const;
     void bench(int u, int h, int v, Side back, std::string_view family = "spruce") const;
     // Capital letters and digits, 3 wide and 5 high with one between, read from the front. (u, h) is the lower left.
@@ -152,6 +153,7 @@ struct Wing {
 // Returns the height of the roof slab.
 int corridor_building(const Kit& kit, const Wing& wing, const Shell& shell, std::string_view name, const std::function<void(const Room&)>& fit);
 
+void grow_palm(World& world, int x, int y, int z, std::uint64_t seed);
 void air_conditioning(const Kit& kit, int u, int h, int v);
 
 }  // namespace metro

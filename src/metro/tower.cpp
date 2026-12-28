@@ -266,7 +266,7 @@ private:
         const int y = level(floor), height = rise(floor);
         const int iu = u - du(out), iv = v - dv(out);
         const bool arches = look_.facade == Facade::arches, round = p_.outline == Outline::round;
-        const int margin = bay.width >= 5 ? 2 : 1;
+        const int margin = !arches && bay.width >= 5 ? 2 : 1;
         const bool hole = !pier && deep && !round && bay.at >= margin && bay.at <= bay.width - margin;
         const int sill = arches ? 0 : 1;
         for (int h = 1; h < height; ++h) {
@@ -551,7 +551,7 @@ private:
     // A shop has its door on the street, not on the corridor.
     void shop(const Space& space) {
         const bool front = space.turned == 2;
-        if (space.turned % 2 == 1) {
+        if (space.turned % 2 == 1 || (!front && !p_.open_behind)) {
             corridor_door(space, 1, "spruce");  // stores, beside the corridor
             furnish(space, 0, RoomKind::store);
             return;

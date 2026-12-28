@@ -231,10 +231,13 @@ std::vector<CityBlock> city_blocks(const CitySite& site, std::uint64_t seed) {
     }
 
     std::vector<CityBlock> blocks;
+    std::array<std::uint64_t, 32> met{};
     for (int i = 0; i < kBlocks; ++i) {
         for (int k = 0; k < kBlocks; ++k) {
             const Dir front = front_at(i, k) ? *front_at(i, k) : best_front(i, k, rng);
-            blocks.push_back({i, k, *at(i, k), plot_at(site, i, k, front), rng.bits()});
+            // The lowest bit chooses between two versions of a place, so a second park or works differs from the first.
+            const std::uint64_t version = met[static_cast<std::size_t>(*at(i, k))]++ % 2;
+            blocks.push_back({i, k, *at(i, k), plot_at(site, i, k, front), (rng.bits() & ~std::uint64_t{1}) | version});
         }
     }
 
