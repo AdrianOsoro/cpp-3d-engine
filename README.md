@@ -61,3 +61,13 @@ A region is 512x512 blocks. The old capital is region 0,0. Every second region e
 open sea), joined by freeways; the regions between are countryside with villages, farms and smaller roads. Finished
 regions that are up to date are recognised in the world itself and skipped. To look at one without the game:
 `REGION=2,0 build/city render FOLDER map corner:0`.
+
+## The real Victoria: where the data comes from
+
+The replica is built from open data. These credits belong with every copy of the world and on a sign in it.
+
+- Streets, buildings, names and places: © OpenStreetMap contributors, under the Open Database License (ODbL), openstreetmap.org/copyright. The extract of Australia is from Geofabrik, an earlier one of Melbourne from BBBike.
+- Buildings with heights, trees, street furniture, works of art and memorials in the city: City of Melbourne Open Data, under CC BY 4.0. Changed: joined with the map, turned to blocks.
+- Heights of the land: SRTM, 1 arc second, by NASA and the USGS (public domain), with sea depths, from the Terrain Tiles on AWS. Changed: roofs and tree tops taken off, smoothed.
+
+`build/import_map` turns the files in `data/` into tiles (`VICTORIA=1` for the whole state), `build/draw_map` draws them.
