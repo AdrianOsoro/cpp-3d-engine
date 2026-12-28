@@ -12,6 +12,7 @@
 #include "country/roads.hpp"
 #include "country/sites.hpp"
 #include "country/waters.hpp"
+#include "country/wild.hpp"
 #include "detail/nature.hpp"
 
 namespace {
@@ -23,9 +24,9 @@ class Country {
 public:
     Country(World& world, const Atlas& atlas)
         : w_(world), atlas_(atlas), rx_(world.x0() / region_size), rz_(world.z0() / region_size), seed_(stream_seed(atlas.seed(), "country")),
-          rng_(hash_at(seed_, rx_, 0, rz_)), roads_(lay_out_roads(atlas, rx_, rz_)) {}
+          rng_(hash_at(seed_, rx_, 0, rz_)), roads_(lay_out_roads(atlas, rx_, rz_)), strata_(world, atlas.seed()) {}
 
-    void build() {
+    void build(std::vector<Cavern>* caverns) {
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
                 height_(x, z) = static_cast<float>(std::clamp(atlas_.ground(w_.x0() + x + 0.5, w_.z0() + z + 0.5), bottom_y + 3.0, top_y - 30.0));
@@ -51,6 +52,14 @@ public:
         for (const Site& site : sites_) {
             build_site(w_, atlas_, site);
         }
+        Wild wild{w_, atlas_, height_, climate_, roads_, waters_, used_};
+        shape_crags(wild, strata_);
+        std::vector<Cavern> found = dig_caves(wild, strata_);
+        if (caverns != nullptr) {
+            *caverns = std::move(found);
+        }
+        place_finds(wild);
+        plant_woods(wild);
         dress_waters(w_, atlas_, height_, waters_, climate_, used_);
         green();
         settle_plants(w_);
@@ -197,7 +206,6 @@ private:
         const Mix sand = w_.mix({{"sand", 8}, {"smooth_sandstone", 1}});
         const Mix dry_soil = w_.mix({{"sand", 5}, {"red_sand", 3}, {"coarse_dirt", 1}, {"terracotta", 1}});
         const Mix sea_bed = w_.mix({{"sand", 5}, {"gravel", 2}, {"clay", 1}});
-        const Mix rock = w_.mix({{"stone", 5}, {"andesite", 3}, {"tuff", 1}, {"cobblestone", 1}});
         const std::array bands{w_.id("terracotta"), w_.id("orange_terracotta"), w_.id("red_sandstone"), w_.id("yellow_terracotta"), w_.id("brown_terracotta"), w_.id("white_terracotta")};
         const Mix wall = w_.mix({{"cobblestone", 4}, {"stone_bricks", 2}, {"mossy_cobblestone", 1}, {"andesite", 1}});
         for (int z = 0; z < region_size; ++z) {
@@ -217,7 +225,7 @@ private:
                         block = bedrock;
                     } else if (y >= lowest - 3) {
                         const double band = y / 3.0 + 1.5 * noise2(noise, gx / 40.0, gz / 40.0);
-                        block = climate == Climate::dry ? bands[static_cast<std::size_t>(band) % bands.size()] : rock.at(gx, y, gz);
+                        block = climate == Climate::dry ? bands[static_cast<std::size_t>(band) % bands.size()] : strata_.at(gx, y, gz);
                     }
                     w_.set(gx, y, gz, block);
                 }
@@ -311,9 +319,9 @@ private:
 
     void green() {
         const std::uint64_t noise = stream_seed(atlas_.seed(), "country green");
-        const BlockId grass_block = w_.id("grass_block[snowy=false]"), snow = w_.id("snow_block"), podzol = w_.id("podzol[snowy=false]"), moss = w_.id("moss_block");
+        const BlockId grass_block = w_.id("grass_block[snowy=false]"), podzol = w_.id("podzol[snowy=false]"), moss = w_.id("moss_block");
         const BlockId sand = w_.id("sand"), red_sand = w_.id("red_sand");
-        const BlockId cactus = w_.id("cactus[age=0]"), dead_bush = w_.id("dead_bush"), grass = w_.id("short_grass"), fern = w_.id("fern");
+        const BlockId cactus = w_.id("cactus[age=0]"), dead_bush = w_.id("dead_bush"), grass = w_.id("short_grass");
         static constexpr std::array kFlowers{"poppy", "dandelion", "cornflower", "oxeye_daisy", "azure_bluet", "allium", "pink_tulip", "red_tulip"};
         for (int gz = 0; gz < region_size; gz += kTreeSpacing) {
             for (int gx = 0; gx < region_size; gx += kTreeSpacing) {
@@ -328,19 +336,11 @@ private:
                 if (w_.get(wx, y + 1, wz) != air || w_.get(wx, y + 7, wz) != air) {
                     continue;
                 }
-                const double wood = smoothstep(0.4, 0.62, fbm2(noise, wx / 85.0, wz / 85.0, 3));
-                if (climate_(x, z) == Climate::dry) {
-                    if ((under == sand || under == red_sand) && roll < 0.12) {
-                        for (int k = 1; k <= own.pick(1, 3); ++k) {
-                            w_.set(wx, y + k, wz, cactus);
-                        }
+                // Everything but dry country is left to plant_woods.
+                if (climate_(x, z) == Climate::dry && (under == sand || under == red_sand) && roll < 0.12) {
+                    for (int k = 1; k <= own.pick(1, 3); ++k) {
+                        w_.set(wx, y + k, wz, cactus);
                     }
-                    continue;
-                }
-                if (roll < wood * 0.9 + 0.03 && (under == grass_block || under == snow || under == podzol || under == moss)) {
-                    const bool cold = climate_(x, z) == Climate::cold || y > 125;
-                    const Tree kind = cold ? (own.chance(0.6) ? Tree::spruce : Tree::pine) : own.chance(0.62) ? Tree::oak : own.chance(0.96) ? Tree::birch : Tree::cherry;
-                    grow_tree(w_, wx, y + 1, wz, kind, own);
                 }
             }
         }
@@ -348,13 +348,13 @@ private:
             for (int x = 0; x < region_size; ++x) {
                 const int wx = w_.x0() + x, wz = w_.z0() + z, y = top(x, z);
                 const BlockId under = w_.get(wx, y, wz);
-                if (used_(x, z) || w_.get(wx, y + 1, wz) != air) {
+                if (climate_(x, z) != Climate::dry || used_(x, z) || w_.get(wx, y + 1, wz) != air) {
                     continue;
                 }
                 const double roll = unit_at(noise, wx, y, wz);
                 if (under == grass_block || under == podzol || under == moss) {
                     if (roll < 0.26) {
-                        w_.set(wx, y + 1, wz, climate_(x, z) == Climate::cold ? fern : grass);
+                        w_.set(wx, y + 1, wz, grass);
                     } else if (roll < 0.26 + 0.07 * noise2(noise ^ 1, wx / 11.0, wz / 11.0)) {
                         const auto kind = static_cast<std::size_t>(noise2(noise ^ 2, wx / 17.0, wz / 17.0) * 16) % kFlowers.size();
                         w_.set(wx, y + 1, wz, w_.id(kFlowers[kind]));
@@ -372,6 +372,7 @@ private:
     std::uint64_t seed_;
     Rng rng_;
     RoadLayers roads_;
+    Strata strata_;
     Map<float> height_;
     Map<Climate> climate_;
     Map<unsigned char> used_;
@@ -382,4 +383,4 @@ private:
 
 }  // namespace
 
-void generate_country(World& world, const Atlas& atlas) { Country(world, atlas).build(); }
+void generate_country(World& world, const Atlas& atlas, std::vector<Cavern>* caverns) { Country(world, atlas).build(caverns); }
