@@ -356,6 +356,8 @@ void dress_landmark(Job& j) {
         // Blue glass with white lines; the highest storeys are plated with gold.
         curtain(l, "light_blue_stained_glass", "white_concrete", "white_concrete", 5);
         l.use_upper = Use::flats;
+    } else if (name == "Melbourne Central office tower") {
+        curtain(l, "gray_stained_glass", "black_concrete", "gray_concrete", 4);
     } else if (name == "Rialto Towers") {
         curtain(l, "blue_stained_glass", "cyan_terracotta", "gray_concrete", 4);
     } else if (name == "Australia 108") {

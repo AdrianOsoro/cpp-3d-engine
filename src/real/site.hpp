@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -142,7 +143,7 @@ void crown_mall(Job& job);
 void open_courtyards(World& world, const Tile& tile, const Field& field);
 // shop_signs.cpp
 bool wants_a_sign(const Spot& spot);
-bool has_sign(const World& world, const Spot& spot);  // with its name on it, near its place
+std::vector<std::optional<Vec3>> signs_of_shops(const World& world, const Tile& tile);  // for each spot its own sign, near it
 void name_shops(World& world, const Tile& tile, const Field& field);
 // roofs.cpp
 int eaves_of(const Job& job);       // the height of the walls under a pitched roof

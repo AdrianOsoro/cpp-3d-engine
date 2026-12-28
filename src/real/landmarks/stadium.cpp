@@ -129,6 +129,19 @@ bool build_stadium(Job& j) {
             w.set(x, j.base + h, z, what);
         }
     });
+    // The turf goes up to the fence, mown: no tufts, bushes or trees between the boundary and the seats.
+    const BlockId turf = j.id("moss_block");
+    const Outline inside{field, {}};
+    for (int z = std::max(s.z0, w.z0()); z < std::min(s.z0 + s.d, w.z0() + region_size); ++z) {
+        for (int x = std::max(s.x0, w.x0()); x < std::min(s.x0 + s.w, w.x0() + region_size); ++x) {
+            const int y = ground_y(j.tile, x, z);
+            if (s.cell(x, z) == Cell::outside && w.state(w.get(x, y, z)).contains("grass_block") && holds(inside, x + 0.5, z + 0.5)) {
+                w.set(x, y, z, turf);
+                w.set(x, y + 1, z, air);
+                w.set(x, y + 2, z, air);
+            }
+        }
+    }
     if (j.b.name == "Shane Warne Stand") {
         light_towers(j, f);
     }

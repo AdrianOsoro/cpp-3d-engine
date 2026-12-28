@@ -1,8 +1,12 @@
 // Every shop the map names has its name on a wall. Most got it with their door; this finds the rest, such as those on a
 // second front, upstairs or deep in a block, and hangs a sign on the nearest wall, on the street side if there is one.
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <map>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "real/site.hpp"
 
@@ -10,7 +14,8 @@ namespace real::built {
 
 namespace {
 
-constexpr int kReach = 40;       // how far from its place in the map a sign may hang
+constexpr int kReach = 38;       // how far from its place in the map a sign is hung
+constexpr double kReadable = 40;  // and how far off it still counts as that shop's
 constexpr double kIndoors = 12;  // a wall outside this much further away is still better
 
 bool carries_a_sign(std::string_view state) {
@@ -36,8 +41,8 @@ std::optional<Place> nearest_wall(const World& world, const Tile& tile, const Fi
     for (int z = std::max(world.z0(), sz - kReach); z <= std::min(world.z0() + region_size - 1, sz + kReach); ++z) {
         for (int x = std::max(world.x0(), sx - kReach); x <= std::min(world.x0() + region_size - 1, sx + kReach); ++x) {
             const bool indoors = field.owner(x, z) != -1;
-            const double off = std::hypot(x - sx, z - sz) + (indoors ? kIndoors : 0);
-            if (off >= least || field.street(x, z) < 0.5F) {
+            const double far = std::hypot(x - sx, z - sz), off = far + (indoors ? kIndoors : 0);
+            if (far > kReach || off >= least || field.street(x, z) < 0.5F) {
                 continue;
             }
             const int ground = ground_y(tile, x, z);
@@ -64,21 +69,42 @@ std::optional<Place> nearest_wall(const World& world, const Tile& tile, const Fi
 
 bool wants_a_sign(const Spot& s) { return (s.kind == SpotKind::shop || s.kind == SpotKind::food || s.kind == SpotKind::bank) && s.name.find_first_not_of(" '") != s.name.npos; }
 
-bool has_sign(const World& world, const Spot& s) {
-    const auto wanted = sign_of(s.name).front.lines;
-    const int sx = static_cast<int>(std::floor(s.at.x)), sz = static_cast<int>(std::floor(s.at.z));
-    constexpr int kNear = kReach + 6;
-    return std::ranges::any_of(world.written(), [&](const auto& entry) {
-        const auto& [at, what] = entry;
+// Each sign serves one shop: two branches of a chain in the same block each need their own.
+std::vector<std::optional<Vec3>> signs_of_shops(const World& world, const Tile& tile) {
+    std::map<std::array<std::string, 4>, std::vector<Vec3>> hanging;
+    for (const auto& [at, what] : world.written()) {
         const auto* text = std::get_if<::SignText>(&what);
-        return text != nullptr && std::abs(at.x - sx) <= kNear && std::abs(at.z - sz) <= kNear && text->front.lines == wanted && world.state(world.get(at.x, at.y, at.z)).contains("sign");
-    });
+        if (text != nullptr && world.state(world.get(at.x, at.y, at.z)).contains("sign")) {
+            hanging[text->front.lines].push_back(at);
+        }
+    }
+    std::vector<std::optional<Vec3>> found(tile.spots.size());
+    for (std::size_t n = 0; n < tile.spots.size(); ++n) {
+        const Spot& s = tile.spots[n];
+        const int x = static_cast<int>(std::floor(s.at.x)), z = static_cast<int>(std::floor(s.at.z));
+        if (!wants_a_sign(s) || !world.inside(x, world.bottom(), z)) {
+            continue;
+        }
+        const auto same = hanging.find(sign_of(s.name).front.lines);
+        if (same == hanging.end() || same->second.empty()) {
+            continue;
+        }
+        const auto off = [&](const Vec3& at) { return std::hypot(at.x - x, at.z - z); };
+        const auto best = std::ranges::min_element(same->second, {}, off);
+        if (off(*best) <= kReadable) {
+            found[n] = *best;
+            same->second.erase(best);
+        }
+    }
+    return found;
 }
 
 void name_shops(World& world, const Tile& tile, const Field& field) {
-    for (const Spot& s : tile.spots) {
+    const auto found = signs_of_shops(world, tile);
+    for (std::size_t n = 0; n < tile.spots.size(); ++n) {
+        const Spot& s = tile.spots[n];
         const int sx = static_cast<int>(std::floor(s.at.x)), sz = static_cast<int>(std::floor(s.at.z));
-        if (!wants_a_sign(s) || sx < world.x0() || sz < world.z0() || sx >= world.x0() + region_size || sz >= world.z0() + region_size || has_sign(world, s)) {
+        if (!wants_a_sign(s) || !world.inside(sx, world.bottom(), sz) || found[n]) {
             continue;
         }
         if (const auto place = nearest_wall(world, tile, field, sx, sz)) {
@@ -87,8 +113,8 @@ void name_shops(World& world, const Tile& tile, const Field& field) {
             continue;
         }
         // A stall in the open: a sign on the ground beside it.
-        for (int n = 0; n < 81; ++n) {
-            const int x = sx + (n % 9 + 4) % 9 - 4, z = sz + (n / 9 + 4) % 9 - 4, y = ground_y(tile, x, z) + 1;
+        for (int k = 0; k < 81; ++k) {
+            const int x = sx + (k % 9 + 4) % 9 - 4, z = sz + (k / 9 + 4) % 9 - 4, y = ground_y(tile, x, z) + 1;
             if (world.inside(x, y, z) && field.owner(x, z) == -1 && field.street(x, z) > 0.5F && world.get(x, y, z) == air && world.get(x, y - 1, z) != air && !world.state(world.get(x, y - 1, z)).contains("water")) {
                 world.set(x, y, z, world.id("oak_sign[rotation=0,waterlogged=false]"));
                 world.write_on(x, y, z, sign_of(s.name));
@@ -102,19 +128,6 @@ void name_shops(World& world, const Tile& tile, const Field& field) {
 
 namespace real {
 
-void mend_shop_signs(World& world, const Tile& tile) {
-    const auto lost = [&](const Spot& s) {
-        const int x = static_cast<int>(std::floor(s.at.x)), z = static_cast<int>(std::floor(s.at.z));
-        return built::wants_a_sign(s) && x >= world.x0() && z >= world.z0() && x < world.x0() + region_size && z < world.z0() + region_size && !built::has_sign(world, s);
-    };
-    if (std::ranges::none_of(tile.spots, lost)) {
-        return;
-    }
-    built::Field field(tile);
-    for (std::size_t n = 0; n < tile.buildings.size(); ++n) {
-        field.put(static_cast<int>(n), built::shape_of(tile.buildings[n].outline), tile.buildings);
-    }
-    built::name_shops(world, tile, field);
-}
+void mend_shop_signs(World& world, const Tile& tile, const built::Field& field) { built::name_shops(world, tile, field); }
 
 }  // namespace real
