@@ -25,7 +25,7 @@ add_library(render src/render/looks.cpp src/render/render.cpp)
 target_link_libraries(render PUBLIC core PRIVATE ZLIB::ZLIB)
 
 file(GLOB generator_sources CONFIGURE_DEPENDS
-  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp)
+  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp)
 add_library(generator ${generator_sources})
 target_link_libraries(generator PUBLIC core)
 
@@ -44,3 +44,6 @@ foreach(test wire_test grid_test)
   target_link_libraries(${test} PRIVATE net)
   add_test(NAME ${test} COMMAND ${test})
 endforeach()
+add_executable(world_test tests/world_test.cpp)
+target_link_libraries(world_test PRIVATE generator)
+add_test(NAME world_test COMMAND world_test)

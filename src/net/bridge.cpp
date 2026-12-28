@@ -83,6 +83,7 @@ Bridge::Bridge(std::uint16_t port) {
 
 void Bridge::define_palette(std::span<const std::string> states) {
     // A large palette is split over several messages, each saying where its part starts.
+    first_names_.clear();
     std::size_t first = 0;
     while (first < states.size()) {
         std::size_t bytes = 2 * sizeof(std::uint16_t);
@@ -101,7 +102,11 @@ void Bridge::define_palette(std::span<const std::string> states) {
             payload.string(state);
         }
         // Wait for the answer, so an unknown block stops the build before anything is placed.
-        ask(wire::Type::define_palette, payload);
+        const wire::Bytes answer = ask(wire::Type::define_palette, payload);
+        wire::Reader reader(answer);
+        for (std::size_t i = first; i < end; ++i) {
+            first_names_.push_back(reader.u16());
+        }
         first = end;
     }
 }
@@ -130,10 +135,14 @@ BuildResult Bridge::finish() {
     return {blocks, elapsed, slowest};
 }
 
-std::array<BlockId, section_cells> Bridge::get_section(Vec3 section) {
+std::uint32_t Bridge::request_section(Vec3 section) {
     wire::Writer payload;
     payload.vec3(section);
-    const wire::Bytes answer = ask(wire::Type::get_section, payload);
+    return queue(wire::Type::get_section, payload);
+}
+
+std::array<BlockId, section_cells> Bridge::read_section(std::uint32_t request) {
+    const wire::Bytes answer = answer_to(request);
     wire::Reader reader(answer);
     return wire::read_runs(reader);
 }
@@ -174,8 +183,7 @@ void Bridge::queue_build(wire::Type type, const wire::Writer& payload) {
     unanswered_builds_.insert(queue(type, payload));
 }
 
-wire::Bytes Bridge::ask(wire::Type type, const wire::Writer& payload) {
-    const std::uint32_t id = queue(type, payload);
+wire::Bytes Bridge::answer_to(std::uint32_t id) {
     while (!answers_.contains(id)) {
         pump();
     }

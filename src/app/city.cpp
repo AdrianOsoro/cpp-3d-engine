@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <map>
 #include <print>
 #include <sstream>
 #include <stdexcept>
@@ -15,17 +16,20 @@
 #include "net/bridge.hpp"
 #include "net/send_grid.hpp"
 #include "render/render.hpp"
+#include "validate/validate.hpp"
 
 namespace {
 
 constexpr std::string_view help = R"(usage:
   city render FOLDER VIEW...    draw views to PNG files; no server needed
-  city build                    generate the capital and build it on the running server
+  city build [--verify]         generate the capital and build it on the running server;
+                                --verify then reads every block back and compares it
   city check                    generate it twice and compare, then print what was built
 
 views: map, map:Y (cut off above height Y), corner:0 to corner:3,
        near:CORNER,X,Y,Z,WIDTH            part of the city from a corner
        eye:X,Y,Z,TOX,TOY,TOZ              through someone's eyes
+                                walk:X,Z,TOX,TOZ  what a player standing there sees
 
 SEED=number changes the world's seed (default 1).)";
 
@@ -38,7 +42,7 @@ std::vector<double> numbers(std::string_view text) {
     return out;
 }
 
-View parse_view(std::string_view text) {
+View parse_view(std::string_view text, const World& world) {
     const auto colon = text.find(':');
     const std::string_view kind = text.substr(0, colon);
     const auto n = colon == text.npos ? std::vector<double>{} : numbers(text.substr(colon + 1));
@@ -58,6 +62,18 @@ View parse_view(std::string_view text) {
         view.field_of_view = 80;
         return view;
     }
+    if (kind == "walk" && n.size() == 4) {
+        // Standing on the highest ground here, at a player's eye level.
+        int y = top_y - 1;
+        while (y > bottom_y && world.get(static_cast<int>(n[0]), y, static_cast<int>(n[1])) == air) {
+            --y;
+        }
+        View view;
+        view.from = {n[0], y + 2.62, n[1]};
+        view.to = {n[2], y + 4.0, n[3]};
+        view.field_of_view = 80;
+        return view;
+    }
     throw std::invalid_argument("unknown view: " + std::string(text));
 }
 
@@ -68,6 +84,7 @@ double seconds_since(std::chrono::steady_clock::time_point start) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);  // show progress at once, even through a pipe
     const std::vector<std::string_view> args(argv + 1, argv + argc);
     const std::string_view command = args.empty() ? "" : args[0];
     if (!(command == "build" || command == "check" || (command == "render" && args.size() >= 3))) {
@@ -79,7 +96,7 @@ int main(int argc, char** argv) {
         const std::uint64_t seed = seed_text == nullptr ? 1 : std::stoull(seed_text);
         auto start = std::chrono::steady_clock::now();
         World world;
-        generate_capital(world, seed);
+        const CityPlan plan = generate_capital(world, seed);
         std::println("generated in {:.2f} s, {} block states", seconds_since(start), world.palette().states().size());
 
         if (command == "render") {
@@ -89,7 +106,7 @@ int main(int argc, char** argv) {
             for (std::size_t i = 2; i < args.size(); ++i) {
                 start = std::chrono::steady_clock::now();
                 const auto file = folder / std::format("{}-{}.png", i - 1, args[i].substr(0, args[i].find(':')));
-                renderer.draw(parse_view(args[i]), file);
+                renderer.draw(parse_view(args[i], world), file);
                 std::println("{} in {:.2f} s", file.string(), seconds_since(start));
             }
         } else if (command == "check") {
@@ -106,6 +123,17 @@ int main(int argc, char** argv) {
                 }
             }
             std::println("two runs with seed {} are identical", seed);
+            const std::vector<Problem> problems = find_problems(world, plan);
+            std::map<std::string, int> counts;
+            for (const Problem& p : problems) {
+                if (++counts[p.check] <= 12) {
+                    std::println("{} at {} {} {}: {}", p.check, p.x, p.y, p.z, p.detail);
+                }
+            }
+            for (const auto& [check, count] : counts) {
+                std::println("total {}: {}", check, count);
+            }
+            return problems.empty() ? 0 : 1;
         } else {
             Bridge bridge;
             bridge.on_progress = [](const Progress& p) { std::println("  {:.1f} million blocks placed", static_cast<double>(p.blocks_placed) / 1e6); };
@@ -113,6 +141,11 @@ int main(int argc, char** argv) {
             std::println("placed {} blocks in {:.1f} s; slowest server tick {:.1f} ms", result.blocks_placed,
                          std::chrono::duration<double>(result.elapsed).count(),
                          std::chrono::duration<double, std::milli>(result.slowest_tick).count());
+            if (args.size() > 1 && args[1] == "--verify") {
+                const std::size_t differences = count_differences(bridge, world.palette(), world.grid());
+                std::println("read the city back: {} blocks differ", differences);
+                return differences == 0 ? 0 : 1;
+            }
         }
         return 0;
     } catch (const RequestError& error) {

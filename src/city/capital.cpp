@@ -4,19 +4,24 @@
 #include "building/style.hpp"
 #include "city/plan.hpp"
 #include "core/connect.hpp"
+#include "core/settle.hpp"
 #include "detail/nature.hpp"
 #include "detail/streets.hpp"
+#include "landmarks/landmarks.hpp"
 #include "landmarks/walls.hpp"
 #include "terrain/ground.hpp"
 #include "terrain/land.hpp"
 
-void generate_capital(World& world, std::uint64_t seed) {
+CityPlan generate_capital(World& world, std::uint64_t seed) {
     const Land land(seed);
-    const CityPlan plan = plan_city(land, seed);
+    CityPlan plan = plan_city(land, seed);
     build_ground(world, plan, seed);
     build_city_wall(world, plan, seed);
     build_bridges(world, plan);
     build_market(world, plan, seed);
+    build_harbour(world, plan, seed);
+    build_cathedral(world, plan);
+    build_castle(world, plan, seed);
     const std::uint64_t houses = stream_seed(seed, "houses");
     std::size_t last_style = 0;
     for (const Lot& lot : plan.lots) {
@@ -32,5 +37,7 @@ void generate_capital(World& world, std::uint64_t seed) {
     }
     dress_streets(world, plan, seed);
     plant_everything(world, plan, seed);
+    settle_plants(world);
     connect_blocks(world);
+    return plan;
 }

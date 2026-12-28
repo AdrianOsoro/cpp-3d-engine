@@ -19,7 +19,7 @@ There is no authentication: any program on this machine can connect.
 | 0x01 | HELLO | `u16 version` | `u16 version, u16 max_waiting` |
 | 0x03 | GET_SECTION | `section` | `runs` |
 | 0x04 | GET_PLAYER_POS | `string player` | `f64 x, y, z, f32 yaw, pitch, u8 on_ground` |
-| 0x10 | DEFINE_PALETTE | `u16 first_index, u16 count, count strings` | empty |
+| 0x10 | DEFINE_PALETTE | `u16 first_index, u16 count, count strings` | `count u16`: for each, the first index that is the same block |
 | 0x11 | SET_BLOCKS | `section, runs` | empty |
 | 0x12 | FILL_REGION | `xyz lowest, xyz highest, u16 block` (both corners included) | empty |
 | 0x13 | DONE | empty | `u64 blocks_placed, u32 elapsed_ms, u32 slowest_tick_us` |
@@ -29,7 +29,7 @@ There is no authentication: any program on this machine can connect.
 - Requests are applied in order. OK means the blocks are in the world.
 - `runs` covers the 4096 cells of a section as `u16 count, u16 block` pairs. Cells go x first, then z, then y.
 - `block` is an index into the palette. 0xffff leaves a cell alone when writing, and means "not in the palette" when
-  reading. A palette part with `first_index` 0 starts a new palette; other parts must follow on.
+  reading. Reading always gives the first index of a block that was named in several ways. A palette part with `first_index` 0 starts a new palette; other parts must follow on.
 - Blocks are placed exactly as asked, without block updates. Chunks are loaded as needed and released at DONE.
 - FILL_REGION covers at most 4096 chunks.
 

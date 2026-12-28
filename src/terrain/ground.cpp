@@ -39,7 +39,7 @@ void build_ground(World& world, const CityPlan& plan, std::uint64_t seed) {
     const Mix main_paving = world.mix({{"stone_bricks", 4}, {"polished_andesite", 4}, {"andesite", 3}, {"stone", 2}, {"cracked_stone_bricks", 1}});
     const Mix street_paving = world.mix({{"cobblestone", 5}, {"andesite", 3}, {"stone", 2}, {"gravel", 1}, {"mossy_cobblestone", 1}});
     const Mix alley_paving = world.mix({{"packed_mud", 2}, {"coarse_dirt", 3}, {"gravel", 3}, {"cobblestone", 2}, {"mud_bricks", 1}});
-    const Mix plaza_paving = world.mix({{"polished_andesite", 4}, {"stone_bricks", 3}, {"polished_diorite", 1}, {"smooth_stone", 2}, {"andesite", 2}});
+    const Mix plaza_paving = world.mix({{"polished_andesite", 4}, {"stone_bricks", 3}, {"smooth_stone", 1}, {"andesite", 2}});
     const Mix quay_paving = world.mix({{"stone_bricks", 5}, {"cobblestone", 2}, {"andesite", 2}, {"cracked_stone_bricks", 1}, {"mossy_stone_bricks", 1}});
     const BlockId kerb = world.id("polished_deepslate");
     const BlockId step_main = world.id("stone_brick_slab[type=bottom]");

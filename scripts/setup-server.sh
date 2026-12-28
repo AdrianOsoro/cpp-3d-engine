@@ -20,5 +20,6 @@ fi
 cp plugin/build/libs/mc-world-bridge-0.2.0.jar server/plugins/mc-world-bridge.jar.new
 mv server/plugins/mc-world-bridge.jar.new server/plugins/mc-world-bridge.jar
 
+scripts/get-plugins.sh server/plugins
 scripts/set-properties.sh server/server.properties
 echo "Server ready in server/ ($jar)"
