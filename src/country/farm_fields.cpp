@@ -258,7 +258,47 @@ private:
         if (field.crop == wheat || field.crop == green_corn || field.crop == carrots || field.crop == pumpkins || field.crop == melons || field.crop == beets) {
             stand_scarecrow(f, field);
         }
+        if (field.terrace > 1 && field.crop != rice) {
+            cut_steps(f, field);
+        }
         note_work(field);
+    }
+
+    // Stone steps from one terrace to the next, in line, every so often along the slope.
+    void cut_steps(int f, const FieldPlan& field) {
+        const std::string stone = field.climate == Climate::dry ? "sandstone" : "cobblestone";
+        const auto stair = [&](int x, int z, int up, Dir to) {
+            above(x, z, stone + "_stairs[facing=" + std::string(name_of(to)) + ",half=bottom]", up);
+            for (int k = up + 1; k <= up + 3; ++k) {
+                above(x, z, air, k);
+            }
+            std::erase(walkable_, std::pair{x, z});
+        };
+        each(f, field, [&](int x, int z) {
+            for (const Dir d : all_dirs) {
+                const int line = dx(d) != 0 ? wz(z) : wx(x), nx = x + dx(d), nz = z + dz(d), bx = x - dx(d), bz = z - dz(d);
+                if (wrap(line, 24) != 11 || !in(f, nx, nz) || top(nx, nz) - top(x, z) != field.terrace || wet_(x, z) == 1) {
+                    continue;
+                }
+                const auto trunk = [&](int a, int b) { return w_.state(w_.get(wx(a), top(a, b) + 1, wz(b))).contains("_log"); };
+                if (trunk(x, z) || trunk(nx, nz) || trunk(bx, bz)) {
+                    continue;
+                }
+                if (field.terrace == 3) {
+                    if (!in(f, bx, bz) || top(bx, bz) != top(x, z)) {
+                        continue;
+                    }
+                    stair(bx, bz, 1, d);
+                    above(x, z, stone, 1);
+                    stair(x, z, 2, d);
+                } else {
+                    stair(x, z, 1, d);
+                }
+                above(nx, nz, air);
+                above(nx, nz, air, 2);
+                return;
+            }
+        });
     }
 
     void plant_flowers(int f, const FieldPlan& field, std::initializer_list<std::string_view> kinds, int period, int path_from, auto bare) {
