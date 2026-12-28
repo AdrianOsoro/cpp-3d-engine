@@ -171,6 +171,8 @@ private:
     Stroller pick_someone(Setting setting, const Spot& at);
     bool road_is_clear(const Walkway& crossing, double seconds) const;
     void advance(Passerby& walker);
+    Body walking_body(const Passerby& walker, double along, double size) const;
+    bool is_among_vehicles(const Passerby& walker) const;
     void order_walker(Passerby& walker, bool is_new);
     void spawn_walkers(const Watcher& watcher);
     void run_commons();

@@ -5,9 +5,12 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <print>
+#include <set>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -119,6 +122,88 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
     return out;
 }
 
+// Around a player who has just arrived everything may appear at once. Somebody arrives by the station again and again, and
+// is far away in between, so that all of it is gone. Returns how many came to be on top of somebody, or somebody on top of them.
+int arrive(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed, int arrivals) {
+    constexpr int kStay = 90, kAway = 25;
+    Limits limits;
+    limits.crowding = 250;
+    Life life(seed, limits, roads);
+    std::set<ThingId> seen;
+    Answers answers;
+    int placed = 0, on_top = 0;
+    for (int step = 0, waited = 0; step < arrivals * (kStay + kAway);) {
+        const bool ready = std::ranges::all_of(kRegions, [&](const RegionKey& r) { return life.network().has(r); });
+        if (!ready) {
+            CHECK(++waited < 6000);
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        answers.viewers.clear();
+        const int visit = step / (kStay + kAway);
+        if (!ready) {
+            for (const double ox : {-30, 30}) {
+                for (const double oz : {-30, 30}) {
+                    answers.viewers.push_back({"Waiting" + std::to_string(ox + 2 * oz), {ox, 10, oz}, 0, 0});
+                }
+            }
+        } else if (step % (kStay + kAway) < kStay) {
+            answers.viewers = {{"Guest" + std::to_string(visit), {8, 10, -35}, 0, 0}};
+        }
+        const Orders orders = life.step(answers);
+        answers = {};
+        for (const GroundQuestion& q : orders.questions) {
+            answers.grounds.push_back(ready ? Ground{GroundKind::ground, static_cast<float>(q.y), 0, true, "gray_concrete"} : Ground{});
+        }
+        answers.models.assign(orders.models.size(), true);
+        answers.mobs.assign(orders.mobs.size(), true);
+        answers.steps.assign(orders.steps.size(), true);
+        if (!ready) {
+            continue;
+        }
+        ++step;
+        std::set<ThingId> came;
+        for (const Vehicle& v : life.traffic().vehicles()) {
+            if (seen.insert(v.id).second) {
+                came.insert(v.id);
+            }
+        }
+        for (const Passerby& w : life.walkers()) {
+            if (seen.insert(w.id).second) {
+                came.insert(w.id);
+            }
+        }
+        placed += static_cast<int>(came.size());
+        for (const Passerby& w : life.walkers()) {
+            const Body me{w.pose.at, w.pose.along_x, w.pose.along_z, 0, 0.4, 0.4};
+            for (const Vehicle& v : life.traffic().vehicles()) {
+                if (!came.contains(v.id) && !came.contains(w.id)) {
+                    continue;
+                }
+                const Bodies its = life.traffic().bodies(v);
+                if ((touch(its.vehicle, me) || (its.trailer && touch(*its.trailer, me))) && ++on_top <= 6) {
+                    std::println("    at {:.1f} s {} at {:.1f} {:.1f} and vehicle {} at {:.1f} m/s are in one place; the {} just came", step * 0.1, w.id, w.pose.at.x, w.pose.at.z, v.id, v.speed, came.contains(v.id) ? "vehicle" : "person");
+                }
+            }
+        }
+    }
+    CHECK(placed > arrivals * 20);
+    return on_top;
+}
+
+void check_arrivals(const std::shared_ptr<const RealRoads>& roads) {
+    constexpr int kArrivals = 40;
+    std::vector<int> on_top(4);
+    {
+        std::vector<std::jthread> threads;
+        for (std::size_t i = 0; i < on_top.size(); ++i) {
+            threads.emplace_back([&, i] { on_top[i] = arrive(roads, i + 1, kArrivals); });
+        }
+    }
+    const int all = std::ranges::fold_left(on_top, 0, std::plus{});
+    std::println("{} arrivals: {} came to be where somebody was already", on_top.size() * kArrivals, all);
+    CHECK(all == 0);
+}
+
 }  // namespace
 
 // With numbers: the first seed, how many, and how many minutes each.
@@ -132,6 +217,10 @@ int main(int argc, char** argv) {
         return kSkipped;
     }
     Outcome all;
+    if (argc > 1 && std::string(argv[1]) == "arrive") {  // only that part
+        check_arrivals(roads);
+        return 0;
+    }
     const auto number = [&](int which, int otherwise) { return argc > which ? std::atoi(argv[which]) : otherwise; };
     const int first = number(1, 1), seeds = number(2, 1), minutes = number(3, 15);
     for (int seed = first; seed < first + seeds; ++seed) {
@@ -153,5 +242,6 @@ int main(int argc, char** argv) {
     CHECK(all.clipped == 0);
     // Nor does anybody wait for ever. Behind a queue before a busy junction it can take minutes: 208 s was the most in 16 runs.
     CHECK(all.waiting < 3000);
+    check_arrivals(roads);
     std::println("crossing_life_test passed");
 }

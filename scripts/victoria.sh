@@ -28,7 +28,8 @@ echo "they float"
 echo "== Flinders Street and round it"
 for region in $regions; do
     build/city explore --around="$region" --reach=0
-    REGION=$region build/city verify
+    REGION=$region build/city verify | tee "build/victoria-$run-signs.txt"
+    grep -q " 0 signs are blank" "build/victoria-$run-signs.txt"
     if [[ -n $early ]]; then
         say_to_server "data get entity Early Pos"
         wait_for "Early has the following entity data: \\[.*11\\.5" 10

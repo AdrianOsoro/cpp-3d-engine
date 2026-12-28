@@ -117,6 +117,7 @@ private:
     double free_way(const Vehicle& v, std::size_t self, double horizon) const;
     double clear_of_obstacles(const Vehicle& v, double horizon) const;
     double clear_of_people_crossing(const Vehicle& v, double horizon) const;
+    bool is_clear_of_people(const Vehicle& v) const;
     double clear_ahead(const Vehicle& v, std::size_t self, double horizon) const;
     bool comes_out_beside(int turn, const Vehicle& urgent) const;
     void make_way();
