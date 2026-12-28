@@ -10,3 +10,7 @@ void build_observatory(World& world, const Atlas& atlas, const Site& site);
 void build_palace(World& world, const Atlas& atlas, const Site& site);
 void build_christmas_town(World& world, const Atlas& atlas, const Site& site);
 void build_stone_circle(World& world, const Atlas& atlas, const Site& site);
+void build_oasis_town(World& world, const Atlas& atlas, const Site& site);
+void build_tree_village(World& world, const Atlas& atlas, const Site& site);
+void build_university(World& world, const Atlas& atlas, const Site& site);
+void build_botanical_garden(World& world, const Atlas& atlas, const Site& site);

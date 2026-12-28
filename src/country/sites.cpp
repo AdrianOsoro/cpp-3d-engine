@@ -283,6 +283,10 @@ void build_site(World& world, const Atlas& atlas, const Site& site) {
         case SiteKind::space_centre: build_space_centre(world, atlas, site); break;
         case SiteKind::christmas_town: build_christmas_town(world, atlas, site); break;
         case SiteKind::stone_circle: build_stone_circle(world, atlas, site); break;
+        case SiteKind::oasis_town: build_oasis_town(world, atlas, site); break;
+        case SiteKind::tree_village: build_tree_village(world, atlas, site); break;
+        case SiteKind::university: build_university(world, atlas, site); break;
+        case SiteKind::botanical_garden: build_botanical_garden(world, atlas, site); break;
         case SiteKind::great_statue: build_great_statue(world, atlas, site); break;
         default: break;
     }
