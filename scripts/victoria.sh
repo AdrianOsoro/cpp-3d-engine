@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # The four regions of the real Melbourne that meet at Flinders Street Station, in a world as high as the replica's: they
 # must arrive whole, a player must land by the station and again after a restart, and nothing may change while they look
-# round. Part of scripts/e2e.sh: VICTORIA=1 scripts/e2e.sh
+# round. With LIFE=1 there is traffic for a while too. Part of scripts/e2e.sh: VICTORIA=1 scripts/e2e.sh
 
 export WORLD=victoria
 regions="0,-1 0,0 -1,-1 -1,0"
@@ -17,6 +17,16 @@ again=$(build/city explore --around=0,-1 --reach=0)
 echo "== a region without a map"
 build/city explore --around=3000,3000 --reach=0 2>&1 | tee "build/victoria-$run.txt"
 grep -q "stays empty until there is the map tile" "build/victoria-$run.txt"
+
+if [[ -n ${LIFE:-} ]]; then
+    echo "== traffic on the streets round the station"
+    for area in "-160 -160 -1 -1" "0 -160 95 -1" "-160 0 -1 95" "0 0 95 95"; do say_to_server "forceload add $area"; done
+    sleep 5
+    build/city live --at "${LIFE_AT:--20,16,-60}" --seconds "${LIFE_SECONDS:-90}" | tee "build/victoria-$run-live.txt"
+    driving=$(grep -oE "[0-9]+ vehicles driving" "build/victoria-$run-live.txt" | tail -n 1 | grep -oE "^[0-9]+")
+    ((driving >= 10)) || { echo "only $driving vehicles" >&2; false; }
+    nothing_moves CHECK_LEFT_VICTORIA
+fi
 
 echo "== a player arrives, stays for a minute, and comes back after a restart"
 visit() { # label

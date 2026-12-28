@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Opens the newest version of the world: updates the plugin and the C++ program, starts the server in this terminal, and
 # keeps building around the player. Logging in to localhost then leads straight to it.
-#   scripts/play.sh PLAYER              the real Victoria, from Flinders Street outwards; type "stop" to shut everything down
+#   scripts/play.sh PLAYER              the real Victoria with its traffic, from Flinders Street outwards; type "stop" to shut everything down
 #   scripts/play.sh PLAYER --invented   the invented world with the old capital, filled with traffic, people and animals
 #   scripts/play.sh PLAYER --keep       leaves finished regions as they are, even if they are out of date
-# Both worlds stay as they are while the other is open. What it builds is written to build/explore.txt, and who is about in
-# the invented world to build/live.txt.
+# Both worlds stay as they are while the other is open. What it builds is written to build/explore.txt, and who is about to
+# build/live.txt.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -44,11 +44,10 @@ export WORLD=$world
 child() { exec setpriv --pdeathsig TERM "$@"; }
 child build/city explore "$player" "${options[@]}" > build/explore.txt 2>&1 9>&- &
 programs=($!)
-if [[ $world == invented ]]; then
-    # Life has a connection of its own, so it goes on smoothly while something is built.
-    child build/city live > build/live.txt 2>&1 9>&- &
-    programs+=($!)
-else
+# Life has a connection of its own, so it goes on smoothly while something is built.
+child build/city live > build/live.txt 2>&1 9>&- &
+programs+=($!)
+if [[ $world == victoria ]]; then
     echo "The first time, wait about half a minute after \"Done\" before you log in: until then there is no ground."
 fi
 trap 'kill "${programs[@]}" 2>/dev/null || true' EXIT
