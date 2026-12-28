@@ -82,7 +82,7 @@ bool build_flinders_dome(Job& j) {
 
     // The corner below: people meet under the clocks. It looks out between the two streets.
     const double nx = kAlongX + kAlongZ, nz = kAlongZ - kAlongX, length = std::hypot(nx, nz), fx = nx / length, fz = nz / length;
-    const BlockId ochre = w.id("yellow_terracotta"), cream = w.id("smooth_sandstone"), white = w.id("white_concrete"), black = w.id("black_concrete"), glass = w.id("yellow_stained_glass"), glow = w.id("ochre_froglight[axis=y]"), board_wood = w.id("dark_oak_planks");
+    const BlockId ochre = w.id("yellow_terracotta"), cream = w.id("smooth_sandstone"), white = w.id("white_concrete"), glass = w.id("yellow_stained_glass"), glow = w.id("ochre_froglight[axis=y]"), board_wood = w.id("dark_oak_planks");
     constexpr int kDoorHigh = 6, kClocks = 8, kFan = 11;
     constexpr double kHalf = 7;
     each_column(w, kDome, 16, [&](int x, int z) {
@@ -126,10 +126,15 @@ bool build_flinders_dome(Job& j) {
             if (h < kDoorHigh) {
                 what = std::abs(place) % 4 == 2 || off > kHalf ? cream : air;
             } else if (h < kFan) {
-                // Three large faces on a dark board; each shows three o'clock.
-                const int up = h - kClocks, across = (place + 6) % 4 - 2;
-                const bool board = std::abs(up) <= 1 && std::abs(place) <= 6;
-                what = !board ? cream : across == -2 || across == 2 ? board_wood : (across == 0 && up >= 0) || (across == 1 && up == 0) ? black : white;
+                // A row of small faces on a dark board. The wall runs slantwise: its blocks lie 0.71 apart.
+                const int block = static_cast<int>(std::lround(side * std::numbers::sqrt2));
+                const bool board = std::abs(h - kClocks) <= 1 && std::abs(place) <= 6, clock = h == kClocks && block % 3 == 0;
+                what = !board ? cream : clock ? white : board_wood;
+                for (const Dir d : all_dirs) {
+                    if (board && clock && j.field.owner(x + dx(d), z + dz(d)) == -1) {
+                        w.set(x + dx(d), j.base + h, z + dz(d), w.id("polished_blackstone_button[face=wall,facing=" + std::string(name_of(d)) + ",powered=false]"));  // the hands
+                    }
+                }
             } else {
                 const double r = std::hypot(side, h - kFan);
                 const bool bar = h == kFan || place == 0 || std::abs(place) == 3 || h == kFan + 3;
