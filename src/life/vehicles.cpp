@@ -416,7 +416,7 @@ Model signal(bool boulevard_ns, bool boulevard_ew, int phase) {
     const double a = streets::half_road(boulevard_ns) + 1, b = streets::half_road(boulevard_ew) + 1;
     for (const int sx : {-1, 1}) {
         for (const int sz : {-1, 1}) {
-            const bool north_south = sx == sz;
+            const bool north_south = metro::faces_north_south(sx, sz);
             const Lamp shown = lamp_for(phase, north_south);
             const Lamp built = north_south ? Lamp::green : Lamp::red;
             if (shown == built) {

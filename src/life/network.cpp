@@ -550,6 +550,7 @@ void Network::join(std::vector<LooseEnd> ends, RegionKey region) {
 void Network::add_streets(RegionKey region, const CitySite& site) {
     using namespace streets;
     const double x0 = region.first * region_size, z0 = region.second * region_size, y = site.ground + 1;
+    const metro::StreetPlan plan = metro::street_plan(atlas_, site);
     const auto true_line = [](int index) { return line(index) + centre; };
     // Lanes that arrive at and leave each crossing, by side: 0 north, 1 east, 2 south, 3 west.
     struct Arm {
@@ -601,12 +602,14 @@ void Network::add_streets(RegionKey region, const CitySite& site) {
 
     for (const bool north_south : {true, false}) {
         for (int index = 0; index < count; ++index) {
-            const bool through = leaves_city(line(index));
+            const metro::StreetLine& street = (north_south ? plan.north_south : plan.east_west)[static_cast<std::size_t>(index)];
             const auto clear = [&](int crossing) { return edge(is_boulevard(line(crossing))) + stop_before; };
             const auto side_arm = [&](int crossing, int side) { return north_south ? &arm(index, crossing, side) : &arm(crossing, index, side); };
             const int back = north_south ? 0 : 3, ahead = north_south ? 2 : 1;
-            if (through) {
+            if (street.enters()) {
                 piece(north_south, index, 0, true_line(0) - clear(0), nullptr, side_arm(0, back));
+            }
+            if (street.leaves()) {
                 piece(north_south, index, true_line(count - 1) + clear(count - 1), region_size, side_arm(count - 1, ahead), nullptr);
             }
             for (int crossing = 0; crossing + 1 < count; ++crossing) {

@@ -1,40 +1,40 @@
-// The measures of the built world that the simulation relies on, all in one place. They repeat constants of
-// src/metro/metro.cpp and src/country/roads.cpp; if those change, only this file has to follow.
+// The measures of the built world that the simulation relies on, all in one place. Those of the modern cities come from
+// src/metro/layout.hpp; the others repeat constants of src/country/roads.cpp and have to follow it.
 #pragma once
 
 #include <array>
 #include <cstdint>
 
+#include "metro/layout.hpp"
+
 namespace streets {
 
-inline constexpr int spacing = 64;
-inline constexpr int first = 64, last = 448;
-inline constexpr int middle = 256;  // the boulevard, both ways
+inline constexpr int spacing = metro::kBlock;
+inline constexpr int first = metro::kFirst, last = metro::kLast;
+inline constexpr int middle = metro::kMiddle;  // the boulevard, both ways
 inline constexpr int count = (last - first) / spacing + 1;
 constexpr int line(int index) { return first + index * spacing; }
 constexpr bool is_boulevard(int at) { return at == middle; }
-constexpr bool leaves_city(int at) { return at == middle || at == middle - 2 * spacing || at == middle + 2 * spacing; }
 
 // In blocks to either side of the middle block, so a road covers 2 * half + 1. Its true middle is half a block further.
-constexpr double half_road(bool boulevard) { return boulevard ? 12 : 3; }
+constexpr double half_road(bool boulevard) { return boulevard ? metro::kBoulevard : metro::kRoad; }
 inline constexpr double centre = 0.5;
 // From the crossing's edge to where vehicles wait: past the zebra crossing, before the stop line.
 inline constexpr double stop_before = 4.2;
 inline constexpr double zebra_from = 0.0, zebra_to = 3.0;
 constexpr double edge(bool boulevard) { return half_road(boulevard) + 0.5; }
 
-inline constexpr std::array<double, 1> street_lanes{2.0};
-inline constexpr std::array<double, 2> boulevard_lanes{4.0, 8.0};
+inline constexpr std::array<double, 1> street_lanes{metro::kLaneOfStreet};
+inline constexpr std::array<double, 2> boulevard_lanes{metro::kLanesOfBoulevard[0], metro::kLanesOfBoulevard[1]};
 
-// People walk clear of lamps, trees and signal posts: further out near a boulevard's corners.
-constexpr double pavement(bool boulevard) { return boulevard ? 13.0 : 6.0; }
-constexpr double pavement_corner(bool boulevard) { return boulevard ? 14.0 : 6.0; }
+// People walk clear of the signal posts, which stand in the first row of the pavement.
+constexpr double pavement(bool boulevard) { return metro::walking_line(boulevard); }
+constexpr double pavement_corner(bool boulevard) { return metro::walking_line(boulevard); }
 inline constexpr double corner_reach = 17;
 
-// Rows of parking bays, if a block between streets is a car park: from the block's own corner.
-inline constexpr int bay_first_x = 3, bay_every_x = 4, bay_first_z = 3, bay_every_z = 14, bay_length = 5;
-constexpr int block_starts(int at) { return at + (is_boulevard(at) ? 15 : 6) + 1; }
-constexpr int block_ends(int at) { return at + spacing - (is_boulevard(at + spacing) ? 15 : 6) - 1; }
+// The blocks between the streets.
+constexpr int block_starts(int at) { return at + (is_boulevard(at) ? metro::kBoulevardKerb : metro::kKerb) + 1; }
+constexpr int block_ends(int at) { return at + spacing - (is_boulevard(at + spacing) ? metro::kBoulevardKerb : metro::kKerb) - 1; }
 
 }  // namespace streets
 

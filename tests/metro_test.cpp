@@ -3,6 +3,7 @@
 #include <array>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <print>
@@ -18,6 +19,9 @@
 #include "metro/metro.hpp"
 #include "metro/tower.hpp"
 #include "validate/validate.hpp"
+#if __has_include("metro/bus_stops.hpp")
+#include "metro/bus_stops.hpp"
+#endif
 
 using namespace metro;
 
@@ -69,6 +73,37 @@ void towers_can_be_climbed() {
     }
 }
 
+// Where a tower steps back, the front room can be narrow and its pillars awkwardly placed: try many plots and seeds.
+void every_terrace_has_a_way_out() {
+    int terraces = 0, lost = 0;
+    const auto world = std::make_unique<World>();
+    const CityLooks looks = looks_of(*world, Character::brick, Climate::mild);
+    for (int width = 27; width <= 41; width += 2) {
+        for (int depth = 25; depth <= 41; depth += 4) {
+            for (const Outline outline : {Outline::stepped, Outline::podium}) {
+                world->box(0, kGround + 1, 0, 80, 287, 80, air);
+                lay_floor(*world);
+                const auto seed = static_cast<std::uint64_t>(width * 100 + depth);
+                const TowerLook& look = looks.towers[seed % looks.towers.size()];
+                std::vector<Spot> spots;
+                const Kit kit(*world, {10, 10, 9 + width, 9 + depth, Dir::south}, kGround, &spots);
+                build_tower(kit, {36, outline, Inside::offices, seed % 3 == 0, false, look.crowns[0]}, look, Rng(seed));
+                std::erase_if(spots, [](const Spot& s) { return !s.name.starts_with("tower terrace"); });
+                Walker walker(*world);
+                walker.explore_from(26, kGround + 1, 60);
+                terraces += static_cast<int>(spots.size());
+                const int missed = unreached(walker, spots);
+                if (missed != 0) {
+                    std::println("tower of {} by {}, outline {}", width, depth, static_cast<int>(outline));
+                }
+                lost += missed;
+            }
+        }
+    }
+    CHECK(terraces > 80);
+    CHECK(lost == 0);
+}
+
 void houses_can_be_walked_through() {
     for (const Character character : {Character::glass, Character::brick, Character::sandstone, Character::garden}) {
         for (const bool mirrored : {false, true}) {
@@ -95,7 +130,29 @@ void every_city_has_what_it_needs() {
     for (std::uint64_t seed = 1; seed <= 200; ++seed) {
         const CitySite site{2, 0, 1280, 256, 70, Character::glass};
         std::map<BlockUse, int> count;
-        const auto blocks = city_blocks(site, seed);
+        // Other streets go on at each seed; the outermost always do.
+        CityExits open;
+        Rng rng(seed);
+        for (const Dir side : all_dirs) {
+            for (int street = 0; street <= kBlocks; ++street) {
+                open.at(side, street) = street == 0 || street == kBlocks || rng.chance(0.4);
+            }
+        }
+        const StreetPlan plan = street_plan(site, seed, open);
+        const auto blocks = city_blocks(plan);
+        // Blocks lie apart, inside the city and off the streets.
+        for (const CityBlock& block : blocks) {
+            const Plot& p = block.plot;
+            CHECK(p.x0 >= 1024 && p.z0 >= 0 && p.x1 < 1024 + region_size && p.z1 < region_size && p.width() >= 38 && p.depth() >= 38);
+            for (const CityBlock& other : blocks) {
+                CHECK(&other == &block || other.plot.x0 > p.x1 || other.plot.x1 < p.x0 || other.plot.z0 > p.z1 || other.plot.z1 < p.z0);
+            }
+            for (int t = 0; t < p.width() + p.depth(); ++t) {
+                const int x = std::min(p.x0 + t, p.x1) - 1024, z = std::min(p.z0 + t, p.z1);
+                CHECK(!plan.north_south_at(x, p.z0).on_street() && !plan.north_south_at(x, p.z1).on_street() && !plan.north_south_at(p.x0 - 1024, z).on_street() && !plan.north_south_at(p.x1 - 1024, z).on_street());
+                CHECK(!plan.east_west_at(x, p.z0).on_street() && !plan.east_west_at(x, p.z1).on_street() && !plan.east_west_at(p.x0 - 1024, z).on_street() && !plan.east_west_at(p.x1 - 1024, z).on_street());
+            }
+        }
         for (const CityBlock& block : blocks) {
             ++count[block.use];
         }
@@ -105,19 +162,21 @@ void every_city_has_what_it_needs() {
         }
         CHECK(count[BlockUse::houses] >= 3 && count[BlockUse::flats] >= 3 && count[BlockUse::towers] >= 3);
         // No bay may lie on a street, or outside its city.
-        for (const ParkingBay& bay : parking_bays(site, seed)) {
+        for (const ParkingBay& bay : parking_bays(plan)) {
             const int x = static_cast<int>(bay.x) - 1024, z = static_cast<int>(bay.z);
             CHECK(x >= 0 && z >= 0 && x < region_size && z < region_size);
-            CHECK(!street_at(x, z).on_street() && !street_at(z, x).on_street());
+            CHECK(!plan.north_south_at(x, z).on_street() && !plan.east_west_at(x, z).on_street());
         }
     }
 }
 
-void lanes_lie_on_asphalt(const World& world, const CitySite& site) {
+void lanes_lie_on_asphalt(const World& world, const StreetPlan& plan) {
+    const CitySite& site = plan.site;
     const auto state = [&](double x, double z) { return BlockState(world.state(world.get(static_cast<int>(std::floor(x)), site.ground, static_cast<int>(std::floor(z))))).name; };
-    for (const Lane& lane : lanes(site)) {
-        for (int step = 0; step < region_size; step += 3) {
-            const double t = step / static_cast<double>(region_size), x = lane.x0 + (lane.x1 - lane.x0) * t, z = lane.z0 + (lane.z1 - lane.z0) * t;
+    for (const Lane& lane : lanes(plan)) {
+        const double length = std::abs(lane.x1 - lane.x0) + std::abs(lane.z1 - lane.z0);
+        for (double step = 0.5; step < length; step += 3) {
+            const double t = step / length, x = lane.x0 + (lane.x1 - lane.x0) * t, z = lane.z0 + (lane.z1 - lane.z0) * t;
             const std::string name = state(x, z);
             CHECK(name == "gray_concrete" || name == "cyan_terracotta" || name == "white_concrete" || name == "yellow_concrete");
             for (int h = 1; h <= 4; ++h) {
@@ -161,23 +220,48 @@ void nothing_is_loose(const World& world, const CitySite& site) {
     CHECK(loose == 0);
 }
 
+// Shelters are the one thing that may stand on a pavement, where the public transport asks for them.
+std::function<bool(int, int)> shelters([[maybe_unused]] const CitySite& site) {
+#if __has_include("metro/bus_stops.hpp")
+    return [plan = bus_plan(site)](int x, int z) { return at_bus_stop(plan, x, z); };
+#else
+    return [](int, int) { return false; };
+#endif
+}
+
 // People, stalls and carts need the whole width: three blocks, with nothing on them below head height. Only the poles of
-// the traffic lights stand in the corners.
-void pavements_are_clear(const World& world, const CitySite& site) {
+// the traffic lights stand in the corners. Past a shelter, and past the posts across
+// from a T-junction, at least one row stays free.
+void pavements_are_clear(const World& world, const StreetPlan& plan) {
+    const CitySite& site = plan.site;
+    const auto shelter = shelters(site);
+    std::set<std::pair<int, int>> posts;
+    for (const Crossing& c : crossings(plan)) {
+        for (const int sx : {-1, 1}) {
+            for (const int sz : {-1, 1}) {
+                posts.emplace(static_cast<int>(std::floor(c.x)) + sx * (c.half_x + 1), static_cast<int>(std::floor(c.z)) + sz * (c.half_z + 1));
+            }
+        }
+    }
     int blocked = 0;
-    for (const Pavement& p : pavements(site)) {
+    for (const Pavement& p : pavements(plan)) {
         const bool along_x = p.z0 == p.z1;
-        for (int t = 0; t < region_size; ++t) {
+        for (int t = 0; t < std::abs(p.x1 - p.x0) + std::abs(p.z1 - p.z0); ++t) {
+            int free_rows = 0, rows = 0;
             for (int side = -1; side <= 1; ++side) {
                 const int x = static_cast<int>(std::floor(along_x ? p.x0 + t : p.x0 + side)), z = static_cast<int>(std::floor(along_x ? p.z0 + side : p.z0 + t));
-                if (!world.inside(x, site.ground + 1, z) || street_at(x - world.x0(), z - world.z0()).on_street() == street_at(z - world.z0(), x - world.x0()).on_street()) {
+                if (!world.inside(x, site.ground + 1, z) || plan.north_south_at(x - world.x0(), z - world.z0()).on_street() == plan.east_west_at(x - world.x0(), z - world.z0()).on_street()) {
                     continue;
                 }
-                for (int h = 1; h <= 2; ++h) {
-                    if (world.get(x, site.ground + h, z) != air && ++blocked <= 5) {
-                        std::println("pavement at {} {} holds {}", x, z, world.state(world.get(x, site.ground + h, z)));
-                    }
+                ++rows;
+                const bool open = world.get(x, site.ground + 1, z) == air && world.get(x, site.ground + 2, z) == air;
+                free_rows += open ? 1 : 0;
+                if (!open && !shelter(x, z) && !posts.contains({x, z}) && ++blocked <= 5) {
+                    std::println("pavement at {} {} holds {} and {}", x, z, world.state(world.get(x, site.ground + 1, z)), world.state(world.get(x, site.ground + 2, z)));
                 }
+            }
+            if (rows == 3 && free_rows == 0 && ++blocked <= 5) {
+                std::println("no way along the pavement at {} {}", along_x ? p.x0 + t : p.x0, along_x ? p.z0 : p.z0 + t);
             }
         }
     }
@@ -198,9 +282,100 @@ void people_can_work_here(const std::vector<Spot>& spots) {
     }
 }
 
-void bays_are_empty(const World& world, const CitySite& site, std::uint64_t seed) {
+void lanes_keep_to_the_kerb_side(const StreetPlan& plan) {
+    const CitySite& site = plan.site;
+    for (const Lane& lane : lanes(plan)) {
+        // How far the lane lies from its street's middle line, to the right of whoever drives along it.
+        const double across_street = lane.x0 == lane.x1 ? lane.x0 - site.region_x * region_size : lane.z0 - site.region_z * region_size;
+        const auto street = std::ranges::min_element(plan.north_south, {}, [&](const StreetLine& s) { return std::abs(across_street - s.line); });
+        const double off = across_street - 0.5 - street->line;
+        const double right = lane.heading == Dir::south || lane.heading == Dir::east ? (lane.heading == Dir::south ? -off : off) : (lane.heading == Dir::north ? off : -off);
+        CHECK(right * kKerbSide > 0);
+    }
+}
+
+// Every road outside that ends at the city's edge ends in the middle of an exit, and the outermost streets go on both ways.
+void roads_meet_the_streets(const Atlas& atlas, const StreetPlan& plan) {
+    const std::vector<Exit> all = exits(plan);
+    const double x0 = plan.site.region_x * region_size, z0 = plan.site.region_z * region_size;
+    int met = 0;
+    for (const Dir side : all_dirs) {
+        CHECK(plan.exits.at(side, 0) && plan.exits.at(side, kBlocks));
+        for (const auto& road : atlas.roads(plan.site.region_x + dx(side), plan.site.region_z + dz(side))) {
+            if (road->kind != RoadKind::freeway && road->kind != RoadKind::paved) {
+                continue;
+            }
+            for (const RoadPoint& end : {road->points.front(), road->points.back()}) {
+                if (end.x < x0 - 1 || end.x > x0 + region_size + 1 || end.z < z0 - 1 || end.z > z0 + region_size + 1) {
+                    continue;
+                }
+                ++met;
+                const bool fits = std::ranges::any_of(all, [&](const Exit& e) { return std::hypot(e.x - end.x, e.z - end.z) < 0.6 && std::abs(e.y - 1 - end.height) < 1.01; });
+                if (!fits) {
+                    std::println("a road ends at {} {} {}, where no street comes out", end.x, end.height, end.z);
+                }
+                CHECK(fits);
+            }
+        }
+    }
+    CHECK(met >= 2);
+}
+
+// Every street comes out at the edge as the exit list says, whole and level; any other end is a T-junction.
+void every_street_leads_out(const World& world, const StreetPlan& plan) {
+    const CitySite& site = plan.site;
+    const std::vector<Exit> all = exits(plan);
+    const std::vector<Crossing> meetings = crossings(plan);
+    for (const Crossing& c : meetings) {
+        CHECK(std::ranges::count(c.arms, true) >= 3);
+    }
+    const auto name = [&](int x, int z) { return BlockState(world.state(world.get(x, site.ground, z))).name; };
+    for (const Exit& e : all) {
+        const bool ns = e.out == Dir::north || e.out == Dir::south;
+        // The last blocks inside the region.
+        const int x = static_cast<int>(std::floor(e.x - (dx(e.out) > 0 ? 1 : 0))), z = static_cast<int>(std::floor(e.z - (dz(e.out) > 0 ? 1 : 0)));
+        CHECK(world.inside(x, site.ground, z) && !world.inside(x + dx(e.out), site.ground, z + dz(e.out)));
+        CHECK(e.y == site.ground + 1);
+        int bad = 0;
+        // From the edge to the outermost crossing.
+        for (int in = 0; in < kFirst - kBoulevardKerb; ++in) {
+            for (int side = -e.half_kerb; side <= e.half_kerb; ++side) {
+                const int px = x - dx(e.out) * in + (ns ? side : 0), pz = z - dz(e.out) * in + (ns ? 0 : side);
+                const std::string ground = name(px, pz);
+                const bool lawn = ground == "grass_block" || ground == "podzol" || ground == "dirt" || ground == "air" || ground == "water";
+                const bool hedge = e.boulevard && side == 0, tree_pit = e.boulevard && std::abs(side) == e.half_road;
+                bad += lawn && !hedge && !tree_pit ? 1 : 0;
+                const bool roadway = std::abs(side) < e.half_road && !hedge;
+                bad += roadway && world.get(px, site.ground + 1, pz) != air ? 1 : 0;
+            }
+        }
+        if (bad != 0) {
+            std::println("street {} leaving {} has {} gaps", e.line, ::name_of(e.out), bad);
+        }
+        CHECK(bad == 0);
+    }
+    for (const Lane& lane : lanes(plan)) {
+        const auto meets = [&](double x, double z, Dir out) {
+            return std::ranges::any_of(all, [&](const Exit& e) {
+                const double along = std::abs(dx(out) != 0 ? x - e.x : z - e.z), across = std::abs(dx(out) != 0 ? z - e.z : x - e.x);
+                return e.out == out && along < 0.01 && across + lane.width / 2 <= e.road_width() / 2 && lane.y == e.y && lane.boulevard == e.boulevard;
+            });
+        };
+        // On the far edge of a crossing that has no way on.
+        const auto at_junction = [&](double x, double z, Dir out) {
+            return std::ranges::any_of(meetings, [&](const Crossing& c) {
+                const double along = dx(out) != 0 ? (x - c.x) * dx(out) : (z - c.z) * dz(out), across = std::abs(dx(out) != 0 ? z - c.z : x - c.x);
+                return std::abs(along - (dx(out) != 0 ? c.half_x : c.half_z) - 0.5) < 0.01 && across < (dx(out) != 0 ? c.half_z : c.half_x) && !c.arms[static_cast<std::size_t>(out)];
+            });
+        };
+        CHECK(meets(lane.x0, lane.z0, opposite(lane.heading)) || at_junction(lane.x0, lane.z0, opposite(lane.heading)));
+        CHECK(meets(lane.x1, lane.z1, lane.heading) || at_junction(lane.x1, lane.z1, lane.heading));
+    }
+}
+
+void bays_are_empty(const World& world, const StreetPlan& plan) {
     int blocked = 0;
-    for (const ParkingBay& bay : parking_bays(site, seed)) {
+    for (const ParkingBay& bay : parking_bays(plan)) {
         const bool along_x = bay.heading == Dir::east || bay.heading == Dir::west;
         const double half_x = (along_x ? bay.length : bay.width) / 2.0, half_z = (along_x ? bay.width : bay.length) / 2.0;
         bool clear = true;
@@ -229,7 +404,7 @@ void whole_cities_can_be_walked() {
     const Atlas atlas(kSeed);
     std::set<Character> seen;
     int total = 0;
-    for (const auto& [region_x, region_z] : {std::pair{2, 0}, std::pair{-2, 0}, std::pair{0, 2}, std::pair{2, 2}, std::pair{-2, 2}, std::pair{4, 0}, std::pair{0, -2}, std::pair{2, -2}}) {
+    for (const auto& [region_x, region_z] : {std::pair{2, 0}, std::pair{-2, 4}, std::pair{0, 2}, std::pair{2, 2}, std::pair{-2, 2}, std::pair{4, 0}, std::pair{0, -2}, std::pair{2, -2}}) {
         const auto site = atlas.city(region_x, region_z);
         if (!site || !seen.insert(site->character).second) {
             continue;
@@ -237,6 +412,7 @@ void whole_cities_can_be_walked() {
         const auto world = std::make_unique<World>(region_x, region_z);
         std::vector<Spot> spots;
         generate_metro(*world, atlas, &spots);
+        const StreetPlan plan = street_plan(atlas, *site);
         for (const std::string& state : world->palette().states()) {
             const std::string name = BlockState(state).name;
             if (name != "air" && !known.contains(name)) {
@@ -250,10 +426,13 @@ void whole_cities_can_be_walked() {
         std::println("city {},{} (character {}): {} places, {} out of reach", region_x, region_z, static_cast<int>(site->character), spots.size(), lost);
         total += lost;
         people_can_work_here(spots);
-        pavements_are_clear(*world, *site);
+        pavements_are_clear(*world, plan);
         nothing_is_loose(*world, *site);
-        lanes_lie_on_asphalt(*world, *site);
-        bays_are_empty(*world, *site, atlas.seed());
+        lanes_keep_to_the_kerb_side(plan);
+        every_street_leads_out(*world, plan);
+        roads_meet_the_streets(atlas, plan);
+        lanes_lie_on_asphalt(*world, plan);
+        bays_are_empty(*world, plan);
     }
     CHECK(total == 0);
     CHECK(seen.size() == 4);
@@ -264,6 +443,7 @@ void whole_cities_can_be_walked() {
 int main() {
     every_city_has_what_it_needs();
     towers_can_be_climbed();
+    every_terrace_has_a_way_out();
     houses_can_be_walked_through();
     whole_cities_can_be_walked();
 }

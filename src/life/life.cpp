@@ -3,12 +3,17 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <tuple>
 #include <numbers>
+#include <numeric>
+#include <span>
+#include <tuple>
 
 #include "life/places.hpp"
 
 namespace {
+
+constexpr int kBayQuestions = 3;  // asked about a block before cars are parked in it
+
 
 // Distances from a player, in blocks. Things appear beyond the first, up to the second, and go beyond the third.
 struct Ring {
@@ -326,16 +331,15 @@ void Life::hear_ground(const Purpose& purpose, const GroundQuestion& question, c
         }
         case Kind::car_park: {
             CarPark& park = car_parks_[purpose.index];
-            const bool line = purpose.member != 1;
-            ++park.answers;
             if (ground.kind == GroundKind::not_loaded) {
                 park.state = CarPark::State::unknown;
                 park.answers = park.right = 0;
                 break;
             }
-            park.right += line ? ground.block == "white_concrete" : ground.block == "gray_concrete" || ground.block == "cyan_terracotta";
-            if (park.answers == 3) {
-                park.state = park.right == 3 ? CarPark::State::yes : CarPark::State::no;
+            // An older build has other things here; then nothing is parked.
+            park.right += std::abs(ground.height - static_cast<float>(question.y)) < 0.1 ? 1 : 0;
+            if (++park.answers == kBayQuestions) {
+                park.state = park.right == kBayQuestions ? CarPark::State::yes : CarPark::State::no;
             }
             break;
         }
@@ -739,17 +743,31 @@ void Life::run_signals() {
 }
 
 void Life::run_parking() {
-    using namespace streets;
+    using metro::BayKind;
+    // Ambulances, fire engines, police cars and buses are for whoever drives them; their bays stay empty here.
+    static constexpr auto kFor = [](BayKind kind) -> std::span<const std::string_view> {
+        static constexpr std::array<std::string_view, 10> kCars{"saloon", "saloon", "saloon", "hatchback", "hatchback", "hatchback", "suv", "suv", "sports car", "pickup"};
+        static constexpr std::array<std::string_view, 1> kDeliveries{"van"};
+        return kind == BayKind::car || kind == BayKind::pump ? std::span<const std::string_view>(kCars) : kind == BayKind::lorry ? std::span<const std::string_view>(kDeliveries) : std::span<const std::string_view>();
+    };
     for (const RegionKey& region : built_) {
         const auto site = network_.atlas().city(region.first, region.second);
         if (!site || Network::is_old_town(region) || !with_car_parks_.insert(region).second) {
             continue;
         }
-        const double x0 = region.first * region_size, z0 = region.second * region_size;
-        for (int i = 0; i + 1 < count; ++i) {
-            for (int k = 0; k + 1 < count; ++k) {
-                car_parks_.push_back({x0 + block_starts(line(i)), z0 + block_starts(line(k)), x0 + block_ends(line(i)), z0 + block_ends(line(k)), site->ground + 1.0, CarPark::State::unknown, 0, 0, {}, false});
+        for (const metro::CityBlock& block : metro::city_blocks(metro::street_plan(network_.atlas(), *site))) {
+            CarPark park;
+            park.bays = metro::bays_of(block, site->ground);
+            std::erase_if(park.bays, [](const metro::ParkingBay& bay) { return kFor(bay.kind).empty(); });
+            if (park.bays.empty()) {
+                continue;
             }
+            for (const metro::ParkingBay& bay : park.bays) {
+                park.middle.x += bay.x / static_cast<double>(park.bays.size());
+                park.middle.z += bay.z / static_cast<double>(park.bays.size());
+            }
+            park.middle.y = site->ground + 1.0;
+            car_parks_.push_back(std::move(park));
         }
     }
     int parked = 0;
@@ -758,7 +776,7 @@ void Life::run_parking() {
     }
     for (std::size_t i = 0; i < car_parks_.size(); ++i) {
         CarPark& park = car_parks_[i];
-        const double away = nearest_viewer((park.x0 + park.x1) / 2, (park.z0 + park.z1) / 2);
+        const double away = nearest_viewer(park.middle.x, park.middle.z);
         if (park.filled && (away > kStillRing.gone || std::ranges::any_of(park.cars, [&](ThingId id) { return lost_.contains(id); }))) {
             orders_.remove.insert(orders_.remove.end(), park.cars.begin(), park.cars.end());
             park.cars.clear();
@@ -769,30 +787,35 @@ void Life::run_parking() {
         }
         if (park.state == CarPark::State::unknown) {
             park.state = CarPark::State::asked;
-            const int x = static_cast<int>(park.x0) + bay_first_x, z = static_cast<int>(park.z0) + bay_first_z, y = static_cast<int>(park.y);
-            const Purpose purpose{Purpose::Kind::car_park, {}, 0, 0, i, 0};
-            for (int n = 0; n < 3; ++n) {
-                Purpose mine = purpose;
-                mine.member = n;
-                ask({x + n * bay_every_x / 2, y, z + 1, 1}, mine);
+            for (int n = 0; n < kBayQuestions; ++n) {
+                const metro::ParkingBay& bay = park.bays[static_cast<std::size_t>(n) * (park.bays.size() - 1) / (kBayQuestions - 1)];
+                ask({static_cast<int>(std::floor(bay.x)), static_cast<int>(bay.y), static_cast<int>(std::floor(bay.z)), 1}, {Purpose::Kind::car_park, {}, 0, 0, i, n});
             }
         } else if (park.state == CarPark::State::yes) {
             park.filled = true;
             static constexpr double kBusy = 0.6;
-            for (double z = park.z0 + bay_first_z; z <= park.z1 - 6; z += bay_every_z) {
-                for (double x = park.x0 + bay_first_x; x + bay_every_x <= park.x1 - 3; x += bay_every_x) {
-                    // The way in from the street stays free.
-                    if (!rng_.chance(kBusy) || parked >= limits_.all_parked || static_cast<int>(park.cars.size()) >= limits_.parked) {
-                        continue;
-                    }
-                    static constexpr std::array<std::size_t, 7> kParks{0, 0, 1, 1, 2, 3, 11};  // saloon, hatchback, suv, sports car, pickup
-                    const VehicleKind& kind = fleet_.kinds[rng_.of(kParks)];
-                    const ThingId id = take_ids(1);
-                    const float yaw = rng_.chance(0.5) ? 0.0f : 180.0f;
-                    orders_.models.push_back({id, rng_.of(kind.looks), {x + bay_every_x / 2.0 + centre, park.y, z + bay_length / 2.0}, yaw, 0});
-                    park.cars.push_back(id);
-                    ++parked;
+            // Anywhere on any level, so that a large car park is not full at one end and empty at the other.
+            std::vector<std::size_t> order(park.bays.size());
+            std::iota(order.begin(), order.end(), std::size_t{0});
+            for (std::size_t n = order.size(); n > 1; --n) {
+                std::swap(order[n - 1], order[static_cast<std::size_t>(rng_.unit() * static_cast<double>(n))]);
+            }
+            for (const std::size_t n : order) {
+                const metro::ParkingBay& bay = park.bays[n];
+                if (!rng_.chance(bay.kind == BayKind::pump ? kBusy / 2 : kBusy)) {
+                    continue;
                 }
+                if (parked >= limits_.all_parked || static_cast<int>(park.cars.size()) >= limits_.parked) {
+                    break;
+                }
+                const auto kind = std::ranges::find(fleet_.kinds, rng_.of(kFor(bay.kind)), &VehicleKind::name);
+                if (kind == fleet_.kinds.end() || kind->looks.empty() || kind->length > bay.length || kind->width > bay.width) {
+                    continue;
+                }
+                const ThingId id = take_ids(1);
+                orders_.models.push_back({id, rng_.of(kind->looks), {bay.x, bay.y, bay.z}, yaw_of(dx(bay.heading), dz(bay.heading)), 0});
+                park.cars.push_back(id);
+                ++parked;
             }
         }
     }

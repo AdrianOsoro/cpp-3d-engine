@@ -22,7 +22,7 @@ class City {
 public:
     City(World& world, const Atlas& atlas, std::vector<Spot>* spots)
         : w_(world), atlas_(atlas), site_(*atlas.city(world.x0() / region_size, world.z0() / region_size)), y_(site_.ground), spots_(spots),
-          blocks_(city_blocks(site_, atlas.seed())), looks_(looks_of(world, site_.character, atlas.climate(site_.x, site_.z))) {}
+          plan_(street_plan(atlas, site_)), blocks_(city_blocks(plan_)), looks_(looks_of(world, site_.character, atlas.climate(site_.x, site_.z))) {}
 
     void build() {
         ground();
@@ -66,7 +66,7 @@ private:
         const BlockId white = w_.id("white_concrete"), yellow = w_.id("yellow_concrete"), kerb = w_.id("polished_andesite"), grass = w_.id("grass_block[snowy=false]");
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
-                const StreetHere ns = street_at(x, z), ew = street_at(z, x);
+                const StreetHere ns = plan_.north_south_at(x, z), ew = plan_.east_west_at(x, z);
                 const bool road_ns = ns.on_road(), road_ew = ew.on_road();
                 if (!ns.on_street() && !ew.on_street()) {
                     continue;
@@ -235,48 +235,54 @@ private:
         return get(x, 1, z) == air;
     }
 
-    void street_furniture() {
-        for (const StreetLine& street : street_lines()) {
-            // All three rows of the pavement stay free: things stand on the kerb of the boulevard, or at the edge of the blocks.
-            const int row = street.boulevard ? kBoulevard : street.kerb() + 1;
-            for (int along = street.from + 6; along < street.to - 4; along += 11) {
-                const int from_crossing = std::abs((along + kBlock / 2) / kBlock * kBlock - along);
-                if (from_crossing < 19 && along > kFirst - 19 && along < kLast + 19) {
+    // Lamps, trees, benches and letter boxes along one street.
+    void furnish(const StreetLine& street, bool ns) {
+        // All three rows of the pavement stay free: things stand on the kerb of the boulevard, or at the edge of the blocks.
+        const int row = street.boulevard ? kBoulevard : street.kerb() + 1;
+        for (int along = street.from + 6; along < street.to - 4; along += 11) {
+            const int from_crossing = std::abs((along + kBlock / 2) / kBlock * kBlock - along);
+            if (from_crossing < 19 && along > kFirst - 19 && along < kLast + 19) {
+                continue;
+            }
+            for (const int side : {-1, 1}) {
+                const int x = ns ? street.line + side * row : along, z = ns ? along : street.line + side * row;
+                const int px = ns ? street.line + side * (street.road() + 1) : x, pz = ns ? z : street.line + side * (street.road() + 1);
+                if (!on_pavement(px, pz) || !clear_edge(x, z)) {
                     continue;
                 }
-                for (const int side : {-1, 1}) {
-                    for (const bool ns : {true, false}) {
-                        const int x = ns ? street.line + side * row : along, z = ns ? along : street.line + side * row;
-                        const int px = ns ? street.line + side * (street.road() + 1) : x, pz = ns ? z : street.line + side * (street.road() + 1);
-                        if (!on_pavement(px, pz) || !clear_edge(x, z)) {
-                            continue;
-                        }
-                        const int turn = along / 11 % 4;
-                        const Dir over = ns ? (side > 0 ? Dir::west : Dir::east) : (side > 0 ? Dir::north : Dir::south);
-                        if (turn % 2 == 0) {
-                            lamp(x, z, over);
-                        } else if (street.boulevard || turn == 1) {
-                            street_tree(x, z);
-                        } else {
-                            const std::uint64_t kind = hash_at(stream_seed(atlas_.seed(), "kerbside"), x, 0, z) % 4;
-                            if (kind == 0) {
-                                set(x, 1, z, "red_concrete");  // a hydrant
-                                set(x, 2, z, "red_concrete_slab[type=bottom]");
-                            } else if (kind == 1) {
-                                set(x, 1, z, "cauldron");
-                            } else if (kind == 2) {
-                                set(x, 1, z, "blue_concrete");  // a letter box
-                                set(x, 2, z, "blue_concrete_slab[type=bottom]");
-                            } else {
-                                w_.set(w_.x0() + x, y_ + 1, w_.z0() + z, w_.id(std::string("spruce_stairs[facing=") + std::string(::name_of(over)) + ",half=bottom]"));
-                            }
-                        }
+                const int turn = along / 11 % 4;
+                const Dir over = ns ? (side > 0 ? Dir::west : Dir::east) : (side > 0 ? Dir::north : Dir::south);
+                if (turn % 2 == 0) {
+                    lamp(x, z, over);
+                } else if (street.boulevard || turn == 1) {
+                    street_tree(x, z);
+                } else {
+                    const std::uint64_t kind = hash_at(stream_seed(atlas_.seed(), "kerbside"), x, 0, z) % 4;
+                    if (kind == 0) {
+                        set(x, 1, z, "red_concrete");  // a hydrant
+                        set(x, 2, z, "red_concrete_slab[type=bottom]");
+                    } else if (kind == 1) {
+                        set(x, 1, z, "cauldron");
+                    } else if (kind == 2) {
+                        set(x, 1, z, "blue_concrete");  // a letter box
+                        set(x, 2, z, "blue_concrete_slab[type=bottom]");
+                    } else {
+                        w_.set(w_.x0() + x, y_ + 1, w_.z0() + z, w_.id(std::string("spruce_stairs[facing=") + std::string(::name_of(over)) + ",half=bottom]"));
                     }
                 }
             }
         }
-        for (const StreetLine& ns : street_lines()) {
-            for (const StreetLine& ew : street_lines()) {
+    }
+
+    void street_furniture() {
+        for (const StreetLine& street : plan_.north_south) {
+            furnish(street, true);
+        }
+        for (const StreetLine& street : plan_.east_west) {
+            furnish(street, false);
+        }
+        for (const StreetLine& ns : plan_.north_south) {
+            for (const StreetLine& ew : plan_.east_west) {
                 traffic_lights(ns, ew);
             }
         }
@@ -287,7 +293,7 @@ private:
         constexpr int kHeadroom = 5;
         for (int z = 0; z < region_size; ++z) {
             for (int x = 0; x < region_size; ++x) {
-                const StreetHere ns = street_at(x, z), ew = street_at(z, x);
+                const StreetHere ns = plan_.north_south_at(x, z), ew = plan_.east_west_at(x, z);
                 const bool hedge = (ns.boulevard && ns.off == 0) || (ew.boulevard && ew.off == 0);
                 if ((!ns.on_road() && !ew.on_road()) || hedge) {
                     continue;
@@ -304,7 +310,7 @@ private:
 
     // Street trees reach into the open decks of the car park and over other bays.
     void clear_bays() {
-        for (const ParkingBay& bay : parking_bays(site_, atlas_.seed())) {
+        for (const ParkingBay& bay : parking_bays(plan_)) {
             const bool along_x = bay.heading == Dir::east || bay.heading == Dir::west;
             const double half_x = (along_x ? bay.length : bay.width) / 2.0, half_z = (along_x ? bay.width : bay.length) / 2.0;
             for (int x = static_cast<int>(std::floor(bay.x - half_x + 0.01)); x < bay.x + half_x - 0.01; ++x) {
@@ -349,7 +355,7 @@ private:
                 set(x, 1, z, "polished_deepslate_wall");
                 set(x, 2, z, "iron_bars");
                 set(x, 3, z, "iron_bars");
-                const bool go = sx == sz;
+                const bool go = faces_north_south(sx, sz);
                 set(x, 4, z, go ? "lime_concrete" : "black_concrete");
                 set(x, 5, z, "black_concrete");
                 set(x, 6, z, go ? "black_concrete" : "red_concrete");
@@ -392,6 +398,7 @@ private:
     CitySite site_;
     int y_;
     std::vector<Spot>* spots_;
+    StreetPlan plan_;
     std::vector<CityBlock> blocks_;
     CityLooks looks_;
     std::size_t next_tower_ = 0, next_flats_ = 0, next_outline_ = 0;

@@ -18,6 +18,7 @@
 #include "life/traffic.hpp"
 #include "life/vehicles.hpp"
 #include "life/walkways.hpp"
+#include "metro/layout.hpp"
 
 struct Passerby {
     ThingId id = 0;  // its followers come right after it
@@ -107,8 +108,10 @@ private:
         Viewer viewer;
         double since = 0;  // when it came
     };
+    // The parking bays of one city block: a car park, or the drives of its houses.
     struct CarPark {
-        double x0, z0, x1, z1, y;
+        std::vector<metro::ParkingBay> bays;
+        Spot middle;
         enum class State : std::uint8_t { unknown, asked, yes, no } state = State::unknown;
         int answers = 0, right = 0;
         std::vector<ThingId> cars;

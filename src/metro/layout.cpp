@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <span>
 
 #include "core/noise.hpp"
 
@@ -10,21 +11,27 @@ namespace metro {
 
 namespace {
 
-constexpr int kFarStreet = 2 * kBlock;  // the streets this far from the middle also leave the city
+constexpr int kStreets = kBlocks + 1;
+constexpr int line_of(int street) { return kFirst + street * kBlock; }
+constexpr bool is_boulevard(int street) { return line_of(street) == kMiddle; }
+constexpr int kerb_of(int street) { return is_boulevard(street) ? kBoulevardKerb : kKerb; }
 
-bool is_through(int line) { return line == kMiddle || line == kMiddle - kFarStreet || line == kMiddle + kFarStreet; }
-
-// The first and last cell of block number n between its streets. Numbers -1 and 6 are the outskirts.
-std::pair<int, int> span(int n) {
-    const auto kerb = [](int line) { return line == kMiddle ? kBoulevardKerb : kKerb; };
-    const int a = kFirst + n * kBlock, b = a + kBlock;
-    return {n < 0 ? 0 : a + kerb(a) + 1, n >= kBlocks ? region_size - 1 : b - kerb(b) - 1};
+// The first and last cell of block number n between its streets. Numbers -1 and 6 are the outskirts. Out there, blocks
+// share the ground of a street that does not go on: they meet at its middle line.
+std::pair<int, int> span(int n, const std::array<bool, kStreets>& there) {
+    const int first = n < 0 ? 0 : there[static_cast<std::size_t>(n)] ? line_of(n) + kerb_of(n) + 1 : line_of(n) + 1;
+    const int last = n >= kBlocks ? region_size - 1 : there[static_cast<std::size_t>(n + 1)] ? line_of(n + 1) - kerb_of(n + 1) - 1 : line_of(n + 1);
+    return {first, last};
 }
 
-Plot plot_at(const CitySite& site, int i, int k, Dir front) {
-    const auto [x0, x1] = span(i);
-    const auto [z0, z1] = span(k);
-    const int ox = site.region_x * region_size, oz = site.region_z * region_size;
+Plot plot_at(const StreetPlan& plan, int i, int k, Dir front) {
+    static constexpr std::array<bool, kStreets> kAll{true, true, true, true, true, true, true};
+    const auto along = [&](int other, Dir before, Dir after) -> const std::array<bool, kStreets>& {
+        return other < 0 ? plan.exits.on[static_cast<std::size_t>(before)] : other >= kBlocks ? plan.exits.on[static_cast<std::size_t>(after)] : kAll;
+    };
+    const auto [x0, x1] = span(i, along(k, Dir::north, Dir::south));
+    const auto [z0, z1] = span(k, along(i, Dir::west, Dir::east));
+    const int ox = plan.site.region_x * region_size, oz = plan.site.region_z * region_size;
     return {ox + x0, oz + z0, ox + x1, oz + z1, front};
 }
 
@@ -43,75 +50,144 @@ Dir best_front(int i, int k, Rng& rng) {
 
 }  // namespace
 
-const std::array<StreetLine, 7>& street_lines() {
-    static const std::array<StreetLine, 7> kLines = [] {
-        std::array<StreetLine, 7> all{};
-        for (int n = 0; n < 7; ++n) {
-            const int line = kFirst + n * kBlock;
-            const bool through = is_through(line);
-            all[static_cast<std::size_t>(n)] = {line, through ? 0 : kFirst - kKerb, through ? region_size - 1 : kLast + kKerb, line == kMiddle};
+namespace {
+
+// What the atlas says. Atlases that cannot say yet are asked for their roads: a street goes on where one of them begins or
+// ends in front of it, and the outermost streets always do.
+template <typename Map>
+CityExits exits_from(const Map& atlas, const CitySite& site) {
+    CityExits exits;
+    if constexpr (requires { atlas.exits(0, 0); }) {
+        for (const auto& exit : atlas.exits(site.region_x, site.region_z)) {
+            if (exit.line >= kFirst && exit.line <= kLast && (exit.line - kFirst) % kBlock == 0) {
+                exits.at(static_cast<Dir>(exit.side), (exit.line - kFirst) / kBlock) = true;
+            }
         }
-        return all;
-    }();
-    return kLines;
+        return exits;
+    } else {
+        constexpr double kBeside = 3;
+        for (const Dir side : all_dirs) {
+            exits.at(side, 0) = exits.at(side, kBlocks) = true;
+            const bool ns = side == Dir::north || side == Dir::south;
+            const double ox = site.region_x * region_size, oz = site.region_z * region_size;
+            const double edge = (ns ? oz : ox) + (side == Dir::south || side == Dir::east ? region_size : 0);
+            const int outwards = ns ? dz(side) : dx(side);
+            for (const auto& road : atlas.roads(site.region_x + dx(side), site.region_z + dz(side))) {
+                // Rails end behind the station's forecourt, which the street runs on to.
+                const double reach = road->kind == RoadKind::rail ? kStationForecourt + kBeside : kBeside;
+                for (const RoadPoint& end : {road->points.front(), road->points.back()}) {
+                    const double away = ((ns ? end.z : end.x) - edge) * outwards, along = (ns ? end.x - ox : end.z - oz) - 0.5;
+                    const int street = static_cast<int>(std::lround((along - kFirst) / kBlock));
+                    if (away > -kBeside && away < reach && street >= 0 && street < kStreets && std::abs(along - line_of(street)) < kBeside) {
+                        exits.at(side, street) = true;
+                    }
+                }
+            }
+        }
+        return exits;
+    }
 }
 
-StreetHere street_at(int across, int along) {
+}  // namespace
+
+CityExits city_exits(const Atlas& atlas, const CitySite& site) { return exits_from(atlas, site); }
+
+StreetPlan street_plan(const CitySite& site, std::uint64_t seed, const CityExits& exits) {
+    StreetPlan plan{site, seed, exits, {}, {}};
+    for (int n = 0; n < kStreets; ++n) {
+        const auto street = [&](Dir before, Dir after) {
+            return StreetLine{line_of(n), exits.at(before, n) ? 0 : kFirst - kRoad, exits.at(after, n) ? region_size - 1 : kLast + kRoad, is_boulevard(n)};
+        };
+        plan.north_south[static_cast<std::size_t>(n)] = street(Dir::north, Dir::south);
+        plan.east_west[static_cast<std::size_t>(n)] = street(Dir::west, Dir::east);
+    }
+    return plan;
+}
+
+StreetPlan street_plan(const Atlas& atlas, const CitySite& site) { return street_plan(site, atlas.seed(), city_exits(atlas, site)); }
+
+StreetHere StreetPlan::on(const std::array<StreetLine, kStreets>& streets, int across, int along) {
     const int n = (across + kBlock / 2) / kBlock - 1;
-    if (n < 0 || n >= 7) {
+    if (n < 0 || n >= kStreets) {
         return {};
     }
-    const StreetLine& street = street_lines()[static_cast<std::size_t>(n)];
+    const StreetLine& street = streets[static_cast<std::size_t>(n)];
     if (along < street.from || along > street.to) {
         return {};
     }
     return {across - street.line, street.boulevard};
 }
 
-std::vector<Lane> lanes(const CitySite& site) {
+std::vector<Lane> lanes(const StreetPlan& plan) {
     struct Offset {
         double at, width;
     };
-    static constexpr std::array kStreet{Offset{2, 3}};
-    static constexpr std::array kWide{Offset{3.5, 4}, Offset{8, 3}};
-    const double ox = site.region_x * region_size + 0.5, oz = site.region_z * region_size + 0.5, y = site.ground + 1;
+    static constexpr std::array kStreet{Offset{kLaneOfStreet, 3}};
+    static constexpr std::array kWide{Offset{kLanesOfBoulevard[0], 4}, Offset{kLanesOfBoulevard[1], 3}};
+    const double ox = plan.site.region_x * region_size, oz = plan.site.region_z * region_size, y = plan.site.ground + 1;
     std::vector<Lane> found;
-    for (const StreetLine& s : street_lines()) {
-        const auto add = [&](const Offset& o) {
-            // Heading south, right is west; heading east, right is south.
-            found.push_back({ox + s.line - o.at, oz + s.from, ox + s.line - o.at, oz + s.to, Dir::south, y, o.width, s.boulevard});
-            found.push_back({ox + s.line + o.at, oz + s.to, ox + s.line + o.at, oz + s.from, Dir::north, y, o.width, s.boulevard});
-            found.push_back({ox + s.from, oz + s.line + o.at, ox + s.to, oz + s.line + o.at, Dir::east, y, o.width, s.boulevard});
-            found.push_back({ox + s.to, oz + s.line - o.at, ox + s.from, oz + s.line - o.at, Dir::west, y, o.width, s.boulevard});
-        };
-        if (s.boulevard) {
-            std::ranges::for_each(kWide, add);
-        } else {
-            std::ranges::for_each(kStreet, add);
+    for (const bool ns : {true, false}) {
+        for (const StreetLine& s : ns ? plan.north_south : plan.east_west) {
+            for (const Offset& o : s.boulevard ? std::span<const Offset>(kWide) : std::span<const Offset>(kStreet)) {
+                const double middle = s.line + 0.5, at = o.at * kKerbSide, from = s.from, to = s.to + 1;
+                // Heading south, right is west; heading east, right is south.
+                if (ns) {
+                    found.push_back({ox + middle - at, oz + from, ox + middle - at, oz + to, Dir::south, y, o.width, s.boulevard});
+                    found.push_back({ox + middle + at, oz + to, ox + middle + at, oz + from, Dir::north, y, o.width, s.boulevard});
+                } else {
+                    found.push_back({ox + from, oz + middle + at, ox + to, oz + middle + at, Dir::east, y, o.width, s.boulevard});
+                    found.push_back({ox + to, oz + middle - at, ox + from, oz + middle - at, Dir::west, y, o.width, s.boulevard});
+                }
+            }
         }
     }
     return found;
 }
 
-std::vector<Pavement> pavements(const CitySite& site) {
-    const double ox = site.region_x * region_size + 0.5, oz = site.region_z * region_size + 0.5, y = site.ground + 1;
+std::vector<Exit> exits(const StreetPlan& plan) {
+    const double ox = plan.site.region_x * region_size, oz = plan.site.region_z * region_size, y = plan.site.ground + 1;
+    std::vector<Exit> found;
+    for (const Dir out : all_dirs) {
+        const bool ns = out == Dir::north || out == Dir::south;
+        for (int n = 0; n < kStreets; ++n) {
+            if (plan.exits.at(out, n)) {
+                const StreetLine& s = (ns ? plan.north_south : plan.east_west)[static_cast<std::size_t>(n)];
+                const double edge = out == Dir::south || out == Dir::east ? region_size : 0, across = s.line + 0.5;
+                found.push_back({ox + (ns ? across : edge), oz + (ns ? edge : across), y, out, s.line, s.boulevard, s.road(), s.kerb()});
+            }
+        }
+    }
+    return found;
+}
+
+std::vector<Pavement> pavements(const StreetPlan& plan) {
+    const double ox = plan.site.region_x * region_size, oz = plan.site.region_z * region_size, y = plan.site.ground + 1;
     std::vector<Pavement> found;
-    for (const StreetLine& s : street_lines()) {
-        // Lamps and trees stand outside the pavement, so all three rows are free to walk; this is the middle one.
-        const double at = s.kerb() - 1;
-        for (const double side : {-at, at}) {
-            found.push_back({ox + s.line + side, oz + s.from, ox + s.line + side, oz + s.to, y});
-            found.push_back({ox + s.from, oz + s.line + side, ox + s.to, oz + s.line + side, y});
+    for (const bool ns : {true, false}) {
+        for (const StreetLine& s : ns ? plan.north_south : plan.east_west) {
+            // Where a street ends on another, people cross to the pavement on the far side.
+            const double from = s.enters() ? 0 : kFirst + 0.5 - walking_line(false), to = s.leaves() ? region_size : kLast + 0.5 + walking_line(false);
+            // Lamps and trees stand outside the pavement, so all three rows are free to walk; this is the middle one.
+            for (const double side : {-walking_line(s.boulevard), walking_line(s.boulevard)}) {
+                const double across = s.line + 0.5 + side;
+                found.push_back(ns ? Pavement{ox + across, oz + from, ox + across, oz + to, y} : Pavement{ox + from, oz + across, ox + to, oz + across, y});
+            }
         }
     }
     return found;
 }
 
-std::vector<Crossing> crossings(const CitySite& site) {
+std::vector<Crossing> crossings(const StreetPlan& plan) {
     std::vector<Crossing> found;
-    for (const StreetLine& ns : street_lines()) {
-        for (const StreetLine& ew : street_lines()) {
-            found.push_back({site.region_x * region_size + ns.line + 0.5, site.region_z * region_size + ew.line + 0.5, site.ground + 1.0, ns.road(), ew.road()});
+    for (int i = 0; i < kStreets; ++i) {
+        for (int k = 0; k < kStreets; ++k) {
+            const StreetLine &ns = plan.north_south[static_cast<std::size_t>(i)], &ew = plan.east_west[static_cast<std::size_t>(k)];
+            Crossing c{plan.site.region_x * region_size + ns.line + 0.5, plan.site.region_z * region_size + ew.line + 0.5, plan.site.ground + 1.0, ns.road(), ew.road(), {}};
+            c.arms[static_cast<std::size_t>(Dir::north)] = k > 0 || ns.enters();
+            c.arms[static_cast<std::size_t>(Dir::south)] = k < kBlocks || ns.leaves();
+            c.arms[static_cast<std::size_t>(Dir::west)] = i > 0 || ew.enters();
+            c.arms[static_cast<std::size_t>(Dir::east)] = i < kBlocks || ew.leaves();
+            found.push_back(c);
         }
     }
     return found;
@@ -149,7 +225,9 @@ Plot Plot::part(int u0, int v0, int u1, int v1, int turned) const {
     return {std::min(ax, bx), std::min(az, bz), std::max(ax, bx), std::max(az, bz), turn(front, turned)};
 }
 
-std::vector<CityBlock> city_blocks(const CitySite& site, std::uint64_t seed) {
+std::vector<CityBlock> city_blocks(const StreetPlan& plan) {
+    const CitySite& site = plan.site;
+    const std::uint64_t seed = plan.seed;
     Rng rng(hash_at(stream_seed(seed, "city blocks"), site.region_x, 0, site.region_z));
     std::array<std::array<std::optional<BlockUse>, kBlocks>, kBlocks> uses{};
     std::array<std::array<std::optional<Dir>, kBlocks>, kBlocks> fronts{};
@@ -237,7 +315,7 @@ std::vector<CityBlock> city_blocks(const CitySite& site, std::uint64_t seed) {
             const Dir front = front_at(i, k) ? *front_at(i, k) : best_front(i, k, rng);
             // The lowest bit chooses between two versions of a place, so a second park or works differs from the first.
             const std::uint64_t version = met[static_cast<std::size_t>(*at(i, k))]++ % 2;
-            blocks.push_back({i, k, *at(i, k), plot_at(site, i, k, front), (rng.bits() & ~std::uint64_t{1}) | version});
+            blocks.push_back({i, k, *at(i, k), plot_at(plan, i, k, front), (rng.bits() & ~std::uint64_t{1}) | version});
         }
     }
 
@@ -245,7 +323,7 @@ std::vector<CityBlock> city_blocks(const CitySite& site, std::uint64_t seed) {
     static constexpr std::array kEdge{BlockUse::cottages, BlockUse::allotments, BlockUse::wood, BlockUse::pitches, BlockUse::cottages, BlockUse::paddock,
                                       BlockUse::orchard, BlockUse::pond, BlockUse::cottages, BlockUse::solar, BlockUse::wood};
     std::size_t next = static_cast<std::size_t>(rng.pick(0, static_cast<int>(kEdge.size()) - 1));
-    const auto edge = [&](int i, int k, Dir front) { blocks.push_back({i, k, kEdge[next++ % kEdge.size()], plot_at(site, i, k, front), rng.bits()}); };
+    const auto edge = [&](int i, int k, Dir front) { blocks.push_back({i, k, kEdge[next++ % kEdge.size()], plot_at(plan, i, k, front), rng.bits()}); };
     for (int n = 0; n < kBlocks; ++n) {
         edge(n, -1, Dir::south);
     }
@@ -259,7 +337,7 @@ std::vector<CityBlock> city_blocks(const CitySite& site, std::uint64_t seed) {
         edge(-1, n, Dir::east);
     }
     for (const auto& [i, k, front] : {std::tuple{-1, -1, Dir::south}, std::tuple{kBlocks, -1, Dir::south}, std::tuple{-1, kBlocks, Dir::north}, std::tuple{kBlocks, kBlocks, Dir::north}}) {
-        blocks.push_back({i, k, BlockUse::wood, plot_at(site, i, k, front), rng.bits()});  // no street reaches the corners
+        blocks.push_back({i, k, BlockUse::wood, plot_at(plan, i, k, front), rng.bits()});
     }
     return blocks;
 }
@@ -363,10 +441,10 @@ std::vector<ParkingBay> bays_of(const CityBlock& block, int ground) {
     return bays;
 }
 
-std::vector<ParkingBay> parking_bays(const CitySite& site, std::uint64_t seed) {
+std::vector<ParkingBay> parking_bays(const StreetPlan& plan) {
     std::vector<ParkingBay> all;
-    for (const CityBlock& block : city_blocks(site, seed)) {
-        for (const ParkingBay& bay : bays_of(block, site.ground)) {
+    for (const CityBlock& block : city_blocks(plan)) {
+        for (const ParkingBay& bay : bays_of(block, plan.site.ground)) {
             all.push_back(bay);
         }
     }
