@@ -24,6 +24,7 @@ void flat_roof(Job& job) {
     const Shape& s = job.shape;
     const Look& l = job.look;
     const int deck = job.deck(), top = job.high;
+    const BlockId lamp = job.id("sea_lantern"), cover = job.id(l.roof == "gray_concrete" ? "gray_carpet" : l.roof.contains("red") ? "red_carpet" : "light_gray_carpet");
     const BlockId surface = job.id(l.roof), edge = job.id(l.cornice || l.style == Style::glass_tower ? l.trim : l.wall.front().first), machine = job.id("light_gray_concrete"), grille = job.id("gray_concrete");
     for (const WallSpot& w : s.walls) {
         if (job.mine(w.x, w.z) && job.starts_at(w.x, w.z) < deck && l.parapet) {
@@ -38,7 +39,11 @@ void flat_roof(Job& job) {
             if (!s.inner(x, z) || !job.mine(x, z) || job.starts_at(x, z) >= deck) {
                 continue;
             }
-            job.world.set(x, job.base + deck, z, surface);
+            if (job.world.get(x, job.base + deck, z) == lamp) {  // in the ceiling of a low top storey
+                job.world.set(x, job.base + deck + 1, z, cover);
+            } else {
+                job.world.set(x, job.base + deck, z, surface);
+            }
             const int in = s.deep(x, z);
             if (l.plant > 0 && in >= back) {
                 for (int h = deck + 1; h <= top; ++h) {
