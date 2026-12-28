@@ -8,6 +8,7 @@
 #include "core/noise.hpp"
 #include "core/world.hpp"
 #include "country/relief.hpp"
+#include "melbourne/plan.hpp"
 
 namespace {
 
@@ -116,6 +117,11 @@ std::optional<CitySite> Atlas::find_city(int region_x, int region_z) const {
     if (region_x == 0 && region_z == 0) {
         return site;
     }
+    if (melbourne::is_here(region_x, region_z)) {
+        site.ground = melbourne::street_level;
+        site.character = Character::melbourne;
+        return site;
+    }
     double sum = 0;
     for (int i = -2; i <= 2; ++i) {
         for (int k = -2; k <= 2; ++k) {
@@ -140,6 +146,10 @@ double Atlas::ground(double x, double z) const {
     const int cx = kCityEvery * static_cast<int>(std::lround((x - kHalfCity) / (kCityEvery * region_size)));
     const int cz = kCityEvery * static_cast<int>(std::lround((z - kHalfCity) / (kCityEvery * region_size)));
     const auto site = city(cx, cz);
+    if (site && site->character == Character::melbourne) {
+        freedom *= smoothstep(8, 60, std::hypot(std::max(0.0, std::abs(x - site->x) - kHalfCity), std::max(0.0, std::abs(z - site->z) - kHalfCity)));
+        return melbourne::shape_ground(x, z, shape_relief(seed_, x, z, height, warmth(x, z), freedom));
+    }
     if (site && site->character != Character::old_town) {
         double out = std::hypot(std::max(0.0, std::abs(x - site->x) - kHalfCity), std::max(0.0, std::abs(z - site->z) - kHalfCity));
         if (out < 2 * kCityBlend) {
@@ -399,6 +409,12 @@ Atlas::RoadPtr Atlas::freeway(int region_x, int region_z, bool east) const {
     };
     double start = 0, end = region_size, start_across = kHalfCity + kStreetMiddle, end_across = start_across;
     double from_height = from->ground, to_height = to->ground;
+    if (from->character == Character::melbourne) {
+        start_across = melbourne::freeway_gate(east ? Dir::east : Dir::south) + kStreetMiddle;
+    }
+    if (to->character == Character::melbourne) {
+        end_across = melbourne::freeway_gate(east ? Dir::west : Dir::north) + kStreetMiddle;
+    }
     if (old(*from)) {
         const CapitalGate gate = capital_gate(true);
         start = kCapitalParking;
@@ -512,6 +528,13 @@ std::optional<Atlas::Node> Atlas::country_node(int region_x, int region_z, Node 
         }
         // Country roads enter a city along its second street, on the side they come from.
         const double dx = towards.x - site->x, dz = towards.z - site->z;
+        if (site->character == Character::melbourne) {
+            const bool across = std::abs(dx) > std::abs(dz);
+            const Dir out = across ? (dx > 0 ? Dir::east : Dir::west) : dz > 0 ? Dir::south : Dir::north;
+            const double at = melbourne::country_gate(out, (across ? dz : dx) > 0) + kStreetMiddle - kHalfCity;
+            return across ? Node{site->x + (dx > 0 ? kHalfCity : -kHalfCity), site->z + at, 1.0 * site->ground, dx > 0 ? 1.0 : -1.0, 0}
+                          : Node{site->x + at, site->z + (dz > 0 ? kHalfCity : -kHalfCity), 1.0 * site->ground, 0, dz > 0 ? 1.0 : -1.0};
+        }
         const double side = kStreetMiddle + ((std::abs(dx) > std::abs(dz) ? dz : dx) > 0 ? kSecondStreet : -kSecondStreet);
         if (std::abs(dx) > std::abs(dz)) {
             return Node{site->x + (dx > 0 ? kHalfCity : -kHalfCity), site->z + side, static_cast<double>(site->ground), dx > 0 ? 1.0 : -1.0, 0};
