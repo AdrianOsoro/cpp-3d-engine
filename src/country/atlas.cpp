@@ -17,7 +17,9 @@ constexpr double kHalfCity = 256;
 constexpr double kCityBlend = 240;       // how far beyond its edge a city's level ground fades into the land
 constexpr double kLowestStreet = 68;
 constexpr double kFreewayGrade = 0.045;
+constexpr double kFreewayBend = 100;      // the smallest radius planned for
 constexpr double kPavedGrade = 0.14;
+constexpr double kTightestPaved = 30;    // buses must be able to keep to their lane
 constexpr double kTrackGrade = 0.4;
 constexpr double kHikeGrade = 0.6;
 constexpr double kRailGrade = 0.03;
@@ -93,6 +95,32 @@ std::vector<RoadPoint> evenly(const std::vector<RoadPoint>& dense) {
         out.push_back({lerp(p.x, q.x, t), lerp(p.z, q.z, t), lerp(p.height, q.height, t), 0, 0, want, Carried::ground});
     }
     return out;
+}
+
+// The radius of the sharpest bend, measured over a few blocks as a long vehicle feels it.
+double sharpest_bend(const std::vector<RoadPoint>& points) {
+    constexpr std::size_t kSpan = 4;
+    double least = 1e9;
+    for (std::size_t i = kSpan; i + kSpan < points.size(); ++i) {
+        const RoadPoint &a = points[i - kSpan], &b = points[i], &c = points[i + kSpan];
+        const double px = b.x - a.x, pz = b.z - a.z, qx = c.x - b.x, qz = c.z - b.z;
+        const double turned = std::abs(std::atan2(px * qz - pz * qx, px * qx + pz * qz));
+        least = std::min(least, (std::hypot(px, pz) + std::hypot(qx, qz)) / 2 / std::max(1e-9, turned));
+    }
+    return least;
+}
+
+// What vehicles on each kind of road can turn within; a little more than they must have.
+constexpr double wanted_bend(RoadKind kind) {
+    switch (kind) {
+        case RoadKind::freeway: return 80;
+        case RoadKind::paved: return 34;
+        case RoadKind::dirt: return 14;
+        case RoadKind::path: return 6;
+        case RoadKind::ramp: return 0;  // follows from its freeway
+        case RoadKind::rail: return 150;
+    }
+    return 0;
 }
 
 double region_middle(int region) { return region * region_size + region_size / 2.0; }
@@ -251,17 +279,46 @@ Atlas::RoadPtr Atlas::lay(RoadKind kind, const std::vector<Knot>& knots, const P
         const Knot &a = knots[k], &b = knots[k + 1];
         const double length = std::hypot(b.x - a.x, b.z - a.z);
         const double ax = (b.x - a.x) / length, az = (b.z - a.z) / length;
-        const auto leaving = [&](const Knot& knot) { return knot.along_x == 0 && knot.along_z == 0 ? std::pair{ax, az} : std::pair{knot.along_x, knot.along_z}; };
-        const auto [tax, taz] = leaving(a);
-        const auto [tbx, tbz] = leaving(b);
-        const int steps = static_cast<int>(length * 3) + 1;
-        for (int i = k == 0 ? 0 : 1; i <= steps; ++i) {
-            const double t = static_cast<double>(i) / steps, u = 1 - t;
-            const double ha = u * u * (1 + 2 * t), hb = t * t * (3 - 2 * t), ga = length * t * u * u, gb = -length * t * t * u;
-            // Between its fixed places the road also wanders a little.
-            const double side = 2 * bend * (fbm2(noise + k, t * length / 190, 0.5, 2) - 0.5) * std::pow(std::sin(t * std::numbers::pi), 2);
-            dense.push_back({ha * a.x + hb * b.x + ga * tax + gb * tbx - az * side, ha * a.z + hb * b.z + ga * taz + gb * tbz + ax * side, 0, 0, 0, 0, Carried::ground});
+        const bool free_start = a.along_x == 0 && a.along_z == 0, free_end = b.along_x == 0 && b.along_z == 0;
+        const auto draw = [&](double wander, double pull, double turn) {
+            const double c = std::cos(turn), s = std::sin(turn);
+            const double tax = free_start ? ax * c - az * s : a.along_x, taz = free_start ? az * c + ax * s : a.along_z;
+            const double tbx = free_end ? ax * c - az * s : b.along_x, tbz = free_end ? az * c + ax * s : b.along_z;
+            std::vector<RoadPoint> line;
+            const int steps = static_cast<int>(length * 3) + 1;
+            for (int i = 0; i <= steps; ++i) {
+                const double t = static_cast<double>(i) / steps, u = 1 - t;
+                const double ha = u * u * (1 + 2 * t), hb = t * t * (3 - 2 * t), ga = length * pull * t * u * u, gb = -length * pull * t * t * u;
+                // Between its fixed places the road also wanders a little.
+                const double side = 2 * wander * (fbm2(noise + k, t * length / 190, 0.5, 2) - 0.5) * std::pow(std::sin(t * std::numbers::pi), 2);
+                line.push_back({ha * a.x + hb * b.x + ga * tax + gb * tbx - az * side, ha * a.z + hb * b.z + ga * taz + gb * tbz + ax * side, 0, 0, 0, 0, Carried::ground});
+            }
+            return line;
+        };
+        // The first shape tried is the one with most character. Where it bends too sharply it is drawn again, straighter
+        // or with wider turns, and by arriving from another side where the direction is free.
+        std::vector<RoadPoint> best = draw(bend, 1, 0);
+        double widest = sharpest_bend(evenly(best));
+        if (widest < wanted_bend(kind)) {
+            constexpr std::array kWander{1.0, 0.5, 0.0};
+            constexpr std::array kPull{1.0, 0.8, 1.25, 0.6, 1.5};
+            constexpr std::array kTurn{0.0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.3, -1.3, 1.7, -1.7};
+            for (const double turn : kTurn) {
+                for (const double wander : kWander) {
+                    for (const double pull : kPull) {
+                        if (widest >= wanted_bend(kind) || (turn != 0 && !free_start && !free_end)) {
+                            continue;
+                        }
+                        std::vector<RoadPoint> other = draw(bend * wander, pull, turn);
+                        if (const double radius = sharpest_bend(evenly(other)); radius > widest) {
+                            widest = radius;
+                            best = std::move(other);
+                        }
+                    }
+                }
+            }
         }
+        dense.insert(dense.end(), best.begin() + (k == 0 ? 0 : 1), best.end());
     }
     auto road = std::make_shared<Highway>();
     road->kind = kind;
@@ -415,22 +472,32 @@ Atlas::RoadPtr Atlas::freeway(int region_x, int region_z, bool east) const {
         to_height = gate.height;
     }
     Rng rng(hash_at(seed_, region_x, east ? 2 : 3, region_z));
-    const auto across_at = [&](double along, double most) {
-        return lerp(start_across, end_across, (along - start) / (end - start)) + rng.range(-most, most);
-    };
     const auto [crossing, rest] = stops(region_x + (east ? 1 : 0), region_z + (east ? 0 : 1), east);
     const bool early = crossing < rest;
-    const double across_crossing = across_at(crossing, 40), rest_across = across_at(rest, 32);
-    std::vector<Knot> knots{place(start, start_across), place(crossing, across_crossing)};
-    constexpr double kStraight = kServiceHalf + 6;
-    if (start == 0 && end == region_size) {
-        knots.push_back(place(rest - kStraight, rest_across));
-        knots.push_back(place(rest + kStraight, rest_across));
-    } else {
-        knots.push_back(place(rest, rest_across));
+    // It runs straight through a rest area. By the capital there is none, and only the place itself counts.
+    const double straight = start == 0 && end == region_size ? kServiceHalf + 6 : 0;
+    // Three bends: from one city to the first stop, on to the second, and into the other city. A bend of length L that
+    // moves the road sideways by d has a radius of L * L / 6d, so each gets its share of the way by the square of its length.
+    const double first = early ? crossing : rest - straight, first_end = early ? crossing : rest + straight;
+    const double second = early ? rest - straight : crossing, second_end = early ? rest + straight : crossing;
+    const std::array lengths{first - start, second - first_end, end - second_end};
+    const double squares = lengths[0] * lengths[0] + lengths[1] * lengths[1] + lengths[2] * lengths[2];
+    std::array<double, 3> room{};  // how much further each may still move it
+    for (std::size_t i = 0; i < room.size(); ++i) {
+        const double square = lengths[i] * lengths[i];
+        room[i] = std::max(0.0, square / (6 * kFreewayBend) - std::abs(end_across - start_across) * square / squares);
     }
-    if (!early) {
-        std::ranges::rotate(knots.begin() + 1, knots.begin() + 2, knots.end());
+    const auto across_at = [&](double share, double most) { return lerp(start_across, end_across, share) + rng.range(-most, most); };
+    const double first_across = across_at(lengths[0] * lengths[0] / squares, std::min({40.0, room[0], room[1] / 2}));
+    const double second_across = across_at(1 - lengths[2] * lengths[2] / squares, std::min({40.0, room[1] / 2, room[2]}));
+    const double across_crossing = early ? first_across : second_across, rest_across = early ? second_across : first_across;
+    std::vector<Knot> knots{place(start, start_across), place(first, first_across)};
+    if (first_end > first) {
+        knots.push_back(place(first_end, first_across));
+    }
+    knots.push_back(place(second, second_across));
+    if (second_end > second) {
+        knots.push_back(place(second_end, second_across));
     }
     knots.push_back(place(end, end_across));
     entry->second = lay(RoadKind::freeway, knots, {from_height, to_height, kFreewayGrade, {}, {}, {place(crossing, across_crossing), place(rest, rest_across)}, 130}, 0, 0);
@@ -584,7 +651,7 @@ Atlas::RoadPtr Atlas::country_road(int region_x, int region_z, bool east) const 
     }
     const double length = std::hypot(a->x - b->x, a->z - b->z);
     const RoadPtr road = lay(RoadKind::paved, knots, profile, hash_at(seed_, region_x, east ? 4 : 5, region_z), std::min(past ? 14.0 : 40.0, length / 7));
-    if (steepest(*road) > kSteepestPaved * 1.05) {
+    if (steepest(*road) > kSteepestPaved * 1.05 || sharpest_bend(road->points) < kTightestPaved) {
         return nullptr;
     }
     if (past && crossing(*past)->over) {
@@ -707,7 +774,7 @@ Atlas::RoadPtr Atlas::ramp(const RoadSpot& freeway, const RoadSpot& paved, int t
         const double loose = dense[static_cast<std::size_t>((split - begin) * 2)].travelled;
         for (RoadPoint& p : dense) {
             if (p.travelled < loose) {
-                constexpr double kAtPaved = half_width_of(RoadKind::paved);
+                constexpr double kAtPaved = half_width_of(RoadKind::paved) + 2;
                 p.height = lerp(level, split_height, ease((p.travelled - kAtPaved) / (loose - kAtPaved)));
             }
         }
