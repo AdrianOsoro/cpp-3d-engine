@@ -17,6 +17,7 @@ constexpr int kEnds = 32;                   // levelled ground fades out over th
 constexpr int kSand = 24;                   // dry sand at its narrowest
 constexpr int kLeastDepth = kPromenadeWidth + 18;  // from the beach to the back of the resort
 constexpr int kMostDepth = kPromenadeWidth + 34;
+constexpr int kFromBorder = 22;             // room for the lane behind the resort
 constexpr int kPier = 56;                   // from the promenade's edge out to the pier's head
 constexpr int kPierHead = 24;
 constexpr int kFunfairWidth = 36;
@@ -25,10 +26,18 @@ constexpr double kSwing = 13;               // and how far it still does, either
 constexpr double kNearEnough = 330;         // a resort needs a village or city within this distance
 constexpr double kHalfCity = region_size / 2.0;
 constexpr double kSecondStreet = 128;       // the streets that leave a city; see the atlas
+constexpr int kTurnIn = 13;                 // a lane faces a city street this far before it
 constexpr double kLaneGrade = 0.16;
 
 struct Point {
     double x, z;
+};
+
+// Where a lane may end: on a road, or at the edge of a city where a street begins. A lane enters a street straight on,
+// so it first makes for a point in front of it.
+struct End {
+    double x, z, height;
+    Point before;
 };
 
 // Tracks and footpaths end where a resort needs the room; bigger roads do not.
@@ -170,7 +179,7 @@ private:
             calm(site.shore);
             low = std::ranges::min(site.shore);
             high = std::ranges::max(site.shore);
-            if (low - 56 < 6 || high + kSand + 26 > region_size - 9) {
+            if (low - 56 < 6 || high + kSand + 26 > region_size - kFromBorder) {
                 continue;
             }
             // Open water in front, gentle land behind.
@@ -278,7 +287,7 @@ private:
         }
         r.promenade = high + kSand;
         r.back = r.promenade + kLeastDepth;
-        while (r.back < std::min(r.promenade + kMostDepth, region_size - 9) && !reaches_road(r, r.back + 4)) {
+        while (r.back < std::min(r.promenade + kMostDepth, region_size - kFromBorder) && !reaches_road(r, r.back + 4)) {
             ++r.back;
         }
 
@@ -395,15 +404,12 @@ private:
         }
         if (volleyball) {
             const int side = rng.chance(0.5) ? r.beach_from + 8 : r.beach_to - 26;
-            add(r, ZoneKind::volleyball, side, p - 14, side + 17, p - 5, sea_level + 2);
+            add(r, ZoneKind::volleyball, side, p - 15, side + 17, p - 6, sea_level + 2);
         }
     }
 
     // A paved lane from the car park to the nearest road or city street that can be reached over dry, open land.
     std::shared_ptr<const Highway> lane(const Resort& r) const {
-        struct End {
-            double x, z, height;
-        };
         const double cu = (r.car_park_from + r.car_park_to + 1) / 2.0;
         const auto start_at = [&](double beyond) {
             // The middle of the lane runs between two blocks, so turn the block's corner into its middle by hand.
@@ -411,7 +417,8 @@ private:
             const double v = r.back + beyond;
             return Point{r.x + 0.5 + dx(right) * (cu - 0.5) + dx(back) * v, r.z + 0.5 + dz(right) * (cu - 0.5) + dz(back) * v};
         };
-        const Point from = start_at(0), out = start_at(18);
+        const int room = region_size - r.back;
+        const Point from = start_at(0), out = start_at(std::min(18, room - kTurnIn));
         const double x0 = rx_ * region_size, z0 = rz_ * region_size;
         const auto inside = [&](double x, double z, double margin) {
             return x >= x0 + margin && z >= z0 + margin && x <= x0 + region_size - margin && z <= z0 + region_size - margin;
@@ -424,14 +431,16 @@ private:
             for (std::size_t i = 0; i < road->points.size(); i += 6) {
                 const RoadPoint& p = road->points[i];
                 if (p.carried == Carried::ground && inside(p.x, p.z, 6) && !in_the_way(r, *road)) {
-                    ends.push_back({std::hypot(p.x - out.x, p.z - out.z) + (road->kind == RoadKind::dirt ? 25 : 0), {p.x, p.z, p.height}});
+                    ends.push_back({std::hypot(p.x - out.x, p.z - out.z) + (road->kind == RoadKind::dirt ? 25 : 0), {p.x, p.z, p.height, {p.x, p.z}}});
                 }
             }
         }
         for (const CitySite& city : cities_) {
             for (const double street : {-kSecondStreet, 0.0, kSecondStreet}) {
                 for (const double side : {-kHalfCity, kHalfCity}) {
-                    for (const End& end : {End{city.x + street, city.z + side, 0.0 + city.ground}, End{city.x + side, city.z + street, 0.0 + city.ground}}) {
+                    const double front = side + std::copysign(kTurnIn, side);
+                    for (const End& end : {End{city.x + street, city.z + side, 0.0 + city.ground, {city.x + street, city.z + front}},
+                                           End{city.x + side, city.z + street, 0.0 + city.ground, {city.x + front, city.z + street}}}) {
                         if (inside(end.x, end.z, -0.5)) {
                             ends.push_back({std::hypot(end.x - out.x, end.z - out.z), end});
                         }
@@ -445,22 +454,39 @@ private:
             if (ends[i].first > 380) {
                 break;
             }
-            if (auto road = pave(r, from, out, ends[i].second.x, ends[i].second.z, ends[i].second.height)) {
+            if (auto road = pave(r, from, out, ends[i].second)) {
                 return road;
             }
         }
         return nullptr;
     }
 
-    std::shared_ptr<const Highway> pave(const Resort& r, Point from, Point out, double x, double z, double height) const {
+    std::shared_ptr<const Highway> pave(const Resort& r, Point from, Point out, const End& end) const {
         auto road = std::make_shared<Highway>();
         road->kind = RoadKind::paved;
-        const double length = std::hypot(out.x - from.x, out.z - from.z) + std::hypot(x - out.x, z - out.z);
-        const int count = static_cast<int>(length * 1.2);
+        // A line through these corners, each of them rounded off.
+        std::vector<Point> corners{from, out};
+        const auto far = [](Point a, Point b) { return std::hypot(a.x - b.x, a.z - b.z); };
+        if (far(end.before, {end.x, end.z}) > 1) {
+            corners.push_back(end.before);
+        }
+        corners.push_back({end.x, end.z});
+        const double height = end.height;
+        double length = 0;
+        for (std::size_t i = 1; i < corners.size(); ++i) {
+            length += far(corners[i - 1], corners[i]);
+        }
+        const std::size_t bends = corners.size() - 2;
         const auto place = [&](double t) {
-            const double a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c = t * t;
-            return Point{a * from.x + b * out.x + c * x, a * from.z + b * out.z + c * z};
+            const double at = std::clamp(t, 0.0, 1.0) * static_cast<double>(bends);
+            const std::size_t i = std::min(static_cast<std::size_t>(at), bends - 1);
+            const auto middle = [&](std::size_t k) { return Point{(corners[k].x + corners[k + 1].x) / 2, (corners[k].z + corners[k + 1].z) / 2}; };
+            const Point a = i == 0 ? corners[0] : middle(i), b = corners[i + 1], c = i + 1 == bends ? corners.back() : middle(i + 1);
+            const double s = at - static_cast<double>(i), p = (1 - s) * (1 - s), q = 2 * s * (1 - s), w = s * s;
+            return Point{p * a.x + q * b.x + w * c.x, p * a.z + q * b.z + w * c.z};
         };
+        const int count = static_cast<int>(length * 1.6);
+        const double x0 = rx_ * region_size, z0 = rz_ * region_size;
         std::vector<double> land;
         double travelled = 0;
         int wet = 0;
@@ -474,6 +500,11 @@ private:
             wet += land.back() < sea_level + 1 ? 1 : 0;
             // Not back through the resort.
             const int v = -((static_cast<int>(p.x) - r.x) * dx(r.sea) + (static_cast<int>(p.z) - r.z) * dz(r.sea));
+            constexpr double kClear = 6.5;  // or part of the lane would lie in the next region, which knows nothing of it
+            const double to_border = std::min({p.x - x0, p.z - z0, x0 + region_size - p.x, z0 + region_size - p.z});
+            if (to_border < kClear && std::hypot(p.x - end.x, p.z - end.z) > kTurnIn + 2) {
+                return nullptr;
+            }
             if (wet > 40 || v < r.back - 1 || crosses_freeway(p)) {
                 return nullptr;
             }
@@ -484,7 +515,7 @@ private:
         const double step = travelled / count;
         for (int i = 0; i < n; ++i) {
             double sum = 0;
-            constexpr int kSmooth = 12;
+            constexpr int kSmooth = 16;
             for (int k = i - kSmooth; k <= i + kSmooth; ++k) {
                 sum += land[static_cast<std::size_t>(std::clamp(k, 0, n - 1))];
             }
@@ -504,7 +535,7 @@ private:
             RoadPoint& p = road->points[static_cast<std::size_t>(i)];
             const double under = land[static_cast<std::size_t>(i)];
             p.height = h[static_cast<std::size_t>(i)];
-            p.carried = i > 20 && i < n - 8 && (p.height - under > 5 || under < sea_level + 1) ? Carried::bridge : Carried::ground;
+            p.carried = i > 28 && i < n - 12 && (p.height - under > 5 || under < sea_level + 1) ? Carried::bridge : Carried::ground;
             constexpr double kMargin = 60;
             road->x0 = std::min(road->x0, p.x - kMargin);
             road->z0 = std::min(road->z0, p.z - kMargin);

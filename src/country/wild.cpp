@@ -121,7 +121,7 @@ std::vector<Oasis> dig_oases(const World& world, const Atlas& atlas, const Weath
                 const double edge = std::hypot(ox, oz) + 5 * (noise2(atlas.seed() ^ 0x31, (pool.x + ox) / 7.0, (pool.z + oz) / 7.0) - 0.5) - pool.radius;
                 float& h = height(pool.x + ox, pool.z + oz);
                 const double level = made.y + 0.5 - (edge < 0 ? std::min(4.0, 1 - edge * 0.7) : 0);
-                h = static_cast<float>(lerp(h, level, smoothstep(kRim - 3.0, 3, edge)));
+                h = static_cast<float>(lerp(h, level, smoothstep(kRim - 2.6, 7.6, edge)));
             }
         }
         found.push_back(made);
@@ -262,6 +262,13 @@ void grow_wild(World& w, const Atlas& atlas, const Weather& weather, const Map<f
                 continue;
             }
             const double roll = unit_at(noise, wx, y, wz), warm = weather.rough(x, z);
+            bool pricked = false;  // a cactus breaks when anything stands beside it
+            for (const Dir d : all_dirs) {
+                pricked |= warm > kSavannaFrom && w.get(wx + dx(d), y + 1, wz + dz(d)) == cactus;
+            }
+            if (pricked) {
+                continue;
+            }
             if (fertile(under)) {
                 if (warm < kColdFrom + 0.012) {
                     if (roll < 0.05) {
@@ -282,14 +289,7 @@ void grow_wild(World& w, const Atlas& atlas, const Weather& weather, const Map<f
                     w.set(wx, y + 1, wz, w.id(kFlowers[kind]));
                 }
             } else if ((under == sand || under == red_sand) && warm > kDryFrom && y > sea_level + 2 && roll < 0.035) {
-                // Never beside a cactus, which would break.
-                bool clear = true;
-                for (const Dir d : all_dirs) {
-                    clear &= w.get(wx + dx(d), y + 1, wz + dz(d)) != cactus;
-                }
-                if (clear) {
-                    w.set(wx, y + 1, wz, roll < 0.012 ? dead_bush : roll < 0.026 ? dry_short : dry_tall);
-                }
+                w.set(wx, y + 1, wz, roll < 0.012 ? dead_bush : roll < 0.026 ? dry_short : dry_tall);
             }
         }
     }

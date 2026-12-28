@@ -15,6 +15,14 @@ constexpr double kBeachTop = 67.4;  // sand reaches about this high where the co
 
 int floor_mod(double v, int n) { return (static_cast<int>(std::floor(v)) % n + n) % n; }
 
+bool is_lit(const BlockState& state) {
+    if (state.name.contains("campfire") || state.name.contains("candle")) {
+        return state.get("lit", "true") == "true";
+    }
+    return state.name.contains("lantern") || state.name.contains("torch") || state.name == "glowstone" || state.name == "end_rod" || state.name == "lava" ||
+           state.name == "shroomlight" || state.name == "fire" || state.name.contains("froglight");
+}
+
 }  // namespace
 
 Weather weather_of(const Atlas& atlas, int x0, int z0) {
@@ -53,7 +61,7 @@ void lay_ground(World& w, const Atlas& atlas, const Weather& weather, const Map<
     const Mix wall = w.mix({{"cobblestone", 4}, {"stone_bricks", 2}, {"mossy_cobblestone", 1}, {"andesite", 1}});
     const Mix sandy_bed = w.mix({{"sand", 12}, {"gravel", 1}});
     const Mix stony_bed = w.mix({{"gravel", 5}, {"stone", 2}, {"andesite", 2}, {"cobblestone", 1}, {"mossy_cobblestone", 1}});
-    const Mix deep_bed = w.mix({{"gravel", 4}, {"tuff", 2}, {"clay", 1}, {"stone", 1}});
+    const Mix deep_bed = w.mix({{"gravel", 6}, {"tuff", 2}, {"stone", 1}});
     const auto top = [&](int x, int z) { return static_cast<int>(height(x, z)); };
     for (int z = 0; z < region_size; ++z) {
         for (int x = 0; x < region_size; ++x) {
@@ -212,13 +220,48 @@ void let_it_snow(World& w, const Atlas& atlas, const Weather& weather) {
         beds.push_back(bed);
         snowy.push_back(bed == Bed::grass ? w.id(state.name + "[snowy=true]") : air);
     }
+    // Lamps and fires melt snow and ice round them, so none is laid there and the ice is of the kind that stays.
+    const BlockId ice = w.id("ice"), packed_ice = w.id("packed_ice");
+    constexpr int kMelts = 4;
+    std::vector<bool> shines;
+    for (const std::string& text : states) {
+        shines.push_back(is_lit(BlockState(text)));
+    }
+    std::vector<unsigned char> warmed(static_cast<std::size_t>(region_size) * region_size, 0);
+    for (int z = 0; z < region_size; ++z) {
+        for (int x = 0; x < region_size; ++x) {
+            for (int y = sea_level - 3; y < top_y; ++y) {
+                const BlockId id = w.get(w.x0() + x, y, w.z0() + z);
+                if (id == air || id >= shines.size() || !shines[id]) {
+                    continue;
+                }
+                for (int oz = -kMelts; oz <= kMelts; ++oz) {
+                    for (int ox = -kMelts; ox <= kMelts; ++ox) {
+                        const int left = kMelts - std::abs(ox) - std::abs(oz);
+                        if (left < 0 || !Map<int>::inside(x + ox, z + oz)) {
+                            continue;
+                        }
+                        const int gx = w.x0() + x + ox, gz = w.z0() + z + oz;
+                        for (int k = -left; k <= left; ++k) {
+                            if (w.get(gx, y + k, gz) == ice) {
+                                w.set(gx, y + k, gz, packed_ice);
+                            }
+                            if (w.get(gx, y + k, gz) == air && w.get(gx, y + k - 1, gz) != air) {
+                                warmed[static_cast<std::size_t>((z + oz) * region_size + x + ox)] = 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     std::array<BlockId, 4> layers{};
     for (std::size_t i = 0; i < layers.size(); ++i) {
         layers[i] = w.id("snow[layers=" + std::to_string(i + 1) + "]");
     }
     for (int z = 0; z < region_size; ++z) {
         for (int x = 0; x < region_size; ++x) {
-            if (weather.rough(x, z) > kColdFrom + 0.012) {
+            if (weather.rough(x, z) > kColdFrom + 0.012 || warmed[static_cast<std::size_t>(z * region_size + x)] != 0) {
                 continue;
             }
             const int gx = w.x0() + x, gz = w.z0() + z;

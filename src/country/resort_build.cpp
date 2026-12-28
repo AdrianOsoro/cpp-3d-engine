@@ -154,7 +154,7 @@ private:
         // The whole row behind the beach is made ground.
         for (int u = 0; u < r_.length; ++u) {
             for (int v = p; v <= r_.back; ++v) {
-                put(u, kPromenadeY, v, winter_ ? "stone" : "grass_block[snowy=false]");
+                put(u, kPromenadeY, v, "grass_block[snowy=false]");
             }
         }
         for (int u = 0; u < r_.length; ++u) {
@@ -672,7 +672,16 @@ private:
         if (deep >= 8) {
             int turn_of = rng_.pick(0, 3);
             for (int u = u0 + 2; u + 15 <= u1; u += 18, ++turn_of) {
-                switch (winter_ ? 3 : turn_of % 4) {
+                if (winter_) {
+                    switch (turn_of % 4) {
+                        case 0: rink(u, first, deep); break;
+                        case 1: picnic(u, first, deep); break;
+                        case 2: snowmen(u, first, deep); break;
+                        default: break;  // left to the trees
+                    }
+                    continue;
+                }
+                switch (turn_of % 4) {
                     case 0: playground(u, first); break;
                     case 1: court(u, first, deep); break;
                     case 2: pool(u, first, deep); break;
@@ -689,7 +698,7 @@ private:
                 bool lawn = wanted;
                 for (int i = -2; i <= 2 && lawn; ++i) {
                     for (int k = -2; k <= 2 && lawn; ++k) {
-                        lawn = f_.get(a + i, y, b + k) == w_.id(winter_ ? "stone" : "grass_block[snowy=false]") && open(a + i, y + 1, b + k) && open(a + i, y + 6, b + k);
+                        lawn = f_.get(a + i, y, b + k) == w_.id("grass_block[snowy=false]") && open(a + i, y + 1, b + k) && open(a + i, y + 6, b + k);
                     }
                 }
                 if (!lawn) {
@@ -804,6 +813,32 @@ private:
         parasol(u + 14, y + 1, v + 3, paint_.one, paint_.two);
     }
 
+    void rink(int u, int v, int deep) {
+        const int y = kPromenadeY, d = std::min(deep, 11);
+        for (int a = 0; a <= 15; ++a) {
+            for (int b = 0; b < d; ++b) {
+                const bool corner = (a < 2 || a > 13) && (b < 2 || b > d - 3), rim = a == 0 || a == 15 || b == 0 || b == d - 1;
+                const bool inner_corner = corner && !rim;
+                put(u + a, y, v + b, rim ? "spruce_planks" : "packed_ice");  // the lamps would melt plain ice
+                if (inner_corner || (rim && !(b == 0 && a >= 7 && a <= 8))) {
+                    put(u + a, y + 1, v + b, (a == 0 || a == 15) && (b == 0 || b == d - 1) ? "spruce_log[axis=y]" : "spruce_fence");
+                }
+                if ((a == 0 || a == 15) && (b == 0 || b == d - 1)) {
+                    put(u + a, y + 2, v + b, "lantern[hanging=false]");
+                }
+            }
+        }
+    }
+
+    void snowmen(int u, int v, int deep) {
+        const int y = kPromenadeY;
+        for (const auto& [a, b] : {std::pair{3, 2}, std::pair{8, deep / 2}, std::pair{12, 3}}) {
+            put(u + a, y + 1, v + b, "snow_block");
+            put(u + a, y + 2, v + b, "snow_block");
+            put(u + a, y + 3, v + b, f_.facing("carved_pumpkin", Side::front));
+        }
+    }
+
     void picnic(int u, int v, int deep) {
         const int y = kPromenadeY;
         for (int a = 3; a <= 11; a += 8) {
@@ -860,16 +895,10 @@ private:
 
     void volleyball(int u0, int v0, int u1, int v1) {
         const int y = kBeachY + 1, net = (u0 + u1) / 2;
-        for (int u = u0; u <= u1; ++u) {
-            for (int v = v0; v <= v1; ++v) {
-                if (f_.get(u, kBeachY, v) != sand_id_) {
-                    return;  // the tide comes too close here
-                }
-            }
-        }
-        if (!claim(u0, v0, u1, v1)) {
-            return;
-        }
+        claim(u0, v0, u1, v1);
+        // The court is level even where the beach already slopes.
+        fill(u0, sea_level - 1, v0, u1, kBeachY - 1, v1, "sandstone");
+        fill(u0, kBeachY, v0, u1, kBeachY, v1, "sand");
         for (int u = u0; u <= u1; ++u) {
             for (int v = v0; v <= v1; ++v) {
                 if (u == net) {
