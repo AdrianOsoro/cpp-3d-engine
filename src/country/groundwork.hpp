@@ -8,7 +8,7 @@
 #include "country/props.hpp"
 #include "country/roads.hpp"
 
-struct Site {
+struct Groundwork {
     World& world;
     const Atlas& atlas;
     Map<float>& height;
@@ -32,10 +32,10 @@ struct Site {
     void pave(const Plot& plot, int u0, int v0, int u1, int v1, const Mix& mix) const;
 };
 
-void plan_service_area(Site& site);
-void plan_stations(Site& site);
-void plan_capital_gate(Site& site);
-void plan_village(Site& site);
-void plan_sights(Site& site);
+void plan_service_area(Groundwork& works);
+void plan_stations(Groundwork& works);
+void plan_capital_gate(Groundwork& works);
+void plan_village(Groundwork& works);
+void plan_sights(Groundwork& works);
 // A small fuel station beside a paved road near the village; not every village has one.
-void plan_village_fuel(Site& site);
+void plan_village_fuel(Groundwork& works);

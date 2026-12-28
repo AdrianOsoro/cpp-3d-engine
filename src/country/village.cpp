@@ -9,7 +9,7 @@
 
 #include "building/house.hpp"
 #include "building/style.hpp"
-#include "country/site.hpp"
+#include "country/groundwork.hpp"
 #include "detail/nature.hpp"
 
 namespace {
@@ -297,39 +297,39 @@ struct Wanted {
 
 }  // namespace
 
-void plan_village(Site& site) {
-    const auto village = site.atlas.village(site.region_x(), site.region_z());
+void plan_village(Groundwork& works) {
+    const auto village = works.atlas.village(works.region_x(), works.region_z());
     if (!village) {
         return;
     }
-    Rng rng(hash_at(stream_seed(site.atlas.seed(), "village centre"), site.region_x(), 0, site.region_z()));
-    const Plot middle(site.world, static_cast<int>(std::floor(village->x)), static_cast<int>(village->ground), static_cast<int>(std::floor(village->z)), Dir::north);
+    Rng rng(hash_at(stream_seed(works.atlas.seed(), "village centre"), works.region_x(), 0, works.region_z()));
+    const Plot middle(works.world, static_cast<int>(std::floor(village->x)), static_cast<int>(village->ground), static_cast<int>(std::floor(village->z)), Dir::north);
 
     // The square follows the ground's level and leaves the roads as they are.
     for (int u = -kSquare - 8; u <= kSquare + 8; ++u) {
         for (int v = -kSquare - 8; v <= kSquare + 8; ++v) {
             const int x = middle.x(u, v), z = middle.z(u, v);
             const double d = std::hypot(u, v);
-            if (!site.inside(x, z) || site.on_road(x, z)) {
+            if (!works.inside(x, z) || works.on_road(x, z)) {
                 continue;
             }
-            float& h = site.height(x - site.world.x0(), z - site.world.z0());
+            float& h = works.height(x - works.world.x0(), z - works.world.z0());
             const double away = std::max(0.0, d - kSquare) * 0.7;
             h = static_cast<float>(std::clamp(static_cast<double>(h), middle.y() - away, middle.y() + away));
             if (d <= kSquare) {
-                site.used(x - site.world.x0(), z - site.world.z0()) = 1;
+                works.used(x - works.world.x0(), z - works.world.z0()) = 1;
             }
         }
     }
     const std::uint64_t own = rng.bits();
-    site.later.push_back([&site, middle, own] {
+    works.later.push_back([&works, middle, own] {
         Rng dice(own);
         World& w = middle.world();
         const Mix cobbles = w.mix({{"cobblestone", 4}, {"stone_bricks", 2}, {"andesite", 2}, {"gravel", 1}, {"mossy_cobblestone", 1}});
         for (int u = -kSquare; u <= kSquare; ++u) {
             for (int v = -kSquare; v <= kSquare; ++v) {
                 const int x = middle.x(u, v), z = middle.z(u, v);
-                if (std::hypot(u, v) <= kSquare && site.inside(x, z) && !site.on_road(x, z)) {
+                if (std::hypot(u, v) <= kSquare && works.inside(x, z) && !works.on_road(x, z)) {
                     w.set(x, middle.y(), z, cobbles.at(x, middle.y(), z));
                 }
             }
@@ -343,7 +343,7 @@ void plan_village(Site& site) {
             bool open = true;
             for (int a = -4; a <= 4 && open; ++a) {
                 for (int b = -4; b <= 4 && open; ++b) {
-                    open = !site.on_road(middle.x(u + a, v + b), middle.z(u + a, v + b), a * a + b * b < 10 ? static_cast<float>(kSquareRoads) - 2 : 0) && middle.get(u + a, 1, v + b) == air;
+                    open = !works.on_road(middle.x(u + a, v + b), middle.z(u + a, v + b), a * a + b * b < 10 ? static_cast<float>(kSquareRoads) - 2 : 0) && middle.get(u + a, 1, v + b) == air;
                 }
             }
             if (!open) {
@@ -394,24 +394,24 @@ void plan_village(Site& site) {
                     int front = 0;
                     for (int step = 2; step <= 7 && front == 0; ++step) {
                         const int fx = x - dx(in) * step, fz = z - dz(in) * step;
-                        if (site.on_road(fx, fz) || (site.inside(fx, fz) && std::hypot(fx - village->x, fz - village->z) < kSquare - 1)) {
+                        if (works.on_road(fx, fz) || (works.inside(fx, fz) && std::hypot(fx - village->x, fz - village->z) < kSquare - 1)) {
                             front = step;
                         }
                     }
                     if (front == 0) {
                         continue;
                     }
-                    const Plot plot(site.world, x, site.ground(x - dx(in) * front, z - dz(in) * front), z, in);
-                    if (site.is_free(plot, 0, -what.size.half_wide, what.size.deep - 1, what.size.half_wide, 5, 2)) {
-                        site.level(plot, -1, -what.size.half_wide - 1, what.size.deep, what.size.half_wide + 1);
+                    const Plot plot(works.world, x, works.ground(x - dx(in) * front, z - dz(in) * front), z, in);
+                    if (works.is_free(plot, 0, -what.size.half_wide, what.size.deep - 1, what.size.half_wide, 5, 2)) {
+                        works.level(plot, -1, -what.size.half_wide - 1, what.size.deep, what.size.half_wide + 1);
                         const std::uint64_t seed = rng.bits();
-                        site.later.push_back([&site, plot, seed, front, build = what.build] {
+                        works.later.push_back([&works, plot, seed, front, build = what.build] {
                             build(plot, seed);
                             const Mix path = plot.world().mix({{"gravel", 2}, {"cobblestone", 1}, {"andesite", 1}});
                             for (int u = -front; u < 0; ++u) {
                                 for (int v = -1; v <= 1; ++v) {
                                     const int px = plot.x(u, v), pz = plot.z(u, v);
-                                    if (site.inside(px, pz) && !site.on_road(px, pz) && plot.get(u, 0, v) != air && plot.get(u, 1, v) == air) {
+                                    if (works.inside(px, pz) && !works.on_road(px, pz) && plot.get(u, 0, v) != air && plot.get(u, 1, v) == air) {
                                         plot.put(u, 0, v, path);
                                     }
                                 }

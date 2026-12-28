@@ -1,9 +1,9 @@
-#include "country/site.hpp"
+#include "country/groundwork.hpp"
 
 #include <algorithm>
 #include <cmath>
 
-bool Site::on_road(int x, int z, float margin) const {
+bool Groundwork::on_road(int x, int z, float margin) const {
     if (!inside(x, z)) {
         return false;
     }
@@ -17,7 +17,7 @@ bool Site::on_road(int x, int z, float margin) const {
     return false;
 }
 
-bool Site::is_free(const Plot& plot, int u0, int v0, int u1, int v1, int slope, float from_roads) const {
+bool Groundwork::is_free(const Plot& plot, int u0, int v0, int u1, int v1, int slope, float from_roads) const {
     constexpr int kFromBorder = 5;
     for (int v = v0; v <= v1; ++v) {
         for (int u = u0; u <= u1; ++u) {
@@ -32,7 +32,7 @@ bool Site::is_free(const Plot& plot, int u0, int v0, int u1, int v1, int slope, 
     return true;
 }
 
-void Site::level(const Plot& plot, int u0, int v0, int u1, int v1, double bank_slope) {
+void Groundwork::level(const Plot& plot, int u0, int v0, int u1, int v1, double bank_slope) {
     constexpr int kReach = 46;
     for (int v = v0 - kReach; v <= v1 + kReach; ++v) {
         for (int u = u0 - kReach; u <= u1 + kReach; ++u) {
@@ -53,7 +53,7 @@ void Site::level(const Plot& plot, int u0, int v0, int u1, int v1, double bank_s
     }
 }
 
-void Site::pave(const Plot& plot, int u0, int v0, int u1, int v1, const Mix& mix) const {
+void Groundwork::pave(const Plot& plot, int u0, int v0, int u1, int v1, const Mix& mix) const {
     for (int v = v0; v <= v1; ++v) {
         for (int u = u0; u <= u1; ++u) {
             const int x = plot.x(u, v), z = plot.z(u, v);

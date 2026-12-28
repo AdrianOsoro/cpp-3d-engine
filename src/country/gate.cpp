@@ -3,7 +3,7 @@
 #include <array>
 #include <cmath>
 
-#include "country/site.hpp"
+#include "country/groundwork.hpp"
 #include "detail/nature.hpp"
 
 namespace {
@@ -12,7 +12,7 @@ constexpr int kHalfRoad = 4;      // half of the capital's gate road, which this
 constexpr int kGateway = 17;      // blocks from the capital's edge to the near face of the gateway
 constexpr int kDeep = 6;          // and through it
 constexpr int kParkStart = kGateway + kDeep + 1, kParkEnd = 78;
-constexpr int kHalfPark = 44;
+constexpr int kHalfPark = kCapitalHalf;
 constexpr int kCircle = 52, kCircleOuter = 14, kCircleInner = 7;  // the turning circle
 
 // A round tower with battlements and a pointed roof.
@@ -51,7 +51,7 @@ void round_tower(const Plot& plot, int radius, int height, const Mix& stone) {
     plot.put(0, height + radius + 6, 0, "lightning_rod[facing=up,powered=false,waterlogged=false]");
 }
 
-void build_gate(const Site& site, const Plot& plot, Rng rng) {
+void build_gate(const Groundwork& works, const Plot& plot, Rng rng) {
     World& w = plot.world();
     const Mix cobbles = w.mix({{"cobblestone", 4}, {"stone_bricks", 3}, {"andesite", 2}, {"mossy_cobblestone", 1}});
     const Mix stone = w.mix({{"stone_bricks", 7}, {"cracked_stone_bricks", 1}, {"andesite", 1}, {"mossy_stone_bricks", 1}});
@@ -77,7 +77,7 @@ void build_gate(const Site& site, const Plot& plot, Rng rng) {
     }
 
     // The park: paving, then the turning circle and the lanes to it.
-    site.pave(plot, kParkStart, -kHalfPark, kParkEnd, kHalfPark, walk);
+    works.pave(plot, kParkStart, -kHalfPark, kParkEnd, kHalfPark, walk);
     plot.box(kParkStart, 0, -13, kParkEnd - 4, 0, 13, walk);
     plot.box(kCircle, 0, -kHalfRoad, kParkEnd - 2, 0, kHalfRoad, asphalt);
     for (int u = -kCircleOuter; u <= kCircleOuter; ++u) {
@@ -187,15 +187,15 @@ void build_gate(const Site& site, const Plot& plot, Rng rng) {
 
 }  // namespace
 
-void plan_capital_gate(Site& site) {
-    const int rx = site.region_x();
-    if (site.region_z() != 0 || std::abs(rx) != 1) {
+void plan_capital_gate(Groundwork& works) {
+    const int rx = works.region_x();
+    if (works.region_z() != 0 || std::abs(rx) != 1) {
         return;
     }
     const bool east = rx == 1;
-    const CapitalGate gate = site.atlas.capital_gate(east);
-    const Plot plot(site.world, east ? region_size : -1, static_cast<int>(gate.height), static_cast<int>(std::floor(gate.z)), east ? Dir::east : Dir::west);
-    site.level(plot, kGateway - 1, -kHalfPark, kParkEnd, kHalfPark);
-    const std::uint64_t seed = hash_at(stream_seed(site.atlas.seed(), "gate"), rx, 0, 0);
-    site.later.push_back([&site, plot, seed] { build_gate(site, plot, Rng(seed)); });
+    const CapitalGate gate = works.atlas.capital_gate(east);
+    const Plot plot(works.world, east ? region_size : -1, static_cast<int>(gate.height), static_cast<int>(std::floor(gate.z)), east ? Dir::east : Dir::west);
+    works.level(plot, kGateway - 1, -kHalfPark, kParkEnd, kHalfPark);
+    const std::uint64_t seed = hash_at(stream_seed(works.atlas.seed(), "gate"), rx, 0, 0);
+    works.later.push_back([&works, plot, seed] { build_gate(works, plot, Rng(seed)); });
 }

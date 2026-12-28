@@ -85,6 +85,12 @@ constexpr double kServiceHalf = 50;    // half the length of a service area
 constexpr double kServiceLane = 24;    // from the freeway's middle to the lane through it
 constexpr double kServiceFar = 66;     // to its far edge
 
+constexpr int kStationForecourt = 16;  // from a city's edge to the end of its rails
+constexpr int kPlatformEnd = 80;       // to the far end of the platforms
+constexpr int kStationHalf = 28;       // from the middle of the tracks to the back of the station hall
+constexpr double kCapitalParking = 88;  // from the capital's edge to the freeway's end; the old town has no cars
+constexpr int kCapitalHalf = 44;       // half the width of the car park there
+
 // What lies at the end of a country track.
 enum class SightKind : std::uint8_t { viewpoint, campsite, ruin, farmstead, windmill };
 struct Sight {
@@ -113,6 +119,11 @@ constexpr SightGround ground_of(SightKind kind) {
 // The end of the paved road by the capital, where cars must stop.
 struct CapitalGate {
     double x, z, height;  // where the capital's own road ends
+};
+
+// A rectangle of ground in the world, both corners included.
+struct Ground {
+    double x0, z0, x1, z1;
 };
 
 enum class Character : std::uint8_t { old_town, glass, brick, sandstone, garden };
@@ -146,6 +157,9 @@ public:
     std::optional<ServiceArea> service_area(int region_x, int region_z) const;
     std::vector<Sight> sights(int region_x, int region_z) const;
     CapitalGate capital_gate(bool east) const;
+    // What is built beside this region's roads at fixed places: rest areas, stations, the capital's car park and the
+    // sights at the ends of tracks. Anything else that wants land must keep clear of it, as it must of the roads.
+    std::vector<Ground> built_up(int region_x, int region_z) const;
     std::uint64_t seed() const { return seed_; }
 
 private:

@@ -10,7 +10,8 @@
 #include "core/connect.hpp"
 #include "core/settle.hpp"
 #include "country/roads.hpp"
-#include "country/site.hpp"
+#include "country/groundwork.hpp"
+#include "country/sites.hpp"
 #include "detail/nature.hpp"
 
 namespace {
@@ -32,19 +33,21 @@ public:
                 climate_(x, z) = atlas_.climate(w_.x0() + x, w_.z0() + z);
             }
         }
+        level_sites();
         shape_land(height_, roads_);
+        claim_sites();
         // Places with a fixed position come first, then the village fills in around them.
-        plan_service_area(site_);
-        plan_stations(site_);
-        plan_capital_gate(site_);
-        plan_village(site_);
-        plan_sights(site_);
-        plan_village_fuel(site_);
+        plan_service_area(works_);
+        plan_stations(works_);
+        plan_capital_gate(works_);
+        plan_village(works_);
+        plan_sights(works_);
+        plan_village_fuel(works_);
         choose_lots();
         choose_fields();
         ground();
         build_roads(w_, atlas_, height_, roads_);
-        for (const auto& work : site_.later) {
+        for (const auto& work : works_.later) {
             work();
         }
         for (const Lot& lot : lots_) {
@@ -55,6 +58,9 @@ public:
         }
         for (const Lot& field : fields_) {
             plant_field(field);
+        }
+        for (const Site& site : sites_) {
+            build_site(w_, atlas_, site);
         }
         green();
         settle_plants(w_);
@@ -91,6 +97,35 @@ private:
             for (int x = lot.x0 - 1; x <= lot.x1 + 1; ++x) {
                 used_(x, z) = 1;
                 height_(x, z) = static_cast<float>(y);
+            }
+        }
+    }
+
+    // Levels the land of every site, and slopes it gently into the land around.
+    void level_sites() {
+        constexpr int kApron = 24;
+        sites_ = sites_in(atlas_, rx_, rz_);
+        for (const Site& site : sites_) {
+            if (site.by_sea) {
+                continue;
+            }
+            for (int z = std::max(0, site.z0 - w_.z0() - kApron); z <= std::min(region_size - 1, site.z1 - w_.z0() + kApron); ++z) {
+                for (int x = std::max(0, site.x0 - w_.x0() - kApron); x <= std::min(region_size - 1, site.x1 - w_.x0() + kApron); ++x) {
+                    const int off = std::max({site.x0 - w_.x0() - x, x - (site.x1 - w_.x0()), site.z0 - w_.z0() - z, z - (site.z1 - w_.z0()), 0});
+                    const auto share = static_cast<float>(smoothstep(0, 1, 1.0 - static_cast<double>(off) / (kApron + 1)));
+                    height_(x, z) += (static_cast<float>(site.ground) - height_(x, z)) * share;
+                }
+            }
+        }
+    }
+
+    // Nothing else is built or planted there. The builders of a site plant their own trees.
+    void claim_sites() {
+        for (const Site& site : sites_) {
+            for (int z = site.z0 - w_.z0(); z <= site.z1 - w_.z0(); ++z) {
+                for (int x = site.x0 - w_.x0(); x <= site.x1 - w_.x0(); ++x) {
+                    used_(x, z) = 1;
+                }
             }
         }
     }
@@ -178,6 +213,7 @@ private:
         static constexpr std::array kFlowers{"poppy", "oxeye_daisy", "cornflower", "red_tulip", "pink_tulip", "allium"};
         const BlockId fence = w_.id(rng_.of(kFences)), grass = w_.id("grass_block[snowy=false]");
         const bool beds = rng_.chance(0.6), tree = rng_.chance(0.6), bales = rng_.chance(0.3);
+        constexpr int kLastRow = 6;  // further from the furrow the soil would dry out
         const int cx = (garden.x0 + garden.x1) / 2, cz = (garden.z0 + garden.z1) / 2;
         for (int z = garden.z0; z <= garden.z1; ++z) {
             for (int x = garden.x0; x <= garden.x1; ++x) {
@@ -191,7 +227,7 @@ private:
                     if (!open) {
                         w_.set(gx, y + 1, gz, fence);
                     }
-                } else if (beds && x < cx - 1 && z > garden.z0 + 1 && z < garden.z1 - 1) {
+                } else if (beds && x < cx - 1 && x <= garden.x0 + kLastRow && z > garden.z0 + 1 && z < garden.z1 - 1) {
                     // Rows of vegetables either side of a wet furrow.
                     const int row = x - garden.x0 - 1;
                     w_.set(gx, y, gz, w_.id(row == 1 ? "water[level=0]" : "farmland[moisture=7]"));
@@ -465,7 +501,8 @@ private:
     Map<Climate> climate_;
     Map<unsigned char> used_;
     std::vector<Lot> lots_, gardens_, fields_;
-    Site site_{w_, atlas_, height_, used_, roads_};
+    Groundwork works_{w_, atlas_, height_, used_, roads_};
+    std::vector<Site> sites_;
 };
 
 }  // namespace

@@ -30,10 +30,8 @@ constexpr double kOverWater = sea_level + 7;
 constexpr double kLevelCrossing = 36;    // the paved road is level this far either side of a junction, past the ramps
 constexpr double kRampLane = 31;         // ramps meet the paved road this far from the freeway's middle
 constexpr double kMerged = 17;           // nearer than this, a ramp is still part of the freeway
-constexpr double kCapitalParking = 88;   // from the capital's edge to the freeway's end; the old town has no cars
 constexpr double kStreetMiddle = 0.5;    // city streets are an odd number of blocks wide
 constexpr double kSecondStreet = 128;
-constexpr double kStationForecourt = 16; // from a city's edge to the end of its rails
 
 // Slots in the table of remembered roads.
 enum Made { kFreewayEast, kFreewaySouth, kPavedEast, kPavedSouth, kRailway, kGateRoad };
@@ -999,6 +997,47 @@ std::vector<Atlas::RoadPtr> Atlas::tracks(int region_x, int region_z) const {
 std::vector<Sight> Atlas::sights(int region_x, int region_z) const {
     tracks(region_x, region_z);
     return sights_[{region_x, region_z}];
+}
+
+std::vector<Ground> Atlas::built_up(int region_x, int region_z) const {
+    std::vector<Ground> found;
+    // From one corner to the other, in blocks ahead and to the right of a place.
+    const auto add = [&](double x, double z, double ahead_x, double ahead_z, double u0, double v0, double u1, double v1) {
+        const double ax = x + ahead_x * u0 - ahead_z * v0, az = z + ahead_z * u0 + ahead_x * v0;
+        const double bx = x + ahead_x * u1 - ahead_z * v1, bz = z + ahead_z * u1 + ahead_x * v1;
+        found.push_back({std::floor(std::min(ax, bx)), std::floor(std::min(az, bz)), std::ceil(std::max(ax, bx)), std::ceil(std::max(az, bz))});
+    };
+    // Everything here lies along the axes, whichever way its road happens to run.
+    const auto axis = [](double x, double z) {
+        return std::abs(x) > std::abs(z) ? std::pair{std::copysign(1.0, x), 0.0} : std::pair{0.0, std::copysign(1.0, z)};
+    };
+    if (const auto area = service_area(region_x, region_z)) {
+        const RoadPoint& p = area->freeway.road->points[area->freeway.point];
+        const auto [ax, az] = axis(p.along_x, p.along_z);
+        for (const int side : {0, 1}) {
+            if (area->lanes[static_cast<std::size_t>(side)]) {
+                const double way = side == 0 ? 1 : -1;
+                add(p.x, p.z, ax * way, az * way, -kServiceHalf, 0, kServiceHalf, kServiceFar);
+            }
+        }
+    }
+    if (const RoadPtr rail = railway(region_x, region_z)) {
+        const RoadPoint &a = rail->points.front(), &b = rail->points.back();
+        for (const auto& [end, way] : {std::pair{&a, 1.0}, {&b, -1.0}}) {
+            const auto [ax, az] = axis(end->along_x, end->along_z);
+            add(end->x, end->z, ax * way, az * way, -kStationForecourt, -kStationHalf, kPlatformEnd - kStationForecourt + 1, kStationHalf);
+        }
+    }
+    if (region_z == 0 && std::abs(region_x) == 1) {
+        const bool east = region_x == 1;
+        add(east ? region_size : 0, capital_gate(east).z, region_x, 0, 0, -kCapitalHalf, kCapitalParking, kCapitalHalf);
+    }
+    for (const Sight& sight : sights(region_x, region_z)) {
+        const auto [ax, az] = axis(-sight.from_x, -sight.from_z);
+        const SightGround g = ground_of(sight.kind);
+        add(sight.x, sight.z, ax, az, g.ahead + g.u0, g.v0, g.ahead + g.u1, g.v1);
+    }
+    return found;
 }
 
 // From the freeway's end to the capital: paved to the gateway, then on foot over cobbles.

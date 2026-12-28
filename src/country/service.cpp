@@ -3,7 +3,7 @@
 #include <array>
 #include <cmath>
 
-#include "country/site.hpp"
+#include "country/groundwork.hpp"
 #include "detail/nature.hpp"
 
 namespace {
@@ -20,13 +20,13 @@ void tree(const Plot& plot, int u, int v, Tree kind, Rng& rng) {
     grow_tree(plot.world(), plot.x(u, v), plot.y() + 1, plot.z(u, v), kind, Rng(rng.bits()));
 }
 
-void build_side(const Site& site, const Plot& plot, bool main_side, bool bridge, Rng rng) {
+void build_side(const Groundwork& works, const Plot& plot, bool main_side, bool bridge, Rng rng) {
     World& w = plot.world();
     static constexpr std::array kBrands{"red_concrete", "green_concrete", "blue_concrete", "orange_concrete", "yellow_concrete"};
     const std::string_view brand = kBrands[static_cast<std::size_t>(rng.pick(0, 4))];
     const Mix asphalt = w.mix({{"gray_concrete", 8}, {"cyan_terracotta", 1}}), walk = w.mix({{"smooth_stone", 4}, {"light_gray_concrete", 2}}), grass = w.mix({{"grass_block[snowy=false]", 1}});
-    site.pave(plot, -kHalf, kStrip, kHalf, 20, grass);
-    site.pave(plot, -kHalf, kLaneEdge, kHalf, kFar, asphalt);
+    works.pave(plot, -kHalf, kStrip, kHalf, 20, grass);
+    works.pave(plot, -kHalf, kLaneEdge, kHalf, kFar, asphalt);
     // Cars turn off the lane anywhere on this side.
     plot.box(-kHalf + 3, 0, kLaneEdge - 2, kHalf - 3, 0, kLaneEdge - 1, asphalt);
     // A hedge and trees keep the freeway out of sight.
@@ -68,7 +68,7 @@ void build_side(const Site& site, const Plot& plot, bool main_side, bool bridge,
         plot.put(-8 + i * 4 + 2, 0, 33, "lime_concrete");
     }
 
-    site.pave(plot, -10, 47, kHalf, kFar, walk);
+    works.pave(plot, -10, 47, kHalf, kFar, walk);
     const HallLook look{"white_concrete", "gray_concrete", "polished_andesite", std::string(brand)};
     if (main_side) {
         glass_hall(plot.at(-8, 0, 51), 20, 15, 4, look);
@@ -82,7 +82,7 @@ void build_side(const Site& site, const Plot& plot, bool main_side, bool bridge,
         glass_hall(plot.at(-8, 0, 53), 18, 12, 4, look);
         furnish_shop(plot.at(-8, 0, 53), 18, 12);
         // A field to stretch your legs in.
-        site.pave(plot, 13, 50, 34, kFar - 1, grass);
+        works.pave(plot, 13, 50, 34, kFar - 1, grass);
         plot.box(16, 1, 54, 22, 1, 54, "oak_fence");
         plot.box(18, 2, 58, 18, 4, 58, "oak_fence");  // a swing
         plot.box(24, 2, 58, 24, 4, 58, "oak_fence");
@@ -106,7 +106,7 @@ void build_side(const Site& site, const Plot& plot, bool main_side, bool bridge,
     bench(plot.at(-9, 0, 48, Way::left));
     bench(plot.at(8, 0, 48, Way::left));
     // The picnic corner.
-    site.pave(plot, 38, 47, kHalf - 1, 53, grass);
+    works.pave(plot, 38, 47, kHalf - 1, 53, grass);
     picnic_table(plot.at(40, 0, 49));
     picnic_table(plot.at(45, 0, 49));
     tree(plot, 48, 53, Tree::oak, rng);
@@ -151,33 +151,33 @@ void build_side(const Site& site, const Plot& plot, bool main_side, bool bridge,
 
 }  // namespace
 
-void plan_service_area(Site& site) {
-    const auto area = site.atlas.service_area(site.region_x(), site.region_z());
+void plan_service_area(Groundwork& works) {
+    const auto area = works.atlas.service_area(works.region_x(), works.region_z());
     if (!area) {
         return;
     }
     const RoadPoint& p = area->freeway.road->points[area->freeway.point];
-    const std::uint64_t seed = hash_at(stream_seed(site.atlas.seed(), "service"), site.region_x(), 0, site.region_z());
+    const std::uint64_t seed = hash_at(stream_seed(works.atlas.seed(), "service"), works.region_x(), 0, works.region_z());
     const bool both = area->lanes[0] && area->lanes[1];
     for (const int side : {0, 1}) {
         if (!area->lanes[static_cast<std::size_t>(side)]) {
             continue;
         }
         const Dir ahead = dir_along(side == 0 ? p.along_x : -p.along_x, side == 0 ? p.along_z : -p.along_z);
-        const Plot plot(site.world, static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.height)), static_cast<int>(std::floor(p.z)), ahead);
-        site.level(plot, -kHalf, kStrip, kHalf, kFar);
-        site.later.push_back([&site, plot, both, side, seed] { build_side(site, plot, side == 0 || !both, both, Rng(seed + static_cast<std::uint64_t>(side))); });
+        const Plot plot(works.world, static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.height)), static_cast<int>(std::floor(p.z)), ahead);
+        works.level(plot, -kHalf, kStrip, kHalf, kFar);
+        works.later.push_back([&works, plot, both, side, seed] { build_side(works, plot, side == 0 || !both, both, Rng(seed + static_cast<std::uint64_t>(side))); });
     }
 }
 
-void plan_village_fuel(Site& site) {
-    const auto village = site.atlas.village(site.region_x(), site.region_z());
-    Rng rng(hash_at(stream_seed(site.atlas.seed(), "village fuel"), site.region_x(), 0, site.region_z()));
+void plan_village_fuel(Groundwork& works) {
+    const auto village = works.atlas.village(works.region_x(), works.region_z());
+    Rng rng(hash_at(stream_seed(works.atlas.seed(), "village fuel"), works.region_x(), 0, works.region_z()));
     if (!village || rng.chance(0.35)) {
         return;
     }
     constexpr int kLong = 34, kWide = 30, kOff = 6;
-    for (const auto& road : site.roads.roads) {
+    for (const auto& road : works.roads.roads) {
         if (road->kind != RoadKind::paved) {
             continue;
         }
@@ -185,22 +185,22 @@ void plan_village_fuel(Site& site) {
             const RoadPoint& p = road->points[i];
             const double away = std::hypot(p.x - village->x, p.z - village->z);
             const bool straight = std::max(std::abs(p.along_x), std::abs(p.along_z)) > 0.985;
-            if (away < 60 || away > 210 || !straight || p.carried != Carried::ground || std::abs(p.slope) > 0.05 || !site.inside(static_cast<int>(p.x), static_cast<int>(p.z))) {
+            if (away < 60 || away > 210 || !straight || p.carried != Carried::ground || std::abs(p.slope) > 0.05 || !works.inside(static_cast<int>(p.x), static_cast<int>(p.z))) {
                 continue;
             }
             for (const int side : {1, -1}) {
-                const Plot plot(site.world, static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.height)), static_cast<int>(std::floor(p.z)), dir_along(p.along_x * side, p.along_z * side));
-                if (!site.is_free(plot, -kLong / 2, kOff + 2, kLong / 2, kOff + kWide, 5)) {
+                const Plot plot(works.world, static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.height)), static_cast<int>(std::floor(p.z)), dir_along(p.along_x * side, p.along_z * side));
+                if (!works.is_free(plot, -kLong / 2, kOff + 2, kLong / 2, kOff + kWide, 5)) {
                     continue;
                 }
-                site.level(plot, -kLong / 2, 1, kLong / 2, kOff + kWide);
+                works.level(plot, -kLong / 2, 1, kLong / 2, kOff + kWide);
                 const std::uint64_t own = rng.bits();
-                site.later.push_back([&site, plot, own] {
+                works.later.push_back([&works, plot, own] {
                     Rng dice(own);
                     static constexpr std::array kBrands{"red_concrete", "green_concrete", "orange_concrete"};
                     const std::string_view brand = kBrands[static_cast<std::size_t>(dice.pick(0, 2))];
                     World& w = plot.world();
-                    site.pave(plot, -kLong / 2, 1, kLong / 2, kOff + kWide, w.mix({{"gray_concrete", 5}, {"light_gray_concrete", 1}, {"cyan_terracotta", 1}}));
+                    works.pave(plot, -kLong / 2, 1, kLong / 2, kOff + kWide, w.mix({{"gray_concrete", 5}, {"light_gray_concrete", 1}, {"cyan_terracotta", 1}}));
                     fuel_canopy(plot.at(-13, 0, kOff + 1), brand);
                     glass_hall(plot.at(-10, 0, kOff + 19), 16, 10, 4, {"bricks", "stripped_spruce_wood", "spruce_planks", std::string(brand)});
                     furnish_shop(plot.at(-10, 0, kOff + 19), 16, 10);
