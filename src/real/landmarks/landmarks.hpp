@@ -1,0 +1,13 @@
+// One function for each step of each landmark; landmarks.cpp calls them by the names of the map.
+#pragma once
+
+#include "real/site.hpp"
+
+namespace real::built {
+
+bool is_flinders(const Building& building);
+void dress_flinders(Job& job);
+bool build_flinders_dome(Job& job);
+void crown_flinders(Job& job);
+
+}  // namespace real::built
