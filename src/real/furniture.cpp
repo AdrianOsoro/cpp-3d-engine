@@ -56,7 +56,7 @@ public:
                 if (!grass && cover != Cover::footpath && cover != Cover::kerb) {
                     continue;
                 }
-                const double d = distance({px + 0.5, pz + 0.5}, at) + (grass ? 0.8 : cover == Cover::kerb ? 0.6 : 0);
+                const double d = distance({px + 0.5, pz + 0.5}, at) + (grass ? 0.8 : cover == Cover::kerb ? 0.6 : 0) + ((g_.top.at(px, pz) & 1) != 0 ? 0.9 : 0);  // on a slab it would need a bump
                 if (d < nearest) {
                     nearest = d;
                     x = px;
@@ -90,10 +90,9 @@ public:
             set(x, y, z, "polished_blackstone_wall");
             set(x, y + 1, z, "iron_bars");
             set(x, y + 2, z, "iron_bars");
-            set(x, y + 3, z, go ? "lime_concrete" : "black_concrete");
-            set(x, y + 4, z, "black_concrete");
-            set(x, y + 5, z, go ? "black_concrete" : "red_concrete");
-            set(x, y + 6, z, "polished_blackstone_slab[type=bottom,waterlogged=false]");
+            // Walls are half a block wide, about the size of a real signal with its backing board.
+            set(x, y + 3, z, go ? "prismarine_wall" : "polished_blackstone_wall");
+            set(x, y + 4, z, go ? "polished_blackstone_wall" : "red_nether_brick_wall");
         }
     }
     void order(Metres at, Metres reader, bool stop) {
@@ -226,7 +225,10 @@ void Furniture::thing(const Spot& spot) {
     if (!known.contains(spot.kind) || !g_.cover.has(x - kRoom, z - kRoom) || !g_.cover.has(x + kRoom, z + kRoom)) {
         return;
     }
-    if (taken_.at(x, z) != 0 || !stand_on(world_, g_, x, z, y)) {
+    const bool slim = spot.kind == SpotKind::bollard || spot.kind == SpotKind::bicycle_stand;
+    if (slim && (g_.top.at(x, z) & 1) != 0 && place_near(spot.at, 2, x, y, z)) {
+        // It moved to a whole block near by.
+    } else if (taken_.at(x, z) != 0 || !stand_on(world_, g_, x, z, y)) {
         if (!place_near(spot.at, 3, x, y, z)) {
             return;
         }
@@ -248,7 +250,7 @@ void Furniture::thing(const Spot& spot) {
             set(x, y, z, "green_concrete");
             set(x, y + 1, z, "dark_oak_slab[type=bottom,waterlogged=false]");
             break;
-        case SpotKind::bollard: set(x, y, z, "polished_blackstone_wall"); break;
+        case SpotKind::bollard: set(x, y, z, "iron_chain[axis=y,waterlogged=false]"); break;  // as slim as the real ones
         case SpotKind::letterbox:
             set(x, y, z, "red_concrete");
             set(x, y + 1, z, "red_concrete_slab[type=bottom,waterlogged=false]");

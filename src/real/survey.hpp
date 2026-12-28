@@ -133,6 +133,9 @@ Field<float> distance_to(const Field<std::uint8_t>& marked);
 // Calls `cell` for each column of the region and its padding whose middle lies in the outline.
 void fill_outline(const Outline& outline, int x0, int z0, int pad, const std::function<void(int, int)>& cell);
 bool is_water(AreaKind kind);
+// How far from a slanted line's middle its columns reach: with this, every step along the line has just one column, so the
+// line is one clean staircase of single blocks.
+inline float slant(Metres ahead) { return static_cast<float>(std::max(std::abs(ahead.x), std::abs(ahead.z))) / 2; }
 inline int column(double v) { return static_cast<int>(std::floor(v)); }
 inline double distance(Metres a, Metres b) { return std::hypot(a.x - b.x, a.z - b.z); }
 
