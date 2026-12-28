@@ -30,8 +30,6 @@ struct Passage {
     int length, from, to;
 };
 
-// Buildings with ways in of their own, and roofs on posts.
-bool lets_through(const Building& b) { return b.sort == "roof" || b.sort == "train_station" || b.from >= 3; }
 bool leave_alone(const Building& b) { return b.sort == "stadium" || b.sort == "grandstand"; }
 
 class Courtyards {
@@ -91,8 +89,7 @@ private:
     void find_courts() {
         for (int z = z0_; z < z0_ + kTileSide; ++z) {
             for (int x = x0_; x < x0_ + kTileSide; ++x) {
-                const int owner = field_.owner(x, z);
-                if (owner == -1 || field_.street(x, z) <= 0 || lets_through(tile_.buildings[static_cast<std::size_t>(owner)])) {
+                if (!field_.stands(x, z) || field_.street(x, z) <= 0) {
                     piece_[at(x, z)] = kUnseen;
                 }
             }
