@@ -71,3 +71,7 @@ The replica is built from open data. These credits belong with every copy of the
 - Heights of the land: SRTM, 1 arc second, by NASA and the USGS (public domain), with sea depths, from the Terrain Tiles on AWS. Changed: roofs and tree tops taken off, smoothed.
 
 `build/import_map` turns the files in `data/` into tiles (`VICTORIA=1` for the whole state), `build/draw_map` draws them.
+
+`build/check_tiles data/tiles report.csv` judges an import: unreadable or missing tiles, borders that do not agree, and land that
+is far from the radar's heights. `config/towns.csv` lists the 100 largest cities and towns by the population that the map gives,
+with the block at their centre; suburbs of Melbourne are not counted.
