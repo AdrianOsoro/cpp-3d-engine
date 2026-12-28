@@ -9,6 +9,7 @@
 #   SOAK=20 scripts/e2e.sh                  also lets a player travel for that many minutes (scripts/soak.sh)
 #   HEIGHTS=-64,448,0 scripts/e2e.sh        also measures what a world of these heights costs (scripts/heights.sh)
 #   VICTORIA=1 scripts/e2e.sh               only builds real Melbourne round Flinders Street Station and walks in
+#   COSTS="0,-1 28,-2" scripts/e2e.sh       only measures what regions of the real Victoria cost (scripts/costs.sh)
 #   PLUGIN=old.jar scripts/e2e.sh           tries another version of the plugin
 #   CROWD=1 scripts/e2e.sh                  measures how many people a city street and the capital's market can hold
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
@@ -42,7 +43,7 @@ echo server-port=$((25565 + run)) > "$dir/server.properties"
 scripts/set-properties.sh "$dir/server.properties"
 echo online-mode=false >> "$dir/server.properties"  # for the pretend player
 
-if [[ -n ${VICTORIA:-} ]]; then HEIGHTS="-64,2032,0"; fi  # as scripts/setup-server.sh makes that world
+if [[ -n ${VICTORIA:-}${COSTS:-} ]]; then HEIGHTS="-64,2032,0"; fi  # as scripts/setup-server.sh makes that world
 if [[ -n ${HEIGHTS:-} ]]; then
     IFS=, read -r height_bottom height_top height_higher <<< "$HEIGHTS"
     scripts/set-height.sh "$dir/city" "$height_bottom" "$height_top"
@@ -247,6 +248,8 @@ if [[ -n ${CRASH:-} ]]; then source scripts/crash.sh; fi
 if [[ -n ${SOAK:-} ]]; then source scripts/soak.sh; fi
 # shellcheck source=scripts/victoria.sh
 if [[ -n ${VICTORIA:-} ]]; then source scripts/victoria.sh; exit; fi
+# shellcheck source=scripts/costs.sh
+if [[ -n ${COSTS:-} ]]; then source scripts/costs.sh; exit; fi
 # shellcheck source=scripts/heights.sh
 if [[ -n ${HEIGHTS:-} ]]; then source scripts/heights.sh; exit; fi
 

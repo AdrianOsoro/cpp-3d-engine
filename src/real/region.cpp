@@ -3,6 +3,7 @@
 #include "core/connect.hpp"
 #include "core/settle.hpp"
 #include "real/green.hpp"
+#include "real/hollow.hpp"
 #include "real/rails.hpp"
 #include "real/streets.hpp"
 
@@ -26,6 +27,7 @@ void build_real_region(World& world, const Tile& tile) {
     plant_trees(world, ground);
     furnish_streets(world, ground);
     dress_rails(world, ground);
+    hollow_out(world);
     connect_blocks(world);
     settle_plants(world);
 }
