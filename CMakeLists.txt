@@ -21,7 +21,7 @@ add_library(net src/net/wire.cpp src/net/bridge.cpp src/net/send_grid.cpp src/ne
 target_link_libraries(net PUBLIC core)
 
 find_package(ZLIB REQUIRED)
-add_library(render src/render/looks.cpp src/render/render.cpp)
+add_library(render src/render/looks.cpp src/render/png.cpp src/render/render.cpp)
 target_link_libraries(render PUBLIC core PRIVATE ZLIB::ZLIB)
 
 file(GLOB generator_sources CONFIGURE_DEPENDS
@@ -41,6 +41,8 @@ target_link_libraries(real PUBLIC core PRIVATE ZLIB::ZLIB)
 add_executable(import_map src/app/import_map.cpp)
 target_link_libraries(import_map PRIVATE real)
 target_compile_definitions(import_map PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+add_executable(draw_map src/app/draw_map.cpp)
+target_link_libraries(draw_map PRIVATE real render)
 
 add_executable(look_at_vehicles src/app/look_at_vehicles.cpp)
 target_link_libraries(look_at_vehicles PRIVATE life render)
