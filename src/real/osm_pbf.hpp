@@ -2,9 +2,11 @@
 // those files too; it is passed over unread.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -66,5 +68,8 @@ struct Wanted {
 // Hands over every block that holds something wanted, in the order of the file, one at a time. Blocks are unpacked on several
 // threads, a few ahead. Throws std::runtime_error on a damaged file and passes on what `use` throws.
 void read_pbf(const std::filesystem::path& path, const Wanted& wanted, const std::function<void(const Block&)>& use);
+
+// The south-west and north-east corner of what the file says it covers.
+std::optional<std::array<Degrees, 2>> covered_by(const std::filesystem::path& path);
 
 }  // namespace real::osm
