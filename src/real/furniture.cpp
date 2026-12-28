@@ -128,8 +128,6 @@ private:
         const Metres p = c.at(at).at, ahead = c.ahead(at);
         return {p.x - ahead.z * side, p.z + ahead.x * side};
     }
-    void statue(const Spot& spot, int x, int y, int z);
-    void fountain(int x, int z);
 
     World& world_;
     const Ground& g_;
@@ -257,48 +255,9 @@ void Furniture::name_corners() {
     }
 }
 
-void Furniture::statue(const Spot& spot, int x, int y, int z) {
-    // What the figure looks like is not in the map: a plinth with its true title, with a bronze figure for a statue.
-    for (int oz = -1; oz <= 1; ++oz) {
-        for (int ox = -1; ox <= 1; ++ox) {
-            int py = 0;
-            if (stand_on(world_, g_, x + ox, z + oz, py)) {
-                set(x + ox, y, z + oz, "polished_granite_slab[type=bottom,waterlogged=false]");
-                taken_.at(x + ox, z + oz) = 1;
-            }
-        }
-    }
-    set(x, y, z, "polished_granite");
-    set(x, y + 1, z, "polished_granite");
-    if (spot.kind == SpotKind::statue) {
-        set(x, y + 2, z, "waxed_exposed_cut_copper");
-        set(x, y + 3, z, "waxed_exposed_cut_copper");
-        set(x, y + 4, z, "waxed_exposed_copper");
-    } else {
-        set(x, y + 2, z, "polished_granite_slab[type=bottom,waterlogged=false]");
-    }
-    if (!spot.name.empty()) {
-        set(x, y + 1, z + 1, "dark_oak_wall_sign[facing=south,waterlogged=false]");
-        world_.write_on(x, y + 1, z + 1, SignText{words_on(spot.name, Dye::white, true), {}});
-    }
-}
-
-void Furniture::fountain(int x, int z) {
-    const int base = kSea + Ground::floor_half(g_.top.at(x, z));
-    for (int oz = -2; oz <= 2; ++oz) {
-        for (int ox = -2; ox <= 2; ++ox) {
-            const bool stone = std::max(std::abs(ox), std::abs(oz)) == 2 || (ox == 0 && oz == 0);
-            set(x + ox, base, z + oz, "stone_bricks");
-            set(x + ox, base + 1, z + oz, stone ? "stone_bricks" : "water[level=0]");
-            taken_.at(x + ox, z + oz) = 1;
-        }
-    }
-    set(x, base + 2, z, "stone_brick_wall");
-}
-
 void Furniture::thing(const Spot& spot) {
     static const std::set<SpotKind> known{SpotKind::bench, SpotKind::bin, SpotKind::bollard, SpotKind::letterbox, SpotKind::bicycle_stand, SpotKind::drinking_fountain,
-                                          SpotKind::hook_turn, SpotKind::bus_stop, SpotKind::statue, SpotKind::memorial, SpotKind::artwork, SpotKind::fountain};
+                                          SpotKind::hook_turn, SpotKind::bus_stop};
     int x = column(spot.at.x), z = column(spot.at.z), y = 0;
     constexpr int kRoom = 4;
     if (!known.contains(spot.kind) || !g_.cover.has(x - kRoom, z - kRoom) || !g_.cover.has(x + kRoom, z + kRoom)) {
@@ -348,10 +307,6 @@ void Furniture::thing(const Spot& spot) {
             sign(x, y + 2, z, bus ? "acacia" : "birch", road == nullptr ? Metres{0, 1} : course(*road).ahead(road->s), {side, side});
             break;
         }
-        case SpotKind::statue:
-        case SpotKind::memorial:
-        case SpotKind::artwork: statue(spot, x, y, z); break;
-        case SpotKind::fountain: fountain(x, z); break;
         default: break;
     }
 }

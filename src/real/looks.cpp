@@ -244,6 +244,11 @@ Look look_of(const Tile& tile, const Building& b, const Shape& shape, double sha
     if (l.style == Style::victorian || l.style == Style::terrace) {
         l.roof_kind = RoofKind::flat, l.parapet = true;  // the street sees the parapet whatever lies behind it
     }
+    if (l.roof == Look{}.roof) {
+        // Membrane, gravel, concrete: seen from above no two neighbours have the same.
+        static constexpr std::array<std::string_view, 5> kRoofs{"light_gray_concrete", "gray_concrete", "stone", "andesite", "smooth_stone"};
+        l.roof = kRoofs[static_cast<std::size_t>(hash_at(seed, 3, 5, 7) % kRoofs.size())];
+    }
     return l;
 }
 
