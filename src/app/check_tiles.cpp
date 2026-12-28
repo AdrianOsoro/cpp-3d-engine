@@ -21,8 +21,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "real/land.hpp"
 #include "real/lines.hpp"
+#include "real/radar.hpp"
 #include "real/shapes.hpp"
 
 using namespace real;
@@ -30,8 +30,6 @@ using namespace real;
 namespace {
 
 constexpr int kStep = 32;          // blocks between the places looked at
-constexpr float kOff = 15;         // metres from the radar
-constexpr double kFromWater = 200;
 
 struct Fault {
     int x = 0, z = 0, places = 0;
@@ -40,53 +38,6 @@ struct Fault {
     std::string cause;
     float off() const { return std::abs(land - radar); }
 };
-
-bool wet(const Area& a) {
-    return a.kind == AreaKind::sea || a.kind == AreaKind::lake || a.kind == AreaKind::river || a.kind == AreaKind::swimming_pool || a.kind == AreaKind::wetland;
-}
-
-struct Radar {
-    explicit Radar(const std::filesystem::path& heights) : land(heights, {}, [](LandHints&) {}) {}
-    Land land;
-    std::mutex lock;
-    std::map<std::pair<int, int>, std::shared_ptr<const std::vector<std::int16_t>>> files;
-
-    const std::vector<std::int16_t>& file(int lat, int lon) {
-        const std::lock_guard guard(lock);
-        auto& found = files[{lat, lon}];
-        if (!found) {
-            found = land.degree(lat, lon);
-        }
-        return *found;
-    }
-    // The lowest and the highest of the nine heights round a place.
-    std::optional<std::pair<float, float>> round(Degrees at) {
-        const int lat = static_cast<int>(std::floor(at.lat)), lon = static_cast<int>(std::floor(at.lon));
-        const auto& heights = file(lat, lon);
-        if (heights.empty()) {
-            return std::nullopt;
-        }
-        const int row = static_cast<int>(std::lround((lat + 1 - at.lat) * 3600)), column = static_cast<int>(std::lround((at.lon - lon) * 3600));
-        std::pair<float, float> all{1e9f, -1e9f};
-        for (int r = std::max(0, row - 1); r <= std::min(3600, row + 1); ++r) {
-            for (int c = std::max(0, column - 1); c <= std::min(3600, column + 1); ++c) {
-                const float h = heights[static_cast<std::size_t>(r) * 3601 + static_cast<std::size_t>(c)];
-                if (h < -500) {
-                    return std::nullopt;
-                }
-                all = {std::min(all.first, h), std::max(all.second, h)};
-            }
-        }
-        return all;
-    }
-};
-
-bool near_water(const Tile& tile, Metres p) {
-    return std::ranges::any_of(tile.areas, [&](const Area& a) {
-        return wet(a) && box_of(a.outline.outer).wider(kFromWater).holds(p) &&
-               (inside(a.outline, p) || distance_to_line(p, a.outline.outer) < kFromWater || std::ranges::any_of(a.outline.holes, [&](const Line& h) { return distance_to_line(p, h) < kFromWater; }));
-    });
-}
 
 std::string cause_of(const Tile& tile, Metres p, float land, float radar) {
     double roofs = 0;
@@ -240,8 +191,11 @@ int main(int argc, char** argv) try {
                         const Metres p{x * 512.0 + dx + 0.5, z * 512.0 + dz + 0.5};
                         const float land = tile->height(x * region_size + dx, z * region_size + dz);
                         const Degrees at = Projection::to_degrees(p);
-                        const auto heights = radar.round(at);
-                        if (!heights || (land >= heights->first - kOff && land <= heights->second + kOff) || near_water(*tile, p)) {
+                        auto heights = radar.round(at);
+                        if (heights) {  // the deepest pits end at the world's floor
+                            heights->first = std::max(heights->first, Land::kPitFloor), heights->second = std::max(heights->second, Land::kPitFloor);
+                        }
+                        if (!heights || (land >= heights->first - kRadarOff && land <= heights->second + kRadarOff) || near_water(*tile, p)) {
                             continue;
                         }
                         if (!asked) {
@@ -302,7 +256,7 @@ int main(int argc, char** argv) try {
         places += f.places, ++causes[f.cause];
     }
     std::println("{} tiles, {} unreadable, {} missing among others, {} borders of which {} differ", count, unread, holes, borders, seams);
-    std::println("{} tiles have {} places more than {} m from the radar and more than {} m from water", faults.size(), places, kOff, kFromWater);
+    std::println("{} tiles have {} places more than {} m from the radar and more than {} m from water", faults.size(), places, kRadarOff, kRadarFromWater);
     for (const auto& [cause, n] : causes) {
         std::println("  {:7} tiles: {}", n, cause);
     }
