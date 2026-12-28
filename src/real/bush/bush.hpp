@@ -26,6 +26,7 @@ private:
     Land land_at(int x, int z) const;
     void surface(World& world) const;
     void faces(World& world) const;
+    void weather_cliffs(World& world) const;
     void sea_floor(World& world) const;
 
     const Ground& g_;

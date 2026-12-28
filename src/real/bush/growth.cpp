@@ -143,7 +143,7 @@ RockFace::RockFace(World& world, Rock rock) : rock_(rock) {
             }
             break;
         case Rock::limestone:
-            for (const std::string_view name : {"smooth_sandstone", "sandstone", "sandstone", "smooth_sandstone", "white_terracotta", "sandstone", "packed_mud", "smooth_sandstone", "dripstone_block"}) {
+            for (const std::string_view name : {"smooth_sandstone", "sandstone", "sandstone", "smooth_sandstone", "sandstone", "cut_sandstone", "smooth_sandstone", "white_terracotta", "sandstone", "smooth_sandstone", "smooth_sandstone", "sandstone"}) {
                 layers_.push_back(world.id(name));
             }
             break;

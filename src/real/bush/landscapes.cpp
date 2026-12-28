@@ -46,7 +46,7 @@ const std::array kRivers{River{kMurray, 6500}, River{kGoulburn, 3000}, River{kOv
 struct Patch {  // an ellipse
     double lat, lon, high, wide;  // half its size, in degrees
 };
-constexpr Patch kLava[]{{-38.05, 143.0, 0.33, 0.95}, {-37.85, 142.2, 0.3, 0.45}, {-37.95, 143.9, 0.25, 0.5}, {-37.7, 144.65, 0.22, 0.33}, {-37.6, 143.75, 0.2, 0.3}, {-37.35, 144.75, 0.15, 0.15}};
+constexpr Patch kLava[]{{-37.8, 143.25, 0.4, 0.6}, {-38.05, 143.0, 0.33, 0.95}, {-37.85, 142.2, 0.3, 0.45}, {-37.95, 143.9, 0.25, 0.5}, {-37.7, 144.65, 0.22, 0.33}, {-37.6, 143.75, 0.2, 0.3}, {-37.35, 144.75, 0.15, 0.15}};
 constexpr Patch kGold[]{{-36.8, 144.3, 0.35, 0.45}, {-36.95, 143.7, 0.4, 0.5}, {-36.7, 143.2, 0.3, 0.45}, {-37.05, 142.85, 0.2, 0.25}, {-36.9, 144.75, 0.25, 0.25}, {-36.35, 146.55, 0.2, 0.15}, {-36.7, 145.6, 0.15, 0.4}};
 constexpr Patch kGranite[]{{-39.03, 146.38, 0.17, 0.2}, {-36.75, 146.8, 0.12, 0.1}, {-37.94, 144.43, 0.06, 0.05}, {-37.33, 144.6, 0.03, 0.03}, {-36.85, 145.4, 0.12, 0.25}, {-37.56, 149.6, 0.12, 0.25}};
 constexpr Patch kSandstone[]{{-37.25, 142.45, 0.45, 0.25}, {-38.5, 143.98, 0.25, 0.3}, {-37.0, 141.95, 0.12, 0.12}, {-38.6, 145.6, 0.15, 0.25}};
@@ -181,6 +181,7 @@ Landscape Landscapes::at(double x, double z, double height) const {
     const double wide = noise2(0x1a2d, x / 310, z / 310) - 0.5, fine = noise2(0x1a2e, x / 23, z / 23) - 0.5, stir = wide * 1.4 + fine * 0.8;
     const double rain = c.rain * (1 + stir * 0.16), h = height + stir * 130;
     constexpr double kTreeLine = 1760, kSnow = 1380, kHighForest = 980;  // metres
+    constexpr double kBayEnd = 32000;  // blocks: round the upper bay the sand reaches less far inland than on the ocean
     if (h > kTreeLine) {
         return Landscape::alpine;
     }
@@ -191,7 +192,8 @@ Landscape Landscapes::at(double x, double z, double height) const {
         return Landscape::alpine_ash;
     }
     const double wet = std::clamp((rain - 800) / 400, 0.0, 1.0);  // wet forest comes down almost to the beach
-    if (c.to_sea < lerp(2600, 1300, wet) + stir * 1100 && height + stir * 40 < lerp(110, 75, wet)) {
+    const double sandy = z < kBayEnd ? 1500 : 4500;
+    if (c.to_sea < lerp(sandy, 1300, wet) + stir * 1100 && height + stir * 40 < lerp(110, 75, wet)) {
         return Landscape::coast_heath;
     }
     if (c.river > 0.02 && c.river + stir * 0.35 > 0.12) {
@@ -203,7 +205,7 @@ Landscape Landscapes::at(double x, double z, double height) const {
     if (c.gold + stir * 0.4 > 0) {
         return Landscape::box_ironbark;
     }
-    if (rain < 480 && c.to_sea > 60000) {
+    if (rain < 540 && c.to_sea > 60000) {
         return Landscape::wheat_plain;
     }
     if (c.lava + stir * 0.3 > 0 && rain < 860) {
@@ -234,9 +236,10 @@ Rock rock_at(double x, double z) {
     return within(kLava, at) > 0 ? Rock::basalt : Rock::shale;
 }
 
-bool steep_coast(double x, double z) {
-    constexpr double kPeterborough = -169200, kPrincetown = -140900, kInland = 109000, kReach = 2500;  // blocks
-    return x > kPeterborough && x < kPrincetown && z > kInland && Coast::get().at(x, z) < kReach;
+double steepness(double x, double z) {
+    constexpr double kPeterborough = -169200, kPrincetown = -140900, kInland = 109000, kReach = 2500, kFade = 500;  // blocks
+    const double inwards = std::min(x - kPeterborough, kPrincetown - x);
+    return inwards <= 0 || z < kInland || Coast::get().at(x, z) > kReach ? 0 : std::min(1.0, inwards / kFade);
 }
 
 }  // namespace real::bush

@@ -52,7 +52,9 @@ private:
 // The one question, for a single point.
 Landscape landscape_at(double x, double z, double height);
 Rock rock_at(double x, double z);
-// Where the sea has cut the land off straight: the coast at Port Campbell with its stacks. Above 0 there.
-bool steep_coast(double x, double z);
+// Where the sea has cut the land off straight: the coast at Port Campbell with its stacks. 1 there, and
+// falling to 0 along the coast at both ends, so that the cliffs sink into the slopes beyond.
+double steepness(double x, double z);
+inline bool steep_coast(double x, double z) { return steepness(x, z) > 0; }
 
 }  // namespace real::bush
