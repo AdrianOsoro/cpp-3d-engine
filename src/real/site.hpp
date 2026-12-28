@@ -75,26 +75,30 @@ struct Job {
     std::vector<int> floors;       // of the floor blocks, from the base; the last is the roof's
     int front = -1;                // the face with the main door, and that door's wall spot
     int door = -1;
+    double shared_walls = 0;       // part of its walls that touch other buildings
     Axis axis;
     std::vector<Unit> units;
     std::vector<SignText>* signs = nullptr;
 
     int deck() const { return floors.back(); }
     bool mine(int x, int z) const { return x >= world.x0() && z >= world.z0() && x < world.x0() + region_size && z < world.z0() + region_size; }
+    bool near_region(int x, int z, int around) const { return x >= world.x0() - around && z >= world.z0() - around && x < world.x0() + region_size + around && z < world.z0() + region_size + around; }
     bool touches_region(int around) const {
         return shape.x0 + shape.w + around > world.x0() && shape.x0 - around < world.x0() + region_size && shape.z0 + shape.d + around > world.z0() && shape.z0 - around < world.z0() + region_size;
     }
     // The height, from the base, from which this building shows at one of its columns: above a lower one it stands in.
     int starts_at(int x, int z) const;
-    // Something that sticks out into a column outside; it gives way to other buildings, and to traffic below kClear.
-    void jut(int x, int h, int z, BlockId block) const;
+    // Something that sticks out into a column outside; it gives way to other buildings, and to traffic.
+    void jut(int x, int h, int z, BlockId block, bool low = false) const;
     BlockId id(std::string_view name) const { return world.id(name); }
 };
-constexpr int kClear = 4;
+constexpr int kClear = 4;  // blocks of a veranda above the footpath
 
 std::string slab(const std::string& name, bool top = false);
 
 // facades.cpp
+bool can_enter(const Job& job, const WallSpot& spot);      // floor straight behind it, open ground before it
+int street_beyond(const Job& job, const WallSpot& spot);  // steps to the next street, 0 if there is none in sight
 void build_walls(Job& job);
 void build_ground_front(Job& job);  // doors, shop fronts, verandas, steps
 // roofs.cpp

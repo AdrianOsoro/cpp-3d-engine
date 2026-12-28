@@ -10,10 +10,6 @@
 
 namespace real::built {
 
-// The lowest height of the world's grid and the first above it.
-inline int bottom_of(const World&) { return bottom_y; }
-inline int top_of(const World&) { return top_y; }
-
 enum class Cell : std::uint8_t { outside, inner, wall };
 
 struct WallSpot {
