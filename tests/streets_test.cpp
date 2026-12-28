@@ -223,7 +223,7 @@ void water_is_closed(const World& world) {
     std::vector<int> kind;  // 1: water, 2: open to it
     for (const std::string& state : world.palette().states()) {
         const bool plant = state.contains("short_grass") || state.contains("fern") || state.contains("dandelion") || state.contains("tulip");
-        kind.push_back(state.starts_with("minecraft:water[") ? 1 : state == "minecraft:air" || plant ? 2 : 0);
+        kind.push_back(state.starts_with("minecraft:water[") || state == "minecraft:water" ? 1 : state == "minecraft:air" || plant ? 2 : 0);
     }
     int leaks = 0;
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {

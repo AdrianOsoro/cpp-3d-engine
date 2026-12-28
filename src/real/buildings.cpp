@@ -150,7 +150,7 @@ int host_of(const Job& j) {
 
 // Outlines of underground stations and of roofs over a street are no houses.
 bool in_the_street(const Job& j, const CommonGround& common) {
-    if (j.lowest > 0) {
+    if (j.lowest > 0 || j.b.name == "Shrine of Remembrance") {  // paths lead over its terraces
         return false;
     }
     int street = 0, all = 0;
@@ -295,7 +295,9 @@ void set_down(Job& j, const Plan& plan, int low, int high, bool top) {
         }
         const int from = t.h == kPartition ? 1 : t.h == kLintel ? 3 : t.h, to = t.h >= kPartition ? high - low - 1 : t.h;
         for (int h = from; h <= to; ++h) {
-            if (low + h < high) {
+            // Nothing may stand right under a lamp in the ceiling of a low room.
+            const bool shades = low + h == high - 1 && t.h < kPartition && std::ranges::find(plan.lamps, std::pair{t.x, t.z}) != plan.lamps.end();
+            if (low + h < high && !shades) {
                 w.set(t.x, j.base + low + h, t.z, t.block);
             }
         }
@@ -561,6 +563,7 @@ void build_buildings(World& world, const Tile& tile, std::vector<SignText>* sign
         done[static_cast<std::size_t>(d.index)] = {j.base, j.shape.area, j.floors, j.look};
         if (!build_landmark(j)) {
             build(j);
+            build_yard(j, [&common](int x, int z) { return common.sure(x, z); });
         }
         crown_landmark(j);
     }

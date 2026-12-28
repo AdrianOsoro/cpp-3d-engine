@@ -39,14 +39,29 @@ Measured with `scripts/e2e.sh` on a Ryzen 7 PRO 250 (100x50x100 shape, 802,816 c
 
 The default is 80,000 with a 25 ms cap.
 
-## The endless world
+## The real Victoria
+
+`scripts/play.sh PLAYER` opens a life-size replica of Melbourne, one block to the metre, which grows outwards from
+Flinders Street. `scripts/play.sh PLAYER --invented` opens the invented world described below instead. Heights are true:
+y is the height above the sea in metres.
+
+The map data is not in this repository. It lies in `data/`, and `import_map` turns it into tiles.
+
+### Where the map comes from
+
+- Streets, railways, water, land use and buildings: © OpenStreetMap contributors, under the
+  [Open Database License](https://www.openstreetmap.org/copyright).
+- Building heights, trees, artworks, memorials and street furniture in the city: City of Melbourne Open Data, CC BY.
+- Heights of the land: SRTM, courtesy of NASA and the U.S. Geological Survey, from the Terrain Tiles on AWS.
+
+## The invented endless world
 
 ```bash
-scripts/play.sh PLAYER        # opens the newest world: updates everything, starts the server, keeps building round you
+scripts/play.sh PLAYER --invented   # opens the newest world: updates everything, starts the server, keeps building round you
 ```
 
 Logging in leads straight to the newest build. After the generator changes, regions near you that would now look different
-are built again, **which also removes what players changed there**; `scripts/play.sh PLAYER --keep` leaves them alone.
+are built again, **which also removes what players changed there**; `--keep` leaves them alone.
 
 It also brings the world to life: cars, buses, lorries, people and animals round every player. They are never saved in the
 world, and are gone when the program stops. By hand: `build/city live`.
