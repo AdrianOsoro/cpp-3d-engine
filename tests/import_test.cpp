@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <functional>
@@ -237,6 +238,15 @@ void files_of_tiles() {
 
     // Every damaged file is refused, whichever byte is wrong and wherever it ends.
     const auto path = kFolder / "-3_7.bin";
+    const auto now = std::filesystem::last_write_time(path);
+    CHECK(is_current(kFolder, -3, 7, now) && !is_current(kFolder, -3, 7, now + std::chrono::seconds(1)) && !is_current(kFolder, 9, 9, now));
+    std::filesystem::last_write_time(path, now - std::chrono::hours(1));
+    save_tile(kFolder, tile);  // the same again: the file stays
+    CHECK(std::filesystem::last_write_time(path) == now - std::chrono::hours(1));
+    Tile changed = tile;
+    changed.spots[0].name = "Elwood";
+    save_tile(kFolder, changed);
+    CHECK(std::filesystem::last_write_time(path) >= now && load_tile(kFolder, -3, 7).spots[0].name == "Elwood");
     std::ifstream in(path, std::ios::binary);
     const std::string whole{std::istreambuf_iterator<char>(in), {}};
     in.close();
