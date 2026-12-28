@@ -117,6 +117,9 @@ void measure_shores(Survey& s) {
     s.from_shore = distance_to(wet);
 }
 
+// Its heights are given; everything else makes way for it.
+bool has_rail_height(const Course& c) { return !c.way->rail_height.empty(); }
+
 float land_at(const Survey& s, Metres at) { return s.land.near(column(at.x), column(at.z)); }
 float water_at(const Survey& s, Metres at) {
     const int x = column(at.x), z = column(at.z);
@@ -125,11 +128,6 @@ float water_at(const Survey& s, Metres at) {
 
 void lay_courses(Survey& s) {
     std::map<std::int64_t, int> storeys_at;  // bits: on the ground, above, below
-    const auto storey_of = [](const Way& way) {
-        const int layer = way.layer;
-        // A way in a tunnel that the map puts on layer 0 leads through a building.
-        return way.kind == WayKind::pier ? 1 : way.bridge ? std::max(1, layer) : way.tunnel && layer < 0 ? layer : 0;
-    };
     const auto bit_of = [](const Course& c) { return c.storey == 0 ? 1 : c.storey > 0 ? 2 : 4; };
     for (const Way& way : s.tile->ways) {
         if (way.points.size() < 2 || way.kind == WayKind::disused_rail) {
@@ -175,6 +173,17 @@ void lay_courses(Survey& s) {
                 }
             }
         }
+        if (has_rail_height(c)) {
+            float from = 0;
+            std::size_t next = 0;
+            for (std::size_t i = 0; i + 1 < way.points.size(); ++i) {
+                const float length = static_cast<float>(distance(way.points[i], way.points[i + 1]));
+                for (; next < c.samples.size() && (c.samples[next].s <= from + length || i + 2 == way.points.size()); ++next) {
+                    c.samples[next].base = std::lerp(way.rail_height[i], way.rail_height[i + 1], length > 0 ? std::min(1.f, (c.samples[next].s - from) / length) : 0.f);
+                }
+                from += length;
+            }
+        }
         for (const Sample& sample : c.samples) {
             if (sample.node != 0) {
                 storeys_at[sample.node] |= bit_of(c);
@@ -210,13 +219,13 @@ Meetings find_meetings(const Survey& s) {
 // Amounts for every sample of every way, which spread along the network and shrink with the distance.
 class Spread {
 public:
-    explicit Spread(const Survey& s, bool ground_only = false) : s_(s), ground_only_(ground_only) {
+    explicit Spread(const Survey& s, bool ground_only = false, bool fixed_rails = true) : s_(s), ground_only_(ground_only), fixed_rails_(fixed_rails) {
         for (const Course& c : s.courses) {
             best_.emplace_back(c.samples.size(), 0.f);
         }
     }
     void offer(std::size_t c, std::size_t i, float amount) {
-        if (amount > best_[c][i] + 1e-4f && !(ground_only_ && s_.courses[c].storey != 0)) {
+        if (amount > best_[c][i] + 1e-4f && !(ground_only_ && s_.courses[c].storey != 0) && !(fixed_rails_ && has_rail_height(s_.courses[c]))) {
             best_[c][i] = amount;
             open_.push({amount, c, i});
         }
@@ -259,7 +268,7 @@ private:
         bool operator<(const Step& other) const { return std::tie(amount, course, sample) < std::tie(other.amount, other.course, other.sample); }
     };
     const Survey& s_;
-    bool ground_only_;
+    bool ground_only_, fixed_rails_;
     std::vector<std::vector<float>> best_;
     std::priority_queue<Step> open_;
 };
@@ -355,7 +364,7 @@ void level_neighbours(Survey& s, const Beside& beside, Inside inside) {
                 most = std::max(most, s.courses[static_cast<std::size_t>(other.course)].samples[static_cast<std::size_t>(other.sample)].base);
             }
             most = std::min(most, most_of[place.first][place.second]);
-            if (c.storey > 0 && most > c.samples[place.second].base) {
+            if (c.storey > 0 && most > c.samples[place.second].base && !has_rail_height(c)) {
                 higher.emplace_back(place, most);
             }
         }
@@ -369,12 +378,12 @@ void level_neighbours(Survey& s, const Beside& beside, Inside inside) {
 void set_levels(Survey& s, const Meetings& meetings) {
     const Beside beside = find_beside(s);
     find_street_tracks(s, beside);
-    if (std::ranges::all_of(s.courses, [](const Course& c) { return c.storey == 0; })) {
+    if (std::ranges::all_of(s.courses, [](const Course& c) { return c.storey == 0 && !has_rail_height(c); })) {
         return;
     }
     // How far along decks and tunnels the nearest end on the ground is, counted down from the longest ramp.
     constexpr float kFar = 60;
-    Spread from_ground(s);
+    Spread from_ground(s, false, false);
     for (const auto& [node, places] : meetings) {
         const auto storey = [&](const Place& p) { return s.courses[static_cast<std::size_t>(p.course)].storey; };
         if (std::ranges::any_of(places, [&](const Place& p) { return storey(p) == 0; })) {
@@ -447,7 +456,7 @@ void set_levels(Survey& s, const Meetings& meetings) {
                         if (other.storey < 0 || other.storey >= course.storey || joined(here) || joined(course.samples[i + 1]) || !crossed(here.at, there, a.at, b.at)) {
                             continue;
                         }
-                        const float level = land_at(s, here.at) + kClearance * static_cast<float>(1 + other.storey);
+                        const float level = has_rail_height(other) ? a.base + kClearance : land_at(s, here.at) + kClearance * static_cast<float>(1 + other.storey);
                         if (other.storey == 0 && sort_of(*other.way) == Sort::road) {
                             below.push_back(p);
                             below.push_back({p.course, p.sample + 1});
@@ -505,11 +514,30 @@ void set_levels(Survey& s, const Meetings& meetings) {
             meet(course.samples.size() - 1, way.ground.back(), way.points.back());
         }
     }
+    // At a level crossing the street comes to the rails.
+    for (const auto& [node, places] : meetings) {
+        const auto rail = std::ranges::find_if(places, [&](const Place& p) { return has_rail_height(s.courses[static_cast<std::size_t>(p.course)]) && s.courses[static_cast<std::size_t>(p.course)].storey == 0; });
+        if (rail == places.end()) {
+            continue;
+        }
+        const Sample& there = s.courses[static_cast<std::size_t>(rail->course)].samples[static_cast<std::size_t>(rail->sample)];
+        for (const Place& p : places) {
+            if (within(there.at)) {
+                fill.offer(static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample), there.base - land_at(s, there.at));
+                cut.offer(static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample), land_at(s, there.at) - there.base);
+            }
+        }
+    }
     fill.run(meetings, kGrade, beside);
     cut.run(meetings, kGrade, beside);
     for (std::size_t c = 0; c < s.courses.size(); ++c) {
         Course& course = s.courses[c];
         for (std::size_t i = 0; i < course.samples.size(); ++i) {
+            if (has_rail_height(course)) {
+                // On the ground everybody adds `raise` to the land.
+                course.samples[i].raise = course.storey == 0 ? course.samples[i].base - land_at(s, course.samples[i].at) : 0;
+                continue;
+            }
             course.samples[i].raise = up.at(c, i) - down.at(c, i) + (course.storey == 0 ? fill.at(c, i) - cut.at(c, i) : 0);
         }
     }
@@ -881,7 +909,13 @@ void round_corners(Survey& s) {
 
 bool is_water(AreaKind kind) { return kind == AreaKind::sea || kind == AreaKind::lake || kind == AreaKind::river || kind == AreaKind::swimming_pool; }
 
+bool is_country_road(const Way& way) { return sort_of(way) == Sort::road && !is_motorway(way) && way.speed >= 80; }
 bool is_motorway(const Way& way) { return way.kind == WayKind::motorway || (way.kind == WayKind::trunk && way.speed >= 80); }
+
+int storey_of(const Way& way) {
+    const int layer = way.layer;
+    return way.kind == WayKind::pier ? 1 : way.bridge ? std::max(1, layer) : way.tunnel && layer < 0 ? layer : 0;
+}
 
 Sort sort_of(const Way& way) {
     switch (way.kind) {
