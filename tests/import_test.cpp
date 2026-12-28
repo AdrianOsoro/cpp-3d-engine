@@ -396,6 +396,83 @@ void damaged_maps() {
 
 // The file cuts a coast off in the middle of the map: beyond its end nothing parts the land from the sea, but that must not
 // change what the regions beside the coast are.
+// What a park is covered with where the map does not say: by its name, else open bush.
+void parks() {
+    MapWriter w;
+    double x = 0;
+    const auto park = [&](std::vector<std::pair<std::string, std::string>> tags) { w.way(square(x, 0, 50), tags), x += 100; };
+    park({{"leisure", "nature_reserve"}, {"name", "Terrick Terrick Grassland Reserve"}});
+    park({{"leisure", "nature_reserve"}, {"name", "Kinglake National Park"}});
+    park({{"boundary", "national_park"}, {"name", "Little Desert National Park"}});
+    park({{"leisure", "nature_reserve"}, {"natural", "wood"}, {"name", "Reedy Swamp"}});
+    park({{"leisure", "nature_reserve"}, {"name", "Reedy Swamp"}});
+    park({{"leisure", "nature_reserve"}, {"name", "Creswick Forest"}});
+    park({{"leisure", "nature_reserve"}, {"name", "Point Addis Marine National Park"}});
+    const MapData map = read_back(w);
+    std::vector<AreaKind> kinds;
+    for (const Area& a : map.areas) {
+        kinds.push_back(a.kind);
+    }
+    CHECK(kinds == std::vector({AreaKind::grass, AreaKind::scrub, AreaKind::heath, AreaKind::forest, AreaKind::wetland, AreaKind::forest}));
+    CHECK(map.areas[1].sport == "open bush" && map.areas[0].sport.empty());
+}
+
+// Fences and power lines: read, laid into every tile they pass, and kept in a file of their own.
+void lines() {
+    MapWriter w;
+    w.way({{100, 100}, {100, 150}, {150, 150}, {100, 100}}, {{"barrier", "fence"}, {"fence_type", "chain_link"}, {"height", "1.8"}, {"landuse", "farmland"}});
+    w.way({{0, 300}, {5000, 300}}, {{"natural", "cliff"}});
+    w.way({{0, 400}, {40, 400}}, {{"waterway", "dam"}, {"name", "Eildon Dam"}});
+    w.way({{0, 410}, {40, 410}}, {{"man_made", "embankment"}});
+    w.way({{0, 420}, {40, 420}}, {{"barrier", "hedge"}});
+    w.way({{0, 430}, {40, 430}}, {{"barrier", "retaining_wall"}});
+    w.way({{0, 440}, {40, 440}}, {{"barrier", "kerb"}});
+    w.way({{0, 450}, {40, 450}}, {{"power", "minor_line"}});
+    w.way({{0, 460}, {40, 460}}, {{"power", "line"}, {"location", "underground"}});
+    w.node({600, 500}, {{"power", "tower"}, {"height", "40"}});
+    w.node({20, 450}, {{"power", "pole"}});
+    w.way({{600, 500}, {3000, 500}}, {{"power", "line"}});
+    const MapData map = read_back(w);
+    CHECK(map.lines.size() == 8 && map.poles.size() == 2);
+    CHECK(map.areas.size() == 1 && map.areas[0].kind == AreaKind::farmland);  // the fence does not take the paddock away
+    std::vector<std::array<int, 2>> regions;
+    for (int x = -3; x <= 11; ++x) {
+        regions.push_back({x, 0});
+    }
+    const TileMaker maker(map, kFolder, regions);
+    const TileLines here = maker.lines(0, 0), beside = maker.lines(1, 0), far = maker.lines(9, 0), none = maker.lines(-3, 0);
+    CHECK(here.lines.size() == 7 && here.poles.size() == 1);  // the tower and its line begin 24 m beyond the margin
+    CHECK(beside.lines.size() == 2 && beside.poles.size() == 1 && beside.poles[0].height == 40);
+    CHECK(far.lines.size() == 1 && far.lines[0].points.size() == 2 && near(far.lines[0].points[0].x, 0, 0.02));  // whole in every tile
+    CHECK(none.empty());
+
+    save_lines(kFolder, here);
+    const auto path = lines_file(kFolder, 0, 0);
+    const TileLines back = load_lines(kFolder, 0, 0);
+    CHECK(back.lines.size() == 7 && back.poles.size() == 1 && back.poles[0].kind == PoleKind::pole);
+    const auto fence = std::ranges::find(back.lines, LineKind::fence, &MapLine::kind);
+    CHECK(fence != back.lines.end() && fence->detail == "chain_link" && fence->height == 1.8f && fence->points.size() == 4);
+    CHECK(std::ranges::find(back.lines, LineKind::dam_wall, &MapLine::kind)->name == "Eildon Dam");
+    CHECK(std::ranges::find(back.lines, LineKind::wall, &MapLine::kind)->detail == "retaining_wall");
+    CHECK(std::ranges::count(back.lines, LineKind::street_power_line, &MapLine::kind) == 1);
+    const auto old = std::filesystem::last_write_time(path) - std::chrono::hours(1);
+    std::filesystem::last_write_time(path, old);
+    save_lines(kFolder, here);
+    CHECK(std::filesystem::last_write_time(path) == old);  // nothing new: the file stays
+    CHECK(load_lines(kFolder, 77, 77).empty());            // no file: no lines
+    std::filesystem::resize_file(path, std::filesystem::file_size(path) - 3);
+    bool refused = false;
+    try {
+        load_lines(kFolder, 0, 0);
+    } catch (const std::runtime_error& problem) {
+        refused = std::string(problem.what()).contains("0_0.lines");
+    }
+    CHECK(refused);
+    TileLines empty;
+    save_lines(kFolder, empty);
+    CHECK(!std::filesystem::exists(path));
+}
+
 void coast_that_ends() {
     MapWriter w;
     w.way({{-3000, 200}, {-1000, 200}, {400, 200}}, {{"natural", "coastline"}});
@@ -694,6 +771,8 @@ int main() {
     files_of_tiles();
     roads();
     outlines();
+    parks();
+    lines();
     buildings();
     coasts();
     coast_that_ends();
