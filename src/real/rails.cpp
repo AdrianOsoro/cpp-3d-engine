@@ -88,7 +88,8 @@ void Tracks::poles(const Course& c) {
                 if (g_.cover.at(x, z) == Cover::building) {
                     break;
                 }
-                if ((other != nullptr && std::abs(other->side) < 2) || !stand_on(world_, g_, x, z, foot)) {
+                constexpr float kTrain = 2.2f;  // a train is wider than a tram
+                if ((other != nullptr && std::abs(other->side) < kTrain) || !stand_on(world_, g_, x, z, foot)) {
                     continue;
                 }
             } else if (const Near* road = s_.storeys.at(c.storey).find(Sort::road, x, z); out < c.half_at(at) + 1 || (road != nullptr && road->out <= 0.5f)) {
@@ -172,7 +173,7 @@ void Tracks::stop(const Spot& spot) {
         for (const Dir d : {faces, opposite(faces), turn(faces, 1), turn(faces, -1)}) {
             const Cover under = g_.cover.has(x + dx(d), z + dz(d)) ? g_.cover.at(x + dx(d), z + dz(d)) : Cover::road;
             // Nothing hangs over a lane: a lorry would hit it.
-            if (under != Cover::road && under != Cover::lane && under != Cover::tram && world_.get(x + dx(d), y + 2, z + dz(d)) == air) {
+            if (under != Cover::road && under != Cover::lane && under != Cover::tram && !brushes_cars(s_, x + dx(d), z + dz(d)) && world_.get(x + dx(d), y + 2, z + dz(d)) == air) {
                 set(x + dx(d), y + 2, z + dz(d), "birch_wall_sign[facing=" + std::string(name_of(d)) + ",waterlogged=false]");
                 SignSide side;
                 std::size_t line = 0;
@@ -220,7 +221,7 @@ void Tracks::stop(const Spot& spot) {
     for (float out = 2; out < 14; out += 0.5f) {
         const int x = column(middle.x + ahead.z * out), z = column(middle.z - ahead.x * out);
         int y = 0;
-        if (g_.cover.has(x, z) && (g_.cover.at(x, z) == Cover::footpath || g_.cover.at(x, z) == Cover::kerb) && stand_on(world_, g_, x, z, y)) {
+        if (g_.cover.has(x, z) && (g_.cover.at(x, z) == Cover::footpath || g_.cover.at(x, z) == Cover::kerb) && !brushes_cars(s_, x, z) && stand_on(world_, g_, x, z, y)) {
             sign(x, y, z);
             break;
         }

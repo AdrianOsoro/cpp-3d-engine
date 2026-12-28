@@ -107,7 +107,9 @@ int main(int count, char** words) {
                             }
                         }
                         for (const real::Building& b : tile.buildings) {
-                            if (b.sort == "platform" && platforms.insert(b.id).second) {
+                            // A station's own outline counts too where the map draws no platforms, as in Flinders Street.
+                            constexpr float kUpstairs = 3;
+                            if ((b.sort == "platform" || (b.sort == "train_station" && b.from < kUpstairs)) && platforms.insert(b.id).second) {
                                 input.platforms.push_back(b.outline);
                             }
                         }

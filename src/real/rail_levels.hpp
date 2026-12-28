@@ -15,7 +15,7 @@ using RailLevels = std::map<std::int64_t, std::vector<float>>;  // for each way,
 struct RailInput {
     std::map<std::int64_t, Way> rails;    // every train way once
     std::map<std::int64_t, Way> crossed;  // roads, trams and paths
-    std::vector<Outline> platforms;       // here the rails are level
+    std::vector<Outline> platforms;       // and stations: along them and inside them the rails are level
 };
 RailLevels rail_levels(const RailInput& input);
 
