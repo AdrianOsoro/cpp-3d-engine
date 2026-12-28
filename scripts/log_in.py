@@ -5,6 +5,7 @@ Usage: log_in.py PORT NAME [SECONDS]. With SECONDS the player stays that long, s
 game, and in the end tells how many entities it was shown and how often they moved. Packet numbers are those of Minecraft 26.3; the server's own report lists them:
 java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports
 """
+import collections
 import io
 import json
 import socket
@@ -35,6 +36,7 @@ class Connection:
         self.port = port
         self.compressed = False
         self.received = 0  # bytes, as they came over the wire
+        self.by_kind = collections.defaultdict(lambda: [0, 0])  # packet number: how many, and their bytes
 
     def send(self, number, payload=b""):
         body = varint(number) + payload
@@ -60,7 +62,10 @@ class Connection:
         body = io.BytesIO(self.stream.read(length))
         if self.compressed and self.read_varint(body):
             body = io.BytesIO(zlib.decompress(body.read()))
-        return self.read_varint(body), body.read()
+        number = self.read_varint(body)
+        self.by_kind[number][0] += 1
+        self.by_kind[number][1] += length
+        return number, body.read()
 
     def greet(self, version, next_state):
         self.send(0, varint(version) + text("127.0.0.1") + struct.pack(">H", self.port) + varint(next_state))
@@ -136,7 +141,9 @@ def stay(player, seconds):
             moved.add(player.read_varint(body))
             moves += 1
     print(f"the player saw {len(seen)} entities, {len(moved)} of them moving, {moves / seconds:.0f} movements a second; {len(here)} are still there")
-    print(f"received {player.received / 1e6:.1f} MB")
+    kinds = {46: "chunks", 49: "light updates", 86: "changes in a section", 8: "single blocks"}
+    print(f"received {player.received / 1e6:.1f} MB; " + ", ".join(
+        f"{player.by_kind[number][0]} {name} ({player.by_kind[number][1] / 1e6:.1f} MB)" for number, name in kinds.items()))
 
 
 if __name__ == "__main__":
