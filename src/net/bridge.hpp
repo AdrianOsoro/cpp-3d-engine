@@ -57,8 +57,11 @@ struct PlayerPosition {
 // refuses one, a later call throws; finish() returns only once every one has been applied.
 class Bridge {
 public:
+    // The plugin reports progress every second while it works, so silence this long means something is wrong.
+    static constexpr std::chrono::milliseconds kSilenceLimit{30'000};
+
     // Connects to 127.0.0.1 and agrees on the protocol version.
-    explicit Bridge(std::uint16_t port = port_from_environment());
+    explicit Bridge(std::uint16_t port = port_from_environment(), std::chrono::milliseconds silence_limit = kSilenceLimit);
     Bridge(const Bridge&) = delete;
     Bridge& operator=(const Bridge&) = delete;
 
@@ -108,6 +111,7 @@ private:
     void receive(wire::Frame frame);
 
     Socket socket_;
+    std::chrono::milliseconds silence_limit_;
     std::uint32_t next_id_ = 1;
     std::vector<BlockId> first_names_;
     std::size_t max_waiting_ = 1;

@@ -17,9 +17,6 @@
 
 namespace {
 
-// The plugin reports progress every second while it works, so silence this long means something is wrong.
-constexpr std::chrono::seconds silence_limit{30};
-
 [[noreturn]] void fail(std::string_view what) {
     throw ConnectionError(std::format("{}: {}", what, std::generic_category().message(errno)));
 }
@@ -56,7 +53,7 @@ Bridge::Socket::Socket() : fd(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) 
 
 Bridge::Socket::~Socket() { ::close(fd); }
 
-Bridge::Bridge(std::uint16_t port) {
+Bridge::Bridge(std::uint16_t port, std::chrono::milliseconds silence_limit) : silence_limit_(silence_limit) {
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
@@ -77,8 +74,13 @@ Bridge::Bridge(std::uint16_t port) {
     hello.u16(wire::version);
     const wire::Bytes answer = ask(wire::Type::hello, hello);
     wire::Reader reader(answer);
-    reader.u16();
+    if (const std::uint16_t version = reader.u16(); version != wire::version) {
+        throw wire::FormatError(std::format("the plugin speaks version {}, this program {}", version, wire::version));
+    }
     max_waiting_ = reader.u16();
+    if (max_waiting_ == 0) {
+        throw wire::FormatError("the plugin accepts no requests at all");
+    }
 }
 
 void Bridge::define_palette(std::span<const std::string> states) {
@@ -225,7 +227,7 @@ wire::Bytes Bridge::answer_to(std::uint32_t id) {
 
 // Waits until the socket is ready, then moves whatever bytes it can in each direction.
 void Bridge::pump() {
-    const auto left = std::chrono::ceil<std::chrono::milliseconds>(last_heard_ + silence_limit - Clock::now());
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(last_heard_ + silence_limit_ - Clock::now());
     if (left.count() <= 0) {
         throw ConnectionError("no answer from the plugin (is another client connected?)");
     }

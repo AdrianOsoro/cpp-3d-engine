@@ -43,7 +43,17 @@ int dry_farmland(const World& world) {
     return dry;
 }
 
-// Plants that would still grow, cane without water, and grass that no light reaches.
+// One layer of snow lets grass live; more kill it, and so do full blocks.
+bool buries_grass(std::string_view above) {
+    return (above.starts_with("minecraft:snow[") && !above.contains("layers=1]")) || above == "minecraft:snow_block" || above.contains("basalt");
+}
+
+bool will_rust(std::string_view block) {
+    return (block.contains("copper") || block.contains("lightning_rod")) && !block.starts_with("minecraft:waxed_") && !block.contains("copper_ore") &&
+           !block.contains("raw_copper") && !block.contains("copper_torch") && !block.contains("copper_wall_torch");
+}
+
+// Plants that would still grow, cane without water, grass that no light reaches, and copper without wax.
 int unsettled(const World& world) {
     static constexpr std::array kSeedlings{"minecraft:wheat[", "minecraft:carrots[", "minecraft:potatoes[", "minecraft:beetroots["};
     int found = 0;
@@ -85,6 +95,10 @@ int unsettled(const World& world) {
                     }
                 } else if (here.starts_with("minecraft:grass_block") && above.contains("sandstone") && !above.contains("_wall") && !above.contains("slab") && !above.contains("stairs")) {
                     report("grass under stone", x, y, z);
+                } else if (here.starts_with("minecraft:grass_block") && buries_grass(above)) {
+                    report("grass that is buried", x, y, z);
+                } else if (will_rust(here)) {
+                    report("copper that rusts", x, y, z);
                 }
             }
         }
@@ -100,7 +114,7 @@ void stays_as_built(int region_x, int region_z) {
     std::println("region {},{}: {} dry farmland", region_x, region_z, dry);
     CHECK(dry == 0);
     const int growing = unsettled(*world);
-    std::println("region {},{}: {} plants that would change", region_x, region_z, growing);
+    std::println("region {},{}: {} blocks that would change", region_x, region_z, growing);
     CHECK(growing == 0);
     for (const std::string& state : world->palette().states()) {
         CHECK(!state.starts_with("minecraft:daylight_detector"));
