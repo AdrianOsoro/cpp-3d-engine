@@ -326,11 +326,14 @@ void Planter::trim() {
             const Cover cover = g_.cover.at(x, z);
             const bool wheels = cover == Cover::road || cover == Cover::lane || cover == Cover::tram || cover == Cover::train;
             const bool feet = cover == Cover::footpath || cover == Cover::path || cover == Cover::kerb;
-            constexpr int kTram = 5, kHead = 2;
+            constexpr int kTram = 5, kWire = 7, kHead = 2;
+            // The wire of a tram hangs higher than the tram itself; see spans.hpp.
+            const Near* tram = s_.storeys.at(0).find(Sort::tram, x, z);
+            const bool wired = tram != nullptr && tram->out <= 1;
             const int y = g_.y_on(x, z);
-            for (int h = 0; h < (wheels ? kTram : feet ? kHead : 0); ++h) {
+            for (int h = 0; h < (wired ? kWire : wheels ? kTram : feet ? kHead : 0); ++h) {
                 const BlockId there = world_.get(x, y + h, z);
-                if (there < grown.size() && (grown[there] == 1 || (grown[there] == 2 && wheels))) {
+                if (there < grown.size() && (grown[there] == 1 || (grown[there] == 2 && (wheels || wired)))) {
                     world_.set(x, y + h, z, air);
                 }
             }

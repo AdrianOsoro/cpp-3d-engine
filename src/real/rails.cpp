@@ -1,6 +1,7 @@
 #include "real/rails.hpp"
 
 #include "real/lanes.hpp"
+#include "real/spans.hpp"
 #include "real/streets.hpp"
 #include "real/wires.hpp"
 
@@ -262,7 +263,7 @@ void dress_rails(World& world, const Ground& g) {
         }
     }
     for (const Course& c : s.courses) {
-        if ((c.way->kind == WayKind::tram || c.way->kind == WayKind::train) && c.storey >= 0) {
+        if (c.way->kind == WayKind::train && c.storey >= 0) {
             tracks.poles(c);
         }
         if (sort_of(*c.way) == Sort::road && c.storey == 0) {
@@ -274,11 +275,21 @@ void dress_rails(World& world, const Ground& g) {
         }
     }
     for (const Course& c : s.courses) {
-        if ((c.way->kind == WayKind::tram || c.way->kind == WayKind::train) && c.storey >= 0) {
+        if (c.way->kind == WayKind::train && c.storey >= 0) {
             tracks.wires(c);
         }
     }
     tracks.draw_wires();
+    // The wires that these hold are no blocks; see spans.hpp.
+    for (const TramPole& p : tram_poles(s, g)) {
+        int foot = p.foot;
+        if (!world.inside(p.x, foot, p.z) || (p.on_ground && !stand_on(world, g, p.x, p.z, foot))) {
+            continue;
+        }
+        for (int y = foot; y <= p.top; ++y) {
+            world.set(p.x, y, p.z, world.id(y == foot ? "polished_blackstone_wall" : "iron_bars"));
+        }
+    }
     for (const Spot& spot : s.tile->spots) {
         if (spot.kind == SpotKind::tram_stop) {
             tracks.stop(spot);
