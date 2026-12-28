@@ -1054,7 +1054,7 @@ void Life::spawn_walkers(const Watcher& watcher) {
         w.setting = way.setting;
         w.way = s.lane;
         w.direction = rng_.chance(0.5) ? 1 : -1;
-        w.aside = way.setting == Setting::country ? 0 : rng_.range(0.12, 0.42);  // everyone keeps to the right
+        w.aside = way.setting == Setting::country ? 0 : kKerbSide * rng_.range(0.12, 0.42);  // people keep to the same side as traffic
         w.id = take_ids(1 + static_cast<ThingId>(w.stroller.followers.size()));
         order_walker(w, true);
         walkers_.push_back(std::move(w));

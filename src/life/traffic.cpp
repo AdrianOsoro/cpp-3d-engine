@@ -29,8 +29,9 @@ constexpr double kHeard = 45, kPassed = 14;      // from this far ahead of them 
 constexpr double kPullOver = 0.7;
 constexpr double kDrift = 1.1;                   // sideways, blocks a second
 constexpr double kUrgentHaste = 1.35;
+constexpr double kRoomToComeOut = 28;           // left before a junction for those who come out of it on the other side
 
-// Where an urgent vehicle drives, to the right of its lane's middle: between the lanes.
+// Where an urgent vehicle drives, from its lane's middle towards the kerb: between the lanes.
 std::optional<double> corridor(const Lane& l) {
     switch (l.way) {
         case Way::street: return -streets::street_lanes[0];
@@ -72,8 +73,8 @@ Pose Traffic::behind(const Vehicle& v, double distance) const {
         const Lane& l = lane(v.lanes[i]);
         if (s >= l.begin || i == 0) {
             Pose pose = l.path.at(s);
-            pose.at.x -= pose.along_z * v.aside;
-            pose.at.z += pose.along_x * v.aside;
+            pose.at.x -= pose.along_z * v.aside * kKerbSide;
+            pose.at.z += pose.along_x * v.aside * kKerbSide;
             return pose;
         }
         s = lane(v.lanes[i - 1]).end - (l.begin - s);
@@ -246,11 +247,12 @@ bool Traffic::try_to_cross(Vehicle& v, double time) {
         }
         return other.next_turn;
     };
-    // Whoever has blue lights goes first.
+    // Whoever has blue lights goes first, and has the junction to itself: it crosses beside the middle of its lane, where
+    // the ways of others that are clear of its turn may not be clear of it.
     if (!v.urgent) {
         for (const Vehicle& other : vehicles_) {
             if (other.urgent && other.next_turn >= 0 && lane(other.next_turn).junction == turn.junction && !lane(other.lanes.back()).is_turn() &&
-                lane(other.lanes.back()).end - other.front < kHeard && conflict(other.next_turn, true)) {
+                lane(other.lanes.back()).end - other.front < kHeard && other.next_turn != v.next_turn) {
                 return false;
             }
         }
@@ -263,7 +265,8 @@ bool Traffic::try_to_cross(Vehicle& v, double time) {
         }
         const int its_turn = turn_of(*other);
         const bool is_long = k.is_long() || kind(*other).is_long() || !k.trailer_looks.empty() || !kind(*other).trailer_looks.empty();
-        if (conflict(its_turn, is_long)) {
+        const bool alone = (v.urgent || other->urgent) && lane(its_turn).from != turn.from;
+        if (alone || conflict(its_turn, is_long)) {
             return false;
         }
         if (its_turn == v.next_turn) {
@@ -405,6 +408,19 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
         }
     }
     room = std::min(room, clear_of_obstacles(v, std::min(horizon, 24.0)) - kObstacleRoom);
+    if (v.urgent && !l.is_turn()) {
+        // Whoever is on the way out of the junction cannot pull over before all of it is in the street.
+        for (const ThingId id : l.junction >= 0 ? crossing_[l.junction] : std::vector<ThingId>{}) {
+            const Vehicle* other = find(id);
+            if (other == nullptr || other == &v) {
+                continue;
+            }
+            const auto turn = std::ranges::find_if(other->lanes, [&](int its) { return lane(its).is_turn() && lane(its).junction == l.junction; });
+            if (comes_out_beside(turn != other->lanes.end() ? *turn : other->next_turn, v)) {
+                room = std::min(room, to_end - kRoomToComeOut);
+            }
+        }
+    }
     if (!l.is_turn()) {
         // Decide in time to stop in front of the junction.
         const double back = v.next_turn >= 0 && lane(v.next_turn).bend > kSharpestWay ? kTurningBack : 0;
@@ -451,6 +467,18 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
             std::erase(crossing_[left.junction], v.id);
         }
     }
+}
+
+// On a road with one lane each way an urgent vehicle takes the middle, where those who turn into the other lane would meet it.
+bool Traffic::comes_out_beside(int turn, const Vehicle& urgent) const {
+    const Lane& its = lane(urgent.lanes.back());
+    if (turn < 0 || !lane(turn).is_turn() || its.is_turn() || (its.way != Way::street && its.way != Way::paved)) {
+        return false;
+    }
+    const Lane& onto = lane(lane(turn).to);
+    const Spot out = onto.path.at(onto.begin).at, end = its.path.at(its.end).at;
+    constexpr double kSameRoad = 6;
+    return std::hypot(out.x - end.x, out.z - end.z) < kSameRoad;
 }
 
 // Who hears a siren and pulls over.
