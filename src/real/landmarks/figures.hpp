@@ -54,7 +54,6 @@ Stuff bronze(std::string_view age);       // dark: almost black; exposed: brown;
 const Stuff& marble();
 const Stuff& sandstone();
 const Stuff& bluestone();
-Stuff painted(std::string_view colour);
 
 enum class Pose : std::uint8_t { still, reaching, raising, folded, walking, bowing };
 void upper_body(const Place& p, const Stuff& s, Pose pose = Pose::still);  // chest, arms and head
@@ -66,14 +65,6 @@ void seated(const Place& p, const Stuff& s);
 void bust(const Place& p, const Stuff& s);
 void rider(const Place& p, const Stuff& s, Pose pose);                   // horse and rider, seven blocks long at most
 void rearing(const Place& p, const Stuff& s);
-struct Animal {
-    int length = 3;               // of the body
-    bool tall = false, tail = true, mane = false, ears = true;
-};
-void animal(const Place& p, const Stuff& s, const Animal& kind);
-void bird(const Place& p, const Stuff& s, int high);
-void fish(const Place& p, const Stuff& s);
-
 void obelisk(const Place& p, std::string_view stone, int high);
 void basin(const Place& p, int radius, const std::string& stone);        // round, with still water
 void bowls(const Place& p, int tiers, const std::string& stone, int from);

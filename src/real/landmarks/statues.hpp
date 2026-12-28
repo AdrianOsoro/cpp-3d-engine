@@ -4,6 +4,7 @@
 // bronze. Works that may still be under copyright are not copied: at their places stand simple figures of our own.
 #pragma once
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,6 +44,12 @@ std::vector<Statue> place_statues(const Ground& ground);
 // A plinth, a figure and a plaque, nothing else; what stood there gives way.
 void draw_statue(World& world, const Statue& statue);
 std::vector<std::pair<Vec3, std::string>> blocks_of(const Statue& statue);  // what draw_statue sets
+// A work that the data has twice; this entry is not built.
+struct SecondEntry {
+    std::int64_t id;
+    std::string_view name, built_as, why;
+};
+std::span<const SecondEntry> second_entries();
 std::string plain_name(std::string_view name);
 std::string_view word_for(Origin origin);
 

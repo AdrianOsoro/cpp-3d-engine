@@ -45,23 +45,28 @@ Draw on_plinth(std::vector<int> halves, std::string_view stone, Stuff s, Figure 
         figure(p.at(0, h, 0), s, pose);
     };
 }
-Draw beast(Animal kind, Stuff s) {
-    return [=](const Place& p) {
-        for (int f = -2; f <= 2; ++f) {
-            p.put(0, 0, f, "polished_blackstone");
-        }
-        animal(p.at(0, 1, 0), s, kind);
-    };
+// Forms of our own, the same few for all works that must not be copied.
+constexpr std::array<std::string_view, 3> kPlain{"polished_diorite", "smooth_stone", "cut_sandstone"};
+std::string_view plain(const Place& p) { return kPlain[p.seed / 13 % kPlain.size()]; }
+void plain_figure(const Place& p) {
+    p.courses(0, {1}, kGrey);
+    p.put(0, 1, 0, plain(p));
+    p.put(0, 2, 0, plain(p));
+    p.put(0, 3, 0, "diorite_wall");
 }
-// Those who ran, bowled and kicked at the sports grounds: people of our own on a low dark plinth.
-Draw player(Pose pose, bool ball) {
-    return [=](const Place& p) {
-        const int h = p.courses(0, {1, 0}, "polished_blackstone");
-        person(p.at(0, h, 0), bronze("exposed"), pose);
-        if (ball) {
-            p.put(1, 1, 1, "brown_terracotta");
-        }
-    };
+void plain_stone(const Place& p) {
+    p.courses(0, {0, 0}, plain(p));
+    p.put(0, 2, 0, "smooth_stone_slab[type=bottom,waterlogged=false]");
+}
+void plain_bench(const Place& p) {
+    for (int a = -1; a <= 1; ++a) {
+        p.put(a, 0, 0, a == 0 ? "smooth_stone" : "smooth_stone_slab[type=top,waterlogged=false]");
+    }
+}
+void plain_trough(const Place& p) {
+    p.courses(0, {1}, "smooth_stone");
+    p.put(0, -1, 0, "smooth_stone");
+    p.put(0, 0, 0, "water[level=0]");
 }
 void stele(const Place& p) {
     p.put(0, 0, 0, "polished_andesite");
@@ -169,8 +174,6 @@ const std::vector<Work>& works() {
         {"Ormond", 1, kOldWork, "standing with a scroll; bronze on granite", on_plinth({1, 1, 0}, kGranite, kOld, hero, Pose::reaching)},
         {"John Wesley", 1, kOldWork, "the preacher with one hand raised; bronze on stone", on_plinth({1, 1, 0}, kPale, kGreen, hero, Pose::raising)},
         {"FitzGibbon", 1, kOldWork, "in a barrister's gown and wig; bronze on Harcourt granite", on_plinth({1, 1, 0}, kGrey, kOld, hero, Pose::still)},
-        {"Fawkner", 1, kOwn, "a man in a coat; bronze on slate", on_plinth({1, 1}, "deepslate_tiles", kBrown, person, Pose::still)},
-        {"John Batman Memorial [2]", 1, kOwn, "a man in a coat who points at the ground; bronze", on_plinth({1, 0}, "deepslate_tiles", kBrown, person, Pose::reaching)},
         {"John Batman Memorial", 1, kOldWork, "a bluestone obelisk on two plinths", [](const Place& p) {
              int h = p.courses(0, {1, 1, 0, 0, 0}, kGrey);
              p.put(0, h, 0, "andesite_wall");
@@ -280,22 +283,10 @@ const std::vector<Work>& works() {
              p.put(0, 1, -1, kGreen.slab());
              child(p.at(0, 2, 0), kGreen);
          }},
-        {"Man with the Donkey", 2, kOldWork, "Simpson leads his donkey with a wounded man on its back; bronze on granite", [](const Place& p) {
-             const int h = p.courses(0, {2, 1}, kGranite);
-             p.put(0, h - 1, 2, kGranite);
-             p.put(0, h - 1, -2, kGranite);
-             animal(p.at(0, h, 0), kBrown, {3, true, false, false, true});
-             upper_body(p.at(0, h + 2, 0), kBrown);
-             person(p.at(1, h, 1), kBrown);
-         }},
         {"The Court Favourite", 1, kOldWork, "a youth plays with a lion cub; bronze", [](const Place& p) {
              p.courses(0, {1, 1}, kGrey);
              person(p.at(0, 2, 0), kOld, Pose::raising);
              p.put(0, 2, 1, kOld.stairs(opposite(p.out)));
-         }},
-        {"Statue of Meditation", 1, kOldWork, "a seated woman in a heavy robe; marble", [](const Place& p) {
-             p.courses(0, {1}, "polished_diorite");
-             seated(p.at(0, 1, 0), marble());
          }},
         {"Gillott", 1, kOldWork, "marble bust with the mayor's chain", [](const Place& p) {
              bust(p.at(0, p.courses(0, {1, 0}, kGranite), 0), marble());
@@ -352,8 +343,6 @@ const std::vector<Work>& works() {
              rotunda(p, 3, 4, "smooth_quartz", "waxed_oxidized_cut_copper");
              p.courses(0, {0, 0}, kGrey);
          }},
-        {"Lake Waterfall", 2, kOwn, "rocks with a shallow pool", [](const Place& p) { rockery(p, 2, 3); }},
-        {"Georges Fountain", 1, kOwn, "a small bowl on a stem", [](const Place& p) { bowls(p, 1, std::string(kGrey), 0); }},
         {"Horse Hitching Post", 1, kOldWork, "an eight-sided stone post with a ring", [](const Place& p) {
              p.put(0, 0, 0, kGrey);
              p.put(0, 1, 0, "andesite_wall");
@@ -377,217 +366,71 @@ const std::vector<Work>& works() {
              p.courses(0, {1, 0, 0, 0}, kGrey);
              p.put(0, 2, 0, "waxed_exposed_cut_copper");
          }},
-        // ---- Own figures ----
+        // ---- Works that may be under copyright: the place and the name are true, the form is plain and says nothing of the
+        // original ----
+        {"Fawkner", 1, kOwn, "a plain block figure of stone without arms or face", plain_figure},
+        {"John Batman Memorial [2]", 1, kOwn, "a plain block figure of stone without arms or face", plain_figure},
+        {"Three Businessmen", 1, kOwn, "a plain block figure of stone without arms or face", plain_figure},
+        {"Walker and His Tucker Bag", 1, kOwn, "a plain block figure of stone without arms or face", plain_figure},
+        {"Butterfly Girl", 1, kOwn, "a plain block figure of stone without arms or face", plain_figure},
+        {"Technoman", 1, kOwn, "a plain block figure of stone without arms or face", plain_figure},
+        {"Settler", 1, kOwn, "a plain block figure of stone without arms or face", plain_figure},
+        {"Melbourne Beauty", 1, kOwn, "a plain block figure of stone without arms or face", plain_figure},
+        {"The Travellers", 1, kOwn, "a plain block figure of stone without arms or face", plain_figure},
+        {"The Pathfinder", 1, kOwn, "a plain block figure of stone without arms or face", plain_figure},
+        {"Man with the Donkey", 1, kOwn, "a plain block figure of stone without arms or face", plain_figure},
+        {"Statue of Meditation", 1, kOwn, "a plain block figure of stone without arms or face", plain_figure},
+        {"The Public Purse", 1, kOwn, "a plain stone bench", plain_bench},
+        {"The Genie", 1, kOwn, "a plain stone bench", plain_bench},
+        {"John Mockridge Fountain", 1, kOwn, "a plain low trough of stone", [](const Place& p) { plain_trough(p); }},
+        {"Children's Lake Waterfall", 2, kOldWork, "rocks with a shallow pool", [](const Place& p) { rockery(p, 2, 3); }},
+        {"Larry La", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Wombat", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Frog", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"The Phoenix", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Water Children", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Queen Bee", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Walking Sun", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Ophelia", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Red Centre", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Phar Lap", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Makybe Diva", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"War Horses", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Horses head", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Tiger", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Skink", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Dog Object", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Eel Trap", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Shark", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"John Dory", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Conger Eel", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Bat Ray", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Bunjil", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Eagle", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Cow Up A Tree", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Federation Bells", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Birds", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Urban Wheel", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Shelter", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Weathervanes", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Lake Waterfall", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Grotto Waterfall", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Georges Fountain", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Vault", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Painted Poles", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Totem", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Pylon", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Olympic Rings", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Rainman", 1, kOwn, "a plain block of stone with a cap", plain_stone},
+        {"Cenotaph", 2, kOwn, "a plain pillar on steps", [](const Place& p) { obelisk(p, kGrey, 6); }},
+        {"Coat of Arms", 1, kMarker, "a plaque; the work lies in the paving", stele},
         {"John Monash", 3, kOwn, "a rider; bronze on granite", [](const Place& p) {
              const int h = p.courses(0, {3, 1, 1, 1}, kGranite);
              rider(p.at(0, h, 0), kOld, Pose::still);
          }},
-        {"Cenotaph", 2, kOwn, "a tall pillar with bronze bearers at its top", [](const Place& p) {
-             const int h = p.courses(0, {2, 1, 1, 1, 1, 1, 1, 1, 1, 1}, kGrey);
-             for (int f = -1; f <= 1; ++f) {
-                 p.put(-1, h, f, kGreen.cut);
-                 p.put(1, h, f, kGreen.cut);
-                 p.put(0, h, f, kGreen.cut);
-                 p.put(0, h + 1, f, kGreen.full);
-             }
-         }},
         {"Eternal Flame", 1, kOwn, "a flame in a stone square", [](const Place& p) {
              p.courses(0, {1}, kGrey);
              p.put(0, 0, 0, "campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]");
-         }},
-        {"Larry La", 1, kOwn, "a small dog in bronze", [](const Place& p) {
-             p.put(0, 0, 0, "polished_blackstone");
-             p.put(0, 0, -1, "polished_blackstone");
-             p.put(0, 1, -1, kBrown.slab());
-             p.put(0, 1, 0, kBrown.cut);
-             p.put(0, 2, 0, kBrown.head);
-         }},
-        {"Three Businessmen", 2, kOwn, "three thin men in a row with their boxes; bronze", [](const Place& p) {
-             for (int a = -2; a <= 2; ++a) {
-                 p.put(a, 0, 0, "polished_blackstone");
-             }
-             for (const int a : {-2, 0, 2}) {
-                 p.put(a, 1, 0, kBrown.post);
-                 p.put(a, 2, 0, kBrown.full);
-                 p.put(a, 3, 0, kBrown.head);
-                 p.put(a, 1, 1, "waxed_exposed_cut_copper_slab[type=bottom,waterlogged=false]");
-                 p.put(a, 0, 1, "polished_blackstone");
-             }
-         }},
-        {"The Public Purse", 1, kOwn, "a round red purse to sit on", [](const Place& p) {
-             p.courses(0, {1}, kGranite);
-             for (int a = -1; a <= 1; ++a) {
-                 p.put(a, 1, -1, "granite_stairs[facing=" + std::string(name_of(opposite(p.out))) + ",half=bottom,shape=straight,waterlogged=false]");
-             }
-         }},
-        {"John Mockridge Fountain", 5, kOwn, "a wall of ribbed bronze over a long trough", [](const Place& p) {
-             for (int a = -5; a <= 5; ++a) {
-                 for (int h = 0; h <= 3; ++h) {
-                     p.put(a, h, -1, a == -5 || a == 5 ? "smooth_stone" : a % 2 == 0 ? "waxed_weathered_cut_copper" : "waxed_weathered_copper");
-                 }
-                 p.put(a, 0, 1, "smooth_stone");
-                 p.put(a, 0, 0, a == -5 || a == 5 ? "smooth_stone" : "water[level=0]");
-                 p.put(a, -1, 0, "smooth_stone");
-             }
-         }},
-        {"Frog", 1, kOwn, "a green frog, two blocks high", [](const Place& p) {
-             p.courses(0, {1}, kGreen.cut);
-             p.put(0, 1, 0, kGreen.full);
-             p.put(0, 1, -1, kGreen.stairs(p.out));
-             p.put(1, 1, 0, kGreen.slab());
-             p.put(-1, 1, 0, kGreen.slab());
-             p.put(0, 1, 1, kGreen.slab());
-         }},
-        {"The Phoenix", 1, kOwn, "a bird with spread wings", [](const Place& p) {
-             p.courses(0, {0}, kGrey);
-             bird(p.at(0, 1, 0), kOld, 3);
-         }},
-        {"The Genie", 2, kOwn, "a crouching cat to climb on; bronze", beast({3, false, false, true, true}, bronze("exposed"))},
-        {"The Pathfinder", 1, kOwn, "an athlete with outstretched arms; bronze", on_plinth({1, 0}, kGrey, bronze("weathered"), person, Pose::reaching)},
-        {"Water Children", 1, kOwn, "two children by the water; bronze", [](const Place& p) {
-             p.courses(0, {1}, "cobblestone");
-             child(p.at(-1, 1, 0), kBrown);
-             child(p.at(1, 1, 0), kBrown, Pose::raising);
-         }},
-        {"Wombat", 1, kOwn, "a wombat; bronze", beast({2, false, false, false, false}, bronze("exposed"))},
-        {"Coat of Arms", 1, kMarker, "brass tiles in the paving", [](const Place& p) {
-             p.put(1, -1, 0, "waxed_chiseled_copper");
-             p.put(-1, -1, 0, "waxed_chiseled_copper");
-             stele(p);
-         }},
-        {"Walker and His Tucker Bag", 1, kOwn, "a walker of steel", on_plinth({1}, "smooth_stone", painted("light_gray"), person, Pose::walking)},
-        {"Butterfly Girl", 1, kOwn, "a figure with coloured wings", [](const Place& p) {
-             p.courses(0, {1}, "smooth_stone");
-             person(p.at(0, 1, 0), painted("pink"));
-             for (const int side : {-1, 1}) {
-                 p.put(side, 2, 0, "magenta_stained_glass");
-                 p.put(side, 3, 0, "orange_stained_glass");
-             }
-         }},
-        {"Technoman", 1, kOwn, "a man of iron blocks", on_plinth({1}, "smooth_stone", painted("gray"), person, Pose::folded)},
-        {"Settler", 1, kOwn, "a settler with a bundle", on_plinth({1}, "smooth_stone", painted("brown"), person, Pose::reaching)},
-        {"Melbourne Beauty", 1, kOwn, "a woman in a red dress", on_plinth({1}, "smooth_stone", painted("red"), robed, Pose::raising)},
-        {"Queen Bee", 1, kOwn, "a golden bee", [](const Place& p) {
-             p.courses(0, {1}, "smooth_stone");
-             p.put(0, 1, 0, "polished_blackstone_wall");
-             p.put(0, 2, -1, "black_concrete");
-             p.put(0, 2, 0, "gold_block");
-             p.put(0, 2, 1, "yellow_concrete");
-             p.put(1, 2, 0, "white_stained_glass");
-             p.put(-1, 2, 0, "white_stained_glass");
-         }},
-        {"Walking Sun", 1, kOwn, "a yellow disc on legs", [](const Place& p) {
-             p.courses(0, {1}, "smooth_stone");
-             p.put(-1, 1, 0, "end_stone_brick_wall");
-             p.put(1, 1, 0, "end_stone_brick_wall");
-             for (int a = -1; a <= 1; ++a) {
-                 for (int h = 2; h <= 4; ++h) {
-                     p.put(a, h, 0, "yellow_concrete");
-                 }
-             }
-         }},
-        {"Ophelia", 1, kOwn, "a bright face of coloured tiles", [](const Place& p) {
-             p.courses(0, {1}, "smooth_stone");
-             static constexpr std::array<std::string_view, 4> kTiles{"red_concrete", "yellow_concrete", "light_blue_concrete", "white_concrete"};
-             for (int h = 1; h <= 3; ++h) {
-                 for (int a = -1; a <= 1; ++a) {
-                     p.put(a, h, 0, kTiles[hash_at(p.seed, a, h, 0) % kTiles.size()]);
-                 }
-             }
-         }},
-        {"Red Centre", 1, kOwn, "a stand of red rods like desert grass", [](const Place& p) {
-             p.courses(0, {1}, "smooth_stone");
-             for (int a = -1; a <= 1; ++a) {
-                 for (int b = -1; b <= 1; ++b) {
-                     for (int h = 1; h <= 2 + static_cast<int>(hash_at(p.seed, a, 0, b) % 3); ++h) {
-                         p.put(a, h, b, "red_nether_brick_wall");
-                     }
-                 }
-             }
-         }},
-        {"Birds", 1, kOwn, "coloured birds on posts", [](const Place& p) {
-             p.courses(0, {1}, "smooth_stone");
-             for (const auto& [r, h, colour] : {std::tuple{-1, 2, "red_concrete"}, {0, 4, "lime_concrete"}, {1, 3, "light_blue_concrete"}}) {
-                 for (int k = 1; k < h; ++k) {
-                     p.put(r, k, 0, "andesite_wall");
-                 }
-                 p.put(r, h, 0, colour);
-             }
-         }},
-        {"Urban Wheel", 1, kOwn, "a blue wheel with a yellow hub", [](const Place& p) {
-             p.courses(0, {1}, "smooth_stone");
-             for (int a = -1; a <= 1; ++a) {
-                 for (int h = 1; h <= 3; ++h) {
-                     p.put(a, h, 0, a == 0 && h == 2 ? "yellow_concrete" : "blue_concrete");
-                 }
-             }
-         }},
-        {"Shelter", 1, kOwn, "a small roof over a figure", [](const Place& p) {
-             p.courses(0, {1}, "smooth_stone");
-             child(p.at(0, 1, 0), painted("orange"));
-             for (const int side : {-1, 1}) {
-                 for (int h = 1; h <= 3; ++h) {
-                     p.put(side, h, 0, "andesite_wall");
-                 }
-             }
-             for (int a = -1; a <= 1; ++a) {
-                 p.put(a, 4, 0, "red_concrete");
-             }
-         }},
-        {"The Travellers", 1, kOwn, "a traveller with a case; steel", [](const Place& p) {
-             p.courses(0, {1}, "smooth_stone");
-             person(p.at(0, 1, 0), painted("light_blue"), Pose::reaching);
-             p.put(1, 1, 0, "brown_terracotta");
-         }},
-        {"Weathervanes", 1, kOwn, "two vanes on tall poles", [](const Place& p) {
-             p.courses(0, {1}, kGrey);
-             for (const int side : {-1, 1}) {
-                 for (int h = 1; h <= 5 + side; ++h) {
-                     p.put(side, h, 0, "iron_bars");
-                 }
-                 p.put(side, 6 + side, 0, "gold_block");
-             }
-         }},
-        {"Phar Lap", 2, kOwn, "a racehorse; bronze", beast({3, true, true, false, true}, bronze("exposed"))},
-        {"Makybe Diva", 2, kOwn, "a racehorse; bronze", beast({3, true, true, false, true}, bronze("weathered"))},
-        {"War Horses", 2, kOwn, "a horse; bronze", beast({3, true, true, false, true}, bronze("weathered"))},
-        {"Horses head", 1, kOwn, "a horse's head; bronze", [](const Place& p) {
-             p.courses(0, {1, 0}, kGrey);
-             p.put(0, 2, 0, kOld.cut);
-             p.put(0, 3, 0, kOld.full);
-             p.put(0, 3, 1, kOld.slab(true));
-         }},
-        {"Tiger", 2, kOwn, "a striped animal; painted red", beast({3, false, true, true, true}, painted("red"))},
-        {"Skink", 2, kOwn, "a long lizard", beast({4, false, true, false, false}, bronze("oxidized"))},
-        {"Dog Object", 2, kOwn, "a large dog of timber", beast({3, true, true, false, true}, bronze("exposed"))},
-        {"Eel Trap", 1, kOwn, "a woven trap, longer than a person", [](const Place& p) {
-             p.courses(0, {1}, "smooth_stone");
-             for (int f = -1; f <= 1; ++f) {
-                 p.put(0, 1, f, "waxed_exposed_copper_grate[waterlogged=false]");
-             }
-         }},
-        {"Shark", 2, kOwn, "a fish on a post", [](const Place& p) { p.put(0, 0, 0, kGrey), fish(p.at(0, 1, 0), painted("light_gray")); }},
-        {"John Dory", 2, kOwn, "a fish on a post", [](const Place& p) { p.put(0, 0, 0, kGrey), fish(p.at(0, 1, 0), painted("yellow")); }},
-        {"Conger Eel", 2, kOwn, "a fish on a post", [](const Place& p) { p.put(0, 0, 0, kGrey), fish(p.at(0, 1, 0), painted("gray")); }},
-        {"Bat Ray", 2, kOwn, "a fish on a post", [](const Place& p) { p.put(0, 0, 0, kGrey), fish(p.at(0, 1, 0), painted("blue")); }},
-        {"Bunjil", 2, kOwn, "a great white bird", [](const Place& p) { p.courses(0, {1, 0}, kGrey), bird(p.at(0, 2, 0), painted("white"), 5); }},
-        {"Eagle", 1, kOwn, "a bird with spread wings", [](const Place& p) { p.courses(0, {1}, kGrey), bird(p.at(0, 1, 0), painted("brown"), 2); }},
-        {"Cow Up A Tree", 2, kOwn, "a cow high on a bare trunk", [](const Place& p) {
-             for (int h = 0; h < 5; ++h) {
-                 p.put(0, h, 0, "stripped_dark_oak_log[axis=y]");
-             }
-             animal(p.at(0, 5, 0), painted("white"), {3, false, true, false, true});
-         }},
-        {"Federation Bells", 2, kOwn, "upturned bells on posts of different height", [](const Place& p) {
-             for (int a = -2; a <= 2; a += 2) {
-                 for (int b = -2; b <= 2; b += 2) {
-                     const int high = 1 + static_cast<int>(hash_at(p.seed, a, 1, b) % 3);
-                     for (int h = 0; h < high; ++h) {
-                         p.put(a, h, b, a == 0 && b == 2 ? kGrey : std::string_view("andesite_wall"));
-                     }
-                     p.put(a, high, b, "waxed_exposed_cut_copper_slab[type=bottom,waterlogged=false]");
-                 }
-             }
          }},
         {"Diana and the Hounds", 1, kOldWork, "the huntress with a raised arm and two hounds; bronze", [](const Place& p) {
              p.courses(0, {1}, kGrey);
@@ -618,11 +461,7 @@ struct Plan {
 };
 Plan by_sort(const Spot& s, std::uint64_t seed) {
     static constexpr std::array<std::string_view, 3> kStones{kGranite, kGrey, kPale};
-    static constexpr std::array<std::string_view, 3> kAges{"exposed", "dark", "oxidized"};
     const std::string_view stone = kStones[seed / 3 % kStones.size()];
-    const Stuff metal = bronze(kAges[seed / 11 % kAges.size()]);
-    static constexpr std::array kPoses{Pose::still, Pose::reaching, Pose::raising, Pose::walking};
-    const Pose pose = kPoses[seed / 17 % kPoses.size()];
     if (has(s.detail, {"mural", "graffiti", "paving", "inlay", "plaque", "window", "art_nouveau", "architecture", "model", "land_art", "bricks", "relief", "garden"}) || s.name.contains("Mural") || s.name.contains("Garden")) {
         return {1, Origin::marker, "a plaque; the work lies flat or covers a wall or a garden", stele};
     }
@@ -630,30 +469,20 @@ Plan by_sort(const Spot& s, std::uint64_t seed) {
         return {3, Origin::own, "a round basin with a bowl", [stone](const Place& p) { basin(p, 3, std::string(stone)), bowls(p, 1, std::string(stone), 0); }};
     }
     if (s.detail.contains("bust")) {
-        return {1, Origin::own, "a bronze bust on stone", [stone, metal](const Place& p) { bust(p.at(0, p.courses(0, {1, 0}, stone), 0), metal); }};
+        return {1, Origin::own, "a plain block figure of stone without arms or face", plain_figure};
     }
     if (has(s.detail, {"cairn", "stone"})) {
         return {1, Origin::own, "a cairn", [](const Place& p) { p.courses(0, {1, 1, 0}, "cobblestone"); }};
     }
-    // The sports ground's people stand east of the city, round the Melbourne Cricket Ground.
-    constexpr double kSports = 1000;
-    if (s.kind == SpotKind::statue && !s.detail.contains("sculpture") && s.at.x > kSports && std::abs(s.at.z) < kSports) {
-        return {1, Origin::own, "a sportsman or sportswoman of our own; bronze on a dark plinth", player(pose, seed / 23 % 2 == 0)};
-    }
     if (s.kind == SpotKind::statue) {
-        return {1, Origin::own, "a figure of our own; bronze on stone", on_plinth({1, 0}, stone, metal, person, pose)};
+        return {1, Origin::own, "a plain block figure of stone without arms or face", plain_figure};
     }
     if (s.kind == SpotKind::memorial || has(s.detail, {"obelisk", "cenotaph", "monument"})) {
         const int high = 3 + static_cast<int>(seed / 5 % 3);
         return {2, Origin::own, "an obelisk on steps", [stone, high](const Place& p) { obelisk(p, stone, high); }};
     }
     if (has(s.detail, {"seat"})) {
-        return {1, Origin::own, "a seat of coloured stone", [stone](const Place& p) {
-                    p.courses(0, {1}, stone);
-                    for (int a = -1; a <= 1; ++a) {
-                        p.put(a, 1, -1, bluestone().stairs(opposite(p.out)));
-                    }
-                }};
+        return {1, Origin::own, "a plain stone bench", plain_bench};
     }
     return {1, Origin::own, "a shape of our own", abstract};
 }
@@ -661,7 +490,7 @@ Plan by_sort(const Spot& s, std::uint64_t seed) {
 Plan plan_of(const Spot& s, std::uint64_t seed) {
     for (const Work& w : works()) {
         // "Cenotaph" and "Eagle" are names, but also words in the names of others.
-        const bool whole = w.name == "Cenotaph" || w.name == "Eagle" || w.name == "Frog" || w.name == "Bandstand" || w.name == "Settler";
+        const bool whole = w.name == "Cenotaph" || w.name == "Eagle" || w.name == "Frog" || w.name == "Bandstand" || w.name == "Settler" || w.name == "Vault" || w.name == "Birds";
         if (whole ? s.name == w.name : s.name.contains(w.name)) {
             return {w.reach, w.origin, std::string(w.figure), w.draw};
         }
@@ -749,12 +578,25 @@ Sketch sketch_of(const Statue& s) {
     return sketch;
 }
 
+// The files list some works twice, at places too far apart for the importer to notice. The place of the newer source stays.
+constexpr std::array kSecondEntries{
+    SecondEntry{9008298766368959, "Larry LaTrobe", "Larry La Trobe", "the map's newer entry, 118 blocks away"},
+    SecondEntry{9008298766368995, "The Travellers", "The Travellers", "the city's newer list has it at Queensbridge Square"},
+    SecondEntry{9008298766368966, "Port Phillip Monument", "Port Philip Monument", "the city's newer list has it in Footscray Road"},
+    SecondEntry{9007199255833449, "Eel Trap", "Eel Trap", "the map's newer place in Birrarung Marr"},
+    SecondEntry{13712448552, "Wurrunggi Biik - Law of the Land", "Wurrunggi Biik: Law of the Land", "the map's newer entry"},
+    SecondEntry{3375919547, "The River Runs Through It", "The River Runs Through It", "the city's list has it by Australian Wharf"},
+    SecondEntry{555742276, "South African War Memorial", "Boer War Monument", "very likely the same: the city's list describes it at that corner"},
+};
+
 bool is_work(SpotKind kind) { return kind == SpotKind::statue || kind == SpotKind::fountain || kind == SpotKind::memorial || kind == SpotKind::artwork; }
 
 bool on_foot(Cover c) { return c == Cover::footpath || c == Cover::path || c == Cover::kerb; }
 bool can_carry(Cover c) { return on_foot(c) || c == Cover::green || c == Cover::strip || c == Cover::island; }
 
 }  // namespace
+
+std::span<const SecondEntry> second_entries() { return kSecondEntries; }
 
 std::string plain_name(std::string_view name) {
     std::string out;
@@ -775,7 +617,7 @@ std::vector<Statue> place_statues(const Ground& g) {
     const Survey& survey = *g.survey;
     std::vector<const Spot*> spots;
     for (const Spot& s : survey.tile->spots) {
-        if (is_work(s.kind)) {
+        if (is_work(s.kind) && std::ranges::none_of(kSecondEntries, [&](const SecondEntry& e) { return e.id == s.id; })) {
             spots.push_back(&s);
         }
     }
@@ -818,7 +660,11 @@ std::vector<Statue> place_statues(const Ground& g) {
         const int sx = column(s->at.x), sz = column(s->at.z);
         constexpr int kMoves = 3, kRing = 2, kFarthest = 12;
         // Both regions of a border must see all that could reach over it, so large works may not go as far as small ones.
-        const int further = std::max(kMoves, kFarthest - kRing - drawn.reach);
+        // One that lies well inside its region is no matter for the others.
+        constexpr int kInner = 48, kWide = 16;
+        const auto inner = [](int v) { return ((v % region_size) + region_size) % region_size; };
+        const bool alone = std::min({inner(sx), inner(sz), region_size - inner(sx), region_size - inner(sz)}) > kInner;
+        const int further = alone ? kWide : std::max(kMoves, kFarthest - kRing - drawn.reach);
         if (const int far = drawn.reach + further + kRing; !g.cover.has(sx - far, sz - far) || !g.cover.has(sx + far, sz + far)) {
             continue;  // too far outside to reach into this region
         }

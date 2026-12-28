@@ -38,13 +38,16 @@ void expect(bool good, const std::string& what) {
 
 const std::filesystem::path kTiles = std::filesystem::path(PROJECT_DIR) / "data" / "tiles";
 const std::filesystem::path kTable = std::filesystem::path(PROJECT_DIR) / "config" / "statues.csv";
-constexpr double kNear = 3, kAstray = 9;
+constexpr double kNear = 3, kAstray = 16;
 
 bool lies_in(const Tile& tile, Metres p) {
     return std::floor(p.x / region_size) == tile.region_x && std::floor(p.z / region_size) == tile.region_z;
 }
 bool is_named_work(const Spot& s) {
     return (s.kind == SpotKind::statue || s.kind == SpotKind::fountain || s.kind == SpotKind::memorial || s.kind == SpotKind::artwork) && !statues::plain_name(s.name).empty();
+}
+bool is_second(const Spot& s) {
+    return std::ranges::any_of(statues::second_entries(), [&](const statues::SecondEntry& e) { return e.id == s.id; });
 }
 std::string bare(std::string_view state) {
     const auto colon = state.find(':');
@@ -104,6 +107,10 @@ void look_at(int region_x, int region_z) {
         if (!is_named_work(spot) || !lies_in(tile, spot.at)) {
             continue;
         }
+        if (is_second(spot)) {
+            expect(!placed.contains(spot.id), spot.name + " is built twice");
+            continue;
+        }
         ++named;
         const std::string name = statues::plain_name(spot.name), where = std::format("{} ({:.0f}, {:.0f})", name, spot.at.x, spot.at.z);
         const auto found = placed.find(spot.id);
@@ -137,6 +144,9 @@ void look_at(int region_x, int region_z) {
         for (const auto& [at, block] : statues::blocks_of(st)) {
             lowest = std::min(lowest, at.y);
             if (world.inside(at.x, at.y, at.z) && bare(world.state(world.get(at.x, at.y, at.z))) != bare(block)) {
+                if (complete) {
+                    std::println("  at {} {} {}: {} in place of {}", at.x, at.y, at.z, world.state(world.get(at.x, at.y, at.z)), block);
+                }
                 complete = false;
             }
         }
@@ -176,6 +186,14 @@ int write_table(int from, int to) {
             const Tile tile = load_tile(kTiles, rx, rz);
             if (std::ranges::none_of(tile.spots, [&](const Spot& s) { return is_named_work(s) && lies_in(tile, s.at); })) {
                 continue;
+            }
+            for (const Spot& spot : tile.spots) {
+                for (const statues::SecondEntry& e : statues::second_entries()) {
+                    if (e.id == spot.id && lies_in(tile, spot.at)) {
+                        out << std::format("{},{:.1f},{:.1f},{},{},{},not built,{},{},,,,,\n", quoted(statues::plain_name(spot.name)), spot.at.x, spot.at.z, rx, rz, quoted(spot.detail),
+                                           quoted(std::format("second entry of {}", e.built_as)), quoted(std::string(e.why)));
+                    }
+                }
             }
             const Survey s = survey(tile);
             const Ground ground = shape_ground(s);

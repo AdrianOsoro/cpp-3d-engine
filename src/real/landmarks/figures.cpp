@@ -72,10 +72,6 @@ const Stuff& bluestone() {
     static const Stuff kStuff{"polished_andesite", "polished_andesite", "andesite_wall", "iron_trapdoor", "iron_chain", "andesite_wall"};
     return kStuff;
 }
-Stuff painted(std::string_view colour) {
-    return {std::string(colour) + "_concrete", "polished_andesite", "polished_blackstone_wall", "iron_trapdoor", "iron_chain", "heavy_core[waterlogged=false]"};
-}
-
 void upper_body(const Place& p, const Stuff& s, Pose pose) {
     const Dir r = p.right();
     p.put(0, 0, 0, s.full);
@@ -170,52 +166,6 @@ void rearing(const Place& p, const Stuff& s) {
     p.put(1, 2, 0, s.flat(r));
     p.put(-1, 2, 0, s.flat(opposite(r)));
     upper_body(p.at(0, 3, 0), s, Pose::still);
-}
-
-void animal(const Place& p, const Stuff& s, const Animal& kind) {
-    const int back = -(kind.length - 1) / 2, front = back + kind.length - 1;
-    const int body = kind.tall ? 1 : 0;
-    if (kind.tall) {
-        p.put(0, 0, back, s.post);
-        p.put(0, 0, front, s.post);
-    }
-    for (int f = back; f <= front; ++f) {
-        p.put(0, body, f, f == 0 ? s.full : s.cut);
-    }
-    if (kind.tail) {
-        p.put(0, body, back - 1, s.bar(p.out));
-    }
-    if (kind.tall) {
-        p.put(0, body + 1, front, s.cut);
-        p.put(0, body + 1, front + 1, s.slab(true));
-    } else {
-        p.put(0, body + 1, front, kind.mane ? s.full : s.slab());
-        p.put(0, body, front + 1, s.slab(true));
-    }
-    if (kind.ears && kind.mane) {
-        p.put(0, body + 2, front, s.shelf(false));
-    }
-}
-void bird(const Place& p, const Stuff& s, int high) {
-    const Dir r = p.right();
-    for (int h = 0; h < high; ++h) {
-        p.put(0, h, 0, h == 0 ? s.post : s.full);
-    }
-    p.put(0, high, 0, s.head);
-    p.put(0, 1, -1, s.stairs(p.out, true));
-    for (const int side : {-1, 1}) {
-        const Dir away = side == 1 ? r : opposite(r);
-        p.put(side, high - 1, 0, s.stairs(away, true));
-        p.put(side, high, 0, s.flat(away));
-    }
-}
-void fish(const Place& p, const Stuff& s) {
-    p.put(0, 0, 0, s.post);
-    p.put(0, 1, -1, s.cut);
-    p.put(0, 1, 0, s.full);
-    p.put(0, 1, 1, s.stairs(opposite(p.out), true));
-    p.put(0, 1, -2, s.flat(opposite(p.out)));
-    p.put(0, 2, 0, s.stairs(p.out));
 }
 
 void obelisk(const Place& p, std::string_view stone, int high) {
