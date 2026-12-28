@@ -11,6 +11,8 @@
 #include "core/world.hpp"
 #include "life/looks.hpp"
 
+namespace jobs {
+
 namespace {
 
 constexpr double kStep = 0.1;
@@ -385,7 +387,7 @@ void Staff::fill(const Wanted& wanted, Orders& orders) {
     p.yaw = post.yaw;
     p.pace = rng_.range(1.1, 1.6);
     const bool like_a_player = post.doing == Doing::sits || post.doing == Doing::lies || post.doing == Doing::works;
-    p.who = look_of(post.role, place.setting, place.climate, like_a_player, rng_);
+    p.who = look_of(post.role, post.trade, place.setting, place.climate, like_a_player, rng_);
     if (!may_appear(p.at)) {
         // On foot, from where nobody looks. If there is no such way, they come once the player looks elsewhere.
         const auto way = way_out(place, wanted.region, p.at);
@@ -730,3 +732,5 @@ void Staff::step(const Moment& now, Orders& orders) {
         coming += people_.size() > before ? 1 : 0;
     }
 }
+
+}  // namespace jobs

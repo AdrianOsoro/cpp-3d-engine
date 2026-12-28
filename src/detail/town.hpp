@@ -8,6 +8,8 @@
 #include "country/atlas.hpp"
 #include "detail/survey.hpp"
 
+namespace jobs {
+
 enum class PlaceKind : std::uint8_t { city, old_town, country };
 
 struct Town {
@@ -37,3 +39,5 @@ void find_work(Town& town, const Survey& survey);
 void fill_open_ground(Town& town, const Survey& survey);
 // Drops posts where nobody could be, sets feet on the floor, and draws the map of the street.
 void settle_posts(Town& town, const Survey& survey);
+
+}  // namespace jobs

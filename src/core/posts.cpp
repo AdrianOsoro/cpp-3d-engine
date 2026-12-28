@@ -2,17 +2,20 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <utility>
 
 #include "core/world.hpp"
 
+namespace jobs {
+
 std::string_view name_of(Role role) {
-    static constexpr std::array<std::string_view, 49> kNames{
-        "vendor", "grill cook", "ice cream seller", "florist", "greengrocer", "keeper", "cashier", "baker", "cook", "waiter", "barkeeper", "receptionist", "librarian", "pharmacist",
+    static constexpr std::array<std::string_view, 50> kNames{
+        "vendor", "grill cook", "barista", "ice cream seller", "florist", "greengrocer", "keeper", "cashier", "baker", "cook", "waiter", "barkeeper", "receptionist", "librarian", "pharmacist",
         "office worker", "teacher", "pupil", "doctor", "nurse", "patient", "priest", "scholar", "police", "firefighter", "guard", "postman", "sweeper", "driver", "attendant", "steward",
         "builder", "farmer", "gardener", "smith", "mechanic", "artisan", "miner", "docker", "fisher", "factory worker", "courier", "sailor", "zookeeper", "lifeguard", "scientist",
         "resident", "chatter", "reader", "busker"};
-    static constexpr std::array<std::string_view, 9> kMore{"listener", "child", "bather", "bird feeder", "pigeon", "noble", "tourist", "commuter", "visitor"};
+    static constexpr std::array<std::string_view, 10> kMore{"listener", "child", "bather", "bird feeder", "pigeon", "pet", "noble", "tourist", "commuter", "visitor"};
     const auto index = static_cast<std::size_t>(std::to_underlying(role));
     return index < kNames.size() ? kNames[index] : kMore.at(index - kNames.size());
 }
@@ -28,6 +31,8 @@ Habit habit_of(Role role) {
         case Role::cashier:
         case Role::pharmacist: return {Doing::serves, hours::shop};
         case Role::baker: return {Doing::serves, hours::bakery};
+        case Role::barista: return {Doing::serves, {6, 18}};
+        case Role::pet: return {Doing::stands, {8, 23}};
         case Role::cook: return {Doing::works, hours::food};
         case Role::waiter: return {Doing::stands, hours::food};
         case Role::barkeeper: return {Doing::serves, hours::tavern};
@@ -144,29 +149,58 @@ void Posts::queue(int x, int y, int z, Dir towards, int length, Hours open, Dir 
 
 Ware& Posts::ware(double x, double y, double z, std::string_view item) { return wares_.emplace_back(Ware{x, y, z, std::string(item)}); }
 
+namespace {
+
+struct Known {
+    std::string_view part;  // of the name, in small letters
+    Role role;
+};
+
+// Shops by a word in their name. The first that fits counts.
+constexpr std::array<Known, 52> kTrades{{
+    {"till", Role::cashier}, {"checkout", Role::cashier}, {"deli", Role::keeper}, {"reception", Role::receptionist}, {"ticket", Role::receptionist}, {"concierge", Role::receptionist},
+    {"information", Role::receptionist}, {"bakery", Role::baker}, {"baker", Role::baker}, {"bread", Role::baker}, {"donut", Role::baker}, {"pie", Role::baker},
+    {"coffee", Role::barista}, {"cafe", Role::barista}, {"espresso", Role::barista}, {"laneway", Role::barista}, {"gelat", Role::ice_cream_seller}, {"ice cream", Role::ice_cream_seller},
+    {"florist", Role::florist}, {"flower", Role::florist}, {"grocer", Role::greengrocer}, {"fruit", Role::greengrocer}, {"pharmacy", Role::pharmacist}, {"chemist", Role::pharmacist},
+    {"library", Role::librarian}, {"canteen", Role::cook}, {"kitchen", Role::cook}, {"grill", Role::grill_cook}, {"burger", Role::grill_cook}, {"kebab", Role::grill_cook},
+    {"souvlaki", Role::grill_cook}, {"sausage", Role::grill_cook}, {"fish and chip", Role::grill_cook}, {"mcdonald", Role::vendor}, {"kfc", Role::vendor}, {"hungry jack", Role::vendor},
+    {"sushi", Role::vendor}, {"noodle", Role::cook}, {"pizza", Role::cook}, {"dumpling", Role::cook}, {"food", Role::vendor}, {"kiosk", Role::vendor}, {"juice", Role::vendor},
+    {"milk bar", Role::keeper}, {"market", Role::vendor}, {"stall", Role::vendor}, {"pub", Role::barkeeper}, {"hotel bar", Role::barkeeper}, {"wine", Role::barkeeper}, {"post", Role::postman},
+    {"servo", Role::attendant}, {"mechanic", Role::mechanic}}};
+
+// Rooms and yards that say by themselves who is there.
+constexpr std::array<Known, 27> kPlaces{{
+    {"police yard", Role::police}, {"fire engine hall", Role::firefighter}, {"fire drill tower", Role::firefighter}, {"bus platform", Role::driver}, {"station waiting room", Role::commuter},
+    {"tram stop", Role::commuter}, {"building site floor", Role::builder}, {"site office", Role::builder}, {"library reading room", Role::reader}, {"library gallery", Role::reader},
+    {"church nave", Role::priest}, {"mosque hall", Role::priest}, {"pagoda", Role::priest}, {"allotments", Role::gardener}, {"orchard", Role::gardener}, {"solar farm", Role::mechanic},
+    {"stables", Role::farmer}, {"car wash", Role::attendant}, {"museum", Role::steward}, {"school playground", Role::child}, {"stadium pitch", Role::child}, {"hospital garden", Role::nurse},
+    {"jetty", Role::fisher}, {"tower hall", Role::guard}, {"works floor", Role::factory_worker}, {"trolley", Role::attendant}, {"loading dock", Role::docker}}};
+
+}  // namespace
+
 void Posts::named(std::string_view name, int x, int y, int z) {
+    std::string small(name);
+    std::ranges::transform(small, small.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+    const auto role_in = [&](const auto& known) -> std::optional<Role> {
+        const auto found = std::ranges::find_if(known, [&](const Known& k) { return small.contains(k.part); });
+        return found == known.end() ? std::nullopt : std::optional(found->role);
+    };
     constexpr std::string_view kWork = "work: ", kQueue = "queue: ";
-    if (name.starts_with(kQueue)) {
-        Post& post = browse(x, y, z, Dir::north);
+    if (small.starts_with(kQueue)) {
+        const Role served_by = role_in(kTrades).value_or(Role::keeper);
+        Post& post = browse(x, y, z, Dir::north, habit_of(served_by).hours);
         post.doing = Doing::queues;
         post.yaw = kTowardsWork;
-        return;
+        post.trade = name.substr(kQueue.size());
+    } else if (small.starts_with(kWork)) {
+        Post& post = work(x, y, z, Dir::north, role_in(kTrades).value_or(Role::keeper));
+        post.yaw = kTowardsWork;
+        post.trade = name.substr(kWork.size());
+        // Behind a counter one serves, whatever one does elsewhere.
+        post.doing = post.role == Role::grill_cook || post.role == Role::cook || post.role == Role::mechanic ? Doing::works : Doing::serves;
+    } else if (const auto role = role_in(kPlaces)) {
+        work(x, y, z, Dir::north, *role).yaw = kTowardsWork;
     }
-    struct Known {
-        std::string_view part;  // of the name
-        Role role;
-    };
-    static constexpr std::array<Known, 34> kKnown{{
-        {"work: bakery", Role::baker}, {"work: cafe", Role::vendor}, {"work: kiosk", Role::vendor}, {"work: canteen", Role::cook}, {"work: florist", Role::florist},
-        {"work: grocer", Role::greengrocer}, {"work: pharmacy", Role::pharmacist}, {"work: supermarket till", Role::cashier}, {"work: library", Role::librarian}, {"reception", Role::receptionist},
-        {"work: ticket", Role::receptionist}, {"police yard", Role::police}, {"fire engine hall", Role::firefighter}, {"fire drill tower", Role::firefighter}, {"bus platform", Role::driver},
-        {"station waiting room", Role::commuter}, {"building site floor", Role::builder}, {"site office", Role::builder}, {"library reading room", Role::reader}, {"library gallery", Role::reader},
-        {"church nave", Role::priest}, {"mosque hall", Role::priest}, {"pagoda", Role::priest}, {"allotments", Role::gardener}, {"orchard", Role::gardener},
-        {"solar farm", Role::mechanic}, {"stables", Role::farmer}, {"car wash", Role::attendant}, {"museum", Role::steward}, {"school playground", Role::child},
-        {"stadium pitch", Role::child}, {"hospital garden", Role::nurse}, {"jetty", Role::fisher}, {"tower hall", Role::guard}}};
-    const auto known = std::ranges::find_if(kKnown, [&](const Known& k) { return name.contains(k.part); });
-    if (known == kKnown.end() && !name.starts_with(kWork)) {
-        return;
-    }
-    work(x, y, z, Dir::north, known == kKnown.end() ? Role::keeper : known->role).yaw = kTowardsWork;
 }
+
+}  // namespace jobs

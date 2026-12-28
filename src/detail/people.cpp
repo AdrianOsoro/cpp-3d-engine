@@ -6,23 +6,29 @@
 #include "country/resort.hpp"
 #include "country/sites.hpp"
 #include "detail/town.hpp"
+#include "metro/layout.hpp"
+
+namespace jobs {
 
 namespace {
 
-// The streets of a modern city, as metro/metro.cpp lays them: one every 64 blocks, the middle one a boulevard.
-constexpr int kStreets = 64, kFirst = 64, kLast = 448, kBoulevard = 256;
-
+// A street of a modern city seen from a place on or near it.
 struct StreetHere {
-    int off = 1000;  // from the middle of the nearest street, without a sign
-    bool wide = false;
-    bool on_road() const { return off <= (wide ? 12 : 3); }
+    int off = 1000;  // from its middle, without a sign
+    int road = 0, kerb = 0;
+    bool on_road() const { return off <= road; }
     // Where people wait for the lights.
-    bool at_corner() const { return off <= (wide ? 18 : 10); }
-    bool on_lane() const { return wide ? off >= 13 && off <= 14 : off >= 5 && off <= 6; }
+    bool at_corner() const { return off <= kerb + 4; }
+    bool on_lane() const { return off > road && off <= kerb; }
 };
 StreetHere street_at(int across) {
-    const int line = (across + kStreets / 2) / kStreets * kStreets;
-    return line < kFirst || line > kLast ? StreetHere{} : StreetHere{std::abs(across - line), line == kBoulevard};
+    StreetHere here;
+    for (const metro::StreetLine& s : metro::street_lines()) {
+        if (std::abs(across - s.line) < here.off) {
+            here = {std::abs(across - s.line), s.road(), s.kerb()};
+        }
+    }
+    return here;
 }
 
 void explore(Town& town, Survey& survey) {
@@ -45,6 +51,10 @@ void populate(Town& town) {
                 constexpr int kAbout = 4;
                 const int half = guess(x, z) == 0 ? 0 : before.feet_near(town.x(x), guess(x, z), town.z(z), kAbout);
                 town.level(x, z) = static_cast<std::int16_t>(half != 0 && before.under_sky(town.x(x), half, town.z(z)) ? half : 0);
+                // Car parks and forecourts are surfaced like roads, and vehicles use them.
+                if (half != 0 && town.kind != PlaceKind::old_town && before.is(town.x(x), bottom_y + (half - 1) / 2, town.z(z), Survey::kRoadway)) {
+                    town.road(x, z) = 1;
+                }
             }
         }
         // Two passes over the region cost less than keeping the first one up to date with everything the stalls change.
@@ -76,7 +86,7 @@ void bring_to_city(World& world, const Atlas& atlas, const CitySite& site) {
     const int feet = Survey::half_of(site.ground + 1);
     for (int z = 0; z < region_size; ++z) {
         for (int x = 0; x < region_size; ++x) {
-            const bool within = x > kFirst - 40 && x < kLast + 40 && z > kFirst - 40 && z < kLast + 40;
+            const bool within = x > metro::kFirst - 40 && x < metro::kLast + 40 && z > metro::kFirst - 40 && z < metro::kLast + 40;
             const StreetHere ns = street_at(x), ew = street_at(z);
             town.level(x, z) = static_cast<std::int16_t>(within ? feet : 0);
             town.modern(x, z) = 1;
@@ -86,12 +96,11 @@ void bring_to_city(World& world, const Atlas& atlas, const CitySite& site) {
             town.busy(x, z) = static_cast<float>(within ? lerp(1, 0.12, clamp01((out - 80) / 120)) : 0);
         }
     }
-    for (int a = kFirst; a <= kLast; a += kStreets) {
-        for (int b = kFirst; b <= kLast; b += kStreets) {
+    for (const metro::StreetLine& ns : metro::street_lines()) {
+        for (const metro::StreetLine& ew : metro::street_lines()) {
             for (const int side_x : {-1, 1}) {
                 for (const int side_z : {-1, 1}) {
-                    const int off_x = a == kBoulevard ? 14 : 6, off_z = b == kBoulevard ? 14 : 6;
-                    add_start(town, world.x0() + a + side_x * off_x, world.z0() + b + side_z * off_z, feet);
+                    add_start(town, world.x0() + ns.line + side_x * (ns.kerb() - 1), world.z0() + ew.line + side_z * (ew.kerb() - 1), feet);
                 }
             }
         }
@@ -270,3 +279,5 @@ void bring_people_to_capital(World& world, const CityPlan& plan, std::uint64_t s
     }
     populate(town);
 }
+
+}  // namespace jobs

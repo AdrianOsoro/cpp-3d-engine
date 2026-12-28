@@ -11,6 +11,8 @@
 #include "core/block_state.hpp"
 #include "detail/town.hpp"
 
+namespace jobs {
+
 namespace {
 
 enum class Thing : std::uint8_t { none, oven, forge, bench, lectern, books, brewing, counter, chair, field, scaffold, white_bed, blackboard, screen };
@@ -53,6 +55,7 @@ public:
     }
 
     void run() {
+        line_up();
         // What some rooms are shows on their walls, so walls come first.
         each_thing([&](Thing thing, int x, int y, int z, BlockId) {
             if (thing == Thing::blackboard) {
@@ -78,6 +81,50 @@ public:
     }
 
 private:
+    // A generator that names only the first place of a queue leaves it to us where the others stand.
+    void line_up() {
+        const std::size_t told = posts_.all().size();
+        for (std::size_t i = 0; i < told; ++i) {
+            const Post first = posts_.all()[i];
+            if (first.doing != Doing::queues || first.yaw != kTowardsWork) {
+                continue;
+            }
+            const int x = static_cast<int>(std::floor(first.x)), y = static_cast<int>(std::floor(first.y)), z = static_cast<int>(std::floor(first.z));
+            // Towards whoever serves there, else towards any counter.
+            double best = 7;
+            float yaw = 0;
+            for (const Post& other : posts_.all()) {
+                const double away = std::hypot(other.x - first.x, other.z - first.z);
+                if (other.doing != Doing::queues && other.trade == first.trade && std::abs(other.y - first.y) < 1 && away < best) {
+                    best = away;
+                    yaw = static_cast<float>(std::atan2(-(other.x - first.x), other.z - first.z) * 180 / 3.14159265358979);
+                }
+            }
+            const Dir towards = all_dirs[static_cast<std::size_t>(((static_cast<int>(std::lround(yaw / 90)) + 6) % 4))];
+            Dir along = opposite(towards);
+            int longest = 0;
+            for (const Dir d : {opposite(towards), turn(towards, 1), turn(towards, 3)}) {
+                int length = 0;
+                while (length < 3 && stands(x + dx(d) * (length + 1), y, z + dz(d) * (length + 1))) {
+                    ++length;
+                }
+                if (length > longest) {
+                    longest = length;
+                    along = d;
+                }
+            }
+            const int scene = posts_.begin_scene();
+            posts_.all()[i].scene = scene;
+            posts_.all()[i].yaw = yaw_towards(towards);
+            for (int k = 1; k <= longest; ++k) {
+                Post& next = posts_.browse(x + dx(along) * k, y, z + dz(along) * k, opposite(along), first.hours);
+                next.doing = Doing::queues;
+                next.place = k;
+            }
+            posts_.end_scene();
+        }
+    }
+
     template <typename Action>
     void each_thing(Action action) {
         std::vector<bool> wanted;
@@ -539,11 +586,20 @@ private:
             put(x + ox, z + oz, yaw_to(-ox, -oz), Role::chatter);
         }
         t_.taken(x, z) = 1;
+        pet(x + 1, z + 1, rng);
         return true;
+    }
+
+    // Some have a dog with them.
+    void pet(int x, int z, Rng& rng) {
+        if (rng.chance(0.2) && is_free(x, z)) {
+            put(x, z, static_cast<float>(rng.pick(0, 7) * 45), Role::pet);
+        }
     }
 
     bool alone(int x, int z, Role role, Rng& rng) {
         put(x, z, static_cast<float>(rng.pick(0, 7) * 45), role);
+        pet(x + 1, z, rng);
         return true;
     }
 
@@ -758,3 +814,5 @@ void settle_posts(Town& town, const Survey& s) {
         }
     }
 }
+
+}  // namespace jobs

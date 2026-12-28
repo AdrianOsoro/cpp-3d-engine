@@ -16,6 +16,8 @@
 
 namespace {
 
+using namespace jobs;
+
 constexpr int kSeed = 1;
 
 struct Town {

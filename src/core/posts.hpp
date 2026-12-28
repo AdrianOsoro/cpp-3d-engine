@@ -23,6 +23,8 @@
 
 enum class Dir : int;
 
+namespace jobs {
+
 // By the game's clock, 0 to 24. `to` may be smaller than `from`: then it is open past midnight.
 struct Hours {
     std::uint8_t from = 0, to = 24;
@@ -39,13 +41,13 @@ inline constexpr Hours always{0, 24}, daylight{7, 19}, shop{8, 20}, bakery{6, 18
 
 enum class Role : std::uint8_t {
     // Behind a counter or among tables:
-    vendor, grill_cook, ice_cream_seller, florist, greengrocer, keeper, cashier, baker, cook, waiter, barkeeper, receptionist, librarian, pharmacist,
+    vendor, grill_cook, barista, ice_cream_seller, florist, greengrocer, keeper, cashier, baker, cook, waiter, barkeeper, receptionist, librarian, pharmacist,
     // Offices and services:
     office_worker, teacher, pupil, doctor, nurse, patient, priest, scholar, police, firefighter, guard, postman, sweeper, driver, attendant, steward,
     // With their hands:
     builder, farmer, gardener, smith, mechanic, artisan, miner, docker, fisher, factory_worker, courier, sailor, zookeeper, lifeguard, scientist,
     // Minding their own business:
-    resident, chatter, reader, busker, listener, child, bather, bird_feeder, pigeon, noble, tourist, commuter,
+    resident, chatter, reader, busker, listener, child, bather, bird_feeder, pigeon, pet, noble, tourist, commuter,
     // A place for whoever passes by: in a queue, before the goods, on a bench. The living fill these and move on.
     visitor
 };
@@ -77,6 +79,7 @@ struct Post {
     int scene = 0;               // posts with the same number belong together: a stall and its queue, a chat, a class
     int place = 0;               // in a queue, 0 is the front
     double to_x = 0, to_z = 0;   // for walks; at the same height
+    std::string trade;           // the kind or name of the shop, which decides what they wear: "Coles", "bakery"
     bool sheltered = true;       // under a roof, set by bring_people()
 
     Post& until(double x1, double z1) {  // walks between here and there
@@ -106,8 +109,9 @@ public:
     void queue(int x, int y, int z, Dir towards, int length, Hours open = hours::shop);
     void queue(int x, int y, int z, Dir towards, int length, Hours open, Dir along);
     Ware& ware(double x, double y, double z, std::string_view item);
-    // For generators that keep lists of named places: "work: bakery", "queue: bakery", "police yard". Unknown names are
-    // ignored.
+    // For generators that keep lists of named places: "work: bakery", "queue: Coles till", "police yard". What follows
+    // "work: " or "queue: " may be any trade or shop; the words in it decide the role, the hours and the clothes, and
+    // bring_people() lets the queue grow away from the counter. Other names nobody knows are ignored.
     void named(std::string_view name, int x, int y, int z);
 
     // Everything added until the next call belongs together. Returns its number.
@@ -138,3 +142,5 @@ struct Habit {
 };
 Habit habit_of(Role role);
 float yaw_towards(Dir facing);
+
+}  // namespace jobs

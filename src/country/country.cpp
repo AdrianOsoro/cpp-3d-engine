@@ -96,7 +96,7 @@ public:
         furnish_sea(w_, atlas_, weather_, height_, used_);
         make_it_last(w_);
         let_it_snow(w_, atlas_, weather_);
-        bring_people(w_, atlas_);
+        jobs::bring_people(w_, atlas_);
         settle_plants(w_);
         connect_blocks(w_);
     }

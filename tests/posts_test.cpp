@@ -14,6 +14,8 @@
 
 namespace {
 
+using namespace jobs;
+
 constexpr int kSeed = 1;
 
 std::unique_ptr<World> made(int region_x, int region_z) {

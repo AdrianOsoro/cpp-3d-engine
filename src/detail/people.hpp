@@ -7,6 +7,10 @@
 
 struct CityPlan;
 
+namespace jobs {
+
 // Call after everything else has been built, before settle_plants() and connect_blocks().
 void bring_people(World& world, const Atlas& atlas);
 void bring_people_to_capital(World& world, const CityPlan& plan, std::uint64_t seed);
+
+}  // namespace jobs

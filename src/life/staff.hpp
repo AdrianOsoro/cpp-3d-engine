@@ -18,6 +18,8 @@
 #include "life/network.hpp"
 #include "life/orders.hpp"
 
+namespace jobs {
+
 // 0 to 1: how many of the people of a town are out at this hour.
 double day_rhythm(double hour);
 
@@ -135,3 +137,5 @@ private:
     std::size_t first_asked_ = 0;
     ThingId next_id_ = kFirstId;
 };
+
+}  // namespace jobs

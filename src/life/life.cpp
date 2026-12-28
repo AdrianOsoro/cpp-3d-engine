@@ -834,18 +834,18 @@ bool Life::room_for_people(const Watcher& w) const {
 // Fewer at night, and fewer where the streets are narrow.
 int Life::people_limit(const Watcher& w) const {
     constexpr double kOldTown = 0.6;
-    return static_cast<int>(limits_.people * day_rhythm(hour_) * (setting_at(w.viewer.at.x, w.viewer.at.z) == Setting::old_town ? kOldTown : 1));
+    return static_cast<int>(limits_.people * jobs::day_rhythm(hour_) * (setting_at(w.viewer.at.x, w.viewer.at.z) == Setting::old_town ? kOldTown : 1));
 }
 
 // ---- People at their posts ----
 
-void Life::learn(RegionKey region, std::shared_ptr<const Posts> posts) {
+void Life::learn(RegionKey region, std::shared_ptr<const jobs::Posts> posts) {
     const double x = (region.first + 0.5) * region_size, z = (region.second + 0.5) * region_size;
     staff_.learn(region, setting_at(x, z), network_.atlas().climate(x, z), std::move(posts));
 }
 
 void Life::run_staff() {
-    Staff::Moment now;
+    jobs::Staff::Moment now;
     now.hour = hour_;
     now.raining = raining_;
     now.people = limits_.all_people * limits_.at_work / 100;
@@ -854,7 +854,7 @@ void Life::run_staff() {
         now.watchers.push_back({w.viewer.at, w.viewer.yaw, time_ - w.since < kSettlingIn, people_limit(w) * limits_.at_work / 100});
     }
     staff_.step(now, orders_);
-    for (const Staff::Question& q : staff_.take_questions()) {
+    for (const jobs::Staff::Question& q : staff_.take_questions()) {
         ask(q.ground, {Purpose::Kind::staff, {}, 0, 0, q.number, 0});
     }
 }

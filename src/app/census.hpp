@@ -20,7 +20,7 @@ public:
     void want(std::vector<RegionKey> regions);
     struct Found {
         RegionKey region;
-        std::shared_ptr<const Posts> posts;
+        std::shared_ptr<const jobs::Posts> posts;
     };
     std::vector<Found> take();
 

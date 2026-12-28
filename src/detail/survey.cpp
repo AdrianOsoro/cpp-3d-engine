@@ -6,6 +6,8 @@
 
 #include "core/block_state.hpp"
 
+namespace jobs {
+
 namespace {
 
 constexpr int kBody = 4;  // 1.8 blocks, rounded up to halves
@@ -174,3 +176,5 @@ void Survey::explore_from(int x, int half, int z) {
         }
     }
 }
+
+}  // namespace jobs

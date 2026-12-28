@@ -8,6 +8,8 @@
 
 #include "core/world.hpp"
 
+namespace jobs {
+
 class Survey {
 public:
     explicit Survey(const World& world);
@@ -60,3 +62,5 @@ private:
     std::vector<std::int16_t> roof_;     // the highest thing in each column that keeps the rain off
     std::vector<bool> reached_;
 };
+
+}  // namespace jobs

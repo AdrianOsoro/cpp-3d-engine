@@ -116,13 +116,13 @@ public:
     const Palette& palette() const { return palette_; }
     const Grid& grid() const { return grid_; }
     // Who belongs where; see core/posts.hpp.
-    Posts& posts() { return posts_; }
-    const Posts& posts() const { return posts_; }
+    jobs::Posts& posts() { return posts_; }
+    const jobs::Posts& posts() const { return posts_; }
 
 private:
     int x0_;
     int z0_;
     Palette palette_;
     Grid grid_;
-    Posts posts_;
+    jobs::Posts posts_;
 };

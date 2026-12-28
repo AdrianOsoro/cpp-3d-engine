@@ -9,6 +9,8 @@
 
 #include "detail/town.hpp"
 
+namespace jobs {
+
 namespace {
 
 using Names = std::vector<std::string_view>;
@@ -575,3 +577,5 @@ private:
 }  // namespace
 
 void set_up_stalls(Town& town, const Survey& survey) { Vendors(town, survey).run(); }
+
+}  // namespace jobs

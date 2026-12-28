@@ -71,8 +71,8 @@ public:
     Orders step(const Answers& answers);
 
     // Tells it who belongs where in a region: the posts that generate_region() leaves behind. Without, nobody works there.
-    void learn(RegionKey region, std::shared_ptr<const Posts> posts);
-    const Staff& staff() const { return staff_; }
+    void learn(RegionKey region, std::shared_ptr<const jobs::Posts> posts);
+    const jobs::Staff& staff() const { return staff_; }
     // Others who put people into the world by themselves say here how many of them are near each player. They count towards
     // the common limit, and so many fewer walk by.
     void set_people_at_work(int near) { at_work_ = near; }
@@ -209,7 +209,7 @@ private:
     std::vector<Roamer> roamers_;
     std::vector<WaitingBand> bands_;
     int at_work_ = 0;
-    Staff staff_;
+    jobs::Staff staff_;
     std::vector<std::unique_ptr<Part>> parts_;
     std::vector<Viewer> viewers_;
     std::vector<Obstacle> obstacles_;              // from parts, for the next step
