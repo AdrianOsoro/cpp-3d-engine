@@ -83,7 +83,8 @@ say_to_server() { echo "$1" >&"$console"; }
 
 wait_for() { # pattern, seconds
     for ((i = 0; i < $2 * 5; i++)); do
-        grep -qE "$1" "$log" && return 0
+        # The server colours numbers in some answers. Not grep -q: it would stop sed halfway, and pipefail calls that a failure.
+        sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E "$1" > /dev/null && return 0
         kill -0 "$pid" 2>/dev/null || return 1
         sleep 0.2
     done
