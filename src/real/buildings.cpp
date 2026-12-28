@@ -295,7 +295,9 @@ void set_down(Job& j, const Plan& plan, int low, int high, bool top) {
         }
         const int from = t.h == kPartition ? 1 : t.h == kLintel ? 3 : t.h, to = t.h >= kPartition ? high - low - 1 : t.h;
         for (int h = from; h <= to; ++h) {
-            if (low + h < high) {
+            // Nothing may stand right under a lamp in the ceiling of a low room.
+            const bool shades = low + h == high - 1 && t.h < kPartition && std::ranges::find(plan.lamps, std::pair{t.x, t.z}) != plan.lamps.end();
+            if (low + h < high && !shades) {
                 w.set(t.x, j.base + low + h, t.z, t.block);
             }
         }
