@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # What regions of the real Victoria cost to build and to keep: COSTS="X,Z X,Z ..." scripts/e2e.sh builds each of them on its
-# own; COSTS="X,Z+REACH" builds all round one. Part of scripts/e2e.sh; one line a region goes into build/costs.csv.
+# own; COSTS="X,Z+REACH" builds all round one. With COSTS_PLAYER=SECONDS a player is there meanwhile, for that long. Part of scripts/e2e.sh; one line a region goes into build/costs.csv.
 
 export WORLD=victoria
 table=build/costs.csv
@@ -13,6 +13,13 @@ measure_server() {
 }
 measure_server 0
 say_to_server 'forceload remove all'
+if [[ -n ${COSTS_PLAYER:-} ]]; then
+    say_to_server "whitelist add Visitor"  # on this throwaway server only
+    wait_for "Added Visitor to the whitelist" 10
+    scripts/log_in.py $((25565 + run)) Visitor "$COSTS_PLAYER" > "build/costs-$run-player.txt" 2>&1 &
+    visitor=$!
+    wait_for "Visitor\[.*logged in with entity id" 30
+fi
 for place in $COSTS; do
     reach=${place#*+}
     [[ $reach == "$place" ]] && reach=0
@@ -21,6 +28,10 @@ for place in $COSTS; do
         /million/ { s/ *([0-9.]+) million blocks in ([0-9.]+) s, slowest tick ([0-9]+) ms/\1,\2,\3/; H; x; s/\n/,/; s/^([-0-9]+),([-0-9]+)/\1_\2/; p }' >> "build/costs-$run.csv"
     measure_server "$(wc -l < "build/costs-$run.csv")"
 done
+if [[ -n ${visitor:-} ]]; then
+    kill -0 "$visitor" || { echo "the player was gone before the end" >&2; false; }
+    kill "$visitor"
+fi
 stop_server
 while IFS=, read -r region rest; do
     file=$dir/city/dimensions/minecraft/overworld/region/r.${region/_/.}.mca
