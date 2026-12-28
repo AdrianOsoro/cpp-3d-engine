@@ -24,7 +24,7 @@ struct RailProblem {
     enum class Kind : std::uint8_t { steep, low_bridge, shallow_tunnel, crossing } kind{};
     std::int64_t way = 0;
     Metres at;
-    float amount = 0;  // the grade; the clear height; the cover above the rails; the step between rails and street
+    float amount = 0;  // the grade, or the step where two ways meet; the clear height; the cover above the rails; the step between rails and street
 };
 inline constexpr float kSteepest = 1 / 30.f, kClearBelow = 5.5f, kTunnelRoom = 5, kCrossingStep = 2;
 std::vector<RailProblem> rail_problems(const RailInput& input, const RailLevels& levels);
