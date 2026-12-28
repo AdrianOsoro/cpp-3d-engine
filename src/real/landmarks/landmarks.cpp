@@ -69,7 +69,9 @@ void dress_cathedral(Job& j, const Cathedral& c) {
     l.roof = c.roof, l.roof_slab = std::string(c.roof).substr(0, std::string_view(c.roof).size() - 1) + "_slab";
     if (j.b.name == "St Paul's Cathedral") {
         l.bay = 8, l.wide = 4;
-        l.parapet = l.parapet && j.high > 5;  // nobody climbs over the terrace's edge
+        if (j.high <= 5) {
+            l.roof = "smooth_sandstone", l.parapet = l.pilasters = false;  // the terrace
+        }
     }
     if (j.high >= 18) {
         l.roof_kind = RoofKind::hipped, l.parapet = false;
@@ -84,14 +86,19 @@ struct Portal {
     double at, half;
 };
 
-void portal(Job& j, const Cathedral& c, const Portal& p) {
-    const Frame f = frame_of(j.b.outline);
+void portal(Job& j, const Building& nave, const Cathedral& c, const Portal& p) {
+    const Frame f = frame_of(nave.outline);
     const Turned t{{f.cx, f.cz}, f.ux, f.uz};
     constexpr double kProud = 2.5, kInto = 1.6;
-    const double face = p.end_wall ? f.half_u : f.half_v, spring = p.half * 1.8 + 1, rise = p.half * 1.9;
-    const int foot = j.base + j.lowest;
+    double face = p.end_wall ? f.half_u : f.half_v;
+    const auto on_wall = [&](double off) { return p.end_wall ? Point{f.x(p.out * off, p.at), f.z(p.out * off, p.at)} : Point{f.x(p.at, p.out * off), f.z(p.at, p.out * off)}; };
+    while (face > 1 && !holds(nave.outline, on_wall(face).x, on_wall(face).z)) {
+        face -= 0.25;  // the frame lies outside of walls that step back
+    }
+    const double spring = p.half * 1.8 + 1, rise = p.half * 1.9;
+    const int foot = j.base;
     const BlockId trim = j.id(c.trim), wall = j.id(c.wall), band = j.id(kBand), leaf = j.id("dark_oak_planks"), glass = j.id("yellow_stained_glass");
-    const Point middle = p.end_wall ? Point{f.x(p.out * face, p.at), f.z(p.out * face, p.at)} : Point{f.x(p.at, p.out * face), f.z(p.at, p.out * face)};
+    const Point middle = on_wall(face);
     each_column(j.world, middle, p.half + 6, [&](int x, int z) {
         const double a = std::abs((p.end_wall ? t.v(x, z) : t.u(x, z)) - p.at), d = (p.end_wall ? t.u(x, z) : t.v(x, z)) * p.out - face;
         const int owner = j.field.owner(x, z);
@@ -99,12 +106,11 @@ void portal(Job& j, const Cathedral& c, const Portal& p) {
         if (d < -kInto - 1 || d > kProud || a > p.half + 2.4 || (owner == -1 && j.field.street(x, z) < kFootpath)) {
             return;
         }
-        // Below the sill the porch has a foot, or steps where the terrace ends.
         const int ground = std::min(ground_y(j.tile, x, z), foot);
         const double open = p.half * (0.72 + 0.28 * std::clamp((d + kInto) / (kProud + kInto), 0.0, 1.0));
         const double roof = spring + rise + 3 - a * 1.1;
         if (d >= -kInto) {
-            for (int y = ground; owner == -1 && y <= foot; ++y) {
+            for (int y = ground; y <= foot; ++y) {
                 j.world.set(x, y, z, wall);
             }
             for (int h = 1; h <= roof; ++h) {
@@ -136,34 +142,55 @@ void finish_st_pauls(Job& j) {
             }
         }
     }
-    if (j.lowest == 0) {
-        // Steps in the edge of the terrace, before the doors: half a block each.
-        const Frame f = frame_of(j.b.outline);
-        const Turned t{{f.cx, f.cz}, f.ux, f.uz};
-        constexpr double kFrontHalf = 14, kSideAt = 10, kSideHalf = 4;
-        const BlockId full = j.id(j.look.wall.front().first), low = j.id("smooth_sandstone_slab[type=bottom,waterlogged=false]");
-        each_column(j.world, t.c, f.half_u + f.half_v, [&](int x, int z) {
-            if (j.field.owner(x, z) != j.index) {
-                return;
-            }
-            const double u = t.u(x, z), v = t.v(x, z), front = f.half_u - u, side = f.half_v - v;
-            const double in = std::abs(v) < kFrontHalf && front < 5 ? front : std::abs(u - kSideAt) < kSideHalf && side < 5 ? side : -1;
-            if (in < 0) {
-                return;
-            }
-            const int halves = std::clamp(static_cast<int>(in) + 1, 1, j.high * 2);
-            for (int h = 1; h <= j.high + 1; ++h) {
-                j.world.set(x, j.base + h, z, h * 2 <= halves ? full : h * 2 == halves + 1 ? low : air);
-            }
-        });
+    // The terrace round the nave is built after it. Before the doors it lies level with the floor and ends in steps.
+    if (j.lowest != 0 || j.high > 5) {
+        return;
     }
-    if (j.lowest > 0 && j.lowest < 5) {
-        const Cathedral* c = cathedral_of(j.b);
-        portal(j, *c, {true, 1, 0, 3});
-        portal(j, *c, {true, 1, -9.4, 2});
-        portal(j, *c, {true, 1, 9.4, 2});
-        portal(j, *c, {false, 1, 14, 2.4});
+    const auto nave = std::ranges::find_if(j.tile.buildings, [&](const Building& b) { return b.name == j.b.name && b.from < 3 && b.height > 5; });
+    if (nave == j.tile.buildings.end()) {
+        return;
     }
+    const Frame f = frame_of(nave->outline), edge = frame_of(j.b.outline);
+    const Turned t{{f.cx, f.cz}, f.ux, f.uz};
+    constexpr double kFrontHalf = 14, kSideAt = 14, kSideHalf = 4;
+    const BlockId full = j.id(j.look.wall.front().first), low = j.id("smooth_sandstone_slab[type=bottom,waterlogged=false]"), floor = j.id("smooth_sandstone");
+    each_column(j.world, t.c, edge.half_u + edge.half_v, [&](int x, int z) {
+        const double u = t.u(x, z), v = t.v(x, z);
+        const bool front = u > f.half_u && std::abs(v) < kFrontHalf, side = v > f.half_v && std::abs(u - kSideAt) < kSideHalf;
+        const int owner = j.field.owner(x, z);
+        if ((!front && !side) || (owner != -1 && owner != j.index)) {
+            return;
+        }
+        // How far it is to the footpath, straight ahead.
+        constexpr int kDeepest = 12;
+        const double ax = front ? f.ux : -f.uz, az = front ? f.uz : f.ux;
+        int in = 0, ground = ground_y(j.tile, x, z);
+        while (owner != -1 && in < kDeepest) {
+            const int ox = static_cast<int>(std::floor(x + 0.5 + ax * (in + 1))), oz = static_cast<int>(std::floor(z + 0.5 + az * (in + 1)));
+            if (j.field.owner(ox, oz) == -1) {
+                ground = ground_y(j.tile, ox, oz);
+                break;
+            }
+            ++in;
+        }
+        for (int y = ground + 1; y <= j.base + j.high + 3; ++y) {
+            if (owner != -1 || j.field.street(x, z) > 0) {
+                j.world.set(x, y, z, air);
+            }
+        }
+        if (owner == -1) {
+            return;
+        }
+        const int halves = std::min(in + 1, 2 * std::max(0, j.base - ground));
+        for (int h = 0; h * 2 <= halves + 1; ++h) {
+            j.world.set(x, ground + h, z, h * 2 <= halves ? (h * 2 + 1 >= halves ? floor : full) : low);
+        }
+    });
+    const Cathedral* c = cathedral_of(j.b);
+    portal(j, *nave, *c, {true, 1, 0, 3});
+    portal(j, *nave, *c, {true, 1, -9.4, 2});
+    portal(j, *nave, *c, {true, 1, 9.4, 2});
+    portal(j, *nave, *c, {false, 1, kSideAt, 2.4});
 }
 
 // Towers are measured as boxes that begin in the air above the nave; here they stand on it.
@@ -333,7 +360,7 @@ void dress_landmark(Job& j) {
     } else if (name == "Margaret Court Arena" || name == "John Cain Arena") {
         // Under the first name the survey has Rod Laver Arena too: one roof over glass and white steel.
         curtain(l, "light_blue_stained_glass", "white_concrete", "white_concrete", 6);
-        l.roof = "white_concrete", l.use_ground = l.use_upper = Use::lobby;
+        l.style = Style::civic, l.roof = "white_concrete", l.use_ground = l.use_upper = Use::lobby;
     } else if (name == "Meat and Fish Hall") {
         classical(l, "bricks", "granite", "smooth_sandstone");
         l.use_ground = Use::shops, l.roof_kind = RoofKind::hipped, l.parapet = false, l.roof = "light_gray_concrete";
@@ -407,6 +434,7 @@ void crown_landmark(Job& j) {
         crown_flinders(j);
         return;
     }
+    crown_arena(j);
     if (j.b.name == "St Paul's Cathedral" && j.lowest < 30) {
         finish_st_pauls(j);
     }
