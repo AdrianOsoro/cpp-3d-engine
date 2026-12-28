@@ -7,7 +7,7 @@ namespace real {
 
 namespace {
 
-constexpr int kTramWire = 6, kTrainWire = 7;  // blocks above the rails
+constexpr int kTramWire = 7, kTrainWire = 7;  // blocks above the rails
 
 // Every column that a straight line passes, one step at a time, never across a corner.
 template <typename Action>
@@ -42,7 +42,16 @@ public:
 
 private:
     void set(int x, int y, int z, std::string_view block) { world_.set(x, y, z, world_.id(block)); }
-    void hang(int x, int y, int z, bool along_x) { world_.set_if_air(x, y, z, chain_[along_x ? 0 : 1]); }
+    // Not where a bridge passes between the track and its wire: that wire is fixed under the deck.
+    void hang(int x, int y, int z, bool along_x) {
+        for (int down = 1; down <= 4; ++down) {
+            const BlockId there = world_.get(x, y - down, z);
+            if (there != air && there != chain_[0] && there != chain_[1]) {
+                return;
+            }
+        }
+        world_.set_if_air(x, y, z, chain_[along_x ? 0 : 1]);
+    }
 
     World& world_;
     const Ground& g_;
@@ -51,6 +60,12 @@ private:
 };
 
 void Tracks::wires(const Course& c) {
+    // Short curves join one line to another at junctions; their wires would only darken the sky.
+    constexpr float kCurve = 70;
+    const Metres in = c.ahead(0), out = c.ahead(c.length());
+    if (c.length() < kCurve && in.x * out.x + in.z * out.z < 0.9) {
+        return;
+    }
     const int high = c.way->kind == WayKind::tram ? kTramWire : kTrainWire;
     for (std::size_t i = 0; i + 1 < c.samples.size(); ++i) {
         const Metres a = c.samples[i].at, b = c.samples[i + 1].at;
@@ -67,12 +82,13 @@ void Tracks::wires(const Course& c) {
 // A post at the side carries the wire. Of two tracks each has its posts on its own left, away from the other.
 void Tracks::poles(const Course& c) {
     const bool tram = c.way->kind == WayKind::tram;
-    const float every = tram ? 30 : 44;
+    const float every = tram ? 40 : 50;
     const int high = tram ? kTramWire : kTrainWire;
     for (float at = every / 2; at < c.length(); at += every) {
         const Metres p = c.at(at).at, ahead = c.ahead(at);
         const int y = rail_y(c, at);
-        for (float out = tram ? 2.f : 2.6f; out < 12; out += 0.5f) {
+        const bool junction = std::ranges::any_of(s_.junctions, [&](const Junction& j) { return distance(j.at, p) < 20; });
+        for (float out = tram ? 2.f : 2.6f; out < 12 && !junction; out += 0.5f) {
             const Metres post{p.x + ahead.z * out, p.z - ahead.x * out};
             const int x = column(post.x), z = column(post.z);
             if (!g_.cover.has(x, z)) {

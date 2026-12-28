@@ -622,12 +622,15 @@ void draw_ways(Survey& s) {
                 }
             }
             const double ux = (b.at.x - a.at.x) / length, uz = (b.at.z - a.at.z) / length;
-            const bool square_start = i == 0 && c.flat_start, square_end = i + 2 == c.samples.size() && c.flat_end;
+            // Nothing of a way lies behind a square end, also not the round shoulders of its next pieces.
+            const bool square_start = c.flat_start && a.s < 2 * wide, square_end = c.flat_end && c.length() - b.s < 2 * wide;
+            const Metres first = c.samples.front().at, last = c.samples.back().at, start_way = c.ahead(0), end_way = c.ahead(c.length());
             for (int z = z_from; z <= z_to; ++z) {
                 for (int x = x_from; x <= x_to; ++x) {
                     const double px = x + 0.5 - a.at.x, pz = z + 0.5 - a.at.z;
                     const double t = px * ux + pz * uz, across = pz * ux - px * uz;  // z points south, so this is positive on the right
-                    if ((square_start && t < -0.5) || (square_end && t > length + 0.5)) {
+                    if ((square_start && (x + 0.5 - first.x) * start_way.x + (z + 0.5 - first.z) * start_way.z < -0.5) ||
+                        (square_end && (x + 0.5 - last.x) * end_way.x + (z + 0.5 - last.z) * end_way.z > 0.5)) {
                         continue;
                     }
                     const double on = std::clamp(t, 0.0, length), off = std::hypot(across, t - on);

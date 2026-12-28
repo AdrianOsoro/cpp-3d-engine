@@ -25,7 +25,7 @@ add_library(render src/render/looks.cpp src/render/render.cpp)
 target_link_libraries(render PUBLIC core PRIVATE ZLIB::ZLIB)
 
 file(GLOB generator_sources CONFIGURE_DEPENDS
-  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp src/aussie/*.cpp src/real/*.cpp)
+  src/core/*.cpp src/terrain/*.cpp src/city/*.cpp src/building/*.cpp src/landmarks/*.cpp src/detail/*.cpp src/validate/*.cpp src/country/*.cpp src/metro/*.cpp src/aussie/*.cpp)
 add_library(generator ${generator_sources})
 target_link_libraries(generator PUBLIC core)
 
@@ -43,9 +43,13 @@ target_include_directories(city PRIVATE src)
 target_link_libraries(city PRIVATE generator life render net)
 target_compile_definitions(city PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
-add_executable(look_real src/app/look_real.cpp)
-target_link_libraries(look_real PRIVATE generator render)
-target_compile_definitions(look_real PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+# The real Victoria: map data to tiles, and tiles for everything that builds.
+file(GLOB real_sources CONFIGURE_DEPENDS src/real/*.cpp src/real/landmarks/*.cpp)
+add_library(real ${real_sources})
+target_link_libraries(real PUBLIC generator PRIVATE ZLIB::ZLIB)
+add_executable(look_at_place src/app/look_at_place.cpp)
+target_link_libraries(look_at_place PRIVATE real render)
+target_compile_definitions(look_at_place PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
 foreach(app set_block test_shape)
   add_executable(${app} src/app/${app}.cpp)
@@ -101,3 +105,7 @@ add_executable(metro_test tests/metro_test.cpp)
 target_link_libraries(metro_test PRIVATE generator)
 target_compile_definitions(metro_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME metro_test COMMAND metro_test)
+add_executable(streets_test tests/streets_test.cpp)
+target_link_libraries(streets_test PRIVATE real)
+target_compile_definitions(streets_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME streets_test COMMAND streets_test)
