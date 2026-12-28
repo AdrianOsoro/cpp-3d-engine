@@ -31,8 +31,7 @@ public final class BridgePlugin extends JavaPlugin implements Listener {
 
         int port = config.getInt("port");
         builder = new WorldBuilder(this, world, arrival, Math.max(1, config.getInt("blocks-per-tick")),
-                Math.max(1, config.getInt("max-milliseconds-per-tick")),
-                config.getInt("max-milliseconds-per-empty-tick"));
+                Math.max(1, config.getInt("max-milliseconds-per-tick")));
         try {
             server = new BridgeServer(port, Math.clamp(config.getInt("max-unanswered-requests"), 1, 4096), builder,
                     getLogger());
