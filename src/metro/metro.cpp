@@ -467,7 +467,7 @@ private:
         for (int v = hv0 - storeys; v <= hv1 + 1; ++v) {
             for (int u = storeys == 2 ? garage : 0; u <= hx1 + 1; ++u) {
                 const bool rim = v == hv0 - storeys || v == hv1 + 1 || u == (storeys == 2 ? garage : 0) || u == hx1 + 1;
-                at(u, roof + (rim ? 0 : 1), v, rim ? w_.id("smooth_stone_slab[type=top]") : (u + v) % 3 != 0 && v > hv0 + 2 ? w_.id("daylight_detector[inverted=false,power=0]") : w_.id("smooth_stone_slab[type=bottom]"));
+                at(u, roof + (rim ? 0 : 1), v, rim ? w_.id("smooth_stone_slab[type=top]") : (u + v) % 3 != 0 && v > hv0 + 2 ? w_.id("deepslate_tile_slab[type=bottom]") : w_.id("smooth_stone_slab[type=bottom]"));
             }
         }
         // Garage door, front door, the stair up, a drive, and a garden behind.
