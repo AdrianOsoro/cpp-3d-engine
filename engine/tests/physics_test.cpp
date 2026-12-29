@@ -102,7 +102,7 @@ void rays_like_the_slow_version() {
     int hits = 0;
     for (int round = 0; round < 6; ++round) {
         World world({0, 0, 0}, {1, 1, 1});
-        for (int i = 0; i < 400; ++i) {
+        for (int i = 0; i < 3000; ++i) {
             world.at({static_cast<int>(dice.next(32)), static_cast<int>(dice.next(32)), static_cast<int>(dice.next(32))}) = static_cast<CellId>(1 + dice.next(kKinds - 1));
         }
         world.pack();

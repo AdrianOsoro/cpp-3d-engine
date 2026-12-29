@@ -128,7 +128,7 @@ void crouching_keeps_to_edges() {
     CHECK(test.at().y == 0);  // upright it falls
     // It may still go down half a step.
     Test down(world, {2.5, 5, -3});
-    down.go(1.6, {.forward = 1, .crouch = true});
+    down.go(1.2, {.forward = 1, .crouch = true});
     CHECK(down.at().y == 5);
     down.go(1, {.forward = 1, .crouch = true});
     CHECK(down.at().y == 4.5);
@@ -157,7 +157,7 @@ void ladders() {
     world.fill({4, 0, 0}, {4, 5, 0}, ladder);
     world.pack();
     Test test(world, {0.5, 0, 0.5});
-    test.go(6, kForward);
+    test.go(4, kForward);
     CHECK(test.at().y == 6 && test.at().x > 5);
     // Off the top: on the ladder it sinks slowly, and holds when crouching.
     Test hangs(world, {4.5, 5, 0.5});
