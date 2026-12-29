@@ -25,6 +25,7 @@ void crown_airport(Job& job);
 // goldfields.cpp
 void dress_goldfields(Job& job);
 void crown_goldfields(Job& job);
+double stately_height(const Building& building);  // to the top of its tower or spire; 0: not one of them
 bool in_gold_town(double x, double z);  // Sovereign Hill, where nothing is paved
 // werribee.cpp
 void dress_werribee(Job& job);

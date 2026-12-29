@@ -41,10 +41,13 @@ constexpr std::array kStately{
 };
 constexpr double kSamePlace = 60;
 
-const Stately* stately_of(const Job& j) {
-    const Frame f = frame_of(j.b.outline);
+const Stately* stately_of(const Building& b) {
+    if (b.name.empty()) {
+        return nullptr;
+    }
+    const Frame f = frame_of(b.outline);
     for (const Stately& s : kStately) {
-        if (j.b.name == s.name && std::hypot(f.cx - s.near.x, f.cz - s.near.z) < kSamePlace) {
+        if (b.name == s.name && std::hypot(f.cx - s.near.x, f.cz - s.near.z) < kSamePlace) {
             return &s;
         }
     }
@@ -183,8 +186,13 @@ void dress_gold_town(Job& j) {
 
 bool in_gold_town(double x, double z) { return std::hypot(x - kSovereignHill.x, z - kSovereignHill.z) < kHillWide; }
 
+double stately_height(const Building& b) {
+    const Stately* s = stately_of(b);
+    return s == nullptr ? 0 : std::max(s->high, s->top) + 6;  // with a rod or a cross
+}
+
 void dress_goldfields(Job& j) {
-    if (const Stately* s = stately_of(j)) {
+    if (const Stately* s = stately_of(j.b)) {
         dress_stately(j, *s);
     } else if (in_gold_town(j)) {
         dress_gold_town(j);
@@ -192,7 +200,7 @@ void dress_goldfields(Job& j) {
 }
 
 void crown_goldfields(Job& j) {
-    if (const Stately* s = stately_of(j)) {
+    if (const Stately* s = stately_of(j.b)) {
         crown_stately(j, *s);
     } else if (in_gold_town(j) && j.look.shops) {
         iron_roof(j);

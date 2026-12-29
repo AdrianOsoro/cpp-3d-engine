@@ -16,3 +16,9 @@ void crown_town_landmark(Job& j) {
 }
 
 }  // namespace real::built
+
+namespace real {
+
+double height_by_hand(const Building& building) { return built::stately_height(building); }
+
+}  // namespace real

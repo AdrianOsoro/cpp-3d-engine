@@ -17,5 +17,7 @@ inline constexpr int kWorldTop = 2032;
 // From well under the lowest land, for tunnels and cuttings, to above the highest roof or tree. It depends on the tile alone.
 // Throws if the world cannot hold it.
 Span span_of(const Tile& tile);
+// How high a landmark made by hand rises where the map does not know it, metres above its ground; 0: the map's height is enough.
+double height_by_hand(const Building& building);  // landmarks/towns.cpp
 
 }  // namespace real

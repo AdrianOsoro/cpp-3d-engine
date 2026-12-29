@@ -26,9 +26,9 @@ void dress_werribee(Job& j) {
     Look& l = j.look;
     l = Look{};
     l.style = Style::civic;
-    l.wall = {{"smooth_sandstone", 4}, {"cut_sandstone", 1}}, l.trim = l.trim_family = "smooth_quartz", l.plinth = "stone_bricks";
+    l.wall = {{"cut_sandstone", 5}, {"sandstone", 1}}, l.trim = l.trim_family = "smooth_sandstone", l.plinth = "stone_bricks";
     l.windows = Windows::arched, l.bay = 5, l.wide = 2, l.glass = "gray_stained_glass";
-    l.storey = 5, l.ground = kFirst, l.cornice = l.pilasters = l.bands = true;
+    l.storey = 5, l.ground = kFirst, l.cornice = l.bands = true;
     l.floor = "spruce_planks", l.partition = "white_terracotta", l.wood = "dark_oak";
     l.use_ground = Use::lobby, l.use_upper = Use::hotel;
     j.high = kHigh;
@@ -44,7 +44,7 @@ void crown_werribee(Job& j) {
     const double long_way = std::hypot(kRight.x - kLeft.x, kRight.z - kLeft.z);
     const Point middle{(kLeft.x + kRight.x) / 2, (kLeft.z + kRight.z) / 2};
     const Turned t{middle, (kRight.x - kLeft.x) / long_way, (kRight.z - kLeft.z) / long_way};
-    const BlockId floor = j.id("smooth_stone"), stone = j.id("smooth_sandstone"), column = j.id("quartz_pillar[axis=y]"), rail = j.id("sandstone_wall"), roof = j.id("smooth_quartz");
+    const BlockId floor = j.id("smooth_stone"), stone = j.id("smooth_sandstone"), column = j.id("smooth_quartz"), rail = j.id("sandstone_wall"), roof = j.id("smooth_sandstone");
     // The colonnade runs in front of both storeys: every column outside whose way to the wall is short.
     for (const WallSpot& w : j.shape.walls) {
         if (std::abs(t.v(w.x, w.z)) > 4 || std::abs(t.u(w.x, w.z)) > long_way / 2 + 1) {
@@ -78,8 +78,10 @@ void crown_werribee(Job& j) {
     const Point at{middle.x - side * t.uz * (kHalf + 0.5), middle.z + side * t.ux * (kHalf + 0.5)};
     const Turned tower{at, t.ux, t.uz};
     const int from = j.base + eaves_of(j) - 1;
-    belfry(j.world, tower, kHalf, from, j.base + kTower - from, "smooth_sandstone", "smooth_quartz");
-    rod(j.world, at, j.base + kTower, 5);
+    belfry(j.world, tower, kHalf, from, j.base + kTower - from, "cut_sandstone", "smooth_sandstone");
+    // A low roof over the lookout, with the flagpole on top.
+    spire(j.world, tower, kHalf - 1, j.base + kTower, 3, false, "gray_concrete", "gray_concrete");
+    rod(j.world, at, j.base + kTower + 3, 5);
 }
 
 }  // namespace real::built

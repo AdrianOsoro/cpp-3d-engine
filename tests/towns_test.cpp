@@ -19,6 +19,7 @@
 
 #include "check.hpp"
 #include "real/airfields.hpp"
+#include "real/survey.hpp"
 #include "real/region.hpp"
 #include "real/span.hpp"
 
@@ -194,6 +195,27 @@ void check(const std::filesystem::path& tiles, int rx, int rz) {
     }
 }
 
+// The map gives Sacred Heart Cathedral 13 m, its spire has 86.6: the region must reach high enough for all of it.
+void spire_is_whole(const std::filesystem::path& tiles) {
+    constexpr int kX = -77630, kZ = -107387, kAround = 4, kLeast = 82;
+    const int rx = real::column(kX / static_cast<double>(region_size)), rz = real::column(kZ / static_cast<double>(region_size));
+    if (!real::has_tile(tiles, rx, rz)) {
+        std::println("Sacred Heart Cathedral: no tile");
+        return;
+    }
+    const real::Tile tile = real::load_tile(tiles, rx, rz);
+    const Built here = built(tiles, rx, rz);
+    int top = 0;
+    for (int z = kZ - kAround; z <= kZ + kAround; ++z) {
+        for (int x = kX - kAround; x <= kX + kAround; ++x) {
+            top = std::max(top, top_of(*here.world, x, z));
+        }
+    }
+    const double high = top - real::kSea - static_cast<double>(real::survey(tile).land.at(kX, kZ));
+    std::println("Sacred Heart Cathedral is {:.0f} m high", high);
+    problems += high < kLeast ? 1 : 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -214,6 +236,9 @@ int main(int argc, char** argv) {
     }
     for (const auto& [x, z] : regions) {
         check(tiles, x, z);
+    }
+    if (argc == 1) {
+        spire_is_whole(tiles);
     }
     std::println("towns_test: {} problems", problems);
     return problems == 0 ? 0 : 1;

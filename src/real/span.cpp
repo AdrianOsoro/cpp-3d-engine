@@ -31,7 +31,7 @@ Span span_of(const Tile& tile) {
     // Reckoned from the highest land, wherever the building or tree stands: that wastes little and is never too low.
     double tallest = kAbove;
     for (const Building& building : tile.buildings) {
-        tallest = std::max(tallest, building.height + double{kAboveMeasured});
+        tallest = std::max(tallest, std::max<double>(building.height, height_by_hand(building)) + double{kAboveMeasured});
     }
     for (const Spot& spot : tile.spots) {
         tallest = std::max(tallest, spot.size + double{kAboveMeasured});
