@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "engine/app/blind_stage.hpp"
 #include "engine/app/loop.hpp"
 #include "engine/base/log.hpp"
 #include "engine/base/profiler.hpp"
@@ -118,6 +119,15 @@ void open_records(const AppRules& rules, std::optional<LogFile>& log) {
     }
 }
 
+// Opens what a loop needs beside its stage. They end in the reverse order: the game, which lives in `work`, then errands and jobs.
+int with_loop(Stage& stage, const AppRules& rules, const std::function<int(Loop&)>& work) {
+    RealClock clock;
+    Jobs jobs(rules.threads);
+    Errands errands(std::max(3U, std::thread::hardware_concurrency()) - 2);  // one thread for the frames and one for the desktop; the rest may load
+    Loop loop(stage, clock, jobs, errands, {.step = rules.step, .step_each_picture = rules.step_each_picture, .title = rules.title, .actions = rules.actions, .record = rules.record, .traces = rules.traces});
+    return work(loop);
+}
+
 int play(const AppRules& rules, const Start& start) {
     std::string why;
     const std::unique_ptr<Card> card = Card::open(rules.desktop, why);
@@ -127,24 +137,28 @@ int play(const AppRules& rules, const Start& start) {
     }
     std::println("{}", card->name());
     log_note("card", "{}", card->name());
-    // They end in the reverse order: the game, which lives in loop.run(), then errands and jobs, then the window and the card.
-    CardStage stage(*card, rules);
-    RealClock clock;
-    Jobs jobs(rules.threads);
-    Errands errands(std::max(3U, std::thread::hardware_concurrency()) - 2);  // one thread for the frames and one for the desktop; the rest may load
-    Loop loop(stage, clock, jobs, errands, {.step = rules.step, .step_each_picture = rules.step_each_picture, .traces = rules.traces});
-    return loop.run(start);
+    CardStage stage(*card, rules);  // ends last, after all that may still draw
+    return with_loop(stage, rules, [&](Loop& loop) { return loop.run(start); });
+}
+
+int play_again(const AppRules& rules, const Start& start) {
+    BlindStage stage;
+    return with_loop(stage, rules, [&](Loop& loop) { return loop.replay(start, rules.replay); });
 }
 
 }  // namespace
 
 int run(const AppRules& rules, const Start& start) {
+    return run_without_window(rules, [&] { return rules.replay.empty() ? play(rules, start) : play_again(rules, start); });
+}
+
+int run_without_window(const AppRules& rules, const std::function<int()>& work) {
     name_this_thread("frames");
     std::optional<LogFile> log;  // out here, so that it hears of what ends the game
     // Without a catch somewhere the system may end the program without calling a single destructor, and nothing would be saved.
     try {
         open_records(rules, log);
-        return play(rules, start);
+        return work();
     } catch (const std::exception& error) {
         log_error("program", "{}", error.what());
     } catch (...) {

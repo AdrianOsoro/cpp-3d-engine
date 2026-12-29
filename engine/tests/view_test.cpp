@@ -113,11 +113,6 @@ void test_water_is_level(const LookTable& near, const LookTable& far, Jobs& jobs
                 const auto of_water = mesh.layer(Layer::water);
                 for (std::size_t k = 0; k < of_water.size(); k += 4) {
                     const Vertex &a = of_water[k], &b = of_water[k + 2];
-                    // Level 0 has thin sheets inside the water where it crosses the upper border of a section, for a mesh knows nothing of
-                    // its neighbours across an edge. Nobody sees them under the surface.
-                    if (level == 0 && a.side() != Side::up && std::max(metres(a.y(), corner.y), metres(b.y(), corner.y)) <= height + 40) {
-                        continue;
-                    }
                     CHECK(a.side() == Side::up);  // nothing but the surface
                     const double truth = (metres(a.x(), corner.x) < kMiddle ? height : height + 40) + 14 / 16.0;
                     CHECK(a.y() == b.y() && std::abs(metres(a.y(), corner.y) - truth) <= cell / 32);

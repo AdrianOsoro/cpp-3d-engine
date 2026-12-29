@@ -61,10 +61,9 @@ Mesh mesh_of(IsStone is_stone) {
     }
     // Beside it lies more of the same, so that no sides are drawn where one section meets the next.
     const PackedSection nothing, packed = PackedSection::pack(cells);
-    std::array<const PackedSection*, 6> around{};
-    around.fill(&packed);
-    around[index_of(Side::up)] = around[index_of(Side::down)] = &nothing;
-    return mesh_section(LookTable(looks), packed, around);
+    SectionBlock block;
+    std::ranges::transform(kBlockSteps, block.begin(), [&](Int3 step) { return step.y == 0 ? &packed : &nothing; });
+    return mesh_section(LookTable(looks), block);
 }
 
 struct Land {

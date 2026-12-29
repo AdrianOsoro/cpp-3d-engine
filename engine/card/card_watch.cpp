@@ -1,7 +1,10 @@
 #include "engine/card/card_watch.hpp"
 
+#include <stdexcept>
 #include <string>
+#include <system_error>
 
+#include "engine/base/log.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/base/thread_name.hpp"
 
@@ -13,12 +16,20 @@ constexpr int kUnderWay = 3;  // SDL lets no more wait for a window
 
 CardWatch::CardWatch(SDL_GPUDevice* device) : device_(device) {
     under_way_.reserve(16);
-    for (int i = 1; i <= kUnderWay; ++i) {
-        threads_.emplace_back([this, i] {
-            name_this_thread("card " + std::to_string(i));
-            watch();
-            SDL_CleanupTLS();  // SDL keeps its errors for each thread, and frees them by itself only in threads that it has started
-        });
+    try {
+        for (int i = 1; i <= kUnderWay; ++i) {
+            threads_.emplace_back([this, i] {
+                name_this_thread("card " + std::to_string(i));
+                watch();
+                SDL_CleanupTLS();  // SDL keeps its errors for each thread, and frees them by itself only in threads that it has started
+            });
+        }
+    } catch (const std::system_error&) {
+        if (threads_.empty()) {
+            throw std::runtime_error("the system gives no more threads for watching the graphics card");
+        }
+        // One does as well: with several pictures under way it only measures some of them too long.
+        log_warning("card", "the system gives no more threads: {} instead of {} to watch it", threads_.size(), kUnderWay);
     }
 }
 

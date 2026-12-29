@@ -2,7 +2,9 @@
 #include "engine/voxel/mesh.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
+#include <numbers>
 #include <print>
 #include <set>
 
@@ -72,7 +74,17 @@ Mesh fast(Scene& scene, const LookTable& table) {
             }
         }
     }
-    return mesher.build(table, cells, beyond);
+    std::vector<RimCell> rim;
+    for (int y = -1; y <= 32; ++y) {
+        for (int z = -1; z <= 32; ++z) {
+            for (int x = -1; x <= 32; ++x) {
+                if ((x < 0 || x > 31) + (y < 0 || y > 31) + (z < 0 || z > 31) >= 2) {
+                    rim.push_back({{x, y, z}, scene.at(x, y, z)});
+                }
+            }
+        }
+    }
+    return mesher.build(table, cells, beyond, rim);
 }
 
 // One fine square of a surface as one number: where it is, which way it looks, and what it is made of.
@@ -201,6 +213,180 @@ void test_random(const std::vector<Look>& looks, const LookTable& table) {
     }
 }
 
+// What keeps light of the sky from corners: which cells do, those beyond the section's edges and corners too, and how dark
+// each corner of a face gets, counted straight from the cells.
+void test_shades(const std::vector<Look>& looks, const LookTable& table) {
+    Dice dice;
+    int dark = 0;
+    for (int round = 0; round < 30; ++round) {
+        Scene scene;
+        const auto place = [&] { return static_cast<int>(dice.next(28)) - 1; };
+        const Int3 low = round % 3 == 0 ? Int3{-1, -1, 27} : round % 3 == 1 ? Int3{27, 27, -1} : Int3{place(), place(), place()};
+        const std::uint32_t density = 1 + dice.next(7);
+        for (int i = 0; i < 6 * 6 * 6; ++i) {
+            if (dice.next(10) < density) {
+                scene.at(low.x + i % 6, low.y + i / 36, low.z + i / 6 % 6) = static_cast<CellId>(1 + dice.next(kinds - 1));
+            }
+        }
+        const Mesh mesh = fast(scene, table);
+        const auto filled = [&](Int3 p) {
+            const CellId id = scene.at(p.x, p.y, p.z);
+            return id == stone || id == grass || id == leaves;
+        };
+        const int lowest = mesh.shading.low(), layers = static_cast<int>(mesh.shading.words().size() / ShadingCells::kLayer);
+        for (int i = 0; i < 34 * 34 * 34; ++i) {
+            const Int3 p{i % 34 - 1, i / 34 / 34 - 1, i / 34 % 34 - 1};
+            CHECK(mesh.shading.at(p) == (p.y >= lowest && p.y < lowest + layers && filled(p)));  // that nothing is missing shows below
+        }
+        for (std::size_t i = 0; i < mesh.starts[3]; i += 4) {
+            const Side side = mesh.vertices[i].side();
+            const Int3 out = kSteps[index_of(side)];
+            const Vertex& first = mesh.vertices[i];  // the lowest corner: the first cell of the rectangle begins there
+            if ((first.place & 0x00f03c0fU) != 0) {
+                continue;  // of a shape, inside its cell
+            }
+            const Int3 at{first.x() / 16, first.y() / 16, first.z() / 16}, front = is_positive(side) ? at : at + out;
+            const int u = u_axis_of(side), v = v_axis_of(side);
+            const auto along = [](int axis, int by) { return Int3{axis == 0 ? by : 0, axis == 1 ? by : 0, axis == 2 ? by : 0}; };
+            std::array<double, 4> dark_at{};  // by u, then v
+            for (const int du : {-1, 1}) {
+                for (const int dv : {-1, 1}) {
+                    const bool a = filled(front + along(u, du)), b = filled(front + along(v, dv)), c = filled(front + along(u, du) + along(v, dv));
+                    const int count = a && b ? 3 : a + b + c;
+                    // Just inside the corner, or it would belong to the next cell.
+                    const Int3 high = along(u, du > 0 ? 1 : 0) + along(v, dv > 0 ? 1 : 0), inwards = along(u, -du) + along(v, -dv);
+                    const auto coordinate = [](int whole, int end, int in) { return static_cast<float>(whole + end) + static_cast<float>(in) * 1e-4F; };
+                    const float open = open_to_sky(mesh.shading, side, {coordinate(at.x, high.x, inwards.x), coordinate(at.y, high.y, inwards.y), coordinate(at.z, high.z, inwards.z)});
+                    CHECK(std::abs(open - (1 - 0.25F * static_cast<float>(count))) < 1e-3F);
+                    dark_at[(dv > 0 ? 2U : 0U) + (du > 0 ? 1U : 0U)] = count;
+                    dark += count > 0 ? 1 : 0;
+                }
+            }
+            // In the middle, half a cell from everything, it is by so much nearer to the lighter of two corners.
+            const auto between = [](double a, double b) { return std::min(a, b) + std::abs(a - b) * (1 - std::sqrt(2.0) * 0.5 / std::sqrt(1.25)); };
+            const double sum = between(between(dark_at[0], dark_at[1]), between(dark_at[2], dark_at[3]));
+            const auto middle = [&](int whole, int axis) { return static_cast<float>(whole) + (axis == axis_of(side) ? 0.0F : 0.5F); };
+            CHECK(std::abs(static_cast<double>(open_to_sky(mesh.shading, side, {middle(at.x, 0), middle(at.y, 1), middle(at.z, 2)})) - (1 - 0.25 * sum)) < 1e-5);
+        }
+    }
+    CHECK(dark > 1000);
+    {
+        // A slab beside a wall lies half a cell deeper, so the wall in its own layer shades it. A slab shades nothing itself.
+        Scene scene;
+        scene.at(5, 5, 5) = slab;
+        scene.at(6, 5, 5) = stone;
+        const Mesh mesh = fast(scene, table);
+        CHECK(open_to_sky(mesh.shading, Side::up, {5.99F, 5.5F, 5.5F}) < 0.81F && open_to_sky(mesh.shading, Side::up, {5.01F, 5.5F, 5.5F}) > 0.99F);
+        CHECK(open_to_sky(mesh.shading, Side::west, {6, 5.9F, 5.5F}) == 1);
+    }
+    CHECK(looks[leaves].layer == Layer::cut_out);
+}
+
+// Where light comes from that arrives at a point of the floor: at [0] the part straight from the sky, at [n] what was thrown back n times
+// on its way, if nothing were lost there. Followed backwards, along many rays by chance. Everything below y = 5 is filled, and walls are one block high.
+template <typename Wall>
+std::array<double, 4> ways_of_light(Wall wall, double x, double z) {
+    constexpr int kRays = 40000;
+    Dice dice;
+    const auto chance = [&] { return (dice.next(1U << 20) + 0.5) / (1U << 20); };
+    std::array<double, 4> ways{};
+    for (int ray = 0; ray < kRays; ++ray) {
+        std::array<double, 3> at{x, 5, z};
+        std::size_t out = 1;    // the axis of the face where the ray begins
+        double outward = 1;     // and which way that face looks
+        for (std::size_t back = 0; back < ways.size(); ++back) {
+            // To all sides, but more often the steeper: that is how much such light counts.
+            const double round = chance() * 2 * std::numbers::pi, square = chance(), flat = std::sqrt(square);
+            std::array<double, 3> way{};
+            way[out] = outward * std::sqrt(1 - square);
+            way[(out + 1) % 3] = flat * std::cos(round);
+            way[(out + 2) % 3] = flat * std::sin(round);
+            std::array<int, 3> cell{};
+            for (std::size_t i = 0; i < 3; ++i) {
+                cell[i] = static_cast<int>(std::floor(at[i] + (i == out ? outward * 0.5 : 0)));
+            }
+            bool hit = false;
+            while (!hit && cell[1] < 6 && std::abs(cell[0]) < 60 && std::abs(cell[2]) < 60) {
+                double far = 1e30;
+                std::size_t axis = 0;
+                for (std::size_t i = 0; i < 3; ++i) {
+                    const double next = way[i] == 0 ? 1e30 : (cell[i] + (way[i] > 0 ? 1 : 0) - at[i]) / way[i];
+                    if (next < far) {
+                        far = next;
+                        axis = i;
+                    }
+                }
+                std::array<int, 3> beyond = cell;
+                beyond[axis] += way[axis] > 0 ? 1 : -1;
+                if (beyond[1] < 5 || (beyond[1] == 5 && wall(beyond[0], beyond[2]))) {
+                    hit = true;
+                    for (std::size_t i = 0; i < 3; ++i) {
+                        at[i] = i == axis ? cell[i] + (way[i] > 0 ? 1 : 0) : at[i] + way[i] * far;
+                    }
+                    out = axis;
+                    outward = way[axis] > 0 ? -1 : 1;
+                }
+                cell = beyond;
+            }
+            if (!hit) {
+                ways[back] += 1.0 / kRays;
+                break;
+            }
+        }
+    }
+    return ways;
+}
+
+// The shade against the truth. With black walls: at the foot of a wall, and where two walls meet, it is the same; further out it may be
+// lighter by what each wall still hides one block away, where the shade ends: 0.15. With walls that throw light back: the
+// curve for that is right within 0.05, which is half of how far single points lie from it in figure 6 of the paper it is from.
+void test_shade_is_true(const LookTable& table) {
+    struct Case {
+        const char* name;
+        bool (*wall)(int x, int z);
+        double along;  // how z grows with the distance from the wall
+        double z, at_foot;
+        int walls;
+    };
+    const std::array<Case, 3> cases{{{"a wall", [](int x, int) { return x == 5; }, 0, 16.5, 0.5, 1},
+                                     {"two walls that meet", [](int x, int z) { return x == 5 || z == 5; }, 1, 6, 0.75, 2},
+                                     {"a single block", [](int x, int z) { return x == 5 && z == 5; }, 1, 6, 0.25, 1}}};
+    for (const Case& one : cases) {
+        Scene scene;
+        for (int i = 0; i < 34 * 34; ++i) {
+            const int x = i % 34 - 1, z = i / 34 - 1;
+            scene.at(x, 4, z) = stone;
+            scene.at(x, 5, z) = one.wall(x, z) ? stone : nothing;
+        }
+        const Mesh mesh = fast(scene, table);
+        for (const double d : {0.01, 0.25, 0.5, 0.75, 0.99}) {
+            const double x = 6 + d, z = one.z + one.along * d;
+            const std::array<double, 4> ways = ways_of_light(one.wall, x, z);
+            const double hidden = 1 - ways[0], shade = 1 - static_cast<double>(open_to_sky(mesh.shading, Side::up, {static_cast<float>(x), 5, static_cast<float>(z)}));
+            std::print("{:20} {:.2f} blocks away: hides {:.3f}, shade {:.3f};", one.name, d, hidden, shade);
+            CHECK(d > 0.02 || (std::abs(hidden - one.at_foot) < 0.03 && std::abs(shade - one.at_foot) < 0.03));
+            CHECK(shade < hidden + 0.03 && shade > hidden - 0.15 * one.walls - 0.02);
+            for (const double back : {0.05, 0.3, 0.8}) {
+                const double arrives = ways[0] + back * (ways[1] + back * (ways[2] + back * ways[3]));
+                const auto curve = [&](double open) { return static_cast<double>(with_light_thrown_back(static_cast<float>(open), {static_cast<float>(back), 0, 0}).x); };
+                std::print(" throws back {}: arrives {:.3f}, curve {:.3f}, drawn {:.3f};", back, arrives, curve(ways[0]), curve(1 - shade));
+                CHECK(std::abs(curve(ways[0]) - arrives) < 0.05);
+                CHECK(d > 0.02 || std::abs(curve(1 - shade) - arrives) < 0.05);
+            }
+            std::println("");
+        }
+    }
+    for (int i = 0; i <= 100; ++i) {
+        float before = 0;
+        for (int k = 0; k <= 100; ++k) {
+            const float open = static_cast<float>(i) / 100, now = with_light_thrown_back(open, {static_cast<float>(k) / 100, 0, 0}).x;
+            CHECK(now >= open && now <= 1 && now >= before);  // paler is never darker
+            CHECK((k > 0 && i < 100) || std::abs(now - open) < 1e-6F);
+            before = now;
+        }
+    }
+}
+
 void test_joining(const LookTable& table) {
     const auto rectangles = [&](Scene& scene) { return fast(scene, table).rectangles(); };
     {
@@ -232,6 +418,15 @@ void test_joining(const LookTable& table) {
             highest = std::max(highest, v.y());
         }
         CHECK(highest == 13 * 16 + 14 && mesh.rectangles() <= 10);
+    }
+    {
+        // Deep water that goes on in every section around: no wall inside it where sections meet. Whether water just beyond an edge
+        // is filled up to its top is only known from the cell above that one, in a section that touches this one at an edge.
+        Scene scene;
+        for (int i = 0; i < 34 * 34 * 34; ++i) {
+            scene.at(i % 34 - 1, i / 34 / 34 - 1, i / 34 % 34 - 1) = water;
+        }
+        CHECK(fast(scene, table).empty());
     }
     {
         // Wholly under the ground nothing is drawn, and what is not known does not show as a wall.
@@ -300,4 +495,6 @@ int main() {
     test_skirts(*table);
     test_far(looks);
     test_random(looks, *table);
+    test_shades(looks, *table);
+    test_shade_is_true(*table);
 }

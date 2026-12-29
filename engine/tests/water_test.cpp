@@ -236,6 +236,21 @@ void test_time(Card& card) {
     const float drifts = apart(mean(lake.seen(towards, 40, 3)), mean(lake.seen(towards, 40)));
     std::println("in 3 s the water as a whole becomes brighter or darker by {:.1f} of 255", drifts);
     CHECK(later != still && drifts < 1);
+    // From 4 m the long waves pass one by one, and that is right. But over many of them the mean may not become another one, not even days later.
+    const auto over_many_waves = [&](double from) {
+        constexpr int kMoments = 80;
+        Vec3 sum;
+        for (int i = 0; i < kMoments; ++i) {
+            sum = sum + mean(lake.seen(towards, 4, from + i * 7.3));  // no wave needs a whole number of times as long to pass
+        }
+        return sum * (1.0F / kMoments);
+    };
+    const Vec3 early = over_many_waves(0);
+    for (const double late : {600.0, 100000.0}) {
+        const float drift = apart(early, over_many_waves(late));
+        std::println("from 4 m the mean over ten minutes changes by {:.2f} of 255 after {:.0f} s", drift, late);
+        CHECK(drift < 4);
+    }
     CHECK(lake.seen(towards) == still);  // as in a game that is played again from its record
     const auto step = [&](double from) { return apart(lake.seen(towards, 4, from), lake.seen(towards, 4, from + 1.0 / 60)); };
     const double usual = step(500);

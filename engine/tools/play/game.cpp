@@ -7,6 +7,7 @@
 #include <print>
 #include <utility>
 
+#include "engine/base/log.hpp"
 #include "engine/tools/play/keys.hpp"
 #include "engine/tools/play/numbers.hpp"
 #include "engine/view/auto_share.hpp"
@@ -27,7 +28,7 @@ std::filesystem::path settings_file(const Options& options) {
 }
 
 std::filesystem::path worlds_folder(const Options& options) {
-    return !options.worlds.empty() ? options.worlds : options.is_test() || data_folder("victoria").empty() ? "" : data_folder("victoria") / "worlds";
+    return !options.worlds.empty() ? options.worlds : options.is_test() || !options.record.empty() || data_folder("victoria").empty() ? "" : data_folder("victoria") / "worlds";
 }
 
 Settings usual_settings() { return {.bindings = Bindings(kKeys)}; }
@@ -77,10 +78,21 @@ CityGame::CityGame(Host& host, WorldSource& source, const Options& options, cons
       worlds_(names_of(saved_, !worlds_folder_.empty())), menu_("Victoria", settings_, worlds_), pictures_(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt", host.errands()),
       shows_borders_(options.borders), numbers_(options.is_test() && options.list.empty()), since_numbers_(kNumbersEvery) {
     // Behind the start menu lies the world that was played last, so that going on with it takes no time.
+    const bool recording = !options.record.empty();
+    if (recording) {
+        thrown_away_.emplace();
+    }
     enter(worlds_.empty() ? "" : worlds_.front());
     follow_settings();
     follow_bindings();
-    if (!options.is_test() || !options.list.empty()) {
+    if (recording) {
+        if (!trouble_.empty()) {
+            log_warning("recording", "{}", trouble_);  // why there is no save, before the recording is refused
+        }
+        session_->record(options.record, land_in(options.folder));
+        std::println("written down in {}; the world itself is not kept", options.record.string());
+        host_.window().hold_mouse(!options.is_test());
+    } else if (!options.is_test() || !options.list.empty()) {
         menu_.open_start();
     }
     if (!trouble_.empty()) {
@@ -94,9 +106,11 @@ bool CityGame::enter(const std::string& name) {
     host_.halt();
     trouble_.clear();
     session_.reset();  // first, so that the card and the memory never hold two worlds
+    const bool first = name.empty() && thrown_away_;  // another world, chosen in the menu, is not recorded
+    const std::filesystem::path folder = first ? thrown_away_->folder() : name.empty() || worlds_folder_.empty() ? "" : saved_.folder_of(name);
     const std::size_t creatures = options_.creatures.value_or(options_.is_test() ? 0 : 1);
     try {
-        session_.emplace(name, name.empty() || worlds_folder_.empty() ? "" : saved_.folder_of(name), source_, host_.painter(), host_.errands(), host_.jobs(), rules_, options_.from, options_.through_walls, creatures);
+        session_.emplace(name, folder, source_, host_.painter(), host_.errands(), host_.jobs(), rules_, options_.from, options_.through_walls, creatures);
         return true;
     } catch (const std::exception& error) {
         trouble_ = error.what();
@@ -113,6 +127,9 @@ void CityGame::start_playing(const std::string& name) {
     std::erase(worlds_, name);
     worlds_.insert(worlds_.begin(), name);
     menu_.know_worlds(worlds_);
+    if (thrown_away_ && !name.empty()) {
+        messages_.say("This world is not written down");
+    }
     menu_.close();
     unsaved_.forget();
     fresh_.forget_held();

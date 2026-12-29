@@ -82,6 +82,9 @@ void SoftwarePainter::flatten(const DrawItem& item, std::vector<Face>& out) cons
     const auto take = [&](std::span<const Vertex> part, Layer layer) {
         for (std::size_t i = 0; i < part.size(); i += 4) {
             if (Face face; flatten(part.data() + i, item, layer, face)) {
+                face.cells = &mesh.shading;
+                face.corner = item.corner - camera_.eye;
+                face.cell = item.cell;
                 out.push_back(face);
             }
         }
@@ -215,7 +218,7 @@ void SoftwarePainter::paint_strip(int strip) {
                         if (face.layer == Layer::cut_out && is_hole(ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse), side)) {
                             continue;
                         }
-                        points[x] = {inverse, face.look};
+                        points[x] = {inverse, &face};
                     }
                 }
             });
@@ -227,7 +230,7 @@ void SoftwarePainter::paint_strip(int strip) {
             const std::size_t at = row_start(y) + static_cast<std::size_t>(x);
             const Vec3 direction = ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F);
             const Point& point = points_[at];
-            colours_[at] = point.inverse_depth > 0 ? colour_of(point.look, direction * (1 / point.inverse_depth)) : sky_towards(day_, unit(direction));
+            colours_[at] = point.inverse_depth > 0 ? colour_of(*point.face, direction * (1 / point.inverse_depth)) : sky_towards(day_, unit(direction));
         }
     }
     std::ranges::stable_sort(clear, std::ranges::greater{}, &Face::distance);
@@ -238,7 +241,7 @@ void SoftwarePainter::paint_strip(int strip) {
                 const std::size_t at = row_start(y) + static_cast<std::size_t>(x);
                 const float inverse = depth_at(*face, x, y);
                 if (inverse > points_[at].inverse_depth) {
-                    const Vec3 over = colour_of(face->look, ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse));
+                    const Vec3 over = colour_of(*face, ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse));
                     Vec3& under = colours_[at];
                     under = under * (1 - a) + over * a;
                 }
@@ -267,18 +270,24 @@ const Material& SoftwarePainter::material_of(std::uint32_t look) const {
     return (look >> 16 & 7) == kModelSide ? model_materials_.at(look & 0xffff) : materials_.at(look & 0xffff);
 }
 
-Vec3 SoftwarePainter::colour_of(std::uint32_t look, Vec3 from_eye) const {
-    const std::uint32_t side = look >> 16 & 7;
-    return side == kModelSide ? lit(material_of(look), unpack_direction(look >> 19), from_eye, false) : lit(material_of(look), normal_of(static_cast<Side>(side)), from_eye, true);
+Vec3 SoftwarePainter::colour_of(const Face& face, Vec3 from_eye) const {
+    const std::uint32_t side = face.look >> 16 & 7;
+    if (side == kModelSide) {
+        return lit(material_of(face.look), unpack_direction(face.look >> 19), from_eye, false, 1);
+    }
+    const auto way = static_cast<Side>(side);
+    const float corners = face.layer == Layer::see_through || face.cells == nullptr ? 1 : open_to_sky(*face.cells, way, (from_eye - face.corner) * (1 / face.cell));
+    return lit(material_of(face.look), normal_of(way), from_eye, true, corners);
 }
 
 // The sums of shaders/light.glsl.
-Vec3 SoftwarePainter::lit(const Material& material, Vec3 normal, Vec3 from_eye, bool in_cells) const {
+Vec3 SoftwarePainter::lit(const Material& material, Vec3 normal, Vec3 from_eye, bool in_cells, float corners) const {
     Vec3 colour{material.red, material.green, material.blue};
     if (material.glows) {
         colour = colour * day_.glowing;
     } else {
-        Vec3 light = day_.sun_light * std::max(0.0F, dot(day_.to_sun, normal)) + sky_light_on(day_, normal);
+        const Vec3 around = sky_light_on(day_, normal), arrives = with_light_thrown_back(corners, colour);
+        Vec3 light = day_.sun_light * std::max(0.0F, dot(day_.to_sun, normal)) + Vec3{around.x * arrives.x, around.y * arrives.y, around.z * arrives.z};
         const float distance = std::sqrt(dot(from_eye, from_eye));
         if (in_cells && distance < 200) {
             // Each block a little lighter or darker, so that near ones can be told apart.

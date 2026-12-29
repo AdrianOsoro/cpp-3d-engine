@@ -1,10 +1,13 @@
 // Files as they come from outside: cut off, changed, empty, missing, not to be read, and exchanged while the world is being
 // loaded from them. The world has to go on: a region that cannot be read stays empty and is named once.
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -431,7 +434,14 @@ void test_refused_memory(const fs::path& place) {
     const Folder folder(place / "regions", false);
     const std::size_t whole = corners_when_whole(folder);
     std::size_t named = 0;
+    constexpr long kPlenty = 1'000'000'000;
+    std::vector<long> rounds{kPlenty}, begins;  // in the first round nothing is refused, but it is noted where each errand begins
+    begins.reserve(10'000);
     for (long refused = 0; refused < 40'000; refused = refused * 5 + 1) {
+        rounds.push_back(refused);
+    }
+    for (std::size_t round = 0; round < rounds.size(); ++round) {
+        const long refused = rounds[round];
         CountingPainter painter;
         Errands errands(0);
         replica::RegionFolder world(folder.path, kColours);
@@ -442,15 +452,26 @@ void test_refused_memory(const fs::path& place) {
         for (int i = 0; i < 1000; ++i) {
             loader.update(kEye, {});
             heap::refuse_after = left;
-            while (errands.run_one()) {
+            for (long before = left; errands.run_one(); before = heap::refuse_after) {
+                if (round == 0 && before != heap::refuse_after) {
+                    begins.push_back(kPlenty - before);
+                }
             }
             left = keep_count();
+        }
+        if (round == 0) {
+            // In the middle of errands of all kinds: nearly all requests are of the few that read files, nearly all errands make meshes.
+            for (std::size_t part = 0; part < 16; ++part) {
+                const std::size_t at = part * (begins.size() - 1) / 16;
+                rounds.push_back((begins[at] + begins[at + 1]) / 2);
+            }
         }
         named += loader.state().problems.size();
         std::println("refused after {}: {} corners, {} columns, {}", refused, painter.corners(), loader.state().columns, loader.state().problems.empty() ? "" : loader.state().problems[0]);
         CHECK(loader.state().problems.size() <= 1);
         CHECK(painter.corners() == whole);
     }
+    std::println("{} errands ask for memory; {} of {} refusals were told", begins.size(), named, rounds.size() - 1);
     CHECK(named > 3);
 }
 
@@ -514,6 +535,20 @@ void test_changed_region(const fs::path& place) {
     CHECK(name_at(loader, land, beside) == "minecraft:glass");
 }
 
+template <typename Work>
+std::string said_on_stderr(const fs::path& file, Work work) {
+    std::fflush(stderr);
+    const int usual = dup(STDERR_FILENO), other = open(file.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0600);
+    CHECK(usual >= 0 && other >= 0 && dup2(other, STDERR_FILENO) >= 0);
+    work();
+    std::fflush(stderr);
+    CHECK(dup2(usual, STDERR_FILENO) >= 0);
+    close(usual);
+    close(other);
+    const Bytes bytes = read_whole(file);
+    return {bytes.begin(), bytes.end()};
+}
+
 void test_colours(const fs::path& place) {
     const Folder folder(place / "regions");
     const fs::path path = folder.path / "colours.txt";
@@ -572,6 +607,25 @@ void test_colours(const fs::path& place) {
         }
         CHECK(colours.size() <= 2);  // grey, and that of what is empty
     }
+    // The land and the pictures of the row each read the colours for themselves, on threads of their own. The player is told once.
+    const fs::path missing = folder.path / "no_colours.txt";
+    const std::string said = said_on_stderr(place / "said.txt", [&] {
+        Jobs jobs(4);
+        jobs.for_each(8, [&](std::size_t) { CHECK(replica::Appearance(missing).looks_of(names).size() == names.size()); });
+    });
+    CHECK(said.contains(missing.string()) && std::ranges::count(said, '\n') == 1);
+    // Nor does each say that some lines are damaged.
+    const fs::path partly = folder.path / "partly.txt";
+    Bytes damaged = good;
+    for (const char c : std::string_view("this is no colour\nnor is this\n")) {
+        damaged.push_back(static_cast<std::uint8_t>(c));
+    }
+    write_raw(partly, damaged);
+    const std::string warned = said_on_stderr(place / "warned.txt", [&] {
+        Jobs jobs(4);
+        jobs.for_each(8, [&](std::size_t) { CHECK(replica::Appearance(partly).looks_of(names).size() == names.size()); });
+    });
+    CHECK(warned.contains("2 lines say no colour") && std::ranges::count(warned, '\n') == 1);
     // After the first look the file may go: what a block was once said to look like stays.
     write_raw(path, good);
     replica::RegionFolder world(folder.path, path);

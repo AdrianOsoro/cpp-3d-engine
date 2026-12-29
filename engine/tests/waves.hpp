@@ -21,10 +21,11 @@ inline Mesh a_mesh(int width) {
             cells[cell_index(x, (x + z) % 5, z)] = static_cast<CellId>(1 + (x * 7 + z) % 2);
         }
     }
-    const PackedSection nothing;
-    std::array<const PackedSection*, 6> around{};
-    around.fill(&nothing);
-    return mesh_section(LookTable(looks), PackedSection::pack(cells), around);
+    const PackedSection nothing, section = PackedSection::pack(cells);
+    SectionBlock block;
+    block.fill(&nothing);
+    block[kMiddle] = &section;
+    return mesh_section(LookTable(looks), block);
 }
 inline const std::vector<Material> kMaterials{{}, {0.3F, 0.3F, 0.3F}, {0.2F, 0.3F, 0.5F, 0.4F}};
 

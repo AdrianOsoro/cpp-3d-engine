@@ -230,6 +230,28 @@ void test_one_change() {
     CHECK(game.changes.change(Deed{{{-500, 2, -500}, stone}}) == 0);
 }
 
+// A block in the uppermost corner of its section touches the next but one, in another region, only along an edge. There it
+// changes no face, but it shades one: when it comes, and when it is taken away again.
+void test_shade_across_a_corner() {
+    Game game(nullptr);
+    game.settle();
+    const Int3 block{511, 4, 31};
+    CHECK(game.at(block) == kEmpty && game.at({511, 3, 31}) != kEmpty && game.at({512, 3, 32}) != kEmpty && game.at({512, 4, 32}) == kEmpty);
+    const auto diagonal = [&] { return game.picture().at({512, 0, 32, 1}); };
+    const auto open = [](const Mesh& mesh) { return open_to_sky(mesh.shading, Side::up, {0.001F, 4, 0.001F}); };
+    const Mesh before = diagonal();
+    CHECK(open(before) == 1);
+    CHECK(game.changes.change(Deed{{block, game.number("stone")}}) == 1);
+    game.changes.end_step();
+    game.settle();
+    const Mesh with = diagonal();
+    CHECK(with.vertices == before.vertices && open(with) < 0.81F);
+    CHECK(game.changes.change(Deed{{block, kEmpty}}) == 2);
+    game.changes.end_step();
+    game.settle();
+    CHECK(diagonal() == before);
+}
+
 // Many meshes are made anew, one errand in each frame. No picture may show some of them new and others old.
 void test_all_together() {
     Game game(nullptr);
@@ -471,7 +493,7 @@ void test_leaving() {
     }
 }
 
-constexpr std::array kParts{Part{"one_change", test_one_change}, Part{"all_together", test_all_together}, Part{"like_loaded_anew", [] { test_like_loaded_anew(0); }},
+constexpr std::array kParts{Part{"one_change", test_one_change}, Part{"shade_across_a_corner", test_shade_across_a_corner}, Part{"all_together", test_all_together}, Part{"like_loaded_anew", [] { test_like_loaded_anew(0); }},
                             Part{"like_loaded_anew_threads", [] { test_like_loaded_anew(4); }}, Part{"full_painter", [] { test_full_painter(100); }},
                             Part{"overfull_painter", [] { test_full_painter(60); }}, Part{"refused_memory", test_refused_memory}, Part{"fingerprint", test_fingerprint}, Part{"leaving", test_leaving}};
 

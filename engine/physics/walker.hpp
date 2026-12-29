@@ -7,6 +7,7 @@
 #include <span>
 #include <utility>
 
+#include "engine/base/bytes.hpp"
 #include "engine/base/fixed_steps.hpp"
 #include "engine/physics/bodies.hpp"
 
@@ -52,6 +53,8 @@ struct Walker {
 
     Eye eye() const;
 };
+// All that the next step of this one depends on, to the last bit: whoever plays a game again compares it.
+void put(ByteWriter& out, const Walker& walker);
 
 void turn(Walker& walker, const Wishes& wishes);
 // One step of the world, without turning.
@@ -101,6 +104,13 @@ public:
             step(land, now);
             after(std::as_const(walker_), now);
         }
+    }
+    // One step with exactly these wishes, looking there: for whoever plays again what was written down.
+    template <WalkedLand Land>
+    void repeat(const Land& land, const Wishes& wishes, float yaw, float pitch) {
+        walker_.yaw = yaw;
+        walker_.pitch = pitch;
+        step(land, wishes);
     }
     void frame(const CellMap& map, const SolidTable& solids, double seconds, const Wishes& wishes);
     Eye eye() const { return eye(steps_.share()); }

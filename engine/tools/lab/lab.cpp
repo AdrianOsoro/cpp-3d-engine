@@ -73,6 +73,10 @@ Options read_options(int argc, char** argv) {
             }
         } else if (word == "--picture") {
             out.picture = value;
+        } else if (word == "--record") {
+            out.record = value;
+        } else if (word == "--replay") {
+            out.replay = value;
         } else if (word == "--like") {
             out.like = value;
         } else if (word == "--approve") {
@@ -92,8 +96,11 @@ Lab::Lab(Host& host, const Options& options) : host_(host), options_(options) {
     open(options.scene.empty() ? 0 : number_of(options.scene));
 }
 
+void Lab::begin_as(ByteReader& in) { open(number_of(in.text())); }
+
 void Lab::open(std::size_t scene) {
     host_.halt();
+    host_.began_anew();
     scene_.reset();  // first, so that the card never holds two
     scene_ = scenes().at(scene)->make(host_);
     chosen_ = scene;

@@ -29,6 +29,7 @@ struct Options {
     std::vector<double> route;
     std::filesystem::path picture, settings;
     std::filesystem::path worlds, list;
+    std::filesystem::path record, replay;  // see recorded.hpp
 };
 
 Options read_options(int argc, char** argv);  // throws std::invalid_argument

@@ -509,8 +509,16 @@ LogFile::LogFile(const fs::path& folder, std::string_view program, std::size_t k
 
     all.file = file;
     all.stop = false;
+    try {
+        all.writer = std::thread(write_until_stopped);
+    } catch (const std::system_error&) {
+        all.file = -1;  // from here on the terminal is told, as without a log
+        ::close(file);
+        fs::remove(path_, problem);
+        log_line(LogLevel::warning, "log", "there will be none: the system gives no more threads");
+        return;
+    }
     open_ = true;
-    all.writer = std::thread(write_until_stopped);
     // A handler needs a stack of its own when the ordinary one is used up. Only this thread gets one.
     static std::array<std::byte, 1 << 16> other_stack;
     stack_t stack{};

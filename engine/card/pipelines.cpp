@@ -121,10 +121,10 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
 void CardPainter::Parts::make_pipelines() {
     const CardShader world = make_shader(device, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1});
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    const auto lit = [&](const char* name, std::span<const std::uint32_t> code) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 2}); };
-    solid = pipeline(device, "solid", world, lit("solid", kSolidFrag), Does::hides, samples, kLightFormat);
-    cut_out = pipeline(device, "cut out", world, lit("cut out", kCutOutFrag), Does::hides, samples, kLightFormat);
-    glass = pipeline(device, "glass", world, lit("glass", kGlassFrag), Does::tints, samples, kLightFormat);
+    const auto lit = [&](const char* name, std::span<const std::uint32_t> code, std::uint32_t buffers) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .buffers = buffers, .uniforms = 2}); };
+    solid = pipeline(device, "solid", world, lit("solid", kSolidFrag, 1), Does::hides, samples, kLightFormat);
+    cut_out = pipeline(device, "cut out", world, lit("cut out", kCutOutFrag, 1), Does::hides, samples, kLightFormat);
+    glass = pipeline(device, "glass", world, lit("glass", kGlassFrag, 0), Does::tints, samples, kLightFormat);
     sky = pipeline(device, "sky", whole, make_shader(device, "sky", kSkyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 2, .uniforms = 1}), Does::fills_rest, samples, kLightFormat);
     lines = pipeline(device, "outline", make_shader(device, "outline", kOutlineVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), make_shader(device, "outline", kOutlineFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}), Does::outlines, samples, kLightFormat);
     const CardShader debug_ends = make_shader(device, "debug lines", kDebugVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1});

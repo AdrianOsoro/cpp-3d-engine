@@ -31,11 +31,9 @@ void Levels::mesh_all(std::size_t i, LevelCells cells, const LookTable& looks, J
     level.meshes.resize(box.size());
     level.something.assign(box.size(), 0);
     jobs.for_each(box.size(), [&](std::size_t at) {
-        std::array<const PackedSection*, 6> around{};
-        for (std::size_t side = 0; side < 6; ++side) {
-            around[side] = &level.cells.at(box.place(at) + kSideSteps[side]);
-        }
-        level.meshes[at] = mesh_section(looks, level.cells.sections[at], around);
+        SectionBlock block{};
+        std::ranges::transform(kBlockSteps, block.begin(), [&](Int3 step) { return &level.cells.at(box.place(at) + step); });
+        level.meshes[at] = mesh_section(looks, block);
         level.cells.waters->lay(level.meshes[at], box.place(at), static_cast<int>(i));
         level.something[at] = level.meshes[at].empty() ? 0 : 1;
     });
