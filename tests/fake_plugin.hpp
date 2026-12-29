@@ -2,6 +2,7 @@
 // connections can be tried without Minecraft. It can break off, dribble or stay silent.
 #pragma once
 
+#include <chrono>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -29,6 +30,7 @@ struct Misbehaviour {
     std::size_t most_at_once = 65536;                                       // bytes in one send or receive
     bool silent = false;                                                    // reads everything, answers nothing
     std::uint16_t max_waiting = 64;
+    std::optional<double> player_speed = {};  // blocks a second, eastwards from 256, 64, 256; without it nobody plays
     std::optional<wire::Bytes> says_instead = std::nullopt;                 // sent in place of the first answer
 };
 
@@ -57,6 +59,11 @@ public:
 
     std::uint16_t port() const { return port_; }
     std::size_t answered() const { return answered_; }
+    std::size_t sections_written() const { return written_; }
+    std::size_t extras_written() {
+        const std::scoped_lock lock(guard_);
+        return extras_;
+    }
     bool has_arrival() const { return has_arrival_; }
     // Sections that hold a chunk loaded: asked for and not yet let go by DONE or by leaving.
     std::size_t held() const { return held_; }
@@ -177,6 +184,7 @@ private:
                     }
                 }
                 ++held_;
+                ++written_;
                 break;
             }
             case wire::Type::get_section: {
@@ -199,9 +207,29 @@ private:
                 body.u32(0);
                 held_ = 0;
                 break;
+            case wire::Type::set_extras:
+                extras_ += in.u16();
+                break;
             case wire::Type::set_arrival:
                 has_arrival_ = true;
                 break;
+            case wire::Type::get_player_pos: {
+                if (how_.player_speed) {
+                    const std::chrono::duration<double> since = std::chrono::steady_clock::now() - began_;
+                    for (const double at : {256 + *how_.player_speed * since.count(), 64.0, 256.0}) {
+                        body.f64(at);
+                    }
+                    body.f32(0);
+                    body.f32(0);
+                    body.u8(1);
+                    break;
+                }
+                constexpr std::uint16_t kOffline = 5;  // nobody plays here
+                body.u16(kOffline);
+                body.string("nobody of that name is here");
+                wire::append_frame(out, wire::Type::error, frame.request_id, body.bytes());
+                return;
+            }
             default:
                 CHECK(false);
         }
@@ -209,9 +237,11 @@ private:
     }
 
     Misbehaviour how_;
+    std::chrono::steady_clock::time_point began_ = std::chrono::steady_clock::now();
+    std::size_t extras_ = 0;  // written so far
     int listener_;
     std::uint16_t port_ = 0;
-    std::atomic<std::size_t> answered_ = 0, held_ = 0;
+    std::atomic<std::size_t> answered_ = 0, held_ = 0, written_ = 0;
     std::atomic<bool> has_arrival_ = false, behaves_ = false;
     std::mutex guard_;
     std::vector<std::string> names_{""};

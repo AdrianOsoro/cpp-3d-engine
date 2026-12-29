@@ -42,9 +42,12 @@ bool smothers(const BlockState& state) {
     if (state.ends_with("_stairs")) {
         return state.get("half", "bottom") == "bottom";
     }
-    static constexpr std::array<std::string_view, 24> kOpaque{
+    static constexpr std::array kOpaque = std::to_array<std::string_view>({
         "water", "stone", "_bricks", "bricks", "_planks", "_log", "_wood", "cobblestone", "mossy_cobblestone", "andesite", "polished_andesite", "diorite",
-        "polished_diorite", "granite", "tuff", "deepslate", "cobbled_deepslate", "_terracotta", "terracotta", "_wool", "_concrete", "dirt", "gravel", "hay_block"};
+        "polished_diorite", "granite", "tuff", "deepslate", "cobbled_deepslate", "_terracotta", "terracotta", "_wool", "_concrete", "dirt", "gravel", "hay_block",
+        "polished_granite", "polished_tuff", "polished_deepslate", "polished_blackstone", "blackstone", "smooth_stone", "quartz_block", "smooth_quartz",
+        "quartz_pillar", "calcite", "coarse_dirt", "rooted_dirt", "podzol", "mud", "packed_mud", "clay", "sand", "red_sand", "_concrete_powder", "coal_block",
+        "iron_block", "bookshelf", "chiseled_quartz_block", "dripstone_block", "_stem", "_hyphae", "crafting_table", "barrel", "bone_block"});
     for (const std::string_view name : kOpaque) {
         if (name.starts_with('_') ? state.ends_with(name) : state.name == name) {
             return true;
@@ -86,7 +89,7 @@ void ripen(World& world, const std::vector<BlockState>& states) {
     };
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
         for (int x = world.x0(); x < world.x0() + region_size; ++x) {
-            for (int y = bottom_y + 1; y < top_y - kFullHeight; ++y) {
+            for (int y = world.bottom() + 1; y < world.top() - kFullHeight; ++y) {
                 const BlockId id = world.get(x, y, z);
                 if (id >= states.size()) {
                     continue;
@@ -141,7 +144,7 @@ void settle_plants(World& world) {
     std::vector<Vec3> all_leaves;
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
         for (int x = world.x0(); x < world.x0() + region_size; ++x) {
-            for (int y = bottom_y; y < top_y; ++y) {
+            for (int y = world.bottom(); y < world.top(); ++y) {
                 const BlockId id = world.get(x, y, z);
                 if (id == air || id >= count) {
                     continue;

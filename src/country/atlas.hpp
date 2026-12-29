@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/world.hpp"
 #include "terrain/land.hpp"
 
 // A ramp is one lane, driven only from its first point to its last. A rail carries two tracks.
@@ -39,7 +40,16 @@ constexpr int rank_of(RoadKind kind) {
     }
     return 6;
 }
-// Cars keep to the right. This far from a freeway's middle line runs its outer lane, where ramps leave and join.
+// The side of the road that traffic keeps to, everywhere in the world. Building with MC_DRIVE_ON_RIGHT defined gives the
+// other one; all tests must pass either way, so that no code relies on a side.
+#ifdef MC_DRIVE_ON_RIGHT
+inline constexpr bool kDriveOnLeft = false;
+#else
+inline constexpr bool kDriveOnLeft = true;
+#endif
+// Sideways distances count to the right of the way one looks, so this turns "towards the kerb" into a side.
+inline constexpr int kKerbSide = kDriveOnLeft ? -1 : 1;
+// This far from a freeway's middle line runs its outer lane, where ramps leave and join.
 constexpr double kOuterLane = 8.25;
 
 enum class Carried : std::uint8_t { ground, bridge, tunnel };
@@ -79,7 +89,7 @@ struct Interchange {
 // A rest area beside a freeway. A side's lane is one ramp that leaves the freeway, runs through and joins it again.
 struct ServiceArea {
     RoadSpot freeway;
-    std::array<std::shared_ptr<const Highway>, 2> lanes{};  // right of the freeway's direction, then left; null where there is none
+    std::array<std::shared_ptr<const Highway>, 2> lanes{};  // on its right as its points run, then on its left; null where there is none
 };
 constexpr double kServiceHalf = 50;    // half the length of a service area
 constexpr double kServiceLane = 24;    // from the freeway's middle to the lane through it
@@ -140,6 +150,19 @@ struct Village {
     double ground;
 };
 
+// The streets through which roads may enter a city on one of its sides: the middle block of each, counted from the
+// region's corner. Stations stand before the streets named after them, without a road that goes on.
+struct CityLines {
+    int low = 64, station_low = 128, freeway = 256, station_high = 384, high = 448;
+};
+// A street that goes on past the city's edge. Every other street must end on another street.
+struct CityExit {
+    Dir side;
+    int line;           // the middle block of the street, counted from the region's corner
+    RoadKind onto;      // the road that takes it up exactly at the edge; `rail` is the forecourt of a station
+    int height;         // the block that forms the road's surface there
+};
+
 enum class Climate : std::uint8_t { mild, dry, cold };
 
 class Atlas {
@@ -158,6 +181,8 @@ public:
     std::optional<ServiceArea> service_area(int region_x, int region_z) const;
     std::vector<Sight> sights(int region_x, int region_z) const;
     CapitalGate capital_gate(bool east) const;
+    // The streets of a modern city that go on into the country; empty for every other region.
+    std::vector<CityExit> exits(int region_x, int region_z) const;
     // What is built beside this region's roads at fixed places: rest areas, stations, the capital's car park and the
     // sights at the ends of tracks. Anything else that wants land must keep clear of it, as it must of the roads.
     std::vector<Footprint> built_up(int region_x, int region_z) const;
@@ -202,6 +227,8 @@ private:
         bool over;
         double height;
     };
+    // Cities with a plan of their own list their streets here; all others are laid out alike.
+    static CityLines lines_of(const CitySite& site, Dir side);
     std::optional<CitySite> find_city(int region_x, int region_z) const;
     std::optional<Village> find_village(int region_x, int region_z) const;
     std::optional<Through> through(int region_x, int region_z) const;
@@ -224,7 +251,7 @@ private:
     std::uint64_t world_seed_;
     std::uint64_t seed_;
     Land land_;
-    // Remembered answers; they never change what is returned.
+    // Remembered answers; they never change what is returned. Each thread needs an Atlas of its own.
     using Key = std::pair<std::pair<int, int>, int>;
     mutable std::map<std::pair<int, int>, std::optional<CitySite>> cities_;
     mutable std::map<std::pair<int, int>, std::optional<Village>> villages_;

@@ -12,6 +12,9 @@
 // Something on or near a road that is not a vehicle: a person, an animal, a player.
 struct Obstacle {
     Spot at;
+    double moves = 0;      // it may be so much nearer to a vehicle's path in the next moment
+    bool crosses = false;  // somebody on a crossing: here it matters where all of the vehicle's body goes
+    double along_x = 1, along_z = 0;  // where they face
 };
 
 struct Vehicle {
@@ -26,10 +29,14 @@ struct Vehicle {
     bool may_cross = false;        // it has the junction ahead, or the one it is on
     double patience = 0;           // seconds it has stood still
     double eagerness = 1;          // of its driver: a factor on the speed limit
-    double aside = 0;              // to the right of its lane's middle
+    double aside = 0;              // of its lane's middle, towards the kerb
     bool urgent = false, held = false;  // see set_urgent and hold
     bool gives_way = false;        // it has pulled over, or is about to, for an urgent one
     std::optional<Spot> goal;
+    // Only for a tram:
+    std::size_t next_stop = 0;     // of the lane it is on
+    double stood = 0;              // seconds at that stop
+    bool backwards = false;        // it has turned back: what was its rear is in front now
 };
 
 // A box on the ground, for drawing a vehicle and for checking that no two touch.
@@ -79,7 +86,28 @@ private:
     struct Taken {
         double front, rear;
         std::size_t vehicle;
+        double not_before = -1e9;  // on a track beside this lane: only from here on do they come together
     };
+    // A tram that has a crossing to itself, or stands before one and only waits for those who are still on it.
+    struct Grant {
+        ThingId tram;
+        std::vector<int> turns;  // that must stay clear
+    };
+    struct Ahead {
+        int key;
+        double from, to;         // from the tram's front
+        std::vector<const TrackCrossing*> parts;
+    };
+    bool is_tram(const Vehicle& v) const { return lane(v.lanes.back()).way == Way::tram; }
+    std::vector<Ahead> crossings_ahead(const Vehicle& v) const;
+    double way_for_a_tram(Vehicle& v, std::size_t self, double time, double horizon);
+    bool take_crossing(Vehicle& v, std::size_t self, const Ahead& crossing, double time);
+    void leave_crossings(const Vehicle& v);
+    bool tram_comes(int key, int turn) const;
+    double clear_of_tracks(const Vehicle& v) const;
+    double way_to_stop(Vehicle& v, double seconds);
+    bool platform_is_free(int lane_id, ThingId except) const;
+    void turn_back(Vehicle& v);
     const VehicleKind& kind(const Vehicle& v) const { return fleet_.kinds[static_cast<std::size_t>(v.kind)]; }
     const Lane& lane(int id) const { return network_.lanes()[static_cast<std::size_t>(id)]; }
     Pose behind(const Vehicle& v, double distance) const;
@@ -88,7 +116,10 @@ private:
     bool try_to_cross(Vehicle& v, double time);
     double free_way(const Vehicle& v, std::size_t self, double horizon) const;
     double clear_of_obstacles(const Vehicle& v, double horizon) const;
+    double clear_of_people_crossing(const Vehicle& v, double horizon) const;
+    bool is_clear_of_people(const Vehicle& v) const;
     double clear_ahead(const Vehicle& v, std::size_t self, double horizon) const;
+    bool comes_out_beside(int turn, const Vehicle& urgent) const;
     void make_way();
     void steer_aside(std::size_t index, double seconds);
     void drive(std::size_t index, double time, double seconds);
@@ -99,6 +130,7 @@ private:
     std::vector<Vehicle> vehicles_;
     std::map<int, std::vector<Taken>> on_lane_;           // sorted from back to front
     std::map<int, std::vector<ThingId>> crossing_;        // by junction
+    std::map<int, std::vector<Grant>> granted_, asking_;  // by TrackCrossing::key
     std::map<std::pair<int, int>, std::vector<Obstacle>> obstacles_;
     mutable std::map<std::tuple<int, int, bool>, bool> conflicts_;
     struct Closure {

@@ -43,7 +43,7 @@ namespace country {
 inline constexpr std::array<double, 2> freeway_lanes{4.0, 8.0};
 inline constexpr std::array<double, 1> paved_lanes{2.2};
 inline constexpr std::array<double, 1> dirt_lanes{1.25};
-// Walkers keep to the left verge, facing the traffic; reflector posts stand on the other one.
+// Walkers keep to the verge on the left as the road runs; reflector posts stand on the other one.
 inline constexpr double paved_verge = -3.72;
 
 }  // namespace country

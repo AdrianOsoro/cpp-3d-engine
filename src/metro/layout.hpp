@@ -49,7 +49,7 @@ struct Lane {
     double width;
     bool boulevard;
 };
-std::vector<Lane> lanes(const CitySite& site);  // traffic keeps to the right
+std::vector<Lane> lanes(const CitySite& site);  // on the side that kDriveOnLeft says
 
 struct Pavement {
     double x0, z0, x1, z1;  // a line kept free of lamps, trees and bins
