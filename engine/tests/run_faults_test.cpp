@@ -9,9 +9,12 @@
 
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <print>
 #include <set>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -139,7 +142,9 @@ int main(int argc, char** argv) {
     CHECK(part == "once" || part == "for_ever");
     std::set<std::string> sentences;
     std::string why;
-    if (!Card::open(Desktop::none, why)) {
+    if (const std::unique_ptr<Card> card = Card::open(Desktop::none, why)) {
+        keep_driver_loaded();  // while it is open: afterwards nobody knows its name
+    } else {
         std::println("skipped: {}", why);
         return kNoCard;
     }
