@@ -1,0 +1,1 @@
+engine_test(replica_play_test NOT_ALONE LINK engine_replica)

@@ -1,5 +1,7 @@
 #include "engine/base/errands.hpp"
 
+#include <algorithm>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -50,6 +52,14 @@ void Errands::send_urgent(std::function<void()> errand) {
     {
         const std::scoped_lock lock(mutex_);
         urgent_.push_back(std::move(errand));
+    }
+    news_.notify_all();
+}
+
+void Errands::send_all_urgent(std::vector<std::function<void()>> errands) {
+    {
+        const std::scoped_lock lock(mutex_);
+        std::ranges::move(errands, std::back_inserter(urgent_));
     }
     news_.notify_all();
 }

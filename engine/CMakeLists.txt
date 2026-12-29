@@ -2,7 +2,7 @@
 # generator. tests/layers.cmake makes sure that it stays so in both directions.
 find_package(Threads REQUIRED)
 
-file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp view/*.cpp draw/*.cpp menu/*.cpp)
+file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp menu/*.cpp)
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR})  # so that every path begins with engine/
 target_link_libraries(engine PUBLIC Threads::Threads)
@@ -14,42 +14,7 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 add_test(NAME engine_named COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/named.cmake)
-
-# One to a line and in order, so that two branches that each add a test do not collide.
-foreach(test
-  auto_share_test
-  base_test
-  cell_map_test
-  change_test
-  disk_order_test
-  errands_test
-  flat_test
-  flight_test
-  frame_pace_test
-  hands_test
-  killed_save_test
-  loaded_land_test
-  menu_test
-  mesh_test
-  physics_test
-  player_state_test
-  profiler_test
-  region_file_test
-  save_steps_test
-  thread_name_test
-  view_test
-  walker_test
-  world_save_test
-)
-  add_executable(engine_${test} tests/${test}.cpp)
-  target_link_libraries(engine_${test} PRIVATE engine)
-  add_test(NAME engine_${test} COMMAND engine_${test})
-endforeach()
-
-if(CMAKE_BUILD_TYPE STREQUAL "Threads")
-  add_test(NAME engine_races_are_noticed COMMAND engine_errands_test race)
-  set_tests_properties(engine_races_are_noticed PROPERTIES PASS_REGULAR_EXPRESSION "data race.*race_on_purpose")
-endif()
+set_tests_properties(engine_layers engine_named PROPERTIES LABELS engine_alone)
 
 # Counts what each thread asks of the heap, in those programs alone that link it: its new and delete take the place of the
 # usual ones. An object library, or the linker would leave out what nobody calls by name. std::stacktrace is in stdc++exp, a part
@@ -57,160 +22,105 @@ endif()
 add_library(engine_measure OBJECT measure/heap_count.cpp measure/heap_places.cpp measure/symbols.cpp)
 target_include_directories(engine_measure PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(engine_measure PUBLIC stdc++exp)
-foreach(test heap_count_test steady_frame_test)
-  add_executable(engine_${test} tests/${test}.cpp)
-  target_link_libraries(engine_${test} PRIVATE engine engine_measure)
-  add_test(NAME engine_${test} COMMAND engine_${test})
-endforeach()
 
-# The longest tests: their parts run side by side, see tests/parts.hpp.
-foreach(long "loading:drive slow_machine little_memory_standing little_memory_driving cover_and_seams edge_and_damage all_at_once threads slow_looks"
-        "land_changes:one_change all_together like_loaded_anew like_loaded_anew_threads full_painter overfull_painter refused_memory fingerprint leaving")
-  string(REGEX REPLACE ":.*" "" name "${long}")
-  string(REGEX REPLACE "^[^:]*:" "" parts "${long}")
-  separate_arguments(parts)
-  add_executable(engine_${name}_test tests/${name}_test.cpp)
-  target_link_libraries(engine_${name}_test PRIVATE engine)
-  foreach(part ${parts})
-    add_test(NAME engine_${name}_${part} COMMAND engine_${name}_test ${part})
+include(card/card.cmake)  # engine_card, with the window. Without SDL3 or glslc there is no such target
+
+# Calls `add` with the name of each file that is called so and ends in .cpp, in order of the alphabet, and with what else is given.
+# Where a file NAME.cmake lies beside it, that one is read instead.
+function(engine_find files add)
+  file(GLOB sources CONFIGURE_DEPENDS ${files}.cpp)
+  file(GLOB own CONFIGURE_DEPENDS ${files}.cmake)
+  foreach(source ${sources})
+    string(REGEX REPLACE "\\.cpp$" ".cmake" said ${source})
+    get_filename_component(name ${source} NAME_WE)
+    if(said IN_LIST own)
+      list(REMOVE_ITEM own ${said})
+      include(${said})
+    else()
+      cmake_language(CALL ${add} ${name} ${ARGN})
+    endif()
+    if(NOT TARGET engine_${name} AND TARGET engine_card)
+      message(FATAL_ERROR "${said} makes no engine_${name}")
+    endif()
   endforeach()
-  add_test(NAME engine_${name}_complete COMMAND engine_${name}_test complete ${parts})
-endforeach()
-# These take longest, so they begin first when several run at once. The numbers only say the order.
-set_tests_properties(engine_loading_little_memory_standing engine_loading_little_memory_driving PROPERTIES COST 1000)
-set_tests_properties(engine_loading_drive engine_land_changes_like_loaded_anew engine_land_changes_like_loaded_anew_threads PROPERTIES COST 500)
+  if(own)
+    message(FATAL_ERROR "no .cpp beside ${own}")
+  endif()
+endfunction()
 
-# Files as the replica reads them, so this one needs src/ too, but no map: it makes its own small regions.
-add_executable(engine_broken_files_test tests/broken_files_test.cpp)
-target_link_libraries(engine_broken_files_test PRIVATE engine_replica)
-target_compile_definitions(engine_broken_files_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
-set(broken_files_parts fuzz one_bad_region taken_away changed_region colours exchanged refused_memory full_painter)
-foreach(part ${broken_files_parts})
-  add_test(NAME engine_broken_files_${part} COMMAND engine_broken_files_test ${part})
-endforeach()
-add_test(NAME engine_broken_files_complete COMMAND engine_broken_files_test complete ${broken_files_parts})
-
-# Everything so far needs neither the map nor a graphics card. Continuous integration builds the target
-# engine_tests and runs the tests with this label: ctest -L engine_alone
+# TESTS. Every tests/NAME_test.cpp is one. They are found by name, so that two branches that each add a test touch no line in
+# common. A test that needs more than the library engine has a file tests/NAME_test.cmake beside it, which calls engine_test()
+# and may say whatever else CMake understands.
+#   NOT_ALONE       not for continuous integration, which has neither the map nor a graphics card
+#   ON_CARD         draws: links engine_card and SDL3, may be skipped, and fails when Vulkan's checks have anything to say
+#   PROJECT_DIR     knows the folder of the project
+#   LINK, SOURCES   libraries and files besides the usual ones
+#   PARTS           runs once for each part, side by side, and once more to see that no part is missing: tests/parts.hpp
+# Continuous integration builds the target engine_tests and runs the tests with this label: ctest -L engine_alone
 add_custom_target(engine_tests)
-get_property(alone DIRECTORY PROPERTY TESTS)
-set_tests_properties(${alone} PROPERTIES LABELS engine_alone)
-get_property(programs DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
-list(FILTER programs INCLUDE REGEX "^engine_.*_test$")
-add_dependencies(engine_tests ${programs})
+function(engine_test name)
+  cmake_parse_arguments(PARSE_ARGV 1 this "NOT_ALONE;ON_CARD;PROJECT_DIR" "" "LINK;SOURCES;PARTS")
+  if(this_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "engine_test(${name}): what is ${this_UNPARSED_ARGUMENTS}?")
+  endif()
+  set(program engine_${name})
+  add_executable(${program} tests/${name}.cpp ${this_SOURCES})
+  if(this_ON_CARD)
+    target_link_libraries(${program} PRIVATE engine_card ${this_LINK} SDL3::SDL3)
+    set_property(GLOBAL APPEND PROPERTY ENGINE_ON_CARD $<TARGET_FILE:${program}>)
+  else()
+    target_link_libraries(${program} PRIVATE ${this_LINK} engine)
+  endif()
+  if(this_PROJECT_DIR)
+    target_compile_definitions(${program} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+  endif()
+  set(tests "")
+  if(this_PARTS)
+    string(REGEX REPLACE "_test$" "" short ${program})
+    foreach(part ${this_PARTS})
+      add_test(NAME ${short}_${part} COMMAND ${program} ${part})
+      list(APPEND tests ${short}_${part})
+    endforeach()
+    add_test(NAME ${short}_complete COMMAND ${program} complete ${this_PARTS})
+    list(APPEND tests ${short}_complete)
+  else()
+    add_test(NAME ${program} COMMAND ${program})
+    set(tests ${program})
+  endif()
+  if(this_ON_CARD)
+    set_tests_properties(${tests} PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+  elseif(NOT this_NOT_ALONE)
+    set_tests_properties(${tests} PROPERTIES LABELS engine_alone)
+    add_dependencies(engine_tests ${program})
+  endif()
+endfunction()
+engine_find(tests/*_test engine_test)
 
-add_executable(engine_replica_test tests/replica_test.cpp)
-target_link_libraries(engine_replica_test PRIVATE engine_replica real)
-target_compile_definitions(engine_replica_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
-add_test(NAME engine_replica_test COMMAND engine_replica_test)
-add_executable(engine_slow_frame_test tests/slow_frame_test.cpp)
-target_link_libraries(engine_slow_frame_test PRIVATE engine_replica real)
-target_compile_definitions(engine_slow_frame_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
-add_test(NAME engine_slow_frame_test COMMAND engine_slow_frame_test)
-set_tests_properties(engine_slow_frame_test PROPERTIES SKIP_RETURN_CODE 77)
+# PROGRAMS. Every tools/NAME.cpp is one, found in the same way. The rest of its files lie in the folder tools/NAME. One that needs
+# other libraries than these says so in tools/NAME.cmake with engine_tool().
+function(engine_tool name)
+  cmake_parse_arguments(PARSE_ARGV 1 this "PROJECT_DIR" "" "LINK")
+  if(this_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "engine_tool(${name}): what is ${this_UNPARSED_ARGUMENTS}?")
+  endif()
+  file(GLOB parts CONFIGURE_DEPENDS tools/${name}/*.cpp)
+  add_executable(engine_${name} tools/${name}.cpp ${parts})
+  target_link_libraries(engine_${name} PRIVATE ${this_LINK})
+  if(this_PROJECT_DIR)
+    target_compile_definitions(engine_${name} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+  endif()
+endfunction()
+engine_find(tools/* engine_tool PROJECT_DIR LINK engine_replica)
 
-add_executable(engine_replica_play_test tests/replica_play_test.cpp)
-target_link_libraries(engine_replica_play_test PRIVATE engine_replica)
-add_test(NAME engine_replica_play_test COMMAND engine_replica_play_test)
-
-add_executable(engine_replica_rules_test tests/replica_rules_test.cpp)
-target_link_libraries(engine_replica_rules_test PRIVATE engine_replica)
-add_test(NAME engine_replica_rules_test COMMAND engine_replica_rules_test)
-
-add_executable(engine_row_pictures_test tests/row_pictures_test.cpp tools/row_pictures.cpp)
-target_link_libraries(engine_row_pictures_test PRIVATE engine_replica)
-target_compile_definitions(engine_row_pictures_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
-add_test(NAME engine_row_pictures_test COMMAND engine_row_pictures_test)
-
-# engine_export makes region files from the map, the others only read those files.
-add_executable(engine_export tools/export.cpp)
-target_link_libraries(engine_export PRIVATE engine_replica real)
-foreach(tool bench look anatomy drive walk walk_bench)
-  add_executable(engine_${tool} tools/${tool}.cpp)
-  target_link_libraries(engine_${tool} PRIVATE engine_replica)
-  target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
-endforeach()
-
-add_executable(engine_save_bench tools/save_bench.cpp)
-target_link_libraries(engine_save_bench PRIVATE engine)
-
-# The window and the graphics card need SDL3 and the shader compiler glslc: from the system, or unpacked by
-# scripts/get-engine-packages.sh. Without them everything above is still built.
-set(ENGINE_PACKAGES ${CMAKE_SOURCE_DIR}/build/packages/root/usr CACHE PATH "Where get-engine-packages.sh has unpacked SDL3 and glslc")
-find_package(SDL3 CONFIG QUIET HINTS ${ENGINE_PACKAGES})
-find_program(ENGINE_GLSLC glslc HINTS ${ENGINE_PACKAGES}/bin)
-if(NOT SDL3_FOUND OR NOT ENGINE_GLSLC)
-  message(STATUS "engine: no window, because SDL3 or glslc is missing. scripts/get-engine-packages.sh fetches both")
+if(NOT TARGET engine_card)
   return()
 endif()
-
-set(shaders "")
-file(GLOB shader_parts CONFIGURE_DEPENDS card/shaders/*.glsl card/fsr1/*.h)
-file(GLOB shader_sources CONFIGURE_DEPENDS card/shaders/*.vert card/shaders/*.frag)
-foreach(source ${shader_sources})
-  get_filename_component(name ${source} NAME)
-  set(made ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.inc)
-  # Numbers to #include, so that a program needs no files beside it.
-  add_custom_command(OUTPUT ${made} COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/shaders
-    COMMAND ${ENGINE_GLSLC} -O -Werror -mfmt=c -I ${CMAKE_CURRENT_SOURCE_DIR}/card/fsr1 -o ${made} ${source}
-    DEPENDS ${source} ${shader_parts} VERBATIM)
-  list(APPEND shaders ${made})
-endforeach()
-file(GLOB card_sources CONFIGURE_DEPENDS card/*.cpp)
-add_library(engine_card ${card_sources} ${shaders})
-target_include_directories(engine_card PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/shaders)
-target_link_libraries(engine_card PUBLIC engine PRIVATE SDL3::SDL3)
-# Debug builds let Vulkan check every call. Its checks lie in a folder where Vulkan does not look, so it gets a description
-# that names the full path. A release build knows nothing of all this.
-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-  target_compile_definitions(engine_card PRIVATE ENGINE_DEBUG)
-  set(checks ${ENGINE_PACKAGES}/lib64/libVkLayer_khronos_validation.so)
-  set(described ${ENGINE_PACKAGES}/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json)
-  if(EXISTS ${checks} AND EXISTS ${described})
-    file(READ ${described} description)
-    string(REPLACE "\"libVkLayer_khronos_validation.so\"" "\"${checks}\"" description "${description}")
-    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/vulkan_checks/VkLayer_khronos_validation.json "${description}")
-    target_compile_definitions(engine_card PRIVATE ENGINE_CHECKS_DESCRIBED="${CMAKE_CURRENT_BINARY_DIR}/vulkan_checks" ENGINE_CHECKS_NEED="${ENGINE_PACKAGES}/lib64")
-    set(ENGINE_HAS_CHECKS ON)
-  else()
-    message(STATUS "engine: no checks by Vulkan in this debug build. scripts/get-engine-packages.sh --checks fetches them")
-  endif()
-endif()
-# A test fails when Vulkan's checks have anything to say, whatever it is.
-set(ENGINE_CHECKS_SPEAK "Validation (Error|Warning|Performance|Information)|VUID-|UNASSIGNED-|SYNC-HAZARD")
-
-foreach(test card_test window_test)
-  add_executable(engine_${test} tests/${test}.cpp)
-  target_link_libraries(engine_${test} PRIVATE engine_card render SDL3::SDL3)
-  add_test(NAME engine_${test} COMMAND engine_${test})
-  set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
-endforeach()
+# What all programs that draw have in common.
+get_property(on_card GLOBAL PROPERTY ENGINE_ON_CARD)
 add_library(engine_names_heard MODULE tests/names_heard.cpp)
 add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard> -DCARD=$<TARGET_FILE:engine_card_test>
-  "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
+  "-DPROGRAMS=${on_card}" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
 set_tests_properties(engine_names_arrive PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-  # What is forgiven must be the driver's alone: a leak of our own has to appear in the report.
-  add_test(NAME engine_leaks_are_noticed COMMAND engine_card_test leak)
-  set_tests_properties(engine_leaks_are_noticed PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" PASS_REGULAR_EXPRESSION "forget_on_purpose"
-    ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
-endif()
-if(ENGINE_HAS_CHECKS)
-  # The checks have to be on, and have to know our names: a fault on purpose is reported with the name of the buffer.
-  add_test(NAME engine_faults_are_noticed COMMAND engine_card_test fault)
-  set_tests_properties(engine_faults_are_noticed PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" PASS_REGULAR_EXPRESSION "VUID-vkCmdCopyBuffer.*a buffer too small"
-    ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
-endif()
-
-add_executable(engine_save_copy_bench tools/save_copy_bench.cpp)
-target_link_libraries(engine_save_copy_bench PRIVATE engine)
-
-foreach(tool play card_bench change_bench)
-  add_executable(engine_${tool} tools/${tool}.cpp)
-  target_link_libraries(engine_${tool} PRIVATE engine_card engine_replica)
-  target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
-endforeach()
-target_sources(engine_play PRIVATE tools/play_list.cpp tools/row_pictures.cpp)
 
 # The whole game by written lists. story: a new world, a stair, a door, saving, and all still there after a new start. trouble:
 # something goes wrong in the middle of the game, and nothing is lost. They need the regions that scripts/fly.sh makes, and a graphics card.
