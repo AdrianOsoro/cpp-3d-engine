@@ -120,6 +120,9 @@ words, unreadable or no file at all stays empty and is named once in `LoadState:
 minute or so it is looked for again. What is in memory already stays when its file goes. A wrong line in
 `config/block_colours.txt` costs only itself. `tests/broken_files_test.cpp` does all of this on purpose, with a fixed seed.
 
+When a painter says that it has no room (`NoRoom`), the world gets by with less detail and tries a little more every ten seconds.
+`CardPainter` does not say so yet: a graphics card that runs out of memory still ends the program with a sentence.
+
 The checksums are against damage, not against forgery: whoever writes a region with a right checksum can put any blocks in it.
 
 ## Decisions and why
