@@ -348,6 +348,7 @@ void copy_too_much(SDL_GPUDevice* device) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    const std::string_view only = argc > 1 ? argv[1] : "";
     std::string why;
     const std::unique_ptr<Card> card = Card::open(Desktop::none, why, true);
     if (!card) {
@@ -356,8 +357,11 @@ int main(int argc, char** argv) {
     }
     std::println("{}", card->name());
     keep_driver_loaded();
-    if (argc > 1) {  // see engine_leaks_are_noticed and engine_faults_are_noticed in CMakeLists.txt
-        std::string_view(argv[1]) == "leak" ? forget_on_purpose() : copy_too_much(card->device());
+    if (only == "nothing") {  // see find_card.cmake
+        return 0;
+    }
+    if (!only.empty()) {  // see engine_leaks_are_noticed and engine_faults_are_noticed in CMakeLists.txt
+        only == "leak" ? forget_on_purpose() : copy_too_much(card->device());
         return 0;
     }
     Jobs jobs;
