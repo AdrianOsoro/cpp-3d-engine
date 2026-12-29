@@ -258,6 +258,14 @@ void same_at_any_frame_rate() {
     const double here = player.eye().at.z;
     player.frame(world.map, world.table, 60, {.forward = 1});
     CHECK(here - player.eye().at.z < 1);
+    // Whoever is put elsewhere sees that place at once and nothing on the way there, wherever between two steps the picture lies.
+    for (int i = 0; i < 40; ++i) {
+        const double z = i % 2 == 0 ? 20.5 : -20.5;
+        player.put({0.5, 0, z});
+        CHECK(std::abs(player.eye().at.z - z) < 0.001);
+        player.frame(world.map, world.table, 0.007, {});
+        CHECK(std::abs(player.eye().at.z - z) < 0.001);
+    }
 }
 
 void looks_about() {
