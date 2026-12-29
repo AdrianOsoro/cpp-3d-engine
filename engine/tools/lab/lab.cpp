@@ -1,0 +1,185 @@
+#include "engine/tools/lab/lab.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <format>
+#include <print>
+#include <stdexcept>
+#include <string_view>
+
+#include "engine/tools/lab/small_picture.hpp"
+
+namespace lab {
+
+using namespace engine;
+
+namespace {
+
+constexpr float kAngle = 70;  // of view, from left to right
+constexpr double kSpeed = 8;  // metres a second
+
+std::size_t number_of(std::string_view name) {
+    const auto found = std::ranges::find(scenes(), name, [](const SceneEntry* entry) { return entry->name; });
+    if (found == scenes().end()) {
+        std::string all;
+        for (const SceneEntry* entry : scenes()) {
+            all += "\n  " + std::string(entry->name);
+        }
+        throw std::invalid_argument("there is no scene \"" + std::string(name) + "\", but:" + all);
+    }
+    return static_cast<std::size_t>(found - scenes().begin());
+}
+
+}  // namespace
+
+Options read_options(int argc, char** argv) {
+    Options out;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view word = argv[i];
+        if (i + 1 >= argc) {
+            throw std::invalid_argument(std::string(word) + " needs something after it, or is unknown");
+        }
+        const std::string_view value = argv[++i];
+        if (word == "--scene") {
+            out.scene = value;
+        } else if (word == "--steps") {
+            if (std::from_chars(value.data(), value.data() + value.size(), out.steps).ptr != value.data() + value.size() || out.steps < 1) {
+                throw std::invalid_argument("--steps needs a number");
+            }
+        } else if (word == "--picture") {
+            out.picture = value;
+        } else if (word == "--like") {
+            out.like = value;
+        } else if (word == "--approve") {
+            out.approve = value;
+        } else {
+            throw std::invalid_argument("unknown: " + std::string(word));
+        }
+    }
+    if (out.is_test() != (out.steps > 0)) {
+        throw std::invalid_argument("--steps and --picture go together");
+    }
+    return out;
+}
+
+Lab::Lab(Host& host, const Options& options) : host_(host), options_(options) {
+    flight_.speed = kSpeed;
+    open(options.scene.empty() ? 0 : number_of(options.scene));
+}
+
+void Lab::open(std::size_t scene) {
+    host_.halt();
+    scene_.reset();  // first, so that the card never holds two
+    scene_ = scenes().at(scene)->make(host_);
+    chosen_ = scene;
+    steps_ = steps_wanted_ = 0;
+    const View view = scene_->view();
+    flight_.eye = view.from;
+    flight_.gaze = Gaze::towards(view.from, view.to);
+    flight_.velocity = {};
+}
+
+void Lab::frame(Actions& actions, const Frame& frame) {
+    Window& window = host_.window();
+    const std::size_t many = scenes().size();
+    if (options_.is_test()) {
+        if (steps_ == options_.steps) {
+            finish_test();
+        }
+        return;
+    }
+    if (actions.was_pressed(Control::menu)) {
+        if (!window.holds_mouse()) {
+            host_.leave(0, Leave::now);
+            return;
+        }
+        window.hold_mouse(false);
+    }
+    if (actions.was_pressed(Action::look)) {
+        window.hold_mouse(true);
+    }
+    if (actions.was_pressed(Control::next) || actions.scroll > 0) {
+        open((chosen_ + 1) % many);
+    } else if (actions.was_pressed(Control::previous) || actions.scroll < 0) {
+        open((chosen_ + many - 1) % many);
+    } else if (actions.slot >= 0 && static_cast<std::size_t>(actions.slot) < many) {
+        open(static_cast<std::size_t>(actions.slot));
+    } else if (actions.was_pressed(Action::again)) {
+        open(chosen_);
+    }
+    if (actions.was_pressed(Action::pause)) {
+        paused_ = !paused_;
+    }
+    if (actions.was_pressed(Action::one_step)) {
+        paused_ = true;
+        ++steps_wanted_;
+    }
+    if (actions.was_pressed(Control::numbers)) {
+        shows_words_ = !shows_words_;
+    }
+    if (actions.was_pressed(Control::full_screen)) {
+        host_.follow({.full_screen = !window.fills_screen()});
+    }
+    const float rise = (actions.is_held(Action::rise) ? 1.0F : 0.0F) - (actions.is_held(Action::sink) ? 1.0F : 0.0F);
+    flight_.step(actions, rise, actions.is_held(Action::fast), frame.seconds);
+}
+
+void Lab::step(const Actions&) {
+    scene_->step();
+    ++steps_;
+    steps_wanted_ = std::max(steps_wanted_ - 1, 0);
+}
+
+void Lab::draw(Picture& picture, double share) {
+    picture.camera = flight_.gaze.camera(flight_.eye, kAngle, picture.width, picture.height);
+    scene_->draw(picture, share);
+    if (shows_words_ && !options_.is_test()) {  // a changed word would make every approved picture wrong
+        write(picture.flat, picture.width, picture.height);
+    }
+}
+
+void Lab::write(Flat& flat, int width, int height) const {
+    constexpr Colour kPlain{235, 235, 235}, kFaint{170, 175, 180}, kChosen{255, 220, 0};
+    const int size = std::max(1, height / 360), line = kLineStep * size, edge = 6 * size;
+    int y = edge;
+    for (std::size_t i = 0; i < scenes().size(); ++i) {
+        flat.text(edge, y, size, std::format("{} {}", i + 1, scenes()[i]->name), i == chosen_ ? kChosen : kFaint);
+        y += line;
+    }
+    const std::string_view look_at = scenes()[chosen_]->look_at;
+    // The line may be longer than the window is wide: then it goes on in the next one.
+    std::string wrapped;
+    for (std::size_t from = 0; from < look_at.size();) {
+        const std::size_t to = std::min(look_at.find(' ', from), look_at.size() - 1) + 1;
+        const std::string_view word = look_at.substr(from, to - from);
+        const std::size_t begins = wrapped.rfind('\n') + 1;
+        if (text_width(wrapped.substr(begins) + std::string(word), size) > width - 2 * edge) {
+            wrapped += '\n';
+        }
+        wrapped += word;
+        from = to;
+    }
+    flat.text(edge, y + line / 2, size, wrapped, kPlain);
+    const std::string keys = std::format("{} steps{}\n1 to 9 or wheel: scene   R: from the start   P: stand still   O: one step\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   F3: no words", steps_, paused_ ? ", standing still" : "");
+    flat.text(edge, height - edge - text_height(keys, size), size, keys, kFaint);
+}
+
+void Lab::finish_test() {
+    std::println("{} after {} steps: {:016x}", scenes()[chosen_]->name, steps_, scene_->state());
+    host_.take_picture([this](int width, int height, std::span<const std::uint8_t> rgb) {
+        save_ppm(options_.picture, {width, height, {rgb.begin(), rgb.end()}});
+        const PlainPicture small = made_small({width, height, {rgb.begin(), rgb.end()}});
+        if (!options_.approve.empty()) {
+            save_ppm(options_.approve, small);
+        }
+        if (!options_.like.empty()) {
+            if (const std::string why = differences(small, load_ppm(options_.like)); !why.empty()) {
+                throw std::runtime_error(std::format("{} is not like {}: {}", options_.picture.string(), options_.like.string(), why));
+            }
+            std::println("like {}", options_.like.string());
+        }
+    });
+    host_.leave(0, Leave::now);
+}
+
+}  // namespace lab

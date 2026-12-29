@@ -1,0 +1,61 @@
+// The game round the scenes: the list, the keys, the free camera.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+
+#include "engine/app/game.hpp"
+#include "engine/platform/action_table.hpp"
+#include "engine/tools/lab/scene.hpp"
+#include "engine/view/flight.hpp"
+
+namespace lab {
+
+enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, count };
+inline constexpr std::array kKeyRows{
+    engine::row(Action::again, "again", "From the start", {"key R", "pad y"}),
+    engine::row(Action::pause, "pause", "Stand still, go on", {"key P", "pad x"}),
+    engine::row(Action::one_step, "one_step", "One step", {"key O", "pad b"}),
+    engine::row(Action::rise, "rise", "Up", {"key Space", "pad righttrigger"}),
+    engine::row(Action::sink, "sink", "Down", {"key Left Ctrl", "pad lefttrigger"}),
+    engine::row(Action::fast, "fast", "Fast", {"key Left Shift", "pad leftstick"}),
+    engine::row(Action::look, "look", "Look round", {"mouse left"}),
+};
+inline constexpr engine::ActionTable kKeys(kKeyRows, Action::count);
+
+struct Options {
+    std::string scene;  // empty: the first
+    int steps = 0;
+    std::filesystem::path picture, like, approve;
+    bool is_test() const { return !picture.empty(); }
+};
+Options read_options(int argc, char** argv);  // throws std::invalid_argument
+
+class Lab final : public engine::Game {
+public:
+    Lab(engine::Host& host, const Options& options);  // `options` must outlive it. Throws std::invalid_argument if there is no such scene
+
+    void frame(engine::Actions& actions, const engine::Frame& frame) override;
+    bool ready() const override { return !paused_ || steps_wanted_ > 0; }
+    void step(const engine::Actions& actions) override;
+    void draw(engine::Picture& picture, double share) override;
+
+private:
+    void open(std::size_t scene);  // made anew, so it is as at the first time
+    void finish_test();
+    void write(engine::Flat& flat, int width, int height) const;
+
+    engine::Host& host_;
+    const Options& options_;
+    std::size_t chosen_ = 0;
+    std::unique_ptr<Scene> scene_;
+    engine::Flight flight_;
+    bool paused_ = false, shows_words_ = true;
+    int steps_ = 0, steps_wanted_ = 0;
+};
+
+}  // namespace lab
