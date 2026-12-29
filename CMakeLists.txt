@@ -179,3 +179,5 @@ add_executable(victoria_test tests/victoria_test.cpp)
 target_link_libraries(victoria_test PRIVATE real)
 target_compile_definitions(victoria_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME victoria_test COMMAND victoria_test)
+
+add_subdirectory(engine)
