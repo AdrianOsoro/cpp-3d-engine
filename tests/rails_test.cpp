@@ -108,6 +108,36 @@ void heights() {
     CHECK(std::ranges::count(rail_problems(in, wrong), RailProblem::Kind::shallow_tunnel, &RailProblem::kind) == 1);
 }
 
+// A station whose platform ends where the tunnel begins lies as deep as the tunnel: a train must fit under what stands over it.
+void station() {
+    RailInput in = line();
+    Outline platform;
+    platform.outer = {{460, 102}, {590, 102}, {590, 106}, {460, 106}};
+    in.platforms.push_back(platform);
+    const RailLevels levels = rail_levels(in), without = rail_levels(line());
+    const Way &open = in.rails.at(3), &tunnel = in.rails.at(4);
+    float street = -1e6f;
+    for (std::size_t i = 0; tunnel.points[i].x <= 660; ++i) {
+        street = std::max(street, tunnel.ground[i]);
+    }
+    float lowest = 1e6f, highest = -1e6f;
+    for (std::size_t i = 0; i < open.points.size(); ++i) {
+        if (open.points[i].x >= 460 && open.points[i].x <= 590) {
+            lowest = std::min(lowest, levels.at(3)[i]);
+            highest = std::max(highest, levels.at(3)[i]);
+        }
+    }
+    std::println("  street {:.1f}, rails at the platform {:.1f} to {:.1f}, without it {:.1f}", street, lowest, highest, without.at(3).back());
+    CHECK(highest <= street - kTunnelRoom && highest - lowest < 0.01f);
+    CHECK(highest < without.at(3).back());
+    // The tracks on both sides come down to it no steeper than anywhere, and the bridge keeps its height over the street.
+    const std::vector<RailProblem> problems = rail_problems(in, levels);
+    CHECK(std::ranges::count(problems, RailProblem::Kind::steep, &RailProblem::kind) == 0);
+    CHECK(std::ranges::count(problems, RailProblem::Kind::low_bridge, &RailProblem::kind) == 0);
+    // Far away the line lies as before.
+    CHECK(std::abs(levels.at(1).front() - without.at(1).front()) < 0.01f);
+}
+
 Tile tile() {
     Tile t;
     for (int z = -kMargin; z < kTileSide - kMargin; ++z) {
@@ -245,6 +275,7 @@ void real_tracks(const std::filesystem::path& tiles, const std::vector<std::stri
 // rails_test [TILES X,Z...]
 int main(int count, char** words) {
     heights();
+    station();
     file();
     if (count > 2) {
         real_tracks(words[1], {words + 2, words + count});
