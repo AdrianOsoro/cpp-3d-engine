@@ -1,5 +1,5 @@
 #version 450
-// Half as large (from the full picture: a quarter), for the glow round what is very bright, see card/glow.cpp.
+// Half as large (from the full picture: a quarter), for the glow round what is very bright, see card/glow.cpp. And for the clouds that water mirrors.
 layout(set = 2, binding = 0) uniform sampler2D larger;
 layout(location = 0) in vec2 at;
 layout(location = 0) out vec4 colour;

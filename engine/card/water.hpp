@@ -42,7 +42,7 @@ private:
 
     SDL_GPUDevice* device_;
     std::vector<Water> waters_;
-    CardPipeline cells_, surfaces_, bed_;
+    CardPipeline cells_, surfaces_, bed_, shrink_;
     CardSampler nearest_, smaller_, repeating_;
     CardTexture wave_map_, clouds_, beds_;
     std::uint64_t copied_ = 0, copying_ = 0;  // which cloud map lies in clouds_, see Parts::cloud_maps

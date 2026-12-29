@@ -128,7 +128,6 @@ struct CardPainter::Parts {
     Daylight day;
     CardTexture sky_table, cloud_map;
     std::uint64_t cloud_maps = 0;  // how many there were so far, so that whoever copies it knows that it has changed
-    int cloud_edge = 1;            // texels
     bool cloudy = false;  // wanted, that is
     struct CloudWork {    // the map in the making. Until it is finished the sky keeps the one it has
         CardPipeline clouds, soften;
