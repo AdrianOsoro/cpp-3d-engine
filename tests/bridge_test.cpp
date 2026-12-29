@@ -469,7 +469,7 @@ void a_built_region_is_built_again_when_only_its_houses_change() {
     const Source source = victoria_source(tiles.path);
     const auto run = [&] {
         const std::size_t before = plugin.sections_written();
-        explore(source, {.player = "", .around = std::pair{kX, kZ}, .reach = 0, .keep = false, .folder = journal.path});
+        explore(source, {.player = "", .around = std::pair{kX, kZ}, .reach = 0, .keep = false, .folder = journal.path, .least_free = 0});
         return plugin.sections_written() - before;
     };
     const auto house = [&](double wide) {
