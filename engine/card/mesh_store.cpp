@@ -48,7 +48,7 @@ void CardPainter::Parts::find_room(Kept& mesh, std::uint32_t count) {
         }
     }
     const std::uint32_t size = std::max(count, kBlock);
-    CardBuffer buffer = make_buffer(device, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, size * kRectangle);
+    CardBuffer buffer = make_buffer(device, "meshes", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, size * kRectangle);
     if (!unused) {
         unused = static_cast<std::uint32_t>(blocks.size());
         blocks.emplace_back();
@@ -65,7 +65,7 @@ std::byte* CardPainter::Parts::stage(std::uint32_t block, std::uint32_t to, std:
     }
     if (staged == nullptr) {
         if (!staging) {
-            staging = make_transfer(device, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, kStaging);
+            staging = make_transfer(device, "meshes on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, kStaging);
         }
         // `true`: other memory, should the card still be fetching from this one.
         staged = static_cast<std::byte*>(check(SDL_MapGPUTransferBuffer(device, staging.get(), true), "the way to the graphics card"));
@@ -88,13 +88,14 @@ void CardPainter::Parts::flush(SDL_GPUCommandBuffer* with) {
     staged = nullptr;
     staged_bytes = 0;
     SDL_GPUCommandBuffer* const buffer = with != nullptr ? with : check(SDL_AcquireGPUCommandBuffer(device), "the graphics card");
-    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(buffer);
-    for (const Copy& copy : copies) {
-        const SDL_GPUTransferBufferLocation from{staging.get(), copy.from};
-        const SDL_GPUBufferRegion to{blocks[copy.block].buffer.get(), copy.to, copy.bytes};
-        SDL_UploadToGPUBuffer(pass, &from, &to, false);
+    {
+        const CopyPass pass(buffer, "send meshes");
+        for (const Copy& copy : copies) {
+            const SDL_GPUTransferBufferLocation from{staging.get(), copy.from};
+            const SDL_GPUBufferRegion to{blocks[copy.block].buffer.get(), copy.to, copy.bytes};
+            SDL_UploadToGPUBuffer(pass.get(), &from, &to, false);
+        }
     }
-    SDL_EndGPUCopyPass(pass);
     copies.clear();
     if (with == nullptr) {
         check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card took no meshes");
@@ -114,22 +115,20 @@ void CardPainter::Parts::index_up_to(std::uint32_t rectangles) {
             list.push_back(4 * i + corner);
         }
     }
-    indices = filled(SDL_GPU_BUFFERUSAGE_INDEX, std::as_bytes(std::span(list)));
+    indices = filled("corners of rectangles", SDL_GPU_BUFFERUSAGE_INDEX, std::as_bytes(std::span(list)));
 }
 
 // A new buffer with this content, for what seldom changes.
-CardBuffer CardPainter::Parts::filled(SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes) const {
+CardBuffer CardPainter::Parts::filled(const char* name, SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes) const {
     const auto size = static_cast<std::uint32_t>(bytes.size());
-    CardBuffer buffer = make_buffer(device, usage, size);
-    const CardTransfer way = make_transfer(device, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size);
+    CardBuffer buffer = make_buffer(device, name, usage, size);
+    const CardTransfer way = make_transfer(device, name, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size);
     std::memcpy(check(SDL_MapGPUTransferBuffer(device, way.get(), false), "the way to the graphics card"), bytes.data(), bytes.size());
     SDL_UnmapGPUTransferBuffer(device, way.get());
     SDL_GPUCommandBuffer* const list = check(SDL_AcquireGPUCommandBuffer(device), "the graphics card");
-    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(list);
     const SDL_GPUTransferBufferLocation from{way.get(), 0};
     const SDL_GPUBufferRegion to{buffer.get(), 0, size};
-    SDL_UploadToGPUBuffer(pass, &from, &to, false);
-    SDL_EndGPUCopyPass(pass);
+    SDL_UploadToGPUBuffer(CopyPass(list, name).get(), &from, &to, false);
     check(SDL_SubmitGPUCommandBuffer(list), "the graphics card took no data");
     return buffer;
 }
@@ -141,7 +140,7 @@ void CardPainter::use_materials(std::span<const Material> materials) {
         list.push_back({m.red, m.green, m.blue, m.opacity + (m.glows ? 2.0F : 0.0F)});
     }
     if (!list.empty()) {
-        parts_->materials = parts_->filled(SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(list)));
+        parts_->materials = parts_->filled("materials", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(list)));
     }
 }
 
