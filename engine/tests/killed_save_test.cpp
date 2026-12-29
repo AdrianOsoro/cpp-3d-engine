@@ -115,6 +115,31 @@ int main(int argc, char** argv) {
     const int times = argc > 1 ? std::atoi(argv[1]) : 1000;
     const fs::path path = fs::temp_directory_path() / ("killed_save_test_" + std::to_string(::getpid()));
     const auto begin = std::chrono::steady_clock::now();
+    // An end within the time of a few saves, however long one takes on this computer.
+    std::uint32_t microseconds = 0;
+    {
+        constexpr int kTries = 10;
+        int ends[2];
+        CHECK(::pipe(ends) == 0);
+        const pid_t child = ::fork();
+        CHECK(child >= 0);
+        if (child == 0) {
+            play(path, 0, false, ends[1]);
+        }
+        ::close(ends[1]);
+        int said = 0;
+        CHECK(::read(ends[0], &said, sizeof said) == sizeof said);
+        const auto first = std::chrono::steady_clock::now();
+        for (int i = 0; i < kTries; ++i) {
+            CHECK(::read(ends[0], &said, sizeof said) == sizeof said);
+        }
+        microseconds = static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - first).count() / kTries * 4);
+        microseconds = std::clamp(microseconds, 2000U, 400'000U);
+        ::kill(child, SIGKILL);
+        CHECK(::waitpid(child, nullptr, 0) == child);
+        ::close(ends[0]);
+        fs::remove_all(path);
+    }
     Dice dice;
     int number = 0, mixed = 0, lost = 0, in_the_middle = 0;
     for (int round = 0; round < times; ++round) {
@@ -135,7 +160,7 @@ int main(int argc, char** argv) {
         int said = 0;
         CHECK(::read(ends[0], &said, sizeof said) == sizeof said);  // a busy computer may take long until then
         int at_least = said;
-        std::this_thread::sleep_for(std::chrono::microseconds(dice.next(8000)));
+        std::this_thread::sleep_for(std::chrono::microseconds(dice.next(microseconds)));
         ::kill(child, SIGKILL);
         while (::read(ends[0], &said, sizeof said) == sizeof said) {
             at_least = said;
@@ -151,7 +176,7 @@ int main(int argc, char** argv) {
         number = std::max(found.number, at_least);
     }
     fs::remove_all(path);
-    std::println("{} forced ends in {:.0f} s, {} of them in the middle of writing: {} mixtures, {} times something that was saved was gone", times,
+    std::println("{} forced ends within {:.1f} ms in {:.0f} s, {} of them in the middle of writing: {} mixtures, {} times something that was saved was gone", times, microseconds / 1e3,
                  std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count(), in_the_middle, mixed, lost);
     CHECK(mixed == 0 && lost == 0);
     CHECK(in_the_middle > times / 20);
