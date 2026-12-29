@@ -13,6 +13,7 @@ constexpr double kBeforeIt = 0.5;    // between the front of a waiting tram and 
 constexpr double kGapBehind = 2.5;   // left free behind a tram that has crossed
 constexpr double kStops = 12;        // seconds, and up to so many more:
 constexpr int kMoreSeconds = 7;
+constexpr double kLongestStop = 30;  // when it waits for the one before it to get ahead
 constexpr double kAtTheStop = 14;    // a tram that has to wait this close before its stop lets people on right there
 
 double braking_way(double speed) { return speed * speed / (2 * kBrake); }
@@ -199,6 +200,19 @@ void Traffic::turn_back(Vehicle& v) {
     v.backwards = !v.backwards;
 }
 
+bool Traffic::another_goes_before(const Vehicle& v) const {
+    constexpr double kTooNear = 110, kSameStreet = 8, kSameWay = 0.7;
+    const Pose own = lane(v.lanes.back()).path.at(v.front);
+    return std::ranges::any_of(vehicles_, [&](const Vehicle& other) {
+        if (other.id == v.id || !is_tram(other)) {
+            return false;
+        }
+        const Pose its = lane(other.lanes.back()).path.at(other.front);
+        const double dx = its.at.x - own.at.x, dz = its.at.z - own.at.z, ahead = dx * own.along_x + dz * own.along_z;
+        return ahead > 0 && ahead < kTooNear && std::abs(dz * own.along_x - dx * own.along_z) < kSameStreet && own.along_x * its.along_x + own.along_z * its.along_z > kSameWay;
+    });
+}
+
 double Traffic::way_to_stop(Vehicle& v, double seconds) {
     const Lane& l = lane(v.lanes.back());
     if (v.next_stop >= l.stops.size()) {
@@ -207,7 +221,9 @@ double Traffic::way_to_stop(Vehicle& v, double seconds) {
     const double away = l.stops[v.next_stop] - v.front;
     if (v.speed < 0.1 && away < kAtTheStop) {
         v.stood += seconds;
-        if (v.stood > kStops + static_cast<double>(v.id % kMoreSeconds)) {
+        // Behind another tram it waits a little longer, so that they do not come in bunches.
+        const bool waits = l.turns_back < 0 && v.stood < kLongestStop && another_goes_before(v);
+        if (v.stood > kStops + static_cast<double>(v.id % kMoreSeconds) && !waits) {
             ++v.next_stop;
             v.stood = 0;
             if (l.turns_back >= 0) {

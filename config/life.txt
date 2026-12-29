@@ -15,6 +15,9 @@ pathfinders_all   60
 
 vehicles_near     60
 vehicles_all     150
+# Trams count by themselves. How many come depends on the length of track near the player; this is the most.
+trams_near         8
+trams_all         24
 parked_near       30
 parked_all        70
 animals_near      34

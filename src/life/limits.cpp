@@ -12,7 +12,7 @@ Limits read_limits(std::istream& in) {
         {"pathfinders_near", &limits.roaming_people}, {"pathfinders_all", &limits.all_roaming_people}, {"vehicles_near", &limits.vehicles},
         {"vehicles_all", &limits.all_vehicles},   {"parked_near", &limits.parked},              {"parked_all", &limits.all_parked},
         {"animals_near", &limits.animals},        {"animals_all", &limits.all_animals},         {"ships_near", &limits.ships},
-        {"ships_all", &limits.all_ships},
+        {"ships_all", &limits.all_ships},       {"trams_near", &limits.trams},               {"trams_all", &limits.all_trams},
     };
     for (std::string line; std::getline(in, line);) {
         std::istringstream words(line.substr(0, line.find('#')));

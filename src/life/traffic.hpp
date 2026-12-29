@@ -105,6 +105,7 @@ private:
     void leave_crossings(const Vehicle& v);
     bool tram_comes(int key, int turn) const;
     double clear_of_tracks(const Vehicle& v) const;
+    bool another_goes_before(const Vehicle& tram) const;
     double way_to_stop(Vehicle& v, double seconds);
     bool platform_is_free(int lane_id, ThingId except) const;
     void turn_back(Vehicle& v);

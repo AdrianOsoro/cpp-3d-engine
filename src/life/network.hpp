@@ -57,6 +57,7 @@ struct Lane {
     bool real = false;          // on a street of the real map
     std::optional<RegionKey> hands_to;  // the region where it goes on
     std::vector<double> stops;  // where the front of a tram stands at a stop
+    double trams_apart = 280;   // of a track: how far one tram follows the other, in blocks
     int turns_back = -1;        // at its end a tram drives back over the same track, along this lane
     bool closed = false;        // something stands on it
     bool leads_nowhere = false; // it, and all to which it leads, ends where the next region has no road

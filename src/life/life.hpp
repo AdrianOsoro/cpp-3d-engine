@@ -162,7 +162,7 @@ private:
     bool on_roadway(double x, double z) const;
 
     void run_traffic();
-    void spawn_vehicles(const Watcher& watcher);
+    void spawn_vehicles(const Watcher& watcher, bool trams);
     void order_vehicle(const Vehicle& vehicle, bool is_new);
     void drop_vehicle(std::size_t index);
     void run_signals();

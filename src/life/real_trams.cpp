@@ -537,4 +537,45 @@ void Planner::leave_out_blocked() {
 
 }  // namespace
 
-void add_tracks(RoadPlan& plan, const real::Tile& tile, const World* built) { Planner(plan, tile, built).run(); }
+namespace {
+
+// Trams come every minute or so on the city's spine, where nearly all lines run, and a little less often elsewhere.
+void set_how_often(RoadPlan& plan, const real::Tile& tile) {
+    constexpr double kOnTheSpine = 220, kElsewhere = 280, kInTheStreet = 14, kEvery = 20;
+    std::vector<const real::Way*> spine;
+    for (const real::Way& way : tile.ways) {
+        if (way.kind != real::WayKind::tram && (way.name == "Swanston Street" || way.name == "St Kilda Road")) {
+            spine.push_back(&way);
+        }
+    }
+    const auto beside_it = [&](const Spot& at) {
+        return std::ranges::any_of(spine, [&](const real::Way* way) {
+            for (std::size_t i = 1; i < way->points.size(); ++i) {
+                const auto &a = way->points[i - 1], &b = way->points[i];
+                const double dx = b.x - a.x, dz = b.z - a.z, square = dx * dx + dz * dz;
+                const double part = square > 0 ? std::clamp(((at.x - a.x) * dx + (at.z - a.z) * dz) / square, 0.0, 1.0) : 0;
+                if (std::hypot(at.x - a.x - dx * part, at.z - a.z - dz * part) < kInTheStreet) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    };
+    for (RoadPlan::Piece& piece : plan.pieces) {
+        Lane& lane = piece.lane;
+        if (lane.way == Way::tram) {
+            int there = 0, looks = 0;
+            for (double s = 0; s <= lane.path.length(); s += kEvery, ++looks) {
+                there += beside_it(lane.path.at(s).at) ? 1 : 0;
+            }
+            lane.trams_apart = there * 2 > looks ? kOnTheSpine : kElsewhere;
+        }
+    }
+}
+
+}  // namespace
+
+void add_tracks(RoadPlan& plan, const real::Tile& tile, const World* built) {
+    Planner(plan, tile, built).run();
+    set_how_often(plan, tile);
+}

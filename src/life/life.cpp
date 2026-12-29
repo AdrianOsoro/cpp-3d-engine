@@ -41,7 +41,7 @@ double traffic_density(Way way) {
         case Way::dirt: return 1 / 130.0;
         case Way::old_town: return 1 / 60.0;
         case Way::sea: return 0;
-        case Way::tram: return 1 / 260.0;
+        case Way::tram: return 0;  // see Lane::trams_apart
     }
     return 0;
 }
@@ -64,7 +64,7 @@ Life::Life(std::uint64_t seed, Limits limits, std::shared_ptr<const RealRoads> r
 
 void Life::set_busyness(double share) {
     limits_ = full_;
-    for (int* limit : {&limits_.vehicles, &limits_.all_vehicles, &limits_.parked, &limits_.all_parked, &limits_.people, &limits_.all_people, &limits_.roaming_people,
+    for (int* limit : {&limits_.vehicles, &limits_.all_vehicles, &limits_.trams, &limits_.all_trams, &limits_.parked, &limits_.all_parked, &limits_.people, &limits_.all_people, &limits_.roaming_people,
                        &limits_.all_roaming_people, &limits_.animals, &limits_.all_animals, &limits_.ships, &limits_.all_ships}) {
         *limit = static_cast<int>(*limit * share);
     }
@@ -658,16 +658,23 @@ void Life::run_traffic() {
         }
     }
     for (const Watcher& w : watchers_) {
-        spawn_vehicles(w);
+        spawn_vehicles(w, true);
+        spawn_vehicles(w, false);
     }
 }
 
-void Life::spawn_vehicles(const Watcher& w) {
+// Trams by themselves: there are few of them, and among so many cars none would find a place.
+void Life::spawn_vehicles(const Watcher& w, bool trams) {
     const Spot& eye = w.viewer.at;
-    int near = 0;
+    const auto lane_of = [&](int id) -> const Lane& { return network_.lanes()[static_cast<std::size_t>(id)]; };
+    int near = 0, all = 0;
     for (const Vehicle& v : traffic_.vehicles()) {
+        if ((lane_of(v.lanes.back()).way == Way::tram) != trams) {
+            continue;
+        }
         const Spot at = traffic_.bodies(v).vehicle.middle;
         near += away_from(w, at.x, at.z) < kVehicleRing.to ? 1 : 0;
+        ++all;
     }
     double wanted = 0;
     std::vector<std::pair<double, const Stretch*>> choices;  // running total of weights
@@ -681,8 +688,9 @@ void Life::spawn_vehicles(const Watcher& w) {
                 continue;
             }
             for (const Stretch& s : network_.stretches({rx, rz})) {
-                if (away_from(w, s.middle.x, s.middle.z) < kVehicleRing.to) {
-                    const double here = (s.to - s.from) * traffic_density(network_.lanes()[static_cast<std::size_t>(s.lane)].way);
+                const Lane& lane = lane_of(s.lane);
+                if ((lane.way == Way::tram) == trams && away_from(w, s.middle.x, s.middle.z) < kVehicleRing.to) {
+                    const double here = (s.to - s.from) * (trams ? 1 / lane.trams_apart : traffic_density(lane.way));
                     wanted += here;
                     if (!travels || appears_ahead(w, s.middle)) {
                         possible += here;
@@ -692,17 +700,25 @@ void Life::spawn_vehicles(const Watcher& w) {
             }
         }
     }
-    const int goal = std::min(limits_.vehicles, static_cast<int>(wanted + 0.5));
+    const int goal = std::min(trams ? limits_.trams : limits_.vehicles, static_cast<int>(wanted + 0.5)), most = trams ? limits_.all_trams : limits_.all_vehicles;
     const int tries = near >= goal ? 0 : travels ? kTriesForATraveller : near < goal / 2 ? 5 : 1;
-    for (int i = 0; i < tries && near < goal && static_cast<int>(traffic_.vehicles().size()) < limits_.all_vehicles; ++i) {
+    for (int i = 0; i < tries && near < goal && all < most; ++i) {
         const auto pick = std::ranges::lower_bound(choices, rng_.unit() * possible, {}, &std::pair<double, const Stretch*>::first);
         if (pick == choices.end()) {
             return;
         }
         const Stretch& s = *pick->second;
-        const Lane& lane = network_.lanes()[static_cast<std::size_t>(s.lane)];
+        const Lane& lane = lane_of(s.lane);
         const double front = rng_.range(s.from, s.to);
-        if (!may_appear(lane.path.at(front).at)) {
+        const Pose nose = lane.path.at(front);
+        if (!may_appear(nose.at)) {
+            continue;
+        }
+        // Not right behind or before another that goes the same way.
+        if (trams && std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
+                const Pose its = lane_of(v.lanes.back()).path.at(v.front);
+                return lane_of(v.lanes.back()).way == Way::tram && distance(its.at, nose.at) < lane.trams_apart / 2 && its.along_x * nose.along_x + its.along_z * nose.along_z > 0.5;
+            })) {
             continue;
         }
         double total = 0;
@@ -724,6 +740,7 @@ void Life::spawn_vehicles(const Watcher& w) {
             take_ids(kIdsForVehicle);
             order_vehicle(traffic_.vehicles()[*index], true);
             ++near;
+            ++all;
         }
     }
 }
@@ -768,7 +785,7 @@ std::optional<ThingId> Scene::add_vehicle(int lane, double front, std::string_vi
     const auto found = std::ranges::find(life_.fleet_.kinds, kind, &VehicleKind::name);
     // A few more than the limit, so that ordinary cars cannot keep a fire engine out.
     constexpr int kReserve = 12;
-    if (found == life_.fleet_.kinds.end() || static_cast<int>(life_.traffic_.vehicles().size()) >= life_.limits_.all_vehicles + kReserve) {
+    if (found == life_.fleet_.kinds.end() || static_cast<int>(life_.traffic_.vehicles().size()) >= life_.limits_.all_vehicles + life_.limits_.all_trams + kReserve) {
         return std::nullopt;
     }
     const auto index = life_.traffic_.place(lane, front, static_cast<int>(found - life_.fleet_.kinds.begin()), life_.next_id_);

@@ -9,7 +9,8 @@ struct Limits {
     int crowding = 100;   // hundredths of the usual number of people for each block of pavement or square
     int in_squares = 45;  // hundredths of `people`
     int roaming_people = 26, all_roaming_people = 60;
-    int vehicles = 60, all_vehicles = 150;
+    int vehicles = 60, all_vehicles = 150;  // without the trams
+    int trams = 8, all_trams = 24;
     int parked = 30, all_parked = 70;
     int animals = 34, all_animals = 80;
     int ships = 8, all_ships = 16;
