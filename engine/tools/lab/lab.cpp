@@ -154,13 +154,8 @@ void Lab::draw(Picture& picture, double share) {
 }
 
 void Lab::write(Flat& flat, int width, int height) const {
-    constexpr Colour kPlain{235, 235, 235}, kFaint{170, 175, 180}, kChosen{255, 220, 0};
+    constexpr Colour kPlain{235, 235, 235}, kFaint{170, 175, 180}, kChosen{255, 220, 0}, kPanel{20, 26, 32, 170};
     const int size = std::max(1, height / 360), line = kLineStep * size, edge = 6 * size;
-    int y = edge;
-    for (std::size_t i = 0; i < scenes().size(); ++i) {
-        flat.text(edge, y, size, std::format("{} {}", i + 1, scenes()[i]->name), i == chosen_ ? kChosen : kFaint);
-        y += line;
-    }
     const std::string_view look_at = scenes()[chosen_]->look_at;
     // The line may be longer than the window is wide: then it goes on in the next one.
     std::string wrapped;
@@ -174,9 +169,17 @@ void Lab::write(Flat& flat, int width, int height) const {
         wrapped += word;
         from = to;
     }
+    int y = edge;
+    flat.box(0, 0, width, y + static_cast<int>(scenes().size()) * line + line / 2 + text_height(wrapped, size) + edge, kPanel);
+    for (std::size_t i = 0; i < scenes().size(); ++i) {
+        flat.text(edge, y, size, std::format("{} {}", i + 1, scenes()[i]->name), i == chosen_ ? kChosen : kFaint);
+        y += line;
+    }
     flat.text(edge, y + line / 2, size, wrapped, kPlain);
     const std::string keys = std::format("{} steps{}\n1 to 9 or wheel: scene   R: from the start   P: stand still   O: one step\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   F3: no words", steps_, paused_ ? ", standing still" : "");
-    flat.text(edge, height - edge - text_height(keys, size), size, keys, kFaint);
+    const int top = height - edge - text_height(keys, size);
+    flat.box(0, top - edge, width, height - top + edge, kPanel);
+    flat.text(edge, top, size, keys, kPlain);
 }
 
 void Lab::finish_test() {
