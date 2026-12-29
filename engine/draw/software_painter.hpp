@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+#include "engine/base/handles.hpp"
 #include "engine/base/jobs.hpp"
 #include "engine/platform/screen.hpp"
 
@@ -59,8 +60,7 @@ private:
     int width_, height_;
     Jobs& jobs_;
     std::vector<Material> materials_;
-    std::vector<Mesh> meshes_;
-    std::vector<std::uint32_t> free_;
+    Handles<MeshHandle, Mesh> meshes_;
     Camera camera_;
     std::vector<std::vector<Face>> faces_;  // one list for each item, so that threads never share one
     std::vector<Point> points_;

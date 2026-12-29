@@ -4,6 +4,7 @@
 #include <cstring>
 #include <optional>
 
+#include "engine/base/must.hpp"
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {
@@ -182,22 +183,19 @@ MeshHandle CardPainter::keep(const Mesh& mesh) {
         }
         p.numbers.mesh_bytes += std::size_t{count} * kRectangle;
     }
-    if (p.free_handles.empty()) {
-        p.kept.push_back(kept);
-        return static_cast<MeshHandle>(p.kept.size() - 1);
-    }
-    const std::uint32_t handle = p.free_handles.back();
-    p.free_handles.pop_back();
-    p.kept[handle] = kept;
-    return static_cast<MeshHandle>(handle);
+    return p.kept.add(kept);
 }
 
 // The card may still be drawing pictures with this mesh. That is safe: it does everything in the order in which it was
-// asked, so whatever is written to this place later waits for them.
+// asked, so whatever is written to this place later waits for them. And SDL keeps a buffer that is let go until the last
+// picture that uses it is finished.
 void CardPainter::forget(MeshHandle mesh) {
     Parts& p = *parts_;
-    const auto handle = static_cast<std::uint32_t>(mesh);
-    Parts::Kept& kept = p.kept.at(handle);
+    const Parts::Kept* const found = p.kept.find(mesh);
+    if (!ENGINE_SHOULD(found != nullptr)) {
+        return;  // a second time: its place may belong to another mesh by now
+    }
+    const Parts::Kept& kept = *found;
     if (const std::uint32_t count = kept.starts.back(); count > 0) {
         Parts::Block& block = p.blocks[kept.block];
         block.room.give_back(kept.first, count);
@@ -208,8 +206,7 @@ void CardPainter::forget(MeshHandle mesh) {
             block.buffer.reset();
         }
     }
-    kept = {};
-    p.free_handles.push_back(handle);
+    p.kept.remove(mesh);
 }
 
 }  // namespace engine
