@@ -31,7 +31,7 @@ public:
     unsigned threads() const { return static_cast<unsigned>(workers_.size()); }
 
 private:
-    void work_loop(bool urgent_only);
+    void work_loop(unsigned number, bool urgent_only);
     void leave();
 
     std::mutex mutex_;

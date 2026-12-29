@@ -1,8 +1,12 @@
 #include "engine/base/jobs.hpp"
 
 #include <algorithm>
+#include <string>
 #include <system_error>
 #include <utility>
+
+#include "engine/base/profiler.hpp"
+#include "engine/base/thread_name.hpp"
 
 namespace engine {
 
@@ -17,7 +21,10 @@ Jobs::Jobs(unsigned threads) {
     workers_.reserve(threads - 1);
     try {
         for (unsigned i = 1; i < threads; ++i) {
-            workers_.emplace_back([this] { work_loop(); });
+            workers_.emplace_back([this, i] {
+                name_this_thread("jobs " + std::to_string(i));
+                work_loop();
+            });
         }
     } catch (const std::system_error&) {  // the system gives no more: those that are there do all the work
     }
@@ -52,6 +59,7 @@ void Jobs::run(std::size_t count, Call call, void* what) {
     }
     start_.notify_all();
     take_part(batch_);
+    const Timed timed("wait for jobs");
     // All is done or being done. Whoever has not woken up yet need not come any more: on a busy computer that takes milliseconds.
     std::unique_lock lock(mutex_);
     open_ = false;
@@ -84,6 +92,7 @@ void Jobs::work_loop() {
 }
 
 void Jobs::take_part(const Batch& batch) {
+    const Timed timed("jobs");
     inside_a_job = true;
     for (std::size_t i = next_++; i < batch.count; i = next_++) {
         try {
