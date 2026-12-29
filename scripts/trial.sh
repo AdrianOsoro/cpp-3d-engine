@@ -8,6 +8,10 @@
 #   scripts/trial.sh ticks COPY                          tick times after a restart with a player at the station, first
 #                      while it builds outwards, then with traffic alone. For a computer with nothing else running.
 #                      LOOKS and LEAVE are asked and done there, see look_at_blocks.
+#                      KILLS="2.5 1s": before that the server is killed so many seconds after the first region began, each
+#                      time in the same old world, and the next start must make it whole; with an s it saves after 2.5
+#                      seconds and is killed so long after that. The version tried must print "  sent chunk N" and wait
+#                      after each chunk, or the kill comes too early or late, and then this fails.
 #                      PLAY_NEW="--changes-only" are options for play.sh from the exchange on.
 # COPY is a clone with a server folder of its own, on other ports than the usual ones and with online-mode=false. It
 # must hold an empty file named "throwaway". REV is the version to try, normally the one checked out here, and REV_NEW the
@@ -256,6 +260,38 @@ done
 [[ -z ${REV_NEW:-} ]] || take_version "$REV_NEW"
 options=${PLAY_NEW:-}
 export TILES=$work/new
+# The server is killed in the middle of the exchange, each time in the same old world. The next start must make it whole.
+[[ -z ${KILLS:-} ]] || cp -a server/victoria "$work/before"
+for seconds in ${KILLS:-}; do
+    rm -rf server/victoria
+    cp -a "$work/before" server/victoria
+    rm -f build/explore.txt
+    start "killed $seconds seconds after the first region of the new map began"
+    log_in 3600
+    for ((i = 0; i < 6000; i++)); do if grep -q '^region .*: Victoria' build/explore.txt 2>/dev/null; then break; fi; sleep 0.05; done
+    if [[ $seconds == *s ]]; then (sleep 2.5; echo "save-all flush") >&7; fi
+    sleep "${seconds%s}"
+    for p in $(pgrep -x java); do
+        if [[ $(readlink "/proc/$p/cwd") == "$copy/server" ]]; then kill -KILL "$p"; fi
+    done
+    wait "$game" || true
+    game=
+    exec 7>&-
+    echo "  at the kill:"; grep -E "^region .*: V|sent |million blocks" build/explore.txt || true
+    # A kill before the first chunk or after the last proves nothing about the middle.
+    if ! grep -q "^  sent chunk" build/explore.txt || grep -q "million blocks" build/explore.txt; then
+        echo "  this kill did not come between two chunks"
+        bad=1
+    fi
+    start "  and started again"
+    log_in 3600
+    sleep 10
+    all_built
+    read_back
+    look_at_blocks "after building"
+    stop "kill-$seconds"
+done
+rm -rf "$work/before"
 start "the same world with the new map; $changed tiles changed or have more beside them"
 look_at_blocks "at the start"
 log_in 3600
