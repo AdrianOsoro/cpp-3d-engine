@@ -85,6 +85,7 @@ private:
     ScreenRules screen_;
     FramePace pace_;
     FixedSteps steps_;
+    std::uint64_t steps_taken_ = 0;
     FrameTimer timer_;
     profiler::SlowFrames slow_frames_;
     AutoShare chooser_{kGoal};

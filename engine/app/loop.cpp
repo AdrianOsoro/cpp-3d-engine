@@ -130,6 +130,7 @@ void Loop::make_steps(Game& game, const Actions& actions, double seconds) {
             now.held[i] = now.held[i] || now.pressed[i];  // a button that went down and up in between is down for one step
         }
         game.step(now);
+        ++steps_taken_;
     }
 }
 
@@ -137,6 +138,7 @@ void Loop::draw(Game& game) {
     picture_.clear();
     picture_.width = window().width();
     picture_.height = window().height();
+    picture_.seconds = std::max(0.0, static_cast<double>(steps_taken_) - 1 + steps_.share()) * rules_.step;
     stage_.prepare(screen_.shadows, picture_.casters);
     game.draw(picture_, steps_.share());
     const double before = clock_.now();
