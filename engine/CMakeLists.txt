@@ -26,7 +26,19 @@ set(loading_parts drive slow_machine little_memory cover_and_seams edge_and_dama
 foreach(part ${loading_parts})
   add_test(NAME engine_loading_${part} COMMAND engine_loading_test ${part})
 endforeach()
+# These two take longest, so they begin first when several run at once. The numbers only say the order.
+set_tests_properties(engine_loading_little_memory PROPERTIES COST 1000)
+set_tests_properties(engine_loading_drive PROPERTIES COST 500)
 add_test(NAME engine_loading_complete COMMAND engine_loading_test complete ${loading_parts})
+
+# Everything so far needs neither the map nor a graphics card nor anything of src/. Continuous integration builds the target
+# engine_tests and runs the tests with this label: ctest -L engine_alone
+add_custom_target(engine_tests)
+get_property(alone DIRECTORY PROPERTY TESTS)
+set_tests_properties(${alone} PROPERTIES LABELS engine_alone)
+get_property(programs DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+list(FILTER programs INCLUDE REGEX "^engine_.*_test$")
+add_dependencies(engine_tests ${programs})
 
 add_executable(engine_replica_test tests/replica_test.cpp)
 target_link_libraries(engine_replica_test PRIVATE engine_replica real)
