@@ -95,3 +95,9 @@ foreach(tool play card_bench change_bench)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
 target_sources(engine_play PRIVATE tools/play_list.cpp)
+
+# The whole game by two written lists: a new world, a stair, a door, saving, and all still there after a new start. It needs the
+# regions that scripts/fly.sh makes, and a graphics card.
+add_test(NAME engine_story COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DREGIONS=${CMAKE_SOURCE_DIR}/build/city -DLISTS=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays
+  -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/story -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story.cmake)
+set_tests_properties(engine_story PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
