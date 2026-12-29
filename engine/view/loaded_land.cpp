@@ -23,7 +23,7 @@ bool LoadedLand::update(const WorldLoader& loader) {
     }
     for (const WorldLoader::NearRegion& fresh : now) {
         if (!within(regions_, fresh)) {
-            map_.add(fresh.cells->box, fresh.cells->sections);
+            map_.add(fresh.columns);
             changed = true;
         }
     }

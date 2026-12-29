@@ -361,7 +361,11 @@ WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& sou
                 level = std::make_shared<const LevelCells>(coarser_level(*level, kinds->far));
             }
             if (i >= finest) {
-                fresh.levels[at] = {level, level->bytes()};
+                fresh.levels[at] = {level, level->bytes(), nullptr};
+                if (i == 0) {
+                    fresh.levels[at].columns = std::make_shared<const ReadyColumns>(level->box, level->sections);
+                    fresh.levels[at].bytes += fresh.levels[at].columns->bytes();
+                }
             }
         }
     } catch (const std::exception& error) {
@@ -436,7 +440,7 @@ std::vector<WorldLoader::NearRegion> WorldLoader::near_regions() const {
     std::vector<NearRegion> near;
     for (const auto& [key, slot] : regions_) {
         if (slot.levels[0].cells) {
-            near.push_back({key.x, key.z, slot.levels[0].cells});
+            near.push_back({key.x, key.z, slot.levels[0].cells, slot.levels[0].columns});
         }
     }
     return near;
