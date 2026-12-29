@@ -174,6 +174,7 @@ private:
     Stroller pick_someone(Setting setting, const Spot& at);
     bool road_is_clear(const Walkway& crossing, double seconds) const;
     bool tram_is_near(const Walkway& way, double from, double to) const;
+    std::optional<Spot> out_of_the_way(const Passerby& w) const;
     static bool is_on_tracks(const Walkway& way, double along);
     bool enters_tracks(const Walkway& way, double before, double next) const;
     bool holds_up_somebody(const Walkway& crossing) const;

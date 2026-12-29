@@ -997,7 +997,7 @@ bool Life::road_is_clear(const Walkway& crossing, double seconds) const {
 // Does a tram come to where this piece of a way runs over the track, or stand there, or wait for nothing but people?
 bool Life::tram_is_near(const Walkway& way, double from, double to) const {
     constexpr double kSeconds = 4, kWaits = 2, kSets = 5, kBeside = 4.5;
-    const Spot at = way.path.at((from + to) / 2).at;
+    const Spot at = way.path.at((std::max(from, 0.0) + std::min(to, way.path.length())) / 2).at;
     return std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
         if (!traffic_.is_tram(v)) {
             return false;
@@ -1009,6 +1009,31 @@ bool Life::tram_is_near(const Walkway& way, double from, double to) const {
         }
         return before < 1 || (v.speed > 0.3 && before < v.speed * kSeconds + 3) || (v.for_people > kWaits && before < kSets + (to - from) / 2);
     });
+}
+
+// Somebody on the track, close before a tram that waits for them or drives on: they step aside, to where they were going if they
+// can. Their way may lead right through the tram, and then both would wait for ever.
+std::optional<Spot> Life::out_of_the_way(const Passerby& w) const {
+    constexpr double kWaits = 2, kClose = 5, kBesideIt = 2, kAcross = 0.3, kGivesUp = 3;
+    if (!is_on_tracks(walkways_.all()[static_cast<std::size_t>(w.way)], w.along)) {
+        return std::nullopt;
+    }
+    for (const Vehicle& v : traffic_.vehicles()) {
+        if (!traffic_.is_tram(v) || (v.for_people < kWaits && v.speed < 0.05)) {
+            continue;
+        }
+        const Body b = traffic_.bodies(v).vehicle;
+        const double dx = w.pose.at.x - b.middle.x, dz = w.pose.at.z - b.middle.z;
+        const double before = dx * b.along_x + dz * b.along_z - b.length / 2, side = -dx * b.along_z + dz * b.along_x;
+        if (std::abs(w.pose.at.y - b.middle.y) > 3 || before < 0 || before > kClose || std::abs(side) > kBesideIt) {
+            continue;
+        }
+        const double going = -w.pose.along_x * b.along_z + w.pose.along_z * b.along_x;
+        const double to = (std::abs(going) > kAcross && v.for_people < kWaits + kGivesUp ? going : side) < 0 ? -1 : 1;
+        const double step = std::min(w.stroller.pace * 1.7 * kStepSeconds, std::max(0.0, kBesideIt + 0.05 - side * to));
+        return Spot{w.pose.at.x - b.along_z * to * step, w.pose.at.y, w.pose.at.z + b.along_x * to * step};
+    }
+    return std::nullopt;
 }
 
 bool Life::is_on_tracks(const Walkway& way, double along) {
@@ -1258,7 +1283,7 @@ void Life::advance(Passerby& w) {
             w.arrives_at = link.at;
             return true;
         }
-        if (!way.crossing && enters_tracks(onto, -1, link.at) && !is_on_tracks(way, w.along)) {
+        if (!way.crossing && enters_tracks(onto, -2, link.at) && !is_on_tracks(way, w.along)) {
             return false;
         }
         w.way = link.walkway;
@@ -1317,6 +1342,9 @@ void Life::order_walker(Passerby& w, bool is_new) {
         goal = w.waits_at;
     }
     if (!is_new) {
+        if (network_.is_real()) {
+            goal = out_of_the_way(w).value_or(goal);
+        }
         const double away = distance(goal, w.pose.at);
         const double most = w.stroller.pace * 1.7 * kStepSeconds;
         if (away > most) {

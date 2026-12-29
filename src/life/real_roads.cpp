@@ -1066,6 +1066,13 @@ void find_walked_tracks(RoadPlan& plan) {
             }
         }
         join(over, way.over_tracks);
+        // Who waits before the track stands a little farther off. And a way that begins or ends on a track has nothing before it.
+        constexpr double kOff = 0.6;
+        const double length = way.path.length();
+        for (auto& [from, to] : way.over_tracks) {
+            from = from <= kStep ? -1 : from - kOff;
+            to = to >= length - kStep ? length + 1 : to + kOff;
+        }
     }
     for (auto& [found, walked] : tracks) {
         join(found, *walked);

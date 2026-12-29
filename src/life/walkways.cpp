@@ -319,14 +319,18 @@ std::optional<Spot> Walkways::waiting_place(int way, double along, int direction
             return false;
         });
     };
+    const auto is_off_tracks = [&](int back) {
+        const double at = std::clamp(along - direction * back * kEach, 0.0, w.path.length());
+        return std::ranges::none_of(w.over_tracks, [&](const auto& tracks) { return at > tracks.first && at < tracks.second; });
+    };
     // The kerb is full of posts, so they wait one behind the other. If a track runs behind them, they stand closer together.
     for (int back = before_them; back >= 0; --back) {
-        if (const Spot at = place(back); clear(at)) {
+        if (const Spot at = place(back); is_off_tracks(back) && clear(at)) {
             return at;
         }
     }
     for (int back = before_them + 1; back <= kFarthestBack && back * kEach <= (direction > 0 ? along : w.path.length() - along); ++back) {
-        if (const Spot at = place(back); clear(at)) {
+        if (const Spot at = place(back); is_off_tracks(back) && clear(at)) {
             return at;
         }
     }
