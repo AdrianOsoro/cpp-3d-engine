@@ -30,6 +30,13 @@ constexpr std::uint32_t kNothingFrag[] =
 #include "shadow.frag.inc"
     ;
 
+constexpr std::uint32_t kWholeVert[] =
+#include "whole.vert.inc"
+    ;
+constexpr std::uint32_t kShrinkFrag[] =
+#include "glow_down.frag.inc"
+    ;
+
 constexpr Uint32 kCloudEdge = 512, kCloudSizes = 9;  // of the small copy, 3 MB. Clouds are soft, and waves blur them more
 constexpr float kNever = 1e9F;                       // metres
 
@@ -139,6 +146,7 @@ void Waters::use(std::span<const Water> waters, SDL_GPUSampleCount samples, Pict
         made.cells_ = water_pipeline(device_, "water", make_shader(device_, "water", kWaterVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1}), fragment, samples);
         made.surfaces_ = water_pipeline(device_, "water surface", make_shader(device_, "water surface", kSurfaceVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), fragment, samples);
         made.bed_ = make_pipeline(device_, "beds of the waters", as_the_land(make_shader(device_, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1}), make_shader(device_, "only depths", kNothingFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {})));
+        made.shrink_ = make_picture_pipeline(device_, "clouds to mirror", make_shader(device_, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {}), make_shader(device_, "clouds to mirror", kShrinkFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kLightFormat);
         SDL_GPUSamplerCreateInfo info{};
         info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
         made.nearest_ = make_sampler(device_, "beds of the waters", info);
@@ -325,16 +333,7 @@ void Waters::copy_clouds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts&
         return;
     }
     copying_ = parts.cloud_maps;
-    const NamedWork work(buffer, "clouds to mirror");
-    SDL_GPUBlitInfo info{};
-    info.source.texture = parts.cloud_map.get();
-    info.source.w = info.source.h = static_cast<Uint32>(parts.cloud_edge);
-    info.destination.texture = clouds_.get();
-    info.destination.w = info.destination.h = kCloudEdge;
-    info.load_op = SDL_GPU_LOADOP_DONT_CARE;
-    info.filter = SDL_GPU_FILTER_LINEAR;
-    info.cycle = true;
-    SDL_BlitGPUTexture(buffer, &info);
+    draw_picture(buffer, "clouds to mirror", shrink_, parts.cloud_map.get(), parts.mixing, clouds_.get());
     SDL_GenerateMipmapsForGPUTexture(buffer, clouds_.get());
 }
 

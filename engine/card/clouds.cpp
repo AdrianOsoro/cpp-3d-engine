@@ -138,7 +138,6 @@ void CardPainter::Parts::go_on_with_clouds() {
     if (last) {
         cloud_map = std::move(now.soft);
         ++cloud_maps;
-        cloud_edge = cloudy ? kMapEdge : 1;
         cloud_share = 0;
         cloud_work.reset();
     }
