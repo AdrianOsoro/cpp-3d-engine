@@ -8,6 +8,7 @@
 
 #include "engine/measure/heap_hooks.hpp"
 #include "engine/measure/heap_places.hpp"
+#include "engine/measure/heap_refuse.hpp"
 
 namespace engine::heap {
 
@@ -64,7 +65,7 @@ std::vector<Count> of_all_threads() {
 
 }  // namespace engine::heap
 
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#if (defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)) && !defined(ENGINE_HEAP_REFUSES)
 
 // A new of our own would hide the sanitizer's, which knows whether memory from new[] is given to delete, and with which size.
 // So its heap calls us. GCC does not deliver the header <sanitizer/allocator_interface.h> that declares this.
@@ -83,7 +84,25 @@ namespace engine::heap {
 
 namespace engine::heap {
 
+#ifdef ENGINE_HEAP_REFUSES
+static void refuse_if_wanted(std::size_t bytes) {
+    std::size_t before = largest;
+    while (bytes > before && !largest.compare_exchange_weak(before, bytes)) {
+    }
+    const bool refused = refuse_after >= 0 && refuse_after-- == 0;
+    if (refused && stays_out) {
+        none_left = true;
+    }
+    if (bytes > kTooMuch || refused || none_left) {
+        throw std::bad_alloc();
+    }
+}
+#else
+static void refuse_if_wanted(std::size_t) {}
+#endif
+
 static void* ask(std::size_t bytes, std::size_t alignment) {
+    refuse_if_wanted(bytes);
     note_request(bytes);
     bytes = std::max<std::size_t>(bytes, 1);
     while (true) {
@@ -111,6 +130,16 @@ static void give_back(void* what) {
 // All other forms, for arrays and without exceptions, call these: the standard says so.
 void* operator new(std::size_t bytes) { return engine::heap::ask(bytes, 0); }
 void* operator new(std::size_t bytes, std::align_val_t alignment) { return engine::heap::ask(bytes, static_cast<std::size_t>(alignment)); }
+#ifdef ENGINE_HEAP_REFUSES
+// Except beside a sanitizer, which has one of its own for each form; what that gave must not come back to us.
+void* operator new(std::size_t bytes, const std::nothrow_t&) noexcept {
+    try {
+        return engine::heap::ask(bytes, 0);
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+#endif
 void operator delete(void* what) noexcept { engine::heap::give_back(what); }
 void operator delete(void* what, std::size_t) noexcept { engine::heap::give_back(what); }
 void operator delete(void* what, std::align_val_t) noexcept { engine::heap::give_back(what); }

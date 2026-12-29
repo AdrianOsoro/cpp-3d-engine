@@ -1,5 +1,5 @@
-// How often a frame asks the general heap for memory when nothing new happens, and where. The goal is never (OBJECTIVES.md,
-// Memory). Until then the limits below are what is true today, so that it cannot get worse; whoever makes it better lowers them.
+// How often a frame asks the general heap for memory, and where. When nothing new happens it is never (OBJECTIVES.md, Memory).
+// While land comes and goes it is seldom, and the limit is what is true today; whoever makes it better lowers it.
 //
 // The frame is the game's own (tools/play.cpp) without window and card: loading, land, steps of the player and their hands,
 // choosing what to draw, and what lies on top. Errands run between the frames, on this thread but uncounted, so that every run
@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "engine/base/profiler.hpp"
 #include "engine/change/world_save.hpp"
 #include "engine/hands/hands.hpp"
 #include "engine/hands/player_state.hpp"
@@ -26,6 +27,7 @@
 #include "engine/menu/hud.hpp"
 #include "engine/physics/walker.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tools/play/keys.hpp"
 #include "engine/view/flight.hpp"
 #include "engine/view/land_changes.hpp"
 #include "engine/view/loaded_land.hpp"
@@ -119,20 +121,22 @@ struct Game {
     Deed deed;
     Hud hud{.row = std::vector<RowThing>(kRow, RowThing{.name = "Oak planks"})};
     Messages messages;
-    Hints hints{usual_hints()};
+    static std::vector<Hint> all_hints() { return tools::usual_hints([](Control) { return std::string("key"); }); }
+    Hints hints{all_hints()};
     std::set<std::string> known;
     Flat flat;
     std::vector<DrawItem> items;
 
     Game() {
         hands.row.fill(loader.names().number("stone"));
-        for (const Hint& hint : usual_hints()) {
+        for (const Hint& hint : all_hints()) {
             known.insert(hint.name);
         }
     }
 
     // In the order of the game's own loop.
     void frame(const Wishes& wishes) {
+        const Timed timed("frame");
         loader.update(player.eye().at, player.walker().body.velocity);
         land.update(loader);
         player.frame(land, kFrame, wishes, [&](const Walker& walker, const Wishes& now) {
@@ -169,7 +173,7 @@ struct Game {
             CHECK(i < 5000);
             frame(wishes);
             run_errands();
-            quiet = loader.state().under_way == 0 && loader.state().late == 0 && loader.state().gaps == 0 && !items.empty() ? quiet + 1 : 0;
+            quiet = loader.state().all_there() && !items.empty() ? quiet + 1 : 0;
         }
     }
 };
@@ -242,23 +246,26 @@ int main(int argc, char** argv) {
     Game game;
     game.settle({});
     CHECK(game.player.walker().body.on_ground);
-    check("standing still", measure(game, 600, {}), {4, 4, 4});
+    const std::uint64_t scopes = profiler::scopes();
+    check("standing still", measure(game, 600, {}), {0, 0, 0});
+    // The profiler was at work in these frames too, and asked for nothing either.
+    CHECK(ENGINE_PROFILER == 0 || profiler::scopes() - scopes >= 600 * 5);
 
     // North against a tower's wall.
     game.player.put({12, 0, 17});
     game.settle({.forward = 1});
-    check("walking on the spot", measure(game, 600, {.forward = 1}), {4, 4, 4});
+    check("walking on the spot", measure(game, 600, {.forward = 1}), {0, 0, 0});
     CHECK(std::abs(place_of(game.player.walker().body.at).z - 16.3) < 0.01);
 
     // Slowly past the towers, for a minute: land comes and goes.
     game.player.put({20, 0, 0});
     game.settle({});
     const double from = place_of(game.player.walker().body.at).z;
-    check("walking slowly", measure(game, 3600, {.forward = 0.25F}), {4, 14, 4.05});
+    check("walking slowly", measure(game, 3600, {.forward = 0.25F}), {0, 10, 0.05});
     CHECK(from - place_of(game.player.walker().body.at).z > 50);
 
     game.known.clear();
     game.settle({});
-    check("standing still, with the keys on the screen", measure(game, 600, {}), {9, 9, 9});
+    check("standing still, with the keys on the screen", measure(game, 600, {}), {0, 0, 0});
     return good ? 0 : 1;
 }

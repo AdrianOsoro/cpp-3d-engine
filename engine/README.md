@@ -32,8 +32,12 @@ After that it starts at once.
 | F3 | frames a second and how much is drawn |
 | F8 | writes what every thread did in the last ten seconds |
 | F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
+| F6 | the borders of regions (blue) and sections (green), what is still loading (orange), and your body (white) with what it touches (red) |
 | F11, or Alt and Enter | full screen and back |
 | Esc | the menu, and back to the game |
+
+What the keys and buttons do can be changed in the menu: Settings, Keys. The wheel, the sticks and 1 to 9 stay as they are, and
+Esc always leads to the menu.
 
 It begins with a menu: arrows, Enter and Esc, or the mouse, or a gamepad (cross, A, B). There are the settings too: how far one
 sees, sharpness (as F4), the mouse, full screen, whether pictures wait for the screen's beat ("No tearing") and how many there
@@ -56,7 +60,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), numbers that are never valid again once given back (`handles`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`), the log (`log`) and checks for our own mistakes (`must`). Knows nothing of cells. |
 | `measure/` | `heap_count`: how often each thread asks the heap for memory. `heap_places`: which functions do. Only in programs that want it. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
@@ -65,14 +69,76 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are and where they were a step ago, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
-| `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. |
+| `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
+| `app/` | What every game would otherwise write again: `game` (what a game is to the engine), `loop` (the order of a frame), `run` (opens card and window, catches errors, closes all). The only part that nothing else in the engine may use. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_lab` (small worlds that each show one thing, see below), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
+
+## A game of your own
+
+The city is only the largest game on this engine. A small one, in a repository of its own, is `tests/foreign`: one file for the build and
+one for the game. It writes a class with these functions, and calls `engine::run()` from its `main()`:
+
+| Function | When | What for |
+|---|---|---|
+| constructor | once, when card and window are there | opens what the game needs. It gets the `Host`: painter, window, threads |
+| `frame` | once for each picture | menus, turning the head, loading, saving |
+| `ready` | before each step | false while the world stands still. What is pressed meanwhile is dropped |
+| `step` | every 1/60 s of the world, 0 to 8 times for a picture | moves the world on |
+| `draw` | once for each picture | puts into a `Picture` what is to be seen. The engine draws it |
+| `close` | when someone closes the window | false: not yet |
+| destructor | in the end, also after an error | saves |
+
+So a game moves as far on a slow computer as on a fast one, a short press is never lost, and after an error the world can still be saved.
+Two rules that the compiler cannot check:
+
+- **`host.jobs()` belongs to the frame's own thread.** Work beside the frames goes to `host.errands()`, and an errand never uses the jobs.
+- **What an errand uses must outlive the errands**, and they end after the game. So the errand holds a `shared_ptr` to it, or the game's
+  destructor waits for the errand, or `main()` makes it before `run()`, as the city does with its regions.
+
+Full screen, sharpness, frame limits, F8 (`traces`) and a log (`logs`, a folder) come with it. Without such folders the game runs all the same.
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(engine GIT_REPOSITORY https://github.com/AdrianOsoro/mc-world GIT_TAG a-tag GIT_SHALLOW ON SOURCE_SUBDIR engine)
+FetchContent_MakeAvailable(engine)
+target_link_libraries(my_game PRIVATE engine_app)
+```
+
+`GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
+disk goes too: `add_subdirectory(../mc-world/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
+where `scripts/get-engine-packages.sh` has unpacked them. Build with `-DCMAKE_BUILD_TYPE=Release`, or all will be slow. Compiler and switches must
+be the same for the engine and the game, which this way they are.
+
+**Who owns the cells.** A `CellMap` copies no cells. It only points into the bytes of the `PackedSection`s it was given, so whoever fills the
+map keeps these for as long as the map is asked, for instance as a member beside it:
+
+```cpp
+class MyWorld {
+    std::vector<engine::PackedSection> sections_;  // the bytes. Before the map, so that they go after it
+    engine::CellMap cells_;                        // points into them
+};
+```
+
+If they are gone, the map still answers, with rubbish: now and then a wall in empty air. A debug build ends at once and says where
+(AddressSanitizer). `tools/lab/yard.hpp` is a whole small world of this kind; in the city the `WorldLoader` owns them.
+
+## The lab
+
+```bash
+scripts/lab.sh
+```
+
+builds and starts a program with small worlds that each show one thing the engine can do. It needs no map and no city. On the screen stands
+what to look at and which key does what: 1 to 9 choose the scene, P stands still, O makes one step, R begins again, F1 shows all keys. A new scene is one
+file in `tools/lab`; `scene.hpp` says how. A test (`engine_lab_scenes`) plays each of them three times, once with one thread. In every step it asks
+the scene whether its promise holds, and in the end state and picture have to be the same, and like the picture in
+`tests/pictures` that a person once found right; `cmake --build build --target engine_lab_approve` makes these anew. Those were made on one computer; another graphics card may need more tolerance.
 
 ## From a cell to a pixel
 
@@ -212,7 +278,9 @@ minute or so it is looked for again. What is in memory already stays when its fi
 `config/block_colours.txt` costs only itself. Without that file all blocks are grey, and the engine says so at once. `tests/broken_files_test.cpp` does all of this on purpose, with a fixed seed.
 
 When a painter says that it has no room (`NoRoom`), the world gets by with less detail and tries a little more every ten seconds.
-`CardPainter` does not say so yet: a graphics card that runs out of memory still ends the program with a sentence.
+`CardPainter` says so when it gets no further buffer for meshes. A card that is missing, lost, or without room even for the picture
+itself ends the program with a sentence. `tests/card_faults_test.cpp` refuses, one after another, everything the engine asks of SDL, and
+`tests/run_faults_test.cpp` does it to a whole game: it ends with code 1, one line in its log says why, and its destructor still saves.
 
 The checksums are against damage, not against forgery: whoever writes a region with a right checksum can put any blocks in it.
 
@@ -293,11 +361,34 @@ const std::string wrong = save.save();
   So `update()` takes everything between two steps, by pointers; what is changed meanwhile is a copy.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
 
+## The log, and our own mistakes
+
+`log_note("world", "region {}, {}", x, z)` writes a line with the time, the thread and a category; there are also `log_detail`
+(at first only in debug builds), `log_warning` and `log_error`, which are shown in the terminal as well. Whoever says a line never
+waits, and asks nothing of the heap if the text has less than 512 bytes; it takes about 1 µs. A thread of its own writes, to the disk and to the terminal, and
+finds the names for a call stack. (In a release build functions can be missing from
+it: those into which the compiler has folded another, which `addr2line -i` knows, and those whose last call became a jump.) There is room for 2,048 lines. If more is said than can be written, lines are lost: the log then has
+`(2208 lines were lost here: …)` where they are missing. The last 256 places are for errors only, so those are lost last.
+Without a `LogFile`, as in a game that gives `run()` no `logs` or `engine_play --test` without `--logs FOLDER`, there is no such thread: then warnings and errors are written at once by whoever says them.
+The game keeps its last 5 files in `~/.local/share/victoria/logs`.
+
+`ENGINE_MUST(x)` is for what cannot be false unless the program is wrong: it logs the expression, the place and the call stack, and ends
+the program. Only at such an end, and when the `LogFile` is closed, someone waits until the log is written, 10 seconds at most. `ENGINE_SHOULD(x)` logs the same, but goes on; it is false then, so the caller can leave. Mistakes of players,
+files and disks are no matter for either: those throw exceptions.
+
+When the program ends by one of these, by an exception that nobody caught or by a signal (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT), the
+log is written out first, with the thread and, for a signal, the instruction's place in the file, for `addr2line`. The
+signal then goes on to whoever was there before, so the system can still keep a picture of the memory. In the same way a handler for `std::terminate` that was set before the `LogFile`
+has its turn after the log, for
+`ENGINE_MUST` as well. The log waits 10 seconds at most for its own disk before that, all in all. So `run()` opens the log after
+`profiler::write_when_crashing`: first the last words, then `crash.json`, which may take a minute on a busy computer. Only SIGKILL and a power cut leave no time.
+
 ## Measuring
 
 `engine/measure` counts what each thread asks of the general heap. Only a program that links `engine_measure` is counted: its `new`
 and `delete` take the place of the usual ones, and all other programs have nothing of this in them. With AddressSanitizer or
-ThreadSanitizer it listens to the sanitizer's heap instead, so that their checks all stay.
+ThreadSanitizer it listens to the sanitizer's heap instead, so that their checks all stay. A test that links `engine_measure_refusing`
+can also refuse a request, to see whether the program goes on (`measure/heap_refuse.hpp`).
 
 ```cpp
 heap::Record record;                               // notes who asks, on this thread; leave it out to count only
@@ -307,14 +398,12 @@ const heap::Count frame = meter.next_frame();      // how often, and how many by
 for (const heap::Place& place : record.places()) { tell(place.asked, place.functions); }
 ```
 
-`engine_steady_frame_test all` says how often a frame asks when nothing new happens, and where. The goal is never. Until then its
-limits are what is true today; whoever saves one lowers them. Per frame, the same in a release build and with AddressSanitizer:
+`engine_steady_frame_test all` says how often a frame asks, and where. When nothing new happens it is never: standing still, walking
+against a wall, with or without the keys on the screen. Walking slowly for a minute, while land comes and goes, it is 0.04 a frame
+on average and 10 at most. The numbers are the same in a release build and with AddressSanitizer. A test holds them there.
 
-| | Usual | At most | Where |
-|---|---|---|---|
-| Standing still, or walking against a wall | 4 | 4 | `near_regions` 3 (a list made anew), `choose` 1 (the room in which `stable_sort` works) |
-| Walking slowly for a minute | 4 | 14 | the same, and now and then `take_arrivals`, `plan`, `ask_column` |
-| With all keys shown on the left | 9 | 9 | the first two, and `Hints::draw` 5 |
+The game itself is counted if it was built with `-DENGINE_COUNT_HEAP=ON`, as in the preset `debug`: F3 shows the last frame's
+number, and a `--test` ends with a list of the places. The test `engine_play_requests` holds it at what is true today.
 
 Races between threads, which AddressSanitizer does not see, are looked for in a build of its own, `build/threads`:
 
@@ -336,6 +425,15 @@ makes a race on purpose, and fails if nobody notices it.
 - **A slow frame is no halt.** Only when the window was hidden, the computer slept or a world was opened, or for a single frame of
   over a second, is the time left out of the numbers and of the automatic sharpness, and `--test` says how much that was. All
   other long frames count: a row of them is a slow computer, which needs fewer pixels most of all.
+- **The game knows actions, never keys.** `platform/bindings` says which key does what; only `card/` knows SDL, and
+  `tests/layers.cmake` keeps it so. If a key already does something else, the two swap, so nothing is lost by accident.
+- **Each game names its own actions**, in one table (`platform/action_table`; the city's is `tools/play/keys.hpp`). Every row says which
+  action it belongs to, and a missing row, name, label or key does not compile. The engine has only what all games need: going, the menu,
+  full screen, numbers, sharpness, a trace, next and previous. A key that a game wants for itself is taken from those.
+- **The game fills a `Picture`, the engine draws it.** So models, lamps and a sun can be added without changing a game, and a game never
+  sees the graphics card. The lists keep their memory: a frame like the one before asks the heap for nothing.
+- **The game is a class, because of its destructor.** It is the one place that C++ passes through after an error too, while card, window and
+  threads are still there. What is saved there must not throw again (`base/quietly`).
 - **The wait for a frame limit comes before the keys are read**, so a limit makes no answer late.
 - **Land that is not loaded is solid.** Someone put there waits until it comes, and nobody falls out of the world.
 
@@ -358,12 +456,12 @@ makes a race on purpose, and fails if nobody notices it.
 - **Skirts between levels.** Where a fine section meets a coarse one, two rows of otherwise hidden faces close the crack.
 - **The eye's place in doubles, the rest in floats** counted from the eye. Victoria is so wide that floats alone would shake.
 - **Same result on any number of threads.** Each job writes only its own place. Tests compare one thread with many.
-- **Plain structs and functions.** `Painter` and `Window` are the only classes with virtual functions, because only they will
-  have more than one maker.
+- **Plain structs and functions.** Only what has more than one maker has virtual functions: `Painter`, `Window`, `WorldSource`, `CellRules`, `Game`, and what
+  stands for the machine in `app/loop`, so that a test can play it.
 
 ## What comes next, in this order
 
-1. **Window, input and frame loop.** Done: `card/sdl_window`, `tools/play`.
+1. **Window, input and frame loop.** Done: `card/sdl_window`, `app/`, `tools/play`.
 2. **Graphics card.** Done: `card/card_painter`.
 3. **Camera and walking.** Done: `physics/walker`, and `view/flight` for flying through walls.
 4. **Loading round the player.** Done: `view/world_loader`.

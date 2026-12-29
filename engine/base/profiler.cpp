@@ -104,7 +104,7 @@ std::string plain(std::string text) {
                     {
                         const std::scoped_lock lock(book().mutex);
                     }
-                    thread_name(this_thread_number());  // the names have a lock of their own
+                    name_this_thread("crash trace");  // the names have a lock of their own
                     has_locks = true;
                     const std::filesystem::path& path = book().crash_file;
                     std::filesystem::path part = path;

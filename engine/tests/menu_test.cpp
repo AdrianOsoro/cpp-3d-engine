@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <print>
 #include <set>
 #include <sstream>
@@ -13,8 +14,11 @@
 #include "engine/menu/hud.hpp"
 #include "engine/menu/settings.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tools/play/keys.hpp"
 
 using namespace engine;
+using tools::Action;
+using tools::usual_hints;
 
 namespace {
 
@@ -144,6 +148,42 @@ void test_settings_page() {
     CHECK(!settings.follow_beat && settings.most_frames == 60);
 }
 
+// "Press a key" for a control: the next key is the answer and nothing else, and the menu tells what came of it.
+void test_keys_page() {
+    const Bindings city(tools::kKeys);
+    GameMenu menu("A game", {.bindings = city}, {});
+    menu.show_keys([&](Control control) { return control == Control::next ? std::string() : "<" + std::string(city.name_of(control)) + ">"; });
+    menu.open_pause();
+    CHECK(!play(menu, "down choose up up choose") && menu.pages().page().name == "keys");
+    const std::vector<Entry>& entries = menu.pages().page().entries;
+    CHECK(entries.size() == city.controls() + 1);
+    std::set<Control> shown;
+    for (std::size_t i = 0; i < city.controls(); ++i) {
+        const std::optional<Control> control = city.control_named(entries[i].name);
+        CHECK(control && shown.insert(*control).second && entries[i].label == city.label_of(*control) && text_width(entries[i].label, 1) <= 85);
+        CHECK(entries[i].value == (control == Control::next ? "-" : "<" + entries[i].name + ">"));
+    }
+    CHECK(entries[0].name == "forward" && entries[4].name == "jump" && entries[12].name == "menu");  // going, the game, the rest
+    CHECK(!menu.asks_for_key());
+    const auto press = [&](const char* input) {
+        MenuInput answer = input_of("choose");  // whatever it means to a menu, it is no order now
+        answer.pressed = input;
+        return menu.step(answer, kWide, kHigh);
+    };
+    CHECK(!play(menu, "down down down down choose") && menu.asks_for_key() && !menu.pages().page().note.empty());
+    CHECK(text_width(menu.pages().page().note, 1) <= 260);
+    CHECK(!play(menu, "down up back") && menu.asks_for_key());  // nothing went down: it waits on
+    CHECK(press("key J") == MenuWish(What::bind, "jump", "key J") && !menu.asks_for_key() && menu.pages().page().note.empty());
+    CHECK(!play(menu, "choose") && !press("key Escape") && !menu.asks_for_key() && menu.pages().page().name == "keys");
+    CHECK(!play(menu, "choose") && !press("pad start") && !menu.asks_for_key());
+    CHECK(!play(menu, "down down down down down down down down choose") && press("pad start") == MenuWish(What::bind, "menu", "pad start"));
+    CHECK(!play(menu, "choose") && menu.asks_for_key());
+    menu.open_start();  // the question goes with the page
+    CHECK(!menu.asks_for_key());
+    menu.open_pause();
+    CHECK(play(menu, "down choose up up choose up choose") == MenuWish(What::usual_keys));
+}
+
 // The mouse finds each entry where it is drawn: the chosen one has a ground of its own colour.
 void test_mouse() {
     for (const auto& [width, height] : {std::pair{640, 360}, {1280, 720}, {1920, 1200}, {3840, 2160}, {300, 900}}) {
@@ -214,6 +254,10 @@ void test_wrong_pages() {
 void test_settings_file(const std::filesystem::path& folder) {
     const Settings some{.view = 1536, .share = 0, .mouse = 0.75, .mouse_turned = true, .full_screen = true, .follow_beat = false, .most_frames = 144, .known_keys = {"look", "walk"}};
     CHECK(settings_from(to_text(some)) == some && settings_from(to_text({})) == Settings{} && settings_from("") == Settings{});
+    const Settings usual{.bindings = Bindings(tools::kKeys)};
+    Settings keys = some;
+    keys.bindings = usual.bindings;
+    CHECK(keys.bindings.bind(control_of(Action::jump), "key J") && keys.bindings.bind(Control::menu, "key M") && keys != some && settings_from(to_text(keys), usual) == keys);
     const Settings odd = settings_from("view = 1e99\nshare=0.1\r\nmouse = fast\nmouse_turned = maybe\nnonsense\n= 3\nfull_screen = yes\nmost_frames = 1\nfollow_beat = 0\nview = nan\nknown =\n");
     CHECK(odd.view == 8192 && odd.share == 0.5 && odd.mouse == 1 && !odd.mouse_turned && odd.full_screen && odd.follow_beat && odd.most_frames == 10 && odd.known_keys.empty());
 
@@ -259,8 +303,11 @@ void test_hud() {
 }
 
 void test_hints() {
-    CHECK(std::ranges::contains(usual_hints(), Action::use, [](const Hint& hint) { return hint.of == Hint::Of::action ? hint.action : Action::numbers; }));  // to build is what it is about
-    const Hints hints(usual_hints());
+    CHECK(std::ranges::contains(usual_hints([](Control) { return std::string("x"); }), control_of(Action::use), [](const Hint& hint) { return hint.of == Hint::Of::control ? hint.control : Control::numbers; }));  // to build is what it is about
+    const Bindings city(tools::kKeys);
+    const auto label = [&](Control control) { return std::string(city.name_of(control)); };
+    const Hints hints(usual_hints(label));
+    CHECK(std::ranges::contains(usual_hints(label), "forward left back right", &Hint::keys) && std::ranges::contains(usual_hints(label), "crouch", &Hint::keys));
     std::set<std::string> known;
     Actions nothing;
     CHECK(!hints.step(nothing, known) && known.empty());
@@ -290,7 +337,7 @@ void test_unsaved_warning() {
 }
 
 void test_fresh_presses() {
-    const auto at = static_cast<std::size_t>(Action::attack);
+    const auto at = index_of(control_of(Action::attack));
     FreshPresses fresh;
     const auto step = [&](bool held, bool pressed) {
         Actions a;
@@ -314,6 +361,7 @@ int main() {
     test_every_page();
     test_names();
     test_settings_page();
+    test_keys_page();
     test_mouse();
     test_long_list();
     test_wrong_pages();

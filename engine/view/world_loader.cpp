@@ -16,7 +16,6 @@ namespace engine {
 namespace {
 
 constexpr int kCoarsest = kLevels - 1;
-constexpr double kLeastDetail = 0.1;
 constexpr double kPlanEvery = 2;  // metres
 constexpr std::uint64_t kLookAgain = 3600;  // frames until one looks again whether there is land where there was none
 constexpr std::uint64_t kFirstGrowth = 120, kLongestGrowth = 7200;  // frames, see WorldLoader::grow_after_
@@ -299,8 +298,8 @@ bool WorldLoader::make_room(std::size_t bytes) {
 }
 
 void WorldLoader::squeeze() {
-    if (state_.detail > kLeastDetail && frame_ - squeezed_in_ > 10) {  // the last step needs a moment to show
-        state_.detail = std::max(kLeastDetail, state_.detail * 0.9);
+    if (state_.detail > LoadState::kLeastDetail && frame_ - squeezed_in_ > 10) {  // the last step needs a moment to show
+        state_.detail = std::max(LoadState::kLeastDetail, state_.detail * 0.9);
         squeezed_in_ = frame_;
         changed_ = true;
         squeezed_at_ = eyes_[0];
@@ -419,6 +418,7 @@ void WorldLoader::take_arrivals() {
         rubbish_.push_back(std::make_shared<const std::vector<std::pair<int, Mesh>>>(std::move(fresh.meshes)));
     }
     arrived_.erase(arrived_.begin(), arrived_.begin() + static_cast<std::ptrdiff_t>(taken));
+    state_.waiting = arrived_.size();
 }
 
 // Hands a column to the painter, in place of its older self if it has one. False if there is no room for it: then the world
@@ -631,14 +631,41 @@ void WorldLoader::ask_column(const Key& key) {
     });
 }
 
-std::vector<WorldLoader::NearRegion> WorldLoader::near_regions() const {
-    std::vector<NearRegion> near;
+void WorldLoader::near_regions(std::vector<NearRegion>& out) const {
+    out.clear();
     for (const auto& [key, slot] : regions_) {
         if (slot.levels[0].cells) {
-            near.push_back({key.x, key.z, slot.levels[0].cells, slot.levels[0].columns});
+            out.push_back({key.x, key.z, slot.levels[0].cells, slot.levels[0].columns});
         }
     }
-    return near;
+}
+
+void WorldLoader::list_parts(std::vector<LandPart>& regions, std::vector<LandPart>& columns) const {
+    regions.clear();
+    columns.clear();
+    const auto part = [&](const Key& key, const RegionSlot* region, bool coming) {
+        const int width = width_of(key.level);
+        LandPart out{key.level, {key.x * width, 0, key.z * width}, {(key.x + 1) * width, 0, (key.z + 1) * width}, coming};
+        for (int level = 0; region != nullptr && level < kLevels; ++level) {  // the finest one there is fits the land best
+            if (const auto& cells = region->levels[static_cast<std::size_t>(level)].cells) {
+                out.low.y = cells->box.low.y * width_of(level);
+                out.high.y = (cells->box.low.y + cells->box.count.y) * width_of(level);
+                break;
+            }
+        }
+        return out;
+    };
+    for (const auto& [key, slot] : regions_) {
+        if (!slot.missing && slot.needed < kLevels) {
+            regions.push_back(part(key, &slot, slot.under_way || !slot.levels[kCoarsest].cells));
+        }
+    }
+    for (const auto& [key, column] : columns_) {
+        const auto region = regions_.find(region_of(key));
+        if (region == regions_.end() || !region->second.missing) {
+            columns.push_back(part(key, region == regions_.end() ? nullptr : &region->second, !column.ready));
+        }
+    }
 }
 
 // Finds the columns to draw: the coarsest one that is fine enough for its distance, or the finest that is there.
@@ -1091,14 +1118,15 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
             const Vec3 low = corner - camera.eye, high = Place{corner.x + width, corner.y + width, corner.z + width} - camera.eye;
             if (camera.sees(low, high)) {
                 const auto gap = [](float a, float b) { return std::max({a, -b, 0.0F}); };
-                found_.emplace_back(std::hypot(gap(low.x, high.x), gap(low.y, high.y), gap(low.z, high.z)), DrawItem{piece.mesh, corner, cell, skirts});
+                found_.push_back({std::hypot(gap(low.x, high.x), gap(low.y, high.y), gap(low.z, high.z)), static_cast<std::uint32_t>(found_.size()), {piece.mesh, corner, cell, skirts}});
             }
         }
     }
-    std::ranges::stable_sort(found_, {}, [](const auto& entry) { return entry.first; });
+    // Not stable_sort, which asks for memory in every frame.
+    std::ranges::sort(found_, {}, [](const Found& found) { return std::pair(found.distance, found.order); });
     items.clear();
-    for (const auto& entry : found_) {
-        items.push_back(entry.second);
+    for (const Found& found : found_) {
+        items.push_back(found.item);
     }
 }
 

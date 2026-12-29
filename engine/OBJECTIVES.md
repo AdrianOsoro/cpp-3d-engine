@@ -84,8 +84,8 @@ jobs.run_after(lit, build_mesh, &meshed);
 
 ### Input
 
-- [ ] Game code reads named actions (“jump”), never keys
-- [ ] Rebinding for keyboard, mouse and gamepad, saved per player
+- [x] Game code reads named actions (“jump”), never keys
+- [x] Rebinding for keyboard, mouse and gamepad, saved per player
 - [ ] Dead zones, response curves and hot-plugging for gamepads
 - [ ] Input recording and playback, which also powers the automated tests
 
@@ -129,7 +129,7 @@ The draw list and sorted passes exist. The path from here is debug lines, then c
 
 ### Stage 1: See what is happening
 
-- [ ] Debug lines, boxes, spheres and text, with and without depth testing
+- [x] Debug lines, boxes, spheres and text, with and without depth testing
 - [ ] Views for wireframe, normals, overdraw, chunk borders and mip level
 - [ ] Graphics API validation layer on in debug builds, with zero messages
 - [ ] Names on every GPU resource and pass, visible in RenderDoc

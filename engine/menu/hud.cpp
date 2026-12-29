@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 
 namespace engine {
 
@@ -82,30 +83,13 @@ void Messages::draw(Flat& flat, int width, int height) const {
     }
 }
 
-std::vector<Hint> usual_hints() {
-    using Of = Hint::Of;
-    return {
-        {Of::turning, {}, "look", "Mouse", "look round"},
-        {Of::going, {}, "walk", "W A S D", "walk"},
-        {Of::action, Action::jump, "jump", "Space", "jump; fly up"},
-        {Of::action, Action::sprint, "run", "Shift", "run"},
-        {Of::action, Action::crouch, "crouch", "Ctrl", "crouch; fly down"},
-        {Of::action, Action::attack, "take", "Left button", "take away"},
-        {Of::action, Action::use, "put", "Right button", "put down; open a door"},
-        {Of::choosing, {}, "choose", "Wheel, 1 to 9", "choose what to put down"},
-        {Of::action, Action::pick, "pick", "Middle button", "take the same kind in hand"},
-        {Of::action, Action::fly, "fly", "F", "fly, and walk again"},
-        {Of::action, Action::menu, "menu", "Esc", "menu"},
-    };
-}
-
 bool Hints::step(const Actions& actions, std::set<std::string>& known) const {
     bool fresh = false;
     for (const Hint& hint : hints_) {
         const bool used = hint.of == Hint::Of::turning ? actions.turn_right != 0 || actions.turn_up != 0
                           : hint.of == Hint::Of::going ? actions.forward != 0 || actions.right != 0
                           : hint.of == Hint::Of::choosing ? actions.slot >= 0 || actions.scroll != 0
-                                                       : actions.was_pressed(hint.action);
+                                                       : actions.was_pressed(hint.control);
         fresh = (used && known.insert(hint.name).second) || fresh;
     }
     return fresh;
@@ -113,24 +97,23 @@ bool Hints::step(const Actions& actions, std::set<std::string>& known) const {
 
 void Hints::draw(Flat& flat, int, int height, const std::set<std::string>& known) const {
     const int size = letter_size(height), step = 12 * size;
-    std::vector<const Hint*> open;
-    int keys = 0, does = 0;
-    for (const Hint& hint : hints_) {
-        if (!known.contains(hint.name)) {
-            open.push_back(&hint);
-            keys = std::max(keys, text_width(hint.keys, size));
-            does = std::max(does, text_width(hint.does, size));
-        }
+    // Gone through twice, first to measure and then to draw: a list of those to show would ask for memory in every frame.
+    auto open = hints_ | std::views::filter([&](const Hint& hint) { return !known.contains(hint.name); });
+    int keys = 0, does = 0, lines = 0;
+    for (const Hint& hint : open) {
+        keys = std::max(keys, text_width(hint.keys, size));
+        does = std::max(does, text_width(hint.does, size));
+        ++lines;
     }
-    if (open.empty()) {
+    if (lines == 0) {
         return;
     }
-    const int left = 8 * size, high = static_cast<int>(open.size()) * step;
+    const int left = 8 * size, high = lines * step;
     int y = (height - high) / 2;
     flat.box(left - 4 * size, y - 4 * size, keys + does + 16 * size, high + 4 * size, kGround);
-    for (const Hint* hint : open) {
-        flat.text(left, y, size, hint->keys, {255, 226, 150});
-        flat.text(left + keys + 8 * size, y, size, hint->does, kWords);
+    for (const Hint& hint : open) {
+        flat.text(left, y, size, hint.keys, {255, 226, 150});
+        flat.text(left + keys + 8 * size, y, size, hint.does, kWords);
         y += step;
     }
 }
