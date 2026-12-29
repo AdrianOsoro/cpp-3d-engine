@@ -40,6 +40,7 @@ struct LandHints {
     std::vector<float> trees;   // share of the cell under forest
     std::vector<float> sea;     // share of the cell that is sea
     std::vector<float> river;   // share under water that has no single level
+    std::vector<float> pit;     // above 0 in quarries and mines, the only dry ground that may lie below the sea
     std::vector<float> mapped;  // above 0 where the map says whether there is sea
 };
 struct Foot {  // measured ground
@@ -52,7 +53,7 @@ public:
     // `look` fills in the hints for a square; it is asked from several threads.
     Land(std::filesystem::path heights, std::vector<Foot> feet, std::function<void(LandHints&)> look);
     enum Sheet : std::size_t { ground, bed, river, kSheets };
-    // Metres above the sea. The ground is dry land (never below kShore), the bed the sea's floor (always below 0), river the
+    // Metres above the sea. The ground is dry land (never below kShore, but down to kPitFloor in a quarry), the bed the sea's floor (always below 0), river the
     // surface of running water.
     float at(Sheet sheet, Cell cell) const;
     // The same for every block column of a tile, rows along x.
@@ -63,15 +64,18 @@ public:
     // As the radar measured it, or where that is not known, a depth of kDeep.
     float raw(int column, int row) const;
 
+    // One file, by its south-west corner: 3601 rows from the north of 3601 heights each; empty where there is none.
+    std::shared_ptr<const std::vector<std::int16_t>> degree(int lat, int lon) const;
     static constexpr float kDeep = -25;
     static constexpr float kShore = 0.5f;
+    static constexpr float kPitFloor = -44;  // an open cut can lie below the sea; why no deeper: Tile::land
 
 private:
     struct Chunk {
         std::vector<float> sheets[kSheets];
     };
     std::shared_ptr<const Chunk> chunk(int column, int row) const;
-    std::shared_ptr<const std::vector<std::int16_t>> degree(int lat, int lon) const;
+
     std::shared_ptr<const Chunk> work_out(int column, int row) const;
 
     std::filesystem::path heights_;

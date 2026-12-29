@@ -449,6 +449,8 @@ std::optional<Area> area_from(const Tags& tags) {
             kind = AreaKind::plaza;
         } else if (tags.is("boundary", "national_park") || tags.is("leisure", "nature_reserve")) {
             return park_from(tags);
+        } else if (tags.is("historic", "mine") || tags.is("disused:landuse", "quarry") || tags.is("abandoned:landuse", "quarry")) {
+            kind = AreaKind::quarry;  // the pit is still there
         } else if (one_of(tags["tourism"], {"zoo", "theme_park"})) {
             kind = AreaKind::park;
         } else if (tags.is("golf", "bunker")) {
@@ -556,6 +558,26 @@ std::optional<Spot> spot_from(const Tags& tags) {
         spot.kind = SpotKind::peak, spot.detail = text(tags["ele"]);
     } else if (one_of(tags["place"], {"city", "town", "suburb", "village", "hamlet", "locality", "neighbourhood", "island", "islet"}) && tags.has("name")) {
         spot.kind = SpotKind::place_name, spot.detail = text(tags["place"]);
+    } else if (tags.has("name")) {
+        // Known places without a kind of their own. In a house: a shop, whose detail says what it is. Out in the country: the
+        // name of a place. Practices, offices and farms are left out, for many bear the name of a private person.
+        constexpr string_view kInHouse[]{"hotel", "motel", "hostel", "museum", "gallery", "aquarium", "attraction", "sports_centre", "fitness_centre", "bowling_alley", "stadium", "ice_rink", "community_centre",
+            "clinic", "townhall", "courthouse", "childcare", "veterinary", "car_wash", "events_venue", "arts_centre", "nightclub", "conference_centre", "winery", "brewery", "distillery"};
+        constexpr string_view kOutside[]{"camp_site", "caravan_site", "viewpoint", "picnic_site", "wilderness_hut", "zoo", "theme_park", "cape", "bay", "saddle", "cave_entrance", "waterfall", "beach", "ruins", "mine", "wreck",
+            "rest_area", "aerodrome", "marina", "marketplace", "showground", "nature_reserve"};
+        for (const string_view value : {tags["tourism"], tags["leisure"], tags["amenity"], tags["craft"], tags["natural"], tags["waterway"], tags["historic"], tags["highway"], tags["aeroway"]}) {
+            if (std::ranges::contains(kInHouse, value)) {
+                spot.kind = SpotKind::shop, spot.detail = text(value);
+                break;
+            }
+            if (std::ranges::contains(kOutside, value)) {
+                spot.kind = SpotKind::place_name, spot.detail = text(value);
+                break;
+            }
+        }
+        if (spot.detail.empty()) {
+            return std::nullopt;
+        }
     } else {
         return std::nullopt;
     }
@@ -565,6 +587,49 @@ std::optional<Spot> spot_from(const Tags& tags) {
     spot.name = text(tags["name"]);
     spot.size = static_cast<float>(metres_in(tags["height"]));
     return spot;
+}
+
+std::string growth_of(const Tags& tags, AreaKind kind) {
+    const auto word = [](string_view value) {
+        std::string small = text(value.substr(0, value.find(';')));
+        std::ranges::transform(small, small.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+        return small == "yes" || small == "no" || small == "unknown" ? std::string{} : small;
+    };
+    if (kind == AreaKind::farmland) {
+        return word(tags["crop"]);
+    }
+    if (kind == AreaKind::wetland) {
+        return word(tags["wetland"]);
+    }
+    if (kind != AreaKind::forest) {
+        return {};
+    }
+    const auto name = tags["name"];
+    const auto named = [&](string_view genus) { return std::ranges::any_of(std::array{tags["genus"], tags["species"], tags["taxon"]}, [&](string_view v) { return v.starts_with(genus); }); };
+    if (tags.is("leaf_type", "needleleaved") || named("Pinus")) {
+        return "pine";
+    }
+    // Many plantations are blue gum; where the map says so, or only that the trees have broad leaves, they are no pines.
+    const bool planted = tags.has("planted") || tags.has("plantation") || name.contains("Plantation");
+    if (tags.is("leaf_type", "broadleaved") || named("Eucalyptus")) {
+        return planted ? "eucalypt" : "";
+    }
+    const auto pine = name.find("Pine");  // but not Pineapple
+    return name.contains("Plantation") || (pine != name.npos && !name.substr(pine).starts_with("Pinea")) ? "pine" : "";
+}
+
+std::optional<Spot> nameless_from(const Tags& tags) {
+    if (tags.has("name")) {
+        return std::nullopt;
+    }
+    for (const string_view value : {tags["tourism"], tags["natural"], tags["waterway"]}) {
+        if (one_of(value, {"viewpoint", "picnic_site", "camp_site", "waterfall", "cave_entrance"})) {
+            Spot spot;
+            spot.kind = SpotKind::place_name, spot.detail = text(value), spot.size = static_cast<float>(metres_in(tags["height"]));
+            return spot;
+        }
+    }
+    return std::nullopt;
 }
 
 }  // namespace real

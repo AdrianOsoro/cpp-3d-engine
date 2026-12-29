@@ -23,6 +23,7 @@
 #include "life/real_roads.hpp"
 #include "life/traffic.hpp"
 #include "life/vehicles.hpp"
+#include "real/whole_tile.hpp"
 #include "real/ground.hpp"
 #include "real/lanes.hpp"
 #include "real/region.hpp"
@@ -511,7 +512,7 @@ void check_place(const Place& place) {
     int kept = 0, left_out = 0;
     for (const RegionKey& r : regions) {
         const auto start = std::chrono::steady_clock::now();
-        const real::Tile tile = real::load_tile(tiles, r.first, r.second);
+        const real::Tile tile = real::load_whole_tile(tiles, r.first, r.second);
         const RoadPlan bare = plan_roads(tile, nullptr);
         const double planned = seconds_since(start);
         const real::Span span = real::span_of(tile);
