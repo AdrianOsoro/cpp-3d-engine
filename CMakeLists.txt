@@ -13,6 +13,9 @@ add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
 add_compile_options("$<$<CONFIG:Release>:-O3;-march=native;-ffp-contract=off>")
 add_compile_options("$<$<CONFIG:Debug>:-O1;-ffp-contract=off;-fno-omit-frame-pointer;-fsanitize=address,undefined;-fno-sanitize-recover=all>")
 add_link_options("$<$<CONFIG:Debug>:-fsanitize=address,undefined>")
+# ThreadSanitizer, which cannot be had together with AddressSanitizer: races between threads (preset "threads").
+add_compile_options("$<$<CONFIG:Threads>:-O1;-g;-ffp-contract=off;-fno-omit-frame-pointer;-fsanitize=thread>")
+add_link_options("$<$<CONFIG:Threads>:-fsanitize=thread>")
 
 add_library(core INTERFACE)
 target_include_directories(core INTERFACE src)

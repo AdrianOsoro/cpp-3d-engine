@@ -120,10 +120,10 @@ void test_errands() {
     {
         Errands here(0);
         here.send(say(1));
-        here.send_urgent({say(2), say(3)});
+        here.send_all_urgent({say(2), say(3)});
         here.send(say(4));
-        here.send_urgent({say(5)});
-        here.send_urgent({});
+        here.send_all_urgent({say(5)});
+        here.send_all_urgent({});
         while (here.run_one()) {
         }
     }
@@ -137,7 +137,7 @@ void test_errands() {
             long_done.count_down();
         });
     }
-    errands.send_urgent(std::vector<std::function<void()>>(10, [&] { urgent_done.count_down(); }));
+    errands.send_all_urgent(std::vector<std::function<void()>>(10, [&] { urgent_done.count_down(); }));
     long_done.wait();
 }
 
