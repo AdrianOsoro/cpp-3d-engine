@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <ctime>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -202,6 +203,17 @@ bool world_ends_near(const WorldLoader& loader, Place at) {
     return false;
 }
 
+double worked_by_this_thread() {  // milliseconds; without the time in which it waited, for the card or for its turn on the processor
+    timespec now{};
+    ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+    return static_cast<double>(now.tv_sec) * 1e3 + static_cast<double>(now.tv_nsec) / 1e6;
+}
+
+// Where the time of a frame went, in milliseconds. `creatures` is a part of `game`; `worked` is measured over all of it.
+struct FrameParts {
+    double game = 0, creatures = 0, choosing = 0, painting = 0, worked = 0;
+};
+
 // What a --test has seen, one entry for each frame.
 struct Measured {
     std::vector<double> frames;                     // seconds
@@ -209,12 +221,19 @@ struct Measured {
     std::size_t halts = 0;
     std::size_t gaps = 0, late = 0, most_late = 0;  // pictures with a gap, with something too coarse, and how much at worst
 
-    void note(const FramePace::Frame& frame, const LoadState& state) {
+    FrameParts of_longest;
+    double longest = 0;
+
+    void note(const FramePace::Frame& frame, const LoadState& state, const FrameParts& parts) {
         if (frame.halted) {
             ++halts;
             halted += frame.passed;
         } else {
             frames.push_back(frame.passed);
+            if (frame.passed > longest) {
+                longest = frame.passed;
+                of_longest = parts;
+            }
             seconds += frame.passed;
         }
         gaps += state.gaps > 0 ? 1 : 0;
@@ -226,6 +245,8 @@ struct Measured {
         std::println("{} frames of {} x {}, {:.2f} ms each, one in a hundred longer than {:.2f} ms, longest {:.2f} ms; {} triangles, {} commands in {} calls; {:.0f} MB on the card", frames.size(),
                      painter.width(), painter.height(), seconds * 1000 / static_cast<double>(frames.size()), frames[frames.size() * 99 / 100] * 1000, frames.back() * 1000, painter.numbers().triangles,
                      painter.numbers().commands, painter.numbers().calls, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
+        std::println("in the longest frame: game {:.1f} ms, {:.1f} of it for the creatures; choosing what is seen {:.1f}; painting and showing {:.1f}. In all of it this thread worked {:.1f} ms",
+                     of_longest.game, of_longest.creatures, of_longest.choosing, of_longest.painting, of_longest.worked);
         std::println("{} pictures with a gap, {} with something too coarse ({} places at worst); {:.0f} MB of world at most", gaps, late, most_late, static_cast<double>(state.most_memory) / 1e6);
         if (halts > 0) {
             std::println("left out: {} halts, {:.0f} ms together", halts, halted * 1000);
@@ -266,10 +287,12 @@ std::string numbers_of(const CardPainter& painter, const LoadState& state, Frame
     return out;
 }
 
-// How long the creatures take in a step.
+// How long the creatures take in a step, once all of them are there.
 struct StepTimes {
     std::vector<double> all;  // milliseconds
+    double in_this_frame = 0;
     void note(double milliseconds) {
+        in_this_frame += milliseconds;
         if (all.size() < 100'000) {
             all.push_back(milliseconds);
         }
@@ -324,12 +347,15 @@ public:
                     changes_.change(deed_);
                 }
                 changes_.end_step();
+                const bool all_here = creatures_.size() >= wanted_creatures_;
                 const Stopwatch watch;
                 for (int i = 0; i < kNewInAStep && creatures_.size() < wanted_creatures_; ++i) {
                     creatures_.settle(land_.cells(), land_.solids(), walker.body, 6, wanted_creatures_ > 50 ? 120 : 20);
                 }
                 creatures_.step(land_.cells(), land_.solids(), walker.body);
-                creature_steps_.note(watch.milliseconds());
+                if (all_here) {
+                    creature_steps_.note(watch.milliseconds());
+                }
             });
             look_through_eyes();
         }
@@ -404,7 +430,7 @@ public:
         }
     }
     std::size_t creatures() const { return creatures_.size(); }
-    const StepTimes& creature_steps() const { return creature_steps_; }
+    StepTimes& creature_steps() { return creature_steps_; }
 
     const std::string& name() const { return name_; }
     WorldLoader& loader() { return loader_; }
@@ -618,6 +644,8 @@ int play(const Options& options) {
     double since_numbers = kNumbersEvery;
     std::string number_lines;
     Measured measured;
+    FrameParts parts;  // of the frame before, until the next begins
+    double worked_before = 0;
     Runner runner(options.route);
     while (!over) {
         sleep_exactly(pace.wait(since_start.seconds()));
@@ -627,6 +655,9 @@ int play(const Options& options) {
         if (!frame.halted) {
             timer.add(passed);
         }
+        const double worked_now = worked_by_this_thread();
+        parts.worked = worked_now - std::exchange(worked_before, worked_now);
+        const FrameParts last = std::exchange(parts, {});
         stood_still = !window.visible();  // reading waits then
         Actions actions = window.read_actions(seconds);
         stood_still = stood_still || !window.visible();
@@ -646,7 +677,7 @@ int play(const Options& options) {
             } else if (!runner.run(session->eye(), session->gaze().yaw, seconds, actions)) {
                 break;
             }
-            measured.note(frame, session->loader().state());
+            measured.note(frame, session->loader().state(), last);
         }
         if (test && !listed && measured.seconds >= options.test[0]) {
             break;
@@ -714,7 +745,10 @@ int play(const Options& options) {
 
         const double share = sharpness.share(settings, frame, std::max(follows_beat ? window.beat() : 0, settings.most_frames > 0 ? 1 / settings.most_frames : 0));
         const bool paused = menu.is_open();
+        const Stopwatch game_watch;
         session->step(actions, seconds, paused);
+        parts.game = game_watch.milliseconds();
+        parts.creatures = std::exchange(session->creature_steps().in_this_frame, 0);
         WorldLoader& loader = session->loader();
         // The first picture is drawn in any case: some desktops call a window covered until it has shown something.
         if (!window.visible() && !first) {
@@ -725,10 +759,12 @@ int play(const Options& options) {
         }
         painter.draw_share(share, options.enlarge);
         const Camera camera = session->gaze().camera(session->eye(), kAngle, painter.width(), painter.height());
+        const Stopwatch choosing_watch;
         loader.choose(camera, items);
         if (!items.empty()) {
             session->show_creatures(camera, items);
         }
+        parts.choosing = choosing_watch.milliseconds();
 
         const int width = painter.width(), height = painter.height();
         for (const std::string& problem : session->take_problems()) {
@@ -769,10 +805,12 @@ int play(const Options& options) {
             menu.draw(flat, width, height);
         }
         messages.draw(flat, width, height);
+        const Stopwatch painting_watch;
         painter.put_on_top(flat);
         painter.show_edges(paused ? std::nullopt : session->looked_at());
         painter.draw(camera, items);
         window.show();
+        parts.painting = painting_watch.milliseconds();
         if (picture) {
             write_png(options.picture.parent_path() / (*picture + ".png"), width, height, painter.rgb());
         }
