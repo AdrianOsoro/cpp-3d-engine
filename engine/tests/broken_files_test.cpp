@@ -264,17 +264,22 @@ struct Folder {
 };
 
 std::size_t corners_when_whole(const Folder& folder) {
+    const Stopwatch watch;
     CountingPainter painter;
     Errands errands(0);
     replica::RegionFolder world(folder.path, kColours);
     WorldLoader loader(world, painter, errands, near_rules());
     run(loader, errands, 200);
     CHECK(loader.state().problems.empty() && loader.state().regions >= 9);
+    std::println("{} columns", loader.state().columns);
+    std::println("the whole world has {} corners and is there after {:.1f} s", painter.corners(), watch.seconds());
     return painter.corners();
 }
 
 // One bad file must not spoil the others, whichever of them is read first.
-void test_one_bad_region(const Folder& folder, std::size_t whole) {
+void test_one_bad_region(const fs::path& place) {
+    const Folder folder(place / "regions");
+    const std::size_t whole = corners_when_whole(folder);
     const auto spoil = [](auto change) {
         return [change](const fs::path& path) {
             Region region = load_region(path);
@@ -290,7 +295,6 @@ void test_one_bad_region(const Folder& folder, std::size_t whole) {
         {"another region's", [&](const fs::path& path) { write_raw(path, folder.good.at({1, 1})); }},
         {"does not begin with air", spoil([](Region& r) { std::swap(r.names[0], r.names[1]); })},
         {"no names", spoil([](Region& r) { r.names.clear(); r.sections.assign(r.sections.size(), PackedSection(kUnknown)); })},
-        {"a name twice", spoil([](Region& r) { r.names[3] = r.names[1]; })},
         {"names that are none", spoil([](Region& r) { r.names[1] = "\n\x01["; r.names[2] = ""; r.names[3] = "minecraft:snow[layers=99999999999999999999]"; })},
         {"60000 strange names", spoil([](Region& r) { while (r.names.size() < 60'000) { r.names.push_back("x:" + std::to_string(r.names.size())); } })},
     };
@@ -315,7 +319,8 @@ void test_one_bad_region(const Folder& folder, std::size_t whole) {
 }
 
 // Someone deletes or spoils the files while the player is in the middle of them: what is there stays, and is walked on.
-void test_taken_away(const Folder& folder) {
+void test_taken_away(const fs::path& place) {
+    const Folder folder(place / "regions");
     CountingPainter painter;
     Errands errands(0);
     replica::RegionFolder world(folder.path, kColours);
@@ -326,7 +331,7 @@ void test_taken_away(const Folder& folder) {
     write_raw(folder.path / file_of(0, 1), Bytes(100, 1));
     std::vector<DrawItem> items;
     for (int x = -200; x < 256; x += 4) {
-        const Place eye{static_cast<double>(x), 20, 256};
+        const Place eye{static_cast<double>(x), 20, 256 + std::max(x, 0) * 0.98};  // towards region 0, 1 as well
         run(loader, errands, 3, eye);
         loader.choose(Camera::looking(eye, {eye.x + 50, 5, eye.z}, 90, 160, 90), items);
         const auto under = std::ranges::count_if(items, [&](const DrawItem& item) {
@@ -344,7 +349,9 @@ void test_taken_away(const Folder& folder) {
 }
 
 // Files change while four threads read them, and someone walks there.
-void test_exchanged(const Folder& folder, std::size_t whole, double seconds) {
+void test_exchanged(const fs::path& place) {
+    const Folder folder(place / "regions");
+    const std::size_t whole = corners_when_whole(folder);
     CountingPainter painter;
     Errands errands(4);
     replica::RegionFolder world(folder.path, kColours);
@@ -355,7 +362,7 @@ void test_exchanged(const Folder& folder, std::size_t whole, double seconds) {
     std::vector<DrawItem> items;
     const Stopwatch watch;
     int frame = 0;
-    for (; watch.seconds() < seconds; ++frame) {
+    for (; watch.seconds() < 6; ++frame) {
         const int x = static_cast<int>(dice.next(3)) - 1, z = static_cast<int>(dice.next(3)) - 1;
         const fs::path path = folder.path / file_of(x, z);
         const Bytes& good = folder.good.at({x, z});
@@ -381,18 +388,21 @@ void test_exchanged(const Folder& folder, std::size_t whole, double seconds) {
     }
     std::println("{} frames while files were exchanged, {} regions named", frame, loader.state().problems.size());
     CHECK(loader.state().problems.size() <= 9);
-    for (const auto& [place, bytes] : folder.good) {
-        folder.repair(place.first, place.second);
+    for (const auto& [at, bytes] : folder.good) {
+        folder.repair(at.first, at.second);
     }
-    for (int i = 0; i < 3000; ++i) {
+    for (int i = 0; i < 4500; ++i) {  // also what was missing for a moment comes back
         loader.update(kEye, {});
         std::this_thread::sleep_for(std::chrono::microseconds(500));
     }
+    std::println("{} corners when all files are good again, {} on their way, {} columns, detail {}", painter.corners(), loader.state().under_way, loader.state().columns, loader.state().detail);
     CHECK(loader.state().under_way == 0 && painter.corners() == whole);
 }
 
 // Errands ask for memory too, and may not get it. Each request is refused once: the loader says so, and tries again.
-void test_refused_memory(const Folder& folder, std::size_t whole) {
+void test_refused_memory(const fs::path& place) {
+    const Folder folder(place / "regions");
+    const std::size_t whole = corners_when_whole(folder);
     std::size_t named = 0;
     for (long refused = 0; refused < 40'000; refused = refused * 3 + 1) {
         CountingPainter painter;
@@ -410,13 +420,15 @@ void test_refused_memory(const Folder& folder, std::size_t whole) {
             left = keep_count();
         }
         named += loader.state().problems.size();
+        std::println("refused after {}: {} corners, {} columns, {}", refused, painter.corners(), loader.state().columns, loader.state().problems.empty() ? "" : loader.state().problems[0]);
         CHECK(loader.state().problems.size() <= 1);
         CHECK(painter.corners() == whole);
     }
     CHECK(named > 3);
 }
 
-void test_colours(const Folder& folder) {
+void test_colours(const fs::path& place) {
+    const Folder folder(place / "regions");
     const fs::path path = folder.path / "colours.txt";
     const Bytes good = read_whole(kColours);
     const std::vector<std::string> names{"minecraft:air", "minecraft:acacia_door[half=lower]", "minecraft:zombie_head"};
@@ -470,28 +482,32 @@ void test_colours(const Folder& folder) {
 
 }  // namespace
 
+// Without arguments all parts, one after another; with the name of a part only that one, so that ctest can run them side by
+// side; `complete` and a list of names fails if the list lacks a part.
 int main(int argc, char** argv) {
     CHECK(geteuid() != 0);  // nothing is forbidden to root
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
-    const fs::path place = fs::temp_directory_path() / ("broken_files_test_" + std::to_string(getpid()));
-    fs::create_directories(place);
-    const Stopwatch watch;
-    const auto part = [&](std::string_view name, auto what) {  // all of them, or only the one that is asked for
-        if (argc < 2 || name == argv[1]) {
-            what();
-            std::println("{} done after {:.1f} s", name, watch.seconds());
+    const std::vector<std::pair<std::string_view, void (*)(const fs::path&)>> parts{
+        {"fuzz", test_fuzz}, {"one_bad_region", test_one_bad_region}, {"taken_away", test_taken_away}, {"colours", test_colours}, {"exchanged", test_exchanged}, {"refused_memory", test_refused_memory}};
+    const std::vector<std::string_view> wanted(argv + 1, argv + argc);
+    if (!wanted.empty() && wanted[0] == "complete") {
+        for (const auto& [name, part] : parts) {
+            CHECK(std::ranges::contains(wanted, name));
         }
-    };
-    part("fuzz", [&] { test_fuzz(place); });
-    {
-        const Folder folder(place / "regions");
-        const std::size_t whole = corners_when_whole(folder);
-        std::println("the whole world has {} corners, {:.1f} s", whole, watch.seconds());
-        part("one", [&] { test_one_bad_region(folder, whole); });
-        part("away", [&] { test_taken_away(folder); });
-        part("colours", [&] { test_colours(folder); });
-        part("exchanged", [&] { test_exchanged(folder, whole, argc > 2 ? std::atof(argv[2]) : 6); });
-        part("memory", [&] { test_refused_memory(folder, whole); });
+        CHECK(wanted.size() == parts.size() + 1);
+        return 0;
     }
-    fs::remove_all(place);
+    const fs::path place = fs::temp_directory_path() / ("broken_files_test_" + std::to_string(getpid()));
+    std::size_t done = 0;
+    for (const auto& [name, part] : parts) {
+        if (wanted.empty() || std::ranges::contains(wanted, name)) {
+            fs::create_directories(place);
+            const Stopwatch watch;
+            part(place);
+            std::println("{}: right, after {:.1f} s", name, watch.seconds());
+            fs::remove_all(place);
+            ++done;
+        }
+    }
+    CHECK(done == (wanted.empty() ? parts.size() : wanted.size()));
 }

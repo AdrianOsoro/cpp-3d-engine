@@ -117,7 +117,7 @@ private:
         RegionLevels levels;
         bool under_way = false;
         bool missing = false;           // beyond the edge of the world, or not to be loaded
-        std::uint64_t try_again = 0;    // not before this frame, after a failure
+        std::uint64_t try_again = 0;    // not before this frame, if it failed or was missing
         int needed = kLevels;           // the finest level that this frame's columns need
         bool there() const { return levels.back().cells != nullptr; }  // at least coarsely
     };
@@ -129,6 +129,7 @@ private:
         std::vector<Piece> pieces;
         std::size_t bytes = 0;
         bool ready = false, under_way = false;
+        bool outdated = false;  // land has come up beside it since it was made. It is drawn until its new self is there
         std::uint64_t wanted_in = 0;  // the frame of the last plan that wanted it
         std::uint64_t try_again = 0;  // not before this frame, after a failure
     };
@@ -165,6 +166,7 @@ private:
     void take_arrivals();
     void plan(const Key& key);
     void let_go();
+    bool busy() const;
     void ask();
     void ask_region(const Key& key, RegionSlot& slot);
     static NewRegion load_region(Shared& shared, WorldSource& source, const Key& key, RegionLevels have, int finest);
@@ -173,6 +175,7 @@ private:
     void drop(Column& column);
     void tell(const Key& region, const std::string& problem);
     void tell_once(const std::string& problem);
+    void renew_beside(const Key& region);
     bool keep_meshes(Column& column, const NewMeshes& fresh);
     void walk(const Key& key, const Camera& camera);
 

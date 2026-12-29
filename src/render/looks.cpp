@@ -1,12 +1,14 @@
 #include "render/looks.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <fstream>
-#include <sstream>
+#include <iterator>
 #include <print>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 #include "core/block_state.hpp"
@@ -184,30 +186,40 @@ void shape(const BlockState& state, Look& look) {
 }  // namespace
 
 ColourTable::ColourTable(const std::filesystem::path& path) {
-    std::ifstream file(path);
+    std::ifstream file(path, std::ios::binary);
+    // All at once, and then without streams: those take a lack of memory for the end of a line and say nothing.
+    const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     if (!file) {
         throw std::runtime_error("cannot read " + path.string());
     }
-    std::string line, name;
     std::size_t number = 0, strange = 0, first_strange = 0;
-    while (std::getline(file, line)) {
+    for (std::string_view left = text; !left.empty();) {
+        const std::string_view line = left.substr(0, left.find('\n'));
+        left.remove_prefix(std::min(line.size() + 1, left.size()));
         ++number;
-        std::istringstream words(line);
-        if (!(words >> name)) {
-            continue;  // an empty line
-        }
+        const std::size_t end = std::min(line.find(' '), line.size());
+        const char* at = line.data() + end;
+        const char* const last = line.data() + line.size();
         std::array<float, 6> v{};
-        bool good = true;
+        bool good = end > 0;
         for (float& one : v) {
-            good = good && words >> one && one >= 0 && one <= 255;
+            if (good && at != last && *at == ' ') {
+                const auto [next, problem] = std::from_chars(at + 1, last, one);
+                good = problem == std::errc() && one >= 0 && one <= 255;
+                at = next;
+            } else {
+                good = false;
+            }
         }
-        if (std::string more; !good || words >> more) {
-            first_strange = strange++ == 0 ? number : first_strange;
+        if (!good || at != last) {
+            if (!line.empty() && strange++ == 0) {
+                first_strange = number;
+            }
             continue;
         }
         // The sum of light is only right in linear space, so undo the screen's gamma here and redo it at the end.
         const auto linear = [&](std::size_t i) { return std::pow(v[i] / 255.0f, 2.2f); };
-        of.emplace(name, std::pair{Colour{linear(0), linear(1), linear(2)}, Colour{linear(3), linear(4), linear(5)}});
+        of.emplace(line.substr(0, end), std::pair{Colour{linear(0), linear(1), linear(2)}, Colour{linear(3), linear(4), linear(5)}});
     }
     if (of.empty()) {
         throw std::runtime_error("no colours in " + path.string());

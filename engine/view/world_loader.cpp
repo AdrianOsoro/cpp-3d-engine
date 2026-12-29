@@ -15,6 +15,7 @@ namespace {
 constexpr int kCoarsest = kLevels - 1;
 constexpr double kLeastDetail = 0.1;
 constexpr double kPlanEvery = 2;  // metres
+constexpr std::uint64_t kLookAgain = 3600;  // frames until one looks again whether there is land where there was none
 constexpr std::uint64_t kTryAgain = 600;  // frames after a failure: the file may just have been in the hands of another
 
 int width_of(int level) { return kSectionEdge << level; }
@@ -171,7 +172,7 @@ void WorldLoader::update(Place eye, Vec3 velocity) {
 void WorldLoader::plan(const Key& key) {
     if (const auto own = regions_.find(region_of(key)); own != regions_.end() && own->second.missing) {
         own->second.needed = std::min(own->second.needed, key.level);
-        if (own->second.try_again != 0 && frame_ >= own->second.try_again && !own->second.under_way) {
+        if (own->second.try_again != 0 && frame_ >= own->second.try_again && !own->second.under_way && !busy()) {
             ask_region(own->first, own->second);
         }
         return;
@@ -192,6 +193,9 @@ void WorldLoader::plan(const Key& key) {
             wishes_.push_back({urgency, key});
         }
         return;
+    }
+    if (column.outdated && !column.under_way && frame_ >= column.try_again) {
+        wishes_.push_back({0, key});
     }
     if (key.level == 0) {
         return;
@@ -280,7 +284,10 @@ void WorldLoader::take_arrivals() {
             }
             continue;
         }
-        slot.try_again = 0;
+        slot.try_again = fresh.missing ? frame_ + kLookAgain : 0;
+        if (slot.missing && !fresh.missing) {
+            renew_beside(fresh.key);
+        }
         slot.missing = fresh.missing;
         for (std::size_t level = static_cast<std::size_t>(kept_from(slot.needed)); level < kLevels; ++level) {
             if (fresh.levels[level].cells && !slot.levels[level].cells && make_room(fresh.levels[level].bytes)) {
@@ -300,11 +307,13 @@ void WorldLoader::take_arrivals() {
         Column& column = columns_.at(fresh.key);
         column.under_way = false;
         if (!fresh.problem.empty()) {
-            column.try_again = frame_ + kTryAgain;  // meanwhile the coarser one goes on being drawn
+            column.try_again = frame_ + kTryAgain;  // meanwhile the older or the coarser one goes on being drawn
+            column.outdated = true;
             tell(region_of(fresh.key), fresh.problem);
             continue;
         }
         if (column.wanted_in != planned_in_ || !make_room(fresh.bytes) || !keep_meshes(column, fresh)) {
+            column.outdated = true;
             continue;  // no longer wanted, or no room; if it is still wanted, plan() asks again
         }
         uploaded += fresh.bytes;
@@ -313,21 +322,37 @@ void WorldLoader::take_arrivals() {
     arrived_.erase(arrived_.begin(), arrived_.begin() + static_cast<std::ptrdiff_t>(taken));
 }
 
-// Hands a column to the painter. False if that has no room for it: then the world gets by with what fits now.
+// Hands a column to the painter, in place of its older self if it has one. False if there is no room for it: then the world
+// gets by with what fits now.
 bool WorldLoader::keep_meshes(Column& column, const NewMeshes& fresh) {
-    column.bytes = fresh.bytes;
+    std::vector<Piece> pieces;
+    const auto forget = [&](const std::vector<Piece>& all) { std::ranges::for_each(all, [&](const Piece& piece) { painter_.forget(piece.mesh); }); };
     try {
         for (const auto& [y, mesh] : fresh.meshes) {
-            column.pieces.push_back({y, painter_.keep(mesh)});
+            pieces.push_back({y, painter_.keep(mesh)});
         }
     } catch (const NoRoom& full) {
-        drop(column);
+        forget(pieces);
+        state_.memory -= fresh.bytes;
         rules_.memory = std::min(rules_.memory, state_.memory);
         tell_once(full.what());
         return false;
     }
+    forget(column.pieces);
+    state_.memory -= column.bytes;
+    column.pieces = std::move(pieces);
+    column.bytes = fresh.bytes;
     column.ready = true;
     return true;
+}
+
+// Where nothing was known, no wall was drawn. Now that this region has come after all, its neighbours are made anew along it.
+void WorldLoader::renew_beside(const Key& region) {
+    for (auto& [key, column] : columns_) {
+        if (region_of(key) != region) {
+            each_region_of(key, [&, &one = column](const Key& other) { one.outdated = one.outdated || other == region; });
+        }
+    }
 }
 
 void WorldLoader::tell_once(const std::string& problem) {
@@ -342,15 +367,16 @@ void WorldLoader::tell(const Key& region, const std::string& problem) {
     }
 }
 
+// What waits for the painter counts too, or a slow painter would let the memory fill up.
+bool WorldLoader::busy() const { return state_.under_way + arrived_.size() >= rules_.errands; }
+
 void WorldLoader::ask() {
     std::ranges::sort(wishes_, [](const Wish& a, const Wish& b) { return std::pair(a.urgency, a.key) < std::pair(b.urgency, b.key); });
-    // What waits for the painter counts too, or a slow painter would let the memory fill up.
-    const auto busy = [&] { return state_.under_way + arrived_.size() >= rules_.errands; };
     for (const Wish& wish : wishes_) {
         if (busy()) {
             return;
         }
-        if (const Column& column = columns_.at(wish.key); column.ready || column.under_way) {
+        if (const Column& column = columns_.at(wish.key); (column.ready && !column.outdated) || column.under_way) {
             continue;  // since the list was made
         }
         bool all_there = true;
@@ -460,7 +486,9 @@ void WorldLoader::ask_region(const Key& key, RegionSlot& slot) {
 }
 
 void WorldLoader::ask_column(const Key& key) {
-    columns_.at(key).under_way = true;
+    Column& column = columns_.at(key);
+    column.under_way = true;
+    column.outdated = false;
     {
         const std::scoped_lock lock(shared_->mutex);
         state_.under_way = ++shared_->under_way;
