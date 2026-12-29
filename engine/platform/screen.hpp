@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <span>
+#include <stdexcept>
 
 #include "engine/platform/actions.hpp"
 #include "engine/view/camera.hpp"
@@ -21,6 +22,12 @@ struct DrawItem {
     Place corner;             // of the section, in metres
     float cell = 1;           // width of a cell in metres: 1, 2, 4, 8 or 16
     std::uint8_t skirts = 0;  // a bit for each Side whose skirt is wanted
+};
+
+// Thrown by keep() when the painter has no memory left for another mesh. All that it holds already stays good, so whoever
+// draws the world can do with less detail.
+struct NoRoom : std::runtime_error {
+    using std::runtime_error::runtime_error;
 };
 
 class Painter {
@@ -51,8 +58,11 @@ public:
     virtual void take_text(bool take) = 0;  // whether typed letters are wanted, see MenuInput::typed
     virtual void fill_screen(bool fill) = 0;
     virtual bool fills_screen() const = 0;
+    // Pictures follow the screen's beat (vsync), as at the start, or each is shown at once: the quickest answer to a key, but it may
+    // show parts of two pictures. False if this screen cannot do that; then all stays as it was.
+    virtual bool follow_beat(bool follow) = 0;
     virtual double beat() const = 0;  // seconds from one picture of the screen to the next, 0 if unknown
-    virtual void show() = 0;  // puts the last picture on the screen and waits for the screen's own beat
+    virtual void show() = 0;  // puts the last picture on the screen, and waits for its beat if it follows that
 };
 
 }  // namespace engine

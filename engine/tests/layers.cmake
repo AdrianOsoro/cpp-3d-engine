@@ -1,5 +1,6 @@
 # Who may include what. Run as a test: cmake -DROOT=... -P layers.cmake
 #   engine/base                      only itself: it knows no cells, blocks or cities
+#   engine/measure                   only itself: any program can be measured with it
 #   engine/voxel                     base and itself
 #   engine/physics                   base, voxel and itself: it needs no picture and no window
 #   engine/change                    base, voxel and itself
@@ -43,6 +44,7 @@ function(check allowed)
 endfunction()
 
 check("^engine/base/" ${ROOT}/engine/base)
+check("^engine/measure/" ${ROOT}/engine/measure)
 check("^engine/(base|voxel)/" ${ROOT}/engine/voxel)
 check("^engine/(base|voxel|physics)/" ${ROOT}/engine/physics)
 check("^engine/(base|voxel|change)/" ${ROOT}/engine/change)

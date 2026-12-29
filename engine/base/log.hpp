@@ -3,15 +3,20 @@
 //   const LogFile file(data_folder("victoria") / "logs", "victoria");   // in main()
 //   log_note("world", "region {}, {} loaded in {:.1f} ms", x, z, took);
 //
-// Saying something costs about a microsecond and never waits for the disk: a thread of its own writes. If the program ends by a
+// Saying something costs about a microsecond, asks nothing of the heap and never waits, neither for the disk nor for the terminal:
+// a thread of its own writes to both. If more is said than it can write, lines are lost, errors last of all, and the log tells how
+// many and where. If the program ends by a
 // mistake of its own, by an exception that nobody caught or by a signal such as SIGSEGV, what was said until then is written
 // first. Only SIGKILL and a power cut leave no time: then the last lines may be missing.
 #pragma once
 
+#include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -26,34 +31,46 @@ enum class LogLevel : std::uint8_t {
 };
 
 // Categories are a word each, such as "world" or "card". Each line of a longer text becomes a line of its own. Warnings and errors
-// are shown in the terminal as well. Without a LogFile everything else is dropped.
+// are shown in the terminal as well. Without a LogFile there is no thread for it: whoever says them writes them to the terminal,
+// and everything else is dropped.
 void log_line(LogLevel level, std::string_view category, std::string_view text);
 void log_from(LogLevel lowest);  // drops what is below. At first `note`, and `detail` in a debug build
 bool is_logged(LogLevel level);
 
 template <typename... Values>
+void log_values(LogLevel level, std::string_view category, std::format_string<Values...> how, Values&&... values) {
+    std::array<char, 512> room;  // nearly all texts fit, and need nothing of the heap
+    const auto made = std::format_to_n(room.data(), room.size(), how, std::forward<Values>(values)...);  // moves nothing: it only looks
+    if (made.size <= std::ssize(room)) {
+        log_line(level, category, {room.data(), made.out});
+    } else {
+        log_line(level, category, std::vformat(how.get(), std::make_format_args(values...)));
+    }
+}
+
+template <typename... Values>
 void log_detail(std::string_view category, std::format_string<Values...> how, Values&&... values) {
     if (is_logged(LogLevel::detail)) {
-        log_line(LogLevel::detail, category, std::format(how, std::forward<Values>(values)...));
+        log_values(LogLevel::detail, category, how, std::forward<Values>(values)...);
     }
 }
 template <typename... Values>
 void log_note(std::string_view category, std::format_string<Values...> how, Values&&... values) {
     if (is_logged(LogLevel::note)) {
-        log_line(LogLevel::note, category, std::format(how, std::forward<Values>(values)...));
+        log_values(LogLevel::note, category, how, std::forward<Values>(values)...);
     }
 }
 template <typename... Values>
 void log_warning(std::string_view category, std::format_string<Values...> how, Values&&... values) {
-    log_line(LogLevel::warning, category, std::format(how, std::forward<Values>(values)...));
+    log_values(LogLevel::warning, category, how, std::forward<Values>(values)...);
 }
 template <typename... Values>
 void log_error(std::string_view category, std::format_string<Values...> how, Values&&... values) {
-    log_line(LogLevel::error, category, std::format(how, std::forward<Values>(values)...));
+    log_values(LogLevel::error, category, how, std::forward<Values>(values)...);
 }
 
-// Waits until all that this thread has said is in the file, a second at most.
-void flush_log();
+// Waits until all that this thread has said is in the file, but no longer than this. Not for a thread that makes frames.
+void flush_log(std::chrono::milliseconds longest = std::chrono::seconds(1));
 
 // While it lives, the log goes to a new file in this folder, and signals that end the program are caught. One at a time.
 class LogFile {

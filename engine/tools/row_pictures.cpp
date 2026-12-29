@@ -49,7 +49,7 @@ void RowPictures::want(std::span<const std::string> names) {
     if (missing.empty()) {
         return;
     }
-    errands_.send_urgent({[shared = shared_, colours = colours_, missing = std::move(missing)] {
+    errands_.send_urgent([shared = shared_, colours = colours_, missing = std::move(missing)] {
         std::vector<RowThing> things;
         try {
             things = things_of(colours, missing);
@@ -63,7 +63,7 @@ void RowPictures::want(std::span<const std::string> names) {
         for (std::size_t i = 0; i < missing.size(); ++i) {
             shared->fresh.emplace(missing[i], std::move(things[i]));
         }
-    }});
+    });
 }
 
 const RowThing& RowPictures::of(const std::string& name) const {
