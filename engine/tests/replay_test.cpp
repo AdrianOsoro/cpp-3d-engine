@@ -209,7 +209,7 @@ void record(const fs::path& path, int minutes) {
         });
     }
     std::println("{} steps written down, {} deeds, {:.0f} m from the middle at most, {} frames waited for land, {} steps with somebody near; {} bytes", steps, game.deeds, far, waited, game.met, fs::file_size(path));
-    CHECK(game.deeds > 100 && far > 50 && game.met > steps / 20);
+    CHECK(game.deeds > static_cast<std::size_t>(minutes) * 10 && far > 50 && game.met > steps / 20);
 }
 
 // Returns the step at which something was first found to differ, or nothing. After step `nudge_at` one creature is moved.
