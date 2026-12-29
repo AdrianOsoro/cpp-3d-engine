@@ -4,7 +4,7 @@ The base of our own game engine, in C++23. Its first world is the replica of Vic
 other games can use the rest. It needs nothing but the standard library, except for the window and the graphics card: those
 use SDL3, and everything else is built and tested without it.
 
-What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
+What the engine shall become is in [OBJECTIVES.md](OBJECTIVES.md). What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
 
 ## Walk and fly through Melbourne
 
@@ -94,6 +94,18 @@ build/engine/engine_bench build/regions/0_-1.vox
 build/engine/engine_look build/regions/0_0.vox,build/regions/0_-1.vox 1200,700,256  -60,40,120,40,20,-60  build/look.png
 ```
 
+## Tested on every pull request
+
+`.github/workflows/engine.yml` builds the target `engine_tests` with warnings as errors, once in release and once in debug with sanitizers, and
+runs the tests that need neither the map nor a graphics card. The same here:
+
+```bash
+cmake --preset debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON && cmake --build --preset debug --target engine_tests
+ctest --preset debug -L engine_alone --parallel 8
+```
+
+Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
+
 ## Loading round the player
 
 ```cpp
@@ -173,8 +185,8 @@ const std::string wrong = save.save();
   anew from a better map, a change is put in where the land still has the same; `misfits()` lists the others, and they stay in
   the save. A door may then keep only one half: each cell is judged by itself.
 - **A power cut costs the last few seconds, never more.** Every file is written beside the old one, brought to the disk and then takes
-  its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used. A file
-  of a newer program is not touched. A second program that opens the same save is refused.
+  its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used; so is
+  one that the disk cannot read any more. A file of a newer program is not touched. A second program that opens the same save is refused.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
 
 ## Measuring
@@ -316,6 +328,8 @@ with the 67 % it chose.
 - SDL_GPU has no clock on the card, so the times above include the way there and back.
 
 - Bodies pass through each other. A closed door is a wall until someone clicks on it.
+- A save writes one file for each changed region. If the program is killed or the power goes between two of them, one region is a save newer
+  than the next: a bed across the border may then have only one half, and the player's hands may not fit the world.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
