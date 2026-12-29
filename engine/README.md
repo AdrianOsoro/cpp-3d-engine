@@ -658,5 +658,7 @@ with the 67 % it chose.
 - Plants are boxes with holes, not crossed pictures. Shapes come from `src/render`, which simplifies some of them.
 - A shape that a neighbour covers only partly is drawn whole. That costs a little time, but is never wrong.
 - Only whole cubes darken the corners beside them; stairs, slabs, fences and glass do not. Figures shade only themselves.
+- The shade of corners ends after one block, so the middle of a room is not darker than a street. A wall that steps back every metre still looks a little like
+  a row of columns in the shade, though each step's shade is right.
 - Coarse levels draw glass as solid, and thin walls get thicker with each level.
 - Lines on a road and lamp posts vanish beyond the first level.
