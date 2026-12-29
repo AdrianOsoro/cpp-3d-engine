@@ -57,6 +57,9 @@ public:
     bool sky_ready() const;  // nothing of it is still to come
     // A faint glow round very bright places, from now on.
     void draw_glow(bool wanted);
+    // Moves all that belongs to the scene by a part of a pixel, in all pictures from now on, for whoever mixes several into one. What
+    // lies on top stays.
+    void shift_scene(float right, float down);
     int scene_width() const;  // how many pixels the scene is drawn with
     int scene_height() const;
     // What to draw besides, in all pictures from now on until told otherwise. It is copied.
