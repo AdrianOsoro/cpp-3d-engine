@@ -50,19 +50,47 @@ ReadyColumns::ReadyColumns(const Box3& where, std::span<const PackedSection> all
     const auto height = static_cast<std::size_t>(box.count.y);
     columns.reserve(static_cast<std::size_t>(box.count.x) * static_cast<std::size_t>(box.count.z));
     for (std::size_t i = 0; i < all.size(); i += height) {
-        Column& column = columns.emplace_back(Column{box.low.y, {}});
-        column.sections.reserve(height);
+        auto column = std::make_shared<Column>(Column{box.low.y, {}});
+        column->sections.reserve(height);
         for (const PackedSection& section : all.subspan(i, height)) {
-            column.sections.emplace_back(section);
+            column->sections.emplace_back(section);
         }
+        columns.push_back(std::move(column));
     }
+}
+
+namespace {
+
+// The column with another section in it. The old one stays as it is: someone may still be reading it.
+std::shared_ptr<const ReadyColumns::Column> with_section(const ReadyColumns::Column& old, int y, const PackedSection& section) {
+    const auto at = static_cast<std::size_t>(y - old.low);
+    auto changed = std::make_shared<ReadyColumns::Column>(old);
+    changed->sections.resize(std::max(changed->sections.size(), at + 1));  // of air
+    changed->sections[at] = SectionReader(section);
+    return changed;
+}
+
+}  // namespace
+
+ReadyColumns ReadyColumns::with(std::span<const Fresh> sections) const {
+    ReadyColumns out = *this;
+    for (const Fresh& fresh : sections) {
+        const Int3 d = fresh.place - box.low;
+        if (d.x < 0 || d.z < 0 || d.y < 0 || d.x >= box.count.x || d.z >= box.count.z) {
+            throw std::out_of_range("the section does not belong to these columns");
+        }
+        auto& column = out.columns[static_cast<std::size_t>(d.z) * static_cast<std::size_t>(box.count.x) + static_cast<std::size_t>(d.x)];
+        column = with_section(*column, fresh.place.y, *fresh.section);
+        out.box.count.y = std::max(out.box.count.y, d.y + 1);
+    }
+    return out;
 }
 
 std::size_t ReadyColumns::bytes() const {
     std::size_t sum = 0;
-    for (const Column& column : columns) {
-        sum += sizeof(Column) + column.sections.size() * sizeof(SectionReader);
-        for (const SectionReader& section : column.sections) {
+    for (const auto& column : columns) {
+        sum += sizeof(Column) + column->sections.size() * sizeof(SectionReader);
+        for (const SectionReader& section : column->sections) {
             sum += section.extra_bytes();
         }
     }
@@ -72,8 +100,7 @@ std::size_t ReadyColumns::bytes() const {
 void CellMap::add(std::shared_ptr<const ReadyColumns> columns) {
     for (std::size_t i = 0; i < columns->columns.size(); ++i) {
         const Int3 place = columns->box.place(i * static_cast<std::size_t>(columns->box.count.y));
-        // Points at the column, and keeps all of them for as long as one is in use.
-        columns_.insert_or_assign(key(place.x, place.z), std::shared_ptr<const Column>(columns, &columns->columns[i]));
+        columns_.insert_or_assign(key(place.x, place.z), columns->columns[i]);
     }
 }
 
@@ -87,17 +114,10 @@ void CellMap::remove(const Box3& box) {
 
 bool CellMap::replace(Int3 section, const PackedSection& by) {
     const auto found = columns_.find(key(section.x, section.z));
-    if (found == columns_.end()) {
+    if (found == columns_.end() || section.y < found->second->low) {
         return false;
     }
-    const int y = section.y - found->second->low;
-    if (y < 0 || static_cast<std::size_t>(y) >= found->second->sections.size()) {
-        return false;
-    }
-    // A column of its own from now on: whoever made the old one may still hold it.
-    auto changed = std::make_shared<Column>(*found->second);
-    changed->sections[static_cast<std::size_t>(y)] = SectionReader(by);
-    found->second = std::move(changed);
+    found->second = with_section(*found->second, section.y, by);
     return true;
 }
 

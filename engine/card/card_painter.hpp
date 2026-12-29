@@ -5,11 +5,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
-#include <string_view>
 #include <vector>
 
 #include "engine/card/card.hpp"
+#include "engine/draw/flat.hpp"
 #include "engine/platform/screen.hpp"
 
 namespace engine {
@@ -22,6 +23,10 @@ struct CardNumbers {
 // How a picture drawn with fewer pixels is made as large as it should be: by mixing neighbours, or by AMD's FSR 1, which keeps
 // edges sharp. A new way is added in enlarger.cpp.
 enum class Enlarge : std::uint8_t { linear, fsr1 };
+
+struct BoxEdges {  // of a cell, or of a shape within one
+    Place low, high;
+};
 
 class CardPainter : public Painter {
 public:
@@ -39,13 +44,15 @@ public:
     void resize(int width, int height);
     int width() const;
     int height() const;
-    // Draws the scene with this share of the pixels each way, 0.5 to 1, and makes it larger afterwards. What write() puts on it
-    // is always drawn at full size. At 1 nothing is enlarged and `how` does not matter.
+    // Draws the scene with this share of the pixels each way, 0.5 to 1, and makes it larger afterwards. What lies on
+    // top is always drawn at full size. At 1 nothing is enlarged and `how` does not matter.
     void draw_share(double share, Enlarge how = Enlarge::fsr1);
     double share() const;
     int scene_width() const;  // how many pixels the scene is drawn with
     int scene_height() const;
-    void write(std::string_view lines);  // in the upper left corner of all pictures from now on; empty takes it away
+    // What to draw besides, in all pictures from now on until told otherwise. It is copied.
+    void put_on_top(const Flat& flat);
+    void show_edges(const std::optional<BoxEdges>& edges);
     std::vector<std::uint8_t> rgb();     // of the last picture, three bytes a pixel from the top left. Waits for the card
     const CardNumbers& numbers() const;
     // From handing in a picture until the card was done with it, for the last one that is done. Waiting for the picture before is
