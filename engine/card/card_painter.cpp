@@ -272,9 +272,14 @@ void CardPainter::Parts::draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURende
     SDL_DrawGPUPrimitives(pass, 12 * 6, 1, 0, 0);
 }
 
-// Your step 2: from each line in debug_list make two ends in line_ends, counted from the eye.
-void CardPainter::Parts::fill_debug([[maybe_unused]] const Camera& camera) {
+// Two ends for each line. The eye is taken away here and not on the card: these are doubles, and only the small rest becomes floats,
+// so a line does not shake 200 km from the middle of the world.
+void CardPainter::Parts::fill_debug(const Camera& camera) {
     line_ends.clear();
+    for (const DebugLine& line : debug_list) {
+        line_ends.push_back({line.from - camera.eye, line.colour});
+        line_ends.push_back({line.to - camera.eye, line.colour});
+    }
 }
 
 void CardPainter::Parts::send_debug(SDL_GPUCommandBuffer* buffer) {
@@ -296,8 +301,11 @@ void CardPainter::Parts::send_debug(SDL_GPUCommandBuffer* buffer) {
     SDL_EndGPUCopyPass(pass);
 }
 
-// Your step 2: choose the pipeline, hand over line_buffer, and draw.
-void CardPainter::Parts::draw_debug([[maybe_unused]] SDL_GPURenderPass* pass) {
+void CardPainter::Parts::draw_debug(SDL_GPURenderPass* pass) {
+    SDL_BindGPUGraphicsPipeline(pass, debug.get());
+    SDL_GPUBuffer* const read = line_buffer.get();
+    SDL_BindGPUVertexStorageBuffers(pass, 0, &read, 1);
+    SDL_DrawGPUPrimitives(pass, static_cast<std::uint32_t>(line_ends.size()), 1, 0, 0);  // the number of ends, not of lines
 }
 
 void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {

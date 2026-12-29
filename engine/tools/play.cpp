@@ -28,6 +28,7 @@
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
+#include "engine/draw/debug_lines.hpp"
 #include "engine/change/world_save.hpp"
 #include "engine/hands/hands.hpp"
 #include "engine/hands/player_state.hpp"
@@ -474,6 +475,7 @@ int play(const Options& options) {
     Messages messages;
     FreshPresses fresh;
     Flat flat;
+    DebugLines debug;
     const auto save_settings_now = [&] {
         if (!settings_file.empty() && !save_settings(settings_file, kept)) {
             messages.say("The settings could not be saved");
@@ -664,6 +666,10 @@ int play(const Options& options) {
             menu.draw(flat, width, height);
         }
         messages.draw(flat, width, height);
+        // The first line, in front of Flinders Street Station: a trial, until the engine's parts draw their own.
+        debug.clear();
+        debug.line({-4, 11, -33}, {10, 15, -10}, {255, 0, 0});
+        painter.show_lines(debug);
         painter.put_on_top(flat);
         painter.show_edges(paused ? std::nullopt : session->looked_at());
         painter.draw(camera, items);

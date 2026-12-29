@@ -38,11 +38,17 @@ constexpr std::uint32_t kOutlineVert[] =
 constexpr std::uint32_t kOutlineFrag[] =
 #include "outline.frag.inc"
     ;
+constexpr std::uint32_t kDebugVert[] =
+#include "debug.vert.inc"
+    ;
+constexpr std::uint32_t kDebugFrag[] =
+#include "debug.frag.inc"
+    ;
 constexpr std::uint32_t kFinishFrag[] =
 #include "finish.frag.inc"
     ;
 
-enum class Does : std::uint8_t { hides, tints, outlines, fills_rest, finishes, lies_on_top };
+enum class Does : std::uint8_t { hides, tints, outlines, fills_rest, finishes, lies_on_top, connects };
 
 CardPipeline pipeline(SDL_GPUDevice* device, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples) {
     SDL_GPUColorTargetDescription target{};
@@ -58,7 +64,7 @@ CardPipeline pipeline(SDL_GPUDevice* device, const CardShader& vertex, const Car
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.vertex_shader = vertex.get();
     info.fragment_shader = fragment.get();
-    info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    info.primitive_type = what == Does::connects ? SDL_GPU_PRIMITIVETYPE_LINELIST : SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     info.rasterizer_state.cull_mode = what == Does::hides || what == Does::tints ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
     info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
     info.rasterizer_state.enable_depth_clip = true;
@@ -118,6 +124,7 @@ void CardPainter::Parts::make_pipelines() {
     glass = pipeline(device, world, lit(kGlassFrag), Does::tints, samples);
     sky = pipeline(device, whole, lit(kSkyFrag), Does::fills_rest, samples);
     lines = pipeline(device, make_shader(device, kOutlineVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), make_shader(device, kOutlineFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}), Does::outlines, samples);
+    debug = pipeline(device, make_shader(device, kDebugVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1}), make_shader(device, kDebugFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}), Does::connects, samples);
     flat_boxes = pipeline(device, make_shader(device, kFlatVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1}), make_shader(device, kFlatFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}),
                           Does::lies_on_top, SDL_GPU_SAMPLECOUNT_1);
     finish = make_picture_pipeline(device, whole, make_shader(device, kFinishFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}));
