@@ -680,7 +680,7 @@ void corners_are_named(const Tile& tile, const World& world) {
 
 // Without arguments: the map made by hand and three regions of the city. With "X,Z" ones: those regions of the true map.
 int main(int argc, char** argv) {
-    std::vector<std::pair<int, int>> regions{{0, -1}, {0, 0}, {-1, -1}};
+    std::vector<std::pair<int, int>> regions{{0, -1}, {0, 0}, {-1, -1}, {15, 5}};
     if (argc > 1) {
         regions.clear();
     }
