@@ -530,6 +530,26 @@ void set_levels(Survey& s, const Meetings& meetings) {
         });
     }
     up.run(meetings, kGrade, level);
+    // Between two ramps close to each other, as on the short links at a bridge's end, a road goes straight across and does not dip.
+    constexpr float kDip = 30, kRaised = 3;
+    std::vector<std::tuple<std::size_t, std::size_t, float>> across;
+    for (std::size_t c = 0; c < s.courses.size(); ++c) {
+        const std::vector<Sample>& samples = s.courses[c].samples;
+        for (std::size_t i = 0; i < samples.size() && s.courses[c].storey == 0; ++i) {
+            for (std::size_t j = i + 1; j < samples.size() && samples[j].s - samples[i].s <= kDip && !low.contains({c, i}) && !low.contains({c, j}); ++j) {
+                const float a = up.at(c, i), b = up.at(c, j);
+                for (std::size_t k = i + 1; k < j && std::min(a, b) >= kRaised; ++k) {
+                    if (const float straight = std::lerp(a, b, (samples[k].s - samples[i].s) / (samples[j].s - samples[i].s)); straight > up.at(c, k) + 0.1f) {
+                        across.emplace_back(c, k, straight);
+                    }
+                }
+            }
+        }
+    }
+    for (const auto& [c, k, straight] : across) {
+        up.offer(c, k, straight);
+    }
+    up.run(meetings, kGrade, level);
     down.run(meetings, kGrade, beside);
     // The deck starts at the map's own height of the land; the smoothed land that the road follows may differ a little. The
     // roads on the ground make up for it as a ramp does, on through the ways they join.
