@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "engine/app/game.hpp"
 #include "engine/platform/action_table.hpp"
@@ -47,6 +48,10 @@ public:
     bool ready() const override { return !paused_ || steps_wanted_ > 0; }
     void step(const engine::Actions& actions) override;
     void draw(engine::Picture& picture, double share) override;
+
+    std::string_view scene() const { return scenes()[chosen_]->name; }
+    int steps() const { return steps_; }
+    std::uint64_t state() const { return scene_->state(); }
 
 private:
     void open(std::size_t scene);  // made anew, so it is as at the first time
