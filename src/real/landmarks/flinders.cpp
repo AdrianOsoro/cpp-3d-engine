@@ -2,7 +2,6 @@
 // ochre and cream of the front, the dome over the corner with the arch and the row of clocks under it, the pavilions, the
 // clock tower at Elizabeth Street and the open roofs over the platforms.
 #include <cmath>
-#include <numbers>
 
 #include "real/landmarks/landmarks.hpp"
 #include "real/landmarks/pieces.hpp"
@@ -126,9 +125,9 @@ bool build_flinders_dome(Job& j) {
             if (h < kDoorHigh) {
                 what = std::abs(place) % 4 == 2 || off > kHalf ? cream : air;
             } else if (h < kFan) {
-                // A row of small faces on a dark board. The wall runs slantwise: its blocks lie 0.71 apart.
-                const int block = static_cast<int>(std::lround(side * std::numbers::sqrt2));
-                const bool board = std::abs(h - kClocks) <= 1 && std::abs(place) <= 6, clock = h == kClocks && block % 3 == 0;
+                // A row of small faces on a dark board, one on every second block along the street.
+                const bool turn_of_a_clock = (x & 1) == 0;
+                const bool board = std::abs(h - kClocks) <= 1 && std::abs(place) <= 6, clock = h == kClocks && turn_of_a_clock && std::abs(place) <= 5;
                 what = !board ? cream : clock ? white : board_wood;
                 for (const Dir d : all_dirs) {
                     if (board && clock && j.field.owner(x + dx(d), z + dz(d)) == -1) {
@@ -137,12 +136,34 @@ bool build_flinders_dome(Job& j) {
                 }
             } else {
                 const double r = std::hypot(side, h - kFan);
-                const bool bar = h == kFan || place == 0 || std::abs(place) == 3 || h == kFan + 3;
+                const bool bar = h == kFan || std::abs(place) == 3;
                 what = r > kHalf + 1.4 ? what : r > kHalf - 0.4 || bar ? cream : glass;
             }
             w.set(x, j.base + h, z, what);
         }
     });
+    // No lawn at the foot of the station: the paving of the footpath comes up to the wall.
+    const BlockId grass = w.id("grass_block[snowy=false]");
+    constexpr double kFront = 34;
+    each_column(w, kDome, kFront, [&](int x, int z) {
+        const int y = ground_y(j.tile, x, z);
+        if (j.field.owner(x, z) != -1 || !w.inside(x, y, z) || w.get(x, y, z) != grass) {
+            return;
+        }
+        constexpr int kSpread = 9;
+        for (int n = 1; n <= kSpread; ++n) {
+            for (const Dir d : all_dirs) {
+                const int to_x = x + n * dx(d), to_z = z + n * dz(d), to_y = ground_y(j.tile, to_x, to_z);
+                const BlockId there = w.inside(to_x, to_y, to_z) && j.field.owner(to_x, to_z) == -1 && j.field.street(to_x, to_z) > 0.5F ? w.get(to_x, to_y, to_z) : grass;
+                if (there != grass && there != air && !w.state(there).contains("slab")) {
+                    w.set(x, y, z, there);
+                    w.set(x, y + 1, z, air);
+                    return;
+                }
+            }
+        }
+    });
+    build_flinders_hall(j);
     return true;
 }
 

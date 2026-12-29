@@ -6,6 +6,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "life/cast.hpp"
@@ -67,6 +68,7 @@ public:
     explicit Life(std::uint64_t seed, Limits limits = {}, std::shared_ptr<const RealRoads> real = nullptr);
     // Beside those of make_parts(); for tests.
     void add_part(std::unique_ptr<Part> part) { parts_.push_back(std::move(part)); }
+    const Part* part(std::string_view name) const;  // null if there is none of that name
 
     // Takes in the answers to the last orders and gives the next.
     Orders step(const Answers& answers);
@@ -165,6 +167,9 @@ private:
     Stroller pick_someone(Setting setting, const Spot& at);
     bool road_is_clear(const Walkway& crossing, double seconds) const;
     void advance(Passerby& walker);
+    int close_walkway(int way, double from, double to);
+    bool is_shut(int way, double before, double next) const;
+    bool someone_in(int way, double from, double to) const;
     Body walking_body(const Passerby& walker, double along, double size) const;
     bool is_among_vehicles(const Passerby& walker) const;
     void order_walker(Passerby& walker, bool is_new);
@@ -206,6 +211,12 @@ private:
     std::vector<CarPark> car_parks_;
     std::set<RegionKey> with_car_parks_;
     std::vector<Passerby> walkers_;
+    struct ClosedWay {
+        int way;
+        double from, to;
+    };
+    std::map<int, ClosedWay> closed_ways_;          // pieces that nobody walks into, by number
+    int next_closed_way_ = 0;
     std::map<int, Common> commons_;                 // by place: region and block
     std::vector<Idler> idlers_;
     std::vector<Post> posts_;
