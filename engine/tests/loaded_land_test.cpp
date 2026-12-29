@@ -106,4 +106,6 @@ int main() {
     frames(1, {.turn_right = 3.1415927F}, 4);
     frames(40 * 60, {.forward = 1, .run = true}, 4);
     CHECK(feet().y == 0 && std::abs(feet().x - (4 * 512 - 0.3)) < 0.001);
+    CHECK(loader.ends_at({4 * 512 + 0.1, 0, 0}) && !loader.ends_at({4 * 512 - 0.1, 0, 0}));
+    CHECK(!loader.ends_at({0, 0, 90'000}));  // too far away for anyone to have looked
 }

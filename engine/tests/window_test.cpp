@@ -7,6 +7,7 @@
 
 #include "engine/base/timing.hpp"
 #include "engine/card/sdl_window.hpp"
+#include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 
 using namespace engine;
@@ -132,6 +133,7 @@ int main() {
         std::println("skipped: {}", why);
         return 77;
     }
+    keep_driver_loaded();
     CHECK(std::string_view(SDL_GetCurrentVideoDriver()) == "offscreen");
     CardPainter painter(*card, 64, 64, 4);
     SdlWindow window(*card, painter, "test", 320, 200);
