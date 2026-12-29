@@ -456,7 +456,7 @@ makes a race on purpose, and fails if nobody notices it.
   (at the start, or after a jump) it is drawn whole and at once.
 - **What moves has shadow maps of its own.** Two small ones, drawn anew for each picture, so the land's maps stay as they are when
   someone walks. A point looks there only where something moving could darken it. The other way, to copy the land's maps and draw the
-  people on top, took 1.25 ms for the copy alone.
+  people on top, took 1.06 ms for the copy alone.
 - **A shadow map is a floor plan.** The land is slid along the sun's rays down to the ground. So the edges of blocks run along the
   map's rows, and the edges of their shadows are straight lines without teeth. It also makes the test for a wall's own shadow exact.
 - **Maps move by whole texels, and are drawn only when they must be.** An edge stays where it is while you walk, and most
