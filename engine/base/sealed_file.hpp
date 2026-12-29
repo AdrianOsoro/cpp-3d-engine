@@ -40,9 +40,13 @@ struct SealedFile {
 // once finish_together() has been called. All are first written beside the old ones; then a list of them, `list`, is brought to the
 // disk, and with it the matter is decided; then each takes its place. They must lie in or below the folder of the list.
 // Throws std::runtime_error if it cannot be done. Were they decided on by then, the next call of either function finishes it.
-void write_sealed_together(const std::filesystem::path& list, std::span<const SealedFile> files);
+// `witness` is a file whose content every program changes when it begins to use the folder, after finish_together(). By it a list is
+// told from one that is out of date because somebody else has written since.
+void write_sealed_together(const std::filesystem::path& list, const std::filesystem::path& witness, std::span<const SealedFile> files);
 // To be called before any of the files is read: puts in their places those that were decided on, if the program ended in between.
-void finish_together(const std::filesystem::path& list);
+// Only if that is possible for all: when another program has written here since, or one of them is lost, none is put anywhere. They
+// and the list are set aside then, and this returns what to tell the player. Otherwise it returns nothing.
+std::string finish_together(const std::filesystem::path& list);
 
 struct Unsealed {
     std::uint32_t version = 0;
