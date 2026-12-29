@@ -251,8 +251,9 @@ public:
     std::array<float, 3> of(const std::string& name) {
         const auto [entry, fresh] = known_.try_emplace(name);
         if (fresh) {
-            const std::vector<Look> looks = appearance_.looks_of({&name, 1});
-            const Material material = appearance_.materials()[looks[0].material[static_cast<std::size_t>(Side::north)]];
+            const std::array<std::string, 2> names{"minecraft:air", name};  // it wants air first, as in every region
+            const std::vector<Look> looks = appearance_.looks_of(names);
+            const Material material = appearance_.materials()[looks[1].material[static_cast<std::size_t>(Side::north)]];
             entry->second = {material.red, material.green, material.blue};
         }
         return entry->second;

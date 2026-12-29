@@ -4,6 +4,10 @@
 // Every file is first written beside the old one, brought to the disk, and then takes its place; the one before it is kept as
 // well. So a power cut costs what happened since the last save and never more, and if a disk spoils a file, the older one is
 // used. All files have a version number and a checksum.
+//
+// A save goes with the region files that it was made on, but those may be made anew from a better map. With each changed cell
+// the save remembers what was there before. If the land is another one now, a change is put in only where that still fits; the
+// others wait in the file, for a land where they do, and misfits() tells which they are.
 #pragma once
 
 #include <cstddef>
@@ -40,6 +44,13 @@ public:
     void apply_to(int x, int z, Region& region);
 
     void note(std::span<const Change> done, const Names& names);
+
+    // Saved changes that do not fit the land, in all regions that apply_to() has seen. Changing such a cell again settles it.
+    struct Misfit {
+        Int3 cell;
+        std::string before, after;  // what was there when it was changed, and what it was changed to
+    };
+    std::vector<Misfit> misfits();
 
     // Anything else, by a name made of small letters, digits and -.
     void keep(std::string_view name, Bytes what);

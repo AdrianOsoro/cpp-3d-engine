@@ -25,6 +25,10 @@ After that it starts at once.
 | Space, left Ctrl | jump, crouch; in flight and in water up and down |
 | Shift | run, or fly four times as fast |
 | F | fly, and back to walking |
+| Left mouse button | take away what you look at (hold it for a moment) |
+| Right mouse button, or E | put down what you hold; open and shut a door |
+| Middle mouse button | take the same kind in hand |
+| Wheel, or 1 to 9 | choose from the row |
 | F3 | frames a second and how much is drawn |
 | F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
 | F11, or Alt and Enter | full screen and back |
@@ -35,7 +39,11 @@ sees, sharpness (as F4), the mouse, full screen. They are kept in `~/.config/vic
 `$XDG_CONFIG_HOME` says; the file is plain text, and without it everything is as usual. While playing, the keys stand on the
 left until each was used once.
 
-A gamepad works too: left stick to walk, right stick to look, A to jump, B to crouch, Y to fly, Start for the menu, the left stick pressed to run.
+Each world is saved by itself every few seconds, and when you leave it or quit. A world is a folder in
+`~/.local/share/victoria/worlds`, or where `$XDG_DATA_HOME` says, with only what you changed; the regions from the map are
+never written to. So all worlds begin as the same city.
+
+A gamepad works too: left stick to walk, right stick to look, A to jump, B to crouch, Y to fly, Start for the menu, right trigger to take, left trigger to put down, shoulders to choose, the left stick pressed to run.
 If it is slow on a very fine screen, press F4, or start with `scripts/fly.sh --sharp auto` or `--sharp 0.67`; `--smooth 1`
 leaves edges rough and is quicker too. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
 and `--through-walls` flies without a body that walls could stop. Where the regions end there is a wall, and a line says so.
@@ -46,17 +54,18 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), timing (`timing`). Knows nothing of cells. |
-| `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`). Knows nothing of cells. |
+| `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
+| `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
-| `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on). |
+| `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
-| `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks. |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the window), `engine_card_bench` (times of the graphics card). |
+| `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -130,6 +139,8 @@ owns the land carries it out (`engine/change`), with what follows from it, such 
 - Held down, `use` places four a second. Nothing is placed into a body that it would stop, the player's or anyone else's.
 - A click on a door, trapdoor or gate opens or shuts it, once for each press. Whoever crouches builds there instead. A body in
   the way of a shutting door is moved out gently by `step_body`, as out of any wall.
+- Two halves of a kind fill a cell: click on the open side of the first. A door hangs on the side where one aims, or where a wall
+  is; two beside each other open away from one another, and the first is turned round for that if need be.
 - The engine knows no doors: `HandTable` says for each number what a click makes of it, how it is kept in the row, and which form
   it takes for each side and direction. For the replica, `adapter/replica_play` works that out from the names, and joins fences,
   walls, panes and stair corners by the same rules as the generator. A test compares the two.
@@ -152,6 +163,39 @@ player.frame(land, seconds, wishes, [&](const engine::Walker& walker, const engi
 ```bash
 build/engine/engine_walk build/regions/0_-1.vox engine/tools/walks/build.txt build
 ```
+
+## Changing the world, and saving it
+
+```cpp
+Errands errands;                                         // in this order: each may use those above it
+WorldSave save(SavedWorlds(folder).folder_of("My town"), kRegionEdge);
+WorldLoader loader(world, painter, errands, rules, &save);
+LoadedLand land;
+LandChanges changes(loader, land, jobs);
+// in every fixed step
+const DeedNumber number = changes.change(deed);          // 0: refused, and nothing has changed
+changes.end_step();
+// in every frame
+save.update(seconds, errands);                           // saves every three seconds, beside the frames
+for (const std::string& problem : save.take_problems()) { tell(problem); }
+// before leaving
+const std::string wrong = save.save();
+```
+
+- **A deed is done as a whole or not at all.** Each change says what it expects to find (`before`), so of two who take the same stone
+  one gets it. Whoever asks for a cell sees the new one at once, in the same step.
+- **What follows is the game's business.** `CellRules::follow` is asked about every change and may add others: the other half of a
+  door, a torch whose wall is gone. If one of them is impossible, the whole deed is refused. `undo` is a deed like any other.
+- **The same list gives the same world** on any number of threads. `fingerprint()` is one number for all changes so far.
+- **The picture follows all in one piece.** Only sections whose faces can change are meshed again, ahead of all other loading.
+  The coarser levels follow when nothing has changed for three quarters of a second.
+- **Region files are never written to.** A save holds the changed cells and what the land had there. If the region files are made
+  anew from a better map, a change is put in where the land still has the same; `misfits()` lists the others, and they stay in
+  the save. A door may then keep only one half: each cell is judged by itself.
+- **A power cut costs the last few seconds, never more.** Every file is written beside the old one, brought to the disk and then takes
+  its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used. A file
+  of a newer program is not touched. A second program that opens the same save is refused.
+- Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
 
 ## Decisions and why
 
@@ -191,7 +235,8 @@ build/engine/engine_walk build/regions/0_-1.vox engine/tools/walks/build.txt bui
 4. **Loading round the player.** Done: `view/world_loader`.
 5. **Physics.** Done for upright boxes: `physics/`.
 6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
-7. **Sound**, then **things that move** (trams, walkers), then **changing the world**.
+7. **Sound**, then **things that move** (trams, walkers).
+8. **Changing the world.** Done: `change/`, `view/land_changes`.
 
 ## Measured
 
@@ -212,6 +257,7 @@ Walking, in the four city regions together (1024 x 1024 m), while other programs
 | What single cells need beside the 17.7 MB of packed ones | 3.7 MB |
 | Making that ready, in an errand, for all four regions | 56 ms |
 | A ray from someone's eye, up to 100 m | 2.8 us |
+| A step of one player's hands, alone and with 100 bodies near | 1.7 us and 3.3 us on average; 14 us and 18 us for all but one in a thousand, on a busy machine |
 | A step of 10,000 walkers on 1, 4 and 16 threads | 23.7 ms, 7.1 ms, 2.6 ms on average; 50, 30, 14 ms at worst |
 
 Of the city's 6.55 million triangles, 59 % belong to closed rooms, which nobody outside sees except through a window, and
@@ -258,7 +304,8 @@ with the 67 % it chose.
 - Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order.
 - SDL_GPU has no clock on the card, so the times above include the way there and back.
 
-- Bodies pass through each other. Two slabs do not make a full cell, and doors always hang on the left.
+- Bodies pass through each other. A closed door is a wall until someone clicks on it.
+- Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
 - The sun shines through roofs: there are no shadows yet, so the station's hall is as bright as the street. That is step 6.

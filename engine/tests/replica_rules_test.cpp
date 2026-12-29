@@ -70,6 +70,9 @@ void test_doors_and_beds() {
     // Without the floor it goes too, and comes back with it.
     CHECK(land.take(floor) && land.at(low) == "air" && land.at(high) == "air");
     CHECK(land.act(undo_of(land.done)) && land.at(floor) == "stone" && land.at(low) == kLower && land.at(high) == kUpper);
+    // Where the upper half was there is a lower one now: the door stands a cell higher, whole, and undone it is as before.
+    CHECK(land.put(high, kLower) && land.at(low) == "air" && land.at(high) == kLower && land.at(high + Int3{0, 1, 0}) == kUpper);
+    CHECK(land.act(undo_of(land.done)) && land.at(low) == kLower && land.at(high) == kUpper && land.at(high + Int3{0, 1, 0}) == "air");
     // No room above: no door.
     CHECK(land.put({9, 7, 9}, "stone") && !land.put({9, 6, 9}, kLower) && land.at({9, 6, 9}) == "air");
     // Both halves put down in one deed, as hands do.
@@ -111,7 +114,10 @@ void test_at_random() {
         const std::uint32_t what = dice.next(static_cast<std::uint32_t>(land.names.size()) * 2);
         const CellId id = what < land.names.size() ? static_cast<CellId>(what) : CellId{kEmpty};
         // As hands do it: nothing is hung into the air. (Undoing the stone below a torch that hung there before would take it too.)
-        if (const auto side = replica::rests_on(land.names[id]); side && feels[land.id(land.at(cell + step_of(*side)))] != Feel::solid) {
+        // An upper half brings the lower one, which needs a floor as well.
+        const auto side = replica::rests_on(land.names[id]);
+        const Int3 below = land.names[id].contains("half=upper") ? cell - Int3{0, 2, 0} : cell + (side ? step_of(*side) : Int3{});
+        if (below != cell && feels[land.id(land.at(below))] != Feel::solid) {
             continue;
         }
         if (land.act({{cell, id}})) {

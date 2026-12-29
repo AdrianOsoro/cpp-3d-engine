@@ -32,14 +32,14 @@ public:
     void follow(const Change& change, CellsNow& cells, std::vector<Change>& more) const override {
         const Kind before = kind(change.before), after = kind(change.after);
         // A door that is opened opens as a whole, and one that is taken goes as a whole.
-        if (before.other != Int3{}) {
-            if (const Int3 half = change.cell + before.other; cells.at(half) == before.other_id) {
-                more.push_back({half, after.other == before.other ? after.other_id : CellId{kEmpty}, before.other_id});
-            }
-        } else if (after.other != Int3{}) {
-            if (const Int3 half = change.cell + after.other; cells.at(half) != after.other_id) {
-                more.push_back({half, after.other_id, kEmpty});  // refuses everything if there is no room for it
-            }
+        const Int3 old_half = change.cell + before.other, new_half = change.cell + after.other;
+        const bool follows = before.other != Int3{} && cells.at(old_half) == before.other_id;
+        const bool turns = follows && after.other == before.other;
+        if (follows) {
+            more.push_back({old_half, turns ? after.other_id : CellId{kEmpty}, before.other_id});
+        }
+        if (after.other != Int3{} && !turns && cells.at(new_half) != after.other_id) {
+            more.push_back({new_half, after.other_id, kEmpty});  // refuses everything if there is no room for it
         }
         // What stood on it or hung from it falls. Only if it did hold something: what the map has put into the air stays there.
         if (before.holds && !after.holds) {
