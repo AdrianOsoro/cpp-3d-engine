@@ -46,4 +46,8 @@ constexpr int corner_shade(bool a, bool b, bool diagonal) { return a && b ? 3 : 
 // corner of the cell's face has its shade, and between them it fades as the shade of a wall does.
 float open_to_sky(const ShadingCells& cells, Side side, Vec3 at);
 
+// How much light arrives in the end, for red, green and blue: what hides the sky throws some light back itself, the more the paler
+// it is. `colour` is the part of the light that the material throws back. Where the numbers come from is told in light.glsl.
+Vec3 with_light_thrown_back(float open, Vec3 colour);
+
 }  // namespace engine

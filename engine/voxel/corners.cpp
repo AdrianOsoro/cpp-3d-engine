@@ -50,4 +50,12 @@ float open_to_sky(const ShadingCells& cells, Side side, Vec3 at) {
     return 1 - kKeptByEach * fade(fade(shade(-1, -1), shade(1, -1), part_u), fade(shade(-1, 1), shade(1, 1), part_u), part_v);
 }
 
+Vec3 with_light_thrown_back(float open, Vec3 colour) {
+    const auto part = [&](float back) {
+        const float a = 2.0404F * back - 0.3324F, b = -4.7951F * back + 0.6417F, c = 2.7552F * back + 0.6903F;
+        return std::min(1.0F, std::max(open, ((open * a + b) * open + c) * open));
+    };
+    return {part(colour.x), part(colour.y), part(colour.z)};
+}
+
 }  // namespace engine
