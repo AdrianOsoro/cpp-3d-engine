@@ -13,6 +13,8 @@ constexpr Grains kLongestPiece = kGrains / 2;  // of a move; short pieces keep a
 constexpr Grains kNearWayOut = 3 * kGrains;    // a body in a wall is let out to any side within this,
 constexpr Grains kFarWayOut = 256 * kGrains;   // and otherwise only upwards, up to the open sky
 
+constexpr Grains kLittleWay = kGrains / 6;     // some steps of someone who walks
+
 constexpr std::size_t at(int axis) { return static_cast<std::size_t>(axis); }
 constexpr int cell_of(Grains place) { return static_cast<int>(place >> kGrainBits); }       // of a lower edge
 constexpr int last_cell_of(Grains place) { return static_cast<int>((place - 1) >> kGrainBits); }  // of an upper one
@@ -21,7 +23,7 @@ constexpr Grains corner_of(int cell) { return Grains{cell} << kGrainBits; }
 // Calls visit(low, high) for each solid box in one cell.
 template <typename Visit>
 void each_solid(Ground& ground, Int3 cell, Visit visit) {
-    const CellId id = ground.cells.at(cell);
+    const CellId id = ground.at(cell);
     if (!ground.solids->stops(id)) {
         return;
     }
@@ -95,7 +97,7 @@ bool touches_unknown(Ground& ground, const Span3& box) {
     for (int y = cell_of(box.low[1]); y <= last_cell_of(box.high[1]); ++y) {
         for (int z = cell_of(box.low[2]); z <= last_cell_of(box.high[2]); ++z) {
             for (int x = cell_of(box.low[0]); x <= last_cell_of(box.high[0]); ++x) {
-                if (ground.cells.at({x, y, z}) == kUnknown) {
+                if (ground.at({x, y, z}) == kUnknown) {
                     return true;
                 }
             }
@@ -104,11 +106,80 @@ bool touches_unknown(Ground& ground, const Span3& box) {
     return false;
 }
 
+// As sweep(), but no further than the room of this step.
+Grains sweep_in_room(Ground& ground, const Span3& box, int axis, Grains distance) {
+    const Grains gone = sweep(ground, box, axis, distance);
+    if (!ground.room) {
+        return gone;
+    }
+    return gone > 0 ? std::clamp<Grains>(ground.room->high[at(axis)] - box.high[at(axis)], 0, gone) : std::clamp<Grains>(ground.room->low[at(axis)] - box.low[at(axis)], gone, 0);
+}
+
+// Whether the two share any of the plane, seen from above.
+bool lies_over(const Span3& box, const Span3& floor) {
+    return box.low[0] < floor.high[0] && box.high[0] > floor.low[0] && box.low[2] < floor.high[2] && box.high[2] > floor.low[2];
+}
+
+bool knows_around(const Ground& ground, const Body& body) { return body.around.revision == ground.cells.revision() && body.around.open.holds(body.box()); }
+
+// Nothing solid, no water and no ladder in all of the cells that this box touches, and nothing solid in the box itself.
+bool is_open(Ground& ground, const Span3& box) {
+    for (int y = cell_of(box.low[1]); y <= last_cell_of(box.high[1]); ++y) {
+        for (int z = cell_of(box.low[2]); z <= last_cell_of(box.high[2]); ++z) {
+            for (int x = cell_of(box.low[0]); x <= last_cell_of(box.high[0]); ++x) {
+                if (const Feel feel = ground.solids->feel(ground.at({x, y, z})); feel == Feel::liquid || feel == Feel::climbable) {
+                    return false;
+                }
+            }
+        }
+    }
+    return is_free(ground, box);
+}
+
+// All of the cells that it stands in, from its soles up, or if something is in them at least a little way round it. And what it
+// stands on. If it stands right at a wall it knows nothing, and every way has to be looked at by itself.
+void look_around(Ground& ground, Body& body) {
+    body.around.revision = 0;
+    if (!body.on_ground) {
+        return;  // it will be somewhere else at once
+    }
+    const Span3 box = body.box();
+    Span3 open = box, cells = box;
+    for (const std::size_t axis : {std::size_t{0}, std::size_t{2}}) {
+        cells.low[axis] = corner_of(cell_of(box.low[axis]));
+        cells.high[axis] = corner_of(last_cell_of(box.high[axis]) + 1);
+        open.low[axis] = std::max(cells.low[axis], box.low[axis] - kLittleWay);
+        open.high[axis] = std::min(cells.high[axis], box.high[axis] + kLittleWay);
+    }
+    if (is_open(ground, cells)) {
+        open = cells;
+    } else if (!is_open(ground, open)) {
+        return;
+    }
+    // The largest piece of floor under it: over that it can go on the longest.
+    Grains most = 0;
+    Span3 under = box;
+    under.high[1] = box.low[1];
+    under.low[1] = box.low[1] - 1;
+    each_overlap(ground, under, [&](const Spot& low, const Spot& high) {
+        const auto shared = [&](std::size_t axis) { return std::min(high[axis], box.high[axis]) - std::max(low[axis], box.low[axis]); };
+        if (high[1] == box.low[1] && shared(0) * shared(2) > most) {
+            most = shared(0) * shared(2);
+            body.around.floor = {low, high};
+        }
+    });
+    if (most > 0) {
+        body.around.open = open;
+        body.around.revision = ground.cells.revision();
+    }
+}
+
 // A body on its way through one step.
 class Move {
 public:
-    Move(Ground& ground, const Body& body)
-        : on_ground(body.on_ground && body.velocity.y <= 0), ground_(ground), box_(body.box()), step_(body.step), keeps_to_edges_(body.keeps_to_edges) {}
+    // `around`: what is known about the cells round the body, or nullptr.
+    Move(Ground& ground, const Body& body, const Around* around)
+        : on_ground(body.on_ground && body.velocity.y <= 0), ground_(ground), box_(body.box()), step_(body.step), keeps_to_edges_(body.keeps_to_edges), around_(around) {}
 
     void go(const Spot& way) {
         const Grains longest = std::max({std::abs(way[0]), std::abs(way[1]), std::abs(way[2])});
@@ -131,7 +202,7 @@ public:
 
 private:
     void fall(Grains distance) {
-        const Grains gone = sweep(ground_, box_, 1, distance);
+        const Grains gone = sweep_in_room(ground_, box_, 1, distance);
         box_.shift(1, gone);
         if (gone != distance) {
             (distance < 0 ? landed : hit_head) = true;
@@ -141,9 +212,17 @@ private:
 
     // The longer way first: along a wall that is the way that is free.
     Span3 slide(Span3 box, Grains x, Grains z) {
+        if (around_ != nullptr) {
+            Span3 there = box;
+            there.shift(0, x);
+            there.shift(2, z);
+            if (around_->open.holds(box) && around_->open.holds(there) && (!ground_.room || ground_.room->holds(there))) {
+                return there;  // most steps: nothing is near
+            }
+        }
         const int first = std::abs(x) >= std::abs(z) ? 0 : 2;
         for (const int axis : {first, 2 - first}) {
-            box.shift(axis, sweep(ground_, box, axis, axis == 0 ? x : z));
+            box.shift(axis, sweep_in_room(ground_, box, axis, axis == 0 ? x : z));
         }
         return box;
     }
@@ -173,20 +252,23 @@ private:
             return flat;
         }
         Span3 high = from;
-        const Grains up = sweep(ground_, high, 1, rise);
+        const Grains up = sweep_in_room(ground_, high, 1, rise);
         high.shift(1, up);
         high = slide(high, x, z);
         if (gone(high) <= gone(flat)) {
             return flat;
         }
-        high.shift(1, sweep(ground_, high, 1, -up));
+        high.shift(1, sweep_in_room(ground_, high, 1, -up));
         return high;
     }
 
     // How far down the ground is, or nothing if it is further than a step.
     std::optional<Grains> ground_under(const Span3& box) {
+        if (around_ != nullptr && box.low[1] == around_->floor.high[1] && lies_over(box, around_->floor)) {
+            return 0;
+        }
         const Grains reach = std::max<Grains>(step_, 1);
-        const Grains gone = sweep(ground_, box, 1, -reach - 1);  // a grain more, to tell an edge just that deep from none
+        const Grains gone = sweep_in_room(ground_, box, 1, -reach - 1);  // a grain more, to tell an edge just that deep from none
         return gone < -reach ? std::nullopt : std::optional(gone);
     }
 
@@ -230,6 +312,7 @@ private:
     Span3 box_;
     Grains step_;
     bool keeps_to_edges_;
+    const Around* around_;
 };
 
 float limited(float speed, float most) {
@@ -305,15 +388,18 @@ Grains sweep(Ground& ground, const Span3& box, int axis, Grains distance) {
 }
 
 Surroundings look_round(Ground& ground, const Body& body) {
+    if (knows_around(ground, body)) {
+        return {};
+    }
     Surroundings around;
     const Int3 feet{cell_of(body.at[0]), cell_of(body.at[1]), cell_of(body.at[2])};
     const Grains top = body.at[1] + body.height;
     Grains wet = 0;
     for (Int3 cell = feet; cell.y <= last_cell_of(top); ++cell.y) {
-        const CellId id = ground.cells.at(cell);
+        const CellId id = ground.at(cell);
         const Feel feel = ground.solids->feel(id);
         if (feel == Feel::liquid) {
-            const bool more_above = ground.solids->feel(ground.cells.at(cell + Int3{0, 1, 0})) == Feel::liquid;
+            const bool more_above = ground.solids->feel(ground.at(cell + Int3{0, 1, 0})) == Feel::liquid;
             const Grains surface = corner_of(cell.y) + (more_above ? kGrains : Grains{ground.solids->liquid_top(id)});
             wet += std::max<Grains>(0, std::min(surface, top) - std::max(corner_of(cell.y), body.at[1]));
         }
@@ -327,7 +413,11 @@ void step_body(Ground& ground, Body& body, const Surroundings& around, const Nat
     body.stepped = 0;
     body.blocked = false;
     body.in_a_wall = false;
-    if (const Span3 box = body.box(); !is_free(ground, box)) {
+    if (!knows_around(ground, body)) {
+        look_around(ground, body);
+    }
+    const bool open = body.around.revision != 0;
+    if (const Span3 box = body.box(); !open && !is_free(ground, box)) {
         body.velocity = {};
         body.on_ground = false;
         body.in_a_wall = true;
@@ -335,7 +425,11 @@ void step_body(Ground& ground, Body& body, const Surroundings& around, const Nat
         if (!touches_unknown(ground, box)) {
             if (const auto out = way_out(ground, box)) {
                 const Grains most = grains_of(static_cast<double>(nature.way_out * seconds));
-                body.at[at(out->axis)] += std::clamp(out->distance, -most, most);
+                Span3 moved = box;
+                moved.shift(out->axis, std::clamp(out->distance, -most, most));
+                if (!ground.room || ground.room->holds(moved)) {
+                    body.at[at(out->axis)] += moved.low[at(out->axis)] - box.low[at(out->axis)];
+                }
             }
         }
         return;
@@ -359,7 +453,7 @@ void step_body(Ground& ground, Body& body, const Surroundings& around, const Nat
     v = {limited(v.x, nature.fastest), std::max(limited(v.y, nature.fastest), body.weight > 0 ? -std::max(nature.fastest_fall, 0.0F) : -nature.fastest), limited(v.z, nature.fastest)};
 
     const auto way = [&](float speed) { return static_cast<Grains>(std::llround(static_cast<double>(speed) * static_cast<double>(seconds) * static_cast<double>(kGrains))); };
-    Move move(ground, body);
+    Move move(ground, body, open ? &body.around : nullptr);
     move.go({way(v.x), way(v.y), way(v.z)});
     body.at = {move.box().low[0] + body.half_width, move.box().low[1], move.box().low[2] + body.half_width};
     body.on_ground = move.on_ground;

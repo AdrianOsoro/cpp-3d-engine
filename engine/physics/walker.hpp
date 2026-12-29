@@ -3,6 +3,7 @@
 #pragma once
 
 #include <concepts>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -66,6 +67,11 @@ concept WalkedLand = requires(const T& land) {
     { land.cells() } -> std::same_as<const CellMap&>;
     { land.solids() } -> std::same_as<const SolidTable&>;
 };
+// Land with others on it. It is asked before every step how far this body may go in it.
+template <typename T>
+concept SharedLand = WalkedLand<T> && requires(const T& land, const Body& body) {
+    { land.room(body) } -> std::same_as<Span3>;
+};
 
 // The one whose eyes the player looks through. Frames may be of any length: it walks in steps of 1/60 second, and the eye is
 // drawn between them. It turns with every frame, because even a sixtieth of a second late can be felt there.
@@ -80,19 +86,24 @@ public:
         hear(wishes);
         for (int left = steps_.add(seconds); left > 0; --left) {
             const Wishes now = next_wishes(wishes);
-            step(land.cells(), land.solids(), now);
+            std::optional<Span3> room;
+            if constexpr (SharedLand<Land>) {
+                room = land.room(walker_.body);
+            }
+            step(land.cells(), land.solids(), room, now);
             after(std::as_const(walker_), now);
         }
     }
     void frame(const CellMap& map, const SolidTable& solids, double seconds, const Wishes& wishes);
     Eye eye() const;
+    double share() const { return steps_.share(); }  // where the picture lies between the last two steps, for others that take the same steps
     void put(Place feet);  // somewhere else at once
     const Walker& walker() const { return walker_; }
 
 private:
     void hear(const Wishes& wishes);
     Wishes next_wishes(const Wishes& wishes);
-    void step(const CellMap& map, const SolidTable& solids, const Wishes& wishes);
+    void step(const CellMap& map, const SolidTable& solids, const std::optional<Span3>& room, const Wishes& wishes);
 
     Pace pace_;
     Nature nature_;
