@@ -166,8 +166,14 @@ int deep(int from) {  // until the stack is used up
     name_this_thread("frames");
     if (how.ends_with("_traced")) {
         // Someone who was there first, such as a profiler, has something to write as well.
+        static const fs::path own = folder() / how.substr(0, how.size() - std::string_view("_traced").size());
         std::set_terminate([] {
-            std::ofstream(folder() / "trace.txt") << (std::current_exception() ? "an exception" : "no exception");
+            bool log_is_ready = false;  // or its last words would have to wait for whatever is done here
+            for (const auto& entry : fs::directory_iterator(own)) {
+                log_is_ready = log_is_ready || has(lines_of(entry.path()), "ERROR");
+            }
+            disk_takes = 0;  // this one has another disk
+            std::ofstream(folder() / "trace.txt") << (std::current_exception() ? "an exception" : "no exception") << (log_is_ready ? ", after the log" : ", before the log");
             std::abort();
         });
         how.remove_suffix(std::string_view("_traced").size());
@@ -183,7 +189,12 @@ int deep(int from) {  // until the stack is used up
     for (int i = 0; i < 100; ++i) {
         log_note("before", "line {}", i);
     }
-    if (how == "segv") {
+    if (how == "stuck") {  // the disk answers no more
+        flush_log();
+        disk_takes = 1'000'000;
+        log_note("stuck", "this never arrives");  // so that there is something to wait for already
+        ENGINE_MUST(how.empty());
+    } else if (how == "segv") {
         volatile std::uintptr_t nowhere = 0x1234;
         *reinterpret_cast<volatile int*>(nowhere) = 1;
     } else if (how == "stack") {
@@ -252,9 +263,14 @@ void test_bad_ends() {
         fs::remove_all(folder() / how);
         end = end_of_other(how, "_traced");
         CHECK(by_signal(end, SIGABRT) && std::ranges::count_if(end.lines, [&](const std::string& line) { return line.contains("ERROR") && line.contains("program"); }) == 1 && has(end.lines, reason));
-        CHECK(has(lines_of(folder() / "trace.txt"), seen));
+        CHECK(has(lines_of(folder() / "trace.txt"), std::string(seen) + ", after the log"));
         fs::remove(folder() / "trace.txt");
     }
+    // A disk that hangs keeps nobody else from having a turn.
+    const auto begin = std::chrono::steady_clock::now();
+    end = end_of_other("stuck", "_traced");
+    CHECK(by_signal(end, SIGABRT) && has(lines_of(folder() / "trace.txt"), "no exception, before the log"));
+    CHECK(std::chrono::steady_clock::now() - begin < std::chrono::seconds(18));  // 10 for all waits together, and what a busy computer adds
     end = end_of_other("exit");
     CHECK(WIFEXITED(end.status) && WEXITSTATUS(end.status) == 7);
 }

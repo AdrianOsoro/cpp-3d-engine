@@ -1,18 +1,12 @@
 #include "engine/base/must.hpp"
 
-#include <chrono>
 
 #include "engine/base/log.hpp"
 
 namespace engine {
 
-namespace {
-using namespace std::chrono_literals;
-constexpr auto kAtTheEnd = 10s;  // the program ends anyway, so its last words may take their time
-}  // namespace
-
 void end_by_mistake(const char* expression, std::source_location where) {
-    flush_log(kAtTheEnd);  // makes room for what follows
+    flush_last_words();  // makes room for what follows
     log_error("program", "{}:{}: this must be true and is not: {}", where.file_name(), where.line(), expression);
     log_call_stack(1);
     end_program_as_told();
