@@ -1,4 +1,4 @@
-// The list of airfields as a file of text: a line with the format's version, the number of entries and a checksum of the rest,
+// A list of airfields or of grounds as a file of text: a line with the format's version, the number of entries and a checksum of the rest,
 // then one line for each, "runway|16/34|45|sealed|x z x z ...", in blocks.
 #include "real/airfields.hpp"
 
@@ -14,6 +14,7 @@
 #include <map>
 #include <mutex>
 #include <print>
+#include <set>
 #include <stdexcept>
 #include <string_view>
 
@@ -21,8 +22,7 @@ namespace real {
 
 namespace {
 
-constexpr std::string_view kTitle = "airfields 1";
-constexpr std::array<std::string_view, 4> kKinds{"runway", "taxiway", "stand", "helipad"};  // in the order of StripKind
+constexpr std::array<std::string_view, 9> kKinds{"runway", "taxiway", "stand", "helipad", "circuit", "gallop", "turf", "turf_hole", "enclosure"};  // in the order of StripKind
 
 std::uint32_t checksum(std::string_view text) { return static_cast<std::uint32_t>(crc32(0, reinterpret_cast<const unsigned char*>(text.data()), static_cast<uInt>(text.size()))); }
 
@@ -46,7 +46,7 @@ std::string_view cut(std::string_view& rest, char mark) {
     return part;
 }
 
-std::string text_of(const std::vector<AirStrip>& strips) {
+std::string text_of(const std::vector<AirStrip>& strips, std::string_view title) {
     std::string body;
     for (const AirStrip& s : strips) {
         body += std::format("{}|{}|{}|{}|", kKinds[static_cast<std::size_t>(s.kind)], s.ref, s.width, s.grass ? "grass" : "sealed");
@@ -55,7 +55,7 @@ std::string text_of(const std::vector<AirStrip>& strips) {
         }
         body += '\n';
     }
-    return std::format("{} {} {}\n", kTitle, strips.size(), checksum(body)) + body;
+    return std::format("{} {} {}\n", title, strips.size(), checksum(body)) + body;
 }
 
 AirStrip strip_of(std::string_view line) {
@@ -78,12 +78,12 @@ AirStrip strip_of(std::string_view line) {
     return s;
 }
 
-std::vector<AirStrip> strips_of(std::string_view text) {
+std::vector<AirStrip> strips_of(std::string_view text, std::string_view title) {
     std::string_view head = cut(text, '\n');
-    if (!head.starts_with(kTitle) || head.size() <= kTitle.size() || head[kTitle.size()] != ' ') {
-        throw std::runtime_error("not a list of airfields of this version");
+    if (!head.starts_with(title) || head.size() <= title.size() || head[title.size()] != ' ') {
+        throw std::runtime_error("not a list of " + std::string(title.substr(0, title.find(' '))) + " of this version");
     }
-    head.remove_prefix(kTitle.size() + 1);
+    head.remove_prefix(title.size() + 1);
     const auto count = number<std::size_t>(cut(head, ' '));
     if (number<std::uint32_t>(head) != checksum(text)) {
         throw std::runtime_error("damaged content");
@@ -108,9 +108,9 @@ std::string content_of(const std::filesystem::path& path) {
 
 }  // namespace
 
-std::filesystem::path airfields_file(const std::filesystem::path& tiles) { return tiles / "airfields.txt"; }
+std::filesystem::path airfields_file(const std::filesystem::path& tiles, const StripList& which) { return tiles / which.file; }
 
-std::shared_ptr<const Airfields> load_airfields(const std::filesystem::path& tiles) {
+std::shared_ptr<const Airfields> load_airfields(const std::filesystem::path& tiles, const StripList& which) {
     struct Known {
         std::filesystem::file_time_type written;
         std::uintmax_t size = 0;
@@ -118,7 +118,7 @@ std::shared_ptr<const Airfields> load_airfields(const std::filesystem::path& til
     };
     static std::mutex lock;
     static std::map<std::filesystem::path, Known> known;
-    const auto path = airfields_file(tiles);
+    const auto path = airfields_file(tiles, which);
     const std::scoped_lock held(lock);  // the others wait for the one that reads
     std::error_code missing;
     const auto written = std::filesystem::last_write_time(path, missing);
@@ -134,7 +134,7 @@ std::shared_ptr<const Airfields> load_airfields(const std::filesystem::path& til
         return found->second.list;
     }
     try {
-        auto list = airfields_of(strips_of(content_of(path)));
+        auto list = airfields_of(strips_of(content_of(path), which.title));
         known[path] = {written, size, list};
         return list;
     } catch (const std::runtime_error& problem) {
@@ -142,19 +142,23 @@ std::shared_ptr<const Airfields> load_airfields(const std::filesystem::path& til
     }
 }
 
-std::shared_ptr<const Airfields> airfields_beside(const std::filesystem::path& tiles) {
+std::shared_ptr<const Airfields> airfields_beside(const std::filesystem::path& tiles, const StripList& which) {
     try {
-        return load_airfields(tiles);
+        return load_airfields(tiles, which);
     } catch (const std::exception& problem) {
-        static std::once_flag said;
-        std::call_once(said, [&] { std::println(stderr, "no airfields: {}", problem.what()); });
+        static std::mutex lock;
+        static std::set<std::string_view> said;
+        const std::scoped_lock held(lock);
+        if (said.insert(which.file).second) {
+            std::println(stderr, "goes on without {}: {}", which.file, problem.what());
+        }
         return nullptr;
     }
 }
 
-bool save_airfields(const std::filesystem::path& tiles, const std::vector<AirStrip>& strips) {
-    const auto path = airfields_file(tiles);
-    const std::string text = text_of(strips);
+bool save_airfields(const std::filesystem::path& tiles, const std::vector<AirStrip>& strips, const StripList& which) {
+    const auto path = airfields_file(tiles, which);
+    const std::string text = text_of(strips, which.title);
     if (std::filesystem::exists(path) && content_of(path) == text) {
         return false;
     }

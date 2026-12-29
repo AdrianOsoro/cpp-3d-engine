@@ -368,10 +368,12 @@ TileLines load_lines(const std::filesystem::path& tiles, int region_x, int regio
         TileLines none;
         none.region_x = region_x, none.region_z = region_z;
         none.airfields = airfields_for(tiles);
+        none.grounds = airfields_beside(tiles, kGrounds);
         return none;
     }
     TileLines lines = load<TileLines>(path, file, region_x, region_z, kLinesMagic, kLinesVersion);
     lines.airfields = airfields_for(tiles);
+    lines.grounds = airfields_beside(tiles, kGrounds);
     return lines;
 }
 

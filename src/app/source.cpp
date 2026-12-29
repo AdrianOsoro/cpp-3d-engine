@@ -97,6 +97,11 @@ Source victoria_source(const std::filesystem::path& tiles) {
             if (mark != 0) {
                 version += std::format("-air-{}", mark);
             }
+            // Racecourses, circuits and zoos in the same way.
+            const auto grounds = real::airfields_beside(tiles, real::kGrounds);
+            if (const std::uint32_t own = grounds == nullptr ? 0 : real::airfields_mark(*grounds, r.first, r.second); own != 0) {
+                version += std::format("-grounds-{}", own);
+            }
             return version;
         },
         .home_x = real::kArrivalX,

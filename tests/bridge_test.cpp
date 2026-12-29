@@ -468,6 +468,14 @@ void a_region_is_out_of_date_when_its_files_change_and_only_then() {
     CHECK(source.version({4, -7}) == near_before);
     std::filesystem::remove(folder.path / "airfields.txt");
     CHECK(source.version({4, -7}) == near_before);
+    // The racecourses and zoos have another file, and either comes without the other.
+    real::save_airfields(folder.path, {{real::StripKind::gallop, "", 20, false, {west, east}}}, real::kGrounds);
+    const std::string gallop = source.version({4, -7});
+    CHECK(gallop != near_before && gallop.find(' ') == gallop.npos);
+    CHECK(source.version({50, 50}) == far_before);
+    write("grounds.txt", "damaged");
+    CHECK(source.version({4, -7}) == near_before);
+    std::filesystem::remove(folder.path / "grounds.txt");
 }
 
 void words_are_sent_and_a_new_text_is_a_new_version() {

@@ -48,6 +48,7 @@ struct TileLines {
     std::vector<MapLine> lines;
     std::vector<Pole> poles;
     std::shared_ptr<const Airfields> airfields;  // of the whole state, from a file of their own: save_lines leaves them out
+    std::shared_ptr<const Airfields> grounds;    // racecourses, circuits and zoos (racing_and_zoos.hpp), in the same way
     bool empty() const { return lines.empty() && poles.empty(); }
 };
 

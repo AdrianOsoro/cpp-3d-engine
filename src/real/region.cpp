@@ -10,6 +10,7 @@
 #include "real/landmarks/by_hand.hpp"
 #include "real/landmarks/gold_town.hpp"
 #include "real/port.hpp"
+#include "real/racing_and_zoos.hpp"
 #include "real/rails.hpp"
 #include "real/streets.hpp"
 
@@ -27,6 +28,7 @@ void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
     lay_streets(world, ground);
     lay_tunnels(world, ground);
     lay_airfields(world, ground, lines);
+    lay_grounds(world, ground, lines);
     lay_gold_town(world, ground);
 #if __has_include("real/buildings.hpp")
     const auto field = build_buildings(world, tile);

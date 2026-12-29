@@ -58,6 +58,13 @@ void files() {
         }
     }
     CHECK(real::load_lines(folder, 3, 4).airfields == back);  // also where a region has no lines
+    // The grounds are a list of their own, and neither file is taken for the other.
+    CHECK(real::load_lines(folder, 3, 4).grounds == nullptr);
+    CHECK(real::save_airfields(folder, {{real::StripKind::turf, "", 0, false, {{0, 0}, {90, 0}, {90, 90}}}, {real::StripKind::enclosure, "red panda", 0, false, {{0, 0}, {9, 0}, {9, 9}}}}, real::kGrounds));
+    const auto grounds = real::load_lines(folder, 3, 4).grounds;
+    CHECK(grounds != nullptr && grounds->strips.size() == 2 && grounds->strips[1].kind == real::StripKind::enclosure && grounds->strips[1].ref == "red panda");
+    fs::copy_file(real::airfields_file(folder), real::airfields_file(folder, real::kGrounds), fs::copy_options::overwrite_existing);
+    CHECK(real::airfields_beside(folder, real::kGrounds) == nullptr);
     const fs::path path = real::airfields_file(folder);
     std::ifstream in(path, std::ios::binary);
     const std::string whole{std::istreambuf_iterator<char>(in), {}};
