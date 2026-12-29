@@ -5,10 +5,9 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <string>
 #include <system_error>
 #include <utility>
-
-#include "engine/base/files.hpp"
 
 namespace engine {
 
@@ -71,12 +70,58 @@ private:
 
 fs::path with_ending(fs::path path, const char* ending) { return path += ending; }
 
-std::optional<Bytes> read_if_there(const fs::path& path) {
-    if (!fs::exists(path)) {
-        return std::nullopt;
+struct Contents {
+    enum class State : std::uint8_t { missing, unreadable, read } state = State::missing;
+    Bytes bytes;
+};
+// `unreadable`: the disk itself says that it cannot (EIO). That is how btrfs and the like show a spoiled block. Throws for all
+// other reasons, such as missing rights or too many open files: then the file is most likely whole.
+Contents contents_of(const fs::path& path) {
+    const auto failed = [&] {
+        if (errno != EIO) {
+            throw std::runtime_error("cannot read " + path.string() + ": " + std::system_category().message(errno));
+        }
+        return Contents{Contents::State::unreadable, {}};
+    };
+    int number = -1;
+    do {
+        number = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    } while (number < 0 && errno == EINTR);
+    if (number < 0) {
+        return errno == ENOENT ? Contents{} : failed();
     }
-    const InputFile file(path);
-    return file.read(0, static_cast<std::size_t>(file.size()));
+    struct Closing {
+        int number;
+        ~Closing() { ::close(number); }
+    } const closing{number};
+    Contents out{Contents::State::read, {}};
+    constexpr std::size_t kAtOnce = 1U << 16;
+    for (std::size_t length = 0;;) {
+        out.bytes.resize(length + kAtOnce);
+        const ssize_t count = ::read(number, out.bytes.data() + length, kAtOnce);
+        if (count < 0 && errno != EINTR) {
+            return failed();
+        }
+        length += static_cast<std::size_t>(std::max<ssize_t>(count, 0));
+        out.bytes.resize(length);
+        if (count == 0) {
+            return out;
+        }
+    }
+}
+
+// The file gets another name, so that it can be looked at and the next save does not make it the older one, which would push
+// out a good one. It never takes the place of one that was set aside before.
+void set_aside(const fs::path& file) {
+    std::error_code problem;
+    fs::path to = with_ending(file, ".damaged");
+    for (int i = 2; fs::exists(to, problem) && i < 1000; ++i) {
+        to = with_ending(file, (".damaged" + std::to_string(i)).c_str());
+    }
+    fs::rename(file, to, problem);
+    if (problem) {
+        throw std::runtime_error(file.string() + " is damaged and cannot be set aside: " + problem.message());
+    }
 }
 
 }  // namespace
@@ -126,12 +171,12 @@ void write_sealed(const fs::path& path, std::string_view what, std::uint32_t ver
 std::optional<Unsealed> read_sealed(const fs::path& path, std::string_view what, std::uint32_t newest_version) {
     std::string problem;
     for (const fs::path& file : {path, older_of(path)}) {
-        const std::optional<Bytes> bytes = read_if_there(file);
-        if (!bytes) {
+        const Contents contents = contents_of(file);
+        if (contents.state == Contents::State::missing) {
             continue;
         }
-        if (bytes->size() >= kHead) {
-            ByteReader in(*bytes);
+        if (contents.bytes.size() >= kHead) {
+            ByteReader in(contents.bytes);
             const bool right = std::ranges::equal(in.bytes(4), what, {}, {}, [](char c) { return static_cast<std::uint8_t>(c); });
             const auto version = in.number<std::uint32_t>();
             const auto length = in.number<std::uint64_t>(), seal = in.number<std::uint64_t>();
@@ -145,9 +190,8 @@ std::optional<Unsealed> read_sealed(const fs::path& path, std::string_view what,
                 }
             }
         }
-        std::error_code ignored;
-        fs::rename(file, with_ending(file, ".damaged"), ignored);
-        problem += (problem.empty() ? "" : "; ") + file.string() + " is damaged";
+        set_aside(file);
+        problem += (problem.empty() ? "" : "; ") + file.string() + (contents.state == Contents::State::unreadable ? " cannot be read from the disk any more" : " is damaged");
     }
     if (problem.empty()) {
         return std::nullopt;
