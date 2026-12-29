@@ -1,0 +1,4 @@
+# Memory that Mesa's Vulkan drivers never give back: the one for AMD cards, and the one that needs no card, which is asked too when
+# a card is looked for. Only their libraries, never a function of ours or of SDL.
+leak:libvulkan_radeon.so
+leak:libvulkan_lvp.so

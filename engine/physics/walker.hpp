@@ -1,0 +1,77 @@
+// Someone who walks, runs, jumps, crouches, climbs, swims or flies. It hears only wishes ("forward", "jump"), and does not know
+// whether they come from a keyboard, a gamepad, a test or a creature's own head.
+#pragma once
+
+#include <span>
+
+#include "engine/base/fixed_steps.hpp"
+#include "engine/physics/bodies.hpp"
+
+namespace engine {
+
+struct Wishes {
+    float forward = 0, right = 0;       // -1..1
+    float turn_right = 0, turn_up = 0;  // radians since the last wishes
+    bool jump = false, crouch = false, run = false;  // for as long as they last. In flight and in water jump is up, crouch is down
+    bool fly = false;
+};
+
+struct Pace {
+    // Metres a second. People walk at 1.4, but on a screen that feels like crawling.
+    float walk = 4.3F, run = 7, crouch = 1.3F, swim = 2.4F, climb = 2.4F, fly = 12, fly_fast = 48;
+    float jump_height = 1.3F;               // a little over a cell
+    float grip = 14, grip_in_air = 2.5F;    // how quickly the speed becomes the wished one, by 1/e in 1/grip seconds
+    std::int32_t height = grains_of(1.8), crouched_height = grains_of(1.5);
+    float eyes = 1.62F, crouched_eyes = 1.3F;  // metres above the feet
+};
+
+// Half a metre, and a sixteenth for the edge of a path that lies that much lower than the ground beside it.
+inline constexpr std::int32_t kStepHeight = grains_of(9.0 / 16);
+
+struct Eye {
+    Place at;
+    float yaw = 0, pitch = 0;
+    Vec3 forward() const;
+};
+
+struct Walker {
+    Walker() { body.step = kStepHeight; body.steered = true; }
+    Body body;
+    float yaw = 0;    // radians; 0 looks north, growing to the right
+    float pitch = 0;  // up is positive
+    bool crouching = false;
+    float eyes = Pace{}.eyes;  // metres above the feet
+    float eyes_behind = 0;     // metres: after an edge the eyes follow smoothly
+
+    Eye eye() const;
+};
+
+void turn(Walker& walker, const Wishes& wishes);
+// One step of the world, without turning.
+void step_walker(Ground& ground, Walker& walker, const Wishes& wishes, const Pace& pace, const Nature& nature, float seconds);
+
+// A whole crowd: turns and steps each one, on all threads. wishes[i] belongs to walkers[i].
+void step_walkers(Jobs& jobs, const CellMap& map, const SolidTable& solids, std::span<Walker> walkers, std::span<const Wishes> wishes, const Pace& pace,
+                  const Nature& nature, float seconds);
+
+// The one whose eyes the player looks through. Frames may be of any length: it walks in steps of 1/60 second, and the eye is
+// drawn between them. It turns with every frame, because even a sixtieth of a second late can be felt there.
+class Player {
+public:
+    explicit Player(Place feet, const Pace& pace = {}, const Nature& nature = {});
+
+    void frame(const CellMap& map, const SolidTable& solids, double seconds, const Wishes& wishes);
+    Eye eye() const;
+    void put(Place feet);  // somewhere else at once
+    const Walker& walker() const { return walker_; }
+
+private:
+    Pace pace_;
+    Nature nature_;
+    Walker walker_;
+    FixedSteps steps_;
+    Place before_, now_;  // of the eyes, at the last two steps
+    bool jump_waits_ = false;  // pressed in a frame that was too short for a step
+};
+
+}  // namespace engine

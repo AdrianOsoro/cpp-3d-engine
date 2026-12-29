@@ -812,6 +812,9 @@ private:
                         put(x + 1, 1, z, stair("spruce", Dir::north));
                     }
                 });
+                if (setup_.platforms) {
+                    break;
+                }
                 long_counter(walls, true);
                 // Ticket gates across the way in, machines and a board of departures along the walls.
                 for (const auto& [x, z] : cells) {

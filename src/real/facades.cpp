@@ -498,7 +498,11 @@ void build_ground_front(Job& job) { Front(job).build(); }
     auto& lines = text.front.lines;
     while (!name.empty()) {
         const std::size_t end = std::min(name.find(' '), name.size());
-        const std::string word(name.substr(0, std::min(end, kWide)));
+        std::size_t cut = std::min(end, kWide);
+        while (cut > 0 && cut < name.size() && (static_cast<unsigned char>(name[cut]) & 0xC0) == 0x80) {
+            --cut;  // never through the middle of a letter
+        }
+        const std::string word(name.substr(0, cut));
         if (!lines[line].empty() && lines[line].size() + 1 + word.size() > kWide && ++line == lines.size()) {
             break;
         }
