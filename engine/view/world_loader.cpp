@@ -619,14 +619,13 @@ void WorldLoader::ask_column(const Key& key) {
     });
 }
 
-std::vector<WorldLoader::NearRegion> WorldLoader::near_regions() const {
-    std::vector<NearRegion> near;
+void WorldLoader::near_regions(std::vector<NearRegion>& out) const {
+    out.clear();
     for (const auto& [key, slot] : regions_) {
         if (slot.levels[0].cells) {
-            near.push_back({key.x, key.z, slot.levels[0].cells, slot.levels[0].columns});
+            out.push_back({key.x, key.z, slot.levels[0].cells, slot.levels[0].columns});
         }
     }
-    return near;
 }
 
 // Finds the columns to draw: the coarsest one that is fine enough for its distance, or the finest that is there.
@@ -1073,14 +1072,15 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
             const Vec3 low = corner - camera.eye, high = Place{corner.x + width, corner.y + width, corner.z + width} - camera.eye;
             if (camera.sees(low, high)) {
                 const auto gap = [](float a, float b) { return std::max({a, -b, 0.0F}); };
-                found_.emplace_back(std::hypot(gap(low.x, high.x), gap(low.y, high.y), gap(low.z, high.z)), DrawItem{piece.mesh, corner, cell, skirts});
+                found_.push_back({std::hypot(gap(low.x, high.x), gap(low.y, high.y), gap(low.z, high.z)), static_cast<std::uint32_t>(found_.size()), {piece.mesh, corner, cell, skirts}});
             }
         }
     }
-    std::ranges::stable_sort(found_, {}, [](const auto& entry) { return entry.first; });
+    // Not stable_sort, which asks for memory in every frame.
+    std::ranges::sort(found_, {}, [](const Found& found) { return std::pair(found.distance, found.order); });
     items.clear();
-    for (const auto& entry : found_) {
-        items.push_back(entry.second);
+    for (const Found& found : found_) {
+        items.push_back(found.item);
     }
 }
 
