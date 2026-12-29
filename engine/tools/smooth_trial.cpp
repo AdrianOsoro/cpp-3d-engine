@@ -271,13 +271,15 @@ int why(const std::filesystem::path& regions) {
             std::println("{} off {:.2f}, sharpness {:.2f}", plain == &one_sample ? "1 sample" : "4 samples", apart(picture, wanted), sharpness(picture) / sharp);
         }
         constexpr int kLast = 4;
-        const std::vector<const char*> moves{"standing", "turning", "forward", "sideways"};
+        const std::vector<const char*> moves{"standing", "turning", "forward", "sideways", "slowly"};
         const auto camera_of = [&](std::string_view m, int back) {
             Gaze gaze = last;
             const engine::Vec3 ahead = unit(last.forward), side = unit(engine::Vec3{-ahead.z, 0, ahead.x});
             const float far = static_cast<float>(back) * 0.0717F;
             if (m == "turning") {
                 gaze.forward = ahead + side * (static_cast<float>(back) * 0.0073F);
+            } else if (m == "slowly") {  // 2.4 degrees in a second: a little less than one pixel in a picture
+                gaze.forward = ahead + side * (static_cast<float>(back) * 0.0007F);
             } else if (m == "forward") {
                 gaze.at.x -= ahead.x * far, gaze.at.y -= ahead.y * far, gaze.at.z -= ahead.z * far;
             } else if (m == "sideways") {
@@ -294,7 +296,7 @@ int why(const std::filesystem::path& regions) {
         }
         // How much what is wrong changes from one picture to the next: that is what one sees as flicker.
         const auto flicker = [&](CardPainter& by, std::size_t m) {
-            double sum = 0;
+            double sum = 0, part = 0;  // of all, and of what is above the horizon in the middle: wires and leaves in the street
             std::vector<std::uint8_t> before;
             by.forget_pictures();
             for (int back = 40; back >= 0; --back) {
@@ -304,14 +306,23 @@ int why(const std::filesystem::path& regions) {
                 }
                 std::vector<std::uint8_t> now = by.rgb();
                 for (std::size_t i = 0; back + 1 < kLast && i < now.size(); ++i) {
-                    sum += std::abs((now[i] - right[m][static_cast<std::size_t>(back)][i]) - (before[i] - right[m][static_cast<std::size_t>(back) + 1][i]));
+                    const double by_how_much = std::abs((now[i] - right[m][static_cast<std::size_t>(back)][i]) - (before[i] - right[m][static_cast<std::size_t>(back) + 1][i]));
+                    sum += by_how_much;
+                    const std::size_t x = i / 3 % kWidth, y = i / 3 / kWidth;
+                    part += x >= 800 && x < 1600 && y < 500 ? by_how_much : 0;
                 }
                 before = std::move(now);
             }
-            return sum / (kLast - 1) / (static_cast<double>(kWidth) * kHeight * 3);
+            return std::format("{:5.2f} {:5.2f} |", sum / (kLast - 1) / (static_cast<double>(kWidth) * kHeight * 3), part / (kLast - 1) / (800.0 * 500 * 3));
         };
-        std::println("flicker: {} {} {} {}", moves[0], moves[1], moves[2], moves[3]);
-        const auto say = [&](const char* name, CardPainter& by) { std::println("flicker {:20} {:.2f} {:.2f} {:.2f} {:.2f}", name, flicker(by, 0), flicker(by, 1), flicker(by, 2), flicker(by, 3)); };
+        std::println("flicker, in all and of wires and leaves: standing | turning | forward | sideways | slowly");
+        const auto say = [&](const char* name, CardPainter& by) {
+            std::print("flicker {:20}", name);
+            for (std::size_t m = 0; m < moves.size(); ++m) {
+                std::print(" {}", flicker(by, m));
+            }
+            std::println("");
+        };
         say("1 sample", one_sample);
         say("4 samples", four_samples);
         for (const Try& one : tries) {
@@ -320,7 +331,7 @@ int why(const std::filesystem::path& regions) {
         }
         for (const Try& one : tries) {
             std::print("{:26}", one.name);
-            for (const char* move : {"standing", "turning", "forward", "sideways"}) {
+            for (const char* move : {"standing", "turning", "forward", "sideways", "slowly"}) {
                 const auto seen = [&](int back) {
                     Gaze gaze = last;
                     const std::string_view m = move;
@@ -329,6 +340,8 @@ int why(const std::filesystem::path& regions) {
                     const float far = static_cast<float>(back) * 0.0717F;
                     if (m == "turning") {
                         gaze.forward = ahead + side * (static_cast<float>(back) * 0.0073F);
+                    } else if (m == "slowly") {
+                        gaze.forward = ahead + side * (static_cast<float>(back) * 0.0007F);
                     } else if (m == "forward") {
                         gaze.at.x -= ahead.x * far; gaze.at.y -= ahead.y * far; gaze.at.z -= ahead.z * far;
                     } else if (m == "sideways") {
