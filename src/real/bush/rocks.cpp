@@ -2,12 +2,156 @@
 // ledges of the Grampians. The map gives the place and the height files its hill, but both are too coarse for single rocks: these
 // are of the right kind and size, not surveyed one by one.
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <numbers>
+#include <optional>
+#include <vector>
 
 #include "real/bush/bush.hpp"
 #include "real/bush/growth.hpp"
 
 namespace real::bush {
+
+namespace {
+
+constexpr int kGatherReach = 24;  // blocks round a waterfall or a rock face that change
+
+struct Drop {
+    Metres at;
+    double down_x = 0, down_z = 0;  // the way downhill, one block long
+    double high = 0;                // how much the land falls across the whole reach
+};
+// Which way the land falls round a place. Both regions of a border must be able to feel the same slope, so a place too far
+// outside gives none.
+std::optional<Drop> drop_at(const Survey& s, const Field<float>& land, Metres at, int feel) {
+    const int x = column(at.x), z = column(at.z), known = kMargin - feel - 1;
+    if (x < s.x0 - known || z < s.z0 - known || x >= s.x0 + region_size + known || z >= s.z0 + region_size + known) {
+        return std::nullopt;
+    }
+    Drop drop{at};
+    for (int step = 0; step < 16; ++step) {
+        const double turn = step * std::numbers::pi / 8, ax = std::cos(turn), az = std::sin(turn), high = land.at(column(at.x + ax * feel), column(at.z + az * feel));
+        drop.down_x -= ax * high, drop.down_z -= az * high;
+    }
+    const double length = std::hypot(drop.down_x, drop.down_z);
+    if (length < 1e-3) {
+        return std::nullopt;
+    }
+    drop.high = length / 8 * (2.0 * kGatherReach / feel);
+    drop.down_x /= length, drop.down_z /= length;
+    return drop;
+}
+
+// The whole drop is drawn together to one line: above it the ground keeps the height of further up, below it that of further
+// down. Ways keep the ground that they were made on.
+void gather(Survey& s, const Field<float>& before, const Drop& drop) {
+    s.drops.push_back(drop.at);
+    constexpr double kGather = 0.25, kFromWay = 5, kFade = 6;  // kGather lower: steeper
+    const int mx = column(drop.at.x), mz = column(drop.at.z);
+    for (int z = mz - kGatherReach; z <= mz + kGatherReach; ++z) {
+        for (int x = mx - kGatherReach; x <= mx + kGatherReach; ++x) {
+            const double px = x + 0.5 - drop.at.x, pz = z + 0.5 - drop.at.z, off = std::hypot(px, pz);
+            if (off >= kGatherReach || !s.land.has(x, z)) {
+                continue;
+            }
+            double from_way = 1000;
+            for (const Way& way : s.tile->ways) {
+                for (std::size_t i = 1; i < way.points.size(); ++i) {
+                    const Metres a = way.points[i - 1], b = way.points[i];
+                    const double ax = x + 0.5 - a.x, az = z + 0.5 - a.z, bx = b.x - a.x, bz = b.z - a.z, t = std::clamp((ax * bx + az * bz) / std::max(1e-6, bx * bx + bz * bz), 0.0, 1.0);
+                    from_way = std::min(from_way, std::hypot(ax - t * bx, az - t * bz) - way.width / 2);
+                }
+            }
+            const double part = smooth(std::min(1.0, 2 * (1 - off / kGatherReach))) * std::clamp((from_way - kFromWay) / kFade, 0.0, 1.0);
+            const double along = px * drop.down_x + pz * drop.down_z, far = std::copysign(kGatherReach * std::pow(std::abs(along) / kGatherReach, kGather), along), move = (far - along) * part;
+            s.land.at(x, z) = before.near(column(x + 0.5 + drop.down_x * move), column(z + 0.5 + drop.down_z * move));
+        }
+    }
+}
+
+// The Organ Pipes stand on the slope above their viewpoint at the creek.
+std::optional<Drop> organ_pipes(const Survey& s, const Field<float>& land) {
+    constexpr int kFeel = 30, kBehind = 20;
+    for (const Spot& spot : s.tile->spots) {
+        if (spot.name == "Organ Pipes") {
+            if (std::optional<Drop> drop = drop_at(s, land, spot.at, kFeel)) {
+                drop->at = {spot.at.x - drop->down_x * kBehind, spot.at.z - drop->down_z * kBehind};
+                return drop;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+// The height files smear a waterfall into a slope. Its place is on the map, so there the drop comes back; the river, which takes
+// the lowest land near it, then falls by itself.
+void sharpen_falls(Survey& s) {
+    constexpr int kFeel = 14;
+    constexpr double kLeast = 5;  // a smaller drop is a rapid and stays one
+    const Field<float> before = s.land;
+    for (const Spot& spot : s.tile->spots) {
+        if (spot.detail == "waterfall") {
+            if (const std::optional<Drop> drop = drop_at(s, before, spot.at, kFeel); drop && drop->high >= kLeast) {
+                gather(s, before, *drop);
+            }
+        }
+    }
+    if (const std::optional<Drop> pipes = organ_pipes(s, before)) {
+        gather(s, before, *pipes);
+    }
+}
+
+double steep_beside_water(const Survey& s, int x, int z) {
+    double steep = steepness(x, z);
+    for (const Metres& drop : s.drops) {
+        constexpr double kFade = 5;
+        steep = std::max(steep, std::clamp((kGatherReach - std::hypot(x + 0.5 - drop.x, z + 0.5 - drop.z)) / kFade, 0.0, 1.0));
+    }
+    return steep;
+}
+
+// Lava that cooled slowly split into upright columns. Each block column is one of them: the same stone from top to bottom, some
+// broken off lower than their neighbours.
+void Bush::lava_columns(World& world) const {
+    const std::array stone{world.id("basalt[axis=y]"), world.id("polished_basalt[axis=y]"), world.id("basalt[axis=y]"), world.id("smooth_basalt")};
+    constexpr double kReach = 40;
+    constexpr int kFace = 3;
+    std::vector<Metres> places;
+    for (const Spot& spot : s_.tile->spots) {
+        if (spot.name == "Organ Pipes" || spot.name == "Rosette Rock") {
+            places.push_back(spot.at);
+        }
+    }
+    const auto height = [&](int x, int z) { return kSea + Ground::floor_half(g_.top.at(x, z)); };
+    for (int z = world.z0(); z < world.z0() + region_size && !places.empty(); ++z) {
+        for (int x = world.x0(); x < world.x0() + region_size; ++x) {
+            if (!wild(x, z) || !std::ranges::any_of(places, [&](const Metres& p) { return std::hypot(x - p.x, z - p.z) < kReach; })) {
+                continue;
+            }
+            const int top = height(x, z);
+            int lowest = top;
+            for (int oz = -2; oz <= 2; ++oz) {
+                for (int ox = -2; ox <= 2; ++ox) {
+                    lowest = std::min(lowest, height(x + ox, z + oz));
+                }
+            }
+            if (top - lowest < kFace) {
+                continue;
+            }
+            const std::uint64_t kind = hash_at(0xd10, x, 0, z);
+            for (int y = lowest; y <= top; ++y) {
+                world.set(x, y, z, stone[kind % stone.size()]);
+            }
+            const int stub = static_cast<int>(kind >> 8) % 3;
+            for (int y = top + 1; y <= top + 2; ++y) {
+                world.set(x, y, z, y <= top + stub - 1 ? stone[kind % stone.size()] : air);
+            }
+        }
+    }
+}
 
 namespace {
 

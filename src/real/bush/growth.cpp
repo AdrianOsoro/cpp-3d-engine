@@ -222,6 +222,11 @@ RockFace::RockFace(World& world, Rock rock) : rock_(rock) {
             }
             break;
         case Rock::basalt: solid_ = world.mix({{"cobbled_deepslate", 3}, {"tuff", 2}, {"smooth_basalt", 2}, {"andesite", 1}}); break;
+        case Rock::ironstone:
+            for (const std::string_view name : {"packed_mud", "packed_mud", "dripstone_block", "packed_mud", "dripstone_block", "brown_terracotta"}) {
+                streaks_.push_back(world.id(name));
+            }
+            break;
         case Rock::trachyte: solid_ = world.mix({{"stone", 4}, {"andesite", 3}, {"tuff", 1}, {"cobblestone", 1}}); break;
         case Rock::shale: solid_ = world.mix({{"stone", 3}, {"andesite", 2}, {"tuff", 1}, {"packed_mud", 1}}); break;
         case Rock::sandstone:

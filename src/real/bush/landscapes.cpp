@@ -252,6 +252,10 @@ Landscape landscape_at(double x, double z, double height) {
 Rock rock_at(double x, double z) {
     const Degrees at = Projection::to_degrees({x, z});
     constexpr Patch kHangingRock[]{{-37.33, 144.6, 0.03, 0.03}};
+    constexpr Patch kBeaumaris[]{{-37.985, 145.025, 0.03, 0.035}};  // the brown cliffs from Black Rock to Beaumaris
+    if (within(kBeaumaris, at) > 0) {
+        return Rock::ironstone;
+    }
     if (within(kHangingRock, at) > 0) {
         return Rock::trachyte;
     }

@@ -157,6 +157,13 @@ void raise_cliffs(Survey& s) {
 Bush::Bush(const Ground& ground)
     : g_(ground), s_(*ground.survey), landscapes_(s_.x0 - kPad, s_.z0 - kPad, s_.x0 + region_size + kPad, s_.z0 + region_size + kPad), kind_(s_.x0, s_.z0, kPad, 0), house_(distance_to(s_.built)),
       rock_(rock_at(s_.x0 + region_size / 2.0, s_.z0 + region_size / 2.0)), stone_(s_.x0, s_.z0, kPad, 0) {
+    for (const Spot& spot : s_.tile->spots) {
+        constexpr double kSame = 25;
+        const bool stands = std::ranges::any_of(s_.tile->buildings, [&](const Building& b) { return !b.outline.outer.empty() && distance(b.outline.outer.front(), spot.at) < kSame; });
+        if (spot.detail == "wilderness_hut" && !stands) {
+            huts_.push_back(spot.at);
+        }
+    }
     for (int z = kind_.z0(); z < kind_.z0() + kind_.side(); ++z) {
         for (int x = kind_.x0(); x < kind_.x0() + kind_.side(); ++x) {
             if (land_at(x, z) != Land::none) {
@@ -204,7 +211,9 @@ void Bush::lay(World& world) const {
     surface(world);
     rocks(world, RockFace(world, rock_));
     weather_cliffs(world);
+    lava_columns(world);
     sea_floor(world);
+    rock_platforms(world);
     pink_lakes(world);
     waterfalls(world);
     paddock_walls(world);
@@ -245,8 +254,8 @@ void Bush::surface(World& world) const {
     const BlockId tall_low = id("tall_grass[half=lower]"), tall_high = id("tall_grass[half=upper]"), fern_low = id("large_fern[half=lower]"), fern_high = id("large_fern[half=upper]");
     const auto leaves = [&](std::string_view kind) { return id(std::string(kind) + "_leaves[distance=7,persistent=true,waterlogged=false]"); };
     const std::array heath{leaves("azalea"), leaves("spruce"), leaves("pale_oak"), leaves("dark_oak"), leaves("birch"), leaves("acacia")};
-    const RockFace granite(world, Rock::granite), limestone(world, Rock::limestone), layered(world, Rock::sandstone), lava(world, Rock::basalt), shale(world, Rock::shale);
-    const auto face_of = [&](Rock what) -> const RockFace& { return what == Rock::granite ? granite : what == Rock::limestone ? limestone : what == Rock::sandstone ? layered : what == Rock::basalt ? lava : shale; };
+    const RockFace granite(world, Rock::granite), limestone(world, Rock::limestone), layered(world, Rock::sandstone), lava(world, Rock::basalt), shale(world, Rock::shale), native(world, rock_);
+    const auto face_of = [&](Rock what) -> const RockFace& { return what == rock_ ? native : what == Rock::granite ? granite : what == Rock::limestone ? limestone : what == Rock::sandstone ? layered : what == Rock::basalt ? lava : shale; };
     const Rock rock = rock_;
 
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
@@ -512,7 +521,7 @@ void Bush::plant(World& world) const {
             for (int cx = cell_of(s_.x0 - kReach, cell); cx <= cell_of(s_.x0 + region_size + kReach, cell); ++cx) {
                 Rng rng(hash_at(seed, cx, 0, cz));
                 const int x = cx * cell + rng.pick(0, cell - 1), z = cz * cell + rng.pick(0, cell - 1);
-                if (!wild(x, z) || stone_.at(x, z) != 0 || s_.beyond_road.at(x, z) < kFromRoad || s_.to_water.at(x, z) < (s_.to_water.at(x, z) < kFromCliff && steep_coast(x, z) ? kFromCliff : kFromWater)) {
+                if (!wild(x, z) || stone_.at(x, z) != 0 || at_hut(x, z) || s_.beyond_road.at(x, z) < kFromRoad || s_.to_water.at(x, z) < (s_.to_water.at(x, z) < kFromCliff && steep_coast(x, z) ? kFromCliff : kFromWater)) {
                     continue;
                 }
                 // The verges of freeways have plants of their own, and nothing may touch the wires over a tram.
@@ -595,6 +604,7 @@ void Bush::plant(World& world) const {
         return there ? std::optional(Growth::cypress) : std::nullopt;
     });
     snow_poles(world);
+    mountain_huts(world);
 
     // Fallen trunks lie level on the ground, or they are not there.
     constexpr int kLogCell = 15, kLongest = 7;

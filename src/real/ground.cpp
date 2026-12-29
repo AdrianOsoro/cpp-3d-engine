@@ -3,7 +3,7 @@
 #include <array>
 #include <limits>
 
-#include "real/bush/landscapes.hpp"
+#include "real/bush/bush.hpp"
 #include "real/lanes.hpp"
 
 namespace real {
@@ -202,7 +202,7 @@ Ground shape_ground(const Survey& s) {
                     level += bank;
                     if (cover == Cover::green && s.to_water.at(x, z) < kPad) {
                         constexpr double kCliff = 150;  // where the sea has cut the land off straight, there is no bank
-                        level = std::min(level, bank_at(s, x, z) + static_cast<float>(bush::steepness(x, z) * kCliff));
+                        level = std::min(level, bank_at(s, x, z) + static_cast<float>(bush::steep_beside_water(s, x, z) * kCliff));
                     }
                 }
             }

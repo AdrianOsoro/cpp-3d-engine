@@ -121,6 +121,7 @@ struct Survey {
     Field<std::uint8_t> built;  // whether a building stands here
     Field<float> water;         // height of the water's surface; NaN: dry
     Field<float> to_water, from_shore;  // blocks to the nearest water, and on water to the nearest land
+    std::vector<Metres> drops;  // waterfalls and rock faces whose land bush::sharpen_falls drew together
     std::vector<Course> courses;
     std::vector<Junction> junctions;
     std::map<int, Storey> storeys;

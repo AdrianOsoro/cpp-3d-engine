@@ -10,6 +10,10 @@ namespace real::bush {
 // The height files know a cliff only as a slope some fifty metres long. Where the sea has cut the land off straight, the land
 // keeps its height to the edge. survey() asks for it once the land is smoothed; ground beside ways stays as it is.
 void raise_cliffs(Survey& survey);
+// Draws the drop of the map's waterfalls and of the Organ Pipes together; called right after it.
+void sharpen_falls(Survey& survey);
+// 0 where banks climb gently from the water, 1 where a cliff may stand in it.
+double steep_beside_water(const Survey& survey, int x, int z);
 
 class Bush {
 public:
@@ -33,6 +37,7 @@ private:
     static constexpr double kLedges = 330;  // metres: the sandstone ranges' foot
     int stone_at(int x, int z, Rock rock) const;
     void rocks(World& world, const RockFace& face) const;
+    void lava_columns(World& world) const;
     // country.cpp: what people have put into the landscape
     struct Paddock {
         int x = 0, z = 0;        // its number
@@ -48,6 +53,9 @@ private:
     void paddock_walls(World& world) const;
     void snow_poles(World& world) const;
     void waterfalls(World& world) const;
+    void rock_platforms(World& world) const;
+    void mountain_huts(World& world) const;
+    bool at_hut(int x, int z) const;  // room that trees leave
 
     const Ground& g_;
     const Survey& s_;
@@ -55,6 +63,7 @@ private:
     Field<std::uint8_t> kind_;  // the landscape and one more; 0: not wild
     Field<float> house_;        // blocks to the nearest building
     Rock rock_;                 // the region's
+    std::vector<Metres> huts_;  // of the map's huts that no building stands for
     Field<std::uint8_t> stone_; // stone_at of each column
 };
 

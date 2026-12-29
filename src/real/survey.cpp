@@ -1063,6 +1063,7 @@ Survey survey_ways(const Tile& tile) {
     blur(s.land, kSmooth);
     blur(s.land, kSmooth);
     bush::raise_cliffs(s);
+    bush::sharpen_falls(s);
     look_at_areas(s);
     lay_courses(s);
     const Meetings meetings = find_meetings(s);

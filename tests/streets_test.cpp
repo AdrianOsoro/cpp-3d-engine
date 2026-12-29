@@ -582,6 +582,7 @@ void junctions_are_whole(const Tile& tile) {
 struct Walked {
     struct Large {
         int columns, x0, z0, x1, z1;
+        int x, z;                           // one of its columns
         std::set<std::array<int, 3>> edge;  // its places at the region's edge, by the block underfoot
     };
     std::vector<Large> pieces;  // the largest first; small ones are left out
@@ -656,7 +657,7 @@ Walked walk(const World& world, const Ground& g) {
     walked.all = all;
     for (std::size_t i = 0; i < pieces.size() && (i == 0 || pieces[i].columns >= kSmall); ++i) {
         const Piece& p = pieces[i];
-        walked.pieces.push_back({p.columns, p.x0, p.z0, p.x1, p.z1, {}});
+        walked.pieces.push_back({p.columns, p.x0, p.z0, p.x1, p.z1, p.x, p.z, {}});
         for (int z = world.z0(); z < world.z0() + region_size; ++z) {
             const bool whole_row = z == world.z0() || z == world.z0() + region_size - 1;
             for (int x = world.x0(); x < world.x0() + region_size; x += whole_row ? 1 : region_size - 1) {
@@ -671,7 +672,135 @@ Walked walk(const World& world, const Ground& g) {
     return walked;
 }
 
-void walkable(const World& world, const Ground& g) {
+// Columns of a region that something made stands on, lies on or crosses, as the map tells it.
+Field<std::uint8_t> made_things(const Survey& s, const TileLines& lines) {
+    Field<std::uint8_t> made(s.x0, s.z0, 0, 0);
+    const auto mark = [&](Metres at, double reach) {
+        for (int z = column(at.z - reach); z <= column(at.z + reach); ++z) {
+            for (int x = column(at.x - reach); x <= column(at.x + reach); ++x) {
+                if (made.has(x, z)) {
+                    made.at(x, z) = 1;
+                }
+            }
+        }
+    };
+    const auto along = [&](const Line& points, double reach) {
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            mark(points[i], reach);
+            const double length = i == 0 ? 0 : distance(points[i - 1], points[i]);
+            for (double at = 0.5; at < length; at += 0.5) {
+                mark({std::lerp(points[i - 1].x, points[i].x, at / length), std::lerp(points[i - 1].z, points[i].z, at / length)}, reach);
+            }
+        }
+    };
+    for (const Way& way : s.tile->ways) {
+        along(way.points, std::max(1.0, way.width / 2.0));
+    }
+    for (const MapLine& line : lines.lines) {
+        if (line.kind != LineKind::cliff) {
+            along(line.points, 1);
+        }
+    }
+    for (const Pole& pole : lines.poles) {
+        mark(pole.at, 1);
+    }
+    for (const Spot& spot : s.tile->spots) {
+        const bool natural = spot.kind == SpotKind::tree || spot.kind == SpotKind::peak || (spot.kind == SpotKind::place_name && spot.detail != "wilderness_hut");
+        if (!natural) {
+            mark(spot.at, 1);
+        }
+    }
+    for (const Building& building : s.tile->buildings) {
+        fill_outline(building.outline, s.x0, s.z0, 0, [&](int x, int z) { made.at(x, z) = 1; });
+    }
+    return made;
+}
+
+// A rock in the sea need not be reached on foot: the owner decided so on 29 December 2026 for the stacks of the ocean coast. That
+// holds only if sea water of the map lies on every side of it, also beyond the border, and nothing made is on it. Whatever this
+// cannot see to the end, such as land that goes on and on or a region without a tile, is no such rock.
+class SeaRocks {
+public:
+    SeaRocks(const World& world, const Ground& g, const TileLines& lines) : home_{column(world.x0() / static_cast<double>(region_size)), column(world.z0() / static_cast<double>(region_size))} {
+        regions_.emplace(home_, std::make_unique<Region>(&world, &g, made_things(*g.survey, lines)));
+    }
+
+    bool is_one(int x, int z) {
+        constexpr std::size_t kLargest = 40000;  // columns; larger islands have paths
+        std::set<std::pair<int, int>> seen{{x, z}};
+        std::queue<std::pair<int, int>> next;
+        next.emplace(x, z);
+        while (!next.empty()) {
+            const auto [px, pz] = next.front();
+            next.pop();
+            const Region* here = region_of(px, pz);
+            if (here == nullptr) {
+                return false;
+            }
+            const Ground& g = *here->ground;
+            const Cover cover = g.cover.at(px, pz);
+            if (cover == Cover::water) {
+                const int area = g.survey->area.at(px, pz);
+                if (area < 0 || g.survey->tile->areas[static_cast<std::size_t>(area)].kind != AreaKind::sea) {
+                    return false;
+                }
+                // A fallen block that stands out of the sea belongs to the rock.
+                if (here->world->state(here->world->get(px, kSea + Ground::floor_half(g.top.at(px, pz)), pz)).starts_with("minecraft:water[")) {
+                    continue;
+                }
+            } else if (cover != Cover::green) {
+                return false;
+            }
+            if (here->made.at(px, pz) != 0) {
+                return false;
+            }
+            for (const int oz : {-1, 0, 1}) {
+                for (const int ox : {-1, 0, 1}) {
+                    if (seen.emplace(px + ox, pz + oz).second) {
+                        next.emplace(px + ox, pz + oz);
+                    }
+                }
+            }
+            if (seen.size() > kLargest) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+private:
+    struct Region {
+        Region(const World* w, const Ground* g, Field<std::uint8_t> m) : world(w), ground(g), made(std::move(m)) {}
+        explicit Region(Tile t, const TileLines& lines)
+            : tile(std::move(t)), built(build(tile, lines)), surveyed(survey(tile)), shaped(shape_ground(surveyed)), world(built.get()), ground(&shaped), made(made_things(surveyed, lines)) {}
+        Tile tile;
+        std::unique_ptr<World> built;
+        Survey surveyed;
+        Ground shaped;
+        const World* world;
+        const Ground* ground;
+        Field<std::uint8_t> made;
+    };
+    const Region* region_of(int x, int z) {
+        const std::pair at{column(x / static_cast<double>(region_size)), column(z / static_cast<double>(region_size))};
+        const auto found = regions_.find(at);
+        if (found != regions_.end()) {
+            return found->second.get();
+        }
+        const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
+        if (!has_tile(tiles, at.first, at.second)) {
+            return nullptr;
+        }
+        return regions_.emplace(at, std::make_unique<Region>(load_tile(tiles, at.first, at.second), load_lines(tiles, at.first, at.second))).first->second.get();
+    }
+    std::pair<int, int> home_;
+    std::map<std::pair<int, int>, std::unique_ptr<Region>> regions_;
+};
+
+struct CutOff {
+    int pieces = 0, sea_rocks = 0;  // what fails, and what need not be reached
+};
+CutOff cut_off(const World& world, const Ground& g, const TileLines& lines) {
     const Walked here = walk(world, g);
     const int rx = here.pieces.empty() ? 0 : column(world.x0() / static_cast<double>(region_size)), rz = column(world.z0() / static_cast<double>(region_size));
     std::vector<bool> joined(here.pieces.size(), false);
@@ -704,14 +833,91 @@ void walkable(const World& world, const Ground& g) {
             }
         }
     }
-    int apart = 0;
+    CutOff found;
+    SeaRocks rocks(world, g, lines);
     for (std::size_t i = 1; i < here.pieces.size(); ++i) {
         const Walked::Large& p = here.pieces[i];
-        apart += joined[i] ? 0 : 1;
-        std::println("  {} columns within {} {} to {} {} {}", p.columns, p.x0, p.z0, p.x1, p.z1, joined[i] ? "are reached through the next region" : "cannot be reached");
+        const bool rock = !joined[i] && rocks.is_one(p.x, p.z);
+        found.pieces += joined[i] || rock ? 0 : 1;
+        found.sea_rocks += rock ? 1 : 0;
+        std::println("  {} columns within {} {} to {} {} {}", p.columns, p.x0, p.z0, p.x1, p.z1, joined[i] ? "are reached through the next region" : rock ? "are a rock in the sea" : "cannot be reached");
+    }
+    if (found.sea_rocks > 0) {
+        std::println("  {} rocks in the sea need not be reached", found.sea_rocks);
     }
     std::println("  {} of {} open columns can be reached on foot from each other", here.pieces.empty() ? 0 : here.pieces[0].columns, here.all);
-    CHECK(apart == 0);
+    return found;
+}
+void walkable(const World& world, const Ground& g, const TileLines& lines = {}) { CHECK(cut_off(world, g, lines).pieces == 0); }
+
+// Only a bare rock in the sea is let off. The same rock with something made on it or in a lake is not, nor is a walled piece of
+// the mainland.
+void only_sea_rocks_are_let_off() {
+    enum class Case { bare, path, hut, fence, lake, walled };
+    const auto look = [](Case what) {
+        constexpr double kShoreAt = 200, kX = 350, kZ = 256, kRadius = 24;
+        Tile tile;
+        for (int z = -kMargin; z < kTileSide - kMargin; ++z) {
+            for (int x = -kMargin; x < kTileSide - kMargin; ++x) {
+                tile.land.push_back(6);
+            }
+        }
+        Area water;
+        water.id = 1;
+        water.kind = what == Case::lake ? AreaKind::lake : AreaKind::sea;
+        water.level = 0;
+        water.outline.outer = {{kShoreAt, -200}, {800, -200}, {800, 800}, {kShoreAt, 800}};
+        Line rock;
+        for (int i = 0; i < 24; ++i) {
+            rock.push_back(turned(kRadius, 0, i * 15.0, {kX, kZ}));
+        }
+        water.outline.holes = {rock};
+        tile.areas = {water};
+        if (what == Case::path) {
+            Way path;
+            path.id = 2;
+            path.kind = WayKind::footway;
+            path.points = {{kX - 12, kZ}, {kX + 12, kZ}};
+            path.nodes = {1, 2};
+            path.ground = {6, 6};
+            path.width = 2;
+            tile.ways = {path};
+        }
+        if (what == Case::hut) {
+            Building hut;
+            hut.id = 3;
+            hut.height = 4;
+            hut.sort = "hut";
+            hut.outline.outer = {{kX - 3, kZ - 3}, {kX + 3, kZ - 3}, {kX + 3, kZ + 3}, {kX - 3, kZ + 3}};
+            tile.buildings = {hut};
+        }
+        TileLines lines;
+        const auto line = [&](LineKind kind, Line points) {
+            MapLine made;
+            made.id = 4;
+            made.kind = kind;
+            made.ground.assign(points.size(), 6);
+            made.points = std::move(points);
+            lines.lines.push_back(std::move(made));
+        };
+        if (what == Case::fence) {
+            line(LineKind::fence, {{kX - 12, kZ}, {kX + 12, kZ}});
+        }
+        if (what == Case::walled) {
+            line(LineKind::wall, {{60, 200}, {120, 200}, {120, 260}, {60, 260}, {60, 200}});
+        }
+        const auto world = build(tile, lines);
+        const Survey s = survey(tile);
+        return cut_off(*world, shape_ground(s), lines);
+    };
+    const CutOff bare = look(Case::bare);
+    CHECK(bare.pieces == 0 && bare.sea_rocks == 1);
+    for (const Case what : {Case::path, Case::hut, Case::fence, Case::lake}) {
+        const CutOff found = look(what);
+        CHECK(found.pieces == 1 && found.sea_rocks == 0);
+    }
+    const CutOff walled = look(Case::walled);
+    CHECK(walled.pieces == 1 && walled.sea_rocks == 1);  // the bare rock lies off this shore too
 }
 
 // Where two named streets meet, a sign near by tells the name of each.
@@ -818,6 +1024,7 @@ int main(int argc, char** argv) {
     if (argc == 1) {
         dams_and_cliffs_stand();
         pits_are_dry();
+        only_sea_rocks_are_let_off();
     }
     const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
     if (argc == 1) {
@@ -832,7 +1039,8 @@ int main(int argc, char** argv) {
     for (const Tile& tile : real_ones) {
         std::println("region {},{}", tile.region_x, tile.region_z);
         junctions_are_whole(tile);
-        const auto world = build(tile, load_lines(tiles, tile.region_x, tile.region_z));
+        const TileLines lines = load_lines(tiles, tile.region_x, tile.region_z);
+        const auto world = build(tile, lines);
         drivable(tile, *world, false);
         water_is_closed(*world);
         wires_are_settled(*world);
@@ -840,7 +1048,7 @@ int main(int argc, char** argv) {
         const Survey s = survey(tile);
         const Ground g = shape_ground(s);
         tram_wires_hang_free(*world, s, g);
-        walkable(*world, g);
+        walkable(*world, g, lines);
     }
     if (argc > 1) {
         CHECK(real_ones.size() == regions.size());
