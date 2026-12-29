@@ -42,7 +42,6 @@ final class WorldBuilder implements RequestHandler {
 
     private final Plugin plugin;
     private final World world;
-    private final int blocksPerTick;
     private final Pace pace;
     private final LoadedChunks chunks;
     private final Arrival arrival;
@@ -59,11 +58,10 @@ final class WorldBuilder implements RequestHandler {
     private double spentMillis;
     private int ticksSinceProgress;
 
-    WorldBuilder(Plugin plugin, World world, Arrival arrival, int blocksPerTick, Pace pace) {
+    WorldBuilder(Plugin plugin, World world, Arrival arrival, Pace pace) {
         this.plugin = plugin;
         this.world = world;
         this.arrival = arrival;
-        this.blocksPerTick = blocksPerTick;
         this.pace = pace;
         this.chunks = new LoadedChunks(plugin, world);
     }
@@ -180,7 +178,7 @@ final class WorldBuilder implements RequestHandler {
             next.job().prepare();
             waiting.add(next);
         }
-        TickBudget budget = new TickBudget(blocksPerTick, (long) (pace.millis() * 1e6));
+        TickBudget budget = new TickBudget((long) (pace.millis() * 1e6));
         while (!waiting.isEmpty() && !budget.isSpent()) {
             if (!run(waiting.peek(), budget)) {
                 break;
@@ -475,7 +473,6 @@ final class WorldBuilder implements RequestHandler {
                 BlockData data = chunk.getBlock(i & 15, (sectionY << 4) + (i >> 8), i >> 4 & 15).getBlockData();
                 cells[i] = paletteIndex.getOrDefault(data, (char) Protocol.UNTOUCHED);
             }
-            budget.takeSection();
             request.ok(Protocol.writeRuns(cells));
             return true;
         }

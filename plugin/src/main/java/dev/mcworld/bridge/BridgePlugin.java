@@ -30,7 +30,7 @@ public final class BridgePlugin extends JavaPlugin implements Listener {
         Arrival arrival = new Arrival(this, world, config.getIntegerList("spawn"));
 
         int port = config.getInt("port");
-        builder = new WorldBuilder(this, world, arrival, Math.max(1, config.getInt("blocks-per-tick")),
+        builder = new WorldBuilder(this, world, arrival,
                 new Pace(Math.max(1, config.getInt("max-milliseconds-per-tick")), config.getInt("whole-tick-milliseconds")));
         try {
             server = new BridgeServer(port, Math.clamp(config.getInt("max-unanswered-requests"), 1, 1024), builder,
