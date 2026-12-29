@@ -110,6 +110,10 @@ ctest --preset debug -L engine_alone --parallel 8
 
 Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
 
+A debug build lets Vulkan check every call to the graphics card (the validation layer), and a test fails on every message of it.
+`scripts/get-engine-packages.sh --checks` fetches the checks into `build/packages`; without them a debug build says so and goes on. A
+release build knows nothing of them. Everything on the card has a name (`card/named.hpp`), so a message says which thing is meant.
+
 ## Loading round the player
 
 ```cpp
