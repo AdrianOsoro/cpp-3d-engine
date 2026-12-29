@@ -436,6 +436,35 @@ int test_shadows() {
 
 // Water may be refused when a game first says what it is, and in each picture. And a painter that knows of water, but has none in view,
 // asks the card for exactly as much as one that does not.
+int test_probe(bool wet) {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why);
+    CHECK(card);
+    keep_driver_loaded();
+    CardPainter painter(*card, 200, 120, 4);
+    painter.use_materials(kMaterials);
+    painter.draw_clouds(true);
+    painter.draw_glow(true);
+    const std::vector<DrawItem> land{{painter.keep(a_mesh(32)), {0, 0, 0}}};
+    if (wet) {
+        painter.use_waters(std::vector<Water>{{.sees = 3}});
+        painter.lay_waters(std::vector<WaterSurface>{{{-60, 33, -60}, {0, 0, 120}, {120, 0, 0}, 1}}, 7);
+    }
+    const auto draw = [&] { painter.draw(Camera::looking({2, 42, -8}, {8, 30, 14}, 80, painter.width(), painter.height()), land); };
+    for (int round = 0; round < 400; ++round) {
+        const int at = round % 50;
+        painter.resize(at % 2 == 0 ? 1600 : 1920, 1000);
+        calls = 0;
+        fail_at = at;
+        (void)throws<std::runtime_error>([&] { draw(); });
+        fail_at = -1;
+        for (int i = 0; i < 8; ++i) {
+            draw();
+        }
+    }
+    return 0;
+}
+
 int test_water() {
     std::string why;
     const std::unique_ptr<Card> card = Card::open(Desktop::none, why);
@@ -658,6 +687,10 @@ int main(int argc, char** argv) {
         return test_shadows();
     } else if (part == "water") {
         return test_water();
+    } else if (part == "probe") {
+        return test_probe(false);
+    } else if (part == "probe_wet") {
+        return test_probe(true);
     } else if (part == "watch") {
         return test_watch();
     }

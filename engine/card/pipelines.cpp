@@ -109,7 +109,6 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
     target.texture = to;
     target.load_op = keeps ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_DONT_CARE;
     target.store_op = SDL_GPU_STOREOP_STORE;
-    target.cycle = !keeps;
     const RenderPass whole(buffer, name, target);
     SDL_GPURenderPass* const pass = whole.get();
     SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
