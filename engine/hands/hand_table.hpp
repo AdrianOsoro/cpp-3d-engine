@@ -42,6 +42,15 @@ struct HandKind {
     // The side on which it needs something solid to be put down: a flower stands on the ground, a ladder leans on a wall.
     bool rests = false;
     Side rests_on = Side::down;
+    // What it becomes when one more of its kind (the same `held`) is put to it, such as a full cell out of two halves. kUnknown:
+    // nothing. Clicked on its open side, it takes the next one in itself.
+    CellId doubled = kUnknown;
+    Side open_side = Side::up;
+    // A door hangs on one side: the same door on the other side, whether this one hangs on the right, and which way it looks as a
+    // place in kQuarters. kUnknown: it does not hang.
+    CellId rehung = kUnknown;
+    bool hangs_right = false;
+    std::uint8_t quarter = 0;
     std::uint32_t forms = kNone;  // in HandTable::forms; without one it is always put down as it is held
 };
 
