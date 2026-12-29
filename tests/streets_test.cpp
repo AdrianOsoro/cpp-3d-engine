@@ -343,6 +343,42 @@ void tram_wires_hang_free(const World& world, const Survey& s, const Ground& g) 
     CHECK(low == 0);
 }
 
+// A tram fits through everywhere: nothing stands in the way of its body, on any track.
+void trams_run_free(const World& world, const Survey& s, const Ground& g) {
+    constexpr float kHalf = 0.85f;
+    constexpr int kHigh = 4;  // from the rails to its roof
+    int places = 0, blocked = 0;
+    std::map<std::string, int> what;
+    for (const Course& c : s.courses) {
+        for (float at = 0; c.way->kind == WayKind::tram && c.storey == 0 && at <= c.length(); at += 1) {
+            const Metres p = c.at(at).at, ahead = c.ahead(at);
+            if (!world.inside(column(p.x), world.bottom(), column(p.z))) {
+                continue;
+            }
+            ++places;
+            bool free = true;
+            for (const float side : {-kHalf, 0.f, kHalf}) {
+                const int x = column(p.x - ahead.z * side), z = column(p.z + ahead.x * side);
+                // From the block above the rails on; a kerb of half a block passes below the body.
+                // Where a bridge begins the ground of the map may already lie below its deck: the tram drives at the height of its track.
+                const int land = g.y_on(column(p.x), column(p.z)), own = kSea + column(s.land.near(column(p.x), column(p.z)) + c.at(at).raise);
+                const int rails = own > land + 2 ? own : land;
+                for (int y = rails + 1; y < rails + kHigh && free && world.inside(x, y, z); ++y) {
+                    if (const std::string_view there = world.state(world.get(x, y, z)); there != "minecraft:air") {
+                        free = false;
+                        if (++what[std::string(there.substr(0, there.find('[')))] <= 2) {
+                            std::println("  a tram meets {} at {} {} {}", there.substr(0, there.find('[')), x, y, z);
+                        }
+                    }
+                }
+            }
+            blocked += free ? 0 : 1;
+        }
+    }
+    std::println("  {} places on tram tracks, {} blocked", places, blocked);
+    CHECK(blocked == 0);
+}
+
 // No wire is missing at a border and none is there twice.
 void tram_wires_meet(const Tile& a, const Tile& b) {
     const Survey sa = survey(a), sb = survey(b);
@@ -849,6 +885,7 @@ int main(int argc, char** argv) {
         const Survey s = survey(tile);
         const Ground g = shape_ground(s);
         tram_wires_hang_free(*world, s, g);
+        trams_run_free(*world, s, g);
         walkable(*world, g);
     }
     if (argc > 1) {

@@ -1,0 +1,289 @@
+// The quick mesher against the simple slow way: cut every cell into 16 x 16 x 16 fine ones and look at each fine side.
+#include "engine/voxel/mesh.hpp"
+
+#include <algorithm>
+#include <memory>
+#include <print>
+#include <set>
+
+#include "engine/tests/check.hpp"
+#include "engine/tests/dice.hpp"
+
+using namespace engine;
+
+namespace {
+
+enum : CellId { nothing, stone, grass, glass, blue_glass, leaves, slab, top_slab, stairs, fence, pane, water, thin, kinds };
+
+std::vector<Look> sample_looks() {
+    std::vector<Look> looks(kinds);
+    for (std::size_t id = 0; id < looks.size(); ++id) {
+        looks[id].body = static_cast<std::uint16_t>(id);
+        looks[id].material.fill(static_cast<std::uint16_t>(id));
+    }
+    looks[nothing].empty = true;
+    looks[grass].material[index_of(Side::up)] = 100;
+    looks[glass].layer = looks[blue_glass].layer = looks[pane].layer = looks[water].layer = Layer::see_through;
+    looks[leaves].layer = Layer::cut_out;
+    looks[slab].boxes = {{{0, 0, 0}, {16, 8, 16}}};
+    looks[top_slab].boxes = {{{0, 8, 0}, {16, 16, 16}}};
+    looks[stairs].boxes = {{{0, 0, 0}, {16, 8, 16}}, {{0, 4, 0}, {16, 16, 8}}};  // the boxes overlap: only the outside counts
+    looks[fence].boxes = {{{6, 0, 6}, {10, 16, 10}}, {{0, 6, 7}, {16, 15, 9}}};
+    looks[pane].boxes = {{{0, 0, 7}, {16, 16, 9}}};
+    looks[water].boxes = {{{0, 0, 0}, {16, 14, 16}}};
+    looks[water].fills_under_itself = true;
+    looks[thin].boxes = {{{0, 0, 0}, {16, 1, 16}}};
+    return looks;
+}
+
+// A section and one cell of each neighbour, as the test sees it.
+struct Scene {
+    std::vector<CellId> cells = std::vector<CellId>(34 * 34 * 34, nothing);
+    CellId& at(int x, int y, int z) { return cells[static_cast<std::size_t>(((y + 1) * 34 + z + 1) * 34 + x + 1)]; }  // -1..32
+};
+
+constexpr std::array<Int3, 6> kSteps{{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}};
+
+Mesh fast(Scene& scene, const LookTable& table) {
+    static Mesher mesher;
+    static Cells cells;
+    std::vector<Borders> borders;
+    std::array<const Borders*, 6> beyond{};
+    for (const Side side : kSides) {
+        const Int3 s = kSteps[index_of(side)];
+        cells.fill(nothing);
+        for (int a = 0; a < 32; ++a) {
+            for (int b = 0; b < 32; ++b) {
+                // The neighbour's own cells next to us, moved into its section.
+                const Int3 here{s.x != 0 ? (s.x > 0 ? 32 : -1) : a, s.y != 0 ? (s.y > 0 ? 32 : -1) : s.x != 0 ? a : b, s.z != 0 ? (s.z > 0 ? 32 : -1) : b};
+                cells[cell_index(here.x & 31, here.y & 31, here.z & 31)] = scene.at(here.x, here.y, here.z);
+            }
+        }
+        borders.push_back(Borders::of(PackedSection::pack(cells), cells));
+    }
+    for (std::size_t i = 0; i < 6; ++i) {
+        beyond[i] = &borders[i];
+    }
+    for (int y = 0; y < 32; ++y) {
+        for (int z = 0; z < 32; ++z) {
+            for (int x = 0; x < 32; ++x) {
+                cells[cell_index(x, y, z)] = scene.at(x, y, z);
+            }
+        }
+    }
+    return mesher.build(table, cells, beyond);
+}
+
+// One fine square of a surface as one number: where it is, which way it looks, and what it is made of.
+std::uint64_t square(Int3 p, Side side, std::uint32_t material, std::size_t layer) {
+    return static_cast<std::uint64_t>(p.x) | static_cast<std::uint64_t>(p.y) << 10 | static_cast<std::uint64_t>(p.z) << 20 |
+           std::uint64_t{index_of(side)} << 30 | std::uint64_t{material} << 33 | std::uint64_t{layer} << 49;
+}
+
+std::vector<std::uint64_t> squares_of(const Mesh& mesh) {
+    std::vector<std::uint64_t> out;
+    for (std::size_t layer = 0; layer < 3; ++layer) {
+        const auto part = mesh.part(layer);
+        CHECK(part.size() % 4 == 0);
+        for (std::size_t i = 0; i < part.size(); i += 4) {
+            const auto place = [&](std::size_t n) { return Int3{part[i + n].x(), part[i + n].y(), part[i + n].z()}; };
+            const Side side = part[i].side();
+            // Anticlockwise from outside: the first corner's two edges span an area towards the side.
+            const Int3 a = place(1) - place(0), b = place(2) - place(0), s = kSteps[index_of(side)];
+            const Int3 cross{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+            CHECK(cross.x * s.x + cross.y * s.y + cross.z * s.z > 0);
+            Int3 low = place(0), high = place(0);
+            for (std::size_t n = 1; n < 4; ++n) {
+                CHECK(part[i + n].look == part[i].look);
+                const Int3 p = place(n);
+                low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
+                high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+            }
+            const int flat = (low.x == high.x) + (low.y == high.y) + (low.z == high.z);
+            CHECK(flat == 1);
+            // Named after the fine cell behind the surface.
+            const Int3 behind = is_positive(side) ? low - Int3{std::abs(s.x), std::abs(s.y), std::abs(s.z)} : low;
+            for (int y = 0; y < std::max(1, high.y - low.y); ++y) {
+                for (int z = 0; z < std::max(1, high.z - low.z); ++z) {
+                    for (int x = 0; x < std::max(1, high.x - low.x); ++x) {
+                        out.push_back(square(behind + Int3{x, y, z}, side, part[i].material(), layer));
+                    }
+                }
+            }
+        }
+    }
+    std::ranges::sort(out);
+    CHECK(std::ranges::adjacent_find(out) == out.end());  // no surface twice
+    return out;
+}
+
+struct Slow {
+    std::vector<std::uint64_t> shown;    // must be drawn
+    std::vector<std::uint64_t> covered;  // on a cell's border and hidden: may be drawn if the rest of its rectangle shows
+};
+
+Slow slow(Scene& scene, const std::vector<Look>& looks, Int3 low, Int3 high) {
+    const auto filled = [&](Int3 cell, Int3 fine) {
+        const CellId id = scene.at(cell.x, cell.y, cell.z);
+        const Look& look = looks[id];
+        if (look.empty) {
+            return false;
+        }
+        if (look.boxes.empty() || (look.fills_under_itself && cell.y < 32 && looks[scene.at(cell.x, cell.y + 1, cell.z)].body == look.body)) {
+            return true;
+        }
+        return std::ranges::any_of(look.boxes, [&](const Box& box) {
+            return fine.x >= box.low[0] && fine.x < box.high[0] && fine.y >= box.low[1] && fine.y < box.high[1] && fine.z >= box.low[2] && fine.z < box.high[2];
+        });
+    };
+    Slow out;
+    for (int i = 0; i < (high.x - low.x) * (high.y - low.y) * (high.z - low.z); ++i) {
+        const Int3 size = high - low, cell = low + Int3{i % size.x, i / size.x % size.y, i / size.x / size.y};
+        if (cell.x < 0 || cell.y < 0 || cell.z < 0 || cell.x > 31 || cell.y > 31 || cell.z > 31 || looks[scene.at(cell.x, cell.y, cell.z)].empty) {
+            continue;
+        }
+        const Look& look = looks[scene.at(cell.x, cell.y, cell.z)];
+        for (int f = 0; f < 4096; ++f) {
+            const Int3 fine{f & 15, f >> 4 & 15, f >> 8};
+            if (!filled(cell, fine)) {
+                continue;
+            }
+            for (const Side side : kSides) {
+                const Int3 next = fine + kSteps[index_of(side)];
+                const Int3 inside{next.x & 15, next.y & 15, next.z & 15};
+                const auto here = square(cell * 16 + fine, side, look.material[index_of(side)], static_cast<std::size_t>(look.layer));
+                if (inside == next) {
+                    if (!filled(cell, next)) {
+                        out.shown.push_back(here);
+                    }
+                    continue;
+                }
+                const Int3 beyond = cell + kSteps[index_of(side)];
+                const Look& other = looks[scene.at(beyond.x, beyond.y, beyond.z)];
+                const bool hides = (other.layer == Layer::solid || other.body == look.body) && filled(beyond, inside);
+                (hides ? out.covered : out.shown).push_back(here);
+            }
+        }
+    }
+    std::ranges::sort(out.shown);
+    std::ranges::sort(out.covered);
+    return out;
+}
+
+void test_random(const std::vector<Look>& looks, const LookTable& table) {
+    Dice dice;
+    for (int round = 0; round < 60; ++round) {
+        Scene scene;
+        // A small cluster, often across the section's border, so that neighbours matter.
+        const auto place = [&] { return static_cast<int>(dice.next(28)) - 1; };
+        const Int3 low = round % 3 == 0 ? Int3{-1, -1, 27} : Int3{place(), place(), place()}, high = low + Int3{6, 6, 6};
+        const bool only_cubes = round % 2 == 0;
+        const std::uint32_t density = 2 + dice.next(8);
+        for (int y = low.y; y < high.y; ++y) {
+            for (int z = low.z; z < high.z; ++z) {
+                for (int x = low.x; x < high.x; ++x) {
+                    if (dice.next(10) < density) {
+                        scene.at(x, y, z) = static_cast<CellId>(1 + dice.next(only_cubes ? leaves : kinds - 1));
+                    }
+                }
+            }
+        }
+        const std::vector<std::uint64_t> drawn = squares_of(fast(scene, table));
+        const Slow wanted = slow(scene, looks, low, high);
+        if (only_cubes) {
+            CHECK(drawn == wanted.shown);
+        }
+        CHECK(std::ranges::includes(drawn, wanted.shown));
+        std::vector<std::uint64_t> extra;
+        std::ranges::set_difference(drawn, wanted.shown, std::back_inserter(extra));
+        CHECK(std::ranges::includes(wanted.covered, extra));
+    }
+}
+
+void test_joining(const LookTable& table) {
+    const auto rectangles = [&](Scene& scene) { return fast(scene, table).rectangles(); };
+    {
+        Scene scene;
+        CHECK(fast(scene, table).empty());
+        for (int i = 0; i < 32 * 32; ++i) {
+            scene.at(i & 31, 5, i >> 5) = stone;
+        }
+        CHECK(rectangles(scene) == 6);  // a plate of 1024 blocks is one box
+        scene.at(4, 5, 4) = grass;      // its upper side splits the top into a few, its other sides are of another material too
+        CHECK(rectangles(scene) > 6 && rectangles(scene) <= 14);
+    }
+    for (const auto& [id, faces] : {std::pair{slab, 6U}, {stairs, 10U}, {pane, 6U}, {water, 6U}, {leaves, 6U}, {glass, 6U}}) {
+        Scene scene;
+        for (int x = 3; x < 20; ++x) {
+            scene.at(x, 9, 7) = id;
+        }
+        CHECK(rectangles(scene) == faces);  // a row is as cheap as a single one
+    }
+    {
+        // A pond: one surface, no walls or sheets inside, and filled up to the top below the surface.
+        Scene scene;
+        for (int i = 0; i < 4 * 4 * 4; ++i) {
+            scene.at(10 + (i & 3), 10 + (i >> 4), 10 + (i >> 2 & 3)) = water;
+        }
+        const Mesh mesh = fast(scene, table);
+        int highest = 0;
+        for (const Vertex& v : mesh.layer(Layer::see_through)) {
+            highest = std::max(highest, v.y());
+        }
+        CHECK(highest == 13 * 16 + 14 && mesh.rectangles() <= 10);
+    }
+    {
+        // Wholly under the ground nothing is drawn, and what is not known does not show as a wall.
+        Scene scene;
+        std::ranges::fill(scene.cells, CellId{stone});
+        CHECK(fast(scene, table).empty());
+        static Mesher mesher;
+        static Cells cells;
+        cells.fill(stone);
+        CHECK(mesher.build(table, cells, {}).empty());
+        cells[cell_index(31, 4, 4)] = kUnknown;
+        CHECK(mesher.build(table, cells, {}).empty());
+    }
+}
+
+void test_skirts(const LookTable& table) {
+    // Ground up to y 9 here and in the neighbours: on each of the four sides the skirt goes down two cells, and no further.
+    Scene scene;
+    for (int y = -1; y < 10; ++y) {
+        for (int z = -1; z < 33; ++z) {
+            for (int x = -1; x < 33; ++x) {
+                scene.at(x, y, z) = stone;
+            }
+        }
+    }
+    const Mesh mesh = fast(scene, table);
+    CHECK(mesh.rectangles() == 1);
+    for (const Side side : {Side::east, Side::west, Side::south, Side::north}) {
+        const auto skirt = mesh.skirt(side);
+        CHECK(skirt.size() == 4);
+        CHECK(std::ranges::min(skirt, {}, &Vertex::y).y() == 8 * 16 && std::ranges::max(skirt, {}, &Vertex::y).y() == 10 * 16);
+    }
+    CHECK(mesh.skirt(Side::up).empty() && mesh.skirt(Side::down).empty());
+}
+
+void test_far(const std::vector<Look>& looks) {
+    const std::vector<Look> far = far_looks(looks);
+    CHECK(far[nothing].empty && far[fence].empty && far[thin].empty && far[pane].empty);
+    CHECK(!far[slab].empty && far[slab].boxes.empty() && far[water].layer == Layer::solid && !far[leaves].empty);
+    CHECK(throws<std::invalid_argument>([] {
+        std::vector<Look> bad(1);
+        bad[0].boxes = {{{4, 0, 0}, {4, 16, 16}}};
+        LookTable table(bad);
+    }));
+}
+
+}  // namespace
+
+int main() {
+    const std::vector<Look> looks = sample_looks();
+    const auto table = std::make_unique<LookTable>(looks);
+    test_joining(*table);
+    test_skirts(*table);
+    test_far(looks);
+    test_random(looks, *table);
+}
