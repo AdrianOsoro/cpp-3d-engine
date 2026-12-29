@@ -41,6 +41,11 @@ public:
     // top is always drawn at full size. At 1 nothing is enlarged and `how` does not matter.
     void draw_share(double share, Enlarge how = Enlarge::fsr1);
     double share() const;
+    // Clouds in the sky, from now on. They are worked out at once, which takes the card about 1.5 seconds (a Radeon
+    // 780M): for while loading. If the card refuses, everything stays as it was.
+    void draw_clouds(bool wanted);
+    // A faint glow round very bright places, from now on.
+    void draw_glow(bool wanted);
     int scene_width() const;  // how many pixels the scene is drawn with
     int scene_height() const;
     // What to draw besides, in all pictures from now on until told otherwise. It is copied.

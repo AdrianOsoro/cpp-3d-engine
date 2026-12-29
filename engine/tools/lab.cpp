@@ -18,7 +18,7 @@ int main(int argc, char** argv) {
     using namespace engine;
     try {
         const lab::Options options = lab::read_options(argc, argv);
-        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .threads = options.threads};
+        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .glow = true, .threads = options.threads};
         if (options.is_test()) {
             rules.width = 640 * options.larger;
             rules.height = 360 * options.larger;

@@ -6,6 +6,7 @@
 //   full        simulated: the card has room for a few large buffers and no more
 //   once_1..3   simulated: every single thing that SDL is asked for is refused, each in a game of its own
 //   for_ever    simulated: and everything after it, as when the card is lost
+//   sky         simulated: the clouds and the glow are refused, and the picture stays as it was
 //   watch       simulated: the threads that measure how long the card takes never hear from it
 //
 // tests/refusing_card.hpp makes SDL refuse.
@@ -57,6 +58,7 @@ Played short_game(bool with_lines = true) {
     CardPainter painter(*card, 200, 120, 4);
     SdlWindow window(*card, painter, "faults", 200, 120);
     painter.use_materials(kMaterials);
+    painter.draw_glow(true);
     static const Mesh large = a_mesh(32), small = a_mesh(3);
     std::vector<DrawItem> items;
     Played out;
@@ -225,6 +227,48 @@ int test_full() {
     return 0;
 }
 
+// While the clouds are made the card is asked some two hundred times. Wherever it refuses, the sky that was there before must still be
+// whole, and the next try may succeed. The same for the glow.
+int test_sky() {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return kSkipped;
+    }
+    keep_driver_loaded();
+    CardPainter painter(*card, 200, 120, 1);
+    const auto picture = [&] {
+        painter.draw(Camera::looking({}, {-0.5, 0.4, -0.6}, 80, 200, 120), {});
+        return painter.rgb();
+    };
+    const std::vector<std::uint8_t> plain = picture();
+    for (const bool clouds : {true, false}) {
+        const auto use = [&](bool wanted) { clouds ? painter.draw_clouds(wanted) : painter.draw_glow(wanted); };
+        calls = 0;
+        use(true);
+        const int all = calls;
+        const std::vector<std::uint8_t> right = picture();
+        CHECK(all > 5 && right != plain);
+        use(false);
+        CHECK(picture() == plain);
+        int refused = 0;
+        for (int at = 0; at < all; at += at < 20 || at > all - 10 ? 1 : 17) {  // in between lies one strip of clouds like the other
+            calls = 0;
+            fail_at = at;
+            CHECK(throws<std::runtime_error>([&] { use(true); }));
+            fail_at = -1;
+            CHECK(picture() == plain);
+            ++refused;
+        }
+        use(true);
+        CHECK(picture() == right);
+        use(false);
+        std::println("{}: {} of {} calls refused, and the sky stayed whole", clouds ? "clouds" : "glow", refused, all);
+    }
+    return 0;
+}
+
 std::size_t memory_in_use() {
     std::ifstream file("/proc/self/statm");
     std::size_t all = 0, here = 0;
@@ -358,6 +402,8 @@ int main(int argc, char** argv) {
         return test_full();
     } else if (part == "for_ever") {
         return test_refusals(true, 0, 3);
+    } else if (part == "sky") {
+        return test_sky();
     } else if (part == "watch") {
         return test_watch();
     }
