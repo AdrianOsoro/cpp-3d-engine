@@ -8,6 +8,7 @@
 
 #include "engine/card/card_painter.hpp"
 #include "engine/draw/software_painter.hpp"
+#include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 #include "engine/view/levels.hpp"
@@ -272,7 +273,7 @@ void test_small_things(Card& card) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char**) {
     std::string why;
     const std::unique_ptr<Card> card = Card::open(Desktop::none, why, true);
     if (!card) {
@@ -280,6 +281,11 @@ int main() {
         return kSkipped;
     }
     std::println("{}", card->name());
+    keep_driver_loaded();
+    if (argc > 1) {  // see engine_leaks_are_noticed in CMakeLists.txt
+        forget_on_purpose();
+        return 0;
+    }
     Jobs jobs;
     const std::vector<Look> looks = sample_looks();
     const Levels levels(sample_region(), LookTable(looks), LookTable(far_looks(looks)), jobs);

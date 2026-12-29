@@ -63,10 +63,14 @@ foreach(test card_test window_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine_card render SDL3::SDL3)
   add_test(NAME engine_${test} COMMAND engine_${test})
-  # Mesa's driver keeps some memory until the end, which the sanitizer would report as lost. To look for leaks of our own, run
-  # the test by hand and search the report for engine::
-  set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+  set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+  # What is forgiven must be the driver's alone: a leak of our own has to appear in the report.
+  add_test(NAME engine_leaks_are_noticed COMMAND engine_card_test leak)
+  set_tests_properties(engine_leaks_are_noticed PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" PASS_REGULAR_EXPRESSION "forget_on_purpose"
+    ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+endif()
 
 foreach(tool play card_bench)
   add_executable(engine_${tool} tools/${tool}.cpp)
