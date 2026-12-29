@@ -7,6 +7,7 @@
 #include <span>
 #include <utility>
 
+#include "engine/base/bytes.hpp"
 #include "engine/base/fixed_steps.hpp"
 #include "engine/physics/bodies.hpp"
 
@@ -52,6 +53,8 @@ struct Walker {
 
     Eye eye() const;
 };
+// All that the next step of this one depends on, to the last bit: whoever plays a game again compares it.
+void put(ByteWriter& out, const Walker& walker);
 
 void turn(Walker& walker, const Wishes& wishes);
 // One step of the world, without turning.
@@ -86,13 +89,16 @@ public:
         hear(wishes);
         for (int left = steps_.add(seconds); left > 0; --left) {
             const Wishes now = next_wishes(wishes);
-            std::optional<Span3> room;
-            if constexpr (SharedLand<Land>) {
-                room = land.room(walker_.body);
-            }
-            step(land.cells(), land.solids(), room, now);
+            step_on(land, now);
             after(std::as_const(walker_), now);
         }
+    }
+    // One step with exactly these wishes, looking there: for whoever plays again what was written down in after().
+    template <WalkedLand Land>
+    void repeat(const Land& land, const Wishes& wishes, float yaw, float pitch) {
+        walker_.yaw = yaw;
+        walker_.pitch = pitch;
+        step_on(land, wishes);
     }
     void frame(const CellMap& map, const SolidTable& solids, double seconds, const Wishes& wishes);
     Eye eye() const;
@@ -103,6 +109,14 @@ public:
 private:
     void hear(const Wishes& wishes);
     Wishes next_wishes(const Wishes& wishes);
+    template <WalkedLand Land>
+    void step_on(const Land& land, const Wishes& wishes) {
+        std::optional<Span3> room;
+        if constexpr (SharedLand<Land>) {
+            room = land.room(walker_.body);
+        }
+        step(land.cells(), land.solids(), room, wishes);
+    }
     void step(const CellMap& map, const SolidTable& solids, const std::optional<Span3>& room, const Wishes& wishes);
 
     Pace pace_;
