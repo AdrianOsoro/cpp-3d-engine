@@ -150,7 +150,7 @@ final class LifeKeeper implements RequestHandler, Listener {
         for (Queued next = arrived.poll(); next != null; next = arrived.poll()) {
             waiting.add(next);
         }
-        TickBudget budget = new TickBudget(Integer.MAX_VALUE, nanosPerTick);
+        TickBudget budget = new TickBudget(nanosPerTick);
         while (!waiting.isEmpty() && !budget.isSpent() && run(waiting.peek(), budget)) {
             waiting.poll();
         }
