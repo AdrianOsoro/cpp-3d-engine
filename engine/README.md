@@ -110,7 +110,7 @@ ctest --preset debug -L engine_alone --parallel 8
 
 Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
 
-**`ctest --preset release` leaves one test out: `engine_long_run`.** It takes over three minutes (188 s on the owner's laptop, more when
+**`ctest --preset release` leaves one test out: `engine_long_run`.** It takes about three minutes (172 and 188 s on the laptop, more when
 the laptop is busy). Run it before a pull request that touches loading, memory or the graphics card:
 
 ```bash
