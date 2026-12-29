@@ -1,2 +1,3 @@
-engine_test(land_changes_test PARTS one_change all_together like_loaded_anew like_loaded_anew_threads full_painter overfull_painter refused_memory fingerprint leaving)
+engine_test(land_changes_test LINK engine_measure_refusing
+  PARTS one_change all_together like_loaded_anew like_loaded_anew_threads full_painter overfull_painter refused_memory fingerprint leaving)
 set_tests_properties(engine_land_changes_like_loaded_anew engine_land_changes_like_loaded_anew_threads PROPERTIES COST 500)  # see loading_test.cmake
