@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 // The bytes: u8 kind, u8 bits, u16 number of palette entries, the entries as u16, then
@@ -52,6 +53,13 @@ private:
 
 }  // namespace
 
+PackedSection PackedSection::holding(Bytes bytes) {
+    PackedSection section;
+    bytes.shrink_to_fit();
+    section.bytes_ = std::make_shared<const Bytes>(std::move(bytes));
+    return section;
+}
+
 PackedSection PackedSection::pack(CellsView cells) {
     thread_local PaletteFinder palette;
     thread_local std::array<std::uint16_t, kSectionCells> places;
@@ -84,7 +92,6 @@ PackedSection PackedSection::pack(CellsView cells) {
     for (const CellId id : palette.entries()) {
         out.number(id);
     }
-    PackedSection packed;
     if (as_runs) {
         for (std::size_t i = 0; i < kSectionCells;) {
             std::size_t end = i + 1;
@@ -99,14 +106,12 @@ PackedSection PackedSection::pack(CellsView cells) {
             out.number(static_cast<std::uint8_t>(end - i - 1));
             i = end;
         }
-        packed.bytes_ = out.take();
-        packed.bytes_.shrink_to_fit();
-        return packed;
+        return holding(out.take());
     }
-    packed.bytes_ = out.take();
-    const std::size_t body = packed.bytes_.size();
-    packed.bytes_.resize(body + kSectionCells * grid_bits / 8);
-    std::uint8_t* to = packed.bytes_.data() + body;
+    Bytes bytes = out.take();
+    const std::size_t body = bytes.size();
+    bytes.resize(body + kSectionCells * grid_bits / 8);
+    std::uint8_t* to = bytes.data() + body;
     if (grid_bits == 16) {
         for (std::size_t i = 0; i < kSectionCells; ++i) {
             to[2 * i] = static_cast<std::uint8_t>(places[i] & 0xff);
@@ -122,7 +127,7 @@ PackedSection PackedSection::pack(CellsView cells) {
             to[i / in_a_byte] = static_cast<std::uint8_t>(byte);
         }
     }
-    return packed;
+    return holding(std::move(bytes));
 }
 
 PackedSection PackedSection::from_bytes(Bytes bytes, std::size_t names) {
@@ -160,24 +165,32 @@ PackedSection PackedSection::from_bytes(Bytes bytes, std::size_t names) {
             }
         }
     }
-    PackedSection packed;
-    packed.bytes_ = std::move(bytes);
-    return packed;
+    return holding(std::move(bytes));
+}
+
+std::vector<CellId> PackedSection::kinds() const {
+    if (same_everywhere()) {
+        return {everywhere_};
+    }
+    std::vector<CellId> out(u16_at(*bytes_, 2));
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        out[i] = static_cast<CellId>(u16_at(*bytes_, kHead + 2 * i));
+    }
+    return out;
 }
 
 PackedSection PackedSection::renumbered(std::span<const CellId> new_ids) const {
     const auto renumber = [&](std::size_t id) { return id == kUnknown ? kUnknown : new_ids[id]; };
-    PackedSection out = *this;
     if (same_everywhere()) {
-        out.everywhere_ = renumber(everywhere_);
-        return out;
+        return PackedSection(renumber(everywhere_));
     }
-    for (std::size_t i = 0; i < u16_at(bytes_, 2); ++i) {
-        const CellId id = renumber(u16_at(bytes_, kHead + 2 * i));
-        out.bytes_[kHead + 2 * i] = static_cast<std::uint8_t>(id & 0xff);
-        out.bytes_[kHead + 2 * i + 1] = static_cast<std::uint8_t>(id >> 8);
+    Bytes bytes = *bytes_;
+    for (std::size_t i = 0; i < u16_at(bytes, 2); ++i) {
+        const CellId id = renumber(u16_at(bytes, kHead + 2 * i));
+        bytes[kHead + 2 * i] = static_cast<std::uint8_t>(id & 0xff);
+        bytes[kHead + 2 * i + 1] = static_cast<std::uint8_t>(id >> 8);
     }
-    return out;
+    return holding(std::move(bytes));
 }
 
 void PackedSection::unpack(CellsSpan cells) const {
@@ -185,17 +198,18 @@ void PackedSection::unpack(CellsSpan cells) const {
         std::ranges::fill(cells, everywhere_);
         return;
     }
-    const std::size_t entries = u16_at(bytes_, 2);
+    const ByteView bytes = *bytes_;
+    const std::size_t entries = u16_at(bytes, 2);
     std::array<CellId, 256> small_palette{};
     for (std::size_t i = 0; i < std::min(entries, small_palette.size()); ++i) {
-        small_palette[i] = static_cast<CellId>(u16_at(bytes_, kHead + 2 * i));
+        small_palette[i] = static_cast<CellId>(u16_at(bytes, kHead + 2 * i));
     }
-    const std::uint8_t* from = bytes_.data() + kHead + 2 * entries;
-    const std::uint8_t* const end = bytes_.data() + bytes_.size();
-    const unsigned bits = bytes_[1];
-    const auto wide = [&](const std::uint8_t* at) { return static_cast<CellId>(u16_at(bytes_, kHead + 2 * static_cast<std::size_t>(at[0] | at[1] << 8))); };
+    const std::uint8_t* from = bytes.data() + kHead + 2 * entries;
+    const std::uint8_t* const end = bytes.data() + bytes.size();
+    const unsigned bits = bytes[1];
+    const auto wide = [&](const std::uint8_t* at) { return static_cast<CellId>(u16_at(bytes, kHead + 2 * static_cast<std::size_t>(at[0] | at[1] << 8))); };
     CellId* to = cells.data();
-    if (bytes_[0] == kRuns) {
+    if (bytes[0] == kRuns) {
         for (const std::size_t step = bits / 8 + 1; from != end; from += step) {
             const std::size_t length = from[step - 1] + std::size_t{1};
             std::fill_n(to, length, bits == 8 ? small_palette[from[0]] : wide(from));
