@@ -311,6 +311,15 @@ void test_joining(const LookTable& table) {
         CHECK(highest == 13 * 16 + 14 && mesh.rectangles() <= 10);
     }
     {
+        // Deep water that goes on in every section around: no wall inside it where sections meet. Whether water just beyond an edge
+        // is filled up to its top is only known from the cell above that one, in a section that touches this one at an edge.
+        Scene scene;
+        for (int i = 0; i < 34 * 34 * 34; ++i) {
+            scene.at(i % 34 - 1, i / 34 / 34 - 1, i / 34 % 34 - 1) = water;
+        }
+        CHECK(fast(scene, table).empty());
+    }
+    {
         // Wholly under the ground nothing is drawn, and what is not known does not show as a wall.
         Scene scene;
         std::ranges::fill(scene.cells, CellId{stone});
