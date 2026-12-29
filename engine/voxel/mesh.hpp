@@ -6,6 +6,7 @@
 #include <span>
 #include <vector>
 
+#include "engine/voxel/corners.hpp"
 #include "engine/voxel/looks.hpp"
 #include "engine/voxel/section.hpp"
 
@@ -15,10 +16,7 @@ namespace engine {
 // same way (0 1 2, 0 2 3), so one list of indices serves them all.
 struct Vertex {
     std::uint32_t place = 0;  // x, y and z in sixteenths of a cell, 10 bits each: 0..512 across a section
-    // Material in 16 bits, then the side in 3. Kept free: bits 19 and 20 for `shade`, how dark this corner is, 0 to 3.
-    // Faces with shade may only be joined to a larger rectangle if all their corners have the same one: the corners between
-    // them disappear, and any other shade that they had would be lost.
-    std::uint32_t look = 0;
+    std::uint32_t look = 0;   // material in 16 bits, then the side in 3
 
     int x() const { return static_cast<int>(place & 0x3ff); }
     int y() const { return static_cast<int>(place >> 10 & 0x3ff); }
@@ -36,6 +34,9 @@ struct Mesh {
     static constexpr std::size_t kParts = 3 + 6;
     std::vector<Vertex> vertices;
     std::array<std::uint32_t, kParts + 1> starts{};
+    // Not in the corners of the rectangles, although graphics cards have often been given it so: then only faces with equal
+    // shades could be joined, and a city has half as many rectangles again.
+    ShadingCells shading;  // as high as the rectangles reach; nothing if no cell there shades
 
     std::span<const Vertex> part(std::size_t i) const { return std::span(vertices).subspan(starts[i], starts[i + 1] - starts[i]); }
     std::span<const Vertex> layer(Layer layer) const { return part(static_cast<std::size_t>(layer)); }
@@ -60,11 +61,18 @@ private:
     std::vector<CellId> cells_;  // empty if all are the same
 };
 
+// A cell that touches the section only along an edge or at a corner. No face lies against it, but it can shade one.
+struct RimCell {
+    Int3 at;  // -1 to 32, counted from the section's corner
+    CellId id = kUnknown;
+};
+
 // Turns sections into meshes. It keeps its working memory, so use one for each thread and use it again and again.
 class Mesher {
 public:
     // neighbours[side] is what lies beyond that side; nullptr where nothing is known.
-    Mesh build(const LookTable& looks, CellsView cells, const std::array<const Borders*, 6>& neighbours);
+    // What is missing from `rim` is not known, and shades nothing.
+    Mesh build(const LookTable& looks, CellsView cells, const std::array<const Borders*, 6>& neighbours, std::span<const RimCell> rim = {});
 
 private:
     static constexpr int kPadded = kSectionEdge + 2;  // one cell of each neighbour all round
@@ -83,17 +91,18 @@ private:
 
     static std::size_t row_at(int y, int z) { return static_cast<std::size_t>(y * kPadded + z); }
     static std::size_t cell_at(int x, int y, int z) { return row_at(y, z) * kPadded + static_cast<std::size_t>(x); }
-    void take_cells(CellsView cells, const std::array<const Borders*, 6>& neighbours);
+    void take_cells(CellsView cells, const std::array<const Borders*, 6>& neighbours, std::span<const RimCell> rim);
     void sort_cells(const LookTable& looks);
     void cube_faces(const LookTable& looks, Side side);
     void skirt(const LookTable& looks, Side side);
     void shape_faces(const LookTable& looks);
     void join_pieces();
+    ShadingCells shading_near(std::span<const Vertex> vertices) const;
     void add(std::size_t part, const Rectangle& where, std::uint32_t material);
     std::uint64_t hidden_row(Side side, int y, int z) const;
 
     std::array<CellId, kRows * kPadded> cells_{};
-    Rows solid_{}, other_{}, closed_{};
+    Rows solid_{}, other_{}, closed_{}, shading_{};
     std::array<Rows, 6> hides_{};
     std::vector<std::uint32_t> shapes_;  // places in cells_
     std::vector<Piece> pieces_;

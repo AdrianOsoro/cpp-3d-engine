@@ -225,8 +225,7 @@ private:
     struct MeshWork {
         Key key;
         int y = 0;
-        PackedSection own;
-        std::array<PackedSection, 6> around;
+        std::array<PackedSection, kBlock> block;  // see level_cells.hpp
     };
     struct Remade {
         Key key;

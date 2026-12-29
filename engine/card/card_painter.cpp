@@ -194,6 +194,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         }
         const std::array<SDL_GPUBuffer*, 3> read{blocks[block].buffer.get(), places.get(), materials.get()};
         SDL_BindGPUVertexStorageBuffers(pass, 0, read.data(), 3);
+        SDL_BindGPUFragmentStorageBuffers(pass, 0, read.data(), 1);
         SDL_DrawGPUIndexedPrimitivesIndirect(pass, commands.get(), next * static_cast<std::uint32_t>(sizeof(Command)), static_cast<std::uint32_t>(count));
         next += static_cast<std::uint32_t>(count);
         ++numbers.calls;

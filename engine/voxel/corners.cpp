@@ -1,0 +1,42 @@
+#include "engine/voxel/corners.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace engine {
+
+void ShadingCells::set_row(int y, int z, std::uint64_t row) {
+    const std::size_t first = static_cast<std::size_t>(y - low_) * kLayer * 32 + static_cast<std::size_t>((z + 1) * kEdge);
+    // 34 bits reach into two words, or three.
+    for (std::size_t bit = first, left = kEdge; left > 0;) {
+        const std::size_t now = std::min(left, 32 - bit % 32);
+        const auto mask = static_cast<std::uint32_t>(((std::uint64_t{1} << now) - 1) << bit % 32);
+        std::uint32_t& word = words_[bit / 32];
+        word = (word & ~mask) | (static_cast<std::uint32_t>(row << bit % 32) & mask);
+        row >>= now;
+        bit += now;
+        left -= now;
+    }
+}
+
+float open_to_sky(const ShadingCells& cells, Side side, Vec3 at) {
+    constexpr float kKeptByEach = 0.2F;
+    constexpr float kNear = 0.25F;  // what stands on a face so near the end of its cell is in the next cell
+    const std::array<float, 3> place{at.x, at.y, at.z};
+    const auto out = static_cast<std::size_t>(axis_of(side)), u = static_cast<std::size_t>(u_axis_of(side)), v = static_cast<std::size_t>(v_axis_of(side));
+    std::array<int, 3> front{};
+    front[out] = static_cast<int>(std::floor(place[out] + (is_positive(side) ? kNear : -kNear)));
+    front[u] = std::clamp(static_cast<int>(std::floor(place[u])), 0, kSectionEdge - 1);
+    front[v] = std::clamp(static_cast<int>(std::floor(place[v])), 0, kSectionEdge - 1);
+    const auto filled = [&](int along_u, int along_v) {
+        std::array<int, 3> cell = front;
+        cell[u] += along_u;
+        cell[v] += along_v;
+        return cells.at({cell[0], cell[1], cell[2]});
+    };
+    const auto shade = [&](int along_u, int along_v) { return static_cast<float>(corner_shade(filled(along_u, 0), filled(0, along_v), filled(along_u, along_v))); };
+    const float part_u = std::clamp(place[u] - static_cast<float>(front[u]), 0.0F, 1.0F), part_v = std::clamp(place[v] - static_cast<float>(front[v]), 0.0F, 1.0F);
+    return 1 - kKeptByEach * std::lerp(std::lerp(shade(-1, -1), shade(1, -1), part_u), std::lerp(shade(-1, 1), shade(1, 1), part_u), part_v);
+}
+
+}  // namespace engine

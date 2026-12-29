@@ -146,7 +146,7 @@ Where to begin if you want to change how the world looks. Five places, in this o
 
 1. `voxel/mesh.cpp`, `Mesher::build`: finds the faces that can be seen (`cube_faces`), joins equal neighbours to larger rectangles
    (`join_squares`, which asks a `key` whether two faces are equal), and writes four corners for each (`add`).
-2. `voxel/mesh.hpp`, `Vertex`: what a corner knows. 8 bytes: its place, its material, its side. Bits for a shade are kept free.
+2. `voxel/mesh.hpp`, `Vertex`: what a corner knows. 8 bytes: its place, its material, its side.
 3. `card/mesh_store.cpp`, `to_rectangle`: packs the four corners into one rectangle of 16 bytes and sends it to the card.
 4. `card/shaders/world.vert`: runs once for each corner. It unpacks the rectangle, finds where the corner lies on the screen, and
    hands over (`out`) what the next step needs. Marked `flat`, a value is the same on the whole rectangle; without it, the card blends
@@ -158,6 +158,12 @@ Where to begin if you want to change how the world looks. Five places, in this o
 
 The numbers for sun, sky and shade all come from one place, `view/daylight.cpp`. It works them out from the air of the earth and the
 sun's place in the sky, so a change there changes everything together, and nothing can disagree.
+
+Corners are darker, because cells beside a face keep light of the sky away ("ambient occlusion"). `Mesh::shading` holds one bit for
+each cell near the faces, and `corners.glsl` looks at the eight cells round the pixel's own, in front of the face. `voxel/corners.cpp`
+does the same for the software painter. Only the light of the sky gets less (`lit` in `light.glsl`), never the sun's own: that one comes
+from one side and is the business of shadows. Most engines put this shade into the corners of the rectangles. Here that would allow
+only faces with equal shade to be joined, and a region of the city would have 10.1 instead of 6.6 million triangles.
 
 `draw/software_painter.cpp` does steps 3 to 6 without a card. `card_test` compares the two, so a change of the light belongs in both.
 
@@ -511,7 +517,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 3. **Camera and walking.** Done: `physics/walker`, and `view/flight` for flying through walls.
 4. **Loading round the player.** Done: `view/world_loader`.
 5. **Physics.** Done for upright boxes: `physics/`.
-6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
+6. **Light and textures.** Corners are done: `voxel/corners`. Then shadows from the sun, lamps at night.
 7. **Things that move.** Begun: `things/`, `creatures/`. Then **sound**.
 8. **Changing the world.** Done: `change/`, `view/land_changes`.
 
@@ -621,5 +627,6 @@ with the 67 % it chose.
 
 - Plants are boxes with holes, not crossed pictures. Shapes come from `src/render`, which simplifies some of them.
 - A shape that a neighbour covers only partly is drawn whole. That costs a little time, but is never wrong.
+- Only whole cubes darken the corners beside them; stairs, slabs, fences and glass do not. Figures shade only themselves.
 - Coarse levels draw glass as solid, and thin walls get thicker with each level.
 - Lines on a road and lamp posts vanish beyond the first level.
