@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "engine/base/profiler.hpp"
+
 namespace engine {
 
 namespace {
@@ -167,6 +169,7 @@ void WorldLoader::see(double metres) {
 }
 
 void WorldLoader::update(Place eye, Vec3 velocity) {
+    const Timed timed("load round the player");
     ++frame_;
     for (std::size_t i = 0; i < eyes_.size(); ++i) {
         const double seconds = rules_.ahead * static_cast<double>(i) / static_cast<double>(eyes_.size() - 1);
@@ -318,6 +321,7 @@ bool WorldLoader::may_fit(std::size_t bytes) {
 }
 
 void WorldLoader::take_arrivals() {
+    const Timed timed("take what is loaded");
     std::vector<NewRegion> regions;
     {
         const std::scoped_lock lock(shared_->mutex);
@@ -420,6 +424,7 @@ void WorldLoader::take_arrivals() {
 // Hands a column to the painter, in place of its older self if it has one. False if there is no room for it: then the world
 // gets by with what fits now, and tries a little more from time to time.
 bool WorldLoader::keep_meshes(Column& column, const NewMeshes& fresh) {
+    const Timed timed("hand meshes to the painter");
     std::vector<Piece> pieces;
     const auto forget = [&](const std::vector<Piece>& all) { std::ranges::for_each(all, [&](const Piece& piece) { painter_.forget(piece.mesh); }); };
     try {
@@ -472,6 +477,7 @@ void WorldLoader::tell(const Key& region, const std::string& problem) {
 bool WorldLoader::busy() const { return state_.under_way + arrived_.size() >= rules_.errands; }
 
 void WorldLoader::ask() {
+    const Timed timed("ask for more");
     std::ranges::sort(wishes_, [](const Wish& a, const Wish& b) { return std::pair(a.urgency, a.key) < std::pair(b.urgency, b.key); });
     if (!busy()) {
         ask_kinds();
@@ -502,9 +508,14 @@ void WorldLoader::ask() {
 
 // Reads a region and works out the levels that are wanted and not there yet. Runs in an errand.
 WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& source, WorldSave* save, const Key& key, RegionLevels have, int finest) {
+    const Timed timed("errand: read a region");
     NewRegion fresh{key, {}, false, {}, false};
     try {
-        std::optional<Region> region = source.load(key.x, key.z);
+        std::optional<Region> region;
+        {
+            const Timed reading("file");
+            region = source.load(key.x, key.z);
+        }
         if (!region) {
             fresh.missing = true;
             return fresh;
@@ -591,6 +602,7 @@ void WorldLoader::ask_column(const Key& key) {
         beside[side] = cells_at(key.x + kSideSteps[side].x, key.z + kSideSteps[side].z);
     }
     errands_.send([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, key, own = cells_at(key.x, key.z), beside, rubbish = std::exchange(rubbish_, {})] {
+        const Timed timed("errand: mesh");
         NewMeshes fresh{key, {}, 0, {}, true};
         const bool closing = shared->is_closing();
         static const PackedSection unknown(kUnknown);
@@ -698,6 +710,7 @@ std::shared_ptr<const WorldLoader::Kinds> WorldLoader::make_kinds(Shared& shared
         known = names.size();
         names = shared.names->all();
     }
+    const Timed timed("how blocks look");
     const std::vector<Look> looks = source.looks_of(names);
     kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(), std::make_shared<const SolidTable>(looks, source.feels_of(names)),
                                           source.rules_of(names), std::make_shared<const HandTable>(source.hands_of(names)), names.size());
@@ -887,6 +900,7 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
             }
         }
         together.push_back([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, number = remakes_begun_, work = std::move(work)] {
+            const Timed timed("errand: mesh changed land");
             RemadePart part{number, {}, {}, true};
             try {
                 if (!shared->is_closing()) {
@@ -1059,6 +1073,7 @@ void WorldLoader::settle_all() {
             shared_->settled.reserve(shared_->under_way + shared_->settled.size());
         }
         errands_.send([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, key, have = slot.levels, stale = std::exchange(slot.stale, {})]() mutable {
+            const Timed timed("errand: coarser levels of changed land");
             Settled done{key, {}, {}, {}, {}};
             try {
                 if (!shared->is_closing()) {
@@ -1081,6 +1096,7 @@ void WorldLoader::settle_all() {
 }
 
 void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
+    const Timed timed("choose what to draw");
     state_.gaps = state_.late = 0;
     drawn_.clear();
     each_root(camera.eye, rules_.view, [&](const Key& key) { walk(key, camera); });

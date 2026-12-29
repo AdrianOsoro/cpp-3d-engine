@@ -47,7 +47,7 @@ void test_names() {
         CHECK(!action_of(control) || control_of(*action_of(control)) == control);
     }
     CHECK(!control_named("dance") && !action_of(Control::forward) && !action_of(Control::next) && action_of(kJump) == Action::jump);
-    CHECK(name_of(control_of(Action::pick)) == "pick" && name_of(control_of(Action::full_screen)) == "full_screen" && name_of(control_of(Action::borders)) == "borders");
+    CHECK(name_of(control_of(Action::pick)) == "pick" && name_of(control_of(Action::full_screen)) == "full_screen" && name_of(control_of(Action::borders)) == "borders" && name_of(control_of(Action::trace)) == "trace");
     CHECK(name_of(Control::next) == "next" && name_of(Control::previous) == "previous");
 }
 
@@ -66,7 +66,7 @@ void test_usual_inputs() {
         CHECK(!usual.of(control).empty());
     }
     // One by hand on each side of the last actions, so that a list that has slipped is seen.
-    CHECK(usual.of(control_of(Action::pick)) == Inputs({"mouse middle", "pad rightstick"}) && usual.of(control_of(Action::borders)) == Inputs{"key F6"});
+    CHECK(usual.of(control_of(Action::pick)) == Inputs({"mouse middle", "pad rightstick"}) && usual.of(control_of(Action::borders)) == Inputs{"key F6"} && usual.of(control_of(Action::trace)) == Inputs{"key F8"});
     CHECK(usual.of(Control::next) == Inputs{"pad rightshoulder"} && usual.of(Control::previous) == Inputs{"pad leftshoulder"});
 }
 
