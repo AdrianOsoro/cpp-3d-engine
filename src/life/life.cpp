@@ -913,6 +913,12 @@ Body Life::walking_body(const Passerby& w, double along, double size) const {
 
 // Where somebody gets to who wants to take this step: past whatever vehicle stands there, or nowhere.
 Spot Life::round_vehicles(const Spot& from, const Spot& to) const {
+    // From the side of a vehicle to somebody beside it; less than nothing inside it.
+    const auto gap_to = [](const Body& b, const Spot& p) {
+        const double ox = p.x - b.middle.x, oz = p.z - b.middle.z;
+        const double ahead = std::abs(ox * b.along_x + oz * b.along_z) - b.length / 2, beside = std::abs(-ox * b.along_z + oz * b.along_x) - b.width / 2;
+        return ahead > 0 && beside > 0 ? std::hypot(ahead, beside) : std::max(ahead, beside);
+    };
     constexpr double kSize = 0.4, kMargin = 0.06, kNear = 16, kNextMoment = 0.3;
     const double dx = to.x - from.x, dz = to.z - from.z, step = std::hypot(dx, dz);
     if (step < 1e-6) {
@@ -931,18 +937,19 @@ Spot Life::round_vehicles(const Spot& from, const Spot& to) const {
             }
         }
     }
-    const auto touches = [&](const Spot& at, double x, double z) {
-        const Body me{at, x / step, z / step, 0, kSize, kSize};
-        return std::ranges::any_of(near, [&](const Body& b) { return touch(b, me, kMargin); });
+    // Whoever is too near already, perhaps only because they turned, may still get away from it, but not come nearer.
+    const auto is_free = [&](const Spot& at, double x, double z) {
+        const Body me{at, x / step, z / step, 0, kSize, kSize}, before{from, x / step, z / step, 0, kSize, kSize};
+        return std::ranges::none_of(near, [&](const Body& b) { return touch(b, me, kMargin) && !(touch(b, before, kMargin) && gap_to(b, at) > gap_to(b, from)); });
     };
-    if (!touches(to, dx, dz) || touches(from, dx, dz)) {
-        return to;  // who is too near already has to get away from it
+    if (is_free(to, dx, dz)) {
+        return to;
     }
     for (const double degrees : {35.0, -35.0, 70.0, -70.0, 105.0, -105.0}) {
         const double angle = degrees * std::numbers::pi / 180, c = std::cos(angle), s = std::sin(angle);
         const double x = dx * c - dz * s, z = dx * s + dz * c;
         const Spot there{from.x + x, to.y, from.z + z};
-        if (!touches(there, x, z)) {
+        if (is_free(there, x, z)) {
             return there;
         }
     }
