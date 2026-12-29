@@ -6,6 +6,7 @@
 #include <iterator>
 #include <print>
 
+#include "engine/base/log.hpp"
 #include "engine/tools/play/numbers.hpp"
 
 namespace tools {
@@ -77,7 +78,7 @@ Game::Game(const Host& host, WorldSource& source, const Options& options)
     follow_settings();
     if (recording) {
         if (!trouble_.empty()) {
-            std::println(stderr, "{}", trouble_);  // why there is no save, before the recording is refused
+            log_warning("recording", "{}", trouble_);  // why there is no save, before the recording is refused
         }
         session_->record(options.record, land_in(options.folder));
         std::println("written down in {}; the world itself is not kept", options.record.string());
