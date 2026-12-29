@@ -159,7 +159,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
                 four(day.to_sun, day.haze_metres),
                 four(day.sun_light, day.glowing),
                 {},
-                {day.exposure, 0, 0, 0}};
+                {day.exposure, cloud_share, 0, 0}};
     std::ranges::transform(day.sky_light, frame.sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
     SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
@@ -365,6 +365,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     if (!p.picture) {
         throw std::logic_error("there is no picture to draw into, since the last resize() failed");
     }
+    p.step_clouds();
     Commands work(p.device);
     SDL_GPUCommandBuffer* const buffer = work.get();
     {

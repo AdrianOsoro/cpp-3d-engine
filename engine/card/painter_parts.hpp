@@ -94,7 +94,10 @@ struct CardPainter::Parts {
 
     // clouds.cpp
     void use_daylight(const Daylight& now);
-    void make_clouds(bool wanted);
+    void begin_clouds(bool wanted);
+    void go_on_with_clouds();
+    void step_clouds();
+    void make_clouds(bool wanted, Clouds when);
 
     // card_painter.cpp
     void list_commands(const Camera& camera, std::span<const DrawItem> items);
@@ -121,7 +124,14 @@ struct CardPainter::Parts {
     CardSampler nearest, mixing;  // the first takes one texel, the other mixes four, up to the edge
     Daylight day;
     CardTexture sky_table, cloud_map;
-    bool cloudy = false;
+    bool cloudy = false;  // wanted, that is
+    struct CloudWork {    // the map in the making. Until it is finished the sky keeps the one it has
+        CardPipeline clouds, soften;
+        CardTexture grainy, soft;
+        int next = 0;  // tile
+    };
+    std::unique_ptr<CloudWork> cloud_work;
+    float cloud_share = 1;  // how much of them is to be seen, while they fade in
     std::unique_ptr<Glow> glow;
     bool glows = false;  // wanted, that is; without its pictures there is none
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once

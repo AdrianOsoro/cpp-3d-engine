@@ -78,6 +78,7 @@ struct PictureNumbers {
     std::size_t triangles = 0, sections = 0, commands = 0, calls = 0;
     std::size_t reserved_bytes = 0;  // on the card, for all meshes kept
     double seconds_until_done = 0;   // from handing in a picture until the card was done with it
+    bool sky_ready = true;           // false while its clouds are still being made or fade in
 };
 
 struct LookRules {
