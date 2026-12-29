@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <span>
@@ -19,9 +20,13 @@
 #include <vector>
 
 #include "engine/base/errands.hpp"
+#include "engine/change/changes.hpp"
+#include "engine/change/world_save.hpp"
+#include "engine/hands/hand_table.hpp"
 #include "engine/physics/solids.hpp"
 #include "engine/platform/screen.hpp"
 #include "engine/view/level_cells.hpp"
+#include "engine/voxel/names.hpp"
 #include "engine/voxel/cell_map.hpp"
 
 namespace engine {
@@ -34,12 +39,22 @@ public:
     virtual ~WorldSource() = default;
     // Region x, z, counted in regions, or nothing beyond the edge of the world. Called on several threads at once.
     virtual std::optional<Region> load(int x, int z) = 0;
+    // What cells without anything in them are called: number 0. If it is empty, the first name of the first region is taken, and
+    // before that has come no name may be asked for.
+    virtual std::string name_of_empty() { return {}; }
     // How the names look, and all materials that those looks use. `names` only ever grows at its end, and what a look or a
     // material was told to be must not change. Never called twice at once.
     virtual std::vector<Look> looks_of(std::span<const std::string> names) = 0;
     virtual std::vector<Material> materials() = 0;
     // What each name is to a body that walks into it. Everything is an obstacle if the game does not say otherwise.
     virtual std::vector<Feel> feels_of(std::span<const std::string> names) { return std::vector<Feel>(names.size(), Feel::solid); }
+    // Names that cells with these names may get in play, such as the open door for a closed one. They get their numbers and
+    // looks while the region loads, so that no frame has to wait for that later.
+    virtual std::vector<std::string> may_become(std::span<const std::string>) { return {}; }
+    // Which cells follow others when they change; names[i] is what number i means. nullptr if none do.
+    virtual std::shared_ptr<const CellRules> rules_of(std::span<const std::string>) { return nullptr; }
+    // What a player's hands can do with them. Everything can be taken and put down as it is if the game does not say otherwise.
+    virtual HandTable hands_of(std::span<const std::string> names) { return plain_hands(names.size()); }
 };
 
 struct LoadRules {
@@ -58,12 +73,14 @@ struct LoadState {
     double detail = 1;                        // below 1 the memory did not suffice and detail reaches less far
     std::size_t gaps = 0;                     // places in view where nothing could be drawn, in the last picture
     std::size_t late = 0;                     // places that were drawn more coarsely than they should be
+    std::size_t remaking = 0;                 // changes of the land that the picture does not show yet
     std::vector<std::string> problems;        // regions that could not be loaded, and why; they stay empty
 };
 
 class WorldLoader {
 public:
-    WorldLoader(WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules);
+    // With a save, each region gets the changes that were saved of it, and LandChanges notes new ones there.
+    WorldLoader(WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules, WorldSave* save = nullptr);
     ~WorldLoader();
     WorldLoader(const WorldLoader&) = delete;
     WorldLoader& operator=(const WorldLoader&) = delete;
@@ -73,6 +90,7 @@ public:
     void update(Place eye, Vec3 velocity);
     // What to draw now, nearest first.
     void choose(const Camera& camera, std::vector<DrawItem>& items);
+    void see(double metres);  // another view distance from now on
     const LoadState& state() const { return state_; }
     // True where the world is known to have no land, not where it is only still to come. To a walker both are walls, and this
     // tells what to say about it.
@@ -87,6 +105,19 @@ public:
     };
     std::vector<NearRegion> near_regions() const;
     std::shared_ptr<const SolidTable> solids() const { return kinds_ ? kinds_->solids : nullptr; }
+
+    // For those who change the land (see land_changes.hpp). The names of all numbers in all cells: a number asked for here has
+    // its looks a few frames later; in the picture it appears together with them. Better is WorldSource::may_become().
+    Names& names() { return *names_; }
+    WorldSave* save() const { return save_; }
+    std::shared_ptr<const CellRules> rules() const { return kinds_ ? kinds_->rules : nullptr; }
+    std::shared_ptr<const HandTable> hands() const { return kinds_ ? kinds_->hands : nullptr; }
+    // The section of single metres at a place, air over the top of a region, or nullptr where those are not in memory.
+    const PackedSection* near_section(Int3 place) const;
+    // New cells for sections that near_section() knows. near_regions() has them when this returns. Their meshes, and those of
+    // the neighbours that they touch, are made anew in urgent errands and appear in the picture all together. The coarser
+    // levels follow when nothing has changed for a while.
+    void replace(std::span<const NewSection> sections);
 
 private:
     struct Key {
@@ -105,6 +136,9 @@ private:
         LookTable near, far;
         std::vector<Material> materials;
         std::shared_ptr<const SolidTable> solids;
+        std::shared_ptr<const CellRules> rules;
+        std::shared_ptr<const HandTable> hands;
+        std::size_t names = 0;  // how many it was made for
     };
     struct SharedCells {
         std::shared_ptr<const LevelCells> cells;  // empty for a level finer than needed
@@ -118,16 +152,24 @@ private:
         bool missing = false;           // beyond the edge of the world, or not to be loaded
         std::uint64_t try_again = 0;    // not before this frame, after a failure
         int needed = kLevels;           // the finest level that this frame's columns need
+        // Sections of level 0 that were changed and that the coarser levels do not show yet. Until they do, the region stays.
+        std::vector<Int3> stale;
+        std::uint64_t stale_since = 0, changed_in = 0;  // frames
+        bool settling = false;                          // an errand works on it
+        bool busy() const { return under_way || settling || !stale.empty(); }
     };
     struct Piece {
         int y = 0;  // of the section
         MeshHandle mesh{};
+        std::size_t bytes = 0;
     };
     struct Column {
         std::vector<Piece> pieces;
         std::size_t bytes = 0;
         bool ready = false, under_way = false;
         std::uint64_t wanted_in = 0;  // the frame of the last plan that wanted it
+        std::uint64_t remakes_before = 0;  // how many remakes had begun when its cells were taken: it needs only later ones
+        std::vector<int> changed;          // sections that were changed while its meshes were on their way
     };
     struct Wish {
         double urgency = 0;
@@ -143,6 +185,33 @@ private:
         RegionLevels levels;
         bool missing = false;
         std::string problem;
+    };
+    // Meshes to be made anew because cells have changed. All of one remake appear in the same picture, or for a frame one
+    // would look through the ground where a cell at the border of two sections was taken.
+    struct MeshWork {
+        Key key;
+        int y = 0;
+        PackedSection own;
+        std::array<PackedSection, 6> around;
+    };
+    struct Remade {
+        Key key;
+        int y = 0;
+        Mesh mesh;
+    };
+    struct Remake {
+        std::uint64_t number = 0;
+        std::size_t errands_left = 0;
+        std::vector<Remade> meshes;
+    };
+    struct RemadePart {
+        std::uint64_t number = 0;
+        std::vector<Remade> meshes;
+    };
+    struct Settled {  // the coarser levels of a region after changes
+        Key key;
+        RegionLevels levels;                           // only those that are new
+        std::array<std::vector<Int3>, kLevels> places;  // the sections that differ
     };
     struct Shared;  // what errands and frames both touch
 
@@ -162,16 +231,29 @@ private:
     void let_go();
     void ask();
     void ask_region(const Key& key, RegionSlot& slot);
-    static NewRegion load_region(Shared& shared, WorldSource& source, const Key& key, RegionLevels have, int finest);
+    static NewRegion load_region(Shared& shared, WorldSource& source, WorldSave* save, const Key& key, RegionLevels have, int finest);
     void ask_column(const Key& key);
     bool make_room(std::size_t bytes);
     void drop(Column& column);
     void walk(const Key& key, const Camera& camera);
+    static std::shared_ptr<const Kinds> make_kinds(Shared& shared, WorldSource& source);
+    static std::shared_ptr<const Kinds> kinds_for(Shared& shared, WorldSource& source, std::shared_ptr<const Kinds> known, std::size_t names);
+    void ask_kinds();
+    bool waits_for_room();
+    void take_kinds();
+    PackedSection cells_at(int level, Int3 place) const;
+    static void put_cells(SharedCells& cells, std::span<const NewSection> sections);
+    void remake(int level, std::span<const NewSection> sections);
+    void send_remake(std::vector<std::pair<Key, int>> meshes);
+    std::size_t take_remakes();
+    void settle_all();
+    static Settled settle(const RegionLevels& have, std::span<const Int3> stale, const LookTable& far, const Key& key);
 
     WorldSource& source_;
     Painter& painter_;
     Errands& errands_;
     LoadRules rules_;
+    WorldSave* save_;
     LoadState state_;
     std::unique_ptr<Shared> shared_;
     std::unordered_map<Key, RegionSlot, HashKey> regions_;  // level is always 4
@@ -182,11 +264,22 @@ private:
     std::array<Place, 3> eyes_{};  // now, and where the player will be if nothing changes
     std::vector<std::pair<float, DrawItem>> found_;
     std::vector<std::shared_ptr<const void>> rubbish_;  // freeing much memory takes milliseconds, so the next errand does it
+    std::unique_ptr<Names> names_ = std::make_unique<Names>();
+    std::deque<Remake> remakes_;       // in order; one is shown only after all before it
+    std::uint64_t remakes_begun_ = 0;
     std::uint64_t frame_ = 0;
     std::uint64_t planned_in_ = 0;  // the frame of the last plan()
     Place planned_at_;
     bool changed_ = true;  // since then
     std::uint64_t squeezed_in_ = 0;
+    // What did not fit is not asked for again until something was let go or a while has passed, each time a longer one. Without
+    // this the loader would read the same regions for ever.
+    std::uint64_t pause_ = 0, wait_until_ = 0;  // frames
+    std::size_t memory_at_refusal_ = 0;
+    std::uint64_t grow_after_ = 0;  // frames without a refusal, until more detail is tried again
+    Place refused_at_;
+    std::size_t names_in_play_ = 0;     // the kinds have to know so many names to show all that was changed
+    std::size_t kinds_asked_for_ = 0;   // names
     std::shared_ptr<const Kinds> kinds_;
 };
 
