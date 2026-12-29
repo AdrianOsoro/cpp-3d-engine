@@ -47,7 +47,8 @@ public:
             }
         }
         for (const WalkPlan::Piece& piece : walks_.pieces) {
-            for (double t = 0; !piece.crossing && t <= piece.path.length(); t += 0.1) {
+            constexpr double kFine = 0.01;  // some only cut off the tip of a column
+            for (double t = 0; !piece.crossing && t <= piece.path.length(); t += kFine) {
                 const Spot at = piece.path.at(t).at;
                 const int x = real::column(at.x), z = real::column(at.z);
                 if (x < built_.x0() || z < built_.z0() || x >= built_.x0() + region_size || z >= built_.z0() + region_size) {

@@ -181,10 +181,10 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
                 }
                 ++seen.looked;
                 if (m.walks && !stands(regions, m.at, 1.2) && ++seen.walls <= 5) {
-                    std::println("    in a wall: round {} at {:.1f} {:.1f} {:.1f}", static_cast<int>(p.sort), m.at.x, m.at.y, m.at.z);
+                    std::println("    in a wall: round {} at {:.3f} {:.1f} {:.3f}", static_cast<int>(p.sort), m.at.x, m.at.y, m.at.z);
                 }
                 if (on_road(regions, m.at) && ++seen.roads <= 5) {
-                    std::println("    on the road: round {} at {:.1f} {:.1f} {:.1f}", static_cast<int>(p.sort), m.at.x, m.at.y, m.at.z);
+                    std::println("    on the road: round {} at {:.3f} {:.1f} {:.3f}", static_cast<int>(p.sort), m.at.x, m.at.y, m.at.z);
                 }
             }
         }
