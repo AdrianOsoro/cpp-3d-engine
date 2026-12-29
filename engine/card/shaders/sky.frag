@@ -19,6 +19,8 @@ void main() {
     // The angle comes from the distance between the two directions: near the sun a cosine changes too little to tell them apart.
     const float angle = length(direction - frame.to_sun.xyz);
     light += frame.sun_light.rgb * 150.0 * (1.0 - smoothstep(0.0070, 0.0085, angle));
-    const vec4 cloud = textureLod(cloud_map, cloud_map_at(direction), 0.0) * vec4(2.0, 2.0, 0.0, 1.0);
+    // None below the horizon, where the map would show the clouds above once more, as in a mirror. They fade over the last degree.
+    const float above = smoothstep(0.0, 0.02, direction.y);
+    const vec4 cloud = textureLod(cloud_map, cloud_map_at(direction), 0.0) * vec4(2.0, 2.0, 0.0, 1.0) * above;
     colour = vec4(light * (1.0 - cloud.a) + frame.sun_light.rgb * cloud.r + (frame.sky_light[2].rgb + frame.sky_light[3].rgb) * cloud.g, 1.0);
 }

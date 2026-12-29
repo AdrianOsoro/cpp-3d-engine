@@ -13,6 +13,7 @@
 #include "engine/draw/debug_lines.hpp"
 #include "engine/draw/flat.hpp"
 #include "engine/platform/screen.hpp"
+#include "engine/view/daylight.hpp"
 
 namespace engine {
 
@@ -24,7 +25,8 @@ struct CardNumbers {
 class CardPainter : public Painter {
 public:
     // `samples` is 1, 2, 4 or 8: how many points of each pixel are looked at along edges, which makes them smooth.
-    CardPainter(Card& card, int width, int height, int samples = 4);
+    // `to_sun`: from where the light comes, for good.
+    CardPainter(Card& card, int width, int height, int samples = 4, Vec3 to_sun = kAfternoonSun);
     ~CardPainter() override;
 
     void use_materials(std::span<const Material> materials) override;

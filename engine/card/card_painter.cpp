@@ -19,7 +19,7 @@ constexpr float kGlow = 0.05F;  // how much of the light goes astray, see glow.h
 
 }  // namespace
 
-CardPainter::CardPainter(Card& card, int width, int height, int samples) : parts_(std::make_unique<Parts>(card)) {
+CardPainter::CardPainter(Card& card, int width, int height, int samples, Vec3 to_sun) : parts_(std::make_unique<Parts>(card)) {
     Parts& p = *parts_;
     p.samples = samples >= 8 ? SDL_GPU_SAMPLECOUNT_8 : samples >= 4 ? SDL_GPU_SAMPLECOUNT_4 : samples >= 2 ? SDL_GPU_SAMPLECOUNT_2 : SDL_GPU_SAMPLECOUNT_1;
     while (p.samples != SDL_GPU_SAMPLECOUNT_1 &&
@@ -28,7 +28,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples) : parts
     }
     p.make_pipelines();
     p.glow = std::make_unique<Glow>(p.device);
-    p.use_daylight(afternoon());
+    p.use_daylight(daylight_at(to_sun));
     p.index_up_to(1);
     p.resize(width, height);
 }

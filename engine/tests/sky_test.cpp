@@ -204,6 +204,39 @@ void test_lines_keep_their_colour(Card& card) {
     }
 }
 
+// Clouds are only above the horizon. Where no land is loaded one also sees below it, and there every column of pixels must look as it
+// does without clouds: the map of the clouds must not show them again, as in a mirror.
+void test_no_clouds_below_horizon(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    std::array<std::vector<Picture>, 2> seen;
+    constexpr std::array<Vec3, 4> kLooks{Vec3{1, -0.3F, 0.2F}, Vec3{-0.2F, -0.3F, 1}, Vec3{-1, -0.3F, -0.2F}, Vec3{0.2F, -0.3F, -1}};
+    for (const bool clouds : {false, true}) {
+        painter.draw_clouds(clouds);
+        for (const Vec3 look : kLooks) {
+            painter.draw(Camera::looking({}, towards(look), 80, kWidth, kHeight), {});
+            seen[clouds ? 1 : 0].push_back(painter.rgb());
+        }
+    }
+    int most = 0, striped = 0, clouded = 0;
+    for (std::size_t i = 0; i < kLooks.size(); ++i) {
+        const Camera camera = Camera::looking({}, towards(kLooks[i]), 80, kWidth, kHeight);
+        for (int x = 0; x < kWidth; ++x) {
+            int here = 0;
+            for (int y = 0; y < kHeight; ++y) {
+                const float right = (2 * (static_cast<float>(x) + 0.5F) / kWidth - 1) * camera.half_width, up = (1 - 2 * (static_cast<float>(y) + 0.5F) / kHeight) * camera.half_height;
+                const Vec3 direction = camera.forward + camera.right * right + camera.up * up;
+                const int changed = std::abs(brightness(seen[1][i], x, y) - brightness(seen[0][i], x, y));
+                (direction.y < 0 ? here : clouded) = std::max(direction.y < 0 ? here : clouded, changed);
+            }
+            most = std::max(most, here);
+            striped += here > 0 ? 1 : 0;
+        }
+    }
+    std::println("below the horizon clouds change {} of {} columns, by at most {} of 765; above it by {}", striped, kWidth * static_cast<int>(kLooks.size()), most, clouded);
+    CHECK(most == 0);
+    CHECK(clouded > 30);  // or there would be nothing to test
+}
+
 }  // namespace
 
 int main() {
@@ -219,6 +252,7 @@ int main() {
     test_still(*card);
     test_clouds_do_not_swim(*card);
     test_no_bands(*card);
+    test_no_clouds_below_horizon(*card);
     test_lines_keep_their_colour(*card);
     std::println("sky, haze and glow: all as they should be");
 }
