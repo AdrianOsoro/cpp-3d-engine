@@ -11,7 +11,7 @@
 #include "engine/draw/software_painter.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
-#include "engine/things/model.hpp"
+#include "engine/view/model.hpp"
 #include "engine/view/moving.hpp"
 
 using namespace engine;

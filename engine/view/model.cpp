@@ -1,4 +1,4 @@
-#include "engine/things/model.hpp"
+#include "engine/view/model.hpp"
 
 #include <algorithm>
 #include <charconv>

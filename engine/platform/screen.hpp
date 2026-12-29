@@ -8,8 +8,8 @@
 #include <span>
 
 #include "engine/platform/actions.hpp"
-#include "engine/things/model.hpp"
 #include "engine/view/camera.hpp"
+#include "engine/view/model.hpp"
 #include "engine/voxel/looks.hpp"
 #include "engine/voxel/mesh.hpp"
 
