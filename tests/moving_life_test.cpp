@@ -215,8 +215,14 @@ void nothing_appears_in_view(const std::map<RegionKey, std::unique_ptr<World>>& 
             for (const auto& thing : things) {
                 const double dx = thing.at.x - at.x, dz = thing.at.z - at.z, away = std::hypot(dx, dz);
                 ++came;
-                if (away < 55 && (dx * kAlongX + dz * kAlongZ) * way / std::max(0.1, away) > 0.36 && ++seen <= 10) {
-                    std::println("    a {} appeared {:.0f} blocks before the player at {:.0f} {:.0f}, step {}", what, away, at.x, at.z, step);
+                if (away < 55 && (dx * kAlongX + dz * kAlongZ) * way / std::max(0.1, away) > 0.36 && ++seen <= 40) {
+                    std::string which;
+                    if constexpr (requires { thing.type; }) {
+                        which = thing.type;
+                    } else {
+                        which = life.fleet().models[thing.model].name;
+                    }
+                    std::println("    a {} ({}) appeared at {:.1f} {:.1f}, {:.1f} blocks before the player at {:.0f} {:.0f}, step {}", what, which, thing.at.x, thing.at.z, away, at.x, at.z, step);
                 }
             }
         };
