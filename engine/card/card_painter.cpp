@@ -166,7 +166,15 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
                 {day.exposure, cloud_share, 0, 0},
                 four(day.clouds_see, 0)};
     std::ranges::transform(day.sky_light, frame.sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
-    SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
+    // A shifted scene is seen by a camera whose right and up lean a little forward: what is twice as deep then moves twice as many metres,
+    // which is as many pixels. So the programs that place corners need not know of it. Those that colour pixels get the true camera,
+    // and the sky one that looks past the middle, since it begins with a pixel and asks where that looks.
+    const float to_right = 2 * shift[0] / static_cast<float>(scene.width) * camera.half_width, to_top = -2 * shift[1] / static_cast<float>(scene.height) * camera.half_height;
+    Frame leaning = frame, for_sky = frame;
+    leaning.right = four(camera.right + camera.forward * to_right, camera.half_width);
+    leaning.up = four(camera.up + camera.forward * to_top, camera.half_height);
+    for_sky.forward = four(camera.forward - camera.right * to_right - camera.up * to_top, camera.nearest);
+    SDL_PushGPUVertexUniformData(buffer, 0, &leaning, sizeof(leaning));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
     shadows->tell_where(buffer, camera.eye);
 
@@ -221,9 +229,11 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     {
         const NamedWork work(buffer, "the sky");
         SDL_BindGPUGraphicsPipeline(pass, sky.get());
+        SDL_PushGPUFragmentUniformData(buffer, 0, &for_sky, sizeof(for_sky));
         const SDL_GPUTextureSamplerBinding of_clouds{cloud_map.get(), mixing.get()};
         SDL_BindGPUFragmentSamplers(pass, 1, &of_clouds, 1);
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
     }
     if (framed) {
         draw_outline(buffer, pass, camera);
@@ -233,8 +243,8 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     }
     if (!glass_runs.empty()) {
         // Panes side by side must not reach over each other, or their common edge would be tinted twice.
-        frame.eye_rest[3] = 0;
-        SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
+        leaning.eye_rest[3] = 0;
+        SDL_PushGPUVertexUniformData(buffer, 0, &leaning, sizeof(leaning));
         SDL_BindGPUGraphicsPipeline(pass, glass.get());
         shadows->bind(pass);  // the clouds lay there
         for (const Run& one : glass_runs) {

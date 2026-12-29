@@ -165,7 +165,7 @@ void test_mean_of_shifted(Card& card, const std::filesystem::path& folder) {
     write_png(folder / "smooth_test_wanted.png", kWidth, kHeight, wanted);
     const double one = apart(rough, wanted), of_four = apart(four.after(kStreet), wanted), of_mean = apart(mean, wanted);
     std::println("from 16 pixels for each: 1 sample {:.2f} of 255, 4 samples {:.2f}, the mean of 16 shifted pictures {:.2f}", one, of_four, of_mean);
-    CHECK(of_mean < one / 5 && of_mean < of_four);
+    CHECK(of_mean < 0.6 && of_mean < of_four / 2);  // finish.frag's grain, which is the same in all sixteen, is 0.25 of it
 }
 
 }  // namespace
