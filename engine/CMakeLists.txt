@@ -21,7 +21,7 @@ endforeach()
 # By far the longest test, so its parts run side by side.
 add_executable(engine_loading_test tests/loading_test.cpp)
 target_link_libraries(engine_loading_test PRIVATE engine)
-set(loading_parts drive slow_machine little_memory cover_and_seams edge_and_damage all_at_once threads)
+set(loading_parts drive slow_machine little_memory cover_and_seams edge_and_damage all_at_once threads slow_looks)
 foreach(part ${loading_parts})
   add_test(NAME engine_loading_${part} COMMAND engine_loading_test ${part})
 endforeach()
