@@ -203,12 +203,13 @@ void test_one_change() {
     CHECK(game.changes.change(Deed{{corner, stone, kEmpty}}) == 0 && game.at(corner) == glow);  // someone was quicker
     game.changes.end_step();
     CHECK(game.at(corner) == glow && game.loader.state().remaking == 1 && game.picture() == before);
+    CHECK(game.loader.state().under_way == 0 && !game.loader.state().all_there());  // what was built is not to be seen yet
     while (game.errands.run_one()) {
     }
     game.frame();
     CHECK(game.loader.state().remaking == 0);
     const Picture after = game.picture();
-    CHECK(after != before);
+    CHECK(after != before && game.loader.state().all_there());
 
     // Undone: everything as before, now and when the coarser levels have followed.
     CHECK(game.changes.undo(number) == 2 && game.at(corner) == kEmpty);

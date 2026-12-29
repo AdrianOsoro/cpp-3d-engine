@@ -171,7 +171,7 @@ struct Game {
             CHECK(i < 5000);
             frame(wishes);
             run_errands();
-            quiet = loader.state().under_way == 0 && loader.state().late == 0 && loader.state().gaps == 0 && !items.empty() ? quiet + 1 : 0;
+            quiet = loader.state().all_there() && !items.empty() ? quiet + 1 : 0;
         }
     }
 };

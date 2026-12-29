@@ -21,7 +21,7 @@ if(ENGINE_COUNT_HEAP)
       set(borders --borders)
     endif()
     add_test(NAME engine_${name} COMMAND engine_play ${CMAKE_SOURCE_DIR}/build/city-regions --view 256 --settings ${files}.txt --logs ${files}_logs ${borders}
-      --test 5,960,600 ${files}.png --most-requests 0.5)
+      --test 5,960,600 ${files}.png --most-requests 0.3)
     set_tests_properties(engine_${name} PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}"
       ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
   endforeach()
