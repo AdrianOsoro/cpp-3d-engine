@@ -39,7 +39,8 @@ Restored restore(const engine::Region& region);
 class Appearance {
 public:
     explicit Appearance(std::filesystem::path colours) : path_(std::move(colours)) {}  // config/block_colours.txt
-    // looks[id] for names[id]. The file is read at the first call and not again: what a block was said to look like must stay.
+    // looks[id] for names[id]. The file is read at the first call and not again: what a block was said to look like must stay. If
+    // it cannot be used, that is said at once and all blocks are grey.
     std::vector<engine::Look> looks_of(std::span<const std::string> names);
     std::span<const engine::Material> materials() const { return materials_; }
 

@@ -174,6 +174,7 @@ private:
     static NewRegion load_region(Shared& shared, WorldSource& source, const Key& key, RegionLevels have, int finest);
     void ask_column(const Key& key);
     bool make_room(std::size_t bytes);
+    std::uint64_t when_there_may_be_room() const;
     std::size_t limit() const { return std::min(rules_.memory, full_at_); }
     void drop(Column& column);
     void tell(const Key& region, const std::string& problem);

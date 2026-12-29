@@ -5,6 +5,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <print>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -225,7 +226,13 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
         }
     }
     if (!colours_) {
-        colours_ = std::make_shared<ColourTable>(path_);
+        try {
+            colours_ = std::make_shared<ColourTable>(path_);
+        } catch (const std::runtime_error& error) {  // better one colour than no world
+            std::println(stderr, "{}. All blocks are drawn grey until the next start", error.what());
+            colours_ = std::make_shared<ColourTable>();
+            colours_->others = Colour{0.35F, 0.35F, 0.35F};
+        }
     }
     std::vector<engine::Look> out;
     std::map<std::string, std::uint16_t, std::less<>> bodies;  // all states of one block are of one body
