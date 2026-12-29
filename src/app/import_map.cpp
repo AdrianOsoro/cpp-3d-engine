@@ -47,6 +47,7 @@ int main(int argc, char** argv) try {
             throw std::runtime_error("no regions in " + list);
         }
     }
+    options.only_nature = setting("NATURE", "0") == "1";
     options.only_lines = setting("LINES", "0") == "1";
     options.room_kept = std::stoull(setting("ROOM", "20")) << 30;
     if (const std::string ring = setting("RING", ""); !ring.empty()) {

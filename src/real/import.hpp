@@ -17,6 +17,7 @@
 
 #include "real/land.hpp"
 #include "real/lines.hpp"
+#include "real/nature.hpp"
 #include "real/osm_pbf.hpp"
 #include "real/shapes.hpp"
 #include "real/tile.hpp"
@@ -49,6 +50,8 @@ struct MapData {
     std::vector<Foot> feet;
     std::vector<MapLine> lines;       // fences, cliffs, power lines
     std::vector<Pole> poles;
+    std::vector<AreaNote> notes;      // what grows in an area; in the order of their numbers once a TileMaker has them
+    std::vector<Spot> nameless;       // lookouts, waterfalls and the like without a name
     std::vector<Line> state;          // the state's border, if one was asked for
     std::array<Degrees, 2> window{};  // where the map is complete: south-west and north-east
     std::map<std::string, long> count;       // what was found, merged, guessed and left out
@@ -84,6 +87,8 @@ std::optional<Area> area_from(const Tags& tags);
 std::optional<MapLine> line_from(const Tags& tags);
 std::optional<Pole> pole_from(const Tags& tags);
 std::optional<Spot> spot_from(const Tags& tags);
+std::string growth_of(const Tags& tags, AreaKind kind);  // AreaNote::detail; empty: the map does not say
+std::optional<Spot> nameless_from(const Tags& tags);
 
 struct ImportOptions {
     std::filesystem::path osm, heights, city, tiles;  // without `city`, only the map is used
@@ -98,6 +103,7 @@ struct ImportOptions {
     int near_coast = -1;
     bool keep = false;                                // leave tiles that are newer than the map as they are
     std::uintmax_t room_kept = 0;                     // stop before the disk has less room than this, in bytes
+    bool only_nature = false;                         // write the files of nature and leave all others
     bool only_lines = false;                          // write the files of lines and leave the tiles
     int threads = 8;
 };
@@ -115,6 +121,7 @@ public:
     TileMaker(MapData map, const std::filesystem::path& heights, const std::vector<std::array<int, 2>>& regions, std::optional<std::array<int, 4>> bounds = {});
     Tile make(int region_x, int region_z) const;
     TileLines lines(int region_x, int region_z) const;
+    TileNature nature(int region_x, int region_z) const;
     // The sea in a region, with so many blocks round it: 0 or kSeaMargin.
     static constexpr double kSeaMargin = kMargin + 64;  // the sea is cut off this far outside a region, well beyond the tile
     std::vector<Outline> sea(int region_x, int region_z, double margin) const;
@@ -133,7 +140,7 @@ private:
     std::array<int, 4> regions_;              // the first and last
     CellMap cells_;
     std::unique_ptr<Land> land_;
-    Finder ways_, buildings_, areas_, spots_, rules_, coasts_, lines_, poles_;
+    Finder ways_, buildings_, areas_, spots_, nameless_, rules_, coasts_, lines_, poles_;
     std::vector<double> sizes_;               // of the areas, whole
     std::vector<std::uint8_t> all_sea_;       // by region, with one more on each side: what it is without coast; 1: alone, 2: with its margin
 };
