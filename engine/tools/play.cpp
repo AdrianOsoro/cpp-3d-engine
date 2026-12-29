@@ -244,24 +244,29 @@ std::string numbers_of(const CardPainter& painter, const LoadState& state, Frame
     return out;
 }
 
-// The colours of what lies in the row. It has an Appearance of its own, since the world's is busy on other threads.
-class RowColours {
+// How the things in the row look, small and flat. It has an Appearance of its own, since the world's is busy on other threads.
+class RowPictures {
 public:
-    explicit RowColours(const std::filesystem::path& colours) : appearance_(colours) {}
-    std::array<float, 3> of(const std::string& name) {
+    explicit RowPictures(const std::filesystem::path& colours) : appearance_(colours) {}
+    const RowThing& of(const std::string& name) {
         const auto [entry, fresh] = known_.try_emplace(name);
         if (fresh) {
             const std::array<std::string, 2> names{"minecraft:air", name};  // it wants air first, as in every region
             const std::vector<Look> looks = appearance_.looks_of(names);
             const Material material = appearance_.materials()[looks[1].material[static_cast<std::size_t>(Side::north)]];
-            entry->second = {material.red, material.green, material.blue};
+            entry->second = {replica::label_of(name), {material.red, material.green, material.blue}, side_view(looks[1].boxes)};
+            if (name.contains("_door[")) {  // both halves, so half as wide as it is high
+                entry->second.shape = {{4, 0, 12, 16}};
+            } else if (name.contains("ladder")) {
+                entry->second.shape = {{2, 0, 4, 16}, {12, 0, 14, 16}, {4, 2, 12, 4}, {4, 7, 12, 9}, {4, 12, 12, 14}};
+            }
         }
         return entry->second;
     }
 
 private:
     replica::Appearance appearance_;
-    std::unordered_map<std::string, std::array<float, 3>> known_;
+    std::unordered_map<std::string, RowThing> known_;
 };
 
 // One world being played, from the moment it is chosen. Another world gets another one of these.
@@ -333,11 +338,11 @@ public:
     std::vector<std::string> take_problems() { return save_ ? save_->take_problems() : std::vector<std::string>(); }
     bool is_saved() const { return save_ != nullptr; }
 
-    Hud hud(RowColours& colours) {
+    Hud hud(RowPictures& pictures) {
         Hud out{.chosen = hands_.slot};
         for (const CellId id : hands_.row) {
             const std::string name = id == kUnknown ? std::string() : loader_.names().name(id);
-            out.row.push_back(name.empty() ? RowThing{} : RowThing{replica::label_of(name), colours.of(name)});
+            out.row.push_back(name.empty() ? RowThing{} : pictures.of(name));
         }
         return out;
     }
@@ -411,7 +416,7 @@ int play(const Options& options) {
     const std::unique_ptr<Card> card = Card::open(test ? Desktop::none : Desktop::yes, why);
     if (!card) {
         std::println(stderr, "{}", why);
-        return 1;
+        return test ? 77 : 1;  // 77: a test that cannot be done here
     }
     std::println("{}", card->name());
     CardPainter painter(*card, 64, 64, options.smooth);
@@ -448,7 +453,7 @@ int play(const Options& options) {
     enter(worlds.empty() ? "" : worlds.front());
 
     GameMenu menu("Victoria", settings, worlds);
-    RowColours colours(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
+    RowPictures pictures(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
     const Hints hints(usual_hints());
     Messages messages;
     FreshPresses fresh;
@@ -625,7 +630,7 @@ int play(const Options& options) {
             if (items.empty()) {
                 messages.say("Loading...", 0.2);
             }
-            session->hud(colours).draw(flat, width, height);
+            session->hud(pictures).draw(flat, width, height);
             if (teaches) {
                 hints.draw(flat, width, height, settings.known_keys);
             }

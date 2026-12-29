@@ -255,6 +255,7 @@ void test_hud() {
 }
 
 void test_hints() {
+    CHECK(std::ranges::contains(usual_hints(), Action::use, [](const Hint& hint) { return hint.of == Hint::Of::action ? hint.action : Action::numbers; }));  // to build is what it is about
     const Hints hints(usual_hints());
     std::set<std::string> known;
     Actions nothing;
