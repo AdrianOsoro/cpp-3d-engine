@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <iterator>
+#include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 
 #include "engine/base/thread_name.hpp"
@@ -10,26 +12,19 @@
 namespace engine {
 
 Errands::Errands(unsigned threads) {
-    for (unsigned i = 0; i < threads; ++i) {
-        workers_.emplace_back([this, i, urgent_only = i == 0 && threads > 2] {
-            name_this_thread(urgent_only ? "urgent errands" : "errands " + std::to_string(i + 1));
-            while (true) {
-                std::function<void()> errand;
-                {
-                    std::unique_lock lock(mutex_);
-                    news_.wait(lock, [&] { return stop_ || !urgent_.empty() || (!urgent_only && !waiting_.empty()); });
-                    if (stop_) {
-                        return;
-                    }
-                    errand = next(urgent_only);
-                }
-                errand();
-            }
-        });
+    try {
+        for (unsigned i = 0; i < threads; ++i) {
+            workers_.emplace_back([this, i, urgent_only = i == 0 && threads > 2] { work_loop(i + 1, urgent_only); });
+        }
+    } catch (const std::system_error& error) {
+        leave();  // or those that have begun would end the program
+        throw std::runtime_error(std::string("the system gives no more threads for loading: ") + error.what());
     }
 }
 
-Errands::~Errands() {
+Errands::~Errands() { leave(); }
+
+void Errands::leave() {
     {
         const std::scoped_lock lock(mutex_);
         stop_ = true;
@@ -37,6 +32,22 @@ Errands::~Errands() {
     news_.notify_all();
     for (std::thread& worker : workers_) {
         worker.join();
+    }
+}
+
+void Errands::work_loop(unsigned number, bool urgent_only) {
+    name_this_thread(urgent_only ? "urgent errands" : "errands " + std::to_string(number));
+    while (true) {
+        std::function<void()> errand;
+        {
+            std::unique_lock lock(mutex_);
+            news_.wait(lock, [&] { return stop_ || !urgent_.empty() || (!urgent_only && !waiting_.empty()); });
+            if (stop_) {
+                return;
+            }
+            errand = next(urgent_only);
+        }
+        errand();
     }
 }
 
