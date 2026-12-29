@@ -4,7 +4,12 @@
 
 namespace engine {
 
-InputFile::InputFile(const std::filesystem::path& path) : path_(path), stream_(path, std::ios::binary | std::ios::ate) {
+InputFile::InputFile(const std::filesystem::path& path) : path_(path) {
+    // Opening a pipe would wait, perhaps for ever, for somebody who writes to it, and a folder has no size.
+    if (std::error_code ignored; !std::filesystem::is_regular_file(path, ignored)) {
+        throw std::runtime_error("cannot read " + path.string() + ": there is no such file");
+    }
+    stream_.open(path, std::ios::binary | std::ios::ate);
     if (!stream_ || stream_.tellg() < 0) {
         throw std::runtime_error("cannot read " + path.string());
     }
