@@ -337,6 +337,8 @@ void test_casters() {
             CHECK(picture.casters.wanted == (self.frames < 3 || self.frames >= 5));
             CHECK(picture.casters.items.size() == (self.frames == 1 ? 0 : 7));
             picture.casters.items.resize(7);
+            CHECK(picture.casters.moving.empty());  // unlike the land, whatever moves is said anew each time
+            picture.casters.moving.resize(3);
         };
     });
     CHECK(pictures == 6 && machine.stage.casters == 7);

@@ -24,6 +24,13 @@ SunRules sun_rules(ShadowQuality quality) {
     return {};
 }
 
+SunRules moving_sun_rules(ShadowQuality quality) {
+    SunRules rules = sun_rules(quality);
+    rules.maps = std::min(rules.maps, kMovingMaps);
+    rules.texels = std::max(rules.texels / 2, 1);  // half as fine as the land's
+    return rules;
+}
+
 SunAxes::SunAxes(Vec3 towards) : to_sun(towards) {
     const std::array<double, 3> sun{static_cast<double>(to_sun.x), static_cast<double>(to_sun.y), static_cast<double>(to_sun.z)};
     const auto length = [&](std::size_t i) { return std::abs(sun[i]); };
@@ -75,6 +82,19 @@ bool sun_map_sees(const SunAxes& axes, const SunRules& rules, std::size_t map, P
     const auto reach = [&](Place axis) { return half * (std::abs(axis.x) + std::abs(axis.y) + std::abs(axis.z)); };
     const double radius = rules.radius[map];
     return std::abs(at.x) < radius + reach(axes.right) && std::abs(at.y) < radius + reach(axes.up) && at.z < radius * kDeep + reach(axes.away);
+}
+
+void add_to_area(SunArea& area, const SunAxes& axes, Place eye, Place low, double edge, double margin) {
+    const double half = edge / 2;
+    const Place at = axes.seen(eye, {low.x + half, low.y + half, low.z + half});
+    const auto reach = [&](Place axis) { return half * (std::abs(axis.x) + std::abs(axis.y) + std::abs(axis.z)) + margin; };
+    const std::array<double, 2> middle{at.x, at.y}, far{reach(axes.right), reach(axes.up)};
+    const bool first = area.empty();
+    for (std::size_t i = 0; i < 2; ++i) {
+        const auto from = static_cast<float>(middle[i] - far[i]), to = static_cast<float>(middle[i] + far[i]);
+        area.low[i] = first ? from : std::min(area.low[i], from);
+        area.high[i] = first ? to : std::max(area.high[i], to);
+    }
 }
 
 void SunTurns::casters_changed() {

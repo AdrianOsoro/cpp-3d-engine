@@ -57,8 +57,8 @@ public:
 
     void draw(Picture& picture, double share) override {
         yard_.draw(picture);
-        yellow_.add<InYellow>(things_, picture.camera, static_cast<float>(share), 200, picture.items);
-        blue_.add<InBlue>(things_, picture.camera, static_cast<float>(share), 200, picture.items);
+        yellow_.add<InYellow>(things_, picture.camera, static_cast<float>(share), 200, picture.items, &picture.casters.moving);
+        blue_.add<InBlue>(things_, picture.camera, static_cast<float>(share), 200, picture.items, &picture.casters.moving);
     }
 
     std::uint64_t state() const override {

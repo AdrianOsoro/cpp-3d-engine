@@ -22,6 +22,7 @@ struct CardNumbers {
     std::size_t triangles = 0, sections = 0, commands = 0, calls = 0;  // of the last picture
     std::size_t mesh_bytes = 0, reserved_bytes = 0;                    // on the card, for all meshes kept
     std::size_t shadow_maps = 0, shadow_triangles = 0;                 // drawn anew for the last picture
+    std::size_t moving_shadow_maps = 0;                                // the same, for what moves
     std::size_t shadow_bytes = 0;                                      // on the card, for all maps
 };
 
@@ -68,6 +69,8 @@ public:
     // be coarser: it serves only for shadows on land further away, and saves the card most of the work.
     void throw_shadows(std::span<const DrawItem> casters, std::span<const DrawItem> coarser);
     double coarse_casters_within() const;
+    // What moves and may throw a shadow in the next pictures, seen or not. Say it anew for each. It throws shadows up to about 80 m away.
+    void throw_moving_shadows(std::span<const DrawItem> casters);
     void show_edges(const std::optional<BoxEdges>& edges);
     // Lines through walls lie over everything but glass. Without any lines this costs nothing.
     void show_lines(const DebugLines& lines);
