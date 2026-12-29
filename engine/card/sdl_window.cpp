@@ -40,6 +40,7 @@ std::optional<Action> action_of(SDL_GamepadButton button) {
         case SDL_GAMEPAD_BUTTON_WEST: return Action::use;
         case SDL_GAMEPAD_BUTTON_NORTH: return Action::fly;
         case SDL_GAMEPAD_BUTTON_START: return Action::menu;
+        case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return Action::pick;
         case SDL_GAMEPAD_BUTTON_BACK: return Action::numbers;
         default: return std::nullopt;
     }
@@ -70,7 +71,8 @@ Stick stick(SDL_Gamepad* pad, SDL_GamepadAxis x_axis, SDL_GamepadAxis y_axis) {
 struct SdlWindow::Events {
     std::array<bool, SDL_SCANCODE_COUNT> keys{};
     std::array<bool, SDL_GAMEPAD_BUTTON_COUNT> buttons{};
-    bool left_click = false, right_click = false;
+    bool left_click = false, right_click = false, middle_click = false;
+    float wheel = 0;  // what is left of a notch: fine wheels turn by parts of one
 
     bool key(SDL_Scancode code) const { return keys[static_cast<std::size_t>(code)]; }
     void let_all_go() { *this = {}; }
@@ -152,6 +154,9 @@ Actions SdlWindow::read_actions(double seconds) {
             case SDL_EVENT_KEY_DOWN:
                 if (!event.key.repeat && event.key.scancode < SDL_SCANCODE_COUNT) {
                     e.keys[static_cast<std::size_t>(event.key.scancode)] = true;
+                    if (event.key.scancode >= SDL_SCANCODE_1 && event.key.scancode <= SDL_SCANCODE_9) {
+                        out.slot = event.key.scancode - SDL_SCANCODE_1;
+                    }
                     press(event.key.scancode == SDL_SCANCODE_RETURN && (event.key.mod & SDL_KMOD_ALT) != 0 ? Action::full_screen : action_of(event.key.scancode));
                 }
                 break;
@@ -174,8 +179,20 @@ Actions SdlWindow::read_actions(double seconds) {
                     if (event.button.down) {
                         press(left ? Action::attack : Action::use);
                     }
+                } else if (event.button.button == SDL_BUTTON_MIDDLE) {
+                    e.middle_click = event.button.down;
+                    if (event.button.down) {
+                        press(Action::pick);
+                    }
                 }
                 break;
+            case SDL_EVENT_MOUSE_WHEEL: {
+                e.wheel -= event.wheel.y;  // towards the player is further along the row
+                const float notches = std::trunc(e.wheel);
+                out.scroll += static_cast<int>(notches);
+                e.wheel -= notches;
+                break;
+            }
             case SDL_EVENT_GAMEPAD_ADDED: open_gamepad(event.gdevice.which); break;
             case SDL_EVENT_GAMEPAD_REMOVED:
                 if (gamepad_ != nullptr && SDL_GetGamepadID(gamepad_) == event.gdevice.which) {
@@ -190,6 +207,7 @@ Actions SdlWindow::read_actions(double seconds) {
                     e.buttons[event.gbutton.button] = event.gbutton.down;
                     if (event.gbutton.down) {
                         press(action_of(static_cast<SDL_GamepadButton>(event.gbutton.button)));
+                        out.scroll += event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 1 : event.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ? -1 : 0;
                     }
                 }
                 break;
@@ -213,6 +231,9 @@ Actions SdlWindow::read_actions(double seconds) {
     }
     if (e.right_click) {
         hold(Action::use);
+    }
+    if (e.middle_click) {
+        hold(Action::pick);
     }
     const auto trigger = [&](SDL_GamepadAxis axis) { return gamepad_ != nullptr && static_cast<float>(SDL_GetGamepadAxis(gamepad_, axis)) > kTriggerPulled * SDL_JOYSTICK_AXIS_MAX; };
     if (trigger(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
