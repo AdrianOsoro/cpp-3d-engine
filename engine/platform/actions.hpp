@@ -9,8 +9,8 @@
 
 namespace engine {
 
-enum class Action : std::uint8_t { jump, crouch, sprint, use, attack, fly, menu, full_screen, numbers, fewer_pixels, pick };
-inline constexpr std::size_t kActions = 11;
+enum class Action : std::uint8_t { jump, crouch, sprint, use, attack, fly, menu, full_screen, numbers, fewer_pixels, pick, borders, trace };
+inline constexpr std::size_t kActions = 13;
 
 // The same keys and buttons once more, as a menu understands them. Held keys repeat themselves, as in every program.
 struct MenuInput {
