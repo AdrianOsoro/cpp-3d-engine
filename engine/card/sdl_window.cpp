@@ -403,7 +403,7 @@ void SdlWindow::show() {
         info.destination.h = high;
         info.load_op = SDL_GPU_LOADOP_DONT_CARE;
         info.filter = info.source.w == wide && info.source.h == high ? SDL_GPU_FILTER_NEAREST : SDL_GPU_FILTER_LINEAR;
-        SDL_BlitGPUTexture(buffer, &info);
+        blit(buffer, "to the screen", info);
     }
     check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card did not take the picture");
 }
