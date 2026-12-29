@@ -12,17 +12,12 @@ namespace {
 constexpr std::array<int, kMostSunMaps> kPatience{1, 3, 8, 20};
 
 double dot(Place a, Place b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-Place cross(Place a, Place b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
-Place unit(Place a) {
-    const double by = 1 / std::sqrt(dot(a, a));
-    return {a.x * by, a.y * by, a.z * by};
-}
 
 }  // namespace
 
 SunRules sun_rules(ShadowQuality quality) {
-    switch (quality) {
-        case ShadowQuality::normal: return {4, 2048, {24, 96, 384, 1536}};
+    switch (quality) {  // texels of 1/64, 1/16, 1/4 and 1 metre in both
+        case ShadowQuality::normal: return {4, 3072, {24, 96, 384, 1536}};
         case ShadowQuality::fine: return {4, 4096, {32, 128, 512, 2048}};
         case ShadowQuality::off: break;
     }
@@ -30,10 +25,23 @@ SunRules sun_rules(ShadowQuality quality) {
 }
 
 SunAxes::SunAxes(Vec3 to_sun) {
-    away = unit(Place{-static_cast<double>(to_sun.x), -static_cast<double>(to_sun.y), -static_cast<double>(to_sun.z)});
-    const bool overhead = std::abs(away.y) > 0.999;  // then "up" does not say which way to turn
-    right = unit(cross(away, overhead ? Place{0, 0, -1} : Place{0, 1, 0}));
-    up = cross(right, away);
+    const std::array<double, 3> sun{static_cast<double>(to_sun.x), static_cast<double>(to_sun.y), static_cast<double>(to_sun.z)};
+    const auto length = [&](std::size_t i) { return std::abs(sun[i]); };
+    // The map lies on the plane that the sun looks at most directly: on the ground if it stands high.
+    const std::size_t flat = length(1) >= length(0) && length(1) >= length(2) ? 1 : length(0) >= length(2) ? 0 : 2;
+    const std::size_t across = flat == 0 ? 2 : 0, along = flat == 1 ? 2 : 1;
+    std::array<double, 3> r{}, u{}, a{};
+    r[across] = u[along] = 1;
+    r[flat] = -sun[across] / sun[flat];  // one metre higher, and the shadow falls so much further to the side
+    u[flat] = -sun[along] / sun[flat];
+    a[flat] = sun[flat] > 0 ? -1 : 1;
+    right = {r[0], r[1], r[2]};
+    up = {u[0], u[1], u[2]};
+    away = {a[0], a[1], a[2]};
+    // A face nearly along the rays gets hardly any light, so its steepness need not be exact, only finite.
+    const auto steep = [&](std::size_t axis) { return static_cast<float>(length(flat) / std::copysign(std::max(length(axis), 0.01), sun[axis])); };
+    steep_right = steep(across);
+    steep_up = steep(along);
 }
 
 Place SunAxes::seen(Place from, Place to) const {
@@ -41,13 +49,19 @@ Place SunAxes::seen(Place from, Place to) const {
     return {dot(way, right), dot(way, up), dot(way, away)};
 }
 
+Place SunAxes::place(Place seen) const {
+    const Place height{away.x * seen.z, away.y * seen.z, away.z * seen.z};
+    const double r = seen.x - dot(height, right), u = seen.y - dot(height, up);  // slid back to where it was
+    return away.y != 0 ? Place{r, height.y, u} : away.x != 0 ? Place{height.x, u, r} : Place{r, u, height.z};
+}
+
+double SunAxes::stretch() const { return std::sqrt(std::max(dot(right, right), dot(up, up))); }
+
 Place sun_map_middle(const SunAxes& axes, const SunRules& rules, std::size_t map, Place eye) {
     const Place at = axes.seen({}, eye);
     const auto whole = [](double value, double step) { return std::round(value / step) * step; };
-    // The depth need not be so fine, but it has steps as well, so that the numbers in the map stay the same too.
-    const double x = whole(at.x, rules.texel(map)), y = whole(at.y, rules.texel(map)), z = whole(at.z, rules.radius[map] / 16);
-    const auto along = [&](double right, double up, double away) { return right * x + up * y + away * z; };
-    return {along(axes.right.x, axes.up.x, axes.away.x), along(axes.right.y, axes.up.y, axes.away.y), along(axes.right.z, axes.up.z, axes.away.z)};
+    // The height need not be so fine, but it has steps as well, so that the numbers in the map stay the same too.
+    return axes.place({whole(at.x, rules.texel(map)), whole(at.y, rules.texel(map)), whole(at.z, rules.radius[map] / 16)});
 }
 
 bool sun_map_sees(const SunAxes& axes, const SunRules& rules, std::size_t map, Place middle, Place low, double edge) {
@@ -69,8 +83,8 @@ std::size_t SunTurns::next(const SunAxes& axes, const SunRules& rules, Place eye
     std::optional<std::size_t> best;
     double most = 0;
     const auto moved = [&](std::size_t i) {  // 1: it would no longer reach far enough
-        const Place middle = *maps_[i].middle, way{eye.x - middle.x, eye.y - middle.y, eye.z - middle.z};
-        return std::sqrt(dot(way, way)) / (rules.radius[i] * kMayMove[i]);
+        const Place way = axes.seen(*maps_[i].middle, eye);
+        return std::max({std::abs(way.x), std::abs(way.y), std::abs(way.z) / kDeep}) / (rules.radius[i] * kMayMove[i]);
     };
     const auto draw = [&](std::size_t i) {
         // From half the way on it moves, as soon as no other map needs its turn more, so that seldom two fall into one frame.

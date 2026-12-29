@@ -93,7 +93,7 @@ double Shadows::coarse_casters_within() const {
         return 0;
     }
     const std::size_t last = rules_.maps - 1;
-    return std::max(0.0, rules_.radius[last - 1] * kWhole - rules_.radius[last] * kMayMove[last]);
+    return std::max(0.0, rules_.radius[last - 1] * kWhole - rules_.radius[last] * kMayMove[last]) / axes_.stretch();
 }
 
 void Shadows::throw_from(const CardPainter::Parts& parts, std::span<const DrawItem> casters, std::span<const DrawItem> coarser) {
@@ -248,7 +248,7 @@ void Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& p
 }
 
 void Shadows::tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const {
-    Suns suns{four(small(axes_.right), static_cast<float>(rules_.maps)), four(small(axes_.up), 0), four(small(axes_.away), 0),
+    Suns suns{four(small(axes_.right), static_cast<float>(rules_.maps)), four(small(axes_.up), axes_.steep_right), four(small(axes_.away), axes_.steep_up),
               {static_cast<float>(kWhole), static_cast<float>(kGone), static_cast<float>(kDeep), 0}, {}};
     for (std::size_t i = 0; i < rules_.maps; ++i) {
         suns.shift[i] = four(small(axes_.seen(*turns_.map(i).middle, eye)), static_cast<float>(rules_.radius[i]));

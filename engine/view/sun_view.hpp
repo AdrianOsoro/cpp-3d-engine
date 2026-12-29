@@ -3,6 +3,12 @@
 //
 // Why round the eye, and not only where the player looks: turning the head then changes nothing, a tower behind the player is
 // in the picture anyway, and a picture can be used for many frames. The land hardly changes, so most frames draw none at all.
+//
+// A map is a floor plan. Everything is slid along the sun's rays down to the ground, and what comes to lie at one point there lies
+// on one ray. The map holds how far along the ray the first thing is; whatever is further lies in its shadow. Usually one turns
+// such a map so that it faces the sun. Not turned, it suits blocks better: their edges run along its rows and columns, so the
+// edges of their shadows are straight lines and not stairs. (If the sun stands so low that it meets walls more than the ground,
+// the map lies on the wall instead.)
 #pragma once
 
 #include <array>
@@ -23,7 +29,7 @@ struct SunRules {
     std::size_t maps = 0;
     int texels = 1;                             // along each side of a map
     std::array<double, kMostSunMaps> radius{};  // metres from a map's middle to its rim
-    double texel(std::size_t map) const { return 2 * radius[map] / texels; }  // metres
+    double texel(std::size_t map) const { return 2 * radius[map] / texels; }  // metres. 1/64, 1/16 and so on, to fit the blocks
 };
 SunRules sun_rules(ShadowQuality quality);
 
@@ -33,11 +39,17 @@ inline constexpr double kWhole = 0.72, kGone = 0.88;
 inline constexpr std::array<double, kMostSunMaps> kMayMove{0.1, 0.1, 0.1, 0.04};  // so far, by map. The last one: see coarse_casters_within()
 inline constexpr double kDeep = 2;  // a map reaches so many radii towards the sun and away from it
 
-// Right, up and away from the sun. In doubles: 300 km from the middle floats would be centimetres off.
+// Where a place comes to lie on the map: dot(place, right) and dot(place, up), and dot(place, away) is how far along the rays it
+// is. In doubles: 300 km from the middle floats would be centimetres off.
 struct SunAxes {
     Place right, up, away;
+    // Two sorts of lit face stand upright on the map. How much further away such a face gets for each metre to the right, or up.
+    // The third sort lies flat on it, so there it is 0.
+    float steep_right = 0, steep_up = 0;
     explicit SunAxes(Vec3 to_sun);
-    Place seen(Place from, Place to) const;  // the way from one to the other: right, up, away
+    Place seen(Place from, Place to) const;  // the way from one to the other as it is on the map: right, up, away
+    Place place(Place seen) const;           // and back, from the middle of the world
+    double stretch() const;                  // how much longer a way can be on the map than in the world
 };
 
 // Where the middle of a map belongs for this eye. Always a whole number of texels from the middle of the world: so when the map

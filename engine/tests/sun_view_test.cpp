@@ -25,7 +25,7 @@ void test_middles_keep_to_the_texels() {
                 const Place middle = sun_map_middle(kAxes, rules, map, eye), moved = kAxes.seen(first, middle), off = kAxes.seen(middle, eye);
                 CHECK(from_whole(moved.x / rules.texel(map)) < 1e-4 && from_whole(moved.y / rules.texel(map)) < 1e-4);
                 CHECK(std::abs(off.x) <= rules.texel(map) * 0.501 && std::abs(off.y) <= rules.texel(map) * 0.501);
-                CHECK(std::hypot(off.x, off.y, off.z) < rules.radius[map] * kMayMove[map]);  // or it would be drawn again at once
+                CHECK(std::abs(off.z) <= rules.radius[map] / 16 * 0.501);
             }
         }
         CHECK(kGone + *std::ranges::max_element(kMayMove) + 3 * rules.texel(0) / rules.radius[0] < 1);  // the rim is never looked at
@@ -33,17 +33,33 @@ void test_middles_keep_to_the_texels() {
     CHECK(sun_rules(ShadowQuality::off).maps == 0);
 }
 
+// All that lies on one ray of the sun comes to lie on one point of the map, whichever way the sun stands.
+void test_axes() {
+    for (const Vec3 way : {Vec3{-0.55F, 0.85F, 0.62F}, {-0.55F, 0.85F, -0.62F}, {0, 1, 0}, {0.9F, 0.3F, -0.2F}, {-0.1F, 0.4F, 0.8F}, {-0.9F, 0.1F, 0.001F}}) {
+        const Vec3 sun = unit(way);
+        const SunAxes axes(sun);
+        const Place from{12.5, -3.25, 700.75};
+        const auto towards = [&](double far) { return Place{from.x + static_cast<double>(sun.x) * far, from.y + static_cast<double>(sun.y) * far, from.z + static_cast<double>(sun.z) * far}; };
+        const Place nearer = axes.seen(from, towards(50));
+        CHECK(std::abs(nearer.x) < 1e-9 && std::abs(nearer.y) < 1e-9 && nearer.z < -50 / std::sqrt(3.0) + 1e-3);
+        const Place there = axes.seen({}, from), back = axes.place(there);
+        CHECK(std::hypot(back.x - from.x, back.y - from.y, back.z - from.z) < 1e-9);
+        CHECK(axes.stretch() >= 1 && axes.stretch() < 1.42);
+        CHECK(std::isfinite(axes.steep_right) && std::isfinite(axes.steep_up) && std::abs(axes.steep_right) >= 1 && std::abs(axes.steep_up) >= 1);
+    }
+}
+
 void test_what_throws_shadows() {
     const SunRules rules = sun_rules(ShadowQuality::normal);
     const Place middle = sun_map_middle(kAxes, rules, 0, kFar);
     const auto at = [&](double right, double up, double away) {
-        const auto along = [&](double a, double b, double c) { return a * right + b * up + c * away; };
-        return Place{middle.x + along(kAxes.right.x, kAxes.up.x, kAxes.away.x) - 16, middle.y + along(kAxes.right.y, kAxes.up.y, kAxes.away.y) - 16, middle.z + along(kAxes.right.z, kAxes.up.z, kAxes.away.z) - 16};
+        const Place way = kAxes.place({right, up, away});
+        return Place{middle.x + way.x - 16, middle.y + way.y - 16, middle.z + way.z - 16};
     };
     CHECK(sun_map_sees(kAxes, rules, 0, middle, at(0, 0, 0), 32));
     CHECK(sun_map_sees(kAxes, rules, 0, middle, at(0, 0, -5000), 32));   // far away, but between here and the sun
     CHECK(!sun_map_sees(kAxes, rules, 0, middle, at(0, 0, 5000), 32));   // behind everything
-    CHECK(!sun_map_sees(kAxes, rules, 0, middle, at(60, 0, 0), 32));     // beside it
+    CHECK(!sun_map_sees(kAxes, rules, 0, middle, at(80, 0, 0), 32));     // beside it
     CHECK(sun_map_sees(kAxes, rules, 0, middle, at(24 + 15, 0, 0), 32)); // its rim reaches in
 }
 
@@ -70,7 +86,7 @@ void test_turns() {
         }
         for (std::size_t map = 0; map < rules.maps; ++map) {
             const Place way = kAxes.seen(*turns.map(map).middle, eye);
-            CHECK(std::hypot(way.x, way.y, way.z) <= rules.radius[map] * kMayMove[map]);
+            CHECK(std::max(std::abs(way.x), std::abs(way.y)) <= rules.radius[map] * kMayMove[map] * 1.0001);
         }
     }
     CHECK(most == 1);
@@ -93,6 +109,7 @@ void test_turns() {
 
 int main() {
     test_middles_keep_to_the_texels();
+    test_axes();
     test_what_throws_shadows();
     test_turns();
 }
