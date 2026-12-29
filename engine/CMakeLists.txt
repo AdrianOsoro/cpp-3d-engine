@@ -13,7 +13,30 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 add_test(NAME engine_named COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/named.cmake)
 
-foreach(test base_test errands_test region_file_test mesh_test view_test flight_test flat_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test disk_order_test save_steps_test killed_save_test)
+# One to a line and in order, so that two branches that each add a test do not collide.
+foreach(test
+  auto_share_test
+  base_test
+  cell_map_test
+  change_test
+  disk_order_test
+  errands_test
+  flat_test
+  flight_test
+  frame_pace_test
+  hands_test
+  killed_save_test
+  loaded_land_test
+  menu_test
+  mesh_test
+  physics_test
+  player_state_test
+  region_file_test
+  save_steps_test
+  view_test
+  walker_test
+  world_save_test
+)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
@@ -132,12 +155,30 @@ file(GLOB card_sources CONFIGURE_DEPENDS card/*.cpp)
 add_library(engine_card ${card_sources} ${shaders})
 target_include_directories(engine_card PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 target_link_libraries(engine_card PUBLIC engine PRIVATE SDL3::SDL3)
+# Debug builds let Vulkan check every call. Its checks lie in a folder where Vulkan does not look, so it gets a description
+# that names the full path. A release build knows nothing of all this.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+  target_compile_definitions(engine_card PRIVATE ENGINE_DEBUG)
+  set(checks ${ENGINE_PACKAGES}/lib64/libVkLayer_khronos_validation.so)
+  set(described ${ENGINE_PACKAGES}/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json)
+  if(EXISTS ${checks} AND EXISTS ${described})
+    file(READ ${described} description)
+    string(REPLACE "\"libVkLayer_khronos_validation.so\"" "\"${checks}\"" description "${description}")
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/vulkan_checks/VkLayer_khronos_validation.json "${description}")
+    target_compile_definitions(engine_card PRIVATE ENGINE_CHECKS_DESCRIBED="${CMAKE_CURRENT_BINARY_DIR}/vulkan_checks" ENGINE_CHECKS_NEED="${ENGINE_PACKAGES}/lib64")
+    set(ENGINE_HAS_CHECKS ON)
+  else()
+    message(STATUS "engine: no checks by Vulkan in this debug build. scripts/get-engine-packages.sh --checks fetches them")
+  endif()
+endif()
+# A test fails when Vulkan's checks have anything to say, whatever it is.
+set(ENGINE_CHECKS_SPEAK "Validation (Error|Warning|Performance|Information)|VUID-|UNASSIGNED-|SYNC-HAZARD")
 
 foreach(test card_test window_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine_card render SDL3::SDL3)
   add_test(NAME engine_${test} COMMAND engine_${test})
-  set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+  set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
 add_library(engine_names_heard MODULE tests/names_heard.cpp)
 add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard>
@@ -147,6 +188,12 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   # What is forgiven must be the driver's alone: a leak of our own has to appear in the report.
   add_test(NAME engine_leaks_are_noticed COMMAND engine_card_test leak)
   set_tests_properties(engine_leaks_are_noticed PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" PASS_REGULAR_EXPRESSION "forget_on_purpose"
+    ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+endif()
+if(ENGINE_HAS_CHECKS)
+  # The checks have to be on, and have to know our names: a fault on purpose is reported with the name of the buffer.
+  add_test(NAME engine_faults_are_noticed COMMAND engine_card_test fault)
+  set_tests_properties(engine_faults_are_noticed PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" PASS_REGULAR_EXPRESSION "VUID-vkCmdCopyBuffer.*a buffer too small"
     ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endif()
 
@@ -172,7 +219,8 @@ if(ENGINE_COUNT_HEAP)
   # What is true today, with the keys on the screen. Whoever saves a request lowers it.
   add_test(NAME engine_play_requests COMMAND engine_play ${CMAKE_SOURCE_DIR}/build/city --view 256 --settings ${CMAKE_CURRENT_BINARY_DIR}/play_requests.txt
     --test 5,960,600 ${CMAKE_CURRENT_BINARY_DIR}/play_requests.png --most-requests 0.5)
-  set_tests_properties(engine_play_requests PROPERTIES SKIP_RETURN_CODE 77 SKIP_REGULAR_EXPRESSION "No regions in" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+  set_tests_properties(engine_play_requests PROPERTIES SKIP_RETURN_CODE 77 SKIP_REGULAR_EXPRESSION "No regions in" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}"
+    ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endif()
 
 # The whole game by written lists. story: a new world, a stair, a door, saving, and all still there after a new start. trouble:
@@ -182,5 +230,5 @@ foreach(story story:first_evening:next_day trouble:trouble:after_trouble)
   list(POP_FRONT story name first second)
   add_test(NAME engine_${name} COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DREGIONS=${CMAKE_SOURCE_DIR}/build/city -DLISTS=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays
     -DFIRST=${first} -DSECOND=${second} -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/${name} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story.cmake)
-  set_tests_properties(engine_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+  set_tests_properties(engine_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
