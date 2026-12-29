@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < many; ++i) {  // in rows of 20, two metres apart; every second one goes the other way
             const double on = std::fmod(drawn * 0.02, 2.0) * (i % 2 == 0 ? 1 : -1);
             const Place at{camera.eye.x + (i % 20 - 9.5) * 2 + on, camera.eye.y - 1.7, camera.eye.z + (i / 20 - many / 40.0) * 2 + 0.7};
-            figures->add({at, static_cast<float>(i), 0}, camera, 200, all_items, &moving);
+            figures->add({at, static_cast<float>(i), 0}, camera, 200, all_items, &moving, static_cast<std::uint64_t>(i) + 1);
         }
         painter.throw_moving_shadows(without.contains("moving") ? std::span<const DrawItem>() : moving);
         painter.draw(camera, all_items);
