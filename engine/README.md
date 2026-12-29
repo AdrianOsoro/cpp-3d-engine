@@ -68,11 +68,11 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are and where they were a step ago, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
-| `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
+| `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
-| `card/` | `card_painter`: draws with the graphics card. `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
+| `card/` | `card_painter`: draws with the graphics card. `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `shadows`: draws the shadow maps of the sun. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `app/` | What every game would otherwise write again: `game` (what a game is to the engine), `loop` (the order of a frame), `run` (opens card and window, catches errors, closes all). The only part that nothing else in the engine may use. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
 | `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_lab` (small worlds that each show one thing, see below), `engine_card_bench` (times of the graphics card), `engine_card_look` (pictures from the graphics card, from any place; with `card_clock` also what each part of a picture costs it), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
@@ -152,7 +152,8 @@ Where to begin if you want to change how the world looks. Five places, in this o
    hands over (`out`) what the next step needs. Marked `flat`, a value is the same on the whole rectangle; without it, the card blends
    it from corner to corner.
 5. `card/shaders/solid.frag`: runs once for each pixel, and says its colour. The sums are in `light.glsl`, which only puts
-   together what `sky.glsl` (sky, haze) and its neighbours work out.
+   together what `sky.glsl` (sky, haze) and its neighbours work out. `shadow.glsl` says how much of the sun arrives there, by
+   looking into maps that `shadow.vert` has drawn before.
 6. `card/shaders/finish.frag`: runs last, once for each pixel of the finished picture: from light, which has no upper end, to
    screen colours (`tone.glsl`).
 
@@ -444,7 +445,15 @@ makes a race on purpose, and fails if nobody notices it.
 - **The card reads rectangles, not corners.** 16 bytes for each, straight from a few buffers of 64 MB. One list of commands
   draws all sections in a buffer, and sides that face away from the eye are not even listed.
 - **Light first, screen colours last.** The card adds up light without an upper end and only then makes a picture of it, so glass
-  tints as it should, and shadows and lamps can be added.
+  tints as it should, and lamps can be added.
+- **Four shadow maps round the eye, each four times as wide as the one before.** Near ones are fine, far ones reach 1.5 km. They lie
+  round the eye and not only before it, so turning the head needs no new map, and what stands behind you still throws its shadow.
+- **A shadow map is a floor plan.** The land is slid along the sun's rays down to the ground. So the edges of blocks run along the
+  map's rows, and the edges of their shadows are straight lines without teeth. It also makes the test for a wall's own shadow exact.
+- **Maps move by whole texels, and are drawn only when they must be.** An edge stays where it is while you walk, and most
+  frames draw no map at all. At most one is drawn in a frame, unless one is missing.
+- **Shadows can be switched off for a comparison.** `card_test` compares with the software painter, which has none. `shadow_test`
+  compares shadows with rays, for every pixel.
 - **Skirts between levels.** Where a fine section meets a coarse one, two rows of otherwise hidden faces close the crack.
 - **The eye's place in doubles, the rest in floats** counted from the eye. Victoria is so wide that floats alone would shake.
 - **Same result on any number of threads.** Each job writes only its own place. Tests compare one thread with many.
@@ -458,7 +467,7 @@ makes a race on purpose, and fails if nobody notices it.
 3. **Camera and walking.** Done: `physics/walker`, and `view/flight` for flying through walls.
 4. **Loading round the player.** Done: `view/world_loader`.
 5. **Physics.** Done for upright boxes: `physics/`.
-6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
+6. **Light and textures.** Begun: `view/daylight`, and the land's shadows from the sun, `view/sun_view` and `card/shadows`. Then shadows of what moves, corners, textures, lamps at night. Thirteen bits in each vertex are kept for this.
 7. **Things that move.** Begun: `things/`, `creatures/`. Then **sound**.
 8. **Changing the world.** Done: `change/`, `view/land_changes`.
 
@@ -564,7 +573,9 @@ with the 67 % it chose.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
-- The sun shines through roofs: there are no shadows yet, so the station's hall is as bright as the street. That is step 6.
+- Glass throws no shadow at all, not even a tinted one. Leaves have holes in their shadow only near the eye, further off it is whole.
+- Beyond the last shadow map nothing lies in shadow. It fades out before, so there is no line.
+- The software painter draws no shadows.
 
 - Plants are boxes with holes, not crossed pictures. Shapes come from `src/render`, which simplifies some of them.
 - A shape that a neighbour covers only partly is drawn whole. That costs a little time, but is never wrong.

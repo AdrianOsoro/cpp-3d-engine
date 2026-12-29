@@ -9,6 +9,7 @@
 #include "engine/base/profiler.hpp"
 #include "engine/card/glow.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/shadows.hpp"
 
 namespace engine {
 
@@ -29,6 +30,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, Vec3 to
     p.make_pipelines();
     p.glow = std::make_unique<Glow>(p.device);
     p.use_daylight(daylight_at(to_sun));
+    p.shadows = std::make_unique<Shadows>(p.device);
     p.index_up_to(1);
     p.resize(width, height);
 }
@@ -163,6 +165,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     std::ranges::transform(day.sky_light, frame.sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
     SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
+    shadows->tell_where(buffer, camera.eye);
 
     SDL_GPUColorTargetInfo target{};
     target.load_op = SDL_GPU_LOADOP_DONT_CARE;  // the sky fills what nothing else does
@@ -202,6 +205,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     SDL_BindGPUIndexBuffer(pass, &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);
     const SDL_GPUTextureSamplerBinding of_sky{sky_table.get(), mixing.get()};
     SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
+    shadows->bind(pass);
     SDL_BindGPUGraphicsPipeline(pass, solid.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, solid_commands[i].size());
@@ -228,6 +232,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         frame.eye_rest[3] = 0;
         SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
         SDL_BindGPUGraphicsPipeline(pass, glass.get());
+        shadows->bind(pass);  // the clouds lay there
         for (const Run& one : glass_runs) {
             run(one.block, one.count);
         }
@@ -376,6 +381,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         p.fill_debug(camera);
         p.send_debug(buffer);
     }
+    p.shadows->draw(buffer, p, camera.eye);
     p.draw_world(buffer, camera);
     p.finish_picture(buffer);
     const Timed submitting("submit");
@@ -418,6 +424,10 @@ void CardPainter::draw_glow(bool wanted) {
     p.glow->use(wanted, p.scene);
     p.glows = wanted;
 }
+
+void CardPainter::draw_shadows(ShadowQuality quality) { parts_->shadows->use(quality); }
+double CardPainter::coarse_casters_within() const { return parts_->shadows->coarse_casters_within(parts_->day.to_sun); }
+void CardPainter::throw_shadows(std::span<const DrawItem> casters, std::span<const DrawItem> coarser) { parts_->shadows->throw_from(casters, coarser); }
 
 void CardPainter::show_edges(const std::optional<BoxEdges>& edges) { parts_->framed = edges; }
 
