@@ -73,6 +73,7 @@ public:
     void update(Place eye, Vec3 velocity);
     // What to draw now, nearest first.
     void choose(const Camera& camera, std::vector<DrawItem>& items);
+    void see(double metres);  // another view distance from now on
     const LoadState& state() const { return state_; }
     // True where the world is known to have no land, not where it is only still to come. To a walker both are walls, and this
     // tells what to say about it.

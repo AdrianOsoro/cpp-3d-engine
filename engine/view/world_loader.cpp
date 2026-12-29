@@ -136,6 +136,11 @@ void WorldLoader::each_root(Place middle, double reach, Visit visit) {
     }
 }
 
+void WorldLoader::see(double metres) {
+    changed_ = changed_ || metres != rules_.view;
+    rules_.view = metres;
+}
+
 void WorldLoader::update(Place eye, Vec3 velocity) {
     ++frame_;
     for (std::size_t i = 0; i < eyes_.size(); ++i) {

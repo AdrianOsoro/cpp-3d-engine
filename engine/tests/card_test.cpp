@@ -234,17 +234,73 @@ void test_enlarging(Card& card, const Levels& levels, const std::filesystem::pat
     painter.draw(camera, items);
     CHECK(painter.rgb() == full);
     // Letters are not enlarged: where they are, nothing else shows.
-    painter.write("sharp");
+    Flat flat;
+    flat.box(0, 0, 60, 14, {20, 20, 20});
+    flat.text(3, 3, 1, "sharp", {240, 240, 240});
+    painter.put_on_top(flat);
     painter.draw(camera, items);
     const std::vector<std::uint8_t> written = painter.rgb();
     painter.draw_share(0.5);
     painter.draw(camera, items);
     const std::vector<std::uint8_t> half = painter.rgb();
-    CHECK(std::equal(written.begin(), written.begin() + 3 * 20, half.begin()));
+    CHECK(std::equal(written.begin(), written.begin() + 3 * 60, half.begin()));
     for (const double wrong : {0.0, 0.4, 1.1}) {
         CHECK(throws<std::invalid_argument>([&] { painter.draw_share(wrong); }));
     }
     CHECK(throws<std::invalid_argument>([&] { painter.draw_share(std::nan("")); }));
+}
+
+// What lies on top is the same as paint() makes it, but for the last bit of rounding.
+void test_flat(Card& card) {
+    CardPainter painter(card, 200, 120, 4);
+    painter.draw({}, {});
+    std::vector<std::uint8_t> expected = painter.rgb();
+    Flat flat;
+    flat.box(-5, 100, 30, 40, {200, 10, 20, 100});
+    flat.frame(50, 60, 40, 30, 3, {0, 255, 0});
+    flat.text(4, 6, 2, "Caf\u00e9 \u014ctepoti\n12:34 (x)", {255, 240, 200});
+    flat.text(150, 90, 3, "over the edge", {255, 255, 255, 120});
+    paint(flat.boxes(), expected, 200, 120);
+    painter.put_on_top(flat);
+    painter.draw({}, {});
+    const std::vector<std::uint8_t> picture = painter.rgb();
+    int most = 0;
+    for (std::size_t i = 0; i < picture.size(); ++i) {
+        most = std::max(most, std::abs(picture[i] - expected[i]));
+    }
+    std::println("flat things differ from paint() by {} of 255 at most", most);
+    CHECK(most <= 2);
+}
+
+// The outline of a cell darkens some pixels round its edges, hides behind what is nearer, and may lie behind the eye.
+void test_outline(Card& card, const Levels& levels, const std::filesystem::path& folder) {
+    const Camera camera = Camera::looking(at(40.5, 11, 50), at(24, 12, 24), 75, kWidth, kHeight);
+    CardPainter painter(card, kWidth, kHeight, 4);
+    painter.use_materials(kMaterials);
+    const std::vector<DrawItem> items = scene(levels, camera, 1e9, painter);
+    painter.draw(camera, items);
+    const std::vector<std::uint8_t> without = painter.rgb();
+    const auto changed = [&](const BoxEdges& edges) {
+        painter.show_edges(edges);
+        painter.draw(camera, items);
+        const std::vector<std::uint8_t> with = painter.rgb();
+        int count = 0;
+        for (std::size_t i = 0; i < with.size(); i += 3) {
+            count += with[i] != without[i] || with[i + 1] != without[i + 1] || with[i + 2] != without[i + 2] ? 1 : 0;
+        }
+        return count;
+    };
+    const auto ahead = [&](double metres) { return Place{camera.eye.x + camera.forward.x * metres, camera.eye.y + camera.forward.y * metres, camera.eye.z + camera.forward.z * metres}; };
+    const auto cube = [](Place middle) { return BoxEdges{{middle.x - 0.5, middle.y - 0.5, middle.z - 0.5}, {middle.x + 0.5, middle.y + 0.5, middle.z + 0.5}}; };
+    const int open = changed(cube(ahead(3)));
+    write_png(folder / "card_test_outline.png", kWidth, kHeight, painter.rgb());
+    CHECK(open > 300 && open < kWidth * kHeight / 8);
+    CHECK(changed(cube(ahead(900))) == 0);  // behind the houses
+    CHECK(changed(cube(ahead(-5))) == 0);   // behind the eye
+    CHECK(changed(cube(camera.eye)) > 0);                             // all round it
+    painter.show_edges(std::nullopt);
+    painter.draw(camera, items);
+    CHECK(painter.rgb() == without);
 }
 
 void test_small_things(Card& card) {
@@ -253,7 +309,9 @@ void test_small_things(Card& card) {
     painter.draw({}, {});
     CHECK(painter.rgb().size() == 33 * 17 * 3);
     CHECK(throws<std::invalid_argument>([&] { painter.resize(0, 5); }));
-    painter.write("30 frames\nand more letters than fit in the picture");
+    Flat flat;
+    flat.text(3, 3, 1, "30 frames\nand more letters than fit in the picture", {240, 240, 240});
+    painter.put_on_top(flat);
     for (const int size : {1, 7, 700, 64}) {
         painter.resize(size, size);
         painter.draw_share(size == 7 ? 0.5 : 1);
@@ -261,7 +319,7 @@ void test_small_things(Card& card) {
         CHECK(painter.rgb().size() == static_cast<std::size_t>(size * size * 3));
     }
     const std::vector<std::uint8_t> with = painter.rgb();
-    painter.write("");
+    painter.put_on_top({});
     painter.draw({}, {});
     CHECK(painter.rgb() != with);
     const MeshHandle empty = painter.keep({});
@@ -292,5 +350,7 @@ int main(int argc, char**) {
     test_same_pictures(*card, levels, std::filesystem::current_path());
     test_coming_and_going(*card, levels);
     test_enlarging(*card, levels, std::filesystem::current_path());
+    test_flat(*card);
+    test_outline(*card, levels, std::filesystem::current_path());
     test_small_things(*card);
 }
