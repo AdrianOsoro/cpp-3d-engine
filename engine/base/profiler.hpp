@@ -126,10 +126,12 @@ void write_when_crashing(const std::filesystem::path& path);
 class SlowFrames {
 public:
     explicit SlowFrames(double limit = 0.033, double rest = kKept, int most = 20) : limit_(limit), rest_(rest), left_(most) {}
-    bool is_worth_a_file(double seconds) {
+    // `seconds` without what was waited on purpose. `beat`: from one picture of the screen to the next, if frames wait for it. On
+    // a slow screen every frame takes that long, and only one that misses the beat is slow.
+    bool is_worth_a_file(double seconds, double beat = 0) {
         const double quiet = since_;
         since_ += seconds;
-        if (!(seconds > limit_) || quiet < rest_ || left_ == 0) {
+        if (!(seconds > std::max(limit_, 1.5 * beat)) || quiet < rest_ || left_ == 0) {
             return false;
         }
         --left_;

@@ -29,6 +29,7 @@
 
 #include "engine/adapter/replica.hpp"
 #include "engine/adapter/replica_play.hpp"
+#include "engine/base/frame_pace.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/base/thread_name.hpp"
 #include "engine/base/timing.hpp"
@@ -57,7 +58,6 @@ using namespace engine;
 namespace {
 
 constexpr float kAngle = 80;         // of view, from left to right
-constexpr double kLongestStep = 0.1;  // seconds: after a pause the player must not be thrown far away
 constexpr double kNumbersEvery = 0.5;
 constexpr double kPatience = 8;       // seconds without coming closer before someone on a --route gives up
 constexpr double kEdgeNear = 2;       // metres from the end of the world at which the player is told of it
@@ -221,13 +221,19 @@ bool world_ends_near(const WorldLoader& loader, Place at) {
 // What a --test has seen, one entry for each frame.
 struct Measured {
     std::vector<double> frames;                     // seconds
-    double seconds = 0;
+    double seconds = 0, halted = 0;                 // halts are no frames, and their time is counted apart
+    std::size_t halts = 0;
     std::size_t gaps = 0, late = 0, most_late = 0;  // pictures with a gap, with something too coarse, and how much at worst
     std::uint64_t scopes = 0;                       // of the profiler, before the first of these frames
 
-    void note(double passed, const LoadState& state) {
-        frames.push_back(passed);
-        seconds += passed;
+    void note(const FramePace::Frame& frame, const LoadState& state) {
+        if (frame.halted) {
+            ++halts;
+            halted += frame.passed;
+        } else {
+            frames.push_back(frame.passed);
+            seconds += frame.passed;
+        }
         gaps += state.gaps > 0 ? 1 : 0;
         late += state.late > 0 ? 1 : 0;
         most_late = std::max(most_late, state.late);
@@ -243,6 +249,9 @@ struct Measured {
             std::println("the profiler: {:.0f} scopes a frame on all threads, {:.0f} ns each, {:.3f} % of a frame", each, cost * 1e9, each * cost * static_cast<double>(frames.size()) / seconds * 100);
         }
         std::println("{} pictures with a gap, {} with something too coarse ({} places at worst); {:.0f} MB of world at most", gaps, late, most_late, static_cast<double>(state.most_memory) / 1e6);
+        if (halts > 0) {
+            std::println("left out: {} halts, {:.0f} ms together", halts, halted * 1000);
+        }
     }
 };
 
@@ -253,13 +262,14 @@ public:
         const auto lower = std::ranges::find_if(kShares, [&](double one) { return one < settings.share; });
         settings.share = settings.share <= 0 ? 1 : lower == kShares.end() ? 0 : *lower;
     }
-    double share(const Settings& settings, double passed, double beat) {
+    // `least`: seconds that a frame takes in any case, by the screen's beat or the player's limit
+    double share(const Settings& settings, const FramePace::Frame& frame, double least) {
         if (settings.share > 0) {
             chooser_ = AutoShare(kGoal);
             return settings.share;
         }
-        chooser_.set_goal(std::max(kGoal, beat));
-        return chooser_.next(passed);
+        chooser_.set_goal(std::max(kGoal, least));
+        return frame.halted ? chooser_.share() : chooser_.next(frame.passed);  // a halt is no fault of the graphics card
     }
 
 private:
@@ -268,8 +278,8 @@ private:
 
 std::string numbers_of(const CardPainter& painter, const LoadState& state, FrameTimes times, Place eye, const Options& options, double share, bool automatic) {
     const CardNumbers& drawn = painter.numbers();
-    std::string out = std::format("{:.0f} frames a second, slow ones {:.1f} ms\n{:.2f} million triangles in {} sections, {} draw calls\n{:.0f} {:.0f} {:.0f}   {:.0f} MB of world, {:.0f} MB on the card",
-                                  times.average > 0 ? 1 / times.average : 0, times.slow * 1000, static_cast<double>(drawn.triangles) / 1e6, drawn.sections, drawn.calls, eye.x, eye.y, eye.z,
+    std::string out = std::format("{:.0f} frames a second, slow ones {:.1f} ms, slowest {:.0f} ms\n{:.2f} million triangles in {} sections, {} draw calls\n{:.0f} {:.0f} {:.0f}   {:.0f} MB of world, {:.0f} MB on the card",
+                                  times.average > 0 ? 1 / times.average : 0, times.slow * 1000, times.worst * 1000, static_cast<double>(drawn.triangles) / 1e6, drawn.sections, drawn.calls, eye.x, eye.y, eye.z,
                                   static_cast<double>(state.memory) / 1e6, static_cast<double>(drawn.reserved_bytes) / 1e6);
     out += std::format("\nthe card is done {:.1f} ms after a picture is handed in", painter.seconds_until_done() * 1000);
     out += std::format("\n{} x {} pixels, {:.0f} %{}", painter.scene_width(), painter.scene_height(), share * 100, automatic ? ", automatic" : "");
@@ -495,7 +505,9 @@ int play(const Options& options) {
     const SaveInTrouble save_in_trouble(session);
     // False, and a world without a save behind the menu, if the one that was wanted cannot be used.
     std::string trouble;
+    bool stood_still = false;  // since the last frame began, for a reason that has nothing to do with speed
     const auto enter = [&](const std::string& name) {
+        stood_still = true;
         session.reset();  // first, so that the card and the memory never hold two worlds
         try {
             session.emplace(name, name.empty() || worlds_folder.empty() ? "" : saved.folder_of(name), world, painter, errands, rules, options.from, options.through_walls);
@@ -521,6 +533,9 @@ int play(const Options& options) {
         }
     };
     // Makes everything follow the settings, after a change and at the start.
+    FramePace pace;
+    SleepWatch sleep_watch;
+    bool follows_beat = true;
     const auto follow_settings = [&] {
         const LookRules usual;
         window.look_by({.mouse = usual.mouse * static_cast<float>(settings.mouse), .stick = usual.stick, .mouse_turned = settings.mouse_turned});
@@ -529,6 +544,15 @@ int play(const Options& options) {
         if (window.fills_screen() != settings.full_screen) {
             window.fill_screen(settings.full_screen);
         }
+        if (follows_beat != settings.follow_beat) {
+            if (window.follow_beat(settings.follow_beat)) {
+                follows_beat = settings.follow_beat;
+            } else {
+                messages.say("This screen always waits for whole pictures", 5);
+                kept.follow_beat = settings.follow_beat = follows_beat;
+            }
+        }
+        pace.limit_to(settings.most_frames);
         menu.show(settings);
     };
     follow_settings();
@@ -578,10 +602,22 @@ int play(const Options& options) {
     Runner runner(options.route);
     profiler::SlowFrames slow_frames;
     while (!over) {
-        const Timed frame("frame");
-        const double passed = timer.next_frame(), seconds = listed ? tools::PlayList::kFrame : std::min(passed, kLongestStep);
+        const double wait = pace.wait(since_start.seconds());
+        if (wait > 0) {
+            const Timed waiting("wait for the player's limit");
+            sleep_exactly(wait);
+        }
+        const Timed whole("frame");
+        const bool slept = sleep_watch.slept();
+        const FramePace::Frame frame = pace.next(since_start.seconds(), std::exchange(stood_still, false) || slept);
+        const double passed = frame.passed, seconds = listed ? tools::PlayList::kFrame : frame.world;
+        if (!frame.halted) {
+            timer.add(passed);
+        }
+        stood_still = !window.visible();  // reading waits then
         Actions actions = window.read_actions(seconds);
-        if (slow_frames.is_worth_a_file(window.visible() ? passed : 0) || actions.was_pressed(Action::trace)) {
+        stood_still = stood_still || !window.visible();
+        if (slow_frames.is_worth_a_file(frame.halted ? 0 : passed - wait, follows_beat ? window.beat() : 0) || actions.was_pressed(Action::trace)) {
             explain(passed, options.traces, errands);
         }
         std::optional<std::string> picture;
@@ -600,7 +636,7 @@ int play(const Options& options) {
             } else if (!runner.run(session->eye(), session->gaze().yaw, seconds, actions)) {
                 break;
             }
-            measured.note(passed, session->loader().state());
+            measured.note(frame, session->loader().state());
         }
         if (test && !listed && measured.seconds >= options.test[0]) {
             break;
@@ -666,7 +702,7 @@ int play(const Options& options) {
         }
         window.take_text(menu.is_open() && menu.pages().wants_words());
 
-        const double share = sharpness.share(settings, passed, window.beat());
+        const double share = sharpness.share(settings, frame, std::max(follows_beat ? window.beat() : 0, settings.most_frames > 0 ? 1 / settings.most_frames : 0));
         const bool paused = menu.is_open();
         session->step(actions, seconds, paused);
         WorldLoader& loader = session->loader();

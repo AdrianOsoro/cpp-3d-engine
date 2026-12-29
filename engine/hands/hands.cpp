@@ -25,17 +25,69 @@ bool stands_in(const SolidTable& solids, const Change& change, const Span3& body
     });
 }
 
+bool fills_its_cell(const SolidTable& solids, CellId id) {
+    constexpr auto kEdge = static_cast<std::int32_t>(kGrains);
+    return id != kUnknown && solids.stops(id) && std::ranges::any_of(solids.boxes(id), [](const SolidBox& box) {
+        return box.low == std::array<std::int32_t, 3>{} && box.high == std::array{kEdge, kEdge, kEdge};
+    });
+}
+
+struct Neighbour {
+    Int3 at;
+    CellId id = kUnknown;
+};
+
+// The door at a place if `door` could be its other wing: it looks the same way and has no partner yet.
+std::optional<Neighbour> lone_door(Ground& ground, const HandTable& table, Int3 at, const HandKind& door) {
+    const auto is_like = [&](const HandKind& other) { return other.rehung != kUnknown && other.quarter == door.quarter && other.other == door.other; };
+    const CellId id = ground.cells.at(at);
+    const HandKind& there = table.kind(id);
+    if (!is_like(there)) {
+        return std::nullopt;
+    }
+    const HandKind& partner = table.kind(ground.cells.at(at + step_of(kQuarters[(door.quarter + (there.hangs_right ? 3U : 1U)) % 4])));
+    return is_like(partner) && partner.hangs_right != there.hangs_right ? std::nullopt : std::optional(Neighbour{at, id});
+}
+
+// A door hangs so that two beside each other open away from one another; else where a wall can hold it; else where one aims.
+// `turned` is the neighbour that has to hang on its other side for that.
+CellId hang(Ground& ground, const HandTable& table, Int3 at, CellId id, Place aim, std::optional<Neighbour>& turned) {
+    const HandKind& door = table.kind(id);
+    const Int3 to_right = step_of(kQuarters[(door.quarter + 1U) % 4]), right = at + to_right, left = at - to_right;
+    bool on_right = false;
+    if (const auto beside = lone_door(ground, table, left, door)) {
+        on_right = true;
+        turned = table.kind(beside->id).hangs_right ? beside : std::nullopt;
+    } else if (const auto other = lone_door(ground, table, right, door)) {
+        turned = table.kind(other->id).hangs_right ? std::nullopt : other;
+    } else {
+        const auto walls = [&](Int3 cell) { return (fills_its_cell(*ground.solids, ground.cells.at(cell)) ? 1 : 0) + (fills_its_cell(*ground.solids, ground.cells.at(cell + door.other)) ? 1 : 0); };
+        const int more = walls(right) - walls(left);
+        const double beyond_middle = (aim.x - at.x - 0.5) * to_right.x + (aim.z - at.z - 0.5) * to_right.z;
+        on_right = more != 0 ? more > 0 : beyond_middle > 0;
+    }
+    return on_right == door.hangs_right ? id : door.rehung;
+}
+
 // Puts what is in the hand where it goes, in the form that fits there. Nothing in `deed` if it cannot go there.
 void place(Ground& ground, const HandTable& table, const Seen& seen, CellId held, float yaw, const Body& own, std::span<const Body> others, Deed& deed) {
     const HandKind& kind = table.kind(held);
-    const Int3 at = table.kind(seen.id).gives_way ? seen.cell : seen.cell + step_of(seen.side);
+    const auto can_double = [&](CellId there) { return table.kind(there).doubled != kUnknown && table.kind(there).held == held; };
+    const bool into_seen = table.kind(seen.id).gives_way || (can_double(seen.id) && seen.side == table.kind(seen.id).open_side);
+    const Int3 at = into_seen ? seen.cell : seen.cell + step_of(seen.side);
     const double height = seen.at.y - std::floor(seen.at.y);
     const auto quarters = static_cast<int>(std::lround(static_cast<double>(yaw) / (std::numbers::pi / 2)));
     const Placing placing{seen.side, static_cast<std::size_t>(quarters & 3), seen.side == Side::down || (seen.side != Side::up && height > 0.5)};
-    const CellId id = kind.forms == HandKind::kNone ? held : table.forms[kind.forms][index_of(placing)];
     const CellId there = ground.cells.at(at);
-    if (id >= table.kinds.size() || !table.kind(there).gives_way) {
+    CellId id = kind.forms == HandKind::kNone ? held : table.forms[kind.forms][index_of(placing)];
+    if (can_double(there)) {
+        id = table.kind(there).doubled;
+    } else if (id >= table.kinds.size() || !table.kind(there).gives_way) {
         return;
+    }
+    std::optional<Neighbour> turned;
+    if (table.kind(id).rehung != kUnknown) {
+        id = hang(ground, table, at, id, seen.at, turned);
     }
     const HandKind& placed = table.kind(id);
     if (placed.rests && !ground.solids->stops(ground.cells.at(at + step_of(placed.rests_on)))) {
@@ -48,6 +100,13 @@ void place(Ground& ground, const HandTable& table, const Seen& seen, CellId held
             return;
         }
         wanted.push_back({.cell = at + placed.other, .after = placed.other_id, .before = beside});
+    }
+    if (turned) {
+        const HandKind& old = table.kind(turned->id);
+        wanted.push_back({.cell = turned->at, .after = old.rehung, .before = turned->id});
+        if (ground.cells.at(turned->at + old.other) == old.other_id) {
+            wanted.push_back({.cell = turned->at + old.other, .after = table.kind(old.rehung).other_id, .before = old.other_id});
+        }
     }
     const auto in_the_way = [&](const Body& body) {
         const Span3 box = body.box();

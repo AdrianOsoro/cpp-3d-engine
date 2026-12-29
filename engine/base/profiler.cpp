@@ -1,6 +1,7 @@
 #include "engine/base/profiler.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <exception>
 #include <format>
@@ -8,6 +9,7 @@
 #include <map>
 #include <mutex>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "engine/base/bytes.hpp"
@@ -81,10 +83,27 @@ std::string plain(std::string text) {
     return text;
 }
 
+// Another thread writes the file, for this one may have died in the middle of the profiler and still hold its locks: then there is
+// no file, but the program ends. Nothing here may throw or wait for ever.
 [[noreturn]] void crash() {
-    try {
-        write_trace(book().crash_file);
-    } catch (...) {  // the first trouble is the one to tell of
+    static std::atomic<bool> begun = false, over = false;
+    const bool first = !begun.exchange(true);
+    if (first) {
+        try {
+            std::thread([] {
+                try {
+                    write_trace(book().crash_file);
+                } catch (...) {  // the first trouble is the one to tell of
+                }
+                over = true;
+            }).detach();
+        } catch (...) {  // not even a thread can be had any more
+            over = true;
+        }
+    }
+    // Whoever crashes while another one does waits longer, so that the first one ends the program.
+    for (int i = 0; i < (first ? 500 : 2000) && !(first && over); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     if (book().before != nullptr) {
         book().before();
