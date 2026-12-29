@@ -4,9 +4,12 @@
 #include <array>
 #include <charconv>
 #include <cmath>
-#include <memory>
+#include <cstdlib>
+#include <functional>
 #include <map>
+#include <memory>
 #include <numbers>
+#include <optional>
 #include <print>
 #include <queue>
 #include <set>
@@ -709,47 +712,135 @@ Walked walk(const World& world, const Ground& g) {
     return walked;
 }
 
-void walkable(const World& world, const Ground& g) {
-    const Walked here = walk(world, g);
-    const int rx = here.pieces.empty() ? 0 : column(world.x0() / static_cast<double>(region_size)), rz = column(world.z0() / static_cast<double>(region_size));
+// What another region looks like on foot; nothing where there is no tile.
+using WalkedAt = std::function<std::optional<Walked>(int region_x, int region_z)>;
+
+// Can one step over the border in this direction from the one piece on to the other?
+bool touch(const Walked::Large& piece, const Walked::Large& other, Dir d) {
+    return std::ranges::any_of(piece.edge, [&](const std::array<int, 3>& at) {
+        return std::ranges::any_of(std::array{-1, 0, 1}, [&](int up) { return other.edge.contains({at[0] + dx(d), at[1] + up, at[2] + dz(d)}); });
+    });
+}
+
+// Which large pieces of the region are joined to its largest: in the region next door, or else by a way through the eight
+// regions round this one, as where a river bends and its bridge stands two regions on.
+std::vector<bool> joined_pieces(const Walked& here, int rx, int rz, const WalkedAt& walked_at) {
     std::vector<bool> joined(here.pieces.size(), false);
-    const std::filesystem::path tiles = tiles_folder;
+    if (here.pieces.empty()) {
+        return joined;
+    }
+    joined[0] = true;
+    std::map<std::pair<int, int>, Walked> known{{{rx, rz}, here}};
+    const auto look = [&](int x, int z) -> const Walked* {
+        const auto found = known.find({x, z});
+        if (found != known.end()) {
+            return &found->second;
+        }
+        std::optional<Walked> there = walked_at(x, z);
+        return there ? &known.emplace(std::pair{x, z}, std::move(*there)).first->second : nullptr;
+    };
+    const int x0 = rx * region_size, z0 = rz * region_size;
     for (const Dir d : all_dirs) {
         const auto faces = [&](const std::array<int, 3>& at) {
             const int x = at[0] + dx(d), z = at[2] + dz(d);
-            return x < world.x0() || z < world.z0() || x >= world.x0() + region_size || z >= world.z0() + region_size;
+            return x < x0 || z < z0 || x >= x0 + region_size || z >= z0 + region_size;
         };
         bool asked = false;
         for (std::size_t i = 1; i < here.pieces.size(); ++i) {
             asked = asked || (!joined[i] && std::ranges::any_of(here.pieces[i].edge, faces));
         }
-        if (!asked || !has_tile(tiles, rx + dx(d), rz + dz(d))) {
-            continue;
-        }
-        const Tile tile = load_tile(tiles, rx + dx(d), rz + dz(d));
-        const auto beyond = build(tile);
-        const Survey s = survey(tile);
-        const Walked there = walk(*beyond, shape_ground(s));
+        const Walked* there = asked ? look(rx + dx(d), rz + dz(d)) : nullptr;
         // The large piece here must reach the large piece there too, or the two would only be cut off together.
-        const auto meets = [&](const Walked::Large& piece) {
-            return !there.pieces.empty() && std::ranges::any_of(piece.edge, [&](const std::array<int, 3>& at) {
-                return std::ranges::any_of(std::array{-1, 0, 1}, [&](int up) { return there.pieces[0].edge.contains({at[0] + dx(d), at[1] + up, at[2] + dz(d)}); });
-            });
-        };
-        if (meets(here.pieces[0])) {
+        if (there != nullptr && !there->pieces.empty() && touch(here.pieces[0], there->pieces[0], d)) {
             for (std::size_t i = 1; i < here.pieces.size(); ++i) {
-                joined[i] = joined[i] || meets(here.pieces[i]);
+                joined[i] = joined[i] || touch(here.pieces[i], there->pieces[0], d);
             }
         }
     }
+    if (std::ranges::all_of(joined, std::identity{})) {
+        return joined;
+    }
+    // From the largest piece on from piece to piece, over every border among the nine regions.
+    std::set<std::array<int, 3>> reached{{rx, rz, 0}};
+    std::queue<std::array<int, 3>> next;
+    next.push({rx, rz, 0});
+    while (!next.empty()) {
+        const auto [x, z, number] = next.front();
+        next.pop();
+        const Walked::Large piece = look(x, z)->pieces[static_cast<std::size_t>(number)];
+        for (const Dir d : all_dirs) {
+            const int nx = x + dx(d), nz = z + dz(d);
+            const Walked* there = std::abs(nx - rx) <= 1 && std::abs(nz - rz) <= 1 ? look(nx, nz) : nullptr;
+            for (std::size_t k = 0; there != nullptr && k < there->pieces.size(); ++k) {
+                const std::array<int, 3> name{nx, nz, static_cast<int>(k)};
+                if (!reached.contains(name) && touch(piece, there->pieces[k], d)) {
+                    reached.insert(name);
+                    next.push(name);
+                }
+            }
+        }
+    }
+    for (std::size_t i = 1; i < joined.size(); ++i) {
+        joined[i] = joined[i] || reached.contains({rx, rz, static_cast<int>(i)});
+    }
+    return joined;
+}
+
+void walkable(const World& world, const Ground& g) {
+    const Walked here = walk(world, g);
+    const int rx = column(world.x0() / static_cast<double>(region_size)), rz = column(world.z0() / static_cast<double>(region_size));
+    const std::vector<bool> joined = joined_pieces(here, rx, rz, [](int x, int z) -> std::optional<Walked> {
+        if (!has_tile(tiles_folder, x, z)) {
+            return std::nullopt;
+        }
+        const Tile tile = load_tile(tiles_folder, x, z);
+        const auto world_there = build(tile);
+        const Survey s = survey(tile);
+        return walk(*world_there, shape_ground(s));
+    });
     int apart = 0;
     for (std::size_t i = 1; i < here.pieces.size(); ++i) {
         const Walked::Large& p = here.pieces[i];
         apart += joined[i] ? 0 : 1;
-        std::println("  {} columns within {} {} to {} {} {}", p.columns, p.x0, p.z0, p.x1, p.z1, joined[i] ? "are reached through the next region" : "cannot be reached");
+        std::println("  {} columns within {} {} to {} {} {}", p.columns, p.x0, p.z0, p.x1, p.z1, joined[i] ? "are reached through other regions" : "cannot be reached");
     }
     std::println("  {} of {} open columns can be reached on foot from each other", here.pieces.empty() ? 0 : here.pieces[0].columns, here.all);
     CHECK(apart == 0);
+}
+
+// Flat land of two by three regions and a river that bends: it comes from the west through regions 0,0 and 1,0 and turns north
+// there, up to `source`. Where that is the edge of 1,0, the far bank is reached from region 0,0 by way of 0,-1 and 1,-1. Where the
+// river goes on through 1,-1, the way round it lies outside the nine regions and does not count; where it parts all the land there
+// is none. The far bank is cut off then, though in every region it touches that of the next.
+void river_bends(int source, bool reached) {
+    constexpr int kBank = 400, kTurn = region_size + 300, kWide = 6;
+    const auto wet = [&](int x, int z) {
+        const bool east = z >= kBank && z < kBank + kWide && x < kTurn + kWide;
+        const bool north = x >= kTurn && x < kTurn + kWide && z < kBank && z >= source;
+        return east || north;
+    };
+    const WalkedAt walked_at = [&](int rx, int rz) -> std::optional<Walked> {
+        if (rx < 0 || rx > 1 || rz < -2 || rz > 0) {
+            return std::nullopt;
+        }
+        World world(rx, rz, -16, 16);
+        Ground g;
+        g.cover = Field<Cover>(world.x0(), world.z0(), kPad, Cover::green);
+        g.top = Field<std::int16_t>(world.x0(), world.z0(), kPad, std::int16_t{0});
+        const BlockId stone = world.id("stone"), water = world.id("water[level=0]");
+        for (int z = world.z0(); z < world.z0() + region_size; ++z) {
+            for (int x = world.x0(); x < world.x0() + region_size; ++x) {
+                world.set(x, kSea, z, wet(x, z) ? water : stone);
+                g.cover.at(x, z) = wet(x, z) ? Cover::water : Cover::green;
+            }
+        }
+        return walk(world, g);
+    };
+    const Walked here = *walked_at(0, 0);
+    CHECK(here.pieces.size() == 2);
+    const std::vector<bool> joined = joined_pieces(here, 0, 0, walked_at);
+    std::println("a river that bends and rises at {}: the far bank is {}", source, joined[1] ? "reached" : "cut off");
+    CHECK(joined[0] && joined[1] == reached);
 }
 
 // Where two named streets meet, a sign near by tells the name of each.
@@ -861,6 +952,9 @@ int main(int argc, char** argv) {
         }
     }
     if (argc == 1) {
+        river_bends(0, true);
+        river_bends(-region_size, false);
+        river_bends(-2 * region_size, false);
         dams_and_cliffs_stand();
         pits_are_dry();
     }
