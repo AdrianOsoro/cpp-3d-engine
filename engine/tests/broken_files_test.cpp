@@ -596,6 +596,18 @@ void test_colours(const fs::path& place) {
         jobs.for_each(8, [&](std::size_t) { CHECK(replica::Appearance(missing).looks_of(names).size() == names.size()); });
     });
     CHECK(said.contains(missing.string()) && std::ranges::count(said, '\n') == 1);
+    // Nor does each say that some lines are damaged.
+    const fs::path partly = folder.path / "partly.txt";
+    Bytes damaged = good;
+    for (const char c : std::string_view("this is no colour\nnor is this\n")) {
+        damaged.push_back(static_cast<std::uint8_t>(c));
+    }
+    write_raw(partly, damaged);
+    const std::string warned = said_on_stderr(place / "warned.txt", [&] {
+        Jobs jobs(4);
+        jobs.for_each(8, [&](std::size_t) { CHECK(replica::Appearance(partly).looks_of(names).size() == names.size()); });
+    });
+    CHECK(warned.contains("2 lines say no colour") && std::ranges::count(warned, '\n') == 1);
     // After the first look the file may go: what a block was once said to look like stays.
     write_raw(path, good);
     replica::RegionFolder world(folder.path, path);

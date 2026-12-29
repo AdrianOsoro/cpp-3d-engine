@@ -6,12 +6,12 @@
 #include <iterator>
 #include <map>
 #include <mutex>
-#include <print>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
+#include "engine/base/log.hpp"
 #include "render/looks.hpp"
 
 namespace replica {
@@ -31,7 +31,7 @@ void tell_once(const std::string& sentence) {
     static std::set<std::string> told;
     const std::scoped_lock lock(mutex);
     if (told.insert(sentence).second) {
-        std::println(stderr, "{}", sentence);
+        engine::log_warning("colours", "{}", sentence);  // the terminal shows it too
     }
 }
 
@@ -240,6 +240,9 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
     if (!colours_) {
         try {
             colours_ = std::make_shared<ColourTable>(path_);
+            if (!colours_->trouble.empty()) {
+                tell_once(colours_->trouble);
+            }
         } catch (const std::runtime_error& error) {  // better one colour than no world
             tell_once(std::string(error.what()) + ". All blocks are drawn grey until the next start");
             colours_ = std::make_shared<ColourTable>();
