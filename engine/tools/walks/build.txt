@@ -1,0 +1,6 @@
+# With one's hands: builds a small stair in the street at Federation Square, climbs it and takes it down again. Then opens a door, goes in and shuts it.
+start 41.5 12 -36.5
+hold 1
+row oak_stairs stone oak_fence
+# The landing first, two cells high, then the step below it, so that everything is in sight.
+slot 2

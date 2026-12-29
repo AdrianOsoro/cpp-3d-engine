@@ -26,9 +26,14 @@ After that it starts at once.
 | F3 | frames a second and how much is drawn |
 | F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
 | F11, or Alt and Enter | full screen and back |
-| Esc | lets the mouse go; once more quits; a click goes on |
+| Esc | the menu, and back to the game |
 
-A gamepad works too: left stick to walk, right stick to look, A to jump, B to crouch, Y to fly, the left stick pressed to run.
+It begins with a menu: arrows, Enter and Esc, or the mouse, or a gamepad (cross, A, B). There are the settings too: how far one
+sees, sharpness (as F4), the mouse, full screen. They are kept in `~/.config/victoria/settings.txt`, or where
+`$XDG_CONFIG_HOME` says; the file is plain text, and without it everything is as usual. While playing, the keys stand on the
+left until each was used once.
+
+A gamepad works too: left stick to walk, right stick to look, A to jump, B to crouch, Y to fly, Start for the menu, the left stick pressed to run.
 If it is slow on a very fine screen, press F4, or start with `scripts/fly.sh --sharp auto` or `--sharp 0.67`; `--smooth 1`
 leaves edges rough and is quicker too. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
 and `--through-walls` flies without a body that walls could stop. Where the regions end there is a wall, and a line says so.
@@ -42,9 +47,11 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), timing (`timing`). Knows nothing of cells. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
+| `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on). |
-| `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, without a word about keys. |
-| `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. |
+| `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. |
+| `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
+| `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks. |
 | `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the window), `engine_card_bench` (times of the graphics card). |
@@ -110,6 +117,20 @@ same wishes at the same steps give the same walk, whatever the number of frames 
 ```bash
 build/engine/engine_walk build/regions/0_0.vox,build/regions/0_-1.vox,build/regions/-1_0.vox,build/regions/-1_-1.vox engine/tools/walks/city.txt build
 ```
+
+## Hands
+
+`step_hands` runs once in every fixed step, after the walker's own. It follows the player's line of sight for 5 m and turns the
+wishes `strike`, `use`, `pick`, `slot` and `scroll` into a deed: the list of cells that change, all together or not at all. Whoever
+owns the land carries it out (`engine/change`), with what follows from it, such as the other half of a door.
+
+- Striking takes a quarter of a second for a cell, whatever its kind. Looking away begins it anew.
+- Held down, `use` places four a second. Nothing is placed into a body that it would stop, the player's or anyone else's.
+- A click on a door, trapdoor or gate opens or shuts it, once for each press. Whoever crouches builds there instead. A body in
+  the way of a shutting door is moved out gently by `step_body`, as out of any wall.
+- The engine knows no doors: `HandTable` says for each number what a click makes of it, how it is kept in the row, and which form
+  it takes for each side and direction. For the replica, `adapter/replica_play` works that out from the names, and joins fences,
+  walls, panes and stair corners by the same rules as the generator. A test compares the two.
 
 ## Decisions and why
 
