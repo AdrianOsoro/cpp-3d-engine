@@ -1,4 +1,3 @@
-#include "engine/base/must.hpp"
 #include "engine/card/card_painter.hpp"
 
 #include <algorithm>
@@ -6,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "engine/base/must.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/card/painter_parts.hpp"
 

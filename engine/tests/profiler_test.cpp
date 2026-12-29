@@ -24,8 +24,8 @@
 #include "engine/base/jobs.hpp"
 #include "engine/base/thread_name.hpp"
 #include "engine/base/timing.hpp"
+#include "engine/measure/heap_refuse.hpp"
 #include "engine/tests/check.hpp"
-#include "engine/tests/watched_memory.hpp"
 
 using namespace engine;
 
@@ -292,10 +292,10 @@ void test_crash_within() {
                 for (int i = 0; i < 2; ++i) {
                     others.emplace_back([after, stays_out, i] {
                         std::this_thread::sleep_for(std::chrono::milliseconds(5 * i));
-                        watched_memory::stays_out = stays_out;
-                        watched_memory::refuse_after = after;
+                        heap::stays_out = stays_out;
+                        heap::refuse_after = after;
                         profiler::trace();
-                        watched_memory::refuse_after = -1;
+                        heap::refuse_after = -1;
                     });
                 }
                 others.clear();

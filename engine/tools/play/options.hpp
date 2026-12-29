@@ -20,9 +20,10 @@ struct Options {
     double memory = 1000;
     engine::Enlarge enlarge = engine::Enlarge::fsr1;
     int smooth = 4;
-    bool through_walls = false;
+    bool through_walls = false, borders = false;
     std::optional<std::size_t> creatures;
     std::vector<double> test;  // seconds, width, height
+    std::optional<double> most_requests;
     std::vector<double> route;
     std::filesystem::path picture, settings;
     std::filesystem::path worlds, list;

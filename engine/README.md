@@ -306,7 +306,8 @@ has its turn after the log, for
 
 `engine/measure` counts what each thread asks of the general heap. Only a program that links `engine_measure` is counted: its `new`
 and `delete` take the place of the usual ones, and all other programs have nothing of this in them. With AddressSanitizer or
-ThreadSanitizer it listens to the sanitizer's heap instead, so that their checks all stay.
+ThreadSanitizer it listens to the sanitizer's heap instead, so that their checks all stay. A test that links `engine_measure_refusing`
+can also refuse a request, to see whether the program goes on (`measure/heap_refuse.hpp`).
 
 ```cpp
 heap::Record record;                               // notes who asks, on this thread; leave it out to count only
@@ -316,14 +317,12 @@ const heap::Count frame = meter.next_frame();      // how often, and how many by
 for (const heap::Place& place : record.places()) { tell(place.asked, place.functions); }
 ```
 
-`engine_steady_frame_test all` says how often a frame asks when nothing new happens, and where. The goal is never. Until then its
-limits are what is true today; whoever saves one lowers them. Per frame, the same in a release build and with AddressSanitizer:
+`engine_steady_frame_test all` says how often a frame asks, and where. When nothing new happens it is never: standing still, walking
+against a wall, with or without the keys on the screen. Walking slowly for a minute, while land comes and goes, it is 0.04 a frame
+on average and 10 at most. The numbers are the same in a release build and with AddressSanitizer. A test holds them there.
 
-| | Usual | At most | Where |
-|---|---|---|---|
-| Standing still, or walking against a wall | 4 | 4 | `near_regions` 3 (a list made anew), `choose` 1 (the room in which `stable_sort` works) |
-| Walking slowly for a minute | 4 | 14 | the same, and now and then `take_arrivals`, `plan`, `ask_column` |
-| With all keys shown on the left | 9 | 9 | the first two, and `Hints::draw` 5 |
+The game itself is counted if it was built with `-DENGINE_COUNT_HEAP=ON`, as in the preset `debug`: F3 shows the last frame's
+number, and a `--test` ends with a list of the places. The test `engine_play_requests` holds it at what is true today.
 
 Races between threads, which AddressSanitizer does not see, are looked for in a build of its own, `build/threads`:
 
