@@ -16,7 +16,6 @@ namespace engine {
 namespace {
 
 constexpr int kCoarsest = kLevels - 1;
-constexpr double kLeastDetail = 0.1;
 constexpr double kPlanEvery = 2;  // metres
 constexpr std::uint64_t kLookAgain = 3600;  // frames until one looks again whether there is land where there was none
 constexpr std::uint64_t kFirstGrowth = 120, kLongestGrowth = 7200;  // frames, see WorldLoader::grow_after_
@@ -299,8 +298,8 @@ bool WorldLoader::make_room(std::size_t bytes) {
 }
 
 void WorldLoader::squeeze() {
-    if (state_.detail > kLeastDetail && frame_ - squeezed_in_ > 10) {  // the last step needs a moment to show
-        state_.detail = std::max(kLeastDetail, state_.detail * 0.9);
+    if (state_.detail > LoadState::kLeastDetail && frame_ - squeezed_in_ > 10) {  // the last step needs a moment to show
+        state_.detail = std::max(LoadState::kLeastDetail, state_.detail * 0.9);
         squeezed_in_ = frame_;
         changed_ = true;
         squeezed_at_ = eyes_[0];
@@ -419,6 +418,7 @@ void WorldLoader::take_arrivals() {
         rubbish_.push_back(std::make_shared<const std::vector<std::pair<int, Mesh>>>(std::move(fresh.meshes)));
     }
     arrived_.erase(arrived_.begin(), arrived_.begin() + static_cast<std::ptrdiff_t>(taken));
+    state_.waiting = arrived_.size();
 }
 
 // Hands a column to the painter, in place of its older self if it has one. False if there is no room for it: then the world

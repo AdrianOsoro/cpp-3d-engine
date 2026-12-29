@@ -74,7 +74,7 @@ int run(int argc, char** argv) {
     const Stopwatch loading;
     for (int quiet = 0; quiet < 60;) {
         frame([] {});
-        quiet = items.empty() || loader.state().under_way > 0 || loader.state().late > 0 ? 0 : quiet + 1;
+        quiet = items.empty() || !loader.state().all_there() ? 0 : quiet + 1;
     }
     std::println("loaded in {:.1f} s: {} names, {:.0f} MB", loading.milliseconds() / 1000, loader.names().size(), static_cast<double>(loader.state().memory) / 1e6);
     std::vector<double> still;
