@@ -57,7 +57,8 @@ public:
     // when something throws: the error goes on to the caller, who has to catch it.
     int run(const Start& start);
     // Plays a recording again as fast as it goes, and says on the terminal how it went. Returns 0 if every whole second ends as it did
-    // then, or else 1. What a step throws goes on to the caller, as in run().
+    // then, or else 1. The file says how many steps there are, whatever the game says about leaving. What a step throws goes on to the
+    // caller, as in run().
     int replay(const Start& start, const std::filesystem::path& file);
 
     Painter& painter() override { return stage_.painter(); }
