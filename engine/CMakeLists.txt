@@ -167,7 +167,7 @@ if(ENGINE_COUNT_HEAP)
   target_compile_definitions(engine_play PRIVATE ENGINE_COUNT_HEAP=1)
   # What is true today, with the keys on the screen. Whoever saves a request lowers it.
   add_test(NAME engine_play_requests COMMAND engine_play ${CMAKE_SOURCE_DIR}/build/city --view 256 --settings ${CMAKE_CURRENT_BINARY_DIR}/play_requests.txt
-    --test 5,960,600 ${CMAKE_CURRENT_BINARY_DIR}/play_requests.png --most-requests 4.5)
+    --test 5,960,600 ${CMAKE_CURRENT_BINARY_DIR}/play_requests.png --most-requests 0.5)
   set_tests_properties(engine_play_requests PROPERTIES SKIP_RETURN_CODE 77 SKIP_REGULAR_EXPRESSION "No regions in" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endif()
 

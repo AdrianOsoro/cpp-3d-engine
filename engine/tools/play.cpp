@@ -61,7 +61,12 @@ constexpr double kLongestStep = 0.1;  // seconds: after a pause the player must 
 constexpr double kNumbersEvery = 0.5;
 constexpr double kPatience = 8;       // seconds without coming closer before someone on a --route gives up
 constexpr double kEdgeNear = 2;       // metres from the end of the world at which the player is told of it
-constexpr double kTestStarts = 180;   // seconds within which a --test must have loaded everything
+// Seconds within which a --test must have loaded everything. With AddressSanitizer that took 137 to more than 180 beside other work.
+#ifdef __SANITIZE_ADDRESS__
+constexpr double kTestStarts = 600;
+#else
+constexpr double kTestStarts = 180;
+#endif
 constexpr double kGoal = 1.0 / 60;    // seconds a frame may take before "automatic" draws fewer pixels
 
 struct Options {

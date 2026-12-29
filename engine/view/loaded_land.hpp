@@ -27,6 +27,7 @@ public:
 private:
     CellMap map_;
     std::vector<WorldLoader::NearRegion> regions_;  // holds the cells for as long as the map points at them
+    std::vector<WorldLoader::NearRegion> now_;      // empty between two updates; kept for its room
     std::shared_ptr<const SolidTable> solids_ = std::make_shared<const SolidTable>(std::vector<Look>{}, std::vector<Feel>{});
     std::shared_ptr<const HandTable> hands_ = std::make_shared<const HandTable>();
 };

@@ -106,7 +106,7 @@ public:
         std::shared_ptr<const LevelCells> cells;
         std::shared_ptr<const ReadyColumns> columns;  // of those cells
     };
-    std::vector<NearRegion> near_regions() const;
+    void near_regions(std::vector<NearRegion>& out) const;  // instead of what was in `out`: whoever keeps it asks for no memory
     std::shared_ptr<const SolidTable> solids() const { return kinds_ ? kinds_->solids : nullptr; }
 
     // For those who change the land (see land_changes.hpp). The names of all numbers in all cells: a number asked for here has
@@ -295,7 +295,12 @@ private:
     std::set<Key> told_;  // regions whose trouble has been named
     std::vector<Key> drawn_;
     std::array<Place, 3> eyes_{};  // now, and where the player will be if nothing changes
-    std::vector<std::pair<float, DrawItem>> found_;
+    struct Found {
+        float distance = 0;
+        std::uint32_t order = 0;  // in which it was found: what is equally far stays in it
+        DrawItem item;
+    };
+    std::vector<Found> found_;
     std::vector<std::shared_ptr<const void>> rubbish_;  // freeing much memory takes milliseconds, so the next errand does it
     std::unique_ptr<Names> names_ = std::make_unique<Names>();
     std::deque<Remake> remakes_;       // in order; one is shown only after all before it

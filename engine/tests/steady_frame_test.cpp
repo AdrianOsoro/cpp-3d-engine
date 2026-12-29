@@ -1,5 +1,5 @@
-// How often a frame asks the general heap for memory when nothing new happens, and where. The goal is never (OBJECTIVES.md,
-// Memory). Until then the limits below are what is true today, so that it cannot get worse; whoever makes it better lowers them.
+// How often a frame asks the general heap for memory, and where. When nothing new happens it is never (OBJECTIVES.md, Memory).
+// While land comes and goes it is seldom, and the limit is what is true today; whoever makes it better lowers it.
 //
 // The frame is the game's own (tools/play.cpp) without window and card: loading, land, steps of the player and their hands,
 // choosing what to draw, and what lies on top. Errands run between the frames, on this thread but uncounted, so that every run
@@ -242,23 +242,23 @@ int main(int argc, char** argv) {
     Game game;
     game.settle({});
     CHECK(game.player.walker().body.on_ground);
-    check("standing still", measure(game, 600, {}), {4, 4, 4});
+    check("standing still", measure(game, 600, {}), {0, 0, 0});
 
     // North against a tower's wall.
     game.player.put({12, 0, 17});
     game.settle({.forward = 1});
-    check("walking on the spot", measure(game, 600, {.forward = 1}), {4, 4, 4});
+    check("walking on the spot", measure(game, 600, {.forward = 1}), {0, 0, 0});
     CHECK(std::abs(place_of(game.player.walker().body.at).z - 16.3) < 0.01);
 
     // Slowly past the towers, for a minute: land comes and goes.
     game.player.put({20, 0, 0});
     game.settle({});
     const double from = place_of(game.player.walker().body.at).z;
-    check("walking slowly", measure(game, 3600, {.forward = 0.25F}), {4, 14, 4.05});
+    check("walking slowly", measure(game, 3600, {.forward = 0.25F}), {0, 10, 0.05});
     CHECK(from - place_of(game.player.walker().body.at).z > 50);
 
     game.known.clear();
     game.settle({});
-    check("standing still, with the keys on the screen", measure(game, 600, {}), {4, 4, 4});
+    check("standing still, with the keys on the screen", measure(game, 600, {}), {0, 0, 0});
     return good ? 0 : 1;
 }
