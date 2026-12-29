@@ -7,6 +7,7 @@
 
 #include "core/connect.hpp"
 #include "core/world.hpp"
+#include "engine/hands/hands.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 
@@ -115,6 +116,23 @@ void stands_and_hangs() {
     CHECK(replica::label_of("minecraft:oak_stairs[facing=north]") == "Oak stairs" && replica::label_of("minecraft:stone") == "Stone");
 }
 
+void the_first_row_can_be_held() {
+    const auto row = replica::first_row();
+    CHECK(row.size() == kRow);
+    std::vector<std::string> names{"minecraft:air"};
+    for (const std::string& name : row) {
+        for (std::string& form : replica::forms_of(name)) {
+            CHECK(std::ranges::find(names, form) == names.end());
+            names.push_back(std::move(form));
+        }
+    }
+    const HandTable table = replica::hands_of(names);
+    for (const std::string& name : row) {
+        const auto id = static_cast<CellId>(std::ranges::find(names, name) - names.begin());
+        CHECK(table.kind(id).held == id);
+    }
+}
+
 // Puts blocks down and takes them away one by one, joins after each, and compares with joining the finished land at once.
 void joins_like_the_generator() {
     const Blocks b;
@@ -177,5 +195,6 @@ int main() {
     picked_in_one_form();
     opened_and_shut();
     stands_and_hangs();
+    the_first_row_can_be_held();
     joins_like_the_generator();
 }

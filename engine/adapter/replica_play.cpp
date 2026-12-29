@@ -322,6 +322,17 @@ engine::HandTable hands_of(std::span<const std::string> names) {
     return table;
 }
 
+std::span<const std::string> first_row() {
+    static const std::vector<std::string> kRow = [] {
+        std::vector<std::string> row;
+        for (const char* const state : {"stone_bricks", "oak_planks", "glass", "oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]", "oak_slab[waterlogged=false]", "oak_door[facing=north,half=lower,hinge=left,open=false,powered=false]", "oak_fence[waterlogged=false]", "ladder[facing=north,waterlogged=false]", "torch"}) {
+            row.push_back(text_of(held_form(BlockState(state))));
+        }
+        return row;
+    }();
+    return kRow;
+}
+
 std::string label_of(std::string_view name) {
     std::string text = BlockState(name).name;
     std::ranges::replace(text, '_', ' ');
