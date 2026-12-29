@@ -12,11 +12,32 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 
-foreach(test base_test region_file_test mesh_test view_test loading_test flight_test auto_share_test cell_map_test physics_test walker_test loaded_land_test)
+foreach(test base_test region_file_test mesh_test view_test flight_test auto_share_test cell_map_test physics_test walker_test loaded_land_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
 endforeach()
+
+# By far the longest test, so its parts run side by side.
+add_executable(engine_loading_test tests/loading_test.cpp)
+target_link_libraries(engine_loading_test PRIVATE engine)
+set(loading_parts drive slow_machine little_memory cover_and_seams edge_and_damage all_at_once threads slow_looks)
+foreach(part ${loading_parts})
+  add_test(NAME engine_loading_${part} COMMAND engine_loading_test ${part})
+endforeach()
+# These two take longest, so they begin first when several run at once. The numbers only say the order.
+set_tests_properties(engine_loading_little_memory PROPERTIES COST 1000)
+set_tests_properties(engine_loading_drive PROPERTIES COST 500)
+add_test(NAME engine_loading_complete COMMAND engine_loading_test complete ${loading_parts})
+
+# Everything so far needs neither the map nor a graphics card nor anything of src/. Continuous integration builds the target
+# engine_tests and runs the tests with this label: ctest -L engine_alone
+add_custom_target(engine_tests)
+get_property(alone DIRECTORY PROPERTY TESTS)
+set_tests_properties(${alone} PROPERTIES LABELS engine_alone)
+get_property(programs DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+list(FILTER programs INCLUDE REGEX "^engine_.*_test$")
+add_dependencies(engine_tests ${programs})
 
 add_executable(engine_replica_test tests/replica_test.cpp)
 target_link_libraries(engine_replica_test PRIVATE engine_replica real)
