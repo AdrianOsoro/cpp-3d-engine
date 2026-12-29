@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 
+#include "engine/base/profiler.hpp"
 #include "engine/base/thread_name.hpp"
 
 namespace engine {
@@ -54,6 +55,7 @@ void Jobs::run(std::size_t count, Call call, void* what) {
     }
     start_.notify_all();
     take_part(batch_);
+    const Timed timed("wait for jobs");
     std::unique_lock lock(mutex_);
     finished_.wait(lock, [this] { return busy_ == 0; });
     if (error_) {
@@ -83,6 +85,7 @@ void Jobs::work_loop() {
 }
 
 void Jobs::take_part(const Batch& batch) {
+    const Timed timed("jobs");
     inside_a_job = true;
     for (std::size_t i = next_++; i < batch.count; i = next_++) {
         try {

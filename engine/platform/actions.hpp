@@ -8,8 +8,8 @@
 
 namespace engine {
 
-enum class Action : std::uint8_t { jump, crouch, sprint, use, attack, fly, menu, full_screen, numbers, fewer_pixels };
-inline constexpr std::size_t kActions = 10;
+enum class Action : std::uint8_t { jump, crouch, sprint, use, attack, fly, menu, full_screen, numbers, fewer_pixels, trace };
+inline constexpr std::size_t kActions = 11;
 
 struct Actions {
     float forward = 0, right = 0;          // -1..1: where to go. Together never longer than 1, so slanting is not faster

@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "engine/base/profiler.hpp"
+
 namespace engine {
 
 namespace {
@@ -137,6 +139,7 @@ void WorldLoader::each_root(Place middle, double reach, Visit visit) {
 }
 
 void WorldLoader::update(Place eye, Vec3 velocity) {
+    const Timed timed("load round the player");
     ++frame_;
     for (std::size_t i = 0; i < eyes_.size(); ++i) {
         const double seconds = rules_.ahead * static_cast<double>(i) / static_cast<double>(eyes_.size() - 1);
@@ -253,6 +256,7 @@ bool WorldLoader::make_room(std::size_t bytes) {
 }
 
 void WorldLoader::take_arrivals() {
+    const Timed timed("take what is loaded");
     std::vector<NewRegion> regions;
     std::shared_ptr<const Kinds> kinds;
     {
@@ -296,6 +300,7 @@ void WorldLoader::take_arrivals() {
         if (column.wanted_in != planned_in_ || !make_room(fresh.bytes)) {
             continue;  // no longer wanted, or no room; if it is still wanted, plan() asks again
         }
+        const Timed handing("hand meshes to the painter");
         for (const auto& [y, mesh] : fresh.meshes) {
             column.pieces.push_back({y, painter_.keep(mesh)});
         }
@@ -308,6 +313,7 @@ void WorldLoader::take_arrivals() {
 }
 
 void WorldLoader::ask() {
+    const Timed timed("ask for more");
     std::ranges::sort(wishes_, [](const Wish& a, const Wish& b) { return std::pair(a.urgency, a.key) < std::pair(b.urgency, b.key); });
     // What waits for the painter counts too, or a slow painter would let the memory fill up.
     const auto busy = [&] { return state_.under_way + arrived_.size() >= rules_.errands; };
@@ -337,9 +343,14 @@ void WorldLoader::ask() {
 
 // Reads a region and works out the levels that are wanted and not there yet. Runs in an errand.
 WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& source, const Key& key, RegionLevels have, int finest) {
+    const Timed timed("errand: read a region");
     NewRegion fresh{key, {}, false, {}};
     try {
-        std::optional<Region> region = source.load(key.x, key.z);
+        std::optional<Region> region;
+        {
+            const Timed reading("file");
+            region = source.load(key.x, key.z);
+        }
         if (!region) {
             fresh.missing = true;
             return fresh;
@@ -362,6 +373,7 @@ WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& sou
                 new_ids.push_back(entry->second);
             }
             if (shared.names.size() != shared.names_with_looks) {
+                const Timed looking("how blocks look");
                 const std::vector<Look> looks = source.looks_of(shared.names);
                 auto fresh_kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(),
                                                                  std::make_shared<const SolidTable>(looks, source.feels_of(shared.names)));
@@ -434,6 +446,7 @@ void WorldLoader::ask_column(const Key& key) {
         beside[side] = cells_at(key.x + kSideSteps[side].x, key.z + kSideSteps[side].z);
     }
     errands_.send([shared = shared_.get(), kinds = kinds_, key, own = cells_at(key.x, key.z), beside, rubbish = std::exchange(rubbish_, {})] {
+        const Timed timed("errand: mesh");
         NewMeshes fresh{key, {}, 0};
         bool closing = false;
         {
@@ -494,6 +507,7 @@ void WorldLoader::walk(const Key& key, const Camera& camera) {
 }
 
 void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
+    const Timed timed("choose what to draw");
     state_.gaps = state_.late = 0;
     drawn_.clear();
     each_root(camera.eye, rules_.view, [&](const Key& key) { walk(key, camera); });

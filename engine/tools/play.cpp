@@ -1,9 +1,10 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--traces FOLDER] [--route X,Z,X,Z...] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
 // --through-walls flies freely, without a body that walls could stop.
+// --traces: where to write what every thread did, when a frame takes over 33 ms, on F8 and when the program fails (build/traces).
 // --test opens nothing on the desktop: it goes straight ahead for some seconds, saves the last picture and says how fast it was.
 #include <algorithm>
 #include <cmath>
@@ -19,6 +20,8 @@
 #include <vector>
 
 #include "engine/adapter/replica.hpp"
+#include "engine/base/profiler.hpp"
+#include "engine/base/thread_name.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
@@ -42,7 +45,7 @@ constexpr double kEdgeNear = 2;       // metres from the end of the world at whi
 constexpr double kGoal = 1.0 / 60;    // seconds a frame may take before "automatic" draws fewer pixels
 
 struct Options {
-    std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/regions";
+    std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/regions", traces = std::filesystem::path(PROJECT_DIR) / "build/traces";
     std::vector<double> from{24.5, 13.7, -35.5, -60, 24, 20};  // the crossing before Flinders Street Station
     double view = 2048, memory = 1000, sharp = 1;
     bool automatic = false;
@@ -87,6 +90,8 @@ Options read_options(int argc, char** argv) {
             out.smooth = static_cast<int>(tools::numbers(next()).at(0));
         } else if (word == "--through-walls") {
             out.through_walls = true;
+        } else if (word == "--traces") {
+            out.traces = next();
         } else if (word == "--route") {
             out.route = tools::numbers(next());
             if (out.route.empty() || out.route.size() % 2 != 0) {
@@ -159,6 +164,23 @@ private:
     double closest_ = 1e9, waited_ = 0;
 };
 
+// Says what took so long in the frame before this one, and lets an errand write what all threads did.
+void explain(double frame, const std::filesystem::path& folder, Errands& errands) {
+    static int number = 0;
+    const std::filesystem::path file = folder / std::format("frame_{}.json", ++number);
+    const auto found = profiler::slowest_within("frame");
+    std::println("a frame of {:.0f} ms{}: {}", frame * 1000, found ? std::format(", {:.0f} of them in \"{}\"", found->seconds * 1000, found->name) : "", file.string());
+    errands.send([file] {
+        const Timed timed("errand: write a trace");
+        try {
+            std::filesystem::create_directories(file.parent_path());
+            profiler::write_trace(file);
+        } catch (const std::exception& error) {
+            std::println(stderr, "{}", error.what());
+        }
+    });
+}
+
 bool world_ends_near(const WorldLoader& loader, Place at) {
     for (const auto& [x, z] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
         if (loader.ends_at({at.x + x * kEdgeNear, at.y, at.z + z * kEdgeNear})) {
@@ -209,12 +231,17 @@ int play(const Options& options) {
     std::size_t gaps = 0, late = 0, most_late = 0;  // pictures with a gap, pictures with something too coarse, and how much at worst
     Runner runner(options.route);
     bool at_edge = false;
+    profiler::SlowFrames slow_frames;
     if (!test) {
         window.hold_mouse(true);
     }
     while (true) {
+        const Timed frame("frame");
         const double passed = timer.next_frame(), seconds = std::min(passed, kLongestStep);
         Actions actions = window.read_actions(seconds);
+        if (slow_frames.is_worth_a_file(window.visible() ? passed : 0) || actions.was_pressed(Action::trace)) {
+            explain(passed, options.traces, errands);
+        }
         if (test && all_there) {
             if (options.route.empty()) {
                 actions.forward = 1;
@@ -347,10 +374,19 @@ int play(const Options& options) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    Options options;
     try {
-        return play(read_options(argc, argv));
+        name_this_thread("frames");
+        options = read_options(argc, argv);
+        std::filesystem::create_directories(options.traces);
+        profiler::write_when_crashing(options.traces / "crash.json");
+        return play(options);
     } catch (const std::exception& error) {
         std::println(stderr, "{}", error.what());
+        try {
+            profiler::write_trace(options.traces / "crash.json");
+        } catch (const std::exception&) {  // the first trouble is the one to tell of
+        }
         return 1;
     }
 }
