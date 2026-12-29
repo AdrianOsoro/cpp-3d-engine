@@ -297,7 +297,7 @@ void Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& p
                       four(small(axes.away), radius * static_cast<float>(kDeep)),
                       {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
                       four(middle - metres, kGrow * static_cast<float>(rules_.texel(job.turn.map))),
-                      {}, {}, {}, {}};  // these programs ask for no light
+                      {}, {}, {}, {}, {}};  // these programs ask for no light
     SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
     SDL_GPUDepthStencilTargetInfo target{};

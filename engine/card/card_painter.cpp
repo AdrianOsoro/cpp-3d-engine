@@ -161,7 +161,8 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
                 four(day.to_sun, day.haze_metres),
                 four(day.sun_light, day.glowing),
                 {},
-                {day.exposure, cloud_share, 0, 0}};
+                {day.exposure, cloud_share, 0, 0},
+                four(day.clouds_see, 0)};
     std::ranges::transform(day.sky_light, frame.sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
     SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));

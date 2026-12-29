@@ -29,8 +29,9 @@ struct Frame {  // see common.glsl
     std::array<float, 4> to_sun, sun_light;
     std::array<std::array<float, 4>, 6> sky_light;
     std::array<float, 4> shown;
+    std::array<float, 4> clouds_see;
 };
-static_assert(sizeof(Frame) == 14 * 16);
+static_assert(sizeof(Frame) == 15 * 16);
 inline std::array<float, 4> four(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
 
 // pipelines.cpp

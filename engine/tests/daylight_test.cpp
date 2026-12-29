@@ -30,7 +30,25 @@ void test_afternoon() {
     CHECK(brightness(sky_towards(day, day.to_sun)) > 2 * brightness(sky_towards(day, unit({-day.to_sun.x, day.to_sun.y, -day.to_sun.z}))));
 }
 
-// Light on a face is the sum of the sky's light from everywhere: the same sum done in another way.
+// White in the shade still reads as white: dimmer and slightly cool, whichever way it faces and wherever the sun stands. By the sum of
+// what a floor sees (two thirds of the sky's light with its clouds, the rest thrown back by what stands around) blue is 1.67 times as
+// strong as red; walls see more of what stands around, so less. The limit leaves a twentieth for other suns. On the screen it is 1.29 times.
+void test_white_in_the_shade() {
+    constexpr float kMostBlue = 1.75F;
+    for (const Vec3 to_sun : {kAfternoonSun, sun_at(75), sun_at(40), sun_at(15)}) {
+        const Daylight day = daylight_at(to_sun);
+        for (std::size_t side = 0; side < 6; ++side) {
+            CHECK(day.sky_light[side].z < kMostBlue * day.sky_light[side].x);
+            CHECK(day.sky_light[side].x < kMostBlue * day.sky_light[side].z);  // nor does it look yellow
+        }
+        const Vec3 shade = to_screen(day.sky_light[2] * 0.8F, day.exposure);
+        CHECK(shade.z > shade.x && shade.z < 1.29F * shade.x);
+        const Vec3 sun = to_screen((day.sun_light * day.to_sun.y + day.sky_light[2]) * 0.8F, day.exposure);
+        CHECK(brightness(shade) < 0.8F * brightness(sun));
+    }
+}
+
+// Light on open ground is the sum of the clear sky's light from everywhere: the same sum done in another way.
 void test_sky_light_is_the_sky() {
     const Daylight& day = afternoon();
     constexpr int kEdge = 200;
@@ -43,7 +61,7 @@ void test_sky_light_is_the_sky() {
             }
         }
     }
-    CHECK(std::abs(brightness(up) - brightness(day.sky_light[2])) < 0.03F * brightness(up));
+    CHECK(std::abs(brightness(up) - brightness(day.clear_sky_light)) < 0.03F * brightness(up));
 }
 
 void test_any_hour() {
@@ -98,6 +116,7 @@ void test_tone() {
 
 int main() {
     test_afternoon();
+    test_white_in_the_shade();
     test_sky_light_is_the_sky();
     test_any_hour();
     test_haze();
