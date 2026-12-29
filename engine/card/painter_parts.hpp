@@ -48,6 +48,11 @@ struct CardPainter::Parts {
     struct PlaceOfSection {
         float x, y, z, sixteenth;
     };
+    struct LineEnd {  // one end of a debug line, 16 bytes, read as they are by debug.vert
+        Vec3 at;      // from the eye
+        Colour colour;
+    };
+    static_assert(sizeof(LineEnd) == 16);
     struct Run {  // commands one after another that use the same block
         std::uint32_t block, first, count;
     };
@@ -74,6 +79,9 @@ struct CardPainter::Parts {
     void draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);
     void draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera);
     void send_flat(SDL_GPUCommandBuffer* buffer);
+    void fill_debug(const Camera& camera);             // debug_list to line_ends
+    void send_debug(SDL_GPUCommandBuffer* buffer);     // line_ends to the card
+    void draw_debug(SDL_GPURenderPass* pass);          // and onto the picture
     void finish_picture(SDL_GPUCommandBuffer* buffer);
 
     SDL_GPUDevice* device;
@@ -85,7 +93,7 @@ struct CardPainter::Parts {
     std::unique_ptr<Enlarger> enlarger;  // made when first needed, and used only while there is a `small` picture
     Enlarge made_for = Enlarge::fsr1;
 
-    CardPipeline solid, cut_out, glass, sky, finish, lines, flat_boxes;
+    CardPipeline solid, cut_out, glass, sky, finish, lines, flat_boxes, debug;
     CardSampler nearest;
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     bool drawn = false;
@@ -110,6 +118,11 @@ struct CardPainter::Parts {
     CardBuffer flat_buffer;
     std::size_t flat_room = 0;
     std::optional<BoxEdges> framed;
+
+    std::vector<DebugLine> debug_list;  // as the game gave them
+    std::vector<LineEnd> line_ends;     // two for each line, made anew for each picture because the eye moves
+    CardBuffer line_buffer;
+    std::size_t line_room = 0;
 
     // Kept from picture to picture, so that no memory is asked for in each.
     std::vector<std::vector<Command>> solid_commands, cut_out_commands;  // for each block

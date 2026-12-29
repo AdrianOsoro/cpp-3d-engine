@@ -76,7 +76,7 @@ add_library(engine_card ${card_sources} ${shaders})
 target_include_directories(engine_card PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 target_link_libraries(engine_card PUBLIC engine PRIVATE SDL3::SDL3)
 
-foreach(test card_test window_test)
+foreach(test card_test window_test debug_picture_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine_card render SDL3::SDL3)
   add_test(NAME engine_${test} COMMAND engine_${test})
