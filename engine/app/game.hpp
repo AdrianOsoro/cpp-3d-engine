@@ -24,6 +24,7 @@
 #include "engine/platform/screen.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/sun_view.hpp"
+#include "engine/view/water.hpp"
 
 namespace engine {
 
@@ -55,6 +56,10 @@ struct Picture {
     Flat flat;
     DebugLines lines;
     Casters casters;
+    std::vector<WaterSurface> waters;  // those that are no cells
+    // How old the world is: so long do its waves run. The engine puts in what the steps so far have taken; a game that keeps the age of
+    // its world, or is played again from a record, may say another.
+    double seconds = 0;
 
     void clear() {
         items.clear();
@@ -62,6 +67,7 @@ struct Picture {
         flat.clear();
         lines.clear();
         casters.moving.clear();
+        waters.clear();
     }
 };
 
