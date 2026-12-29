@@ -101,7 +101,7 @@ bool test_trouble() {
     CHECK(log != std::filesystem::directory_iterator() && log->path().filename().string().starts_with("my_trouble"));
     std::ifstream file(log->path());
     const std::string told(std::istreambuf_iterator<char>(file), {});
-    CHECK(told.contains("traces: there will be none") && told.contains("saving: the disk is full") && told.contains("lost in step"));
+    CHECK(told.contains("there will be none: no folder") && told.contains("saving: the disk is full") && told.contains("lost in step"));
     // Nor does a log that cannot be written.
     rules.logs = kFolder / "a_file/logs";
     CHECK(run(rules, [&](Host& host) { return std::make_unique<Counting>(host, kFolder / "no_log", "nowhere"); }) == 3);
