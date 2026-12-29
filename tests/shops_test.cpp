@@ -8,6 +8,7 @@
 
 #include "check.hpp"
 #include "core/extras.hpp"
+#include "real/whole_tile.hpp"
 #include "real/lines.hpp"
 #include "real/region.hpp"
 #include "real/site.hpp"
@@ -62,7 +63,7 @@ int main() {
             continue;
         }
         ++looked_at;
-        const real::Tile tile = real::load_tile(tiles, rx, rz);
+        const real::Tile tile = real::load_whole_tile(tiles, rx, rz);
         const real::Span span = real::span_of(tile);
         World world(rx, rz, span.bottom, span.top);
         real::build_real_region(world, tile, real::load_lines(tiles, rx, rz));

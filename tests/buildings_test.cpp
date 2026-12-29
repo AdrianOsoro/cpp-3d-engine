@@ -1,5 +1,6 @@
 // Real buildings on made-up tiles: walls closed at any angle, doors one can reach, rooms with light, stairs one can walk,
 // the same building from both sides of a border, the true height, and nothing that changes by itself.
+#include "real/whole_tile.hpp"
 #include "real/buildings.hpp"
 
 #include <algorithm>
@@ -410,7 +411,7 @@ void yards_meet(const std::filesystem::path& tiles) {
         if (!real::has_tile(tiles, p.x, p.z) || !real::has_tile(tiles, nx, nz)) {
             continue;
         }
-        const real::Tile first = real::load_tile(tiles, p.x, p.z), second = real::load_tile(tiles, nx, nz);
+        const real::Tile first = real::load_whole_tile(tiles, p.x, p.z), second = real::load_whole_tile(tiles, nx, nz);
         const World a = built(first), b = built(second);
         // What stands one and two blocks over the ground at `across` from the border's line and `along` it.
         const auto stands = [&](int across, int along, bool fences) {
@@ -670,7 +671,7 @@ void rails_are_level(const std::filesystem::path& tiles) {
     }
     for (const auto& [x, z] : {std::pair{0, -1}, std::pair{0, 0}, std::pair{-1, -1}, std::pair{-1, 0}}) {
         if (real::has_tile(tiles, x, z)) {
-            look(real::load_tile(tiles, x, z), std::format("region {} {}", x, z));
+            look(real::load_whole_tile(tiles, x, z), std::format("region {} {}", x, z));
         }
     }
 }
@@ -688,7 +689,7 @@ void lanes_are_free(const std::filesystem::path& tiles) {
     }
     long hit = 0, looked = 0;
     for (const RegionKey& r : regions) {
-        const real::Tile tile = real::load_tile(tiles, r.first, r.second);
+        const real::Tile tile = real::load_whole_tile(tiles, r.first, r.second);
         const real::Span span = real::span_of(tile);
         World world(tile.region_x, tile.region_z, span.bottom, span.top);
         real::build_real_region(world, tile);
@@ -725,7 +726,7 @@ void field_is_mown(const std::filesystem::path& tiles) {
         if (!real::has_tile(tiles, 2, rz)) {
             return;
         }
-        const real::Tile tile = real::load_tile(tiles, 2, rz);
+        const real::Tile tile = real::load_whole_tile(tiles, 2, rz);
         const real::Span span = real::span_of(tile);
         World world(2, rz, span.bottom, span.top);
         real::build_real_region(world, tile, real::load_lines(tiles, 2, rz));
@@ -775,7 +776,7 @@ int main() {
     lanes_are_free(tiles);
     for (const auto& [x, z] : {std::pair{-1, -1}, std::pair{0, -1}, std::pair{-1, 0}}) {
         if (real::has_tile(tiles, x, z)) {
-            nothing_changes(built(real::load_tile(tiles, x, z)));
+            nothing_changes(built(real::load_whole_tile(tiles, x, z)));
             ++real_ones;
         }
     }
