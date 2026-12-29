@@ -85,6 +85,13 @@ public:
         }
     }
     void frame(const CellMap& map, const SolidTable& solids, double seconds, const Wishes& wishes);
+    // One step with exactly these wishes, looking there: for whoever plays again what was written down in after().
+    template <WalkedLand Land>
+    void repeat(const Land& land, const Wishes& wishes, float yaw, float pitch) {
+        walker_.yaw = yaw;
+        walker_.pitch = pitch;
+        step(land.cells(), land.solids(), wishes);
+    }
     Eye eye() const;
     void put(Place feet);  // somewhere else at once
     const Walker& walker() const { return walker_; }

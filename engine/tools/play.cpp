@@ -1,5 +1,5 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--record FILE | --replay FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
@@ -7,6 +7,8 @@
 // --settings: where the player's settings are kept; usually in their folder for such things. A test keeps none without it.
 // --worlds: where the worlds that were played are saved, in the same way.
 // --list: a test begins in the start menu and plays this written list, see play_list.hpp. Its pictures lie beside PICTURE.png.
+// --record writes every step of the player into FILE while they play, in a new world that is not kept. --replay plays it again
+// without a window, on the same regions, and says when something first went another way.
 // --test opens nothing on the desktop: it goes straight ahead for some seconds, saves the last picture and says how fast it was.
 #include <algorithm>
 #include <cmath>
@@ -18,6 +20,7 @@
 #include <print>
 #include <span>
 #include <string>
+#include <chrono>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -30,6 +33,7 @@
 #include "engine/card/sdl_window.hpp"
 #include "engine/change/world_save.hpp"
 #include "engine/hands/hands.hpp"
+#include "engine/hands/played_game.hpp"
 #include "engine/hands/player_state.hpp"
 #include "engine/menu/game_menu.hpp"
 #include "engine/menu/hud.hpp"
@@ -39,6 +43,7 @@
 #include "engine/tools/play_list.hpp"
 #include "engine/view/auto_share.hpp"
 #include "engine/view/flight.hpp"
+#include "engine/view/known_land.hpp"
 #include "engine/view/land_changes.hpp"
 #include "engine/view/loaded_land.hpp"
 #include "engine/view/world_loader.hpp"
@@ -67,6 +72,7 @@ struct Options {
     std::vector<double> route;
     std::filesystem::path picture, settings;
     std::filesystem::path worlds, list;
+    std::filesystem::path record, replay;
 };
 
 Options read_options(int argc, char** argv) {
@@ -110,6 +116,10 @@ Options read_options(int argc, char** argv) {
             out.settings = next();
         } else if (word == "--worlds") {
             out.worlds = next();
+        } else if (word == "--record") {
+            out.record = next();
+        } else if (word == "--replay") {
+            out.replay = next();
         } else if (word == "--list") {
             out.list = next();
         } else if (word == "--test") {
@@ -135,6 +145,19 @@ bool has_regions(const std::filesystem::path& folder) {
         }
     }
     return false;
+}
+
+// What a recording has to find again: every region with the checksum of its head, which covers all that is in the file.
+std::vector<LandFile> land_in(const std::filesystem::path& folder) {
+    std::vector<LandFile> out;
+    for (const auto& file : std::filesystem::directory_iterator(folder)) {
+        if (file.path().extension() == ".vox") {
+            const Bytes start = InputFile(file.path()).read(12, 8);  // see region_file.hpp
+            out.push_back({file.path().filename().string(), ByteReader(start).number<std::uint64_t>()});
+        }
+    }
+    std::ranges::sort(out, {}, &LandFile::name);
+    return out;
 }
 
 Wishes wishes_of(const Actions& a, bool fly) {
@@ -273,7 +296,8 @@ private:
 class Session {
 public:
     // Without a folder nothing is saved. Throws std::runtime_error if there is a save that cannot be used.
-    Session(std::string name, const std::filesystem::path& folder, WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules, std::span<const double> from, bool through_walls)
+    Session(std::string name, const std::filesystem::path& folder, WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules, std::span<const double> from, bool through_walls,
+            const PlayerState* begin = nullptr)
         : name_(std::move(name)), save_(folder.empty() ? nullptr : std::make_unique<WorldSave>(folder, kRegionEdge)), errands_(errands), loader_(source, painter, errands, rules, save_.get()),
           changes_(loader_, land_, jobs_), through_walls_(through_walls), player_({}) {
         const Gaze gaze = Gaze::towards({from[0], from[1], from[2]}, {from[3], from[4], from[5]});
@@ -284,6 +308,10 @@ public:
                 state = player_state_from(*kept).value_or(state);
             }
         }
+        if (begin != nullptr) {
+            state = *begin;
+        }
+        start_ = state;
         player_.put(state.feet);
         player_.frame(land_.cells(), land_.solids(), 0, {.turn_right = static_cast<float>(state.yaw), .turn_up = static_cast<float>(state.pitch)});
         flying_ = state.flying;
@@ -292,6 +320,25 @@ public:
             hands_.row[i] = state.row[i].empty() ? kUnknown : loader_.names().number(state.row[i]);
         }
         look_through_eyes();
+    }
+
+    // From now on every step is written down. Then a step is only made when all land round the player is there, so that it does
+    // not matter how quickly it loads.
+    void record(const std::filesystem::path& file, std::vector<LandFile> land) { writer_ = std::make_unique<GameWriter>(file, GameStart{start_, std::move(land)}); }
+
+    // Plays the next step of a recording, once the land for it is there. False if it has to wait.
+    bool repeat(const PlayedStep& step) {
+        loader_.update(player_.eye().at, player_.walker().body.velocity);
+        land_.update(loader_);
+        if (!is_known(loader_, player_.walker().eye().at, kSurelyKnown)) {
+            return false;
+        }
+        player_.repeat(land_, step.wishes, step.yaw, step.pitch);
+        after_step(player_.walker(), step.wishes);
+        return true;
+    }
+    std::uint64_t hash() {
+        return hash_of(player_.walker(), hands_, changes_.fingerprint(), [this](CellId id) { return loader_.names().name(id); });
     }
 
     // While it is paused the land still loads, but nobody moves.
@@ -305,17 +352,13 @@ public:
         }
         loader_.update(player_.eye().at, paused ? engine::Vec3{} : player_.walker().body.velocity);
         land_.update(loader_);
-        if (!paused) {
+        if (!paused && (!writer_ || is_known(loader_, player_.walker().eye().at, kSurelyKnown))) {
             flying_ = flying_ != actions.was_pressed(Action::fly);
             player_.frame(land_, seconds, wishes_of(actions, flying_), [&](const Walker& walker, const Wishes& now) {
-                {
-                    Ground ground(land_.cells(), land_.solids());
-                    step_hands(ground, land_.hands(), hands_, walker, {}, now, {}, 1.0F / 60, deed_);
+                after_step(walker, now);
+                if (writer_) {
+                    writer_->step({now, walker.yaw, walker.pitch}, [this] { return hash(); });
                 }
-                if (!deed_.empty()) {
-                    changes_.change(deed_);
-                }
-                changes_.end_step();
             });
             look_through_eyes();
         }
@@ -387,6 +430,16 @@ private:
         flight_.eye = eye.at;
         flight_.gaze = {static_cast<double>(eye.yaw), static_cast<double>(eye.pitch)};
     }
+    void after_step(const Walker& walker, const Wishes& now) {
+        {
+            Ground ground(land_.cells(), land_.solids());
+            step_hands(ground, land_.hands(), hands_, walker, {}, now, {}, 1.0F / 60, deed_);
+        }
+        if (!deed_.empty()) {
+            changes_.change(deed_);
+        }
+        changes_.end_step();
+    }
     void keep_player() {
         since_kept_ = 0;
         PlayerState state{.feet = feet(), .yaw = flight_.gaze.yaw, .pitch = flight_.gaze.pitch, .flying = flying_, .slot = hands_.slot};
@@ -409,9 +462,68 @@ private:
     Player player_;
     Hands hands_;
     Deed deed_;
+    PlayerState start_;
+    std::unique_ptr<GameWriter> writer_;
     double since_kept_ = 0;
     std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0;
 };
+
+class NoPainter : public Painter {
+public:
+    void use_materials(std::span<const Material>) override {}
+    MeshHandle keep(const Mesh&) override { return {}; }
+    void forget(MeshHandle) override {}
+    void draw(const Camera&, std::span<const DrawItem>) override {}
+};
+
+// A world that is thrown away afterwards. It needs a save all the same, or land would forget what was done to it when it is let
+// go, and when that happens depends on the memory.
+class ThrownAway {
+public:
+    explicit ThrownAway(const std::filesystem::path& game) : folder_(game.string() + ".world") { std::filesystem::remove_all(folder_); }
+    ~ThrownAway() {
+        std::error_code error;
+        std::filesystem::remove_all(folder_, error);
+    }
+    ThrownAway(const ThrownAway&) = delete;
+    ThrownAway& operator=(const ThrownAway&) = delete;
+    const std::filesystem::path& folder() const { return folder_; }
+
+private:
+    std::filesystem::path folder_;
+};
+
+// Plays a recording again without a window, as fast as it goes. 0 if every second ends as it did then.
+int replay(const Options& options) {
+    const PlayedGame game = read_game(options.replay);
+    if (!game.problem.empty()) {
+        std::println("{}: {}. The {} whole seconds before are played", options.replay.string(), game.problem, game.hashes.size());
+    }
+    if (game.start.land != land_in(options.folder)) {
+        std::println(stderr, "The regions in {} are not those of the recording", options.folder.string());
+        return 1;
+    }
+    const ThrownAway save(options.replay.string() + ".again");
+    replica::RegionFolder world(options.folder, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
+    NoPainter painter;
+    Errands errands(std::max(3U, std::thread::hardware_concurrency()) - 2);
+    LoadRules rules;
+    rules.view = 600;
+    Session session("", save.folder(), world, painter, errands, rules, options.from, false, &game.start.player);
+    GameCheck check(game);
+    const Stopwatch watch;
+    for (const PlayedStep& step : game.steps) {
+        while (!session.repeat(step)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (!check.step([&] { return session.hash(); })) {
+            std::println("differs: it began within the last {} steps before step {}, second {}", kStepsOfAPiece, check.steps(), check.steps() / kStepsOfAPiece);
+            return 1;
+        }
+    }
+    std::println("the same after each of {} seconds, played in {:.1f} s", game.hashes.size(), watch.seconds());
+    return 0;
+}
 
 int play(const Options& options) {
     const Stopwatch since_start;
@@ -423,6 +535,11 @@ int play(const Options& options) {
     const std::filesystem::path home = settings_folder("victoria");
     const std::filesystem::path settings_file = !options.settings.empty() ? options.settings : test || home.empty() ? "" : home / "settings.txt";
     Settings kept = settings_file.empty() ? Settings{} : load_settings(settings_file);
+    const bool recording = !options.record.empty();
+    std::optional<ThrownAway> thrown_away;
+    if (recording) {
+        thrown_away.emplace(options.record);
+    }
     const bool teaches = !test || !settings_file.empty();  // shows the keys that were never used
     Settings settings = kept;  // with what the command line says instead
     settings.view = options.view.value_or(settings.view);
@@ -443,7 +560,7 @@ int play(const Options& options) {
     LoadRules rules;
     rules.view = settings.view;
     rules.memory = static_cast<std::size_t>(options.memory * 1e6);
-    const std::filesystem::path worlds_folder = !options.worlds.empty() ? options.worlds : test || data_folder("victoria").empty() ? "" : data_folder("victoria") / "worlds";
+    const std::filesystem::path worlds_folder = recording ? "" : !options.worlds.empty() ? options.worlds : test || data_folder("victoria").empty() ? "" : data_folder("victoria") / "worlds";
     const SavedWorlds saved(worlds_folder);
     std::vector<std::string> worlds;  // the one played last comes first
     if (!worlds_folder.empty()) {
@@ -457,7 +574,7 @@ int play(const Options& options) {
     const auto enter = [&](const std::string& name) {
         session.reset();  // first, so that the card and the memory never hold two worlds
         try {
-            session.emplace(name, name.empty() || worlds_folder.empty() ? "" : saved.folder_of(name), world, painter, errands, rules, options.from, options.through_walls);
+            session.emplace(name, recording ? thrown_away->folder() : name.empty() || worlds_folder.empty() ? "" : saved.folder_of(name), world, painter, errands, rules, options.from, options.through_walls);
             return true;
         } catch (const std::exception& error) {
             trouble = error.what();
@@ -467,6 +584,10 @@ int play(const Options& options) {
     };
     // Behind the start menu lies the world that was played last, so that going on with it takes no time.
     enter(worlds.empty() ? "" : worlds.front());
+    if (recording) {
+        session->record(options.record, land_in(options.folder));
+        std::println("written down in {}; the world itself is not kept", options.record.string());
+    }
 
     GameMenu menu("Victoria", settings, worlds);
     RowPictures pictures(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
@@ -518,7 +639,9 @@ int play(const Options& options) {
     };
     tools::PlayList list = options.list.empty() ? tools::PlayList() : tools::PlayList(options.list);
     const bool listed = !options.list.empty();
-    if (!test || listed) {
+    if (recording && !test) {
+        window.hold_mouse(true);
+    } else if (!test || listed) {
         menu.open_start();
     }
     if (!trouble.empty()) {
@@ -700,7 +823,8 @@ int play(const Options& options) {
 
 int main(int argc, char** argv) {
     try {
-        return play(read_options(argc, argv));
+        const Options options = read_options(argc, argv);
+        return options.replay.empty() ? play(options) : replay(options);
     } catch (const std::exception& error) {
         std::println(stderr, "{}", error.what());
         return 1;

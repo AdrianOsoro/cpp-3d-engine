@@ -176,6 +176,17 @@ const std::string wrong = save.save();
   of a newer program is not touched. A second program that opens the same save is refused.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
 
+## Playing a game again
+
+`engine_play --record walk.game` writes down every step of the player, a second at a time, so that after a crash all but the last
+second is there. `engine_play --replay walk.game` plays it again as fast as it goes, and compares the state after every second:
+where the player is and how they move, what their hands do, and all that was changed in the land. It holds for one build on one
+kind of processor, and for the same regions: their checksums are in the file.
+
+It works because everything that moves hangs only on the fixed steps. Whatever a step depends on belongs into `hash_of()`
+(`hands/played_game.hpp`): whoever adds something that moves adds it there. A recorded step waits until all land within 16 metres is
+loaded (`view/known_land.hpp`); in a game that is not recorded, land that is still to come is a wall.
+
 ## Decisions and why
 
 - **Bodies stand on whole numbers**, 65536 to a metre. So a body touches a wall exactly, is never a hair inside it, and 300 km
