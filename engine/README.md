@@ -174,6 +174,12 @@ const std::string wrong = save.save();
 - **A power cut costs the last few seconds, never more.** Every file is written beside the old one, brought to the disk and then takes
   its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used; so is
   one that the disk cannot read any more. A file of a newer program is not touched. A second program that opens the same save is refused.
+- **A save holds one moment, all of it or nothing.** Two things could break that, and a forced end showed both: 238 of 300 left a mixture.
+  *Between the files:* a deed across a border lies in two of them, the player's hands in a third, and each takes its name by itself. So
+  all are first written beside their places, then a small list of them goes to the disk (`together`), and only then do they take their
+  names. With the list the matter is decided: whoever opens the save next finishes what is on it, and without it nothing has happened.
+  *While copying:* the game goes on while an errand saves, so an errand that reads one region after another gets half of a deed.
+  So `update()` takes everything between two steps, by pointers; what is changed meanwhile is a copy.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
 
 ## Decisions and why
@@ -283,8 +289,9 @@ with the 67 % it chose.
 - SDL_GPU has no clock on the card, so the times above include the way there and back.
 
 - Bodies pass through each other. A closed door is a wall until someone clicks on it.
-- A save writes one file for each changed region. If the program is killed or the power goes between two of them, one region is a save newer
-  than the next: a bed across the border may then have only one half, and the player's hands may not fit the world.
+- No test here cuts the power. SIGKILL ends the program, but the system still brings to the disk whatever it was given, in full. What is
+  tested is that everything is brought to the disk in the order that a power cut asks for; a disk that says "done" too early can still
+  break it. A single file that the disk spoils is replaced by the older one, and is then a save behind the others; the player is told.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
