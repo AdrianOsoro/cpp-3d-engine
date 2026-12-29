@@ -35,6 +35,7 @@
 #include "engine/menu/hud.hpp"
 #include "engine/menu/settings.hpp"
 #include "engine/physics/walker.hpp"
+#include "engine/tests/card_leaks.hpp"
 #include "engine/tools/arguments.hpp"
 #include "engine/tools/play_list.hpp"
 #include "engine/view/auto_share.hpp"
@@ -322,6 +323,10 @@ public:
         if (save_) {
             if ((since_kept_ += seconds) > 1) {
                 keep_player();
+                if (const std::size_t regions = loader_.state().regions; regions != seen_regions_) {  // only new land can bring new ones
+                    seen_regions_ = regions;
+                    misfits_ = save_->misfits().size();
+                }
             }
             save_->update(seconds, errands_);
         }
@@ -335,7 +340,18 @@ public:
         keep_player();
         return save_->save();
     }
-    std::vector<std::string> take_problems() { return save_ ? save_->take_problems() : std::vector<std::string>(); }
+    // What the player should be told, each thing once.
+    std::vector<std::string> take_problems() {
+        if (!save_) {
+            return {};
+        }
+        std::vector<std::string> out = save_->take_problems();
+        if (misfits_ > told_misfits_) {  // the regions were made anew from another map since
+            told_misfits_ = misfits_;
+            out.push_back(std::format("The land has changed: {} of your changes do not fit there now. They are kept", misfits_));
+        }
+        return out;
+    }
     bool is_saved() const { return save_ != nullptr; }
 
     Hud hud(RowPictures& pictures) {
@@ -395,6 +411,7 @@ private:
     Hands hands_;
     Deed deed_;
     double since_kept_ = 0;
+    std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0;
 };
 
 int play(const Options& options) {
@@ -419,6 +436,9 @@ int play(const Options& options) {
         return test ? 77 : 1;  // 77: a test that cannot be done here
     }
     std::println("{}", card->name());
+    if (test) {
+        keep_driver_loaded();  // so that a report of lost memory can name the driver
+    }
     CardPainter painter(*card, 64, 64, options.smooth);
     SdlWindow window(*card, painter, "Victoria", test ? static_cast<int>(options.test[1]) : 1280, test ? static_cast<int>(options.test[2]) : 720);
     replica::RegionFolder world(options.folder, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
