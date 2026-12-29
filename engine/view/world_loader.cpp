@@ -641,6 +641,34 @@ std::vector<WorldLoader::NearRegion> WorldLoader::near_regions() const {
     return near;
 }
 
+void WorldLoader::list_parts(std::vector<LandPart>& regions, std::vector<LandPart>& columns) const {
+    regions.clear();
+    columns.clear();
+    const auto part = [&](const Key& key, const RegionSlot* region, bool coming) {
+        const int width = width_of(key.level);
+        LandPart out{key.level, {key.x * width, 0, key.z * width}, {(key.x + 1) * width, 0, (key.z + 1) * width}, coming};
+        for (int level = 0; region != nullptr && level < kLevels; ++level) {  // the finest one there is fits the land best
+            if (const auto& cells = region->levels[static_cast<std::size_t>(level)].cells) {
+                out.low.y = cells->box.low.y * width_of(level);
+                out.high.y = (cells->box.low.y + cells->box.count.y) * width_of(level);
+                break;
+            }
+        }
+        return out;
+    };
+    for (const auto& [key, slot] : regions_) {
+        if (!slot.missing && slot.needed < kLevels) {
+            regions.push_back(part(key, &slot, slot.under_way || !slot.levels[kCoarsest].cells));
+        }
+    }
+    for (const auto& [key, column] : columns_) {
+        const auto region = regions_.find(region_of(key));
+        if (region == regions_.end() || !region->second.missing) {
+            columns.push_back(part(key, region == regions_.end() ? nullptr : &region->second, !column.ready));
+        }
+    }
+}
+
 // Finds the columns to draw: the coarsest one that is fine enough for its distance, or the finest that is there.
 void WorldLoader::walk(const Key& key, const Camera& camera) {
     const double here = distance(key, camera.eye);
