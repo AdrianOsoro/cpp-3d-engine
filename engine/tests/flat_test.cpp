@@ -7,6 +7,7 @@
 
 #include "engine/draw/flat.hpp"
 #include "engine/draw/letters.hpp"
+#include "engine/draw/side_view.hpp"
 #include "engine/tests/check.hpp"
 
 using namespace engine;
@@ -101,6 +102,16 @@ void test_paint() {
     CHECK(area == 12);  // no corner twice, or it would show where the colour lets light through
 }
 
+void test_side_view() {
+    CHECK(side_view({}) == std::vector{FlatPart{}});
+    const std::vector<Box> stairs{{{0, 0, 0}, {16, 8, 16}}, {{0, 8, 0}, {16, 16, 8}}};  // up to the north
+    CHECK(side_view(stairs) == std::vector<FlatPart>({{0, 0, 16, 8}, {0, 8, 8, 16}}));
+    const std::vector<Box> ladder{{{0, 0, 13}, {16, 16, 16}}};
+    CHECK(side_view(ladder) == std::vector{FlatPart{}});  // from the front, not its thin side
+    const std::vector<Box> post{{{6, 0, 6}, {10, 16, 10}}};
+    CHECK(side_view(post) == std::vector<FlatPart>({{6, 0, 10, 16}}));
+}
+
 }  // namespace
 
 int main() {
@@ -108,5 +119,6 @@ int main() {
     test_letters();
     test_text();
     test_paint();
+    test_side_view();
     std::println("letters and flat boxes are right");
 }
