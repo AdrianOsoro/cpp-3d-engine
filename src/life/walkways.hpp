@@ -40,6 +40,9 @@ public:
     void add_region(RegionKey region);
 
     const std::vector<Walkway>& all() const { return walkways_; }
+    // On the real map: where somebody stands who has come this far along a way and waits to cross, with so many before them.
+    // Clear of all lanes and tracks; nothing if there is no such place.
+    std::optional<Spot> waiting_place(int way, double along, int direction, double aside, int before_them) const;
     const std::vector<Stretch>& stretches(RegionKey region) const;  // `lane` is a walkway here
 
 private:

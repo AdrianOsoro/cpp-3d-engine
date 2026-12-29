@@ -151,11 +151,19 @@ int Traffic::choose_turn(const Vehicle& v) {
     const VehicleKind& k = kind(v);
     const double wheelbase = k.trailer_looks.empty() ? k.wheelbase : k.trailer_length * 0.8;
     double total = 0;
-    int gentlest = l.turns.front();
+    // Something stands on a closed lane. Better to wait before it than to get stuck on it.
+    const auto open = std::ranges::find_if(l.turns, [&](int id) { return !lane(lane(id).to).closed; });
+    if (open == l.turns.end()) {
+        return -1;
+    }
+    int gentlest = *open;
     std::vector<std::pair<int, double>> choices;
     for (const int id : l.turns) {
         const Lane& turn = lane(id);
         const Lane& next = lane(turn.to);
+        if (next.closed) {
+            continue;
+        }
         const Lane& best = lane(lane(gentlest).to);
         // Rather a road that is not meant for it than one that ends.
         const auto worth = [&](const Lane& road) { return (road.leads_nowhere ? 0 : 2) + (k.uses(road.way) ? 1 : 0); };

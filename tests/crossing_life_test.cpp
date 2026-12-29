@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <print>
+#include <format>
 #include <set>
 #include <string>
 #include <thread>
@@ -25,6 +26,7 @@ const std::vector<RegionKey> kRegions{{0, -1}, {0, 0}, {-1, -1}, {-1, 0}};
 struct Outcome {
     int looks = 0, crossed = 0, run_over = 0, vehicles = 0;
     int clipped = 0;    // on a crossing, by one that stands: if it sets off just then, somebody is run over
+    int leaning = 0;    // beside the road: the longest that a vehicle stood where somebody was, in steps
     int close = 0;      // looks at people within 15 blocks of the busiest crossing
     int stuck = 0;      // who stood there for a minute
     int waiting = 0;    // the longest that anybody stood still on a crossing, in steps
@@ -36,6 +38,7 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
     limits.crowding = 250;  // more people than usual, for it shows only by numbers
     Life life(seed, limits, roads);
     std::map<ThingId, std::pair<Spot, int>> still;
+    std::map<std::pair<ThingId, ThingId>, int> touched_since;
     Answers answers;
     Outcome out;
     int step = 0;
@@ -75,6 +78,7 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
         out.vehicles = std::max(out.vehicles, static_cast<int>(life.traffic().vehicles().size()));
         std::vector<std::pair<const Vehicle*, Bodies>> vehicles;
         for (const Vehicle& v : life.traffic().vehicles()) {
+            CHECK(!life.network().lanes()[static_cast<std::size_t>(v.lanes.back())].closed);
             vehicles.emplace_back(&v, life.traffic().bodies(v));
         }
         for (const Passerby& w : life.walkers()) {
@@ -110,6 +114,18 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
                     std::println("    at {:.1f} s {} at {:.2f} {:.2f} touches vehicle {} that stands ({:.2f} m/s), {:.1f} long; {:.2f} before its middle, {:.2f} beside; direction {}, aside {:.2f}, waited {:.1f}", step * 0.1, w.id, w.pose.at.x, w.pose.at.z, v.id, v.speed, its.vehicle.length,
                                  (w.pose.at.x - its.vehicle.middle.x) * its.vehicle.along_x + (w.pose.at.z - its.vehicle.middle.z) * its.vehicle.along_z, (w.pose.at.z - its.vehicle.middle.z) * its.vehicle.along_x - (w.pose.at.x - its.vehicle.middle.x) * its.vehicle.along_z, w.direction,
                                  w.aside, w.waited);
+                }
+                // One moment is allowed: who brakes for somebody may stop right beside them. But then one of them must go.
+                if (touches && !crossing && v.speed <= 0.3) {
+                    const int began = touched_since.try_emplace({w.id, v.id}, step).first->second;
+                    out.leaning = std::max(out.leaning, step - began);
+                    if (step - began == 30) {
+                        std::println("    at {:.1f} s {} at {:.2f} {:.2f} and vehicle {} ({:.1f} long, lane {}) have stood in one place for three seconds; {:.2f} before its middle, {:.2f} beside; {:.1f} of {:.1f} along {}, direction {}, waits for {}, waited {:.1f}, pauses {:.1f}", step * 0.1, w.id, w.pose.at.x, w.pose.at.z, v.id,
+                                     its.vehicle.length, v.lanes.back(), (w.pose.at.x - its.vehicle.middle.x) * its.vehicle.along_x + (w.pose.at.z - its.vehicle.middle.z) * its.vehicle.along_z, (w.pose.at.z - its.vehicle.middle.z) * its.vehicle.along_x - (w.pose.at.x - its.vehicle.middle.x) * its.vehicle.along_z,
+                                     w.along, life.walkways().all()[static_cast<std::size_t>(w.way)].path.length(), w.way, w.direction, w.waits_for, w.waited, w.pause);
+                    }
+                } else {
+                    touched_since.erase({w.id, v.id});
                 }
                 if (touches && v.speed > 0.3 && ++out.run_over <= 20) {
                     std::println("    at {:.1f} s {} at {:.1f} {:.1f} is touched by vehicle {} at {:.1f} m/s, {:.1f} long, heading {:.2f} {:.2f}; on a crossing: {}; {:.2f} before its middle, {:.2f} beside", step * 0.1, w.id, w.pose.at.x, w.pose.at.z, v.id, v.speed, its.vehicle.length, its.vehicle.along_x,
@@ -190,6 +206,158 @@ int arrive(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed, in
     return on_top;
 }
 
+// Regions become known one after the other. A tram must not set off on a track that then turns out to end at something that
+// stands on the next piece: it cannot turn round, and would stand there for ever, in the way of all.
+void check_tracks_go_on(const std::shared_ptr<const RealRoads>& roads) {
+    constexpr int kArrivals = 6, kSteps = 900;
+    int looked = 0, dead = 0;
+    for (int arrival = 0; arrival < kArrivals; ++arrival) {
+        Life life(static_cast<std::uint64_t>(arrival + 1), Limits{}, roads);
+        Answers answers;
+        std::set<ThingId> told;
+        for (int step = 0; step < kSteps; ++step) {
+            answers.viewers = {{"Guest", {8, 10, -35}, 0, 0}};
+            const Orders orders = life.step(answers);
+            answers = {};
+            for (const GroundQuestion& q : orders.questions) {
+                answers.grounds.push_back({GroundKind::ground, static_cast<float>(q.y), 0, true, "gray_concrete"});
+            }
+            answers.models.assign(orders.models.size(), true);
+            answers.mobs.assign(orders.mobs.size(), true);
+            answers.steps.assign(orders.steps.size(), true);
+            std::this_thread::sleep_for(std::chrono::milliseconds(step < 300 ? 20 : 0));  // while the plans are being made
+            for (const Vehicle& v : life.traffic().vehicles()) {
+                const Lane& l = life.network().lanes()[static_cast<std::size_t>(v.lanes.back())];
+                if (l.way != Way::tram || l.is_turn()) {
+                    continue;
+                }
+                ++looked;
+                if (l.leads_nowhere && told.insert(v.id).second) {
+                    ++dead;
+                    std::println("    arrival {}, {:.1f} s: tram {} is on track {}, which {}", arrival, step * 0.1, v.id, v.lanes.back(), l.closed ? "is closed" : "leads nowhere");
+                }
+            }
+        }
+    }
+    std::println("{} looks at trams of {} arrivals, {} trams on tracks that end", looked, kArrivals, dead);
+    CHECK(looked > 100);
+    CHECK(dead == 0);
+}
+
+// Where people walk over a lane without being on a crossing, vehicles do not expect them.
+void check_paths(const Network& network, const std::vector<Walkway>& ways) {
+    constexpr double kHalfABus = 1.27;
+    double blocks = 0, over = 0;
+    int bad_ways = 0;
+    for (std::size_t i = 0; i < ways.size(); ++i) {
+        const Walkway& w = ways[i];
+        if (w.crossing) {
+            continue;
+        }
+        double here = 0;
+        std::string first;
+        for (double s = 0; s <= w.path.length(); s += 0.5) {
+            const Spot at = w.path.at(s).at;
+            blocks += 0.5;
+            const bool on_a_lane = std::ranges::any_of(network.stretches(region_of(at.x, at.z)), [&](const Stretch& piece) {
+                const Lane& l = network.lanes()[static_cast<std::size_t>(piece.lane)];
+                if (l.closed || std::hypot(piece.middle.x - at.x, piece.middle.z - at.z) > 14) {
+                    return false;
+                }
+                for (double t = piece.from; t <= piece.to; t += 0.5) {
+                    const Spot p = l.path.at(t).at;
+                    if (std::abs(p.y - at.y) < 2.5 && std::hypot(p.x - at.x, p.z - at.z) < kHalfABus) {
+                        if (here == 0) {
+                            first = std::format("{:.1f} {:.1f}, {:.1f} of {:.1f} along, on {} {}", at.x, at.z, s, w.path.length(), l.way == Way::tram ? "track" : "lane", piece.lane);
+                        }
+                        return true;
+                    }
+                }
+                return false;
+            });
+            here += on_a_lane ? 0.5 : 0;
+        }
+        over += here;
+        if (here > 0 && ++bad_ways <= 5) {
+            std::println("    way {}{} goes {:.1f} blocks over lanes, from {}", i, w.narrow ? " (narrow)" : "", here, first);
+        }
+    }
+    std::println("{:.0f} blocks of ways that are no crossings, {:.0f} of them over a lane, on {} ways", blocks, over, bad_ways);
+}
+
+// Nobody waits to cross where a vehicle has to pass: it would wait for them, and they for it, for ever.
+void check_waiting_places(const std::shared_ptr<const RealRoads>& roads) {
+    constexpr double kHalfABus = 1.27, kRoomForAPerson = 0.45;  // the room that Traffic leaves beside people on the real map
+    Life life(1, Limits{}, roads);
+    Answers answers;
+    for (int waited = 0; !std::ranges::all_of(kRegions, [&](const RegionKey& r) { return life.network().has(r); }); ++waited) {
+        CHECK(waited < 6000);
+        answers = {};
+        for (const double ox : {-30, 30}) {
+            for (const double oz : {-30, 30}) {
+                answers.viewers.push_back({"Waiting" + std::to_string(ox + 2 * oz), {ox, 10, oz}, 0, 0});
+            }
+        }
+        life.step(answers);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    const Network& network = life.network();
+    const std::vector<Walkway>& ways = life.walkways().all();
+    int places = 0, in_the_way = 0, no_room = 0;
+    check_paths(network, ways);
+    const auto check = [&](std::size_t way, double along, int direction) {
+        for (int nth = 0; nth < 5; ++nth) {
+            for (const double aside : {-0.42, -0.12}) {
+                const std::optional<Spot> place = life.walkways().waiting_place(static_cast<int>(way), along, direction, aside, nth);
+                ++places;
+                if (!place) {
+                    ++no_room;  // so nobody takes that crossing from here
+                    continue;
+                }
+                const Spot at = *place;
+                double least = 1e9;
+                int nearest = -1;
+                for (const Stretch& s : network.stretches(region_of(at.x, at.z))) {
+                    const Lane& l = network.lanes()[static_cast<std::size_t>(s.lane)];
+                    if (std::hypot(s.middle.x - at.x, s.middle.z - at.z) > 14 || l.closed) {
+                        continue;
+                    }
+                    for (double t = s.from; t <= s.to; t += 0.5) {
+                        const Spot p = l.path.at(t).at;
+                        if (const double away = std::hypot(p.x - at.x, p.z - at.z); std::abs(p.y - at.y) < 2.5 && away < least) {
+                            least = away;
+                            nearest = s.lane;
+                        }
+                    }
+                }
+                if (least < kHalfABus + kRoomForAPerson && ++in_the_way > 0 && in_the_way <= 12) {
+                    std::println("    who waits as number {} at {:.1f} {:.1f}, at {:.1f} of way {}, is {:.2f} from the middle of lane {}, a {}", nth, at.x, at.z, along, way, least, nearest, network.lanes()[static_cast<std::size_t>(nearest)].way == Way::tram ? "track" : "lane");
+                }
+            }
+        }
+    };
+    const auto crosses = [&](const Walkway::Link& l) { return ways[static_cast<std::size_t>(l.walkway)].crossing; };
+    for (std::size_t i = 0; i < ways.size(); ++i) {
+        const Walkway& w = ways[i];
+        if (std::ranges::any_of(w.from_start, crosses)) {
+            check(i, 0, -1);
+        }
+        if (std::ranges::any_of(w.from_end, crosses)) {
+            check(i, w.path.length(), 1);
+        }
+        for (const Walkway::Branch& b : w.branches) {
+            if (crosses(b.onto)) {
+                check(i, b.at, 1);
+                check(i, b.at, -1);
+            }
+        }
+    }
+    std::println("{} places to wait at kerbs, {} of them where a vehicle has to pass; {} times there is no room to wait", places, in_the_way, no_room);
+    CHECK(no_room * 20 < places);
+    CHECK(places > 100);
+    CHECK(in_the_way == 0);
+}
+
 void check_arrivals(const std::shared_ptr<const RealRoads>& roads) {
     constexpr int kArrivals = 40;
     std::vector<int> on_top(4);
@@ -217,6 +385,14 @@ int main(int argc, char** argv) {
         return kSkipped;
     }
     Outcome all;
+    if (argc > 1 && std::string(argv[1]) == "kerbs") {
+        check_waiting_places(roads);
+        return 0;
+    }
+    if (argc > 1 && std::string(argv[1]) == "tracks") {
+        check_tracks_go_on(roads);
+        return 0;
+    }
     if (argc > 1 && std::string(argv[1]) == "arrive") {  // only that part
         check_arrivals(roads);
         return 0;
@@ -226,13 +402,14 @@ int main(int argc, char** argv) {
     for (int seed = first; seed < first + seeds; ++seed) {
         for (const int late : {0, 170}) {
             const Outcome one = watch(roads, static_cast<std::uint64_t>(seed), late, {8, 10, -35}, minutes * 600);
-            std::println("seed {}, regions {:.0f} s after each other: {} looks at people, {} on a crossing, {} close to the busiest; at most {} vehicles; nobody stood on a crossing longer than {:.0f} s; touched by a moving vehicle {} times, on a crossing by a standing one {} times", seed, late * 0.1, one.looks,
-                         one.crossed, one.close, one.vehicles, one.waiting * 0.1, one.run_over, one.clipped);
+            std::println("seed {}, regions {:.0f} s after each other: {} looks at people, {} on a crossing, {} close to the busiest; at most {} vehicles; nobody stood on a crossing longer than {:.0f} s; touched by a moving vehicle {} times, on a crossing by a standing one {} times, beside the road by one that stood for at most {:.1f} s", seed, late * 0.1, one.looks,
+                         one.crossed, one.close, one.vehicles, one.waiting * 0.1, one.run_over, one.clipped, one.leaning * 0.1);
             all.looks += one.looks;
             all.crossed += one.crossed;
             all.close += one.close;
             all.run_over += one.run_over;
             all.clipped += one.clipped;
+            all.leaning = std::max(all.leaning, one.leaning);
             all.waiting = std::max(all.waiting, one.waiting);
         }
     }
@@ -240,8 +417,11 @@ int main(int argc, char** argv) {
     CHECK(all.crossed > 1000);
     CHECK(all.run_over == 0);
     CHECK(all.clipped == 0);
+    CHECK(all.leaning < 30);
     // Nor does anybody wait for ever. Behind a queue before a busy junction it can take minutes: 208 s was the most in 16 runs.
     CHECK(all.waiting < 3000);
+    check_tracks_go_on(roads);
+    check_waiting_places(roads);
     check_arrivals(roads);
     std::println("crossing_life_test passed");
 }
