@@ -1,0 +1,2 @@
+engine_test(slow_frame_test NOT_ALONE PROJECT_DIR LINK engine_replica real)
+set_tests_properties(engine_slow_frame_test PROPERTIES SKIP_RETURN_CODE 77)

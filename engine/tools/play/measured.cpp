@@ -4,6 +4,8 @@
 #include <ctime>
 #include <print>
 
+#include "engine/base/profiler.hpp"
+
 namespace tools {
 
 using namespace engine;
@@ -36,6 +38,11 @@ void Measured::print(const CardPainter& painter, const LoadState& state) {
     std::println("{} frames of {} x {}, {:.2f} ms each, one in a hundred longer than {:.2f} ms, longest {:.2f} ms; {} triangles, {} commands in {} calls; {:.0f} MB on the card", frames.size(),
                  painter.width(), painter.height(), seconds * 1000 / static_cast<double>(frames.size()), frames[frames.size() * 99 / 100] * 1000, frames.back() * 1000, painter.numbers().triangles,
                  painter.numbers().commands, painter.numbers().calls, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
+    std::println("the card was done {:.2f} ms after the last picture was handed in", painter.seconds_until_done() * 1000);
+    if (ENGINE_PROFILER != 0) {
+        const double each = static_cast<double>(profiler::scopes() - scopes) / static_cast<double>(frames.size()), cost = profiler::seconds_of_a_scope();
+        std::println("the profiler: {:.0f} scopes a frame on all threads, {:.0f} ns each, {:.3f} % of a frame", each, cost * 1e9, each * cost * static_cast<double>(frames.size()) / seconds * 100);
+    }
     std::println("in the longest frame: game {:.1f} ms, {:.1f} of it for the creatures; choosing what is seen {:.1f}; painting and showing {:.1f}. In all of it this thread worked {:.1f} ms",
                  of_longest.game, of_longest.creatures, of_longest.choosing, of_longest.painting, of_longest.worked);
     std::println("{} pictures with a gap, {} with something too coarse ({} places at worst); {:.0f} MB of world at most", gaps, late, most_late, static_cast<double>(state.most_memory) / 1e6);
