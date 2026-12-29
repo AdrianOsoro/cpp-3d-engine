@@ -107,6 +107,17 @@ void opened_and_shut() {
     CHECK(head.other == (Int3{-1, 0, 0}) && b.name(head.other_id) == "red_bed[facing=east,occupied=false,part=foot]");
 }
 
+void doubles_and_hinges() {
+    const Blocks b;
+    const HandKind& top = b.table.kind(b.id("oak_slab[type=top,waterlogged=false]"));
+    CHECK(b.name(top.doubled) == "oak_slab[type=double,waterlogged=false]" && top.open_side == Side::down);
+    const HandKind& both = b.table.kind(b.id("oak_slab[type=double,waterlogged=false]"));
+    CHECK(both.doubled == kUnknown && b.name(both.held) == "oak_slab[type=bottom,waterlogged=false]");
+    CHECK(b.table.kind(b.id("stone")).doubled == kUnknown && b.table.kind(b.id("stone")).rehung == kUnknown);
+    const HandKind& door = b.table.kind(b.id("oak_door[facing=east,half=upper,hinge=right,open=true,powered=false]"));
+    CHECK(b.name(door.rehung) == "oak_door[facing=east,half=upper,hinge=left,open=true,powered=false]" && door.hangs_right && door.quarter == 1);
+}
+
 void stands_and_hangs() {
     using replica::rests_on;
     CHECK(rests_on("minecraft:poppy") == Side::down && rests_on("minecraft:ladder[facing=east]") == Side::west && !rests_on("minecraft:stone") && !rests_on("minecraft:grass_block[snowy=false]"));
@@ -194,6 +205,7 @@ int main() {
     put_down_as_in_the_game();
     picked_in_one_form();
     opened_and_shut();
+    doubles_and_hinges();
     stands_and_hangs();
     the_first_row_can_be_held();
     joins_like_the_generator();
