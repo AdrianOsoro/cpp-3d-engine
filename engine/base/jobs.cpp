@@ -1,6 +1,7 @@
 #include "engine/base/jobs.hpp"
 
 #include <algorithm>
+#include <system_error>
 #include <utility>
 
 namespace engine {
@@ -14,8 +15,11 @@ Jobs::Jobs(unsigned threads) {
         threads = std::max(1U, std::thread::hardware_concurrency());
     }
     workers_.reserve(threads - 1);
-    for (unsigned i = 1; i < threads; ++i) {
-        workers_.emplace_back([this] { work_loop(); });
+    try {
+        for (unsigned i = 1; i < threads; ++i) {
+            workers_.emplace_back([this] { work_loop(); });
+        }
+    } catch (const std::system_error&) {  // the system gives no more: those that are there do all the work
     }
 }
 
