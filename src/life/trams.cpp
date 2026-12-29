@@ -2,6 +2,7 @@
 // signal like all others, and stops where people get on.
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 #include <span>
 
 #include "life/places.hpp"
@@ -20,8 +21,8 @@ double braking_way(double speed) { return speed * speed / (2 * kBrake); }
 
 }  // namespace
 
-// Each crossing on the way it will take, from its tail to beyond the next junction of the tracks.
-std::vector<Traffic::Ahead> Traffic::crossings_ahead(const Vehicle& v) const {
+// The lanes it is on and will take next, each with its beginning as seen from the front of the vehicle.
+std::vector<std::pair<int, double>> Traffic::route_ahead(const Vehicle& v) const {
     std::vector<int> route(v.lanes.begin(), v.lanes.end());
     if (lane(route.back()).is_turn()) {
         route.push_back(lane(route.back()).to);
@@ -29,12 +30,22 @@ std::vector<Traffic::Ahead> Traffic::crossings_ahead(const Vehicle& v) const {
         route.push_back(v.next_turn);
         route.push_back(lane(v.next_turn).to);
     }
-    double start = -v.front;  // of the lane under its front, as seen from there
+    double start = -v.front;
     for (std::size_t i = 0; i + 1 < v.lanes.size(); ++i) {
         start -= lane(v.lanes[i]).end;
     }
-    std::vector<Ahead> out;
+    std::vector<std::pair<int, double>> out;
     for (const int id : route) {
+        out.emplace_back(id, start);
+        start += lane(id).end;
+    }
+    return out;
+}
+
+// Each crossing on the way it will take, from its tail to beyond the next junction of the tracks.
+std::vector<Traffic::Ahead> Traffic::crossings_ahead(const Vehicle& v) const {
+    std::vector<Ahead> out;
+    for (const auto& [id, start] : route_ahead(v)) {
         for (const TrackCrossing& c : network_.tracks().crossings(id)) {
             const double from = start + c.from, to = start + c.to;
             // The same junction may touch two pieces of track in a row.
@@ -47,7 +58,6 @@ std::vector<Traffic::Ahead> Traffic::crossings_ahead(const Vehicle& v) const {
                 known->parts.push_back(&c);
             }
         }
-        start += lane(id).end;
     }
     std::ranges::stable_sort(out, {}, &Ahead::from);
     return out;
@@ -137,6 +147,22 @@ bool Traffic::take_crossings(Vehicle& v, std::size_t self, std::span<const Ahead
     return true;
 }
 
+// People walk over the track just before a crossing. A tram that waits there would stand in their way, and they in its way:
+// it waits before all of them, unless it is among them already.
+double Traffic::before_walkers(const Vehicle& v, double away) const {
+    constexpr double kAlready = 0.3, kNose = 1;
+    const auto route = route_ahead(v);
+    for (const auto& [id, start] : route | std::views::reverse) {
+        for (const auto& [from, to] : lane(id).walked | std::views::reverse) {
+            const double here = start + from - kBeforeIt;
+            if (here < away && start + to > away - kNose && here > -kAlready) {
+                away = here;
+            }
+        }
+    }
+    return away;
+}
+
 // How far a tram may go before a crossing that it does not have yet.
 double Traffic::way_for_a_tram(Vehicle& v, std::size_t self, double time, double horizon) {
     for (auto& [key, trams] : asking_) {
@@ -149,7 +175,7 @@ double Traffic::way_for_a_tram(Vehicle& v, std::size_t self, double time, double
     };
     for (std::size_t i = 0; i < ahead.size(); ++i) {
         const Ahead& crossing = ahead[i];
-        const double away = crossing.from - kBeforeIt;
+        const double away = before_walkers(v, crossing.from - kBeforeIt);
         if (away > horizon) {
             break;
         }

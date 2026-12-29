@@ -290,6 +290,7 @@ void Network::add_real_region(RegionKey region, RoadPlan plan) {
         for (RoadPlan::Turn& t : m.turns) {
             const int turn = add_turn(id, ids[static_cast<std::size_t>(t.from)], ids[static_cast<std::size_t>(t.to)], std::move(t.path), t.north_south);
             lanes_[static_cast<std::size_t>(turn)].rank = t.rank;
+            lanes_[static_cast<std::size_t>(turn)].walked = std::move(t.walked);
             lanes_[static_cast<std::size_t>(turn)].real = true;
         }
         // Round a corner, vehicles side by side come into each other's way; there they go one after the other.

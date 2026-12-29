@@ -574,7 +574,7 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
             room = std::min(room, to_end + closed.from - lane(next).begin - 0.5);
         }
     }
-    room = std::min({room, clear_of_obstacles(v, std::min(horizon, 24.0)) - kObstacleRoom, clear_of_people_crossing(v, horizon)});
+    const double to_people = std::min(clear_of_obstacles(v, std::min(horizon, 24.0)) - kObstacleRoom, clear_of_people_crossing(v, horizon));
     if (v.urgent && !l.is_turn()) {
         // Whoever is on the way out of the junction cannot pull over before all of it is in the street.
         for (const ThingId id : l.junction >= 0 ? crossing_[l.junction] : std::vector<ThingId>{}) {
@@ -603,7 +603,9 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
             room = std::min(room, to_end - back - 0.2);
         }
     }
-    room = std::max(0.0, room);
+    constexpr double kSetsOff = 1;  // with this much room it would drive
+    v.for_people = v.speed < 0.1 && to_people < kSetsOff && room > kSetsOff ? v.for_people + seconds : 0;
+    room = std::max(0.0, std::min(room, to_people));
     wanted = std::min({wanted, stopping_speed(room), room / kHeadway + 0.5});
     if (v.held || (v.gives_way && !l.is_turn())) {
         wanted = std::min(wanted, std::max(0.0, v.speed - kBrake * seconds));  // gently, wherever that is

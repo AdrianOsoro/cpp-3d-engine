@@ -991,6 +991,54 @@ bool Life::road_is_clear(const Walkway& crossing, double seconds) const {
     });
 }
 
+// Does a tram come to where this piece of a way runs over the track, or stand there, or wait for nothing but people?
+bool Life::tram_is_near(const Walkway& way, double from, double to) const {
+    constexpr double kSeconds = 4, kWaits = 2, kSets = 5, kBeside = 4.5;
+    const Spot at = way.path.at((from + to) / 2).at;
+    return std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
+        if (!traffic_.is_tram(v)) {
+            return false;
+        }
+        const Body b = traffic_.bodies(v).vehicle;
+        const double dx = at.x - b.middle.x, dz = at.z - b.middle.z, before = dx * b.along_x + dz * b.along_z - b.length / 2;
+        if (std::abs(at.y - b.middle.y) > 4 || std::abs(-dx * b.along_z + dz * b.along_x) > kBeside || before < -b.length - 1) {
+            return false;
+        }
+        return before < 1 || (v.speed > 0.3 && before < v.speed * kSeconds + 3) || (v.for_people > kWaits && before < kSets + (to - from) / 2);
+    });
+}
+
+bool Life::enters_tracks(const Walkway& way, double before, double next) const {
+    return std::ranges::any_of(way.over_tracks, [&](const auto& tracks) {
+        const auto& [from, to] = tracks;
+        return next > from && next < to && !(before > from && before < to) && tram_is_near(way, from, to);
+    });
+}
+
+// Somebody drives on as soon as those who are on this crossing are gone, and has waited for that long enough.
+bool Life::holds_up_somebody(const Walkway& crossing) const {
+    constexpr double kLongEnough = 4, kReach = 4;
+    return std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
+        if (v.for_people < kLongEnough) {
+            return false;
+        }
+        Body b = traffic_.bodies(v).vehicle;
+        b.middle.x += b.along_x * kReach / 2;
+        b.middle.z += b.along_z * kReach / 2;
+        b.length += kReach;
+        if (distance(b.middle, crossing.path.at(crossing.path.length() / 2).at) > crossing.path.length() / 2 + b.length) {
+            return false;
+        }
+        for (double s = 0; s <= crossing.path.length(); s += 0.5) {
+            const Pose p = crossing.path.at(s);
+            if (touch(b, Body{p.at, p.along_x, p.along_z, 0, 0.8, 0.8})) {
+                return true;
+            }
+        }
+        return false;
+    });
+}
+
 const Part* Life::part(std::string_view name) const {
     const auto found = std::ranges::find_if(parts_, [&](const std::unique_ptr<Part>& p) { return p->name() == name; });
     return found == parts_.end() ? nullptr : found->get();
@@ -1031,6 +1079,12 @@ Body Life::walking_body(const Passerby& w, double along, double size) const {
 
 // Where somebody gets to who wants to take this step: past whatever vehicle stands there, or nowhere.
 Spot Life::round_vehicles(const Spot& from, const Spot& to) const {
+    // From the side of a vehicle to somebody beside it; less than nothing inside it.
+    const auto gap_to = [](const Body& b, const Spot& p) {
+        const double ox = p.x - b.middle.x, oz = p.z - b.middle.z;
+        const double ahead = std::abs(ox * b.along_x + oz * b.along_z) - b.length / 2, beside = std::abs(-ox * b.along_z + oz * b.along_x) - b.width / 2;
+        return ahead > 0 && beside > 0 ? std::hypot(ahead, beside) : std::max(ahead, beside);
+    };
     constexpr double kSize = 0.4, kMargin = 0.06, kNear = 16, kNextMoment = 0.3;
     const double dx = to.x - from.x, dz = to.z - from.z, step = std::hypot(dx, dz);
     if (step < 1e-6) {
@@ -1049,18 +1103,19 @@ Spot Life::round_vehicles(const Spot& from, const Spot& to) const {
             }
         }
     }
-    const auto touches = [&](const Spot& at, double x, double z) {
-        const Body me{at, x / step, z / step, 0, kSize, kSize};
-        return std::ranges::any_of(near, [&](const Body& b) { return touch(b, me, kMargin); });
+    // Whoever is too near already, perhaps only because they turned, may still get away from it, but not come nearer.
+    const auto is_free = [&](const Spot& at, double x, double z) {
+        const Body me{at, x / step, z / step, 0, kSize, kSize}, before{from, x / step, z / step, 0, kSize, kSize};
+        return std::ranges::none_of(near, [&](const Body& b) { return touch(b, me, kMargin) && !(touch(b, before, kMargin) && gap_to(b, at) > gap_to(b, from)); });
     };
-    if (!touches(to, dx, dz) || touches(from, dx, dz)) {
-        return to;  // who is too near already has to get away from it
+    if (is_free(to, dx, dz)) {
+        return to;
     }
     for (const double degrees : {35.0, -35.0, 70.0, -70.0, 105.0, -105.0}) {
         const double angle = degrees * std::numbers::pi / 180, c = std::cos(angle), s = std::sin(angle);
         const double x = dx * c - dz * s, z = dx * s + dz * c;
         const Spot there{from.x + x, to.y, from.z + z};
-        if (!touches(there, x, z)) {
+        if (is_free(there, x, z)) {
             return there;
         }
     }
@@ -1093,6 +1148,10 @@ void Life::advance(Passerby& w) {
         } else {
             may_go = w.waited >= 0.5 + hesitates / 2 && road_is_clear(crossing, w.waited > 25 ? 2 : 4);
         }
+        constexpr double kFairToThem = 120;  // nobody waits for ever for others who wait
+        if (may_go && network_.is_real() && w.waited < kFairToThem) {
+            may_go = !holds_up_somebody(crossing) && std::ranges::none_of(crossing.over_tracks, [&](const auto& tracks) { return tram_is_near(crossing, tracks.first, tracks.second); });
+        }
         if (!may_go) {
             stand();
             return;
@@ -1108,6 +1167,15 @@ void Life::advance(Passerby& w) {
     const double next = w.along + w.direction * pace * kStepSeconds;
     if (is_shut(w.way, w.along, next)) {
         stand();
+        return;
+    }
+    if (!way.crossing && enters_tracks(way, w.along, next)) {
+        constexpr double kLosesPatience = 40;
+        stand();
+        if (w.waited > kLosesPatience) {
+            w.direction = -w.direction;
+            w.waited = 0;
+        }
         return;
     }
     if (way.crossing || network_.is_real() || w.setting != Setting::city) {
@@ -1183,6 +1251,9 @@ void Life::advance(Passerby& w) {
             w.arrives_at = link.at;
             return true;
         }
+        if (!way.crossing && enters_tracks(onto, -1, link.at) && !std::ranges::any_of(way.over_tracks, [&](const auto& tracks) { return w.along >= tracks.first && w.along <= tracks.second; })) {
+            return false;
+        }
         w.way = link.walkway;
         w.along = link.at;
         w.direction = link.at < 1 ? 1 : link.at > onto.path.length() - 1 ? -1 : rng_.chance(0.5) ? 1 : -1;
@@ -1190,7 +1261,8 @@ void Life::advance(Passerby& w) {
     };
     if (next >= 0 && next <= way.path.length()) {
         w.along = next;
-        if (!way.crossing && rng_.chance(0.0015) && !in_the_way) {
+        const bool on_tracks = std::ranges::any_of(way.over_tracks, [&](const auto& tracks) { return next > tracks.first - 1 && next < tracks.second + 1; });
+        if (!way.crossing && rng_.chance(0.0015) && !in_the_way && !on_tracks) {
             w.pause = rng_.range(2, 7);
         }
         for (const Walkway::Branch& branch : way.branches) {

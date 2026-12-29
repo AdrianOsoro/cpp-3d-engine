@@ -1,5 +1,7 @@
 #include "life/real_roads.hpp"
 
+#include <span>
+#include <deque>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -1005,6 +1007,73 @@ RoadPlan plan_roads(const real::Tile& tile, const World* built) {
 
 bool RealRoads::has(RegionKey region) const { return real::has_tile(tiles_, region.first, region.second); }
 
+namespace {
+
+// Where people walk over the tracks of trams, for both: along the tracks and along the ways.
+void find_walked_tracks(RoadPlan& plan) {
+    constexpr double kBeside = 1.8;  // half a tram and half a person, and a little more
+    constexpr double kStep = 0.5, kCell = 4, kTogether = 3, kUnder = 2.5;
+    struct Place {
+        Spot at;
+        std::vector<double>* walked;
+        double along;
+    };
+    std::map<std::pair<int, int>, std::vector<Place>> places;
+    const auto cell = [](double v) { return static_cast<int>(std::floor(v / kCell)); };
+    std::deque<std::pair<std::vector<double>, std::vector<std::pair<double, double>>*>> tracks;
+    const auto add = [&](const Path& path, std::vector<std::pair<double, double>>& walked) {
+        std::vector<double>& found = tracks.emplace_back(std::vector<double>{}, &walked).first;
+        for (double s = 0; s <= path.length(); s += kStep) {
+            const Spot at = path.at(s).at;
+            places[{cell(at.x), cell(at.z)}].push_back({at, &found, s});
+        }
+    };
+    for (RoadPlan::Piece& piece : plan.pieces) {
+        if (piece.lane.way == Way::tram && !piece.lane.closed) {
+            add(piece.lane.path, piece.lane.walked);
+        }
+    }
+    for (RoadPlan::Meeting& m : plan.meetings) {
+        for (RoadPlan::Turn& t : m.turns) {
+            if (plan.pieces[static_cast<std::size_t>(t.from)].lane.way == Way::tram) {
+                add(t.path, t.walked);
+            }
+        }
+    }
+    const auto join = [](std::vector<double>& found, std::vector<std::pair<double, double>>& out) {
+        std::ranges::sort(found);
+        for (const double s : found) {
+            if (out.empty() || s > out.back().second + kTogether) {
+                out.emplace_back(s, s);
+            }
+            out.back().second = s;
+        }
+    };
+    for (WalkPlan::Piece& way : plan.walks.pieces) {
+        std::vector<double> over;
+        for (double s = 0; s <= way.path.length(); s += kStep) {
+            const Spot at = way.path.at(s).at;
+            for (int x = cell(at.x) - 1; x <= cell(at.x) + 1; ++x) {
+                for (int z = cell(at.z) - 1; z <= cell(at.z) + 1; ++z) {
+                    const auto near = places.find({x, z});
+                    for (const Place& p : near == places.end() ? std::span<const Place>{} : std::span<const Place>(near->second)) {
+                        if (std::hypot(p.at.x - at.x, p.at.z - at.z) < kBeside && std::abs(p.at.y - at.y) < kUnder) {
+                            p.walked->push_back(p.along);
+                            over.push_back(s);
+                        }
+                    }
+                }
+            }
+        }
+        join(over, way.over_tracks);
+    }
+    for (auto& [found, walked] : tracks) {
+        join(found, *walked);
+    }
+}
+
+}  // namespace
+
 RoadPlan RealRoads::plan(RegionKey region) const {
     const real::Tile tile = real::load_tile(tiles_, region.first, region.second);
     const real::Span span = real::span_of(tile);
@@ -1014,6 +1083,7 @@ RoadPlan RealRoads::plan(RegionKey region) const {
     const real::Survey survey = real::survey(tile);
     const real::Ground ground = real::shape_ground(survey);
     plan.walks = plan_walks(tile, real::StreetPlan(tile), ground, world, plan.mouths);
+    find_walked_tracks(plan);
     plan.work = plan_work(tile, ground, world, plan.walks);
     return plan;
 }

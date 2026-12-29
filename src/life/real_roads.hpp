@@ -34,6 +34,7 @@ struct RoadPlan {
         Path path;
         int north_south = -1, rank = 0;
         bool direct = false;  // no street inside the junction to follow
+        std::vector<std::pair<double, double>> walked{};  // see Lane::walked
     };
     struct Meeting {
         Spot at;

@@ -173,6 +173,9 @@ private:
     void run_walkers();
     Stroller pick_someone(Setting setting, const Spot& at);
     bool road_is_clear(const Walkway& crossing, double seconds) const;
+    bool tram_is_near(const Walkway& way, double from, double to) const;
+    bool enters_tracks(const Walkway& way, double before, double next) const;
+    bool holds_up_somebody(const Walkway& crossing) const;
     void advance(Passerby& walker);
     int close_walkway(int way, double from, double to);
     bool is_shut(int way, double before, double next) const;
