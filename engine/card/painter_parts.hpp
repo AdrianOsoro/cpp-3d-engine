@@ -19,6 +19,15 @@ inline constexpr auto kLightFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
 inline constexpr auto kDepthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
 inline constexpr auto kPictureFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
+struct Frame {  // see common.glsl
+    std::array<float, 4> right, up, forward;
+    std::array<std::int32_t, 4> eye_metres;
+    std::array<float, 4> eye_rest;
+};
+inline std::array<float, 4> four(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
+
+class Shadows;  // shadows.hpp
+
 // pipelines.cpp
 struct ShaderReads {
     std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
@@ -38,6 +47,7 @@ struct CardPainter::Parts {
     struct Kept {
         std::uint32_t block = 0, first = 0;  // which large buffer, and which rectangle in it
         std::array<std::uint32_t, kMeshParts + 1> starts{};
+        std::uint32_t number = 0;  // never used twice, although handles are
     };
     struct Block {
         CardBuffer buffer;  // nothing once all its meshes are forgotten
@@ -53,7 +63,7 @@ struct CardPainter::Parts {
         std::uint32_t block, first, count;
     };
 
-    explicit Parts(Card& card) : device(card.device()) {}
+    explicit Parts(Card& card);
     ~Parts();
     Parts(const Parts&) = delete;
     Parts& operator=(const Parts&) = delete;
@@ -91,7 +101,10 @@ struct CardPainter::Parts {
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     bool drawn = false;
 
+    std::unique_ptr<Shadows> shadows;
+
     std::vector<Kept> kept;
+    std::uint32_t kept_so_far = 0;
     std::vector<std::uint32_t> free_handles;
     std::vector<Block> blocks;
 

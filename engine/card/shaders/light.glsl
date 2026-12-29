@@ -1,28 +1,19 @@
 // Light, haze and sky: the same sums as in software_painter.cpp, and card_test compares the two.
+#include "cubes.glsl"
+
 const vec3 kSun = normalize(vec3(-0.55, 0.85, 0.62));
 const float kHazeDistance = 6000.0;
 
-uint mix_up(ivec3 at) {
-    uint h = uint(at.x) * 0x8da6b343u ^ uint(at.y) * 0xd8163841u ^ uint(at.z) * 0xcb1ab31fu;
-    h ^= h >> 13;
-    h *= 0x5bd1e995u;
-    return h ^ h >> 15;
-}
-
 vec3 sky(float up) {
     return vec3(0.72, 0.82, 0.93) - vec3(0.48, 0.37, 0.11) * clamp(up * 1.6, 0.0, 1.0);
-}
-
-// Which small cube of the world a point on a face lies in, `parts` to a metre. It looks a little behind the face, because
-// the face itself is the border of two.
-ivec3 cube_at(vec3 from_eye, vec3 outward, int parts) {
-    return frame.eye_metres.xyz * parts + ivec3(floor((frame.eye_rest.xyz + from_eye - outward * 0.01) * float(parts)));
 }
 
 vec3 hazy(vec3 colour, float far) {
     return mix(colour, sky(0.0), 0.75 * (1.0 - exp(-far / kHazeDistance)));
 }
 
+// Needs shadow.glsl before it.
+#ifdef HAS_SHADOWS
 vec3 lit(vec3 colour, bool glows, uint side, vec3 from_eye) {
     const float far = length(from_eye);
     if (!glows) {
@@ -30,7 +21,10 @@ vec3 lit(vec3 colour, bool glows, uint side, vec3 from_eye) {
         const float direction = (side & 1u) == 0u ? 1.0 : -1.0;
         vec3 outward = vec3(0.0);
         outward[axis] = direction;
-        const float sun = max(0.0, dot(kSun, outward));
+        float sun = max(0.0, dot(kSun, outward));
+        if (sun > 0.0) {  // a face turned away from the sun is dark anyway
+            sun *= sun_arrives(from_eye, outward);
+        }
         const float open = 0.62 + 0.38 * outward.y;
         vec3 light = vec3(2.1, 1.9, 1.55) * sun + vec3(0.52, 0.62, 0.80) * open + vec3(0.10, 0.09, 0.08);
         if (far < 200.0) {
@@ -42,3 +36,4 @@ vec3 lit(vec3 colour, bool glows, uint side, vec3 from_eye) {
     }
     return hazy(colour, far);
 }
+#endif

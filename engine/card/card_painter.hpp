@@ -12,12 +12,15 @@
 #include "engine/card/card.hpp"
 #include "engine/draw/flat.hpp"
 #include "engine/platform/screen.hpp"
+#include "engine/view/sun_view.hpp"
 
 namespace engine {
 
 struct CardNumbers {
     std::size_t triangles = 0, sections = 0, commands = 0, calls = 0;  // of the last picture
     std::size_t mesh_bytes = 0, reserved_bytes = 0;                    // on the card, for all meshes kept
+    std::size_t shadow_maps = 0, shadow_triangles = 0;                 // drawn anew for the last picture
+    std::size_t shadow_bytes = 0;                                      // on the card, for all maps
 };
 
 // How a picture drawn with fewer pixels is made as large as it should be: by mixing neighbours, or by AMD's FSR 1, which keeps
@@ -52,12 +55,20 @@ public:
     int scene_height() const;
     // What to draw besides, in all pictures from now on until told otherwise. It is copied.
     void put_on_top(const Flat& flat);
+    // Shadows of the sun, from now on. Without this call there are none, and nothing is kept for them.
+    void draw_shadows(ShadowQuality quality);
+    // What may throw a shadow in the next pictures: everything round the eye that has a mesh, seen or not, in the same detail
+    // in which it is drawn. `coarser` is the same, but what lies wholly within coarse_casters_within() metres of the eye may
+    // be coarser: it serves only for shadows on land further away, and saves the card most of the work.
+    void throw_shadows(std::span<const DrawItem> casters, std::span<const DrawItem> coarser);
+    double coarse_casters_within() const;
     void show_edges(const std::optional<BoxEdges>& edges);
     std::vector<std::uint8_t> rgb();     // of the last picture, three bytes a pixel from the top left. Waits for the card
     const CardNumbers& numbers() const;
 
 private:
     friend class SdlWindow;  // puts the picture on the screen
+    friend class Shadows;
     struct Parts;
     std::unique_ptr<Parts> parts_;
 };

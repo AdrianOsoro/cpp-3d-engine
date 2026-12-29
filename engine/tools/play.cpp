@@ -1,5 +1,5 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--shadows off|normal|fine] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
@@ -66,6 +66,7 @@ struct Options {
     std::optional<double> view, sharp;  // instead of what the settings say, for this time. A share of 0 is automatic
     double memory = 1000;
     Enlarge enlarge = Enlarge::fsr1;
+    std::optional<std::string> shadows;  // as view and sharp
     int smooth = 4;
     bool through_walls = false;
     std::vector<double> test;  // seconds, width, height
@@ -102,6 +103,11 @@ Options read_options(int argc, char** argv) {
                 throw std::invalid_argument("--enlarge is linear or fsr1");
             }
             out.enlarge = how == "linear" ? Enlarge::linear : Enlarge::fsr1;
+        } else if (word == "--shadows") {
+            out.shadows = next();
+            if (out.shadows != "off" && out.shadows != "normal" && out.shadows != "fine") {
+                throw std::invalid_argument("--shadows is off, normal or fine");
+            }
         } else if (word == "--smooth") {
             out.smooth = static_cast<int>(tools::numbers(next()).at(0));
         } else if (word == "--through-walls") {
@@ -429,6 +435,7 @@ int play(const Options& options) {
     Settings settings = kept;  // with what the command line says instead
     settings.view = options.view.value_or(settings.view);
     settings.share = options.sharp.value_or(settings.share);
+    settings.shadows = options.shadows.value_or(settings.shadows);
 
     std::string why;
     const std::unique_ptr<Card> card = Card::open(test ? Desktop::none : Desktop::yes, why);
@@ -491,6 +498,7 @@ int play(const Options& options) {
         window.look_by({.mouse = usual.mouse * static_cast<float>(settings.mouse), .stick = usual.stick, .mouse_turned = settings.mouse_turned});
         rules.view = settings.view;
         session->loader().see(settings.view);
+        painter.draw_shadows(settings.shadows == "off" ? ShadowQuality::off : settings.shadows == "fine" ? ShadowQuality::fine : ShadowQuality::normal);
         if (window.fills_screen() != settings.full_screen) {
             window.fill_screen(settings.full_screen);
         }
@@ -533,7 +541,7 @@ int play(const Options& options) {
         messages.say(trouble, 10);
     }
 
-    std::vector<DrawItem> items;
+    std::vector<DrawItem> items, casters, coarser_casters;
     FrameTimer timer;
     Sharpness sharpness;
     bool numbers = test && !listed, first = true, all_there = false, over = false;
@@ -640,6 +648,10 @@ int play(const Options& options) {
         painter.draw_share(share, options.enlarge);
         const Camera camera = session->gaze().camera(session->eye(), kAngle, painter.width(), painter.height());
         loader.choose(camera, items);
+        if (settings.shadows != "off") {
+            loader.casters(painter.coarse_casters_within(), casters, coarser_casters);
+            painter.throw_shadows(casters, coarser_casters);
+        }
 
         const int width = painter.width(), height = painter.height();
         for (const std::string& problem : session->take_problems()) {

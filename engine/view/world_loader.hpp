@@ -90,6 +90,9 @@ public:
     void update(Place eye, Vec3 velocity);
     // What to draw now, nearest first.
     void choose(const Camera& camera, std::vector<DrawItem>& items);
+    // What may throw a shadow: all columns round the eye of the last choose(), seen or not. In `coarser`, those that lie wholly
+    // within `coarse_within` metres of it are taken from a coarser level.
+    void casters(double coarse_within, std::vector<DrawItem>& items, std::vector<DrawItem>& coarser);
     void see(double metres);  // another view distance from now on
     const LoadState& state() const { return state_; }
     // True where the world is known to have no land, not where it is only still to come. To a walker both are walls, and this
@@ -236,6 +239,7 @@ private:
     bool make_room(std::size_t bytes);
     void drop(Column& column);
     void walk(const Key& key, const Camera& camera);
+    std::uint8_t skirts_of(const Key& key) const;  // a bit for each side where the last picture has no column of the same level
     static std::shared_ptr<const Kinds> make_kinds(Shared& shared, WorldSource& source);
     static std::shared_ptr<const Kinds> kinds_for(Shared& shared, WorldSource& source, std::shared_ptr<const Kinds> known, std::size_t names);
     void ask_kinds();
@@ -260,7 +264,9 @@ private:
     std::unordered_map<Key, Column, HashKey> columns_;
     std::vector<NewMeshes> arrived_;  // waiting to be handed to the painter
     std::vector<Wish> wishes_;
-    std::vector<Key> drawn_;
+    std::vector<Key> drawn_;  // sorted
+    Place drawn_from_;
+    std::vector<Key> coarse_casters_;
     std::array<Place, 3> eyes_{};  // now, and where the player will be if nothing changes
     std::vector<std::pair<float, DrawItem>> found_;
     std::vector<std::shared_ptr<const void>> rubbish_;  // freeing much memory takes milliseconds, so the next errand does it

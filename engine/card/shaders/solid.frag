@@ -4,6 +4,8 @@
 #include "common.glsl"
 
 layout(set = 3, binding = 0) uniform Frames { Frame frame; };
+#define HAS_SHADOWS
+#include "shadow.glsl"
 #include "light.glsl"
 
 layout(location = 0) in vec3 from_eye;

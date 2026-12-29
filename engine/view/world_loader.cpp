@@ -14,6 +14,7 @@ namespace engine {
 namespace {
 
 constexpr int kCoarsest = kLevels - 1;
+constexpr int kCasterLevel = 2;  // cells of 4 m, for shadows that are only seen from far away. See WorldLoader::casters
 constexpr double kLeastDetail = 0.1;
 constexpr double kPlanEvery = 2;  // metres
 constexpr std::uint64_t kFirstPause = 30, kLongestPause = 3600;  // frames, see WorldLoader::pause_
@@ -875,7 +876,18 @@ void WorldLoader::settle_all() {
     }
 }
 
+std::uint8_t WorldLoader::skirts_of(const Key& key) const {
+    std::uint8_t skirts = 0;
+    for (const Side side : {Side::east, Side::west, Side::south, Side::north}) {
+        const Int3 step = kSideSteps[index_of(side)];
+        const bool same = std::ranges::binary_search(drawn_, Key{key.level, key.x + step.x, key.z + step.z});
+        skirts |= static_cast<std::uint8_t>(same ? 0U : 1U << index_of(side));
+    }
+    return skirts;
+}
+
 void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
+    drawn_from_ = camera.eye;
     state_.gaps = state_.late = 0;
     drawn_.clear();
     each_root(camera.eye, rules_.view, [&](const Key& key) { walk(key, camera); });
@@ -887,12 +899,7 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
         }
         const float cell = static_cast<float>(1 << key.level);
         const double width = width_of(key.level);
-        std::uint8_t skirts = 0;
-        for (const Side side : {Side::east, Side::west, Side::south, Side::north}) {
-            const Int3 step = kSideSteps[index_of(side)];
-            const bool same = std::ranges::binary_search(drawn_, Key{key.level, key.x + step.x, key.z + step.z});
-            skirts |= static_cast<std::uint8_t>(same ? 0U : 1U << index_of(side));
-        }
+        const std::uint8_t skirts = skirts_of(key);
         for (const Piece& piece : columns_.at(key).pieces) {
             const Place corner{key.x * width, piece.y * width, key.z * width};
             const Vec3 low = corner - camera.eye, high = Place{corner.x + width, corner.y + width, corner.z + width} - camera.eye;
@@ -906,6 +913,42 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
     items.clear();
     for (const auto& entry : found_) {
         items.push_back(entry.second);
+    }
+}
+
+void WorldLoader::casters(double coarse_within, std::vector<DrawItem>& items, std::vector<DrawItem>& coarser) {
+    items.clear();
+    coarser.clear();
+    coarse_casters_.clear();
+    const auto put = [&](const Key& key, std::uint8_t skirts, std::vector<DrawItem>& to) {
+        const double width = width_of(key.level);
+        for (const Piece& piece : columns_.at(key).pieces) {
+            to.push_back({piece.mesh, {key.x * width, piece.y * width, key.z * width}, static_cast<float>(1 << key.level), skirts});
+        }
+    };
+    for (const Key& key : drawn_) {
+        const std::uint8_t skirts = skirts_of(key);
+        put(key, skirts, items);
+        if (key.level < kCasterLevel) {
+            const int columns = 1 << (kCasterLevel - key.level);
+            const Key coarse{kCasterLevel, floor_div(key.x, columns), floor_div(key.z, columns)};
+            const double width = width_of(coarse.level), x = std::abs((coarse.x + 0.5) * width - drawn_from_.x), z = std::abs((coarse.z + 0.5) * width - drawn_from_.z);
+            double y = 0;
+            for (const Piece& piece : columns_.at(coarse).pieces) {  // it is there: a coarser column stays as long as any within it
+                y = std::max({y, std::abs(piece.y * width - drawn_from_.y), std::abs((piece.y + 1) * width - drawn_from_.y)});
+            }
+            if (std::hypot(x + width / 2, y, z + width / 2) < coarse_within) {
+                coarse_casters_.push_back(coarse);
+                continue;
+            }
+        }
+        put(key, skirts, coarser);
+    }
+    std::ranges::sort(coarse_casters_);
+    const auto [from, to] = std::ranges::unique(coarse_casters_);
+    coarse_casters_.erase(from, to);
+    for (const Key& key : coarse_casters_) {
+        put(key, 0, coarser);
     }
 }
 

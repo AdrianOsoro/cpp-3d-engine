@@ -6,18 +6,13 @@
 #include <cstring>
 
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/shadows.hpp"
 
 namespace engine {
 
 namespace {
 
 constexpr float kGrow = 0.04F;  // of a pixel, see world.vert. The card places corners to 1/256 of one, so this is plenty
-
-struct Frame {  // see common.glsl
-    std::array<float, 4> right, up, forward;
-    std::array<std::int32_t, 4> eye_metres;
-    std::array<float, 4> eye_rest;
-};
 
 }  // namespace
 
@@ -29,6 +24,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples) : parts
         p.samples = static_cast<SDL_GPUSampleCount>(p.samples - 1);
     }
     p.make_pipelines();
+    p.shadows = std::make_unique<Shadows>(p.device);
     p.index_up_to(1);
     p.resize(width, height);
 }
@@ -145,7 +141,6 @@ void CardPainter::Parts::send_lists(SDL_GPUCommandBuffer* buffer) {
 }
 
 void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
-    const auto four = [](Vec3 v, float w) { return std::array{v.x, v.y, v.z, w}; };
     const Place metres{std::floor(camera.eye.x), std::floor(camera.eye.y), std::floor(camera.eye.z)};
     const float grow = kGrow * 2 * camera.half_width / static_cast<float>(scene.width);
     Frame frame{four(camera.right, camera.half_width),
@@ -155,6 +150,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
                 four(camera.eye - metres, grow)};
     SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
+    shadows->tell_where(buffer, camera.eye);
 
     SDL_GPUColorTargetInfo target{};
     target.load_op = SDL_GPU_LOADOP_DONT_CARE;  // the sky fills what nothing else does
@@ -178,6 +174,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     deep.cycle = true;
     const RenderPass world(buffer, "world", target, &deep);
     SDL_GPURenderPass* const pass = world.get();
+    shadows->bind(pass);
     numbers.calls = 0;
     std::uint32_t next = 0;
     const auto run = [&](std::uint32_t block, std::size_t count) {
@@ -277,6 +274,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.flush(buffer);
     p.send_lists(buffer);
     p.send_flat(buffer);
+    p.shadows->draw(buffer, p, camera.eye);
     p.draw_world(buffer, camera);
     p.finish_picture(buffer);
     check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card did not take the picture");
@@ -311,6 +309,10 @@ void CardPainter::put_on_top(const Flat& flat) {
         p.flat_changed = true;
     }
 }
+
+void CardPainter::draw_shadows(ShadowQuality quality) { parts_->shadows->use(quality); }
+double CardPainter::coarse_casters_within() const { return parts_->shadows->coarse_casters_within(); }
+void CardPainter::throw_shadows(std::span<const DrawItem> casters, std::span<const DrawItem> coarser) { parts_->shadows->throw_from(*parts_, casters, coarser); }
 
 void CardPainter::show_edges(const std::optional<BoxEdges>& edges) { parts_->framed = edges; }
 
