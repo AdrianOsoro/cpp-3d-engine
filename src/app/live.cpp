@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <cstdlib>
 #include <fstream>
 #include <optional>
 #include <print>
@@ -12,6 +13,7 @@
 
 #include "app/numbers.hpp"
 #include "life/life.hpp"
+#include "life/real_roads.hpp"
 #include "net/life_bridge.hpp"
 
 namespace {
@@ -55,10 +57,20 @@ Options read_options(std::span<const std::string_view> args) {
 
 double milliseconds(std::chrono::microseconds time) { return std::chrono::duration<double, std::milli>(time).count(); }
 
+// WORLD=victoria and TILES=folder mean the same as for the programs that build.
+std::shared_ptr<const RealRoads> real_roads() {
+    const char* world = std::getenv("WORLD");
+    if (world == nullptr || std::string_view(world) != "victoria") {
+        return nullptr;
+    }
+    const char* tiles = std::getenv("TILES");
+    return std::make_shared<const RealRoads>(tiles != nullptr ? std::filesystem::path(tiles) : std::filesystem::path(PROJECT_DIR) / "data/tiles");
+}
+
 // Runs until the connection breaks or the time is over.
 void keep_alive(std::uint64_t seed, const Limits& limits, const Options& options) {
     LifeBridge bridge;
-    Life life(seed, limits);
+    Life life(seed, limits, real_roads());
     bridge.define_models(life.fleet().models);
     bridge.status();  // starts its measurements
     std::println("connected; {} models of vehicles defined", life.fleet().models.size());

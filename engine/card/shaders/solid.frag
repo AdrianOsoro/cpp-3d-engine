@@ -1,0 +1,16 @@
+#version 450
+// What hides everything behind it.
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(set = 3, binding = 0) uniform Frames { Frame frame; };
+#include "light.glsl"
+
+layout(location = 0) in vec3 from_eye;
+layout(location = 1) flat in vec4 material;
+layout(location = 2) flat in uint side;
+layout(location = 0) out vec4 colour;
+
+void main() {
+    colour = vec4(lit(material.rgb, material.a >= 2.0, side, from_eye), 1.0);
+}

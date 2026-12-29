@@ -1,0 +1,117 @@
+// The inside of CardPainter, shared by the .cpp files of this folder.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "engine/base/room.hpp"
+#include "engine/card/card_painter.hpp"
+#include "engine/card/enlarger.hpp"
+#include "engine/card/parts.hpp"
+
+namespace engine {
+
+inline constexpr auto kLightFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+inline constexpr auto kDepthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+inline constexpr auto kPictureFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+
+// pipelines.cpp
+struct ShaderReads {
+    std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
+};
+CardShader make_shader(SDL_GPUDevice* device, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
+CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const CardShader& whole, const CardShader& fragment);  // from one picture to another
+CardTexture make_texture(SDL_GPUDevice* device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high,
+                         SDL_GPUSampleCount count = SDL_GPU_SAMPLECOUNT_1);
+void draw_picture(SDL_GPUCommandBuffer* buffer, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to);
+
+struct CardPainter::Parts {
+    using Command = SDL_GPUIndexedIndirectDrawCommand;
+
+    // The parts of a mesh as they lie on the card. Solid and cut-out rectangles are sorted by side: from most places three
+    // of a section's six sides are seen from behind, and then the card need not look at them at all.
+    static constexpr std::size_t kSolid = 0, kCutOut = 6, kGlass = 12, kSkirts = 13, kMeshParts = 19;
+    struct Kept {
+        std::uint32_t block = 0, first = 0;  // which large buffer, and which rectangle in it
+        std::array<std::uint32_t, kMeshParts + 1> starts{};
+    };
+    struct Block {
+        CardBuffer buffer;  // nothing once all its meshes are forgotten
+        Room room{0};
+    };
+    struct Copy {  // from the staging memory to a block
+        std::uint32_t block, from, to, bytes;
+    };
+    struct PlaceOfSection {
+        float x, y, z, sixteenth;
+    };
+    struct Run {  // commands one after another that use the same block
+        std::uint32_t block, first, count;
+    };
+
+    explicit Parts(Card& card) : device(card.device()) {}
+    ~Parts();
+    Parts(const Parts&) = delete;
+    Parts& operator=(const Parts&) = delete;
+
+    // pipelines.cpp
+    void make_pipelines();
+    void resize(int wide, int high);
+
+    // mesh_store.cpp
+    void find_room(Kept& mesh, std::uint32_t count);
+    std::byte* stage(std::uint32_t block, std::uint32_t to, std::uint32_t bytes);
+    void flush(SDL_GPUCommandBuffer* with);  // sends off what is staged, with this picture, or by itself if there is none
+    void index_up_to(std::uint32_t rectangles);
+    CardBuffer filled(SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes) const;
+
+    // card_painter.cpp
+    void list_commands(const Camera& camera, std::span<const DrawItem> items);
+    void send_lists(SDL_GPUCommandBuffer* buffer);
+    void draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);
+    void finish_picture(SDL_GPUCommandBuffer* buffer);
+
+    SDL_GPUDevice* device;
+    SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1;
+    int width = 0, height = 0;
+    PictureSize scene;  // smaller than the picture, or the same
+    double share = 1;
+    Enlarge how = Enlarge::fsr1;
+    std::unique_ptr<Enlarger> enlarger;  // made when first needed, and used only while there is a `small` picture
+    Enlarge made_for = Enlarge::fsr1;
+
+    CardPipeline solid, cut_out, glass, sky, finish;
+    CardSampler nearest;
+    CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
+    bool drawn = false;
+
+    std::vector<Kept> kept;
+    std::vector<std::uint32_t> free_handles;
+    std::vector<Block> blocks;
+
+    CardTransfer staging;
+    std::byte* staged = nullptr;  // while it is open for writing
+    std::uint32_t staged_bytes = 0;
+    std::vector<Copy> copies;
+
+    CardBuffer materials, indices, places, commands;
+    std::uint32_t index_rectangles = 0;
+    std::size_t place_room = 0, command_room = 0;
+    CardTransfer lists;  // places and commands on their way
+    std::uint32_t lists_room = 0;
+
+    CardTexture text;
+    int text_width = 0, text_height = 0;
+
+    // Kept from picture to picture, so that no memory is asked for in each.
+    std::vector<std::vector<Command>> solid_commands, cut_out_commands;  // for each block
+    std::vector<Command> glass_commands;
+    std::vector<Run> glass_runs;
+    std::vector<PlaceOfSection> section_places;
+    CardNumbers numbers;
+};
+
+}  // namespace engine

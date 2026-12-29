@@ -75,6 +75,8 @@ Info classify(const BlockState& state) {
 
 }  // namespace
 
+bool is_sturdy(std::string_view state) { return classify(BlockState(state)).kind == Kind::sturdy; }
+
 void connect_blocks(World& world) {
     std::vector<BlockState> states;
     std::vector<Info> infos;
@@ -109,7 +111,7 @@ void connect_blocks(World& world) {
 
     for (int z = world.z0(); z < world.z0() + region_size; ++z) {
         for (int x = world.x0(); x < world.x0() + region_size; ++x) {
-            for (int y = bottom_y; y < top_y; ++y) {
+            for (int y = world.bottom(); y < world.top(); ++y) {
                 const BlockId id = world.get(x, y, z);
                 if (id == air || id >= original) {
                     continue;

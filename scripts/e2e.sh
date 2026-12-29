@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Checks the bridge against a real, throwaway Paper server in build/, on its own ports, so a server you
 # are playing on is not disturbed. Run scripts/setup-server.sh and build both CMake presets first.
-#   BLOCKS_PER_TICK=20000 scripts/e2e.sh    tries another placing speed
 #   CITY=1 scripts/e2e.sh                   also builds the whole city and reads it back
 #   LIFE=1 scripts/e2e.sh                   also fills the server with moving things and a living city
 #   EXPLORE=2,0 scripts/e2e.sh               also builds that region the way exploring does, and reads it back
 #   CRASH=1 scripts/e2e.sh                  also kills the server at bad moments and checks what is left (scripts/crash.sh)
 #   SOAK=20 scripts/e2e.sh                  also lets a player travel for that many minutes (scripts/soak.sh)
+#   HEIGHTS=-64,448,0 scripts/e2e.sh        also measures what a world of these heights costs (scripts/heights.sh)
+#   VICTORIA=1 scripts/e2e.sh               only builds real Melbourne round Flinders Street Station and walks in;
+#                                           with LIFE=1 also lets cars drive there
+#   COSTS="0,-1 28,-2" scripts/e2e.sh       only measures what regions of the real Victoria cost (scripts/costs.sh)
 #   PLUGIN=old.jar scripts/e2e.sh           tries another version of the plugin
 #   CROWD=1 scripts/e2e.sh                  measures how many people a city street and the capital's market can hold
 #   RUN=2 scripts/e2e.sh                    uses other ports and files, so two runs can go side by side
@@ -19,7 +22,7 @@ grep -qx 'eula=true' server/eula.txt 2>/dev/null || {
 }
 run=${RUN:-1}
 export MC_BRIDGE_PORT=$((4711 + run)) MC_LIFE_PORT=$((5711 + run))
-set_block=build-debug/set_block   # with sanitizers
+set_block=${SET_BLOCK:-build-debug/set_block}   # with sanitizers
 test_shape=build/test_shape
 dir=build/e2e-server-$run
 log=$dir/console.txt
@@ -33,12 +36,17 @@ done
 cp server/eula.txt "$dir/"
 cp "${PLUGIN:-plugin/build/libs/mc-world-bridge-0.2.0.jar}" "$dir/plugins/mc-world-bridge.jar"
 sed -e "s/^port: .*/port: $MC_BRIDGE_PORT/" -e "s/^life-port: .*/life-port: $MC_LIFE_PORT/" \
-    -e "s/^blocks-per-tick: .*/blocks-per-tick: ${BLOCKS_PER_TICK:-$(sed -n 's/^blocks-per-tick: //p' plugin/src/main/resources/config.yml)}/" \
     plugin/src/main/resources/config.yml > "$dir/plugins/McWorldBridge/config.yml"
 BLUEMAP_PORT=$((8100 + run)) scripts/get-plugins.sh "$dir/plugins"
 echo server-port=$((25565 + run)) > "$dir/server.properties"
 scripts/set-properties.sh "$dir/server.properties"
 echo online-mode=false >> "$dir/server.properties"  # for the pretend player
+
+if [[ -n ${VICTORIA:-}${COSTS:-} || ${WORLD:-} == victoria ]]; then HEIGHTS="-64,2032,0"; fi  # as scripts/setup-server.sh makes that world
+if [[ -n ${HEIGHTS:-} ]]; then
+    IFS=, read -r height_bottom height_top height_higher <<< "$HEIGHTS"
+    scripts/set-height.sh "$dir/city" "$height_bottom" "$height_top"
+fi
 
 if [[ -n ${LIFE:-} ]]; then
     # Without players nothing would think: Paper only lets mobs near a player find their way.
@@ -74,7 +82,8 @@ say_to_server() { echo "$1" >&"$console"; }
 
 wait_for() { # pattern, seconds
     for ((i = 0; i < $2 * 5; i++)); do
-        grep -qE "$1" "$log" && return 0
+        # The server colours numbers in some answers. Not grep -q: it would stop sed halfway, and pipefail calls that a failure.
+        sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E "$1" > /dev/null && return 0
         kill -0 "$pid" 2>/dev/null || return 1
         sleep 0.2
     done
@@ -131,7 +140,7 @@ nothing_moves() { # unique label; asks both the plugin and the server
     echo "server confirms: nothing that moves is left"
 }
 
-if [[ -n ${LIFE:-} ]]; then
+if [[ -n ${LIFE:-} && -z ${VICTORIA:-} ]]; then
     echo "== hundreds of moving things"
     say_to_server 'forceload add -80 -80 80 80'
     sleep 3
@@ -205,11 +214,20 @@ if [[ -n ${CROWD:-} ]]; then
 fi
 
 if [[ -n ${EXPLORE:-} ]]; then
+    echo "== the read-back notices that nothing is there yet"
+    REGION=$EXPLORE build/city verify && { echo "an empty region passed" >&2; exit 1; }
+
     echo "== new regions, then nothing left to do the second time"
     build/city explore --around="$EXPLORE" --reach=0
     [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
     REGION=$EXPLORE build/city build --verify
     [[ $(build/city explore --around="$EXPLORE" --reach=0) == "" ]]
+
+    echo "== signs, banners and books say the same after a restart"
+    say_to_server "save-all"
+    stop_server
+    start_server
+    REGION=$EXPLORE build/city verify
 
     echo "== logging in leads to the newest build, also after a restart"
     arrive() { # name
@@ -236,7 +254,16 @@ fi
 # shellcheck source=scripts/crash.sh
 if [[ -n ${CRASH:-} ]]; then source scripts/crash.sh; fi
 # shellcheck source=scripts/soak.sh
-if [[ -n ${SOAK:-} ]]; then source scripts/soak.sh; fi
+if [[ -n ${SOAK:-} ]]; then
+    source scripts/soak.sh
+    if [[ ${WORLD:-} == victoria ]]; then echo PASSED; exit; fi
+fi
+# shellcheck source=scripts/victoria.sh
+if [[ -n ${VICTORIA:-} ]]; then source scripts/victoria.sh; exit; fi
+# shellcheck source=scripts/costs.sh
+if [[ -n ${COSTS:-} ]]; then source scripts/costs.sh; exit; fi
+# shellcheck source=scripts/heights.sh
+if [[ -n ${HEIGHTS:-} ]]; then source scripts/heights.sh; exit; fi
 
 echo "== the other plugins"
 curl -fsS -m 10 -o /dev/null "http://127.0.0.1:$((8100 + run))/" && echo "BlueMap page answers" || echo "BlueMap page does not answer"

@@ -2,7 +2,9 @@
 // there never changes where a vehicle could be.
 #pragma once
 
+#include <future>
 #include <map>
+#include <optional>
 #include <memory>
 #include <set>
 #include <tuple>
@@ -12,6 +14,7 @@
 #include "city/plan.hpp"
 #include "country/atlas.hpp"
 #include "life/orders.hpp"
+#include "life/tracks.hpp"
 #include "life/vehicles.hpp"
 
 using RegionKey = std::pair<int, int>;
@@ -33,6 +36,10 @@ struct Path {
     std::size_t index_at(double distance) const;
 };
 
+// A smooth curve from one pose to another, and half a circle back to the lane beside.
+void add_curve(Path& path, const Pose& from, const Pose& to);
+Path half_circle(const Pose& start, const Pose& goal);
+
 struct Lane {
     Path path;
     double begin = 0, end = 0;  // the part in use; the rest lies within a junction
@@ -46,6 +53,13 @@ struct Lane {
     double radius = 1e9;        // of its tightest bend
     double bend = 0;            // degrees between its ends
     int north_south = -1;       // which signal it obeys: 1 north-south, 0 east-west, -1 none
+    int rank = 0;               // whoever has a higher one gives way to those with a lower one
+    bool real = false;          // on a street of the real map
+    std::optional<RegionKey> hands_to;  // the region where it goes on
+    std::vector<double> stops;  // where the front of a tram stands at a stop
+    int turns_back = -1;        // at its end a tram drives back over the same track, along this lane
+    bool closed = false;        // something stands on it
+    bool leads_nowhere = false; // it, and all to which it leads, ends where the next region has no road
 
     bool is_turn() const { return from >= 0; }
     float limit_at(double distance) const { return limit[path.index_at(distance)]; }
@@ -55,9 +69,11 @@ struct Junction {
     Spot at;
     std::vector<int> turns;
     bool signals = false;
+    bool flows = false;     // one road that goes on, so nobody waits
     bool boulevard_ns = false, boulevard_ew = false;
     double head_start = 0;  // seconds into its round of signals when the world begins
     RegionKey region;
+    std::vector<int> near;  // other junctions whose turns come in the way of its own
 
     int phase(double time) const;
     double left_in_phase(double time) const;
@@ -70,15 +86,27 @@ struct Stretch {
     Spot middle;
 };
 
+class RealRoads;
+struct RoadPlan;
+struct WalkPlan;
+
 class Network {
 public:
-    explicit Network(std::uint64_t seed);
+    // With the roads of the real map there is nothing of the invented world.
+    explicit Network(std::uint64_t seed, std::shared_ptr<const RealRoads> real = nullptr);
+    ~Network();
+    bool is_real() const { return real_ != nullptr; }
+    const RealRoads* real_roads() const { return real_.get(); }
+    const WalkPlan* walks(RegionKey region) const;  // of the real map; null where there is none
+    // Works out a region in the background; true once add_region will not have to wait for that.
+    bool prepare(RegionKey region);
 
     void add_region(RegionKey region);
     bool has(RegionKey region) const { return regions_.contains(region); }
 
     const std::vector<Lane>& lanes() const { return lanes_; }
     const std::vector<Junction>& junctions() const { return junctions_; }
+    const Tracks& tracks() const { return tracks_; }
     const std::vector<Stretch>& stretches(RegionKey region) const;
     const std::vector<int>& junctions_in(RegionKey region) const;
     // Could a vehicle on one of these turns touch one on the other? A long one needs a bend to itself.
@@ -109,6 +137,9 @@ private:
         double trim = 0;
     };
 
+    void add_real_region(RegionKey region, RoadPlan plan);
+    void find_near(std::size_t first);
+    void find_ends();
     void add_streets(RegionKey region, const CitySite& site);
     void add_line(Line line);
     void add_span(int line, std::size_t first, std::size_t last, bool start_is_loose, bool end_is_loose);
@@ -120,6 +151,10 @@ private:
     double closest(const Line& line, const Spot& p, double skip_from_start, double skip_from_end) const;
 
     std::uint64_t world_seed_, seed_;
+    std::shared_ptr<const RealRoads> real_;
+    std::map<RegionKey, std::future<RoadPlan>> coming_;
+    std::map<RegionKey, std::unique_ptr<WalkPlan>> walks_;
+    std::map<std::tuple<std::int64_t, int, int>, int> handed_over_, taken_over_;  // lanes that end and begin where a region does
     Atlas atlas_;
     std::unique_ptr<CityPlan> capital_;
     std::set<RegionKey> regions_;
@@ -127,6 +162,7 @@ private:
     std::vector<Line> lines_;
     std::vector<Lane> lanes_;
     std::vector<Junction> junctions_;
+    Tracks tracks_;
     std::vector<LooseEnd> loose_;
     std::map<RegionKey, std::vector<Stretch>> stretches_;
     std::map<RegionKey, std::vector<int>> junctions_by_region_;

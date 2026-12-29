@@ -7,8 +7,10 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <stdexcept>
 #include <type_traits>
 
@@ -26,6 +28,8 @@ constexpr std::uint32_t kVersion = 1;
 // The file of lines is made the same way.
 constexpr std::uint8_t kLinesMagic[]{'M', 'C', 'R', 'L'};
 constexpr std::uint32_t kLinesVersion = 1;
+constexpr std::uint8_t kRailsMagic[]{'M', 'C', 'R', 'H'};
+constexpr std::uint32_t kRailsVersion = 1;
 constexpr std::uint8_t kHousesMagic[]{'M', 'C', 'R', 'H'};
 constexpr std::uint32_t kHousesVersion = 1;
 constexpr std::uint8_t kNatureMagic[]{'M', 'C', 'R', 'N'};
@@ -198,6 +202,14 @@ void describe(auto& file, TileLines& v) {
     describe(file, v.lines);
     describe(file, v.poles);
 }
+void describe(auto& file, TileRails::Heights& v) {
+    file(v.way);
+    file.heights(v.heights);
+}
+void describe(auto& file, TileRails& v) {
+    file(v.tracks);
+    describe(file, v.ways);
+}
 void describe(auto& file, AreaNote& v) { file(v.area), file(v.detail); }
 void describe(auto& file, TileNature& v) { describe(file, v.notes), describe(file, v.spots); }
 void describe(auto& file, TileHouses& v) { describe(file, v.houses); }
@@ -337,7 +349,66 @@ Tile load_tile(const std::filesystem::path& tiles, int region_x, int region_z) {
     if (!file) {
         throw std::runtime_error("there is no tile " + path.string());
     }
-    return load<Tile>(path, file, region_x, region_z, kMagic, kVersion);
+    Tile tile = load<Tile>(path, file, region_x, region_z, kMagic, kVersion);
+    const auto beside = rails_file(tiles, region_x, region_z);
+    if (std::ifstream rails(beside, std::ios::binary); rails) {
+        try {
+            const TileRails known = load<TileRails>(beside, rails, region_x, region_z, kRailsMagic, kRailsVersion);
+            if (known.tracks != tracks_of(tile)) {
+                throw std::runtime_error(beside.string() + ": made for other tracks than the tile has; make the rail heights again");
+            }
+            std::map<std::int64_t, const std::vector<float>*> heights;
+            for (const TileRails::Heights& way : known.ways) {
+                heights[way.way] = &way.heights;
+            }
+            for (Way& way : tile.ways) {
+                if (const auto found = heights.find(way.id); way.kind == WayKind::train && found != heights.end() && found->second->size() == way.points.size()) {
+                    way.rail_height = *found->second;
+                }
+            }
+        } catch (const std::runtime_error& problem) {
+            // The rails then follow the land, as they do without the file.
+            std::fprintf(stderr, "rail heights not used: %s\n", problem.what());
+        }
+    }
+    return tile;
+}
+
+std::filesystem::path rails_file(const std::filesystem::path& tiles, int region_x, int region_z) {
+    return file_of(tiles, region_x, region_z).replace_extension(".rails");
+}
+
+void save_rails(const std::filesystem::path& tiles, const TileRails& rails) {
+    const auto path = rails_file(tiles, rails.region_x, rails.region_z);
+    if (rails.ways.empty()) {
+        std::filesystem::remove(path);
+        return;
+    }
+    save(path, rails, kRailsMagic, kRailsVersion);
+}
+
+std::int64_t tracks_of(const Tile& tile) {
+    std::uint64_t sum = 0xcbf29ce484222325;  // FNV-1a over whole numbers
+    const auto add = [&](std::int64_t v) { sum = (sum ^ static_cast<std::uint64_t>(v)) * 0x100000001b3; };
+    for (const Way& way : tile.ways) {
+        if (way.kind != WayKind::train) {
+            continue;
+        }
+        add(way.id);
+        add(way.bridge ? 1 : way.tunnel ? 2 : 0);
+        add(way.layer);
+        for (const Metres& p : way.points) {
+            add(std::llround(p.x * kPointSteps));
+            add(std::llround(p.z * kPointSteps));
+        }
+        for (const std::int64_t node : way.nodes) {
+            add(node);
+        }
+        for (const float ground : way.ground) {
+            add(std::llround(static_cast<double>(ground) * kLandSteps));
+        }
+    }
+    return static_cast<std::int64_t>(sum >> 2);  // differences of two such numbers still fit
 }
 
 std::filesystem::path lines_file(const std::filesystem::path& tiles, int region_x, int region_z) {

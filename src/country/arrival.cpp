@@ -58,14 +58,14 @@ std::optional<Arrival> arrival_in(const World& world, const Atlas& atlas) {
         footing.push_back(is_footing(state));
     }
     const auto surface = [&](int at_x, int at_z) {
-        int y = top_y - 1;
-        while (y >= bottom_y && world.get(at_x, y, at_z) == air) {
+        int y = world.top() - 1;
+        while (y >= world.bottom() && world.get(at_x, y, at_z) == air) {
             --y;
         }
         return y;
     };
     const auto stands_well = [&](int at_x, int at_z) -> std::optional<Vec3> {
-        if (!world.inside(at_x - kElbowRoom, bottom_y, at_z - kElbowRoom) || !world.inside(at_x + kElbowRoom, bottom_y, at_z + kElbowRoom)) {
+        if (!world.inside(at_x - kElbowRoom, world.bottom(), at_z - kElbowRoom) || !world.inside(at_x + kElbowRoom, world.bottom(), at_z + kElbowRoom)) {
             return {};
         }
         const int y = surface(at_x, at_z);

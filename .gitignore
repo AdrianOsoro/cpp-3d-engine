@@ -3,3 +3,5 @@ build/
 .gradle/
 build-debug/
 build-tsan/
+/data
+__pycache__/

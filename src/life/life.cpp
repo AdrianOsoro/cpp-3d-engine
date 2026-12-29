@@ -7,6 +7,7 @@
 #include <numbers>
 
 #include "life/places.hpp"
+#include "life/real_walks.hpp"
 
 namespace {
 
@@ -35,6 +36,7 @@ double traffic_density(Way way) {
         case Way::dirt: return 1 / 130.0;
         case Way::old_town: return 1 / 60.0;
         case Way::sea: return 0;
+        case Way::tram: return 1 / 260.0;
     }
     return 0;
 }
@@ -49,8 +51,8 @@ constexpr double kElbowRoom = 1.1;       // between two who walk the same way
 
 }  // namespace
 
-Life::Life(std::uint64_t seed, Limits limits)
-    : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed) {
+Life::Life(std::uint64_t seed, Limits limits, std::shared_ptr<const RealRoads> real)
+    : full_(limits), limits_(limits), rng_(stream_seed(seed, "life")), fleet_(make_fleet()), network_(seed, std::move(real)), walkways_(network_), traffic_(network_, fleet_, seed), shipping_(network_, fleet_, seed) {
     parts_ = make_parts(stream_seed(seed, "parts"));
     woods_ = stream_seed(network_.atlas().seed(), "country green");  // the noise that country.cpp plants trees by
 }
@@ -96,6 +98,9 @@ bool Life::may_appear(const Spot& at) const {
 bool Life::is_built(double x, double z) const { return built_.contains(region_of(x, z)); }
 
 Setting Life::setting_at(double x, double z) const {
+    if (network_.is_real()) {
+        return Setting::city;
+    }
     const RegionKey region = region_of(x, z);
     if (Network::is_old_town(region)) {
         return Setting::old_town;
@@ -161,14 +166,19 @@ Orders Life::step(const Answers& answers) {
     ++steps_;
     explore();
     run_traffic();
-    run_signals();
-    run_parking();
+    const bool invented = !network_.is_real();
+    if (invented) {
+        run_signals();
+        run_parking();
+    }
     run_walkers();
     run_commons();
     run_idlers();
-    run_posts();
-    run_roamers();
-    run_ships();
+    if (invented) {
+        run_posts();
+        run_roamers();
+        run_ships();
+    }
     run_parts();
     sent_ = orders_;
     sent_purposes_ = purposes_;
@@ -351,7 +361,11 @@ void Life::hear_ground(const Purpose& purpose, const GroundQuestion& question, c
             }
             Common& common = found->second;
             common.unloaded = common.unloaded || ground.kind == GroundKind::not_loaded;
-            common.next.hear(purpose.member, ground, setting_at(spot.x, spot.z) == Setting::old_town && on_roadway(spot.x, spot.z));
+            if (const auto square = squares_.find(static_cast<int>(purpose.index)); square != squares_.end() && !square->second->inside[static_cast<std::size_t>(purpose.member)]) {
+                common.next.hear(purpose.member, {}, false);  // beside the square: a road, or a garden bed
+            } else {
+                common.next.hear(purpose.member, ground, setting_at(spot.x, spot.z) == Setting::old_town && on_roadway(spot.x, spot.z));
+            }
             if (++common.heard == common.next.size()) {
                 common.next.finish();
                 common.map = common.next;
@@ -392,9 +406,15 @@ void Life::explore() {
             if (added) {
                 continue;
             }
+            if (!network_.prepare(region)) {
+                continue;
+            }
             network_.add_region(region);
-            walkways_.add_region(region);
             added = true;
+            walkways_.add_region(region);
+            if (network_.is_real()) {
+                continue;
+            }
             if (Network::is_old_town(region)) {
                 const CityPlan& plan = network_.capital();
                 const Being guard{"mannequin", "variant=wide/steve;head=iron_helmet;chest=iron_chestplate;legs=iron_leggings;feet=iron_boots;hand=iron_spear;offhand=shield"};
@@ -446,6 +466,9 @@ void Life::explore() {
                 places.emplace_back(nearest_viewer(s.middle.x, s.middle.z), s.middle);
             }
         }
+        if (places.empty() && network_.is_real()) {
+            continue;
+        }
         if (places.empty()) {
             const double x = region.first * region_size + 256, z = region.second * region_size + 256;
             places.emplace_back(0, Spot{x, expected_ground(x, z), z});
@@ -483,23 +506,26 @@ void Life::order_vehicle(const Vehicle& v, bool is_new) {
         return;  // it stands
     }
     last = b.middle;
-    const float yaw = yaw_of(b.along_x, b.along_z), pitch = static_cast<float>(b.pitch);
+    // What was the front of a tram that has turned back is its rear now. Its two halves are alike, so each stays in place.
+    const float turned = v.backwards ? 180.0F : 0.0F, tip = v.backwards ? -1.0F : 1.0F;
+    const bool swapped = v.backwards && bodies.trailer;
+    const float yaw = yaw_of(b.along_x, b.along_z) + turned, pitch = static_cast<float>(b.pitch) * tip;
     ThingId rider_sits_on = v.id;
     if (!kind.looks.empty()) {
         const Spot at = model_place(kind, b);
         if (is_new) {
-            orders_.models.push_back({v.id, v.look, at, yaw, pitch});
+            orders_.models.push_back({v.id, v.look, at, yaw, pitch});  // nobody comes into the world backwards
         } else {
-            orders_.steps.push_back({v.id, at, yaw, pitch});
+            orders_.steps.push_back({swapped ? v.id + 1 : v.id, at, yaw, pitch});
         }
     }
     if (bodies.trailer) {
         const Body& t = *bodies.trailer;
-        const float trailer_yaw = yaw_of(t.along_x, t.along_z), trailer_pitch = static_cast<float>(t.pitch);
+        const float trailer_yaw = yaw_of(t.along_x, t.along_z) + turned, trailer_pitch = static_cast<float>(t.pitch) * tip;
         if (is_new) {
             orders_.models.push_back({v.id + 1, v.trailer_look, t.middle, trailer_yaw, trailer_pitch});
         } else {
-            orders_.steps.push_back({v.id + 1, t.middle, trailer_yaw, trailer_pitch});
+            orders_.steps.push_back({swapped ? v.id : v.id + 1, t.middle, trailer_yaw, trailer_pitch});
         }
     }
     for (std::size_t i = 0; i < kind.crew.size(); ++i) {
@@ -551,9 +577,12 @@ void Life::run_traffic() {
         obstacles.push_back({w.viewer.at});
     }
     for (const Passerby& w : walkers_) {
-        // On a city's pavements nobody is in the way.
-        if (w.setting != Setting::city || walkways_.all()[static_cast<std::size_t>(w.way)].junction >= 0) {
-            obstacles.push_back({w.pose.at});
+        // On a city's pavements nobody is in the way, but on the real map a turning bus may come close to the kerb.
+        const bool crossing = walkways_.all()[static_cast<std::size_t>(w.way)].crossing;
+        if (network_.is_real() || w.setting != Setting::city || crossing) {
+            // Who drives gives way to everyone on a crossing who is a step or two from their path and comes nearer. Who
+            // stands there lets them pass; else each would wait for the other for ever.
+            obstacles.push_back({w.pose.at, network_.is_real() && crossing && w.waits_for < 0 && w.waited <= 0 ? 1.0 : 0.0, network_.is_real() && crossing && w.waits_for < 0, w.pose.along_x, w.pose.along_z});
         }
     }
     for (const Idler& i : idlers_) {
@@ -665,6 +694,31 @@ bool Scene::is_built(double x, double z) const { return life_.is_built(x, z); }
 bool Scene::may_appear(const Spot& at) const { return life_.may_appear(at); }
 double Scene::nearest_viewer(double x, double z) const { return life_.nearest_viewer(x, z); }
 Setting Scene::setting_at(double x, double z) const { return life_.setting_at(x, z); }
+int Scene::close_walkway(int way, double from, double to) { return life_.close_walkway(way, from, to); }
+std::optional<Passerby> Scene::take_walker(int way, double from, double to) {
+    auto& all = life_.walkers_;
+    const auto found = std::ranges::find_if(all, [&](const Passerby& w) {
+        return w.way == way && w.along > from && w.along < to && w.stroller.followers.empty() && w.waits_for < 0 && w.pause <= 0 && w.waited == 0 && !walkways.all()[static_cast<std::size_t>(way)].crossing;
+    });
+    if (found == all.end()) {
+        return std::nullopt;
+    }
+    Passerby taken = std::move(*found);
+    all.erase(found);
+    return taken;
+}
+
+bool Scene::give_walker(const Passerby& walker) {
+    const auto close = [&](const Passerby& other) { return std::hypot(other.pose.at.x - walker.pose.at.x, other.pose.at.z - walker.pose.at.z) < 1 && std::abs(other.pose.at.y - walker.pose.at.y) < 2; };
+    if (life_.is_shut(walker.way, -1e9, walker.along) || std::ranges::any_of(life_.walkers_, close) || life_.is_among_vehicles(walker)) {
+        return false;
+    }
+    life_.walkers_.push_back(walker);
+    return true;
+}
+
+void Scene::reopen_walkway(int closure) { life_.closed_ways_.erase(closure); }
+bool Scene::someone_in(int way, double from, double to) const { return life_.someone_in(way, from, to); }
 void Scene::obstacle(const Spot& at) { life_.obstacles_.push_back({at}); }
 void Scene::ask(const GroundQuestion& question, int tag) { life_.ask(question, {Life::Purpose::Kind::part, {}, 0, 0, part_, tag}); }
 
@@ -828,8 +882,19 @@ bool Life::room_for_people(const Watcher& w) const {
            static_cast<int>(walkers_.size() + idlers_.size()) + static_cast<int>(roaming) + people_in_parts() < limits_.all_people;
 }
 
+Stroller Life::pick_someone(Setting setting, const Spot& at) {
+    Stroller who = pick_stroller(setting, network_.is_real() ? Climate::mild : network_.atlas().climate(at.x, at.z), rng_);
+    while (network_.is_real() && who.who.type == "villager") {  // Melbourne has none
+        who = pick_stroller(setting, Climate::mild, rng_);
+    }
+    return who;
+}
+
 // People wanted for each block of pavement: crowds in the middle of a city, quiet at its edge.
 double Life::walker_density(const Walkway& way, const Spot& at) const {
+    if (way.density > 0) {
+        return way.density;
+    }
     if (way.setting == Setting::old_town) {
         return 1 / 7.0;
     }
@@ -843,22 +908,85 @@ double Life::walker_density(const Walkway& way, const Spot& at) const {
     return village && std::hypot(at.x - village->x, at.z - village->z) < 80 ? 1 / 12.0 : 1 / 55.0;
 }
 
+// Does nobody who drives reach this crossing within so many seconds?
+bool Life::road_is_clear(const Walkway& crossing, double seconds) const {
+    const Spot middle = crossing.path.at(crossing.path.length() / 2).at;
+    const double half = crossing.path.length() / 2;
+    return std::ranges::none_of(traffic_.vehicles(), [&](const Vehicle& v) {
+        const Body b = traffic_.bodies(v).vehicle;
+        const double dx = middle.x - b.middle.x, dz = middle.z - b.middle.z, away = std::hypot(dx, dz) - half - b.length / 2;
+        if (std::abs(middle.y - b.middle.y) > 4) {
+            return false;
+        }
+        return away < 1 || (v.speed > 0.3 && dx * b.along_x + dz * b.along_z > 0 && away < v.speed * seconds + 2);
+    });
+}
+
+const Part* Life::part(std::string_view name) const {
+    const auto found = std::ranges::find_if(parts_, [&](const std::unique_ptr<Part>& p) { return p->name() == name; });
+    return found == parts_.end() ? nullptr : found->get();
+}
+
+int Life::close_walkway(int way, double from, double to) {
+    closed_ways_[next_closed_way_] = {way, from, to};
+    return next_closed_way_++;
+}
+
+// Would this step lead into a closed piece? Whoever is in one already may walk on and out of it, either way.
+bool Life::is_shut(int way, double before, double next) const {
+    return std::ranges::any_of(closed_ways_, [&](const auto& closed) {
+        const auto& [its, from, to] = closed.second;
+        return its == way && next > from && next < to && !(before > from && before < to);
+    });
+}
+
+bool Life::someone_in(int way, double from, double to) const {
+    constexpr double kBehind = 3;  // where their dogs may be
+    return std::ranges::any_of(walkers_, [&](const Passerby& w) {
+        const double tail = w.stroller.followers.empty() ? 0 : kBehind * w.direction;
+        return w.way == way && std::max(w.along, w.along - tail) > from && std::min(w.along, w.along - tail) < to;
+    });
+}
+
+// Where they really walk, which on the real map is to one side of the path; see order_walker. Else they clip whatever ends just there.
+Body Life::walking_body(const Passerby& w, double along, double size) const {
+    const Walkway& way = walkways_.all()[static_cast<std::size_t>(w.way)];
+    const Pose there = way.path.at(std::clamp(along, 0.0, way.path.length()));
+    Body body{there.at, there.along_x, there.along_z, 0, size, size};
+    if (network_.is_real() && !way.narrow) {
+        body.middle.x -= there.along_z * w.direction * w.aside;
+        body.middle.z += there.along_x * w.direction * w.aside;
+    }
+    return body;
+}
+
 void Life::advance(Passerby& w) {
     const Walkway& way = walkways_.all()[static_cast<std::size_t>(w.way)];
     const auto stand = [&] { w.waited += kStepSeconds; };
-    if (w.pause > 0) {
+    const bool in_the_way = is_shut(w.way, -1e9, w.along);  // before a train: no time to stand about
+    if (w.pause > 0 && !in_the_way) {
         w.pause -= kStepSeconds;
         return;
     }
     if (w.waits_for >= 0) {
         // At the kerb: go when the traffic has just been stopped.
         const Walkway& crossing = walkways_.all()[static_cast<std::size_t>(w.waits_for)];
-        const Junction& j = network_.junctions()[static_cast<std::size_t>(crossing.junction)];
-        const int phase = j.phase(time_);
-        const bool stopped = lamp_for(phase, crossing.crosses_north_south) == Lamp::red && lamp_for(phase, !crossing.crosses_north_south) == Lamp::green;
         // Not everyone sets off in the same moment.
         const double hesitates = static_cast<double>(w.id % 11) * 0.25;
-        if (!stopped || j.left_in_phase(time_) < 6 || j.left_in_phase(time_) > kPhaseSeconds[0] - hesitates) {
+        bool may_go = false;
+        if (!in_the_way && std::ranges::any_of(closed_ways_, [&](const auto& closed) { return closed.second.way == w.waits_for; })) {
+            // Not before the gates are open again.
+        } else if (crossing.junction >= 0) {
+            const Junction& j = network_.junctions()[static_cast<std::size_t>(crossing.junction)];
+            const int phase = j.phase(time_);
+            const bool stopped = lamp_for(phase, crossing.crosses_north_south) == Lamp::red && lamp_for(phase, !crossing.crosses_north_south) == Lamp::green;
+            // The real streets can be so wide that it takes most of the time there is.
+            const double needed = std::clamp(crossing.path.length() / (w.stroller.pace * 1.5), 6.0, kPhaseSeconds[0] - 4);
+            may_go = stopped && j.left_in_phase(time_) >= needed && j.left_in_phase(time_) <= kPhaseSeconds[0] - hesitates;
+        } else {
+            may_go = w.waited >= 0.5 + hesitates / 2 && road_is_clear(crossing, w.waited > 25 ? 2 : 4);
+        }
+        if (!may_go) {
             stand();
             return;
         }
@@ -869,14 +997,25 @@ void Life::advance(Passerby& w) {
         w.waited = 0;
         return;
     }
-    const double pace = std::min(w.stroller.pace, w.held_up) * (way.junction >= 0 ? 1.5 : 1);  // brisk across the road
+    const double pace = std::min(w.stroller.pace, w.held_up) * (way.crossing ? 1.5 : 1);  // brisk across the road
     const double next = w.along + w.direction * pace * kStepSeconds;
-    if (way.junction >= 0 || w.setting != Setting::city) {
+    if (is_shut(w.way, w.along, next)) {
+        stand();
+        return;
+    }
+    if (way.crossing || network_.is_real() || w.setting != Setting::city) {
         // Do not walk into a vehicle that stands in the way, unless it has stood there for long.
-        const Pose ahead = way.path.at(std::clamp(next + w.direction * 0.9, 0.0, way.path.length()));
-        const Body me{ahead.at, ahead.along_x, ahead.along_z, 0, 0.5, 0.5};
+        const auto body_at = [&](double along, double size) { return walking_body(w, along, size); };
+        const Body me = body_at(next + w.direction * 0.9, 0.5);
         const bool blocked = std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
-            const Bodies b = traffic_.bodies(v);
+            Bodies b = traffic_.bodies(v);
+            if (way.crossing && network_.is_real() && v.speed > 0.3) {
+                // It will be a little farther on when they get there.
+                const double farther = v.speed * 0.6;
+                b.vehicle.middle.x += b.vehicle.along_x * farther / 2;
+                b.vehicle.middle.z += b.vehicle.along_z * farther / 2;
+                b.vehicle.length += farther;
+            }
             return distance(b.vehicle.middle, me.middle) < 20 && (touch(b.vehicle, me, 0.2) || (b.trailer && touch(*b.trailer, me, 0.2)));
         });
         // Once it has lost patience it squeezes past, all the way.
@@ -885,14 +1024,56 @@ void Life::advance(Passerby& w) {
             if (w.waited < 8) {
                 return;
             }
+            // Between two that wait in a queue there may be just room enough. Whoever kept their distance there would hold up
+            // those two, and they the junction, and everybody would wait for ever.
+            const auto fits = [&](double along) {
+                const Body slim = body_at(along, 0.4);
+                return std::ranges::none_of(traffic_.vehicles(), [&](const Vehicle& v) {
+                    const Bodies b = traffic_.bodies(v);
+                    const double margin = v.speed > 0 ? 1.5 : 0.04;
+                    return distance(b.vehicle.middle, slim.middle) < 20 && (touch(b.vehicle, slim, margin) || (b.trailer && touch(*b.trailer, slim, margin)));
+                });
+            };
+            if (network_.is_real() && way.crossing && fits(next) && fits(next + w.direction * 0.45) && fits(next + w.direction * 0.9)) {
+                w.along = std::clamp(next, 0.0, way.path.length());
+                return;
+            }
+            if (network_.is_real()) {  // there is always another way
+                // Who turns round walks on the other side of the path from now on; not if a vehicle stands just there.
+                w.direction = -w.direction;
+                if (way.crossing && !fits(w.along)) {
+                    w.direction = -w.direction;
+                    return;
+                }
+                w.waited = 0;
+                return;
+            }
         } else {
             w.waited = 0;
         }
     }
+    const double before = w.along;
+    const auto take = [&](const Walkway::Link& link) {
+        const Walkway& onto = walkways_.all()[static_cast<std::size_t>(link.walkway)];
+        if (onto.crossing) {
+            w.waits_for = link.walkway;
+            w.arrives_at = link.at;
+            return;
+        }
+        w.way = link.walkway;
+        w.along = link.at;
+        w.direction = link.at < 1 ? 1 : link.at > onto.path.length() - 1 ? -1 : rng_.chance(0.5) ? 1 : -1;
+    };
     if (next >= 0 && next <= way.path.length()) {
         w.along = next;
-        if (way.junction < 0 && rng_.chance(0.0015)) {
+        if (!way.crossing && rng_.chance(0.0015) && !in_the_way) {
             w.pause = rng_.range(2, 7);
+        }
+        for (const Walkway::Branch& branch : way.branches) {
+            if ((branch.at - before) * w.direction > 0 && (branch.at - next) * w.direction <= 0 && rng_.chance(0.25) && !is_shut(branch.onto.walkway, -1e9, branch.onto.at)) {
+                take(branch.onto);
+                break;
+            }
         }
         return;
     }
@@ -903,16 +1084,12 @@ void Life::advance(Passerby& w) {
         w.along = std::clamp(next, 0.0, way.path.length());
         return;
     }
-    const Walkway::Link link = rng_.of(links);
-    const Walkway& onto = walkways_.all()[static_cast<std::size_t>(link.walkway)];
-    if (onto.junction >= 0) {
-        w.waits_for = link.walkway;
-        w.arrives_at = link.at;
+    const Walkway::Link& link = rng_.of(links);
+    if (is_shut(link.walkway, -1e9, link.at) && !in_the_way) {  // the gates may shut in the end of one way and the beginning of the next
+        stand();
         return;
     }
-    w.way = link.walkway;
-    w.along = link.at;
-    w.direction = link.at < 1 ? 1 : link.at > onto.path.length() - 1 ? -1 : rng_.chance(0.5) ? 1 : -1;
+    take(link);
 }
 
 void Life::order_walker(Passerby& w, bool is_new) {
@@ -920,14 +1097,18 @@ void Life::order_walker(Passerby& w, bool is_new) {
     Pose pose = way.path.at(w.along);
     pose.along_x *= w.direction;
     pose.along_z *= w.direction;
-    if (w.waits_for >= 0) {
+    if (w.waits_for >= 0 && network_.is_real()) {
+        // The kerb is full of posts, so they wait one behind the other.
+        pose.at = way.path.at(std::clamp(w.along - w.direction * static_cast<double>(w.id % 5) * 0.5, 0.0, way.path.length())).at;
+    } else if (w.waits_for >= 0) {
         // Those who wait at the kerb stand beside each other.
         const double angle = static_cast<double>(w.id) * 2.4, away = 0.25 + static_cast<double>(w.id % 5) * 0.2;
         pose.at.x += std::cos(angle) * away;
         pose.at.z += std::sin(angle) * away;
     }
     // Never jump sideways: glide to the place where it should be.
-    Spot goal{pose.at.x - pose.along_z * w.aside, pose.at.y, pose.at.z + pose.along_x * w.aside};
+    const double aside = way.narrow ? 0 : w.aside;
+    Spot goal{pose.at.x - pose.along_z * aside, pose.at.y, pose.at.z + pose.along_x * aside};
     if (!is_new) {
         const double away = distance(goal, w.pose.at);
         const double most = w.stroller.pace * 1.7 * kStepSeconds;
@@ -1047,18 +1228,36 @@ void Life::spawn_walkers(const Watcher& watcher) {
         Passerby w;
         w.along = rng_.range(s.from, s.to);
         const Pose pose = way.path.at(w.along);
-        if (!may_appear(pose.at)) {
+        if (!may_appear(pose.at) || is_shut(s.lane, -1e9, w.along)) {
             continue;
         }
-        w.stroller = pick_stroller(way.setting, network_.atlas().climate(pose.at.x, pose.at.z), rng_);
+        w.stroller = pick_someone(way.setting, pose.at);
         w.setting = way.setting;
         w.way = s.lane;
         w.direction = rng_.chance(0.5) ? 1 : -1;
-        w.aside = way.setting == Setting::country ? 0 : rng_.range(0.12, 0.42);  // everyone keeps to the right
+        w.aside = way.setting == Setting::country ? 0 : kKerbSide * rng_.range(0.12, 0.42);  // people keep to the same side as traffic
+        if (network_.is_real() && is_among_vehicles(w)) {
+            continue;
+        }
         w.id = take_ids(1 + static_cast<ThingId>(w.stroller.followers.size()));
         order_walker(w, true);
         walkers_.push_back(std::move(w));
     }
+}
+
+// Nobody appears where a vehicle is, nor on a crossing that one is just coming to.
+bool Life::is_among_vehicles(const Passerby& w) const {
+    constexpr double kSize = 0.4, kMargin = 0.2, kStepAside = 1.5, kComesNear = 10;
+    const bool crossing = walkways_.all()[static_cast<std::size_t>(w.way)].crossing;
+    const Body me = walking_body(w, w.along, kSize);
+    if (crossing && traffic_.someone_drives_near(me.middle, kComesNear)) {
+        return true;
+    }
+    return std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
+        const Bodies b = traffic_.bodies(v);
+        const double margin = crossing ? kStepAside : kMargin;
+        return touch(b.vehicle, me, margin) || (b.trailer && touch(*b.trailer, me, margin));
+    });
 }
 
 // ---- People in squares ----
@@ -1078,6 +1277,19 @@ void Life::run_commons() {
                 continue;
             }
             // Regions are numbered as far as anyone will travel; 64 places in each.
+            if (network_.is_real()) {
+                if (const WalkPlan* plan = network_.walks(region)) {
+                    for (const WalkPlan::Square& q : plan->squares) {
+                        const Spot middle{q.x0 + q.width / 2.0, static_cast<double>(q.y), q.z0 + q.depth / 2.0};
+                        if (nearest_viewer(middle.x, middle.z) < kCommonsKept - 10) {
+                            const auto [known, is_new] = square_keys_.try_emplace(&q, static_cast<int>(square_keys_.size()));
+                            squares_[known->second] = &q;
+                            offer(known->second, middle, q.x0, q.z0, q.width, q.depth, middle.y, q.cells_each);
+                        }
+                    }
+                }
+                continue;
+            }
             const int number = static_cast<int>((static_cast<unsigned>(region.first + 2048) * 4096U + static_cast<unsigned>(region.second + 2048)) * 64U);
             if (Network::is_old_town(region)) {
                 const Spot market{old_town::market_x, expected_ground(old_town::market_x, old_town::market_z), old_town::market_z};
@@ -1182,7 +1394,7 @@ void Life::spawn_idlers(const Watcher& watcher) {
             if (distance(at, eye) > kWalkerRing.to || !may_appear(at)) {
                 continue;
             }
-            const Stroller who = pick_stroller(setting_at(at.x, at.z), network_.atlas().climate(at.x, at.z), rng_);
+            const Stroller who = pick_someone(setting_at(at.x, at.z), at);
             Idler i;
             i.id = take_ids(1);
             i.common = key;

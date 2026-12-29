@@ -1,0 +1,20 @@
+# From the gardens over Princes Bridge to Flinders Street Station, up Swanston Street, back, and west along Flinders Street:
+# all four regions round the middle of Melbourne.
+start 163 40 216
+look -28 0
+hold 3
+go 88 79
+go 52 12
+picture bridge
+go 24 -36
+look -40 10
+picture crossing
+go -48 -168 run
+picture swanston
+go -190 -431 run
+look 150 0
+picture north
+go 24 -36 run
+go -152 51 run
+look 62 5
+picture flinders
