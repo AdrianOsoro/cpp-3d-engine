@@ -8,6 +8,10 @@
 #include <iterator>
 #include <memory>
 #include <print>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "engine/card/card_painter.hpp"
@@ -24,7 +28,7 @@ constexpr int kSkipped = 77;  // tells ctest that nothing was tested
 constexpr int kWidth = 480, kHeight = 270;
 using Picture = std::vector<std::uint8_t>;
 
-enum : CellId { nothing, stone, brick, leaves, bar, glass, kinds };
+enum : CellId { nothing, stone, brick, leaves, bar, glass, yellow, kinds };
 
 const std::vector<Material> kMaterials{{}, {0.35F, 0.35F, 0.33F}, {0.45F, 0.16F, 0.1F}, {0.06F, 0.25F, 0.04F}, {0.02F, 0.02F, 0.03F}, {0.2F, 0.3F, 0.5F, 0.4F}, {0.8F, 0.6F, 0.05F}};
 
@@ -44,13 +48,13 @@ constexpr Place kFar{204800, 0, -102400};  // from the middle of the world, wher
 Place at(double x, double y, double z) { return {kFar.x + x, kFar.y + y, kFar.z + z}; }
 
 // A floor, a wall with a pane, a tree and a fence, all in one section, and more floor round it.
-Mesh street() {
+Mesh street(CellId wall = brick) {
     const auto cells = std::make_unique<Cells>();
     for (int i = 0; i < static_cast<int>(kSectionCells); ++i) {
         const Int3 p{i % 32, i / 1024, i / 32 % 32};
         CellId id = p.y == 1 ? stone : nothing;
         if (p.z == 6 && p.y > 1 && p.y < 12) {
-            id = p.x > 20 && p.x < 25 && p.y > 4 && p.y < 9 ? glass : brick;
+            id = p.x > 20 && p.x < 25 && p.y > 4 && p.y < 9 ? glass : wall;
         } else if (std::hypot(p.x - 7, p.y - 9, p.z - 13) < 3.5) {
             id = leaves;
         } else if (p.x == 7 && p.z == 13 && p.y > 1 && p.y < 7) {
@@ -81,9 +85,10 @@ struct Scene {
             }
         }
     }
-    Picture after(const Camera& camera, int pictures = 1) {
+    Picture after(const Camera& camera, int pictures = 1) { return after(camera, items, pictures); }
+    Picture after(const Camera& camera, std::span<const DrawItem> what, int pictures = 1) {
         for (int i = 0; i < pictures; ++i) {
-            painter.draw(camera, items);
+            painter.draw(camera, what);
         }
         return painter.rgb();
     }
@@ -168,6 +173,182 @@ void test_mean_of_shifted(Card& card, const std::filesystem::path& folder) {
     CHECK(of_mean < 0.6 && of_mean < of_four / 2);  // finish.frag's grain, which is the same in all sixteen, is 0.25 of it
 }
 
+constexpr int kSettled = 80;  // pictures, after which one that stands still has to be ready
+const Camera kLeaves = looking(at(12, 5, 21), at(7, 8.5, 13)), kAbove = looking(at(34, 60, 60), at(12, 0, 10));
+
+Picture best(Card& card, const Camera& camera) {
+    Scene large(card, kWidth * kTimes, kHeight * kTimes, 1);
+    return made_small(large.after(camera));
+}
+
+// Better than four samples where all stands still, and while one walks at least better than one.
+void test_smooth(Card& card, const std::filesystem::path& folder) {
+    Scene over_time(card, kWidth, kHeight, 4), rough(card, kWidth, kHeight, 1), four(card, kWidth, kHeight, 4);
+    CHECK(over_time.after(kStreet) == four.after(kStreet));  // not before it is asked for
+    over_time.painter.smooth_over_time(true);
+    CHECK(over_time.painter.smooths_over_time());
+    const auto compare = [&](const char* what, const Camera& camera, const Picture& mixed) {
+        const Picture wanted = best(card, camera);
+        const double one = apart(rough.after(camera), wanted), of_four = apart(four.after(camera), wanted), over = apart(mixed, wanted);
+        std::println("{}: 1 sample is {:.2f} of 255 from 16 pixels for each, 4 samples {:.2f}, over time {:.2f}", what, one, of_four, over);
+        write_png(folder / (std::string("smooth_test_") + what + ".png"), kWidth, kHeight, mixed);
+        return std::array{over / one, over / of_four};
+    };
+    for (const auto& [what, camera] : {std::pair{"street", kStreet}, std::pair{"leaves", kLeaves}, std::pair{"above", kAbove}}) {
+        const auto [of_one, of_four] = compare(what, camera, over_time.after(camera, kSettled));
+        CHECK(of_one < 0.6 && of_four < 0.75);
+    }
+    const auto walk = [&](const char* what, auto&& camera_of) {
+        for (int i = 0; i < 40; ++i) {
+            over_time.painter.draw(camera_of(i), over_time.items);
+        }
+        CHECK(compare(what, camera_of(39), over_time.painter.rgb())[0] < 0.95);
+    };
+    walk("walking", [](int i) { return looking(at(13 + 0.02 * i, 4 + 0.02 * std::sin(i * 0.5), 26 - 0.07 * i), at(13, 5, 6)); });
+    walk("turning", [](int i) { return looking(at(15, 4, 24), at(8 + 0.05 * i, 5, 6)); });
+    over_time.painter.smooth_over_time(false);
+    CHECK(over_time.after(kStreet) == four.after(kStreet));  // nothing of it is left
+}
+
+// Where something was that is gone there is the land again, at once. The land stands still for the painter, whoever takes it away.
+void test_gone(Card& card) {
+    Scene over_time(card, kWidth, kHeight, 1), four(card, kWidth, kHeight, 4);
+    over_time.painter.smooth_over_time(true);
+    std::vector<DrawItem> with = over_time.items;
+    with.push_back({with[0].mesh, at(14, 2, 16), 1.0F / 16});
+    const Picture there = four.after(kStreet, with), gone = four.after(kStreet);
+    const auto still_show_it = [&](const Picture& now) {
+        std::size_t was = 0, ghosts = 0;
+        for (std::size_t i = 0; i < now.size(); i += 3) {
+            const auto between = [&](const Picture& a, const Picture& b) { return std::abs(a[i] - b[i]) + std::abs(a[i + 1] - b[i + 1]) + std::abs(a[i + 2] - b[i + 2]); };
+            if (between(there, gone) > 90) {
+                ++was;
+                ghosts += between(now, there) < between(now, gone) ? 1 : 0;
+            }
+        }
+        CHECK(was > 500);
+        std::println("{} of {} pixels show what is not there", ghosts, was);
+        return static_cast<double>(ghosts) / static_cast<double>(was);
+    };
+    CHECK(still_show_it(over_time.after(kStreet, 30)) < 0.02);  // so many edges are nearer to its colour by chance
+    CHECK(still_show_it(over_time.after(kStreet, with, 30)) > 0.9);
+    CHECK(still_show_it(over_time.after(kStreet)) < 0.02);
+}
+
+// Whoever stops sees the picture settle and then stand still to the last bit, and yet whatever changes is there at once.
+void test_settles(Card& card) {
+    Scene scene(card, kWidth, kHeight, 1);
+    CardPainter& painter = scene.painter;
+    painter.smooth_over_time(true);
+    painter.draw_shadows(ShadowQuality::normal);
+    const DrawItem person{painter.keep(street()), at(14, 2, 16), 1.0F / 16};
+    std::vector<DrawItem> items = scene.items;
+    std::vector<DrawItem> casters = items, moving;
+    const auto draw = [&](int pictures) {
+        for (int i = 0; i < pictures; ++i) {
+            painter.throw_shadows(casters, casters);
+            painter.throw_moving_shadows(moving);
+            painter.draw(kStreet, items);
+        }
+        return painter.rgb();
+    };
+    const auto settle = [&](const char* what) {
+        const Picture before = draw(kSettled + 40);  // the shadow maps have their turn first
+        for (int i = 0; i < 9; ++i) {
+            if (draw(1) != before) {
+                std::println("{}: the picture does not stand still", what);
+                CHECK(false);
+            }
+        }
+        return before;
+    };
+    const auto changes = [&](const char* what, auto&& change) {
+        const Picture before = settle(what);
+        change();
+        const double seen = apart(draw(what == std::string_view("clouds") ? 60 : 1), before);
+        std::println("{}: {:.3f} of 255 has changed", what, seen);
+        CHECK(seen > 0.002);
+    };
+    changes("something more", [&] { items.push_back(person); });
+    changes("it moves", [&] { items.back().corner.x += 0.5; });
+    changes("its shadow", [&] { moving.push_back(items.back()); });
+    changes("the shadow moves", [&] { moving.back().corner.x += 0.5; });
+    changes("shadows of the land", [&] { casters.push_back({person.mesh, at(12, 12, 20), 0.25F}); draw(20); });
+    changes("no shadows", [&] { painter.draw_shadows(ShadowQuality::off); });
+    changes("another mesh in the same place", [&] {
+        painter.forget(person.mesh);
+        items.back().mesh = painter.keep(street(yellow));  // as many faces, so it lies where the old one lay
+    });
+    changes("other colours", [&] {
+        std::vector<Material> other = kMaterials;
+        std::swap(other[brick], other[bar]);
+        painter.use_materials(other);
+    });
+    changes("a line", [&] {
+        DebugLines lines;
+        lines.line(at(4, 3, 14), at(26, 9, 9), {255, 0, 0});
+        painter.show_lines(lines);
+    });
+    changes("a frame", [&] { painter.show_edges(BoxEdges{at(15, 2, 14), at(16, 3, 15)}); });
+    changes("clouds", [&] { painter.draw_clouds(true, Clouds::little_by_little); });
+    settle("at the end");
+}
+
+// After a cut the picture is just as if the painter had only begun: another place, another size, or because it was told so.
+void test_cuts(Card& card) {
+    Scene old(card, kWidth, kHeight, 1);
+    old.painter.smooth_over_time(true);
+    const auto first = [&](const Camera& camera, int wide, int high, double share) {
+        Scene fresh(card, wide, high, 1);
+        fresh.painter.smooth_over_time(true);
+        fresh.painter.draw_share(share);
+        return fresh.after(camera);
+    };
+    const Camera far = looking(at(15, 40, 80), at(13, 5, 6)), near = looking(at(18, 5, 23), at(13, 5, 6));
+    old.after(kStreet, 20);
+    CHECK(old.after(far) == first(far, kWidth, kHeight, 1));
+    old.after(kStreet, 20);
+    CHECK(old.after(near) != first(near, kWidth, kHeight, 1));  // a few metres away much can still be used
+    old.after(kStreet, 20);
+    old.painter.forget_pictures();
+    CHECK(old.after(near) == first(near, kWidth, kHeight, 1));
+    old.after(kStreet, 20);
+    old.painter.resize(kWidth / 2, kHeight / 2);
+    CHECK(old.after(kStreet) == first(kStreet, kWidth / 2, kHeight / 2, 1));
+    old.after(kStreet, 20);
+    old.painter.resize(kWidth, kHeight);
+    CHECK(old.after(kStreet) == first(kStreet, kWidth, kHeight, 1));
+    old.after(kStreet, 20);
+    old.painter.draw_share(0.67);
+    CHECK(old.after(kStreet) == first(kStreet, kWidth, kHeight, 0.67));
+}
+
+// Smoothed first and enlarged then, a picture is as large as it should be and has not moved by even a pixel.
+void test_with_fewer_pixels(Card& card, const std::filesystem::path& folder) {
+    Scene scene(card, kWidth, kHeight, 1), rough(card, kWidth, kHeight, 1);
+    scene.painter.smooth_over_time(true);
+    scene.painter.draw_share(0.67);
+    rough.painter.draw_share(0.67);
+    const Picture wanted = best(card, kStreet), over_time = scene.after(kStreet, kSettled), one = rough.after(kStreet);
+    CHECK(scene.painter.width() == kWidth && scene.painter.scene_width() == std::lround(kWidth * 0.67) && over_time.size() == wanted.size());
+    write_png(folder / "smooth_test_fewer.png", kWidth, kHeight, over_time);
+    const auto moved = [&](int right, int down) {
+        double sum = 0;
+        for (int y = 2; y < kHeight - 2; ++y) {
+            for (int x = 6; x < kWidth * 3 - 6; ++x) {
+                sum += std::abs(over_time[static_cast<std::size_t>(y * kWidth * 3 + x)] - wanted[static_cast<std::size_t>((y + down) * kWidth * 3 + x + right * 3)]);
+            }
+        }
+        return sum;
+    };
+    const double here = moved(0, 0);
+    CHECK(here < moved(1, 0) && here < moved(-1, 0) && here < moved(0, 1) && here < moved(0, -1));
+    // As far to one side as to the other: half a pixel of a shift would show here.
+    std::println("67 % of the pixels: over time {:.2f} of 255, 1 sample {:.2f}; a pixel to the left {:.3f}, right {:.3f}, up {:.3f}, down {:.3f} times as far", apart(over_time, wanted), apart(one, wanted), moved(-1, 0) / here,
+                 moved(1, 0) / here, moved(0, -1) / here, moved(0, 1) / here);
+    CHECK(apart(over_time, wanted) < apart(one, wanted));
+}
+
 }  // namespace
 
 int main() {
@@ -181,4 +362,9 @@ int main() {
     const std::filesystem::path folder = std::filesystem::current_path();
     test_shifted(*card);
     test_mean_of_shifted(*card, folder);
+    test_smooth(*card, folder);
+    test_gone(*card);
+    test_settles(*card);
+    test_cuts(*card);
+    test_with_fewer_pixels(*card, folder);
 }

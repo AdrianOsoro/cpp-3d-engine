@@ -56,8 +56,10 @@ struct Picture {
     Flat flat;
     DebugLines lines;
     Casters casters;
+    bool cut = false;  // nothing goes on from the last picture, as in a film: another place, another level. After began_anew() it is set already
 
     void clear() {
+        cut = false;
         items.clear();
         edges.reset();
         flat.clear();
