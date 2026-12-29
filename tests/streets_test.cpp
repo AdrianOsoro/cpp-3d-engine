@@ -825,7 +825,7 @@ private:
         if (found != regions_.end()) {
             return found->second.get();
         }
-        const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
+        const std::filesystem::path tiles = tiles_folder;
         if (!has_tile(tiles, at.first, at.second)) {
             return nullptr;
         }
