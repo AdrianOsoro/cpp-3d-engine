@@ -35,8 +35,9 @@ struct Node {
     std::vector<Link> links;
 };
 
-// The lowest heights that are nowhere below `from` and nowhere steeper than the links allow.
-std::vector<float> not_below(const std::vector<Node>& nodes, std::vector<float> from, bool ramps = false) {
+// The lowest heights that are nowhere below `from` and nowhere steeper than `steeper` times what the links allow. `alone`: tracks on
+// the ground do not take the ones beside them along.
+std::vector<float> not_below(const std::vector<Node>& nodes, std::vector<float> from, float steeper = 1, bool alone = false) {
     std::priority_queue<std::pair<float, int>> open;
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         open.emplace(from[i], static_cast<int>(i));
@@ -49,10 +50,10 @@ std::vector<float> not_below(const std::vector<Node>& nodes, std::vector<float> 
         }
         for (const auto& [to, gentle, beside] : nodes[static_cast<std::size_t>(i)].links) {
             // The ramp to a bridge climbs beside tracks that stay down.
-            if (ramps && beside && nodes[static_cast<std::size_t>(i)].storey == 0) {
+            if (alone && beside && nodes[static_cast<std::size_t>(i)].storey == 0) {
                 continue;
             }
-            const float climb = ramps ? gentle * kRamp : gentle;
+            const float climb = gentle * steeper;
             if (float& there = from[static_cast<std::size_t>(to)]; height - climb > there + 1e-4f) {
                 there = height - climb;
                 open.emplace(there, to);
@@ -65,7 +66,7 @@ std::vector<float> turned(std::vector<float> v) {
     std::ranges::transform(v, v.begin(), std::negate{});
     return v;
 }
-std::vector<float> not_above(const std::vector<Node>& nodes, const std::vector<float>& from) { return turned(not_below(nodes, turned(from))); }
+std::vector<float> not_above(const std::vector<Node>& nodes, const std::vector<float>& from, float steeper = 1) { return turned(not_below(nodes, turned(from), steeper)); }
 
 bool inside(const Outline& outline, Metres p) {
     bool in = false;
@@ -330,7 +331,29 @@ RailLevels rail_levels(const RailInput& input) {
         }
     }
     const std::vector<float> top = not_below(nodes, high), bottom = not_above(nodes, low);
-    const auto by_land = [&](std::size_t i) { return top[i] <= -kFar / 2 ? nodes[i].ground : (top[i] + bottom[i]) / 2; };
+    // At a level crossing the rails lie as high as the street, and near it they go there no steeper than up to a bridge. Where two
+    // crossings are too close for that, both give way by the same amount.
+    std::map<std::int64_t, float> streets;
+    for (const auto& [id, way] : input.crossed) {
+        for (std::size_t i = 0; i < way.nodes.size() && storey_of(way) == 0 && sort_of(way) == Sort::road; ++i) {
+            if (way.nodes[i] != 0) {
+                streets.emplace(way.nodes[i], way.ground[i]);
+            }
+        }
+    }
+    std::vector<float> no_lower(nodes.size(), -kFar), no_higher(nodes.size(), kFar);
+    for (const auto& [node, first] : joints) {
+        const auto i = static_cast<std::size_t>(first);
+        if (const auto street = streets.find(node); street != streets.end() && nodes[i].storey == 0 && !nodes[i].covered) {
+            no_lower[i] = no_higher[i] = street->second;
+        }
+    }
+    no_lower = not_below(nodes, no_lower, kRamp);
+    no_higher = not_above(nodes, no_higher, kRamp);
+    const auto by_land = [&](std::size_t i) {
+        const float free = top[i] <= -kFar / 2 ? nodes[i].ground : (top[i] + bottom[i]) / 2;
+        return no_lower[i] <= no_higher[i] ? std::clamp(free, no_lower[i], no_higher[i]) : (no_lower[i] + no_higher[i]) / 2;
+    };
     // Between two points of the map the bed runs straight, so what is needed between them is needed at both.
     const auto at_points = [&](std::vector<float>& v, auto more) {
         for (const auto& [id, steps] : along) {
@@ -381,7 +404,7 @@ RailLevels rail_levels(const RailInput& input) {
             }
         }
         at_points(over, [](float a, float b) { return std::max(a, b); });
-        const std::vector<float> bridges = not_below(nodes, over, true);
+        const std::vector<float> bridges = not_below(nodes, over, kRamp, true);
         for (std::size_t i = 0; i < nodes.size(); ++i) {
             bed[i] = std::max(std::min(by_land(i), stations_hold[i]), bridges[i]);
         }

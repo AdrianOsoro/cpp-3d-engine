@@ -138,6 +138,23 @@ void station() {
     CHECK(std::abs(levels.at(1).front() - without.at(1).front()) < 0.01f);
 }
 
+// At a level crossing the rails lie as high as the street, though the land there rises far above the line's bed.
+void crossing() {
+    RailInput in = line();
+    constexpr std::size_t kAt = 12;  // of the second track's points: x = -660, on the top of a rise
+    const Metres at = in.rails.at(6).points[kAt];
+    in.crossed[8] = way(8, WayKind::residential, {{at.x, 40}, at, {at.x, 160}}, {81, in.rails.at(6).nodes[kAt], 83});
+    const RailLevels levels = rail_levels(in), without = rail_levels(line());
+    const float street = land(at);
+    std::println("  street {:.1f}, rails {:.1f}, without the crossing {:.1f}", street, levels.at(6)[kAt], without.at(6)[kAt]);
+    CHECK(std::abs(without.at(6)[kAt] - street) > 2);
+    CHECK(std::abs(levels.at(6)[kAt] - street) < 0.1f);
+    CHECK(std::abs(levels.at(1)[kAt] - street) < 0.6f);  // the track beside it goes along
+    const std::vector<RailProblem> problems = rail_problems(in, levels);
+    CHECK(std::ranges::count(problems, RailProblem::Kind::steep, &RailProblem::kind) == 0);
+    CHECK(std::ranges::count(problems, RailProblem::Kind::crossing, &RailProblem::kind) == 0);
+}
+
 Tile tile() {
     Tile t;
     for (int z = -kMargin; z < kTileSide - kMargin; ++z) {
@@ -276,6 +293,7 @@ void real_tracks(const std::filesystem::path& tiles, const std::vector<std::stri
 int main(int count, char** words) {
     heights();
     station();
+    crossing();
     file();
     if (count > 2) {
         real_tracks(words[1], {words + 2, words + count});
