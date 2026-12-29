@@ -7,7 +7,9 @@ namespace engine {
 
 namespace {
 
-constexpr std::array<std::string_view, kControls> kNames{"forward", "back", "left", "right", "jump", "crouch", "sprint", "use", "attack", "fly", "menu", "full_screen", "numbers", "fewer_pixels", "pick", "next", "previous"};
+// In the order of Control. What is missing at the end would be empty.
+constexpr std::array<std::string_view, kControls> kNames{"forward", "back", "left", "right", "jump", "crouch", "sprint", "use", "attack", "fly", "menu", "full_screen", "numbers", "fewer_pixels", "pick", "borders", "next", "previous"};
+static_assert(all_named(kNames), "a control without a name, or two with the same");
 
 std::string_view device_of(std::string_view input) { return input.substr(0, input.find(' ')); }
 bool makes_sense(std::string_view input) {
@@ -36,6 +38,7 @@ Bindings::Bindings()
                {"key F3", "pad back"},                            // numbers
                {"key F4"},                                        // fewer pixels
                {"mouse middle", "pad rightstick"},                // pick
+               {"key F6"},                                        // borders
                {"pad rightshoulder"},                             // next
                {"pad leftshoulder"}}} {}                          // previous
 

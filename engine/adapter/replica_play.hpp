@@ -25,6 +25,9 @@ engine::HandTable hands_of(std::span<const std::string> names);
 // What lies in the row when a new world begins: nine names, in the forms in which they are held.
 std::span<const std::string> first_row();
 
+// The block whose colour creatures have, as long as they are only boxes.
+std::string_view creature_look();
+
 // "minecraft:oak_stairs[facing=north]" is "Oak stairs" to people.
 std::string label_of(std::string_view name);
 
