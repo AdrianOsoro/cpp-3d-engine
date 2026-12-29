@@ -14,9 +14,12 @@ namespace tools {
 
 class TestRun {
 public:
-    explicit TestRun(const Options& options) : options_(options), list_(options.list.empty() ? PlayList() : PlayList(options.list)), runner_(options.route) {}
+    explicit TestRun(const Options& options) : options_(options), list_(options.list.empty() ? PlayList() : PlayList(options.list)), runner_(options.route) {
+        measured_.frames.reserve(is_measured() ? 100'000 : 0);  // or its growing would count as the game's requests for memory
+    }
 
     bool is_listed() const { return !options_.list.empty(); }
+    bool is_measured() const { return options_.is_test() && !is_listed(); }
     struct Now {
         const engine::Frame& frame;
         const FrameParts& last;  // of the frame before
@@ -31,7 +34,12 @@ public:
     void finish(Session& session, engine::Host& host);  // says what was measured, and keeps the last picture
 
 private:
-    static constexpr double kStarts = 180;  // seconds within which everything must have been loaded
+    // Seconds within which everything must have been loaded. With AddressSanitizer that took 129 to more than 180 beside other work.
+#ifdef __SANITIZE_ADDRESS__
+    static constexpr double kStarts = 600;
+#else
+    static constexpr double kStarts = 180;
+#endif
 
     const Options& options_;
     PlayList list_;

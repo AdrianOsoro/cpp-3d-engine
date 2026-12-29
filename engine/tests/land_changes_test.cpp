@@ -16,10 +16,10 @@
 #include <thread>
 #include <tuple>
 
+#include "engine/measure/heap_refuse.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 #include "engine/tests/parts.hpp"
-#include "engine/tests/watched_memory.hpp"
 
 using namespace engine;
 namespace fs = std::filesystem;
@@ -203,12 +203,13 @@ void test_one_change() {
     CHECK(game.changes.change(Deed{{corner, stone, kEmpty}}) == 0 && game.at(corner) == glow);  // someone was quicker
     game.changes.end_step();
     CHECK(game.at(corner) == glow && game.loader.state().remaking == 1 && game.picture() == before);
+    CHECK(game.loader.state().under_way == 0 && !game.loader.state().all_there());  // what was built is not to be seen yet
     while (game.errands.run_one()) {
     }
     game.frame();
     CHECK(game.loader.state().remaking == 0);
     const Picture after = game.picture();
-    CHECK(after != before);
+    CHECK(after != before && game.loader.state().all_there());
 
     // Undone: everything as before, now and when the coarser levels have followed.
     CHECK(game.changes.undo(number) == 2 && game.at(corner) == kEmpty);
@@ -405,10 +406,10 @@ void test_refused_memory() {
         long left = after;
         for (int i = 0; i < 800; ++i) {  // what failed is tried again after ten seconds at the latest
             game.frame();
-            watched_memory::refuse_after = left;
+            heap::refuse_after = left;
             while (game.errands.run_one()) {
             }
-            left = std::exchange(watched_memory::refuse_after, -1);
+            left = std::exchange(heap::refuse_after, -1);
         }
         refused += after >= 0 && left < 0 ? 1 : 0;
         game.troubled = refused > 0;

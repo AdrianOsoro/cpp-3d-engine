@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "engine/base/profiler.hpp"
+#include "engine/measure/heap_count.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 #include "engine/tests/small_world.hpp"
@@ -126,6 +127,38 @@ void nobody_passes() {
         }
         CHECK(closest < 0.7);  // they did meet
     }
+}
+
+// A step runs sixty times a second. Once every list has its size it asks for no memory.
+void walks_without_the_heap() {
+    World world = yard();
+    Things things;
+    Jobs jobs(1);  // so that all of the work is done, and counted, on this thread
+    Creatures creatures(things, jobs, kStay);
+    std::uint32_t seed = 1;
+    for (int x = -18; x < 18; ++x) {
+        for (int z = 5; z < 18; ++z) {
+            if (x != 8) {
+                creatures.make({x + 0.5, 0, z + 0.5}, static_cast<float>(seed % 6), seed);
+                ++seed;
+            }
+        }
+    }
+    std::size_t drawn = 0;
+    const auto step = [&] {
+        creatures.step(world.map, world.table, far_away());
+        things.each<const Pose>([&](const Pose&) { ++drawn; });
+    };
+    for (int i = 0; i < 200; ++i) {
+        step();
+    }
+    heap::Meter meter;
+    for (int i = 0; i < 200; ++i) {
+        step();
+    }
+    const heap::Count count = meter.next_frame();
+    std::println("{} creatures: {} requests for memory in 200 steps", creatures.size(), count.asked);
+    CHECK(drawn == 400 * creatures.size() && count.asked == 0);
 }
 
 void crowd_in_a_yard() {
@@ -317,6 +350,7 @@ void their_step_is_timed() {
 
 int main() {
     one_walks();
+    walks_without_the_heap();
     no_streak();
     nobody_passes();
     crowd_in_a_yard();

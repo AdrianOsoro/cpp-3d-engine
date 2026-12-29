@@ -21,7 +21,7 @@
 
 namespace engine {
 
-enum class MeshHandle : std::uint32_t {};  // a mesh that the painter keeps in its own memory
+enum class MeshHandle : std::uint32_t {};  // a mesh that the painter keeps in its own memory; never MeshHandle{}
 
 struct DrawItem {
     MeshHandle mesh{};
@@ -57,6 +57,7 @@ public:
     virtual ~Painter() = default;
     virtual void use_materials(std::span<const Material> materials) = 0;
     virtual MeshHandle keep(const Mesh& mesh) = 0;
+    // From now on the handle shows nothing, whatever is kept later. To use it still is a mistake, which the log tells.
     virtual void forget(MeshHandle mesh) = 0;
     // Models of things that move. A painter that cannot draw them leaves them out.
     virtual ModelHandle keep_model(const BoxModel&) { return {}; }
