@@ -119,6 +119,7 @@ struct CardPainter::Parts {
     int width = 0, height = 0;
     PictureSize scene;  // smaller than the picture, or the same
     double share = 1;
+    std::array<float, 2> shift{};  // of the scene, in its pixels: to the right and down
     Enlarge how = Enlarge::fsr1;
     std::unique_ptr<Enlarger> enlarger;  // made when first needed, and used only while there is a `small` picture
     Enlarge made_for = Enlarge::fsr1;
