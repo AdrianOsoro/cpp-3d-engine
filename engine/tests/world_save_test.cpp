@@ -375,6 +375,52 @@ void test_full_disk() {
     CHECK(!errands.run_one());  // nothing new
 }
 
+// A folder in which nothing may be written: it is told, nothing is lost, and once it is allowed again everything is saved.
+void test_read_only_folder() {
+    if (::geteuid() == 0) {
+        std::println("the read-only folder is left out: an administrator may write everywhere");
+        return;
+    }
+    const auto allow = [](const fs::path& path, bool writing) { fs::permissions(path, writing ? fs::perms::owner_all : fs::perms::owner_read | fs::perms::owner_exec); };
+    const auto told = [](const fs::path& path) {
+        try {
+            const WorldSave save(path, kEdge);
+        } catch (const std::runtime_error& error) {
+            return std::string(error.what());
+        }
+        return std::string();
+    };
+    const fs::path path = fresh_folder("read only");
+    Names names;
+    names.number("air");
+    const CellId glass = names.number("glass"), lamp = names.number("lamp");
+    {
+        WorldSave save(path, kEdge);
+        save.note(std::vector<Change>{{{3, 3, 3}, glass}}, names);
+        CHECK(save.save().empty());
+        const Bytes good = bytes_of(path / "changes/0_0.changes");
+        save.note(std::vector<Change>{{{3, 3, 3}, lamp}}, names);
+        save.keep("player", text("at the river"));
+        for (const auto& [closed, file] : {std::pair{"changes", "0_0.changes"}, {"kept", "player"}}) {
+            allow(path / closed, false);
+            const std::string wrong = save.save();
+            CHECK(wrong.contains(file) && wrong.contains("Permission denied"));
+            // What belongs together: the other one, which could have been written, stays the old one too.
+            CHECK(bytes_of(path / "changes/0_0.changes") == good && !fs::exists(path / "kept/player"));
+            allow(path / closed, true);
+            CHECK(!fs::exists(path / "changes/0_0.changes.part") && !fs::exists(path / "kept/player.part") && !fs::exists(path / "together"));
+        }
+        CHECK(save.save().empty() && bytes_of(path / "changes/0_0.changes") != good && fs::exists(path / "kept/player"));
+    }
+    // An old world, and a new one, where nothing may be written: each says so at the start instead of losing the work later.
+    allow(path, false);
+    CHECK(told(path).contains("Permission denied") && told(path / "new").contains("Permission denied"));
+    allow(path, true);
+    CHECK(told(path).empty());
+    WorldSave save(path, kEdge);
+    CHECK(name_at(loaded(save, 0, 0), {3, 3, 3}) == "lamp");
+}
+
 // A program that saves again and again is killed, at any moment. What it had said to be saved is there.
 void test_killed() {
     const fs::path path = fresh_folder("killed");
@@ -432,6 +478,91 @@ void test_killed() {
         at_least = found;
     }
     CHECK(at_least >= 25);  // each time at least one more
+}
+
+// Files that belong together, when the program ends at each point between two of its steps, and with a list that is damaged.
+void test_together() {
+    const fs::path path = fresh_folder("together");
+    fs::create_directories(path / "a");
+    const fs::path list = path / "list", one = path / "a/one", two = path / "two";
+    const auto files = [&](std::string_view words) { return std::vector<SealedFile>{{one, "TEST", 1, text(words)}, {two, "TEST", 1, text(words)}}; };
+    const auto now = [&](const fs::path& file) {
+        const auto found = read_sealed(file, "TEST", 1);
+        return found ? std::string(found->content.begin(), found->content.end()) : "none";
+    };
+    const fs::path witness = path / "witness";
+    write_sealed(witness, "TEST", 1, text("nobody else"));
+    CHECK(finish_together(list).empty());  // nothing to do
+    write_sealed_together(list, witness, files("old"));
+    CHECK(now(one) == "old" && now(two) == "old" && !fs::exists(list) && !fs::exists(older_of(list)));
+
+    // The state before, the parts and the list of a second time, as they are when the matter is just decided. A folder in the
+    // place of the older file stops it there.
+    write_sealed_together(list, witness, files("mid"));
+    fs::remove(older_of(one));
+    fs::create_directory(older_of(one));
+    CHECK(throws<std::runtime_error>([&] { write_sealed_together(list, witness, files("new")); }));
+    CHECK(fs::exists(list) && fs::exists(path / "a/one.part") && fs::exists(path / "two.part"));
+    fs::remove(older_of(one));
+    const fs::path decided = folder() / "decided";
+    const auto again = [&] {
+        fs::remove_all(path);
+        fs::copy(decided, path, fs::copy_options::recursive);
+    };
+    fs::remove_all(decided);
+    fs::copy(path, decided, fs::copy_options::recursive);
+
+    finish_together(list);
+    CHECK(now(one) == "new" && now(two) == "new" && !fs::exists(list) && !fs::exists(path / "two.part"));
+    again();  // one of them had taken its place
+    fs::rename(path / "a/one.part", one);
+    finish_together(list);
+    CHECK(now(one) == "new" && now(two) == "new");
+    again();  // all had, but the list was still there, and the next save had begun to write
+    finish_together(list);
+    fs::copy_file(decided / "list", list);
+    put(path / "two.part", text("half a file"));
+    CHECK(finish_together(list).empty());
+    CHECK(now(one) == "new" && now(two) == "new" && !fs::exists(list));
+    again();  // the next save finishes what this one had begun
+    write_sealed_together(list, witness, files("next"));
+    CHECK(now(one) == "next" && now(two) == "next");
+    again();  // the file that is replaced, and the witness, are spoiled: that stops nobody
+    put(two, text("nonsense"));
+    put(witness, text("nonsense"));
+    CHECK(finish_together(list).empty() && now(one) == "new" && now(two) == "new");
+    // The list cut off, or with any byte spoiled: nothing is put anywhere, and it is told.
+    const Bytes good = bytes_of(decided / "list");
+    for (std::size_t i = 0; i < good.size(); ++i) {
+        again();
+        put(list, ByteView(good).first(i));
+        CHECK(finish_together(list).contains("only in part") && now(one) == "mid" && now(two) == "mid");
+        again();
+        Bytes spoiled = good;
+        spoiled[i] ^= 0x10;
+        put(list, spoiled);
+        CHECK(finish_together(list).contains("only in part") && now(one) == "mid" && now(two) == "mid");
+        write_sealed_together(list, witness, files("next"));  // and it stands in nobody's way
+        CHECK(now(one) == "next" && now(two) == "next");
+    }
+}
+
+// The player leaves while an errand has not come to saving yet: it must not put its older copy over the newer one.
+void test_waiting_errand() {
+    const fs::path path = fresh_folder("waiting");
+    Names names;
+    names.number("air");
+    const CellId glass = names.number("glass"), lamp = names.number("lamp");
+    WorldSave save(path, kEdge);
+    Errands errands(0);
+    save.note(std::vector<Change>{{{3, 3, 3}, glass}, {{70, 3, 3}, glass}}, names);
+    save.update(1000, errands);
+    save.note(std::vector<Change>{{{3, 3, 3}, lamp}}, names);
+    CHECK(save.save().empty());
+    const Bytes first = bytes_of(path / "changes/0_0.changes");
+    CHECK(fs::exists(path / "changes/1_0.changes"));  // though nothing was new there since the errand was sent
+    CHECK(errands.run_one() && bytes_of(path / "changes/0_0.changes") == first);
+    CHECK(name_at(loaded(save, 0, 0), {3, 3, 3}) == "lamp");
 }
 
 // The region files are made anew from another map. What still fits is there; the rest is listed and never lost.
@@ -615,7 +746,10 @@ int main() {
     test_misfits_beside_a_save();
     test_read_error();
     test_full_disk();
+    test_read_only_folder();
     test_killed();
+    test_together();
+    test_waiting_errand();
     test_other_land();
     test_two_programs();
     test_worlds();
