@@ -47,7 +47,7 @@ struct Loop {
         Actions actions;
         actions.forward = 1;
         actions.turn_right = turn;
-        flight.step(actions, frame.world);
+        flight.step(actions, 0, false, frame.world);
         const Place after = place_of(player.walker().body.at);
         const double way = std::hypot(after.x - before.x, after.z - before.z);
         CHECK(after.y == 0 && player.walker().body.on_ground);

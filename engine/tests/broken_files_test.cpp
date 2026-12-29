@@ -434,7 +434,14 @@ void test_refused_memory(const fs::path& place) {
     const Folder folder(place / "regions", false);
     const std::size_t whole = corners_when_whole(folder);
     std::size_t named = 0;
+    constexpr long kPlenty = 1'000'000'000;
+    std::vector<long> rounds{kPlenty}, begins;  // in the first round nothing is refused, but it is noted where each errand begins
+    begins.reserve(10'000);
     for (long refused = 0; refused < 40'000; refused = refused * 5 + 1) {
+        rounds.push_back(refused);
+    }
+    for (std::size_t round = 0; round < rounds.size(); ++round) {
+        const long refused = rounds[round];
         CountingPainter painter;
         Errands errands(0);
         replica::RegionFolder world(folder.path, kColours);
@@ -445,15 +452,26 @@ void test_refused_memory(const fs::path& place) {
         for (int i = 0; i < 1000; ++i) {
             loader.update(kEye, {});
             heap::refuse_after = left;
-            while (errands.run_one()) {
+            for (long before = left; errands.run_one(); before = heap::refuse_after) {
+                if (round == 0 && before != heap::refuse_after) {
+                    begins.push_back(kPlenty - before);
+                }
             }
             left = keep_count();
+        }
+        if (round == 0) {
+            // In the middle of errands of all kinds: nearly all requests are of the few that read files, nearly all errands make meshes.
+            for (std::size_t part = 0; part < 16; ++part) {
+                const std::size_t at = part * (begins.size() - 1) / 16;
+                rounds.push_back((begins[at] + begins[at + 1]) / 2);
+            }
         }
         named += loader.state().problems.size();
         std::println("refused after {}: {} corners, {} columns, {}", refused, painter.corners(), loader.state().columns, loader.state().problems.empty() ? "" : loader.state().problems[0]);
         CHECK(loader.state().problems.size() <= 1);
         CHECK(painter.corners() == whole);
     }
+    std::println("{} errands ask for memory; {} of {} refusals were told", begins.size(), named, rounds.size() - 1);
     CHECK(named > 3);
 }
 
