@@ -770,7 +770,7 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
             shared->one_done(shared->urgent_under_way);
         });
     }
-    errands_.send_urgent(std::move(together));
+    errands_.send_all_urgent(std::move(together));
 }
 
 // Shows the remakes that are complete, in their order. Returns how many bytes went to the painter.

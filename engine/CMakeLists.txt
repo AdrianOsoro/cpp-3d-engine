@@ -11,10 +11,28 @@ add_library(engine_replica adapter/replica.cpp adapter/replica_feels.cpp adapter
 target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
+add_test(NAME engine_named COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/named.cmake)
 
-foreach(test base_test thread_name_test log_test region_file_test mesh_test view_test flight_test flat_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test disk_order_test save_steps_test killed_save_test)
+foreach(test base_test thread_name_test log_test errands_test region_file_test mesh_test view_test flight_test flat_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test disk_order_test save_steps_test killed_save_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
+  add_test(NAME engine_${test} COMMAND engine_${test})
+endforeach()
+
+if(CMAKE_BUILD_TYPE STREQUAL "Threads")
+  add_test(NAME engine_races_are_noticed COMMAND engine_errands_test race)
+  set_tests_properties(engine_races_are_noticed PROPERTIES PASS_REGULAR_EXPRESSION "data race.*race_on_purpose")
+endif()
+
+# Counts what each thread asks of the heap, in those programs alone that link it: its new and delete take the place of the
+# usual ones. An object library, or the linker would leave out what nobody calls by name. std::stacktrace is in stdc++exp, a part
+# of GCC's standard library.
+add_library(engine_measure OBJECT measure/heap_count.cpp measure/heap_places.cpp measure/symbols.cpp)
+target_include_directories(engine_measure PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(engine_measure PUBLIC stdc++exp)
+foreach(test heap_count_test steady_frame_test)
+  add_executable(engine_${test} tests/${test}.cpp)
+  target_link_libraries(engine_${test} PRIVATE engine engine_measure)
   add_test(NAME engine_${test} COMMAND engine_${test})
 endforeach()
 
@@ -107,6 +125,10 @@ foreach(test card_test window_test)
   add_test(NAME engine_${test} COMMAND engine_${test})
   set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
+add_library(engine_names_heard MODULE tests/names_heard.cpp)
+add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard>
+  "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
+set_tests_properties(engine_names_arrive PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   # What is forgiven must be the driver's alone: a leak of our own has to appear in the report.
   add_test(NAME engine_leaks_are_noticed COMMAND engine_card_test leak)
