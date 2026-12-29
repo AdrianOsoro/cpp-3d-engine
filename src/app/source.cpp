@@ -57,6 +57,15 @@ Source victoria_source(const std::filesystem::path& tiles) {
             const real::Span span = real::span_of(tile);
             auto world = std::make_unique<World>(r.first, r.second, span.bottom, span.top);
             real::build_real_region(*world, tile, real::load_lines(tiles, r.first, r.second));
+            if (r == Source::Region{0, -1}) {  // measuring only: two closed rooms over a chunk's edge, a lamp in one
+                const BlockId stone = world->id("stone"), lamp = world->id("glowstone");
+                const int y = world->bottom() + 8;
+                for (const int z : {-300, -268}) {
+                    world->box(155, y - 1, z - 2, 164, y + 3, z + 2, stone);
+                    world->box(156, y, z - 1, 163, y + 2, z + 1, air);
+                }
+                world->set(159, y, -300, lamp);
+            }
             return world;
         },
         .kind = [](Source::Region) { return std::string("Victoria"); },
