@@ -44,6 +44,7 @@ public:
         double held = 0;           // seconds that somebody has been in the way
         std::string by;            // who
         double lift = 1;           // of the arms: 1 up, 0 down
+        bool is_new = true;        // found in this very step
     };
 
     // To be stepped before the trains drive: it tells each how far it may go.
@@ -65,7 +66,7 @@ private:
     const std::vector<Over>& on_the_way(const Train& train);
     void close(Scene& scene, Site& site);
     void open(Scene& scene, Site& site);
-    std::string who_is_in(const Scene& scene, const Site& site) const;
+    std::string who_is_in(const Scene& scene, const Railway& railway, const Site& site) const;
     void show(Scene& scene);
 
     std::vector<Site> sites_;

@@ -204,6 +204,10 @@ std::optional<std::size_t> Traffic::place(int lane_id, double front, int kind_id
         std::ranges::any_of(network_.tracks().cuts(lane_id), [&](const auto& cut) { return touches(cut.first, cut.second); })) {
         return std::nullopt;
     }
+    // Nor between gates that are shut.
+    if (std::ranges::any_of(closures_, [&](const auto& c) { return c.second.lane == lane_id && c.second.from < front && c.second.to > front - length; })) {
+        return std::nullopt;
+    }
     index_lanes();
     const bool past_the_platform = l.turns_back >= 0 && (l.stops.empty() || front > l.stops.back());
     if (past_the_platform || !platform_is_free(lane_id, 0)) {

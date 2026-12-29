@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <utility>
 
 #include "life/network.hpp"
 #include "life/traffic.hpp"
@@ -190,15 +191,34 @@ void LevelCrossings::open(Scene& scene, Site& site) {
     site.since = site.held = 0;
 }
 
-std::string LevelCrossings::who_is_in(const Scene& scene, const Site& site) const {
+// Whoever a train would touch, wherever they came from: also the tail of a lorry that swings out of a turn beside the track, for
+// which no piece of a lane was shut. And whoever is still between the gates.
+std::string LevelCrossings::who_is_in(const Scene& scene, const Railway& railway, const Site& site) const {
+    const auto on_track = [&](const Body& b) {
+        constexpr double kTrainHalf = 1.8, kEvery = 0.8;  // a little more than it is wide
+        for (double along = -b.length / 2;; along = std::min(along + kEvery, b.length / 2)) {
+            for (const double side : {-b.width / 2, 0.0, b.width / 2}) {
+                const Spot p{b.middle.x + b.along_x * along - b.along_z * side, b.middle.y, b.middle.z + b.along_z * along + b.along_x * side};
+                if (railway.net().to_track(p, kSameHeight) < kTrainHalf) {
+                    return true;
+                }
+            }
+            if (along >= b.length / 2) {
+                return false;
+            }
+        }
+    };
     for (const Vehicle& v : scene.traffic.vehicles()) {
         const Bodies b = scene.traffic.bodies(v);
         const auto length = b.vehicle.length + (b.trailer ? b.trailer->length : 0);
         if (std::hypot(b.vehicle.middle.x - site.at.x, b.vehicle.middle.z - site.at.z) > site.reach + length + 2 || std::abs(b.vehicle.middle.y - site.at.y) > 4) {
             continue;
         }
+        if (on_track(b.vehicle) || (b.trailer && on_track(*b.trailer))) {
+            return std::format("vehicle {} on the track", v.id);
+        }
         for (const Piece& p : site.pieces) {
-            if (p.walk) {
+            if (p.walk || !std::ranges::contains(v.lanes, p.way)) {
                 continue;
             }
             const Path& path = scene.network.lanes()[static_cast<std::size_t>(p.way)].path;
@@ -236,6 +256,9 @@ void LevelCrossings::step(Scene& scene, Railway& railway) {
                 }
             }
             const auto same = std::ranges::find_if(sites_, [&](const Site& s) { return std::hypot(s.at.x - was.at.x, s.at.z - was.at.z) < kTogether; });
+            if (same != sites_.end()) {
+                same->is_new = false;
+            }
             if (was.state != State::open) {
                 open(scene, was);
                 if (same != sites_.end() && same->state == State::open) {
@@ -268,8 +291,10 @@ void LevelCrossings::step(Scene& scene, Railway& railway) {
             const Site& site = sites_[o.site];
             const bool free = site.state == State::shut && site.held == 0;
             if (left > 0 && !free) {
-                const auto [known, is_new] = until.try_emplace(t.number, o.from - kStopBefore);
-                known->second = std::min(known->second, o.from - kStopBefore);
+                // One that stands nearer than that already, as at a platform beside the street, stays where it is.
+                const double to = t.speed < 1 ? std::max(o.from - kStopBefore, t.front) : o.from - kStopBefore;
+                const auto [known, is_new] = until.try_emplace(t.number, to);
+                known->second = std::min(known->second, to);
             }
         }
     }
@@ -277,17 +302,24 @@ void LevelCrossings::step(Scene& scene, Railway& railway) {
     for (std::size_t i = 0; i < sites_.size(); ++i) {
         Site& site = sites_[i];
         site.since += scene.seconds;
+        const bool is_new = std::exchange(site.is_new, false);
         if (wanted.contains(i)) {
             if (site.state == State::open) {
                 close(scene, site);
+                if (is_new) {
+                    // Its street became known only now, when the train is there or nearly: the gates have been down for some time.
+                    site.since = kBells + kFalls;
+                    site.lift = 0;
+                }
             }
             if (site.state == State::closing && site.since > kBells) {
                 site.lift = std::max(0.0, site.lift - scene.seconds / kFalls);
             }
-            if (site.state == State::closing || site.held > 0) {
-                site.by = who_is_in(scene, site);
+            // Also once it is shut: whoever comes in later all the same must be seen before the train is there.
+            if (site.state != State::open) {
+                site.by = who_is_in(scene, railway, site);
                 site.held = site.by.empty() ? 0 : site.held + scene.seconds;
-                if (site.by.empty() && site.lift == 0) {
+                if (site.state == State::closing && site.by.empty() && site.lift == 0) {
                     site.state = State::shut;
                     site.since = 0;
                 }
