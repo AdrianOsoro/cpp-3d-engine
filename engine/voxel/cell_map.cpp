@@ -1,6 +1,7 @@
 #include "engine/voxel/cell_map.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <stdexcept>
 
 namespace engine {
@@ -97,7 +98,13 @@ std::size_t ReadyColumns::bytes() const {
     return sum;
 }
 
+std::uint64_t CellMap::next_revision() {
+    static std::atomic<std::uint64_t> last = 0;
+    return ++last;
+}
+
 void CellMap::add(std::shared_ptr<const ReadyColumns> columns) {
+    revision_ = next_revision();
     for (std::size_t i = 0; i < columns->columns.size(); ++i) {
         const Int3 place = columns->box.place(i * static_cast<std::size_t>(columns->box.count.y));
         columns_.insert_or_assign(key(place.x, place.z), columns->columns[i]);
@@ -105,6 +112,7 @@ void CellMap::add(std::shared_ptr<const ReadyColumns> columns) {
 }
 
 void CellMap::remove(const Box3& box) {
+    revision_ = next_revision();
     for (int z = 0; z < box.count.z; ++z) {
         for (int x = 0; x < box.count.x; ++x) {
             columns_.erase(key(box.low.x + x, box.low.z + z));
@@ -118,6 +126,7 @@ bool CellMap::replace(Int3 section, const PackedSection& by) {
         return false;
     }
     found->second = with_section(*found->second, section.y, by);
+    revision_ = next_revision();
     return true;
 }
 

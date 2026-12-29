@@ -419,6 +419,7 @@ void test_sleep(SdlWindow& window, CardPainter& painter) {
         loop.frame();
     }
     key(SDL_SCANCODE_W, true);
+    const Stopwatch watch;  // before the other one is there, who may be quicker than the next line here
     const pid_t me = ::getpid(), other = ::fork();
     CHECK(other >= 0);
     if (other == 0) {  // it does nothing but stop this one, and wake it again
@@ -429,7 +430,6 @@ void test_sleep(SdlWindow& window, CardPainter& painter) {
     }
     double longest = 0, moved = 0;
     int halts = 0;
-    const Stopwatch watch;
     while (watch.seconds() < 2) {
         const FramePace::Frame frame = loop.frame();
         longest = std::max(longest, frame.passed);

@@ -35,12 +35,13 @@ Entry choice(std::string name, std::string label, std::vector<std::string> optio
 }
 
 // In the order of Control.
-constexpr std::array<const char*, kControls> kControlLabels{"Forward", "Back", "Left", "Right", "Jump", "Crouch", "Run", "Use, put down", "Take away", "Fly", "Menu", "Full screen", "Numbers", "Sharpness", "Take same kind", "Next item", "Previous item"};
+constexpr std::array<std::string_view, kControls> kControlLabels{"Forward", "Back", "Left", "Right", "Jump", "Crouch", "Run", "Use, put down", "Take away", "Fly", "Menu", "Full screen", "Numbers", "Sharpness", "Take same kind", "Land borders", "Next item", "Previous item"};
+static_assert(all_named(kControlLabels), "a control without a label, or two with the same");
 
 std::vector<Entry> key_entries() {
     std::vector<Entry> out;
     for (std::size_t i = 0; i < kControls; ++i) {
-        out.push_back(button(std::string(name_of(static_cast<Control>(i))), kControlLabels[i]));
+        out.push_back(button(std::string(name_of(static_cast<Control>(i))), std::string(kControlLabels[i])));
     }
     out.push_back(button("usual keys", "All as at the start"));
     return out;

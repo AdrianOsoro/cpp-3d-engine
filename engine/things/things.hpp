@@ -1,0 +1,350 @@
+// The store for everything that is not a cell: people, vehicles, doors, whatever a game invents. A thing is nothing but a
+// number; what it is follows from the data it has. A kind of data is any plain struct of the game's:
+//   struct Hunger { float level; };
+//   const Thing dog = things.make(Pose{...}, Hunger{0.5F});
+//   things.each<Hunger>([](Hunger& hunger) { hunger.level += 0.01F; });
+//
+// Things with the same kinds of data share a table, and in it each kind lies in an array of its own, without gaps. So a loop
+// reads only the bytes it asks for, one after another, which is what a processor does fastest.
+//
+// The same calls in the same order give the same store and the same order in every loop, on any number of threads.
+#pragma once
+
+#include <algorithm>
+#include <atomic>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <span>
+#include <stdexcept>
+#include <tuple>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "engine/base/jobs.hpp"
+
+namespace engine {
+
+// Names a thing for as long as it lives. The place of a thing that is gone is used again, but with another `round`, so an old
+// handle never means the new thing. The default one means nothing.
+struct Thing {
+    std::uint32_t slot = 0xffffffff, round = 0;
+    friend bool operator==(const Thing&, const Thing&) = default;
+};
+
+// Plain data only: it is moved about as bytes. A reference to another thing is a Thing, not a pointer.
+template <typename T>
+concept ThingData = std::is_trivially_copyable_v<T> && std::is_object_v<T> && alignof(T) <= 64;
+
+inline constexpr unsigned kMostKinds = 64;  // one bit for each in a machine word
+
+namespace things_detail {
+
+struct Kind {
+    std::uint32_t bytes = 0;
+};
+unsigned new_kind(std::size_t bytes);  // throws std::length_error beyond kMostKinds
+Kind kind(unsigned number);
+
+template <typename T>
+unsigned kind_of() {
+    if constexpr (std::is_const_v<T>) {
+        return kind_of<std::remove_const_t<T>>();
+    } else {
+        static const unsigned number = new_kind(sizeof(T));  // in order of first use, so it may differ from run to run: never write it to a file
+        return number;
+    }
+}
+template <typename T>
+std::uint64_t bit_of() { return std::uint64_t{1} << kind_of<T>(); }
+
+struct alignas(64) Line {  // a cache line; no kind of data needs more
+    std::byte bytes[64];
+};
+
+struct Column {
+    unsigned kind = 0;
+    std::uint32_t bytes = 0;  // of one entry
+    std::vector<Line> lines;
+    std::byte* at(std::size_t row) { return reinterpret_cast<std::byte*>(lines.data()) + row * bytes; }
+};
+
+struct Table {
+    std::uint64_t kinds = 0;
+    std::vector<Column> columns;       // by rising kind
+    std::vector<Thing> owners;         // whose row it is
+
+    // The column of a kind is as far along as there are lower kinds in the table.
+    Column& column(unsigned kind) { return columns[static_cast<std::size_t>(std::popcount(kinds & ((std::uint64_t{1} << kind) - 1)))]; }
+    std::size_t add_row(Thing owner);
+};
+
+}  // namespace things_detail
+
+class Things;
+
+// Changes that wait until a loop is over, because making and removing would move the data under the loop's feet. They are
+// carried out in the order in which the loop, on one thread, would have met them.
+class Later {
+public:
+    template <ThingData... Data>
+    void make(const Data&... data) {
+        static_assert(sizeof...(Data) > 0);
+        begin(What::make, {}, sizeof...(Data));
+        (add(things_detail::kind_of<Data>(), &data, sizeof(Data)), ...);
+    }
+    void remove(Thing thing) { begin(What::remove, thing, 0); }
+    // As in Things. Nothing happens if the thing is gone by then.
+    template <ThingData Data>
+    void set(Thing thing, const Data& data) {
+        begin(What::set, thing, 1);
+        add(things_detail::kind_of<Data>(), &data, sizeof(Data));
+    }
+    template <ThingData Data>
+    void take_away(Thing thing) {
+        begin(What::take_away, thing, 1);
+        add(things_detail::kind_of<Data>(), nullptr, 0);
+    }
+
+private:
+    friend class Things;
+    enum class What : std::uint32_t { make, remove, set, take_away };
+    struct Order {
+        What what;
+        Thing thing;
+        std::uint32_t parts;
+    };
+    struct Part {
+        std::uint32_t kind, bytes;
+    };
+    void begin(What what, Thing thing, std::size_t parts) {
+        const Order order{what, thing, static_cast<std::uint32_t>(parts)};
+        put(&order, sizeof order);
+    }
+    void add(unsigned kind, const void* data, std::size_t bytes) {
+        const Part part{kind, static_cast<std::uint32_t>(bytes)};
+        put(&part, sizeof part);
+        put(data, bytes);
+    }
+    void put(const void* from, std::size_t bytes) {
+        const std::size_t at = bytes_.size();
+        bytes_.resize(at + bytes);
+        if (bytes > 0) {
+            std::memcpy(bytes_.data() + at, from, bytes);
+        }
+    }
+    std::vector<std::byte> bytes_;
+};
+
+class Things {
+public:
+    // How many things one job handles. Enough to be worth a job, few enough that the threads finish together.
+    static constexpr std::size_t kBlock = 2048;
+
+    Things() = default;
+    Things(const Things&) = delete;
+    Things& operator=(const Things&) = delete;
+
+    // The kinds must all differ. make, remove, set (of a new kind), take_away and clear throw std::logic_error inside a loop:
+    // there, use Later.
+    template <ThingData... Data>
+    Thing make(Data... data) {  // by value: what is given may lie in an array that has to grow
+        static_assert(sizeof...(Data) > 0, "a thing without data could never be found again");
+        const std::uint64_t kinds = (things_detail::bit_of<Data>() | ...);
+        if (std::popcount(kinds) != static_cast<int>(sizeof...(Data))) {
+            throw std::logic_error("a thing cannot have the same kind of data twice");
+        }
+        must_not_loop();
+        const Thing thing = new_thing(kinds);
+        (write(thing, things_detail::kind_of<Data>(), &data, sizeof(Data)), ...);
+        return thing;
+    }
+    bool remove(Thing thing);  // false if it was gone already
+    void clear();              // all handles become old ones
+
+    bool alive(Thing thing) const { return thing.slot < slots_.size() && slots_[thing.slot].round == thing.round && slots_[thing.slot].table != kNoTable; }
+    std::size_t size() const { return slots_.size() - free_.size(); }
+    std::size_t slots() const { return slots_.size(); }  // Thing::slot is below this, for lists that are asked by it
+
+    // The data of one thing, or nullptr if it is gone or has none of that kind. The pointer holds until things are made,
+    // removed or given other kinds of data.
+    template <ThingData Data>
+    Data* get(Thing thing) {
+        if (!alive(thing)) {
+            return nullptr;
+        }
+        const Slot& slot = slots_[thing.slot];
+        things_detail::Table& table = *tables_[slot.table];
+        if ((table.kinds & things_detail::bit_of<Data>()) == 0) {
+            return nullptr;
+        }
+        return reinterpret_cast<Data*>(table.column(things_detail::kind_of<Data>()).at(slot.row));
+    }
+    // Changes the data, or gives the thing a kind that it did not have. False if the thing is gone.
+    template <ThingData Data>
+    bool set(Thing thing, const Data& data) {
+        return set(thing, things_detail::kind_of<Data>(), &data, sizeof(Data));
+    }
+    template <ThingData Data>
+    bool take_away(Thing thing) { return take_away(thing, things_detail::kind_of<Data>()); }  // false if it had none
+
+    template <typename... Data>
+    std::size_t count() const {
+        const std::uint64_t wanted = (std::uint64_t{0} | ... | things_detail::bit_of<Data>());
+        std::size_t sum = 0;
+        for (const auto& table : tables_) {
+            sum += (table->kinds & wanted) == wanted ? table->owners.size() : 0;
+        }
+        return sum;
+    }
+
+    // Calls work once for each thing that has all these kinds. It takes the data by reference, before that the Thing if it
+    // wants to, and before that a Later& if it wants to change the store:
+    //   work(Data&...)   work(Thing, Data&...)   work(Later&, Thing, Data&...)
+    // Write `const Pose` for what is only read. With Jobs the calls run on all threads; work may then write only to the
+    // data it was given, and read of other things only what no call writes.
+    template <typename... Data, typename Work>
+    void each(Work&& work) { run_each<Data...>(nullptr, work); }
+    template <typename... Data, typename Work>
+    void each(Jobs& jobs, Work&& work) { run_each<Data...>(&jobs, work); }
+
+    // The same in blocks, for work that is quicker with arrays: work(first, std::span<const Thing>, std::span<Data>...).
+    // `first` counts all things of this loop that come before the block. All things of a block have the same kinds of data,
+    // so what get() gives for the first one is the start of an array for all of them. Where each thing is much work, fewer
+    // than kBlock belong in a block, or most threads would have none.
+    template <typename... Data, typename Work>
+    void each_block(Jobs& jobs, Work&& work, std::size_t most = kBlock) {
+        run_blocks<Data...>(&jobs, most, [&](std::size_t, const Block& block) { call_block<Data...>(block, work); });
+    }
+
+    void carry_out(const Later& later);
+
+    // Lays the things that have this kind of data in order of key(const Data&), a whole number; equals stay as they are. Loops go
+    // in that order from then on. If the key says where in the world they are, a loop that looks at the world round each of
+    // them is much quicker, because neighbours find it in the processor's memory. Worth doing once in a while, not in each step.
+    template <ThingData Data, typename Key>
+    void arrange(Key&& key) {
+        must_not_loop();
+        for (const auto& table : tables_) {
+            if ((table->kinds & things_detail::bit_of<Data>()) == 0) {
+                continue;
+            }
+            const Data* const data = reinterpret_cast<const Data*>(table->column(things_detail::kind_of<Data>()).at(0));
+            order_.clear();
+            for (std::size_t row = 0; row < table->owners.size(); ++row) {
+                order_.emplace_back(static_cast<std::uint64_t>(key(data[row])), static_cast<std::uint32_t>(row));
+            }
+            if (!std::ranges::is_sorted(order_)) {
+                std::ranges::sort(order_);
+                lay(*table);
+            }
+        }
+    }
+
+private:
+    static constexpr std::uint32_t kNoTable = 0xffffffff;
+    struct Slot {
+        std::uint32_t table = kNoTable, row = 0, round = 0;
+    };
+    struct Block {
+        things_detail::Table* table;
+        std::size_t from, count, first;
+    };
+    struct Looping {  // also when work throws
+        std::atomic<int>& depth;
+        explicit Looping(std::atomic<int>& d) : depth(d) { ++depth; }
+        ~Looping() { --depth; }
+        Looping(const Looping&) = delete;
+        Looping& operator=(const Looping&) = delete;
+    };
+
+    template <typename... Data, typename Work>
+    static void call_block(const Block& block, Work& work) {
+        work(block.first, std::span<const Thing>(block.table->owners).subspan(block.from, block.count), std::span<Data>(rows<Data>(block), block.count)...);
+    }
+    template <typename Data>
+    static Data* rows(const Block& block) {
+        return reinterpret_cast<Data*>(block.table->column(things_detail::kind_of<Data>()).at(block.from));
+    }
+
+    template <typename... Data, typename Run>
+    std::size_t run_blocks(Jobs* jobs, std::size_t most, Run&& run) {
+        static_assert(sizeof...(Data) > 0);
+        const std::uint64_t wanted = (things_detail::bit_of<Data>() | ...);
+        std::vector<Block> blocks;
+        std::size_t first = 0;
+        for (const auto& table : tables_) {
+            if ((table->kinds & wanted) == wanted) {
+                for (std::size_t from = 0; from < table->owners.size(); from += most) {
+                    blocks.push_back({table.get(), from, std::min(most, table->owners.size() - from), first});
+                    first += blocks.back().count;
+                }
+            }
+        }
+        const Looping looping(looping_);
+        if (jobs == nullptr || blocks.size() < 2) {
+            for (std::size_t i = 0; i < blocks.size(); ++i) {
+                run(i, blocks[i]);
+            }
+        } else {
+            jobs->for_each(blocks.size(), [&](std::size_t i) { run(i, blocks[i]); });
+        }
+        return blocks.size();
+    }
+
+    template <typename... Data, typename Work>
+    void run_each(Jobs* jobs, Work& work) {
+        constexpr bool changes = std::is_invocable_v<Work&, Later&, Thing, Data&...>;
+        constexpr bool names = std::is_invocable_v<Work&, Thing, Data&...>;
+        static_assert(changes || names || std::is_invocable_v<Work&, Data&...>, "work must take (Data&...), (Thing, Data&...) or (Later&, Thing, Data&...)");
+        std::vector<Later> later;
+        if constexpr (changes) {
+            later.resize(count<Data...>() / kBlock + tables_.size());  // at least one for each block
+        }
+        run_blocks<Data...>(jobs, kBlock, [&](std::size_t number, const Block& block) {
+            const std::tuple<Data*...> data{rows<Data>(block)...};
+            const Thing* const owners = block.table->owners.data() + block.from;
+            std::apply([&](Data* const... column) {
+                for (std::size_t i = 0; i < block.count; ++i) {
+                    if constexpr (changes) {
+                        work(later[number], owners[i], column[i]...);
+                    } else if constexpr (names) {
+                        work(owners[i], column[i]...);
+                    } else {
+                        work(column[i]...);
+                    }
+                }
+            }, data);
+        });
+        for (const Later& changes_of_block : later) {
+            carry_out(changes_of_block);
+        }
+    }
+
+    void must_not_loop() const {
+        if (looping_ != 0) {
+            throw std::logic_error("things cannot be made, removed or given other data inside a loop: use Later");
+        }
+    }
+    void lay(things_detail::Table& table);  // the rows as order_ has them
+    std::uint32_t table_for(std::uint64_t kinds);
+    Thing new_thing(std::uint64_t kinds);
+    void write(Thing thing, unsigned kind, const void* data, std::size_t bytes);
+    void leave_row(std::uint32_t table, std::uint32_t row);
+    void move_to(Thing thing, std::uint64_t kinds);
+    bool set(Thing thing, unsigned kind, const void* data, std::size_t bytes);
+    bool take_away(Thing thing, unsigned kind);
+
+    std::vector<std::unique_ptr<things_detail::Table>> tables_;  // in order of first use
+    std::unordered_map<std::uint64_t, std::uint32_t> table_of_;  // only looked up, never looped over
+    std::vector<Slot> slots_;
+    std::vector<std::uint32_t> free_;
+    std::vector<std::pair<std::uint64_t, std::uint32_t>> order_;  // only for arrange(): key and row
+    std::atomic<int> looping_ = 0;
+};
+
+}  // namespace engine

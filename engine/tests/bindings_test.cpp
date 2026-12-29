@@ -47,7 +47,27 @@ void test_names() {
         CHECK(!action_of(control) || control_of(*action_of(control)) == control);
     }
     CHECK(!control_named("dance") && !action_of(Control::forward) && !action_of(Control::next) && action_of(kJump) == Action::jump);
-    CHECK(name_of(control_of(Action::pick)) == "pick" && name_of(control_of(Action::full_screen)) == "full_screen");
+    CHECK(name_of(control_of(Action::pick)) == "pick" && name_of(control_of(Action::full_screen)) == "full_screen" && name_of(control_of(Action::borders)) == "borders");
+    CHECK(name_of(Control::next) == "next" && name_of(Control::previous) == "previous");
+}
+
+using Names = std::array<std::string_view, 3>;
+static_assert(all_named(Names{"a", "b", "c"}) && !all_named(Names{"a", "b"}) && !all_named(Names{"a", "", "c"}) && !all_named(Names{"a", "b", "a"}));
+
+// Whoever adds an action gives it a key, or says here that it is meant to have none.
+void test_usual_inputs() {
+    const Bindings usual;
+    const std::vector<Action> without{};
+    for (std::size_t i = 0; i < kActions; ++i) {
+        const auto action = static_cast<Action>(i);
+        CHECK(usual.of(control_of(action)).empty() == std::ranges::contains(without, action));
+    }
+    for (const Control control : {Control::forward, Control::back, Control::left, Control::right, Control::next, Control::previous}) {
+        CHECK(!usual.of(control).empty());
+    }
+    // One by hand on each side of the last actions, so that a list that has slipped is seen.
+    CHECK(usual.of(control_of(Action::pick)) == Inputs({"mouse middle", "pad rightstick"}) && usual.of(control_of(Action::borders)) == Inputs{"key F6"});
+    CHECK(usual.of(Control::next) == Inputs{"pad rightshoulder"} && usual.of(Control::previous) == Inputs{"pad leftshoulder"});
 }
 
 void test_binding() {
@@ -107,6 +127,7 @@ void test_any_order() {
 
 int main() {
     test_names();
+    test_usual_inputs();
     test_binding();
     test_text();
     test_any_order();

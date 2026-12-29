@@ -51,7 +51,8 @@ private:
     std::condition_variable start_, finished_;
     Batch batch_;
     std::uint64_t round_ = 0;  // goes up with each batch, so a worker knows that there is a new one
-    std::size_t busy_ = 0;     // workers that have not finished this round
+    bool open_ = false;        // whether a worker may still join this round
+    std::size_t busy_ = 0;     // workers that have joined it and not finished
     bool stop_ = false;
     std::exception_ptr error_;
     std::size_t error_index_ = 0;
