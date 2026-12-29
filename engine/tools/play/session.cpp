@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "engine/adapter/replica_play.hpp"
+#include "engine/base/log.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/hands/player_state.hpp"
 
@@ -105,7 +106,7 @@ std::string Session::save() {
 std::vector<std::string> Session::take_problems() {
     std::vector<std::string> out;
     for (const std::vector<std::string>& all = loader_.state().problems; told_ < all.size(); ++told_) {
-        std::println(stderr, "{}", all[told_]);
+        log_warning("world", "{}", all[told_]);
         out.push_back(all[told_]);
     }
     if (!save_) {

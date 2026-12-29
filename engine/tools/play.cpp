@@ -1,10 +1,11 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--creatures N] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--traces FOLDER] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--creatures N] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--traces FOLDER] [--logs FOLDER] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
 // --through-walls flies freely, without a body that walls could stop.
 // --traces: where to write what every thread did, when a frame takes over 33 ms, on F8 and when the program fails (build/traces).
+// --logs: where to write the log (~/.local/share/victoria/logs; a --test writes none unless told where).
 // --creatures: so many walk about near the player. Without it 1, but none in a test, where it could stand in the way.
 // --settings: where the player's settings are kept; usually in their folder for such things. A test keeps none without it.
 // --worlds: where the worlds that were played are saved, in the same way.
@@ -18,18 +19,22 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <print>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 
 #include "engine/adapter/replica.hpp"
 #include "engine/base/frame_pace.hpp"
+#include "engine/base/log.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/base/thread_name.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
+#include "engine/change/world_save.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tools/play/explain.hpp"
 #include "engine/tools/play/game.hpp"
@@ -65,6 +70,7 @@ int play(const tools::Options& options) {
         return test ? 77 : 1;  // 77: a test that cannot be done here
     }
     std::println("{}", card->name());
+    log_note("card", "{}", card->name());
     if (test) {
         keep_driver_loaded();  // so that a report of lost memory can name the driver
     }
@@ -140,14 +146,26 @@ int play(const tools::Options& options) {
 
 int main(int argc, char** argv) {
     tools::Options options;
+    std::optional<LogFile> log;  // out here, so that it hears of what ends the game
     try {
         name_this_thread("frames");
         options = tools::read_options(argc, argv);
-        std::filesystem::create_directories(options.traces);
+        std::error_code no_folder;
+        std::filesystem::create_directories(options.traces, no_folder);
         profiler::write_when_crashing(options.traces / "crash.json");
+        // After the profiler: whoever comes last has the first turn when the program ends badly, and a trace takes longer than a line.
+        if (const std::filesystem::path data = data_folder("victoria"); options.logs.empty() && !options.is_test() && !data.empty()) {
+            options.logs = data / "logs";
+        }
+        if (!options.logs.empty()) {
+            log.emplace(options.logs, "victoria");
+        }
+        if (no_folder) {
+            log_warning("traces", "there will be none: no folder {}: {}", options.traces.string(), no_folder.message());
+        }
         return play(options);
     } catch (const std::exception& error) {
-        std::println(stderr, "{}", error.what());
+        log_error("program", "{}", error.what());
         try {
             profiler::write_trace(options.traces / "crash.json");
         } catch (const std::exception&) {  // the first trouble is the one to tell of
