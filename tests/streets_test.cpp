@@ -941,12 +941,22 @@ void only_sea_rocks_are_let_off() {
         if (what == Case::fence) {
             line(LineKind::fence, {{kX - 12, kZ}, {kX + 12, kZ}});
         }
-        if (what == Case::walled) {
-            line(LineKind::wall, {{60, 200}, {120, 200}, {120, 260}, {60, 260}, {60, 200}});
-        }
         const auto world = build(tile, lines);
         const Survey s = survey(tile);
-        return cut_off(*world, shape_ground(s), lines);
+        const Ground g = shape_ground(s);
+        if (what == Case::walled) {
+            // Set by hand: the walls of the map all get gates.
+            constexpr int kFrom = 60, kTo = 120, kDown = 140, kHigh = 3;
+            const BlockId wall = world->id("stone_brick_wall");
+            for (int i = 0; i <= kTo - kFrom; ++i) {
+                for (const auto& [x, z] : {std::pair{kFrom + i, kDown + kFrom}, {kFrom + i, kDown + kTo}, {kFrom, kDown + kFrom + i}, {kTo, kDown + kFrom + i}}) {
+                    for (int h = 0; h < kHigh; ++h) {
+                        world->set(x, g.y_on(x, z) + h, z, wall);
+                    }
+                }
+            }
+        }
+        return cut_off(*world, g, lines);
     };
     const CutOff bare = look(Case::bare);
     CHECK(bare.pieces == 0 && bare.sea_rocks == 1);
