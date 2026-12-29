@@ -60,6 +60,13 @@ public:
     // Moves all that belongs to the scene by a part of a pixel, in all pictures from now on, for whoever mixes several into one. What
     // lies on top stays.
     void shift_scene(float right, float down);
+    // Edges are smoothed over time from now on: one sample for each pixel instead of what the constructor was told, another one in each
+    // picture, and mixed with what the pictures before have shown there. So a picture depends on those before it, and on their number.
+    // While nothing changes the picture settles in about a second, and then stands still. If the card refuses, all stays as it was.
+    void smooth_over_time(bool wanted);
+    bool smooths_over_time() const;
+    // The next picture has nothing to do with the last ones. For another size, and an eye that is suddenly far away, this happens by itself.
+    void forget_pictures();
     int scene_width() const;  // how many pixels the scene is drawn with
     int scene_height() const;
     // What to draw besides, in all pictures from now on until told otherwise. It is copied.

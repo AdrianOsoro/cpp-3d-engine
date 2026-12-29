@@ -427,6 +427,10 @@ void CardPainter::draw_share(double share, Enlarge how) {
 
 void CardPainter::shift_scene(float right, float down) { parts_->shift = {right, down}; }
 
+void CardPainter::smooth_over_time(bool) {}
+bool CardPainter::smooths_over_time() const { return false; }
+void CardPainter::forget_pictures() {}
+
 const CardNumbers& CardPainter::numbers() const { return parts_->numbers; }
 double CardPainter::seconds_until_done() const { return parts_->watch.seconds(); }
 
