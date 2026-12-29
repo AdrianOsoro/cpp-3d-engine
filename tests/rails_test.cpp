@@ -155,6 +155,25 @@ void crossing() {
     CHECK(std::ranges::count(problems, RailProblem::Kind::crossing, &RailProblem::kind) == 0);
 }
 
+// What is left of a closed line is often only its bridge. It runs straight from one bank to the other, not down through the valley.
+void lone_bridge() {
+    RailInput in = line();
+    Way& bridge = in.rails[9] = way(9, WayKind::train, {{-160, 400}, {-120, 400}, {-94, 400}, {-60, 400}, {-20, 400}}, {91, 92, 93, 94, 95});
+    bridge.bridge = true;
+    bridge.layer = 1;
+    const RailLevels levels = rail_levels(in);
+    const std::vector<float>& deck = levels.at(9);
+    std::println("  banks {:.1f} and {:.1f}, valley {:.1f}, deck over it {:.1f}", bridge.ground.front(), bridge.ground.back(), bridge.ground[2], deck[2]);
+    for (std::size_t i = 0; i < deck.size(); ++i) {
+        const auto along = static_cast<float>((bridge.points[i].x + 160) / 140);
+        CHECK(std::abs(deck[i] - std::lerp(bridge.ground.front(), bridge.ground.back(), along)) < 0.05f);
+    }
+    // All other lines lie as without it.
+    for (const auto& [id, h] : rail_levels(line())) {
+        CHECK(levels.at(id) == h);
+    }
+}
+
 Tile tile() {
     Tile t;
     for (int z = -kMargin; z < kTileSide - kMargin; ++z) {
@@ -294,6 +313,7 @@ int main(int count, char** words) {
     heights();
     station();
     crossing();
+    lone_bridge();
     file();
     if (count > 2) {
         real_tracks(words[1], {words + 2, words + count});

@@ -331,6 +331,15 @@ RailLevels rail_levels(const RailInput& input) {
         }
     }
     const std::vector<float> top = not_below(nodes, high), bottom = not_above(nodes, low);
+    // Of a closed line often only a bridge is left, joined to no open track. It runs straight from bank to bank, however steep that
+    // is: no train comes here, and its ends must meet the old bed. The land between them is the bottom of a valley.
+    std::vector<float> straight(nodes.size());
+    for (const auto& [id, steps] : along) {
+        const float first = nodes[static_cast<std::size_t>(steps.front().node)].ground, last = nodes[static_cast<std::size_t>(steps.back().node)].ground;
+        for (const Step& step : steps) {
+            straight[static_cast<std::size_t>(step.node)] = std::lerp(first, last, step.s / std::max(steps.back().s, 1e-3f));
+        }
+    }
     // At a level crossing the rails lie as high as the street, and near it they go there no steeper than up to a bridge. Where two
     // crossings are too close for that, both give way by the same amount.
     std::map<std::int64_t, float> streets;
@@ -351,7 +360,7 @@ RailLevels rail_levels(const RailInput& input) {
     no_lower = not_below(nodes, no_lower, kRamp);
     no_higher = not_above(nodes, no_higher, kRamp);
     const auto by_land = [&](std::size_t i) {
-        const float free = top[i] <= -kFar / 2 ? nodes[i].ground : (top[i] + bottom[i]) / 2;
+        const float free = top[i] <= -kFar / 2 ? straight[i] : (top[i] + bottom[i]) / 2;
         return no_lower[i] <= no_higher[i] ? std::clamp(free, no_lower[i], no_higher[i]) : (no_lower[i] + no_higher[i]) / 2;
     };
     // Between two points of the map the bed runs straight, so what is needed between them is needed at both.
