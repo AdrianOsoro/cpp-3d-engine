@@ -28,6 +28,7 @@ std::optional<Action> action_of(SDL_Scancode key) {
         case SDL_SCANCODE_ESCAPE: return Action::menu;
         case SDL_SCANCODE_F11: return Action::full_screen;
         case SDL_SCANCODE_F3: return Action::numbers;
+        case SDL_SCANCODE_F6: return Action::borders;
         case SDL_SCANCODE_F4: return Action::fewer_pixels;
         case SDL_SCANCODE_F8: return Action::trace;
         default: return std::nullopt;
