@@ -135,7 +135,7 @@ int deep(int from) {  // until the stack is used up
 }
 
 // The part of the other program.
-[[noreturn]] void end_badly(std::string_view how) {
+[[noreturn, gnu::noinline]] void end_badly(std::string_view how) {
     const rlimit none{0, 0};
     ::setrlimit(RLIMIT_CORE, &none);
     name_this_thread("frames");
@@ -218,7 +218,8 @@ void test_bad_ends() {
     CHECK(WIFEXITED(end.status) && WEXITSTATUS(end.status) == 7);
 }
 
-void test_should() {
+// Not folded into its caller, or the call stack would not name it.
+[[gnu::noinline]] void test_should() {
     fs::path path;
     int seen = 0;
     {
