@@ -104,6 +104,15 @@ bool touches_unknown(Ground& ground, const Span3& box) {
     return false;
 }
 
+// As sweep(), but no further than the room of this step.
+Grains sweep_in_room(Ground& ground, const Span3& box, int axis, Grains distance) {
+    const Grains gone = sweep(ground, box, axis, distance);
+    if (!ground.room) {
+        return gone;
+    }
+    return gone > 0 ? std::clamp<Grains>(ground.room->high[at(axis)] - box.high[at(axis)], 0, gone) : std::clamp<Grains>(ground.room->low[at(axis)] - box.low[at(axis)], gone, 0);
+}
+
 // A body on its way through one step.
 class Move {
 public:
@@ -131,7 +140,7 @@ public:
 
 private:
     void fall(Grains distance) {
-        const Grains gone = sweep(ground_, box_, 1, distance);
+        const Grains gone = sweep_in_room(ground_, box_, 1, distance);
         box_.shift(1, gone);
         if (gone != distance) {
             (distance < 0 ? landed : hit_head) = true;
@@ -143,7 +152,7 @@ private:
     Span3 slide(Span3 box, Grains x, Grains z) {
         const int first = std::abs(x) >= std::abs(z) ? 0 : 2;
         for (const int axis : {first, 2 - first}) {
-            box.shift(axis, sweep(ground_, box, axis, axis == 0 ? x : z));
+            box.shift(axis, sweep_in_room(ground_, box, axis, axis == 0 ? x : z));
         }
         return box;
     }
@@ -173,20 +182,20 @@ private:
             return flat;
         }
         Span3 high = from;
-        const Grains up = sweep(ground_, high, 1, rise);
+        const Grains up = sweep_in_room(ground_, high, 1, rise);
         high.shift(1, up);
         high = slide(high, x, z);
         if (gone(high) <= gone(flat)) {
             return flat;
         }
-        high.shift(1, sweep(ground_, high, 1, -up));
+        high.shift(1, sweep_in_room(ground_, high, 1, -up));
         return high;
     }
 
     // How far down the ground is, or nothing if it is further than a step.
     std::optional<Grains> ground_under(const Span3& box) {
         const Grains reach = std::max<Grains>(step_, 1);
-        const Grains gone = sweep(ground_, box, 1, -reach - 1);  // a grain more, to tell an edge just that deep from none
+        const Grains gone = sweep_in_room(ground_, box, 1, -reach - 1);  // a grain more, to tell an edge just that deep from none
         return gone < -reach ? std::nullopt : std::optional(gone);
     }
 
@@ -321,7 +330,11 @@ void step_body(Ground& ground, Body& body, const Surroundings& around, const Nat
         if (!touches_unknown(ground, box)) {
             if (const auto out = way_out(ground, box)) {
                 const Grains most = grains_of(static_cast<double>(nature.way_out * seconds));
-                body.at[at(out->axis)] += std::clamp(out->distance, -most, most);
+                Span3 moved = box;
+                moved.shift(out->axis, std::clamp(out->distance, -most, most));
+                if (!ground.room || ground.room->holds(moved)) {
+                    body.at[at(out->axis)] += moved.low[at(out->axis)] - box.low[at(out->axis)];
+                }
             }
         }
         return;

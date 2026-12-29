@@ -1,10 +1,11 @@
 // Upright boxes that move among cells: people, animals, things that fall. A body never enters a solid cell: each move is a
-// sweep along one axis at a time, through every cell on the way, so nothing is too fast to be stopped. Bodies do not stop
-// each other.
+// sweep along one axis at a time, through every cell on the way, so nothing is too fast to be stopped. Bodies know
+// nothing of each other: whoever has several gives each the room that is its own for a step (see engine/creatures).
 #pragma once
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include "engine/base/jobs.hpp"
@@ -26,6 +27,14 @@ struct Span3 {
         low[static_cast<std::size_t>(axis)] += by;
         high[static_cast<std::size_t>(axis)] += by;
     }
+    bool holds(const Span3& other) const {
+        for (std::size_t i = 0; i < 3; ++i) {
+            if (other.low[i] < low[i] || other.high[i] > high[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
 };
 
 // The world as bodies feel it. One for each thread, because the reader remembers where it was.
@@ -33,6 +42,8 @@ struct Ground {
     Ground(const CellMap& map, const SolidTable& table) : cells(map), solids(&table) {}
     CellReader cells;
     const SolidTable* solids;
+    // Where the body that is stepped next has to stay, as if there were walls round it. Nothing: wherever it likes.
+    std::optional<Span3> room;
 };
 
 bool is_free(Ground& ground, const Span3& box);

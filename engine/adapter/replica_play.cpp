@@ -333,6 +333,8 @@ std::span<const std::string> first_row() {
     return kRow;
 }
 
+std::string_view creature_look() { return "minecraft:orange_concrete"; }
+
 std::string label_of(std::string_view name) {
     std::string text = BlockState(name).name;
     std::ranges::replace(text, '_', ' ');

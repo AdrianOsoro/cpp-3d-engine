@@ -43,14 +43,14 @@ add_test(NAME engine_replica_rules_test COMMAND engine_replica_rules_test)
 # engine_export makes region files from the map, the others only read those files.
 add_executable(engine_export tools/export.cpp)
 target_link_libraries(engine_export PRIVATE engine_replica real)
-foreach(tool bench look anatomy drive walk walk_bench)
+foreach(tool bench look anatomy drive walk walk_bench creatures_bench)
   add_executable(engine_${tool} tools/${tool}.cpp)
   target_link_libraries(engine_${tool} PRIVATE engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
 
 # Things that move, and changes to the world.
-foreach(test things_test model_test)
+foreach(test things_test model_test creatures_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})

@@ -213,10 +213,11 @@ public:
 
     // The same in blocks, for work that is quicker with arrays: work(first, std::span<const Thing>, std::span<Data>...).
     // `first` counts all things of this loop that come before the block. All things of a block have the same kinds of data,
-    // so what get() gives for the first one is the start of an array for all of them.
+    // so what get() gives for the first one is the start of an array for all of them. Where each thing is much work, fewer
+    // than kBlock belong in a block, or most threads would have none.
     template <typename... Data, typename Work>
-    void each_block(Jobs& jobs, Work&& work) {
-        run_blocks<Data...>(&jobs, [&](std::size_t, const Block& block) { call_block<Data...>(block, work); });
+    void each_block(Jobs& jobs, Work&& work, std::size_t most = kBlock) {
+        run_blocks<Data...>(&jobs, most, [&](std::size_t, const Block& block) { call_block<Data...>(block, work); });
     }
 
     void carry_out(const Later& later);
@@ -248,15 +249,15 @@ private:
     }
 
     template <typename... Data, typename Run>
-    std::size_t run_blocks(Jobs* jobs, Run&& run) {
+    std::size_t run_blocks(Jobs* jobs, std::size_t most, Run&& run) {
         static_assert(sizeof...(Data) > 0);
         const std::uint64_t wanted = (things_detail::bit_of<Data>() | ...);
         std::vector<Block> blocks;
         std::size_t first = 0;
         for (const auto& table : tables_) {
             if ((table->kinds & wanted) == wanted) {
-                for (std::size_t from = 0; from < table->owners.size(); from += kBlock) {
-                    blocks.push_back({table.get(), from, std::min(kBlock, table->owners.size() - from), first});
+                for (std::size_t from = 0; from < table->owners.size(); from += most) {
+                    blocks.push_back({table.get(), from, std::min(most, table->owners.size() - from), first});
                     first += blocks.back().count;
                 }
             }
@@ -281,7 +282,7 @@ private:
         if constexpr (changes) {
             later.resize(count<Data...>() / kBlock + tables_.size());  // at least one for each block
         }
-        run_blocks<Data...>(jobs, [&](std::size_t number, const Block& block) {
+        run_blocks<Data...>(jobs, kBlock, [&](std::size_t number, const Block& block) {
             const std::tuple<Data*...> data{rows<Data>(block)...};
             const Thing* const owners = block.table->owners.data() + block.from;
             std::apply([&](Data* const... column) {
