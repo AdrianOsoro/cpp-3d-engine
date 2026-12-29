@@ -1,0 +1,121 @@
+// The keys of the lab, pressed one after the other in the real main loop, but with a window, a painter and a clock of the test.
+#include <algorithm>
+#include <print>
+#include <string>
+#include <vector>
+
+#include "engine/app/loop.hpp"
+#include "engine/platform/bindings.hpp"
+#include "engine/tests/check.hpp"
+#include "engine/tests/fake_stage.hpp"
+#include "engine/tools/lab/lab.hpp"
+
+using namespace engine;
+
+namespace {
+
+// What the window would make of this key. So a key that the table gives to something else is noticed too.
+Actions press(std::string_view key) {
+    Actions out;
+    if (key.starts_with("key ") && key.size() == 5 && key[4] >= '1' && key[4] <= '9') {
+        out.slot = key[4] - '1';
+        return out;
+    }
+    const Bindings usual(lab::kKeys);
+    bool found = false;
+    for (std::size_t i = 0; i < usual.controls(); ++i) {
+        const auto control = static_cast<Control>(i);
+        if (std::ranges::contains(usual.of(control), std::string(key))) {
+            out.pressed[i] = out.held[i] = found = true;
+        }
+    }
+    CHECK(found);
+    return out;
+}
+
+struct Seen {  // after a picture
+    std::string scene;
+    int steps = 0;
+    std::uint64_t state = 0;
+    std::size_t boxes = 0;  // of the words
+};
+
+// Plays the lab with one key for each frame, "" for none, and says what was seen each time. `frame`: seconds each of them takes.
+std::vector<Seen> play(const std::vector<std::string>& keys, double frame = 1.0 / 60) {
+    FakeStage stage;
+    FakeClock clock;
+    clock.frame = frame;
+    Jobs jobs(1);
+    Errands errands(0);
+    Loop loop(stage, clock, jobs, errands, {});
+    const lab::Options options;
+    const lab::Lab* game = nullptr;
+    std::vector<Seen> seen;
+    std::size_t next = 0;
+    const auto prepare = [&] {
+        const std::string key = next < keys.size() ? keys[next] : "key Escape";  // Escape leaves, as nothing holds the mouse
+        ++next;
+        stage.opened.next = key.empty() ? Actions{} : press(key);
+    };
+    stage.on_show = [&] {
+        seen.push_back({std::string(game->scene()), game->steps(), game->state(), stage.boxes});
+        prepare();
+    };
+    prepare();
+    CHECK(loop.run([&](Host& host) {
+        auto made = std::make_unique<lab::Lab>(host, options);
+        game = made.get();
+        return made;
+    }) == 0);
+    CHECK(seen.size() == keys.size());
+    return seen;
+}
+
+void test_stand_still() {
+    // Each frame is as long as three steps, so that one step more than wanted would be seen.
+    const std::vector<Seen> seen = play({"", "", "", "key P", "", "", "key O", "", "key O", "key P", "", ""}, 3.0 / 60);
+    const int before = seen[2].steps;
+    CHECK(before > 3);
+    for (const std::size_t still : {3, 4, 5}) {
+        CHECK(seen[still].steps == before && seen[still].state == seen[2].state);
+    }
+    CHECK(seen[6].steps == before + 1 && seen[7].steps == before + 1 && seen[8].steps == before + 2);
+    CHECK(seen[6].state != seen[5].state && seen[7].state == seen[6].state);
+    CHECK(seen[9].steps > before + 2 && seen[11].steps > seen[9].steps);  // P once more: it goes on
+    // O while the world moves: it stands still after that step.
+    const std::vector<Seen> moving = play({"", "", "key O", "", ""}, 3.0 / 60);
+    CHECK(moving[2].steps == moving[1].steps + 1 && moving[4].steps == moving[2].steps);
+}
+
+void test_again() {
+    // Standing still, so that the steps can be counted: from the start and three steps, twice. After each O comes a frame without a key,
+    // because no step may be due yet in the one with the key; it is then made in the next.
+    const std::vector<Seen> seen = play({"key P", "key R", "key O", "", "key O", "", "key O", "", "key R", "key O", "", "key O", "", "key O", ""});
+    CHECK(seen[1].steps == 0 && seen[7].steps == 3 && seen[8].steps == 0 && seen[14].steps == 3);
+    CHECK(seen[8].state == seen[1].state && seen[14].state == seen[7].state && seen[7].state != seen[1].state);
+}
+
+void test_scenes() {
+    const std::vector<Seen> seen = play({"", "key 3", "key 2", "key 1", "key 9", ""});
+    const auto name = [](std::size_t i) { return lab::scenes().at(i)->name; };
+    CHECK(lab::scenes().size() >= 3 && seen[0].scene == name(0));
+    CHECK(seen[1].scene == name(2) && seen[2].scene == name(1) && seen[3].scene == name(0));
+    CHECK(seen[4].scene == name(0) || lab::scenes().size() >= 9);  // there is none, so nothing happens
+    CHECK(seen[4].steps >= seen[3].steps);
+}
+
+void test_words() {
+    const std::vector<Seen> seen = play({"key P", "key F1", "", "key F1", "key F3", "key F3"});
+    CHECK(seen[1].boxes > seen[0].boxes + 50 && seen[2].boxes == seen[1].boxes);  // the letters of the keys
+    CHECK(seen[3].boxes == seen[0].boxes && seen[4].boxes == 0 && seen[5].boxes == seen[0].boxes);
+}
+
+}  // namespace
+
+int main() {
+    test_stand_still();
+    test_again();
+    test_scenes();
+    test_words();
+    std::println("the lab's keys: all good");
+}

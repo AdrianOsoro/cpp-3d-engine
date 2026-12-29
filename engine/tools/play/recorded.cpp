@@ -15,6 +15,7 @@
 #include "engine/base/bytes.hpp"
 #include "engine/base/errands.hpp"
 #include "engine/base/files.hpp"
+#include "engine/base/jobs.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/tools/play/session.hpp"
 
@@ -82,11 +83,12 @@ int replay(const Options& options) {
     const ThrownAway save;
     replica::RegionFolder world(options.folder, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
     NoPainter painter;
+    Jobs jobs;
     Errands errands(std::max(3U, std::thread::hardware_concurrency()) - 2);
     LoadRules rules;
     rules.view = options.view.value_or(600);  // nobody looks, so only as far as anything moves
     rules.memory = static_cast<std::size_t>(options.memory * 1e6);
-    Session session("", save.folder(), world, painter, errands, rules, options.from, false, game.start.others, &game.start.player);
+    Session session("", save.folder(), world, painter, errands, jobs, rules, options.from, false, game.start.others, &game.start.player);
     GameCheck check(game);
     const Stopwatch watch;
     for (const PlayedStep& step : game.steps) {

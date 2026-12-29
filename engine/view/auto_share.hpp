@@ -9,6 +9,16 @@ namespace engine {
 
 inline constexpr std::array kShares{1.0, 0.77, 0.67, 0.59, 0.5};  // of the pixels each way, the steps that FSR 1 was made for
 
+// The next one of these for a player who presses a key: 1, 0.77, ... 0.5, then 0, which stands for "automatic", and from the start.
+constexpr double next_share(double share) {
+    for (const double one : kShares) {
+        if (share > 0 && one < share) {
+            return one;
+        }
+    }
+    return share <= 0 ? 1 : 0;
+}
+
 class AutoShare {
 public:
     // `goal`: seconds a frame may take. A window waits for the screen's beat, so give the beat if that is longer.

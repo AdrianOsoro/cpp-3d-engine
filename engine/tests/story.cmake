@@ -1,4 +1,9 @@
 # Plays two lists, one start of the program after the other, with settings and worlds in a folder of their own.
+# If its last run was not ended as a whole, the game may still be playing in there. Both would delete each other's world.
+file(LOCK ${FOLDER}.lock GUARD PROCESS TIMEOUT 0 RESULT_VARIABLE locked)
+if(NOT locked EQUAL 0)
+  message(FATAL_ERROR "${FOLDER} is in use: this test runs a second time in the same build folder")
+endif()
 include(${CMAKE_CURRENT_LIST_DIR}/find_card.cmake)
 if(NO_CARD)
   message("skipped: no graphics card")
@@ -36,6 +41,12 @@ foreach(list ${FIRST} ${SECOND})
     message(FATAL_ERROR "${list}: ${result}")
   elseif(list STREQUAL "next_day" AND NOT errors MATCHES "traces: there will be none")
     message(FATAL_ERROR "${list}: nobody was told that there are no traces")
+  endif()
+  if(FIRST STREQUAL "first_evening")  # the key chosen there is kept, also by the next start
+    file(STRINGS ${FOLDER}/settings.txt jump REGEX "^control jump = ")
+    if(NOT jump STREQUAL "control jump = key J;control jump = pad a")
+      message(FATAL_ERROR "after ${list} the settings say: ${jump}")
+    endif()
   endif()
 endforeach()
 file(STRINGS ${LISTS}/${FIRST}.txt first_pictures REGEX "^picture ")

@@ -1,12 +1,15 @@
 #include "engine/tools/play/play_list.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <numbers>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
+
+#include "engine/tools/play/keys.hpp"
 
 namespace tools {
 
@@ -18,11 +21,6 @@ constexpr double kDegree = std::numbers::pi / 180;
 constexpr double kPatience = 5;     // seconds without coming closer
 constexpr double kLoadPatience = 120;  // seconds of frames
 
-void press(Actions& actions, Action action, bool now) {
-    actions.held[static_cast<std::size_t>(action)] = true;
-    actions.pressed[static_cast<std::size_t>(action)] = now;
-}
-
 void hold(Actions& actions, const std::string& word, bool now) {
     for (const auto& [name, field, value] : {std::tuple{"forward", &Actions::forward, 1.0F}, {"back", &Actions::forward, -1.0F}, {"right", &Actions::right, 1.0F}, {"left", &Actions::right, -1.0F}}) {
         if (word == name) {
@@ -30,9 +28,10 @@ void hold(Actions& actions, const std::string& word, bool now) {
             return;
         }
     }
-    for (const auto& [name, action] : {std::pair{"jump", Action::jump}, {"crouch", Action::crouch}, {"sprint", Action::sprint}, {"fly", Action::fly}, {"use", Action::use}, {"attack", Action::attack}, {"borders", Action::borders}}) {
-        if (word == name) {
-            press(actions, action, now);
+    for (const ActionRow& row : kKeyRows) {
+        if (word == row.name) {
+            const auto action = static_cast<Action>(row.action);
+            now ? actions.press(action) : actions.hold(action);
             return;
         }
     }
@@ -41,7 +40,7 @@ void hold(Actions& actions, const std::string& word, bool now) {
 
 void key(Actions& actions, const std::string& word) {
     if (word == "menu") {
-        press(actions, Action::menu, true);
+        actions.press(Control::menu);
         actions.menu.back = true;
         return;
     }
@@ -53,6 +52,11 @@ void key(Actions& actions, const std::string& word) {
         }
     }
     throw std::runtime_error("no such key: " + word);
+}
+
+// What only does something in the world itself. While a menu is open it would go there, or nowhere.
+bool is_for_the_world(const std::vector<std::string>& words) {
+    return std::ranges::contains(std::array{"use", "attack", "slot", "look", "aim", "go"}, words[0]) || (words[0] == "wait" && words.size() > 2);
 }
 
 // Whether "oak_door[open=true]" is true of "minecraft:oak_door[facing=east,open=true]".
@@ -122,6 +126,7 @@ std::optional<std::string> PlayList::step(const Around& around, Actions& actions
     try {
         const std::string& what = word(0);
         const int frame = frame_++;
+        bool must_be_closed = is_for_the_world(words);
         if (what == "key") {  // down in one frame and up in the next, one after another
             if (frame % 2 == 0) {
                 key(actions, word(static_cast<std::size_t>(1 + frame / 2)));
@@ -131,9 +136,14 @@ std::optional<std::string> PlayList::step(const Around& around, Actions& actions
             for (std::size_t i = 1; i < words.size(); ++i) {
                 actions.menu.typed += (i > 1 ? " " : "") + words[i];
             }
+        } else if (what == "press") {
+            for (std::size_t i = 1; i < words.size(); ++i) {
+                actions.menu.pressed += (i > 1 ? " " : "") + words[i];
+            }
         } else if (what == "land") {
             // The first frames ask for what is missing; before that nothing is under way.
             over = frame > 10 && around.all_loaded;
+            must_be_closed = over;
             if (frame * kFrame > kLoadPatience * 60) {
                 throw std::runtime_error("the land does not come");
             }
@@ -181,6 +191,9 @@ std::optional<std::string> PlayList::step(const Around& around, Actions& actions
             picture = word(1);
         } else {
             throw std::runtime_error("no such order: " + what);
+        }
+        if (must_be_closed && around.menu_open) {
+            throw std::runtime_error("the menu is still open" + (around.trouble.empty() ? "" : ": " + std::string(around.trouble)));
         }
     } catch (const std::exception& error) {
         throw std::runtime_error("line " + std::to_string(order.line) + ": " + error.what());

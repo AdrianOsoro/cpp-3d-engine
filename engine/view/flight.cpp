@@ -37,12 +37,11 @@ Camera Gaze::camera(Place eye, float degrees, int width, int height) const {
     return camera;
 }
 
-void Flight::step(const Actions& actions, double seconds) {
+void Flight::step(const Actions& actions, float rise, bool fast, double seconds) {
     gaze.turn(actions);
     const Camera look = gaze.camera(eye, 90, 1, 1);
-    const float rise = (actions.is_held(Action::jump) ? 1.0F : 0.0F) - (actions.is_held(Action::crouch) ? 1.0F : 0.0F);
-    const auto fast = static_cast<float>(speed * (actions.is_held(Action::sprint) ? kSprint : 1));
-    const Vec3 wish = (look.forward * actions.forward + look.right * actions.right + Vec3{0, rise, 0}) * fast;
+    const auto most = static_cast<float>(speed * (fast ? kSprint : 1));
+    const Vec3 wish = (look.forward * actions.forward + look.right * actions.right + Vec3{0, rise, 0}) * most;
     // The exact way of a velocity that nears the wish by the same share in equal times: its sum over the frame, not just its
     // value at the end, or a slow computer would fly further.
     const double left = std::exp(-kFollow * seconds);

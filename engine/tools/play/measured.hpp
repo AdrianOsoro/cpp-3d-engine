@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "engine/base/frame_pace.hpp"
-#include "engine/card/card_painter.hpp"
+#include "engine/app/game.hpp"
+#include "engine/platform/screen.hpp"
 #include "engine/view/world_loader.hpp"
 
 namespace tools {
@@ -41,8 +41,8 @@ struct Measured {
     FrameParts of_longest;
     double longest = 0;
 
-    void note(const engine::FramePace::Frame& frame, const engine::LoadState& state, const FrameParts& parts);
-    void print(const engine::CardPainter& painter, const engine::LoadState& state);  // sorts the frames
+    void note(const engine::Frame& frame, const engine::LoadState& state, const FrameParts& parts);
+    void print(const engine::PictureNumbers& drawn, const engine::LoadState& state);  // sorts the frames
 };
 
 }  // namespace tools
