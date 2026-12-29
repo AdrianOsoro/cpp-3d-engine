@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace engine {
 
@@ -19,8 +20,18 @@ void ShadingCells::set_row(int y, int z, std::uint64_t row) {
     }
 }
 
+namespace {
+
+// From `a` where `part` is 0 to `b` where it is 1, by the curve of a wall's shade: see corners.glsl.
+float fade(float a, float b, float part) {
+    const float d = a > b ? part : 1 - part;
+    return std::min(a, b) + std::abs(a - b) * (1 - std::numbers::sqrt2_v<float> * d / std::sqrt(1 + d * d));
+}
+
+}  // namespace
+
 float open_to_sky(const ShadingCells& cells, Side side, Vec3 at) {
-    constexpr float kKeptByEach = 0.2F;
+    constexpr float kKeptByEach = 0.25F;  // see corners.glsl
     constexpr float kNear = 0.25F;  // what stands on a face so near the end of its cell is in the next cell
     const std::array<float, 3> place{at.x, at.y, at.z};
     const auto out = static_cast<std::size_t>(axis_of(side)), u = static_cast<std::size_t>(u_axis_of(side)), v = static_cast<std::size_t>(v_axis_of(side));
@@ -36,7 +47,7 @@ float open_to_sky(const ShadingCells& cells, Side side, Vec3 at) {
     };
     const auto shade = [&](int along_u, int along_v) { return static_cast<float>(corner_shade(filled(along_u, 0), filled(0, along_v), filled(along_u, along_v))); };
     const float part_u = std::clamp(place[u] - static_cast<float>(front[u]), 0.0F, 1.0F), part_v = std::clamp(place[v] - static_cast<float>(front[v]), 0.0F, 1.0F);
-    return 1 - kKeptByEach * std::lerp(std::lerp(shade(-1, -1), shade(1, -1), part_u), std::lerp(shade(-1, 1), shade(1, 1), part_u), part_v);
+    return 1 - kKeptByEach * fade(fade(shade(-1, -1), shade(1, -1), part_u), fade(shade(-1, 1), shade(1, 1), part_u), part_v);
 }
 
 }  // namespace engine

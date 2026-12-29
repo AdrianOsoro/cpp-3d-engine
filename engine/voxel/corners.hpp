@@ -43,7 +43,7 @@ private:
 constexpr int corner_shade(bool a, bool b, bool diagonal) { return a && b ? 3 : a + b + diagonal; }
 
 // How much of the sky's light reaches a point on a face, 1 in the open. `at` counts in cells from the section's corner. Each
-// corner of the cell's face has its shade, and between them it changes evenly.
+// corner of the cell's face has its shade, and between them it fades as the shade of a wall does.
 float open_to_sky(const ShadingCells& cells, Side side, Vec3 at);
 
 }  // namespace engine

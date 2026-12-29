@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <print>
 #include <set>
 
@@ -246,7 +247,7 @@ void test_shades(const std::vector<Look>& looks, const LookTable& table) {
             const Int3 at{first.x() / 16, first.y() / 16, first.z() / 16}, front = is_positive(side) ? at : at + out;
             const int u = u_axis_of(side), v = v_axis_of(side);
             const auto along = [](int axis, int by) { return Int3{axis == 0 ? by : 0, axis == 1 ? by : 0, axis == 2 ? by : 0}; };
-            double sum = 0;
+            std::array<double, 4> dark_at{};  // by u, then v
             for (const int du : {-1, 1}) {
                 for (const int dv : {-1, 1}) {
                     const bool a = filled(front + along(u, du)), b = filled(front + along(v, dv)), c = filled(front + along(u, du) + along(v, dv));
@@ -255,14 +256,16 @@ void test_shades(const std::vector<Look>& looks, const LookTable& table) {
                     const Int3 high = along(u, du > 0 ? 1 : 0) + along(v, dv > 0 ? 1 : 0), inwards = along(u, -du) + along(v, -dv);
                     const auto coordinate = [](int whole, int end, int in) { return static_cast<float>(whole + end) + static_cast<float>(in) * 1e-4F; };
                     const float open = open_to_sky(mesh.shading, side, {coordinate(at.x, high.x, inwards.x), coordinate(at.y, high.y, inwards.y), coordinate(at.z, high.z, inwards.z)});
-                    CHECK(std::abs(open - (1 - 0.2F * static_cast<float>(count))) < 1e-3F);
-                    sum += count;
+                    CHECK(std::abs(open - (1 - 0.25F * static_cast<float>(count))) < 1e-3F);
+                    dark_at[(dv > 0 ? 2U : 0U) + (du > 0 ? 1U : 0U)] = count;
                     dark += count > 0 ? 1 : 0;
                 }
             }
-            // In the middle it is the mean of the four.
+            // In the middle, half a cell from everything, it is by so much nearer to the lighter of two corners.
+            const auto between = [](double a, double b) { return std::min(a, b) + std::abs(a - b) * (1 - std::sqrt(2.0) * 0.5 / std::sqrt(1.25)); };
+            const double sum = between(between(dark_at[0], dark_at[1]), between(dark_at[2], dark_at[3]));
             const auto middle = [&](int whole, int axis) { return static_cast<float>(whole) + (axis == axis_of(side) ? 0.0F : 0.5F); };
-            CHECK(std::abs(static_cast<double>(open_to_sky(mesh.shading, side, {middle(at.x, 0), middle(at.y, 1), middle(at.z, 2)})) - (1 - 0.2 * sum / 4)) < 1e-5);
+            CHECK(std::abs(static_cast<double>(open_to_sky(mesh.shading, side, {middle(at.x, 0), middle(at.y, 1), middle(at.z, 2)})) - (1 - 0.25 * sum)) < 1e-5);
         }
     }
     CHECK(dark > 1000);
@@ -276,6 +279,51 @@ void test_shades(const std::vector<Look>& looks, const LookTable& table) {
         CHECK(open_to_sky(mesh.shading, Side::west, {6, 5.9F, 5.5F}) == 1);
     }
     CHECK(looks[leaves].layer == Layer::cut_out);
+}
+
+// The shade against the truth: rays from a point of the floor to all sides, each counted by how steeply it falls, and how many of them
+// meet a wall one block high. At the foot of a wall, and where two walls meet, it is the same; further out it may be lighter by what each
+// wall still hides one block away, where the shade ends: 0.15.
+void test_shade_is_true(const LookTable& table) {
+    struct Case {
+        const char* name;
+        bool (*wall)(int x, int z);
+        double along;  // how z grows with the distance from the wall
+        double z, at_foot;
+        int walls;
+    };
+    const std::array<Case, 3> cases{{{"a wall", [](int x, int) { return x == 5; }, 0, 16.5, 0.5, 1},
+                                     {"two walls that meet", [](int x, int z) { return x == 5 || z == 5; }, 1, 6, 0.75, 2},
+                                     {"a single block", [](int x, int z) { return x == 5 && z == 5; }, 1, 6, 0.25, 1}}};
+    for (const Case& one : cases) {
+        Scene scene;
+        for (int i = 0; i < 34 * 34; ++i) {
+            const int x = i % 34 - 1, z = i / 34 - 1;
+            scene.at(x, 4, z) = stone;
+            scene.at(x, 5, z) = one.wall(x, z) ? stone : nothing;
+        }
+        const Mesh mesh = fast(scene, table);
+        for (const double d : {0.01, 0.25, 0.5, 0.75, 0.99}) {
+            const double x = 6 + d, z = one.z + one.along * d;
+            constexpr int kRound = 360, kSteep = 200;
+            int hidden = 0;
+            for (int ray = 0; ray < kRound * kSteep; ++ray) {
+                // Even steps of the sine's square give each ray the same share of the light.
+                const double round = (ray % kRound + 0.5) * 2 * std::numbers::pi / kRound, flat = std::sqrt((ray / kRound + 0.5) / kSteep), up = std::sqrt(1 - flat * flat);
+                for (double far = 0.002, step = 0.004; far * up < 1 && far * flat < 20; far += step, step = std::min(step * 1.1, 0.05)) {
+                    const int cx = static_cast<int>(std::floor(x + far * flat * std::cos(round))), cz = static_cast<int>(std::floor(z + far * flat * std::sin(round)));
+                    if (one.wall(cx, cz)) {
+                        ++hidden;
+                        break;
+                    }
+                }
+            }
+            const double truth = static_cast<double>(hidden) / (kRound * kSteep), shade = 1 - static_cast<double>(open_to_sky(mesh.shading, Side::up, {static_cast<float>(x), 5, static_cast<float>(z)}));
+            std::println("{:20} {:.2f} blocks away: hides {:.3f}, shade {:.3f}", one.name, d, truth, shade);
+            CHECK(d > 0.02 || (std::abs(truth - one.at_foot) < 0.03 && std::abs(shade - one.at_foot) < 0.03));
+            CHECK(shade < truth + 0.03 && shade > truth - 0.15 * one.walls - 0.02);
+        }
+    }
 }
 
 void test_joining(const LookTable& table) {
@@ -374,4 +422,5 @@ int main() {
     test_far(looks);
     test_random(looks, *table);
     test_shades(looks, *table);
+    test_shade_is_true(*table);
 }
