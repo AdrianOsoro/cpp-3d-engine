@@ -1,10 +1,10 @@
-#include "engine/base/must.hpp"
 #include "engine/draw/software_painter.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
+#include "engine/base/must.hpp"
 #include "engine/draw/directions.hpp"
 
 namespace engine {

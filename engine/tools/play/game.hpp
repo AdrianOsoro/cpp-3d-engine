@@ -20,6 +20,7 @@
 #include "engine/menu/hud.hpp"
 #include "engine/menu/settings.hpp"
 #include "engine/platform/actions.hpp"
+#include "engine/tools/play/frame_heap.hpp"
 #include "engine/tools/play/measured.hpp"
 #include "engine/tools/play/options.hpp"
 #include "engine/tools/play/row_pictures.hpp"
@@ -37,6 +38,7 @@ struct Host {
     engine::Errands& errands;
     engine::FramePace& pace;
     const engine::FrameTimer& timer;
+    const FrameHeap& heap;  // for the numbers on the screen
 };
 
 class Game {
@@ -85,6 +87,7 @@ private:
 
     engine::GameMenu menu_;
     RowPictures pictures_;
+    engine::Hud hud_;
     const engine::Hints hints_{engine::usual_hints()};
     engine::Messages messages_;
     engine::FreshPresses fresh_;

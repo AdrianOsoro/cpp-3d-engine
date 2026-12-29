@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "engine/tools/arguments.hpp"
+#include "engine/tools/play/frame_heap.hpp"
 
 namespace tools {
 
@@ -45,6 +46,8 @@ Options read_options(int argc, char** argv) {
             out.through_walls = true;
         } else if (word == "--traces") {
             out.traces = next();
+        } else if (word == "--borders") {
+            out.borders = true;
         } else if (word == "--logs") {
             out.logs = next();
         } else if (word == "--creatures") {
@@ -66,11 +69,16 @@ Options read_options(int argc, char** argv) {
             if (out.test.size() != 3) {
                 throw std::invalid_argument("--test needs seconds, width and height");
             }
+        } else if (word == "--most-requests") {
+            out.most_requests = numbers(next()).at(0);
         } else if (word.starts_with("--")) {
             throw std::invalid_argument("unknown: " + std::string(word));
         } else {
             out.folder = word;
         }
+    }
+    if (out.most_requests && (!FrameHeap::kCounts || !out.is_test() || !out.list.empty())) {
+        throw std::invalid_argument("--most-requests needs --test without a list, and a program built with ENGINE_COUNT_HEAP");
     }
     return out;
 }

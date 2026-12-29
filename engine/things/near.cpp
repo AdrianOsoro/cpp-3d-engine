@@ -48,14 +48,14 @@ void NearGrid::sort(Jobs& jobs) {
         each_of(block, [&](const Entry& entry) { ++rows[in_grid(entry.at.z)]; });
     });
     std::uint32_t sum = 0;
-    std::vector<std::uint32_t> row_starts(side_ + 1);
+    row_starts_.resize(side_ + 1);
     for (std::size_t row = 0; row < side_; ++row) {
-        row_starts[row] = sum;
+        row_starts_[row] = sum;
         for (std::size_t block = 0; block < blocks; ++block) {
             sum += std::exchange(counts_[block * side_ + row], sum);
         }
     }
-    row_starts[side_] = sum;
+    row_starts_[side_] = sum;
     for_each(blocks, [&](std::size_t block) {
         std::uint32_t* const next = counts_.data() + block * side_;
         each_of(block, [&](const Entry& entry) { by_row_[next[in_grid(entry.at.z)]++] = entry; });
@@ -64,7 +64,7 @@ void NearGrid::sort(Jobs& jobs) {
     for_each(side_ / kRowsInAJob, [&](std::size_t job) {
         std::array<std::uint32_t, kLargestSide> next;
         for (std::size_t row = job * kRowsInAJob; row < (job + 1) * kRowsInAJob; ++row) {
-            const std::uint32_t from = row_starts[row], to = row_starts[row + 1];
+            const std::uint32_t from = row_starts_[row], to = row_starts_[row + 1];
             std::fill_n(next.begin(), side_, 0U);
             for (std::uint32_t i = from; i < to; ++i) {
                 ++next[in_grid(by_row_[i].at.x)];
