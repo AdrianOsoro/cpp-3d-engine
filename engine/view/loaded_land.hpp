@@ -1,0 +1,28 @@
+// The land that a WorldLoader holds, for whoever walks on it: the same cells, not a copy. What is not loaded yet is solid, so
+// someone who is put there waits until it comes.
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "engine/physics/solids.hpp"
+#include "engine/view/world_loader.hpp"
+#include "engine/voxel/cell_map.hpp"
+
+namespace engine {
+
+class LoadedLand {
+public:
+    // Once in each frame, after the loader's own update. True if anything came or went.
+    bool update(const WorldLoader& loader);
+
+    const CellMap& cells() const { return map_; }
+    const SolidTable& solids() const { return *solids_; }
+
+private:
+    CellMap map_;
+    std::vector<WorldLoader::NearRegion> regions_;  // holds the cells for as long as the map points at them
+    std::shared_ptr<const SolidTable> solids_ = std::make_shared<const SolidTable>(std::vector<Look>{}, std::vector<Feel>{});
+};
+
+}  // namespace engine

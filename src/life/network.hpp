@@ -97,6 +97,7 @@ public:
     explicit Network(std::uint64_t seed, std::shared_ptr<const RealRoads> real = nullptr);
     ~Network();
     bool is_real() const { return real_ != nullptr; }
+    const RealRoads* real_roads() const { return real_.get(); }
     const WalkPlan* walks(RegionKey region) const;  // of the real map; null where there is none
     const WorkPlan* work(RegionKey region) const;   // the same for people at work
     // Works out a region in the background; true once add_region will not have to wait for that.

@@ -1,0 +1,56 @@
+// The narrow line between the engine and the machine it runs on. Nothing else in the engine will know whether a window
+// belongs to SDL or whether pictures are made by Vulkan, so either can be replaced, and tests need neither.
+//   Painter: SoftwarePainter (engine/draw), which needs no graphics card, and CardPainter (engine/card).
+//   Window: SdlWindow (engine/card).
+#pragma once
+
+#include <cstdint>
+#include <span>
+
+#include "engine/platform/actions.hpp"
+#include "engine/view/camera.hpp"
+#include "engine/voxel/looks.hpp"
+#include "engine/voxel/mesh.hpp"
+
+namespace engine {
+
+enum class MeshHandle : std::uint32_t {};  // a mesh that the painter keeps in its own memory
+
+struct DrawItem {
+    MeshHandle mesh{};
+    Place corner;             // of the section, in metres
+    float cell = 1;           // width of a cell in metres: 1, 2, 4, 8 or 16
+    std::uint8_t skirts = 0;  // a bit for each Side whose skirt is wanted
+};
+
+class Painter {
+public:
+    virtual ~Painter() = default;
+    virtual void use_materials(std::span<const Material> materials) = 0;
+    virtual MeshHandle keep(const Mesh& mesh) = 0;
+    virtual void forget(MeshHandle mesh) = 0;
+    // One whole picture. Items come nearest first, so that a graphics card can skip what is hidden.
+    virtual void draw(const Camera& camera, std::span<const DrawItem> items) = 0;
+};
+
+class Window {
+public:
+    virtual ~Window() = default;
+    // In true pixels, which on a sharp screen are smaller than the units its programs count in. Changes when the player
+    // pulls at the window's edge.
+    virtual int width() const = 0;
+    virtual int height() const = 0;
+    virtual bool visible() const = 0;  // false while it is minimised or fully covered: nothing needs to be drawn then
+    // What the player did since the last call, `seconds` ago. While nothing is visible it waits a moment for something to
+    // happen, so that a hidden game costs next to nothing.
+    virtual Actions read_actions(double seconds) = 0;
+    // A held mouse is hidden, stays inside and turns the head. Without it the player can click elsewhere.
+    virtual void hold_mouse(bool hold) = 0;
+    virtual bool holds_mouse() const = 0;
+    virtual void fill_screen(bool fill) = 0;
+    virtual bool fills_screen() const = 0;
+    virtual double beat() const = 0;  // seconds from one picture of the screen to the next, 0 if unknown
+    virtual void show() = 0;  // puts the last picture on the screen and waits for the screen's own beat
+};
+
+}  // namespace engine

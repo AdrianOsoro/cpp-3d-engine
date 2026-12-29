@@ -1,0 +1,124 @@
+#include <algorithm>
+#include <atomic>
+#include <filesystem>
+#include <numeric>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "engine/base/bytes.hpp"
+#include "engine/base/files.hpp"
+#include "engine/base/ints.hpp"
+#include "engine/base/jobs.hpp"
+#include "engine/base/timing.hpp"
+#include "engine/tests/check.hpp"
+
+using namespace engine;
+
+namespace {
+
+void test_ints() {
+    CHECK(floor_div(-1, 32) == -1 && floor_div(-32, 32) == -1 && floor_div(-33, 32) == -2 && floor_div(31, 32) == 0);
+    CHECK(ceil_div(1, 32) == 1 && ceil_div(-31, 32) == 0 && ceil_div(64, 32) == 2);
+    const Box3 box{{-2, 3, -1}, {3, 5, 4}};
+    for (std::size_t i = 0; i < box.size(); ++i) {
+        CHECK(box.contains(box.place(i)) && box.index(box.place(i)) == i);
+    }
+    CHECK(!box.contains({1, 3, -1}) && !box.contains({-3, 3, -1}));
+}
+
+void test_bytes() {
+    ByteWriter out;
+    out.number(std::uint16_t{0x1234});
+    out.signed_number(-5);
+    out.text("Flinders Street");
+    CHECK(out.view()[0] == 0x34 && out.view()[1] == 0x12);
+    ByteReader in(out.view());
+    CHECK(in.number<std::uint16_t>() == 0x1234 && in.signed_number() == -5 && in.text() == "Flinders Street" && in.left() == 0);
+    CHECK(throws<std::runtime_error>([&] { in.number<std::uint8_t>(); }));
+
+    // Any single wrong bit shows, wherever it is.
+    Bytes data(37);
+    std::iota(data.begin(), data.end(), std::uint8_t{1});
+    const auto sum = checksum(data);
+    for (std::size_t bit = 0; bit < data.size() * 8; ++bit) {
+        data[bit / 8] ^= static_cast<std::uint8_t>(1U << bit % 8);
+        CHECK(checksum(data) != sum);
+        data[bit / 8] ^= static_cast<std::uint8_t>(1U << bit % 8);
+    }
+    data.push_back(0);
+    CHECK(checksum(data) != sum);
+}
+
+void test_files() {
+    const auto path = std::filesystem::temp_directory_path() / "engine_base_test.bin";
+    const Bytes data{1, 2, 3, 4, 5};
+    write_file(path, data);
+    {
+        const InputFile file(path);
+        CHECK(file.size() == 5 && file.read(1, 3) == (Bytes{2, 3, 4}));
+        CHECK(throws<std::runtime_error>([&] { file.read(3, 3); }));
+    }
+    std::filesystem::remove(path);
+    CHECK(throws<std::runtime_error>([&] { InputFile{path}; }));
+    CHECK(throws<std::runtime_error>([&] { write_file(path / "no" / "such" / "folder", data); }));
+}
+
+void test_jobs() {
+    for (const unsigned threads : {1U, 2U, 7U}) {
+        Jobs jobs(threads);
+        CHECK(jobs.threads() == threads);
+        for (int round = 0; round < 300; ++round) {  // many short rounds, where a lost wake-up would show
+            std::vector<int> times(static_cast<std::size_t>(round));
+            jobs.for_each(times.size(), [&](std::size_t i) { ++times[i]; });
+            CHECK(std::ranges::all_of(times, [](int n) { return n == 1; }));
+        }
+        std::atomic<int> inner = 0;
+        jobs.for_each(10, [&](std::size_t) { jobs.for_each(10, [&](std::size_t) { ++inner; }); });
+        CHECK(inner == 100);
+
+        // The lowest index's error arrives, whichever thread was first, and the jobs can be used again.
+        std::atomic<int> done = 0;
+        std::string said;
+        try {
+            jobs.for_each(100, [&](std::size_t i) {
+                ++done;
+                if (i % 10 == 3) {
+                    throw std::runtime_error(std::to_string(i));
+                }
+            });
+        } catch (const std::runtime_error& error) {
+            said = error.what();
+        }
+        CHECK(said == "3" && done == 100);
+        jobs.for_each(5, [&](std::size_t) { ++done; });
+        CHECK(done == 105);
+    }
+}
+
+void test_timing() {
+    FrameTimer timer;
+    CHECK(timer.times().frames == 0);
+    for (int i = 0; i < 99; ++i) {
+        timer.add(0.01);
+    }
+    timer.add(0.2);
+    const FrameTimes times = timer.times();
+    CHECK(times.frames == 100 && times.worst == 0.2 && times.slow == 0.01);
+    CHECK(times.average > 0.0118 && times.average < 0.012);
+    for (int i = 0; i < 1000; ++i) {
+        timer.add(0.02);
+    }
+    CHECK(timer.times().worst == 0.02 && timer.times().frames == 512);
+    CHECK(timer.next_frame() >= 0);
+}
+
+}  // namespace
+
+int main() {
+    test_ints();
+    test_bytes();
+    test_files();
+    test_jobs();
+    test_timing();
+}

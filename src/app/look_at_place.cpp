@@ -15,6 +15,7 @@
 
 #include "real/region.hpp"
 #include "real/span.hpp"
+#include "real/whole_tile.hpp"
 #include "render/render.hpp"
 
 #if __has_include("real/buildings.hpp")
@@ -62,7 +63,7 @@ int main(int argc, char** argv) {
     int bottom = real::kWorldTop, top = real::kWorldBottom;
     for (int rz = region_of(z0); rz <= region_of(z0 + region_size - 1); ++rz) {
         for (int rx = region_of(x0); rx <= region_of(x0 + region_size - 1); ++rx) {
-            Piece& piece = pieces.emplace_back(real::load_tile(argv[1], rx, rz));
+            Piece& piece = pieces.emplace_back(real::load_whole_tile(argv[1], rx, rz));
             const real::Span span = real::span_of(piece.tile);
             piece.world = std::make_unique<World>(rx, rz, span.bottom, span.top);
             bottom = std::min(bottom, span.bottom);
