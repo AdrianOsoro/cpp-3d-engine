@@ -19,6 +19,7 @@
 #include "engine/card/card_painter.hpp"
 #include "engine/change/world_save.hpp"
 #include "engine/creatures/creatures.hpp"
+#include "engine/draw/debug_lines.hpp"
 #include "engine/hands/hands.hpp"
 #include "engine/hands/played_game.hpp"
 #include "engine/hands/player_state.hpp"
@@ -59,6 +60,8 @@ public:
     std::array<std::string, engine::kRow> row();  // the names; empty where nothing lies
     std::size_t chosen() const { return hands_.slot; }
     std::optional<engine::BoxEdges> looked_at() const;
+    // The player's body, what it touches, and what the hands would take.
+    void draw_body(engine::DebugLines& lines);
     std::string name_of_cell(engine::Int3 cell);
 
     // The creatures in view, for the picture that comes now.
@@ -109,6 +112,7 @@ private:
     bool thrown_away_ = false;
     engine::Stopwatch since_step_;  // how long the next recorded step has waited for its land
     std::vector<std::string> problems_;
+    std::vector<engine::Span3> touched_;
     double since_kept_ = 0;
     std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0, told_ = 0;  // told_: problems of the loader
 };

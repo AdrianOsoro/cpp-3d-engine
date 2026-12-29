@@ -48,10 +48,10 @@ The loop, platform layer, file loading and jobs already work. What remains is me
 
 ### Profiling and logging
 
-- [ ] Scoped CPU timers with nesting and thread names, costing under 1% of the frame
+- [x] Scoped CPU timers with nesting and thread names, costing under 1% of the frame
 - [ ] GPU timestamp queries per pass, read back a few frames later so the CPU never waits
 - [ ] On-screen graph with average, 99th percentile and maximum
-- [ ] Capture export to a timeline viewer such as Tracy or the Chrome trace format
+- [x] Capture export to a timeline viewer such as Tracy or the Chrome trace format
 - [ ] Log levels, categories, timestamps and thread ids, with the last 5 log files kept
 - [ ] Log written by a background thread and flushed on a crash
 - [ ] Asserts that print the expression, file, line and call stack
@@ -129,7 +129,7 @@ The draw list and sorted passes exist. The path from here is debug lines, then c
 
 ### Stage 1: See what is happening
 
-- [ ] Debug lines, boxes, spheres and text, with and without depth testing
+- [x] Debug lines, boxes, spheres and text, with and without depth testing
 - [ ] Views for wireframe, normals, overdraw, chunk borders and mip level
 - [ ] Graphics API validation layer on in debug builds, with zero messages
 - [ ] Names on every GPU resource and pass, visible in RenderDoc
