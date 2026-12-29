@@ -22,6 +22,7 @@
 #include "engine/physics/solids.hpp"
 #include "engine/platform/screen.hpp"
 #include "engine/view/level_cells.hpp"
+#include "engine/voxel/cell_map.hpp"
 
 namespace engine {
 
@@ -79,6 +80,7 @@ public:
     struct NearRegion {
         int x = 0, z = 0;
         std::shared_ptr<const LevelCells> cells;
+        std::shared_ptr<const ReadyColumns> columns;  // of those cells
     };
     std::vector<NearRegion> near_regions() const;
     std::shared_ptr<const SolidTable> solids() const { return kinds_ ? kinds_->solids : nullptr; }
@@ -104,6 +106,7 @@ private:
     struct SharedCells {
         std::shared_ptr<const LevelCells> cells;  // empty for a level finer than needed
         std::size_t bytes = 0;
+        std::shared_ptr<const ReadyColumns> columns;  // only of level 0, for those who walk there
     };
     using RegionLevels = std::array<SharedCells, kLevels>;
     struct RegionSlot {

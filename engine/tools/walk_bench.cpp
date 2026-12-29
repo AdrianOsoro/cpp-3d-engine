@@ -71,12 +71,14 @@ int main(int argc, char** argv) {
     replica::Appearance appearance(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
     const SolidTable solids(appearance.looks_of(world.names), replica::feels_of(world.names));
     CellMap map;
-    const double adding = tools::best_ms(5, [&] { map.add(world); });
+    std::shared_ptr<const ReadyColumns> columns;
+    const double making = tools::best_ms(5, [&] { columns = std::make_shared<const ReadyColumns>(world.box(), world.sections); });
+    const double adding = tools::best_ms(5, [&] { map.add(columns); });
     std::size_t packed = 0;
     for (const PackedSection& section : world.sections) {
         packed += section.bytes().size();
     }
-    std::println("map of {} sections made in {:.2f} ms; it takes {:.2f} MB beside {:.1f} MB of packed cells", world.sections.size(), adding, static_cast<double>(map.extra_bytes()) / 1e6,
+    std::println("columns of {} sections made ready in {:.2f} ms, added to a map in {:.3f} ms; they take {:.2f} MB beside {:.1f} MB of packed cells", world.sections.size(), making, adding, static_cast<double>(columns->bytes()) / 1e6,
                  static_cast<double>(packed) / 1e6);
     cells(world, map);
 

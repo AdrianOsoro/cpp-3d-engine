@@ -11,12 +11,13 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | Folder | What it does |
 |---|---|
 | `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), timing (`timing`). Knows nothing of cells. |
-| `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. |
-| `view/` | What to draw: `camera`, and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games). |
+| `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. |
+| `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
+| `view/` | What to draw: `camera`, and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on). |
 | `platform/screen.hpp` | The line behind which a window and a graphics card will sit. Only an interface. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks. |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -47,7 +48,31 @@ let go only when all four within it are ready, so a slow machine costs detail an
 suffice, fine detail reaches less far. The memory limit counts cells and meshes that are kept, not what errands hold while
 they work.
 
+## Walking
+
+```cpp
+engine::LoadedLand land;                      // what the WorldLoader holds; not a copy
+engine::Player player({x, y, z});             // where the feet are
+// in each frame, after loader.update():
+land.update(loader);
+player.frame(land.cells(), land.solids(), seconds, {.forward = 1, .turn_right = 0.01F, .jump = false, .fly = false});
+player.eye();                                 // place and direction for the camera
+```
+
+`Wishes` say what someone wants, not which key was pressed, so a keyboard, a gamepad, a test or a creature can give them. The
+same wishes at the same steps give the same walk, whatever the number of frames or threads.
+
+```bash
+build/engine/engine_walk build/regions/0_0.vox,build/regions/0_-1.vox,build/regions/-1_0.vox,build/regions/-1_-1.vox engine/tools/walks/city.txt build
+```
+
 ## Decisions and why
+
+- **Bodies stand on whole numbers**, 65536 to a metre. So a body touches a wall exactly, is never a hair inside it, and 300 km
+  from the middle all is as exact as in the middle.
+- **One axis at a time, through every cell on the way.** Nothing is too fast to be stopped.
+- **The world moves in steps of 1/60 second**, pictures are drawn between them, and the view turns with every frame.
+- **Land that is not loaded is solid.** Someone put there waits until it comes, and nobody falls out of the world.
 
 - **One format in memory and in the file.** A section keeps a list of the few kinds it holds, and for each cell only a place in
   that list, or runs of equal cells where that is smaller. Loading is reading and checking. Air and rock take no bytes.
@@ -75,7 +100,7 @@ they work.
    the software painter's.
 3. **Camera and walking.** Turn with the mouse, fly first.
 4. **Loading round the player.** Done: `view/world_loader`.
-5. **Physics.** Boxes against cells: gravity, steps, stairs. Needs a quick way to ask for a single cell.
+5. **Physics.** Done for upright boxes: `physics/`.
 6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
 7. **Sound**, then **things that move** (trams, walkers), then **changing the world**.
 
@@ -96,6 +121,9 @@ the suburb 41 % is grass. So the next savings are: rooms in a part of their own,
 pictures; 16 bytes for a rectangle instead of 32.
 
 ## Known limits
+
+- Bodies pass through each other. Nobody opens doors: a closed door is a wall.
+- A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
 - The sun shines through roofs: there are no shadows yet, so the station's hall is as bright as the street. That is step 6.
 

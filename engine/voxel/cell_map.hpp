@@ -47,9 +47,23 @@ private:
 
     const std::uint8_t* body_ = nullptr;
     const std::uint8_t* palette_ = nullptr;
-    std::unique_ptr<const Marks> marks_;
+    std::shared_ptr<const Marks> marks_;
     CellId everywhere_ = kEmpty;
     std::uint8_t bits_ = 0;
+};
+
+// Columns of sections made ready for a map. That takes some 25 ms for a region of 512 x 512 m, so it is done where no frame
+// waits for it. The sections' bytes must live as long as this.
+struct ReadyColumns {
+    struct Column {
+        int low = 0;
+        std::vector<SectionReader> sections;
+    };
+    ReadyColumns(const Box3& box, std::span<const PackedSection> sections);
+    std::size_t bytes() const;
+
+    Box3 box;
+    std::vector<Column> columns;  // x fastest, then z
 };
 
 // All cells that are loaded, over the borders of sections and regions. It copies no cells: the owner keeps the sections, and
@@ -58,27 +72,23 @@ class CellMap {
 public:
     // The sections of a region (or of any part of the world that is loaded whole from bottom to top), laid out as in Box3 and
     // numbered with the world's own list of names. Above the box all is empty; below it and beside it nothing is known.
-    void add(const Box3& box, std::span<const PackedSection> sections);
+    void add(std::shared_ptr<const ReadyColumns> columns);
+    void add(const Box3& box, std::span<const PackedSection> sections) { add(std::make_shared<const ReadyColumns>(box, sections)); }
     void add(const Region& region) { add(region.box(), region.sections); }
     void remove(const Box3& box);
     // After a change of one section that is there already. False if it is not.
     bool replace(Int3 section, const PackedSection& by);
 
-    std::size_t extra_bytes() const;  // what the marks and lists take, besides the sections themselves
-
 private:
     friend class CellReader;
-    struct Column {
-        int low = 0;
-        std::vector<SectionReader> sections;
-    };
+    using Column = ReadyColumns::Column;
     static std::uint64_t key(int x, int z) { return std::uint64_t{static_cast<std::uint32_t>(x)} << 32 | static_cast<std::uint32_t>(z); }
     const Column* column(int x, int z) const {
         const auto found = columns_.find(key(x, z));
-        return found == columns_.end() ? nullptr : &found->second;
+        return found == columns_.end() ? nullptr : found->second.get();
     }
 
-    std::unordered_map<std::uint64_t, Column> columns_;
+    std::unordered_map<std::uint64_t, std::shared_ptr<const Column>> columns_;
 };
 
 // Asks a map. It remembers the columns it was in last, so that neighbouring cells come quickly: each thread needs its own, and

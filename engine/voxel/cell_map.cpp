@@ -18,7 +18,7 @@ SectionReader::SectionReader(const PackedSection& section) : everywhere_(section
     if (!runs) {
         return;
     }
-    auto marks = std::make_unique<Marks>();
+    auto marks = std::make_shared<Marks>();
     const std::size_t step = bits_ / std::size_t{8} + 1;
     std::size_t first = 0, mark = 0;
     for (std::size_t run = 0; mark < marks->run.size(); ++run) {
@@ -43,19 +43,37 @@ CellId SectionReader::in_runs(std::size_t index) const {
     return entry(bits_ == 8 ? run[0] : static_cast<std::size_t>(run[0] | run[1] << 8));
 }
 
-void CellMap::add(const Box3& box, std::span<const PackedSection> sections) {
-    if (sections.size() != box.size()) {
+ReadyColumns::ReadyColumns(const Box3& where, std::span<const PackedSection> all) : box(where) {
+    if (all.size() != box.size()) {
         throw std::invalid_argument("the sections do not fill their box");
     }
     const auto height = static_cast<std::size_t>(box.count.y);
-    for (std::size_t i = 0; i < sections.size(); i += height) {
-        const Int3 place = box.place(i);
-        Column column{box.low.y, {}};
+    columns.reserve(static_cast<std::size_t>(box.count.x) * static_cast<std::size_t>(box.count.z));
+    for (std::size_t i = 0; i < all.size(); i += height) {
+        Column& column = columns.emplace_back(Column{box.low.y, {}});
         column.sections.reserve(height);
-        for (const PackedSection& section : sections.subspan(i, height)) {
+        for (const PackedSection& section : all.subspan(i, height)) {
             column.sections.emplace_back(section);
         }
-        columns_.insert_or_assign(key(place.x, place.z), std::move(column));
+    }
+}
+
+std::size_t ReadyColumns::bytes() const {
+    std::size_t sum = 0;
+    for (const Column& column : columns) {
+        sum += sizeof(Column) + column.sections.size() * sizeof(SectionReader);
+        for (const SectionReader& section : column.sections) {
+            sum += section.extra_bytes();
+        }
+    }
+    return sum;
+}
+
+void CellMap::add(std::shared_ptr<const ReadyColumns> columns) {
+    for (std::size_t i = 0; i < columns->columns.size(); ++i) {
+        const Int3 place = columns->box.place(i * static_cast<std::size_t>(columns->box.count.y));
+        // Points at the column, and keeps all of them for as long as one is in use.
+        columns_.insert_or_assign(key(place.x, place.z), std::shared_ptr<const Column>(columns, &columns->columns[i]));
     }
 }
 
@@ -72,23 +90,15 @@ bool CellMap::replace(Int3 section, const PackedSection& by) {
     if (found == columns_.end()) {
         return false;
     }
-    const int y = section.y - found->second.low;
-    if (y < 0 || static_cast<std::size_t>(y) >= found->second.sections.size()) {
+    const int y = section.y - found->second->low;
+    if (y < 0 || static_cast<std::size_t>(y) >= found->second->sections.size()) {
         return false;
     }
-    found->second.sections[static_cast<std::size_t>(y)] = SectionReader(by);
+    // A column of its own from now on: whoever made the old one may still hold it.
+    auto changed = std::make_shared<Column>(*found->second);
+    changed->sections[static_cast<std::size_t>(y)] = SectionReader(by);
+    found->second = std::move(changed);
     return true;
-}
-
-std::size_t CellMap::extra_bytes() const {
-    std::size_t bytes = 0;
-    for (const auto& [place, column] : columns_) {
-        bytes += sizeof(Column) + column.sections.size() * sizeof(SectionReader);
-        for (const SectionReader& section : column.sections) {
-            bytes += section.extra_bytes();
-        }
-    }
-    return bytes;
 }
 
 }  // namespace engine
