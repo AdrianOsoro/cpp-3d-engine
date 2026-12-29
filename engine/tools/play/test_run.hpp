@@ -1,6 +1,8 @@
 // Plays in the player's place with --test: straight ahead, along a --route, or by a --list. Without --test it does nothing.
 #pragma once
 
+#include <string_view>
+
 #include "engine/app/game.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/platform/actions.hpp"
@@ -23,7 +25,8 @@ public:
     struct Now {
         const engine::Frame& frame;
         const FrameParts& last;  // of the frame before
-        bool land_seen = false, all_there = false;
+        bool land_seen = false, all_there = false, menu_open = false;
+        std::string_view trouble = {};  // why the last world could not be entered
     };
     // Presses the keys of this frame, and asks for its picture if the list wants one. False when the test is over.
     bool step(Session& session, const Now& now, engine::Actions& actions, engine::Host& host);

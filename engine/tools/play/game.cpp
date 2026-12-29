@@ -89,6 +89,7 @@ CityGame::CityGame(Host& host, WorldSource& source, const Options& options, cons
 
 bool CityGame::enter(const std::string& name) {
     host_.halt();
+    trouble_.clear();
     session_.reset();  // first, so that the card and the memory never hold two worlds
     const std::size_t creatures = options_.creatures.value_or(options_.is_test() ? 0 : 1);
     try {
@@ -275,7 +276,7 @@ void CityGame::frame(Actions& actions, const Frame& frame) {
     const double worked_now = worked_by_this_thread();
     last.worked = worked_now - std::exchange(worked_before_, worked_now);
 
-    if (!test_run_.step(*session_, {.frame = frame, .last = last, .land_seen = sees_land_, .all_there = all_there_}, actions, host_)) {
+    if (!test_run_.step(*session_, {.frame = frame, .last = last, .land_seen = sees_land_, .all_there = all_there_, .menu_open = menu_.is_open(), .trouble = trouble_}, actions, host_)) {
         leave(0, Leave::now);
         return;
     }
