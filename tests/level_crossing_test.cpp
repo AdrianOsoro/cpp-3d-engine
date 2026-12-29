@@ -143,6 +143,11 @@ int main(int argc, char** argv) {
         std::println("SKIPPED: no true tiles");
         return kSkipped;
     }
+    if (std::ranges::any_of(places, [&](const Spot& p) { return roads->rails(region_of(p.x, p.z)).tracks.empty(); })) {
+        constexpr int kSkipped = 77;
+        std::println("SKIPPED: the tiles have no rail heights (.rails); make_rails makes them");
+        return kSkipped;
+    }
     const auto number = [&](int which, int otherwise) { return argc > which ? std::atoi(argv[which]) : otherwise; };
     const int first = number(1, 1), seeds = number(2, 3), minutes = number(3, 15);
     int met = 0, passed = 0, drove = 0, walked = 0, wrong = 0;

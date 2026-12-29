@@ -224,6 +224,35 @@ int on_tiles(int seeds) {
     return 0;
 }
 
+// Tiles without the file of rail heights: there are no tracks for trains then, no stations and no crossings, and no fault.
+void without_heights() {
+    real::Tile tile;
+    constexpr int kSide = region_size + 2 * real::kMargin;
+    tile.land.assign(static_cast<std::size_t>(kSide) * kSide, 20);
+    real::Way way;
+    way.id = 1;
+    way.kind = real::WayKind::train;
+    way.width = 3;
+    for (int x = 0; x <= 500; x += 20) {
+        way.points.push_back({static_cast<double>(x), 100});
+        way.nodes.push_back(x + 1);
+        way.ground.push_back(20);
+    }
+    tile.ways.push_back(way);
+    CHECK(plan_rails(tile).tracks.empty());
+    Railway railway(1);
+    railway.add_region({0, 0}, plan_rails(tile));
+    railway.settle();
+    for (int i = 0; i < 600; ++i) {
+        railway.step(0.1, {{"Nobody", {250, 21, 105}, 0, 0}}, [](const Spot&) { return true; });
+    }
+    CHECK(railway.trains().empty());
+    CHECK(railway.net().lines().empty());
+    // The same track with heights is one.
+    tile.ways.front().rail_height.assign(way.points.size(), 21);
+    CHECK(plan_rails(tile).tracks.size() == 1);
+}
+
 // Drives a train's outline along every line and looks for blocks in it.
 int on_blocks() {
     RailNet net;
@@ -285,11 +314,16 @@ int on_blocks() {
 int main(int argc, char** argv) {
     const std::string_view what = argc > 1 ? argv[1] : "";
     if (what.empty()) {
+        without_heights();
         by_hand();
         return 0;
     }
     if (!real::has_tile(tiles(), 0, 0) || !real::has_tile(tiles(), -1, 0)) {
         std::println("no tiles: skipped");
+        return 77;
+    }
+    if (plan_rails(real::load_tile(tiles(), 0, 0)).tracks.empty()) {
+        std::println("SKIPPED: the tiles in {} have no rail heights (.rails); make_rails makes them", tiles().string());
         return 77;
     }
     return what == "blocks" ? on_blocks() : on_tiles(argc > 2 ? std::atoi(argv[2]) : 12);

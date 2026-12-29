@@ -169,7 +169,8 @@ RailPlan plan_rails(const real::Tile& tile) {
     const RegionKey region{tile.region_x, tile.region_z};
     for (std::size_t w = 0; w < tile.ways.size(); ++w) {
         const real::Way& way = tile.ways[w];
-        if (way.kind != real::WayKind::train || streets.length(w) < 0.5F) {
+        // Without the heights worked out along whole lines the rails follow every bump of the land: no train can run on that.
+        if (way.kind != real::WayKind::train || way.rail_height.empty() || streets.length(w) < 0.5F) {
             continue;
         }
         RailPlan::Track track;
