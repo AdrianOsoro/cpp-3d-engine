@@ -1,9 +1,11 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--traces FOLDER] [--logs FOLDER] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
 // --through-walls flies freely, without a body that walls could stop.
+// --traces: where to write what every thread did, when a frame takes over 33 ms, on F8 and when the program fails (build/traces).
+// --logs: where to write the log (~/.local/share/victoria/logs; a --test writes none unless told where).
 // --settings: where the player's settings are kept; usually in their folder for such things. A test keeps none without it.
 // --worlds: where the worlds that were played are saved, in the same way.
 // --list: a test begins in the start menu and plays this written list, see play_list.hpp. Its pictures lie beside PICTURE.png.
@@ -29,6 +31,8 @@
 #include "engine/adapter/replica.hpp"
 #include "engine/adapter/replica_play.hpp"
 #include "engine/base/frame_pace.hpp"
+#include "engine/base/profiler.hpp"
+#include "engine/base/thread_name.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
@@ -64,7 +68,7 @@ constexpr double kTestStarts = 180;   // seconds within which a --test must have
 constexpr double kGoal = 1.0 / 60;    // seconds a frame may take before "automatic" draws fewer pixels
 
 struct Options {
-    std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/regions";
+    std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/regions", traces = std::filesystem::path(PROJECT_DIR) / "build/traces", logs;
     std::vector<double> from{24.5, 13.7, -35.5, -60, 24, 20};  // the crossing before Flinders Street Station
     std::optional<double> view, sharp;  // instead of what the settings say, for this time. A share of 0 is automatic
     double memory = 1000;
@@ -109,6 +113,10 @@ Options read_options(int argc, char** argv) {
             out.smooth = static_cast<int>(tools::numbers(next()).at(0));
         } else if (word == "--through-walls") {
             out.through_walls = true;
+        } else if (word == "--traces") {
+            out.traces = next();
+        } else if (word == "--logs") {
+            out.logs = next();
         } else if (word == "--route") {
             out.route = tools::numbers(next());
             if (out.route.empty() || out.route.size() % 2 != 0) {
@@ -189,6 +197,23 @@ private:
     double closest_ = 1e9, waited_ = 0;
 };
 
+// Says what took so long in the frame before this one, and lets an errand write what all threads did.
+void explain(double frame, const std::filesystem::path& folder, Errands& errands) {
+    static int number = 0;
+    const std::filesystem::path file = folder / std::format("frame_{}.json", ++number);
+    const auto found = profiler::slowest_within("frame");
+    std::println("a frame of {:.0f} ms{}: {}", frame * 1000, found ? std::format(", {:.0f} of them in \"{}\"", found->seconds * 1000, found->name) : "", file.string());
+    errands.send([file] {
+        const Timed timed("errand: write a trace");
+        try {
+            std::filesystem::create_directories(file.parent_path());
+            profiler::write_trace(file);
+        } catch (const std::exception& error) {
+            std::println(stderr, "{}", error.what());
+        }
+    });
+}
+
 bool world_ends_near(const WorldLoader& loader, Place at) {
     for (const auto& [x, z] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
         if (loader.ends_at({at.x + x * kEdgeNear, at.y, at.z + z * kEdgeNear})) {
@@ -204,6 +229,7 @@ struct Measured {
     double seconds = 0, halted = 0;                 // halts are no frames, and their time is counted apart
     std::size_t halts = 0;
     std::size_t gaps = 0, late = 0, most_late = 0;  // pictures with a gap, with something too coarse, and how much at worst
+    std::uint64_t scopes = 0;                       // of the profiler, before the first of these frames
 
     void note(const FramePace::Frame& frame, const LoadState& state) {
         if (frame.halted) {
@@ -222,6 +248,11 @@ struct Measured {
         std::println("{} frames of {} x {}, {:.2f} ms each, one in a hundred longer than {:.2f} ms, longest {:.2f} ms; {} triangles, {} commands in {} calls; {:.0f} MB on the card", frames.size(),
                      painter.width(), painter.height(), seconds * 1000 / static_cast<double>(frames.size()), frames[frames.size() * 99 / 100] * 1000, frames.back() * 1000, painter.numbers().triangles,
                      painter.numbers().commands, painter.numbers().calls, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
+        std::println("the card was done {:.2f} ms after the last picture was handed in", painter.seconds_until_done() * 1000);
+        if (ENGINE_PROFILER != 0) {
+            const double each = static_cast<double>(profiler::scopes() - scopes) / static_cast<double>(frames.size()), cost = profiler::seconds_of_a_scope();
+            std::println("the profiler: {:.0f} scopes a frame on all threads, {:.0f} ns each, {:.3f} % of a frame", each, cost * 1e9, each * cost * static_cast<double>(frames.size()) / seconds * 100);
+        }
         std::println("{} pictures with a gap, {} with something too coarse ({} places at worst); {:.0f} MB of world at most", gaps, late, most_late, static_cast<double>(state.most_memory) / 1e6);
         if (halts > 0) {
             std::println("left out: {} halts, {:.0f} ms together", halts, halted * 1000);
@@ -255,6 +286,7 @@ std::string numbers_of(const CardPainter& painter, const LoadState& state, Frame
     std::string out = std::format("{:.0f} frames a second, slow ones {:.1f} ms, slowest {:.0f} ms\n{:.2f} million triangles in {} sections, {} draw calls\n{:.0f} {:.0f} {:.0f}   {:.0f} MB of world, {:.0f} MB on the card",
                                   times.average > 0 ? 1 / times.average : 0, times.slow * 1000, times.worst * 1000, static_cast<double>(drawn.triangles) / 1e6, drawn.sections, drawn.calls, eye.x, eye.y, eye.z,
                                   static_cast<double>(state.memory) / 1e6, static_cast<double>(drawn.reserved_bytes) / 1e6);
+    out += std::format("\nthe card is done {:.1f} ms after a picture is handed in", painter.seconds_until_done() * 1000);
     out += std::format("\n{} x {} pixels, {:.0f} %{}", painter.scene_width(), painter.scene_height(), share * 100, automatic ? ", automatic" : "");
     if (share < 1) {
         out += std::format(", enlarged to {} x {} by {}", painter.width(), painter.height(), options.enlarge == Enlarge::fsr1 ? "FSR 1" : "mixing");
@@ -436,11 +468,6 @@ private:
 int play(const Options& options) {
     const Stopwatch since_start;
     const bool test = !options.test.empty();
-    name_this_thread("frames");
-    std::optional<LogFile> log;  // a test leaves nothing in the player's folder
-    if (const std::filesystem::path data = data_folder("victoria"); !test && !data.empty()) {
-        log.emplace(data / "logs", "victoria");
-    }
     if (!has_regions(options.folder)) {
         std::println(stderr, "No regions in {}. engine_export makes them; see engine/README.md.", options.folder.string());
         return 1;
@@ -579,8 +606,14 @@ int play(const Options& options) {
     std::string number_lines;
     Measured measured;
     Runner runner(options.route);
+    profiler::SlowFrames slow_frames;
     while (!over) {
-        sleep_exactly(pace.wait(since_start.seconds()));
+        const double wait = pace.wait(since_start.seconds());
+        if (wait > 0) {
+            const Timed waiting("wait for the player's limit");
+            sleep_exactly(wait);
+        }
+        const Timed whole("frame");
         const bool slept = sleep_watch.slept();
         const FramePace::Frame frame = pace.next(since_start.seconds(), std::exchange(stood_still, false) || slept);
         const double passed = frame.passed, seconds = listed ? tools::PlayList::kFrame : frame.world;
@@ -590,6 +623,9 @@ int play(const Options& options) {
         stood_still = !window.visible();  // reading waits then
         Actions actions = window.read_actions(seconds);
         stood_still = stood_still || !window.visible();
+        if (slow_frames.is_worth_a_file(frame.halted ? 0 : passed - wait, follows_beat ? window.beat() : 0) || actions.was_pressed(Action::trace)) {
+            explain(passed, options.traces, errands);
+        }
         std::optional<std::string> picture;
         if (listed) {
             if (list.done()) {
@@ -739,6 +775,7 @@ int play(const Options& options) {
         }
         if (!all_there && !items.empty() && loader.state().under_way == 0 && loader.state().late == 0) {
             all_there = true;
+            measured.scopes = profiler::scopes();
             std::println("everything in full detail after {:.0f} ms", since_start.milliseconds());
         }
     }
@@ -759,10 +796,27 @@ int play(const Options& options) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    Options options;
+    std::optional<LogFile> log;  // out here, so that it hears of what ends the game
     try {
-        return play(read_options(argc, argv));
+        name_this_thread("frames");
+        options = read_options(argc, argv);
+        std::filesystem::create_directories(options.traces);
+        profiler::write_when_crashing(options.traces / "crash.json");
+        // After the profiler, so that the log has the first turn when the program ends badly: its last words do not wait for the trace.
+        if (const std::filesystem::path data = data_folder("victoria"); options.logs.empty() && options.test.empty() && !data.empty()) {  // a test leaves nothing in the player's folder
+            options.logs = data / "logs";
+        }
+        if (!options.logs.empty()) {
+            log.emplace(options.logs, "victoria");
+        }
+        return play(options);
     } catch (const std::exception& error) {
-        std::println(stderr, "{}", error.what());
+        log_error("program", "{}", error.what());
+        try {
+            profiler::write_trace(options.traces / "crash.json");
+        } catch (const std::exception&) {  // the first trouble is the one to tell of
+        }
         return 1;
     }
 }

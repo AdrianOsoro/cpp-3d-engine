@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "engine/base/must.hpp"
+#include "engine/base/profiler.hpp"
 #include "engine/base/thread_name.hpp"
 #include "engine/measure/heap_count.hpp"
 #include "engine/tests/check.hpp"
@@ -67,6 +68,31 @@ std::vector<std::string> lines_of(const fs::path& path) {
 }
 bool has(const std::vector<std::string>& lines, std::string_view part) {
     return std::ranges::any_of(lines, [&](const std::string& line) { return line.contains(part); });
+}
+
+// Whether every bracket of a JSON file has its other half. profiler_test reads such files properly.
+bool is_whole(const std::vector<std::string>& lines) {
+    std::string open;
+    bool in_text = false;
+    std::size_t pairs = 0;
+    for (const std::string& line : lines) {
+        for (std::size_t i = 0; i < line.size(); ++i) {
+            if (line[i] == '"') {
+                in_text = !in_text;
+            } else if (in_text) {
+                i += line[i] == '\\' ? 1 : 0;
+            } else if (line[i] == '{' || line[i] == '[') {
+                open += line[i] == '{' ? '}' : ']';
+            } else if (line[i] == '}' || line[i] == ']') {
+                if (open.empty() || open.back() != line[i]) {
+                    return false;
+                }
+                open.pop_back();
+                ++pairs;
+            }
+        }
+    }
+    return open.empty() && !in_text && pairs > 0;
 }
 
 // All threads at once: each one's lines are there in their order, whole, and none twice.
@@ -167,11 +193,20 @@ int deep(int from) {  // until the stack is used up
     if (how.ends_with("_traced")) {
         // Someone who was there first, such as a profiler, has something to write as well.
         std::set_terminate([] {
-            std::ofstream(folder() / "trace.txt") << (std::current_exception() ? "an exception" : "no exception");
+            bool log_is_ready = false;  // or its last words would have to wait for whatever is done here
+            for (const auto& entry : fs::recursive_directory_iterator(folder())) {
+                log_is_ready = log_is_ready || (entry.path().extension() == ".log" && has(lines_of(entry.path()), "ERROR"));
+            }
+            std::ofstream(folder() / "trace.txt") << (std::current_exception() ? "an exception" : "no exception") << (log_is_ready ? ", after the log" : ", before the log");
+            disk_takes = 0;
             std::abort();
         });
         how.remove_suffix(std::string_view("_traced").size());
+    } else if (how.ends_with("_profiled")) {
+        profiler::write_when_crashing(folder() / "crash.json");
+        how.remove_suffix(std::string_view("_profiled").size());
     }
+    const Timed timed("what was going on");
     const LogFile file(folder() / how, "bad");  // as in a main(): std::exit does not take it down
     std::jthread other([] {
         name_this_thread("other");
@@ -183,7 +218,11 @@ int deep(int from) {  // until the stack is used up
     for (int i = 0; i < 100; ++i) {
         log_note("before", "line {}", i);
     }
-    if (how == "segv") {
+    if (how == "stuck") {  // the disk answers no more
+        flush_log();
+        disk_takes = 1'000'000;
+        ENGINE_MUST(how.empty());
+    } else if (how == "segv") {
         volatile std::uintptr_t nowhere = 0x1234;
         *reinterpret_cast<volatile int*>(nowhere) = 1;
     } else if (how == "stack") {
@@ -252,9 +291,22 @@ void test_bad_ends() {
         fs::remove_all(folder() / how);
         end = end_of_other(how, "_traced");
         CHECK(by_signal(end, SIGABRT) && std::ranges::count_if(end.lines, [&](const std::string& line) { return line.contains("ERROR") && line.contains("program"); }) == 1 && has(end.lines, reason));
-        CHECK(has(lines_of(folder() / "trace.txt"), seen));
+        CHECK(has(lines_of(folder() / "trace.txt"), std::string(seen) + ", after the log"));
         fs::remove(folder() / "trace.txt");
+#if ENGINE_PROFILER
+        fs::remove_all(folder() / how);
+        end = end_of_other(how, "_profiled");
+        CHECK(by_signal(end, SIGABRT) && has(end.lines, reason));
+        const auto trace = lines_of(folder() / "crash.json");
+        CHECK(has(trace, "what was going on") && is_whole(trace));
+        fs::remove(folder() / "crash.json");
+#endif
     }
+    // A disk that hangs keeps nobody else from having a turn.
+    const auto begin = std::chrono::steady_clock::now();
+    end = end_of_other("stuck", "_traced");
+    CHECK(by_signal(end, SIGABRT) && has(lines_of(folder() / "trace.txt"), "no exception, before the log"));
+    CHECK(std::chrono::steady_clock::now() - begin < std::chrono::seconds(18));  // 10 for all waits together, and what a busy computer adds
     end = end_of_other("exit");
     CHECK(WIFEXITED(end.status) && WEXITSTATUS(end.status) == 7);
 }

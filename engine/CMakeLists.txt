@@ -6,6 +6,8 @@ file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp p
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR})  # so that every path begins with engine/
 target_link_libraries(engine PUBLIC Threads::Threads stdc++exp)  # the latter is part of GCC and holds std::stacktrace
+option(ENGINE_PROFILER "Note what every thread does (engine/base/profiler.hpp). It costs far less than one frame in a hundred" ON)
+target_compile_definitions(engine PUBLIC ENGINE_PROFILER=$<BOOL:${ENGINE_PROFILER}>)
 
 add_library(engine_replica adapter/replica.cpp adapter/replica_feels.cpp adapter/replica_play.cpp adapter/replica_rules.cpp)
 target_link_libraries(engine_replica PUBLIC engine generator render)
@@ -32,6 +34,7 @@ foreach(test
   mesh_test
   physics_test
   player_state_test
+  profiler_test
   region_file_test
   save_steps_test
   thread_name_test
@@ -102,6 +105,11 @@ add_executable(engine_replica_test tests/replica_test.cpp)
 target_link_libraries(engine_replica_test PRIVATE engine_replica real)
 target_compile_definitions(engine_replica_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME engine_replica_test COMMAND engine_replica_test)
+add_executable(engine_slow_frame_test tests/slow_frame_test.cpp)
+target_link_libraries(engine_slow_frame_test PRIVATE engine_replica real)
+target_compile_definitions(engine_slow_frame_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME engine_slow_frame_test COMMAND engine_slow_frame_test)
+set_tests_properties(engine_slow_frame_test PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(engine_replica_play_test tests/replica_play_test.cpp)
 target_link_libraries(engine_replica_play_test PRIVATE engine_replica)

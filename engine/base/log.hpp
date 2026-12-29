@@ -72,6 +72,9 @@ void log_error(std::string_view category, std::format_string<Values...> how, Val
 // Waits until all that this thread has said is in the file, but no longer than this. Not for a thread that makes frames.
 void flush_log(std::chrono::milliseconds longest = std::chrono::seconds(1));
 
+// The same when the program is about to end: 10 seconds for all such calls together, for others may have last words as well.
+void flush_last_words();
+
 // Ends the program by std::terminate, so that every handler has its turn. The log has been told the reason already.
 [[noreturn]] void end_program_as_told();
 

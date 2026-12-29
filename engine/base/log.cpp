@@ -320,10 +320,10 @@ std::atomic<bool> reason_is_told = false;
             why = "nobody caught something that is no std::exception";
         }
     }
-    flush_log(10s);  // makes room for what follows
+    flush_last_words();  // makes room for what follows
     log_line(LogLevel::error, "program", why);
     log_call_stack(1);
-    flush_log(10s);
+    flush_last_words();
     leave_to_older();
 }
 
@@ -462,7 +462,7 @@ void log_call_stack(std::uint16_t leave_out) {
 }
 
 void end_program_as_told() {
-    flush_log(10s);
+    flush_last_words();
     reason_is_told = true;
     std::terminate();
 }
@@ -474,6 +474,11 @@ void flush_log(std::chrono::milliseconds longest) {
     while (all.file.load() >= 0 && all.written.load() < said && std::chrono::steady_clock::now() < end) {
         std::this_thread::sleep_for(1ms);
     }
+}
+
+void flush_last_words() {
+    static const auto end = std::chrono::steady_clock::now() + 10s;
+    flush_log(std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()));
 }
 
 LogFile::LogFile(const fs::path& folder, std::string_view program, std::size_t kept) {
