@@ -4,12 +4,15 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/resource.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <map>
 #include <print>
@@ -20,10 +23,30 @@
 
 #include "engine/base/must.hpp"
 #include "engine/base/thread_name.hpp"
+#include "engine/measure/heap_count.hpp"
 #include "engine/tests/check.hpp"
 
 using namespace engine;
 namespace fs = std::filesystem;
+
+namespace {
+std::atomic<int> disk_takes = 0;  // milliseconds for each piece, and the terminal as well
+std::atomic<int> shown_by_log = 0, shown_by_others = 0;  // pieces for the terminal, by the thread that wrote them
+}  // namespace
+
+// The linker takes this one instead of the system's: a disk and a terminal that may be slow.
+extern "C" ssize_t write(int file, const void* bytes, std::size_t length) {
+    if (file >= STDERR_FILENO) {
+        if (disk_takes > 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(disk_takes));
+        }
+        if (file == STDERR_FILENO) {
+            ++(std::string_view(this_thread_name()) == "log" ? shown_by_log : shown_by_others);
+            return static_cast<ssize_t>(length);  // nobody needs to see them
+        }
+    }
+    return ::syscall(SYS_write, file, bytes, length);
+}
 
 namespace {
 
@@ -61,7 +84,7 @@ void test_many_threads() {
                     log_note("count", "{} says {} of {}", t, i, std::string(static_cast<std::size_t>(i % 100), 'x'));
                     log_detail("count", "nobody wants to know this");
                     if (i % 200 == 0) {
-                        std::this_thread::sleep_for(std::chrono::milliseconds(3));  // or the ring would be full, see below
+                        std::this_thread::sleep_for(std::chrono::milliseconds(3));  // or the ring would be full
                     }
                 }
             });
@@ -78,7 +101,7 @@ void test_many_threads() {
             CHECK(i >= next[t]);
             next[t] = i + 1;
             ++good;
-        } else if (const std::size_t many = line.find("lines were left out"); many != std::string::npos) {
+        } else if (const std::size_t many = line.find("lines were lost here"); many != std::string::npos) {
             int count = 0;
             CHECK(std::sscanf(line.c_str(), "(%d lines", &count) == 1);
             left_out += count;
@@ -237,13 +260,116 @@ void test_bad_ends() {
     CHECK(seen == 75 && count == 2 && has(lines, "10 times now") && has(lines, "test_should"));
 }
 
-void measure() {
-    const LogFile file(folder() / "time", "test");
+double microseconds(const auto& what) {
     const auto begin = std::chrono::steady_clock::now();
-    for (int i = 0; i < 1000; ++i) {
-        log_note("time", "region {}, {} loaded in {:.1f} ms", i, 3, 4.5);
+    what();
+    return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - begin).count();
+}
+
+// How often this thread gave up the processor by itself, because it had to wait for something. Unlike a time, this does not
+// depend on what else the machine has to do.
+long waits_of_this_thread() {
+    rusage used{};
+    CHECK(::getrusage(RUSAGE_THREAD, &used) == 0);
+    return used.ru_nvcsw;
+}
+
+bool fails(int i) { return ENGINE_SHOULD(i < 0); }
+
+// The disk and the terminal are as slow as can be, and far more is said than there is room for: whoever says it never waits and
+// asks nothing of the heap, errors are lost last, and the log tells how many lines are missing, and where.
+void test_never_waits() {
+    constexpr int kNotes = 4000, kErrors = 100, kPlaces = 2048, kForErrors = 256;
+    constexpr double kLongestCall = 50'000;  // microseconds; one wait for the disk would be four times that
+    const std::string name = "a name that is too long for a short string";
+    fs::path path;
+    std::vector<double> took;
+    took.reserve(kNotes + kErrors + 1);
+    {
+        const LogFile file(folder() / "slow", "test");
+        path = file.path();
+        log_note("slow", "the first line gives this thread its name");
+        CHECK(fails(-1) && microseconds([] { log_call_stack(); }) > 0);  // the first call stack loads a library
+        flush_log(std::chrono::seconds(60));
+        shown_by_others = 0;
+        shown_by_log = 0;
+        disk_takes = 200;
+        const long waits = waits_of_this_thread();
+        heap::Meter meter;
+        for (int i = 0; i < kNotes; ++i) {
+            took.push_back(microseconds([&] { log_note("slow", "note {} of {}, {:.1f} ms", i, name, 4.5); }));
+        }
+        for (int i = 0; i < kErrors; ++i) {
+            took.push_back(microseconds([&] { log_error("slow", "error {} of {}", i, name); }));
+        }
+        took.push_back(microseconds([] { fails(1); }));
+        const heap::Count asked = meter.next_frame();
+        const long waited = waits_of_this_thread() - waits;
+        disk_takes = 0;
+        log_error("slow", "after all others");
+        std::ranges::sort(took);
+        std::println("one line: {:.2f} us for whoever says it, one in a hundred over {:.2f} us, longest {:.1f} us; {} waits, heap asked {} times", took[took.size() / 2], took[took.size() - took.size() / 100], took.back(), waited, asked.asked);
+        CHECK(asked.asked == 0 && asked.given_back == 0);
+        CHECK(took.back() < kLongestCall);
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)  // they wait themselves now and then
+        CHECK(waited == 0);
+#endif
     }
-    std::println("one line: {:.2f} us for whoever says it", std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - begin).count() / 1000);
+    int notes = 0, errors = 0, lost = 0;
+    const auto lines = lines_of(path);
+    for (const std::string& line : lines) {
+        int number = 0;
+        if (const std::size_t at = line.find("note "); at != std::string::npos && std::sscanf(line.c_str() + line.find("slow "), "slow note %d", &number) == 1) {
+            CHECK(number == notes);  // none is missing before the first loss
+            ++notes;
+        } else if (line.contains("slow     error")) {
+            CHECK(line.contains(std::format("error {} of", errors)));
+            ++errors;
+        } else if (std::sscanf(line.c_str(), "(%d lines were lost here", &number) == 1) {
+            CHECK(notes > 0 && errors == 0);  // just where they are missing
+            lost += number;
+        }
+    }
+    std::println("{} notes written, {} lost, {} errors written", notes, lost, errors);
+    CHECK(notes + lost == kNotes && errors == kErrors);
+    CHECK(notes >= kPlaces - kForErrors - 2 && notes <= kPlaces - kForErrors + 10);
+    CHECK(has(lines, "this should be true and is not: i < 0") && has(lines, "test_never_waits") && has(lines, "after all others"));
+    CHECK(shown_by_others == 0 && shown_by_log >= kErrors);
+}
+
+// When even the errors have no room: they are counted like all others.
+void test_too_many_errors() {
+    constexpr int kErrors = 5000;
+    fs::path path;
+    {
+        const LogFile file(folder() / "errors", "test");
+        path = file.path();
+        disk_takes = 200;
+        for (int i = 0; i < kErrors; ++i) {
+            log_error("many", "error {}", i);
+        }
+        disk_takes = 0;
+    }
+    int errors = 0, lost = 0;
+    for (const std::string& line : lines_of(path)) {
+        int number = 0;
+        if (std::sscanf(line.c_str(), "(%d lines were lost here", &number) == 1) {
+            lost += number;
+        }
+        errors += line.contains("many     error") ? 1 : 0;
+    }
+    CHECK(errors + lost == kErrors && errors >= 2040 && lost > 0);
+}
+
+void test_long_text() {
+    fs::path path;
+    {
+        const LogFile file(folder() / "long", "test");
+        path = file.path();
+        log_note("long", "{}\n{}", std::string(600, 'a'), "the second line");  // more than fits without the heap
+        log_note(std::string(1000, 'c'), "a long category");
+    }
+    CHECK(has(lines_of(path), "the second line") && has(lines_of(path), "a long category"));
 }
 
 }  // namespace
@@ -259,6 +385,8 @@ int main(int argc, char** argv) {
     test_files();
     test_should();
     test_bad_ends();
-    measure();
+    test_never_waits();
+    test_too_many_errors();
+    test_long_text();
     fs::remove_all(folder());
 }
