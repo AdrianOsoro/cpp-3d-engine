@@ -36,6 +36,7 @@ public:
     void take_text(bool take) override;
     void fill_screen(bool fill) override;
     bool fills_screen() const override;
+    bool follow_beat(bool follow) override;
     double beat() const override;
     void show() override;
 
