@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+#include "engine/base/handles.hpp"
 #include "engine/base/room.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/enlarger.hpp"
@@ -90,8 +91,7 @@ struct CardPainter::Parts {
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     bool drawn = false;
 
-    std::vector<Kept> kept;
-    std::vector<std::uint32_t> free_handles;
+    Handles<MeshHandle, Kept> kept;
     std::vector<Block> blocks;
 
     CardTransfer staging;

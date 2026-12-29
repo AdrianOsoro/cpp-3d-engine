@@ -177,9 +177,36 @@ void test_coming_and_going(Card& card, const Levels& levels) {
     busy.draw(camera, {});  // nothing but sky
     const std::vector<std::uint8_t> sky = busy.rgb();
     CHECK(sky[2] > 150 && sky[2] > sky[0]);
+    const std::vector<DrawItem> old = items;
     items = scene(levels, camera, 1e9, busy);
     busy.draw(camera, items);
     CHECK(busy.rgb() == expected);
+    busy.draw(camera, old);  // others have their places now
+    CHECK(busy.rgb() == sky);
+    for (const DrawItem& item : old) {
+        busy.forget(item.mesh);  // a second time
+    }
+
+    // While the card draws them, all are given back, and so many others come that they are sent off before the picture is
+    // done: into the same places, and into new memory where a whole buffer was let go.
+    const auto longest = std::ranges::max_element(meshes, {}, [](const Mesh& mesh) { return mesh.vertices.size(); });
+    for (int round = 0; round < 5; ++round) {
+        for (int i = 0; i < 10; ++i) {
+            busy.draw(camera, items);
+        }
+        for (const DrawItem& item : items) {
+            busy.forget(item.mesh);
+        }
+        std::vector<MeshHandle> others;
+        for (std::size_t bytes = 0; bytes < 80'000'000; bytes += longest->rectangles() * 16) {
+            others.push_back(busy.keep(*longest));
+        }
+        CHECK(busy.rgb() == expected);
+        for (const MeshHandle one : others) {
+            busy.forget(one);
+        }
+        items = scene(levels, camera, 1e9, busy);
+    }
 }
 
 // How much neighbours differ on average: high where edges are sharp.
@@ -325,8 +352,7 @@ void test_small_things(Card& card) {
     const MeshHandle empty = painter.keep({});
     painter.draw({}, std::vector<DrawItem>{{empty, {}, 1, 0x3f}});
     painter.forget(empty);
-    CHECK(painter.keep({}) == empty);
-    CHECK(throws<std::out_of_range>([&] { painter.draw({}, std::vector<DrawItem>{{static_cast<MeshHandle>(9), {}, 1, 0}}); }));
+    CHECK(painter.keep({}) != empty);
 }
 
 }  // namespace
