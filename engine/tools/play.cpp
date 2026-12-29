@@ -119,7 +119,6 @@ int play(const Options& options) {
     std::vector<double> frames;  // of a test
     if (!test) {
         window.hold_mouse(true);
-        std::println("W A S D fly, the mouse looks round, Space up, Ctrl down, Shift faster, F3 numbers, F11 full screen, Esc frees the mouse and then quits.");
     }
     while (true) {
         const double passed = timer.next_frame(), seconds = std::min(passed, kLongestStep);
