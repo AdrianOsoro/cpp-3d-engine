@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "engine/base/timing.hpp"
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {
@@ -269,7 +270,13 @@ void CardPainter::Parts::draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURende
 
 void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     Parts& p = *parts_;
+    Stopwatch watch;
+    const auto lap = [&](double& seconds) {
+        seconds = watch.seconds();
+        watch.restart();
+    };
     p.list_commands(camera, items);
+    lap(p.numbers.listing);
     if (!p.materials && p.numbers.commands > 0) {
         throw std::logic_error("use_materials() comes before draw()");
     }
@@ -277,9 +284,12 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.flush(buffer);
     p.send_lists(buffer);
     p.send_flat(buffer);
+    lap(p.numbers.sending);
     p.draw_world(buffer, camera);
     p.finish_picture(buffer);
+    lap(p.numbers.recording);
     check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card did not take the picture");
+    lap(p.numbers.handing_in);
     p.drawn = true;
 }
 

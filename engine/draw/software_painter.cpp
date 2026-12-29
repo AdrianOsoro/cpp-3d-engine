@@ -1,6 +1,7 @@
 #include "engine/draw/software_painter.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <stdexcept>
 
@@ -61,6 +62,14 @@ std::size_t SoftwarePainter::faces_in_picture() const {
         sum += list.size();
     }
     return sum;
+}
+
+std::vector<std::uint32_t> SoftwarePainter::shown() const {
+    std::vector<std::uint32_t> out;
+    for (const auto& list : faces_) {
+        out.push_back(static_cast<std::uint32_t>(std::ranges::count(list, 1, &Face::shown)));
+    }
+    return out;
 }
 
 void SoftwarePainter::draw(const Camera& camera, std::span<const DrawItem> items) {
@@ -187,11 +196,12 @@ void SoftwarePainter::paint_strip(int strip) {
     const int top = strip * kStrip, bottom = std::min(height_, top + kStrip);
     const auto row_start = [&](int y) { return static_cast<std::size_t>(y) * static_cast<std::size_t>(width_); };
     std::fill(points_.begin() + static_cast<std::ptrdiff_t>(row_start(top)), points_.begin() + static_cast<std::ptrdiff_t>(row_start(bottom)), Point{});
-    thread_local std::vector<const Face*> clear;
+    thread_local std::vector<Face*> clear;
     clear.clear();
     const auto depth_at = [](const Face& face, int x, int y) { return face.at + face.right * (static_cast<float>(x) + 0.5F) + face.down * (static_cast<float>(y) + 0.5F); };
-    for (const std::vector<Face>& list : faces_) {
-        for (const Face& face : list) {
+    const auto show = [](Face& face) { std::atomic_ref(face.shown).store(1, std::memory_order_relaxed); };
+    for (std::vector<Face>& list : faces_) {
+        for (Face& face : list) {
             if (face.bottom <= top || face.top >= bottom) {
                 continue;
             }
@@ -208,7 +218,7 @@ void SoftwarePainter::paint_strip(int strip) {
                         if (face.layer == Layer::cut_out && is_hole(ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse), side)) {
                             continue;
                         }
-                        points[x] = {inverse, face.look};
+                        points[x] = {inverse, face.look, &face};
                     }
                 }
             });
@@ -220,18 +230,22 @@ void SoftwarePainter::paint_strip(int strip) {
             const std::size_t at = row_start(y) + static_cast<std::size_t>(x);
             const Vec3 direction = ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F);
             const Point& point = points_[at];
+            if (point.face != nullptr) {
+                show(*point.face);
+            }
             colours_[at] = point.inverse_depth > 0 ? lit(materials_.at(point.look & 0xffff), static_cast<Side>(point.look >> 16 & 7), direction * (1 / point.inverse_depth))
                                                    : sky(unit(direction));
         }
     }
     std::ranges::stable_sort(clear, std::ranges::greater{}, &Face::distance);
-    for (const Face* face : clear) {
+    for (Face* face : clear) {
         const Material& material = materials_.at(face->look & 0xffff);
         each_row(*face, top, bottom, [&](int from, int to, int y) {
             for (int x = from; x < to; ++x) {
                 const std::size_t at = row_start(y) + static_cast<std::size_t>(x);
                 const float inverse = depth_at(*face, x, y);
                 if (inverse > points_[at].inverse_depth) {
+                    show(*face);
                     const Colour over = lit(material, static_cast<Side>(face->look >> 16 & 7), ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse));
                     Colour& under = colours_[at];
                     const float a = material.opacity;

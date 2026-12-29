@@ -25,6 +25,10 @@ public:
     int height() const { return height_; }
     std::span<const std::uint8_t> rgb() const { return rgb_; }  // three bytes for each pixel, from the top left
     std::size_t faces_in_picture() const;                       // of the last picture: rectangles facing the eye and in view
+    // How many rectangles of each item have a pixel in the last picture. An item with none was hidden by others.
+    std::vector<std::uint32_t> shown() const;
+    // One divided by how many metres in front of the eye the solid thing at a pixel lies; 0 where there is only sky.
+    float inverse_depth(int x, int y) const { return points_[static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) + static_cast<std::size_t>(x)].inverse_depth; }
 
 private:
     // A rectangle as it lies on the picture. Cut off at the front it can have five corners.
@@ -37,10 +41,12 @@ private:
         float at = 0, right = 0, down = 0;
         float distance = 0;
         int top = 0, bottom = 0;
+        std::uint8_t shown = 0;  // 1 once a pixel shows it. Several strips may write it at once
     };
     struct Point {  // what one pixel shows
         float inverse_depth = 0;
         std::uint32_t look = 0;
+        Face* face = nullptr;
     };
     struct Colour {
         float r = 0, g = 0, b = 0;

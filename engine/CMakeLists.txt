@@ -133,7 +133,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endif()
 
-foreach(tool play card_bench change_bench)
+foreach(tool play card_bench card_limits change_bench)
   add_executable(engine_${tool} tools/${tool}.cpp)
   target_link_libraries(engine_${tool} PRIVATE engine_card engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")

@@ -17,6 +17,7 @@ namespace engine {
 
 struct CardNumbers {
     std::size_t triangles = 0, sections = 0, commands = 0, calls = 0;  // of the last picture
+    double listing = 0, sending = 0, recording = 0, handing_in = 0;    // seconds of the processor's time for the last picture
     std::size_t mesh_bytes = 0, reserved_bytes = 0;                    // on the card, for all meshes kept
 };
 
