@@ -1,5 +1,5 @@
 // How long the frame's thread is held up by saving:
-//   engine_save_bench FOLDER
+//   engine_save_copy_bench FOLDER
 // The save itself runs in an errand. What the frame does is to copy what is unsaved, and to note changes while the errand works
 // on that copy. FOLDER decides which disk is measured; a folder of its own is made in it and removed again.
 #include <algorithm>
@@ -99,10 +99,10 @@ void measure(const std::filesystem::path& folder, int built, int changed) {
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        std::println(stderr, "engine_save_bench FOLDER");
+        std::println(stderr, "engine_save_copy_bench FOLDER");
         return 2;
     }
-    const std::filesystem::path folder = std::filesystem::path(argv[1]) / "save_bench";
+    const std::filesystem::path folder = std::filesystem::path(argv[1]) / "save_copy_bench";
     for (const auto& [built, changed] : {std::pair{1, 1}, {100, 1}, {100, 100}, {2000, 1}, {2000, 100}, {2000, 2000}}) {
         measure(folder, built, changed);
     }
