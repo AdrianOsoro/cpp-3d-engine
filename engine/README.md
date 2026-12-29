@@ -134,6 +134,25 @@ owns the land carries it out (`engine/change`), with what follows from it, such 
   it takes for each side and direction. For the replica, `adapter/replica_play` works that out from the names, and joins fences,
   walls, panes and stair corners by the same rules as the generator. A test compares the two.
 
+```cpp
+player.frame(land, seconds, wishes, [&](const engine::Walker& walker, const engine::Wishes& now) {  // after each step
+    {
+        engine::Ground ground(land.cells(), land.solids());
+        step_hands(ground, land.hands(), hands, walker, others, now, {}, 1.0F / 60, deed);
+    }
+    if (!deed.empty()) {
+        changes.change(deed);  // a LandChanges
+    }
+    changes.end_step();
+});
+```
+
+`engine_walk` has orders for all of it. This list builds a stair and climbs it, opens a door, goes in and shuts it:
+
+```bash
+build/engine/engine_walk build/regions/0_-1.vox engine/tools/walks/build.txt build
+```
+
 ## Decisions and why
 
 - **Bodies stand on whole numbers**, 65536 to a metre. So a body touches a wall exactly, is never a hair inside it, and 300 km
@@ -239,7 +258,7 @@ with the 67 % it chose.
 - Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order.
 - SDL_GPU has no clock on the card, so the times above include the way there and back.
 
-- Bodies pass through each other. Nobody opens doors: a closed door is a wall.
+- Bodies pass through each other. Two slabs do not make a full cell, and doors always hang on the left.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
 - The sun shines through roofs: there are no shadows yet, so the station's hall is as bright as the street. That is step 6.
