@@ -195,8 +195,10 @@ const std::string wrong = save.save();
   from the middle all is as exact as in the middle.
 - **One axis at a time, through every cell on the way.** Nothing is too fast to be stopped.
 - **The world moves in steps of 1/60 second**, pictures are drawn between them, and the view turns with every frame.
-- **After a halt the world goes on by a tenth of a second at most**, whether the computer slept, the window was hidden or something
-  was loaded: nobody is thrown through the land. A halt says nothing about the graphics card either, so the sharpness stays.
+- **The world moves by a tenth of a second at most in one frame**, however long that was: nobody is thrown through the land.
+- **A slow frame is no halt.** Only when the window was hidden, the computer slept or a world was opened, or for a single frame of
+  over a second, is the time left out of the numbers and of the automatic sharpness, and `--test` says how much that was. All
+  other long frames count: a row of them is a slow computer, which needs fewer pixels most of all.
 - **The wait for a frame limit comes before the keys are read**, so a limit makes no answer late.
 - **Land that is not loaded is solid.** Someone put there waits until it comes, and nobody falls out of the world.
 
