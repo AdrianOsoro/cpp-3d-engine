@@ -505,6 +505,39 @@ int test_smooth() {
         CHECK(picture_from(3) == first);
     }
     std::println("a picture asks the card {} times; refused at any of them, the next one is right", all);
+
+    // The first picture with things that move needs room for where they were. That is refused as well, in a painter that has none yet.
+    const auto with_things = [&](CardPainter& with, double x) {
+        std::vector<DrawItem> all_items = items;
+        all_items.back().thing = 1;
+        all_items.back().corner.x += x;
+        with.draw(Camera::looking({2, 15, -8}, {8, 0, 14}, 80, 200, 120), all_items);
+    };
+    std::vector<std::uint8_t> right;
+    int asked = 1, refused = 0;
+    for (int at = -1; at < asked; ++at) {
+        CardPainter fresh(*card, 200, 120, 4);
+        fill(fresh);
+        draw(fresh, 2);  // so that the meshes are there: those on their way with a picture that is refused are lost
+        fresh.smooth_over_time(true);
+        if (at < 0) {
+            calls = 0;
+            with_things(fresh, 0);
+            asked = calls;
+            right = fresh.rgb();
+            continue;
+        }
+        calls = 0;
+        fail_at = at;
+        refused += throws<std::runtime_error>([&] { with_things(fresh, 0); }) ? 1 : 0;
+        fail_at = -1;
+        with_things(fresh, 0);
+        CHECK(fresh.rgb() == right && fresh.numbers().things_begun_anew == 1);
+        with_things(fresh, 0.1);
+        CHECK(fresh.numbers().things_seen_before == 1);
+    }
+    std::println("a first picture with things asks {} times, {} of them can be refused", asked, refused);
+    CHECK(refused > all);
     return 0;
 }
 
