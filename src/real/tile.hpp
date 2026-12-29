@@ -48,6 +48,9 @@ struct Way {
     // The bare land at each point, metres above the sea; the same in every tile. A bridge's deck runs between its two ends,
     // and an end can lie where this tile knows no land.
     std::vector<float> ground;
+    // The height of the rails' bed at each point, metres above the sea, worked out along whole lines; empty for all other ways
+    // and where that has not been done. load_tile takes it from the file beside the tile.
+    std::vector<float> rail_height;
 };
 
 enum class RoofKind : std::uint8_t { unknown, flat, gabled, hipped, pyramidal, dome, skillion, round, spire };
@@ -115,6 +118,23 @@ struct Tile {
 
 // Tiles lie in data/tiles/<region_x>_<region_z>.bin. Loading one that does not exist throws and names the file.
 Tile load_tile(const std::filesystem::path& tiles, int region_x, int region_z);
+// The heights of the rails in one tile, in data/tiles/<region_x>_<region_z>.rails. They belong to exactly the tracks they were
+// worked out for: load_tile says so and does without them when the tile has others, or when the file is damaged.
+struct TileRails {
+    struct Heights {
+        std::int64_t way = 0;
+        std::vector<float> heights;
+    };
+    int region_x = 0, region_z = 0;
+    std::int64_t tracks = 0;  // from tracks_of()
+    std::vector<Heights> ways;
+};
+// A number that changes with any point, node or ground height of the tile's railways.
+std::int64_t tracks_of(const Tile& tile);
+// Takes the file away when there are no ways.
+void save_rails(const std::filesystem::path& tiles, const TileRails& rails);
+std::filesystem::path rails_file(const std::filesystem::path& tiles, int region_x, int region_z);
+
 // Leaves the file alone when nothing has changed; else it is replaced in one step.
 void save_tile(const std::filesystem::path& tiles, const Tile& tile);
 bool has_tile(const std::filesystem::path& tiles, int region_x, int region_z);
