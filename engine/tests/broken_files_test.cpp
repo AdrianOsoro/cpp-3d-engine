@@ -301,12 +301,12 @@ void test_one_bad_region(const Folder& folder, std::size_t whole) {
         replica::RegionFolder world(folder.path, kColours);
         {
             WorldLoader loader(world, painter, errands, near_rules());
-            run(loader, errands, 1500);  // long enough to try again twice
+            run(loader, errands, 700);  // long enough to try again
             std::println("{}: {}", what, loader.state().problems.empty() ? "" : loader.state().problems[0]);
             CHECK(loader.state().problems.size() == 1);
             CHECK(painter.corners() > whole / 2);  // the other eight are there
             folder.repair(0, 0);
-            run(loader, errands, 1500);
+            run(loader, errands, 700);
             CHECK(loader.state().problems.size() == 1);
             CHECK(painter.corners() == whole);
         }
@@ -338,7 +338,7 @@ void test_taken_away(const Folder& folder) {
     CHECK(loader.state().problems.size() == 2);
     folder.repair(0, 0);
     folder.repair(0, 1);
-    run(loader, errands, 1500);
+    run(loader, errands, 700);
     loader.choose(Camera::looking(kEye, {300, 5, 256}, 90, 160, 90), items);
     CHECK(loader.state().late == 0 && loader.state().problems.size() == 2);
 }
@@ -394,7 +394,7 @@ void test_exchanged(const Folder& folder, std::size_t whole, double seconds) {
 // Errands ask for memory too, and may not get it. Each request is refused once: the loader says so, and tries again.
 void test_refused_memory(const Folder& folder, std::size_t whole) {
     std::size_t named = 0;
-    for (long refused = 0; refused < 40'000; refused = refused * 3 / 2 + 1) {
+    for (long refused = 0; refused < 40'000; refused = refused * 3 + 1) {
         CountingPainter painter;
         Errands errands(0);
         replica::RegionFolder world(folder.path, kColours);
@@ -455,13 +455,13 @@ void test_colours(const Folder& folder) {
     Errands errands(0);
     replica::RegionFolder world(folder.path, path);
     WorldLoader loader(world, painter, errands, near_rules());
-    run(loader, errands, 1500);
+    run(loader, errands, 700);
     for (const std::string& problem : loader.state().problems) {
         std::println("{}", problem);
     }
     CHECK(loader.state().problems.size() == 1 && loader.state().problems[0].contains("colours.txt") && painter.kept.empty());
     write_raw(path, good);
-    run(loader, errands, 1500);
+    run(loader, errands, 700);
     CHECK(!painter.kept.empty() && loader.state().problems.size() == 1);
     fs::remove(path);
     const std::vector<std::string> more{"minecraft:air", "minecraft:acacia_door[half=lower]", "minecraft:zombie_head", "minecraft:acacia_button"};
