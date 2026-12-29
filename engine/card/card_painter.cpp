@@ -435,6 +435,9 @@ void CardPainter::Parts::draw_debug(SDL_GPURenderPass* pass) {
 void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     const Timed timed("draw");
     Parts& p = *parts_;
+    if (p.smoother) {
+        p.smoother->open();
+    }
     p.list_commands(camera, items);
     if (!p.materials && p.numbers.commands > 0) {
         throw std::logic_error("use_materials() comes before draw()");

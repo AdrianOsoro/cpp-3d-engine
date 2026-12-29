@@ -46,7 +46,9 @@ Options read_options(int argc, char** argv) {
                 throw std::invalid_argument("--shadows is off, normal or fine");
             }
         } else if (word == "--smooth") {
-            out.smooth = static_cast<int>(numbers(next()).at(0));
+            const std::string how = next();
+            out.smooth_over_time = how == "time";
+            out.smooth = out.smooth_over_time ? out.smooth : static_cast<int>(numbers(how).at(0));
         } else if (word == "--through-walls") {
             out.through_walls = true;
         } else if (word == "--traces") {
