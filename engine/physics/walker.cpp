@@ -4,6 +4,8 @@
 #include <cmath>
 #include <numbers>
 
+#include "engine/base/profiler.hpp"
+
 namespace engine {
 
 namespace {
@@ -156,6 +158,7 @@ Wishes Player::next_wishes(const Wishes& wishes) {
 }
 
 void Player::step(const CellMap& map, const SolidTable& solids, const std::optional<Span3>& room, const Wishes& wishes) {
+    const Timed timed("step");
     Ground ground(map, solids);
     ground.room = room;
     step_walker(ground, walker_, wishes, pace_, nature_, static_cast<float>(steps_.step()));
