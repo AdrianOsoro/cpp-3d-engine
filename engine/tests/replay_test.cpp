@@ -240,6 +240,16 @@ std::optional<std::size_t> repeat(const PlayedGame& game, unsigned threads, bool
     return std::nullopt;
 }
 
+void test_without_save() {
+    Hills source;
+    Blind painter;
+    Errands errands(1);
+    const Folder folder;
+    WorldSave save(folder.path, kRegionEdge);
+    check_repeatable(WorldLoader(source, painter, errands, Game::rules(), &save));
+    CHECK(throws<std::runtime_error>([&] { check_repeatable(WorldLoader(source, painter, errands, Game::rules())); }));
+}
+
 void test_damage(const fs::path& path, const PlayedGame& whole) {
     std::ifstream in(path, std::ios::binary);
     const std::string bytes{std::istreambuf_iterator<char>(in), {}};
@@ -285,6 +295,7 @@ int main() {
     constexpr int kMinutes = 10;
 #endif
     const fs::path path = fs::temp_directory_path() / ("replay_test_" + std::to_string(getpid()) + ".game");
+    test_without_save();
     record(path, kMinutes);
     const PlayedGame game = read_game(path);
     CHECK(game.problem.empty() && game.steps.size() == static_cast<std::size_t>(kMinutes) * 3600 && game.start.land == start_of_game().land && game.start.others == kCreatures && game.start.player == start_of_game().player);

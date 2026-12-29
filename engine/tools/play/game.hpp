@@ -21,6 +21,7 @@
 #include "engine/platform/actions.hpp"
 #include "engine/tools/play/measured.hpp"
 #include "engine/tools/play/options.hpp"
+#include "engine/tools/play/recorded.hpp"
 #include "engine/tools/play/row_pictures.hpp"
 #include "engine/tools/play/session.hpp"
 #include "engine/tools/play/sharpness.hpp"
@@ -75,6 +76,7 @@ private:
     std::filesystem::path worlds_folder_;
     engine::SavedWorlds saved_;
     std::vector<std::string> worlds_;  // the one played last comes first
+    std::optional<ThrownAway> thrown_away_;  // with --record, the world that is written down
     std::optional<Session> session_;
     const SaveInTrouble save_in_trouble_{session_};
     std::string trouble_;  // why a world could not be entered

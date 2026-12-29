@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -14,10 +15,13 @@
 
 #include "engine/base/errands.hpp"
 #include "engine/base/jobs.hpp"
+#include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/change/world_save.hpp"
 #include "engine/creatures/creatures.hpp"
 #include "engine/hands/hands.hpp"
+#include "engine/hands/played_game.hpp"
+#include "engine/hands/player_state.hpp"
 #include "engine/physics/walker.hpp"
 #include "engine/platform/actions.hpp"
 #include "engine/things/things.hpp"
@@ -33,7 +37,15 @@ namespace tools {
 class Session {
 public:
     // Without a folder nothing is saved. Throws std::runtime_error if there is a save that cannot be used.
-    Session(std::string name, const std::filesystem::path& folder, engine::WorldSource& source, engine::Painter& painter, engine::Errands& errands, const engine::LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures);
+    Session(std::string name, const std::filesystem::path& folder, engine::WorldSource& source, engine::Painter& painter, engine::Errands& errands, const engine::LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures,
+            const engine::PlayerState* begin = nullptr);  // begin: how the player starts, instead of as the save or `from` says
+
+    // From now on every step is written down, and none is made until all land that it could need is there: then it does not matter
+    // how quickly land loads. Only for a new world that is thrown away afterwards. Throws std::runtime_error if there is no save.
+    void record(const std::filesystem::path& file, std::vector<engine::LandFile> land);
+    // Makes the next step of a recording. False if its land is not there yet: then try again a little later.
+    bool repeat(const engine::PlayedStep& step);
+    std::uint64_t hash();  // of all that the next step depends on
 
     // While it is paused the land still loads, but nobody moves.
     void step(const engine::Actions& actions, double seconds, bool paused);
@@ -42,7 +54,7 @@ public:
     std::string save();
     // What the player should be told, each thing once.
     std::vector<std::string> take_problems();
-    bool is_saved() const { return save_ != nullptr; }
+    bool is_saved() const { return save_ != nullptr && !thrown_away_; }  // the world is there again next time
 
     std::array<std::string, engine::kRow> row();  // the names; empty where nothing lies
     std::size_t chosen() const { return hands_.slot; }
@@ -64,7 +76,11 @@ private:
     static constexpr std::string_view kPlayer = "player";
     static constexpr double kArm = 6;  // metres: nothing is built further away
     static constexpr int kNewInAStep = 8;
+    static constexpr double kLongestWait = 30;  // seconds by the clock that a recording waits for land
 
+    void after_step(const engine::Walker& walker, const engine::Wishes& now);  // hands, land and creatures, once the player has moved
+    bool knows_land() const;  // all that a step could need
+    void end_recording(const std::string& why);
     void look_through_eyes();
     void keep_player();
 
@@ -88,6 +104,11 @@ private:
     engine::Player player_;
     engine::Hands hands_;
     engine::Deed deed_;
+    engine::PlayerState start_;
+    std::unique_ptr<engine::GameWriter> writer_;
+    bool thrown_away_ = false;
+    engine::Stopwatch since_step_;  // how long the next recorded step has waited for its land
+    std::vector<std::string> problems_;
     double since_kept_ = 0;
     std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0, told_ = 0;  // told_: problems of the loader
 };

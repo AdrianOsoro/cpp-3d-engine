@@ -297,6 +297,23 @@ That runs the tests of `base/jobs`, `base/errands` and those parts of loading an
 the land that have real threads, in a few minutes. One more test
 makes a race on purpose, and fails if nobody notices it.
 
+## Playing a game again
+
+`engine_play --record walk.game` writes down every step of the player, a second at a time, so that after a crash all but the last
+second is there. `engine_play --replay walk.game` plays it again without a window, as fast as it goes, and compares the state after
+every second: the player, what their hands do, the creatures, and all that was changed in the land. So a fault that someone met once
+can be met again, and a change that should change nothing can prove it. It holds for one build on one kind of processor, and for the
+same regions: their checksums are in the file.
+
+It works because everything that moves hangs only on the fixed steps, never on the frames, the threads or the disk. Three rules:
+
+- Whatever a step depends on belongs into `hash_of()` (`hands/played_game.hpp`); the creatures give it `Creatures::fingerprint()`.
+  Whoever adds something that moves adds it there, or a difference is not noticed.
+- A recorded step waits until all land that it could need is loaded (`view/known_land.hpp`): 16 metres round the player, and with
+  creatures as much more as they may be away. In a game that is not recorded, land that is still to come is a wall.
+- A recorded game has a save, in a folder that is thrown away afterwards. Without one, land forgets what was changed when it is let go,
+  and when that happens depends on the threads. `check_repeatable()` refuses such a game.
+
 ## Decisions and why
 
 - **Bodies stand on whole numbers**, 65536 to a metre. So a body touches a wall exactly, is never a hair inside it, and 300 km

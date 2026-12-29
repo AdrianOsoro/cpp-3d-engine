@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cmath>
+#include <stdexcept>
 
 #include "engine/view/world_loader.hpp"
 
@@ -24,6 +25,13 @@ inline bool is_known(const WorldLoader& loader, Place middle, double metres) {
         }
     }
     return true;
+}
+
+// Throws std::runtime_error if the game of this loader could not be repeated, however carefully its steps are written down.
+inline void check_repeatable(const WorldLoader& loader) {
+    if (loader.save() == nullptr) {
+        throw std::runtime_error("a game without a save cannot be recorded: its land forgets what was changed as soon as it is let go");
+    }
 }
 
 }  // namespace engine
