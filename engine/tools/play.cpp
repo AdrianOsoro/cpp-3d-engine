@@ -1,5 +1,5 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--creatures N] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--creatures N] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--record FILE | --replay FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
@@ -8,6 +8,9 @@
 // --settings: where the player's settings are kept; usually in their folder for such things. A test keeps none without it.
 // --worlds: where the worlds that were played are saved, in the same way.
 // --list: a test begins in the start menu and plays this written list, see play/play_list.hpp. Its pictures lie beside PICTURE.png.
+// --record writes every step of the player into FILE while they play, in a new world that is not kept. A --list then begins in
+// that world and not in the menu. --replay plays FILE again without a window, on the same regions, and says whether every second
+// ends as it did then.
 // --test opens nothing on the desktop: it goes straight ahead for some seconds, saves the last picture and says how fast it was.
 //
 // Here is what any game would need: the card, the window and the loop. The game is in play/game.hpp. When the engine gets its own
@@ -31,6 +34,7 @@
 #include "engine/tools/play/game.hpp"
 #include "engine/tools/play/measured.hpp"
 #include "engine/tools/play/options.hpp"
+#include "engine/tools/play/recorded.hpp"
 #include "engine/tools/play/test_run.hpp"
 
 using namespace engine;
@@ -126,7 +130,8 @@ int play(const tools::Options& options) {
 
 int main(int argc, char** argv) {
     try {
-        return play(tools::read_options(argc, argv));
+        const tools::Options options = tools::read_options(argc, argv);
+        return options.replay.empty() ? play(options) : tools::replay(options);
     } catch (const std::exception& error) {
         std::println(stderr, "{}", error.what());
         return 1;
