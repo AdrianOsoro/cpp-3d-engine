@@ -10,6 +10,7 @@
 #include "engine/adapter/replica_play.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/hands/player_state.hpp"
+#include "engine/tools/play/keys.hpp"
 
 namespace tools {
 
@@ -50,7 +51,8 @@ Session::Session(std::string name, const std::filesystem::path& folder, WorldSou
 void Session::step(const Actions& actions, double seconds, bool paused) {
     if (through_walls_) {
         if (!paused) {
-            flight_.step(actions, seconds);
+            const float rise = (actions.is_held(Action::jump) ? 1.0F : 0.0F) - (actions.is_held(Action::crouch) ? 1.0F : 0.0F);
+            flight_.step(actions, rise, actions.is_held(Action::sprint), seconds);
         }
         loader_.update(flight_.eye, paused ? engine::Vec3{} : flight_.velocity);
         return;

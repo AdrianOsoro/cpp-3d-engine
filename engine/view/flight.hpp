@@ -19,10 +19,11 @@ struct Gaze {
 struct Flight {
     Place eye;
     Gaze gaze;
-    double speed = 20;  // metres a second; five times as much with sprint
+    double speed = 20;  // metres a second; five times as much when fast
     Vec3 velocity{};    // follows the player's wish softly
 
-    void step(const Actions& actions, double seconds);  // gets to the same place at any number of frames a second
+    // `rise`: straight up, -1 to 1.
+    void step(const Actions& actions, float rise, bool fast, double seconds);  // gets to the same place at any number of frames a second
 };
 
 }  // namespace engine

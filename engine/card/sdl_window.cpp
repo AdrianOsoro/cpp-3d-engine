@@ -123,14 +123,14 @@ SdlWindow::SdlWindow(Card& card, CardPainter& painter, const char* title, int wi
     // Two pictures on their way: enough to keep the card busy, and what the player does shows without much delay.
     SDL_SetGPUAllowedFramesInFlight(card.device(), 2);
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);  // without one the game is still playable, so a failure does not matter
-    use_bindings({});
+    use_bindings(Bindings());
 }
 
 std::vector<std::string> SdlWindow::use_bindings(const Bindings& bindings) {
     std::vector<std::string> unknown;
     events_->let_all_go();
     events_->does = {};
-    for (std::size_t i = 0; i < kControls; ++i) {
+    for (std::size_t i = 0; i < bindings.controls(); ++i) {
         for (const std::string& name : bindings.of(static_cast<Control>(i))) {
             bool known = false;
             for (std::size_t input = 0; input < kInputs; ++input) {  // SDL calls two keys Return: both do it
@@ -144,7 +144,7 @@ std::vector<std::string> SdlWindow::use_bindings(const Bindings& bindings) {
             }
         }
     }
-    events_->does[SDL_SCANCODE_ESCAPE] = control_of(Action::menu);
+    events_->does[SDL_SCANCODE_ESCAPE] = Control::menu;
     return unknown;
 }
 
@@ -257,9 +257,7 @@ Actions SdlWindow::read_actions(double seconds) {
             out.menu.pressed = std::move(name);
         }
         if (const std::optional<Control> control = e.does[input]) {
-            if (const std::optional<Action> action = action_of(*control)) {
-                out.pressed[static_cast<std::size_t>(*action)] = true;
-            }
+            out.pressed[index_of(*control)] = true;
             out.scroll += *control == Control::next ? 1 : *control == Control::previous ? -1 : 0;
         }
     };
@@ -281,7 +279,7 @@ Actions SdlWindow::read_actions(double seconds) {
                 if (!event.key.repeat && event.key.scancode < SDL_SCANCODE_COUNT) {
                     const SDL_Scancode code = event.key.scancode;
                     if (code == SDL_SCANCODE_RETURN && (event.key.mod & SDL_KMOD_ALT) != 0) {
-                        out.pressed[static_cast<std::size_t>(Action::full_screen)] = true;  // as in every program
+                        out.pressed[index_of(Control::full_screen)] = true;  // as in every program
                         break;
                     }
                     put(code, true);
@@ -350,17 +348,14 @@ Actions SdlWindow::read_actions(double seconds) {
         }
     }
 
-    std::array<bool, kControls> on{};
+    std::array<bool, kMostControls>& on = out.held;
     for (std::size_t i = 0; i < kInputs; ++i) {
         if (e.down[i] && e.does[i]) {
-            on[static_cast<std::size_t>(*e.does[i])] = true;
+            on[index_of(*e.does[i])] = true;
         }
     }
-    for (std::size_t i = 0; i < kActions; ++i) {
-        out.held[i] = on[static_cast<std::size_t>(control_of(static_cast<Action>(i)))];
-    }
     const auto both = [](bool more, bool less) { return (more ? 1.0F : 0.0F) - (less ? 1.0F : 0.0F); };
-    const auto going = [&](Control more, Control less) { return both(on[static_cast<std::size_t>(more)], on[static_cast<std::size_t>(less)]); };
+    const auto going = [&](Control more, Control less) { return both(on[index_of(more)], on[index_of(less)]); };
     const auto arrows = [&](SDL_Scancode more, SDL_Scancode less) { return both(e.free_key(more), e.free_key(less)); };
     const Stick go = stick(gamepad_, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY), turn = stick(gamepad_, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY);
     if (const bool over = std::hypot(go.x, go.y) > 0.6F; over != e.stick_over) {

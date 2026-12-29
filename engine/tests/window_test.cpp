@@ -17,8 +17,10 @@
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
+#include "engine/tools/play/keys.hpp"
 
 using namespace engine;
+using tools::Action;
 
 namespace {
 
@@ -65,7 +67,7 @@ void test_keys(SdlWindow& window) {
     key(SDL_SCANCODE_F3, false);  // both between two frames: pressed all the same
     Actions a = window.read_actions(0.01);
     CHECK(a.forward > 0.7F && a.right > 0.7F && std::hypot(a.forward, a.right) < 1.0001F);
-    CHECK(a.is_held(Action::jump) && a.was_pressed(Action::jump) && a.was_pressed(Action::numbers) && !a.is_held(Action::numbers));
+    CHECK(a.is_held(Action::jump) && a.was_pressed(Action::jump) && a.was_pressed(Control::numbers) && !a.is_held(Control::numbers));
     key(SDL_SCANCODE_SPACE, true, true);  // the keyboard repeats itself
     key(SDL_SCANCODE_D, false);
     a = window.read_actions(0.01);
@@ -85,10 +87,10 @@ void test_keys(SdlWindow& window) {
     CHECK(std::abs(window.read_actions(0.02).turn_right - 2 * window.read_actions(0.01).turn_right) < 1e-6F);
     key(SDL_SCANCODE_RIGHT, false);
     key(SDL_SCANCODE_RETURN, true, false, SDL_KMOD_LALT);
-    CHECK(window.read_actions(0.01).was_pressed(Action::full_screen));
+    CHECK(window.read_actions(0.01).was_pressed(Control::full_screen));
     key(SDL_SCANCODE_RETURN, false);
     key(SDL_SCANCODE_F4, true);
-    CHECK(window.read_actions(0.01).was_pressed(Action::fewer_pixels));
+    CHECK(window.read_actions(0.01).was_pressed(Control::fewer_pixels));
     key(SDL_SCANCODE_F4, false);
     CHECK(!window.read_actions(0.01).wants_to_close);
     tell(SDL_EVENT_WINDOW_CLOSE_REQUESTED);
@@ -150,8 +152,8 @@ const std::string& pressed_of(const Actions& actions) { return actions.menu.pres
 
 // The player gives keys other work. What they do is told by the actions alone.
 void test_bindings(SdlWindow& window) {
-    CHECK(window.use_bindings({}).empty());  // every usual name is known here
-    Bindings bindings;
+    CHECK(window.use_bindings(Bindings(tools::kKeys)).empty());  // every usual name is known here
+    Bindings bindings(tools::kKeys);
     CHECK(bindings.bind(control_of(Action::jump), "key J") && bindings.bind(Control::forward, "key Up") && bindings.bind(control_of(Action::attack), "mouse 5"));
     CHECK(bindings.bind(control_of(Action::crouch), "key 1") && bindings.bind(Control::next, "key Tab"));
     key(SDL_SCANCODE_W, true);
@@ -189,7 +191,7 @@ void test_bindings(SdlWindow& window) {
         const std::string name = pressed_of(window.read_actions(0.01));
         key(code, false);
         window.read_actions(0.01);
-        Bindings one;
+        Bindings one(tools::kKeys);
         if (name.empty() || !one.bind(control_of(Action::fly), name)) {
             CHECK(name.empty() || code == SDL_SCANCODE_ESCAPE);
             continue;
@@ -202,14 +204,14 @@ void test_bindings(SdlWindow& window) {
         ++keys;
     }
     CHECK(keys > 200);
-    Bindings wrong;
+    Bindings wrong(tools::kKeys);
     CHECK(wrong.bind(control_of(Action::fly), "key Spcae"));
     CHECK(window.use_bindings(wrong) == std::vector<std::string>{"key Spcae"});
     key(SDL_SCANCODE_ESCAPE, true);
-    CHECK(window.read_actions(0.01).was_pressed(Action::menu));
+    CHECK(window.read_actions(0.01).was_pressed(Control::menu));
     key(SDL_SCANCODE_ESCAPE, false);
     CHECK(window.label_of("mouse left") == "Left button" && window.label_of("pad a") == "A" && window.label_of("key Space") == "Space" && window.label_of("key Spcae") == "key Spcae");
-    window.use_bindings({});
+    window.use_bindings(Bindings(tools::kKeys));
     window.read_actions(0);
 }
 
@@ -239,7 +241,7 @@ void test_gamepad(SdlWindow& window) {
     CHECK(a.is_held(Action::attack) && a.was_pressed(Action::attack) && pressed_of(a) == "pad righttrigger" && a.forward > 0.99F);
     a = window.read_actions(0.01);
     CHECK(a.is_held(Action::attack) && !a.was_pressed(Action::attack));
-    Bindings bindings;
+    Bindings bindings(tools::kKeys);
     CHECK(bindings.bind(control_of(Action::jump), "pad righttrigger") && bindings.bind(Control::next, "pad a"));
     CHECK(SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_SOUTH, false));
     rest();
@@ -252,7 +254,7 @@ void test_gamepad(SdlWindow& window) {
     window.read_actions(0.01);
     a = window.read_actions(0.01);
     CHECK(!a.is_held(Action::jump) && a.forward == 0);
-    window.use_bindings({});
+    window.use_bindings(Bindings(tools::kKeys));
 }
 
 // The same keys as a menu reads them, and typed letters.
@@ -456,6 +458,7 @@ int main() {
     CHECK(std::string_view(SDL_GetCurrentVideoDriver()) == "offscreen");
     CardPainter painter(*card, 64, 64, 4);
     SdlWindow window(*card, painter, "test", 320, 200);
+    window.use_bindings(Bindings(tools::kKeys));
     window.read_actions(0);
     test_keys(window);
     test_mouse(window);

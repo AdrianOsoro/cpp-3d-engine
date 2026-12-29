@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "engine/tools/play/keys.hpp"
+
 namespace tools {
 
 using namespace engine;
@@ -18,11 +20,6 @@ constexpr double kDegree = std::numbers::pi / 180;
 constexpr double kPatience = 5;     // seconds without coming closer
 constexpr double kLoadPatience = 120;  // seconds of frames
 
-void press(Actions& actions, Action action, bool now) {
-    actions.held[static_cast<std::size_t>(action)] = true;
-    actions.pressed[static_cast<std::size_t>(action)] = now;
-}
-
 void hold(Actions& actions, const std::string& word, bool now) {
     for (const auto& [name, field, value] : {std::tuple{"forward", &Actions::forward, 1.0F}, {"back", &Actions::forward, -1.0F}, {"right", &Actions::right, 1.0F}, {"left", &Actions::right, -1.0F}}) {
         if (word == name) {
@@ -30,9 +27,10 @@ void hold(Actions& actions, const std::string& word, bool now) {
             return;
         }
     }
-    for (const auto& [name, action] : {std::pair{"jump", Action::jump}, {"crouch", Action::crouch}, {"sprint", Action::sprint}, {"fly", Action::fly}, {"use", Action::use}, {"attack", Action::attack}, {"borders", Action::borders}}) {
-        if (word == name) {
-            press(actions, action, now);
+    for (const ActionRow& row : kKeyRows) {
+        if (word == row.name) {
+            const auto action = static_cast<Action>(row.action);
+            now ? actions.press(action) : actions.hold(action);
             return;
         }
     }
@@ -41,7 +39,7 @@ void hold(Actions& actions, const std::string& word, bool now) {
 
 void key(Actions& actions, const std::string& word) {
     if (word == "menu") {
-        press(actions, Action::menu, true);
+        actions.press(Control::menu);
         actions.menu.back = true;
         return;
     }
