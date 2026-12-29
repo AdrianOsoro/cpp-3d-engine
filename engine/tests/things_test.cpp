@@ -2,6 +2,7 @@
 // number of threads, and who is near against asking everybody.
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstdint>
 #include <limits>
@@ -9,9 +10,11 @@
 #include <optional>
 #include <print>
 #include <set>
+#include <thread>
 #include <utility>
 #include <vector>
 
+#include "engine/measure/heap_count.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 #include "engine/things/motion.hpp"
@@ -336,6 +339,40 @@ void test_arrange_threads() {
     }
 }
 
+// It comes again and again in a game. The first time may ask for memory; after that nobody does, neither this thread nor the others.
+void test_arrange_without_the_heap() {
+    constexpr std::uint32_t kCount = 4 * things_detail::kRowsInAJob + 7;  // so many that sorted blocks are merged
+    for (const unsigned threads : {1U, 4U, 16U}) {
+        Jobs jobs(threads);
+        // Each thread works once before anything is counted: the profiler gives it a ring the first time.
+        std::atomic<unsigned> here = 0;
+        jobs.for_each(threads, [&](std::size_t) {
+            ++here;
+            while (here < threads) {
+                std::this_thread::yield();
+            }
+        });
+        Dice dice;
+        Things things;
+        for (std::uint32_t i = 0; i < kCount; ++i) {
+            things.make(Name{dice.next(1000)}, Speed{});
+        }
+        for (int turn = 0; turn < 4; ++turn) {
+            things.each<Name>([&](Name& name) { name.number = dice.next(1000); });
+            const std::vector<heap::Count> before = heap::of_all_threads();
+            heap::Meter meter;
+            things.arrange<Name>(jobs, [](const Name& name) { return name.number; });
+            const std::uint64_t asked = meter.next_frame().asked;
+            const std::vector<heap::Count> after = heap::of_all_threads();
+            std::size_t askers = after.size() - before.size();
+            for (std::size_t i = 0; i < before.size(); ++i) {
+                askers += after[i].asked != before[i].asked ? 1 : 0;
+            }
+            CHECK(turn == 0 ? asked > 0 : asked == 0 && askers <= 1);  // the one is this thread, for the list of counts itself
+        }
+    }
+}
+
 void test_threads() {
     const std::vector<std::uint64_t> one = play(1);
     CHECK(one.size() > 1000);
@@ -429,6 +466,7 @@ int main() {
     test_changes_in_loops();
     test_arrange();
     test_arrange_threads();
+    test_arrange_without_the_heap();
     test_threads();
     test_near();
     test_motion();
