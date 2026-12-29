@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <span>
+#include <stdexcept>
 
 #include "engine/platform/actions.hpp"
 #include "engine/view/camera.hpp"
@@ -35,6 +36,12 @@ struct ModelGroup {
 
 // The free value of a Side. In a word that says how a surface looks it means: this belongs to a model, and faces anywhere.
 inline constexpr std::uint32_t kModelSide = 7;
+
+// Thrown by keep() when the painter has no memory left for another mesh. All that it holds already stays good, so whoever
+// draws the world can do with less detail.
+struct NoRoom : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
 
 class Painter {
 public:

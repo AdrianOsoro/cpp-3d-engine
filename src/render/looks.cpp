@@ -1,10 +1,14 @@
 #include "render/looks.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <fstream>
+#include <iterator>
 #include <print>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 #include "core/block_state.hpp"
@@ -181,21 +185,56 @@ void shape(const BlockState& state, Look& look) {
 
 }  // namespace
 
-std::vector<Look> looks_of(const Palette& palette, const std::filesystem::path& colours) {
-    std::ifstream file(colours);
+ColourTable::ColourTable(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    // All at once, and then without streams: those take a lack of memory for the end of a line and say nothing.
+    const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     if (!file) {
-        throw std::runtime_error("cannot read " + colours.string());
+        throw std::runtime_error("cannot read " + path.string());
     }
-    std::unordered_map<std::string, std::pair<Colour, Colour>> table;
-    std::string name;
-    for (Colour top, side; file >> name >> top.r >> top.g >> top.b >> side.r >> side.g >> side.b;) {
+    std::size_t number = 0, strange = 0, first_strange = 0;
+    for (std::string_view left = text; !left.empty();) {
+        const std::string_view line = left.substr(0, left.find('\n'));
+        left.remove_prefix(std::min(line.size() + 1, left.size()));
+        ++number;
+        const std::size_t end = std::min(line.find(' '), line.size());
+        const char* at = line.data() + end;
+        const char* const last = line.data() + line.size();
+        std::array<float, 6> v{};
+        bool good = end > 0;
+        for (float& one : v) {
+            if (good && at != last && *at == ' ') {
+                const auto [next, problem] = std::from_chars(at + 1, last, one);
+                good = problem == std::errc() && one >= 0 && one <= 255;
+                at = next;
+            } else {
+                good = false;
+            }
+        }
+        if (!good || at != last) {
+            if (!line.empty() && strange++ == 0) {
+                first_strange = number;
+            }
+            continue;
+        }
         // The sum of light is only right in linear space, so undo the screen's gamma here and redo it at the end.
-        const auto linear = [](Colour c) {
-            const auto f = [](float v) { return std::pow(v / 255.0f, 2.2f); };
-            return Colour{f(c.r), f(c.g), f(c.b)};
-        };
-        table.emplace(name, std::pair{linear(top), linear(side)});
+        const auto linear = [&](std::size_t i) { return std::pow(v[i] / 255.0f, 2.2f); };
+        of.emplace(line.substr(0, end), std::pair{Colour{linear(0), linear(1), linear(2)}, Colour{linear(3), linear(4), linear(5)}});
     }
+    if (of.empty()) {
+        throw std::runtime_error("no colours in " + path.string());
+    }
+    if (strange > 0) {
+        std::println(stderr, "{}: {} lines say no colour, the first is line {}", path.string(), strange, first_strange);
+    }
+}
+
+std::vector<Look> looks_of(const Palette& palette, const std::filesystem::path& colours) {
+    ColourTable table(colours);
+    return looks_of(palette, table);
+}
+
+std::vector<Look> looks_of(const Palette& palette, ColourTable& colours) {
     std::vector<Look> looks;
     for (const std::string& text : palette.states()) {
         const BlockState state(text);
@@ -205,10 +244,12 @@ std::vector<Look> looks_of(const Palette& palette, const std::filesystem::path& 
             looks.push_back(look);
             continue;
         }
-        if (const auto found = table.find(state.name); found != table.end()) {
+        if (const auto found = colours.of.find(state.name); found != colours.of.end()) {
             look.top = found->second.first;
             look.side = found->second.second;
-        } else {
+        } else if (colours.others) {
+            look.top = look.side = *colours.others;
+        } else if (colours.missing.insert(state.name).second) {
             std::println(stderr, "renderer: no colour for {}", state.name);
         }
         const auto axis = state.get("axis", "y");

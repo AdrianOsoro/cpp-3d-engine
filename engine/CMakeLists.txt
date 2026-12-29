@@ -11,26 +11,59 @@ add_library(engine_replica adapter/replica.cpp adapter/replica_feels.cpp adapter
 target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
+add_test(NAME engine_named COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/named.cmake)
 
-foreach(test base_test region_file_test mesh_test view_test flight_test flat_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test land_changes_test things_test model_test creatures_test figures_test)
+foreach(test base_test errands_test region_file_test mesh_test view_test flight_test flat_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test things_test model_test creatures_test figures_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
 endforeach()
 
-# By far the longest test, so its parts run side by side.
-add_executable(engine_loading_test tests/loading_test.cpp)
-target_link_libraries(engine_loading_test PRIVATE engine)
-set(loading_parts drive slow_machine little_memory cover_and_seams edge_and_damage all_at_once threads slow_looks)
-foreach(part ${loading_parts})
-  add_test(NAME engine_loading_${part} COMMAND engine_loading_test ${part})
-endforeach()
-# These two take longest, so they begin first when several run at once. The numbers only say the order.
-set_tests_properties(engine_loading_little_memory PROPERTIES COST 1000)
-set_tests_properties(engine_loading_drive PROPERTIES COST 500)
-add_test(NAME engine_loading_complete COMMAND engine_loading_test complete ${loading_parts})
+if(CMAKE_BUILD_TYPE STREQUAL "Threads")
+  add_test(NAME engine_races_are_noticed COMMAND engine_errands_test race)
+  set_tests_properties(engine_races_are_noticed PROPERTIES PASS_REGULAR_EXPRESSION "data race.*race_on_purpose")
+endif()
 
-# Everything so far needs neither the map nor a graphics card nor anything of src/. Continuous integration builds the target
+# Counts what each thread asks of the heap, in those programs alone that link it: its new and delete take the place of the
+# usual ones. An object library, or the linker would leave out what nobody calls by name. std::stacktrace is in stdc++exp, a part
+# of GCC's standard library.
+add_library(engine_measure OBJECT measure/heap_count.cpp measure/heap_places.cpp measure/symbols.cpp)
+target_include_directories(engine_measure PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(engine_measure PUBLIC stdc++exp)
+foreach(test heap_count_test steady_frame_test)
+  add_executable(engine_${test} tests/${test}.cpp)
+  target_link_libraries(engine_${test} PRIVATE engine engine_measure)
+  add_test(NAME engine_${test} COMMAND engine_${test})
+endforeach()
+
+# The longest tests: their parts run side by side, see tests/parts.hpp.
+foreach(long "loading:drive slow_machine little_memory_standing little_memory_driving cover_and_seams edge_and_damage all_at_once threads slow_looks"
+        "land_changes:one_change all_together like_loaded_anew like_loaded_anew_threads full_painter overfull_painter refused_memory fingerprint leaving")
+  string(REGEX REPLACE ":.*" "" name "${long}")
+  string(REGEX REPLACE "^[^:]*:" "" parts "${long}")
+  separate_arguments(parts)
+  add_executable(engine_${name}_test tests/${name}_test.cpp)
+  target_link_libraries(engine_${name}_test PRIVATE engine)
+  foreach(part ${parts})
+    add_test(NAME engine_${name}_${part} COMMAND engine_${name}_test ${part})
+  endforeach()
+  add_test(NAME engine_${name}_complete COMMAND engine_${name}_test complete ${parts})
+endforeach()
+# These take longest, so they begin first when several run at once. The numbers only say the order.
+set_tests_properties(engine_loading_little_memory_standing engine_loading_little_memory_driving PROPERTIES COST 1000)
+set_tests_properties(engine_loading_drive engine_land_changes_like_loaded_anew engine_land_changes_like_loaded_anew_threads PROPERTIES COST 500)
+
+# Files as the replica reads them, so this one needs src/ too, but no map: it makes its own small regions.
+add_executable(engine_broken_files_test tests/broken_files_test.cpp)
+target_link_libraries(engine_broken_files_test PRIVATE engine_replica)
+target_compile_definitions(engine_broken_files_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+set(broken_files_parts fuzz one_bad_region taken_away changed_region colours exchanged refused_memory full_painter)
+foreach(part ${broken_files_parts})
+  add_test(NAME engine_broken_files_${part} COMMAND engine_broken_files_test ${part})
+endforeach()
+add_test(NAME engine_broken_files_complete COMMAND engine_broken_files_test complete ${broken_files_parts})
+
+# Everything so far needs neither the map nor a graphics card. Continuous integration builds the target
 # engine_tests and runs the tests with this label: ctest -L engine_alone
 add_custom_target(engine_tests)
 get_property(alone DIRECTORY PROPERTY TESTS)
@@ -103,6 +136,10 @@ foreach(test card_test window_test)
   add_test(NAME engine_${test} COMMAND engine_${test})
   set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
+add_library(engine_names_heard MODULE tests/names_heard.cpp)
+add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard>
+  "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
+set_tests_properties(engine_names_arrive PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   # What is forgiven must be the driver's alone: a leak of our own has to appear in the report.
   add_test(NAME engine_leaks_are_noticed COMMAND engine_card_test leak)
