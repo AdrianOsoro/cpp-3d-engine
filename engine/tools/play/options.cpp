@@ -1,0 +1,74 @@
+#include "engine/tools/play/options.hpp"
+
+#include <algorithm>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+#include "engine/tools/arguments.hpp"
+
+namespace tools {
+
+using namespace engine;
+
+Options read_options(int argc, char** argv) {
+    Options out;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view word = argv[i];
+        const auto next = [&]() -> const char* {
+            if (i + 1 >= argc) {
+                throw std::invalid_argument(std::string(word) + " needs something after it");
+            }
+            return argv[++i];
+        };
+        if (word == "--from") {
+            out.from = numbers(next());
+            if (out.from.size() != 6) {
+                throw std::invalid_argument("--from needs six numbers");
+            }
+        } else if (word == "--view") {
+            out.view = numbers(next()).at(0);
+        } else if (word == "--memory") {
+            out.memory = numbers(next()).at(0);
+        } else if (word == "--sharp") {
+            const std::string_view share = next();
+            out.sharp = share == "auto" ? 0 : std::clamp(numbers(std::string(share).c_str()).at(0), 0.5, 1.0);
+        } else if (word == "--enlarge") {
+            const std::string_view how = next();
+            if (how != "linear" && how != "fsr1") {
+                throw std::invalid_argument("--enlarge is linear or fsr1");
+            }
+            out.enlarge = how == "linear" ? Enlarge::linear : Enlarge::fsr1;
+        } else if (word == "--smooth") {
+            out.smooth = static_cast<int>(numbers(next()).at(0));
+        } else if (word == "--through-walls") {
+            out.through_walls = true;
+        } else if (word == "--creatures") {
+            out.creatures = static_cast<std::size_t>(std::clamp(numbers(next()).at(0), 0.0, 20000.0));
+        } else if (word == "--route") {
+            out.route = numbers(next());
+            if (out.route.empty() || out.route.size() % 2 != 0) {
+                throw std::invalid_argument("--route needs x and z of each place");
+            }
+        } else if (word == "--settings") {
+            out.settings = next();
+        } else if (word == "--worlds") {
+            out.worlds = next();
+        } else if (word == "--list") {
+            out.list = next();
+        } else if (word == "--test") {
+            out.test = numbers(next());
+            out.picture = next();
+            if (out.test.size() != 3) {
+                throw std::invalid_argument("--test needs seconds, width and height");
+            }
+        } else if (word.starts_with("--")) {
+            throw std::invalid_argument("unknown: " + std::string(word));
+        } else {
+            out.folder = word;
+        }
+    }
+    return out;
+}
+
+}  // namespace tools
