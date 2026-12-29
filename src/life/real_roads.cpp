@@ -1017,3 +1017,5 @@ RoadPlan RealRoads::plan(RegionKey region) const {
     plan.work = plan_work(tile, ground, world, plan.walks);
     return plan;
 }
+
+RailPlan RealRoads::rails(RegionKey region) const { return plan_rails(real::load_tile(tiles_, region.first, region.second)); }

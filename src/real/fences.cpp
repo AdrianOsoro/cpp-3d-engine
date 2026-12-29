@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <vector>
 
 #include "real/streets.hpp"
@@ -29,7 +30,9 @@ class Lines {
 public:
     Lines(World& world, const Ground& g) : world_(world), g_(g) {}
 
-    void barrier(const MapLine& line);
+    // `only` tells where it may stand; nullptr: wherever there is room.
+    void barrier(const MapLine& line, const std::function<bool(int, int)>& only = nullptr);
+    void paddocks();
     void cliff(const MapLine& line);
     void dam(const MapLine& line);
 
@@ -65,7 +68,7 @@ private:
 
 // The map shows no gates in most fences, so these are invented: one in the middle, and one every kGateEvery blocks along a
 // long line. Without them nobody could enter a paddock.
-void Lines::barrier(const MapLine& line) {
+void Lines::barrier(const MapLine& line, const std::function<bool(int, int)>& only) {
     constexpr std::size_t kGateEvery = 60, kShortest = 12;
     const Look look = look_of(line);
     std::vector<std::pair<int, int>> columns;
@@ -93,7 +96,7 @@ void Lines::barrier(const MapLine& line) {
     const std::string in_wall = line.kind == LineKind::wall ? "true" : "false";
     for (std::size_t k = 0; k < columns.size(); ++k) {
         const auto [x, z] = columns[k];
-        if (!world_.inside(x, world_.bottom(), z) || !free_ground(g_, x, z)) {
+        if (!world_.inside(x, world_.bottom(), z) || !free_ground(g_, x, z) || (only && !only(x, z))) {
             continue;
         }
         const int y = g_.y_on(x, z);
@@ -105,6 +108,34 @@ void Lines::barrier(const MapLine& line) {
             if (h == 0 || world_.get(x, y + h, z) == air) {
                 world_.set(x, y + h, z, h + 1 == look.high ? look.top : look.low);
             }
+        }
+    }
+}
+
+// The map seldom knows the fences of paddocks, but farmland along a country road always has one. These are invented: they follow
+// the road at the width of its reserve, and stand only where the map shows farmland.
+void Lines::paddocks() {
+    constexpr float kReserve = 7, kKeepOff = 4;
+    const Survey& s = *g_.survey;
+    for (const Course& c : s.courses) {
+        if (!is_country_road(*c.way) || c.storey != 0) {
+            continue;
+        }
+        for (const float way : {-1.f, 1.f}) {
+            // The whole way, also what lies outside, so that both regions of a border put the gates in the same places.
+            MapLine line;
+            line.id = c.way->id;
+            line.kind = LineKind::fence;
+            for (const Sample& p : c.samples) {
+                const Metres ahead = c.ahead(p.s);
+                const float side = way * (c.half_at(p.s) + kReserve);
+                line.points.push_back({p.at.x - ahead.z * side, p.at.z + ahead.x * side});
+            }
+            barrier(line, [&](int x, int z) {
+                const Near* road = s.storeys.at(0).find(Sort::road, x, z);
+                const std::int16_t area = s.area.at(x, z);
+                return area >= 0 && s.tile->areas[static_cast<std::size_t>(area)].kind == AreaKind::farmland && (road == nullptr || road->out >= kKeepOff);
+            });
         }
     }
 }
@@ -252,6 +283,7 @@ void build_lines(World& world, const Ground& ground, const TileLines& lines) {
             case LineKind::street_power_line: break;
         }
     }
+    builder.paddocks();
 }
 
 void string_power_lines(World& world, const Ground& g, const TileLines& lines) {

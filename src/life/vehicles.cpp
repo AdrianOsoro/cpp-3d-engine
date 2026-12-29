@@ -8,7 +8,9 @@
 
 #include "core/noise.hpp"
 #include "country/atlas.hpp"
+#include "life/level_crossings.hpp"
 #include "life/places.hpp"
+#include "life/real_trains.hpp"
 #include "life/street_models.hpp"
 
 namespace {
@@ -574,6 +576,8 @@ Fleet make_fleet() {
             }
         }
     }
+    for (Model& model : train_models()) { fleet.models.push_back(std::move(model)); }
+    for (Model& model : gate_models()) { fleet.models.push_back(std::move(model)); }
     for (Model& model : street_models()) {
         add(std::move(model));
     }
