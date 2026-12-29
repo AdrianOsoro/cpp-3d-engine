@@ -23,7 +23,9 @@ vec3 hazy(vec3 colour, float far) {
     return mix(colour, sky(0.0), 0.75 * (1.0 - exp(-far / kHazeDistance)));
 }
 
-vec3 lit(vec3 colour, bool glows, uint side, vec3 from_eye) {
+// `corners` is the share of the sky's light that corners leave, see corners.glsl. The sun's own light comes from one side and
+// does not care for them.
+vec3 lit(vec3 colour, bool glows, uint side, vec3 from_eye, float corners) {
     const float far = length(from_eye);
     if (!glows) {
         const uint axis = side >> 1;
@@ -32,7 +34,7 @@ vec3 lit(vec3 colour, bool glows, uint side, vec3 from_eye) {
         outward[axis] = direction;
         const float sun = max(0.0, dot(kSun, outward));
         const float open = 0.62 + 0.38 * outward.y;
-        vec3 light = vec3(2.1, 1.9, 1.55) * sun + vec3(0.52, 0.62, 0.80) * open + vec3(0.10, 0.09, 0.08);
+        vec3 light = vec3(2.1, 1.9, 1.55) * sun + (vec3(0.52, 0.62, 0.80) * open + vec3(0.10, 0.09, 0.08)) * corners;
         if (far < 200.0) {
             // Each block a little lighter or darker, so that near ones can be told apart.
             const float chance = float(mix_up(cube_at(from_eye, outward, 1)) & 0xffu) / 255.0;

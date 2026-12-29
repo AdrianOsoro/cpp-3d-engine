@@ -11,10 +11,13 @@ namespace engine {
 namespace {
 
 struct Rectangle {  // see world.vert
-    std::uint32_t place = 0, look = 0, size = 0, light = 0;
+    std::uint32_t place = 0, look = 0, size = 0, cells = 0;
 };
 static_assert(sizeof(Rectangle) == 16);
 constexpr std::uint32_t kRectangle = sizeof(Rectangle);
+constexpr std::uint32_t kLayer = ShadingCells::kLayer * 4 / kRectangle;  // as many rectangles as a layer of shading cells takes
+static_assert(kLayer == 10 && ShadingCells::kLayer * 4 % kRectangle == 0);  // corners.glsl counts on it
+constexpr std::uint32_t kNoCells = 0xffffffff;
 
 constexpr std::uint32_t kBlock = 4U << 20;     // rectangles in one large buffer: 64 MB
 constexpr std::uint32_t kStaging = 16U << 20;  // bytes on their way to the card at once
@@ -22,10 +25,10 @@ constexpr std::uint32_t kStaging = 16U << 20;  // bytes on their way to the card
 int along(const Vertex& v, int axis) { return axis == 0 ? v.x() : axis == 1 ? v.y() : v.z(); }
 
 // The first corner is the lowest and the third the highest, whichever way the four go round.
-Rectangle to_rectangle(const Vertex* corners) {
+Rectangle to_rectangle(const Vertex* corners, std::uint32_t cells) {
     const Side side = corners[0].side();
     const auto size = [&](int axis) { return static_cast<std::uint32_t>(along(corners[2], axis) - along(corners[0], axis) - 1); };
-    return {corners[0].place, corners[0].look, size(u_axis_of(side)) | size(v_axis_of(side)) << 9, 0};
+    return {corners[0].place, corners[0].look, size(u_axis_of(side)) | size(v_axis_of(side)) << 9, cells};
 }
 
 }  // namespace
@@ -168,18 +171,25 @@ MeshHandle CardPainter::keep(const Mesh& mesh) {
         next[i] = kept.starts[i];
     }
     if (const std::uint32_t count = kept.starts.back(); count > 0) {
-        p.find_room(kept, count);
+        const std::span<const std::uint32_t> cells = mesh.shading.words();
+        kept.taken = count + static_cast<std::uint32_t>(cells.size_bytes()) / kRectangle;
+        p.find_room(kept, kept.taken);
+        // Where y = -1 would be. If that is before the buffer's start, it comes out right again when the card adds y.
+        const std::uint32_t lowest_cells = cells.empty() ? kNoCells : kept.first + count - static_cast<std::uint32_t>(mesh.shading.low() + 1) * kLayer;
         p.index_up_to(count);
         // Memory shared with the card is quick to write from front to back, but slow to jump about in: so sort beside it.
         thread_local std::vector<Rectangle> sorted;
         sorted.resize(count);
-        each([&](std::size_t part, const Vertex* corners) { sorted[next[part]++] = to_rectangle(corners); });
+        each([&](std::size_t part, const Vertex* corners) { sorted[next[part]++] = to_rectangle(corners, lowest_cells); });
         for (std::uint32_t done = 0; done < count;) {
             const std::uint32_t now = std::min(count - done, kStaging / kRectangle);
             std::memcpy(p.stage(kept.block, (kept.first + done) * kRectangle, now * kRectangle), sorted.data() + done, now * kRectangle);
             done += now;
         }
-        p.numbers.mesh_bytes += std::size_t{count} * kRectangle;
+        if (!cells.empty()) {
+            std::memcpy(p.stage(kept.block, (kept.first + count) * kRectangle, static_cast<std::uint32_t>(cells.size_bytes())), cells.data(), cells.size_bytes());
+        }
+        p.numbers.mesh_bytes += std::size_t{kept.taken} * kRectangle;
     }
     if (p.free_handles.empty()) {
         p.kept.push_back(kept);
@@ -197,10 +207,10 @@ void CardPainter::forget(MeshHandle mesh) {
     Parts& p = *parts_;
     const auto handle = static_cast<std::uint32_t>(mesh);
     Parts::Kept& kept = p.kept.at(handle);
-    if (const std::uint32_t count = kept.starts.back(); count > 0) {
+    if (kept.taken > 0) {
         Parts::Block& block = p.blocks[kept.block];
-        block.room.give_back(kept.first, count);
-        p.numbers.mesh_bytes -= std::size_t{count} * kRectangle;
+        block.room.give_back(kept.first, kept.taken);
+        p.numbers.mesh_bytes -= std::size_t{kept.taken} * kRectangle;
         if (block.room.used() == 0) {
             p.numbers.reserved_bytes -= std::size_t{block.room.size()} * kRectangle;
             std::erase_if(p.copies, [&](const Parts::Copy& copy) { return copy.block == kept.block; });

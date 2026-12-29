@@ -3,7 +3,7 @@
 //   x: the lowest corner in sixteenths of a cell, 10 bits for each of x, y, z
 //   y: material in 16 bits, side in 3
 //   z: width - 1 in 9 bits, height - 1 in 9 bits
-//   w: not used yet. Kept free: bits 0 to 7 for `shade`, how dark each corner is, 2 bits for each of corners 0 to 3
+//   w: where in this buffer the cells of its section begin, see corners.glsl
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 
@@ -15,6 +15,8 @@ layout(set = 1, binding = 0) uniform Frames { Frame frame; };
 layout(location = 0) out vec3 from_eye;
 layout(location = 1) flat out vec4 material;
 layout(location = 2) flat out uint side;
+layout(location = 2, component = 1) flat out uint cells;
+layout(location = 3) centroid out vec3 in_cells;  // the place in the section, counted in cells; never beyond the face
 
 void main() {
     const uvec4 rectangle = rectangles[gl_VertexIndex >> 2];
@@ -31,6 +33,8 @@ void main() {
     vec3 at = vec3(rectangle.x & 0x3ffu, rectangle.x >> 10 & 0x3ffu, rectangle.x >> 20 & 0x3ffu);
     at[u] += far.x * size.x;
     at[v] += far.y * size.y;
+    cells = rectangle.w;
+    in_cells = at / 16.0;
     const vec4 place = places[gl_InstanceIndex];
     at = place.xyz + at * place.w;
     // Where rectangles of different sizes meet, rounding leaves single pixels open. A hair more on each side covers them.

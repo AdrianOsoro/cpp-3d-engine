@@ -97,6 +97,7 @@ void LookTable::add(const Look& look, CellId id) {
         traits = 0;
     } else if (look.boxes.empty()) {
         traits = solid ? kSolidCube | kClosed : kOtherCube;
+        traits |= look.layer != Layer::see_through ? kShades : std::uint16_t{0};
         for (const Side side : kSides) {
             covers_.back()[index_of(side)].fill(0xffff);
             traits |= solid ? hides(side) : std::uint16_t{0};
