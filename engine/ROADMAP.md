@@ -38,3 +38,5 @@ Agreed with the owner on 29 December 2026. Every stage ends with something to se
      DLSS (NVIDIA cards only).
 - **Multiplayer:** not built yet, but kept possible: a fixed simulation step, input as plain actions, and a world whose changes are listed one by one.
 - **Open until stage 7:** what the second game is.
+- **The owner writes the rendering code** from stage 5 on, step by step with explanations, beginning with ambient occlusion on block faces. Nobody builds
+  that ahead of them. What draws today (`card/`, `draw/`) stays as the ground they build on.
