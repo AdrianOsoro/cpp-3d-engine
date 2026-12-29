@@ -59,7 +59,10 @@ double how_full(Trade trade, double h) {
             const double late = h < 12 ? h + 24 : h;
             return late < 12 || late >= 25 ? 0 : std::max(0.25, bell(late, 15, 18, 23.5, 25.5));
         }
-        case Trade::shop: return h < 9 || h >= 18.5 ? 0 : std::max(0.45, bell(h, 10, 12, 14.5, 17));
+        case Trade::shop: {
+            constexpr double kSettingUp = 0.12;  // from half past seven those who work there fill the shelves, before the doors open at nine
+            return h < 7.5 || h >= 18.5 ? 0 : h < 9 ? kSettingUp : std::max(0.45, bell(h, 10, 12, 14.5, 17));
+        }
         case Trade::supermarket: return h < 6 || h >= 24 ? 0 : std::max(0.3, bell(h, 15, 17, 19, 21));
     }
     return 0;
