@@ -331,27 +331,6 @@ RailLevels rail_levels(const RailInput& input) {
     }
     const std::vector<float> top = not_below(nodes, high), bottom = not_above(nodes, low);
     const auto by_land = [&](std::size_t i) { return top[i] <= -kFar / 2 ? nodes[i].ground : (top[i] + bottom[i]) / 2; };
-    for (const Crossing& c : find_crossings(input)) {
-        const auto rail = input.rails.find(c.other);
-        const Way& other = rail != input.rails.end() ? rail->second : input.crossed.at(c.other);
-        float roadway = std::lerp(other.ground[c.other_piece], other.ground[c.other_piece + 1], c.other_t);
-        if (rail != input.rails.end() && storey_of(other) == 0) {
-            double nearest = 1e9;
-            for (const Step& step : along.at(c.other)) {
-                if (const double off = distance(nodes[static_cast<std::size_t>(step.node)].at, c.at); off < nearest) {
-                    nearest = off;
-                    roadway = by_land(static_cast<std::size_t>(step.node));
-                }
-            }
-        }
-        const double reach = std::max(8.0, other.width / 2.0 + 4);
-        for (const Step& step : along.at(c.bridge)) {
-            const auto i = static_cast<std::size_t>(step.node);
-            if (distance(nodes[i].at, c.at) < reach) {
-                over[i] = std::max(over[i], roadway + kOver * static_cast<float>(1 + storey_of(other)));
-            }
-        }
-    }
     // Between two points of the map the bed runs straight, so what is needed between them is needed at both.
     const auto at_points = [&](std::vector<float>& v, auto more) {
         for (const auto& [id, steps] : along) {
@@ -371,12 +350,44 @@ RailLevels rail_levels(const RailInput& input) {
             }
         }
     };
-    at_points(over, [](float a, float b) { return std::max(a, b); });
-    const std::vector<float> bridges = not_below(nodes, over, true);
     const std::vector<float> stations_hold = not_above(nodes, held);
-    std::vector<float> bed(nodes.size()), open(nodes.size(), -kFar);
+    // A track below a bridge may itself climb to the next bridge. So the bridges are laid once more over the tracks as they came out.
+    const std::vector<Crossing> crossings = find_crossings(input);
+    std::vector<float> bed(nodes.size());
     for (std::size_t i = 0; i < nodes.size(); ++i) {
-        bed[i] = std::max(std::min(by_land(i), stations_hold[i]), bridges[i]);
+        bed[i] = std::min(by_land(i), stations_hold[i]);
+    }
+    constexpr int kRounds = 3;  // as many as lie on top of each other or side by side at a big junction
+    for (int round = 0; round < kRounds; ++round) {
+        for (const Crossing& c : crossings) {
+            const auto rail = input.rails.find(c.other);
+            const Way& other = rail != input.rails.end() ? rail->second : input.crossed.at(c.other);
+            float roadway = std::lerp(other.ground[c.other_piece], other.ground[c.other_piece + 1], c.other_t);
+            if (rail != input.rails.end() && storey_of(other) == 0) {
+                double nearest = 1e9;
+                for (const Step& step : along.at(c.other)) {
+                    if (const double off = distance(nodes[static_cast<std::size_t>(step.node)].at, c.at); off < nearest) {
+                        nearest = off;
+                        roadway = bed[static_cast<std::size_t>(step.node)];
+                    }
+                }
+            }
+            const double reach = std::max(8.0, other.width / 2.0 + 4);
+            for (const Step& step : along.at(c.bridge)) {
+                const auto i = static_cast<std::size_t>(step.node);
+                if (distance(nodes[i].at, c.at) < reach) {
+                    over[i] = std::max(over[i], roadway + kOver * static_cast<float>(1 + storey_of(other)));
+                }
+            }
+        }
+        at_points(over, [](float a, float b) { return std::max(a, b); });
+        const std::vector<float> bridges = not_below(nodes, over, true);
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            bed[i] = std::max(std::min(by_land(i), stations_hold[i]), bridges[i]);
+        }
+    }
+    std::vector<float> open(nodes.size(), -kFar);
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
         if (nodes[i].storey == 0 && !nodes[i].covered) {
             open[i] = bed[i];
         }
