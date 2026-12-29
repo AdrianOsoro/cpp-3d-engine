@@ -119,13 +119,24 @@ struct Game {
         loader.update(kEye, {});
         land.update(loader);
     }
+    // One errand here, or a moment for the threads. With threads this one must not work, so that it can be told who does what.
+    void work() {
+        if (errands.threads() == 0) {
+            errands.run_one();
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
     // Until everything is loaded and the coarser levels have followed.
     void settle() {
         for (int quiet = 0, i = 0; quiet < 60; ++i) {
-            CHECK(i < 5000);
+            CHECK(i < 20000);
             frame();
-            const bool worked = errands.run_one();
-            while (errands.run_one()) {
+            const bool worked = errands.threads() == 0 && errands.run_one();
+            while (errands.threads() == 0 && errands.run_one()) {
+            }
+            if (errands.threads() > 0) {
+                work();
             }
             quiet = worked || loader.state().under_way > 0 || loader.state().remaking > 0 ? 0 : quiet + 1;
         }
@@ -237,15 +248,11 @@ void test_like_loaded_anew(int threads) {
         std::size_t done = 0;
         while (game.at({505, 2, 8}) == kUnknown || game.at({520, 2, 8}) == kUnknown) {
             game.frame();
-            game.errands.run_one();
+            game.work();
         }
         for (int i = 0; i < 900; ++i) {
             game.frame();
-            if (threads == 0) {
-                game.errands.run_one();
-            } else {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
+            game.work();
             std::vector<Deed> deeds;
             for (int n = within(0, 12); n > 0 && i % 4 == 0; --n) {
                 const Int3 at{within(450, 570), within(0, 40) == 0 ? within(60, 200) : within(-15, 12), within(-50, 60)};
@@ -302,7 +309,7 @@ void test_fingerprint() {
         }
         while (game.at({505, 2, 8}) == kUnknown || game.at({520, 2, 8}) == kUnknown) {
             game.frame();
-            game.errands.run_one();
+            game.work();
         }
         const std::uint64_t at_first = game.changes.fingerprint();
         for (int step = 0; step < 5; ++step) {
