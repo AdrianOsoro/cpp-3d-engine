@@ -2,7 +2,7 @@
 # generator. tests/layers.cmake makes sure that it stays so in both directions.
 find_package(Threads REQUIRED)
 
-file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp view/*.cpp draw/*.cpp menu/*.cpp)
+file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp menu/*.cpp)
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR})  # so that every path begins with engine/
 target_link_libraries(engine PUBLIC Threads::Threads)
@@ -19,8 +19,10 @@ foreach(test
   base_test
   cell_map_test
   change_test
+  creatures_test
   disk_order_test
   errands_test
+  figures_test
   flat_test
   flight_test
   frame_pace_test
@@ -29,10 +31,12 @@ foreach(test
   loaded_land_test
   menu_test
   mesh_test
+  model_test
   physics_test
   player_state_test
   region_file_test
   save_steps_test
+  things_test
   view_test
   walker_test
   world_save_test
@@ -116,12 +120,14 @@ add_test(NAME engine_row_pictures_test COMMAND engine_row_pictures_test)
 # engine_export makes region files from the map, the others only read those files.
 add_executable(engine_export tools/export.cpp)
 target_link_libraries(engine_export PRIVATE engine_replica real)
-foreach(tool bench look anatomy drive walk walk_bench)
+foreach(tool bench look anatomy drive walk walk_bench creatures_bench)
   add_executable(engine_${tool} tools/${tool}.cpp)
   target_link_libraries(engine_${tool} PRIVATE engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
 
+add_executable(engine_things_bench tools/things_bench.cpp)
+target_link_libraries(engine_things_bench PRIVATE engine)
 add_executable(engine_save_bench tools/save_bench.cpp)
 target_link_libraries(engine_save_bench PRIVATE engine)
 

@@ -49,7 +49,7 @@ robust and comprehensive. Each part is built when its stage needs it, and measur
 | Work spread over all threads | Naughty Dog, Unity | `base/jobs`, `base/errands`. Missing: jobs that wait for other jobs, and priorities | 4, once the profiler shows waiting |
 | World loaded in pieces, with levels of detail | Unreal (World Partition) | Yes, `view/world_loader`, within a fixed amount of memory | done |
 | Many draws in few calls to the card | most | Yes, indirect draws from shared buffers | done |
-| Things as plain data in tables (ECS) | Unity (DOTS), Unreal (Mass) | Written and tested on branch `engine-things` |next: one creature walks with it (milestone 2) |
+| Things as plain data in tables (ECS) | Unity (DOTS), Unreal (Mass) | Yes, `things/`; `creatures/` walk with it | done; systems that say what they read and write come with the jobs that wait for others |
 | Built-in profiler, always on | Unreal (Insights) | Only times of whole frames | 4 |
 | Record and replay of what a player did | id Software (demos), fighting games | The step repeats exactly; no recording yet | 4 |
 | Changes to the world as one list | games with multiplayer | In work, `change/` | 4 |
