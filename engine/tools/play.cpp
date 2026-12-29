@@ -173,7 +173,8 @@ int play(const Options& options) {
             flight.eye = eye.at;
             flight.gaze = {static_cast<double>(eye.yaw), static_cast<double>(eye.pitch)};
         }
-        if (!window.visible()) {
+        // The first picture is drawn in any case: some desktops call a window covered until it has shown something.
+        if (!window.visible() && !first) {
             continue;  // read_actions() waits, so this does not keep the processor busy
         }
         const auto pixels = [&](int side) { return std::max(1, static_cast<int>(std::lround(side * options.sharp))); };
