@@ -204,6 +204,41 @@ void test_lines_keep_their_colour(Card& card) {
     }
 }
 
+// A thin cloud thickens smoothly. If the map of the clouds had too few steps of brightness, each would show as a line round the cloud,
+// like the lines of height on a hiker's map: between two lines nothing would change. So this looks closely at the edge of a thin
+// cloud straight above, and counts how often two neighbouring places within it are equally bright.
+void test_no_lines_in_clouds(Card& card) {
+    constexpr int kPlace = 16;  // pixels, half as wide as one texel of the map in this view. The mean of so many is free of dithering
+    CardPainter painter(card, kWidth, kHeight, 1);
+    const Camera camera = Camera::looking({}, {-0.035, 1, -0.18}, 1, kWidth, kHeight);
+    painter.draw(camera, {});
+    const Picture clear = painter.rgb();
+    painter.draw_clouds(true);
+    painter.draw(camera, {});
+    const Picture cloudy = painter.rgb();
+    const auto cloud_at = [&](int column, int row) {
+        double sum = 0;
+        for (int i = 0; i < kPlace * kPlace; ++i) {
+            const int x = column * kPlace + i % kPlace, y = row * kPlace + i / kPlace;
+            sum += brightness(cloudy, x, y) - brightness(clear, x, y);
+        }
+        return sum / (kPlace * kPlace);
+    };
+    int pairs = 0, equal = 0;
+    for (int row = 0; row < kHeight / kPlace; ++row) {
+        for (int column = 1; column < kWidth / kPlace; ++column) {
+            const double left = cloud_at(column - 1, row), here = cloud_at(column, row);
+            if (left > 2 && here > 2) {
+                ++pairs;
+                equal += std::abs(here - left) < 0.15 ? 1 : 0;
+            }
+        }
+    }
+    std::println("in a thin cloud {} of {} neighbouring places are equally bright", equal, pairs);
+    CHECK(pairs > 200);
+    CHECK(equal * 20 < pairs);  // with 8 bits for each number of the map it was one in two
+}
+
 // Clouds are only above the horizon. Where no land is loaded one also sees below it, and there every column of pixels must look as it
 // does without clouds: the map of the clouds must not show them again, as in a mirror.
 void test_no_clouds_below_horizon(Card& card) {
@@ -252,6 +287,7 @@ int main() {
     test_still(*card);
     test_clouds_do_not_swim(*card);
     test_no_bands(*card);
+    test_no_lines_in_clouds(*card);
     test_no_clouds_below_horizon(*card);
     test_lines_keep_their_colour(*card);
     std::println("sky, haze and glow: all as they should be");

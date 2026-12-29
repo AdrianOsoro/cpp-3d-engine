@@ -59,13 +59,14 @@ void CardPainter::Parts::use_daylight(const Daylight& now) {
 
 void CardPainter::Parts::make_clouds(bool wanted) {
     const int edge = wanted ? kMapEdge : 1;  // without clouds one empty texel, because the sky's program wants to be given something
-    const auto map = [&](const char* name) { return make_texture(device, name, kPictureFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, edge, edge); };
+    // 16 bits for each number: with 8 the edges of thin clouds showed as lines. The map takes 32 MB of the card's memory so, not 16.
+    const auto map = [&](const char* name) { return make_texture(device, name, kLightFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, edge, edge); };
     CardTexture soft = map("cloud map");
     const CardTexture grainy = map("cloud map, still grainy");
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    const CardPipeline soften = make_picture_pipeline(device, "soften", whole, make_shader(device, "soften", kSoftenFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}));
+    const CardPipeline soften = make_picture_pipeline(device, "soften", whole, make_shader(device, "soften", kSoftenFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kLightFormat);
     const CardPipeline pipeline = make_picture_pipeline(device, "clouds", whole,
-                                                        make_shader(device, "clouds", kCloudsFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1}));
+                                                        make_shader(device, "clouds", kCloudsFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1}), kLightFormat);
     Frame frame{};
     frame.to_sun = four(day.to_sun, day.haze_metres);
     const int strips = wanted ? kStrips : 1;
