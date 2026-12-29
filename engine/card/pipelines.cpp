@@ -38,16 +38,23 @@ constexpr std::uint32_t kOutlineVert[] =
 constexpr std::uint32_t kOutlineFrag[] =
 #include "outline.frag.inc"
     ;
+constexpr std::uint32_t kDebugVert[] =
+#include "debug.vert.inc"
+    ;
+constexpr std::uint32_t kDebugFrag[] =
+#include "debug.frag.inc"
+    ;
 constexpr std::uint32_t kFinishFrag[] =
 #include "finish.frag.inc"
     ;
 
-enum class Does : std::uint8_t { hides, tints, outlines, fills_rest, finishes, lies_on_top };
+enum class Does : std::uint8_t { hides, tints, outlines, fills_rest, finishes, lies_on_top, connects, connects_through };
 
 CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples) {
+    const bool connects = what == Does::connects || what == Does::connects_through;
     SDL_GPUColorTargetDescription target{};
     target.format = what == Does::finishes || what == Does::lies_on_top ? kPictureFormat : kLightFormat;
-    if (what == Does::tints || what == Does::outlines || what == Does::lies_on_top) {
+    if (what == Does::tints || what == Does::outlines || what == Does::lies_on_top || connects) {
         target.blend_state.enable_blend = true;
         target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
         target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
@@ -58,7 +65,7 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.vertex_shader = vertex.get();
     info.fragment_shader = fragment.get();
-    info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    info.primitive_type = connects ? SDL_GPU_PRIMITIVETYPE_LINELIST : SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     info.rasterizer_state.cull_mode = what == Does::hides || what == Does::tints ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
     info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
     info.rasterizer_state.enable_depth_clip = true;
@@ -68,7 +75,7 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
         info.multisample_state.sample_count = samples;
         info.target_info.has_depth_stencil_target = true;
         info.target_info.depth_stencil_format = kDepthFormat;
-        info.depth_stencil_state.enable_depth_test = true;
+        info.depth_stencil_state.enable_depth_test = what != Does::connects_through;
         info.depth_stencil_state.enable_depth_write = what == Does::hides;
         // The sky lies at depth 0, exactly where nothing else was drawn.
         info.depth_stencil_state.compare_op = what == Does::fills_rest ? SDL_GPU_COMPAREOP_GREATER_OR_EQUAL : SDL_GPU_COMPAREOP_GREATER;
@@ -118,6 +125,10 @@ void CardPainter::Parts::make_pipelines() {
     glass = pipeline(device, "glass", world, lit("glass", kGlassFrag), Does::tints, samples);
     sky = pipeline(device, "sky", whole, lit("sky", kSkyFrag), Does::fills_rest, samples);
     lines = pipeline(device, "outline", make_shader(device, "outline", kOutlineVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), make_shader(device, "outline", kOutlineFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}), Does::outlines, samples);
+    const CardShader debug_ends = make_shader(device, "debug lines", kDebugVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1});
+    const CardShader debug_colour = make_shader(device, "debug lines", kDebugFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {});
+    debug = pipeline(device, "debug lines", debug_ends, debug_colour, Does::connects, samples);
+    debug_through = pipeline(device, "debug lines through walls", debug_ends, debug_colour, Does::connects_through, samples);
     flat_boxes = pipeline(device, "flat boxes", make_shader(device, "flat boxes", kFlatVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1}), make_shader(device, "flat boxes", kFlatFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}),
                           Does::lies_on_top, SDL_GPU_SAMPLECOUNT_1);
     finish = make_picture_pipeline(device, "light to colours", whole, make_shader(device, "light to colours", kFinishFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}));
