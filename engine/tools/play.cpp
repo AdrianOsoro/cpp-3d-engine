@@ -330,8 +330,9 @@ public:
             look_through_eyes();
         }
         if (save_) {
+            keep_player();  // in every frame, so that a save holds the player and the world of the same moment
             if ((since_kept_ += seconds) > 1) {
-                keep_player();
+                since_kept_ = 0;
                 if (const std::size_t regions = loader_.state().regions; regions != seen_regions_) {  // only new land can bring new ones
                     seen_regions_ = regions;
                     misfits_ = save_->misfits().size();
@@ -401,7 +402,6 @@ private:
         flight_.gaze = {static_cast<double>(eye.yaw), static_cast<double>(eye.pitch)};
     }
     void keep_player() {
-        since_kept_ = 0;
         PlayerState state{.feet = feet(), .yaw = flight_.gaze.yaw, .pitch = flight_.gaze.pitch, .flying = flying_, .slot = hands_.slot};
         for (std::size_t i = 0; i < kRow; ++i) {
             state.row[i] = hands_.row[i] == kUnknown ? std::string() : loader_.names().name(hands_.row[i]);

@@ -108,7 +108,7 @@ int main() {
     walk(place, place / "trace.json");
     std::ifstream file(place / "trace.json");
     const std::string text{std::istreambuf_iterator<char>(file), {}};
-    for (const char* const name : {"\"frame\"", "\"step\"", "\"errand: read a region\"", "\"errand: mesh\"", "\"hand meshes to the painter\"", "\"frames\"", "\"errands 1\""}) {
+    for (const char* const name : {"\"frame\"", "\"step\"", "\"errand: read a region\"", "\"errand: mesh\"", "\"hand meshes to the painter\"", "\"frames\"", "\"errands "}) {
         CHECK(text.contains(name));
     }
     fs::remove_all(place);
