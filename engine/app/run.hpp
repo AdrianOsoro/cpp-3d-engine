@@ -21,6 +21,8 @@ struct AppRules {
     ActionTable actions{};           // the usual keys; a game with settings tells the window of others by itself
     int width = 1280, height = 720;  // of the window at the start, in the desktop's units
     int samples = 4;                 // 1, 2, 4 or 8: how many points of each pixel are looked at along edges
+    bool clouds = false;             // in the sky. The card works them out once at the start, which took 1.5 seconds
+    bool glow = false;               // a faint one round what is very bright, such as the sun
     double step = 1.0 / 60;          // seconds that the world moves on by
     std::filesystem::path traces{};  // see LoopRules. It also gets crash.json, what all threads did before an error
     unsigned threads = 0;            // for Host::jobs(); 0 is one for each of the processor's. A world must come out the same on any number

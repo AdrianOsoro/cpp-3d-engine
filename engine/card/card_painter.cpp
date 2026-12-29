@@ -7,6 +7,7 @@
 
 #include "engine/base/must.hpp"
 #include "engine/base/profiler.hpp"
+#include "engine/card/glow.hpp"
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {
@@ -14,12 +15,7 @@ namespace engine {
 namespace {
 
 constexpr float kGrow = 0.04F;  // of a pixel, see world.vert. The card places corners to 1/256 of one, so this is plenty
-
-struct Frame {  // see common.glsl
-    std::array<float, 4> right, up, forward;
-    std::array<std::int32_t, 4> eye_metres;
-    std::array<float, 4> eye_rest;
-};
+constexpr float kGlow = 0.05F;  // how much of the light goes astray, see glow.hpp
 
 }  // namespace
 
@@ -31,6 +27,8 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples) : parts
         p.samples = static_cast<SDL_GPUSampleCount>(p.samples - 1);
     }
     p.make_pipelines();
+    p.glow = std::make_unique<Glow>(p.device);
+    p.use_daylight(afternoon());
     p.index_up_to(1);
     p.resize(width, height);
 }
@@ -151,14 +149,18 @@ void CardPainter::Parts::send_lists(SDL_GPUCommandBuffer* buffer) {
 }
 
 void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
-    const auto four = [](Vec3 v, float w) { return std::array{v.x, v.y, v.z, w}; };
     const Place metres{std::floor(camera.eye.x), std::floor(camera.eye.y), std::floor(camera.eye.z)};
     const float grow = kGrow * 2 * camera.half_width / static_cast<float>(scene.width);
     Frame frame{four(camera.right, camera.half_width),
                 four(camera.up, camera.half_height),
                 four(camera.forward, camera.nearest),
                 {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
-                four(camera.eye - metres, grow)};
+                four(camera.eye - metres, grow),
+                four(day.to_sun, day.haze_metres),
+                four(day.sun_light, day.glowing),
+                {},
+                {day.exposure, 0, 0, 0}};
+    std::ranges::transform(day.sky_light, frame.sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
     SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
 
@@ -198,6 +200,8 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     };
     const SDL_GPUBufferBinding corners{indices.get(), 0};
     SDL_BindGPUIndexBuffer(pass, &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    const SDL_GPUTextureSamplerBinding of_sky{sky_table.get(), mixing.get()};
+    SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
     SDL_BindGPUGraphicsPipeline(pass, solid.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, solid_commands[i].size());
@@ -206,8 +210,13 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, cut_out_commands[i].size());
     }
-    SDL_BindGPUGraphicsPipeline(pass, sky.get());
-    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    {
+        const NamedWork work(buffer, "the sky");
+        SDL_BindGPUGraphicsPipeline(pass, sky.get());
+        const SDL_GPUTextureSamplerBinding of_clouds{cloud_map.get(), mixing.get()};
+        SDL_BindGPUFragmentSamplers(pass, 1, &of_clouds, 1);
+        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    }
     if (framed) {
         draw_outline(buffer, pass, camera);
     }
@@ -227,7 +236,21 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
 
 void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
     // Enlarging comes after the light has become screen colours, which is what its methods are made for, and before the letters.
-    draw_picture(buffer, "light to colours", finish, light.get(), nearest, small ? small.get() : picture.get());
+    glow->run(buffer, light.get(), mixing);
+    const std::array<float, 4> brightness{day.exposure, glow->picture() != nullptr ? kGlow : 0, 0, 0};
+    SDL_PushGPUFragmentUniformData(buffer, 0, brightness.data(), sizeof(brightness));
+    {
+        SDL_GPUColorTargetInfo target{};
+        target.texture = small ? small.get() : picture.get();
+        target.load_op = SDL_GPU_LOADOP_DONT_CARE;
+        target.store_op = SDL_GPU_STOREOP_STORE;
+        target.cycle = true;
+        const RenderPass colours(buffer, "light to colours", target);
+        SDL_BindGPUGraphicsPipeline(colours.get(), finish.get());
+        const std::array<SDL_GPUTextureSamplerBinding, 2> read{{{light.get(), nearest.get()}, {glow->picture() != nullptr ? glow->picture() : cloud_map.get(), mixing.get()}}};
+        SDL_BindGPUFragmentSamplers(colours.get(), 0, read.data(), 2);
+        SDL_DrawGPUPrimitives(colours.get(), 3, 1, 0, 0);
+    }
     if (small) {
         enlarger->run(buffer, small.get(), picture.get());
     }
@@ -387,6 +410,12 @@ void CardPainter::put_on_top(const Flat& flat) {
         p.flat.assign(flat.boxes().begin(), flat.boxes().end());
         p.flat_changed = true;
     }
+}
+
+void CardPainter::draw_glow(bool wanted) {
+    Parts& p = *parts_;
+    p.glow->use(wanted, p.scene);
+    p.glows = wanted;
 }
 
 void CardPainter::show_edges(const std::optional<BoxEdges>& edges) { parts_->framed = edges; }
