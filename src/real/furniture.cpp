@@ -328,7 +328,19 @@ bool brushes_cars(const Survey& s, int x, int z) {
     }
     constexpr float kReach = 2.4f;  // from the middle of a lane to the far side of the column beside a car
     const Near* road = s.storeys.at(0).find(Sort::road, x, z);
-    return road != nullptr && road->out > 0 && road->out + s.courses[static_cast<std::size_t>(road->course)].half_at(road->s) < kReach;
+    if (road != nullptr && road->out > 0 && road->out + s.courses[static_cast<std::size_t>(road->course)].half_at(road->s) < kReach) {
+        return true;
+    }
+    // Just inside a tunnel's mouth the lanes still lie open, though they are no longer on the ground.
+    constexpr float kMouth = 8;
+    return std::ranges::any_of(s.storeys, [&](const auto& entry) {
+        const Near* under = entry.first < 0 ? entry.second.find(Sort::road, x, z) : nullptr;
+        if (under == nullptr || under->out > 1) {
+            return false;
+        }
+        const Course& c = s.courses[static_cast<std::size_t>(under->course)];
+        return (c.flat_start && under->s < kMouth) || (c.flat_end && c.length() - under->s < kMouth);
+    });
 }
 
 bool stand_on(World& world, const Ground& g, int x, int z, int& y) {

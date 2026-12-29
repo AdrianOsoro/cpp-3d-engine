@@ -96,7 +96,7 @@ void Lines::barrier(const MapLine& line, const std::function<bool(int, int)>& on
     const std::string in_wall = line.kind == LineKind::wall ? "true" : "false";
     for (std::size_t k = 0; k < columns.size(); ++k) {
         const auto [x, z] = columns[k];
-        if (!world_.inside(x, world_.bottom(), z) || !free_ground(g_, x, z) || (only && !only(x, z))) {
+        if (!world_.inside(x, world_.bottom(), z) || !free_ground(g_, x, z) || brushes_cars(*g_.survey, x, z) || (only && !only(x, z))) {
             continue;
         }
         const int y = g_.y_on(x, z);
@@ -149,7 +149,7 @@ void Lines::cliff(const MapLine& line) {
         for (int oz = -kBeside; oz <= kBeside; ++oz) {
             for (int ox = -kBeside; ox <= kBeside; ++ox) {
                 const int px = x + ox, pz = z + oz;
-                if (!world_.inside(px, world_.bottom(), pz) || !free_ground(g_, px, pz)) {
+                if (!world_.inside(px, world_.bottom(), pz) || !free_ground(g_, px, pz) || brushes_cars(*g_.survey, px, pz)) {
                     continue;
                 }
                 const int y = g_.y_on(px, pz) - 1;
