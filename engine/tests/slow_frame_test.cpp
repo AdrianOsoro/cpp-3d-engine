@@ -32,7 +32,7 @@ public:
     void use_materials(std::span<const Material>) override {}
     MeshHandle keep(const Mesh&) override {
         if (stumble_in >= 0 && stumble_in-- == 0) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(60));
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
         }
         return static_cast<MeshHandle>(kept++);
     }
@@ -50,7 +50,7 @@ void walk(const fs::path& regions, const fs::path& file) {
     LoadedLand land;
     Player player({24.5, 12, -35.5});
     std::vector<DrawItem> items;
-    profiler::SlowFrames slow(0.05, 0);
+    profiler::SlowFrames slow(0.25, 0);  // with sanitizers many frames take over 33 ms by themselves
     FrameTimer timer;
     timer.next_frame();
     int named = 0;
@@ -61,7 +61,7 @@ void walk(const fs::path& regions, const fs::path& file) {
             const auto found = profiler::slowest_within("frame");
             CHECK(found);
             std::println("frame {} took {:.1f} ms, {:.1f} of them in \"{}\"", i, seconds * 1000, found->seconds * 1000, found->name);
-            CHECK(found->name == "hand meshes to the painter" && found->seconds > 0.055);
+            CHECK(found->name == "hand meshes to the painter" && found->seconds > 0.29);
             ++named;
         }
         if (painter.kept > 50 && painter.stumble_in == -1) {
