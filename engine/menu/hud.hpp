@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "engine/draw/flat.hpp"
+#include "engine/draw/side_view.hpp"
 #include "engine/platform/actions.hpp"
 
 namespace engine {
@@ -19,6 +20,7 @@ int letter_size(int height);  // pixels to a point for everything here, by the h
 struct RowThing {
     std::string name;                // empty: nothing lies in this place
     std::array<float, 3> colour{};  // as in Material: light, not yet what a screen shows
+    std::vector<FlatPart> shape = {FlatPart{}};
 };
 
 struct Hud {

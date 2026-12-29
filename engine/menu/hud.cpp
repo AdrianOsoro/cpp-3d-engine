@@ -8,7 +8,7 @@ namespace engine {
 namespace {
 
 constexpr Colour kWords{255, 255, 255}, kGround{10, 14, 20, 130}, kChosen{255, 255, 255, 230};
-constexpr int kPlace = 22, kGap = 2;  // of the row, in points
+constexpr int kPlace = 24, kPicture = 16, kGap = 2;  // of the row, in points
 constexpr std::size_t kMostMessages = 4;
 
 Colour on_screen(const std::array<float, 3>& light) {
@@ -38,7 +38,10 @@ void Hud::draw(Flat& flat, int width, int height) const {
     for (std::size_t i = 0; i < row.size(); ++i, x += step) {
         flat.box(x, top, kPlace * size, kPlace * size, kGround);
         if (!row[i].name.empty()) {
-            flat.box(x + 4 * size, top + 4 * size, (kPlace - 8) * size, (kPlace - 8) * size, on_screen(row[i].colour));
+            const int left = x + (kPlace - kPicture) / 2 * size, foot = top + (kPlace + kPicture) / 2 * size;  // one sixteenth is one point
+            for (const FlatPart& part : row[i].shape) {
+                flat.box(left + part.left * size, foot - part.top * size, (part.right - part.left) * size, (part.top - part.bottom) * size, on_screen(row[i].colour));
+            }
         }
         flat.text(x + 2 * size, top + 2 * size, std::max(1, size / 2), std::to_string(i + 1), kWords);
         if (i == chosen) {

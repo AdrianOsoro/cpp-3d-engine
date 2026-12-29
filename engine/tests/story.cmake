@@ -1,0 +1,23 @@
+# Plays both lists, one start of the program after the other, with settings and worlds in a folder of their own.
+if(NOT EXISTS ${REGIONS}/0_-1.vox)
+  message("skipped: no regions in ${REGIONS}; scripts/fly.sh makes them")
+  return()
+endif()
+file(REMOVE_RECURSE ${FOLDER})
+file(MAKE_DIRECTORY ${FOLDER})
+foreach(list first_evening next_day)
+  execute_process(COMMAND ${PLAY} ${REGIONS} --view 256 --from 61.5,12.62,-53.5,57.5,11,-53.5 --worlds ${FOLDER}/worlds --settings ${FOLDER}/settings.txt
+    --test 1,960,600 ${FOLDER}/end.png --list ${LISTS}/${list}.txt RESULT_VARIABLE result)
+  if(result EQUAL 77)
+    message("skipped: no graphics card")
+    return()
+  endif()
+  if(NOT result EQUAL 0)
+    message(FATAL_ERROR "${list}: ${result}")
+  endif()
+endforeach()
+foreach(picture 7_saved 10_stair_still_there)  # the last one of each list
+  if(NOT EXISTS ${FOLDER}/${picture}.png)
+    message(FATAL_ERROR "a list ended before ${picture}")
+  endif()
+endforeach()
