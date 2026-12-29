@@ -153,20 +153,27 @@ void test_threads() {
             work(0.2);
         });
         Errands errands(2);
+        std::atomic<int> done = 0;
         for (int i = 0; i < 8; ++i) {
-            errands.send([] {
-                const Timed timed("an errand");
-                work(1);
+            errands.send([&done] {
+                {
+                    const Timed timed("an errand");
+                    work(1);
+                }
+                ++done;
             });
         }
-        work(20);
+        for (const Stopwatch watch; done < 8;) {
+            CHECK(watch.seconds() < 60);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
     }
     const Trace trace = read(profiler::trace());
     CHECK(trace.of("a job").size() == 64);
     for (const Span& span : trace.of("a job")) {
         CHECK(trace.threads.at(span.thread).starts_with("jobs") || trace.threads.at(span.thread) == "frames");
     }
-    CHECK(!trace.of("an errand").empty());
+    CHECK(trace.of("an errand").size() == 8);
     for (const Span& span : trace.of("an errand")) {
         CHECK(trace.threads.at(span.thread).starts_with("errands"));
     }
@@ -265,7 +272,7 @@ void test_crash() {
 // The exception that nobody catches comes from the profiler itself, in the middle of writing, while it holds its own lock. The
 // program must end all the same.
 void test_crash_within() {
-    int in_the_middle = 0;
+    std::vector<pid_t> children;  // side by side, for each waits a few seconds for a file that cannot come
     for (const bool stays_out : {false, true}) {  // the memory is there again for the handler, or it is not
         for (long after = 0; after < 40; after += 3) {
             std::fflush(stdout);
@@ -288,11 +295,16 @@ void test_crash_within() {
                 others.clear();
                 _exit(0);
             }
-            int status = 0;
-            CHECK(waitpid(child, &status, 0) == child);
-            CHECK(!(WIFSIGNALED(status) && WTERMSIG(status) == SIGALRM));
-            in_the_middle += WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
+            CHECK(child > 0);
+            children.push_back(child);
         }
+    }
+    int in_the_middle = 0;
+    for (const pid_t child : children) {
+        int status = 0;
+        CHECK(waitpid(child, &status, 0) == child);
+        CHECK(!(WIFSIGNALED(status) && WTERMSIG(status) == SIGALRM));
+        in_the_middle += WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
     }
     std::println("{} crashes while the profiler was writing", in_the_middle);
     CHECK(in_the_middle > 4);
