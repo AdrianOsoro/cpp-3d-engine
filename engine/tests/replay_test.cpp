@@ -157,9 +157,16 @@ struct Game {
     std::size_t deeds = 0, met = 0;
 };
 
+// So that a loader that is stuck fails the test instead of holding it for ever. With ThreadSanitizer one thread needs 90 seconds.
+#if defined(__SANITIZE_THREAD__)
+constexpr int kLongestWait = 400'000;
+#else
+constexpr int kLongestWait = 20'000;
+#endif
+
 void wait_for_land(Game& game) {
     for (int i = 0; !game.load(); ++i) {
-        CHECK(i < 20'000);
+        CHECK(i < kLongestWait);
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }
