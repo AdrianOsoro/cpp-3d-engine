@@ -1,10 +1,9 @@
 // The land is changed while someone looks at it: cells are new at once, the picture soon and all in one piece, the coarser
 // levels later. In the end it must be the same, mesh for mesh, as a world that is loaded anew from the save.
-#include "engine/measure/heap_refuse.hpp"
-#include "engine/tests/check.hpp"
-#include "engine/tests/dice.hpp"
-#include "engine/tests/parts.hpp"
 #include "engine/view/land_changes.hpp"
+
+#include <unistd.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -15,7 +14,11 @@
 #include <print>
 #include <thread>
 #include <tuple>
-#include <unistd.h>
+
+#include "engine/measure/heap_refuse.hpp"
+#include "engine/tests/check.hpp"
+#include "engine/tests/dice.hpp"
+#include "engine/tests/parts.hpp"
 
 using namespace engine;
 namespace fs = std::filesystem;

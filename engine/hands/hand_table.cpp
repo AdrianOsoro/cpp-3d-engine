@@ -13,7 +13,7 @@ void HandTable::check() const {
     };
     const auto known = [&](CellId id) { return id == kUnknown || id < kinds.size(); };
     for (const HandKind& kind : kinds) {
-        need(known(kind.held) && known(kind.used) && known(kind.other_id));
+        need(known(kind.held) && known(kind.used) && known(kind.other_id) && known(kind.doubled) && known(kind.rehung) && kind.quarter < 4);
         need(kind.other == Int3{} || kind.other_id != kUnknown);
         need(kind.forms == HandKind::kNone || kind.forms < forms.size());
     }
