@@ -331,6 +331,12 @@ It works because everything that moves hangs only on the fixed steps, never on t
 - A recorded game has a save, in a folder that is thrown away afterwards. Without one, land forgets what was changed when it is let go,
   and when that happens depends on the threads. `check_repeatable()` refuses such a game.
 
+If a recorded game crashes, the last second is missing in the recording, and the save stays behind: a folder `engine_play_world_N` in
+the computer's folder for temporary files. It may be deleted.
+
+Still to do: a recorded step knows only the wishes of someone who walks. Every game should be able to write down its own bytes for each
+step and give its own fingerprint; bodies that fall and roll will need that too.
+
 ## Decisions and why
 
 - **Bodies stand on whole numbers**, 65536 to a metre. So a body touches a wall exactly, is never a hair inside it, and 300 km
