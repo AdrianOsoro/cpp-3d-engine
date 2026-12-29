@@ -15,6 +15,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
+#include <optional>
 #include <print>
 #include <set>
 #include <string>
@@ -30,19 +31,24 @@ namespace {
 
 int steps = 0;                                // so far
 int last_step = 0;                            // the program ends before this one; 0: it does not
+int failing_step = 0;                         // the disk refuses this one; 0: none
+std::string unreadable;                       // a file with this name cannot be read from the disk
 std::vector<std::string>* journal = nullptr;  // of what is done to the disk
 
 [[noreturn]] void end_by_force() {
     ::kill(::getpid(), SIGKILL);
     ::_exit(1);
 }
-void step(const std::string& what) {
+// False: the disk refuses, and it must not be done.
+bool step(const std::string& what) {
     if (++steps == last_step) {
         end_by_force();
     }
     if (journal != nullptr) {
         journal->push_back(what);
     }
+    errno = EIO;
+    return steps != failing_step;
 }
 std::string name_of(int file) {
     std::string path(512, '\0');
@@ -62,20 +68,35 @@ ssize_t write(int file, const void* bytes, size_t count) {
         if (steps + 1 == last_step) {
             ::syscall(SYS_write, file, bytes, count / 2);
         }
-        step("write " + name_of(file));
+        if (!step("write " + name_of(file))) {
+            return -1;
+        }
     }
     return answer(::syscall(SYS_write, file, bytes, count));
 }
+ssize_t read(int file, void* bytes, size_t count) {
+    if (!unreadable.empty() && name_of(file) == unreadable) {
+        errno = EIO;
+        return -1;
+    }
+    return answer(::syscall(SYS_read, file, bytes, count));
+}
 int fsync(int file) {
-    step("sync " + name_of(file));
+    if (!step("sync " + name_of(file))) {
+        return -1;
+    }
     return static_cast<int>(answer(::syscall(SYS_fsync, file)));
 }
 int rename(const char* from, const char* to) noexcept {
-    step("rename " + last_of(from) + " " + last_of(to));
+    if (!step("rename " + last_of(from) + " " + last_of(to))) {
+        return -1;
+    }
     return static_cast<int>(answer(::syscall(SYS_renameat2, AT_FDCWD, from, AT_FDCWD, to, 0)));
 }
 int link(const char* from, const char* to) noexcept {
-    step("link " + last_of(from) + " " + last_of(to));
+    if (!step("link " + last_of(from) + " " + last_of(to))) {
+        return -1;
+    }
     return static_cast<int>(answer(::syscall(SYS_linkat, AT_FDCWD, from, AT_FDCWD, to, 0)));
 }
 int remove(const char* path) noexcept {
@@ -83,7 +104,9 @@ int remove(const char* path) noexcept {
     if (::lstat(path, &found) != 0) {
         return -1;
     }
-    step("remove " + last_of(path));
+    if (!step("remove " + last_of(path))) {
+        return -1;
+    }
     return static_cast<int>(answer(::syscall(SYS_unlinkat, AT_FDCWD, path, S_ISDIR(found.st_mode) ? AT_REMOVEDIR : 0)));
 }
 }
@@ -100,15 +123,21 @@ Region air(int x) {
     region.sections.resize(region.box().size());
     return region;
 }
-void save_state(WorldSave& save, const std::string& name) {
+std::string try_to_save_state(WorldSave& save, const std::string& name) {  // what went wrong
     static Names names;  // one for ever, as a world has it
     names.number("air");
     // A bed across the border, and what the player holds afterwards.
     save.note(std::vector<Change>{{{kEdge - 1, 1, 1}, names.number(name)}, {{kEdge, 1, 1}, names.number(name)}}, names);
     save.keep("player", Bytes(name.begin(), name.end()));
-    CHECK(save.save().empty());
+    return save.save();
 }
-std::string state_of(const fs::path& path) {
+void save_state(WorldSave& save, const std::string& name) { CHECK(try_to_save_state(save, name).empty()); }
+
+struct State {
+    std::set<std::string> all;  // what the files say; one if they are of the same moment
+    std::vector<std::string> problems;
+};
+State look(const fs::path& path) {
     WorldSave save(path, kEdge);
     std::set<std::string> all;
     for (int x = 0; x < kRegions; ++x) {
@@ -120,7 +149,10 @@ std::string state_of(const fs::path& path) {
     }
     const Bytes player = save.kept("player").value_or(Bytes{'a', 'i', 'r'});
     all.insert(std::string(player.begin(), player.end()));
-    const std::vector<std::string> problems = save.take_problems();
+    return {all, save.take_problems()};
+}
+std::string state_of(const fs::path& path) {
+    const auto [all, problems] = look(path);
     if (all.size() != 1 || !problems.empty()) {
         for (const std::string& one : all) {
             std::println("found {}", one);
@@ -151,12 +183,13 @@ bool ended_at(int last, Action action) {
     return WIFSIGNALED(status);
 }
 
+void copy_save(const fs::path& from, const fs::path& to) {
+    fs::remove_all(to);
+    fs::copy(from, to, fs::copy_options::recursive);
+}
+
 void test_every_step(const fs::path& folder, const std::string& before) {
     const fs::path first = folder / "first", one = folder / "one", two = folder / "two", three = folder / "three";
-    const auto copy = [](const fs::path& from, const fs::path& to) {
-        fs::remove_all(to);
-        fs::copy(from, to, fs::copy_options::recursive);
-    };
     fs::remove_all(first);
     if (before == "air") {
         const WorldSave empty(first, kEdge);
@@ -165,18 +198,18 @@ void test_every_step(const fs::path& folder, const std::string& before) {
         save_state(save, "older");
         save_state(save, before);
     }
-    copy(first, two);
+    copy_save(first, two);
     CHECK(state_of(two) == before);
     const auto start = [](const fs::path& path) { return [&path] { const WorldSave save(path, kEdge); }; };
     int cases = 0, saves = 0, turned = 0;
     bool decided = false;
     for (int i = 1;; ++i) {
-        copy(first, one);
+        copy_save(first, one);
         const bool ended = ended_at(i, [&] {
             WorldSave save(one, kEdge);
             save_state(save, "after");
         });
-        copy(one, two);
+        copy_save(one, two);
         const std::string found = state_of(two);
         CHECK(found == before || found == "after");
         CHECK(found == "after" || !decided);  // from one step on it is the new one
@@ -185,10 +218,10 @@ void test_every_step(const fs::path& folder, const std::string& before) {
         ++cases;
         // The next start is ended as well, at each of its steps, and the one after that.
         for (int k = 1;; ++k) {
-            copy(one, two);
+            copy_save(one, two);
             const bool again = ended_at(k, start(two));
             for (int m = 1;; ++m) {
-                copy(two, three);
+                copy_save(two, three);
                 const bool third = ended_at(m, start(three));
                 CHECK(state_of(three) == found);
                 ++cases;
@@ -201,7 +234,7 @@ void test_every_step(const fs::path& folder, const std::string& before) {
             }
         }
         // And whoever plays on after it can save.
-        copy(one, two);
+        copy_save(one, two);
         {
             WorldSave save(two, kEdge);
             save_state(save, "later");
@@ -245,12 +278,15 @@ void test_order(const fs::path& folder) {
     }
 }
 
-// Saves of the programs before there was a list.
-void test_old_save(const fs::path& folder) {
-    const fs::path path = folder / "old";
+// The files of a save by a program before there was a list, made by that program. `which`: those whose name begins so.
+void lay_old_save(const fs::path& path, std::string_view which = "") {
     fs::create_directories(path / "changes");
     fs::create_directories(path / "kept");
-    const auto put = [&](const char* name, std::string_view hex) {
+    const auto put = [&](std::string_view name, std::string_view hex) {
+        if (!name.starts_with(which)) {
+            return;
+        }
+        fs::remove(path / name);
         std::FILE* const out = std::fopen((path / name).c_str(), "wb");
         CHECK(out != nullptr);
         for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
@@ -284,18 +320,167 @@ void test_old_save(const fs::path& folder) {
         "ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff"
         "00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00"
         "ff00ff00ff00ff00bf00000000ffff");
+}
+
+void test_old_save(const fs::path& folder) {
+    const fs::path path = folder / "old";
+    lay_old_save(path);
     // The program had been killed while it saved: half a file of the next save lies beside one of them.
-    put("changes/0_0.changes.part", "564f5843010000");
+    fs::copy_file(path / "world", path / "changes/0_0.changes.part");
+    fs::resize_file(path / "changes/0_0.changes.part", 7);
     CHECK(state_of(path) == "before");
     WorldSave save(path, kEdge);
     save_state(save, "after");
 }
 
+// The states in which a save is decided on but not finished, each with how many of its files have their place already.
+template <typename Action>
+void each_unfinished(const fs::path& folder, Action action) {
+    const fs::path first = folder / "unfinished first", one = folder / "unfinished";
+    fs::remove_all(first);
+    {
+        WorldSave save(first, kEdge);
+        save_state(save, "older");
+        save_state(save, "old");
+    }
+    int found = 0;
+    for (int i = 1;; ++i) {
+        copy_save(first, one);
+        const bool ended = ended_at(i, [&] {
+            WorldSave save(one, kEdge);
+            save_state(save, "after");
+        });
+        if (!ended) {
+            break;
+        }
+        if (fs::exists(one / "together")) {
+            int parts = 0;
+            for (const char* part : {"changes/0_0.changes.part", "changes/1_0.changes.part", "kept/player.part"}) {
+                parts += fs::exists(one / part) ? 1 : 0;
+            }
+            action(one, 3 - parts);
+            ++found;
+        }
+    }
+    CHECK(found > 5);
+}
+
+// A save is cut off, and then a program that knows nothing of lists plays in that world: its work must not be lost.
+void test_older_program_between(const fs::path& folder) {
+    const fs::path two = folder / "between";
+    each_unfinished(folder, [&](const fs::path& one, int placed) {
+        copy_save(one, two);
+        lay_old_save(two);  // it has saved everything
+        const State all = look(two);
+        CHECK(all.all == std::set<std::string>{"before"} && all.problems.size() == 1);
+        CHECK(look(two).problems.empty() && state_of(two) == "before");  // told once, and that is the end of it
+        if (placed == 0) {
+            copy_save(one, two);
+            lay_old_save(two, "world");  // it was opened, and closed again
+            const State opened = look(two);
+            CHECK(opened.all == std::set<std::string>{"old"} && opened.problems.size() == 1 && state_of(two) == "old");
+            copy_save(one, two);
+            lay_old_save(two, "world");  // it has saved one region, which nothing new may be mixed with
+            lay_old_save(two, "changes/1_0");
+            const State region = look(two);
+            CHECK((region.all == std::set<std::string>{"before", "old"}) && region.problems.size() == 1);
+        }
+        WorldSave save(two, kEdge);
+        save_state(save, "later");
+    });
+}
+
+// One of the files that wait for their place is gone, spoiled, or cannot be read.
+void test_lost_part(const fs::path& folder) {
+    const fs::path two = folder / "lost";
+    each_unfinished(folder, [&](const fs::path& one, int placed) {
+        for (const std::string part : {"changes/0_0.changes.part", "changes/1_0.changes.part", "kept/player.part"}) {
+            if (!fs::exists(one / part)) {
+                continue;
+            }
+            for (const std::string how : {"gone", "cut off", "unreadable"}) {
+                copy_save(one, two);
+                if (how == "gone") {
+                    fs::remove(two / part);
+                } else if (how == "cut off") {
+                    fs::resize_file(two / part, fs::file_size(two / part) - 1);
+                } else {
+                    unreadable = fs::path(part).filename().string();
+                }
+                const State state = look(two);
+                unreadable.clear();
+                CHECK(state.problems.size() == 1);
+                CHECK(placed > 0 || state.all == std::set<std::string>{"old"});  // else it cannot be helped, but it is told
+                CHECK(look(two).problems.empty() && look(two).all == state.all);
+            }
+        }
+    });
+}
+
+// The disk refuses one step, whichever; the program is told and ended by force at any later one.
+void test_refused_steps(const fs::path& folder) {
+    const fs::path first = folder / "refused first", one = folder / "refused";
+    fs::remove_all(first);
+    {
+        WorldSave save(first, kEdge);
+        save_state(save, "older");
+        save_state(save, "old");
+    }
+    int cases = 0;
+    const auto has_step = [&](int i) {  // when nothing is refused
+        copy_save(first, one);
+        return ended_at(i, [&] {
+            WorldSave save(one, kEdge);
+            save_state(save, "after");
+        });
+    };
+    for (int i = 1; has_step(i); ++i) {
+        for (int k = i + 1;; ++k) {
+            copy_save(first, one);
+            const bool ended = ended_at(k, [&] {
+                std::optional<WorldSave> save;
+                failing_step = i;
+                try {
+                    save.emplace(one, kEdge);
+                } catch (const std::runtime_error&) {
+                    ::_exit(0);  // told at the start
+                }
+                const std::string wrong = try_to_save_state(*save, "after");
+                failing_step = 0;
+                if (!wrong.empty()) {
+                    CHECK(try_to_save_state(*save, "after").empty());  // it can be made good
+                }
+            });
+            const std::string found = state_of(one);
+            CHECK(found == "old" || found == "after");
+            ++cases;
+            if (!ended) {
+                break;
+            }
+        }
+    }
+    std::println("one step refused, then an end by force: {} cases", cases);
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     const fs::path folder = fs::temp_directory_path() / ("save_steps_test_" + std::to_string(::getpid()));
     fs::create_directories(folder);
+    const std::string only = argc > 1 ? argv[1] : "";
+    if (only.empty() || only == "between") {
+        test_older_program_between(folder);
+    }
+    if (only.empty() || only == "lost") {
+        test_lost_part(folder);
+    }
+    if (only.empty() || only == "refused") {
+        test_refused_steps(folder);
+    }
+    if (!only.empty()) {
+        fs::remove_all(folder);
+        return 0;
+    }
     test_order(folder);
     test_old_save(folder);
     test_every_step(folder, "air");
