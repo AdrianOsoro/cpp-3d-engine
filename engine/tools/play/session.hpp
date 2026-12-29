@@ -80,7 +80,7 @@ private:
     static constexpr std::string_view kPlayer = "player";
     static constexpr double kArm = 6;  // metres: nothing is built further away
     static constexpr int kNewInAStep = 8;
-    static constexpr double kLongestWait = 180;  // seconds by the clock that a recording waits for land. A busy computer with memory checks needed 40
+    static constexpr double kLongestWait = 30;  // seconds by the clock that a recording waits for land
 
     void after_step(const engine::Walker& walker, const engine::Wishes& now);  // hands, land and creatures, once the player has moved
     bool knows_land() const;  // all that a step could need
