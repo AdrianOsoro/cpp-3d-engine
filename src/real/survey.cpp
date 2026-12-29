@@ -487,6 +487,32 @@ void set_levels(Survey& s, const Meetings& meetings) {
             }
         }
     }
+    // Tracks that the map puts below the ground may lie hardly lower than the streets above them: those streets are decks in truth.
+    // They climb until a train and the roof over it fit below.
+    constexpr float kOverTrain = 6;
+    for (const Course& track : s.courses) {
+        for (std::size_t i = 0; i + 1 < track.samples.size() && track.storey < 0 && has_rail_height(track); ++i) {
+            const Sample &here = track.samples[i], &there = track.samples[i + 1];
+            for (int dz = -1; dz <= 1 && within(here.at); ++dz) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const auto found = squares.find({column(here.at.x / kSquare) + dx, column(here.at.z / kSquare) + dz});
+                    for (std::size_t k = 0; found != squares.end() && k < found->second.size(); ++k) {
+                        const auto c = static_cast<std::size_t>(found->second[k].course), at = static_cast<std::size_t>(found->second[k].sample);
+                        const Course& street = s.courses[c];
+                        const Sort sort = sort_of(*street.way);
+                        if (street.storey != 0 || (sort != Sort::road && sort != Sort::lane && sort != Sort::tram) || !crossed(here.at, there.at, street.samples[at].at, street.samples[at + 1].at)) {
+                            continue;
+                        }
+                        for (std::size_t n = 0; n < street.samples.size(); ++n) {
+                            if (std::abs(street.samples[n].s - street.samples[at].s - kStep / 2) <= track.half + kStep) {
+                                up.offer(c, n, std::max(here.base, there.base) + kOverTrain - land_at(s, street.samples[n].at));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     // A street beside one that climbs to a deck stays low where it passes under that deck: a wall stands between the two. The
     // stretch without a link is so long that what still comes round its ends has run out below the deck. The map often cuts a road
     // in pieces right at a bridge, so the stretch goes on through the ways that carry the same road.
@@ -831,11 +857,14 @@ void plan_walks(Survey& s, const std::vector<Metres>& lone_lights) {
     }
 }
 
-void draw_ways(Survey& s) {
+void draw_ways(Survey& s, bool only_streets = false) {
     s.storeys[0];
     for (std::size_t index = 0; index < s.courses.size(); ++index) {
         const Course& c = s.courses[index];
         const Sort sort = sort_of(*c.way);
+        if (only_streets && (sort != Sort::road || c.storey != 0)) {
+            continue;
+        }
         const float reach = sort == Sort::road || sort == Sort::train ? 14.f : sort == Sort::lane ? 4.f : 3.f;
         Field<Near>* field = nullptr;
         const int low_x = s.x0 - kPad, low_z = s.z0 - kPad, high_x = s.x0 + region_size + kPad - 1, high_z = s.z0 + region_size + kPad - 1;
@@ -1170,6 +1199,12 @@ Survey survey_ways(const Tile& tile) {
         plan_mouths(s, j, along);
     }
     plan_walks(s, lone_lights);
+    return s;
+}
+
+Survey survey_streets(const Tile& tile) {
+    Survey s = survey_ways(tile);
+    draw_ways(s, true);
     return s;
 }
 

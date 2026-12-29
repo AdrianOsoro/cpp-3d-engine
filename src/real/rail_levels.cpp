@@ -84,14 +84,14 @@ constexpr int kSquare = 32;
 Square square_of(Metres p) { return {column(p.x / kSquare), column(p.z / kSquare)}; }
 
 // Where a railway bridge truly crosses a lower way. Ways that share a point join there, and tracks that part lie close together for
-// a long time; neither is a crossing.
+// a long time; neither is a crossing. In the same way where a street on the ground crosses a tunnel.
 struct Crossing {
     std::int64_t bridge = 0, other = 0;
     std::size_t piece = 0, other_piece = 0;  // between which points
     float t = 0, other_t = 0;
     Metres at;
 };
-std::vector<Crossing> find_crossings(const RailInput& input) {
+std::vector<Crossing> find_crossings(const RailInput& input, bool of_tunnels = false) {
     struct Piece {
         const Way* way;
         std::size_t i;
@@ -114,7 +114,7 @@ std::vector<Crossing> find_crossings(const RailInput& input) {
     }
     std::vector<Crossing> all;
     for (const auto& [id, way] : input.rails) {
-        if (storey_of(way) <= 0) {
+        if (of_tunnels ? storey_of(way) >= 0 : storey_of(way) <= 0) {
             continue;
         }
         const std::set<std::int64_t> mine(way.nodes.begin(), way.nodes.end());
@@ -126,7 +126,10 @@ std::vector<Crossing> find_crossings(const RailInput& input) {
                 for (std::size_t k = 0; found != pieces.end() && k < found->second.size(); ++k) {
                     const Way& other = *found->second[k].way;
                     const std::size_t j = found->second[k].i;
-                    if (storey_of(other) >= storey_of(way) || !seen.emplace(other.id, j).second || std::ranges::any_of(other.nodes, [&](std::int64_t node) { return node != 0 && mine.contains(node); })) {
+                    if (of_tunnels ? storey_of(other) != 0 || sort_of(other) != Sort::road : storey_of(other) >= storey_of(way)) {
+                        continue;
+                    }
+                    if (!seen.emplace(other.id, j).second || std::ranges::any_of(other.nodes, [&](std::int64_t node) { return node != 0 && mine.contains(node); })) {
                         continue;
                     }
                     const Metres c = other.points[j], d = other.points[j + 1];
@@ -382,12 +385,24 @@ RailLevels rail_levels(const RailInput& input) {
             }
         }
     };
-    const std::vector<float> stations_hold = not_above(nodes, held);
+    // A street lies on the land also where it crosses a tunnel close to its mouth, so there the rails are as deep as further in.
+    for (const Crossing& c : find_crossings(input, true)) {
+        const Way& street = input.crossed.at(c.other);
+        const float roadway = std::lerp(street.ground[c.other_piece], street.ground[c.other_piece + 1], c.other_t);
+        const double reach = std::max(8.0, street.width / 2.0 + 4);
+        for (const Step& step : along.at(c.bridge)) {
+            if (const auto i = static_cast<std::size_t>(step.node); distance(nodes[i].at, c.at) < reach) {
+                held[i] = std::min(held[i], roadway - kDeep);
+            }
+        }
+    }
+    at_points(held, [](float a, float b) { return std::min(a, b); });
+    const std::vector<float> hold = not_above(nodes, held);
     // A track below a bridge may itself climb to the next bridge. So the bridges are laid once more over the tracks as they came out.
     const std::vector<Crossing> crossings = find_crossings(input);
     std::vector<float> bed(nodes.size());
     for (std::size_t i = 0; i < nodes.size(); ++i) {
-        bed[i] = std::min(by_land(i), stations_hold[i]);
+        bed[i] = std::min(by_land(i), hold[i]);
     }
     constexpr int kRounds = 3;  // as many as lie on top of each other or side by side at a big junction
     for (int round = 0; round < kRounds; ++round) {
@@ -415,7 +430,7 @@ RailLevels rail_levels(const RailInput& input) {
         at_points(over, [](float a, float b) { return std::max(a, b); });
         const std::vector<float> bridges = not_below(nodes, over, kRamp, true);
         for (std::size_t i = 0; i < nodes.size(); ++i) {
-            bed[i] = std::max(std::min(by_land(i), stations_hold[i]), bridges[i]);
+            bed[i] = std::max(std::min(by_land(i), hold[i]), bridges[i]);
         }
     }
     std::vector<float> open(nodes.size(), -kFar);
@@ -481,6 +496,23 @@ std::vector<RailProblem> rail_problems(const RailInput& input, const RailLevels&
     }
     for (const auto& [id, problem] : low) {
         if (problem.amount < kClearBelow) {
+            problems.push_back(problem);
+        }
+    }
+    // Under a street a tunnel must be deep enough from its very mouth on.
+    std::map<std::int64_t, RailProblem> under_street;  // of each way the worst place
+    for (const Crossing& c : find_crossings(input, true)) {
+        const Way& street = input.crossed.at(c.other);
+        const std::vector<float>& mine = levels.at(c.bridge);
+        const float cover = std::lerp(street.ground[c.other_piece], street.ground[c.other_piece + 1], c.other_t) - std::lerp(mine[c.piece], mine[c.piece + 1], c.t);
+        const auto [worst, fresh] = under_street.try_emplace(c.bridge, RailProblem{RailProblem::Kind::shallow_tunnel, c.bridge, c.at, cover});
+        if (cover < worst->second.amount) {
+            worst->second.amount = cover;
+            worst->second.at = c.at;
+        }
+    }
+    for (const auto& [id, problem] : under_street) {
+        if (problem.amount < kTunnelRoom) {
             problems.push_back(problem);
         }
     }

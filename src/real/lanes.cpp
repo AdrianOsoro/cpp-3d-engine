@@ -70,7 +70,7 @@ CrossSection cross_section(const Way& way) {
     return c;
 }
 
-StreetPlan::StreetPlan(const Tile& tile) : StreetPlan(std::make_shared<const Survey>(survey_ways(tile))) {}
+StreetPlan::StreetPlan(const Tile& tile) : StreetPlan(std::make_shared<const Survey>(survey_streets(tile))) {}
 
 StreetPlan::StreetPlan(std::shared_ptr<const Survey> survey) : survey_(std::move(survey)) {
     course_of_.assign(survey_->tile->ways.size(), -1);
@@ -104,7 +104,12 @@ double StreetPlan::surface(std::size_t index, float along, float side) const {
     const Sample middle = course.at(along);
     float level = middle.base + middle.raise;
     if (course.storey == 0) {
-        level = survey_->land.near(column(at.x), column(at.z)) + middle.raise;
+        // Where roads lie on top of each other at a junction on a slope, the block belongs to the nearest of them and has its height.
+        // Roads that part to different levels keep their own.
+        constexpr float kSameRoad = 0.75f;  // so that nobody drives over a step of more than a block
+        const Near* owner = sort_of(*course.way) == Sort::road ? survey_->storeys.at(0).find(Sort::road, column(at.x), column(at.z)) : nullptr;
+        const float raise = owner != nullptr && owner->course >= 0 && owner->out <= 0 ? survey_->courses[static_cast<std::size_t>(owner->course)].at(owner->s).raise : middle.raise;
+        level = survey_->land.near(column(at.x), column(at.z)) + (std::abs(raise - middle.raise) <= kSameRoad ? raise : middle.raise);
     }
     // Every carriageway lies half a block down, also a freeway without kerbs: there is no step where it joins a street.
     const bool sunk = middle.in_road || (sort_of(*course.way) == Sort::road && std::abs(side) <= course.half_at(along));

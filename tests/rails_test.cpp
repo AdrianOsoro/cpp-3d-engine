@@ -188,6 +188,57 @@ Tile tile() {
     return t;
 }
 
+// A street that crosses a tunnel close to its mouth lies on the land: there the rails are already deep enough for a train below it,
+// and the open track comes down to the mouth.
+void street_near_mouth() {
+    RailInput in = line();
+    constexpr std::size_t kAt = 2;  // of the tunnel's points: x = 640, 40 behind the mouth
+    const Metres at = in.rails.at(4).points[kAt];
+    in.crossed[10] = way(10, WayKind::residential, {{at.x, 40}, {at.x, 160}}, {101, 102});
+    const RailLevels levels = rail_levels(in), without = rail_levels(line());
+    std::println("  street {:.1f}, rails below it {:.1f}, without the street {:.1f}", land(at), levels.at(4)[kAt], without.at(4)[kAt]);
+    CHECK(land(at) - without.at(4)[kAt] < kTunnelRoom);
+    CHECK(land(at) - levels.at(4)[kAt] >= kTunnelRoom);
+    CHECK(levels.at(4).front() == levels.at(3).back());
+    const std::vector<RailProblem> problems = rail_problems(in, levels);
+    CHECK(std::ranges::count(problems, RailProblem::Kind::steep, &RailProblem::kind) == 0);
+    CHECK(std::ranges::count(problems, RailProblem::Kind::low_bridge, &RailProblem::kind) == 0);
+    const auto shallow_here = [&](const RailLevels& l) {
+        return std::ranges::count_if(rail_problems(in, l), [&](const RailProblem& p) { return p.kind == RailProblem::Kind::shallow_tunnel && distance(p.at, at) < 1; });
+    };
+    CHECK(shallow_here(levels) == 0);
+    CHECK(shallow_here(without) == 1);
+}
+
+// Where the map puts tracks under a street that lies hardly higher than they do, the street climbs until a train and its roof fit
+// below it. Over tracks that lie deep it stays on the land.
+void street_over_tunnel() {
+    for (const float depth : {1.f, 12.f}) {
+        Tile t;
+        t.land.assign(static_cast<std::size_t>(kTileSide) * kTileSide, 20.f);
+        Way track = way(1, WayKind::train, {{100, 250}, {250, 250}, {400, 250}}, {11, 12, 13});
+        track.tunnel = true;
+        track.layer = -1;
+        track.ground.assign(3, 20.f);
+        track.rail_height.assign(3, 20 - depth);
+        Way street = way(2, WayKind::residential, {{250, 100}, {250, 400}}, {21, 22});
+        street.ground.assign(2, 20.f);
+        t.ways = {track, street};
+        const Survey s = survey(t);
+        const auto course = std::ranges::find_if(s.courses, [](const Course& c) { return c.way->id == 2; });
+        float over = -1e6f, far = -1e6f;
+        for (const Sample& p : course->samples) {
+            const float level = s.land.near(column(p.at.x), column(p.at.z)) + p.raise;
+            over = std::abs(p.at.z - 250) < 2 ? std::max(over, level) : over;
+            far = std::abs(p.at.z - 250) > 60 ? std::max(far, level) : far;
+        }
+        constexpr float kTrain = 6;  // with the roof over it
+        std::println("  rails {:.1f}, street over them {:.1f}, far away {:.1f}", 20 - depth, over, far);
+        CHECK(over >= 20 - depth + kTrain - 0.05f);
+        CHECK(far < 20.05f && (depth < kTrain || over < 20.05f));
+    }
+}
+
 void file() {
     const std::filesystem::path folder = std::filesystem::temp_directory_path() / "mc-world-rails-test";
     std::filesystem::remove_all(folder);
@@ -314,6 +365,8 @@ int main(int count, char** words) {
     station();
     crossing();
     lone_bridge();
+    street_near_mouth();
+    street_over_tunnel();
     file();
     if (count > 2) {
         real_tracks(words[1], {words + 2, words + count});

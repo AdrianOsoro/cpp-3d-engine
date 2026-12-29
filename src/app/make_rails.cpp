@@ -85,14 +85,14 @@ int main(int count, char** words) {
                     try {
                         const real::Tile tile = real::load_tile(tiles, regions[i].first, regions[i].second);
                         std::vector<std::int64_t> ids;
-                        std::vector<Box> bridges;
+                        std::vector<Box> spans;  // bridges and tunnels
                         std::set<std::int64_t> nodes;
                         for (const real::Way& way : tile.ways) {
                             if (way.kind == real::WayKind::train && way.points.size() >= 2 && way.ground.size() == way.points.size() && way.nodes.size() == way.points.size()) {
                                 ids.push_back(way.id);
                                 nodes.insert(way.nodes.begin(), way.nodes.end());
-                                if (way.bridge) {
-                                    bridges.emplace_back(way.points);
+                                if (way.bridge || way.tunnel) {
+                                    spans.emplace_back(way.points);
                                 }
                             }
                         }
@@ -113,7 +113,7 @@ int main(int count, char** words) {
                             // Only what the railways cross matters.
                             constexpr double kRoom = 10;
                             const Box box(way.points);
-                            if (std::ranges::any_of(bridges, [&](const Box& b) { return b.meets(box, kRoom); }) || std::ranges::any_of(way.nodes, [&](std::int64_t node) { return node != 0 && nodes.contains(node); })) {
+                            if (std::ranges::any_of(spans, [&](const Box& b) { return b.meets(box, kRoom); }) || std::ranges::any_of(way.nodes, [&](std::int64_t node) { return node != 0 && nodes.contains(node); })) {
                                 input.crossed.emplace(way.id, way);
                             }
                         }

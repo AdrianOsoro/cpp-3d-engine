@@ -131,6 +131,7 @@ struct Survey {
 };
 // The ways alone, without what is worked out for each column of the ground.
 Survey survey_ways(const Tile& tile);
+Survey survey_streets(const Tile& tile);  // and which road on the ground each block belongs to
 Survey survey(const Tile& tile);
 
 // Distance from each column to the nearest marked one.
