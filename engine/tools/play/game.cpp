@@ -66,7 +66,7 @@ Game::Game(const Host& host, WorldSource& source, const Options& options)
     : host_(host), source_(source), options_(options), settings_file_(settings_file(options)), kept_(settings_file_.empty() ? Settings{} : load_settings(settings_file_)),
       settings_(settings_now(kept_, options)), teaches_(!options.is_test() || !settings_file_.empty()), rules_(load_rules(settings_, options)), worlds_folder_(worlds_folder(options)), saved_(worlds_folder_),
       worlds_(names_of(saved_, !worlds_folder_.empty())), menu_("Victoria", settings_, worlds_), pictures_(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt", host.errands),
-      numbers_(options.is_test() && options.list.empty()), since_numbers_(kNumbersEvery) {
+      shows_borders_(options.borders), numbers_(options.is_test() && options.list.empty()), since_numbers_(kNumbersEvery) {
     // Behind the start menu lies the world that was played last, so that going on with it takes no time.
     enter(worlds_.empty() ? "" : worlds_.front());
     follow_settings();
@@ -286,8 +286,10 @@ void Game::look() {
 }
 
 void Game::draw_hud(int width, int height) {
-    const std::array<std::string, kRow> row = session_->row();
-    pictures_.want(row);
+    if (const std::array<std::string, kRow>& row = session_->row(); pictures_.want(row)) {
+        hud_.row.clear();
+        std::ranges::transform(row, std::back_inserter(hud_.row), [&](const std::string& name) { return pictures_.of(name); });
+    }
     if (menu_.is_open()) {
         return;
     }
@@ -297,9 +299,8 @@ void Game::draw_hud(int width, int height) {
     if (items_.empty()) {
         messages_.say("Loading...", 0.2);
     }
-    Hud hud{.chosen = session_->chosen()};
-    std::ranges::transform(row, std::back_inserter(hud.row), [&](const std::string& name) { return pictures_.of(name); });
-    hud.draw(flat_, width, height);
+    hud_.chosen = session_->chosen();
+    hud_.draw(flat_, width, height);
     if (teaches_) {
         hints_.draw(flat_, width, height, settings_.known_keys);
     }
@@ -315,7 +316,8 @@ void Game::draw(const FramePace::Frame& frame, double seconds) {
     since_numbers_ += frame.passed;
     if (numbers_ && since_numbers_ >= kNumbersEvery) {
         since_numbers_ = 0;
-        number_lines_ = numbers_of(painter, session_->loader().state(), host_.timer.times(), session_->eye(), options_.enlarge, share_, settings_.share <= 0);
+        write_numbers(number_lines_, painter, session_->loader().state(), host_.timer.times(), session_->eye(), options_.enlarge, share_, settings_.share <= 0);
+        host_.heap.add_line(number_lines_);
     }
     if (numbers_) {
         const int size = letter_size(height);

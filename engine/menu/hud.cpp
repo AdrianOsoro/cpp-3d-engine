@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 
 namespace engine {
 
@@ -115,24 +116,23 @@ bool Hints::step(const Actions& actions, std::set<std::string>& known) const {
 
 void Hints::draw(Flat& flat, int, int height, const std::set<std::string>& known) const {
     const int size = letter_size(height), step = 12 * size;
-    std::vector<const Hint*> open;
-    int keys = 0, does = 0;
-    for (const Hint& hint : hints_) {
-        if (!known.contains(hint.name)) {
-            open.push_back(&hint);
-            keys = std::max(keys, text_width(hint.keys, size));
-            does = std::max(does, text_width(hint.does, size));
-        }
+    // Gone through twice, first to measure and then to draw: a list of those to show would ask for memory in every frame.
+    auto open = hints_ | std::views::filter([&](const Hint& hint) { return !known.contains(hint.name); });
+    int keys = 0, does = 0, lines = 0;
+    for (const Hint& hint : open) {
+        keys = std::max(keys, text_width(hint.keys, size));
+        does = std::max(does, text_width(hint.does, size));
+        ++lines;
     }
-    if (open.empty()) {
+    if (lines == 0) {
         return;
     }
-    const int left = 8 * size, high = static_cast<int>(open.size()) * step;
+    const int left = 8 * size, high = lines * step;
     int y = (height - high) / 2;
     flat.box(left - 4 * size, y - 4 * size, keys + does + 16 * size, high + 4 * size, kGround);
-    for (const Hint* hint : open) {
-        flat.text(left, y, size, hint->keys, {255, 226, 150});
-        flat.text(left + keys + 8 * size, y, size, hint->does, kWords);
+    for (const Hint& hint : open) {
+        flat.text(left, y, size, hint.keys, {255, 226, 150});
+        flat.text(left + keys + 8 * size, y, size, hint.does, kWords);
         y += step;
     }
 }
