@@ -99,6 +99,7 @@ void sweeps_like_the_slow_version() {
 void rays_like_the_slow_version() {
     Dice dice;
     const std::vector<Look> all = looks();
+    const std::vector<Box> cube(1);
     int hits = 0;
     for (int round = 0; round < 6; ++round) {
         World world({0, 0, 0}, {1, 1, 1});
@@ -118,12 +119,12 @@ void rays_like_the_slow_version() {
             constexpr double kReach = 14;
             double nearest = std::numeric_limits<double>::infinity();
             for (int c = 0; c < 32 * 32 * 32; ++c) {
-                const std::array<int, 3> cell{c & 31, c >> 5 & 31, c >> 10};
-                const CellId id = world.at({cell[0], cell[1], cell[2]});
+                const std::array<int, 3> cell{c & 31, c >> 10, c >> 5 & 31};
+                const CellId id = world.cells[0][static_cast<std::size_t>(c)];
                 if (id == air || (id == water && !liquids)) {
                     continue;
                 }
-                for (const Box& box : all[id].boxes.empty() ? std::vector<Box>{Box{}} : all[id].boxes) {
+                for (const Box& box : all[id].boxes.empty() ? cube : all[id].boxes) {
                     double in = 0, out = kReach;
                     for (std::size_t axis = 0; axis < 3; ++axis) {
                         const double low = cell[axis] + box.low[axis] / 16.0 - from[axis], high = cell[axis] + box.high[axis] / 16.0 - from[axis];
