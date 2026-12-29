@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <mutex>
+#include <span>
+#include <utility>
 
 namespace engine {
 
@@ -40,6 +42,41 @@ std::size_t Table::add_row(Thing owner) {
     return row;
 }
 
+namespace {
+
+// How many of the first `count` entries of two sorted lists together come from `a`. This is the way to share out one merge among
+// many threads: each finds for itself where its part begins ("merge path", Green, McColl and Bader 2012).
+std::size_t taken_from_first(std::span<const Rows::value_type> a, std::span<const Rows::value_type> b, std::size_t count) {
+    std::size_t low = count > b.size() ? count - b.size() : 0, high = std::min(count, a.size());
+    while (low < high) {
+        const std::size_t middle = (low + high) / 2;
+        if (a[middle] < b[count - middle - 1]) {
+            low = middle + 1;  // that one still belongs to them
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+}  // namespace
+
+// Each block by itself, and then always two sorted runs into one that is twice as long, until there is only one.
+void sort(Jobs* jobs, Rows& rows, Rows& beside) {
+    in_blocks(jobs, rows.size(), [&](std::size_t from, std::size_t to) { std::sort(rows.data() + from, rows.data() + to); });
+    beside.resize(rows.size());
+    for (std::size_t run = kRowsInAJob; run < rows.size(); run *= 2) {
+        in_blocks(jobs, rows.size(), [&](std::size_t from, std::size_t to) {
+            const std::size_t start = from / (2 * run) * (2 * run);  // of the two runs that this block lies in
+            const std::span<const Rows::value_type> both = std::span<const Rows::value_type>(rows).subspan(start, std::min(2 * run, rows.size() - start));
+            const auto a = both.first(std::min(run, both.size())), b = both.subspan(a.size());
+            const std::size_t a_from = taken_from_first(a, b, from - start), a_to = taken_from_first(a, b, to - start);
+            std::ranges::merge(a.subspan(a_from, a_to - a_from), b.subspan(from - start - a_from, to - from - (a_to - a_from)), beside.begin() + static_cast<std::ptrdiff_t>(from));
+        });
+        std::swap(rows, beside);
+    }
+}
+
 }  // namespace things_detail
 
 using things_detail::Column;
@@ -52,7 +89,7 @@ std::uint32_t Things::table_for(std::uint64_t kinds) {
         table->kinds = kinds;
         for (std::uint64_t left = kinds; left != 0; left &= left - 1) {
             const auto kind = static_cast<unsigned>(std::countr_zero(left));
-            table->columns.push_back({kind, things_detail::kind(kind).bytes, {}});
+            table->columns.push_back({kind, things_detail::kind(kind).bytes, {}, {}});
         }
         tables_.push_back(std::move(table));
     }
@@ -94,22 +131,29 @@ void Things::leave_row(std::uint32_t number, std::uint32_t row) {
     table.owners.pop_back();
 }
 
-void Things::lay(Table& table) {
+void Things::lay(Jobs* jobs, Table& table) {
+    // All memory first: if there is none, everything is still as it was.
     for (Column& column : table.columns) {
-        std::vector<things_detail::Line> lines(column.lines.size());
-        auto* const to = reinterpret_cast<std::byte*>(lines.data());
-        for (std::size_t row = 0; row < order_.size(); ++row) {
-            std::memcpy(to + row * column.bytes, column.at(order_[row].second), column.bytes);
+        column.beside.resize(column.lines.size());
+    }
+    owners_beside_.resize(order_.size());
+    things_detail::in_blocks(jobs, order_.size(), [&](std::size_t from, std::size_t to) {
+        for (Column& column : table.columns) {
+            auto* const beside = reinterpret_cast<std::byte*>(column.beside.data());
+            for (std::size_t row = from; row < to; ++row) {
+                std::memcpy(beside + row * column.bytes, column.at(order_[row].second), column.bytes);
+            }
         }
-        column.lines = std::move(lines);
+        for (std::size_t row = from; row < to; ++row) {
+            const Thing owner = table.owners[order_[row].second];
+            owners_beside_[row] = owner;
+            slots_[owner.slot].row = static_cast<std::uint32_t>(row);
+        }
+    });
+    for (Column& column : table.columns) {
+        std::swap(column.lines, column.beside);
     }
-    std::vector<Thing> owners;
-    owners.reserve(order_.size());
-    for (const auto& [key, row] : order_) {
-        slots_[table.owners[row].slot].row = static_cast<std::uint32_t>(owners.size());
-        owners.push_back(table.owners[row]);
-    }
-    table.owners = std::move(owners);
+    std::swap(table.owners, owners_beside_);
 }
 
 bool Things::remove(Thing thing) {

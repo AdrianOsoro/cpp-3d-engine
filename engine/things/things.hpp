@@ -69,7 +69,7 @@ struct alignas(64) Line {  // a cache line; no kind of data needs more
 struct Column {
     unsigned kind = 0;
     std::uint32_t bytes = 0;  // of one entry
-    std::vector<Line> lines;
+    std::vector<Line> lines, beside;  // beside: where arrange() lays the rows; then the two change places
     std::byte* at(std::size_t row) { return reinterpret_cast<std::byte*>(lines.data()) + row * bytes; }
 };
 
@@ -82,6 +82,27 @@ struct Table {
     Column& column(unsigned kind) { return columns[static_cast<std::size_t>(std::popcount(kinds & ((std::uint64_t{1} << kind) - 1)))]; }
     std::size_t add_row(Thing owner);
 };
+
+inline constexpr std::size_t kRowsInAJob = 2048;  // that many are sorted before many more threads have woken up
+
+// Calls work(from, to) for all of `count`, piece by piece, on all threads if there are Jobs.
+template <typename Work>
+void in_blocks(Jobs* jobs, std::size_t count, Work&& work) {
+    const auto block = [&](std::size_t i) { work(i * kRowsInAJob, std::min(count, (i + 1) * kRowsInAJob)); };
+    const std::size_t blocks = (count + kRowsInAJob - 1) / kRowsInAJob;
+    if (jobs != nullptr) {
+        jobs->for_each(blocks, block);
+    } else {
+        for (std::size_t i = 0; i < blocks; ++i) {
+            block(i);
+        }
+    }
+}
+
+using Rows = std::vector<std::pair<std::uint64_t, std::uint32_t>>;  // key and row
+// Sorts by key, and equal keys by row. No two entries are the same, so there is only one right order, whatever the threads do.
+// `beside` is memory to work in.
+void sort(Jobs* jobs, Rows& rows, Rows& beside);
 
 }  // namespace things_detail
 
@@ -226,26 +247,34 @@ public:
     // Lays the things that have this kind of data in order of key(const Data&), a whole number; equals stay as they are. Loops go
     // in that order from then on. If the key says where in the world they are, a loop that looks at the world round each of
     // them is much quicker, because neighbours find it in the processor's memory. Worth doing once in a while, not in each step.
+    // With Jobs it is done on all threads, and the order is the same on any number of them.
     template <ThingData Data, typename Key>
-    void arrange(Key&& key) {
+    void arrange(Key&& key) { run_arrange<Data>(nullptr, key); }
+    template <ThingData Data, typename Key>
+    void arrange(Jobs& jobs, Key&& key) { run_arrange<Data>(&jobs, key); }
+
+private:
+    template <typename Data, typename Key>
+    void run_arrange(Jobs* jobs, Key& key) {
         must_not_loop();
         for (const auto& table : tables_) {
             if ((table->kinds & things_detail::bit_of<Data>()) == 0) {
                 continue;
             }
             const Data* const data = reinterpret_cast<const Data*>(table->column(things_detail::kind_of<Data>()).at(0));
-            order_.clear();
-            for (std::size_t row = 0; row < table->owners.size(); ++row) {
-                order_.emplace_back(static_cast<std::uint64_t>(key(data[row])), static_cast<std::uint32_t>(row));
-            }
+            order_.resize(table->owners.size());
+            things_detail::in_blocks(jobs, order_.size(), [&](std::size_t from, std::size_t to) {
+                for (std::size_t row = from; row < to; ++row) {
+                    order_[row] = {static_cast<std::uint64_t>(key(data[row])), static_cast<std::uint32_t>(row)};
+                }
+            });
             if (!std::ranges::is_sorted(order_)) {
-                std::ranges::sort(order_);
-                lay(*table);
+                things_detail::sort(jobs, order_, order_beside_);
+                lay(jobs, *table);
             }
         }
     }
 
-private:
     static constexpr std::uint32_t kNoTable = 0xffffffff;
     struct Slot {
         std::uint32_t table = kNoTable, row = 0, round = 0;
@@ -330,7 +359,7 @@ private:
             throw std::logic_error("things cannot be made, removed or given other data inside a loop: use Later");
         }
     }
-    void lay(things_detail::Table& table);  // the rows as order_ has them
+    void lay(Jobs* jobs, things_detail::Table& table);  // the rows as order_ has them
     std::uint32_t table_for(std::uint64_t kinds);
     Thing new_thing(std::uint64_t kinds);
     void write(Thing thing, unsigned kind, const void* data, std::size_t bytes);
@@ -343,7 +372,9 @@ private:
     std::unordered_map<std::uint64_t, std::uint32_t> table_of_;  // only looked up, never looped over
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> free_;
-    std::vector<std::pair<std::uint64_t, std::uint32_t>> order_;  // only for arrange(): key and row
+    // Only for arrange(), and kept, so that it asks for memory only when there are more things than ever before.
+    things_detail::Rows order_, order_beside_;
+    std::vector<Thing> owners_beside_;
     std::atomic<int> looping_ = 0;
 };
 

@@ -295,6 +295,47 @@ void test_arrange() {
     CHECK(throws<std::logic_error>([&] { things.each<const Name>([&](const Name&) { things.arrange<Name>(tens); }); }));
 }
 
+// The same order on any number of threads, and the one that a plain sort finds: with many equals, with none, and around the sizes
+// where one block or one run ends.
+void test_arrange_threads() {
+    constexpr std::uint32_t kBlock = things_detail::kRowsInAJob;
+    for (const std::uint32_t count : {0U, 1U, 2U, kBlock - 1, kBlock, kBlock + 1, 2 * kBlock, 2 * kBlock + 1, 3 * kBlock, 4 * kBlock + 7, 5 * kBlock - 1, 9 * kBlock + 1, 50'000U}) {
+        for (const std::uint32_t different : {1U, 7U, 1000U, 0xffffffffU}) {
+            for (const unsigned threads : {0U, 1U, 4U, 16U}) {  // 0: without Jobs
+                Jobs jobs(std::max(1U, threads));
+                Dice dice;
+                Things things;
+                std::vector<std::pair<std::uint32_t, std::uint32_t>> right;  // key and age
+                for (std::uint32_t i = 0; i < count; ++i) {
+                    const std::uint32_t key = dice.next(different);
+                    things.make(Name{key}, Speed{static_cast<float>(i), 1});
+                    right.emplace_back(key, i);
+                }
+                for (int again = 0; again < 2; ++again) {  // the second time backwards, with the memory of the first
+                    const auto key = [&](const Name& name) { return again == 0 ? name.number : 0xffffffff - name.number; };
+                    if (threads == 0) {
+                        things.arrange<Name>(key);
+                    } else {
+                        things.arrange<Name>(jobs, key);
+                    }
+                    if (again == 0) {
+                        std::ranges::sort(right);
+                    } else {
+                        std::ranges::stable_sort(right, std::greater(), [](const auto& entry) { return entry.first; });
+                    }
+                    std::size_t row = 0;
+                    things.each<const Name, const Speed>([&](Thing thing, const Name& name, const Speed& speed) {
+                        CHECK(row < right.size() && name.number == right[row].first && speed.x == static_cast<float>(right[row].second));
+                        CHECK(thing.slot == right[row].second && things.get<const Name>(thing) == &name);
+                        ++row;
+                    });
+                    CHECK(row == count);
+                }
+            }
+        }
+    }
+}
+
 void test_threads() {
     const std::vector<std::uint64_t> one = play(1);
     CHECK(one.size() > 1000);
@@ -387,6 +428,7 @@ int main() {
     test_against_plain();
     test_changes_in_loops();
     test_arrange();
+    test_arrange_threads();
     test_threads();
     test_near();
     test_motion();
