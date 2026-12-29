@@ -48,6 +48,9 @@ public:
     void write(std::string_view lines);  // in the upper left corner of all pictures from now on; empty takes it away
     std::vector<std::uint8_t> rgb();     // of the last picture, three bytes a pixel from the top left. Waits for the card
     const CardNumbers& numbers() const;
+    // From handing in a picture until the card was done with it, for the last one that is done. Waiting for the picture before is
+    // in it (see card_watch.hpp).
+    double seconds_until_done() const;
 
 private:
     friend class SdlWindow;  // puts the picture on the screen

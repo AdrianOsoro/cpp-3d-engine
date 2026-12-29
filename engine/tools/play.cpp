@@ -227,6 +227,7 @@ int play(const Options& options) {
     double share = options.sharp;
     bool numbers = test, first = true, all_there = false;
     double since_numbers = kNumbersEvery, flown = 0;
+    std::uint64_t scopes = 0;  // of the profiler, before the measured frames
     std::vector<double> frames;  // of a test
     std::size_t gaps = 0, late = 0, most_late = 0;  // pictures with a gap, pictures with something too coarse, and how much at worst
     Runner runner(options.route);
@@ -329,7 +330,7 @@ int play(const Options& options) {
                                     painter.numbers().calls, flight.eye.x, flight.eye.y, flight.eye.z, static_cast<double>(loader.state().memory) / 1e6, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
             }
             if (numbers) {
-                lines += std::format("\n{} x {} pixels, {:.0f} %{}", painter.scene_width(), painter.scene_height(), share * 100, automatic ? ", automatic" : "");
+                lines += std::format("\nthe card is done {:.1f} ms after a picture is handed in\n{} x {} pixels, {:.0f} %{}", painter.seconds_until_done() * 1000, painter.scene_width(), painter.scene_height(), share * 100, automatic ? ", automatic" : "");
                 lines += share < 1 ? std::format(", enlarged to {} x {} by {}", painter.width(), painter.height(), options.enlarge == Enlarge::fsr1 ? "FSR 1" : "mixing") : "";
             }
             if (at_edge) {
@@ -347,6 +348,7 @@ int play(const Options& options) {
         }
         if (!all_there && !items.empty() && loader.state().under_way == 0 && loader.state().late == 0) {
             all_there = true;
+            scopes = profiler::scopes();
             std::println("everything in full detail after {:.0f} ms", since_start.milliseconds());
         }
     }
@@ -362,6 +364,11 @@ int play(const Options& options) {
         std::println("{} frames of {} x {}, {:.2f} ms each, one in a hundred longer than {:.2f} ms, longest {:.2f} ms; {} triangles, {} commands in {} calls; {:.0f} MB on the card", frames.size(),
                      painter.width(), painter.height(), sum * 1000 / static_cast<double>(frames.size()), frames[frames.size() * 99 / 100] * 1000, frames.back() * 1000, painter.numbers().triangles,
                      painter.numbers().commands, painter.numbers().calls, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
+        std::println("the card was done {:.2f} ms after the last picture was handed in", painter.seconds_until_done() * 1000);
+        if (ENGINE_PROFILER != 0) {
+            const double each = static_cast<double>(profiler::scopes() - scopes) / static_cast<double>(frames.size()), cost = profiler::seconds_of_a_scope();
+            std::println("the profiler: {:.0f} scopes a frame on all threads, {:.0f} ns each, {:.3f} % of a frame", each, cost * 1e9, each * cost * static_cast<double>(frames.size()) / sum * 100);
+        }
         std::println("{} pictures with a gap, {} with something too coarse ({} places at worst); {:.0f} MB of world at most", gaps, late, most_late, static_cast<double>(loader.state().most_memory) / 1e6);
         if (!options.route.empty()) {
             std::println("{} of {} places reached; at {:.0f} {:.0f} {:.0f} after {:.0f} s", runner.reached(), options.route.size() / 2, flight.eye.x, flight.eye.y, flight.eye.z, flown);

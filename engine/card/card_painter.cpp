@@ -256,7 +256,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.draw_world(buffer, camera);
     p.finish_picture(buffer);
     const Timed submitting("submit");
-    check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card did not take the picture");
+    p.watch.handed_in(check(SDL_SubmitGPUCommandBufferAndAcquireFence(buffer), "the graphics card did not take the picture"));
     p.drawn = true;
 }
 
@@ -280,6 +280,7 @@ void CardPainter::draw_share(double share, Enlarge how) {
 }
 
 const CardNumbers& CardPainter::numbers() const { return parts_->numbers; }
+double CardPainter::seconds_until_done() const { return parts_->watch.seconds(); }
 
 void CardPainter::write(std::string_view lines) {
     Parts& p = *parts_;
