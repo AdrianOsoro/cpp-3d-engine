@@ -3,7 +3,9 @@
 #include "engine/base/profiler.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -75,30 +77,69 @@ Trace read(const std::string& text) {
     return out;
 }
 
+// A clock that the test sets itself, so that it knows how long everything took, however busy the computer is.
+class SetClock {
+public:
+    void begin(profiler::Name name) { profiler::this_ring().write(name.text(), now); }
+    void end() { profiler::this_ring().write(nullptr, now); }
+    void pass(double milliseconds) { now += static_cast<std::uint64_t>(milliseconds / 1000 / tick_); }
+    std::uint64_t now = profiler::ticks();
+
+private:
+    double tick_ = profiler::seconds_of_a_tick();
+};
+bool near(double a, double b) { return std::abs(a - b) < 0.01 * b; }  // how long a tick is, is measured, and a little better each time
+
 void test_nesting() {
-    name_this_thread("frames");
-    {
-        const Timed outer("outer");
-        work(2);
-        {
-            const Timed inner("inner");
-            work(3);
-        }
-        work(1);
-    }
-    const Timed open("still open");
-    work(1);
-    const Trace trace = read(profiler::trace());
+    name_this_thread("nesting");
+    SetClock clock;
+    clock.begin("outer");
+    clock.pass(2);
+    clock.begin("inner");
+    clock.pass(3);
+    clock.end();
+    clock.pass(1);
+    clock.end();
+    clock.begin("still open");
+    clock.pass(4);
+    const Trace trace = read(profiler::trace(profiler::kKept, clock.now));
     const std::vector<Span> outer = trace.of("outer"), inner = trace.of("inner"), unfinished = trace.of("still open");
     CHECK(outer.size() == 1 && inner.size() == 1 && unfinished.size() == 1);
-    CHECK(outer[0].length > 5.9 && inner[0].length > 2.9 && inner[0].length < outer[0].length - 2.5 && unfinished[0].length > 0.9);
-    CHECK(inner[0].start > outer[0].start + 1.9 && inner[0].start + inner[0].length <= outer[0].start + outer[0].length + 0.001);
-    CHECK(trace.threads.at(outer[0].thread) == "frames");
+    CHECK(near(outer[0].length, 6) && near(inner[0].length, 3) && near(unfinished[0].length, 4));
+    CHECK(near(inner[0].start - outer[0].start, 2) && near(unfinished[0].start - outer[0].start, 6));
+    CHECK(trace.threads.at(outer[0].thread) == "nesting");
     // Only the time that was asked for.
-    work(30);
-    { const Timed late("late"); }
-    const Trace end = read(profiler::trace(0.02));
-    CHECK(end.of("outer").empty() && end.of("late").size() == 1 && end.of("still open").size() == 1 && end.of("still open")[0].length < 21);
+    clock.pass(30);
+    clock.begin("late");
+    clock.pass(1);
+    clock.end();
+    const Trace end = read(profiler::trace(0.02, clock.now));
+    CHECK(end.of("outer").empty() && end.of("late").size() == 1 && end.of("still open").size() == 1 && near(end.of("still open")[0].length, 20));
+}
+
+// The thread is interrupted between the counter and the clock in all tries but one. A tick is a nanosecond here, so both must
+// say the same.
+void test_interrupted_reading() {
+    std::uint64_t now = 1'000'000;
+    std::size_t tries = 0;
+    const std::array<std::uint64_t, 5> halts{5'000'000, 70'000, 20, 900'000, 3000};
+    const profiler::Moment read = profiler::moment([&] { return now; },
+                                                   [&] {
+                                                       now += halts.at(tries++);
+                                                       return std::chrono::steady_clock::time_point(std::chrono::nanoseconds(now));
+                                                   });
+    const auto clock = std::chrono::duration_cast<std::chrono::nanoseconds>(read.time.time_since_epoch()).count();
+    CHECK(tries == 5 && std::abs(static_cast<double>(clock) - static_cast<double>(read.ticks)) <= 20);
+}
+
+// The true clock is behind all this: what surely lasted a while is not shorter in the file.
+void test_true_clock() {
+    {
+        const Timed timed("five milliseconds");
+        work(5);
+    }
+    const std::vector<Span> spans = read(profiler::trace()).of("five milliseconds");
+    CHECK(spans.size() == 1 && spans[0].length > 4.9);
 }
 
 // Every thread that works for others is in the file under its name, and so is one that has ended.
@@ -141,7 +182,9 @@ void test_reading_while_writing() {
         }
     });
     std::size_t seen = 0;
-    for (int i = 0; i < 12; ++i) {
+    const Stopwatch since_start;
+    for (int i = 0; i < 12 || seen <= 1000; ++i) {  // on a busy computer the writer may not get its turn at once
+        CHECK(since_start.seconds() < 60);
         work(10);
         const Trace trace = read(profiler::trace());
         std::vector<Span> spans = trace.spans;
@@ -158,30 +201,30 @@ void test_reading_while_writing() {
         }
     }
     stop = true;
-    CHECK(seen > 1000);
 }
 
 void test_culprit() {
     CHECK(!profiler::slowest_within("nothing of this name"));
+    SetClock clock;
     for (int i = 0; i < 3; ++i) {
-        const Timed frame("frame");
-        work(1);
-        {
-            const Timed timed("harmless");
-            work(2);
-            if (i == 1) {
-                for (int part = 0; part < 4; ++part) {  // no single one is long
-                    const Timed hidden("the culprit");
-                    work(3);
-                }
-            }
+        clock.begin("frame");
+        clock.pass(1);
+        clock.begin("harmless");
+        clock.pass(2);
+        for (int part = 0; i == 1 && part < 4; ++part) {  // no single one is long
+            clock.begin("the culprit");
+            clock.pass(1.5);
+            clock.end();
         }
+        clock.end();
         if (i == 2) {
             const auto found = profiler::slowest_within("frame");  // the last one that is whole
-            CHECK(found && found->name == "the culprit" && found->seconds > 0.0118 && found->of > 0.0148 && found->seconds < found->of);
+            CHECK(found && found->name == "the culprit" && near(found->seconds, 0.006) && near(found->of, 0.009));
         }
+        clock.end();
     }
-    CHECK(profiler::slowest_within("frame")->name == "harmless");
+    const auto last = profiler::slowest_within("frame");
+    CHECK(last && last->name == "harmless" && near(last->seconds, 0.002) && near(last->of, 0.003));
 
     profiler::SlowFrames slow(0.033, 1, 2);
     CHECK(!slow.is_worth_a_file(0.5));  // at the start all is slow
@@ -212,25 +255,29 @@ void test_crash() {
 }
 
 // Something small that the compiler cannot leave out, with a scope round it or without.
-template <bool kOn>
+enum class What { scope, no_scope, two_ticks };
+template <What kWhat>
 double nanoseconds() {
     constexpr int kRounds = 200'000;
     double best = std::numeric_limits<double>::infinity();  // others use the processor too, so the quickest of many tries
     for (int attempt = 0; attempt < 30; ++attempt) {
         const Stopwatch watch;
         for (int i = 0; i < kRounds; ++i) {
-            const TimedIf<kOn> timed("cost");
-            asm volatile("" : : "r"(i) : "memory");
+            const TimedIf<kWhat == What::scope> timed("cost");
+            const std::uint64_t now = kWhat == What::two_ticks ? profiler::ticks() + profiler::ticks() : 0;
+            asm volatile("" : : "r"(i), "r"(now) : "memory");
         }
         best = std::min(best, watch.seconds() / kRounds * 1e9);
     }
     return best;
 }
 void test_cost() {
-    const double with = nanoseconds<true>(), without = nanoseconds<false>();
-    std::println("a scope costs {:.1f} ns, and {:.1f} ns when it is compiled away", with, without);
+    const double with = nanoseconds<What::scope>(), without = nanoseconds<What::no_scope>(), ticks = nanoseconds<What::two_ticks>();
+    std::println("a scope costs {:.1f} ns, {:.1f} ns when it is compiled away; to read the counter twice costs {:.1f} ns", with, without, ticks);
 #if defined(NDEBUG) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-    CHECK(with < 50 && without < 1.5);
+    // How many nanoseconds it is depends on the computer and on what else runs there. But it must not be much more than reading
+    // the counter at both ends, and nothing if it is compiled away.
+    CHECK(with < 4 * ticks && without < with / 4);
 #endif
     CHECK(sizeof(TimedIf<false>) == 1);
 }
@@ -238,9 +285,12 @@ void test_cost() {
 }  // namespace
 
 int main() {
-    test_nesting();
+    name_this_thread("frames");
+    test_true_clock();
+    test_interrupted_reading();
+    std::jthread(test_nesting).join();  // a thread of its own: the clock that is set runs ahead of the true one
+    std::jthread(test_culprit).join();
     test_threads();
-    test_culprit();
     test_cost();
     test_reading_while_writing();
     test_crash();

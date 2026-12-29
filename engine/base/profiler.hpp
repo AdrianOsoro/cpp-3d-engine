@@ -10,9 +10,11 @@
 
 #include <atomic>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -53,6 +55,27 @@ inline std::uint64_t ticks() {
 #endif
 }
 
+struct Moment {  // the counter and the clock at the same time
+    std::uint64_t ticks = 0;
+    std::chrono::steady_clock::time_point time;
+};
+// The thread may be made to wait between reading the one and the other, and then they do not belong together: so several tries,
+// and the one with the least between.
+template <std::invocable ReadTicks, std::invocable ReadTime>
+Moment moment(ReadTicks read_ticks, ReadTime read_time) {
+    Moment best;
+    std::uint64_t least = std::numeric_limits<std::uint64_t>::max();
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        const std::uint64_t before = read_ticks();
+        const auto time = read_time();
+        if (const std::uint64_t between = read_ticks() - before; between < least) {
+            least = between;
+            best = {before + between / 2, time};
+        }
+    }
+    return best;
+}
+
 // What one thread did. Only that thread writes; anybody may read at the same time (see events() in the .cpp).
 class Ring {
 public:
@@ -62,11 +85,11 @@ public:
     };
     Ring() : entries(std::make_unique_for_overwrite<Entry[]>(kSize)) {}
 
-    void write(const char* name) {
+    void write(const char* name, std::uint64_t now = ticks()) {
         const std::uint64_t n = written.load(std::memory_order_relaxed);
         Entry& entry = entries[n % kSize];
         std::atomic_ref(entry.name).store(reinterpret_cast<std::uint64_t>(name), std::memory_order_release);
-        std::atomic_ref(entry.at).store(ticks(), std::memory_order_release);
+        std::atomic_ref(entry.at).store(now, std::memory_order_release);
         written.store(n + 1, std::memory_order_release);
     }
 
@@ -76,10 +99,12 @@ public:
 
 inline constinit thread_local Ring* own_ring = nullptr;
 Ring& take_ring();  // for a thread that has none yet
+inline Ring& this_ring() { return own_ring != nullptr ? *own_ring : take_ring(); }
+double seconds_of_a_tick();  // the longer the program runs, the more exact
 
 // Everything of the last `seconds`, in Chrome's trace format, each thread under its name (thread_name.hpp). Scopes that have not
 // ended yet reach to the end. May be called on any thread while the others go on.
-std::string trace(double seconds = kKept);
+std::string trace(double seconds = kKept, std::uint64_t now = ticks());
 void write_trace(const std::filesystem::path& path, double seconds = kKept);
 // Where the time of the last whole scope called `of` went, on the calling thread: the scope within it that took longest by
 // itself, without what lies within that one in turn. It may be `of` itself. Nothing if there was no such scope.
@@ -129,7 +154,7 @@ public:
 template <>
 class [[nodiscard]] TimedIf<true> {
 public:
-    explicit TimedIf(profiler::Name name) : ring_(profiler::own_ring != nullptr ? *profiler::own_ring : profiler::take_ring()) { ring_.write(name.text()); }
+    explicit TimedIf(profiler::Name name) : ring_(profiler::this_ring()) { ring_.write(name.text()); }
     ~TimedIf() { ring_.write(nullptr); }
     TimedIf(const TimedIf&) = delete;
     TimedIf& operator=(const TimedIf&) = delete;

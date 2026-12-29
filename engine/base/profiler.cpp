@@ -27,11 +27,14 @@ struct Known {
 
 // All rings there ever were. They outlive their threads, because what a thread did last is worth reading. A new thread takes
 // over the ring of one that ended so long ago that nobody would read it any more, so they do not grow in number.
+Moment moment_now() {
+    return moment(ticks, [] { return std::chrono::steady_clock::now(); });
+}
+
 struct Book {
     std::mutex mutex;
     std::vector<std::unique_ptr<Known>> all;
-    std::uint64_t first_ticks = ticks();
-    std::chrono::steady_clock::time_point first_time = std::chrono::steady_clock::now();
+    Moment first = moment_now();
     std::filesystem::path crash_file;
     std::terminate_handler before = nullptr;
 };
@@ -78,12 +81,6 @@ std::string plain(std::string text) {
     return text;
 }
 
-// How long a tick is, from the clock's time and the counter's since the start.
-double seconds_of_a_tick(std::uint64_t now) {
-    const double passed = std::chrono::duration<double>(std::chrono::steady_clock::now() - book().first_time).count();
-    return now > book().first_ticks ? passed / static_cast<double>(now - book().first_ticks) : 0;
-}
-
 [[noreturn]] void crash() {
     try {
         write_trace(book().crash_file);
@@ -97,12 +94,18 @@ double seconds_of_a_tick(std::uint64_t now) {
 
 }  // namespace
 
+// How long a tick is, from the clock's time and the counter's since the start.
+double seconds_of_a_tick() {
+    const Moment first = book().first, now = moment_now();
+    return now.ticks > first.ticks ? std::chrono::duration<double>(now.time - first.time).count() / static_cast<double>(now.ticks - first.ticks) : 0;
+}
+
 Ring& take_ring() {
     Book& b = book();
     const unsigned number = this_thread_number();
     const std::scoped_lock lock(b.mutex);
     const std::uint64_t now = ticks();
-    const double tick = seconds_of_a_tick(now);
+    const double tick = seconds_of_a_tick();
     const auto free = std::ranges::find_if(b.all, [&](const auto& known) {
         const std::uint64_t n = known->ring.written.load(std::memory_order_acquire);
         return !known->in_use && (n == 0 || static_cast<double>(now - known->ring.entries[(n - 1) % Ring::kSize].at) * tick > kKept);
@@ -116,11 +119,10 @@ Ring& take_ring() {
     return known.ring;
 }
 
-std::string trace(double seconds) {
+std::string trace(double seconds, std::uint64_t now) {
     Book& b = book();
-    const std::uint64_t now = ticks();
-    const double microseconds = seconds_of_a_tick(now) * 1e6;
-    const auto at = [&](std::uint64_t tick) { return (static_cast<double>(tick) - static_cast<double>(b.first_ticks)) * microseconds; };
+    const double microseconds = seconds_of_a_tick() * 1e6;
+    const auto at = [&](std::uint64_t tick) { return (static_cast<double>(tick) - static_cast<double>(b.first.ticks)) * microseconds; };
     const double from = at(now) - seconds * 1e6;
 
     std::string out = R"({"displayTimeUnit":"ms","traceEvents":[
@@ -223,7 +225,7 @@ std::optional<Culprit> slowest_within(Name of) {
         }
     }
     const auto most = std::ranges::max_element(alone, {}, [](const auto& entry) { return entry.second; });
-    const double tick = seconds_of_a_tick(ticks());
+    const double tick = seconds_of_a_tick();
     return Culprit{std::string(most->first), static_cast<double>(most->second) * tick, static_cast<double>(all[end].at - all[begin].at) * tick};
 }
 
