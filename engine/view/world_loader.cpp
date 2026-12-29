@@ -33,7 +33,7 @@ int kept_from(int needed) {
 }  // namespace
 
 struct WorldLoader::Shared {
-    std::mutex mutex;  // for the results and the count
+    std::mutex mutex;  // for the results, the count and `kinds`. Frames wait for it, so it is only ever held for a moment
     std::condition_variable all_done;
     std::vector<NewMeshes> meshes;
     std::vector<NewRegion> regions;
@@ -43,7 +43,7 @@ struct WorldLoader::Shared {
     std::size_t under_way = 0, urgent_under_way = 0;
     bool closing = false;
 
-    std::mutex kinds_mutex;  // held while new kinds are made, which takes milliseconds
+    std::mutex kinds_mutex;  // held while new kinds are made, which can take long: a frame may only try to take it
     Names* names = nullptr;
 
     // At the end of an errand. Whoever waits for the last one may go as soon as the mutex is free.
