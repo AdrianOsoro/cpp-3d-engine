@@ -18,9 +18,12 @@
 // The files in the folder of a save:
 //   world                nothing but its version; it says that this folder is a save, and when it was last opened
 //   changes/X_Z.changes  what differs in region X, Z:
-//                        i32 x, i32 z, u32 number of names, each name as u16 length and text, u32 number of sections, and for each
-//                        i32 x3 place in sections, u32 length, its bytes as in section.cpp; or length 0 and u16 number of the name
-//                        that fills it. In such a section the number 0xffff means that the cell is as in the region file.
+//                        i32 x, i32 z, u64 checksum of the land as the region file has it, or 0 if the changes were made on
+//                        different ones, u32 number of names, each name as u16 length and text, u32 number of sections, and for
+//                        each i32 x3 place in sections and then two sections: what the changed cells hold now, and what the land
+//                        had there. Each is u32 length and its bytes as in section.cpp, or length 0 and u16 number of the name
+//                        that fills it. The number 0xffff means in the first that the cell is as in the region file, and in the
+//                        second that nobody knows.
 //   kept/NAME            what the game wants to keep
 // All of them are sealed files, see base/sealed_file.hpp.
 
@@ -35,33 +38,65 @@ constexpr double kSaveEvery = 3;  // seconds
 constexpr std::string_view kWorldFile = "VOXW", kChangesFile = "VOXC", kKeptFile = "VOXK";
 constexpr CellId kAsBefore = kUnknown;
 
+struct Both {
+    PackedSection now{kAsBefore}, before{kUnknown};  // `before`: what the land had where `now` holds something
+};
+struct Since {
+    std::uint16_t index = 0;
+    CellId now = 0, before = 0;
+};
 struct Difference {
-    PackedSection packed{kAsBefore};
-    std::vector<std::pair<std::uint16_t, CellId>> since;  // what was changed since then, in order
+    Both packed;
+    std::vector<Since> since;            // what was changed since then, in order
+    std::vector<std::uint16_t> misfits;  // cells of `packed` that the land does not fit, rising
 };
 using Sections = std::map<Int3, Difference>;
-using PackedSections = std::vector<std::pair<Int3, PackedSection>>;  // by rising place
+using PackedSections = std::vector<std::pair<Int3, Both>>;  // by rising place
 
-PackedSection merged(const Difference& difference) {
+Both merged(const Difference& difference) {
     if (difference.since.empty()) {
         return difference.packed;
     }
-    thread_local Cells cells;
-    difference.packed.unpack(cells);
-    for (const auto& [index, id] : difference.since) {
-        cells[index] = id;
+    thread_local Cells now, before;
+    difference.packed.now.unpack(now);
+    difference.packed.before.unpack(before);
+    std::vector<std::uint16_t> misfits = difference.misfits;
+    for (const Since& change : difference.since) {
+        // Only the first change of a cell met the land itself. So does one where an older change was never put in.
+        const bool misfit = std::erase(misfits, change.index) > 0;
+        if (now[change.index] == kAsBefore || misfit) {
+            before[change.index] = change.before;
+        }
+        now[change.index] = change.now;
     }
-    return PackedSection::pack(cells);
+    return {PackedSection::pack(now), PackedSection::pack(before)};
 }
 
-Bytes to_bytes(int x, int z, const PackedSections& sections, const Names& names) {
+// Never 0, which stands for "not known".
+std::uint64_t checksum_of(const Region& region) {
+    ByteWriter all;
+    for (const int number : {region.low.x, region.low.y, region.low.z, region.high.x, region.high.y, region.high.z}) {
+        all.signed_number(number);
+    }
+    for (const std::string& name : region.names) {
+        all.text(name);
+    }
+    for (const PackedSection& section : region.sections) {
+        all.number(section.same_everywhere() ? std::uint64_t{section.everywhere()} : checksum(section.bytes()));
+    }
+    return std::max<std::uint64_t>(checksum(all.view()), 1);
+}
+
+Bytes to_bytes(int x, int z, std::uint64_t land, const PackedSections& sections, const Names& names) {
     // Only the names that occur, so that a small change makes a small file.
     std::map<CellId, CellId> numbers;
     ByteWriter list;
-    for (const auto& [place, section] : sections) {
-        for (const CellId id : section.kinds()) {
-            if (id != kAsBefore && numbers.try_emplace(id, static_cast<CellId>(numbers.size())).second) {
-                list.text(names.name(id));
+    for (const auto& [place, both] : sections) {
+        for (const PackedSection* section : {&both.now, &both.before}) {
+            for (const CellId id : section->kinds()) {
+                if (id != kUnknown && numbers.try_emplace(id, static_cast<CellId>(numbers.size())).second) {
+                    list.text(names.name(id));
+                }
             }
         }
     }
@@ -72,68 +107,84 @@ Bytes to_bytes(int x, int z, const PackedSections& sections, const Names& names)
     ByteWriter out;
     out.signed_number(x);
     out.signed_number(z);
+    out.number(land);
     out.number(static_cast<std::uint32_t>(numbers.size()));
     out.bytes(list.view());
     out.number(static_cast<std::uint32_t>(sections.size()));
-    for (const auto& [place, section] : sections) {
-        const PackedSection written = section.renumbered(new_ids);
+    for (const auto& [place, both] : sections) {
         out.signed_number(place.x);
         out.signed_number(place.y);
         out.signed_number(place.z);
-        out.number(static_cast<std::uint32_t>(written.bytes().size()));
-        if (written.same_everywhere()) {
-            out.number(written.everywhere());
-        } else {
-            out.bytes(written.bytes());
+        for (const PackedSection* section : {&both.now, &both.before}) {
+            const PackedSection written = section->renumbered(new_ids);
+            out.number(static_cast<std::uint32_t>(written.bytes().size()));
+            if (written.same_everywhere()) {
+                out.number(written.everywhere());
+            } else {
+                out.bytes(written.bytes());
+            }
         }
     }
     return out.take();
 }
 
-Sections from_bytes(ByteView bytes, int x, int z, int region_sections, Names& names) {
+PackedSection section_from(ByteReader& in, std::span<const CellId> own) {
+    const auto length = in.number<std::uint32_t>();
+    if (length == 0) {
+        const auto id = in.number<std::uint16_t>();
+        if (id >= own.size() && id != kUnknown) {
+            throw std::runtime_error("it uses a number without a name");
+        }
+        return PackedSection(id).renumbered(own);
+    }
+    const ByteView raw = in.bytes(length);
+    return PackedSection::from_bytes(Bytes(raw.begin(), raw.end()), own.size()).renumbered(own);
+}
+
+struct ReadChanges {
+    std::uint64_t land = 0;
+    Sections sections;
+};
+ReadChanges from_bytes(ByteView bytes, int x, int z, int region_sections, Names& names) {
     ByteReader in(bytes);
     if (in.signed_number() != x || in.signed_number() != z) {
         throw std::runtime_error("it belongs to another region");
     }
+    ReadChanges out;
+    out.land = in.number<std::uint64_t>();
     std::vector<CellId> own;
     for (auto left = in.number<std::uint32_t>(); left > 0; --left) {
         own.push_back(names.number(in.text()));
     }
-    Sections sections;
     for (auto left = in.number<std::uint32_t>(); left > 0; --left) {
         Int3 place;
         place.x = in.signed_number();
         place.y = in.signed_number();
         place.z = in.signed_number();
-        const auto length = in.number<std::uint32_t>();
-        PackedSection section;
-        if (length == 0) {
-            const auto id = in.number<std::uint16_t>();
-            if (id >= own.size() && id != kAsBefore) {
-                throw std::runtime_error("it uses a number without a name");
-            }
-            section = PackedSection(id);
-        } else {
-            const ByteView raw = in.bytes(length);
-            section = PackedSection::from_bytes(Bytes(raw.begin(), raw.end()), own.size());
-        }
+        Both both;
+        both.now = section_from(in, own);
+        both.before = section_from(in, own);
         if (floor_div(place.x, region_sections) != x || floor_div(place.z, region_sections) != z) {
             throw std::runtime_error("it holds cells of another region");
         }
-        sections[place].packed = section.renumbered(own);
+        out.sections[place].packed = std::move(both);
     }
-    return sections;
+    return out;
 }
 
-// Puts the changed cells into a region, whose names may be in another order.
-void put_into(Region& region, const PackedSections& sections, const Names& names) {
+using Misfits = std::map<Int3, std::vector<std::uint16_t>>;  // by section
+
+// Puts the changed cells into a region, whose names may be in another order. If the land is `another` one than that on which
+// they were changed, only where it still has what they replaced. Returns the rest.
+Misfits put_into(Region& region, const PackedSections& sections, const Names& names, bool another) {
+    Misfits misfits;
     if (sections.empty()) {
-        return;
+        return misfits;
     }
     // Someone may have built higher than the region was.
     const Box3 old = region.box();
     int top = old.low.y + old.count.y;
-    for (const auto& [place, section] : sections) {
+    for (const auto& [place, both] : sections) {
         top = std::max(top, place.y + 1);
     }
     if (top > old.low.y + old.count.y) {
@@ -166,27 +217,45 @@ void put_into(Region& region, const PackedSections& sections, const Names& names
         return entry->second;
     };
     const Box3 box = region.box();
-    thread_local Cells changed, cells;
-    for (const auto& [place, section] : sections) {
-        if (!box.contains(place)) {
-            continue;  // the region file was made anew, and reaches less deep now
+    // What the land has at a place, as one of the save's names would be called there. Does not add names to the region.
+    const auto is_there = [&](CellId there, CellId wanted) {
+        const auto found = wanted == kUnknown ? known.end() : known.find(names.name(wanted));
+        return wanted == kUnknown || (found != known.end() && found->second == there);
+    };
+    thread_local Cells changed, before, cells;
+    for (const auto& [place, both] : sections) {
+        const bool below = !box.contains(place);  // the region does not reach so deep any more
+        both.now.unpack(changed);
+        both.before.unpack(before);
+        if (!below) {
+            region.sections[box.index(place)].unpack(cells);
         }
-        PackedSection& to = region.sections[box.index(place)];
-        section.unpack(changed);
-        to.unpack(cells);
         for (std::size_t i = 0; i < kSectionCells; ++i) {
-            if (changed[i] != kAsBefore) {
+            if (changed[i] == kAsBefore) {
+                continue;
+            }
+            if (below || (another && !is_there(cells[i], before[i]))) {
+                misfits[place].push_back(static_cast<std::uint16_t>(i));
+            } else {
                 cells[i] = in_region(changed[i]);
             }
         }
-        to = PackedSection::pack(cells);
+        if (!below) {
+            region.sections[box.index(place)] = PackedSection::pack(cells);
+        }
     }
     // The words on a sign go with the sign.
     std::erase_if(region.notes, [&](const Note& note) {
         const Int3 place = floor_div(note.at, kSectionEdge), in = note.at - place * kSectionEdge;
         const auto found = std::ranges::lower_bound(sections, place, {}, [](const auto& entry) { return entry.first; });
-        return found != sections.end() && found->first == place && SectionReader(found->second).at(cell_index(in.x, in.y, in.z)) != kAsBefore;
+        const auto index = static_cast<std::uint16_t>(cell_index(in.x, in.y, in.z));
+        if (found == sections.end() || found->first != place || SectionReader(found->second.now).at(index) == kAsBefore) {
+            return false;
+        }
+        const auto misfit = misfits.find(place);
+        return misfit == misfits.end() || !std::ranges::contains(misfit->second, index);
     });
+    return misfits;
 }
 
 void check_kept_name(std::string_view name) {
@@ -201,6 +270,7 @@ void check_kept_name(std::string_view name) {
 struct WorldSave::Shared {
     struct ChangedRegion {
         Sections sections;
+        std::uint64_t land = 0;  // the checksum of the region file on which all of them were made; 0 if it is not known
         bool unsaved = false;
     };
     struct Kept {
@@ -254,7 +324,9 @@ struct WorldSave::Shared {
             }
             if (file->version != 0) {
                 try {
-                    region.sections = from_bytes(file->content, x, z, region_sections, names);
+                    ReadChanges changes = from_bytes(file->content, x, z, region_sections, names);
+                    region.sections = std::move(changes.sections);
+                    region.land = changes.land;
                 } catch (const std::exception& error) {
                     throw std::runtime_error(path.string() + " cannot be used: " + error.what());
                 }
@@ -284,6 +356,9 @@ struct WorldSave::Shared {
             // Meanwhile more may have been added, but only at the end.
             Difference& now = sections.at(copies[i].first);
             now.packed = out[i].second;
+            for (const Since& change : copies[i].second.since) {
+                std::erase(now.misfits, change.index);
+            }
             now.since.erase(now.since.begin(), now.since.begin() + static_cast<std::ptrdiff_t>(copies[i].second.since.size()));
         }
         return out;
@@ -314,7 +389,15 @@ struct WorldSave::Shared {
             }
         };
         attempt(regions, [&](const std::pair<int, int>& key) {
-            write_sealed(file_of(key.first, key.second), kChangesFile, kVersion, to_bytes(key.first, key.second, sections_of(key.first, key.second), names));
+            const PackedSections sections = sections_of(key.first, key.second);
+            std::uint64_t land = 0;
+            {
+                const std::scoped_lock hold(mutex);
+                const ChangedRegion& region = regions.at(key);
+                // While some do not fit, the changes belong to two lands, and have to be compared with either.
+                land = std::ranges::any_of(region.sections, [](const auto& entry) { return !entry.second.misfits.empty(); }) ? 0 : region.land;
+            }
+            write_sealed(file_of(key.first, key.second), kChangesFile, kVersion, to_bytes(key.first, key.second, land, sections, names));
         });
         attempt(kept, [&](const std::string& name) {
             Bytes what;
@@ -369,7 +452,50 @@ WorldSave::~WorldSave() {
 
 void WorldSave::apply_to(int x, int z, Region& region) {
     shared_->read(x, z);
-    put_into(region, shared_->sections_of(x, z), shared_->names);
+    const std::uint64_t land = checksum_of(region);
+    const PackedSections sections = shared_->sections_of(x, z);
+    bool another = false;
+    {
+        const std::scoped_lock hold(shared_->mutex);
+        another = shared_->regions.at({x, z}).land != land;
+    }
+    const Misfits misfits = put_into(region, sections, shared_->names, another);
+    std::size_t count = 0;
+    {
+        const std::scoped_lock hold(shared_->mutex);
+        Shared::ChangedRegion& changed = shared_->regions.at({x, z});
+        for (auto& [place, difference] : changed.sections) {
+            const auto found = misfits.find(place);
+            difference.misfits = found == misfits.end() ? std::vector<std::uint16_t>() : found->second;
+            count += difference.misfits.size();
+        }
+        changed.land = count == 0 ? land : 0;
+    }
+    if (count > 0) {
+        shared_->add_problem("The land of region " + std::to_string(x) + ", " + std::to_string(z) + " was made anew, and " + std::to_string(count) +
+                             " changed cells do not fit there any more. They are kept in the save.");
+    }
+}
+
+std::vector<WorldSave::Misfit> WorldSave::misfits() {
+    const std::scoped_lock alone(shared_->one_merges);
+    const std::scoped_lock hold(shared_->mutex);
+    std::vector<Misfit> out;
+    const auto name = [&](CellId id) { return id == kUnknown ? std::string() : shared_->names.name(id); };
+    for (const auto& [key, region] : shared_->regions) {
+        for (const auto& [place, difference] : region.sections) {
+            if (difference.misfits.empty()) {
+                continue;
+            }
+            const SectionReader now(difference.packed.now), before(difference.packed.before);
+            for (const std::uint16_t index : difference.misfits) {
+                if (!std::ranges::contains(difference.since, index, &Since::index)) {
+                    out.push_back({place * kSectionEdge + Int3{index & 31, index >> 10, index >> 5 & 31}, name(before.at(index)), name(now.at(index))});
+                }
+            }
+        }
+    }
+    return out;
 }
 
 void WorldSave::note(std::span<const Change> done, const Names& names) {
@@ -382,12 +508,14 @@ void WorldSave::note(std::span<const Change> done, const Names& names) {
         Shared::ChangedRegion& region = shared_->regions.at(key);
         region.unsaved = true;
         for (; i < done.size() && region_of(done[i]) == key; ++i) {
-            const auto id = std::size_t{done[i].after};
-            for (std::size_t next = shared_->own_number.size(); next <= id; ++next) {
-                shared_->own_number.push_back(shared_->names.number(names.name(static_cast<CellId>(next))));
-            }
+            const auto own = [&](CellId id) {
+                for (std::size_t next = shared_->own_number.size(); id != kUnknown && next <= id; ++next) {
+                    shared_->own_number.push_back(shared_->names.number(names.name(static_cast<CellId>(next))));
+                }
+                return id == kUnknown ? CellId{kUnknown} : shared_->own_number[id];
+            };
             const Int3 cell = done[i].cell, place = floor_div(cell, kSectionEdge), in = cell - place * kSectionEdge;
-            region.sections[place].since.emplace_back(static_cast<std::uint16_t>(cell_index(in.x, in.y, in.z)), shared_->own_number[id]);
+            region.sections[place].since.push_back({static_cast<std::uint16_t>(cell_index(in.x, in.y, in.z)), own(done[i].after), own(done[i].before)});
         }
     }
 }
