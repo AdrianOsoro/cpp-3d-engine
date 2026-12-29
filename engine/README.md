@@ -1,8 +1,34 @@
 # The engine
 
 The base of our own game engine, in C++23. Its first world is the replica of Victoria, but only one small part knows that:
-other games can use the rest. It needs nothing but the standard library. It has no window yet: pictures are drawn in memory
-and saved.
+other games can use the rest. It needs nothing but the standard library, except for the window and the graphics card: those
+use SDL3, and everything else is built and tested without it.
+
+## Fly through Melbourne
+
+One command, from the folder of the project:
+
+```bash
+scripts/fly.sh
+```
+
+The first time it takes some minutes: it fetches two small packages from Fedora (nothing is installed, no password is
+needed; they lie in `build/packages`), builds the program, and makes four regions round the middle of the city from the map.
+After that it starts at once.
+
+| Keys | |
+|---|---|
+| Mouse, or arrow keys | look round |
+| W A S D | fly forward, left, back, right |
+| Space, left Ctrl | up, down |
+| Shift | five times as fast |
+| F3 | frames a second and how much is drawn |
+| F11, or Alt and Enter | full screen and back |
+| Esc | lets the mouse go; once more quits; a click flies on |
+
+A gamepad works too: left stick to fly, right stick to look, A and B for up and down, the left stick pressed for fast.
+If it is slow on a very fine screen, try `scripts/fly.sh --sharp 0.7`, which draws fewer pixels, or `--smooth 1`, which leaves
+edges rough. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere.
 
 ## The parts
 
@@ -12,11 +38,12 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 |---|---|
 | `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), timing (`timing`). Knows nothing of cells. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. |
-| `view/` | What to draw: `camera`, and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games). |
-| `platform/screen.hpp` | The line behind which a window and a graphics card will sit. Only an interface. |
+| `view/` | What to draw: `camera`, `flight` (looking round and flying), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games). |
+| `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, without a word about keys. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. |
+| `card/` | `card_painter`: draws with the graphics card. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks. |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_play` (the window), `engine_card_bench` (times of the graphics card). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -69,11 +96,9 @@ they work.
 
 ## What comes next, in this order
 
-1. **Window, input and frame loop.** Needs a library, so the owner's yes. Walk speed must depend on time, not on frames: that
-   is what `FrameTimer::next_frame` returns.
-2. **Graphics card.** A second `Painter`. All meshes in one large buffer, one draw call for each layer. Compare its pictures with
-   the software painter's.
-3. **Camera and walking.** Turn with the mouse, fly first.
+1. **Window, input and frame loop.** Done: `card/sdl_window`, `tools/play`.
+2. **Graphics card.** Done: `card/card_painter`.
+3. **Camera and walking.** Flying is done (`view/flight`); walking comes with step 5.
 4. **Loading round the player.** Done: `view/world_loader`.
 5. **Physics.** Boxes against cells: gravity, steps, stairs. Needs a quick way to ask for a single cell.
 6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
@@ -101,7 +126,5 @@ pictures; 16 bytes for a rectangle instead of 32.
 
 - Plants are boxes with holes, not crossed pictures. Shapes come from `src/render`, which simplifies some of them.
 - A shape that a neighbour covers only partly is drawn whole. That costs a little time, but is never wrong.
-- Rectangles of different sizes meet along edges. A graphics card may show single bright pixels there; the usual cure is to
-  make each rectangle a hair larger.
 - Coarse levels draw glass as solid, and thin walls get thicker with each level.
 - Lines on a road and lamp posts vanish beyond the first level.

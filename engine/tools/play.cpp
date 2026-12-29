@@ -1,0 +1,214 @@
+// Fly through saved regions in a window:
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE] [--smooth SAMPLES] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+// --sharp 0.7 draws seven tenths as many pixels each way, for screens too fine for the card. --smooth is 1, 2, 4 or 8.
+// --test opens nothing on the desktop: it flies ahead for some seconds, saves the last picture and says how fast it was.
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <print>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "engine/adapter/replica.hpp"
+#include "engine/base/timing.hpp"
+#include "engine/card/card_painter.hpp"
+#include "engine/card/sdl_window.hpp"
+#include "engine/tools/arguments.hpp"
+#include "engine/view/flight.hpp"
+#include "engine/view/world_loader.hpp"
+#include "render/png.hpp"
+
+using namespace engine;
+
+namespace {
+
+constexpr float kAngle = 80;         // of view, from left to right
+constexpr double kLongestStep = 0.1;  // seconds: after a pause the player must not be thrown far away
+constexpr double kNumbersEvery = 0.5;
+
+struct Options {
+    std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/regions";
+    std::vector<double> from{-60, 40, 120, 40, 20, -60};
+    double view = 2048, memory = 1000, sharp = 1;
+    int smooth = 4;
+    std::vector<double> test;  // seconds, width, height
+    std::string picture;
+};
+
+Options read_options(int argc, char** argv) {
+    Options out;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view word = argv[i];
+        const auto next = [&]() -> const char* {
+            if (i + 1 >= argc) {
+                throw std::invalid_argument(std::string(word) + " needs something after it");
+            }
+            return argv[++i];
+        };
+        if (word == "--from") {
+            out.from = tools::numbers(next());
+            if (out.from.size() != 6) {
+                throw std::invalid_argument("--from needs six numbers");
+            }
+        } else if (word == "--view") {
+            out.view = tools::numbers(next()).at(0);
+        } else if (word == "--memory") {
+            out.memory = tools::numbers(next()).at(0);
+        } else if (word == "--sharp") {
+            out.sharp = std::clamp(tools::numbers(next()).at(0), 0.25, 2.0);
+        } else if (word == "--smooth") {
+            out.smooth = static_cast<int>(tools::numbers(next()).at(0));
+        } else if (word == "--test") {
+            out.test = tools::numbers(next());
+            out.picture = next();
+            if (out.test.size() != 3) {
+                throw std::invalid_argument("--test needs seconds, width and height");
+            }
+        } else if (word.starts_with("--")) {
+            throw std::invalid_argument("unknown: " + std::string(word));
+        } else {
+            out.folder = word;
+        }
+    }
+    return out;
+}
+
+bool has_regions(const std::filesystem::path& folder) {
+    std::error_code error;
+    for (const auto& file : std::filesystem::directory_iterator(folder, error)) {
+        if (file.path().extension() == ".vox") {
+            return true;
+        }
+    }
+    return false;
+}
+
+int play(const Options& options) {
+    const Stopwatch since_start;
+    const bool test = !options.test.empty();
+    if (!has_regions(options.folder)) {
+        std::println(stderr, "No regions in {}. engine_export makes them; see engine/README.md.", options.folder.string());
+        return 1;
+    }
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(test ? Desktop::none : Desktop::yes, why);
+    if (!card) {
+        std::println(stderr, "{}", why);
+        return 1;
+    }
+    std::println("{}", card->name());
+    CardPainter painter(*card, 64, 64, options.smooth);
+    SdlWindow window(*card, painter, "Victoria", test ? static_cast<int>(options.test[1]) : 1280, test ? static_cast<int>(options.test[2]) : 720);
+    replica::RegionFolder world(options.folder, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
+    // One thread for the frames and one for the desktop; the rest may load.
+    Errands errands(std::max(3U, std::thread::hardware_concurrency()) - 2);
+    LoadRules rules;
+    rules.view = options.view;
+    rules.memory = static_cast<std::size_t>(options.memory * 1e6);
+    WorldLoader loader(world, painter, errands, rules);
+
+    const std::vector<double>& at = options.from;
+    Flight flight{.eye = {at[0], at[1], at[2]}, .gaze = Gaze::towards({at[0], at[1], at[2]}, {at[3], at[4], at[5]})};
+    std::vector<DrawItem> items;
+    FrameTimer timer;
+    bool numbers = test, first = true, all_there = false;
+    double since_numbers = kNumbersEvery, flown = 0;
+    std::vector<double> frames;  // of a test
+    if (!test) {
+        window.hold_mouse(true);
+        std::println("W A S D fly, the mouse looks round, Space up, Ctrl down, Shift faster, F3 numbers, F11 full screen, Esc frees the mouse and then quits.");
+    }
+    while (true) {
+        const double passed = timer.next_frame(), seconds = std::min(passed, kLongestStep);
+        Actions actions = window.read_actions(seconds);
+        if (test && all_there) {
+            actions.forward = 1;
+            flown += passed;
+            frames.push_back(passed);
+        }
+        if (actions.wants_to_close || (actions.was_pressed(Action::menu) && !window.holds_mouse()) || (test && flown >= options.test[0])) {
+            break;
+        }
+        const bool held = window.holds_mouse();
+        if (actions.was_pressed(Action::menu)) {
+            window.hold_mouse(false);
+        } else if (actions.was_pressed(Action::attack) && !test) {
+            window.hold_mouse(true);
+        }
+        if (actions.was_pressed(Action::full_screen)) {
+            window.fill_screen(!window.fills_screen());
+        }
+        if (actions.was_pressed(Action::numbers)) {
+            numbers = !numbers;
+        }
+        if (actions.was_pressed(Action::numbers) || held != window.holds_mouse()) {
+            since_numbers = kNumbersEvery;
+        }
+        flight.step(actions, seconds);
+        loader.update(flight.eye, flight.velocity);
+        if (!window.visible()) {
+            continue;  // read_actions() waits, so this does not keep the processor busy
+        }
+        const auto pixels = [&](int side) { return std::max(1, static_cast<int>(std::lround(side * options.sharp))); };
+        if (painter.width() != pixels(window.width()) || painter.height() != pixels(window.height())) {
+            painter.resize(pixels(window.width()), pixels(window.height()));
+        }
+        const Camera camera = flight.gaze.camera(flight.eye, kAngle, painter.width(), painter.height());
+        loader.choose(camera, items);
+        painter.draw(camera, items);
+
+        since_numbers += passed;
+        if (since_numbers >= kNumbersEvery) {
+            since_numbers = 0;
+            std::string lines;
+            if (numbers) {
+                const FrameTimes times = timer.times();
+                lines = std::format("{:.0f} frames a second, slow ones {:.1f} ms\n{:.2f} million triangles in {} sections, {} draw calls\n{:.0f} {:.0f} {:.0f}   {:.0f} MB of world, {:.0f} MB on the card",
+                                    times.average > 0 ? 1 / times.average : 0, times.slow * 1000, static_cast<double>(painter.numbers().triangles) / 1e6, painter.numbers().sections,
+                                    painter.numbers().calls, flight.eye.x, flight.eye.y, flight.eye.z, static_cast<double>(loader.state().memory) / 1e6, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
+            }
+            if (!test && !window.holds_mouse()) {
+                lines += std::string(lines.empty() ? "" : "\n") + "Click to fly on, Esc to quit";
+            }
+            painter.write(lines);
+        }
+        window.show();
+        if (first && !items.empty()) {
+            first = false;
+            std::println("first picture after {:.0f} ms", since_start.milliseconds());
+        }
+        if (!all_there && !items.empty() && loader.state().under_way == 0 && loader.state().late == 0) {
+            all_there = true;
+            std::println("everything in full detail after {:.0f} ms", since_start.milliseconds());
+        }
+    }
+    for (const std::string& problem : loader.state().problems) {
+        std::println(stderr, "{}", problem);
+    }
+    if (test && !frames.empty()) {
+        std::ranges::sort(frames);
+        double sum = 0;
+        for (const double one : frames) {
+            sum += one;
+        }
+        std::println("{} frames of {} x {}, {:.2f} ms each, one in a hundred longer than {:.2f} ms, longest {:.2f} ms; {} triangles, {} commands in {} calls; {:.0f} MB on the card", frames.size(),
+                     painter.width(), painter.height(), sum * 1000 / static_cast<double>(frames.size()), frames[frames.size() * 99 / 100] * 1000, frames.back() * 1000, painter.numbers().triangles,
+                     painter.numbers().commands, painter.numbers().calls, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
+        write_png(options.picture, painter.width(), painter.height(), painter.rgb());
+    }
+    return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    try {
+        return play(read_options(argc, argv));
+    } catch (const std::exception& error) {
+        std::println(stderr, "{}", error.what());
+        return 1;
+    }
+}

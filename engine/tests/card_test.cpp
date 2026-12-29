@@ -1,0 +1,222 @@
+// The graphics card's pictures against the software painter's, and meshes that come and go. Nothing appears on the desktop.
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <print>
+#include <vector>
+
+#include "engine/card/card_painter.hpp"
+#include "engine/draw/software_painter.hpp"
+#include "engine/tests/check.hpp"
+#include "engine/tests/dice.hpp"
+#include "engine/view/levels.hpp"
+#include "render/png.hpp"
+
+using namespace engine;
+
+namespace {
+
+constexpr int kSkipped = 77;  // tells ctest that nothing was tested
+constexpr int kWidth = 480, kHeight = 270;
+
+enum : CellId { nothing, stone, grass, glass, leaves, lamp, step };
+
+std::vector<Look> sample_looks() {
+    std::vector<Look> looks(7);
+    for (std::size_t id = 0; id < looks.size(); ++id) {
+        looks[id].body = static_cast<std::uint16_t>(id);
+        looks[id].material.fill(static_cast<std::uint16_t>(id));
+    }
+    looks[nothing].empty = true;
+    looks[glass].layer = Layer::see_through;
+    looks[leaves].layer = Layer::cut_out;
+    looks[lamp].boxes = {{{4, 4, 4}, {12, 13, 11}}};
+    looks[step].boxes = {{{0, 0, 0}, {16, 8, 16}}, {{0, 8, 8}, {16, 16, 16}}};
+    return looks;
+}
+const std::vector<Material> kMaterials{{}, {0.3F, 0.3F, 0.3F}, {0.1F, 0.4F, 0.1F}, {0.2F, 0.3F, 0.5F, 0.4F}, {0.05F, 0.2F, 0.04F}, {1, 0.8F, 0.4F, 1, true}, {0.5F, 0.2F, 0.1F}};
+
+// Hills with towers half of glass, trees, stairs and lamps, far from the middle of the world, where floats would shake.
+constexpr Int3 kFar{204800, 0, -102400};
+Region sample_region() {
+    Region region;
+    region.low = kFar + Int3{0, -32, 0};
+    region.high = kFar + Int3{256, 96, 256};
+    region.names = {"nothing", "stone", "grass", "glass", "leaves", "lamp", "step"};
+    const Box3 box = region.box();
+    Dice dice;
+    static Cells cells;
+    for (std::size_t i = 0; i < box.size(); ++i) {
+        for (int y = 0; y < 32; ++y) {
+            for (int z = 0; z < 32; ++z) {
+                for (int x = 0; x < 32; ++x) {
+                    const Int3 p = box.place(i) * kSectionEdge + Int3{x, y, z} - kFar;
+                    const int ground = static_cast<int>(8 * std::sin(p.x * 0.04) * std::cos(p.z * 0.05));
+                    const int tx = p.x % 64, tz = p.z % 64;
+                    CellId id = p.y < ground ? stone : p.y == ground ? grass : nothing;
+                    if (p.y > ground) {
+                        if (tx >= 20 && tx < 32 && tz >= 20 && tz < 32 && p.y < 60) {
+                            id = tx == 20 && p.y % 5 != 0 ? glass : stone;
+                        } else if (std::hypot(tx - 50, p.y - ground - 9, tz - 48) < 5) {
+                            id = leaves;
+                        } else if (p.y == ground + 1 && dice.next(90) == 0) {
+                            id = dice.next(2) == 0 ? lamp : step;
+                        }
+                    }
+                    cells[cell_index(x, y, z)] = id;
+                }
+            }
+        }
+        region.sections.push_back(PackedSection::pack(cells));
+    }
+    return region;
+}
+
+std::vector<DrawItem> scene(const Levels& levels, const Camera& camera, double full_detail, Painter& painter) {
+    std::vector<Chosen> chosen;
+    choose_sections(levels, camera, {full_detail, true}, chosen);
+    std::vector<DrawItem> items;
+    for (const Chosen& c : chosen) {
+        const Levels::Level& level = levels.level(c.level);
+        const double size = kSectionEdge << c.level;
+        items.push_back({painter.keep(level.meshes[level.cells.box.index(c.section)]), {c.section.x * size, c.section.y * size, c.section.z * size}, static_cast<float>(1 << c.level), c.skirts});
+    }
+    return items;
+}
+
+struct Difference {
+    double mean = 0;        // of all colours, 0..255
+    double far_off = 0;     // share of pixels that differ by more than 40 in a colour
+};
+Difference difference(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b) {
+    CHECK(a.size() == b.size());
+    Difference out;
+    for (std::size_t i = 0; i < a.size(); i += 3) {
+        int most = 0;
+        for (std::size_t channel = 0; channel < 3; ++channel) {
+            const int gap = std::abs(a[i + channel] - b[i + channel]);
+            out.mean += gap / static_cast<double>(a.size());
+            most = std::max(most, gap);
+        }
+        out.far_off += most > 40 ? 3.0 / static_cast<double>(a.size()) : 0;
+    }
+    return out;
+}
+
+Place at(double x, double y, double z) { return {kFar.x + x, kFar.y + y, kFar.z + z}; }
+
+void test_same_pictures(Card& card, const Levels& levels, const std::filesystem::path& folder) {
+    Jobs jobs;
+    struct View {
+        const char* name;
+        Place from, to;
+        double full_detail;
+    };
+    const std::vector<View> views{
+        {"street", at(40.5, 11, 50), at(24, 12, 24), 1e9},     {"above", at(10, 90, 10), at(140, 0, 150), 1e9}, {"levels", at(4, 40, 4), at(250, 0, 250), 40},
+        {"tree", at(43.7, 8.3, 40.2), at(50, 13, 48), 1e9},     {"down", at(100, 80, 100), at(100.01, 0, 100), 1e9}, {"sky", at(100, 80, 100), at(180, 200, 60), 1e9},
+        {"through glass", at(10, 30, 25), at(60, 31, 27), 1e9},
+    };
+    for (const View& view : views) {
+        const Camera camera = Camera::looking(view.from, view.to, 75, kWidth, kHeight);
+        SoftwarePainter software(kWidth, kHeight, jobs);
+        CardPainter fast(card, kWidth, kHeight, 1);
+        software.use_materials(kMaterials);
+        fast.use_materials(kMaterials);
+        software.draw(camera, scene(levels, camera, view.full_detail, software));
+        fast.draw(camera, scene(levels, camera, view.full_detail, fast));
+        const std::vector<std::uint8_t> picture = fast.rgb();
+        write_png(folder / (std::string("card_test_") + view.name + ".png"), kWidth, kHeight, picture);
+        write_png(folder / (std::string("card_test_") + view.name + "_software.png"), kWidth, kHeight, software.rgb());
+        const Difference d = difference(picture, software.rgb());
+        std::println("{:14} mean difference {:.2f} of 255, {:.2f} % of the pixels far off; {} triangles in {} calls", view.name, d.mean, d.far_off * 100, fast.numbers().triangles, fast.numbers().calls);
+        CHECK(d.mean < 1.0 && d.far_off < 0.015);
+    }
+}
+
+// Meshes come and go for a long while, also between pictures that are still being drawn. What stays must look as if nothing
+// had happened, and what is gone must leave its memory.
+void test_coming_and_going(Card& card, const Levels& levels) {
+    const Camera camera = Camera::looking(at(10, 90, 10), at(140, 0, 150), 75, kWidth, kHeight);
+    CardPainter fresh(card, kWidth, kHeight, 1), busy(card, kWidth, kHeight, 1);
+    fresh.use_materials(kMaterials);
+    busy.use_materials(kMaterials);
+    fresh.draw(camera, scene(levels, camera, 1e9, fresh));
+    const std::vector<std::uint8_t> expected = fresh.rgb();
+
+    std::vector<DrawItem> items = scene(levels, camera, 1e9, busy);
+    CHECK(busy.numbers().mesh_bytes == fresh.numbers().mesh_bytes);
+    const std::vector<Mesh>& meshes = levels.level(0).meshes;
+    std::vector<MeshHandle> strangers;
+    Dice dice;
+    for (int frame = 0; frame < 120; ++frame) {
+        for (int i = 0; i < 12; ++i) {
+            strangers.push_back(busy.keep(meshes[dice.next(static_cast<std::uint32_t>(meshes.size()))]));
+        }
+        while (strangers.size() > 40) {
+            const std::size_t which = dice.next(static_cast<std::uint32_t>(strangers.size()));
+            busy.forget(strangers[which]);
+            strangers[which] = strangers.back();
+            strangers.pop_back();
+        }
+        busy.draw(camera, items);
+        if (frame % 40 == 39) {
+            CHECK(busy.rgb() == expected);
+        }
+    }
+    for (const MeshHandle one : strangers) {
+        busy.forget(one);
+    }
+    CHECK(busy.numbers().mesh_bytes == fresh.numbers().mesh_bytes);
+    for (const DrawItem& item : items) {
+        busy.forget(item.mesh);
+    }
+    CHECK(busy.numbers().mesh_bytes == 0 && busy.numbers().reserved_bytes == 0);
+    busy.draw(camera, {});  // nothing but sky
+    const std::vector<std::uint8_t> sky = busy.rgb();
+    CHECK(sky[2] > 150 && sky[2] > sky[0]);
+    items = scene(levels, camera, 1e9, busy);
+    busy.draw(camera, items);
+    CHECK(busy.rgb() == expected);
+}
+
+void test_small_things(Card& card) {
+    CardPainter painter(card, 33, 17, 4);
+    CHECK(throws<std::logic_error>([&] { painter.rgb(); }));
+    painter.draw({}, {});
+    CHECK(painter.rgb().size() == 33 * 17 * 3);
+    CHECK(throws<std::invalid_argument>([&] { painter.resize(0, 5); }));
+    painter.write("30 frames\nand more letters than fit in the picture");
+    for (const int size : {1, 7, 700, 64}) {
+        painter.resize(size, size);
+        painter.draw({}, {});
+        CHECK(painter.rgb().size() == static_cast<std::size_t>(size * size * 3));
+    }
+    const std::vector<std::uint8_t> with = painter.rgb();
+    painter.write("");
+    painter.draw({}, {});
+    CHECK(painter.rgb() != with);
+    const MeshHandle empty = painter.keep({});
+    painter.draw({}, std::vector<DrawItem>{{empty, {}, 1, 0x3f}});
+    painter.forget(empty);
+    CHECK(painter.keep({}) == empty);
+    CHECK(throws<std::out_of_range>([&] { painter.draw({}, std::vector<DrawItem>{{static_cast<MeshHandle>(9), {}, 1, 0}}); }));
+}
+
+}  // namespace
+
+int main() {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why, true);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return kSkipped;
+    }
+    std::println("{}", card->name());
+    Jobs jobs;
+    const std::vector<Look> looks = sample_looks();
+    const Levels levels(sample_region(), LookTable(looks), LookTable(far_looks(looks)), jobs);
+    test_same_pictures(*card, levels, std::filesystem::current_path());
+    test_coming_and_going(*card, levels);
+    test_small_things(*card);
+}

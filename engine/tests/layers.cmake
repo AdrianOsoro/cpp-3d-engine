@@ -2,6 +2,7 @@
 #   engine/base                      only itself: it knows no cells, blocks or cities
 #   engine/voxel                     base and itself
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
+#   engine/card                      the parts above and SDL, which nobody else may know
 #   engine/adapter, tests, tools     everything
 #   src, tests, plugin               nothing of engine/
 function(find_strangers files allowed result)
@@ -44,7 +45,21 @@ foreach(part view platform draw)
     check("^engine/(base|voxel|view|platform|draw)/" ${ROOT}/engine/${part})
   endif()
 endforeach()
+if(EXISTS ${ROOT}/engine/card)
+  check("^engine/(base|voxel|view|platform|draw|card)/|^[a-z_]+\\.(vert|frag)\\.inc$" ${ROOT}/engine/card)
+endif()
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
+
+# Only the card's folder and its test know SDL.
+files_in(files ${ROOT}/engine)
+foreach(file ${files})
+  if(NOT file MATCHES "/engine/card/|/engine/tests/window_test.cpp$")
+    file(STRINGS ${file} lines REGEX "^[ \t]*#[ \t]*include[ \t]*<SDL")
+    if(lines)
+      list(APPEND failed "${file} includes SDL")
+    endif()
+  endif()
+endforeach()
 
 # The check itself has to notice a stranger.
 set(planted ${CMAKE_CURRENT_BINARY_DIR}/planted.hpp)
