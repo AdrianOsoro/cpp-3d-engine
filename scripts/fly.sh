@@ -3,7 +3,11 @@
 # Everything after the name goes to engine_play, for instance: scripts/fly.sh --view 1000
 set -euo pipefail
 cd "$(dirname "$0")/.."
-regions=build/city
+regions=build/city-regions
+if [[ -f build/city/0_-1.vox && ! -L build/city && ! -e $regions && ! -L $regions ]]; then
+    # They lay where the program `city` is built. The link stays for whoever still looks there, until that program takes its place.
+    mv -T build/city "$regions" && ln -s city-regions build/city
+fi
 if [[ ! -x build/engine/engine_play ]]; then
     echo "The first time this builds everything, which takes about five minutes. After that it starts within seconds."
 fi
