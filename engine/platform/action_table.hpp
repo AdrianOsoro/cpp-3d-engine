@@ -43,26 +43,30 @@ constexpr bool makes_sense(std::string_view input) {
 
 inline constexpr std::string_view kAlwaysMenu = "key Escape";  // nobody can lock themselves out of the menu
 
-// The controls that every game has, by their numbers in Control.
-inline constexpr std::array<ActionRow, kOwnControls> kOwnRows{{
-    {0, "forward", "Forward", {"key W"}},
-    {1, "back", "Back", {"key S"}},
-    {2, "left", "Left", {"key A"}},
-    {3, "right", "Right", {"key D"}},
-    {4, "menu", "Menu", {kAlwaysMenu, "pad start"}},
-    {5, "full_screen", "Full screen", {"key F11"}},
-    {6, "numbers", "Numbers", {"key F3", "pad back"}},
-    {7, "fewer_pixels", "Sharpness", {"key F4"}},
-    {8, "next", "Next item", {"pad rightshoulder"}},
-    {9, "previous", "Previous item", {"pad leftshoulder"}},
-}};
+constexpr ActionRow own_row(Control control, std::string_view name, std::string_view label, std::array<std::string_view, 4> usual) {
+    return {index_of(control), name, label, usual, false};
+}
+// The controls that every game has.
+inline constexpr std::array kOwnRows{
+    own_row(Control::forward, "forward", "Forward", {"key W"}),
+    own_row(Control::back, "back", "Back", {"key S"}),
+    own_row(Control::left, "left", "Left", {"key A"}),
+    own_row(Control::right, "right", "Right", {"key D"}),
+    own_row(Control::menu, "menu", "Menu", {kAlwaysMenu, "pad start"}),
+    own_row(Control::full_screen, "full_screen", "Full screen", {"key F11"}),
+    own_row(Control::numbers, "numbers", "Numbers", {"key F3", "pad back"}),
+    own_row(Control::fewer_pixels, "fewer_pixels", "Sharpness", {"key F4"}),
+    own_row(Control::trace, "trace", "Write a trace", {"key F8"}),
+    own_row(Control::next, "next", "Next item", {"pad rightshoulder"}),
+    own_row(Control::previous, "previous", "Previous item", {"pad leftshoulder"}),
+};
 
-// What is wrong with a game's rows, or nothing.
-constexpr std::string_view problem_in(std::span<const ActionRow> rows, std::size_t count) {
+// What is wrong with some rows, or nothing. `own`: rows that others have already.
+constexpr std::string_view problem_in(std::span<const ActionRow> rows, std::size_t count, std::span<const ActionRow> own = kOwnRows) {
     if (rows.size() != count) {
         return "there is not one row for each action";
     }
-    if (count > kMostControls - kOwnControls) {
+    if (count > kMostControls - own.size()) {
         return "there are too many actions";
     }
     const auto used = [](const ActionRow& row, std::string_view input) { return std::ranges::contains(row.usual, input); };
@@ -80,7 +84,7 @@ constexpr std::string_view problem_in(std::span<const ActionRow> rows, std::size
         if (row.usual[0].empty() != row.free) {
             return "an action has no usual key, or has one and is said to be free";
         }
-        if (std::ranges::any_of(kOwnRows, [&](const ActionRow& own) { return own.name == row.name || own.label == row.label; })) {
+        if (std::ranges::any_of(own, [&](const ActionRow& other) { return other.name == row.name || other.label == row.label; })) {
             return "a name or a label belongs to the engine";
         }
         for (std::size_t j = 0; j < i; ++j) {
@@ -93,7 +97,7 @@ constexpr std::string_view problem_in(std::span<const ActionRow> rows, std::size
             if (input.empty()) {
                 continue;
             }
-            if (!makes_sense(input) || input == kAlwaysMenu) {
+            if (!makes_sense(input) || (input == kAlwaysMenu && !own.empty())) {
                 return "a usual key is no key, or is the one that always leads to the menu";
             }
             if (std::find(row.usual.begin(), row.usual.begin() + k, input) != row.usual.begin() + k || std::ranges::any_of(rows.first(i), [&](const ActionRow& other) { return used(other, input); })) {
@@ -103,6 +107,8 @@ constexpr std::string_view problem_in(std::span<const ActionRow> rows, std::size
     }
     return {};
 }
+
+static_assert(problem_in(kOwnRows, kOwnControls, {}).empty(), "each of the engine's own controls needs one whole row, in their order");
 
 // A table that has been checked. There is no way to get one that is wrong: the compiler stops at the `throw` and shows its words.
 class ActionTable {

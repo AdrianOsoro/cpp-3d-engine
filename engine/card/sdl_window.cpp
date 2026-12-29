@@ -6,6 +6,7 @@
 #include <string_view>
 #include <utility>
 
+#include "engine/base/profiler.hpp"
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {
@@ -381,6 +382,7 @@ void SdlWindow::show() {
     if (!p.drawn) {
         return;
     }
+    const Timed timed("wait for the screen");
     SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(p.device), "the graphics card");
     SDL_GPUTexture* screen = nullptr;
     Uint32 wide = 0, high = 0;
