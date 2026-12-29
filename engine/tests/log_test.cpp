@@ -292,12 +292,15 @@ long waits_of_this_thread() {
     return used.ru_nvcsw;
 }
 
-bool fails(int i) { return ENGINE_SHOULD(i < 0); }
+// In the call stack only if it is not folded into its caller, and if its last call does not become a jump.
+[[gnu::noinline]] bool makes_a_mistake(int i) {
+    const volatile bool right = ENGINE_SHOULD(i < 0);
+    return right;
+}
 
 // The disk and the terminal are as slow as can be, and far more is said than there is room for: whoever says it never waits and
 // asks nothing of the heap, errors are lost last, and the log tells how many lines are missing, and where.
-// Not folded into its caller, or the call stack would not name it.
-[[gnu::noinline]] void test_never_waits() {
+void test_never_waits() {
     constexpr int kNotes = 4000, kErrors = 100, kPlaces = 2048, kForErrors = 256;
     constexpr double kLongestCall = 50'000;  // microseconds; one wait for the disk would be four times that
     const std::string name = "a name that is too long for a short string";
@@ -308,7 +311,7 @@ bool fails(int i) { return ENGINE_SHOULD(i < 0); }
         const LogFile file(folder() / "slow", "test");
         path = file.path();
         log_note("slow", "the first line gives this thread its name");
-        CHECK(fails(-1) && microseconds([] { log_call_stack(); }) > 0);  // the first call stack loads a library
+        CHECK(makes_a_mistake(-1) && microseconds([] { log_call_stack(); }) > 0);  // the first call stack loads a library
         flush_log(std::chrono::seconds(60));
         shown_by_others = 0;
         shown_by_log = 0;
@@ -321,7 +324,7 @@ bool fails(int i) { return ENGINE_SHOULD(i < 0); }
         for (int i = 0; i < kErrors; ++i) {
             took.push_back(microseconds([&] { log_error("slow", "error {} of {}", i, name); }));
         }
-        took.push_back(microseconds([] { fails(1); }));
+        took.push_back(microseconds([] { makes_a_mistake(1); }));
         const heap::Count asked = meter.next_frame();
         const long waited = waits_of_this_thread() - waits;
         disk_takes = 0;
@@ -352,7 +355,7 @@ bool fails(int i) { return ENGINE_SHOULD(i < 0); }
     std::println("{} notes written, {} lost, {} errors written", notes, lost, errors);
     CHECK(notes + lost == kNotes && errors == kErrors);
     CHECK(notes >= kPlaces - kForErrors - 2 && notes <= kPlaces - kForErrors + 10);
-    CHECK(has(lines, "this should be true and is not: i < 0") && has(lines, "test_never_waits") && has(lines, "after all others"));
+    CHECK(has(lines, "this should be true and is not: i < 0") && has(lines, "makes_a_mistake") && has(lines, "after all others"));
     CHECK(shown_by_others == 0 && shown_by_log >= kErrors);
 }
 
