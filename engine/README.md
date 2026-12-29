@@ -411,7 +411,7 @@ and the card ran at 800 MHz, half of what it can do, so compare the times only w
   same step. In the street, wires and leaves flicker less than with four samples while one moves.
 - Four samples are better from high above while one moves, where many faces are smaller than a pixel: there, over time is further off and
   flickers more. They also never change while one stands, and over time does a little (0.2 of 255 from one picture to the next).
-- Over time keeps two more pictures and one for the light, 48 MB at 1920 x 1080, and needs no room for several samples.
+- Over time keeps two more pictures and one for the light, 50 MB at 1920 x 1080, and needs no room for several samples.
 - What moves by itself has to say so, or its old picture is taken for the land's: a shader writes into the light's fourth number how far
   the old picture counts, 1 for the land and 0 for what moves.
 - Two samples together with smoothing over time are not possible with SDL_GPU: it can neither read nor resolve a depth picture with
