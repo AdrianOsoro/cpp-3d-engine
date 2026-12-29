@@ -42,8 +42,25 @@ struct Ground {
     Ground(const CellMap& map, const SolidTable& table) : cells(map), solids(&table) {}
     CellReader cells;
     const SolidTable* solids;
+    // As cells.at(), for whoever asks for the same few cells again and again, as a body does from all sides in each step: the
+    // last ones are kept, and not looked for in their packed section every time.
+    CellId at(Int3 cell) {
+        Kept& kept = kept_[static_cast<std::size_t>((cell.x & 3) | (cell.z & 3) << 2 | (cell.y & 7) << 4)];
+        if (!kept.filled || kept.cell != cell) {
+            kept = {cell, cells.at(cell), true};
+        }
+        return kept.id;
+    }
     // Where the body that is stepped next has to stay, as if there were walls round it. Nothing: wherever it likes.
     std::optional<Span3> room;
+
+private:
+    struct Kept {
+        Int3 cell;
+        CellId id = kEmpty;
+        bool filled = false;
+    };
+    std::array<Kept, 128> kept_{};  // 4 x 8 x 4 cells next to each other never push one another out
 };
 
 bool is_free(Ground& ground, const Span3& box);

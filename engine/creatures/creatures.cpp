@@ -14,6 +14,7 @@ namespace {
 constexpr float kPi = std::numbers::pi_v<float>;
 constexpr float kTurn = 0.12F;           // radians in a step
 constexpr std::size_t kInAJob = 64;      // each one is a microsecond or two of work
+constexpr std::uint64_t kArrangeEvery = 256;  // steps; in that time nobody gets far from the old neighbours
 constexpr double kHighest = 24;          // metres above or below the player: neither on towers nor in shafts
 
 std::uint32_t throw_dice(std::uint32_t& state, std::uint32_t below) {
@@ -21,6 +22,12 @@ std::uint32_t throw_dice(std::uint32_t& state, std::uint32_t below) {
     state ^= state >> 17;
     state ^= state << 5;
     return state % below;
+}
+
+// Section after section, and within one the squares of eight metres.
+std::uint64_t neighbourhood(const Walker& walker) {
+    const auto along = [&](std::size_t axis, int metres) { return static_cast<std::uint64_t>((walker.body.at[axis] >> kGrainBits >> metres) + (1 << 23)) & 0xffffff; };
+    return along(2, 5) << 34 | along(0, 5) << 10 | (along(2, 3) & 3) << 2 | (along(0, 3) & 3);
 }
 
 Pose pose_of(const Walker& walker) { return {place_of(walker.body.at), walker.yaw, 0}; }
@@ -113,6 +120,9 @@ void Creatures::near(const Body& body, double metres, std::vector<Body>& out) {
 }
 
 void Creatures::step(const CellMap& map, const SolidTable& solids, const Body& player) {
+    if (steps_++ % kArrangeEvery == 0) {
+        things_.arrange<Walker>(neighbourhood);
+    }
     look();
     remember(things_, jobs_);
     things_.each_block<Head, Walker, Pose>(jobs_, [&](std::size_t, std::span<const Thing> who, std::span<Head> heads, std::span<Walker> walkers, std::span<Pose> poses) {

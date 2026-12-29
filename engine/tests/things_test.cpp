@@ -1,6 +1,7 @@
 // The store of things against a slow simple one (a map of plain structs), changes inside loops, the same result on any
 // number of threads, and who is near against asking everybody.
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <limits>
@@ -8,6 +9,7 @@
 #include <optional>
 #include <print>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "engine/tests/check.hpp"
@@ -253,6 +255,46 @@ std::vector<std::uint64_t> play(unsigned threads) {
     return out;
 }
 
+// Another order in the loops, and nothing else: every handle still leads to its own data, of every kind and in every table.
+void test_arrange() {
+    Dice dice;
+    Things things;
+    std::map<std::uint32_t, std::pair<Thing, std::uint32_t>> all;  // by name: who, and the order in which they were made
+    for (std::uint32_t i = 0; i < 5000; ++i) {
+        const std::uint32_t name = dice.next(1'000'000);
+        if (!all.contains(name)) {
+            const Thing thing = i % 3 == 0 ? things.make(Name{name}, Weight{static_cast<double>(name), "abc"}, Wide{{static_cast<float>(name)}}) : things.make(Name{name}, Speed{static_cast<float>(name), 1});
+            all[name] = {thing, i};
+        }
+    }
+    const Thing other = things.make(Speed{5, 5});  // has no name, so nobody asks where it lies
+    const auto check = [&](auto key) {
+        for (const auto& [name, who] : all) {
+            CHECK(things.get<Name>(who.first)->number == name);
+            CHECK(who.second % 3 == 0 ? things.get<Weight>(who.first)->kilos == name && things.get<Wide>(who.first)->values[0] == static_cast<float>(name) : things.get<Speed>(who.first)->x == static_cast<float>(name));
+        }
+        CHECK(things.get<Speed>(other)->x == 5);
+        std::array<std::vector<std::pair<std::uint32_t, std::uint32_t>>, 2> seen;  // key and age, for each table
+        things.each<const Name>([&](Thing thing, const Name& name) { seen[things.get<Weight>(thing) != nullptr ? 0 : 1].push_back({key(name), all.at(name.number).second}); });
+        CHECK(seen[0].size() + seen[1].size() == all.size() && std::ranges::is_sorted(seen[0]) && std::ranges::is_sorted(seen[1]));
+    };
+    const auto tens = [](const Name& name) { return name.number / 100'000; };
+    things.arrange<Name>(tens);
+    check(tens);  // equals stay in the order in which they came
+    for (auto entry = all.begin(); entry != all.end();) {
+        if (entry->first % 2 == 0) {
+            CHECK(things.remove(entry->second.first));
+            entry = all.erase(entry);
+        } else {
+            ++entry;
+        }
+    }
+    const auto down = [](const Name& name) { return 1'000'000 - name.number; };
+    things.arrange<Name>(down);
+    check(down);
+    CHECK(throws<std::logic_error>([&] { things.each<const Name>([&](const Name&) { things.arrange<Name>(tens); }); }));
+}
+
 void test_threads() {
     const std::vector<std::uint64_t> one = play(1);
     CHECK(one.size() > 1000);
@@ -344,6 +386,7 @@ int main() {
     test_basics();
     test_against_plain();
     test_changes_in_loops();
+    test_arrange();
     test_threads();
     test_near();
     test_motion();

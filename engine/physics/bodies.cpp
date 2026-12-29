@@ -21,7 +21,7 @@ constexpr Grains corner_of(int cell) { return Grains{cell} << kGrainBits; }
 // Calls visit(low, high) for each solid box in one cell.
 template <typename Visit>
 void each_solid(Ground& ground, Int3 cell, Visit visit) {
-    const CellId id = ground.cells.at(cell);
+    const CellId id = ground.at(cell);
     if (!ground.solids->stops(id)) {
         return;
     }
@@ -95,7 +95,7 @@ bool touches_unknown(Ground& ground, const Span3& box) {
     for (int y = cell_of(box.low[1]); y <= last_cell_of(box.high[1]); ++y) {
         for (int z = cell_of(box.low[2]); z <= last_cell_of(box.high[2]); ++z) {
             for (int x = cell_of(box.low[0]); x <= last_cell_of(box.high[0]); ++x) {
-                if (ground.cells.at({x, y, z}) == kUnknown) {
+                if (ground.at({x, y, z}) == kUnknown) {
                     return true;
                 }
             }
@@ -116,8 +116,9 @@ Grains sweep_in_room(Ground& ground, const Span3& box, int axis, Grains distance
 // A body on its way through one step.
 class Move {
 public:
-    Move(Ground& ground, const Body& body)
-        : on_ground(body.on_ground && body.velocity.y <= 0), ground_(ground), box_(body.box()), step_(body.step), keeps_to_edges_(body.keeps_to_edges) {}
+    // All of `open` is known to hold nothing solid.
+    Move(Ground& ground, const Body& body, const std::optional<Span3>& open)
+        : on_ground(body.on_ground && body.velocity.y <= 0), ground_(ground), box_(body.box()), step_(body.step), keeps_to_edges_(body.keeps_to_edges), open_(open) {}
 
     void go(const Spot& way) {
         const Grains longest = std::max({std::abs(way[0]), std::abs(way[1]), std::abs(way[2])});
@@ -150,6 +151,14 @@ private:
 
     // The longer way first: along a wall that is the way that is free.
     Span3 slide(Span3 box, Grains x, Grains z) {
+        if (open_) {
+            Span3 there = box;
+            there.shift(0, x);
+            there.shift(2, z);
+            if (open_->holds(box) && open_->holds(there) && (!ground_.room || ground_.room->holds(there))) {
+                return there;  // most steps: nothing is near
+            }
+        }
         const int first = std::abs(x) >= std::abs(z) ? 0 : 2;
         for (const int axis : {first, 2 - first}) {
             box.shift(axis, sweep_in_room(ground_, box, axis, axis == 0 ? x : z));
@@ -239,6 +248,7 @@ private:
     Span3 box_;
     Grains step_;
     bool keeps_to_edges_;
+    std::optional<Span3> open_;
 };
 
 float limited(float speed, float most) {
@@ -305,10 +315,10 @@ Surroundings look_round(Ground& ground, const Body& body) {
     const Grains top = body.at[1] + body.height;
     Grains wet = 0;
     for (Int3 cell = feet; cell.y <= last_cell_of(top); ++cell.y) {
-        const CellId id = ground.cells.at(cell);
+        const CellId id = ground.at(cell);
         const Feel feel = ground.solids->feel(id);
         if (feel == Feel::liquid) {
-            const bool more_above = ground.solids->feel(ground.cells.at(cell + Int3{0, 1, 0})) == Feel::liquid;
+            const bool more_above = ground.solids->feel(ground.at(cell + Int3{0, 1, 0})) == Feel::liquid;
             const Grains surface = corner_of(cell.y) + (more_above ? kGrains : Grains{ground.solids->liquid_top(id)});
             wet += std::max<Grains>(0, std::min(surface, top) - std::max(corner_of(cell.y), body.at[1]));
         }
@@ -322,7 +332,16 @@ void step_body(Ground& ground, Body& body, const Surroundings& around, const Nat
     body.stepped = 0;
     body.blocked = false;
     body.in_a_wall = false;
-    if (const Span3 box = body.box(); !is_free(ground, box)) {
+    // The place it stands in and all that it can reach sideways in this step, in one look. Where that is not empty, the place
+    // itself is looked at alone, and each way later.
+    Span3 wide = body.box();
+    for (const std::size_t axis : {std::size_t{0}, std::size_t{2}}) {
+        const float speed = axis == 0 ? body.velocity.x : body.velocity.z;
+        const auto reach = static_cast<Grains>(std::min(std::abs(speed) * seconds, 1.0F) * static_cast<float>(kGrains)) + 1;
+        (speed < 0 ? wide.low : wide.high)[axis] += speed < 0 ? -reach : reach;
+    }
+    const std::optional<Span3> open = is_free(ground, wide) ? std::optional(wide) : std::nullopt;
+    if (const Span3 box = body.box(); !open && !is_free(ground, box)) {
         body.velocity = {};
         body.on_ground = false;
         body.in_a_wall = true;
@@ -358,7 +377,7 @@ void step_body(Ground& ground, Body& body, const Surroundings& around, const Nat
     v = {limited(v.x, nature.fastest), std::max(limited(v.y, nature.fastest), body.weight > 0 ? -std::max(nature.fastest_fall, 0.0F) : -nature.fastest), limited(v.z, nature.fastest)};
 
     const auto way = [&](float speed) { return static_cast<Grains>(std::llround(static_cast<double>(speed) * static_cast<double>(seconds) * static_cast<double>(kGrains))); };
-    Move move(ground, body);
+    Move move(ground, body, open);
     move.go({way(v.x), way(v.y), way(v.z)});
     body.at = {move.box().low[0] + body.half_width, move.box().low[1], move.box().low[2] + body.half_width};
     body.on_ground = move.on_ground;

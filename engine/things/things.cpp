@@ -94,6 +94,24 @@ void Things::leave_row(std::uint32_t number, std::uint32_t row) {
     table.owners.pop_back();
 }
 
+void Things::lay(Table& table) {
+    for (Column& column : table.columns) {
+        std::vector<things_detail::Line> lines(column.lines.size());
+        auto* const to = reinterpret_cast<std::byte*>(lines.data());
+        for (std::size_t row = 0; row < order_.size(); ++row) {
+            std::memcpy(to + row * column.bytes, column.at(order_[row].second), column.bytes);
+        }
+        column.lines = std::move(lines);
+    }
+    std::vector<Thing> owners;
+    owners.reserve(order_.size());
+    for (const auto& [key, row] : order_) {
+        slots_[table.owners[row].slot].row = static_cast<std::uint32_t>(owners.size());
+        owners.push_back(table.owners[row]);
+    }
+    table.owners = std::move(owners);
+}
+
 bool Things::remove(Thing thing) {
     must_not_loop();
     if (!alive(thing)) {

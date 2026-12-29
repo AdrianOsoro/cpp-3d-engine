@@ -222,6 +222,28 @@ public:
 
     void carry_out(const Later& later);
 
+    // Lays the things that have this kind of data in order of key(const Data&), a whole number; equals stay as they are. Loops go
+    // in that order from then on. If the key says where in the world they are, a loop that looks at the world round each of
+    // them is much quicker, because neighbours find it in the processor's memory. Worth doing once in a while, not in each step.
+    template <ThingData Data, typename Key>
+    void arrange(Key&& key) {
+        must_not_loop();
+        for (const auto& table : tables_) {
+            if ((table->kinds & things_detail::bit_of<Data>()) == 0) {
+                continue;
+            }
+            const Data* const data = reinterpret_cast<const Data*>(table->column(things_detail::kind_of<Data>()).at(0));
+            order_.clear();
+            for (std::size_t row = 0; row < table->owners.size(); ++row) {
+                order_.emplace_back(static_cast<std::uint64_t>(key(data[row])), static_cast<std::uint32_t>(row));
+            }
+            if (!std::ranges::is_sorted(order_)) {
+                std::ranges::sort(order_);
+                lay(*table);
+            }
+        }
+    }
+
 private:
     static constexpr std::uint32_t kNoTable = 0xffffffff;
     struct Slot {
@@ -307,6 +329,7 @@ private:
             throw std::logic_error("things cannot be made, removed or given other data inside a loop: use Later");
         }
     }
+    void lay(things_detail::Table& table);  // the rows as order_ has them
     std::uint32_t table_for(std::uint64_t kinds);
     Thing new_thing(std::uint64_t kinds);
     void write(Thing thing, unsigned kind, const void* data, std::size_t bytes);
@@ -319,6 +342,7 @@ private:
     std::unordered_map<std::uint64_t, std::uint32_t> table_of_;  // only looked up, never looped over
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> free_;
+    std::vector<std::pair<std::uint64_t, std::uint32_t>> order_;  // only for arrange(): key and row
     std::atomic<int> looping_ = 0;
 };
 

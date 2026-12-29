@@ -50,7 +50,7 @@ foreach(tool bench look anatomy drive walk walk_bench creatures_bench)
 endforeach()
 
 # Things that move, and changes to the world.
-foreach(test things_test model_test creatures_test)
+foreach(test things_test model_test creatures_test figures_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
