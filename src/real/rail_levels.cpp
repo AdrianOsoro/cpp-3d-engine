@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <queue>
 #include <set>
 #include <tuple>
@@ -17,6 +18,7 @@ constexpr float kGrade = 1 / 40.f;       // what the lines aim for
 constexpr float kRamp = 40 / 30.f;       // times that, up to a bridge: 1 in 30
 constexpr float kOver = 6.5f;            // from a roadway up to the rails on a bridge above it
 constexpr float kDeep = 6;                // from the land, or whatever is built over them, down to the rails in a tunnel
+constexpr float kMouth = 60;             // from a platform to the tunnels that belong to its station
 constexpr float kFar = 1e6f;
 
 struct Node {
@@ -220,7 +222,8 @@ RailLevels rail_levels(const RailInput& input) {
         });
     }
     // And level along a platform.
-    std::set<int> level;
+    std::vector<std::set<int>> stations;
+    std::vector<std::pair<int, int>> level;
     for (const Outline& platform : input.platforms) {
         std::set<int> near;
         for (std::size_t i = 0; i < platform.outer.size(); ++i) {
@@ -237,11 +240,85 @@ RailLevels rail_levels(const RailInput& input) {
                 });
             }
         }
+        // The part of the same platform that goes on under a roof or a square is a tunnel in the map. Lines that only cross below
+        // are not joined to the platform's own tracks and keep their depth.
+        std::set<int> own;
+        std::map<int, std::set<int>> others;  // by storey
+        std::vector<std::set<int>> groups;
+        std::vector<int> next;
         for (const int n : near) {
-            if (n != *near.begin() && nodes[static_cast<std::size_t>(n)].storey == nodes[static_cast<std::size_t>(*near.begin())].storey) {
-                link(*near.begin(), n, 0);
+            if (nodes[static_cast<std::size_t>(n)].storey == 0 && !nodes[static_cast<std::size_t>(n)].covered) {
+                own.insert(n);
+                next.push_back(n);
             }
         }
+        while (!next.empty()) {
+            const int n = next.back();
+            next.pop_back();
+            for (const Node::Link& l : nodes[static_cast<std::size_t>(n)].links) {
+                if (!l.beside && near.contains(l.to) && nodes[static_cast<std::size_t>(l.to)].storey <= 0 && own.insert(l.to).second) {
+                    next.push_back(l.to);
+                }
+            }
+        }
+        groups.push_back(own);
+        for (const int n : near) {
+            if (!own.contains(n)) {
+                std::set<int>& same = others[nodes[static_cast<std::size_t>(n)].storey];
+                same.insert(n);
+            }
+        }
+        for (auto& [storey, same] : others) {
+            groups.push_back(std::move(same));
+        }
+        for (const std::set<int>& group : groups) {
+            for (const int n : group) {
+                if (n != *group.begin()) {
+                    level.emplace_back(*group.begin(), n);
+                }
+            }
+        }
+        if (!own.empty()) {
+            stations.push_back(std::move(own));
+        }
+    }
+
+    // Where tunnels begin right at its platforms, a station lies as deep as they do: under the street above, with their room.
+    std::vector<float> held(nodes.size(), kFar);
+    for (const std::set<int>& station : stations) {
+        std::map<int, float> reached;  // along the tracks, how far from the platform
+        std::priority_queue<std::pair<float, int>, std::vector<std::pair<float, int>>, std::greater<>> next;
+        for (const int n : station) {
+            if (!nodes[static_cast<std::size_t>(n)].covered) {
+                next.emplace(0.f, n);
+            }
+        }
+        float street = -kFar;
+        while (!next.empty()) {
+            const auto [far, n] = next.top();
+            next.pop();
+            if (!reached.emplace(n, far).second) {
+                continue;
+            }
+            const Node& node = nodes[static_cast<std::size_t>(n)];
+            if (node.covered) {
+                street = std::max(street, node.ground);
+            }
+            for (const Node::Link& l : node.links) {
+                const float further = far + l.climb / kGrade;
+                if (!l.beside && further <= kMouth && nodes[static_cast<std::size_t>(l.to)].storey <= 0) {
+                    next.emplace(further, l.to);
+                }
+            }
+        }
+        for (const int n : station) {
+            if (street > -kFar) {
+                held[static_cast<std::size_t>(n)] = std::min(held[static_cast<std::size_t>(n)], street - kDeep);
+            }
+        }
+    }
+    for (const auto& [one, other] : level) {
+        link(one, other, 0);
     }
 
     // The bed cuts through rises and fills hollows by the same amount: half way between the lowest line that touches no hollow
@@ -296,9 +373,10 @@ RailLevels rail_levels(const RailInput& input) {
     };
     at_points(over, [](float a, float b) { return std::max(a, b); });
     const std::vector<float> bridges = not_below(nodes, over, true);
+    const std::vector<float> stations_hold = not_above(nodes, held);
     std::vector<float> bed(nodes.size()), open(nodes.size(), -kFar);
     for (std::size_t i = 0; i < nodes.size(); ++i) {
-        bed[i] = std::max(by_land(i), bridges[i]);
+        bed[i] = std::max(std::min(by_land(i), stations_hold[i]), bridges[i]);
         if (nodes[i].storey == 0 && !nodes[i].covered) {
             open[i] = bed[i];
         }
