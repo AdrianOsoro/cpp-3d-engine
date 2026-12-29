@@ -1,0 +1,152 @@
+// The sky, the haze and the glow as the graphics card draws them. Nothing appears on the desktop.
+#include <algorithm>
+#include <cmath>
+#include <print>
+#include <vector>
+
+#include "engine/card/card_painter.hpp"
+#include "engine/tests/card_leaks.hpp"
+#include "engine/tests/check.hpp"
+#include "engine/view/daylight.hpp"
+#include "engine/voxel/mesh.hpp"
+
+using namespace engine;
+
+namespace {
+
+constexpr int kSkipped = 77;  // tells ctest that nothing was tested
+constexpr int kWidth = 480, kHeight = 270;
+using Picture = std::vector<std::uint8_t>;
+
+int brightness(const Picture& picture, int x, int y) {
+    const auto at = static_cast<std::size_t>(y * kWidth + x) * 3;
+    return picture[at] + picture[at + 1] + picture[at + 2];
+}
+int most_different(const Picture& a, const Picture& b) {
+    CHECK(a.size() == b.size());
+    int most = 0;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        most = std::max(most, std::abs(a[i] - b[i]));
+    }
+    return most;
+}
+Place towards(Vec3 v) { return {v.x, v.y, v.z}; }
+
+// The brightest place of the sky lies exactly where the light on the land comes from, and it gets darker away from it.
+void test_sun_is_where_light_comes_from(Card& card) {
+    const Vec3 sun = afternoon().to_sun;
+    CardPainter painter(card, kWidth, kHeight, 1);
+    for (const bool extras : {false, true}) {
+        painter.draw_glow(extras);
+        for (const Vec3 aside : {Vec3{}, Vec3{0.3F, 0, 0}, Vec3{0, -0.2F, 0.3F}}) {
+            const Camera camera = Camera::looking({}, towards(sun + aside), 80, kWidth, kHeight);
+            painter.draw(camera, {});
+            const Picture picture = painter.rgb();
+            const float deep = dot(sun, camera.forward);
+            const float x = (dot(sun, camera.right) / (deep * camera.half_width) + 1) * 0.5F * kWidth, y = (1 - dot(sun, camera.up) / (deep * camera.half_height)) * 0.5F * kHeight;
+            int brightest = 0;
+            for (int i = 0; i < kWidth * kHeight; ++i) {
+                brightest = std::max(brightest, brightness(picture, i % kWidth, i / kWidth));
+            }
+            double sum_x = 0, sum_y = 0, count = 0;
+            for (int i = 0; i < kWidth * kHeight; ++i) {
+                if (brightness(picture, i % kWidth, i / kWidth) >= brightest - 2) {
+                    sum_x += i % kWidth + 0.5;
+                    sum_y += i / kWidth + 0.5;
+                    ++count;
+                }
+            }
+            CHECK(std::hypot(sum_x / count - static_cast<double>(x), sum_y / count - static_cast<double>(y)) < 1.0);
+            const int column = static_cast<int>(x), row = static_cast<int>(y);
+            CHECK(brightness(picture, column, row) > brightness(picture, column + 20, row) && brightness(picture, column + 20, row) > brightness(picture, column + 60, row));
+        }
+    }
+}
+
+// A wall so far away that all its light is lost on the way looks exactly like the sky it stands before, in every direction. Near
+// ones do not.
+void test_far_things_become_sky(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    painter.use_materials(std::vector<Material>{{}, {0.02F, 0.02F, 0.02F}});
+    std::vector<Look> looks(2);
+    looks[0].empty = true;
+    looks[1].material.fill(1);
+    const Cells air{}, stone = [] { Cells all; all.fill(1); return all; }();
+    const Borders open = Borders::of(PackedSection::pack(air), air);
+    const MeshHandle handle = painter.keep(Mesher().build(LookTable(looks), stone, {&open, &open, &open, &open, &open, &open}));
+    for (const Vec3 direction : {Vec3{1, 0.1F, 0.2F}, Vec3{-1, 0.2F, -0.8F}, Vec3{0.1F, 0.02F, 1}, Vec3{0.1F, 0.02F, -1}}) {
+        const Camera camera = Camera::looking({}, towards(direction), 80, kWidth, kHeight);
+        painter.draw(camera, {});
+        const Picture sky = painter.rgb();
+        const auto cube = [&](float metres) {
+            const float cell = metres / 64;  // half as wide as it is far away
+            const Vec3 middle = unit(direction) * metres;
+            const float half = cell * kSectionEdge / 2;
+            painter.draw(camera, std::vector<DrawItem>{{handle, {middle.x - half, middle.y - half, middle.z - half}, cell, 0}});
+            return most_different(painter.rgb(), sky);
+        };
+        CHECK(cube(300) > 60);
+        CHECK(cube(150000) <= 1);
+    }
+}
+
+// Nothing moves, so no pixel may change, whatever is switched on; and what is switched off again leaves no trace.
+void test_still(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 4);
+    const Camera camera = Camera::looking({}, {0.5, 0.6, 1}, 80, kWidth, kHeight);
+    painter.draw(camera, {});
+    const Picture plain = painter.rgb();
+    painter.draw_clouds(true);
+    painter.draw_glow(true);
+    painter.draw(camera, {});
+    const Picture first = painter.rgb();
+    CHECK(first != plain);
+    for (int i = 0; i < 5; ++i) {
+        painter.draw(camera, {});
+        CHECK(painter.rgb() == first);
+    }
+    CardPainter other(card, kWidth, kHeight, 4);
+    other.draw_clouds(true);
+    other.draw_glow(true);
+    other.draw(camera, {});
+    CHECK(other.rgb() == first);  // the same clouds for everyone
+    painter.draw_clouds(false);
+    painter.draw_glow(false);
+    painter.draw(camera, {});
+    CHECK(painter.rgb() == plain);
+}
+
+// Without dithering, a clear sky has broad stripes of one colour with a sharp step in between.
+void test_no_bands(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    painter.draw(Camera::looking({}, {0.5, 0.5, 1}, 30, kWidth, kHeight), {});
+    const Picture picture = painter.rgb();
+    int longest = 0;
+    for (int y = 0; y < kHeight; ++y) {
+        int run = 0;
+        for (int x = 1; x < kWidth; ++x) {
+            const auto at = static_cast<std::size_t>(y * kWidth + x) * 3;
+            run = std::equal(picture.begin() + static_cast<std::ptrdiff_t>(at), picture.begin() + static_cast<std::ptrdiff_t>(at) + 3, picture.begin() + static_cast<std::ptrdiff_t>(at) - 3) ? run + 1 : 0;
+            longest = std::max(longest, run);
+        }
+    }
+    std::println("longest run of one colour in a clear sky: {} pixels", longest);
+    CHECK(longest < 40);
+}
+
+}  // namespace
+
+int main() {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why, true);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return kSkipped;
+    }
+    keep_driver_loaded();
+    test_sun_is_where_light_comes_from(*card);
+    test_far_things_become_sky(*card);
+    test_still(*card);
+    test_no_bands(*card);
+    std::println("sky, haze and glow: all as they should be");
+}

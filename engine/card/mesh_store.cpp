@@ -4,6 +4,7 @@
 #include <cstring>
 #include <optional>
 
+#include "engine/card/glow.hpp"
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {
@@ -29,6 +30,8 @@ Rectangle to_rectangle(const Vertex* corners) {
 }
 
 }  // namespace
+
+CardPainter::Parts::Parts(Card& card) : device(card.device()) {}
 
 CardPainter::Parts::~Parts() {
     if (staged != nullptr) {
