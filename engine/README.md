@@ -88,13 +88,19 @@ one for the game. It writes a class with these functions, and calls `engine::run
 |---|---|---|
 | constructor | once, when card and window are there | opens what the game needs. It gets the `Host`: painter, window, threads |
 | `frame` | once for each picture | menus, turning the head, loading, saving |
-| `ready` | before each step | false while the world stands still |
+| `ready` | before each step | false while the world stands still. What is pressed meanwhile is dropped |
 | `step` | every 1/60 s of the world, 0 to 8 times for a picture | moves the world on |
 | `draw` | once for each picture | puts into a `Picture` what is to be seen. The engine draws it |
 | `close` | when someone closes the window | false: not yet |
 | destructor | in the end, also after an error | saves |
 
 So a game moves as far on a slow computer as on a fast one, a short press is never lost, and after an error the world can still be saved.
+Two rules that the compiler cannot check:
+
+- **`host.jobs()` belongs to the frame's own thread.** Work beside the frames goes to `host.errands()`, and an errand never uses the jobs.
+- **What an errand uses must outlive the errands**, and they end after the game. So the errand holds a `shared_ptr` to it, or the game's
+  destructor waits for the errand, or `main()` makes it before `run()`, as the city does with its regions.
+
 Full screen, sharpness, frame limits and F8 (`traces`) come with it.
 
 ```cmake
