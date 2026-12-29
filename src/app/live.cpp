@@ -105,6 +105,7 @@ void keep_alive(std::uint64_t seed, const Limits& limits, const Options& options
                          status.things, status.entities, rate, tick, milliseconds(status.slowest_tick), late, steps, busyness * 100);
             for (const Viewer& viewer : answers.viewers) {
                 std::println("  within 48 blocks of {}: {} people, {} vehicles, {} animals", viewer.name, life.people_near(viewer.at, 48), life.vehicles_near(viewer.at, 48), life.animals_near(viewer.at, 48));
+                std::println("  within 128 blocks of {}: {} people, {} vehicles, {} of them trams, at {:.0f} {:.0f}", viewer.name, life.people_near(viewer.at, 128), life.vehicles_near(viewer.at, 128), life.trams_near(viewer.at, 128), viewer.at.x, viewer.at.z);
             }
             late = steps = 0;
         }
