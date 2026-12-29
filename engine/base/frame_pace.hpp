@@ -4,18 +4,22 @@
 
 #include <algorithm>
 #include <chrono>
+#include <ctime>
+#include <optional>
 #include <thread>
+#include <utility>
 
 namespace engine {
 
 class FramePace {
 public:
-    static constexpr double kHalt = 0.1;  // seconds. After a longer frame someone would be thrown far away
+    static constexpr double kLongestStep = 0.1;  // seconds. After a longer one someone would be thrown far away
+    static constexpr double kNoFrame = 1;        // seconds. What takes longer than this was no frame, unless the next is as long
 
     struct Frame {
         double passed = 0;    // seconds since the last frame, as they were
-        double world = 0;     // how far the world moves on: never more than kHalt, never back
-        bool halted = false;  // the computer slept, the window was hidden, or something was loaded: says nothing about its speed
+        double world = 0;     // how far the world moves on: never more than kLongestStep, never back
+        bool halted = false;  // everything stood still for a reason of its own: says nothing about how fast the computer is
     };
 
     // At most so many frames a second; 0 is no limit.
@@ -37,15 +41,47 @@ public:
         due_ = due_ < 0 || next < now - period_ || next > now + period_ ? now : next;
         return std::max(0.0, due_ - now);
     }
-    // At the start of each frame. The first one takes no time.
-    Frame next(double now) {
+    // At the start of each frame. The first one takes no time. `excused`: since the last call the window was hidden, the computer
+    // slept or a world was opened. Any other long frame counts as what it is, a slow one, and a row of them is a slow computer.
+    // Only a single one of more than kNoFrame is taken for a halt that nobody told us of.
+    Frame next(double now, bool excused = false) {
         const double passed = last_ < 0 ? 0 : std::max(0.0, now - last_);
         last_ = now;
-        return {passed, std::min(passed, kHalt), passed >= kHalt};
+        const bool no_frame = passed > kNoFrame, alone = !std::exchange(no_frame_before_, no_frame);
+        return {passed, std::min(passed, kLongestStep), excused || (no_frame && alone)};
     }
 
 private:
     double period_ = 0, due_ = -1, last_ = -1;  // times are never less than 0, so -1 is none
+    bool no_frame_before_ = false;
+};
+
+// Tells whether the computer has slept. One of the system's clocks goes on in the meantime and the other does not.
+class SleepWatch {
+public:
+    // Since the last call. Where the system has no such clocks it is always false.
+    bool slept() {
+#ifdef CLOCK_BOOTTIME
+        const auto read = [](clockid_t clock) {
+            timespec at{};
+            clock_gettime(clock, &at);
+            return static_cast<double>(at.tv_sec) + static_cast<double>(at.tv_nsec) * 1e-9;
+        };
+        const double awake = read(CLOCK_MONOTONIC);
+        return slept(awake, read(CLOCK_BOOTTIME));
+#else
+        return false;
+#endif
+    }
+    bool slept(double awake, double all) {
+        const double asleep = all - awake, before = asleep_.value_or(asleep);
+        asleep_ = asleep;
+        return asleep - before > kNap;
+    }
+
+private:
+    static constexpr double kNap = 0.05;  // seconds: the two clocks are read one after the other
+    std::optional<double> asleep_;
 };
 
 // The system wakes a sleeper late by a fraction of a millisecond, or more on a busy computer. So it sleeps not quite as long and
