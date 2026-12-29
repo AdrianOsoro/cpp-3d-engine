@@ -16,10 +16,15 @@ struct Ring {
     double from, to, gone;
 };
 constexpr Ring kVehicleRing{34, 112, 146}, kWalkerRing{24, 64, 86}, kRoamerRing{16, 52, 78}, kShipRing{50, 125, 150}, kStillRing{0, 85, 110};
+constexpr double kOnTheMove = 3;        // blocks a second; faster than anyone walks about
+constexpr double kSecondsAhead = 5, kFarthestAhead = 85, kForgetsBehind = 0.5;
+constexpr double kLoaded = 145;         // no farther from a player than this the server surely has the ground
+constexpr double kSecondsToPlan = 20;   // so far ahead of a traveller regions are got ready
 constexpr double kExplore = 200;        // regions this near are known
 constexpr double kInView = 58;          // nearer than this, nothing appears in front of a player's eyes
 constexpr double kSettlingIn = 8;       // seconds in which a new player's surroundings may fill up anywhere
 constexpr double kNotOnTop = 9;
+constexpr int kTriesForATraveller = 10;  // in one step: the street ahead must fill before they are there
 constexpr ThingId kIdsForVehicle = 8;
 constexpr double kFollowGap = 1.7;
 constexpr double kPatience = 90;
@@ -74,9 +79,24 @@ ThingId Life::take_ids(ThingId count) {
 double Life::nearest_viewer(double x, double z) const {
     double best = 1e9;
     for (const Watcher& w : watchers_) {
-        best = std::min(best, std::hypot(w.viewer.at.x - x, w.viewer.at.z - z));
+        best = std::min(best, away_from(w, x, z));
     }
     return best;
+}
+
+// How far off this is for somebody on the move: what lies ahead counts from where they will be in some seconds, and what
+// lies behind is soon out of mind. For those who stand still or walk it is simply the distance.
+double Life::away_from(const Watcher& w, double x, double z) {
+    const double dx = x - w.viewer.at.x, dz = z - w.viewer.at.z, plain = std::hypot(dx, dz), speed = w.speed();
+    if (speed < kOnTheMove || plain > kLoaded) {
+        return plain;
+    }
+    const double ux = w.vx / speed, uz = w.vz / speed, along = dx * ux + dz * uz;
+    if (along < 0) {
+        return plain * (1 + std::min(kForgetsBehind, speed / 40));
+    }
+    const double ahead = std::min({speed * kSecondsAhead, kFarthestAhead, along});
+    return std::hypot(dx - ux * ahead, dz - uz * ahead);
 }
 
 // Would nobody see it pop up here?
@@ -93,6 +113,12 @@ bool Life::may_appear(const Spot& at) const {
         const double facing = (-std::sin(yaw) * (at.x - w.viewer.at.x) + std::cos(yaw) * (at.z - w.viewer.at.z)) / away;
         return facing < 0.3;
     });
+}
+
+// For somebody on the move: a place that they come to, but do not see yet. What appears elsewhere is soon left behind.
+bool Life::appears_ahead(const Watcher& w, const Spot& at) const {
+    const double dx = at.x - w.viewer.at.x, dz = at.z - w.viewer.at.z, away = std::hypot(dx, dz);
+    return away < kLoaded && dx * w.vx + dz * w.vz > 0 && may_appear(at);
 }
 
 bool Life::is_built(double x, double z) const { return built_.contains(region_of(x, z)); }
@@ -194,7 +220,14 @@ void Life::hear(const Answers& answers) {
     std::vector<Watcher> now;
     for (const Viewer& viewer : answers.viewers) {
         const auto known = std::ranges::find_if(watchers_, [&](const Watcher& w) { return w.viewer.name == viewer.name && distance(w.viewer.at, viewer.at) < 60; });
-        now.push_back({viewer, known == watchers_.end() ? time_ : known->since});
+        Watcher w{viewer, known == watchers_.end() ? time_ : known->since};
+        if (known != watchers_.end()) {
+            // Evened out over a second or so: positions come in jumps.
+            constexpr double kNew = 0.12;
+            w.vx = std::lerp(known->vx, (viewer.at.x - known->viewer.at.x) / kStepSeconds, kNew);
+            w.vz = std::lerp(known->vz, (viewer.at.z - known->viewer.at.z) / kStepSeconds, kNew);
+        }
+        now.push_back(w);
     }
     watchers_ = std::move(now);
     viewers_ = answers.viewers;
@@ -393,11 +426,26 @@ void Life::hear_ground(const Purpose& purpose, const GroundQuestion& question, c
 // Gets to know the regions round the players, one in each step, and asks whether they have been built.
 void Life::explore() {
     bool added = false;
-    std::set<RegionKey> near;
+    std::vector<RegionKey> near;  // the most urgent first
+    const auto want = [&](double x, double z) {
+        if (const RegionKey region = region_of(x, z); !std::ranges::contains(near, region)) {
+            near.push_back(region);
+        }
+    };
     for (const Watcher& w : watchers_) {
-        for (const double ox : {-kExplore, 0.0, kExplore}) {
-            for (const double oz : {-kExplore, 0.0, kExplore}) {
-                near.insert(region_of(w.viewer.at.x + ox, w.viewer.at.z + oz));
+        want(w.viewer.at.x, w.viewer.at.z);
+    }
+    for (double seconds = 0; seconds <= kSecondsToPlan; seconds += 2) {
+        for (const Watcher& w : watchers_) {
+            const bool travels = w.speed() > kOnTheMove;
+            if (seconds > 0 && !travels) {
+                continue;
+            }
+            const double x = w.viewer.at.x + w.vx * seconds, z = w.viewer.at.z + w.vz * seconds, reach = travels ? kLoaded : kExplore;
+            for (const double ox : {0.0, -reach, reach}) {
+                for (const double oz : {0.0, -reach, reach}) {
+                    want(x + ox, z + oz);
+                }
             }
         }
     }
@@ -578,8 +626,11 @@ void Life::run_traffic() {
     }
     for (const Passerby& w : walkers_) {
         // On a city's pavements nobody is in the way, but on the real map a turning bus may come close to the kerb.
-        if (network_.is_real() || w.setting != Setting::city || walkways_.all()[static_cast<std::size_t>(w.way)].crossing) {
-            obstacles.push_back({w.pose.at});
+        const bool crossing = walkways_.all()[static_cast<std::size_t>(w.way)].crossing;
+        if (network_.is_real() || w.setting != Setting::city || crossing) {
+            // Who drives gives way to everyone on a crossing who is a step or two from their path and comes nearer. Who
+            // stands there lets them pass; else each would wait for the other for ever.
+            obstacles.push_back({w.pose.at, network_.is_real() && crossing && w.waits_for < 0 && w.waited <= 0 ? 1.0 : 0.0, network_.is_real() && crossing && w.waits_for < 0, w.pose.along_x, w.pose.along_z});
         }
     }
     for (const Idler& i : idlers_) {
@@ -615,28 +666,36 @@ void Life::spawn_vehicles(const Watcher& w) {
     const Spot& eye = w.viewer.at;
     int near = 0;
     for (const Vehicle& v : traffic_.vehicles()) {
-        near += distance(traffic_.bodies(v).vehicle.middle, eye) < kVehicleRing.to ? 1 : 0;
+        const Spot at = traffic_.bodies(v).vehicle.middle;
+        near += away_from(w, at.x, at.z) < kVehicleRing.to ? 1 : 0;
     }
     double wanted = 0;
     std::vector<std::pair<double, const Stretch*>> choices;  // running total of weights
-    const RegionKey low = region_of(eye.x - kVehicleRing.to, eye.z - kVehicleRing.to), high = region_of(eye.x + kVehicleRing.to, eye.z + kVehicleRing.to);
+    const bool travels = w.speed() > kOnTheMove;
+    const double reach = travels ? kLoaded : kVehicleRing.to;
+    double possible = 0;  // the part of it where something may appear
+    const RegionKey low = region_of(eye.x - reach, eye.z - reach), high = region_of(eye.x + reach, eye.z + reach);
     for (int rx = low.first; rx <= high.first; ++rx) {
         for (int rz = low.second; rz <= high.second; ++rz) {
             if (!built_.contains({rx, rz})) {
                 continue;
             }
             for (const Stretch& s : network_.stretches({rx, rz})) {
-                if (distance(s.middle, eye) < kVehicleRing.to) {
-                    wanted += (s.to - s.from) * traffic_density(network_.lanes()[static_cast<std::size_t>(s.lane)].way);
-                    choices.emplace_back(wanted, &s);
+                if (away_from(w, s.middle.x, s.middle.z) < kVehicleRing.to) {
+                    const double here = (s.to - s.from) * traffic_density(network_.lanes()[static_cast<std::size_t>(s.lane)].way);
+                    wanted += here;
+                    if (!travels || appears_ahead(w, s.middle)) {
+                        possible += here;
+                        choices.emplace_back(possible, &s);
+                    }
                 }
             }
         }
     }
     const int goal = std::min(limits_.vehicles, static_cast<int>(wanted + 0.5));
-    const int tries = near < goal / 2 ? 5 : near < goal ? 1 : 0;
+    const int tries = near >= goal ? 0 : travels ? kTriesForATraveller : near < goal / 2 ? 5 : 1;
     for (int i = 0; i < tries && near < goal && static_cast<int>(traffic_.vehicles().size()) < limits_.all_vehicles; ++i) {
-        const auto pick = std::ranges::lower_bound(choices, rng_.unit() * wanted, {}, &std::pair<double, const Stretch*>::first);
+        const auto pick = std::ranges::lower_bound(choices, rng_.unit() * possible, {}, &std::pair<double, const Stretch*>::first);
         if (pick == choices.end()) {
             return;
         }
@@ -656,6 +715,11 @@ void Life::spawn_vehicles(const Watcher& w) {
             weights.push_back(total);
         }
         const auto kind = std::ranges::lower_bound(weights, rng_.unit() * total) - weights.begin();
+        // Its rear end must not be seen appearing either, and a tram is long.
+        const double length = fleet_.kinds[static_cast<std::size_t>(kind)].whole_length();
+        if (!may_appear(lane.path.at(std::max(0.0, front - length)).at) || !may_appear(lane.path.at(std::max(0.0, front - length / 2)).at)) {
+            continue;
+        }
         if (const auto index = traffic_.place(s.lane, front, static_cast<int>(kind), next_id_)) {
             take_ids(kIdsForVehicle);
             order_vehicle(traffic_.vehicles()[*index], true);
@@ -691,6 +755,31 @@ bool Scene::is_built(double x, double z) const { return life_.is_built(x, z); }
 bool Scene::may_appear(const Spot& at) const { return life_.may_appear(at); }
 double Scene::nearest_viewer(double x, double z) const { return life_.nearest_viewer(x, z); }
 Setting Scene::setting_at(double x, double z) const { return life_.setting_at(x, z); }
+int Scene::close_walkway(int way, double from, double to) { return life_.close_walkway(way, from, to); }
+std::optional<Passerby> Scene::take_walker(int way, double from, double to) {
+    auto& all = life_.walkers_;
+    const auto found = std::ranges::find_if(all, [&](const Passerby& w) {
+        return w.way == way && w.along > from && w.along < to && w.stroller.followers.empty() && w.waits_for < 0 && w.pause <= 0 && w.waited == 0 && !walkways.all()[static_cast<std::size_t>(way)].crossing;
+    });
+    if (found == all.end()) {
+        return std::nullopt;
+    }
+    Passerby taken = std::move(*found);
+    all.erase(found);
+    return taken;
+}
+
+bool Scene::give_walker(const Passerby& walker) {
+    const auto close = [&](const Passerby& other) { return std::hypot(other.pose.at.x - walker.pose.at.x, other.pose.at.z - walker.pose.at.z) < 1 && std::abs(other.pose.at.y - walker.pose.at.y) < 2; };
+    if (life_.is_shut(walker.way, -1e9, walker.along) || std::ranges::any_of(life_.walkers_, close) || life_.is_among_vehicles(walker)) {
+        return false;
+    }
+    life_.walkers_.push_back(walker);
+    return true;
+}
+
+void Scene::reopen_walkway(int closure) { life_.closed_ways_.erase(closure); }
+bool Scene::someone_in(int way, double from, double to) const { return life_.someone_in(way, from, to); }
 void Scene::obstacle(const Spot& at) { life_.obstacles_.push_back({at}); }
 void Scene::ask(const GroundQuestion& question, int tag) { life_.ask(question, {Life::Purpose::Kind::part, {}, 0, 0, part_, tag}); }
 
@@ -840,6 +929,12 @@ int Life::people_near(const Spot& at, double reach) const {
     return count;
 }
 
+int Life::trams_near(const Spot& at, double reach) const {
+    return static_cast<int>(std::ranges::count_if(traffic_.vehicles(), [&](const Vehicle& v) {
+        return network_.lanes()[static_cast<std::size_t>(v.lanes.back())].way == Way::tram && distance(traffic_.bodies(v).vehicle.middle, at) < reach;
+    }));
+}
+
 int Life::vehicles_near(const Spot& at, double reach) const {
     return static_cast<int>(std::ranges::count_if(traffic_.vehicles(), [&](const Vehicle& v) { return distance(traffic_.bodies(v).vehicle.middle, at) < reach; }));
 }
@@ -894,10 +989,49 @@ bool Life::road_is_clear(const Walkway& crossing, double seconds) const {
     });
 }
 
+const Part* Life::part(std::string_view name) const {
+    const auto found = std::ranges::find_if(parts_, [&](const std::unique_ptr<Part>& p) { return p->name() == name; });
+    return found == parts_.end() ? nullptr : found->get();
+}
+
+int Life::close_walkway(int way, double from, double to) {
+    closed_ways_[next_closed_way_] = {way, from, to};
+    return next_closed_way_++;
+}
+
+// Would this step lead into a closed piece? Whoever is in one already may walk on and out of it, either way.
+bool Life::is_shut(int way, double before, double next) const {
+    return std::ranges::any_of(closed_ways_, [&](const auto& closed) {
+        const auto& [its, from, to] = closed.second;
+        return its == way && next > from && next < to && !(before > from && before < to);
+    });
+}
+
+bool Life::someone_in(int way, double from, double to) const {
+    constexpr double kBehind = 3;  // where their dogs may be
+    return std::ranges::any_of(walkers_, [&](const Passerby& w) {
+        const double tail = w.stroller.followers.empty() ? 0 : kBehind * w.direction;
+        return w.way == way && std::max(w.along, w.along - tail) > from && std::min(w.along, w.along - tail) < to;
+    });
+}
+
+// Where they really walk, which on the real map is to one side of the path; see order_walker. Else they clip whatever ends just there.
+Body Life::walking_body(const Passerby& w, double along, double size) const {
+    const Walkway& way = walkways_.all()[static_cast<std::size_t>(w.way)];
+    const Pose there = way.path.at(std::clamp(along, 0.0, way.path.length()));
+    Body body{there.at, there.along_x, there.along_z, 0, size, size};
+    if (network_.is_real() && !way.narrow) {
+        body.middle.x -= there.along_z * w.direction * w.aside;
+        body.middle.z += there.along_x * w.direction * w.aside;
+    }
+    return body;
+}
+
 void Life::advance(Passerby& w) {
     const Walkway& way = walkways_.all()[static_cast<std::size_t>(w.way)];
     const auto stand = [&] { w.waited += kStepSeconds; };
-    if (w.pause > 0) {
+    const bool in_the_way = is_shut(w.way, -1e9, w.along);  // before a train: no time to stand about
+    if (w.pause > 0 && !in_the_way) {
         w.pause -= kStepSeconds;
         return;
     }
@@ -907,7 +1041,9 @@ void Life::advance(Passerby& w) {
         // Not everyone sets off in the same moment.
         const double hesitates = static_cast<double>(w.id % 11) * 0.25;
         bool may_go = false;
-        if (crossing.junction >= 0) {
+        if (!in_the_way && std::ranges::any_of(closed_ways_, [&](const auto& closed) { return closed.second.way == w.waits_for; })) {
+            // Not before the gates are open again.
+        } else if (crossing.junction >= 0) {
             const Junction& j = network_.junctions()[static_cast<std::size_t>(crossing.junction)];
             const int phase = j.phase(time_);
             const bool stopped = lamp_for(phase, crossing.crosses_north_south) == Lamp::red && lamp_for(phase, !crossing.crosses_north_south) == Lamp::green;
@@ -930,12 +1066,23 @@ void Life::advance(Passerby& w) {
     }
     const double pace = std::min(w.stroller.pace, w.held_up) * (way.crossing ? 1.5 : 1);  // brisk across the road
     const double next = w.along + w.direction * pace * kStepSeconds;
+    if (is_shut(w.way, w.along, next)) {
+        stand();
+        return;
+    }
     if (way.crossing || network_.is_real() || w.setting != Setting::city) {
         // Do not walk into a vehicle that stands in the way, unless it has stood there for long.
-        const Pose ahead = way.path.at(std::clamp(next + w.direction * 0.9, 0.0, way.path.length()));
-        const Body me{ahead.at, ahead.along_x, ahead.along_z, 0, 0.5, 0.5};
+        const auto body_at = [&](double along, double size) { return walking_body(w, along, size); };
+        const Body me = body_at(next + w.direction * 0.9, 0.5);
         const bool blocked = std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
-            const Bodies b = traffic_.bodies(v);
+            Bodies b = traffic_.bodies(v);
+            if (way.crossing && network_.is_real() && v.speed > 0.3) {
+                // It will be a little farther on when they get there.
+                const double farther = v.speed * 0.6;
+                b.vehicle.middle.x += b.vehicle.along_x * farther / 2;
+                b.vehicle.middle.z += b.vehicle.along_z * farther / 2;
+                b.vehicle.length += farther;
+            }
             return distance(b.vehicle.middle, me.middle) < 20 && (touch(b.vehicle, me, 0.2) || (b.trailer && touch(*b.trailer, me, 0.2)));
         });
         // Once it has lost patience it squeezes past, all the way.
@@ -944,8 +1091,27 @@ void Life::advance(Passerby& w) {
             if (w.waited < 8) {
                 return;
             }
+            // Between two that wait in a queue there may be just room enough. Whoever kept their distance there would hold up
+            // those two, and they the junction, and everybody would wait for ever.
+            const auto fits = [&](double along) {
+                const Body slim = body_at(along, 0.4);
+                return std::ranges::none_of(traffic_.vehicles(), [&](const Vehicle& v) {
+                    const Bodies b = traffic_.bodies(v);
+                    const double margin = v.speed > 0 ? 1.5 : 0.04;
+                    return distance(b.vehicle.middle, slim.middle) < 20 && (touch(b.vehicle, slim, margin) || (b.trailer && touch(*b.trailer, slim, margin)));
+                });
+            };
+            if (network_.is_real() && way.crossing && fits(next) && fits(next + w.direction * 0.45) && fits(next + w.direction * 0.9)) {
+                w.along = std::clamp(next, 0.0, way.path.length());
+                return;
+            }
             if (network_.is_real()) {  // there is always another way
+                // Who turns round walks on the other side of the path from now on; not if a vehicle stands just there.
                 w.direction = -w.direction;
+                if (way.crossing && !fits(w.along)) {
+                    w.direction = -w.direction;
+                    return;
+                }
                 w.waited = 0;
                 return;
             }
@@ -967,11 +1133,11 @@ void Life::advance(Passerby& w) {
     };
     if (next >= 0 && next <= way.path.length()) {
         w.along = next;
-        if (!way.crossing && rng_.chance(0.0015)) {
+        if (!way.crossing && rng_.chance(0.0015) && !in_the_way) {
             w.pause = rng_.range(2, 7);
         }
         for (const Walkway::Branch& branch : way.branches) {
-            if ((branch.at - before) * w.direction > 0 && (branch.at - next) * w.direction <= 0 && rng_.chance(0.25)) {
+            if ((branch.at - before) * w.direction > 0 && (branch.at - next) * w.direction <= 0 && rng_.chance(0.25) && !is_shut(branch.onto.walkway, -1e9, branch.onto.at)) {
                 take(branch.onto);
                 break;
             }
@@ -985,7 +1151,12 @@ void Life::advance(Passerby& w) {
         w.along = std::clamp(next, 0.0, way.path.length());
         return;
     }
-    take(rng_.of(links));
+    const Walkway::Link& link = rng_.of(links);
+    if (is_shut(link.walkway, -1e9, link.at) && !in_the_way) {  // the gates may shut in the end of one way and the beginning of the next
+        stand();
+        return;
+    }
+    take(link);
 }
 
 void Life::order_walker(Passerby& w, bool is_new) {
@@ -1095,27 +1266,34 @@ void Life::run_walkers() {
 
 void Life::spawn_walkers(const Watcher& watcher) {
     const Spot& eye = watcher.viewer.at;
-    const auto near = static_cast<int>(std::ranges::count_if(walkers_, [&](const Passerby& w) { return distance(w.pose.at, eye) < kWalkerRing.to; }));
+    const auto near = static_cast<int>(std::ranges::count_if(walkers_, [&](const Passerby& w) { return away_from(watcher, w.pose.at.x, w.pose.at.z) < kWalkerRing.to; }));
     double wanted = 0;
     std::vector<std::pair<double, const Stretch*>> choices;
-    const RegionKey low = region_of(eye.x - kWalkerRing.to, eye.z - kWalkerRing.to), high = region_of(eye.x + kWalkerRing.to, eye.z + kWalkerRing.to);
+    const bool travels = watcher.speed() > kOnTheMove;
+    const double reach = travels ? kLoaded : kWalkerRing.to;
+    double possible = 0;
+    const RegionKey low = region_of(eye.x - reach, eye.z - reach), high = region_of(eye.x + reach, eye.z + reach);
     for (int rx = low.first; rx <= high.first; ++rx) {
         for (int rz = low.second; rz <= high.second; ++rz) {
             if (!built_.contains({rx, rz})) {
                 continue;
             }
             for (const Stretch& s : walkways_.stretches({rx, rz})) {
-                if (distance(s.middle, eye) < kWalkerRing.to) {
-                    wanted += (s.to - s.from) * walker_density(walkways_.all()[static_cast<std::size_t>(s.lane)], s.middle) * limits_.crowding / 100;
-                    choices.emplace_back(wanted, &s);
+                if (away_from(watcher, s.middle.x, s.middle.z) < kWalkerRing.to) {
+                    const double here = (s.to - s.from) * walker_density(walkways_.all()[static_cast<std::size_t>(s.lane)], s.middle) * limits_.crowding / 100;
+                    wanted += here;
+                    if (!travels || appears_ahead(watcher, s.middle)) {
+                        possible += here;
+                        choices.emplace_back(possible, &s);
+                    }
                 }
             }
         }
     }
     const int goal = static_cast<int>(wanted + 0.5);
-    const int tries = near < goal / 2 ? 6 : near < goal ? 2 : 0;
+    const int tries = near >= goal ? 0 : travels ? kTriesForATraveller : near < goal / 2 ? 6 : 2;
     for (int i = 0; i < tries && near + i < goal && room_for_people(watcher); ++i) {
-        const auto pick = std::ranges::lower_bound(choices, rng_.unit() * wanted, {}, &std::pair<double, const Stretch*>::first);
+        const auto pick = std::ranges::lower_bound(choices, rng_.unit() * possible, {}, &std::pair<double, const Stretch*>::first);
         if (pick == choices.end()) {
             return;
         }
@@ -1124,7 +1302,7 @@ void Life::spawn_walkers(const Watcher& watcher) {
         Passerby w;
         w.along = rng_.range(s.from, s.to);
         const Pose pose = way.path.at(w.along);
-        if (!may_appear(pose.at)) {
+        if (!may_appear(pose.at) || is_shut(s.lane, -1e9, w.along)) {
             continue;
         }
         w.stroller = pick_someone(way.setting, pose.at);
@@ -1132,10 +1310,28 @@ void Life::spawn_walkers(const Watcher& watcher) {
         w.way = s.lane;
         w.direction = rng_.chance(0.5) ? 1 : -1;
         w.aside = way.setting == Setting::country ? 0 : kKerbSide * rng_.range(0.12, 0.42);  // people keep to the same side as traffic
+        if (network_.is_real() && is_among_vehicles(w)) {
+            continue;
+        }
         w.id = take_ids(1 + static_cast<ThingId>(w.stroller.followers.size()));
         order_walker(w, true);
         walkers_.push_back(std::move(w));
     }
+}
+
+// Nobody appears where a vehicle is, nor on a crossing that one is just coming to.
+bool Life::is_among_vehicles(const Passerby& w) const {
+    constexpr double kSize = 0.4, kMargin = 0.2, kStepAside = 1.5, kComesNear = 10;
+    const bool crossing = walkways_.all()[static_cast<std::size_t>(w.way)].crossing;
+    const Body me = walking_body(w, w.along, kSize);
+    if (crossing && traffic_.someone_drives_near(me.middle, kComesNear)) {
+        return true;
+    }
+    return std::ranges::any_of(traffic_.vehicles(), [&](const Vehicle& v) {
+        const Bodies b = traffic_.bodies(v);
+        const double margin = crossing ? kStepAside : kMargin;
+        return touch(b.vehicle, me, margin) || (b.trailer && touch(*b.trailer, me, margin));
+    });
 }
 
 // ---- People in squares ----
@@ -1421,8 +1617,9 @@ std::string Life::summary() const {
     for (const CarPark& park : car_parks_) {
         parked += park.cars.size();
     }
+    const int trams = trams_near({}, 1e9);
     const auto posted = std::ranges::count_if(posts_, [](const Post& p) { return p.id != 0; });
-    std::string text = std::format("{} vehicles driving, {} parked, {} ships; {} people walking by, {} in squares, {} finding their own way, {} at their posts; {} animals", traffic_.vehicles().size(), parked,
+    std::string text = std::format("{} vehicles driving{}, {} parked, {} ships; {} people walking by, {} in squares, {} finding their own way, {} at their posts; {} animals", traffic_.vehicles().size(), trams > 0 ? std::format(" ({} of them trams)", trams) : std::string{}, parked,
                        shipping_.ships().size(), walkers_.size(), idlers_.size(), people, posted, roamers_.size() - static_cast<std::size_t>(people));
     for (const auto& part : parts_) {
         if (const std::string more = part->summary(); !more.empty()) {
