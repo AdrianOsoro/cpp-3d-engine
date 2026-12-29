@@ -392,6 +392,27 @@ void far_from_the_middle() {
     CHECK(place_of(a.at).x > 13);
 }
 
+// Beside a wall, on the ground, one step from a corner: exactly the boxes whose sides meet, not those that only meet at an edge.
+void knows_what_it_touches() {
+    World world;
+    world.fill({-8, -1, -8}, {8, -1, 8}, stone);
+    world.fill({1, 0, -8}, {1, 3, 8}, stone);
+    world.at({-3, 0, 0}) = slab;
+    world.pack();
+    Ground ground(world.map, world.table);
+    std::vector<Span3> touched;
+    const auto box = [](Grains x0, Grains y0, Grains z0, Grains x1, Grains y1, Grains z1) { return Span3{{x0, y0, z0}, {x1, y1, z1}}; };
+    const Grains m = kGrains;
+    touched_by(ground, box(m / 4, 0, m / 4, m, m, m / 2), touched);
+    CHECK(touched.size() == 2);  // the ground, and the wall to the east
+    CHECK(std::ranges::count_if(touched, [&](const Span3& one) { return one.high[1] == 0 && one.low[0] == 0; }) == 1);
+    CHECK(std::ranges::count_if(touched, [&](const Span3& one) { return one.low[0] == m && one.low[1] == 0; }) == 1);
+    touched_by(ground, box(m / 4, 1, m / 4, m - 1, m, m / 2), touched);  // a grain away from both
+    CHECK(touched.empty());
+    touched_by(ground, box(-3 * m, m / 2, 0, -2 * m, m, m), touched);  // on the slab: its real top, not the cell's
+    CHECK(touched.size() == 1 && touched[0].high[1] == m / 2);
+}
+
 }  // namespace
 
 int main() {
@@ -406,4 +427,5 @@ int main() {
     any_body_in_any_cell();
     any_number_of_threads();
     far_from_the_middle();
+    knows_what_it_touches();
 }

@@ -109,6 +109,15 @@ public:
     std::vector<NearRegion> near_regions() const;
     std::shared_ptr<const SolidTable> solids() const { return kinds_ ? kinds_->solids : nullptr; }
 
+    // For those who look at how the land comes (see land_borders.hpp): every region and every column of sections that is wanted
+    // now. `coming` means that the picture still waits for it.
+    struct LandPart {
+        int level = 0;
+        Int3 low, high;       // metres. Both heights are 0 while nobody knows how high it is
+        bool coming = false;
+    };
+    void list_parts(std::vector<LandPart>& regions, std::vector<LandPart>& columns) const;
+
     // For those who change the land (see land_changes.hpp). The names of all numbers in all cells: a number asked for here has
     // its looks a few frames later; in the picture it appears together with them. Better is WorldSource::may_become().
     Names& names() { return *names_; }

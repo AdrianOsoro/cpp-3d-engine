@@ -179,6 +179,9 @@ void Game::press_keys(const Actions& actions) {
         numbers_ = !numbers_;
         since_numbers_ = kNumbersEvery;
     }
+    if (actions.was_pressed(Action::borders)) {
+        shows_borders_ = !shows_borders_;
+    }
     if (actions.was_pressed(Action::fewer_pixels)) {
         sharpness_.next_step(settings_);
         kept_.share = settings_.share;
@@ -306,7 +309,13 @@ void Game::draw(const FramePace::Frame& frame, double seconds) {
         menu_.draw(flat_, width, height);
     }
     messages_.draw(flat_, width, height);
+    debug_.clear();
+    if (shows_borders_) {
+        borders_.draw(session_->loader(), *camera_, debug_);
+        session_->draw_body(debug_);
+    }
     const Stopwatch painting_watch;
+    painter.show_lines(debug_);
     painter.put_on_top(flat_);
     painter.show_edges(paused ? std::nullopt : session_->looked_at());
     painter.draw(*camera_, items_);

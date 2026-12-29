@@ -6,6 +6,7 @@
 //   full        simulated: the card has room for a few large buffers and no more
 //   once_1..3   simulated: every single thing that SDL is asked for is refused, each in a game of its own
 //   for_ever    simulated: and everything after it, as when the card is lost
+//   watch       simulated: the threads that measure how long the card takes never hear from it
 //
 // SDL cannot be made to fail, so the linker puts the functions below between it and the engine.
 #include <SDL3/SDL.h>
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -27,6 +29,7 @@
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
+#include "engine/draw/debug_lines.hpp"
 #include "engine/view/level_cells.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
@@ -38,6 +41,11 @@ namespace {
 constexpr int kSkipped = 77;
 
 int calls = 0, fail_at = -1;  // which call is refused, counted from 0
+// CardWatch waits for the card in threads of its own. When they ask is chance, so they are not counted among the others: then
+// call 57 is the same one in every game.
+const std::thread::id drawing_thread = std::this_thread::get_id();
+std::atomic<int> watch_calls = 0;
+std::atomic<bool> watch_refused = false;
 bool for_ever = false;        // and all after it
 std::string last_refused;
 constexpr Uint32 kLarge = 64U << 20;  // bytes of the buffers that hold many meshes
@@ -45,12 +53,20 @@ int large_left = -1;                  // how many of those the card has room for
 bool meshes_refused = false;          // one of those was the call that was refused
 
 bool refuse(const char* name) {
+    if (std::this_thread::get_id() != drawing_thread) {
+        ++watch_calls;
+        if (watch_refused) {
+            SDL_SetError("the test refuses %s to a thread that watches", name);
+        }
+        return watch_refused;
+    }
     const int call = calls++;
     if (fail_at < 0 || call < fail_at || (call > fail_at && !for_ever)) {
         return false;
     }
     if (call == fail_at) {
         last_refused = name;
+        watch_refused = for_ever;  // a lost card is lost for all
     }
     SDL_SetError("the test refuses %s", name);
     return true;
@@ -139,8 +155,13 @@ Mesh a_mesh(int width) {
 }
 const std::vector<Material> kMaterials{{}, {0.3F, 0.3F, 0.3F}, {0.2F, 0.3F, 0.5F, 0.4F}};
 
-// Opens everything, draws, writes, resizes, enlarges, reads back and closes. Returns how many meshes had no room.
-int short_game() {
+struct Played {
+    int without_room = 0;          // meshes
+    double seconds_until_done = 0;  // what the watch says at the end
+};
+
+// Opens everything, draws, writes, resizes, enlarges, reads back and closes.
+Played short_game(bool with_lines = true) {
     std::string why;
     const std::unique_ptr<Card> card = Card::open(Desktop::none, why);
     if (!card) {
@@ -153,14 +174,15 @@ int short_game() {
     painter.use_materials(kMaterials);
     static const Mesh large = a_mesh(32), small = a_mesh(3);
     std::vector<DrawItem> items;
-    int without_room = 0;
+    Played out;
+    DebugLines lines;
     for (int frame = 0; frame < 6; ++frame) {
         window.read_actions(0.01);
         for (const Mesh* mesh : {&large, &small}) {
             try {
                 items.push_back({painter.keep(*mesh), {frame * 40.0, 0, 0}});
             } catch (const NoRoom&) {
-                ++without_room;  // the game goes on without it
+                ++out.without_room;  // the game goes on without it
             }
         }
         if (frame == 3 && !items.empty()) {
@@ -176,24 +198,35 @@ int short_game() {
         flat.text(4, 4, 1, frame % 2 == 0 ? "a line" : "a longer line", {240, 240, 240});
         painter.put_on_top(flat);
         painter.show_edges(BoxEdges{{0, 0, 0}, {1, 1, 1}});
+        if (with_lines && (frame == 1 || frame == 4)) {  // the second time more than the memory of the first can hold
+            for (int i = 0; i < (frame == 1 ? 10 : 2000); ++i) {
+                lines.line({i * 0.01, 0, 0}, {i * 0.01, 5, 0}, {255, 0, 0});
+            }
+            painter.show_lines(lines);
+        }
         painter.draw(Camera::looking({10, 20, -30}, {40, 0, 20}, 80, painter.width(), painter.height()), items);
         window.show();
     }
     CHECK(painter.rgb().size() == 160U * 90 * 3);
     card->wait();
-    return without_room;
+    out.seconds_until_done = painter.seconds_until_done();
+    return out;
 }
 
 // Refuses the calls first, first + step, ... of a short game, each in a game of its own: only that one, or all from there on.
 int test_refusals(bool ever, int first, int step) {
     Stopwatch watch;
     try {
-        CHECK(short_game() == 0);
+        CHECK(short_game().without_room == 0);
     } catch (const std::runtime_error& error) {
         std::println("skipped: {}", error.what());
         return kSkipped;
     }
     const int all = calls;
+    calls = 0;
+    short_game(false);
+    std::println("without debug lines {} times", calls);
+    CHECK(all >= calls + 4 + 4);  // two buffers for them, made twice, and in four pictures at least a way to the card
     std::println("a short game asks SDL {} times for something that can fail; it takes {:.0f} ms", all, watch.milliseconds());
     CHECK(all > 60);
 #if defined(__SANITIZE_ADDRESS__)
@@ -205,12 +238,13 @@ int test_refusals(bool ever, int first, int step) {
         fail_at = at;
         for_ever = ever;
         calls = 0;
+        watch_refused = false;
         meshes_refused = false;
         watch.restart();
         std::string sentence;
         int without_room = 0;
         try {
-            without_room = short_game();
+            without_room = short_game().without_room;
         } catch (const std::exception& error) {
             sentence = error.what();
             CHECK(sentence.size() > 15);
@@ -226,11 +260,29 @@ int test_refusals(bool ever, int first, int step) {
         CHECK(watch.seconds() < 60);
     }
     fail_at = -1;
+    watch_refused = false;
     calls = 0;
     std::ranges::for_each(sentences, [](const std::string& sentence) { std::println("  {}", sentence); });
     std::println("{} games ended with a sentence, {} went on", ended, went_on);
     CHECK(ended > 5);
-    CHECK(short_game() == 0);  // nothing is left broken
+    CHECK(short_game().without_room == 0);  // nothing is left broken
+    return 0;
+}
+
+// Only the numbers are missing then: nobody waits for them, and the game goes on.
+int test_watch() {
+    try {
+        const double seconds = short_game().seconds_until_done;
+        std::println("{} questions of the threads that watch; the last picture took {:.2f} ms", watch_calls.load(), seconds * 1000);
+        CHECK(watch_calls > 0);
+    } catch (const std::runtime_error& error) {
+        std::println("skipped: {}", error.what());
+        return kSkipped;
+    }
+    watch_calls = 0;
+    watch_refused = true;
+    const Played played = short_game();
+    CHECK(watch_calls > 0 && played.without_room == 0 && played.seconds_until_done == 0);
     return 0;
 }
 
@@ -412,6 +464,8 @@ int main(int argc, char** argv) {
         return test_full();
     } else if (part == "for_ever") {
         return test_refusals(true, 0, 3);
+    } else if (part == "watch") {
+        return test_watch();
     }
     CHECK(part == "once_1" || part == "once_2" || part == "once_3");
     return test_refusals(false, part.back() - '1', 3);

@@ -8,6 +8,7 @@
 #include <span>
 
 #include "engine/base/bytes.hpp"
+#include "engine/base/profiler.hpp"
 #include "engine/physics/ray.hpp"
 
 namespace engine {
@@ -135,6 +136,7 @@ std::uint64_t Creatures::fingerprint() {
 }
 
 void Creatures::step(const CellMap& map, const SolidTable& solids, const Body& player) {
+    const Timed timed("creatures");
     if (steps_++ % kArrangeEvery == 0) {
         things_.arrange<Walker>(neighbourhood);
     }
