@@ -9,6 +9,7 @@
 
 #include "engine/base/room.hpp"
 #include "engine/card/card_painter.hpp"
+#include "engine/card/card_watch.hpp"
 #include "engine/card/enlarger.hpp"
 #include "engine/card/named.hpp"
 #include "engine/card/parts.hpp"
@@ -58,7 +59,7 @@ struct CardPainter::Parts {
         std::uint32_t block, first, count;
     };
 
-    explicit Parts(Card& card) : device(card.device()) {}
+    explicit Parts(Card& card) : device(card.device()), watch(device) {}
     ~Parts();
     Parts(const Parts&) = delete;
     Parts& operator=(const Parts&) = delete;
@@ -86,6 +87,7 @@ struct CardPainter::Parts {
     void finish_picture(SDL_GPUCommandBuffer* buffer);
 
     SDL_GPUDevice* device;
+    CardWatch watch;
     SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1;
     int width = 0, height = 0;
     PictureSize scene;  // smaller than the picture, or the same
