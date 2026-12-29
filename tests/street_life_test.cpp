@@ -19,7 +19,6 @@
 #include <vector>
 
 #include "check.hpp"
-#include "kept_roads.hpp"
 #include "life/life.hpp"
 #include "life/real_roads.hpp"
 #include "life/street_life.hpp"
@@ -27,6 +26,7 @@
 #include "real/ground.hpp"
 #include "real/region.hpp"
 #include "real/span.hpp"
+#include "stepped_roads.hpp"
 
 namespace {
 
@@ -81,7 +81,6 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
     std::map<ThingId, Spot> all;
     std::map<ThingId, std::pair<Spot, int>> stood;  // where somebody who ought to move was, and since when
     std::set<ThingId> mine;
-    const auto start = Clock::now();
     int ready_at = -1;
     // Only these: whoever walks by the river never comes near the regions at the other end of the city, and waited for them for ever.
     std::set<RegionKey> needed;
@@ -231,11 +230,9 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
         }
         seen.summary = street.summary();
         if (ready_at < 0) {
-            CHECK(since(start) < 240);  // some regions at 15 s each, on a busy machine
+            CHECK(step < 400);  // steps, not seconds: each region comes in the step that asks for it, however busy the machine is
             if (std::ranges::all_of(needed, [&](const RegionKey& r) { return life.network().has(r); })) {
                 ready_at = step;
-            } else {
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
         }
     }
@@ -381,14 +378,16 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     const char* folder = std::getenv("TILES");
     const std::filesystem::path tiles = folder != nullptr ? std::filesystem::path(folder) : std::filesystem::path(PROJECT_DIR) / "data/tiles";
-    const auto roads = std::make_shared<const KeptRoads>(tiles);
+    const auto kept = std::make_shared<const KeptRoads>(tiles);
     const std::vector<RegionKey> wanted{{0, -1}, {0, 0}, {-1, -1}, {-1, 0}};
+    // Only regions with ground to stand on, and all at once: so every run is the same.
+    const auto roads = std::make_shared<const SteppedRoads>(kept, [&](RegionKey r) { return r == kSuburb || std::ranges::find(wanted, r) != wanted.end(); });
     if (!std::ranges::all_of(wanted, [&](const RegionKey& r) { return roads->has(r); })) {
         std::println("SKIPPED: no true tiles in {}", tiles.string());
         return 77;
     }
     Regions regions;
-    prepare(regions, wanted, *roads);
+    prepare(regions, wanted, *kept);
     look_at_plan(regions, *roads);
     if (argc > 1 && std::string_view(argv[1]) == "plan") {
         return 0;
@@ -399,8 +398,8 @@ int main(int argc, char** argv) {
     for (int seed = 1; seed <= seeds; ++seed) {
         for (const double hour : {8.0, 13.0, 22.0}) {
             const Seen s = visit(roads, regions, static_cast<std::uint64_t>(seed), hour, station, up_swanston, 200);
-            std::println("seed {} at {}: {:.0f} people of ours on average, {:.0f} at most, {:.0f} things; {} in a wall, {} on the road, {} popped up or vanished in view, {} stuck of {} looks; longest step {:.2f}; slowest step {:.0f} ms\n    {}", seed, hour, s.people, s.most, s.things,
-                         s.walls, s.roads, s.popped, s.stuck, s.looked, s.longest, s.slowest * 1000, s.summary);
+            std::println("seed {} at {}: {:.0f} people of ours on average, {:.0f} at most, {:.0f} things; {} in a wall, {} on the road, {} popped up or vanished in view, {} stuck of {} looks; longest step {:.2f}; slowest step {:.0f} ms; mark {:x}\n    {}", seed, hour, s.people, s.most, s.things,
+                         s.walls, s.roads, s.popped, s.stuck, s.looked, s.longest, s.slowest * 1000, s.mark, s.summary);
             std::println("    seen: pigeons {}, gulls {}, magpies {}, dogs {}, cats {}, possums {}; {} strayed; one hurried {:.0f} blocks; of the shops in view {:.1f} are planned, {:.1f} open, {:.1f} with people", s.of_sort[0], s.of_sort[1], s.of_sort[2], s.of_sort[3], s.of_sort[4], s.of_sort[5], s.strayed, s.hurried, s.planned, s.opened, s.shops);
             by_hour[hour] += s.people / seeds;
             CHECK(s.walls == 0 && s.roads == 0 && s.popped == 0 && s.stuck == 0 && s.strayed == 0);
@@ -423,13 +422,14 @@ int main(int argc, char** argv) {
     // A suburb of houses: cats by day, possums after dark, and far fewer people than in the middle of the city.
     if (const RegionKey houses = kSuburb; roads->has(houses)) {
         Regions suburb;
-        prepare(suburb, {houses}, *roads);
+        prepare(suburb, {houses}, *kept);
         meet(suburb, roads, Haunt::Sort::cat, "cats in a suburb", 13);
         meet(suburb, roads, Haunt::Sort::possum, "possums in a suburb", 22);
         const auto [from, to] = walk_past(suburb, *roads, Haunt::Sort::cat);
         const Seen calm = visit(roads, suburb, 2, 13, from, to, 60);
         std::println("a suburb at 13: {:.0f} people of ours on average, in the city {:.0f}\n    {}", calm.people, by_hour[13.0], calm.summary);
         CHECK(calm.people < by_hour[13.0] / 3);
+        CHECK(visit(roads, suburb, 2, 13, from, to, 60).mark == calm.mark);  // the same every time
     }
     CHECK(by_hour[13.0] > by_hour[8.0] && by_hour[8.0] > by_hour[22.0] * 0.8);
     std::println("street_life_test passed");

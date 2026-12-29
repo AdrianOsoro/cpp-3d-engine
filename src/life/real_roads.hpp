@@ -67,10 +67,13 @@ public:
     virtual ~RealRoads() = default;
     bool has(RegionKey region) const;
     // Takes some seconds, for it builds the region to see what stands in the way. Can be called from any thread.
-    // Always the same for the same tile, so tests that make many cities keep it: tests/kept_roads.hpp.
     virtual RoadPlan plan(RegionKey region) const;
     // The railway tracks need only the tile: well under a second.
     RailPlan rails(RegionKey region) const;
+    // The game never waits for a plan: it is made beside it. Tests want every run to be the same, so there it is made at once, in
+    // the step in which it is due.
+    virtual bool at_once() const { return false; }
+    virtual bool is_due(RegionKey) const { return true; }
 
 private:
     std::filesystem::path tiles_;

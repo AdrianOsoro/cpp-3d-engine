@@ -438,11 +438,11 @@ void RealTrains::step(Scene& scene) {
     }
     // Reading a region and finding the lines go on beside the game; no step ever waits for them.
     if (railway_.settling()) {
-        if (railway_.settle_is_ready()) {
+        if (map->at_once() || railway_.settle_is_ready()) {
             railway_.finish_settle();
         }
     } else if (loading_) {
-        if (plan_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        if (map->at_once() || plan_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             railway_.add_region(*loading_, plan_.get());
             loading_.reset();
             settled_ = false;

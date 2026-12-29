@@ -168,6 +168,9 @@ bool Network::prepare(RegionKey region) {
     if (!real_ || regions_.contains(region) || !real_->has(region)) {
         return true;
     }
+    if (real_->at_once()) {
+        return real_->is_due(region);  // add_region makes the plan
+    }
     if (const auto found = coming_.find(region); found != coming_.end()) {
         return found->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }

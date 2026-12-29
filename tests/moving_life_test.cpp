@@ -9,6 +9,7 @@
 #include <string>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <map>
@@ -19,7 +20,7 @@
 #include <vector>
 
 #include "check.hpp"
-#include "kept_roads.hpp"
+#include "stepped_roads.hpp"
 #include "life/life.hpp"
 #include "life/real_roads.hpp"
 #include "life/traffic.hpp"
@@ -70,7 +71,7 @@ Journey travel(const std::map<RegionKey, std::unique_ptr<World>>& worlds, const 
     Answers answers;
     Journey journey;
     for (int waited = 0; !std::ranges::all_of(loaded, [&](const RegionKey& r) { return life.network().has(r); }); ++waited) {
-        if (waited > 12000) {
+        if (waited > 2000) {
             journey.enough = false;
             journey.report = "the regions do not come\n";
             return journey;
@@ -84,7 +85,6 @@ Journey travel(const std::map<RegionKey, std::unique_ptr<World>>& worlds, const 
         answers.models.assign(orders.models.size(), true);
         answers.mobs.assign(orders.mobs.size(), true);
         answers.steps.assign(orders.steps.size(), true);
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     const double along_x = trip.along_x, along_z = trip.along_z;
     Spot real = trip.from, at = trip.from;  // where they would be, and where the server last put them
@@ -177,20 +177,19 @@ Journey travel(const std::map<RegionKey, std::unique_ptr<World>>& worlds, const 
 }
 
 // To and fro along a street for a long time, without waiting for the clock: does anything ever appear before the player's eyes?
-void nothing_appears_in_view(const std::map<RegionKey, std::unique_ptr<World>>& worlds, const std::filesystem::path& tiles) {
+void nothing_appears_in_view(const std::map<RegionKey, std::unique_ptr<World>>& worlds, const std::shared_ptr<const RealRoads>& roads) {
     constexpr double kLength = 1000, kAlongX = -0.882, kAlongZ = 0.471;
     constexpr int kSteps = 24000;
     const Spot from{420, 14, -270};
-    Life life(3, Limits{}, std::make_shared<const RealRoads>(tiles));
+    Life life(3, Limits{}, roads);
     Answers answers;
     double along = 0, way = 1;
     int step = 0, waited = 0, seen = 0, came = 0;
     while (step < kSteps) {
         const bool ready = std::ranges::all_of(std::array<RegionKey, 6>{{{0, -1}, {0, 0}, {-1, -1}, {-1, 0}, {-2, 0}, {-2, -1}}}, [&](const RegionKey& r) { return life.network().has(r); });
         if (!ready) {
-            CHECK(++waited < 12000);
+            CHECK(++waited < 2000);
             along = waited / 40 % 10 * (kLength / 10);  // here and there, so that every region is asked for
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
         } else {
             constexpr std::array<double, 3> kSpeeds{5, 10, 28};
             along += way * kSpeeds[static_cast<std::size_t>(step / 1500) % 3] * Life::kStepSeconds;
@@ -275,6 +274,7 @@ void travel_often(const std::map<RegionKey, std::unique_ptr<World>>& worlds, con
 }  // namespace
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
     const char* folder = std::getenv("TILES");
     const std::filesystem::path tiles = folder != nullptr ? std::filesystem::path(folder) : std::filesystem::path(PROJECT_DIR) / "data/tiles";
     const std::vector<RegionKey> route{{0, -1}, {0, 0}, {-1, -1}, {-1, 0}, {-2, 0}, {-2, -1}, {1, -1}, {1, 0}, {-1, -2}, {0, -2}};
@@ -302,15 +302,37 @@ int main() {
         worlds[r] = std::make_unique<World>(tile.region_x, tile.region_z, span.bottom, span.top);
         real::build_real_region(*worlds[r], tile);
     }
-    nothing_appears_in_view(worlds, tiles);
+    // Regions that are there from the start are planned once, some at a time; every run through them is the same.
+    const auto kept = std::make_shared<const KeptRoads>(tiles);
+    {
+        std::atomic<std::size_t> next{0};
+        std::vector<std::jthread> threads;
+        for (int t = 0; t < 3; ++t) {
+            threads.emplace_back([&] {
+                for (std::size_t i = next++; i < route.size(); i = next++) {
+                    kept->keep(route[i]);
+                }
+            });
+        }
+    }
+    const auto stepped = std::make_shared<const SteppedRoads>(kept, [&](RegionKey r) { return std::ranges::find(route, r) != route.end(); });
     // Down Flinders Street, where there is much to see; and a journey past the railway yards and along the river, in jumps of half a
     // second like those of a player whom the console moves. Between x = 400 and 520 there is no street within 128 blocks, so
     // nobody sees a car there, not even who stands still; but there are people, and cars again at the end.
-    const auto roads = std::make_shared<const RealRoads>(tiles);
     const Trip swanston_street{{12, 14, -58}, -0.473, -0.881, 1, {{0, 40}, {5, 25}, {10, 20}, {28, 10}}, 8, 25, 0, 12, 8};  // north; for vehicles near by see below
-    check(travel(worlds, roads, swanston_street));
-    travel_often(worlds, std::make_shared<const KeptRoads>(tiles), swanston_street, {{0, -1}, {0, 0}, {-1, -1}, {-1, 0}, {-1, -2}, {0, -2}}, 2.5);
-    check(travel(worlds, roads, {{420, 14, -270}, -0.882, 0.471, 1, {{0, 40}, {5, 40}, {10, 40}, {28, 26}, {0, 15}}, 10, 25, 5, 16, 20}));
-    check(travel(worlds, roads, {{11.5, 30, -22.5}, 1, 0, 5, {{0, 40}, {10, 60}, {0, 20}}, 0, 8, 0, 3, 12}));
+    const std::array<Trip, 3> by_the_clock{swanston_street,
+                                           Trip{{420, 14, -270}, -0.882, 0.471, 1, {{0, 40}, {5, 40}, {10, 40}, {28, 26}, {0, 15}}, 10, 25, 5, 16, 20},
+                                           Trip{{11.5, 30, -22.5}, 1, 0, 5, {{0, 40}, {10, 60}, {0, 20}}, 0, 8, 0, 3, 12}};
+    // These mostly wait for the clock, so they travel side by side. Each has roads of its own that nobody has planned yet.
+    std::array<Journey, 3> journeys;
+    {
+        std::vector<std::jthread> threads;
+        for (std::size_t i = 0; i < journeys.size(); ++i) {
+            threads.emplace_back([&, i] { journeys[i] = travel(worlds, std::make_shared<const RealRoads>(tiles), by_the_clock[i]); });
+        }
+        nothing_appears_in_view(worlds, stepped);
+    }
+    std::ranges::for_each(journeys, check);
+    travel_often(worlds, stepped, swanston_street, {{0, -1}, {0, 0}, {-1, -1}, {-1, 0}, {-1, -2}, {0, -2}}, 2.5);
     std::println("moving_life_test passed");
 }
