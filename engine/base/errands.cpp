@@ -1,5 +1,7 @@
 #include "engine/base/errands.hpp"
 
+#include <algorithm>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -46,10 +48,10 @@ void Errands::send(std::function<void()> errand) {
     news_.notify_all();  // one alone might wake the thread that waits for urgent ones only
 }
 
-void Errands::send_urgent(std::function<void()> errand) {
+void Errands::send_urgent(std::vector<std::function<void()>> errands) {
     {
         const std::scoped_lock lock(mutex_);
-        urgent_.push_back(std::move(errand));
+        std::ranges::move(errands, std::back_inserter(urgent_));
     }
     news_.notify_all();
 }

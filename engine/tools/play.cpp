@@ -37,6 +37,7 @@
 #include "engine/menu/hud.hpp"
 #include "engine/menu/settings.hpp"
 #include "engine/physics/walker.hpp"
+#include "engine/tests/card_leaks.hpp"
 #include "engine/tools/arguments.hpp"
 #include "engine/tools/play_list.hpp"
 #include "engine/view/auto_share.hpp"
@@ -443,6 +444,9 @@ int play(const Options& options) {
     }
     std::println("{}", card->name());
     log_note("card", "{}", card->name());
+    if (test) {
+        keep_driver_loaded();  // so that a report of lost memory can name the driver
+    }
     CardPainter painter(*card, 64, 64, options.smooth);
     SdlWindow window(*card, painter, "Victoria", test ? static_cast<int>(options.test[1]) : 1280, test ? static_cast<int>(options.test[2]) : 720);
     replica::RegionFolder world(options.folder, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");

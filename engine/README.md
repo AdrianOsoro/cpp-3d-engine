@@ -172,7 +172,9 @@ const std::string wrong = save.save();
   anew from a better map, a change is put in where the land still has the same; `misfits()` lists the others, and they stay in
   the save. A door may then keep only one half: each cell is judged by itself.
 - **A power cut costs the last few seconds, never more.** Every file is written beside the old one, brought to the disk and then takes
-  its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used. A file
+  its name; the one before stays as `.older`. The files of one save belong together: a list of them is brought to the disk before the
+  first takes its name, and whoever opens the save next finishes what is on it. So after 1,000 forced ends in the middle of saving,
+  each save held the world and the player's hands of one moment. Only a file that the disk itself spoiled can be older than the rest. A damaged file is noticed, set aside as `.damaged`, and the older one is used. A file
   of a newer program is not touched. A second program that opens the same save is refused.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
 
@@ -272,6 +274,22 @@ Of this the processor needs 0.3 to 0.5 ms. The first picture comes 0.5 to 1.1 s 
 134 MB are set aside on the card. In the 36 regions
 of `fly.sh`, someone ran from the station up Swanston Street to RMIT, 1.2 km in 175 s, at 1920 x 1200: 6.8 ms a frame, one in a hundred
 longer than 17.7 ms, the longest 56 ms. No picture had a gap or anything too coarse, with at most 372 MB of world in memory.
+
+### Changing the world
+
+`engine_change_bench build/regions 1920,1080,2048`, view 2 km, 60 pictures a second, 20 times each, the worse of two runs, on a
+laptop (Radeon 780M) that was busy with other builds (load 16):
+
+| Changed at once | Seen after | In the frame: deeds + end of step | Longest frame |
+| --- | --- | --- | --- |
+| nothing | | | 14.8 ms |
+| one block | 1 frame | 0.3 + 0.4 ms | 14.5 ms |
+| 1,000 blocks in one heap | 1 frame | 2.3 + 0.4 ms | 20.5 ms |
+| 1,000 blocks as one deed | 1 frame | 2.7 + 2.3 ms | 37.9 ms |
+| 1,000 blocks spread over 49 sections | 1 frame, 2 at most | 6.8 + 7.9 ms | 29.5 ms |
+
+The goal was: under 2 frames, and no frame above 16 ms. The first is met except now and then, the second only for single blocks. What is
+left is work in the frame itself: packing the changed sections, and copying the lists of sections of the regions they lie in.
 
 ### Fewer pixels, enlarged
 

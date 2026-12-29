@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
+#include <functional>
+#include <latch>
 #include <map>
 #include <numeric>
 #include <set>
@@ -9,6 +11,7 @@
 #include <vector>
 
 #include "engine/base/bytes.hpp"
+#include "engine/base/errands.hpp"
 #include "engine/base/files.hpp"
 #include "engine/base/handles.hpp"
 #include "engine/base/ints.hpp"
@@ -124,6 +127,45 @@ void test_handles() {
     CHECK(std::ranges::all_of(expected, [&](const auto& one) { return *things.find(one.first) == one.second; }));
 }
 
+// Many short rounds, most of them over before every worker has woken up: none may meet the work of another round.
+void test_short_jobs() {
+    Jobs jobs(8);
+    std::vector<int> times;
+    for (std::size_t round = 0; round < 20000; ++round) {
+        const std::size_t count = round % 7;
+        times.assign(count, 0);
+        jobs.for_each(count, [&](std::size_t i) { ++times[i]; });
+        CHECK(std::ranges::all_of(times, [](int one) { return one == 1; }));
+    }
+}
+
+void test_errands() {
+    std::vector<int> order;
+    const auto say = [&](int what) { return [&order, what] { order.push_back(what); }; };
+    {
+        Errands here(0);
+        here.send(say(1));
+        here.send_urgent({say(2), say(3)});
+        here.send(say(4));
+        here.send_urgent({say(5)});
+        here.send_urgent({});
+        while (here.run_one()) {
+        }
+    }
+    CHECK((order == std::vector{2, 3, 5, 1, 4}));
+    // All threads that may do long work are held up, and still what is urgent gets done.
+    std::latch urgent_done(10), long_done(5);
+    Errands errands(3);
+    for (int i = 0; i < 5; ++i) {
+        errands.send([&] {
+            urgent_done.wait();
+            long_done.count_down();
+        });
+    }
+    errands.send_urgent(std::vector<std::function<void()>>(10, [&] { urgent_done.count_down(); }));
+    long_done.wait();
+}
+
 void test_timing() {
     FrameTimer timer;
     CHECK(timer.times().frames == 0);
@@ -148,6 +190,8 @@ int main() {
     test_bytes();
     test_files();
     test_jobs();
+    test_errands();
     test_handles();
+    test_short_jobs();
     test_timing();
 }
