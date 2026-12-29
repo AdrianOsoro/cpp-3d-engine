@@ -1,7 +1,6 @@
 #include "engine/base/must.hpp"
 
 #include <chrono>
-#include <cstdlib>
 
 #include "engine/base/log.hpp"
 
@@ -16,8 +15,7 @@ void end_by_mistake(const char* expression, std::source_location where) {
     flush_log(kAtTheEnd);  // makes room for what follows
     log_error("program", "{}:{}: this must be true and is not: {}", where.file_name(), where.line(), expression);
     log_call_stack(1);
-    flush_log(kAtTheEnd);
-    std::abort();
+    end_program_as_told();
 }
 
 bool tell_mistake(const char* expression, std::atomic<std::size_t>& times, std::source_location where) {
