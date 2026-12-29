@@ -40,7 +40,7 @@ The loop, platform layer, file loading and jobs already work. What remains is me
 
 ### Main loop
 
-- [ ] After the 8-step catch-up limit is hit, discard the leftover time
+- [x] After the 8-step catch-up limit is hit, discard the leftover time
 - [ ] Interpolate every moving object and the camera between the last two simulation states
 - [ ] Skip interpolation after a teleport, so objects do not streak across the screen
 - [ ] Handle minimise, focus loss, resize, monitor change and sleep without a crash or time jump
@@ -240,7 +240,7 @@ For full rigid bodies, integrate Jolt Physics unless writing a solver is a learn
 
 - [ ] Format version in every file, with a tested upgrade path from each released version
 - [ ] Atomic write: write a temporary file, flush it to disk, then rename it over the old one
-- [ ] Checksum on each region, with a backup used when it fails
+- [x] Checksum on each region, with a backup used when it fails
 - [ ] Region files grouping many chunks; only changed chunks rewritten
 - [ ] Saving runs in the background from a consistent snapshot, adding under 1 ms to the frame
 - [ ] Clear handling of a full disk and a read-only folder

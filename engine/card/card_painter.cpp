@@ -6,7 +6,6 @@
 #include <cstring>
 
 #include "engine/base/profiler.hpp"
-#include "engine/draw/letters.hpp"
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {
@@ -112,19 +111,19 @@ void CardPainter::Parts::send_lists(SDL_GPUCommandBuffer* buffer) {
     if (numbers.commands == 0) {
         return;
     }
-    const auto grow = [&](CardBuffer& to, std::size_t& room, std::size_t needed, std::size_t size, SDL_GPUBufferUsageFlags usage) {
+    const auto grow = [&](CardBuffer& to, std::size_t& room, std::size_t needed, std::size_t size, const char* name, SDL_GPUBufferUsageFlags usage) {
         if (needed > room) {
             room = std::bit_ceil(std::max<std::size_t>(needed, 1024));
-            to = make_buffer(device, usage, static_cast<std::uint32_t>(room * size));
+            to = make_buffer(device, name, usage, static_cast<std::uint32_t>(room * size));
         }
     };
-    grow(places, place_room, section_places.size(), sizeof(PlaceOfSection), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-    grow(commands, command_room, numbers.commands, sizeof(Command), SDL_GPU_BUFFERUSAGE_INDIRECT);
+    grow(places, place_room, section_places.size(), sizeof(PlaceOfSection), "places of sections", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+    grow(commands, command_room, numbers.commands, sizeof(Command), "draw commands", SDL_GPU_BUFFERUSAGE_INDIRECT);
     const auto place_bytes = static_cast<std::uint32_t>(section_places.size() * sizeof(PlaceOfSection));
     const auto command_bytes = static_cast<std::uint32_t>(numbers.commands * sizeof(Command));
     if (place_bytes + command_bytes > lists_room) {
         lists_room = std::bit_ceil(place_bytes + command_bytes);
-        lists = make_transfer(device, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, lists_room);
+        lists = make_transfer(device, "lists on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, lists_room);
     }
     auto* to = static_cast<std::byte*>(check(SDL_MapGPUTransferBuffer(device, lists.get(), true), "the way to the graphics card"));
     const auto put = [&](const auto& list) {
@@ -139,12 +138,11 @@ void CardPainter::Parts::send_lists(SDL_GPUCommandBuffer* buffer) {
     std::ranges::for_each(cut_out_commands, put);
     put(glass_commands);
     SDL_UnmapGPUTransferBuffer(device, lists.get());
-    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(buffer);
+    const CopyPass pass(buffer, "send places and commands");
     const SDL_GPUTransferBufferLocation from_places{lists.get(), 0}, from_commands{lists.get(), place_bytes};
     const SDL_GPUBufferRegion to_places{places.get(), 0, place_bytes}, to_commands{commands.get(), 0, command_bytes};
-    SDL_UploadToGPUBuffer(pass, &from_places, &to_places, true);
-    SDL_UploadToGPUBuffer(pass, &from_commands, &to_commands, true);
-    SDL_EndGPUCopyPass(pass);
+    SDL_UploadToGPUBuffer(pass.get(), &from_places, &to_places, true);
+    SDL_UploadToGPUBuffer(pass.get(), &from_commands, &to_commands, true);
 }
 
 void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
@@ -179,7 +177,8 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     deep.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     deep.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     deep.cycle = true;
-    SDL_GPURenderPass* const pass = check(SDL_BeginGPURenderPass(buffer, &target, 1, &deep), "drawing on the graphics card");
+    const RenderPass world(buffer, "world", target, &deep);
+    SDL_GPURenderPass* const pass = world.get();
     numbers.calls = 0;
     std::uint32_t next = 0;
     const auto run = [&](std::uint32_t block, std::size_t count) {
@@ -204,6 +203,9 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     }
     SDL_BindGPUGraphicsPipeline(pass, sky.get());
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    if (framed) {
+        draw_outline(buffer, pass, camera);
+    }
     if (!glass_runs.empty()) {
         // Panes side by side must not reach over each other, or their common edge would be tinted twice.
         frame.eye_rest[3] = 0;
@@ -213,31 +215,57 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
             run(one.block, one.count);
         }
     }
-    SDL_EndGPURenderPass(pass);
 }
 
 void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
     // Enlarging comes after the light has become screen colours, which is what its methods are made for, and before the letters.
-    draw_picture(buffer, finish, light.get(), nearest, small ? small.get() : picture.get());
+    draw_picture(buffer, "light to colours", finish, light.get(), nearest, small ? small.get() : picture.get());
     if (small) {
         enlarger->run(buffer, small.get(), picture.get());
     }
-    if (text) {
-        // Letters grow with the picture, but only by whole numbers, so that they stay sharp.
-        const int times = std::max(1, height / 540);
-        SDL_GPUBlitInfo info{};
-        info.source.texture = text.get();
-        info.source.w = static_cast<Uint32>(std::min(text_width, width / times));
-        info.source.h = static_cast<Uint32>(std::min(text_height, height / times));
-        info.destination.texture = picture.get();
-        info.destination.w = info.source.w * static_cast<Uint32>(times);
-        info.destination.h = info.source.h * static_cast<Uint32>(times);
-        info.load_op = SDL_GPU_LOADOP_LOAD;
-        info.filter = SDL_GPU_FILTER_NEAREST;
-        if (info.source.w > 0 && info.source.h > 0) {
-            SDL_BlitGPUTexture(buffer, &info);
-        }
+    if (flat.empty()) {
+        return;
     }
+    SDL_GPUColorTargetInfo target{};
+    target.texture = picture.get();
+    target.load_op = SDL_GPU_LOADOP_LOAD;
+    target.store_op = SDL_GPU_STOREOP_STORE;
+    const RenderPass on_top(buffer, "menu and letters", target);
+    SDL_GPURenderPass* const pass = on_top.get();
+    SDL_BindGPUGraphicsPipeline(pass, flat_boxes.get());
+    const std::array<float, 4> size{static_cast<float>(width), static_cast<float>(height), 0, 0};
+    SDL_PushGPUVertexUniformData(buffer, 0, size.data(), sizeof(size));
+    SDL_GPUBuffer* const read = flat_buffer.get();
+    SDL_BindGPUVertexStorageBuffers(pass, 0, &read, 1);
+    SDL_DrawGPUPrimitives(pass, 6, static_cast<Uint32>(flat.size()), 0, 0);
+}
+
+void CardPainter::Parts::send_flat(SDL_GPUCommandBuffer* buffer) {
+    if (!flat_changed || flat.empty()) {
+        return;
+    }
+    flat_changed = false;
+    const auto bytes = static_cast<std::uint32_t>(flat.size() * sizeof(FlatBox));
+    if (flat.size() > flat_room) {
+        flat_room = std::bit_ceil(std::max<std::size_t>(flat.size(), 1024));
+        flat_buffer = make_buffer(device, "flat boxes", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, static_cast<std::uint32_t>(flat_room * sizeof(FlatBox)));
+    }
+    const CardTransfer way = make_transfer(device, "flat boxes on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes);
+    std::memcpy(check(SDL_MapGPUTransferBuffer(device, way.get(), false), "the way to the graphics card"), flat.data(), bytes);
+    SDL_UnmapGPUTransferBuffer(device, way.get());
+    const CopyPass pass(buffer, "send flat boxes");
+    const SDL_GPUTransferBufferLocation from{way.get(), 0};
+    const SDL_GPUBufferRegion to{flat_buffer.get(), 0, bytes};
+    SDL_UploadToGPUBuffer(pass.get(), &from, &to, true);
+}
+
+void CardPainter::Parts::draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera) {
+    const Vec3 low = framed->low - camera.eye, high = framed->high - camera.eye;
+    const float strip = std::max(1.0F, static_cast<float>(scene.height) / 540);  // pixels
+    const std::array<float, 8> box{low.x, low.y, low.z, strip / static_cast<float>(scene.width), high.x, high.y, high.z, strip / static_cast<float>(scene.height)};
+    SDL_PushGPUVertexUniformData(buffer, 1, box.data(), sizeof(box));
+    SDL_BindGPUGraphicsPipeline(pass, lines.get());
+    SDL_DrawGPUPrimitives(pass, 12 * 6, 1, 0, 0);
 }
 
 void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
@@ -252,6 +280,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         const Timed uploading("upload");
         p.flush(buffer);
         p.send_lists(buffer);
+        p.send_flat(buffer);
     }
     p.draw_world(buffer, camera);
     p.finish_picture(buffer);
@@ -282,34 +311,15 @@ void CardPainter::draw_share(double share, Enlarge how) {
 const CardNumbers& CardPainter::numbers() const { return parts_->numbers; }
 double CardPainter::seconds_until_done() const { return parts_->watch.seconds(); }
 
-void CardPainter::write(std::string_view lines) {
+void CardPainter::put_on_top(const Flat& flat) {
     Parts& p = *parts_;
-    if (lines.empty()) {
-        p.text.reset();
-        return;
+    if (!std::ranges::equal(p.flat, flat.boxes())) {
+        p.flat.assign(flat.boxes().begin(), flat.boxes().end());
+        p.flat_changed = true;
     }
-    const Lettering drawn = letter(lines);
-    if (!p.text || drawn.width != p.text_width || drawn.height != p.text_height) {
-        p.text_width = drawn.width;
-        p.text_height = drawn.height;
-        p.text = make_texture(p.device, kPictureFormat, SDL_GPU_TEXTUREUSAGE_SAMPLER, drawn.width, drawn.height);
-    }
-    const CardTransfer way = make_transfer(p.device, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, static_cast<std::uint32_t>(drawn.rgba.size()));
-    std::memcpy(check(SDL_MapGPUTransferBuffer(p.device, way.get(), false), "the way to the graphics card"), drawn.rgba.data(), drawn.rgba.size());
-    SDL_UnmapGPUTransferBuffer(p.device, way.get());
-    SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(p.device), "the graphics card");
-    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(buffer);
-    SDL_GPUTextureTransferInfo from{};
-    from.transfer_buffer = way.get();
-    SDL_GPUTextureRegion to{};
-    to.texture = p.text.get();
-    to.w = static_cast<Uint32>(drawn.width);
-    to.h = static_cast<Uint32>(drawn.height);
-    to.d = 1;
-    SDL_UploadToGPUTexture(pass, &from, &to, true);
-    SDL_EndGPUCopyPass(pass);
-    check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card took no text");
 }
+
+void CardPainter::show_edges(const std::optional<BoxEdges>& edges) { parts_->framed = edges; }
 
 std::vector<std::uint8_t> CardPainter::rgb() {
     Parts& p = *parts_;
@@ -317,9 +327,8 @@ std::vector<std::uint8_t> CardPainter::rgb() {
         throw std::logic_error("nothing has been drawn at this size yet");
     }
     const std::size_t pixels = static_cast<std::size_t>(p.width) * static_cast<std::size_t>(p.height);
-    const CardTransfer way = make_transfer(p.device, SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, static_cast<std::uint32_t>(pixels * 4));
+    const CardTransfer way = make_transfer(p.device, "picture on its way back", SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, static_cast<std::uint32_t>(pixels * 4));
     SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(p.device), "the graphics card");
-    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(buffer);
     SDL_GPUTextureRegion from{};
     from.texture = p.picture.get();
     from.w = static_cast<Uint32>(p.width);
@@ -327,8 +336,7 @@ std::vector<std::uint8_t> CardPainter::rgb() {
     from.d = 1;
     SDL_GPUTextureTransferInfo to{};
     to.transfer_buffer = way.get();
-    SDL_DownloadFromGPUTexture(pass, &from, &to);
-    SDL_EndGPUCopyPass(pass);
+    SDL_DownloadFromGPUTexture(CopyPass(buffer, "fetch the picture").get(), &from, &to);
     SDL_GPUFence* const fence = check(SDL_SubmitGPUCommandBufferAndAcquireFence(buffer), "the graphics card gave no picture");
     const bool done = SDL_WaitForGPUFences(p.device, true, &fence, 1);
     SDL_ReleaseGPUFence(p.device, fence);

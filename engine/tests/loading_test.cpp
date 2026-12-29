@@ -12,6 +12,7 @@
 #include <thread>
 
 #include "engine/tests/check.hpp"
+#include "engine/tests/parts.hpp"
 #include "engine/view/world_loader.hpp"
 
 using namespace engine;
@@ -186,30 +187,72 @@ void test_slow_machine() {
     CHECK(trip.gaps == 0 && trip.late > 0);
 }
 
-void test_little_memory() {
+// Seven tenths of what this place needs. Returns that, and what it needs.
+std::pair<std::size_t, std::size_t> too_little() {
+    Hills world;
+    Counter painter;
+    Errands errands(0);
+    WorldLoader loader(world, painter, errands, small_rules());
+    settle(loader, errands, {100, 30, 100});
+    return {loader.state().memory * 7 / 10, loader.state().memory};
+}
+
+// Without moving: it keeps to the memory, and then it is quiet.
+void test_little_memory_standing() {
     Hills world;
     Counter painter;
     Errands errands(0);
     LoadRules rules = small_rules();
-    std::size_t plenty = 0;
-    {
-        WorldLoader loader(world, painter, errands, rules);
-        settle(loader, errands, {100, 30, 100});
-        plenty = loader.state().memory;
-    }
+    const auto [memory, plenty] = too_little();
     rules.errands = 8;
-    rules.memory = plenty * 7 / 10;
+    rules.memory = memory;
     WorldLoader loader(world, painter, errands, rules);
-    std::vector<DrawItem> items;
+    int in_vain = 0;  // when everything has long settled down
     for (int i = 0; i < 1200; ++i) {
+        loader.update({100, 30, 100}, {});
+        CHECK(loader.state().memory <= rules.memory);
+        for (int n = 0; n < 4; ++n) {
+            in_vain += errands.run_one() && i >= 600 ? 1 : 0;
+        }
+    }
+    std::println("little memory ({} of {}), standing: {} errands in vain, detail {:.2f}", rules.memory, plenty, in_vain, loader.state().detail);
+    CHECK(in_vain <= 20);  // it does not read and mesh the same again and again, only to find no room for it
+    CHECK(loader.state().detail < 1);
+    int busy_frames = 0;
+    for (int i = 0; i < 1500; ++i) {
+        loader.update({100, 30, 100}, {});
+        for (int n = 0; n < 4; ++n) {
+            busy_frames += errands.run_one() ? 1 : 0;
+        }
+    }
+    std::println("{} errands in 1500 more frames", busy_frames);
+    CHECK(busy_frames < 40);
+}
+
+// The same, and once nothing changes any more, a drive of over a kilometre through more than two regions.
+void test_little_memory_driving() {
+    Hills world;
+    Counter painter;
+    Errands errands(0);
+    LoadRules rules = small_rules();
+    const auto [memory, plenty] = too_little();
+    rules.errands = 8;
+    rules.memory = memory;
+    WorldLoader loader(world, painter, errands, rules);
+    std::size_t before = 0;
+    int quiet = 0;
+    for (int i = 0; quiet < 200; ++i) {
+        CHECK(i < 1200);
         loader.update({100, 30, 100}, {});
         CHECK(loader.state().memory <= rules.memory);
         for (int n = 0; n < 4; ++n) {
             errands.run_one();
         }
+        quiet = loader.state().memory == before && before > 0 ? quiet + 1 : 0;
+        before = loader.state().memory;
     }
     const Trip trip = drive(loader, errands, painter, rules, 28, 900, 3);
-    std::println("little memory ({} of {}): {} gaps, detail down to {:.2f}", rules.memory, plenty, trip.gaps, trip.least_detail);
+    std::println("little memory ({} of {}), driving: {} gaps, detail down to {:.2f}", rules.memory, plenty, trip.gaps, trip.least_detail);
     CHECK(trip.gaps == 0 && trip.least_detail < 1);
 }
 
@@ -352,32 +395,10 @@ void test_slow_looks() {
     CHECK(!world.held_up);
 }
 
-struct Part {
-    std::string_view name;
-    void (*run)();
-};
-constexpr std::array kParts{Part{"drive", test_drive}, Part{"slow_machine", test_slow_machine}, Part{"little_memory", test_little_memory}, Part{"cover_and_seams", test_cover_and_seams},
+constexpr std::array kParts{Part{"drive", test_drive}, Part{"slow_machine", test_slow_machine}, Part{"little_memory_standing", test_little_memory_standing},
+                            Part{"little_memory_driving", test_little_memory_driving}, Part{"cover_and_seams", test_cover_and_seams},
                             Part{"edge_and_damage", test_edge_and_damage}, Part{"all_at_once", test_all_at_once}, Part{"threads", test_threads}, Part{"slow_looks", test_slow_looks}};
 
 }  // namespace
 
-// Alone it checks everything. With names it checks those parts, so that ctest can run them side by side; "complete" and names
-// makes sure that no part was left out there.
-int main(int argc, char** argv) {
-    const std::vector<std::string_view> words(argv + 1, argv + argc);
-    if (!words.empty() && words.front() == "complete") {
-        CHECK(words.size() == kParts.size() + 1);
-        for (const Part& part : kParts) {
-            CHECK(std::ranges::find(words, part.name) != words.end());
-        }
-        return 0;
-    }
-    for (const std::string_view word : words) {
-        CHECK(std::ranges::find(kParts, word, &Part::name) != kParts.end());
-    }
-    for (const Part& part : kParts) {
-        if (words.empty() || std::ranges::find(words, part.name) != words.end()) {
-            part.run();
-        }
-    }
-}
+int main(int argc, char** argv) { run_parts(kParts, argc, argv); }

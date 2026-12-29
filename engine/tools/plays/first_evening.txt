@@ -1,0 +1,47 @@
+# From the start menu into a new world at Federation Square: builds a small stair, climbs it, opens a door, and leaves. Start with
+#   --from 61.5,12.62,-53.5,57.5,11,-53.5
+picture 1_start
+key choose
+land
+wait 1
+picture 2_begun
+# The landing first, then the steps before it, so that everything is in sight. Place 1 are stone bricks, place 4 stairs.
+slot 1
+aim 57.5 10 -53.5
+use
+aim 57.5 11 -53.5
+use
+aim 58.5 10 -53.5
+use
+slot 4
+aim 58.5 11 -53.5
+use
+aim 59.5 10 -53.5
+use
+cell 57 11 -54 stone_bricks
+cell 58 11 -54 oak_stairs[facing=west,half=bottom,shape=straight]
+cell 59 10 -54 oak_stairs[facing=west]
+wait 0.5
+picture 3_stair
+go 57.5 -53.5
+above 11.9
+look 90 -20
+wait 0.5
+picture 4_up_there
+go 61.5 -53.5
+below 10.1
+go 57.5 -48.5
+aim 57.5 10.8 -47
+use
+cell 57 10 -47 oak_door[half=lower,open=true]
+cell 57 11 -47 oak_door[half=upper,open=true]
+wait 0.5
+picture 5_door
+slot 7
+key menu
+picture 6_pause
+key down down choose     # leave this world: it is saved
+picture 7_saved
+key up choose            # quit
+wait 5                   # must not come to this
+cell 0 0 0 the_game_did_not_quit

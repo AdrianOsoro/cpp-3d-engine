@@ -3,7 +3,10 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -11,11 +14,15 @@
 
 #include "core/extras.hpp"
 #include "core/world.hpp"
+#include "engine/adapter/replica_play.hpp"
+#include "engine/adapter/replica_rules.hpp"
 #include "engine/base/jobs.hpp"
 #include "engine/physics/solids.hpp"
 #include "engine/view/world_loader.hpp"
 #include "engine/voxel/looks.hpp"
 #include "engine/voxel/region_file.hpp"
+
+struct ColourTable;  // render/looks.hpp
 
 namespace replica {
 
@@ -33,14 +40,17 @@ Restored restore(const engine::Region& region);
 // Shapes and colours of block states, taken over from src/render. All regions share one list of materials.
 class Appearance {
 public:
-    explicit Appearance(std::filesystem::path colours) : colours_(std::move(colours)) {}  // config/block_colours.txt
-    std::vector<engine::Look> looks_of(std::span<const std::string> names);               // looks[id] for names[id]
+    explicit Appearance(std::filesystem::path colours) : path_(std::move(colours)) {}  // config/block_colours.txt
+    // looks[id] for names[id]. The file is read at the first call and not again: what a block was said to look like must stay. If
+    // it cannot be used, that is said at once and all blocks are grey.
+    std::vector<engine::Look> looks_of(std::span<const std::string> names);
     std::span<const engine::Material> materials() const { return materials_; }
 
 private:
     std::uint16_t material(const engine::Material& wanted);
 
-    std::filesystem::path colours_;
+    std::filesystem::path path_;
+    std::shared_ptr<ColourTable> colours_;
     std::vector<engine::Material> materials_;
 };
 
@@ -52,12 +62,20 @@ class RegionFolder : public engine::WorldSource {
 public:
     RegionFolder(std::filesystem::path folder, std::filesystem::path colours) : folder_(std::move(folder)), appearance_(std::move(colours)) {}
     std::optional<engine::Region> load(int x, int z) override;
+    std::string name_of_empty() override { return "minecraft:air"; }
+    std::vector<std::string> may_become(std::span<const std::string> names) override { return forms_of_all(names); }
+    std::shared_ptr<const engine::CellRules> rules_of(std::span<const std::string> names) override { return replica::rules_of(names); }
+    engine::HandTable hands_of(std::span<const std::string> names) override { return replica::hands_of(names); }
     std::vector<engine::Look> looks_of(std::span<const std::string> names) override { return appearance_.looks_of(names); }
     std::vector<engine::Feel> feels_of(std::span<const std::string> names) override { return replica::feels_of(names); }
     std::vector<engine::Material> materials() override { return {appearance_.materials().begin(), appearance_.materials().end()}; }
 
 private:
+    void check_names(std::span<const std::string> names);
+
     std::filesystem::path folder_;
+    std::mutex mutex_;
+    std::set<std::string, std::less<>> names_;  // of all regions so far
     Appearance appearance_;
 };
 
