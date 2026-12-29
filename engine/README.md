@@ -54,7 +54,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), numbers that are never valid again once given back (`handles`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), names of threads (`thread_name`), the log (`log`) and checks for our own mistakes (`must`). Knows nothing of cells. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
@@ -194,6 +194,21 @@ const std::string wrong = save.save();
   So `update()` takes everything between two steps, by pointers; what is changed meanwhile is a copy.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
 
+## The log, and our own mistakes
+
+`log_note("world", "region {}, {}", x, z)` writes a line with the time, the thread and a category; there are also `log_detail`
+(at first only in debug builds), `log_warning` and `log_error`, which are shown in the terminal as well. Saying a line takes about 3 µs
+and never waits for the disk: a thread of its own writes. If more is said than it can write, lines are left out and counted.
+The game keeps its last 5 files in `~/.local/share/victoria/logs`.
+
+`ENGINE_MUST(x)` is for what cannot be false unless the program is wrong: it logs the expression, the place and the call stack, and ends
+the program. `ENGINE_SHOULD(x)` logs the same, but goes on; it is false then, so the caller can leave. Mistakes of players,
+files and disks are no matter for either: those throw exceptions.
+
+When the program ends by one of these, by an exception that nobody caught or by a signal (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT), the
+log is written out first, with the thread and, for a signal, the instruction's place in the file, for `addr2line`. The
+signal then goes on to whoever was there before, so the system can still keep a picture of the memory. Only SIGKILL and a power cut leave no time.
+
 ## Decisions and why
 
 - **Bodies stand on whole numbers**, 65536 to a metre. So a body touches a wall exactly, is never a hair inside it, and 300 km
@@ -275,6 +290,22 @@ Of this the processor needs 0.3 to 0.5 ms. The first picture comes 0.5 to 1.1 s 
 134 MB are set aside on the card. In the 36 regions
 of `fly.sh`, someone ran from the station up Swanston Street to RMIT, 1.2 km in 175 s, at 1920 x 1200: 6.8 ms a frame, one in a hundred
 longer than 17.7 ms, the longest 56 ms. No picture had a gap or anything too coarse, with at most 372 MB of world in memory.
+
+### Changing the world
+
+`engine_change_bench build/regions 1920,1080,2048`, view 2 km, 60 pictures a second, 20 times each, the worse of two runs, on a
+laptop (Radeon 780M) that was busy with other builds (load 16):
+
+| Changed at once | Seen after | In the frame: deeds + end of step | Longest frame |
+| --- | --- | --- | --- |
+| nothing | | | 14.8 ms |
+| one block | 1 frame | 0.3 + 0.4 ms | 14.5 ms |
+| 1,000 blocks in one heap | 1 frame | 2.3 + 0.4 ms | 20.5 ms |
+| 1,000 blocks as one deed | 1 frame | 2.7 + 2.3 ms | 37.9 ms |
+| 1,000 blocks spread over 49 sections | 1 frame, 2 at most | 6.8 + 7.9 ms | 29.5 ms |
+
+The goal was: under 2 frames, and no frame above 16 ms. The first is met except now and then, the second only for single blocks. What is
+left is work in the frame itself: packing the changed sections, and copying the lists of sections of the regions they lie in.
 
 ### Saving, on the frame's thread
 
