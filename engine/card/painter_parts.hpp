@@ -124,7 +124,8 @@ struct CardPainter::Parts {
     std::vector<LineEnd> line_ends;     // two for each line, made anew for each picture because the eye moves
     std::size_t hidden_ends = 0;        // so many of them, the first ones, hide behind walls
     CardBuffer line_buffer;
-    std::size_t line_room = 0;
+    CardTransfer line_way;      // to line_buffer, and as long. Kept: a new one for each picture took 0.4 ms with 19,000 lines
+    std::size_t line_room = 0;  // ends
 
     // Kept from picture to picture, so that no memory is asked for in each.
     std::vector<std::vector<Command>> solid_commands, cut_out_commands;  // for each block

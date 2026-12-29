@@ -295,12 +295,13 @@ void CardPainter::Parts::send_debug(SDL_GPUCommandBuffer* buffer) {
     if (line_ends.size() > line_room) {
         line_room = std::bit_ceil(std::max<std::size_t>(line_ends.size(), 1024));
         line_buffer = make_buffer(device, "debug lines", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, static_cast<std::uint32_t>(line_room * sizeof(LineEnd)));
+        line_way = make_transfer(device, "debug lines on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, static_cast<std::uint32_t>(line_room * sizeof(LineEnd)));
     }
-    const CardTransfer way = make_transfer(device, "debug lines on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes);
-    std::memcpy(check(SDL_MapGPUTransferBuffer(device, way.get(), false), "the way to the graphics card"), line_ends.data(), bytes);
-    SDL_UnmapGPUTransferBuffer(device, way.get());
+    // `true`: other memory, should the card still be fetching the lines of the last picture.
+    std::memcpy(check(SDL_MapGPUTransferBuffer(device, line_way.get(), true), "the way to the graphics card"), line_ends.data(), bytes);
+    SDL_UnmapGPUTransferBuffer(device, line_way.get());
     const CopyPass pass(buffer, "send debug lines");
-    const SDL_GPUTransferBufferLocation from{way.get(), 0};
+    const SDL_GPUTransferBufferLocation from{line_way.get(), 0};
     const SDL_GPUBufferRegion to{line_buffer.get(), 0, bytes};
     SDL_UploadToGPUBuffer(pass.get(), &from, &to, true);
 }
