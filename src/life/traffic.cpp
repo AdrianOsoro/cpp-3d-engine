@@ -68,6 +68,20 @@ bool touch(const Body& a, const Body& b, double margin) {
     return true;
 }
 
+std::optional<Spot> step_aside(const Body& tram, const Pose& somebody, bool onwards, double step) {
+    // Beside it, as before it: in a bend its nose and its tail reach farther to the side than they do now.
+    constexpr double kClose = 5, kBesideIt = 2.6, kAcross = 0.3;
+    const double dx = somebody.at.x - tram.middle.x, dz = somebody.at.z - tram.middle.z;
+    const double before = dx * tram.along_x + dz * tram.along_z - tram.length / 2, side = -dx * tram.along_z + dz * tram.along_x;
+    if (std::abs(somebody.at.y - tram.middle.y) > 3 || before < -tram.length - 1 || before > kClose || std::abs(side) > kBesideIt) {
+        return std::nullopt;
+    }
+    const double going = -somebody.along_x * tram.along_z + somebody.along_z * tram.along_x;
+    const double to = (before > 0 && std::abs(going) > kAcross && onwards ? going : side) < 0 ? -1 : 1;
+    const double most = std::min(step, std::max(0.0, kBesideIt + 0.05 - side * to));
+    return Spot{somebody.at.x - tram.along_z * to * most, somebody.at.y, somebody.at.z + tram.along_x * to * most};
+}
+
 Traffic::Traffic(const Network& network, const Fleet& fleet, std::uint64_t seed) : network_(network), fleet_(fleet), rng_(stream_seed(seed, "traffic")) {}
 
 // A place this far behind the vehicle's front, back along the lanes it came by.

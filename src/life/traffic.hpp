@@ -49,6 +49,9 @@ struct Body {
     double length = 0, width = 0;
 };
 bool touch(const Body& a, const Body& b, double margin = 0);
+// The next step of somebody who is in the way of a tram, or nothing if they are not. `onwards`: they may still finish their way
+// over the track before it, else they go to the nearer side.
+std::optional<Spot> step_aside(const Body& tram, const Pose& somebody, bool onwards, double step);
 float yaw_of(double along_x, double along_z);
 
 struct Bodies {
