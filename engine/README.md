@@ -113,6 +113,15 @@ same wishes at the same steps give the same walk, whatever the number of frames 
 build/engine/engine_walk build/regions/0_0.vox,build/regions/0_-1.vox,build/regions/-1_0.vox,build/regions/-1_-1.vox engine/tools/walks/city.txt build
 ```
 
+## Damaged files
+
+No file from outside may stop the engine or fill the memory. A region that is empty, cut short, changed, too large in its own
+words, unreadable or no file at all stays empty and is named once in `LoadState::problems`; the others load as usual, and every
+minute or so it is looked for again. What is in memory already stays when its file goes. A wrong line in
+`config/block_colours.txt` costs only itself. `tests/broken_files_test.cpp` does all of this on purpose, with a fixed seed.
+
+The checksums are against damage, not against forgery: whoever writes a region with a right checksum can put any blocks in it.
+
 ## Decisions and why
 
 - **Bodies stand on whole numbers**, 65536 to a metre. So a body touches a wall exactly, is never a hair inside it, and 300 km

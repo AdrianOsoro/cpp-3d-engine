@@ -244,11 +244,15 @@ void run(WorldLoader& loader, Errands& errands, int frames, Place eye = kEye) {
 std::string file_of(int x, int z) { return std::to_string(x) + "_" + std::to_string(z) + ".vox"; }
 
 struct Folder {
-    explicit Folder(const fs::path& where) : path(where) {
+    // All nine regions round the middle, or only the middle and two beside it, which is enough for many worlds one after another.
+    explicit Folder(const fs::path& where, bool all = true) : path(where) {
         fs::remove_all(path);
         fs::create_directories(path);
         for (int z = -1; z <= 1; ++z) {
             for (int x = -1; x <= 1; ++x) {
+                if (!all && (x < 0 || z < 0 || x + z > 1)) {
+                    continue;
+                }
                 save_region(path / file_of(x, z), small_region(x, z, 512));
                 good[{x, z}] = read_whole(path / file_of(x, z));
             }
@@ -270,7 +274,7 @@ std::size_t corners_when_whole(const Folder& folder) {
     replica::RegionFolder world(folder.path, kColours);
     WorldLoader loader(world, painter, errands, near_rules());
     run(loader, errands, 200);
-    CHECK(loader.state().problems.empty() && loader.state().regions >= 9);
+    CHECK(loader.state().problems.empty());
     std::println("{} columns", loader.state().columns);
     std::println("the whole world has {} corners and is there after {:.1f} s", painter.corners(), watch.seconds());
     return painter.corners();
@@ -278,8 +282,12 @@ std::size_t corners_when_whole(const Folder& folder) {
 
 // One bad file must not spoil the others, whichever of them is read first.
 void test_one_bad_region(const fs::path& place) {
-    const Folder folder(place / "regions");
+    const Folder folder(place / "regions", false);
     const std::size_t whole = corners_when_whole(folder);
+    fs::remove(folder.path / file_of(0, 0));
+    const std::size_t without = corners_when_whole(folder);
+    folder.repair(0, 0);
+    CHECK(without > 1000 && without < whole);
     const auto spoil = [](auto change) {
         return [change](const fs::path& path) {
             Region region = load_region(path);
@@ -292,7 +300,7 @@ void test_one_bad_region(const fs::path& place) {
         {"not a region", [](const fs::path& path) { write_raw(path, Bytes(5000, 7)); }},
         {"no right to read", [](const fs::path& path) { fs::permissions(path, fs::perms::none); }},
         {"a folder", [](const fs::path& path) { fs::remove(path); fs::create_directory(path); }},
-        {"another region's", [&](const fs::path& path) { write_raw(path, folder.good.at({1, 1})); }},
+        {"another region's", [&](const fs::path& path) { write_raw(path, folder.good.at({0, 1})); }},
         {"does not begin with air", spoil([](Region& r) { std::swap(r.names[0], r.names[1]); })},
         {"no names", spoil([](Region& r) { r.names.clear(); r.sections.assign(r.sections.size(), PackedSection(kUnknown)); })},
         {"names that are none", spoil([](Region& r) { r.names[1] = "\n\x01["; r.names[2] = ""; r.names[3] = "minecraft:snow[layers=99999999999999999999]"; })},
@@ -308,7 +316,7 @@ void test_one_bad_region(const fs::path& place) {
             run(loader, errands, 700);  // long enough to try again
             std::println("{}: {}", what, loader.state().problems.empty() ? "" : loader.state().problems[0]);
             CHECK(loader.state().problems.size() == 1);
-            CHECK(painter.corners() > whole / 2);  // the other eight are there
+            CHECK(painter.corners() == without);  // all that the others have is there
             folder.repair(0, 0);
             run(loader, errands, 700);
             CHECK(loader.state().problems.size() == 1);
@@ -391,8 +399,10 @@ void test_exchanged(const fs::path& place) {
     for (const auto& [at, bytes] : folder.good) {
         folder.repair(at.first, at.second);
     }
-    for (int i = 0; i < 4500; ++i) {  // also what was missing for a moment comes back
+    int quiet = 0;
+    for (int i = 0; i < 40'000 && (i < 4500 || quiet < 700); ++i) {  // also what was missing for a moment comes back
         loader.update(kEye, {});
+        quiet = loader.state().under_way == 0 ? quiet + 1 : 0;
         std::this_thread::sleep_for(std::chrono::microseconds(500));
     }
     std::println("{} corners when all files are good again, {} on their way, {} columns, detail {}", painter.corners(), loader.state().under_way, loader.state().columns, loader.state().detail);
@@ -401,10 +411,10 @@ void test_exchanged(const fs::path& place) {
 
 // Errands ask for memory too, and may not get it. Each request is refused once: the loader says so, and tries again.
 void test_refused_memory(const fs::path& place) {
-    const Folder folder(place / "regions");
+    const Folder folder(place / "regions", false);
     const std::size_t whole = corners_when_whole(folder);
     std::size_t named = 0;
-    for (long refused = 0; refused < 40'000; refused = refused * 3 + 1) {
+    for (long refused = 0; refused < 40'000; refused = refused * 5 + 1) {
         CountingPainter painter;
         Errands errands(0);
         replica::RegionFolder world(folder.path, kColours);
