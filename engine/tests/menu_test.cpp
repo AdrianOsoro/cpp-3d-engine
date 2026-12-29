@@ -275,6 +275,16 @@ void test_hints() {
     CHECK(after.boxes().empty());
 }
 
+void test_unsaved_warning() {
+    UnsavedWarning warning;
+    CHECK(warning.may_leave("") && !warning.may_leave("the disk is full") && warning.may_leave("the disk is full"));
+    // Saved in between: the same trouble later is told again.
+    CHECK(warning.may_leave("") && !warning.may_leave("the disk is full"));
+    CHECK(!warning.may_leave("no permission") && !warning.may_leave("the disk is full"));
+    warning.forget();
+    CHECK(!warning.may_leave("the disk is full") && warning.may_leave("the disk is full"));
+}
+
 void test_fresh_presses() {
     const auto at = static_cast<std::size_t>(Action::attack);
     FreshPresses fresh;
@@ -306,6 +316,7 @@ int main() {
     test_settings_file(folder);
     test_hud();
     test_hints();
+    test_unsaved_warning();
     test_fresh_presses();
     std::filesystem::remove_all(folder);
     std::println("menus, settings and the screen while playing are right");

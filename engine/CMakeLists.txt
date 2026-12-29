@@ -40,6 +40,11 @@ add_executable(engine_replica_rules_test tests/replica_rules_test.cpp)
 target_link_libraries(engine_replica_rules_test PRIVATE engine_replica)
 add_test(NAME engine_replica_rules_test COMMAND engine_replica_rules_test)
 
+add_executable(engine_row_pictures_test tests/row_pictures_test.cpp tools/row_pictures.cpp)
+target_link_libraries(engine_row_pictures_test PRIVATE engine_replica)
+target_compile_definitions(engine_row_pictures_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME engine_row_pictures_test COMMAND engine_row_pictures_test)
+
 # engine_export makes region files from the map, the others only read those files.
 add_executable(engine_export tools/export.cpp)
 target_link_libraries(engine_export PRIVATE engine_replica real)
@@ -94,10 +99,14 @@ foreach(tool play card_bench change_bench)
   target_link_libraries(engine_${tool} PRIVATE engine_card engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
-target_sources(engine_play PRIVATE tools/play_list.cpp)
+target_sources(engine_play PRIVATE tools/play_list.cpp tools/row_pictures.cpp)
 
-# The whole game by two written lists: a new world, a stair, a door, saving, and all still there after a new start. It needs the
-# regions that scripts/fly.sh makes, and a graphics card.
-add_test(NAME engine_story COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DREGIONS=${CMAKE_SOURCE_DIR}/build/city -DLISTS=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays
-  -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/story -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story.cmake)
-set_tests_properties(engine_story PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+# The whole game by written lists. story: a new world, a stair, a door, saving, and all still there after a new start. trouble:
+# something goes wrong in the middle of the game, and nothing is lost. They need the regions that scripts/fly.sh makes, and a graphics card.
+foreach(story story:first_evening:next_day trouble:trouble:after_trouble)
+  string(REPLACE ":" ";" story ${story})
+  list(POP_FRONT story name first second)
+  add_test(NAME engine_${name} COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DREGIONS=${CMAKE_SOURCE_DIR}/build/city -DLISTS=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays
+    -DFIRST=${first} -DSECOND=${second} -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/${name} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story.cmake)
+  set_tests_properties(engine_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+endforeach()
