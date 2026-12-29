@@ -1,6 +1,8 @@
 // The shadows of the sun as the graphics card draws them, against rays that are followed cell by cell through a small world.
 // Each pixel is asked: does the sun reach what it shows? So a shadow in the wrong place, light under a wall and dark specks
-// on a lit face are all found. Nothing appears on the desktop.
+// on a lit face are all found. Not a single pixel may be wrong. Not asked are only those where the light changes within one texel
+// of the map, which cannot know it finer, and those behind leaves; their numbers are printed. Not a single pixel may be wrong. Only those are left out where the light changes within one texel of
+// the map: finer than that it cannot know. How many they are is printed. Nothing appears on the desktop.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -103,7 +105,7 @@ Hit follow(Place from, Place way, Stops stops) {
             if (const CellId id = cell({p[0], p[1], p[2]}, true); id != nothing && stops(id)) {
                 return {id, {from.x + way.x * far, from.y + way.y * far, from.z + way.z * far}, static_cast<int>(axis), step[axis] < 0};
             }
-        } else if (p[1] >= 90 || p[1] < -30) {
+        } else if (p[1] >= 90 ? way.y >= 0 : p[1] < -30) {
             break;
         }
     }
@@ -127,78 +129,114 @@ Place at(double x, double y, double z) { return {kFar.x + x, kFar.y + y, kFar.z 
 struct View {
     const char* name;
     Place from, to;
-    double texel;  // metres: of the coarsest map that is looked at here
 };
 
-// 1 lit, 0 shadow, nothing where one cannot say: at the edge of a shadow, or on what the sun cannot reach anyway.
-std::optional<bool> sun_reaches(const Camera& camera, double x, double y, double texel) {
+// The width of a texel in the coarsest map that is looked at for this place.
+double texel_at(const SunAxes& axes, const SunRules& rules, Place eye, Place place) {
+    const Place way = axes.seen(eye, place);
+    const double far = std::max({std::abs(way.x), std::abs(way.y), std::abs(way.z) / kDeep});
+    for (std::size_t map = 0; map < rules.maps; ++map) {
+        if (far < rules.radius[map] * kWhole) {
+            return rules.texel(map);
+        }
+    }
+    return 1e9;
+}
+
+enum class Sun : std::uint8_t {
+    elsewhere,      // no stone here
+    behind_leaves,  // which let some light through
+    at_an_edge,     // the light changes within one texel of here. Finer than that the map cannot know the answer
+    near_an_edge,   // within 2.2 texels: a shadow's edge is soft, but more than half of the answer must be right
+    clear,          // all of it must be
+    turned_away,    // from the sun: such a face has none of its light, so shadows must not change it
+};
+struct Answer {
+    Sun sun = Sun::elsewhere;
+    bool lit = false;
+    int axis = 0;  // of the face
+    double plane = 0;  // where the face lies along that axis
+    bool same_face(const Answer& other) const { return sun != Sun::elsewhere && other.sun != Sun::elsewhere && axis == other.axis && std::abs(plane - other.plane) < 0.01; }
+};
+
+// What the rays say about the sun on what one sees at this place of the picture, in pixels.
+Answer ask_rays(const Camera& camera, const SunRules& rules, double px, double py) {
     static const SunAxes axes(kToSun);
-    const auto ray = [&](double px, double py) {
-        const Vec3 way = camera.forward + camera.right * static_cast<float>((2 * px / kWidth - 1) * static_cast<double>(camera.half_width)) + camera.up * static_cast<float>((1 - 2 * py / kHeight) * static_cast<double>(camera.half_height));
-        return Place{static_cast<double>(way.x), static_cast<double>(way.y), static_cast<double>(way.z)};
-    };
+    const Vec3 way = camera.forward + camera.right * (static_cast<float>(2 * px / kWidth - 1) * camera.half_width) + camera.up * (static_cast<float>(1 - 2 * py / kHeight) * camera.half_height);
     const Place eye{camera.eye.x - kFar.x, camera.eye.y - kFar.y, camera.eye.z - kFar.z};
-    const Hit hit = follow(eye, ray(x, y), [](CellId) { return true; });
+    const Hit hit = follow(eye, {static_cast<double>(way.x), static_cast<double>(way.y), static_cast<double>(way.z)}, [](CellId) { return true; });
+    const std::array<double, 3> to_sun{static_cast<double>(kToSun.x), static_cast<double>(kToSun.y), static_cast<double>(kToSun.z)};
+    const auto n = static_cast<std::size_t>(hit.axis), a = (n + 1) % 3, b = (n + 2) % 3;
+    std::array<double, 3> here{hit.at.x, hit.at.y, hit.at.z};
     if (hit.id != stone) {
-        return std::nullopt;
+        return {};
     }
-    const std::array<double, 3> to_sun{-axes.away.x, -axes.away.y, -axes.away.z};
-    if ((to_sun[static_cast<std::size_t>(hit.axis)] > 0) != hit.positive) {
-        return std::nullopt;
+    if ((to_sun[n] > 0) != hit.positive) {
+        return {Sun::turned_away, false, hit.axis, here[n]};
     }
-    std::optional<bool> all;
-    for (const auto& [across, along] : {std::pair{0.0, 0.0}, {-1.0, -1.0}, {1.0, -1.0}, {-1.0, 1.0}, {1.0, 1.0}, {0.0, 1.4}, {0.0, -1.4}, {1.4, 0.0}, {-1.4, 0.0}}) {
-        // Round about on the same face, as far as the soft edge of a shadow reaches, and how large the pixel is.
-        const double reach = 2.2 * texel;
-        std::array<double, 3> p{hit.at.x, hit.at.y, hit.at.z};
-        const auto a = static_cast<std::size_t>((hit.axis + 1) % 3), b = static_cast<std::size_t>((hit.axis + 2) % 3), n = static_cast<std::size_t>(hit.axis);
-        p[n] += hit.positive ? 1e-6 : -1e-6;
-        const std::array<double, 3> base = p;
-        const double pixel = std::hypot(p[0] - eye.x, p[1] - eye.y, p[2] - eye.z) * 2 * static_cast<double>(camera.half_width) / kWidth;
-        p[a] += across * (reach * 1.5 + pixel);
-        p[b] += along * (reach * 1.5 + pixel);
-        // The place beside it must lie on the same open face, or it says nothing about this one.
-        if (cell({static_cast<int>(std::floor(p[0])), static_cast<int>(std::floor(p[1])), static_cast<int>(std::floor(p[2]))}, true) != nothing) {
-            // Beside the foot of a wall. In the shadow that must not matter, in the light the wall's face lies in the soft edge.
-            p = base;
+    here[n] += hit.positive ? 1e-6 : -1e-6;
+    bool leafy = false;
+    const auto reached = [&](const std::array<double, 3>& from) {
+        return follow({from[0], from[1], from[2]}, {to_sun[0], to_sun[1], to_sun[2]}, [&](CellId id) {
+                   leafy = leafy || id == leaves;
+                   return id == stone;
+               }).id == nothing;
+    };
+    Answer out{Sun::clear, reached(here), hit.axis, hit.positive ? here[n] - 1e-6 : here[n] + 1e-6};
+    const double texel = texel_at(axes, rules, eye, hit.at);
+    for (const double texels : {2.2, 1.0}) {
+        bool same = true;
+        for (const auto& [across, along] : {std::pair{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}}) {
+            std::array<double, 3> beside = here;
+            beside[a] += across * texels * texel;
+            beside[b] += along * texels * texel;
+            // Within a wall that stands here there is no light to ask about, and it must not matter that the map is dark there.
+            if (cell({static_cast<int>(std::floor(beside[0])), static_cast<int>(std::floor(beside[1])), static_cast<int>(std::floor(beside[2]))}, true) == nothing) {
+                same = same && reached(beside) == out.lit;
+            }
         }
-        bool doubtful = false;
-        const Hit between = follow({p[0], p[1], p[2]}, {to_sun[0], to_sun[1], to_sun[2]}, [&](CellId id) {
-            doubtful = doubtful || id == leaves;
-            return id == stone;
-        });
-        if (doubtful) {
-            return std::nullopt;
-        }
-        const bool reached = between.id == nothing;
-        if (all && *all != reached) {
-            return std::nullopt;
-        }
-        all = reached;
+        out.sun = same ? out.sun : texels > 1 ? Sun::near_an_edge : Sun::at_an_edge;
     }
-    return all;
+    out.sun = leafy ? Sun::behind_leaves : out.sun;
+    return out;
 }
 
 int brightness(std::span<const std::uint8_t> picture, std::size_t pixel) { return picture[3 * pixel] + picture[3 * pixel + 1] + picture[3 * pixel + 2]; }
 
+// What part of its light a pixel has kept, roughly as light and not as screen colours.
+double kept(std::span<const std::uint8_t> with, std::span<const std::uint8_t> without, std::size_t pixel) { return std::pow(brightness(with, pixel) / std::max(1.0, static_cast<double>(brightness(without, pixel))), 2.2); }
+
+enum class Verdict : std::uint8_t { right, wrong, cannot_say };
+
+// Is a pixel that has kept this part of its light as bright as the rays say? `least` is what such a face keeps in full shadow.
+Verdict judge(const Answer& answer, double kept_here, const std::array<double, 3>& least) {
+    constexpr double kLittle = 0.06;  // the picture has 256 steps, and dark ones are few
+    const double least_here = least[static_cast<std::size_t>(answer.axis)], share = (kept_here - least_here) / (1 - least_here);
+    const double off = answer.lit ? 1 - share : share;
+    switch (answer.sun) {
+        case Sun::turned_away: return std::abs(1 - kept_here) > kLittle ? Verdict::wrong : Verdict::right;
+        case Sun::clear: return off > kLittle ? Verdict::wrong : Verdict::right;
+        case Sun::near_an_edge: return off > 0.5 ? Verdict::wrong : Verdict::right;
+        default: return Verdict::cannot_say;
+    }
+}
+
 void test_against_rays(Card& card, const Levels& levels, const std::filesystem::path& folder) {
     const std::vector<View> views{
-        {"tower's shadow", at(70, 6, 90), at(54, 0, 44), 0.12},
-        {"tower behind the eye", at(50, 3, 58), at(70, 0, 36), 0.05},
-        {"foot of the wall", at(66, 2.5, 60), at(61, 0.2, 52), 0.03},
-        {"sunny side of the wall", at(54, 2.5, 60), at(60, 0.5, 66), 0.03},
-        {"under the roof", at(15, 3, 40), at(30, 1, 22), 0.05},
-        {"step and glass", at(110, 9, 90), at(86, 1, 60), 0.12},
-        {"from above", at(64, 90, 64), at(64.01, 0, 64), 0.4},
-        {"from high above", at(64, 420, 64), at(64.01, 0, 64), 1.6},
+        {"tower's shadow", at(70, 6, 90), at(54, 0, 44)},         {"tower behind the eye", at(50, 3, 58), at(70, 0, 36)},
+        {"foot of the wall", at(66, 2.5, 60), at(61, 0.2, 52)},   {"sunny side of the wall", at(54, 2.5, 60), at(60, 0.5, 66)},
+        {"under the roof", at(15, 3, 40), at(30, 1, 22)},         {"step and glass", at(110, 9, 90), at(86, 1, 60)},
+        {"from above", at(64, 90, 64), at(64.01, 0, 64)},         {"from high above", at(64, 420, 64), at(64.01, 0, 64)},
     };
+    int wrong_views = 0;  // all are looked at before the test fails
+    std::array<int, 2> in_all{};
     for (const ShadowQuality quality : {ShadowQuality::normal, ShadowQuality::fine}) {
+        const SunRules rules = sun_rules(quality);
         CardPainter painter(card, kWidth, kHeight, 1);
         painter.use_materials(kMaterials);
         const std::vector<DrawItem> items = all_of(levels, painter);
         for (const View& view : views) {
-            const float angle = view.from.y > 300 ? 20 : 75;
-            const Camera camera = Camera::looking(view.from, view.to, angle, kWidth, kHeight);
+            const Camera camera = Camera::looking(view.from, view.to, view.from.y > 300 ? 20 : 75, kWidth, kHeight);
             painter.draw_shadows(ShadowQuality::off);
             painter.draw(camera, items);
             const std::vector<std::uint8_t> without = painter.rgb();
@@ -207,26 +245,71 @@ void test_against_rays(Card& card, const Levels& levels, const std::filesystem::
             painter.draw(camera, items);
             const std::vector<std::uint8_t> with = painter.rgb();
             write_png(folder / std::format("shadow_test_{}{}.png", view.name, quality == ShadowQuality::fine ? " fine" : ""), kWidth, kHeight, with);
-            int lit = 0, dark = 0, wrongly_dark = 0, wrongly_lit = 0;
-            for (int y = 0; y < kHeight; ++y) {
-                for (int x = 0; x < kWidth; ++x) {
-                    const std::optional<bool> reached = sun_reaches(camera, x + 0.5, y + 0.5, view.texel);
-                    if (!reached) {
-                        continue;
-                    }
-                    const auto pixel = static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x);
-                    const int before = brightness(without, pixel), now = brightness(with, pixel);
-                    // The full loss of sunlight takes far more than a quarter of the brightness here.
-                    *reached ? ++lit : ++dark;
-                    wrongly_dark += *reached && now < before - 6 ? 1 : 0;
-                    wrongly_lit += !*reached && now > before * 3 / 4 ? 1 : 0;
+            std::vector<Answer> answers;
+            // How much of its light a face keeps in full shadow depends on its side and is not this test's business: it is what
+            // most of the dark pixels on such a face have.
+            std::array<std::vector<double>, 3> in_shadow;
+            for (std::size_t i = 0; i < with.size() / 3; ++i) {
+                answers.push_back(ask_rays(camera, rules, static_cast<double>(i % kWidth) + 0.5, static_cast<double>(i / kWidth) + 0.5));
+                if (answers[i].sun == Sun::clear && !answers[i].lit) {
+                    in_shadow[static_cast<std::size_t>(answers[i].axis)].push_back(kept(with, without, i));
                 }
             }
-            std::println("{:24} {:6} pixels in the sun, {} of them dark; {:6} in the shadow, {} of them lit", view.name, lit, wrongly_dark, dark, wrongly_lit);
-            CHECK(lit > 500 && dark > 500);
-            CHECK(wrongly_dark <= lit / 2000 && wrongly_lit <= dark / 2000);  // some lie on the very edge of two faces
+            std::array<double, 3> least{};
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                std::ranges::sort(in_shadow[axis]);
+                least[axis] = in_shadow[axis].empty() ? 0.35 : in_shadow[axis][in_shadow[axis].size() / 2];
+                CHECK(least[axis] < 0.6);
+            }
+            std::array<int, 2> asked{}, wrong{};  // [0] in the shadow, [1] in the sun
+            int turned_away = 0, turned_wrong = 0, at_edges = 0, leafy = 0, other_face = 0;
+            std::vector<std::uint8_t> marked = with;
+            for (std::size_t i = 0; i < answers.size(); ++i) {
+                const Answer& answer = answers[i];
+                at_edges += answer.sun == Sun::at_an_edge ? 1 : 0;
+                leafy += answer.sun == Sun::behind_leaves ? 1 : 0;
+                const double kept_here = kept(with, without, i);
+                Verdict verdict = judge(answer, kept_here, least);
+                if (verdict == Verdict::cannot_say) {
+                    continue;
+                }
+                // The middle of a pixel can lie so exactly between two faces that the card shows the other one: it draws each a
+                // little larger, see world.vert. Then the pixel must be right for a face that one sees a twentieth of a pixel further.
+                for (const auto& [right, down] : {std::pair{0.05, 0.0}, {-0.05, 0.0}, {0.0, 0.05}, {0.0, -0.05}}) {
+                    if (verdict == Verdict::wrong) {
+                        const Answer other = ask_rays(camera, rules, static_cast<double>(i % kWidth) + 0.5 + right, static_cast<double>(i / kWidth) + 0.5 + down);
+                        if (!answer.same_face(other) && judge(other, kept_here, least) == Verdict::right) {
+                            verdict = Verdict::right;
+                            ++other_face;
+                        }
+                    }
+                }
+                const bool bad = verdict == Verdict::wrong;
+                if (answer.sun == Sun::turned_away) {
+                    ++turned_away;
+                    turned_wrong += bad ? 1 : 0;
+                } else {
+                    ++asked[answer.lit ? 1 : 0];
+                    wrong[answer.lit ? 1 : 0] += bad ? 1 : 0;
+                }
+                if (bad) {
+                    std::ranges::copy(answer.lit ? std::array<std::uint8_t, 3>{255, 0, 0} : std::array<std::uint8_t, 3>{255, 255, 0}, marked.begin() + static_cast<std::ptrdiff_t>(3 * i));
+                }
+            }
+            std::println("{:23} wrong: {} of {} in the sun, {} of {} in the shadow, {} of {} turned away; {} show the face beside; not asked: {} at a shadow's edge, {} behind leaves", view.name, wrong[1], asked[1],
+                         wrong[0], asked[0], turned_wrong, turned_away, other_face, at_edges, leafy);
+            CHECK(other_face <= 10);  // of 100,000. More would be a fault that hides behind this rule
+            CHECK(asked[0] + asked[1] > 20000);
+            in_all[0] += asked[0];
+            in_all[1] += asked[1];
+            if (wrong[0] + wrong[1] + turned_wrong > 0) {
+                ++wrong_views;
+                write_png(folder / std::format("shadow_test_{} wrong.png", view.name), kWidth, kHeight, marked);
+            }
         }
     }
+    CHECK(in_all[0] > 200'000 && in_all[1] > 200'000);
+    CHECK(wrong_views == 0);
 }
 
 // Without anything that stands on it, the land is as bright as without shadows, wherever one looks from.

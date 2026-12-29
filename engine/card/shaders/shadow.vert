@@ -1,5 +1,5 @@
 #version 450
-// Draws the land as the sun sees it, into a shadow map: how far away is the first thing that its light meets?
+// Draws the land into a shadow map: how far along each ray of the sun is the first thing that it meets? See view/sun_view.hpp.
 // The same rectangles as in world.vert, but the "eye" is the middle of the map, and nothing gets smaller with distance,
 // because the sun is so far away that its rays are parallel.
 #extension GL_GOOGLE_include_directive : require

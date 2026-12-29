@@ -23,7 +23,7 @@ vec3 lit(vec3 colour, bool glows, uint side, vec3 from_eye) {
         outward[axis] = direction;
         float sun = max(0.0, dot(kSun, outward));
         if (sun > 0.0) {  // a face turned away from the sun is dark anyway
-            sun *= sun_arrives(from_eye, outward);
+            sun *= sun_arrives(from_eye);
         }
         const float open = 0.62 + 0.38 * outward.y;
         vec3 light = vec3(2.1, 1.9, 1.55) * sun + vec3(0.52, 0.62, 0.80) * open + vec3(0.10, 0.09, 0.08);

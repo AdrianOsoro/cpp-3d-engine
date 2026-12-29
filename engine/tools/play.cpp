@@ -40,6 +40,7 @@
 #include "engine/physics/walker.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tools/arguments.hpp"
+#include "engine/tools/card_time.hpp"
 #include "engine/tools/play_list.hpp"
 #include "engine/tools/row_pictures.hpp"
 #include "engine/view/auto_share.hpp"
@@ -205,20 +206,39 @@ bool world_ends_near(const WorldLoader& loader, Place at) {
 struct Measured {
     std::vector<double> frames;                     // seconds
     double seconds = 0;
+    std::vector<double> asking;                     // seconds of the processor for the painter, in each
+    std::optional<tools::CardUse> card_before;
+    std::size_t shadow_maps = 0, shadow_triangles = 0;
     std::size_t gaps = 0, late = 0, most_late = 0;  // pictures with a gap, with something too coarse, and how much at worst
 
     void note(double passed, const LoadState& state) {
+        if (frames.empty()) {
+            card_before = tools::card_use();
+        }
         frames.push_back(passed);
         seconds += passed;
         gaps += state.gaps > 0 ? 1 : 0;
         late += state.late > 0 ? 1 : 0;
         most_late = std::max(most_late, state.late);
     }
+    void note_painter(double seconds_asking, const CardNumbers& numbers) {
+        asking.push_back(seconds_asking);
+        shadow_maps += numbers.shadow_maps;
+        shadow_triangles += numbers.shadow_triangles;
+    }
     void print(const CardPainter& painter, const LoadState& state) {
         std::ranges::sort(frames);
+        std::ranges::sort(asking);
         std::println("{} frames of {} x {}, {:.2f} ms each, one in a hundred longer than {:.2f} ms, longest {:.2f} ms; {} triangles, {} commands in {} calls; {:.0f} MB on the card", frames.size(),
                      painter.width(), painter.height(), seconds * 1000 / static_cast<double>(frames.size()), frames[frames.size() * 99 / 100] * 1000, frames.back() * 1000, painter.numbers().triangles,
                      painter.numbers().commands, painter.numbers().calls, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
+        const auto count = static_cast<double>(frames.size());
+        std::println("a frame: half of them under {:.2f} ms; the painter needs {:.3f} ms of the processor, one in a hundred more than {:.3f} ms", frames[frames.size() / 2] * 1000, asking.empty() ? 0 : asking[asking.size() / 2] * 1000,
+                     asking.empty() ? 0 : asking[asking.size() * 99 / 100] * 1000);
+        if (const std::optional<tools::CardUse> now = tools::card_use(); now && card_before) {
+            std::println("the card alone: {:.2f} ms for each picture on average; it holds {:.0f} MB for this program", (now->seconds - card_before->seconds) * 1000 / count, now->megabytes);
+        }
+        std::println("shadows: {:.3f} maps and {:.0f} triangles for each picture; {:.0f} MB of maps", static_cast<double>(shadow_maps) / count, static_cast<double>(shadow_triangles) / count, static_cast<double>(painter.numbers().shadow_bytes) / 1e6);
         std::println("{} pictures with a gap, {} with something too coarse ({} places at worst); {:.0f} MB of world at most", gaps, late, most_late, static_cast<double>(state.most_memory) / 1e6);
     }
 };
@@ -647,11 +667,13 @@ int play(const Options& options) {
         }
         painter.draw_share(share, options.enlarge);
         const Camera camera = session->gaze().camera(session->eye(), kAngle, painter.width(), painter.height());
+        const Stopwatch asking;
         loader.choose(camera, items);
         if (settings.shadows != "off") {
             loader.casters(painter.coarse_casters_within(), casters, coarser_casters);
             painter.throw_shadows(casters, coarser_casters);
         }
+        double asked = asking.seconds();
 
         const int width = painter.width(), height = painter.height();
         for (const std::string& problem : session->take_problems()) {
@@ -690,7 +712,12 @@ int play(const Options& options) {
         messages.draw(flat, width, height);
         painter.put_on_top(flat);
         painter.show_edges(paused ? std::nullopt : session->looked_at());
+        const Stopwatch drawing;
         painter.draw(camera, items);
+        asked += drawing.seconds();
+        if (!measured.frames.empty()) {
+            measured.note_painter(asked, painter.numbers());
+        }
         window.show();
         if (picture) {
             write_png(options.picture.parent_path() / (*picture + ".png"), width, height, painter.rgb());
