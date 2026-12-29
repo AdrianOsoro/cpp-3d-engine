@@ -424,8 +424,21 @@ It works because everything that moves hangs only on the fixed steps, never on t
 If a recorded game crashes, the last second is missing in the recording, and the save stays behind: a folder `engine_play_world_N` in
 the computer's folder for temporary files. It may be deleted.
 
-Still to do: a recorded step knows only the wishes of someone who walks. Every game should be able to write down its own bytes for each
-step and give its own fingerprint; bodies that fall and roll will need that too.
+**In a game of your own.** The class says that it is `Recordable` too (`app/game.hpp`), and `AppRules` get a file to `record` or to `replay`:
+
+| Function | What for |
+|---|---|
+| `write_start`, `begin_as` | how the world begins, and beginning so |
+| `fingerprint` | one number for all that the next step depends on |
+| `write_step`, `read_step` | only if `frame()` leaves something for the steps, such as where the player looks |
+
+The engine writes down what each step gets, and plays it again through the same loop with a painter that draws nothing. A game that begins
+anew by itself, with another level for instance, says `host.began_anew()`, and the next recording begins: `walk_2.game`. The file knows the
+game's title and the names of its actions; with others it is refused, for a step knows an action only by its place in the table. When a
+step throws, the steps up to that one are in the file, so the replay ends in the same error.
+
+The states are the same in a release build and a debug build on the same computer. For another computer or another compiler nothing is
+promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The city still writes its own, older kind of file.
 
 ## Decisions and why
 

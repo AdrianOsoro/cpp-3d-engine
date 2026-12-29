@@ -1,5 +1,10 @@
 // The keys of the lab, pressed one after the other in the real main loop, but with a window, a painter and a clock of the test.
+#include <unistd.h>
+
 #include <algorithm>
+#include <filesystem>
+#include <format>
+#include <memory>
 #include <print>
 #include <string>
 #include <vector>
@@ -41,13 +46,13 @@ struct Seen {  // after a picture
 };
 
 // Plays the lab with one key for each frame, "" for none, and says what was seen each time. `frame`: seconds each of them takes.
-std::vector<Seen> play(const std::vector<std::string>& keys, double frame = 1.0 / 60) {
+std::vector<Seen> play(const std::vector<std::string>& keys, double frame = 1.0 / 60, const LoopRules& rules = {}) {
     FakeStage stage;
     FakeClock clock;
     clock.frame = frame;
     Jobs jobs(1);
     Errands errands(0);
-    Loop loop(stage, clock, jobs, errands, {});
+    Loop loop(stage, clock, jobs, errands, rules);
     const lab::Options options;
     const lab::Lab* game = nullptr;
     std::vector<Seen> seen;
@@ -110,9 +115,42 @@ void test_words() {
     CHECK(seen[3].boxes == seen[0].boxes && seen[4].boxes == 0 && seen[5].boxes == seen[0].boxes);
 }
 
+// Every scene, two seconds and a half of each, in a file of its own, played again with more threads.
+void test_recording() {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("lab_keys_test_" + std::to_string(getpid()));
+    std::filesystem::create_directories(folder);
+    LoopRules rules{.title = "Lab", .actions = lab::kKeys, .record = folder / "lab.game"};
+    std::vector<std::string> keys;
+    for (std::size_t scene = 0; scene < lab::scenes().size(); ++scene) {
+        keys.push_back(scene == 0 ? "" : std::format("key {}", scene + 1));
+        keys.insert(keys.end(), 150, "");
+    }
+    const std::vector<Seen> seen = play(keys, 1.0 / 60, rules);
+    rules.record.clear();
+    for (std::size_t scene = 0; scene < lab::scenes().size(); ++scene) {
+        FakeStage stage;
+        FakeClock clock;
+        Jobs jobs(4);
+        Errands errands(0);
+        Loop loop(stage, clock, jobs, errands, rules);
+        const lab::Options options;  // the first scene: the recording says which it was
+        std::unique_ptr<Seen> last;
+        struct Watched final : lab::Lab {
+            Watched(Host& host, const lab::Options& chosen, std::unique_ptr<Seen>& to) : Lab(host, chosen), last(to) {}
+            ~Watched() override { last = std::make_unique<Seen>(Seen{std::string(scene()), steps(), state()}); }
+            std::unique_ptr<Seen>& last;
+        };
+        CHECK(loop.replay([&](Host& host) { return std::make_unique<Watched>(host, options, last); }, folder / (scene == 0 ? "lab.game" : std::format("lab_{}.game", scene + 1))) == 0);
+        const Seen& then = seen[scene * 151 + 150];
+        CHECK(last->scene == then.scene && last->steps == then.steps && last->steps > 120 && last->state == then.state);
+    }
+    std::filesystem::remove_all(folder);
+}
+
 }  // namespace
 
 int main() {
+    test_recording();
     test_stand_still();
     test_again();
     test_scenes();
