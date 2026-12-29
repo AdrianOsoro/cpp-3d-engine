@@ -3,7 +3,7 @@
 //   key WORD...               up, down, left, right, choose, back or erase in a menu; menu for Esc
 //   type TEXT                 letters, in a menu
 //   land                      waits until everything round here is loaded
-//   wait SECONDS [ACTION...]  forward, back, left, right, jump, crouch, sprint, fly, use, attack: held as long as that
+//   wait SECONDS [ACTION...]  forward, back, left, right, jump, crouch, sprint, fly, use, attack, borders: held as long as that
 //   aim X Y Z, look YAW PITCH turns the head to a point, or by degrees; yaw 0 is north, 90 east
 //   go X Z                    walks straight on to there
 //   slot 1..9                 chooses from the row

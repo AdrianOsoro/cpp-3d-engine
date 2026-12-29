@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "engine/base/jobs.hpp"
 #include "engine/base/maths.hpp"
@@ -64,6 +65,8 @@ private:
 };
 
 bool is_free(Ground& ground, const Span3& box);
+// The solid boxes that a box lies against, on any of its sides, without being in them. For looking, not for play.
+void touched_by(Ground& ground, const Span3& box, std::vector<Span3>& out);
 // How far the box gets along an axis before something solid stops it: `distance` or less, with the same sign. The box must be
 // free where it starts.
 Grains sweep(Ground& ground, const Span3& box, int axis, Grains distance);
