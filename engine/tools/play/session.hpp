@@ -1,0 +1,109 @@
+// One world being played, from the moment it is chosen. Another world gets another one of these.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <exception>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "engine/base/errands.hpp"
+#include "engine/base/jobs.hpp"
+#include "engine/card/card_painter.hpp"
+#include "engine/change/world_save.hpp"
+#include "engine/creatures/creatures.hpp"
+#include "engine/hands/hands.hpp"
+#include "engine/physics/walker.hpp"
+#include "engine/platform/actions.hpp"
+#include "engine/things/things.hpp"
+#include "engine/tools/play/measured.hpp"
+#include "engine/view/figures.hpp"
+#include "engine/view/flight.hpp"
+#include "engine/view/land_changes.hpp"
+#include "engine/view/loaded_land.hpp"
+#include "engine/view/world_loader.hpp"
+
+namespace tools {
+
+class Session {
+public:
+    // Without a folder nothing is saved. Throws std::runtime_error if there is a save that cannot be used.
+    Session(std::string name, const std::filesystem::path& folder, engine::WorldSource& source, engine::Painter& painter, engine::Errands& errands, const engine::LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures);
+
+    // While it is paused the land still loads, but nobody moves.
+    void step(const engine::Actions& actions, double seconds, bool paused);
+
+    // Everything to the disk, now. Returns what went wrong, or nothing.
+    std::string save();
+    // What the player should be told, each thing once.
+    std::vector<std::string> take_problems();
+    bool is_saved() const { return save_ != nullptr; }
+
+    std::array<std::string, engine::kRow> row();  // the names; empty where nothing lies
+    std::size_t chosen() const { return hands_.slot; }
+    std::optional<engine::BoxEdges> looked_at() const;
+    std::string name_of_cell(engine::Int3 cell);
+
+    // The creatures in view, for the picture that comes now.
+    void show_creatures(const engine::Camera& camera, std::vector<engine::DrawItem>& items);
+    std::size_t creatures() const { return creatures_.size(); }
+    StepTimes& creature_steps() { return creature_steps_; }
+
+    const std::string& name() const { return name_; }
+    engine::WorldLoader& loader() { return loader_; }
+    engine::Place eye() const { return flight_.eye; }
+    engine::Place feet() const { return engine::place_of(player_.walker().body.at); }
+    const engine::Gaze& gaze() const { return flight_.gaze; }
+
+private:
+    static constexpr std::string_view kPlayer = "player";
+    static constexpr double kArm = 6;  // metres: nothing is built further away
+    static constexpr int kNewInAStep = 8;
+
+    void look_through_eyes();
+    void keep_player();
+
+    std::string name_;
+    // In this order: loading reads from the save, so the loader has to go first.
+    std::unique_ptr<engine::WorldSave> save_;
+    engine::Errands& errands_;
+    engine::Jobs jobs_;
+    engine::WorldLoader loader_;
+    engine::LoadedLand land_;
+    engine::LandChanges changes_;
+    engine::Painter& painter_;
+    engine::Things things_;  // all that lives here
+    engine::Creatures creatures_;
+    std::size_t wanted_creatures_;
+    std::vector<engine::Body> near_;
+    std::optional<engine::Figures> figures_;
+    StepTimes creature_steps_;
+    bool through_walls_, flying_ = false;
+    engine::Flight flight_;  // the eye, also of someone who walks
+    engine::Player player_;
+    engine::Hands hands_;
+    engine::Deed deed_;
+    double since_kept_ = 0;
+    std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0, told_ = 0;  // told_: problems of the loader
+};
+
+// When something goes wrong in the middle of the game, such as a lost graphics card, the world is all right and can still be saved.
+// What went wrong goes on its way, whatever comes of the saving.
+class SaveInTrouble {
+public:
+    explicit SaveInTrouble(std::optional<Session>& session) : session_(session) {}
+    SaveInTrouble(const SaveInTrouble&) = delete;
+    SaveInTrouble& operator=(const SaveInTrouble&) = delete;
+    ~SaveInTrouble();
+
+private:
+    std::optional<Session>& session_;
+    int before_ = std::uncaught_exceptions();
+};
+
+}  // namespace tools
