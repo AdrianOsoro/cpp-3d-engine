@@ -290,7 +290,26 @@ void on_signal(int signal, siginfo_t* info, void* context) {
 
 std::terminate_handler old_terminate = nullptr;
 
+// The log is not the only one that has something to write at such an end: whoever was there before gets its turn as well, and only
+// the standard library's own handler is left out, since it would say the reason a second time.
+[[noreturn]] void leave_to_older() {
+#ifdef __GLIBCXX__
+    const bool has_more = old_terminate != nullptr && old_terminate != __gnu_cxx::__verbose_terminate_handler;
+#else
+    const bool has_more = old_terminate != nullptr;
+#endif
+    if (has_more) {
+        old_terminate();
+    }
+    std::abort();
+}
+
+std::atomic<bool> reason_is_told = false;
+
 [[noreturn]] void on_terminate() {
+    if (reason_is_told) {
+        leave_to_older();
+    }
     std::string why = "std::terminate was called";
     if (const std::exception_ptr thrown = std::current_exception()) {
         try {
@@ -305,7 +324,7 @@ std::terminate_handler old_terminate = nullptr;
     log_line(LogLevel::error, "program", why);
     log_call_stack(1);
     flush_log(10s);
-    std::abort();
+    leave_to_older();
 }
 
 void write_until_stopped() {
@@ -440,6 +459,12 @@ void log_call_stack(std::uint16_t leave_out) {
         line.calls = static_cast<std::uint16_t>(calls.size());
         line.important = true;
     });
+}
+
+void end_program_as_told() {
+    flush_log(10s);
+    reason_is_told = true;
+    std::terminate();
 }
 
 void flush_log(std::chrono::milliseconds longest) {
