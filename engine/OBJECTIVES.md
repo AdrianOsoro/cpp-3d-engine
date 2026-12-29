@@ -129,7 +129,7 @@ The draw list and sorted passes exist. The path from here is debug lines, then c
 
 ### Stage 1: See what is happening
 
-- [ ] Debug lines, boxes, spheres and text, with and without depth testing
+- [x] Debug lines, boxes, spheres and text, with and without depth testing
 - [ ] Views for wireframe, normals, overdraw, chunk borders and mip level
 - [ ] Graphics API validation layer on in debug builds, with zero messages
 - [ ] Names on every GPU resource and pass, visible in RenderDoc
