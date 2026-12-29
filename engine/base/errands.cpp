@@ -2,13 +2,17 @@
 
 #include <algorithm>
 #include <iterator>
+#include <string>
 #include <utility>
+
+#include "engine/base/thread_name.hpp"
 
 namespace engine {
 
 Errands::Errands(unsigned threads) {
     for (unsigned i = 0; i < threads; ++i) {
-        workers_.emplace_back([this, urgent_only = i == 0 && threads > 2] {
+        workers_.emplace_back([this, i, urgent_only = i == 0 && threads > 2] {
+            name_this_thread("errands " + std::to_string(i + 1));
             while (true) {
                 std::function<void()> errand;
                 {
