@@ -300,7 +300,8 @@ int test_full() {
     painter.use_materials(kMaterials);
     const Mesh mesh = a_mesh(32);
     const Camera camera = Camera::looking({10, 20, -30}, {10, 0, 10}, 80, 200, 120);
-    std::vector<DrawItem> items{{painter.keep(mesh), {0, 0, 0}}};
+    const MeshHandle first = painter.keep(mesh);
+    std::vector<DrawItem> items{{first, {0, 0, 0}}};
     painter.draw(camera, items);
     const std::vector<std::uint8_t> before = painter.rgb();
 
@@ -312,7 +313,8 @@ int test_full() {
     }
     std::println("{} meshes, {} MB on the card, and then no room", more.size() + 1, painter.numbers().reserved_bytes >> 20);
     CHECK(more.size() > 1000 && painter.numbers().reserved_bytes == 2 * std::size_t{kLarge});
-    const std::size_t bytes = painter.numbers().mesh_bytes;
+    const std::size_t bytes = painter.numbers().mesh_bytes, of_one = bytes / (more.size() + 1);
+    CHECK(painter.numbers().reserved_bytes - bytes < 2 * of_one);  // so many as there is room for: in neither buffer another one fits
     for (int i = 0; i < 100; ++i) {
         CHECK(is_full());  // asking again costs no room and breaks nothing
     }
@@ -328,6 +330,13 @@ int test_full() {
     CHECK(painter.rgb() == before);
     large_left = -1;
     CHECK(!is_full());  // and a card with more room is asked again
+
+    // Whatever was kept comes back whole.
+    for (const MeshHandle one : more) {
+        painter.forget(one);
+    }
+    painter.forget(first);
+    CHECK(painter.numbers().mesh_bytes == 0 && painter.numbers().reserved_bytes == 0);
     return 0;
 }
 
