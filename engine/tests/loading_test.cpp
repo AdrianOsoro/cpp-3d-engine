@@ -426,10 +426,66 @@ void test_slow_looks() {
     CHECK(!world.held_up);
 }
 
+// Takes no more than so many bytes.
+class SmallPainter : public Counter {
+public:
+    explicit SmallPainter(std::size_t room) : room_(room) {}
+    MeshHandle keep(const Mesh& mesh) override {
+        const std::size_t bytes = mesh.vertices.size() * sizeof(Vertex);
+        if (bytes > room_) {
+            throw NoRoom("the painter is full");
+        }
+        room_ -= bytes;
+        return Counter::keep(mesh);
+    }
+    void forget(MeshHandle mesh) override {
+        room_ += meshes.at(mesh).vertices.size() * sizeof(Vertex);
+        Counter::forget(mesh);
+    }
+
+private:
+    std::size_t room_;
+};
+
+// Where even the least detail finds no room, holes and coarse places stay for ever. Whoever waits for all to be there must not
+// wait for ever as well.
+void test_says_so_without_room() {
+    constexpr std::size_t kPlenty = 1'000'000'000;
+    struct Case {
+        std::size_t memory, painter;
+        bool gaps;  // or only coarse places
+    };
+    for (const auto& [memory, room, gaps] : {Case{kPlenty, 0, true}, {kPlenty, 200'000, false}, {10'000, kPlenty, true}, {1'000'000, kPlenty, false}}) {
+        LoadRules rules = small_rules();
+        rules.errands = 8;
+        rules.memory = memory;
+        Hills world;
+        SmallPainter painter(room);
+        Errands errands(0);
+        WorldLoader loader(world, painter, errands, rules);
+        std::vector<DrawItem> items;
+        int said = 0, first = 0;
+        for (int i = 1; i <= 4000; ++i) {
+            loader.update({100, 30, 100}, {});
+            loader.choose(look_from({100, 30, 100}, 80, 60), items);
+            if (i > 11 && loader.state().all_there()) {
+                first = first == 0 ? i : first;
+                said += i > 3000 ? 1 : 0;
+            }
+            while (errands.run_one()) {
+            }
+        }
+        std::println("{} bytes of memory, {} for the painter: {} gaps and {} late for ever, said from frame {} on", memory, room, loader.state().gaps, loader.state().late, first);
+        CHECK((loader.state().gaps > 0) == gaps && (loader.state().late > 0) == !gaps);
+        CHECK(said > 900);  // of 1000: a little more is tried from time to time
+    }
+}
+
 constexpr std::array kParts{Part{"drive", test_drive}, Part{"slow_machine", test_slow_machine}, Part{"little_memory_standing", test_little_memory_standing},
                             Part{"little_memory_driving", test_little_memory_driving}, Part{"cover_and_seams", test_cover_and_seams},
                             Part{"edge_and_damage", test_edge_and_damage}, Part{"all_at_once", test_all_at_once}, Part{"threads", test_threads}, Part{"slow_looks", test_slow_looks},
-                            Part{"says_when_all_is_there", test_says_when_all_is_there}};
+                            Part{"says_when_all_is_there", test_says_when_all_is_there},
+                            Part{"says_so_without_room", test_says_so_without_room}};
 
 }  // namespace
 

@@ -71,17 +71,21 @@ struct LoadRules {
 };
 
 struct LoadState {
+    static constexpr double kLeastDetail = 0.1;
+
     std::size_t columns = 0, regions = 0, under_way = 0;
     std::size_t waiting = 0;                  // columns that are made and wait until the painter may take them
     std::size_t memory = 0, most_memory = 0;  // bytes, now and at most so far
     double detail = 1;                        // below 1 the memory did not suffice and detail reaches less far
-    std::size_t gaps = 0;                     // places in view where nothing could be drawn, in the last picture
+    std::size_t gaps = 0;                     // places in view where nothing could be drawn, in the last picture. Where there is no land, or it cannot be read, is none
     std::size_t late = 0;                     // places that were drawn more coarsely than they should be
     std::size_t remaking = 0;                 // changes of the land that the picture does not show yet
     std::vector<std::string> problems;        // what went wrong, each region once: it stays empty, or as it was
 
-    // All that is in view is drawn as finely as it should be, and nothing more is on its way. Right after choose().
-    bool all_there() const { return under_way == 0 && waiting == 0 && gaps == 0 && late == 0; }
+    // While the eye stays where it is and nobody changes the land, the picture will not get better than this. Right after choose().
+    // Remakes are errands of their own, which under_way does not count. With no room even for the least detail, gaps and coarse
+    // places stay for ever, so they are not waited for then. The coarser levels of changed land follow a few seconds later.
+    bool all_there() const { return under_way == 0 && waiting == 0 && remaking == 0 && ((gaps == 0 && late == 0) || detail <= kLeastDetail); }
 };
 
 class WorldLoader {
@@ -112,6 +116,15 @@ public:
     };
     void near_regions(std::vector<NearRegion>& out) const;  // instead of what was in `out`: whoever keeps it asks for no memory
     std::shared_ptr<const SolidTable> solids() const { return kinds_ ? kinds_->solids : nullptr; }
+
+    // For those who look at how the land comes (see land_borders.hpp): every region and every column of sections that is wanted
+    // now. `coming` means that the picture still waits for it.
+    struct LandPart {
+        int level = 0;
+        Int3 low, high;       // metres. Both heights are 0 while nobody knows how high it is
+        bool coming = false;
+    };
+    void list_parts(std::vector<LandPart>& regions, std::vector<LandPart>& columns) const;
 
     // For those who change the land (see land_changes.hpp). The names of all numbers in all cells: a number asked for here has
     // its looks a few frames later; in the picture it appears together with them. Better is WorldSource::may_become().

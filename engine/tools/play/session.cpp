@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "engine/adapter/replica_play.hpp"
+#include "engine/base/log.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/hands/player_state.hpp"
 
@@ -105,7 +106,7 @@ std::string Session::save() {
 std::vector<std::string> Session::take_problems() {
     std::vector<std::string> out;
     for (const std::vector<std::string>& all = loader_.state().problems; told_ < all.size(); ++told_) {
-        std::println(stderr, "{}", all[told_]);
+        log_warning("world", "{}", all[told_]);
         out.push_back(all[told_]);
     }
     if (!save_) {
@@ -135,6 +136,24 @@ std::optional<BoxEdges> Session::looked_at() const {
     }
     const Outline outline = outline_of(land_.solids(), *hands_.seen);
     return BoxEdges{outline.low, outline.high};
+}
+
+void Session::draw_body(DebugLines& lines) {
+    if (through_walls_) {
+        return;
+    }
+    Ground ground(land_.cells(), land_.solids());
+    const Span3 body = player_.walker().body.box();
+    touched_by(ground, body, touched_);
+    for (const Span3& box : touched_) {
+        lines.box(place_of(box.low), place_of(box.high), {255, 60, 40}, true);
+    }
+    lines.box(place_of(body.low), place_of(body.high), {255, 255, 255}, true);
+    if (hands_.seen) {
+        const Outline outline = outline_of(land_.solids(), *hands_.seen);
+        const auto middle = [](double low, double high) { return (low + high) / 2; };
+        lines.cross({middle(outline.low.x, outline.high.x), middle(outline.low.y, outline.high.y), middle(outline.low.z, outline.high.z)}, 0.5, {255, 230, 60}, true);
+    }
 }
 
 std::string Session::name_of_cell(Int3 cell) {

@@ -37,6 +37,9 @@ cell 57 10 -47 oak_door[half=lower,open=true]
 cell 57 11 -47 oak_door[half=upper,open=true]
 wait 0.5
 picture 5_door
+wait 0.1 borders         # F6: how the land is cut up, and what the body touches
+picture 5_door_borders
+wait 0.1 borders
 slot 7
 key menu
 picture 6_pause
