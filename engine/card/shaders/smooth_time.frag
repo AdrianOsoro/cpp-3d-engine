@@ -2,12 +2,13 @@
 // Smooth edges out of many pictures: each is drawn with one sample for each pixel and shifted by another part of a pixel, and this mixes
 // the new one into what the ones before have given. The land stands still, so the depth of a pixel and the two cameras say where it was in
 // the picture before. The sky has no depth: only where the eye looks counts there. (Clouds stand still too. Once they drift, the old
-// direction of a cloud has to come from its wind.)
+// direction of a cloud has to come from its wind.) What moves by itself says where it was: moved.glsl.
 #extension GL_GOOGLE_include_directive : require
 
 layout(set = 2, binding = 0) uniform sampler2D light;   // the new picture
 layout(set = 2, binding = 1) uniform sampler2D depth;   // of the new picture: nearest / metres, 0 for the sky
-layout(set = 2, binding = 2) uniform sampler2D before;  // what this kept last time: calmed colours. a: 1 / metres
+layout(set = 2, binding = 2) uniform sampler2D before;  // what this kept last time: calmed colours. a: 1 / metres, or - that for a thing
+layout(set = 2, binding = 3) uniform sampler2D moved_by;  // see moved.glsl; w is 0 for the land
 
 layout(std140, set = 3, binding = 0) uniform Cameras {
     vec4 right, up, forward;              // as in Frame
@@ -48,13 +49,15 @@ vec3 old_colour(vec2 where) {
     return max(sum / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), 0.0);
 }
 
-// The calmed colour of this place, and 1 / metres.
+// The calmed colour of this place, and 1 / metres, or - that for a thing.
 vec4 mixed() {
     const vec2 here = gl_FragCoord.xy;
     const ivec2 middle = ivec2(floor(here + size.zw)), last = ivec2(size.xy) - 1;
     vec3 sum = vec3(0.0), mean = vec3(0.0), square = vec3(0.0), least = vec3(1e9), most = vec3(-1e9);
     float weights = 0.0, nearest = -1.0, farthest = 1e9;
     vec2 nearest_at = here;
+    ivec2 nearest_pixel = middle;
+    bool things = false, land = false;  // whether there are any of these among the nine
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             const ivec2 p = clamp(middle + ivec2(x, y), ivec2(0), last);
@@ -72,34 +75,51 @@ vec4 mixed() {
             if (close > nearest) {
                 nearest = close;
                 nearest_at = shows;
+                nearest_pixel = p;
             }
+            const bool is_thing = texelFetch(moved_by, p, 0).w > 0.0;
+            things = things || is_thing;
+            land = land || !is_thing;
         }
     }
-    const float close = texelFetch(depth, clamp(middle, ivec2(0), last), 0).r / forward.w;
+    const ivec2 own = clamp(middle, ivec2(0), last);
+    const float close = texelFetch(depth, own, 0).r / forward.w * (texelFetch(moved_by, own, 0).w > 0.0 ? -1.0 : 1.0);
     const vec3 fresh = sum / weights;
     const vec4 alone = vec4(clamp(from_parts(fresh), 0.0, 0.9999), close);
     if (moved.w == 0.0) {
         return alone;
     }
     // The edge of a near thing moves with that thing, so the nearest of the nine says where all of them were.
-    const vec2 on_screen = nearest_at / size.xy * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
-    const vec3 ray = forward.xyz + right.xyz * (on_screen.x * right.w) + up.xyz * (on_screen.y * up.w);
-    const vec3 then = nearest > 0.0 ? ray / nearest + moved.xyz : ray;
-    const float ahead = dot(then, old_forward.xyz);
-    if (ahead < old_forward.w && nearest > 0.0 || ahead <= 0.0) {
+    const vec4 of_thing = texelFetch(moved_by, nearest_pixel, 0);
+    vec2 way;                // in pixels, to where it was
+    float then_close = 0.0;  // 1 / metres then
+    if (of_thing.w > 1.5) {
         return alone;
+    } else if (of_thing.w > 0.0) {
+        way = of_thing.xy * size.xy;
+        then_close = of_thing.z;
+    } else {
+        const vec2 on_screen = nearest_at / size.xy * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
+        const vec3 ray = forward.xyz + right.xyz * (on_screen.x * right.w) + up.xyz * (on_screen.y * up.w);
+        const vec3 then = nearest > 0.0 ? ray / nearest + moved.xyz : ray;
+        const float ahead = dot(then, old_forward.xyz);
+        if (ahead < old_forward.w && nearest > 0.0 || ahead <= 0.0) {
+            return alone;
+        }
+        way = (vec2(dot(then, old_right.xyz) / old_right.w, dot(then, old_up.xyz) / old_up.w) / ahead * vec2(0.5, -0.5) + 0.5) * size.xy - nearest_at;
+        then_close = nearest > 0.0 ? 1.0 / ahead : 0.0;
     }
-    const vec2 was = (vec2(dot(then, old_right.xyz) / old_right.w, dot(then, old_up.xyz) / old_up.w) / ahead * vec2(0.5, -0.5) + 0.5) * size.xy;
-    const vec2 way = was - nearest_at, old_place = (here + way) / size.xy;
+    const vec2 old_place = (here + way) / size.xy;
     if (any(lessThan(old_place, vec2(0.0))) || any(greaterThan(old_place, vec2(1.0)))) {
         return alone;
     }
     vec3 old = to_parts(old_colour(old_place));
     if (settle.x == 0.0) {
-        // Something was in front that is gone, or something is in front that was not there: the old colour belongs to another thing.
-        const float change = nearest > 0.0 ? 1.0 / (ahead * nearest) : 1.0;
-        const float old_close = texelFetch(before, min(ivec2(old_place * size.xy), last), 0).a;
-        if (old_close > nearest * change * 1.1 + 1e-5 || old_close < farthest * change * 0.9 - 1e-5) {
+        // Something was in front that is gone, or something is in front that was not there: the old colour belongs to another thing. Or it
+        // was a thing where there is only land now, however near they are to each other, or the other way round.
+        const float change = nearest > 0.0 ? then_close / nearest : 1.0;
+        const float kept_close = texelFetch(before, min(ivec2(old_place * size.xy), last), 0).a, old_close = abs(kept_close);
+        if (old_close > nearest * change * 1.1 + 1e-5 || old_close < farthest * change * 0.9 - 1e-5 || !(kept_close < 0.0 ? things : land)) {
             return alone;
         }
     }

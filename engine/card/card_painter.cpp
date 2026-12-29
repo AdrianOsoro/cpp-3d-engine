@@ -41,18 +41,43 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
 
 CardPainter::~CardPainter() = default;
 
+void CardPainter::Parts::find_old_place(const DrawItem& item, const Camera& camera) {
+    const SeenThing now{item.thing, item.mesh, item.corner, item.cell};
+    const Camera* const old = smoother->old_camera();
+    const auto same = std::ranges::lower_bound(seen_before, now.key(), {}, &SeenThing::key);
+    Placement then{{}};  // all 0: nobody knows
+    bool known = false;
+    if (old != nullptr && same != seen_before.end() && same->key() == now.key() && same->cell == item.cell) {
+        const Vec3 way = item.corner - same->corner;
+        const float wide = item.cell * static_cast<float>(kSectionEdge);  // farther than that nothing goes in one picture: it was put there
+        if (dot(way, way) <= wide * wide) {
+            const Vec3 shift_back = (same->corner - old->eye) - (item.corner - camera.eye);
+            then = {{1, 0, 0, shift_back.x, 0, 1, 0, shift_back.y, 0, 0, 1, shift_back.z}};
+            known = true;
+        }
+    }
+    ++(known ? numbers.things_seen_before : numbers.things_begun_anew);
+    old_places.push_back(then);
+    seen_now.push_back(now);
+}
+
 void CardPainter::Parts::list_commands(const Camera& camera, std::span<const DrawItem> items) {
     section_places.clear();
-    solid_commands.resize(blocks.size());
-    cut_out_commands.resize(blocks.size());
-    for (std::size_t i = 0; i < blocks.size(); ++i) {
-        solid_commands[i].clear();
-        cut_out_commands[i].clear();
+    thing_places.clear();
+    for (auto* const lists_of_blocks : {&solid_commands, &cut_out_commands, &thing_solid_commands, &thing_cut_out_commands}) {
+        lists_of_blocks->resize(blocks.size());
+        std::ranges::for_each(*lists_of_blocks, [](std::vector<Command>& list) { list.clear(); });
+    }
+    old_places.clear();
+    seen_now.clear();
+    if (smoother && smoother->old_camera() == nullptr) {
+        seen_before.clear();
     }
     glass_commands.clear();
     glass_runs.clear();
     numbers.triangles = 0;
     numbers.sections = items.size();
+    numbers.things_seen_before = numbers.things_begun_anew = 0;
     for (std::uint32_t i = 0; i < items.size(); ++i) {
         const DrawItem& item = items[i];
         const Kept* const found = kept.find(item.mesh);
@@ -63,13 +88,22 @@ void CardPainter::Parts::list_commands(const Camera& camera, std::span<const Dra
         if (mesh.starts.back() == 0) {
             continue;
         }
+        const bool moves = smoother && item.thing != 0;
+        std::uint32_t place = i;
+        if (moves) {
+            place = static_cast<std::uint32_t>(items.size() + thing_places.size());
+            thing_places.push_back(section_places.back());
+            find_old_place(item, camera);
+        }
+        std::vector<Command>& solid = (moves ? thing_solid_commands : solid_commands)[mesh.block];
+        std::vector<Command>& cut_out = (moves ? thing_cut_out_commands : cut_out_commands)[mesh.block];
         // Which sides can be seen from the eye at all: an east side only from further east than the section's west end.
         const float edge = item.cell * kSectionEdge;
         const std::array<bool, 6> seen{low.x < 0, low.x + edge > 0, low.y < 0, low.y + edge > 0, low.z < 0, low.z + edge > 0};
         std::uint32_t from = 0, to = 0;  // parts that follow one another go in one command
         const auto end_command = [&](std::vector<Command>& list) {
             if (to > from) {
-                list.push_back({(to - from) * 6, 1, 0, static_cast<Sint32>((mesh.first + from) * 4), i});
+                list.push_back({(to - from) * 6, 1, 0, static_cast<Sint32>((mesh.first + from) * 4), &list == &glass_commands ? i : place});
                 numbers.triangles += (to - from) * 2;
             }
             from = to = 0;
@@ -92,14 +126,16 @@ void CardPainter::Parts::list_commands(const Camera& camera, std::span<const Dra
             }
         };
         constexpr std::uint8_t kAll = 0x3f;
-        add_sides(solid_commands[mesh.block], kSolid, kAll);
-        add_sides(solid_commands[mesh.block], kSkirts, item.skirts);
-        end_command(solid_commands[mesh.block]);
-        add_sides(cut_out_commands[mesh.block], kCutOut, kAll);
-        end_command(cut_out_commands[mesh.block]);
+        add_sides(solid, kSolid, kAll);
+        add_sides(solid, kSkirts, item.skirts);
+        end_command(solid);
+        add_sides(cut_out, kCutOut, kAll);
+        end_command(cut_out);
         add(glass_commands, kGlass);
         end_command(glass_commands);
     }
+    section_places.insert(section_places.end(), thing_places.begin(), thing_places.end());
+    std::ranges::sort(seen_now, {}, &SeenThing::key);
     std::ranges::reverse(glass_commands);  // from far to near
     for (std::uint32_t i = 0; i < glass_commands.size(); ++i) {
         const std::uint32_t block = kept.find(items[glass_commands[i].first_instance].mesh)->block;
@@ -110,7 +146,7 @@ void CardPainter::Parts::list_commands(const Camera& camera, std::span<const Dra
     }
     numbers.commands = glass_commands.size();
     for (std::size_t i = 0; i < blocks.size(); ++i) {
-        numbers.commands += solid_commands[i].size() + cut_out_commands[i].size();
+        numbers.commands += solid_commands[i].size() + cut_out_commands[i].size() + thing_solid_commands[i].size() + thing_cut_out_commands[i].size();
     }
 }
 
@@ -127,10 +163,14 @@ void CardPainter::Parts::send_lists(SDL_GPUCommandBuffer* buffer) {
     };
     grow(places, place_room, section_places.size(), sizeof(PlaceOfSection), "places of sections", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
     grow(commands, command_room, numbers.commands, sizeof(Command), "draw commands", SDL_GPU_BUFFERUSAGE_INDIRECT);
+    if (!old_places.empty()) {
+        grow(thens, then_room, old_places.size(), sizeof(Placement), "where things were", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+    }
     const auto place_bytes = static_cast<std::uint32_t>(section_places.size() * sizeof(PlaceOfSection));
     const auto command_bytes = static_cast<std::uint32_t>(numbers.commands * sizeof(Command));
-    if (place_bytes + command_bytes > lists_room) {
-        const std::uint32_t larger = std::bit_ceil(place_bytes + command_bytes);
+    const auto then_bytes = static_cast<std::uint32_t>(old_places.size() * sizeof(Placement));
+    if (place_bytes + command_bytes + then_bytes > lists_room) {
+        const std::uint32_t larger = std::bit_ceil(place_bytes + command_bytes + then_bytes);
         lists = make_transfer(device, "lists on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, larger);
         lists_room = larger;
     }
@@ -145,13 +185,21 @@ void CardPainter::Parts::send_lists(SDL_GPUCommandBuffer* buffer) {
     // In the order in which draw_world() runs them.
     std::ranges::for_each(solid_commands, put);
     std::ranges::for_each(cut_out_commands, put);
+    std::ranges::for_each(thing_solid_commands, put);
+    std::ranges::for_each(thing_cut_out_commands, put);
     put(glass_commands);
+    put(old_places);
     SDL_UnmapGPUTransferBuffer(device, lists.get());
     const CopyPass pass(buffer, "send places and commands");
     const SDL_GPUTransferBufferLocation from_places{lists.get(), 0}, from_commands{lists.get(), place_bytes};
     const SDL_GPUBufferRegion to_places{places.get(), 0, place_bytes}, to_commands{commands.get(), 0, command_bytes};
     SDL_UploadToGPUBuffer(pass.get(), &from_places, &to_places, true);
     SDL_UploadToGPUBuffer(pass.get(), &from_commands, &to_commands, true);
+    if (then_bytes > 0) {
+        const SDL_GPUTransferBufferLocation from_thens{lists.get(), place_bytes + command_bytes};
+        const SDL_GPUBufferRegion to_thens{thens.get(), 0, then_bytes};
+        SDL_UploadToGPUBuffer(pass.get(), &from_thens, &to_thens, true);
+    }
 }
 
 std::uint64_t CardPainter::Parts::content_of(const Camera& camera) const {
@@ -195,7 +243,12 @@ std::uint64_t CardPainter::Parts::content_of(const Camera& camera) const {
     add_list(section_places);
     std::ranges::for_each(solid_commands, add_list);
     std::ranges::for_each(cut_out_commands, add_list);
+    std::ranges::for_each(thing_solid_commands, add_list);
+    std::ranges::for_each(thing_cut_out_commands, add_list);
     add_list(glass_commands);
+    for (const SeenThing& one : seen_now) {  // someone else in the same place is not the same
+        add(one.thing);
+    }
     add_list(line_ends);
     add(static_cast<std::uint64_t>(hidden_ends));
     if (framed) {
@@ -235,7 +288,12 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
     shadows->tell_where(buffer, camera.eye);
 
-    SDL_GPUColorTargetInfo target{};
+    std::array<SDL_GPUColorTargetInfo, 2> targets{};
+    SDL_GPUColorTargetInfo& target = targets[0];
+    targets[1].texture = moved.get();
+    targets[1].load_op = SDL_GPU_LOADOP_CLEAR;  // to 0: the land
+    targets[1].store_op = SDL_GPU_STOREOP_STORE;
+    targets[1].cycle = true;
     target.load_op = SDL_GPU_LOADOP_DONT_CARE;  // the sky fills what nothing else does
     target.cycle = true;
     if (edges) {
@@ -255,7 +313,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     deep.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     deep.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     deep.cycle = true;
-    const RenderPass world(buffer, "world", target, &deep);
+    const RenderPass world(buffer, "world", std::span(targets).first(moved ? 2 : 1), &deep);
     SDL_GPURenderPass* const pass = world.get();
     numbers.calls = 0;
     std::uint32_t next = 0;
@@ -263,8 +321,8 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         if (count == 0) {
             return;
         }
-        const std::array<SDL_GPUBuffer*, 3> read{blocks[block].buffer.get(), places.get(), materials.get()};
-        SDL_BindGPUVertexStorageBuffers(pass, 0, read.data(), 3);
+        const std::array<SDL_GPUBuffer*, 4> read{blocks[block].buffer.get(), places.get(), materials.get(), thens.get()};
+        SDL_BindGPUVertexStorageBuffers(pass, 0, read.data(), old_places.empty() ? 3 : 4);
         SDL_BindGPUFragmentStorageBuffers(pass, 0, read.data(), 1);
         SDL_DrawGPUIndexedPrimitivesIndirect(pass, commands.get(), next * static_cast<std::uint32_t>(sizeof(Command)), static_cast<std::uint32_t>(count));
         next += static_cast<std::uint32_t>(count);
@@ -282,6 +340,23 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     SDL_BindGPUGraphicsPipeline(pass, programs.cut_out.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, cut_out_commands[i].size());
+    }
+    if (!old_places.empty()) {  // after all of the land: where that hides a thing, nothing of the thing may be written
+        const NamedWork work(buffer, "things");
+        const Camera* const before = smoother->old_camera();
+        const Camera& old = before != nullptr ? *before : camera;
+        const std::array<std::uint32_t, 4> first{static_cast<std::uint32_t>(section_places.size() - old_places.size()), 0, 0, 0};
+        const std::array<std::array<float, 4>, 3> past{four(old.right, old.half_width), four(old.up, old.half_height), four(old.forward, old.nearest)};
+        SDL_PushGPUVertexUniformData(buffer, 1, first.data(), sizeof(first));
+        SDL_PushGPUFragmentUniformData(buffer, 2, past.data(), sizeof(past));
+        SDL_BindGPUGraphicsPipeline(pass, programs.thing_solid.get());
+        for (std::uint32_t i = 0; i < blocks.size(); ++i) {
+            run(i, thing_solid_commands[i].size());
+        }
+        SDL_BindGPUGraphicsPipeline(pass, programs.thing_cut_out.get());
+        for (std::uint32_t i = 0; i < blocks.size(); ++i) {
+            run(i, thing_cut_out_commands[i].size());
+        }
     }
     {
         const NamedWork work(buffer, "the sky");
@@ -312,7 +387,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
 
 void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
     // Enlarging comes after the light has become screen colours, which is what its methods are made for, and before the letters.
-    SDL_GPUTexture* const lit = smoother ? smoother->run(buffer, light.get(), depth.get()) : light.get();
+    SDL_GPUTexture* const lit = smoother ? smoother->run(buffer, light.get(), depth.get(), moved.get()) : light.get();
     glow->run(buffer, lit, mixing);
     const std::array<float, 4> brightness{day.exposure, glow->picture() != nullptr ? kGlow : 0, 0, 0};
     SDL_PushGPUFragmentUniformData(buffer, 0, brightness.data(), sizeof(brightness));
@@ -436,7 +511,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     const Timed timed("draw");
     Parts& p = *parts_;
     if (p.smoother) {
-        p.smoother->open();
+        p.smoother->open(camera);
     }
     p.list_commands(camera, items);
     if (!p.materials && p.numbers.commands > 0) {
@@ -469,6 +544,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.shadows->handed_in();
     if (p.smoother) {
         p.smoother->handed_in();
+        std::swap(p.seen_before, p.seen_now);
     }
     p.watch.handed_in(fence);
     p.drawn = true;
@@ -501,7 +577,7 @@ void CardPainter::smooth_over_time(bool wanted) {
         return;
     }
     SDL_GPUSampleCount samples = wanted ? SDL_GPU_SAMPLECOUNT_1 : p.wanted_samples;
-    Parts::WorldPrograms programs = p.world_programs(samples);
+    Parts::WorldPrograms programs = p.world_programs(samples, wanted);
     std::unique_ptr<TimeSmoother> smoother = wanted ? std::make_unique<TimeSmoother>(p.device) : nullptr;
     const auto change = [&] {
         std::swap(p.samples, samples);

@@ -21,11 +21,12 @@ public:
 
     // For each picture, in this order. What is kept counts only once the card has taken the work: if that never happens the next picture
     // begins anew. `content` is a number for everything that this picture shows, so the same one twice means that nothing has changed.
-    void open();
+    void open(const Camera& camera);
+    const Camera* old_camera() const { return before_ ? &before_->camera : nullptr; }  // of the picture before, if that has to do with this one
     void begin(const Camera& camera, std::uint64_t content);
     std::array<float, 2> shift() const { return shift_; }  // by how many pixels this picture has to be shifted, to the right and down
-    // Returns the smooth light. Of `depth` only the part that was drawn is read.
-    SDL_GPUTexture* run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* light, SDL_GPUTexture* depth);
+    // Returns the smooth light. `moved`: see moved.glsl.
+    SDL_GPUTexture* run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* light, SDL_GPUTexture* depth, SDL_GPUTexture* moved);
     void handed_in();
 
 private:

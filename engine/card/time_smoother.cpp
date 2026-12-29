@@ -38,7 +38,7 @@ float evenly(std::size_t index, std::size_t base) {
 
 TimeSmoother::TimeSmoother(SDL_GPUDevice* device) : device_(device) {
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    pipeline_ = make_picture_pipeline(device, "smooth over time", whole, make_shader(device, "smooth over time", kSmoothFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 1}), kLightFormat, false, 2);
+    pipeline_ = make_picture_pipeline(device, "smooth over time", whole, make_shader(device, "smooth over time", kSmoothFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 4, .uniforms = 1}), kLightFormat, false, 2);
     SDL_GPUSamplerCreateInfo info{};
     info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     nearest_ = make_sampler(device, "single pixels", info);
@@ -58,27 +58,27 @@ void TimeSmoother::resize(PictureSize scene) {
     }
 }
 
-void TimeSmoother::open() {
+void TimeSmoother::open(const Camera& camera) {
     if (open_) {
         forget();
     }
     open_ = true;
-}
-
-void TimeSmoother::begin(const Camera& camera, std::uint64_t content) {
     if (before_) {
         const Vec3 moved = camera.eye - before_->camera.eye;
         if (dot(moved, moved) > kJump * kJump) {
             forget();
         }
     }
+}
+
+void TimeSmoother::begin(const Camera& camera, std::uint64_t content) {
     now_ = {camera, content, before_ && before_->content == content ? before_->unchanged + 1 : 0};
     pictures_ = before_ ? pictures_ + 1 : 0;
     const std::size_t place = pictures_ % kPlaces + 1;  // 0 would be a corner
     shift_ = {evenly(place, 2) - 0.5F, evenly(place, 3) - 0.5F};
 }
 
-SDL_GPUTexture* TimeSmoother::run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* light, SDL_GPUTexture* depth) {
+SDL_GPUTexture* TimeSmoother::run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* light, SDL_GPUTexture* depth, SDL_GPUTexture* moved) {
     if (now_.unchanged > kReady) {
         return light_.get();
     }
@@ -102,8 +102,8 @@ SDL_GPUTexture* TimeSmoother::run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* 
     }
     const RenderPass whole(buffer, "smooth over time", targets);
     SDL_BindGPUGraphicsPipeline(whole.get(), pipeline_.get());
-    const std::array<SDL_GPUTextureSamplerBinding, 3> read{{{light, nearest_.get()}, {depth, nearest_.get()}, {kept_[newest_].get(), mixing_.get()}}};
-    SDL_BindGPUFragmentSamplers(whole.get(), 0, read.data(), 3);
+    const std::array<SDL_GPUTextureSamplerBinding, 4> read{{{light, nearest_.get()}, {depth, nearest_.get()}, {kept_[newest_].get(), mixing_.get()}, {moved, nearest_.get()}}};
+    SDL_BindGPUFragmentSamplers(whole.get(), 0, read.data(), 4);
     SDL_DrawGPUPrimitives(whole.get(), 3, 1, 0, 0);
     return light_.get();
 }
