@@ -1,8 +1,10 @@
 # Who may include what. Run as a test: cmake -DROOT=... -P layers.cmake
 #   engine/base                      only itself: it knows no cells, blocks or cities
 #   engine/voxel                     base and itself
+#   engine/physics                   base, voxel and itself: it needs no picture and no window
 #   engine/things, change            base, voxel and themselves, not each other
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
+#   engine/card                      the parts above and SDL, which nobody else may know
 #   engine/adapter, tests, tools     everything
 #   src, tests, plugin               nothing of engine/
 function(find_strangers files allowed result)
@@ -40,16 +42,31 @@ endfunction()
 
 check("^engine/base/" ${ROOT}/engine/base)
 check("^engine/(base|voxel)/" ${ROOT}/engine/voxel)
+check("^engine/(base|voxel|physics)/" ${ROOT}/engine/physics)
 check("^engine/(base|voxel|things)/" ${ROOT}/engine/things)
 if(EXISTS ${ROOT}/engine/change)
   check("^engine/(base|voxel|change)/" ${ROOT}/engine/change)
 endif()
 foreach(part view platform draw)
   if(EXISTS ${ROOT}/engine/${part})
-    check("^engine/(base|voxel|things|change|view|platform|draw)/" ${ROOT}/engine/${part})
+    check("^engine/(base|voxel|physics|things|change|view|platform|draw)/" ${ROOT}/engine/${part})
   endif()
 endforeach()
+if(EXISTS ${ROOT}/engine/card)
+  check("^engine/(base|voxel|view|platform|draw|card)/|^[a-z0-9_]+\\.(vert|frag)\\.inc$" ${ROOT}/engine/card)
+endif()
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
+
+# Only the card's folder and its test know SDL.
+files_in(files ${ROOT}/engine)
+foreach(file ${files})
+  if(NOT file MATCHES "/engine/card/|/engine/tests/window_test.cpp$")
+    file(STRINGS ${file} lines REGEX "^[ \t]*#[ \t]*include[ \t]*<SDL")
+    if(lines)
+      list(APPEND failed "${file} includes SDL")
+    endif()
+  endif()
+endforeach()
 
 # The check itself has to notice a stranger.
 set(planted ${CMAKE_CURRENT_BINARY_DIR}/planted.hpp)

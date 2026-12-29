@@ -84,10 +84,10 @@ void test_choice(const Levels& levels) {
         choose_sections(levels, camera, rules, chosen);
         CHECK(!chosen.empty());
         const Levels::Level& finest = levels.level(0);
-        std::vector<int> times(finest.box.size());
+        std::vector<int> times(finest.cells.box.size());
         for (const Chosen& c : chosen) {
             for (std::size_t i = 0; i < times.size(); ++i) {
-                times[i] += floor_div(finest.box.place(i), 1 << c.level) == c.section ? 1 : 0;
+                times[i] += floor_div(finest.cells.box.place(i), 1 << c.level) == c.section ? 1 : 0;
             }
         }
         return times;
@@ -116,7 +116,7 @@ void test_choice(const Levels& levels) {
         const Vec3 d = p - camera.eye;
         const float depth = dot(d, camera.forward);
         if (depth > camera.nearest && std::abs(dot(d, camera.right)) < depth * camera.half_width && std::abs(dot(d, camera.up)) < depth * camera.half_height) {
-            const std::size_t i = finest.box.index(floor_div(Int3{static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)), static_cast<int>(std::floor(p.z))}, kSectionEdge));
+            const std::size_t i = finest.cells.box.index(floor_div(Int3{static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)), static_cast<int>(std::floor(p.z))}, kSectionEdge));
             CHECK(all[i] == seen[i]);
         }
     }
@@ -138,7 +138,7 @@ std::vector<std::uint8_t> picture(const Levels& levels, const Camera& camera, co
     for (const Chosen& c : chosen) {
         const Levels::Level& level = levels.level(c.level);
         const double size = kSectionEdge << c.level;
-        items.push_back({painter.keep(level.meshes[level.box.index(c.section)]), {c.section.x * size, c.section.y * size, c.section.z * size}, static_cast<float>(1 << c.level), c.skirts});
+        items.push_back({painter.keep(level.meshes[level.cells.box.index(c.section)]), {c.section.x * size, c.section.y * size, c.section.z * size}, static_cast<float>(1 << c.level), c.skirts});
     }
     painter.draw(camera, items);
     if (faces != nullptr) {
@@ -197,7 +197,7 @@ int main() {
     const Levels again(region, near, far, alone);
     std::size_t rectangles[kLevels]{};
     for (int i = 0; i < kLevels; ++i) {
-        CHECK(levels.level(i).sections == again.level(i).sections && levels.level(i).meshes == again.level(i).meshes);
+        CHECK(levels.level(i).cells.sections == again.level(i).cells.sections && levels.level(i).meshes == again.level(i).meshes);
         for (const Mesh& mesh : levels.level(i).meshes) {
             rectangles[i] += mesh.rectangles();
         }

@@ -1,0 +1,338 @@
+#include "engine/card/card_painter.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstring>
+
+#include "engine/draw/letters.hpp"
+#include "engine/card/painter_parts.hpp"
+
+namespace engine {
+
+namespace {
+
+constexpr float kGrow = 0.04F;  // of a pixel, see world.vert. The card places corners to 1/256 of one, so this is plenty
+
+struct Frame {  // see common.glsl
+    std::array<float, 4> right, up, forward;
+    std::array<std::int32_t, 4> eye_metres;
+    std::array<float, 4> eye_rest;
+};
+
+}  // namespace
+
+CardPainter::CardPainter(Card& card, int width, int height, int samples) : parts_(std::make_unique<Parts>(card)) {
+    Parts& p = *parts_;
+    p.samples = samples >= 8 ? SDL_GPU_SAMPLECOUNT_8 : samples >= 4 ? SDL_GPU_SAMPLECOUNT_4 : samples >= 2 ? SDL_GPU_SAMPLECOUNT_2 : SDL_GPU_SAMPLECOUNT_1;
+    while (p.samples != SDL_GPU_SAMPLECOUNT_1 &&
+           !(SDL_GPUTextureSupportsSampleCount(p.device, kLightFormat, p.samples) && SDL_GPUTextureSupportsSampleCount(p.device, kDepthFormat, p.samples))) {
+        p.samples = static_cast<SDL_GPUSampleCount>(p.samples - 1);
+    }
+    p.make_pipelines();
+    p.index_up_to(1);
+    p.resize(width, height);
+}
+
+CardPainter::~CardPainter() = default;
+
+void CardPainter::Parts::list_commands(const Camera& camera, std::span<const DrawItem> items) {
+    section_places.clear();
+    solid_commands.resize(blocks.size());
+    cut_out_commands.resize(blocks.size());
+    for (std::size_t i = 0; i < blocks.size(); ++i) {
+        solid_commands[i].clear();
+        cut_out_commands[i].clear();
+    }
+    glass_commands.clear();
+    glass_runs.clear();
+    numbers.triangles = 0;
+    numbers.sections = items.size();
+    for (std::uint32_t i = 0; i < items.size(); ++i) {
+        const DrawItem& item = items[i];
+        const Kept& mesh = kept.at(static_cast<std::uint32_t>(item.mesh));
+        const Vec3 low = item.corner - camera.eye;
+        section_places.push_back({low.x, low.y, low.z, item.cell / kFine});
+        if (mesh.starts.back() == 0) {
+            continue;
+        }
+        // Which sides can be seen from the eye at all: an east side only from further east than the section's west end.
+        const float edge = item.cell * kSectionEdge;
+        const std::array<bool, 6> seen{low.x < 0, low.x + edge > 0, low.y < 0, low.y + edge > 0, low.z < 0, low.z + edge > 0};
+        std::uint32_t from = 0, to = 0;  // parts that follow one another go in one command
+        const auto end_command = [&](std::vector<Command>& list) {
+            if (to > from) {
+                list.push_back({(to - from) * 6, 1, 0, static_cast<Sint32>((mesh.first + from) * 4), i});
+                numbers.triangles += (to - from) * 2;
+            }
+            from = to = 0;
+        };
+        const auto add = [&](std::vector<Command>& list, std::size_t part) {
+            if (mesh.starts[part] == mesh.starts[part + 1]) {
+                return;
+            }
+            if (mesh.starts[part] != to) {
+                end_command(list);
+                from = mesh.starts[part];
+            }
+            to = mesh.starts[part + 1];
+        };
+        const auto add_sides = [&](std::vector<Command>& list, std::size_t part, std::uint8_t wanted) {
+            for (std::size_t side = 0; side < 6; ++side) {
+                if (seen[side] && (wanted >> side & 1) != 0) {
+                    add(list, part + side);
+                }
+            }
+        };
+        constexpr std::uint8_t kAll = 0x3f;
+        add_sides(solid_commands[mesh.block], kSolid, kAll);
+        add_sides(solid_commands[mesh.block], kSkirts, item.skirts);
+        end_command(solid_commands[mesh.block]);
+        add_sides(cut_out_commands[mesh.block], kCutOut, kAll);
+        end_command(cut_out_commands[mesh.block]);
+        add(glass_commands, kGlass);
+        end_command(glass_commands);
+    }
+    std::ranges::reverse(glass_commands);  // from far to near
+    for (std::uint32_t i = 0; i < glass_commands.size(); ++i) {
+        const std::uint32_t block = kept[static_cast<std::uint32_t>(items[glass_commands[i].first_instance].mesh)].block;
+        if (glass_runs.empty() || glass_runs.back().block != block) {
+            glass_runs.push_back({block, i, 0});
+        }
+        ++glass_runs.back().count;
+    }
+    numbers.commands = glass_commands.size();
+    for (std::size_t i = 0; i < blocks.size(); ++i) {
+        numbers.commands += solid_commands[i].size() + cut_out_commands[i].size();
+    }
+}
+
+void CardPainter::Parts::send_lists(SDL_GPUCommandBuffer* buffer) {
+    if (numbers.commands == 0) {
+        return;
+    }
+    const auto grow = [&](CardBuffer& to, std::size_t& room, std::size_t needed, std::size_t size, SDL_GPUBufferUsageFlags usage) {
+        if (needed > room) {
+            room = std::bit_ceil(std::max<std::size_t>(needed, 1024));
+            to = make_buffer(device, usage, static_cast<std::uint32_t>(room * size));
+        }
+    };
+    grow(places, place_room, section_places.size(), sizeof(PlaceOfSection), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+    grow(commands, command_room, numbers.commands, sizeof(Command), SDL_GPU_BUFFERUSAGE_INDIRECT);
+    const auto place_bytes = static_cast<std::uint32_t>(section_places.size() * sizeof(PlaceOfSection));
+    const auto command_bytes = static_cast<std::uint32_t>(numbers.commands * sizeof(Command));
+    if (place_bytes + command_bytes > lists_room) {
+        lists_room = std::bit_ceil(place_bytes + command_bytes);
+        lists = make_transfer(device, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, lists_room);
+    }
+    auto* to = static_cast<std::byte*>(check(SDL_MapGPUTransferBuffer(device, lists.get(), true), "the way to the graphics card"));
+    const auto put = [&](const auto& list) {
+        if (!list.empty()) {
+            std::memcpy(to, list.data(), list.size() * sizeof(list[0]));
+            to += list.size() * sizeof(list[0]);
+        }
+    };
+    put(section_places);
+    // In the order in which draw_world() runs them.
+    std::ranges::for_each(solid_commands, put);
+    std::ranges::for_each(cut_out_commands, put);
+    put(glass_commands);
+    SDL_UnmapGPUTransferBuffer(device, lists.get());
+    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(buffer);
+    const SDL_GPUTransferBufferLocation from_places{lists.get(), 0}, from_commands{lists.get(), place_bytes};
+    const SDL_GPUBufferRegion to_places{places.get(), 0, place_bytes}, to_commands{commands.get(), 0, command_bytes};
+    SDL_UploadToGPUBuffer(pass, &from_places, &to_places, true);
+    SDL_UploadToGPUBuffer(pass, &from_commands, &to_commands, true);
+    SDL_EndGPUCopyPass(pass);
+}
+
+void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
+    const auto four = [](Vec3 v, float w) { return std::array{v.x, v.y, v.z, w}; };
+    const Place metres{std::floor(camera.eye.x), std::floor(camera.eye.y), std::floor(camera.eye.z)};
+    const float grow = kGrow * 2 * camera.half_width / static_cast<float>(scene.width);
+    Frame frame{four(camera.right, camera.half_width),
+                four(camera.up, camera.half_height),
+                four(camera.forward, camera.nearest),
+                {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
+                four(camera.eye - metres, grow)};
+    SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
+    SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
+
+    SDL_GPUColorTargetInfo target{};
+    target.load_op = SDL_GPU_LOADOP_DONT_CARE;  // the sky fills what nothing else does
+    target.cycle = true;
+    if (edges) {
+        target.texture = edges.get();
+        target.store_op = SDL_GPU_STOREOP_RESOLVE;
+        target.resolve_texture = light.get();
+        target.cycle_resolve_texture = true;
+    } else {
+        target.texture = light.get();
+        target.store_op = SDL_GPU_STOREOP_STORE;
+    }
+    SDL_GPUDepthStencilTargetInfo deep{};
+    deep.texture = depth.get();
+    deep.clear_depth = 0;
+    deep.load_op = SDL_GPU_LOADOP_CLEAR;
+    deep.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    deep.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    deep.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    deep.cycle = true;
+    SDL_GPURenderPass* const pass = check(SDL_BeginGPURenderPass(buffer, &target, 1, &deep), "drawing on the graphics card");
+    numbers.calls = 0;
+    std::uint32_t next = 0;
+    const auto run = [&](std::uint32_t block, std::size_t count) {
+        if (count == 0) {
+            return;
+        }
+        const std::array<SDL_GPUBuffer*, 3> read{blocks[block].buffer.get(), places.get(), materials.get()};
+        SDL_BindGPUVertexStorageBuffers(pass, 0, read.data(), 3);
+        SDL_DrawGPUIndexedPrimitivesIndirect(pass, commands.get(), next * static_cast<std::uint32_t>(sizeof(Command)), static_cast<std::uint32_t>(count));
+        next += static_cast<std::uint32_t>(count);
+        ++numbers.calls;
+    };
+    const SDL_GPUBufferBinding corners{indices.get(), 0};
+    SDL_BindGPUIndexBuffer(pass, &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    SDL_BindGPUGraphicsPipeline(pass, solid.get());
+    for (std::uint32_t i = 0; i < blocks.size(); ++i) {
+        run(i, solid_commands[i].size());
+    }
+    SDL_BindGPUGraphicsPipeline(pass, cut_out.get());
+    for (std::uint32_t i = 0; i < blocks.size(); ++i) {
+        run(i, cut_out_commands[i].size());
+    }
+    SDL_BindGPUGraphicsPipeline(pass, sky.get());
+    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    if (!glass_runs.empty()) {
+        // Panes side by side must not reach over each other, or their common edge would be tinted twice.
+        frame.eye_rest[3] = 0;
+        SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
+        SDL_BindGPUGraphicsPipeline(pass, glass.get());
+        for (const Run& one : glass_runs) {
+            run(one.block, one.count);
+        }
+    }
+    SDL_EndGPURenderPass(pass);
+}
+
+void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
+    // Enlarging comes after the light has become screen colours, which is what its methods are made for, and before the letters.
+    draw_picture(buffer, finish, light.get(), nearest, small ? small.get() : picture.get());
+    if (small) {
+        enlarger->run(buffer, small.get(), picture.get());
+    }
+    if (text) {
+        // Letters grow with the picture, but only by whole numbers, so that they stay sharp.
+        const int times = std::max(1, height / 540);
+        SDL_GPUBlitInfo info{};
+        info.source.texture = text.get();
+        info.source.w = static_cast<Uint32>(std::min(text_width, width / times));
+        info.source.h = static_cast<Uint32>(std::min(text_height, height / times));
+        info.destination.texture = picture.get();
+        info.destination.w = info.source.w * static_cast<Uint32>(times);
+        info.destination.h = info.source.h * static_cast<Uint32>(times);
+        info.load_op = SDL_GPU_LOADOP_LOAD;
+        info.filter = SDL_GPU_FILTER_NEAREST;
+        if (info.source.w > 0 && info.source.h > 0) {
+            SDL_BlitGPUTexture(buffer, &info);
+        }
+    }
+}
+
+void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
+    Parts& p = *parts_;
+    p.list_commands(camera, items);
+    if (!p.materials && p.numbers.commands > 0) {
+        throw std::logic_error("use_materials() comes before draw()");
+    }
+    SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(p.device), "the graphics card");
+    p.flush(buffer);
+    p.send_lists(buffer);
+    p.draw_world(buffer, camera);
+    p.finish_picture(buffer);
+    check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card did not take the picture");
+    p.drawn = true;
+}
+
+void CardPainter::resize(int width, int height) { parts_->resize(width, height); }
+int CardPainter::width() const { return parts_->width; }
+int CardPainter::height() const { return parts_->height; }
+double CardPainter::share() const { return parts_->share; }
+int CardPainter::scene_width() const { return parts_->scene.width; }
+int CardPainter::scene_height() const { return parts_->scene.height; }
+
+void CardPainter::draw_share(double share, Enlarge how) {
+    Parts& p = *parts_;
+    if (!(share >= 0.5 && share <= 1)) {
+        throw std::invalid_argument("the scene can be drawn with 0.5 to 1 of the pixels");
+    }
+    if (share != p.share || how != p.how) {
+        p.share = share;
+        p.how = how;
+        p.resize(p.width, p.height);
+    }
+}
+
+const CardNumbers& CardPainter::numbers() const { return parts_->numbers; }
+
+void CardPainter::write(std::string_view lines) {
+    Parts& p = *parts_;
+    if (lines.empty()) {
+        p.text.reset();
+        return;
+    }
+    const Lettering drawn = letter(lines);
+    if (!p.text || drawn.width != p.text_width || drawn.height != p.text_height) {
+        p.text_width = drawn.width;
+        p.text_height = drawn.height;
+        p.text = make_texture(p.device, kPictureFormat, SDL_GPU_TEXTUREUSAGE_SAMPLER, drawn.width, drawn.height);
+    }
+    const CardTransfer way = make_transfer(p.device, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, static_cast<std::uint32_t>(drawn.rgba.size()));
+    std::memcpy(check(SDL_MapGPUTransferBuffer(p.device, way.get(), false), "the way to the graphics card"), drawn.rgba.data(), drawn.rgba.size());
+    SDL_UnmapGPUTransferBuffer(p.device, way.get());
+    SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(p.device), "the graphics card");
+    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(buffer);
+    SDL_GPUTextureTransferInfo from{};
+    from.transfer_buffer = way.get();
+    SDL_GPUTextureRegion to{};
+    to.texture = p.text.get();
+    to.w = static_cast<Uint32>(drawn.width);
+    to.h = static_cast<Uint32>(drawn.height);
+    to.d = 1;
+    SDL_UploadToGPUTexture(pass, &from, &to, true);
+    SDL_EndGPUCopyPass(pass);
+    check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card took no text");
+}
+
+std::vector<std::uint8_t> CardPainter::rgb() {
+    Parts& p = *parts_;
+    if (!p.drawn) {
+        throw std::logic_error("nothing has been drawn at this size yet");
+    }
+    const std::size_t pixels = static_cast<std::size_t>(p.width) * static_cast<std::size_t>(p.height);
+    const CardTransfer way = make_transfer(p.device, SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, static_cast<std::uint32_t>(pixels * 4));
+    SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(p.device), "the graphics card");
+    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(buffer);
+    SDL_GPUTextureRegion from{};
+    from.texture = p.picture.get();
+    from.w = static_cast<Uint32>(p.width);
+    from.h = static_cast<Uint32>(p.height);
+    from.d = 1;
+    SDL_GPUTextureTransferInfo to{};
+    to.transfer_buffer = way.get();
+    SDL_DownloadFromGPUTexture(pass, &from, &to);
+    SDL_EndGPUCopyPass(pass);
+    SDL_GPUFence* const fence = check(SDL_SubmitGPUCommandBufferAndAcquireFence(buffer), "the graphics card gave no picture");
+    const bool done = SDL_WaitForGPUFences(p.device, true, &fence, 1);
+    SDL_ReleaseGPUFence(p.device, fence);
+    check(done, "the graphics card gave no picture");
+    const auto* rgba = static_cast<const std::uint8_t*>(check(SDL_MapGPUTransferBuffer(p.device, way.get(), false), "the picture"));
+    std::vector<std::uint8_t> out(pixels * 3);
+    for (std::size_t i = 0; i < pixels; ++i) {
+        std::copy_n(rgba + 4 * i, 3, out.data() + 3 * i);
+    }
+    SDL_UnmapGPUTransferBuffer(p.device, way.get());
+    return out;
+}
+
+}  // namespace engine

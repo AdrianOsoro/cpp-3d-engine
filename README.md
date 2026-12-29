@@ -31,13 +31,14 @@ the server console with `whitelist add NAME` and `op NAME`. The world in `server
 
 Measured with `scripts/e2e.sh` on a Ryzen 7 PRO 250 (100x50x100 shape, 802,816 cells). A tick over 50 ms is lag.
 
-| Blocks per tick | Time | Slowest tick |
-|-----------------|------|--------------|
+| At most this many blocks per tick | Time | Slowest tick |
+|-----------------------------------|------|--------------|
 | 5,000 | 8.0 s | 4.7 ms |
 | 40,000 | 1.0 s | 11.6 ms |
 | no limit but 30 ms | 0.15 to 0.5 s | 56.8 ms |
 
-The default is 80,000 with a 25 ms cap.
+There is no limit on the number of blocks any more: building may take 25 ms of a tick, and less when the server has much
+else to do.
 
 ## The real Victoria
 

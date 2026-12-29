@@ -1,8 +1,37 @@
 # The engine
 
 The base of our own game engine, in C++23. Its first world is the replica of Victoria, but only one small part knows that:
-other games can use the rest. It needs nothing but the standard library. It has no window yet: pictures are drawn in memory
-and saved.
+other games can use the rest. It needs nothing but the standard library, except for the window and the graphics card: those
+use SDL3, and everything else is built and tested without it.
+
+## Walk and fly through Melbourne
+
+One command, from the folder of the project:
+
+```bash
+scripts/fly.sh
+```
+
+The first time it takes about five minutes: it fetches two small packages from Fedora (nothing is installed, no password is
+needed; they lie in `build/packages`), builds the program, and makes four regions round the middle of the city from the map.
+After that it starts at once.
+
+| Keys | |
+|---|---|
+| Mouse, or arrow keys | look round |
+| W A S D | walk forward, left, back, right |
+| Space, left Ctrl | jump, crouch; in flight and in water up and down |
+| Shift | run, or fly four times as fast |
+| F | fly, and back to walking |
+| F3 | frames a second and how much is drawn |
+| F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
+| F11, or Alt and Enter | full screen and back |
+| Esc | lets the mouse go; once more quits; a click goes on |
+
+A gamepad works too: left stick to walk, right stick to look, A to jump, B to crouch, Y to fly, the left stick pressed to run.
+If it is slow on a very fine screen, press F4, or start with `scripts/fly.sh --sharp auto` or `--sharp 0.67`; `--smooth 1`
+leaves edges rough and is quicker too. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
+and `--through-walls` flies without a body that walls could stop. Where the regions end there is a wall, and a line says so.
 
 ## The parts
 
@@ -10,15 +39,32 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), timing (`timing`). Knows nothing of cells. |
-| `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. |
-| `view/` | What to draw: `camera`, and `levels` (five levels of detail, and the choice by distance and field of view). |
-| `platform/screen.hpp` | The line behind which a window and a graphics card will sit. Only an interface. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), timing (`timing`). Knows nothing of cells. |
+| `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. |
+| `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
+| `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on). |
+| `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, without a word about keys. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. |
+| `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks. |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the window), `engine_card_bench` (times of the graphics card). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
+
+## From a cell to a pixel
+
+Where to begin if you want to change how the world looks. Five places, in this order:
+
+1. `voxel/mesh.cpp`, `Mesher::build`: finds the faces that can be seen (`cube_faces`), joins equal neighbours to larger rectangles
+   (`join_squares`, which asks a `key` whether two faces are equal), and writes four corners for each (`add`).
+2. `voxel/mesh.hpp`, `Vertex`: what a corner knows. 8 bytes: its place, its material, its side. Bits for a shade are kept free.
+3. `card/mesh_store.cpp`, `to_rectangle`: packs the four corners into one rectangle of 16 bytes and sends it to the card.
+4. `card/shaders/world.vert`: runs once for each corner. It unpacks the rectangle, finds where the corner lies on the screen, and
+   hands over (`out`) what the next step needs. Marked `flat`, a value is the same on the whole rectangle; without it, the card blends
+   it from corner to corner.
+5. `card/shaders/solid.frag`: runs once for each pixel, and says its colour. The sums are in `light.glsl`.
+
+`draw/software_painter.cpp` does steps 3 to 5 without a card. `card_test` compares the two, so a change of the light belongs in both.
 
 ## Try it
 
@@ -29,7 +75,49 @@ build/engine/engine_bench build/regions/0_-1.vox
 build/engine/engine_look build/regions/0_0.vox,build/regions/0_-1.vox 1200,700,256  -60,40,120,40,20,-60  build/look.png
 ```
 
+## Loading round the player
+
+```cpp
+engine::Errands errands(threads);                       // work beside the frames
+engine::WorldLoader loader(world, painter, errands, {});  // world: a WorldSource, such as replica::RegionFolder
+// in each frame:
+loader.update(eye, velocity);     // takes what has arrived, asks for what is missing, lets go of the rest
+loader.choose(camera, items);     // what to draw, nearest first
+painter.draw(camera, items);
+loader.state();                   // memory, gaps, what comes late, regions that could not be read
+```
+
+All calls to the `Painter` come from the thread that calls `update`. `LoadRules` holds the limits: how far one sees, bytes in
+memory, bytes handed to the painter in a frame. The world is cut into columns, each inside a coarser one. A coarse column is
+let go only when all four within it are ready, so a slow machine costs detail and never leaves a hole. If the memory does not
+suffice, fine detail reaches less far. The memory limit counts cells and meshes that are kept, not what errands hold while
+they work.
+
+## Walking
+
+```cpp
+engine::LoadedLand land;                      // what the WorldLoader holds; not a copy
+engine::Player player({x, y, z});             // where the feet are
+// in each frame, after loader.update():
+land.update(loader);
+player.frame(land.cells(), land.solids(), seconds, {.forward = 1, .turn_right = 0.01F, .jump = false, .fly = false});
+player.eye();                                 // place and direction for the camera
+```
+
+`Wishes` say what someone wants, not which key was pressed, so a keyboard, a gamepad, a test or a creature can give them. The
+same wishes at the same steps give the same walk, whatever the number of frames or threads.
+
+```bash
+build/engine/engine_walk build/regions/0_0.vox,build/regions/0_-1.vox,build/regions/-1_0.vox,build/regions/-1_-1.vox engine/tools/walks/city.txt build
+```
+
 ## Decisions and why
+
+- **Bodies stand on whole numbers**, 65536 to a metre. So a body touches a wall exactly, is never a hair inside it, and 300 km
+  from the middle all is as exact as in the middle.
+- **One axis at a time, through every cell on the way.** Nothing is too fast to be stopped.
+- **The world moves in steps of 1/60 second**, pictures are drawn between them, and the view turns with every frame.
+- **Land that is not loaded is solid.** Someone put there waits until it comes, and nobody falls out of the world.
 
 - **One format in memory and in the file.** A section keeps a list of the few kinds it holds, and for each cell only a place in
   that list, or runs of equal cells where that is smaller. Loading is reading and checking. Air and rock take no bytes.
@@ -43,6 +131,10 @@ build/engine/engine_look build/regions/0_0.vox,build/regions/0_-1.vox 1200,700,2
 - **Shapes are measured once.** Every shape is cut into 16 x 16 x 16 when the table is built; its true surface comes out,
   without faces inside a stair, and joins with the next stair's.
 - **Unknown is not empty.** Where nothing is loaded, no wall is drawn.
+- **The card reads rectangles, not corners.** 16 bytes for each, straight from a few buffers of 64 MB. One list of commands
+  draws all sections in a buffer, and sides that face away from the eye are not even listed.
+- **Light first, screen colours last.** The card adds up light without an upper end and only then makes a picture of it, so glass
+  tints as it should, and shadows and lamps can be added.
 - **Skirts between levels.** Where a fine section meets a coarse one, two rows of otherwise hidden faces close the crack.
 - **The eye's place in doubles, the rest in floats** counted from the eye. Victoria is so wide that floats alone would shake.
 - **Same result on any number of threads.** Each job writes only its own place. Tests compare one thread with many.
@@ -51,15 +143,11 @@ build/engine/engine_look build/regions/0_0.vox,build/regions/0_-1.vox 1200,700,2
 
 ## What comes next, in this order
 
-1. **Window, input and frame loop.** Needs a library, so the owner's yes. Walk speed must depend on time, not on frames: that
-   is what `FrameTimer::next_frame` returns.
-2. **Graphics card.** A second `Painter`. All meshes in one large buffer, one draw call for each layer. Compare its pictures with
-   the software painter's.
-3. **Camera and walking.** Turn with the mouse, fly first.
-4. **Loading round the player.** Region files in and out as one walks, on the job threads. `Jobs` needs work that goes on beside
-   the frame for this; today it only splits work that the frame waits for. One list of names for the whole world, and levels
-   that cross the borders between regions.
-5. **Physics.** Boxes against cells: gravity, steps, stairs. Needs a quick way to ask for a single cell.
+1. **Window, input and frame loop.** Done: `card/sdl_window`, `tools/play`.
+2. **Graphics card.** Done: `card/card_painter`.
+3. **Camera and walking.** Done: `physics/walker`, and `view/flight` for flying through walls.
+4. **Loading round the player.** Done: `view/world_loader`.
+5. **Physics.** Done for upright boxes: `physics/`.
 6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
 7. **Sound**, then **things that move** (trams, walkers), then **changing the world**.
 
@@ -74,18 +162,64 @@ On this computer (16 threads), release build, a region of 512 x 512 m:
 | Meshes of all five levels, 1 and 16 threads | 440 ms, 73 ms | 121 ms, 19 ms |
 | Triangles at 1 m, 2 m, 4 m, 8 m, 16 m | 6.55 M, 781 k, 79 k, 14 k, 3 k | 704 k, 56 k, 14 k, 3 k, 1 k |
 
+Walking, in the four city regions together (1024 x 1024 m), while other programs were running too:
+
+| | |
+|---|---|
+| One cell, anywhere and beside the last one | 88 ns, 46 ns (unpacking its section first: 8.9 us) |
+| What single cells need beside the 17.7 MB of packed ones | 3.7 MB |
+| Making that ready, in an errand, for all four regions | 56 ms |
+| A ray from someone's eye, up to 100 m | 2.8 us |
+| A step of 10,000 walkers on 1, 4 and 16 threads | 23.7 ms, 7.1 ms, 2.6 ms on average; 50, 30, 14 ms at worst |
+
 Of the city's 6.55 million triangles, 59 % belong to closed rooms, which nobody outside sees except through a window, and
 46 % to small shapes (much of them the furniture in those rooms). Joining faces of different blocks would save only 10 %. In
 the suburb 41 % is grass. So the next savings are: rooms in a part of their own, drawn only when near; grass as two crossed
 pictures; 16 bytes for a rectangle instead of 32.
 
+The graphics card, a Radeon 780M that shares the computer's memory, at 1920 x 1080 with four samples and a view of 2 km. Other
+programs ran beside it. "Alone" is a picture asked for and waited for, half of them quicker than this:
+
+| | Alone, 4 samples | Alone, 1 sample | Triangles | Difference from the software painter, of 255 |
+|---|---|---|---|---|
+| Street | 4.7 to 6.0 ms | 3.5 ms | 1.00 M | 0.52 |
+| Overview at 40 m | 6.2 to 7.7 ms | 3.8 ms | 0.97 M | 0.55 |
+| Far, from 180 m | 5.5 to 7.2 ms | 3.3 ms | 0.73 M | 0.66 |
+| Straight down from 300 m | 7.1 to 9.5 ms | 4.4 ms | 1.10 M | 0.83 |
+
+Of this the processor needs 0.3 to 0.5 ms. The first picture comes 0.5 to 1.1 s after the start, full detail after 1.6 to 2.3 s, and
+134 MB are set aside on the card. The four regions are only 1 km wide, so a wider world has not been measured yet.
+
+### Fewer pixels, enlarged
+
+The street, four samples: milliseconds a frame, and in brackets the mean difference to the picture with all pixels, of 255. Other
+programs used the card too, so take the times as roughly right; the differences are exact.
+
+| Pixels each way | 1920 x 1200, mixing | 1920 x 1200, FSR 1 | 3840 x 2160, mixing | 3840 x 2160, FSR 1 |
+|---|---|---|---|---|
+| 100 % | 4.9 | 4.9 | 13.7 | 13.7 |
+| 77 % | 3.1 (1.04) | 3.9 (0.91) | 8.1 (0.60) | 12.4 (0.52) |
+| 67 % | 2.6 (1.26) | 3.5 (1.08) | 6.8 (0.73) | 10.8 (0.62) |
+| 50 % | 1.9 (1.94) | 2.6 (1.56) | 4.2 (1.14) | 8.9 (0.91) |
+
+FSR 1 is nearer to the full picture than mixing in all four views and at all shares. It costs about 1 ms at 1920 x 1200 and 4 to 5 ms
+at 3840 x 2160. So it is of no use today at 1920 x 1200: a frame takes 5 ms and the screen waits for 16.7. It begins to pay when a
+frame with all pixels takes longer than the screen's beat, for example with shadows, or on a finer screen. Then 67 % should bring
+a frame of about 20 ms under 16.7 ms at 1920 x 1200. At 3840 x 2160 77 % gains almost nothing, and 67 or 50 % is needed. That is why
+the engine starts with 100 %. "Automatic" was tried at 3840 x 2400 with eight samples: 21.8 ms with all pixels, 15.9 ms on average
+with the 67 % it chose.
+
 ## Known limits
+
+- Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order.
+- SDL_GPU has no clock on the card, so the times above include the way there and back.
+
+- Bodies pass through each other. Nobody opens doors: a closed door is a wall.
+- A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
 - The sun shines through roofs: there are no shadows yet, so the station's hall is as bright as the street. That is step 6.
 
 - Plants are boxes with holes, not crossed pictures. Shapes come from `src/render`, which simplifies some of them.
 - A shape that a neighbour covers only partly is drawn whole. That costs a little time, but is never wrong.
-- Rectangles of different sizes meet along edges. A graphics card may show single bright pixels there; the usual cure is to
-  make each rectangle a hair larger.
 - Coarse levels draw glass as solid, and thin walls get thicker with each level.
 - Lines on a road and lamp posts vanish beyond the first level.

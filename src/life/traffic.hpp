@@ -12,6 +12,9 @@
 // Something on or near a road that is not a vehicle: a person, an animal, a player.
 struct Obstacle {
     Spot at;
+    double moves = 0;      // it may be so much nearer to a vehicle's path in the next moment
+    bool crosses = false;  // somebody on a crossing: here it matters where all of the vehicle's body goes
+    double along_x = 1, along_z = 0;  // where they face
 };
 
 struct Vehicle {
@@ -113,6 +116,8 @@ private:
     bool try_to_cross(Vehicle& v, double time);
     double free_way(const Vehicle& v, std::size_t self, double horizon) const;
     double clear_of_obstacles(const Vehicle& v, double horizon) const;
+    double clear_of_people_crossing(const Vehicle& v, double horizon) const;
+    bool is_clear_of_people(const Vehicle& v) const;
     double clear_ahead(const Vehicle& v, std::size_t self, double horizon) const;
     bool comes_out_beside(int turn, const Vehicle& urgent) const;
     void make_way();

@@ -1,13 +1,13 @@
 // The narrow line between the engine and the machine it runs on. Nothing else in the engine will know whether a window
 // belongs to SDL or whether pictures are made by Vulkan, so either can be replaced, and tests need neither.
-//   Painter has one maker today: SoftwarePainter (engine/draw), which needs no graphics card.
-//   Window has none yet: it waits for the owner's word on the library.
+//   Painter: SoftwarePainter (engine/draw), which needs no graphics card, and CardPainter (engine/card).
+//   Window: SdlWindow (engine/card).
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <span>
 
+#include "engine/platform/actions.hpp"
 #include "engine/things/model.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/voxel/looks.hpp"
@@ -51,23 +51,24 @@ public:
     virtual void draw(const Camera& camera, std::span<const DrawItem> items) = 0;
 };
 
-enum class Key : std::uint8_t { forward, back, left, right, jump, crouch, sprint, use, menu };
-inline constexpr std::size_t kKeys = 9;
-
-// What the player did since the last frame. Which real key means `forward` is decided behind this line.
-struct Input {
-    std::array<bool, kKeys> held{};
-    float turn_right = 0, turn_up = 0;  // of the mouse, in its own small steps
-    bool wants_to_close = false;
-};
-
 class Window {
 public:
     virtual ~Window() = default;
+    // In true pixels, which on a sharp screen are smaller than the units its programs count in. Changes when the player
+    // pulls at the window's edge.
     virtual int width() const = 0;
     virtual int height() const = 0;
-    virtual Input read_input() = 0;
-    virtual void show() = 0;  // puts the picture on the screen and waits for the screen's own beat
+    virtual bool visible() const = 0;  // false while it is minimised or fully covered: nothing needs to be drawn then
+    // What the player did since the last call, `seconds` ago. While nothing is visible it waits a moment for something to
+    // happen, so that a hidden game costs next to nothing.
+    virtual Actions read_actions(double seconds) = 0;
+    // A held mouse is hidden, stays inside and turns the head. Without it the player can click elsewhere.
+    virtual void hold_mouse(bool hold) = 0;
+    virtual bool holds_mouse() const = 0;
+    virtual void fill_screen(bool fill) = 0;
+    virtual bool fills_screen() const = 0;
+    virtual double beat() const = 0;  // seconds from one picture of the screen to the next, 0 if unknown
+    virtual void show() = 0;  // puts the last picture on the screen and waits for the screen's own beat
 };
 
 }  // namespace engine
