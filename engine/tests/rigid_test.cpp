@@ -1,0 +1,328 @@
+// Rigid bodies against formulas from a physics book, and the checks that the owner named for step F.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <print>
+#include <string_view>
+#include <vector>
+
+#include "engine/rigid/world.hpp"
+#include "engine/tests/check.hpp"
+
+using namespace engine;
+using namespace engine::rigid;
+
+namespace {
+
+constexpr float kStep = 1.0f / 60;
+float length(Vec3 v) { return std::sqrt(dot(v, v)); }
+
+Setup crate(Place at, Vec3 half = {0.5f, 0.5f, 0.5f}) { return {.solid = {.half = half}, .where = {at, {}}}; }
+Setup ground(Place middle = {}, Vec3 half = {50, 0.5f, 50}) {  // its top lies half.y above the middle
+    Setup s = crate(middle, half);
+    s.density = 0;
+    return s;
+}
+
+// A body that nothing touches falls g t^2 / 2. Steps of equal length add g t dt / 2 at most.
+void test_fall() {
+    World world;
+    const BodyId id = world.add(crate({10, 100, -5}));
+    for (int i = 1; i <= 120; ++i) {
+        world.step(kStep);
+        const double t = i / 60.0, fallen = 100 - world.where(id).at.y;
+        CHECK(fallen >= 9.81 * t * t / 2 - 1e-3 && fallen <= 9.81 * t * (t + 1.0 / 60) / 2 + 1e-3);
+    }
+    CHECK(std::abs(world.velocity(id).y + 19.62f) < 1e-3f && world.where(id).at.x == 10);
+    std::println("fall: {:.3f} m in 2 s, the formula says 19.620", 100 - world.where(id).at.y);
+}
+
+// A plank thrown without weight tumbles, but keeps its angular momentum and its energy.
+void test_spin() {
+    World world({.gravity = {}});
+    Setup s = crate({}, {1, 0.1f, 0.4f});
+    s.spin = {0.3f, 0.2f, 6};
+    s.where.turn = looking(0.4f, 0.3f);
+    const BodyId id = world.add(s);
+    const Vec3 first = world.angular_momentum(id);
+    const float energy = dot(first, world.spin(id));
+    float worst = 0, worst_energy = 0, most_wobble = 0;
+    for (int i = 0; i < 60 * 60; ++i) {
+        world.step(kStep);
+        worst = std::max(worst, length(world.angular_momentum(id) - first) / length(first));
+        worst_energy = std::max(worst_energy, std::abs(dot(world.angular_momentum(id), world.spin(id)) / energy - 1));
+        most_wobble = std::max(most_wobble, length(world.spin(id) - s.spin));
+    }
+    std::println("spin: after a minute the momentum is off by {:.4f} %, the energy by {:.3f} % at most", static_cast<double>(worst * 100), static_cast<double>(worst_energy * 100));
+    CHECK(worst < 5e-3f && worst_energy < 0.02f && most_wobble > 0.1f);
+}
+
+struct Stack {
+    float sideways = 0, sunk = 0, leaned = 0;
+    int asleep_after = -1;
+};
+Stack stack_of_ten(Place at) {
+    World world;
+    world.add(ground({at.x, at.y - 0.5, at.z}));
+    std::vector<BodyId> boxes;
+    for (int i = 0; i < 10; ++i) {
+        boxes.push_back(world.add(crate({at.x, at.y + 0.5 + i, at.z})));
+    }
+    Stack result;
+    for (int i = 1; i <= 60 * 60; ++i) {
+        world.step(kStep);
+        for (std::size_t k = 0; k < boxes.size(); ++k) {
+            const Transform& w = world.where(boxes[k]);
+            const Vec3 off = w.at - Place{at.x, at.y + 0.5 + static_cast<double>(k), at.z};
+            result.sideways = std::max(result.sideways, length({off.x, 0, off.z}));
+            result.sunk = std::max(result.sunk, std::abs(off.y));
+            result.leaned = std::max(result.leaned, 1 - turned(w.turn, {0, 1, 0}).y);
+        }
+        if (result.asleep_after < 0 && world.awake() == 0) {
+            result.asleep_after = i;
+        }
+    }
+    CHECK(world.awake() == 0);
+    return result;
+}
+void test_stack() {
+    const Stack here = stack_of_ten({0, 0, 0}), far = stack_of_ten({300000.3, 0, -299999.7});
+    std::println("ten boxes: {:.5f} m sideways and {:.4f} m down at most, asleep after {:.2f} s; 300 km out {:.5f} m, {:.4f} m, {:.2f} s", static_cast<double>(here.sideways),
+                 static_cast<double>(here.sunk), here.asleep_after / 60.0, static_cast<double>(far.sideways), static_cast<double>(far.sunk), far.asleep_after / 60.0);
+    for (const Stack& s : {here, far}) {
+        CHECK(s.sideways < 1e-3f && s.sunk < 0.06f && s.leaned < 1e-4f && s.asleep_after > 0 && s.asleep_after < 60 * 3);
+    }
+}
+
+// 20 m and more over a floor made of blocks: it stops where the formula says, and never hops at a seam.
+void test_slide_over_blocks() {
+    World world;
+    for (int x = -2; x < 40; ++x) {
+        for (int z = -2; z < 2; ++z) {
+            Setup s = ground({x + 0.5, -0.5, z + 0.5}, {0.5f, 0.5f, 0.5f});
+            s.friction = 0.3f;
+            s.solid.covered = kEast | kWest | kNorth | kSouth | kDown;
+            world.add(s);
+        }
+    }
+    Setup s = crate({0, 0.4, 0.13}, {0.4f, 0.4f, 0.4f});
+    s.friction = 0.3f;
+    s.velocity = {12, 0, 0};
+    const BodyId id = world.add(s);
+    float high = 0, tipped = 0, up = 0;
+    for (int i = 0; i < 60 * 8; ++i) {
+        world.step(kStep);
+        high = std::max(high, static_cast<float>(world.where(id).at.y) - 0.4f);
+        up = std::max(up, world.velocity(id).y);
+        tipped = std::max(tipped, 1 - turned(world.where(id).turn, {0, 1, 0}).y);
+    }
+    const double way = world.where(id).at.x, formula = 12.0 * 12 / (2 * 0.3 * 9.81);
+    std::println("slide: {:.2f} m over blocks, the formula says {:.2f}; highest hop {:.4f} m, z {:.4f}", way, formula, static_cast<double>(high), world.where(id).at.z);
+    CHECK(way > 20 && std::abs(way - formula) < 0.5 && high < 0.002f && up < 0.05f && tipped < 1e-4f && world.asleep(id));
+}
+
+// At 100 m/s a body goes 1.67 m a step, and the wall is one block thick: from the front, at a slant, turning, and as a small ball.
+void test_fast() {
+    int thrown = 0;
+    for (const float side : {0.0f, 0.4f, 1.0f}) {
+        for (const float half : {0.05f, 0.25f, 0.5f}) {
+            for (const Shape shape : {Shape::box, Shape::ball}) {
+                for (int start = 0; start < 7; ++start) {
+                    World world;
+                    world.add(ground({10, 0, 0}, {0.5f, 30, 30}));
+                    Setup s = crate({5 + start * 0.23, 0, 0}, {half, half, half});
+                    s.solid.shape = shape;
+                    s.velocity = unit(Vec3{1, 0, side}) * 100;
+                    s.spin = {3, 5, static_cast<float>(start)};
+                    const BodyId id = world.add(s);
+                    double most = 0;
+                    for (int i = 0; i < 30; ++i) {
+                        world.step(kStep);
+                        most = std::max(most, world.where(id).at.x);
+                    }
+                    CHECK(most < 9.5 && world.where(id).at.x < 9.5);  // never even its middle inside the wall
+                    ++thrown;
+                }
+            }
+        }
+    }
+    std::println("fast: {} bodies at 100 m/s, none passed a wall one block thick", thrown);
+}
+
+// On a slope a body stays if the slope is less than the friction, and otherwise slides as the formula says.
+void test_slope() {
+    for (const float friction : {0.3f, 0.7f}) {
+        const float slope = 0.5f;  // tan of the angle
+        const float angle = std::atan(slope);
+        const Quat turn = turn_about({0, 0, 1}, angle);
+        World world;
+        Setup g = ground({}, {60, 0.5f, 5});
+        g.where.turn = turn, g.friction = friction;
+        world.add(g);
+        Setup s = crate({});
+        s.where = {Place{} + turned(turn, {0, 1.0f, 0}), turn};
+        s.friction = friction;
+        const BodyId id = world.add(s);
+        for (int i = 0; i < 120; ++i) {
+            world.step(kStep);
+        }
+        const double way = static_cast<double>(length(world.where(id).at - s.where.at));
+        const double formula = friction > slope ? 0 : 9.81 * (std::sin(static_cast<double>(angle)) - static_cast<double>(friction) * std::cos(static_cast<double>(angle))) * 2;
+        std::println("slope of 1 in 2, friction {:.1f}: went {:.3f} m in 2 s, the formula says {:.3f}", static_cast<double>(friction), way, formula);
+        CHECK(std::abs(way - formula) < 0.03 + formula * 0.02);
+    }
+}
+
+// Set down with its middle beyond the edge of a block it tips over, falls, and comes to rest flat; with the middle on it, it stays.
+void test_tip_over() {
+    for (const bool over : {false, true}) {
+        World world;
+        world.add(ground({0, -0.5, 0}));
+        world.add(ground({0, 0.5, 0}, {0.5f, 0.5f, 0.5f}));
+        const BodyId id = world.add(crate({over ? 0.6 : 0.4, 1.5, 0}));
+        float tipped = 0;
+        for (int i = 0; i < 60 * 6; ++i) {
+            world.step(kStep);
+            tipped = std::max(tipped, 1 - turned(world.where(id).turn, {0, 1, 0}).y);
+        }
+        const double y = world.where(id).at.y;
+        std::println("edge: middle {} the edge: it ends at height {:.3f}", over ? "beyond" : "within", y);
+        CHECK(world.asleep(id) && (over ? tipped > 0.5f && std::abs(y - 0.5) < 0.02 : tipped < 1e-3f && std::abs(y - 1.5) < 0.02));
+    }
+}
+
+void test_bounce_and_balls() {
+    World world;
+    world.add(ground({0, -0.5, 0}));
+    Setup s = crate({0, 2.25, 0}, {0.25f, 0.25f, 0.25f});
+    s.solid.shape = Shape::ball;
+    s.bounce = 0.8f;
+    const BodyId id = world.add(s);
+    double top = 0;
+    bool hit = false;
+    for (int i = 0; i < 80; ++i) {
+        world.step(kStep);
+        hit = hit || world.velocity(id).y > 0;
+        top = hit ? std::max(top, world.where(id).at.y - 0.25) : 0;
+    }
+    std::println("bounce 0.8 from 2 m: up to {:.2f} m again, the formula says 1.28", top);
+    CHECK(std::abs(top - 1.28) < 0.12);
+    // A ball pushed along rolls in the end: its speed is 5/7 of the first, and its spin fits.
+    World level;
+    level.add(ground({0, -0.5, 0}));
+    s.where.at = {0, 0.25, 0}, s.velocity = {7, 0, 0}, s.bounce = 0, s.rolling = 0;
+    const BodyId ball = level.add(s);
+    for (int i = 0; i < 90; ++i) {
+        level.step(kStep);
+    }
+    const float slips = level.spin(ball).z + level.velocity(ball).x / 0.25f;
+    std::println("ball: rolls at {:.3f} m/s, the formula says 5; turns {:.2f} radians a second too fast", static_cast<double>(level.velocity(ball).x), static_cast<double>(std::abs(slips)));
+    // It lies 2.5 mm in the ground, so it rolls on a radius that is 1 % smaller.
+    CHECK(std::abs(level.velocity(ball).x - 5) < 0.05f && std::abs(slips) < 0.3f);
+}
+
+void test_waking() {
+    World world;
+    world.add(ground({0, -0.5, 0}));
+    const BodyId low = world.add(crate({0, 0.5, 0})), high = world.add(crate({0, 1.5, 0})), far = world.add(crate({5, 0.5, 0}));
+    for (int i = 0; i < 120; ++i) {
+        world.step(kStep);
+    }
+    CHECK(world.awake() == 0 && world.asleep(far));
+    CHECK(world.remove(low) && !world.remove(low) && !world.alive(low) && !world.asleep(high) && world.asleep(far));  // only what lay on it
+    for (int i = 0; i < 120; ++i) {
+        world.step(kStep);
+    }
+    CHECK(std::abs(world.where(high).at.y - 0.5) < 0.02 && world.asleep(high));
+    const BodyId again = world.add(crate({0, 3, 0}));
+    CHECK(again.slot == low.slot && !world.alive(low) && world.bodies() == 4);
+    int woken = -1;
+    for (int i = 0; i < 120 && woken < 0; ++i) {
+        world.step(kStep);
+        woken = world.asleep(high) ? -1 : i;
+    }
+    CHECK(woken > 20);  // when it is hit, not before
+    world.push(far, {world.mass(far) * 3, 0, 0});
+    CHECK(!world.asleep(far) && std::abs(world.velocity(far).x - 3) < 1e-4f);
+}
+
+// A heap of 200, thrown together: nobody ends below the ground or deep in another, and twice the same is the same to the last bit.
+void test_heap() {
+    std::vector<Transform> first;
+    for (int run = 0; run < 2; ++run) {
+        World world;
+        world.add(ground({0, -0.5, 0}, {300, 0.5f, 300}));
+        std::vector<BodyId> ids;
+        for (int i = 0; i < 200; ++i) {
+            Setup s = crate({(i % 4) * 0.9 - 1.5, 1 + i * 0.35, ((i / 4) % 4) * 0.9 - 1.5}, {0.2f + 0.05f * static_cast<float>(i % 5), 0.3f, 0.25f + 0.04f * static_cast<float>(i % 3)});
+            s.solid.shape = i % 5 == 0 ? Shape::ball : Shape::box;
+            s.where.turn = looking(static_cast<float>(i), static_cast<float>(i % 7) * 0.2f);
+            ids.push_back(world.add(s));
+        }
+        for (int i = 0; i < 60 * 12; ++i) {
+            world.step(kStep);
+        }
+        float deepest = 0;
+        for (const World::Contact& c : world.contacts()) {
+            for (int k = 0; k < c.count; ++k) {
+                deepest = std::min(deepest, c.point[static_cast<std::size_t>(k)].gap);
+            }
+        }
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            const Transform& w = world.where(ids[i]);
+            CHECK(w.at.y > 0.15 && std::isfinite(w.at.x));
+            if (run == 0) {
+                first.push_back(w);
+            } else {
+                CHECK(w.at == first[i].at && w.turn == first[i].turn);
+            }
+        }
+        if (run == 0) {
+            std::println("heap of 200: deepest {:.4f} m in each other, {} still awake after 12 s", static_cast<double>(-deepest), world.awake());
+        }
+        CHECK(deepest > -0.03f && world.awake() < 20);
+    }
+}
+
+// How many fit into the 2 ms for physics. Not a check: a busy computer would fail it.
+void bench() {
+    for (const int side : {5, 10, 14, 20}) {
+        World world;
+        world.add(ground({0, -0.5, 0}, {200, 0.5f, 200}));
+        for (int x = 0; x < side; ++x) {
+            for (int z = 0; z < side; ++z) {
+                for (int y = 0; y < 5; ++y) {
+                    world.add(crate({x * 1.5 + 0.02 * y, 0.55 + y * 1.02, z * 1.5}));
+                }
+            }
+        }
+        std::vector<double> times;
+        for (int i = 0; i < 40; ++i) {
+            const auto start = std::chrono::steady_clock::now();
+            world.step(kStep);
+            times.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        }
+        std::ranges::sort(times);
+        std::println("{} boxes in towers of 5, all awake ({}): {:.2f} ms a step, longest {:.2f}", side * side * 5, world.awake(), times[20], times.back());
+    }
+}
+
+}  // namespace
+
+int main(int count, char** words) {
+    if (count > 1 && std::string_view(words[1]) == "bench") {
+        bench();
+        return 0;
+    }
+    test_fall();
+    test_spin();
+    test_stack();
+    test_slide_over_blocks();
+    test_fast();
+    test_slope();
+    test_tip_over();
+    test_bounce_and_balls();
+    test_waking();
+    test_heap();
+    std::println("rigid bodies: all good");
+}

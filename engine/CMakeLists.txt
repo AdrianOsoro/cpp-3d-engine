@@ -20,6 +20,13 @@ target_link_libraries(engine PUBLIC Threads::Threads stdc++exp)  # the latter is
 option(ENGINE_PROFILER "Note what every thread does (engine/base/profiler.hpp). It costs far less than one frame in a hundred" ON)
 target_compile_definitions(engine PUBLIC ENGINE_PROFILER=$<BOOL:${ENGINE_PROFILER}>)
 
+# Rigid bodies, a library of its own: it needs only headers of base/, so a game may use it without the rest.
+file(GLOB rigid_sources CONFIGURE_DEPENDS rigid/*.cpp)
+add_library(engine_rigid ${rigid_sources})
+target_include_directories(engine_rigid PUBLIC ${ENGINE_ROOT})
+target_compile_features(engine_rigid PUBLIC cxx_std_23)
+target_compile_options(engine_rigid PUBLIC -ffp-contract=off)
+
 if(NOT ENGINE_AT_HOME)
   include(card/card.cmake)
   return()
