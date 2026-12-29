@@ -628,11 +628,14 @@ void Life::run_traffic() {
     }
     for (const Passerby& w : walkers_) {
         // On a city's pavements nobody is in the way, but on the real map a turning bus may come close to the kerb.
-        const bool crossing = walkways_.all()[static_cast<std::size_t>(w.way)].crossing;
+        const Walkway& way = walkways_.all()[static_cast<std::size_t>(w.way)];
+        const bool crossing = way.crossing;
         if (network_.is_real() || w.setting != Setting::city || crossing) {
             // Who drives gives way to everyone on a crossing who is a step or two from their path and comes nearer. Who
             // stands there lets them pass; else each would wait for the other for ever.
-            obstacles.push_back({w.pose.at, network_.is_real() && crossing && w.waits_for < 0 && w.waited <= 0 ? 1.0 : 0.0, network_.is_real() && crossing && w.waits_for < 0, w.pose.along_x, w.pose.along_z});
+            // The same on a track; there the rear of a tram, too, cuts the corner.
+            const bool on_the_road = network_.is_real() && w.waits_for < 0 && (crossing || is_on_tracks(way, w.along));
+            obstacles.push_back({w.pose.at, on_the_road && w.waited <= 0 ? 1.0 : 0.0, on_the_road, w.pose.along_x, w.pose.along_z});
         }
     }
     for (const Idler& i : idlers_) {
@@ -1008,6 +1011,10 @@ bool Life::tram_is_near(const Walkway& way, double from, double to) const {
     });
 }
 
+bool Life::is_on_tracks(const Walkway& way, double along) {
+    return std::ranges::any_of(way.over_tracks, [&](const auto& tracks) { return along >= tracks.first && along <= tracks.second; });
+}
+
 bool Life::enters_tracks(const Walkway& way, double before, double next) const {
     return std::ranges::any_of(way.over_tracks, [&](const auto& tracks) {
         const auto& [from, to] = tracks;
@@ -1251,7 +1258,7 @@ void Life::advance(Passerby& w) {
             w.arrives_at = link.at;
             return true;
         }
-        if (!way.crossing && enters_tracks(onto, -1, link.at) && !std::ranges::any_of(way.over_tracks, [&](const auto& tracks) { return w.along >= tracks.first && w.along <= tracks.second; })) {
+        if (!way.crossing && enters_tracks(onto, -1, link.at) && !is_on_tracks(way, w.along)) {
             return false;
         }
         w.way = link.walkway;
