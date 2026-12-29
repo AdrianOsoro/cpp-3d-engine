@@ -1,0 +1,497 @@
+// Files as they come from outside: cut off, changed, empty, missing, not to be read, and exchanged while the world is being
+// loaded from them. The world has to go on: a region that cannot be read stays empty and is named once.
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <print>
+#include <thread>
+
+#include "engine/adapter/replica.hpp"
+#include "engine/base/timing.hpp"
+#include "engine/draw/software_painter.hpp"
+#include "engine/tests/check.hpp"
+#include "engine/tests/dice.hpp"
+#include "engine/tests/watched_memory.hpp"
+#include "engine/view/loaded_land.hpp"
+
+using namespace engine;
+namespace fs = std::filesystem;
+
+namespace {
+
+Bytes read_whole(const fs::path& path) {
+    const InputFile file(path);
+    return file.read(0, file.size());
+}
+void write_raw(const fs::path& path, ByteView bytes) {
+    std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+// Ground with everything a file can hold: sections of one kind, runs, grids with few and with many kinds, and notes.
+Region small_region(int x, int z, int edge) {
+    Region region;
+    region.low = {x * edge, -16, z * edge};
+    region.high = {x * edge + edge, 32, z * edge + edge};
+    region.names = {"minecraft:air", "minecraft:stone", "minecraft:grass_block[snowy=false]", "minecraft:glass", "minecraft:oak_stairs[facing=north,half=bottom,shape=straight]"};
+    for (int i = 0; i < 40; ++i) {
+        region.names.push_back("minecraft:snow[layers=" + std::to_string(i % 8 + 1) + ",number=" + std::to_string(i) + "]");
+    }
+    const Box3 box = region.box();
+    static Cells cells;
+    Dice dice;
+    for (std::size_t i = 0; i < box.size(); ++i) {
+        const Int3 corner = box.place(i) * kSectionEdge;
+        for (int cy = 0; cy < 32; ++cy) {
+            for (int cz = 0; cz < 32; ++cz) {
+                for (int cx = 0; cx < 32; ++cx) {
+                    const int y = corner.y + cy, ground = ((corner.x + cx) / 9 + (corner.z + cz) / 7) % 5;
+                    CellId id = y < region.low.y ? 0 : y < ground ? 1 : y == ground ? 2 : 0;
+                    if (y > ground && y < 8 && box.place(i).x % 8 == 0 && box.place(i).z % 8 == 1 && dice.next(5) == 0) {
+                        id = static_cast<CellId>(dice.next(static_cast<std::uint32_t>(region.names.size())));
+                    }
+                    cells[cell_index(cx, cy, cz)] = id;
+                }
+            }
+        }
+        region.sections.push_back(PackedSection::pack(cells));
+    }
+    region.notes = {{{region.low.x + 3, 5, region.low.z + 4}, {1, 2, 3}}, {{region.low.x + 9, 5, region.low.z + 4}, {}}};
+    return region;
+}
+
+// Where the parts of a file lie, to change one and then make its checksum right again: so the change is not caught at the door.
+struct Layout {
+    static constexpr std::size_t kHead = 20;
+    static std::uint64_t number(const Bytes& file, std::size_t at, std::size_t bytes) {
+        std::uint64_t value = 0;
+        for (std::size_t i = 0; i < bytes && at + i < file.size(); ++i) {
+            value |= std::uint64_t{file[at + i]} << 8 * i;
+        }
+        return value;
+    }
+    static void put(Bytes& file, std::size_t at, std::size_t bytes, std::uint64_t value) {
+        for (std::size_t i = 0; i < bytes && at + i < file.size(); ++i) {
+            file[at + i] = static_cast<std::uint8_t>(value >> 8 * i);
+        }
+    }
+    static void seal_head(Bytes& file) {
+        const std::size_t length = std::min<std::size_t>(number(file, 8, 4), file.size() - kHead);
+        put(file, 12, 8, checksum(ByteView(file).subspan(kHead, length)));
+    }
+    // Every section's entry in the head and its bytes. Follows the lengths that the file states.
+    static void seal_sections(Bytes& file, std::size_t sections) {
+        std::size_t at = kHead + 24;
+        for (auto names = number(file, at, 4); names > 0; --names) {
+            at += (at == kHead + 24 ? 4 : 0) + 2 + number(file, at + (at == kHead + 24 ? 4 : 0), 2);
+        }
+        std::size_t from = kHead + number(file, 8, 4);
+        for (std::size_t i = 0; i <= sections; ++i, at += 12) {
+            const std::size_t length = number(file, at, 4);
+            if ((length > 0 || i == sections) && from + length <= file.size()) {
+                put(file, at + 4, 8, checksum(ByteView(file).subspan(from, length)));
+            }
+            from += length;
+        }
+        seal_head(file);
+    }
+};
+
+// Everything the engine does with a region once it has read it.
+void use(const Region& region) {
+    static Cells cells;
+    for (const PackedSection& section : region.sections) {
+        section.unpack(cells);
+        for (const CellId id : cells) {
+            CHECK(id < region.names.size() || id == kUnknown);
+        }
+        const SectionReader reader(section);
+        for (std::size_t i = 0; i < kSectionCells; i += 1021) {
+            CHECK(reader.at(i) == cells[i]);
+        }
+    }
+}
+
+void test_fuzz(const fs::path& folder) {
+    const fs::path path = folder / "fuzz.vox";
+    const Region region = small_region(0, 0, 64);
+    save_region(path, region);
+    const Bytes whole = read_whole(path);
+    CHECK(whole.size() > 10'000);
+    std::size_t refused = 0, read = 0;
+    const auto try_it = [&](const Bytes& file) {
+        write_raw(path, file);
+        try {
+            use(load_region(path));
+            ++read;
+        } catch (const std::runtime_error& error) {
+            CHECK(std::strlen(error.what()) > 10 && std::strlen(error.what()) < 400);
+            ++refused;
+        }
+    };
+    watched_memory::largest = 0;
+    const std::size_t head_end = Layout::kHead + Layout::number(whole, 8, 4);
+    // Cut off at every place in the head and at many behind it, by itself and with a checksum that fits.
+    for (std::size_t length = 0; length < whole.size(); length += length < head_end ? 3 : 331) {
+        Bytes cut(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(length));
+        try_it(cut);
+        if (length > Layout::kHead) {
+            Layout::seal_head(cut);
+            try_it(cut);
+        }
+    }
+    CHECK(read == 0);  // a file that lacks even its last byte is noticed
+    Dice dice;
+    const auto one_of = [&](std::size_t from, std::size_t to) { return from + dice.next(static_cast<std::uint32_t>(to - from)); };
+    // One bit wrong: always noticed.
+    for (int i = 0; i < 3000; ++i) {
+        Bytes file = whole;
+        file[i % 2 == 0 ? one_of(0, head_end) : one_of(head_end, whole.size())] ^= static_cast<std::uint8_t>(1U << dice.next(8));
+        try_it(file);
+    }
+    CHECK(read == 0);
+    // The same behind checksums that are right, and numbers that lie: whatever is read then must at least be whole.
+    for (int i = 0; i < 5000; ++i) {
+        Bytes file = whole;
+        for (std::uint32_t n = 1 + dice.next(3); n > 0; --n) {
+            const std::size_t at = i % 2 == 0 ? one_of(8, head_end) : one_of(head_end, whole.size());
+            constexpr std::uint64_t kLies[]{0, 1, 0x7f, 0xff, 0x100, 0x7fff, 0xffff, 0x10000, 0x7fffffff, 0x80000000, 0xffffffff, 0xffffffe0};
+            if (dice.next(2) == 0) {
+                Layout::put(file, at, 1U << dice.next(3), kLies[dice.next(std::size(kLies))]);
+            } else {
+                file[at] ^= static_cast<std::uint8_t>(1U << dice.next(8));
+            }
+        }
+        Layout::seal_sections(file, region.sections.size());
+        try_it(file);
+    }
+    std::println("{} damaged files refused, {} with a right checksum read; the largest piece of memory was {} bytes for files of {}", refused, read, watched_memory::largest.load(), whole.size());
+    CHECK(read > 100 && refused > 6'000);
+    CHECK(watched_memory::largest < 64'000'000);  // what a file claims is not believed
+
+    // A start that is right and then five gigabytes of nothing (the disk does not really hold them).
+    Bytes start(whole.begin(), whole.begin() + 200);
+    Layout::put(start, 8, 4, 0xffffffff);
+    write_raw(path, start);
+    fs::resize_file(path, 5'000'000'000);
+    watched_memory::largest = 0;
+    CHECK(throws<std::runtime_error>([&] { load_region(path); }));
+    CHECK(watched_memory::largest < 64'000'000);
+
+    write_raw(path, {});
+    CHECK(throws<std::runtime_error>([&] { load_region(path); }));
+    fs::remove(path);
+    CHECK(throws<std::runtime_error>([&] { load_region(path); }));
+    fs::create_directory(path);
+    CHECK(throws<std::runtime_error>([&] { load_region(path); }));
+    fs::remove(path);
+    // A pipe never says that it has ended: opening it must not wait for someone to write.
+    CHECK(mkfifo(path.c_str(), 0600) == 0);
+    CHECK(throws<std::runtime_error>([&] { load_region(path); }));
+    fs::remove(path);
+}
+
+class CountingPainter : public Painter {
+public:
+    std::map<MeshHandle, std::size_t> kept;
+    void use_materials(std::span<const Material> list) override {
+        for (const Material& m : list) {
+            CHECK(std::isfinite(m.red + m.green + m.blue + m.opacity) && m.red >= 0 && m.green >= 0 && m.blue >= 0);
+        }
+    }
+    MeshHandle keep(const Mesh& mesh) override {
+        kept[static_cast<MeshHandle>(next_)] = mesh.vertices.size();
+        return static_cast<MeshHandle>(next_++);
+    }
+    void forget(MeshHandle mesh) override { CHECK(kept.erase(mesh) == 1); }
+    void draw(const Camera&, std::span<const DrawItem>) override {}
+    std::size_t corners() const {
+        std::size_t sum = 0;
+        for (const auto& [handle, count] : kept) {
+            sum += count;
+        }
+        return sum;
+    }
+
+private:
+    std::uint32_t next_ = 0;
+};
+
+const fs::path kColours = fs::path(PROJECT_DIR) / "config/block_colours.txt";
+constexpr Place kEye{256, 20, 256};
+
+LoadRules near_rules() {
+    LoadRules rules;
+    rules.full_detail = 64;
+    rules.view = 700;
+    return rules;
+}
+
+// All frames that `frames` says, with the errands done in between.
+void run(WorldLoader& loader, Errands& errands, int frames, Place eye = kEye) {
+    for (int i = 0; i < frames; ++i) {
+        loader.update(eye, {});
+        while (errands.run_one()) {
+        }
+    }
+}
+std::string file_of(int x, int z) { return std::to_string(x) + "_" + std::to_string(z) + ".vox"; }
+
+struct Folder {
+    explicit Folder(const fs::path& where) : path(where) {
+        fs::remove_all(path);
+        fs::create_directories(path);
+        for (int z = -1; z <= 1; ++z) {
+            for (int x = -1; x <= 1; ++x) {
+                save_region(path / file_of(x, z), small_region(x, z, 512));
+                good[{x, z}] = read_whole(path / file_of(x, z));
+            }
+        }
+    }
+    ~Folder() { fs::remove_all(path); }
+    void repair(int x, int z) const {
+        fs::remove_all(path / file_of(x, z));
+        write_file(path / file_of(x, z), good.at({x, z}));
+    }
+    fs::path path;
+    std::map<std::pair<int, int>, Bytes> good;
+};
+
+std::size_t corners_when_whole(const Folder& folder) {
+    CountingPainter painter;
+    Errands errands(0);
+    replica::RegionFolder world(folder.path, kColours);
+    WorldLoader loader(world, painter, errands, near_rules());
+    run(loader, errands, 200);
+    CHECK(loader.state().problems.empty() && loader.state().regions >= 9);
+    return painter.corners();
+}
+
+// One bad file must not spoil the others, whichever of them is read first.
+void test_one_bad_region(const Folder& folder, std::size_t whole) {
+    const auto spoil = [](auto change) {
+        return [change](const fs::path& path) {
+            Region region = load_region(path);
+            change(region);
+            save_region(path, region);
+        };
+    };
+    const std::vector<std::pair<const char*, std::function<void(const fs::path&)>>> ways{
+        {"empty", [](const fs::path& path) { write_raw(path, {}); }},
+        {"not a region", [](const fs::path& path) { write_raw(path, Bytes(5000, 7)); }},
+        {"no right to read", [](const fs::path& path) { fs::permissions(path, fs::perms::none); }},
+        {"a folder", [](const fs::path& path) { fs::remove(path); fs::create_directory(path); }},
+        {"another region's", [&](const fs::path& path) { write_raw(path, folder.good.at({1, 1})); }},
+        {"does not begin with air", spoil([](Region& r) { std::swap(r.names[0], r.names[1]); })},
+        {"no names", spoil([](Region& r) { r.names.clear(); r.sections.assign(r.sections.size(), PackedSection(kUnknown)); })},
+        {"a name twice", spoil([](Region& r) { r.names[3] = r.names[1]; })},
+        {"names that are none", spoil([](Region& r) { r.names[1] = "\n\x01["; r.names[2] = ""; r.names[3] = "minecraft:snow[layers=99999999999999999999]"; })},
+        {"60000 strange names", spoil([](Region& r) { while (r.names.size() < 60'000) { r.names.push_back("x:" + std::to_string(r.names.size())); } })},
+    };
+    for (const auto& [what, spoil_it] : ways) {
+        spoil_it(folder.path / file_of(0, 0));  // the region one stands in is asked for first
+        CountingPainter painter;
+        Errands errands(0);
+        replica::RegionFolder world(folder.path, kColours);
+        {
+            WorldLoader loader(world, painter, errands, near_rules());
+            run(loader, errands, 1500);  // long enough to try again twice
+            std::println("{}: {}", what, loader.state().problems.empty() ? "" : loader.state().problems[0]);
+            CHECK(loader.state().problems.size() == 1);
+            CHECK(painter.corners() > whole / 2);  // the other eight are there
+            folder.repair(0, 0);
+            run(loader, errands, 1500);
+            CHECK(loader.state().problems.size() == 1);
+            CHECK(painter.corners() == whole);
+        }
+        CHECK(painter.kept.empty());
+    }
+}
+
+// Someone deletes or spoils the files while the player is in the middle of them: what is there stays, and is walked on.
+void test_taken_away(const Folder& folder) {
+    CountingPainter painter;
+    Errands errands(0);
+    replica::RegionFolder world(folder.path, kColours);
+    WorldLoader loader(world, painter, errands, near_rules());
+    const Place far{-200, 20, 256};  // from here region 0, 0 is seen, but not in its finest detail
+    run(loader, errands, 200, far);
+    fs::remove(folder.path / file_of(0, 0));
+    write_raw(folder.path / file_of(0, 1), Bytes(100, 1));
+    std::vector<DrawItem> items;
+    for (int x = -200; x < 256; x += 4) {
+        const Place eye{static_cast<double>(x), 20, 256};
+        run(loader, errands, 3, eye);
+        loader.choose(Camera::looking(eye, {eye.x + 50, 5, eye.z}, 90, 160, 90), items);
+        const auto under = std::ranges::count_if(items, [&](const DrawItem& item) {
+            const double width = 32.0 * static_cast<double>(item.cell);
+            return item.corner.x <= eye.x + 20 && eye.x + 20 < item.corner.x + width && item.corner.z <= eye.z && eye.z < item.corner.z + width;
+        });
+        CHECK(under > 0);  // there is ground before the player's feet all the way
+    }
+    CHECK(loader.state().problems.size() == 2);
+    folder.repair(0, 0);
+    folder.repair(0, 1);
+    run(loader, errands, 1500);
+    loader.choose(Camera::looking(kEye, {300, 5, 256}, 90, 160, 90), items);
+    CHECK(loader.state().late == 0 && loader.state().problems.size() == 2);
+}
+
+// Files change while four threads read them, and someone walks there.
+void test_exchanged(const Folder& folder, std::size_t whole, double seconds) {
+    CountingPainter painter;
+    Errands errands(4);
+    replica::RegionFolder world(folder.path, kColours);
+    LoadRules rules = near_rules();
+    WorldLoader loader(world, painter, errands, rules);
+    LoadedLand land;
+    Dice dice;
+    std::vector<DrawItem> items;
+    const Stopwatch watch;
+    int frame = 0;
+    for (; watch.seconds() < seconds; ++frame) {
+        const int x = static_cast<int>(dice.next(3)) - 1, z = static_cast<int>(dice.next(3)) - 1;
+        const fs::path path = folder.path / file_of(x, z);
+        const Bytes& good = folder.good.at({x, z});
+        switch (dice.next(7)) {
+            case 0: write_raw(path, ByteView(good).first(dice.next(static_cast<std::uint32_t>(good.size())))); break;  // cut off, in place
+            case 1: {
+                Bytes wrong = good;
+                wrong[dice.next(static_cast<std::uint32_t>(wrong.size()))] ^= 16;
+                write_raw(path, wrong);
+                break;
+            }
+            case 2: fs::remove(path); break;
+            case 3: write_raw(path, folder.good.at({z, x})); break;
+            default: folder.repair(x, z);
+        }
+        // To and fro, far enough that regions are let go and read again.
+        const Place eye{256 + 1500 * std::sin(frame * 0.01), 20, 256};
+        loader.update(eye, {30, 0, 0});
+        land.update(loader);
+        loader.choose(Camera::looking(eye, {eye.x + 50, 5, eye.z + 9}, 90, 160, 90), items);
+        CHECK(loader.state().memory <= rules.memory);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    std::println("{} frames while files were exchanged, {} regions named", frame, loader.state().problems.size());
+    CHECK(loader.state().problems.size() <= 9);
+    for (const auto& [place, bytes] : folder.good) {
+        folder.repair(place.first, place.second);
+    }
+    for (int i = 0; i < 3000; ++i) {
+        loader.update(kEye, {});
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+    }
+    CHECK(loader.state().under_way == 0 && painter.corners() == whole);
+}
+
+// Errands ask for memory too, and may not get it. Each request is refused once: the loader says so, and tries again.
+void test_refused_memory(const Folder& folder, std::size_t whole) {
+    std::size_t named = 0;
+    for (long refused = 0; refused < 40'000; refused = refused * 3 / 2 + 1) {
+        CountingPainter painter;
+        Errands errands(0);
+        replica::RegionFolder world(folder.path, kColours);
+        WorldLoader loader(world, painter, errands, near_rules());
+        watched_memory::refuse_after = refused;
+        const auto keep_count = [&] { return std::exchange(watched_memory::refuse_after, -1); };
+        long left = keep_count();
+        for (int i = 0; i < 1000; ++i) {
+            loader.update(kEye, {});
+            watched_memory::refuse_after = left;
+            while (errands.run_one()) {
+            }
+            left = keep_count();
+        }
+        named += loader.state().problems.size();
+        CHECK(loader.state().problems.size() <= 1);
+        CHECK(painter.corners() == whole);
+    }
+    CHECK(named > 3);
+}
+
+void test_colours(const Folder& folder) {
+    const fs::path path = folder.path / "colours.txt";
+    const Bytes good = read_whole(kColours);
+    const std::vector<std::string> names{"minecraft:air", "minecraft:acacia_door[half=lower]", "minecraft:zombie_head"};
+    const std::vector<Look> right = replica::Appearance(kColours).looks_of(names);
+    const auto materials_of = [&](ByteView bytes) {
+        write_raw(path, bytes);
+        replica::Appearance appearance(path);
+        CHECK(appearance.looks_of(names).size() == names.size());
+        for (const Material& m : appearance.materials()) {
+            CHECK(std::isfinite(m.red + m.green + m.blue) && m.red >= 0 && m.green >= 0 && m.blue >= 0 && m.red < 10 && m.green < 10 && m.blue < 10);
+        }
+        return std::vector<Material>(appearance.materials().begin(), appearance.materials().end());
+    };
+    const std::vector<Material> expected = materials_of(good);
+    Dice dice;
+    for (int i = 0; i < 20; ++i) {
+        materials_of(ByteView(good).first(100 + dice.next(static_cast<std::uint32_t>(good.size() - 100))));
+        Bytes wrong = good;
+        for (int n = 0; n < 200; ++n) {
+            wrong[dice.next(static_cast<std::uint32_t>(wrong.size()))] ^= static_cast<std::uint8_t>(1U << dice.next(8));
+        }
+        materials_of(wrong);
+    }
+    CHECK(throws<std::runtime_error>([&] { materials_of({}); }));
+    CHECK(throws<std::runtime_error>([&] { materials_of(Bytes(3000, 0)); }));
+    // One line that is no colour costs only itself, not all that come after it.
+    Bytes with_line = good;
+    const std::string_view strange = "stone_of_no_colour nan -5 1e30 blue\n\nand_one_more 1\n";
+    with_line.insert(with_line.begin(), strange.begin(), strange.end());
+    CHECK(materials_of(with_line) == expected);
+
+    // Without the file there are no looks, so no regions. It is one problem and not one for each region, and it ends when the
+    // file is there. After that the file may go: what a block was once said to look like stays.
+    fs::remove(path);
+    CountingPainter painter;
+    Errands errands(0);
+    replica::RegionFolder world(folder.path, path);
+    WorldLoader loader(world, painter, errands, near_rules());
+    run(loader, errands, 1500);
+    for (const std::string& problem : loader.state().problems) {
+        std::println("{}", problem);
+    }
+    CHECK(loader.state().problems.size() == 1 && loader.state().problems[0].contains("colours.txt") && painter.kept.empty());
+    write_raw(path, good);
+    run(loader, errands, 1500);
+    CHECK(!painter.kept.empty() && loader.state().problems.size() == 1);
+    fs::remove(path);
+    const std::vector<std::string> more{"minecraft:air", "minecraft:acacia_door[half=lower]", "minecraft:zombie_head", "minecraft:acacia_button"};
+    CHECK(world.looks_of(more).size() == more.size());
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    CHECK(geteuid() != 0);  // nothing is forbidden to root
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
+    const fs::path place = fs::temp_directory_path() / ("broken_files_test_" + std::to_string(getpid()));
+    fs::create_directories(place);
+    const Stopwatch watch;
+    const auto part = [&](std::string_view name, auto what) {  // all of them, or only the one that is asked for
+        if (argc < 2 || name == argv[1]) {
+            what();
+            std::println("{} done after {:.1f} s", name, watch.seconds());
+        }
+    };
+    part("fuzz", [&] { test_fuzz(place); });
+    {
+        const Folder folder(place / "regions");
+        const std::size_t whole = corners_when_whole(folder);
+        std::println("the whole world has {} corners, {:.1f} s", whole, watch.seconds());
+        part("one", [&] { test_one_bad_region(folder, whole); });
+        part("away", [&] { test_taken_away(folder); });
+        part("colours", [&] { test_colours(folder); });
+        part("exchanged", [&] { test_exchanged(folder, whole, argc > 2 ? std::atof(argv[2]) : 6); });
+        part("memory", [&] { test_refused_memory(folder, whole); });
+    }
+    fs::remove_all(place);
+}

@@ -184,7 +184,7 @@ void WorldLoader::plan(const Key& key) {
     column.wanted_in = planned_in_;
     const double distance = distance_soon(key);
     if (!column.ready) {
-        if (!column.under_way) {
+        if (!column.under_way && frame_ >= column.try_again) {
             // Finer columns by how far within their range they are: 1 is where one begins to be drawn. A whole region that is
             // missing would be a hole, so those go before all others.
             const double begins = rules_.full_detail * state_.detail * (1 << key.level);
@@ -265,14 +265,20 @@ void WorldLoader::take_arrivals() {
     for (NewRegion& fresh : regions) {
         RegionSlot& slot = regions_.at(fresh.key);
         slot.under_way = false;
+        if (fresh.missing && slot.there()) {
+            fresh.problem = "it was there and is gone";
+        }
         if (!fresh.problem.empty()) {
             slot.try_again = frame_ + kTryAgain;
-            slot.missing = !slot.levels[kCoarsest].cells;  // what is there already stays
-            if (!std::ranges::contains(state_.problems, fresh.problem)) {
-                state_.problems.push_back(fresh.problem);
+            slot.missing = !slot.there();  // what is there already stays
+            if (fresh.for_all) {
+                tell_once(fresh.problem);
+            } else {
+                tell(fresh.key, fresh.problem);
             }
             continue;
         }
+        slot.try_again = 0;
         slot.missing = fresh.missing;
         for (std::size_t level = static_cast<std::size_t>(kept_from(slot.needed)); level < kLevels; ++level) {
             if (fresh.levels[level].cells && !slot.levels[level].cells && make_room(fresh.levels[level].bytes)) {
@@ -296,18 +302,47 @@ void WorldLoader::take_arrivals() {
         changed_ = true;
         Column& column = columns_.at(fresh.key);
         column.under_way = false;
-        if (column.wanted_in != planned_in_ || !make_room(fresh.bytes)) {
+        if (!fresh.problem.empty()) {
+            column.try_again = frame_ + kTryAgain;  // meanwhile the coarser one goes on being drawn
+            tell(region_of(fresh.key), fresh.problem);
+            continue;
+        }
+        if (column.wanted_in != planned_in_ || !make_room(fresh.bytes) || !keep_meshes(column, fresh)) {
             continue;  // no longer wanted, or no room; if it is still wanted, plan() asks again
         }
-        for (const auto& [y, mesh] : fresh.meshes) {
-            column.pieces.push_back({y, painter_.keep(mesh)});
-        }
-        column.bytes = fresh.bytes;
-        column.ready = true;
         uploaded += fresh.bytes;
         rubbish_.push_back(std::make_shared<const std::vector<std::pair<int, Mesh>>>(std::move(fresh.meshes)));
     }
     arrived_.erase(arrived_.begin(), arrived_.begin() + static_cast<std::ptrdiff_t>(taken));
+}
+
+// Hands a column to the painter. False if that has no room for it: then the world gets by with what fits now.
+bool WorldLoader::keep_meshes(Column& column, const NewMeshes& fresh) {
+    column.bytes = fresh.bytes;
+    try {
+        for (const auto& [y, mesh] : fresh.meshes) {
+            column.pieces.push_back({y, painter_.keep(mesh)});
+        }
+    } catch (const NoRoom& full) {
+        drop(column);
+        rules_.memory = std::min(rules_.memory, state_.memory);
+        tell_once(full.what());
+        return false;
+    }
+    column.ready = true;
+    return true;
+}
+
+void WorldLoader::tell_once(const std::string& problem) {
+    if (!std::ranges::contains(state_.problems, problem)) {
+        state_.problems.push_back(problem);
+    }
+}
+
+void WorldLoader::tell(const Key& region, const std::string& problem) {
+    if (told_.insert(region).second) {
+        state_.problems.push_back("region " + std::to_string(region.x) + ", " + std::to_string(region.z) + ": " + problem);
+    }
 }
 
 void WorldLoader::ask() {
@@ -340,7 +375,7 @@ void WorldLoader::ask() {
 
 // Reads a region and works out the levels that are wanted and not there yet. Runs in an errand.
 WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& source, const Key& key, RegionLevels have, int finest) {
-    NewRegion fresh{key, {}, false, {}};
+    NewRegion fresh{key, {}, false, {}, false};
     try {
         std::optional<Region> region = source.load(key.x, key.z);
         if (!region) {
@@ -365,10 +400,12 @@ WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& sou
                 new_ids.push_back(entry->second);
             }
             if (shared.names.size() != shared.names_with_looks) {
+                fresh.for_all = true;
                 const std::vector<Look> looks = source.looks_of(shared.names);
                 shared.kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(),
                                                              std::make_shared<const SolidTable>(looks, source.feels_of(shared.names)));
                 shared.names_with_looks = shared.names.size();
+                fresh.for_all = false;
             }
             kinds = shared.kinds;
         }
@@ -395,7 +432,7 @@ WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& sou
         }
     } catch (const std::exception& error) {
         fresh.levels = {};
-        fresh.problem = "region " + std::to_string(key.x) + ", " + std::to_string(key.z) + ": " + error.what();
+        fresh.problem = error.what();
     }
     return fresh;
 }
@@ -405,6 +442,7 @@ void WorldLoader::ask_region(const Key& key, RegionSlot& slot) {
     {
         const std::scoped_lock lock(shared_->mutex);
         state_.under_way = ++shared_->under_way;
+        shared_->regions.reserve(shared_->under_way + shared_->regions.size());  // so that an errand can always hand over its result
     }
     errands_.send([shared = shared_.get(), source = &source_, key, have = slot.levels, finest = kept_from(slot.needed), rubbish = std::exchange(rubbish_, {})] {
         bool closing = false;
@@ -412,7 +450,7 @@ void WorldLoader::ask_region(const Key& key, RegionSlot& slot) {
             const std::scoped_lock lock(shared->mutex);
             closing = shared->closing;
         }
-        NewRegion fresh = closing ? NewRegion{key, {}, true, {}} : load_region(*shared, *source, key, have, finest);
+        NewRegion fresh = closing ? NewRegion{key, {}, true, {}, false} : load_region(*shared, *source, key, have, finest);
         const std::scoped_lock lock(shared->mutex);
         shared->regions.push_back(std::move(fresh));
         if (--shared->under_way == 0) {
@@ -426,6 +464,7 @@ void WorldLoader::ask_column(const Key& key) {
     {
         const std::scoped_lock lock(shared_->mutex);
         state_.under_way = ++shared_->under_way;
+        shared_->meshes.reserve(shared_->under_way + shared_->meshes.size());
     }
     // The column's own region, and those beyond its four sides, as it happens the same one for most.
     const auto cells_at = [&](int x, int z) { return regions_.at(region_of({key.level, x, z})).levels[static_cast<std::size_t>(key.level)].cells; };
@@ -434,24 +473,29 @@ void WorldLoader::ask_column(const Key& key) {
         beside[side] = cells_at(key.x + kSideSteps[side].x, key.z + kSideSteps[side].z);
     }
     errands_.send([shared = shared_.get(), kinds = kinds_, key, own = cells_at(key.x, key.z), beside, rubbish = std::exchange(rubbish_, {})] {
-        NewMeshes fresh{key, {}, 0};
+        NewMeshes fresh{key, {}, 0, {}};
         bool closing = false;
         {
             const std::scoped_lock lock(shared->mutex);
             closing = shared->closing;
         }
         static const PackedSection unknown(kUnknown);
-        for (int y = own->box.low.y; !closing && y < own->box.low.y + own->box.count.y; ++y) {
-            const Int3 here{key.x, y, key.z};
-            std::array<const PackedSection*, 6> around{};
-            for (std::size_t side = 0; side < 6; ++side) {
-                around[side] = beside[side] ? &beside[side]->at(here + kSideSteps[side]) : &unknown;
+        try {
+            for (int y = own->box.low.y; !closing && y < own->box.low.y + own->box.count.y; ++y) {
+                const Int3 here{key.x, y, key.z};
+                std::array<const PackedSection*, 6> around{};
+                for (std::size_t side = 0; side < 6; ++side) {
+                    around[side] = beside[side] ? &beside[side]->at(here + kSideSteps[side]) : &unknown;
+                }
+                Mesh mesh = mesh_section(key.level == 0 ? kinds->near : kinds->far, own->at(here), around);
+                if (!mesh.empty()) {
+                    fresh.bytes += mesh.vertices.size() * sizeof(Vertex) + sizeof(Mesh);
+                    fresh.meshes.emplace_back(y, std::move(mesh));
+                }
             }
-            Mesh mesh = mesh_section(key.level == 0 ? kinds->near : kinds->far, own->at(here), around);
-            if (!mesh.empty()) {
-                fresh.bytes += mesh.vertices.size() * sizeof(Vertex) + sizeof(Mesh);
-                fresh.meshes.emplace_back(y, std::move(mesh));
-            }
+        } catch (const std::exception& error) {
+            fresh.meshes.clear();
+            fresh.problem = error.what();
         }
         const std::scoped_lock lock(shared->mutex);
         shared->meshes.push_back(std::move(fresh));
