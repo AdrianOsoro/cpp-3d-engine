@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "engine/card/card.hpp"
+#include "engine/draw/debug_lines.hpp"
 #include "engine/draw/flat.hpp"
 #include "engine/platform/screen.hpp"
 
@@ -53,6 +54,8 @@ public:
     // What to draw besides, in all pictures from now on until told otherwise. It is copied.
     void put_on_top(const Flat& flat);
     void show_edges(const std::optional<BoxEdges>& edges);
+    // Lines through walls lie over everything but glass. Without any lines this costs nothing.
+    void show_lines(const DebugLines& lines);
     std::vector<std::uint8_t> rgb();     // of the last picture, three bytes a pixel from the top left. Waits for the card
     const CardNumbers& numbers() const;
     // From handing in a picture until the card was done with it, for the last one that is done. Waiting for the picture before is

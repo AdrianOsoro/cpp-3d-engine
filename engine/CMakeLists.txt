@@ -5,7 +5,7 @@ find_package(Threads REQUIRED)
 file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp menu/*.cpp)
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR})  # so that every path begins with engine/
-target_link_libraries(engine PUBLIC Threads::Threads)
+target_link_libraries(engine PUBLIC Threads::Threads stdc++exp)  # the latter is part of GCC and holds std::stacktrace
 option(ENGINE_PROFILER "Note what every thread does (engine/base/profiler.hpp). It costs far less than one frame in a hundred" ON)
 target_compile_definitions(engine PUBLIC ENGINE_PROFILER=$<BOOL:${ENGINE_PROFILER}>)
 
