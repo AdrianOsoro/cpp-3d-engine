@@ -18,20 +18,29 @@ constexpr int kSkipped = 77;  // tells ctest that nothing was tested
 constexpr int kWidth = 480, kHeight = 270;
 using Picture = std::vector<std::uint8_t>;
 
-// A lake of 512 metres, its surface at the height 0, made of one section of large cells. `hides` as far away, or see-through as near.
+// A lake of 512 metres, its surface at the height 0 and its bed 3 metres below, each made of one section of large cells. The water
+// `hides` all beneath it as far away, or is see-through as near.
 struct Lake {
     CardPainter painter;
     std::vector<DrawItem> items;
-    Lake(Card& card, Mirrors mirrors, bool hides, float opacity = 0.88F) : painter(card, kWidth, kHeight, 1) {
-        painter.use_materials(std::vector<Material>{{}, {0.05F, 0.11F, 0.12F, opacity, false, mirrors}});
-        std::vector<Look> looks(2);
+    Lake(Card& card, Mirrors mirrors, bool hides, float opacity = 0.93F) : painter(card, kWidth, kHeight, 1) {
+        painter.use_materials(std::vector<Material>{{}, {0.05F, 0.11F, 0.12F, opacity, false, mirrors}, {0.25F, 0.2F, 0.15F}});
+        std::vector<Look> looks(3);
         looks[0].empty = true;
         looks[1].material.fill(1);
         looks[1].layer = hides ? Layer::solid : Layer::see_through;
-        const Cells air{}, water = [] { Cells all; all.fill(1); return all; }();
+        looks[2].material.fill(2);
+        looks[2].body = 1;
+        const Cells air{};
         const Borders open = Borders::of(PackedSection::pack(air), air);
         constexpr float kCell = 16;
-        items.push_back({painter.keep(Mesher().build(LookTable(looks), water, {&open, &open, &open, &open, &open, &open})), {-256, -kCell * kSectionEdge, -256}, kCell, 0});
+        const auto add = [&](CellId id, float top) {
+            Cells all;
+            all.fill(id);
+            items.push_back({painter.keep(Mesher().build(LookTable(looks), all, {&open, &open, &open, &open, &open, &open})), {-256, top - kCell * kSectionEdge, -256}, kCell, 0});
+        };
+        add(1, 0);
+        add(2, -3);
     }
     Picture seen(Vec3 towards, float height = 4) {
         painter.draw(Camera::looking({0, height, 0}, {towards.x, height + towards.y, towards.z}, 40, kWidth, kHeight), items);
@@ -69,11 +78,10 @@ void test_flat_angles_mirror(Card& card) {
 // Near water is drawn as see-through, far water as if it hid all: at the border of the two nobody may see a difference.
 void test_same_near_and_far(Card& card) {
     Lake near(card, Mirrors::like_water, false), far(card, Mirrors::like_water, true);
-    // The bed below is as dark as the water: here it is the inside of the lake that shows, which is the sky below the horizon.
     for (const Vec3 towards : {Vec3{0.3F, -0.4F, 1}, Vec3{-1, -0.35F, 0.2F}}) {
         const float difference = apart(mean(near.seen(towards)), mean(far.seen(towards)));
         std::println("near and far water differ by {:.1f} of 255", difference);
-        CHECK(difference < 14);
+        CHECK(difference < 8);
     }
 }
 
