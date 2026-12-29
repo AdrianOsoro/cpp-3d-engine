@@ -464,10 +464,13 @@ void set_levels(Survey& s, const Meetings& meetings) {
     // A street beside one that climbs to a deck stays low where it passes under that deck: a wall stands between the two. The
     // stretch without a link is so long that what still comes round its ends has run out below the deck. The map often cuts a road
     // in pieces right at a bridge, so the stretch goes on through the ways that carry the same road.
+    // A freeway has a slip road on each side that climbs to the bridge from far away; it stays low until those have come down. That
+    // is as far as every region sees beyond its own edge, so that both sides of a border find the same.
     std::map<std::pair<std::size_t, std::size_t>, float> low;  // and how much of the stretch is left there
     std::priority_queue<std::tuple<float, std::size_t, std::size_t>> ahead;
     for (const Place& p : below) {
-        ahead.emplace(kRampReach / 2, static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample));
+        const bool freeway = is_motorway(*s.courses[static_cast<std::size_t>(p.course)].way);
+        ahead.emplace(freeway ? static_cast<float>(kMargin) : kRampReach / 2, static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample));
     }
     while (!ahead.empty()) {
         const auto [left, c, i] = ahead.top();
