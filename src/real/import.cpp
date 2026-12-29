@@ -16,7 +16,6 @@
 namespace real {
 namespace {
 
-constexpr double kSeaMargin = kMargin + 64;     // the sea is cut off this far outside a region, well beyond the tile
 constexpr std::size_t kLongOutline = 1500;      // points; longer ones are cut off out there too
 constexpr float kLakeDepth = 2, kPoolDepth = 1.5f, kTidalDepth = 4;
 
@@ -190,8 +189,8 @@ std::array<int, 4> bounds_of(const std::vector<std::array<int, 2>>& regions) {
 }
 }  // namespace
 
-TileMaker::TileMaker(MapData map, const std::filesystem::path& heights, const std::vector<std::array<int, 2>>& regions)
-    : map_(std::move(map)), regions_(bounds_of(regions)), cells_(regions_[0] - 1, regions_[1] - 1, regions_[2] + 1, regions_[3] + 1) {
+TileMaker::TileMaker(MapData map, const std::filesystem::path& heights, const std::vector<std::array<int, 2>>& regions, std::optional<std::array<int, 4>> bounds)
+    : map_(std::move(map)), regions_(bounds ? *bounds : bounds_of(regions)), cells_(regions_[0] - 1, regions_[1] - 1, regions_[2] + 1, regions_[3] + 1) {
     for (std::uint32_t i = 0; i < map_.ways.size(); ++i) {
         ways_.add(box_of(map_.ways[i].points), i);
     }
@@ -206,6 +205,11 @@ TileMaker::TileMaker(MapData map, const std::filesystem::path& heights, const st
     for (std::uint32_t i = 0; i < map_.spots.size(); ++i) {
         spots_.add(box_of({map_.spots[i].at}), i);
     }
+    for (std::uint32_t i = 0; i < map_.nameless.size(); ++i) {
+        nameless_.add(box_of({map_.nameless[i].at}), i);
+    }
+    nameless_.finish();
+    std::ranges::sort(map_.notes, {}, &AreaNote::area);
     for (std::uint32_t i = 0; i < map_.rules.size(); ++i) {
         rules_.add(box_of({map_.rule_places[i]}), i);
     }
@@ -258,12 +262,19 @@ void TileMaker::find_sea() {
         const bool middle = !coast_near && is_sea({(x0 + left + kSquare / 2) * 512.0, (z0 + top + kSquare / 2) * 512.0});
         for (int row = top; row < std::min(high, top + kSquare); ++row) {
             for (int column = left; column < std::min(wide, left + kSquare); ++column) {
-                bool sea_here = middle;
+                std::uint8_t sea_here = middle ? 3 : 0;
                 if (coast_near) {
                     const int x = x0 + column, z = z0 + row;
-                    const Box box = box_at(x, z, 1);
-                    // With a coast that matters only if it is an island's, all within: then the region's corner is as good as any place.
-                    sea_here = is_sea(has_coast(box) ? Metres{box.x0, box.z0} : Metres{x * 512.0 + 256, z * 512.0 + 256});
+                    // With a coast that matters only if it is an island's, all within: then the box's corner is as good as any place.
+                    // The region has to be asked apart from its margin: a coast can touch that alone, and then the corners differ.
+                    const Box wider = box_at(x, z, 1), alone = wider.wider(-kSeaMargin);
+                    const Metres centre{x * 512.0 + 256, z * 512.0 + 256};
+                    if (!has_coast(wider)) {
+                        sea_here = is_sea(centre) ? 3 : 0;
+                    } else {
+                        const bool all_alone = is_sea(has_coast(alone) ? Metres{alone.x0, alone.z0} : centre);
+                        sea_here = static_cast<std::uint8_t>((all_alone ? 1 : 0) | (is_sea({wider.x0, wider.z0}) ? 2 : 0));
+                    }
                 }
                 all_sea_[static_cast<std::size_t>(row) * static_cast<std::size_t>(wide) + static_cast<std::size_t>(column)] = sea_here;
             }
@@ -279,7 +290,7 @@ std::vector<Outline> TileMaker::sea(int region_x, int region_z, double margin) c
     }
     int broken = 0;
     const std::size_t index = static_cast<std::size_t>(region_z - regions_[1] + 1) * static_cast<std::size_t>(regions_[2] - regions_[0] + 3) + static_cast<std::size_t>(region_x - regions_[0] + 1);
-    return sea_in(near, box, all_sea_.at(index) != 0, broken);
+    return sea_in(near, box, (all_sea_.at(index) & (margin > 0 ? 2 : 1)) != 0, broken);
 }
 
 void TileMaker::look(LandHints& hints) const {
@@ -312,6 +323,8 @@ void TileMaker::look(LandHints& hints) const {
         const Area& area = map_.areas[i];
         if (area.kind == AreaKind::forest) {
             cover(hints.trees, hints, area.outline, cells_);
+        } else if (area.kind == AreaKind::quarry) {
+            cover(hints.pit, hints, area.outline, cells_);
         } else if (area.kind == AreaKind::river) {
             const Line& edge = area.outline.outer;
             cover(hints.river, hints, area.outline, cells_);
@@ -364,7 +377,7 @@ void TileMaker::find_levels(const std::vector<std::array<int, 2>>& regions) {
             lowest = std::min(lowest, land_->at(Land::ground, cells_.at(along(edge, at))));
         }
         const bool dock = area.name.ends_with("Dock") || area.name.ends_with("Harbour") || area.name.ends_with("Marina");
-        const bool harbour = area.kind == AreaKind::lake && (lowest <= Land::kShore + 0.25f || (dock && is_tidal(area.outline)));
+        const bool harbour = area.kind == AreaKind::lake && ((lowest >= 0 && lowest <= Land::kShore + 0.25f) || (dock && is_tidal(area.outline)));
         area.level = harbour ? 0 : lowest;
     });
 }
@@ -453,7 +466,11 @@ Tile TileMaker::make(int region_x, int region_z) const {
             lay(*ranked.whole, [&](std::size_t i) { return river[i]; });
         } else if (is_water(area.kind) && area.kind != AreaKind::sea) {
             const float depth = area.kind == AreaKind::river ? kTidalDepth : area.kind == AreaKind::lake ? kLakeDepth : kPoolDepth;
-            lay(*ranked.whole, [&](std::size_t) { return area.level - depth; });
+            // Below the sea lies only a lake at the bottom of an open cut. The map draws it round slopes that the radar, which is
+            // older, shows high above the water: they stay dry, or the lake would stand at the foot of an upright wall.
+            constexpr float kRadarNoise = 3;
+            const bool in_a_pit = area.kind == AreaKind::lake && area.level < 0;
+            lay(*ranked.whole, [&](std::size_t i) { return in_a_pit && tile.land[i] > area.level + kRadarNoise ? tile.land[i] : area.level - depth; });
         }
         tile.areas.push_back(std::move(ranked.area));
     }
@@ -524,6 +541,25 @@ void TileMaker::find_line_ground(const std::vector<std::array<int, 2>>& regions)
     });
 }
 
+TileNature TileMaker::nature(int region_x, int region_z) const {
+    TileNature found;
+    found.region_x = region_x, found.region_z = region_z;
+    const Box box = tile_box(region_x, region_z);
+    for (const std::uint32_t i : areas_.near(box)) {
+        const auto note = std::ranges::lower_bound(map_.notes, map_.areas[i].id, {}, &AreaNote::area);
+        if (note != map_.notes.end() && note->area == map_.areas[i].id && outline_meets(map_.areas[i].outline, box)) {
+            found.notes.push_back(*note);
+        }
+    }
+    std::ranges::sort(found.notes, {}, &AreaNote::area);
+    for (const std::uint32_t i : nameless_.near(box)) {
+        if (box.holds(map_.nameless[i].at)) {
+            found.spots.push_back(map_.nameless[i]);
+        }
+    }
+    return found;
+}
+
 TileLines TileMaker::lines(int region_x, int region_z) const {
     TileLines found;
     found.region_x = region_x, found.region_z = region_z;
@@ -555,8 +591,35 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
     }
     tidy(map);
     say("merged and filled in");
+    ImportOptions whole = options;
+    whole.regions.reset(), whole.nearest = 0, whole.furthest = 1e9;
+    const auto everywhere = regions_in(map, whole);
     auto regions = regions_in(map, options);
-    if (options.keep && !options.only_lines) {
+    if (!options.list.empty() || options.near_coast >= 0) {
+        std::set<std::array<int, 2>> wanted = options.list;
+        for (const Line& coast : map.coasts) {
+            std::array<int, 2> last{1 << 30, 0};
+            for (std::size_t i = 1; options.near_coast >= 0 && i < coast.size(); ++i) {
+                const double step = distance(coast[i - 1], coast[i]);
+                const int parts = static_cast<int>(step / 100) + 1;
+                for (int part = 0; part < parts; ++part) {
+                    const Metres p = along({coast[i - 1], coast[i]}, step * part / parts);
+                    const std::array<int, 2> at{static_cast<int>(std::floor(p.x / region_size)), static_cast<int>(std::floor(p.z / region_size))};
+                    if (at == last) {
+                        continue;
+                    }
+                    last = at;
+                    for (int dz = -options.near_coast; dz <= options.near_coast; ++dz) {
+                        for (int dx = -options.near_coast; dx <= options.near_coast; ++dx) {
+                            wanted.insert({at[0] + dx, at[1] + dz});
+                        }
+                    }
+                }
+            }
+        }
+        std::erase_if(regions, [&](const std::array<int, 2>& r) { return !wanted.contains(r); });
+    }
+    if (options.keep && !options.only_lines && !options.only_nature) {
         const auto since = std::filesystem::last_write_time(options.osm);
         map.count["tiles that were there already"] = static_cast<long>(std::erase_if(regions, [&](const std::array<int, 2>& r) { return is_current(options.tiles, r[0], r[1], since); }));
     }
@@ -566,13 +629,15 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
     }
     map.count["lines of fences, cliffs, dams and power"] = static_cast<long>(map.lines.size());
     map.count["power towers and poles"] = static_cast<long>(map.poles.size());
+    map.count["areas of which the map says what grows there"] = static_cast<long>(map.notes.size());
+    map.count["lookouts, waterfalls and the like without a name"] = static_cast<long>(map.nameless.size());
     map.count["ways"] = static_cast<long>(map.ways.size());
     map.count["buildings"] = static_cast<long>(map.buildings.size());
     map.count["areas"] = static_cast<long>(map.areas.size());
     map.count["spots"] = static_cast<long>(map.spots.size());
     map.count["turn rules"] = static_cast<long>(map.rules.size());
     map.count["tiles"] = static_cast<long>(regions.size());
-    const TileMaker maker(std::move(map), options.heights, regions);
+    const TileMaker maker(std::move(map), options.heights, regions, bounds_of(everywhere));
     say("land prepared");
     std::filesystem::create_directories(options.tiles);
     in_parallel(regions.size(), options.threads, [&](std::size_t i) {
@@ -584,7 +649,11 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
                 say(std::to_string(i) + " of " + std::to_string(regions.size()) + " tiles");
             }
         }
-        // The lines first, so that nobody builds a new region without them.
+        save_nature(options.tiles, maker.nature(regions[i][0], regions[i][1]));
+        if (options.only_nature) {
+            return;
+        }
+        // These first, so that nobody builds a new region without them.
         save_lines(options.tiles, maker.lines(regions[i][0], regions[i][1]));
         if (!options.only_lines) {
             save_tile(options.tiles, maker.make(regions[i][0], regions[i][1]));

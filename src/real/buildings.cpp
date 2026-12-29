@@ -610,7 +610,11 @@ std::shared_ptr<const built::Field> build_buildings(World& world, const Tile& ti
     build_grounds(world, tile, field);
     build_st_kilda(world, tile, field);
     build_monuments(world, tile, field, signs);
-    passages.clear(world, tile, field);
+    const PlatformFloors platforms(tile);
+    if (platforms.any()) {
+        lay_platforms(world, platforms);
+    }
+    passages.clear(world, tile, field, platforms);
     open_courtyards(world, tile, field);
     water.restore(world);
     name_shops(world, tile, field);

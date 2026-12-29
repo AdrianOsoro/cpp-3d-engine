@@ -6,6 +6,7 @@
 #include "real/freeways.hpp"
 #include "real/lanes.hpp"
 #include "real/pitches.hpp"
+#include "real/shapes.hpp"
 #include "real/streets.hpp"
 #include "real/trees.hpp"
 #include "real/spans.hpp"
@@ -171,6 +172,16 @@ namespace {
 class Planter {
 public:
     Planter(World& world, const Ground& g) : world_(world), g_(g), s_(*g.survey), seed_(stream_seed(1, "real trees")), known_(s_.x0, s_.z0, kPad, 0), wired_(s_.x0, s_.z0, kPad, 0), wires_(tram_wires(s_, g_)) {
+        // A stadium's field stays a field, whatever park the map puts it in.
+        for (const Building& b : s_.tile->buildings) {
+            constexpr double kWide = 90;
+            for (const Line& hole : b.outline.holes) {
+                const auto [low, high] = std::ranges::minmax(hole, {}, &Metres::x);
+                if ((b.sort == "stadium" || b.sort == "grandstand") && b.from < 3 && high.x - low.x > kWide) {
+                    stadiums_.push_back(hole);
+                }
+            }
+        }
         constexpr int kTrunk = 2;
         along_wires([&](int x, int, int z, SpanKind kind) {
             for (int oz = -kTrunk; oz <= kTrunk && kind == SpanKind::holder; ++oz) {
@@ -193,6 +204,9 @@ private:
 
     bool fits(int x, int z, bool mapped) const {
         if (!g_.cover.has(x - 1, z - 1) || !g_.cover.has(x + 2, z + 2) || wired_.at(x, z) != 0) {
+            return false;
+        }
+        if (std::ranges::any_of(stadiums_, [&](const Line& field) { return inside(field, {x + 0.5, z + 0.5}); })) {
             return false;
         }
         // Old trees have trunks two blocks wide.
@@ -240,6 +254,7 @@ private:
     Field<std::uint8_t> known_;  // columns near a tree of the map
     Field<std::uint8_t> wired_;  // columns near a pole of the trams or the wire it holds: no trunk
     std::vector<WireSpan> wires_;
+    std::vector<Line> stadiums_;  // their fields
 };
 
 void Planter::mapped() {

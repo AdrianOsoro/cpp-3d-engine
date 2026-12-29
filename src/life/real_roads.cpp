@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "life/real_trams.hpp"
+#include "real/whole_tile.hpp"
 #include "real/ground.hpp"
 #include "real/lanes.hpp"
 #include "real/region.hpp"
@@ -1006,7 +1007,7 @@ RoadPlan plan_roads(const real::Tile& tile, const World* built) {
 bool RealRoads::has(RegionKey region) const { return real::has_tile(tiles_, region.first, region.second); }
 
 RoadPlan RealRoads::plan(RegionKey region) const {
-    const real::Tile tile = real::load_tile(tiles_, region.first, region.second);
+    const real::Tile tile = real::load_whole_tile(tiles_, region.first, region.second);
     const real::Span span = real::span_of(tile);
     World world(tile.region_x, tile.region_z, span.bottom, span.top);
     real::build_real_region(world, tile);

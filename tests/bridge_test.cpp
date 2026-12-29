@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "real/houses.hpp"
 #include "app/explore.hpp"
 #include "app/journal.hpp"
 #include "app/region_build.hpp"
@@ -444,9 +445,68 @@ void a_region_is_out_of_date_when_its_files_change_and_only_then() {
     CHECK(source.all().size() == 1);
     std::filesystem::remove(folder.path / "4_-7.lines");
     CHECK(source.version({4, -7}) == bare);
+    write("4_-7.houses", "a house");
+    const std::string lived_in = source.version({4, -7});
+    write("4_-7.houses", "two houses");
+    CHECK(lived_in != bare && source.version({4, -7}) != bare && source.version({4, -7}) != lived_in);
+    std::filesystem::remove(folder.path / "4_-7.houses");
+    CHECK(source.version({4, -7}) == bare);
     write("4_-7.bin", "another tile");
     CHECK(source.version({4, -7}) != bare);
     CHECK(bare.find(' ') == bare.npos);  // one word, as the journal needs it
+}
+
+// The houses from aerial pictures came long after the first regions were built: those must be built again, and only once.
+void a_built_region_is_built_again_when_only_its_houses_change() {
+    FakePlugin plugin;
+    CHECK(::setenv("MC_BRIDGE_PORT", std::to_string(plugin.port()).c_str(), 1) == 0);
+    const Folder tiles, journal;
+    constexpr int kX = 4, kZ = -7;
+    real::Tile tile;
+    tile.region_x = kX, tile.region_z = kZ;
+    tile.land.assign(static_cast<std::size_t>(real::kTileSide) * real::kTileSide, 10.F);
+    real::save_tile(tiles.path, tile);
+    const Source source = victoria_source(tiles.path);
+    const auto run = [&] {
+        const std::size_t before = plugin.sections_written();
+        explore(source, {.player = "", .around = std::pair{kX, kZ}, .reach = 0, .keep = false, .folder = journal.path, .least_free = 0});
+        return plugin.sections_written() - before;
+    };
+    const auto house = [&](double wide) {
+        const double x = kX * region_size + 200, z = kZ * region_size + 200;
+        real::Building b;
+        b.id = real::kFromPicture + 1;
+        b.outline.outer = {{x, z}, {x + wide, z}, {x + wide, z + 12}, {x, z + 12}};
+        b.height = 5;
+        b.sort = "yes";
+        real::save_houses(tiles.path, {kX, kZ, {b}});
+    };
+    // The plugin's world is what the source makes now; counts where it was not so before.
+    const auto stands = [&](const World& old) {
+        const auto now = source.make({kX, kZ});
+        long changed = 0;
+        for (int y = 5; y < 20; ++y) {
+            for (int z = now->z0() + 190; z < now->z0() + 225; ++z) {
+                for (int x = now->x0() + 190; x < now->x0() + 235; ++x) {
+                    const std::string& state = now->state(now->get(x, y, z));
+                    if (state != old.state(old.get(x, y, z))) {
+                        ++changed;
+                        CHECK(plugin.block(x, y, z) == state);
+                    }
+                }
+            }
+        }
+        return changed;
+    };
+    CHECK(run() > 0 && run() == 0);
+    const auto bare = source.make({kX, kZ});
+    house(14);
+    CHECK(run() > 0 && stands(*bare) > 100);
+    CHECK(run() == 0);
+    const auto small = source.make({kX, kZ});
+    house(20);
+    CHECK(run() > 0 && stands(*small) > 100);
+    CHECK(run() == 0);
 }
 
 void words_are_sent_and_a_new_text_is_a_new_version() {
@@ -483,6 +543,7 @@ int main() {
     the_journal_survives_a_power_cut();
     building_outwards_goes_ring_by_ring_and_resumes();
     a_region_is_out_of_date_when_its_files_change_and_only_then();
+    a_built_region_is_built_again_when_only_its_houses_change();
     words_are_sent_and_a_new_text_is_a_new_version();
     the_next_region_is_worked_out_while_one_is_placed();
     what_lies_ahead_of_a_traveller_is_built();

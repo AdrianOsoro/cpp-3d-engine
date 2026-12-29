@@ -41,12 +41,14 @@ private:
     std::vector<std::uint8_t> lane_;
 };
 
+class PlatformFloors;  // station_ways.hpp
+
 // The lanes of the streets, kept as they were before the buildings came.
 class Passages {
 public:
     Passages(const World& world, const Tile& tile, const Field& field);
     // Takes away what stands on a lane; a building over it becomes a bridge.
-    void clear(World& world, const Tile& tile, const Field& field) const;
+    void clear(World& world, const Tile& tile, const Field& field, const PlatformFloors& platforms) const;
 
 private:
     static constexpr int kNone = -100000;

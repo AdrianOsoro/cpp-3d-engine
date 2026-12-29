@@ -217,6 +217,14 @@ Ground shape_ground(const Survey& s) {
             if (cover == Cover::green || cover == Cover::strip || cover == Cover::island || cover == Cover::building) {
                 halves = 2 * Ground::floor_half(halves);
             }
+            // Where feet cross the rails of a street, the paving lies level with them, or trams would drive against its edge.
+            if (cover == Cover::path || cover == Cover::footpath || cover == Cover::kerb) {
+                constexpr float kWheels = 1.5f;
+                const Near* tram = ground.find(Sort::tram, x, z);
+                if (tram != nullptr && std::abs(tram->side) <= kWheels && tram->out <= 0 && s.courses[static_cast<std::size_t>(tram->course)].at(tram->s).in_road) {
+                    halves = half_blocks(s.land.at(x, z) + raise_of(s, *tram)) - kKerbHalves;
+                }
+            }
             g.top.at(x, z) = static_cast<std::int16_t>(halves);
         }
     }
