@@ -432,10 +432,12 @@ std::map<std::string, long> add_houses(const std::filesystem::path& footprints, 
     finder.finish();
     std::ranges::sort(order, [&](std::uint32_t a, std::uint32_t b) { return sizes[a] != sizes[b] ? sizes[a] > sizes[b] : houses[a].id < houses[b].id; });
     std::vector<bool> stands(houses.size());
+    std::set<std::int64_t> numbers;  // one that stands in the corner of another can have its middle in the same square metre
     for (const std::uint32_t i : order) {
         const Line& mine = houses[i].outline.outer;
         const Box box = box_of(mine).wider(0.3);
         stands[i] = std::ranges::none_of(finder.near(box), [&](std::uint32_t k) { return stands[k] && box.meets(box_of(houses[k].outline.outer)) && comes_near(mine, houses[k].outline.outer, true, 0.3); });
+        stands[i] = stands[i] && numbers.insert(houses[i].id).second;
         if (!stands[i]) {
             ++count["left out: a larger one of them is there"];
         }
