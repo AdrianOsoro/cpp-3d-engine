@@ -218,7 +218,8 @@ Races between threads, which AddressSanitizer does not see, are looked for in a 
 cmake --preset threads && cmake --build --preset threads && ctest --preset threads
 ```
 
-That runs the tests of `base/jobs`, `base/errands` and the loading parts with real threads, in half a minute or so. One more test
+That runs the tests of `base/jobs`, `base/errands` and those parts of loading and of changing
+the land that have real threads, in a few minutes. One more test
 makes a race on purpose, and fails if nobody notices it.
 
 ## Decisions and why
