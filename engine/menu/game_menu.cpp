@@ -15,6 +15,7 @@ namespace {
 constexpr std::array<double, 7> kViews{256, 512, 1024, 1536, 2048, 3072, 4096};
 const std::vector<std::string> kShadows{"off", "normal", "fine"};  // as in Settings::shadows
 constexpr std::array<double, 9> kSpeeds{0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4};
+constexpr std::array<double, 7> kMostFrames{30, 60, 90, 120, 144, 165, 240};
 
 std::size_t nearest(std::span<const double> values, double value) {
     return static_cast<std::size_t>(std::ranges::min_element(values, {}, [&](double one) { return std::abs(one - value); }) - values.begin());
@@ -37,6 +38,8 @@ Entry choice(std::string name, std::string label, std::vector<std::string> optio
 std::vector<Page> all_pages(std::string title) {
     std::vector<std::string> shares = options(kShares, [](double share) { return std::format("{:.0f} %", share * 100); });
     shares.insert(shares.begin(), "automatic");
+    std::vector<std::string> most_frames = options(kMostFrames, [](double frames) { return std::format("{:.0f}", frames); });
+    most_frames.insert(most_frames.begin(), "no limit");
     const std::vector<std::string> no_yes{"no", "yes"};
     return {
         {.name = "start", .title = std::move(title), .entries = {}},
@@ -47,7 +50,8 @@ std::vector<Page> all_pages(std::string title) {
          .title = "Settings",
          .entries = {choice("view", "View distance", options(kViews, [](double view) { return std::format("{:.0f} m", view); })), choice("share", "Sharpness", std::move(shares)), choice("shadows", "Shadows", kShadows),
                      choice("mouse", "Mouse speed", options(kSpeeds, [](double speed) { return std::format("{:.0f} %", speed * 100); })), choice("mouse_turned", "Invert mouse", no_yes),
-                     choice("full_screen", "Full screen", no_yes), button("show keys", "Show the keys again")}},
+                     choice("full_screen", "Full screen", no_yes), choice("follow_beat", "No tearing", no_yes),
+                     choice("most_frames", "Most frames", std::move(most_frames)), button("show keys", "Show the keys again")}},
     };
 }
 
@@ -116,6 +120,8 @@ void GameMenu::show(const Settings& settings) {
     set("mouse", nearest(kSpeeds, settings.mouse));
     set("mouse_turned", settings.mouse_turned ? 1 : 0);
     set("full_screen", settings.full_screen ? 1 : 0);
+    set("follow_beat", settings.follow_beat ? 1 : 0);
+    set("most_frames", settings.most_frames <= 0 ? 0 : 1 + nearest(kMostFrames, settings.most_frames));
 }
 
 void GameMenu::copy(std::string_view setting, Settings& to) const {
@@ -137,6 +143,10 @@ void GameMenu::copy(std::string_view setting, Settings& to) const {
         to.mouse_turned = chosen == 1;
     } else if (setting == "full_screen") {
         to.full_screen = chosen == 1;
+    } else if (setting == "follow_beat") {
+        to.follow_beat = chosen == 1;
+    } else if (setting == "most_frames") {
+        to.most_frames = chosen == 0 ? 0 : kMostFrames[chosen - 1];
     }
 }
 

@@ -1,7 +1,11 @@
+// What a frame costs, for tests.
+//
 // How long the graphics card has worked for this program alone, whatever others ask of it meanwhile. SDL cannot say it, but the
 // kernel counts it for each program that has the card open (/proc/self/fdinfo, "drm-engine-gfx"). Linux only, and not with
 // every driver. The card's clock goes up and down with its load, so the same work does not always take the same time.
 #pragma once
+
+#include <time.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -12,6 +16,20 @@
 #include <string>
 
 namespace tools {
+
+// How long this thread has really worked: neither waiting for the card nor other programs count.
+class WorkWatch {
+public:
+    double seconds() const { return now() - start_; }
+
+private:
+    static double now() {
+        timespec time{};
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time);
+        return static_cast<double>(time.tv_sec) + static_cast<double>(time.tv_nsec) / 1e9;
+    }
+    double start_ = now();
+};
 
 struct CardUse {
     double seconds = 0;      // of work, since the program began. It is brought up to date when a picture is done

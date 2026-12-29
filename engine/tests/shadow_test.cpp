@@ -100,12 +100,17 @@ Hit follow(Place from, Place way, Stops stops) {
         const double far = next[axis];
         p[axis] += step[axis] > 0 ? 1 : -1;
         next[axis] = ((step[axis] > 0 ? p[axis] + 1 : p[axis]) - start[axis]) / step[axis];
-        const bool outside = p[0] < 0 || p[2] < 0 || p[0] >= kEdge || p[2] >= kEdge || p[1] >= 90 || p[1] < -30;
+        static constexpr std::array<int, 3> kLow{0, -30, 0}, kHigh{kEdge, 90, kEdge};
+        bool outside = false, lost = false;  // lost: it can never come in again
+        for (std::size_t i = 0; i < 3; ++i) {
+            outside = outside || p[i] < kLow[i] || p[i] >= kHigh[i];
+            lost = lost || (p[i] < kLow[i] && step[i] <= 0) || (p[i] >= kHigh[i] && step[i] >= 0);
+        }
         if (!outside) {
             if (const CellId id = cell({p[0], p[1], p[2]}, true); id != nothing && stops(id)) {
                 return {id, {from.x + way.x * far, from.y + way.y * far, from.z + way.z * far}, static_cast<int>(axis), step[axis] < 0};
             }
-        } else if (p[1] >= 90 ? way.y >= 0 : p[1] < -30) {
+        } else if (lost) {
             break;
         }
     }
@@ -221,7 +226,7 @@ Verdict judge(const Answer& answer, double kept_here, const std::array<double, 3
     }
 }
 
-void test_against_rays(Card& card, const Levels& levels, const std::filesystem::path& folder) {
+void test_against_rays(Card& card, const Levels& levels, Jobs& jobs, const std::filesystem::path& folder) {
     const std::vector<View> views{
         {"tower's shadow", at(70, 6, 90), at(54, 0, 44)},         {"tower behind the eye", at(50, 3, 58), at(70, 0, 36)},
         {"foot of the wall", at(66, 2.5, 60), at(61, 0.2, 52)},   {"sunny side of the wall", at(54, 2.5, 60), at(60, 0.5, 66)},
@@ -245,12 +250,12 @@ void test_against_rays(Card& card, const Levels& levels, const std::filesystem::
             painter.draw(camera, items);
             const std::vector<std::uint8_t> with = painter.rgb();
             write_png(folder / std::format("shadow_test_{}{}.png", view.name, quality == ShadowQuality::fine ? " fine" : ""), kWidth, kHeight, with);
-            std::vector<Answer> answers;
+            std::vector<Answer> answers(with.size() / 3);
+            jobs.for_each(answers.size(), [&](std::size_t i) { answers[i] = ask_rays(camera, rules, static_cast<double>(i % kWidth) + 0.5, static_cast<double>(i / kWidth) + 0.5); });
             // How much of its light a face keeps in full shadow depends on its side and is not this test's business: it is what
             // most of the dark pixels on such a face have.
             std::array<std::vector<double>, 3> in_shadow;
-            for (std::size_t i = 0; i < with.size() / 3; ++i) {
-                answers.push_back(ask_rays(camera, rules, static_cast<double>(i % kWidth) + 0.5, static_cast<double>(i / kWidth) + 0.5));
+            for (std::size_t i = 0; i < answers.size(); ++i) {
                 if (answers[i].sun == Sun::clear && !answers[i].lit) {
                     in_shadow[static_cast<std::size_t>(answers[i].axis)].push_back(kept(with, without, i));
                 }
@@ -419,7 +424,7 @@ int main() {
     keep_driver_loaded();
     Jobs jobs;
     const Levels levels(region(true), LookTable(looks()), LookTable(far_looks(looks())), jobs);
-    test_against_rays(*card, levels, std::filesystem::current_path());
+    test_against_rays(*card, levels, jobs, std::filesystem::current_path());
     test_no_shadow_from_nothing(*card);
     test_edges_stay(*card, levels);
     test_changes_are_seen(*card, levels);

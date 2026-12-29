@@ -27,7 +27,8 @@ std::optional<double> number(std::string_view text) {
 }  // namespace
 
 std::string to_text(const Settings& s) {
-    std::string out = std::format("view = {}\nshare = {}\nshadows = {}\nmouse = {}\nmouse_turned = {}\nfull_screen = {}\n", s.view, s.share, s.shadows, s.mouse, s.mouse_turned ? "yes" : "no", s.full_screen ? "yes" : "no");
+    std::string out = std::format("view = {}\nshare = {}\nshadows = {}\nmouse = {}\nmouse_turned = {}\nfull_screen = {}\nfollow_beat = {}\nmost_frames = {}\n", s.view, s.share, s.shadows, s.mouse, s.mouse_turned ? "yes" : "no", s.full_screen ? "yes" : "no",
+                                  s.follow_beat ? "yes" : "no", s.most_frames);
     for (const std::string& key : s.known_keys) {
         out += "known = " + key + "\n";
     }
@@ -59,6 +60,10 @@ Settings settings_from(std::string_view text) {
             out.mouse_turned = value == "yes";
         } else if (name == "full_screen" && answers) {
             out.full_screen = value == "yes";
+        } else if (name == "follow_beat" && answers) {
+            out.follow_beat = value == "yes";
+        } else if (name == "most_frames" && amount) {
+            out.most_frames = *amount <= 0 ? 0 : std::clamp(*amount, 10.0, 1000.0);
         } else if (name == "known" && !value.empty()) {
             out.known_keys.emplace(value);
         }

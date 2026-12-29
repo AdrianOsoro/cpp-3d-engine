@@ -1,4 +1,4 @@
-# With one's hands, at Federation Square: builds a small stair and climbs it, joins two fences, takes the stair away. Then opens a door,
+# With one's hands, at Federation Square: builds a small stair and climbs it, joins two fences, takes the stair away. Hangs a pair of doors. Then opens a door,
 # goes in and shuts it. Needs the region 0_-1 only.
 start 61.5 11 -53.5
 hold 1
@@ -45,6 +45,29 @@ pick
 holds oak_stairs[facing=north]
 strike 0.3
 cell 58 11 -54 air
+
+# Two doors side by side open away from one another, and two slabs fill a cell.
+row oak_door oak_slab
+slot 1
+go 63 -53
+aim 62.7 10 -55.5
+use
+aim 63.3 10 -55.5
+use
+cell 62 10 -56 oak_door[hinge=left,half=lower]
+cell 62 11 -56 oak_door[hinge=left,half=upper]
+cell 63 10 -56 oak_door[hinge=right,half=lower]
+aim 63.5 11 -55.9
+use
+cell 63 11 -56 oak_door[hinge=right,open=true]
+cell 63 10 -56 oak_door[hinge=right,open=true]
+picture two_doors
+slot 2
+aim 64.5 10 -54.5
+use
+aim 64.5 10.5 -54.5
+use
+cell 64 10 -55 oak_slab[type=double]
 
 go 57.5 -48.5
 aim 57.5 10.8 -47
