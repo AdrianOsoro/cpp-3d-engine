@@ -34,7 +34,11 @@ add_test(NAME engine_replica_test COMMAND engine_replica_test)
 add_executable(engine_broken_files_test tests/broken_files_test.cpp)
 target_link_libraries(engine_broken_files_test PRIVATE engine_replica)
 target_compile_definitions(engine_broken_files_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
-add_test(NAME engine_broken_files_test COMMAND engine_broken_files_test)
+set(broken_files_parts fuzz one_bad_region taken_away colours exchanged refused_memory)
+foreach(part ${broken_files_parts})
+  add_test(NAME engine_broken_files_${part} COMMAND engine_broken_files_test ${part})
+endforeach()
+add_test(NAME engine_broken_files_complete COMMAND engine_broken_files_test complete ${broken_files_parts})
 
 # engine_export makes region files from the map, the others only read those files.
 add_executable(engine_export tools/export.cpp)
