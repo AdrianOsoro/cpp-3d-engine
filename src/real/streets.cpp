@@ -157,7 +157,10 @@ Paver Surfaces::at(const Storey& storey, Cover cover, int x, int z) const {
             const Way& way = way_of(*storey.find(Sort::lane, x, z));
             return way.kind == WayKind::laneway ? pick(cobbles_) : way.kind == WayKind::track || !way.paved ? dirt_ : asphalt_;
         }
-        case Cover::kerb: return city ? bluestone_kerb_ : kerb_;
+        case Cover::kerb: {
+            const Near* near = storey.find(Sort::road, x, z);
+            return city ? bluestone_kerb_ : near != nullptr && is_country_road(way_of(*near)) ? dirt_ : kerb_;
+        }
         case Cover::footpath: return pick(city ? bluestone_ : paving_);
         case Cover::path: {
             const Near* near = storey.find(Sort::path, x, z);
