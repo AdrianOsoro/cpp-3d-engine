@@ -318,6 +318,9 @@ void test_one_bad_region(const fs::path& place) {
         {"60000 strange names", spoil([](Region& r) { while (r.names.size() < 60'000) { r.names.push_back("x:" + std::to_string(r.names.size())); } })},
     };
     for (const auto& [what, spoil_it] : ways) {
+        if (geteuid() == 0 && std::string_view(what) == "no right to read") {
+            continue;  // root may read everything
+        }
         spoil_it(folder.path / file_of(0, 0));  // the region one stands in is asked for first
         CountingPainter painter;
         Errands errands(0);
