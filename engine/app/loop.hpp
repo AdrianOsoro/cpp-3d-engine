@@ -73,7 +73,7 @@ public:
     bool follow(const ScreenRules& rules) override;
     void halt() override { halted_ = true; }
     void take_picture(Take take) override { takes_.push_back(std::move(take)); }
-    void began_anew() override { began_anew_ = true; }
+    void began_anew() override { began_anew_ = cut_ = true; }
     void leave(int code, Leave when) override;
 
 private:
@@ -111,6 +111,7 @@ private:
     std::unique_ptr<GameRecorder> recorder_;
     int recordings_ = 0;
     bool began_anew_ = false;
+    bool cut_ = false;  // the next picture has nothing to do with the last
     Actions waiting_;      // what was pressed in frames too short for a step
     Picture picture_;
     std::vector<Take> takes_;

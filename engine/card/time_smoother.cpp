@@ -58,11 +58,14 @@ void TimeSmoother::resize(PictureSize scene) {
     }
 }
 
-void TimeSmoother::begin(const Camera& camera, std::uint64_t content) {
+void TimeSmoother::open() {
     if (open_) {
         forget();
     }
     open_ = true;
+}
+
+void TimeSmoother::begin(const Camera& camera, std::uint64_t content) {
     if (before_) {
         const Vec3 moved = camera.eye - before_->camera.eye;
         if (dot(moved, moved) > kJump * kJump) {

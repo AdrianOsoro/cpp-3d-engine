@@ -240,6 +240,7 @@ void Loop::wait_until_ready(Game& game) {
 
 void Loop::draw(Game& game) {
     picture_.clear();
+    picture_.cut = std::exchange(cut_, false);
     picture_.width = window().width();
     picture_.height = window().height();
     stage_.prepare(screen_.shadows, picture_.casters);
