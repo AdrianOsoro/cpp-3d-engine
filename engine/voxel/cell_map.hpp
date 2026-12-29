@@ -60,10 +60,16 @@ struct ReadyColumns {
         std::vector<SectionReader> sections;
     };
     ReadyColumns(const Box3& box, std::span<const PackedSection> sections);
+    // Another set, in which these sections are new; the old columns are shared. A column grows if it has to be higher.
+    struct Fresh {
+        Int3 place;
+        const PackedSection* section;
+    };
+    ReadyColumns with(std::span<const Fresh> sections) const;
     std::size_t bytes() const;
 
     Box3 box;
-    std::vector<Column> columns;  // x fastest, then z
+    std::vector<std::shared_ptr<const Column>> columns;  // x fastest, then z
 };
 
 // All cells that are loaded, over the borders of sections and regions. It copies no cells: the owner keeps the sections, and
@@ -76,7 +82,8 @@ public:
     void add(const Box3& box, std::span<const PackedSection> sections) { add(std::make_shared<const ReadyColumns>(box, sections)); }
     void add(const Region& region) { add(region.box(), region.sections); }
     void remove(const Box3& box);
-    // After a change of one section that is there already. False if it is not.
+    // After a change of one section. Over the top of what is there a column grows; false if there is no such column, or
+    // the section lies below it.
     bool replace(Int3 section, const PackedSection& by);
 
 private:

@@ -21,13 +21,17 @@ public:
     Errands& operator=(const Errands&) = delete;
 
     void send(std::function<void()> errand);  // must not throw
+    // For what someone is waiting to see. It goes before all others, and if there are more than two threads, one of them does
+    // nothing else, so that it never waits behind long work.
+    void send_urgent(std::function<void()> errand);
     bool run_one();                           // false if none was waiting
     unsigned threads() const { return static_cast<unsigned>(workers_.size()); }
 
 private:
     std::mutex mutex_;
     std::condition_variable news_;
-    std::deque<std::function<void()>> waiting_;
+    std::function<void()> next(bool urgent_only);  // empty if there is none; the mutex must be held
+    std::deque<std::function<void()>> urgent_, waiting_;
     bool stop_ = false;
     std::vector<std::thread> workers_;
 };
