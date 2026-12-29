@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -117,7 +118,8 @@ struct Report {
     ~Report() {
         for (auto& [name, list] : times) {
             std::ranges::sort(list);
-            std::printf("card clock  %-28s %6zu times, %7.3f ms, 99 %% under %7.3f\n", name.c_str(), list.size(), list[list.size() / 2], list[list.size() * 99 / 100]);
+            std::printf("card clock  %-28s %6zu times, %7.3f ms, 99 %% under %7.3f, together %8.1f\n", name.c_str(), list.size(), list[list.size() / 2], list[list.size() * 99 / 100],
+                        std::accumulate(list.begin(), list.end(), 0.0));
         }
     }
 } report;
