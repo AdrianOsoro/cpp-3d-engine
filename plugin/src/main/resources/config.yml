@@ -6,8 +6,7 @@ life-port: 5711
 # How long moving them may take in one server tick.
 life-milliseconds-per-tick: 10
 
-# How much a build may do in one server tick (there are 20 ticks a second). Whichever limit is reached first wins.
-blocks-per-tick: 80000
+# How long a build may take in one server tick (there are 20 ticks a second).
 max-milliseconds-per-tick: 25
 # A build takes less than that when the server has so much else to do that a tick would last longer than this. A tick may
 # take 50 at most, or the game runs slower.

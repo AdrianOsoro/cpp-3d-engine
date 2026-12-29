@@ -244,4 +244,12 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
     return out;
 }
 
+std::optional<engine::Region> RegionFolder::load(int x, int z) {
+    const std::filesystem::path file = folder_ / (std::to_string(x) + "_" + std::to_string(z) + ".vox");
+    if (!std::filesystem::exists(file)) {
+        return std::nullopt;
+    }
+    return engine::load_region(file);
+}
+
 }  // namespace replica

@@ -39,9 +39,23 @@ void round_trip(const World& world, engine::Jobs& jobs, const std::filesystem::p
     std::filesystem::remove(path);
 }
 
+void bodies_meet_what_the_game_says() {
+    const auto feel = [](const std::string& name) { return replica::feels_of(std::vector{"minecraft:" + name})[0]; };
+    using enum engine::Feel;
+    for (const char* const name : {"stone", "grass_block[snowy=false]", "warped_stem[axis=y]", "oak_fence_gate[open=false]", "snow[layers=3]", "azalea", "oak_leaves", "white_carpet", "glass"}) {
+        CHECK(feel(name) == solid);
+    }
+    for (const char* const name : {"short_grass", "tall_grass[half=lower]", "oak_wall_sign[facing=north]", "oak_fence_gate[open=true]", "snow[layers=1]", "snow", "rail[shape=north_south]", "wall_torch[facing=east]"}) {
+        CHECK(feel(name) == passable);
+    }
+    CHECK(feel("ladder[facing=north]") == climbable && feel("vine[north=true]") == climbable);
+    CHECK(feel("water[level=0]") == liquid && feel("tall_seagrass[half=lower]") == liquid && feel("water_cauldron[level=3]") == solid);
+}
+
 }  // namespace
 
 int main() {
+    bodies_meet_what_the_game_says();
     engine::Jobs jobs;
     const auto path = std::filesystem::temp_directory_path() / "engine_replica_test.vox";
     {

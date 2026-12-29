@@ -2,17 +2,17 @@
 # generator. tests/layers.cmake makes sure that it stays so in both directions.
 find_package(Threads REQUIRED)
 
-file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp things/*.cpp change/*.cpp view/*.cpp draw/*.cpp)
+file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp physics/*.cpp things/*.cpp change/*.cpp view/*.cpp draw/*.cpp)
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR})  # so that every path begins with engine/
 target_link_libraries(engine PUBLIC Threads::Threads)
 
-add_library(engine_replica adapter/replica.cpp)
+add_library(engine_replica adapter/replica.cpp adapter/replica_feels.cpp)
 target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 
-foreach(test base_test region_file_test mesh_test view_test)
+foreach(test base_test region_file_test mesh_test view_test loading_test flight_test auto_share_test cell_map_test physics_test walker_test loaded_land_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
@@ -26,7 +26,7 @@ add_test(NAME engine_replica_test COMMAND engine_replica_test)
 # engine_export makes region files from the map, the others only read those files.
 add_executable(engine_export tools/export.cpp)
 target_link_libraries(engine_export PRIVATE engine_replica real)
-foreach(tool bench look anatomy)
+foreach(tool bench look anatomy drive walk walk_bench)
   add_executable(engine_${tool} tools/${tool}.cpp)
   target_link_libraries(engine_${tool} PRIVATE engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
@@ -40,3 +40,50 @@ foreach(test things_test model_test)
 endforeach()
 add_executable(engine_things_bench tools/things_bench.cpp)
 target_link_libraries(engine_things_bench PRIVATE engine)
+
+
+# The window and the graphics card need SDL3 and the shader compiler glslc: from the system, or unpacked by
+# scripts/get-engine-packages.sh. Without them everything above is still built.
+set(ENGINE_PACKAGES ${CMAKE_SOURCE_DIR}/build/packages/root/usr CACHE PATH "Where get-engine-packages.sh has unpacked SDL3 and glslc")
+find_package(SDL3 CONFIG QUIET HINTS ${ENGINE_PACKAGES})
+find_program(ENGINE_GLSLC glslc HINTS ${ENGINE_PACKAGES}/bin)
+if(NOT SDL3_FOUND OR NOT ENGINE_GLSLC)
+  message(STATUS "engine: no window, because SDL3 or glslc is missing. scripts/get-engine-packages.sh fetches both")
+  return()
+endif()
+
+set(shaders "")
+file(GLOB shader_parts CONFIGURE_DEPENDS card/shaders/*.glsl card/fsr1/*.h)
+file(GLOB shader_sources CONFIGURE_DEPENDS card/shaders/*.vert card/shaders/*.frag)
+foreach(source ${shader_sources})
+  get_filename_component(name ${source} NAME)
+  set(made ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.inc)
+  # Numbers to #include, so that a program needs no files beside it.
+  add_custom_command(OUTPUT ${made} COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/shaders
+    COMMAND ${ENGINE_GLSLC} -O -Werror -mfmt=c -I ${CMAKE_CURRENT_SOURCE_DIR}/card/fsr1 -o ${made} ${source}
+    DEPENDS ${source} ${shader_parts} VERBATIM)
+  list(APPEND shaders ${made})
+endforeach()
+file(GLOB card_sources CONFIGURE_DEPENDS card/*.cpp)
+add_library(engine_card ${card_sources} ${shaders})
+target_include_directories(engine_card PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/shaders)
+target_link_libraries(engine_card PUBLIC engine PRIVATE SDL3::SDL3)
+
+foreach(test card_test window_test)
+  add_executable(engine_${test} tests/${test}.cpp)
+  target_link_libraries(engine_${test} PRIVATE engine_card render SDL3::SDL3)
+  add_test(NAME engine_${test} COMMAND engine_${test})
+  set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+endforeach()
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+  # What is forgiven must be the driver's alone: a leak of our own has to appear in the report.
+  add_test(NAME engine_leaks_are_noticed COMMAND engine_card_test leak)
+  set_tests_properties(engine_leaks_are_noticed PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" PASS_REGULAR_EXPRESSION "forget_on_purpose"
+    ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+endif()
+
+foreach(tool play card_bench)
+  add_executable(engine_${tool} tools/${tool}.cpp)
+  target_link_libraries(engine_${tool} PRIVATE engine_card engine_replica)
+  target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+endforeach()

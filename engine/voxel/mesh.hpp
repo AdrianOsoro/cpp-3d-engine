@@ -15,7 +15,10 @@ namespace engine {
 // same way (0 1 2, 0 2 3), so one list of indices serves them all.
 struct Vertex {
     std::uint32_t place = 0;  // x, y and z in sixteenths of a cell, 10 bits each: 0..512 across a section
-    std::uint32_t look = 0;   // material in 16 bits, then the side in 3; the rest is free, for light later
+    // Material in 16 bits, then the side in 3. Kept free: bits 19 and 20 for `shade`, how dark this corner is, 0 to 3.
+    // Faces with shade may only be joined to a larger rectangle if all their corners have the same one: the corners between
+    // them disappear, and any other shade that they had would be lost.
+    std::uint32_t look = 0;
 
     int x() const { return static_cast<int>(place & 0x3ff); }
     int y() const { return static_cast<int>(place >> 10 & 0x3ff); }

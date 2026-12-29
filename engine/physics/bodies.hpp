@@ -1,0 +1,89 @@
+// Upright boxes that move among cells: people, animals, things that fall. A body never enters a solid cell: each move is a
+// sweep along one axis at a time, through every cell on the way, so nothing is too fast to be stopped. Bodies do not stop
+// each other.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <span>
+
+#include "engine/base/jobs.hpp"
+#include "engine/base/maths.hpp"
+#include "engine/physics/solids.hpp"
+#include "engine/voxel/cell_map.hpp"
+
+namespace engine {
+
+using Spot = std::array<Grains, 3>;  // x, y, z in grains
+
+Spot spot_of(Place place);
+Place place_of(const Spot& spot);
+constexpr std::int32_t grains_of(double metres) { return static_cast<std::int32_t>(metres * static_cast<double>(kGrains) + 0.5); }
+
+struct Span3 {
+    Spot low, high;
+    void shift(int axis, Grains by) {
+        low[static_cast<std::size_t>(axis)] += by;
+        high[static_cast<std::size_t>(axis)] += by;
+    }
+};
+
+// The world as bodies feel it. One for each thread, because the reader remembers where it was.
+struct Ground {
+    Ground(const CellMap& map, const SolidTable& table) : cells(map), solids(&table) {}
+    CellReader cells;
+    const SolidTable* solids;
+};
+
+bool is_free(Ground& ground, const Span3& box);
+// How far the box gets along an axis before something solid stops it: `distance` or less, with the same sign. The box must be
+// free where it starts.
+Grains sweep(Ground& ground, const Span3& box, int axis, Grains distance);
+
+struct Body {
+    Spot at{};      // the middle of its underside
+    Vec3 velocity;  // metres a second
+    std::int32_t half_width = grains_of(0.3), height = grains_of(1.8);
+    std::int32_t step = 0;    // how high an edge it steps up, and down without falling
+    float weight = 1;         // the share of gravity and lift it feels; 0 for someone who flies or climbs
+    bool steered = false;     // its owner sets how fast it goes sideways, so nothing slows it
+    bool keeps_to_edges = false;  // on the ground, it goes nowhere where it would fall
+
+    // How the last step ended.
+    bool on_ground = false;
+    bool blocked = false;     // something stopped it sideways
+    bool in_a_wall = false;   // something solid came where it stands; it is being let out
+    std::int32_t stepped = 0;  // how far it was lifted, or set down, by an edge
+
+    Span3 box() const {
+        return {{at[0] - half_width, at[1], at[2] - half_width}, {at[0] + half_width, at[1] + height, at[2] + half_width}};
+    }
+};
+
+struct Nature {
+    float gravity = 20;      // twice the true one: with the true one, jumps in games feel like those on the moon
+    float fastest = 100;     // metres a second in any direction
+    float fastest_fall = 60;
+    float floats_at = 0.85F;     // the share of a body that is under water when water carries it
+    float water_drag = 2.5F;     // the share of its speed a body loses in a second, about; as is the next
+    float ground_drag = 8;
+    float way_out = 3;           // metres a second, for a body that a wall was put on
+};
+
+// What a body is in, besides air.
+struct Surroundings {
+    float under_water = 0;  // 0..1
+    bool at_ladder = false;
+};
+Surroundings look_round(Ground& ground, const Body& body);
+
+// One step: weight, water, then the way it goes.
+void step_body(Ground& ground, Body& body, const Surroundings& around, const Nature& nature, float seconds);
+
+// All at once on all threads, with the same result on any number of them.
+void step_bodies(Jobs& jobs, const CellMap& map, const SolidTable& solids, std::span<Body> bodies, const Nature& nature, float seconds);
+
+// Bodies are handed to the threads in groups: one alone is too little work for a job.
+inline constexpr std::size_t kBodiesInAJob = 64;
+
+}  // namespace engine

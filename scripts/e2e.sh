@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Checks the bridge against a real, throwaway Paper server in build/, on its own ports, so a server you
 # are playing on is not disturbed. Run scripts/setup-server.sh and build both CMake presets first.
-#   BLOCKS_PER_TICK=20000 scripts/e2e.sh    tries another placing speed
 #   CITY=1 scripts/e2e.sh                   also builds the whole city and reads it back
 #   LIFE=1 scripts/e2e.sh                   also fills the server with moving things and a living city
 #   EXPLORE=2,0 scripts/e2e.sh               also builds that region the way exploring does, and reads it back
@@ -37,14 +36,13 @@ done
 cp server/eula.txt "$dir/"
 cp "${PLUGIN:-plugin/build/libs/mc-world-bridge-0.2.0.jar}" "$dir/plugins/mc-world-bridge.jar"
 sed -e "s/^port: .*/port: $MC_BRIDGE_PORT/" -e "s/^life-port: .*/life-port: $MC_LIFE_PORT/" \
-    -e "s/^blocks-per-tick: .*/blocks-per-tick: ${BLOCKS_PER_TICK:-$(sed -n 's/^blocks-per-tick: //p' plugin/src/main/resources/config.yml)}/" \
     plugin/src/main/resources/config.yml > "$dir/plugins/McWorldBridge/config.yml"
 BLUEMAP_PORT=$((8100 + run)) scripts/get-plugins.sh "$dir/plugins"
 echo server-port=$((25565 + run)) > "$dir/server.properties"
 scripts/set-properties.sh "$dir/server.properties"
 echo online-mode=false >> "$dir/server.properties"  # for the pretend player
 
-if [[ -n ${VICTORIA:-}${COSTS:-} ]]; then HEIGHTS="-64,2032,0"; fi  # as scripts/setup-server.sh makes that world
+if [[ -n ${VICTORIA:-}${COSTS:-} || ${WORLD:-} == victoria ]]; then HEIGHTS="-64,2032,0"; fi  # as scripts/setup-server.sh makes that world
 if [[ -n ${HEIGHTS:-} ]]; then
     IFS=, read -r height_bottom height_top height_higher <<< "$HEIGHTS"
     scripts/set-height.sh "$dir/city" "$height_bottom" "$height_top"
@@ -256,7 +254,10 @@ fi
 # shellcheck source=scripts/crash.sh
 if [[ -n ${CRASH:-} ]]; then source scripts/crash.sh; fi
 # shellcheck source=scripts/soak.sh
-if [[ -n ${SOAK:-} ]]; then source scripts/soak.sh; fi
+if [[ -n ${SOAK:-} ]]; then
+    source scripts/soak.sh
+    if [[ ${WORLD:-} == victoria ]]; then echo PASSED; exit; fi
+fi
 # shellcheck source=scripts/victoria.sh
 if [[ -n ${VICTORIA:-} ]]; then source scripts/victoria.sh; exit; fi
 # shellcheck source=scripts/costs.sh
