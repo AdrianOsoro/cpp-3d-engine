@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <print>
@@ -225,12 +226,15 @@ ColourTable::ColourTable(const std::filesystem::path& path) {
         throw std::runtime_error("no colours in " + path.string());
     }
     if (strange > 0) {
-        std::println(stderr, "{}: {} lines say no colour, the first is line {}", path.string(), strange, first_strange);
+        trouble = std::format("{}: {} lines say no colour, the first is line {}", path.string(), strange, first_strange);
     }
 }
 
 std::vector<Look> looks_of(const Palette& palette, const std::filesystem::path& colours) {
     ColourTable table(colours);
+    if (!table.trouble.empty()) {
+        std::println(stderr, "{}", table.trouble);
+    }
     return looks_of(palette, table);
 }
 
