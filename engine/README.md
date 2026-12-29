@@ -169,6 +169,11 @@ does the same for the software painter. Only that light gets less (`lit` in `lig
 from one side, and `shadow.glsl` says whether it arrives. Most engines put this shade into the corners of the rectangles. Here that would allow
 only faces with equal shade to be joined, and a region of the city would have 10.1 instead of 6.6 million triangles.
 
+How dark is not a matter of taste. At its foot a wall fills half of what a point of the floor sees, two walls that meet three quarters,
+and at a distance of d blocks a wall one block high fills (1 - d / sqrt(1 + d²)) / 2. The shade follows that curve, but is stretched to end
+after one block, because no cell further away is looked at. `mesh_test` counts rays to compare. Light that the wall itself throws
+back is left out, so beside a pale wall the shade is darker than it would be.
+
 `draw/software_painter.cpp` does steps 3 to 6 without a card. `card_test` compares the two, so a change of the light belongs in both.
 
 ## Try it

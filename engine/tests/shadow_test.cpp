@@ -120,13 +120,19 @@ Hit follow(Place from, Place way, Stops stops) {
     return {};
 }
 
-std::vector<DrawItem> all_of(const Levels& levels, CardPainter& painter) {
+enum class Corners : std::uint8_t { shaded, left_out };
+
+std::vector<DrawItem> all_of(const Levels& levels, CardPainter& painter, Corners corners = Corners::shaded) {
     std::vector<DrawItem> items;
     const Levels::Level& level = levels.level(0);
     for (std::size_t i = 0; i < level.meshes.size(); ++i) {
         if (!level.meshes[i].empty()) {
             const Int3 low = level.cells.box.place(i) * kSectionEdge;
-            items.push_back({painter.keep(level.meshes[i]), {static_cast<double>(low.x), static_cast<double>(low.y), static_cast<double>(low.z)}, 1, 0});
+            Mesh mesh = level.meshes[i];
+            if (corners == Corners::left_out) {
+                mesh.shading = {};
+            }
+            items.push_back({painter.keep(mesh), {static_cast<double>(low.x), static_cast<double>(low.y), static_cast<double>(low.z)}, 1, 0});
         }
     }
     return items;
@@ -215,20 +221,43 @@ Answer ask_rays(const Camera& camera, const SunRules& rules, double px, double p
     return out;
 }
 
+// The light that all three colours of a pixel show together. It is exact as long as nothing is so bright that to_screen() presses it.
+double light_of(std::span<const std::uint8_t> picture, std::size_t pixel) {
+    double sum = 0;
+    for (std::size_t i = 3 * pixel; i < 3 * pixel + 3; ++i) {
+        sum += std::pow(picture[i] / 255.0, 2.2);
+    }
+    return sum;
+}
+
 int brightness(std::span<const std::uint8_t> picture, std::size_t pixel) { return picture[3 * pixel] + picture[3 * pixel + 1] + picture[3 * pixel + 2]; }
 
-// What part of its light a pixel has kept, roughly as light and not as screen colours.
-double kept(std::span<const std::uint8_t> with, std::span<const std::uint8_t> without, std::size_t pixel) { return std::pow(brightness(with, pixel) / std::max(1.0, static_cast<double>(brightness(without, pixel))), 2.2); }
+// The same view in five lights. The yardstick for each pixel is itself: without a sun it shows what full shadow is there, corners
+// included, and without corners how much the sun adds. So neither may a corner take any of the sun nor the sun leak into a shadow.
+struct Pictures {
+    std::vector<std::uint8_t> with, without;       // shadows
+    std::vector<std::uint8_t> sunless;             // the sun gives no light
+    std::vector<std::uint8_t> bare, bare_sunless;  // no shadows, and corners left out
+};
+struct Kept {
+    double light;  // the part of its light that a pixel has kept in spite of shadows
+    double sun;    // the part of the sun's light that arrives: 0 in the shadow, 1 in the sun
+};
+Kept kept(const Pictures& all, std::size_t pixel) {
+    const double without = std::max(1e-6, light_of(all.without, pixel)), sun = light_of(all.bare, pixel) - light_of(all.bare_sunless, pixel);
+    const double light = light_of(all.with, pixel) / without;
+    // Where the sun adds next to nothing, the pixel shows a face beside, one that is turned away: it has only to keep its light.
+    return {light, sun < 0.1 * without ? light : (light_of(all.with, pixel) - light_of(all.sunless, pixel)) / sun};
+}
 
 enum class Verdict : std::uint8_t { right, wrong, cannot_say };
 
-// Is a pixel that has kept this part of its light as bright as the rays say? `least` is what such a face keeps in full shadow.
-Verdict judge(const Answer& answer, double kept_here, const std::array<double, 3>& least) {
+// Is a pixel that has kept this as bright as the rays say?
+Verdict judge(const Answer& answer, const Kept& kept_here) {
     constexpr double kLittle = 0.06;  // the picture has 256 steps, and dark ones are few
-    const double least_here = least[static_cast<std::size_t>(answer.axis)], share = (kept_here - least_here) / (1 - least_here);
-    const double off = answer.lit ? 1 - share : share;
+    const double off = std::abs(answer.lit ? 1 - kept_here.sun : kept_here.sun);
     switch (answer.sun) {
-        case Sun::turned_away: return std::abs(1 - kept_here) > kLittle ? Verdict::wrong : Verdict::right;
+        case Sun::turned_away: return std::abs(1 - kept_here.light) > kLittle ? Verdict::wrong : Verdict::right;
         case Sun::clear: return off > kLittle ? Verdict::wrong : Verdict::right;
         case Sun::near_an_edge: return off > 0.5 ? Verdict::wrong : Verdict::right;
         default: return Verdict::cannot_say;
@@ -253,33 +282,42 @@ void test_against_rays(Card& card, const Levels& levels, Jobs& jobs, const std::
         const SunRules rules = sun_rules(quality);
         CardPainter painter(card, kWidth, kHeight, 1, kSun);
         painter.use_materials(kMaterials);
-        const std::vector<DrawItem> items = all_of(levels, painter);
+        const std::vector<DrawItem> items = all_of(levels, painter), bare = all_of(levels, painter, Corners::left_out);
+        Daylight no_sun = daylight_at(kSun);
+        no_sun.sun_light = {};
+        CardPainter sunless(card, kWidth, kHeight, 1, no_sun);
+        sunless.use_materials(kMaterials);
+        const std::vector<DrawItem> sunless_items = all_of(levels, sunless), sunless_bare = all_of(levels, sunless, Corners::left_out);
         for (std::size_t v = 0; v < views.size(); ++v) {
             const View& view = views[v];
             const Camera camera = Camera::looking(view.from, view.to, view.from.y > 300 ? 20 : 75, kWidth, kHeight);
+            const auto picture_of = [&](CardPainter& by, const std::vector<DrawItem>& what) {
+                by.draw(camera, what);
+                return by.rgb();
+            };
+            Pictures all;
             painter.draw_shadows(ShadowQuality::off);
-            painter.draw(camera, items);
-            const std::vector<std::uint8_t> without = painter.rgb();
+            all.without = picture_of(painter, items);
+            all.bare = picture_of(painter, bare);
+            all.sunless = picture_of(sunless, sunless_items);
+            all.bare_sunless = picture_of(sunless, sunless_bare);
             painter.draw_shadows(quality);
             painter.throw_shadows(items, items);
-            painter.draw(camera, items);
-            const std::vector<std::uint8_t> with = painter.rgb();
+            all.with = picture_of(painter, items);
+            const std::vector<std::uint8_t>& with = all.with;
             write_png(folder / std::format("shadow_test_{}{}.png", view.name, quality == ShadowQuality::fine ? " fine" : ""), kWidth, kHeight, with);
             std::vector<Answer>& answers = all_answers[v];
             jobs.for_each(answers.size(), [&](std::size_t i) { answers[i] = ask_rays(camera, rules, static_cast<double>(i % kWidth) + 0.5, static_cast<double>(i / kWidth) + 0.5, answers[i]); });
-            // How much of its light a face keeps in full shadow depends on its side and is not this test's business: it is what
-            // most of the dark pixels on such a face have.
+            // Shade must be much darker than sun on each side, or there would be nothing to tell apart.
             std::array<std::vector<double>, 3> in_shadow;
             for (std::size_t i = 0; i < answers.size(); ++i) {
                 if (answers[i].sun == Sun::clear && !answers[i].lit) {
-                    in_shadow[static_cast<std::size_t>(answers[i].axis)].push_back(kept(with, without, i));
+                    in_shadow[static_cast<std::size_t>(answers[i].axis)].push_back(light_of(all.sunless, i) / light_of(all.without, i));
                 }
             }
-            std::array<double, 3> least{};
-            for (std::size_t axis = 0; axis < 3; ++axis) {
-                std::ranges::sort(in_shadow[axis]);
-                least[axis] = in_shadow[axis].empty() ? 0.35 : in_shadow[axis][in_shadow[axis].size() / 2];
-                CHECK(least[axis] < 0.6);
+            for (std::vector<double>& side : in_shadow) {
+                std::ranges::sort(side);
+                CHECK(side.empty() || side[side.size() / 2] < 0.6);
             }
             std::array<int, 2> asked{}, wrong{};  // [0] in the shadow, [1] in the sun
             int turned_away = 0, turned_wrong = 0, at_edges = 0, leafy = 0, other_face = 0;
@@ -288,8 +326,8 @@ void test_against_rays(Card& card, const Levels& levels, Jobs& jobs, const std::
                 const Answer& answer = answers[i];
                 at_edges += answer.sun == Sun::at_an_edge ? 1 : 0;
                 leafy += answer.sun == Sun::behind_leaves ? 1 : 0;
-                const double kept_here = kept(with, without, i);
-                Verdict verdict = judge(answer, kept_here, least);
+                const Kept kept_here = kept(all, i);
+                Verdict verdict = judge(answer, kept_here);
                 if (verdict == Verdict::cannot_say) {
                     continue;
                 }
@@ -298,7 +336,7 @@ void test_against_rays(Card& card, const Levels& levels, Jobs& jobs, const std::
                 for (const auto& [right, down] : {std::pair{0.05, 0.0}, {-0.05, 0.0}, {0.0, 0.05}, {0.0, -0.05}}) {
                     if (verdict == Verdict::wrong) {
                         const Answer other = ask_rays(camera, rules, static_cast<double>(i % kWidth) + 0.5 + right, static_cast<double>(i / kWidth) + 0.5 + down);
-                        if (!answer.same_face(other) && judge(other, kept_here, least) == Verdict::right) {
+                        if (!answer.same_face(other) && judge(other, kept_here) == Verdict::right) {
                             verdict = Verdict::right;
                             ++other_face;
                         }
