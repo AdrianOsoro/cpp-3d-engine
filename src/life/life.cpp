@@ -1129,10 +1129,10 @@ void Life::advance(Passerby& w) {
             }
             // Whoever is touched by it already, however that came about, may always walk away from it.
             const Body here{w.pose.at, ahead_x, ahead_z, 0, 0.4, 0.4};
-            const auto in_the_way = [&](const Body& body) {
+            const auto meets = [&](const Body& body) {
                 return touch(body, me, 0.2) && !(network_.is_real() && touch(body, here) && distance(body.middle, me.middle) > distance(body.middle, here.middle));
             };
-            return in_the_way(b.vehicle) || (b.trailer && in_the_way(*b.trailer));
+            return meets(b.vehicle) || (b.trailer && in_the_way(*b.trailer));
         });
         // Once it has lost patience it squeezes past, all the way.
         if (blocked) {

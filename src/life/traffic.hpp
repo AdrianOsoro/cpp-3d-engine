@@ -4,6 +4,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "core/noise.hpp"
@@ -101,9 +102,10 @@ private:
     bool is_tram(const Vehicle& v) const { return lane(v.lanes.back()).way == Way::tram; }
     std::vector<Ahead> crossings_ahead(const Vehicle& v) const;
     double way_for_a_tram(Vehicle& v, std::size_t self, double time, double horizon);
-    bool take_crossing(Vehicle& v, std::size_t self, const Ahead& crossing, double time);
+    bool is_clear_for_a_tram(const Ahead& crossing, const std::vector<int>& turns) const;
+    bool take_crossings(Vehicle& v, std::size_t self, std::span<const Ahead> crossings, double time);
     void leave_crossings(const Vehicle& v);
-    bool tram_comes(int key, int turn) const;
+    bool tram_comes(int key, int turn, const Vehicle& v) const;
     double clear_of_tracks(const Vehicle& v) const;
     double way_to_stop(Vehicle& v, double seconds);
     bool platform_is_free(int lane_id, ThingId except) const;

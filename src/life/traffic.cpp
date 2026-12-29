@@ -311,7 +311,7 @@ bool Traffic::try_to_cross(Vehicle& v, double time) {
         }
     }
     std::vector<ThingId>& inside = crossing_[turn.junction];
-    if (tram_comes(turn.junction, v.next_turn)) {
+    if (tram_comes(turn.junction, v.next_turn, v)) {
         return false;
     }
     if (turn.bend > kSharpestWay && !inside.empty()) {
