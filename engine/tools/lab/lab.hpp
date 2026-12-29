@@ -15,7 +15,7 @@
 
 namespace lab {
 
-enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, count };
+enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, count };
 inline constexpr std::array kKeyRows{
     engine::row(Action::again, "again", "From the start", {"key R", "pad y"}),
     engine::row(Action::pause, "pause", "Stand still, go on", {"key P", "pad x"}),
@@ -24,6 +24,7 @@ inline constexpr std::array kKeyRows{
     engine::row(Action::sink, "sink", "Down", {"key Left Ctrl", "pad lefttrigger"}),
     engine::row(Action::fast, "fast", "Fast", {"key Left Shift", "pad leftstick"}),
     engine::row(Action::look, "look", "Look round", {"mouse left"}),
+    engine::row(Action::help, "help", "Show the keys", {"key F1", "pad back"}),
 };
 inline constexpr engine::ActionTable kKeys(kKeyRows, Action::count);
 
@@ -57,7 +58,7 @@ private:
     std::size_t chosen_ = 0;
     std::unique_ptr<Scene> scene_;
     engine::Flight flight_;
-    bool paused_ = false, shows_words_ = true;
+    bool paused_ = false, shows_words_ = true, shows_keys_ = false;
     int steps_ = 0, steps_wanted_ = 0;
 };
 

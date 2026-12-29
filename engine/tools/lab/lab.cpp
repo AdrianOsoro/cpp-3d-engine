@@ -30,6 +30,21 @@ std::size_t number_of(std::string_view name) {
     return static_cast<std::size_t>(found - scenes().begin());
 }
 
+// The text with line ends where it would be wider than that.
+std::string wrapped(std::string_view text, int size, int width) {
+    std::string out;
+    while (!text.empty()) {
+        const std::string_view word = text.substr(0, std::min(text.find_first_of(" \n"), text.size() - 1) + 1);
+        const std::size_t begins = out.rfind('\n') + 1;
+        if (begins < out.size() && text_width(out.substr(begins) + std::string(word), size) > width) {
+            out += '\n';
+        }
+        out += word;
+        text.remove_prefix(word.size());
+    }
+    return out;
+}
+
 }  // namespace
 
 Options read_options(int argc, char** argv) {
@@ -127,6 +142,9 @@ void Lab::frame(Actions& actions, const Frame& frame) {
     if (actions.was_pressed(Control::numbers)) {
         shows_words_ = !shows_words_;
     }
+    if (actions.was_pressed(Action::help)) {
+        shows_keys_ = !shows_keys_;
+    }
     if (actions.was_pressed(Control::full_screen)) {
         host_.follow({.full_screen = !window.fills_screen()});
     }
@@ -155,31 +173,23 @@ void Lab::draw(Picture& picture, double share) {
 
 void Lab::write(Flat& flat, int width, int height) const {
     constexpr Colour kPlain{235, 235, 235}, kFaint{170, 175, 180}, kChosen{255, 220, 0}, kPanel{20, 26, 32, 170};
-    const int size = std::max(1, height / 360), line = kLineStep * size, edge = 6 * size;
-    const std::string_view look_at = scenes()[chosen_]->look_at;
-    // The line may be longer than the window is wide: then it goes on in the next one.
-    std::string wrapped;
-    for (std::size_t from = 0; from < look_at.size();) {
-        const std::size_t to = std::min(look_at.find(' ', from), look_at.size() - 1) + 1;
-        const std::string_view word = look_at.substr(from, to - from);
-        const std::size_t begins = wrapped.rfind('\n') + 1;
-        if (text_width(wrapped.substr(begins) + std::string(word), size) > width - 2 * edge) {
-            wrapped += '\n';
-        }
-        wrapped += word;
-        from = to;
+    const int size = std::max(1, (height + 360) / 540), line = kLineStep * size, edge = 5 * size;  // 2 at 720 and 1080 lines
+    // Above, only the names. What to look at stands below, and both leave the middle free.
+    int widest = 0, y = edge;
+    for (const SceneEntry* scene : scenes()) {
+        widest = std::max(widest, text_width("0 " + std::string(scene->name), size));
     }
-    int y = edge;
-    flat.box(0, 0, width, y + static_cast<int>(scenes().size()) * line + line / 2 + text_height(wrapped, size) + edge, kPanel);
+    flat.box(0, 0, widest + 2 * edge, static_cast<int>(scenes().size()) * line + edge, kPanel);
     for (std::size_t i = 0; i < scenes().size(); ++i) {
         flat.text(edge, y, size, std::format("{} {}", i + 1, scenes()[i]->name), i == chosen_ ? kChosen : kFaint);
         y += line;
     }
-    flat.text(edge, y + line / 2, size, wrapped, kPlain);
-    const std::string keys = std::format("{} steps{}\n1 to 9 or wheel: scene   R: from the start   P: stand still   O: one step\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   F3: no words", steps_, paused_ ? ", standing still" : "");
-    const int top = height - edge - text_height(keys, size);
-    flat.box(0, top - edge, width, height - top + edge, kPanel);
-    flat.text(edge, top, size, keys, kPlain);
+    std::string words(scenes()[chosen_]->look_at);
+    words += shows_keys_ ? "\n1 to 9 or wheel: scene   R: from the start   P: stand still   O: one step   F3: no words\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   " : "\nF1: keys   ";
+    words = wrapped(words + std::format("{} steps{}", steps_, paused_ ? ", standing still" : ""), size, width - 2 * edge);
+    const int top = height - edge - text_height(words, size);
+    flat.box(0, top - edge, text_width(words, size) + 2 * edge, height - top + edge, kPanel);
+    flat.text(edge, top, size, words, kPlain);
 }
 
 void Lab::finish_test() {

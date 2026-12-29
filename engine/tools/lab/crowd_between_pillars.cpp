@@ -48,7 +48,7 @@ public:
         }
     }
 
-    View view() const override { return {{16, 26, 26}, {1.5, 0, 2.5}}; }
+    View view() const override { return {{18, 33, 34}, {2.2, 0, 4}}; }
 
     void step() override {
         crowd_.step(yard_.cells(), yard_.solids(), nobody_);

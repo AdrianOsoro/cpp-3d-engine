@@ -51,7 +51,7 @@ public:
         }
     }
 
-    View view() const override { return {{16, 15, 25}, {0, 0.5, 0}}; }
+    View view() const override { return {{18, 20.5, 31}, {1, 1, 1.5}}; }
 
     void step() override {
         before_ = bodies_;

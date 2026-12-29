@@ -1,7 +1,7 @@
 # Plays every scene of the lab from an empty folder: twice with all threads and once with one. A scene that breaks its promise ends
 # the program with an error, and the three have to end in the same state and picture. The first is compared with the approved picture.
-# To approve a new one, after looking at it:
-#   engine_lab --scene NAME --steps N --picture build/look.ppm --approve engine/tests/pictures/NAME_WITH_LOW_LINES.ppm
+# To approve all of them anew, after looking at them (with -DAPPROVE=ON this file does that):
+#   cmake --build build --target engine_lab_approve
 include(${CMAKE_CURRENT_LIST_DIR}/find_card.cmake)
 if(NO_CARD)
   message("skipped: no graphics card")
@@ -16,7 +16,10 @@ set(steps_Walker_on_a_course 2400)
 function(play result)
   execute_process(COMMAND ${LAB} ${ARGN} WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE errors)
   if(NOT code EQUAL 0)
-    message(FATAL_ERROR "engine_lab ${ARGN}: ${code}\n${told}${errors}")
+    if(errors MATCHES "is not like|cannot be read")
+      set(advice "Look at the pictures in ${FOLDER}. If they are right: cmake --build build --target engine_lab_approve\n")
+    endif()
+    message(FATAL_ERROR "engine_lab ${ARGN}: ${code}\n${told}${errors}${advice}")
   endif()
   string(REGEX MATCH "after [0-9]+ steps: [0-9a-f]+" state "${told}")
   if(NOT state)
@@ -28,6 +31,7 @@ endfunction()
 file(REMOVE_RECURSE ${FOLDER})
 file(MAKE_DIRECTORY ${FOLDER})
 execute_process(COMMAND ${LAB} --scene nothing --steps 1 --picture no.ppm WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code ERROR_VARIABLE list OUTPUT_QUIET)
+string(REGEX REPLACE "^.*, but:|\n[^ ].*$" "" list "${list}")  # a sanitizer may write more after it
 string(REGEX MATCHALL "\n  [^\n]+" scenes "${list}")
 list(LENGTH scenes many)
 if(code EQUAL 0 OR many LESS 3)
@@ -40,6 +44,11 @@ foreach(scene ${scenes})
     message(FATAL_ERROR "tests/lab_scenes.cmake does not say how long to play ${scene}")
   endif()
   set(how --scene "${scene}" --steps ${steps_${file}})
+  if(APPROVE)
+    play(state ${how} --picture ${file}_1.ppm --approve ${APPROVED}/${file}.ppm)
+    message("${scene}: ${state}, approved: ${APPROVED}/${file}.ppm")
+    continue()
+  endif()
   play(first ${how} --picture ${file}_1.ppm --like ${APPROVED}/${file}.ppm)
   play(second ${how} --picture ${file}_2.ppm)
   play(alone ${how} --picture ${file}_3.ppm --threads 1)

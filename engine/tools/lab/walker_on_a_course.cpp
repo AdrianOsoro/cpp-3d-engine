@@ -27,7 +27,7 @@ struct Land {
 class WalkerOnACourse final : public Scene {
 public:
     explicit WalkerOnACourse(Host& host) : yard_(host), figure_(host.painter(), yard_.looks(), Yard::red, standing_figure()), player_(kStart) {
-        yard_.fill({-12, -1, -8}, {13, -1, 7}, Yard::stone);
+        yard_.fill({-12, -1, -4}, {12, -1, 11}, Yard::stone);
         // Slabs, then stairs, then a level way, then down again.
         yard_.fill({-6, 0, -1}, {-5, 0, 1}, Yard::slab);
         yard_.fill({-4, 0, -1}, {-3, 0, 1}, Yard::dark);
@@ -37,13 +37,13 @@ public:
         }
         yard_.fill({1, 0, -1}, {5, 3, 1}, Yard::dark);
         // A wall with a ladder, on the way back.
-        yard_.fill({6, 0, 5}, {8, 5, 7}, Yard::dark);
-        yard_.fill({5, 0, 6}, {5, 5, 6}, Yard::ladder);
+        yard_.fill({7, 0, 5}, {9, 5, 7}, Yard::dark);
+        yard_.fill({6, 0, 6}, {6, 5, 6}, Yard::ladder);
         yard_.finish();
         before_ = player_.walker();
     }
 
-    View view() const override { return {{-6, 13, 17}, {2.2, 0, 1}}; }
+    View view() const override { return {{-7.5, 17.5, 23}, {-0.2, 0, 5}}; }
 
     void step() override {
         before_ = player_.walker();
@@ -94,7 +94,8 @@ public:
 private:
     static constexpr int kPatience = 600;  // steps from one place to the next
     static constexpr Place kStart{-10.5, 0, 0.5};
-    static constexpr std::array kCourse{Place{4.5, 4, 0.5}, Place{9.5, 0, 0.5}, Place{9.5, 0, 3.5}, Place{3.5, 0, 3.5}, Place{3.5, 0, 6.5}, Place{7.5, 6, 6.5}, Place{10.5, 0, 6.5}, Place{10.5, 0, 3.5}, Place{-9.5, 0, 3.5}, kStart};
+    // It never leads behind the block or the tower, as seen from where the eye begins.
+    static constexpr std::array kCourse{Place{4.5, 4, 0.5}, Place{7.5, 0, 0.5}, Place{7.2, 0, 3.2}, Place{4.5, 0, 3.5}, Place{4.5, 0, 6.5}, Place{8.5, 6, 6.5}, Place{8.5, 0, 10}, Place{-9.5, 0, 9.5}, kStart};
     Yard yard_;
     Figures figure_;
     Player player_;

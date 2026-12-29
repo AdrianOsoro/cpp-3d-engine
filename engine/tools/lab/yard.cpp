@@ -12,7 +12,7 @@ using namespace engine;
 namespace {
 
 std::vector<Material> materials() {  // in the order of Kind, in linear light
-    return {{}, {0.17F, 0.19F, 0.2F}, {0.05F, 0.055F, 0.065F}, {0.42F, 0.3F, 0.16F}, {0.42F, 0.3F, 0.16F}, {0.2F, 0.09F, 0.03F}, {0.6F, 0.07F, 0.05F}, {0.75F, 0.5F, 0.05F}, {0.05F, 0.2F, 0.6F}};
+    return {{}, {0.17F, 0.19F, 0.2F}, {0.05F, 0.055F, 0.065F}, {0.42F, 0.3F, 0.16F}, {0.42F, 0.3F, 0.16F}, {0.45F, 0.2F, 0.05F}, {0.6F, 0.07F, 0.05F}, {0.75F, 0.5F, 0.05F}, {0.05F, 0.2F, 0.6F}};
 }
 
 std::vector<Look> all_looks() {
@@ -27,6 +27,16 @@ std::vector<Look> all_looks() {
     return looks;
 }
 
+// A ladder is felt as a smooth board, so that nobody catches on a rung, but seen with rungs.
+std::vector<Look> looks_to_see() {
+    std::vector<Look> looks = all_looks();
+    looks[Yard::ladder].boxes = {{{14, 0, 1}, {16, 16, 3}}, {{14, 0, 13}, {16, 16, 15}}};
+    for (std::uint8_t y = 1; y < 16; y += 5) {
+        looks[Yard::ladder].boxes.push_back({{14, y, 3}, {15, static_cast<std::uint8_t>(y + 2), 13}});
+    }
+    return looks;
+}
+
 std::vector<Feel> feels() {
     std::vector<Feel> all(Yard::kKinds, Feel::solid);
     all[Yard::air] = Feel::passable;
@@ -36,7 +46,7 @@ std::vector<Feel> feels() {
 
 }  // namespace
 
-Yard::Yard(Host& host) : painter_(host.painter()), looks_(all_looks()), solids_(all_looks(), feels()), sections_(box_.size(), Cells{}) { painter_.use_materials(materials()); }
+Yard::Yard(Host& host) : painter_(host.painter()), looks_(looks_to_see()), solids_(all_looks(), feels()), sections_(box_.size(), Cells{}) { painter_.use_materials(materials()); }
 
 Yard::~Yard() {
     for (const Piece& piece : pieces_) {

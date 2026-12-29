@@ -135,10 +135,10 @@ scripts/lab.sh
 ```
 
 builds and starts a program with small worlds that each show one thing the engine can do. It needs no map and no city. On the screen stands
-what to look at and which key does what: 1 to 9 choose the scene, P stands still, O makes one step, R begins again. A new scene is one
+what to look at and which key does what: 1 to 9 choose the scene, P stands still, O makes one step, R begins again, F1 shows all keys. A new scene is one
 file in `tools/lab`; `scene.hpp` says how. A test (`engine_lab_scenes`) plays each of them three times, once with one thread. In every step it asks
 the scene whether its promise holds, and in the end state and picture have to be the same, and like the picture in
-`tests/pictures` that a person once found right. Those were made on one computer; another graphics card may need more tolerance.
+`tests/pictures` that a person once found right; `cmake --build build --target engine_lab_approve` makes these anew. Those were made on one computer; another graphics card may need more tolerance.
 
 ## From a cell to a pixel
 
