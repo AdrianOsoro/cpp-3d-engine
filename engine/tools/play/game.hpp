@@ -14,6 +14,7 @@
 #include "engine/menu/hud.hpp"
 #include "engine/menu/settings.hpp"
 #include "engine/platform/actions.hpp"
+#include "engine/tools/play/frame_heap.hpp"
 #include "engine/tools/play/measured.hpp"
 #include "engine/tools/play/options.hpp"
 #include "engine/tools/play/row_pictures.hpp"
@@ -69,6 +70,7 @@ private:
 
     engine::GameMenu menu_;
     RowPictures pictures_;
+    engine::Hud hud_;
     engine::Hints hints_{{}};
     engine::Messages messages_;
     engine::FreshPresses fresh_;
@@ -81,6 +83,7 @@ private:
     bool numbers_;
     double since_numbers_;
     std::string number_lines_;
+    FrameHeap heap_;
     FrameParts parts_;  // of the frame before, until the next begins
     double worked_before_ = 0;
 };

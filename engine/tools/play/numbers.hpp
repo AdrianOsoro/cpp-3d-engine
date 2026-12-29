@@ -11,6 +11,7 @@
 namespace tools {
 
 // `share` of the pixels each way, chosen by the time of a frame if it is `automatic`
-std::string numbers_of(const engine::PictureNumbers& drawn, const engine::LoadState& state, engine::FrameTimes times, engine::Place eye, engine::Enlarge enlarge, double share, bool automatic);
+// Into a text that the caller keeps, so that its room is used again.
+void write_numbers(std::string& out, const engine::PictureNumbers& drawn, const engine::LoadState& state, engine::FrameTimes times, engine::Place eye, engine::Enlarge enlarge, double share, bool automatic);
 
 }  // namespace tools

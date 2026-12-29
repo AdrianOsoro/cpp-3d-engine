@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "engine/adapter/replica_play.hpp"
+#include "engine/base/log.hpp"
 #include "engine/base/quietly.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/hands/player_state.hpp"
@@ -123,7 +124,7 @@ std::string Session::save() {
 std::vector<std::string> Session::take_problems() {
     std::vector<std::string> out;
     for (const std::vector<std::string>& all = loader_.state().problems; told_ < all.size(); ++told_) {
-        std::println(stderr, "{}", all[told_]);
+        log_warning("world", "{}", all[told_]);
         out.push_back(all[told_]);
     }
     if (!save_) {
@@ -137,10 +138,14 @@ std::vector<std::string> Session::take_problems() {
     return out;
 }
 
-std::array<std::string, kRow> Session::row() {
-    std::array<std::string, kRow> out;
-    std::ranges::transform(hands_.row, out.begin(), [&](CellId id) { return id == kUnknown ? std::string() : loader_.names().name(id); });
-    return out;
+const std::array<std::string, kRow>& Session::row() {
+    for (std::size_t i = 0; i < kRow; ++i) {
+        if (named_[i] != hands_.row[i]) {
+            named_[i] = hands_.row[i];
+            names_[i] = named_[i] == kUnknown ? std::string() : loader_.names().name(named_[i]);
+        }
+    }
+    return names_;
 }
 
 std::optional<BoxEdges> Session::looked_at() const {
