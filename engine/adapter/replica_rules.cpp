@@ -35,6 +35,10 @@ public:
         const Int3 old_half = change.cell + before.other, new_half = change.cell + after.other;
         const bool follows = before.other != Int3{} && cells.at(old_half) == before.other_id;
         const bool turns = follows && after.other == before.other;
+        if (follows && !turns && after.rests && engine::step_of(after.rests_on) == before.other) {
+            more.push_back({change.cell, engine::kUnknown});  // impossible, so nothing is done: it would stand on what goes away
+            return;
+        }
         if (follows) {
             more.push_back({old_half, turns ? after.other_id : CellId{kEmpty}, before.other_id});
         }
