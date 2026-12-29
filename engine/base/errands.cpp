@@ -1,12 +1,16 @@
 #include "engine/base/errands.hpp"
 
+#include <string>
 #include <utility>
+
+#include "engine/base/thread_name.hpp"
 
 namespace engine {
 
 Errands::Errands(unsigned threads) {
     for (unsigned i = 0; i < threads; ++i) {
-        workers_.emplace_back([this] {
+        workers_.emplace_back([this, i] {
+            name_this_thread("errands " + std::to_string(i + 1));
             while (true) {
                 std::function<void()> errand;
                 {
