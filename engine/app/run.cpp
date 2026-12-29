@@ -1,7 +1,6 @@
 #include "engine/app/run.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <exception>
 #include <optional>
 #include <print>
@@ -98,7 +97,7 @@ int play(const AppRules& rules, const Start& start) {
     std::string why;
     const std::unique_ptr<Card> card = Card::open(rules.desktop, why);
     if (!card) {
-        std::println(stderr, "{}", why);
+        log_error("card", "{}", why);  // the terminal shows it too
         return rules.desktop == Desktop::none ? kNoCard : kFailed;
     }
     std::println("{}", card->name());
