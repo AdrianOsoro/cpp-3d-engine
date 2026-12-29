@@ -7,6 +7,7 @@
 #                      BLOCKS="-292,7,-131 -292,8,-131" are looked at after each start and after building.
 #   scripts/trial.sh ticks COPY                          tick times after a restart with a player at the station, first
 #                      while it builds outwards, then with traffic alone. For a computer with nothing else running.
+#                      PLAY_NEW="--changes-only" are options for play.sh from the exchange on.
 # COPY is a clone with a server folder of its own, on other ports than the usual ones and with online-mode=false. It
 # must hold an empty file named "throwaway". REV is the version to try, normally the one checked out here, and REV_NEW the
 # one that opens the new map, if it is another. The world that is in COPY is put aside and comes back.
@@ -49,7 +50,8 @@ start() { # name of this start; TILES names the map
     echo "== $1"
     rm -f "$work/typed"
     mkfifo "$work/typed"
-    scripts/play.sh Tester < "$work/typed" > "$work/play.txt" 2>&1 &
+    # shellcheck disable=SC2086 # several options
+    scripts/play.sh Tester ${options:-} < "$work/typed" > "$work/play.txt" 2>&1 &
     game=$!
     exec 7> "$work/typed"
     seen 'Done \(' 900
@@ -204,6 +206,7 @@ all_built() { # waits until every tile of the window is in the journal and nothi
     echo "  $tiles tiles in the window, $(awk 'NF > 1 {seen[$1 " " $2]} END {print length(seen)}' "$journal") regions in the journal, $now built in this start"
     echo "  built: $(awk '/^region .*: Victoria/ {sub(":", "", $2); region = $2} /million blocks/ {print region}' build/explore.txt | sort | uniq -c | awk '{printf "%s%s ", $2, ($1 > 1 ? "(" $1 " times)" : "")}')"
     echo "  slowest: $(grep -oE 'in [0-9.]+ s' build/explore.txt | sort -k2 -rn | head -n 1), slowest tick $(grep -oE 'slowest tick [0-9]+' build/explore.txt | sort -k3 -rn | head -n 1 | cut -d' ' -f3) ms"
+    grep -E "chunks$|million blocks" build/explore.txt || true
 }
 read_back() {
     local whole=0 all=0 region
@@ -243,6 +246,7 @@ for tile in "$work"/new/*.bin; do
     done
 done
 [[ -z ${REV_NEW:-} ]] || take_version "$REV_NEW"
+options=${PLAY_NEW:-}
 export TILES=$work/new
 start "the same world with the new map; $changed tiles changed or have more beside them"
 look_at_blocks "at the start"
