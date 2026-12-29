@@ -1,4 +1,5 @@
-# Writes a game down and plays it again: the same on the same land, and noticed if the land, the file or a wish is another one.
+# Writes a game down and plays it again: the same on the same land; other land is noticed, and a file that is cut off is played as
+# far as it goes. That another wish is noticed too is tested in replay_test.cpp.
 include(${CMAKE_CURRENT_LIST_DIR}/find_card.cmake)
 if(NO_CARD)
   message("skipped: no graphics card")
