@@ -92,7 +92,7 @@ int play(const tools::Options& options) {
         hidden = !window.visible();  // reading waits then
         Actions actions = window.read_actions(seconds);
         hidden = hidden || !window.visible();
-        if (!test_run.step(game.session(), {.frame = frame, .last = last, .land_seen = game.sees_land(), .all_there = all_there}, actions)) {
+        if (!test_run.step(game.session(), {.frame = frame, .last = last, .painter = painter, .land_seen = game.sees_land(), .all_there = all_there}, actions)) {
             break;
         }
         if (!game.step(actions, frame, seconds)) {
