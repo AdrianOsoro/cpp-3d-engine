@@ -12,7 +12,10 @@ constexpr std::string_view kMagic = "VOXR";
 constexpr std::uint32_t kVersion = 1;
 constexpr std::size_t kFixedPart = 4 + 4 + 4 + 8;
 constexpr int kFarthest = 1 << 29;       // cells from the middle; keeps every sum below within an int
-constexpr std::size_t kMostSections = 1U << 20;  // refuses a damaged size before memory is asked for it
+// These refuse a damaged size before memory is asked for it.
+constexpr std::size_t kMostSections = 1U << 20;
+constexpr std::size_t kLongestHead = 1U << 25, kLongestNotes = 1U << 25;  // bytes
+constexpr std::size_t kLongestSection = 4 + 5 * kSectionCells;            // as many kinds as cells, and each a run of its own
 
 bool possible(Int3 low, Int3 high) {
     for (const auto& [a, b] : {std::pair{low.x, high.x}, {low.y, high.y}, {low.z, high.z}}) {
@@ -56,6 +59,9 @@ void save_region(const std::filesystem::path& path, const Region& region) {
     }
     head.number(static_cast<std::uint32_t>(notes.size()));
     head.number(checksum(notes.view()));
+    if (head.size() > kLongestHead || notes.size() > kLongestNotes) {
+        throw std::runtime_error("cannot save " + path.string() + ": too many names or notes");
+    }
 
     ByteWriter out;
     for (const char c : kMagic) {
@@ -83,6 +89,9 @@ RegionFile::RegionFile(const std::filesystem::path& path) : file_(path) {
         refuse("is of version " + std::to_string(version) + ", but this program reads version " + std::to_string(kVersion));
     }
     const auto head_size = start.number<std::uint32_t>();
+    if (head_size > kLongestHead) {
+        refuse("is damaged at its start");
+    }
     const Bytes head = file_.read(kFixedPart, head_size);
     if (checksum(head) != start.number<std::uint64_t>()) {
         refuse("is damaged at its start");
@@ -113,12 +122,15 @@ RegionFile::RegionFile(const std::filesystem::path& path) : file_(path) {
     };
     for (std::size_t i = 0; i < box_.size(); ++i) {
         parts_.push_back(next_part());
+        if (parts_.back().length > kLongestSection) {
+            refuse("has a section that is too long");
+        }
         if (parts_.back().length == 0 && parts_.back().sum >= names && parts_.back().sum != kUnknown) {
             refuse("uses a number without a name");
         }
     }
     notes_ = next_part();
-    if (in.left() != 0 || from != file_.size()) {
+    if (in.left() != 0 || from != file_.size() || notes_.length > kLongestNotes) {
         refuse("has the wrong length");
     }
 }
