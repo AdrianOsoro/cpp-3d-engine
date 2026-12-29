@@ -54,6 +54,7 @@ public:
     std::string name_of_empty() override { return "nothing"; }
     static std::uint16_t body_of(const std::string& name) { return name == "stone" ? 1 : name == "grass" ? 2 : name == "glow" ? 3 : 4; }
     std::vector<Look> looks_of(std::span<const std::string> names) override {
+        CHECK(std::this_thread::get_id() != no_looks_here);
         std::vector<Look> looks;
         for (const std::string& name : names) {
             Look& look = looks.emplace_back();
@@ -65,6 +66,8 @@ public:
         return looks;
     }
     std::vector<Material> materials() override { return std::vector<Material>(known_); }
+
+    std::thread::id no_looks_here;  // on the thread of the frames, once there are others
 
 private:
     std::size_t known_ = 1;
@@ -108,7 +111,9 @@ struct Game {
         rules.view = 700;
         return rules;
     }
-    explicit Game(WorldSave* save, int threads = 0) : errands(threads), loader(source, painter, errands, rules(), save), changes(loader, land, jobs) {}
+    explicit Game(WorldSave* save, int threads = 0) : errands(threads), loader(source, painter, errands, rules(), save), changes(loader, land, jobs) {
+        source.no_looks_here = threads > 0 ? std::this_thread::get_id() : std::thread::id();
+    }
 
     void frame() {
         loader.update(kEye, {});
@@ -230,6 +235,10 @@ void test_like_loaded_anew(int threads) {
         Dice dice;
         const auto within = [&](int from, int to) { return from + static_cast<int>(dice.next(static_cast<std::uint32_t>(to - from))); };
         std::size_t done = 0;
+        while (game.at({505, 2, 8}) == kUnknown || game.at({520, 2, 8}) == kUnknown) {
+            game.frame();
+            game.errands.run_one();
+        }
         for (int i = 0; i < 900; ++i) {
             game.frame();
             if (threads == 0) {

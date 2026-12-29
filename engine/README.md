@@ -54,17 +54,18 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), timing (`timing`). Knows nothing of cells. |
-| `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`). Knows nothing of cells. |
+| `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
+| `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
-| `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on). |
+| `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
-| `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks. |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card). |
+| `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -142,6 +143,39 @@ owns the land carries it out (`engine/change`), with what follows from it, such 
   it takes for each side and direction. For the replica, `adapter/replica_play` works that out from the names, and joins fences,
   walls, panes and stair corners by the same rules as the generator. A test compares the two.
 
+## Changing the world, and saving it
+
+```cpp
+Errands errands;                                         // in this order: each may use those above it
+WorldSave save(SavedWorlds(folder).folder_of("My town"), kRegionEdge);
+WorldLoader loader(world, painter, errands, rules, &save);
+LoadedLand land;
+LandChanges changes(loader, land, jobs);
+// in every fixed step
+const DeedNumber number = changes.change(deed);          // 0: refused, and nothing has changed
+changes.end_step();
+// in every frame
+save.update(seconds, errands);                           // saves every three seconds, beside the frames
+for (const std::string& problem : save.take_problems()) { tell(problem); }
+// before leaving
+const std::string wrong = save.save();
+```
+
+- **A deed is done as a whole or not at all.** Each change says what it expects to find (`before`), so of two who take the same stone
+  one gets it. Whoever asks for a cell sees the new one at once, in the same step.
+- **What follows is the game's business.** `CellRules::follow` is asked about every change and may add others: the other half of a
+  door, a torch whose wall is gone. If one of them is impossible, the whole deed is refused. `undo` is a deed like any other.
+- **The same list gives the same world** on any number of threads. `fingerprint()` is one number for all changes so far.
+- **The picture follows all in one piece.** Only sections whose faces can change are meshed again, ahead of all other loading.
+  The coarser levels follow when nothing has changed for three quarters of a second.
+- **Region files are never written to.** A save holds the changed cells and what the land had there. If the region files are made
+  anew from a better map, a change is put in where the land still has the same; `misfits()` lists the others, and they stay in
+  the save. A door may then keep only one half: each cell is judged by itself.
+- **A power cut costs the last few seconds, never more.** Every file is written beside the old one, brought to the disk and then takes
+  its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used. A file
+  of a newer program is not touched. A second program that opens the same save is refused.
+- Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
+
 ## Decisions and why
 
 - **Bodies stand on whole numbers**, 65536 to a metre. So a body touches a wall exactly, is never a hair inside it, and 300 km
@@ -180,7 +214,8 @@ owns the land carries it out (`engine/change`), with what follows from it, such 
 4. **Loading round the player.** Done: `view/world_loader`.
 5. **Physics.** Done for upright boxes: `physics/`.
 6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
-7. **Sound**, then **things that move** (trams, walkers), then **changing the world**.
+7. **Sound**, then **things that move** (trams, walkers).
+8. **Changing the world.** Done: `change/`, `view/land_changes`.
 
 ## Measured
 
@@ -247,7 +282,8 @@ with the 67 % it chose.
 - Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order.
 - SDL_GPU has no clock on the card, so the times above include the way there and back.
 
-- Bodies pass through each other. Nobody opens doors: a closed door is a wall.
+- Bodies pass through each other. A closed door is a wall until someone clicks on it.
+- Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
 - The sun shines through roofs: there are no shadows yet, so the station's hall is as bright as the street. That is step 6.
