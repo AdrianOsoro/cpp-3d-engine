@@ -16,6 +16,9 @@ public:
     // Once in each frame, after the loader's own update. True if anything came or went.
     bool update(const WorldLoader& loader);
 
+    // One section is new, before the loader itself knows of it. Its bytes must live until the next update().
+    bool replace(Int3 section, const PackedSection& by) { return map_.replace(section, by); }
+
     const CellMap& cells() const { return map_; }
     const SolidTable& solids() const { return *solids_; }
 

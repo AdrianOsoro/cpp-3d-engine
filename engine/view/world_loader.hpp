@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <span>
@@ -20,9 +21,11 @@
 
 #include "engine/base/errands.hpp"
 #include "engine/change/changes.hpp"
+#include "engine/change/world_save.hpp"
 #include "engine/physics/solids.hpp"
 #include "engine/platform/screen.hpp"
 #include "engine/view/level_cells.hpp"
+#include "engine/voxel/names.hpp"
 #include "engine/voxel/cell_map.hpp"
 
 namespace engine {
@@ -35,6 +38,9 @@ public:
     virtual ~WorldSource() = default;
     // Region x, z, counted in regions, or nothing beyond the edge of the world. Called on several threads at once.
     virtual std::optional<Region> load(int x, int z) = 0;
+    // What cells without anything in them are called: number 0. If it is empty, the first name of the first region is taken, and
+    // before that has come no name may be asked for.
+    virtual std::string name_of_empty() { return {}; }
     // How the names look, and all materials that those looks use. `names` only ever grows at its end, and what a look or a
     // material was told to be must not change. Never called twice at once.
     virtual std::vector<Look> looks_of(std::span<const std::string> names) = 0;
@@ -64,12 +70,14 @@ struct LoadState {
     double detail = 1;                        // below 1 the memory did not suffice and detail reaches less far
     std::size_t gaps = 0;                     // places in view where nothing could be drawn, in the last picture
     std::size_t late = 0;                     // places that were drawn more coarsely than they should be
+    std::size_t remaking = 0;                 // changes of the land that the picture does not show yet
     std::vector<std::string> problems;        // regions that could not be loaded, and why; they stay empty
 };
 
 class WorldLoader {
 public:
-    WorldLoader(WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules);
+    // With a save, each region gets the changes that were saved of it, and LandChanges notes new ones there.
+    WorldLoader(WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules, WorldSave* save = nullptr);
     ~WorldLoader();
     WorldLoader(const WorldLoader&) = delete;
     WorldLoader& operator=(const WorldLoader&) = delete;
@@ -94,6 +102,18 @@ public:
     std::vector<NearRegion> near_regions() const;
     std::shared_ptr<const SolidTable> solids() const { return kinds_ ? kinds_->solids : nullptr; }
 
+    // For those who change the land (see land_changes.hpp). The names of all numbers in all cells: a number asked for here has
+    // its looks from the next update() on, or as soon as it is used in replace().
+    Names& names() { return *names_; }
+    WorldSave* save() const { return save_; }
+    std::shared_ptr<const CellRules> rules() const { return kinds_ ? kinds_->rules : nullptr; }
+    // The section of single metres at a place, air over the top of a region, or nullptr where those are not in memory.
+    const PackedSection* near_section(Int3 place) const;
+    // New cells for sections that near_section() knows. near_regions() has them when this returns. Their meshes, and those of
+    // the neighbours that they touch, are made anew in urgent errands and appear in the picture all together. The coarser
+    // levels follow when nothing has changed for a while.
+    void replace(std::span<const NewSection> sections);
+
 private:
     struct Key {
         int level = 0, x = 0, z = 0;
@@ -111,6 +131,8 @@ private:
         LookTable near, far;
         std::vector<Material> materials;
         std::shared_ptr<const SolidTable> solids;
+        std::shared_ptr<const CellRules> rules;
+        std::size_t names = 0;  // how many it was made for
     };
     struct SharedCells {
         std::shared_ptr<const LevelCells> cells;  // empty for a level finer than needed
@@ -124,16 +146,24 @@ private:
         bool missing = false;           // beyond the edge of the world, or not to be loaded
         std::uint64_t try_again = 0;    // not before this frame, after a failure
         int needed = kLevels;           // the finest level that this frame's columns need
+        // Sections of level 0 that were changed and that the coarser levels do not show yet. Until they do, the region stays.
+        std::vector<Int3> stale;
+        std::uint64_t stale_since = 0, changed_in = 0;  // frames
+        bool settling = false;                          // an errand works on it
+        bool busy() const { return under_way || settling || !stale.empty(); }
     };
     struct Piece {
         int y = 0;  // of the section
         MeshHandle mesh{};
+        std::size_t bytes = 0;
     };
     struct Column {
         std::vector<Piece> pieces;
         std::size_t bytes = 0;
         bool ready = false, under_way = false;
         std::uint64_t wanted_in = 0;  // the frame of the last plan that wanted it
+        std::uint64_t remakes_before = 0;  // how many remakes had begun when its cells were taken: it needs only later ones
+        std::vector<int> changed;          // sections that were changed while its meshes were on their way
     };
     struct Wish {
         double urgency = 0;
@@ -149,6 +179,33 @@ private:
         RegionLevels levels;
         bool missing = false;
         std::string problem;
+    };
+    // Meshes to be made anew because cells have changed. All of one remake appear in the same picture, or for a frame one
+    // would look through the ground where a cell at the border of two sections was taken.
+    struct MeshWork {
+        Key key;
+        int y = 0;
+        PackedSection own;
+        std::array<PackedSection, 6> around;
+    };
+    struct Remade {
+        Key key;
+        int y = 0;
+        Mesh mesh;
+    };
+    struct Remake {
+        std::uint64_t number = 0;
+        std::size_t errands_left = 0;
+        std::vector<Remade> meshes;
+    };
+    struct RemadePart {
+        std::uint64_t number = 0;
+        std::vector<Remade> meshes;
+    };
+    struct Settled {  // the coarser levels of a region after changes
+        Key key;
+        RegionLevels levels;                           // only those that are new
+        std::array<std::vector<Int3>, kLevels> places;  // the sections that differ
     };
     struct Shared;  // what errands and frames both touch
 
@@ -168,16 +225,26 @@ private:
     void let_go();
     void ask();
     void ask_region(const Key& key, RegionSlot& slot);
-    static NewRegion load_region(Shared& shared, WorldSource& source, const Key& key, RegionLevels have, int finest);
+    static NewRegion load_region(Shared& shared, WorldSource& source, WorldSave* save, const Key& key, RegionLevels have, int finest);
     void ask_column(const Key& key);
     bool make_room(std::size_t bytes);
     void drop(Column& column);
     void walk(const Key& key, const Camera& camera);
+    static std::shared_ptr<const Kinds> make_kinds(Shared& shared, WorldSource& source);
+    void take_kinds();
+    PackedSection cells_at(int level, Int3 place) const;
+    static void put_cells(SharedCells& cells, std::span<const NewSection> sections);
+    void remake(int level, std::span<const NewSection> sections);
+    void send_remake(std::vector<std::pair<Key, int>> meshes);
+    std::size_t take_remakes();
+    void settle_all();
+    static Settled settle(const RegionLevels& have, std::span<const Int3> stale, const LookTable& far, const Key& key);
 
     WorldSource& source_;
     Painter& painter_;
     Errands& errands_;
     LoadRules rules_;
+    WorldSave* save_;
     LoadState state_;
     std::unique_ptr<Shared> shared_;
     std::unordered_map<Key, RegionSlot, HashKey> regions_;  // level is always 4
@@ -188,6 +255,9 @@ private:
     std::array<Place, 3> eyes_{};  // now, and where the player will be if nothing changes
     std::vector<std::pair<float, DrawItem>> found_;
     std::vector<std::shared_ptr<const void>> rubbish_;  // freeing much memory takes milliseconds, so the next errand does it
+    std::unique_ptr<Names> names_ = std::make_unique<Names>();
+    std::deque<Remake> remakes_;       // in order; one is shown only after all before it
+    std::uint64_t remakes_begun_ = 0;
     std::uint64_t frame_ = 0;
     std::uint64_t planned_in_ = 0;  // the frame of the last plan()
     Place planned_at_;

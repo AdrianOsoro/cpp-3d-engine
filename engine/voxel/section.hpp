@@ -5,7 +5,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
+#include <vector>
 
 #include "engine/base/bytes.hpp"
 #include "engine/base/ints.hpp"
@@ -32,6 +34,7 @@ using Cells = std::array<CellId, kSectionCells>;  // 64 KB: keep a few to work i
 
 // A section as small as it easily gets: the few numbers that occur in it (its palette), and for each cell only the place in
 // that palette. The same bytes stand in the file and in memory, so loading is only checking.
+// The bytes never change once they are made, so copies share them: a whole region is copied in microseconds.
 class PackedSection {
 public:
     PackedSection() = default;  // all empty
@@ -45,18 +48,23 @@ public:
     void unpack(CellsSpan cells) const;
 
     // Nine in ten sections are nothing but air or nothing but rock. They have no bytes at all.
-    bool same_everywhere() const { return bytes_.empty(); }
+    bool same_everywhere() const { return bytes_ == nullptr; }
     CellId everywhere() const { return everywhere_; }
-    ByteView bytes() const { return bytes_; }
+    std::vector<CellId> kinds() const;  // the numbers in it, each once, kUnknown too
+    ByteView bytes() const { return bytes_ ? ByteView(*bytes_) : ByteView(); }
 
     // The same section where id now means new_ids[id]. Only the palette changes, so this takes next to no time.
     PackedSection renumbered(std::span<const CellId> new_ids) const;
 
-    friend bool operator==(const PackedSection&, const PackedSection&) = default;
+    friend bool operator==(const PackedSection& a, const PackedSection& b) {
+        return a.everywhere_ == b.everywhere_ && (a.bytes_ == b.bytes_ || (a.bytes_ && b.bytes_ && *a.bytes_ == *b.bytes_));
+    }
 
 private:
+    static PackedSection holding(Bytes bytes);
+
     CellId everywhere_ = kEmpty;
-    Bytes bytes_;
+    std::shared_ptr<const Bytes> bytes_;
 };
 
 }  // namespace engine
