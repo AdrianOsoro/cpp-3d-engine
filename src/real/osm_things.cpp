@@ -589,4 +589,47 @@ std::optional<Spot> spot_from(const Tags& tags) {
     return spot;
 }
 
+std::string growth_of(const Tags& tags, AreaKind kind) {
+    const auto word = [](string_view value) {
+        std::string small = text(value.substr(0, value.find(';')));
+        std::ranges::transform(small, small.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+        return small == "yes" || small == "no" || small == "unknown" ? std::string{} : small;
+    };
+    if (kind == AreaKind::farmland) {
+        return word(tags["crop"]);
+    }
+    if (kind == AreaKind::wetland) {
+        return word(tags["wetland"]);
+    }
+    if (kind != AreaKind::forest) {
+        return {};
+    }
+    const auto name = tags["name"];
+    const auto named = [&](string_view genus) { return std::ranges::any_of(std::array{tags["genus"], tags["species"], tags["taxon"]}, [&](string_view v) { return v.starts_with(genus); }); };
+    if (tags.is("leaf_type", "needleleaved") || named("Pinus")) {
+        return "pine";
+    }
+    // Many plantations are blue gum; where the map says so, or only that the trees have broad leaves, they are no pines.
+    const bool planted = tags.has("planted") || tags.has("plantation") || name.contains("Plantation");
+    if (tags.is("leaf_type", "broadleaved") || named("Eucalyptus")) {
+        return planted ? "eucalypt" : "";
+    }
+    const auto pine = name.find("Pine");  // but not Pineapple
+    return name.contains("Plantation") || (pine != name.npos && !name.substr(pine).starts_with("Pinea")) ? "pine" : "";
+}
+
+std::optional<Spot> nameless_from(const Tags& tags) {
+    if (tags.has("name")) {
+        return std::nullopt;
+    }
+    for (const string_view value : {tags["tourism"], tags["natural"], tags["waterway"]}) {
+        if (one_of(value, {"viewpoint", "picnic_site", "camp_site", "waterfall", "cave_entrance"})) {
+            Spot spot;
+            spot.kind = SpotKind::place_name, spot.detail = text(value), spot.size = static_cast<float>(metres_in(tags["height"]));
+            return spot;
+        }
+    }
+    return std::nullopt;
+}
+
 }  // namespace real

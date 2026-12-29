@@ -662,6 +662,50 @@ void known_places() {
     CHECK(map.buildings.size() == 1 && map.buildings[0].name == "Immigration Museum");
 }
 
+void nature() {
+    MapWriter w;
+    w.way(square(0, 0, 30), {{"landuse", "forest"}, {"leaf_type", "needleleaved"}});
+    w.way(square(40, 0, 30), {{"landuse", "forest"}, {"name", "Kentbruck Plantation"}});
+    w.way(square(80, 0, 30), {{"landuse", "forest"}, {"name", "Hill Plantation"}, {"leaf_type", "broadleaved"}});
+    w.way(square(120, 0, 30), {{"natural", "wood"}, {"leaf_type", "broadleaved"}});
+    w.way(square(160, 0, 30), {{"natural", "wood"}});
+    w.way(square(0, 40, 30), {{"landuse", "farmland"}, {"crop", "Canola;wheat"}});
+    w.way(square(480, 40, 100), {{"natural", "wetland"}, {"wetland", "saltmarsh"}});  // across the border of the region
+    w.node({500, 300}, {{"tourism", "viewpoint"}});
+    w.node({20, 300}, {{"waterway", "waterfall"}, {"height", "30"}});
+    w.node({30, 300}, {{"tourism", "camp_site"}, {"name", "Tidal River"}});
+    const auto path = kFolder / "map.osm.pbf";
+    w.write(path);
+    ImportOptions options;
+    options.osm = path;
+    const TileMaker maker(read_map(options), kFolder, {{0, 0}, {1, 0}});
+    const auto here = maker.nature(0, 0), east = maker.nature(1, 0);
+    const Tile tile = maker.make(0, 0);
+    std::multiset<std::string> details;
+    for (const AreaNote& note : here.notes) {
+        details.insert(note.detail);
+        CHECK(std::ranges::count(tile.areas, note.area, &Area::id) == 1);
+    }
+    CHECK(details == std::multiset<std::string>({"pine", "pine", "eucalypt", "canola", "saltmarsh"}));
+    CHECK(east.notes.size() == 1 && east.notes[0].detail == "saltmarsh" && std::ranges::count(here.notes, east.notes[0].area, &AreaNote::area) == 1);
+    CHECK(here.spots.size() == 2 && east.spots.size() == 1 && east.spots[0].detail == "viewpoint" && east.spots[0].name.empty());
+    CHECK(std::ranges::count(tile.spots, SpotKind::place_name, &Spot::kind) == 1);
+
+    save_nature(kFolder, here);
+    const auto file = nature_file(kFolder, 0, 0);
+    const auto back = load_nature(kFolder, 0, 0);
+    CHECK(back.notes.size() == 5 && back.notes[0].area == here.notes[0].area && back.spots.size() == 2 && back.spots[1].id == here.spots[1].id && load_nature(kFolder, 7, 7).notes.empty());
+    std::ifstream in(file, std::ios::binary);
+    const std::string whole{std::istreambuf_iterator<char>(in), {}};
+    in.close();
+    for (std::size_t i = 0; i < whole.size(); ++i) {
+        std::ofstream(file, std::ios::binary) << whole.substr(0, i);
+        CHECK(throws<std::runtime_error>([] { load_nature(kFolder, 0, 0); }));
+    }
+    save_nature(kFolder, {0, 0, {}, {}});
+    CHECK(!std::filesystem::exists(file));
+}
+
 // A coast that passes through a region's margin but not through the region: the region is all land, however much of its
 // margin is sea. The land is smoothed by the region alone, the tile shows the margin too.
 void coast_beside_a_region() {
@@ -1022,6 +1066,7 @@ int main() {
     buildings();
     coasts();
     known_places();
+    nature();
     coast_beside_a_region();
     lake_in_a_pit();
     coast_that_ends();

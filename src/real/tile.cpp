@@ -15,6 +15,7 @@
 #include "real/bytes.hpp"
 #include "real/houses.hpp"
 #include "real/lines.hpp"
+#include "real/nature.hpp"
 
 namespace real {
 namespace {
@@ -27,6 +28,8 @@ constexpr std::uint8_t kLinesMagic[]{'M', 'C', 'R', 'L'};
 constexpr std::uint32_t kLinesVersion = 1;
 constexpr std::uint8_t kHousesMagic[]{'M', 'C', 'R', 'H'};
 constexpr std::uint32_t kHousesVersion = 1;
+constexpr std::uint8_t kNatureMagic[]{'M', 'C', 'R', 'N'};
+constexpr std::uint32_t kNatureVersion = 1;
 constexpr std::size_t kHeader = 16;
 constexpr std::uint32_t kMostBytes = 1U << 30;  // refuses a damaged size before memory is taken for it
 constexpr double kPointSteps = 100;             // places are kept to the centimetre
@@ -195,6 +198,8 @@ void describe(auto& file, TileLines& v) {
     describe(file, v.lines);
     describe(file, v.poles);
 }
+void describe(auto& file, AreaNote& v) { file(v.area), file(v.detail); }
+void describe(auto& file, TileNature& v) { describe(file, v.notes), describe(file, v.spots); }
 void describe(auto& file, TileHouses& v) { describe(file, v.houses); }
 void describe(auto& file, Tile& v) {
     file.land(v.land);
@@ -387,6 +392,33 @@ TileHouses load_houses(const std::filesystem::path& tiles, int region_x, int reg
         return none;
     }
     return load<TileHouses>(path, file, region_x, region_z, kHousesMagic, kHousesVersion);
+}
+
+std::filesystem::path nature_file(const std::filesystem::path& tiles, int region_x, int region_z) {
+    return file_of(tiles, region_x, region_z).replace_extension(".nature");
+}
+
+void save_nature(const std::filesystem::path& tiles, const TileNature& nature) {
+    const auto path = nature_file(tiles, nature.region_x, nature.region_z);
+    if (nature.notes.empty() && nature.spots.empty()) {
+        std::filesystem::remove(path);
+        return;
+    }
+    save(path, nature, kNatureMagic, kNatureVersion);
+}
+
+TileNature load_nature(const std::filesystem::path& tiles, int region_x, int region_z) {
+    const auto path = nature_file(tiles, region_x, region_z);
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        if (std::filesystem::exists(path)) {
+            throw std::runtime_error("cannot read " + path.string());
+        }
+        TileNature none;
+        none.region_x = region_x, none.region_z = region_z;
+        return none;
+    }
+    return load<TileNature>(path, file, region_x, region_z, kNatureMagic, kNatureVersion);
 }
 
 }  // namespace real

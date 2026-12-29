@@ -205,6 +205,11 @@ TileMaker::TileMaker(MapData map, const std::filesystem::path& heights, const st
     for (std::uint32_t i = 0; i < map_.spots.size(); ++i) {
         spots_.add(box_of({map_.spots[i].at}), i);
     }
+    for (std::uint32_t i = 0; i < map_.nameless.size(); ++i) {
+        nameless_.add(box_of({map_.nameless[i].at}), i);
+    }
+    nameless_.finish();
+    std::ranges::sort(map_.notes, {}, &AreaNote::area);
     for (std::uint32_t i = 0; i < map_.rules.size(); ++i) {
         rules_.add(box_of({map_.rule_places[i]}), i);
     }
@@ -536,6 +541,25 @@ void TileMaker::find_line_ground(const std::vector<std::array<int, 2>>& regions)
     });
 }
 
+TileNature TileMaker::nature(int region_x, int region_z) const {
+    TileNature found;
+    found.region_x = region_x, found.region_z = region_z;
+    const Box box = tile_box(region_x, region_z);
+    for (const std::uint32_t i : areas_.near(box)) {
+        const auto note = std::ranges::lower_bound(map_.notes, map_.areas[i].id, {}, &AreaNote::area);
+        if (note != map_.notes.end() && note->area == map_.areas[i].id && outline_meets(map_.areas[i].outline, box)) {
+            found.notes.push_back(*note);
+        }
+    }
+    std::ranges::sort(found.notes, {}, &AreaNote::area);
+    for (const std::uint32_t i : nameless_.near(box)) {
+        if (box.holds(map_.nameless[i].at)) {
+            found.spots.push_back(map_.nameless[i]);
+        }
+    }
+    return found;
+}
+
 TileLines TileMaker::lines(int region_x, int region_z) const {
     TileLines found;
     found.region_x = region_x, found.region_z = region_z;
@@ -595,7 +619,7 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
         }
         std::erase_if(regions, [&](const std::array<int, 2>& r) { return !wanted.contains(r); });
     }
-    if (options.keep && !options.only_lines) {
+    if (options.keep && !options.only_lines && !options.only_nature) {
         const auto since = std::filesystem::last_write_time(options.osm);
         map.count["tiles that were there already"] = static_cast<long>(std::erase_if(regions, [&](const std::array<int, 2>& r) { return is_current(options.tiles, r[0], r[1], since); }));
     }
@@ -605,6 +629,8 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
     }
     map.count["lines of fences, cliffs, dams and power"] = static_cast<long>(map.lines.size());
     map.count["power towers and poles"] = static_cast<long>(map.poles.size());
+    map.count["areas of which the map says what grows there"] = static_cast<long>(map.notes.size());
+    map.count["lookouts, waterfalls and the like without a name"] = static_cast<long>(map.nameless.size());
     map.count["ways"] = static_cast<long>(map.ways.size());
     map.count["buildings"] = static_cast<long>(map.buildings.size());
     map.count["areas"] = static_cast<long>(map.areas.size());
@@ -623,7 +649,11 @@ MapData import_map(const ImportOptions& options, std::ostream& log) {
                 say(std::to_string(i) + " of " + std::to_string(regions.size()) + " tiles");
             }
         }
-        // The lines first, so that nobody builds a new region without them.
+        save_nature(options.tiles, maker.nature(regions[i][0], regions[i][1]));
+        if (options.only_nature) {
+            return;
+        }
+        // These first, so that nobody builds a new region without them.
         save_lines(options.tiles, maker.lines(regions[i][0], regions[i][1]));
         if (!options.only_lines) {
             save_tile(options.tiles, maker.make(regions[i][0], regions[i][1]));
