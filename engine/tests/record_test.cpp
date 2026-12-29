@@ -38,6 +38,7 @@ struct Slopes {  // what may be different from game to game
     double start = 0;
     int steps = 200, anew_at = 0, throws_at = 0, nudge_at = 0;
     bool other_reader = false;
+    Leave leave = Leave::now;
 };
 
 // Someone slides about, faster or slower, where they look. The looking is done in frame(), as in every game.
@@ -65,7 +66,7 @@ public:
         speed_ = actions.is_held(Act::brake) ? speed_ / 2 : speed_ + actions.forward * look_ / 60;
         x_ += speed_ / 60 + (actions.was_pressed(Act::jump) ? 1 : 0) + actions.slot + actions.scroll * 0.25 + (steps_ == slopes_.nudge_at ? 1e-9 : 0);
         if (steps_ == slopes_.steps) {
-            host_.leave(0, Leave::now);
+            host_.leave(0, slopes_.leave);
         }
     }
     void draw(Picture&, double) override {}
@@ -183,6 +184,16 @@ void test_same() {
     CHECK(play_again({.steps = 0}, rules({}, kOtherKeys)).last == last);
 }
 
+// Whoever leaves after the picture still makes the other steps of that frame. They are written down, so they are played.
+void test_leaving() {
+    const fs::path file = kFolder / "leaving.game";
+    const Slopes slopes{.leave = Leave::after_picture};
+    const std::uint64_t last = write_down(slopes, file);
+    CHECK(last != write_down({}));
+    const Again again = play_again(slopes, rules(), file);
+    CHECK(again.code == 0 && again.last == last);
+}
+
 void test_noticed() {
     CHECK(play_again({.steps = 0, .nudge_at = 70}).code == 1);   // a thousand-millionth of a metre
     CHECK(play_again({.steps = 0, .nudge_at = 190}).code == 0);  // after the last whole second there is nothing to compare
@@ -228,6 +239,7 @@ void test_crash() {
 int main() {
     fs::create_directories(kFolder);
     test_same();
+    test_leaving();
     test_noticed();
     test_refused();
     test_anew();

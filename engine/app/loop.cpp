@@ -204,10 +204,6 @@ int Loop::replay(const Start& start, const std::filesystem::path& file) {
         const auto many = in.number<std::uint32_t>();
         for (std::uint32_t i = 0; i < many; ++i) {
             wait_until_ready(*game);
-            if (leaves_) {
-                std::println("the game leaves by itself before step {}", steps + 1);
-                return 1;
-            }
             const Actions actions = read_actions(in);
             again.read_step(in);
             game->step(actions);
@@ -233,7 +229,7 @@ void Loop::wait_until_ready(Game& game) {
     for (const double since = clock_.now();; clock_.wait(0.001)) {
         Actions none;
         game.frame(none, {.seconds = rules_.step, .passed = rules_.step});
-        if (game.ready() || leaves_) {
+        if (game.ready()) {
             return;
         }
         if (clock_.now() - since > kLongestWait) {
