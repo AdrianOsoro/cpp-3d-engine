@@ -188,3 +188,12 @@ add_executable(towns_test tests/towns_test.cpp)
 target_link_libraries(towns_test PRIVATE real)
 target_compile_definitions(towns_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME towns_test COMMAND towns_test)
+
+# Houses from aerial pictures where the map has none.
+add_executable(add_houses src/app/add_houses.cpp)
+target_link_libraries(add_houses PRIVATE real)
+target_compile_definitions(add_houses PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+
+add_executable(check_tiles src/app/check_tiles.cpp)
+target_link_libraries(check_tiles PRIVATE real)
+target_compile_definitions(check_tiles PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")

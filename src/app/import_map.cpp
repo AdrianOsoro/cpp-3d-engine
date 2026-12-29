@@ -5,9 +5,13 @@
 // when less than ROOM gigabytes are free on the disk. LINES=1 writes only the files of fences, cliffs, dams and power lines.
 // AIRFIELDS=1 writes only the lists of airfields and of racecourses, circuits and zoos, from the map of Australia or the one OSM
 // names; an import of the whole of Victoria ends with them.
+// LIST=file makes only the regions named in it, one in a line as 12_-7, and COAST=n those within n
+// regions of the coast; given both, it makes both.
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <fstream>
 #include <iostream>
 #include <print>
 #include <sstream>
@@ -42,6 +46,21 @@ int main(int argc, char** argv) try {
         options.window = {{{-39.95, 140.55}, {-33.7, 150.35}}};
     }
     options.keep = setting("KEEP", "0") == "1";
+    options.near_coast = std::stoi(setting("COAST", "-1"));
+    if (const std::string list = setting("LIST", ""); !list.empty()) {
+        std::ifstream in(list);
+        std::string name;
+        for (int x = 0, z = 0; in >> name;) {
+            if (std::sscanf(name.c_str(), "%d_%d", &x, &z) != 2) {
+                throw std::runtime_error("LIST needs one region in each line, as 12_-7");
+            }
+            options.list.insert({x, z});
+        }
+        if (options.list.empty()) {
+            throw std::runtime_error("no regions in " + list);
+        }
+    }
+    options.only_nature = setting("NATURE", "0") == "1";
     options.only_lines = setting("LINES", "0") == "1";
     options.room_kept = std::stoull(setting("ROOM", "20")) << 30;
     if (const std::string ring = setting("RING", ""); !ring.empty()) {
@@ -84,7 +103,7 @@ int main(int argc, char** argv) try {
     for (const auto& problem : report.problems) {
         std::println("  {}", problem);
     }
-    const bool whole = argc == 1 && setting("WINDOW", "").empty() && setting("RING", "").empty() && setting("LIST", "").empty();
+    const bool whole = argc == 1 && setting("WINDOW", "").empty() && setting("RING", "").empty() && setting("LIST", "").empty() && setting("COAST", "").empty();
     if (victoria && whole && !options.only_lines) {
         write_lists(options);
     }

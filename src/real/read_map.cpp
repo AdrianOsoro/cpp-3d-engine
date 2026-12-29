@@ -187,6 +187,9 @@ private:
         if (auto spot = spot_from(tags)) {
             spot->id = n.id, spot->at = at;
             map_.spots.push_back(std::move(*spot));
+        } else if (auto place = nameless_from(tags)) {
+            place->id = n.id, place->at = at;
+            map_.nameless.push_back(std::move(*place));
         }
         if (auto pole = pole_from(tags)) {
             pole->id = n.id, pole->at = at;
@@ -292,12 +295,19 @@ private:
             const Metres at = centre_of(outline.outer);
             spot->id = spot_id, spot->at = {std::round(at.x * 100) / 100, std::round(at.z * 100) / 100};
             map_.spots.push_back(std::move(*spot));
+        } else if (auto place = nameless_from(tags); place && !spot) {
+            const Metres at = centre_of(outline.outer);
+            place->id = spot_id, place->at = {std::round(at.x * 100) / 100, std::round(at.z * 100) / 100};
+            map_.nameless.push_back(std::move(*place));
         }
         if (auto building = building_from(tags, area)) {
             building->id = id, building->outline = std::move(outline);
             map_.buildings.push_back(std::move(*building));
         } else if (auto ground = area_from(tags)) {
             ground->id = id, ground->outline = std::move(outline);
+            if (auto detail = growth_of(tags, ground->kind); !detail.empty()) {
+                map_.notes.push_back({id, std::move(detail)});
+            }
             map_.areas.push_back(std::move(*ground));
         }
     }
