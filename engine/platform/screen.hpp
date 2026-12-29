@@ -54,6 +54,7 @@ public:
     // A held mouse is hidden, stays inside and turns the head. Without it the player can click elsewhere.
     virtual void hold_mouse(bool hold) = 0;
     virtual bool holds_mouse() const = 0;
+    virtual void take_text(bool take) = 0;  // whether typed letters are wanted, see MenuInput::typed
     virtual void fill_screen(bool fill) = 0;
     virtual bool fills_screen() const = 0;
     virtual double beat() const = 0;  // seconds from one picture of the screen to the next, 0 if unknown

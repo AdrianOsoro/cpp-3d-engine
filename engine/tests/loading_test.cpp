@@ -217,6 +217,15 @@ void test_little_memory_standing() {
     std::println("little memory ({} of {}), standing: {} errands in vain, detail {:.2f}", rules.memory, plenty, in_vain, loader.state().detail);
     CHECK(in_vain <= 20);  // it does not read and mesh the same again and again, only to find no room for it
     CHECK(loader.state().detail < 1);
+    int busy_frames = 0;
+    for (int i = 0; i < 1500; ++i) {
+        loader.update({100, 30, 100}, {});
+        for (int n = 0; n < 4; ++n) {
+            busy_frames += errands.run_one() ? 1 : 0;
+        }
+    }
+    std::println("{} errands in 1500 more frames", busy_frames);
+    CHECK(busy_frames < 40);
 }
 
 // The same, and once nothing changes any more, a drive of over a kilometre through more than two regions.

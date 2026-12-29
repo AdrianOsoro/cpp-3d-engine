@@ -21,6 +21,9 @@
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 #include "engine/tests/watched_memory.hpp"
+#include "engine/base/jobs.hpp"
+#include "engine/change/world_save.hpp"
+#include "engine/view/land_changes.hpp"
 #include "engine/view/loaded_land.hpp"
 
 using namespace engine;
@@ -451,6 +454,66 @@ void test_refused_memory(const fs::path& place) {
     CHECK(named > 3);
 }
 
+// Someone has built in a region, goes away, and its file is damaged. What was built must still be there when the file is good
+// again, even after a new start in between, and until then nothing may be written over it.
+void test_changed_region(const fs::path& place) {
+    const Folder folder(place / "regions");
+    const Int3 near{200, 20, 200}, beside{520, 20, 200};  // in regions 0, 0 and 1, 0
+    const Place here{205, 20, 205}, away{205, 20, 205 - 3000};
+    Errands errands(0);
+    Jobs jobs(1);
+    const auto name_at = [](WorldLoader& loader, LoadedLand& land, Int3 cell) {
+        land.update(loader);
+        const CellId id = CellReader(land.cells()).at(cell);
+        return id == kUnknown ? std::string("unknown") : loader.names().name(id);
+    };
+    {
+        WorldSave save(place / "save", kRegionEdge);
+        CountingPainter painter;
+        replica::RegionFolder world(folder.path, kColours);
+        WorldLoader loader(world, painter, errands, near_rules(), &save);
+        LoadedLand land;
+        LandChanges changes(loader, land, jobs);
+        run(loader, errands, 300, here);
+        land.update(loader);
+        const CellId glass = loader.names().number("minecraft:glass");
+        CHECK(changes.change(Deed{{near, glass}}) > 0);
+        changes.end_step();
+        run(loader, errands, 900, here);
+
+        // The file is damaged while the region is in memory: nothing happens to it.
+        write_raw(folder.path / file_of(0, 0), Bytes(100, 1));
+        run(loader, errands, 900, here);
+        CHECK(name_at(loader, land, near) == "minecraft:glass" && loader.state().problems.empty());
+
+        // Away and back: now there is no land, and nobody can build there. Next to it everything goes on.
+        run(loader, errands, 300, away);
+        run(loader, errands, 300, here);
+        CHECK(loader.state().problems.size() == 1);
+        CHECK(name_at(loader, land, near) == "unknown");
+        CHECK(changes.change(Deed{{near, glass}}) == 0);
+        run(loader, errands, 300, {515, 20, 205});
+        land.update(loader);
+        CHECK(changes.change(Deed{{beside, glass}}) > 0);
+        changes.end_step();
+        CHECK(save.save().empty());
+    }
+    // A new start with the damaged file, which saves once more. Then the file is good again, and all is there.
+    WorldSave save(place / "save", kRegionEdge);
+    CountingPainter painter;
+    replica::RegionFolder world(folder.path, kColours);
+    WorldLoader loader(world, painter, errands, near_rules(), &save);
+    LoadedLand land;
+    run(loader, errands, 300, here);
+    CHECK(name_at(loader, land, near) == "unknown" && loader.state().problems.size() == 1);
+    CHECK(save.save().empty());
+    folder.repair(0, 0);
+    run(loader, errands, 900, here);
+    CHECK(name_at(loader, land, near) == "minecraft:glass");
+    run(loader, errands, 300, {515, 20, 205});
+    CHECK(name_at(loader, land, beside) == "minecraft:glass");
+}
+
 void test_colours(const fs::path& place) {
     const Folder folder(place / "regions");
     const fs::path path = folder.path / "colours.txt";
@@ -557,7 +620,7 @@ void test_full_painter(const fs::path& place) {
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     const std::vector<std::pair<std::string_view, void (*)(const fs::path&)>> parts{
-        {"fuzz", test_fuzz}, {"one_bad_region", test_one_bad_region}, {"taken_away", test_taken_away}, {"colours", test_colours}, {"exchanged", test_exchanged}, {"refused_memory", test_refused_memory}, {"full_painter", test_full_painter}};
+        {"fuzz", test_fuzz}, {"one_bad_region", test_one_bad_region}, {"taken_away", test_taken_away}, {"changed_region", test_changed_region}, {"colours", test_colours}, {"exchanged", test_exchanged}, {"refused_memory", test_refused_memory}, {"full_painter", test_full_painter}};
     const std::vector<std::string_view> wanted(argv + 1, argv + argc);
     if (!wanted.empty() && wanted[0] == "complete") {
         for (const auto& [name, part] : parts) {

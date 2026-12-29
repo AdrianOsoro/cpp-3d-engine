@@ -27,5 +27,5 @@ if ((${#missing[@]} > 0)); then
     echo "Making ${#missing[@]} regions of 512 m from the map. This happens only once and takes a few minutes."
     build/engine/engine_export data/tiles "$regions" "${missing[@]}"
 fi
-echo "Mouse: look round. W A S D: walk. Space: jump. Left Ctrl: crouch. Shift: run. F: fly and back (then Space: up, Ctrl: down). F3: numbers. F4: fewer pixels. F11: full screen. Esc: free the mouse, once more: quit."
+echo "Mouse: look round. W A S D: walk. Space: jump. Left Ctrl: crouch. Shift: run. F: fly and back (then Space: up, Ctrl: down). Left button: take away. Right button: put down, open a door. Wheel or 1 to 9: choose. F3: numbers. F4: fewer pixels. F11: full screen. Esc: menu."
 exec build/engine/engine_play "$regions" "$@"
