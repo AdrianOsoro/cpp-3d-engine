@@ -1,6 +1,9 @@
 #include "engine/view/level_cells.hpp"
 
 #include <algorithm>
+#include <cstdlib>
+
+#include "engine/voxel/cell_map.hpp"
 
 namespace engine {
 
@@ -117,7 +120,38 @@ LevelCells coarser_level(const LevelCells& fine, const LookTable& far) {
     return coarse;
 }
 
-Mesh mesh_section(const LookTable& looks, const PackedSection& section, const std::array<const PackedSection*, 6>& around) {
+namespace {
+
+// The cells of the 20 sections that touch this one only at an edge or a corner, as far as they touch it.
+void take_rim(const SectionBlock& block, std::vector<RimCell>& rim) {
+    rim.clear();
+    for (std::size_t i = 0; i < kBlock; ++i) {
+        const Int3 step = kBlockSteps[i];
+        if (block[i] == nullptr || std::abs(step.x) + std::abs(step.y) + std::abs(step.z) < 2) {
+            continue;
+        }
+        const SectionReader reader(*block[i]);
+        const auto first = [](int way) { return way < 0 ? -1 : way > 0 ? kSectionEdge : 0; };
+        const Int3 low{first(step.x), first(step.y), first(step.z)};
+        const Int3 along{step.x == 0 ? 1 : 0, step.y == 0 ? 1 : 0, step.z == 0 ? 1 : 0};
+        const int count = along == Int3{} ? 1 : kSectionEdge;
+        for (int n = 0; n < count; ++n) {
+            const Int3 p = low + along * n;
+            constexpr int kLast = kSectionEdge - 1;
+            rim.push_back({p, reader.at(cell_index(p.x & kLast, p.y & kLast, p.z & kLast))});
+        }
+    }
+}
+
+}  // namespace
+
+Mesh mesh_section(const LookTable& looks, const SectionBlock& block) {
+    const PackedSection& section = *block[kMiddle];
+    std::array<const PackedSection*, 6> around{};
+    for (std::size_t side = 0; side < 6; ++side) {
+        const Int3 step = kSideSteps[side];
+        around[side] = block[static_cast<std::size_t>((step.y + 1) * 9 + (step.z + 1) * 3 + step.x + 1)];
+    }
     // Air, and rock with rock all round it: most sections.
     if (draws_nothing(looks, section) || (closed(looks, &section) && std::ranges::all_of(around, [&](const PackedSection* s) { return closed(looks, s); }))) {
         return {};
@@ -134,7 +168,9 @@ Mesh mesh_section(const LookTable& looks, const PackedSection& section, const st
         }
     }
     section.unpack(cells);
-    return mesher.build(looks, cells, beyond);
+    thread_local std::vector<RimCell> rim;
+    take_rim(block, rim);
+    return mesher.build(looks, cells, beyond, rim);
 }
 
 }  // namespace engine

@@ -37,7 +37,19 @@ PackedSection coarser_section(const LevelCells& fine, const LookTable& far, Int3
 Box3 coarser_box(const Box3& fine);
 LevelCells coarser_level(const LevelCells& fine, const LookTable& far);
 
-// The mesh of one section, given the six around it; nullptr where nothing is known.
-Mesh mesh_section(const LookTable& looks, const PackedSection& section, const std::array<const PackedSection*, 6>& around);
+// A section and the 26 that touch it, those at its edges and corners too: they shade its outermost faces. Number i lies at
+// kBlockSteps[i] from the middle one.
+inline constexpr std::size_t kBlock = 27, kMiddle = 13;
+inline constexpr std::array<Int3, kBlock> kBlockSteps = [] {
+    std::array<Int3, kBlock> steps{};
+    for (int i = 0; i < static_cast<int>(kBlock); ++i) {
+        steps[static_cast<std::size_t>(i)] = {i % 3 - 1, i / 9 - 1, i / 3 % 3 - 1};
+    }
+    return steps;
+}();
+using SectionBlock = std::array<const PackedSection*, kBlock>;  // nullptr where nothing is known
+
+// The mesh of the one in the middle, which must be there.
+Mesh mesh_section(const LookTable& looks, const SectionBlock& block);
 
 }  // namespace engine

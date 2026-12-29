@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <concepts>
+#include <ranges>
 
 #include "engine/voxel/rectangles.hpp"
 
@@ -53,8 +54,8 @@ Borders Borders::of(const PackedSection& section, CellsView cells) {
     return borders;
 }
 
-Mesh Mesher::build(const LookTable& looks, CellsView cells, const std::array<const Borders*, 6>& neighbours) {
-    take_cells(cells, neighbours);
+Mesh Mesher::build(const LookTable& looks, CellsView cells, const std::array<const Borders*, 6>& neighbours, std::span<const RimCell> rim) {
+    take_cells(cells, neighbours, rim);
     sort_cells(looks);
     for (const Side side : kSides) {
         cube_faces(looks, side);
@@ -74,11 +75,35 @@ Mesh Mesher::build(const LookTable& looks, CellsView cells, const std::array<con
         mesh.vertices.insert(mesh.vertices.end(), part.begin(), part.end());
         part.clear();
     }
+    mesh.shading = shading_near(mesh.vertices);
     return mesh;
 }
 
-void Mesher::take_cells(CellsView cells, const std::array<const Borders*, 6>& neighbours) {
-    cells_.fill(kUnknown);  // the edges and corners, which no face touches
+// Most sections have faces only in a few layers: the ground of a street needs less than 1 KB, all 34 layers would be 5 KB.
+ShadingCells Mesher::shading_near(std::span<const Vertex> vertices) const {
+    if (vertices.empty()) {
+        return {};
+    }
+    const auto [lowest, highest] = std::ranges::minmax(vertices | std::views::transform(&Vertex::y));
+    // One cell further for the neighbours of the outermost faces, and another in case the card rounds a place just beyond them.
+    const int low = std::max(lowest / 16 - 2, -1), high = std::min((highest + 15) / 16 + 1, kSectionEdge);
+    ShadingCells shading(low, high);
+    std::uint64_t any = 0;
+    for (int y = low; y <= high; ++y) {
+        for (int z = -1; z <= kSectionEdge; ++z) {
+            const std::uint64_t row = shading_[row_at(y + 1, z + 1)];
+            shading.set_row(y, z, row);
+            any |= row;
+        }
+    }
+    return any != 0 ? shading : ShadingCells();
+}
+
+void Mesher::take_cells(CellsView cells, const std::array<const Borders*, 6>& neighbours, std::span<const RimCell> rim) {
+    cells_.fill(kUnknown);
+    for (const RimCell& cell : rim) {
+        cells_[cell_at(cell.at.x + 1, cell.at.y + 1, cell.at.z + 1)] = cell.id;
+    }
     for (int y = 0; y < kSectionEdge; ++y) {
         for (int z = 0; z < kSectionEdge; ++z) {
             std::copy_n(cells.data() + cell_index(0, y, z), kSectionEdge, cells_.data() + cell_at(1, y + 1, z + 1));
@@ -100,7 +125,7 @@ void Mesher::sort_cells(const LookTable& looks) {
     for (int y = 0; y < kPadded; ++y) {
         for (int z = 0; z < kPadded; ++z) {
             CellId* const row = cells_.data() + cell_at(0, y, z);
-            std::uint64_t solid = 0, other = 0, closed = 0;
+            std::uint64_t solid = 0, other = 0, closed = 0, shading = 0;
             std::array<std::uint64_t, 6> hides{};
             for (int x = 0; x < kPadded;) {
                 // Neighbours along x are mostly equal, so a whole run is handled at once.
@@ -113,6 +138,7 @@ void Mesher::sort_cells(const LookTable& looks) {
                 const std::uint64_t bits = ((std::uint64_t{1} << (end - x)) - 1) << x;
                 solid |= (traits & LookTable::kSolidCube) != 0 ? bits : 0;
                 closed |= (traits & LookTable::kClosed) != 0 ? bits : 0;
+                shading |= (traits & LookTable::kShades) != 0 ? bits : 0;
                 for (const Side side : kSides) {
                     hides[index_of(side)] |= (traits & LookTable::hides(side)) != 0 ? bits : 0;
                 }
@@ -140,6 +166,7 @@ void Mesher::sort_cells(const LookTable& looks) {
             solid_[at] = solid;
             other_[at] = other;
             closed_[at] = closed;
+            shading_[at] = shading;
             for (std::size_t side = 0; side < 6; ++side) {
                 hides_[side][at] = hides[side];
             }

@@ -333,6 +333,77 @@ void test_outline(Card& card, const Levels& levels, const std::filesystem::path&
     CHECK(painter.rgb() == without);
 }
 
+// Seen from above, a floor in the corner of two walls: darkest where the walls meet, as bright as ever away from them, and the
+// same on both sides of the line through the corner.
+void test_corners(Card& card, const std::filesystem::path& folder) {
+    Region region;
+    region.low = kFar;
+    region.high = kFar + Int3{32, 32, 32};
+    region.names = {"nothing", "stone"};
+    static Cells cells;
+    for (int i = 0; i < 32 * 32 * 32; ++i) {
+        const Int3 p{i % 32, i / 1024, i / 32 % 32};
+        cells[cell_index(p.x, p.y, p.z)] = p.y < 2 || (p.y < 4 && (p.x == 10 || p.z == 10)) ? stone : nothing;
+    }
+    region.sections.push_back(PackedSection::pack(cells));
+    const std::vector<Look> looks = sample_looks();
+    const LookTable table(looks);
+    const PackedSection air;
+    SectionBlock block;
+    block.fill(&air);
+    block[kMiddle] = &region.sections[0];
+    const Mesh shaded = mesh_section(table, block);
+    Mesh plain = shaded;
+    plain.shading = {};
+    const auto picture_of = [&](const Mesh& mesh, const Camera& camera) {
+        CardPainter painter(card, kWidth, kHeight, 1);
+        painter.use_materials(kMaterials);
+        painter.draw(camera, std::vector<DrawItem>{{painter.keep(mesh), at(0, 0, 0), 1, 0}});
+        return painter.rgb();
+    };
+    struct View {
+        Camera camera;
+        std::vector<std::uint8_t> with, without;
+    };
+    const auto look = [&](Place from, Place to) {
+        const Camera camera = Camera::looking(from, to, 60, kWidth, kHeight);
+        return View{camera, picture_of(shaded, camera), picture_of(plain, camera)};
+    };
+    const View above = look(at(14, 20, 14), at(14, 0, 14.001));  // the floor, in the sun
+    const View beside = look(at(20, 6, 20), at(11, 3, 20.001));  // the wall's side away from the sun
+    write_png(folder / "card_test_corners.png", kWidth, kHeight, above.with);
+    // By how much the shade darkens a point of a face, in steps of the screen. It has to be just what is missing of the sky's light:
+    // were the sun's own light less as well, corners in the sun would turn grey.
+    const Daylight& day = afternoon();
+    const auto darkened = [&](const View& view, Vec3 in_section, Side side) {
+        const Vec3 to = at(static_cast<double>(in_section.x), static_cast<double>(in_section.y), static_cast<double>(in_section.z)) - view.camera.eye;
+        const float deep = dot(to, view.camera.forward);
+        const auto px = static_cast<std::size_t>((dot(to, view.camera.right) / deep / view.camera.half_width + 1) / 2 * kWidth);
+        const auto py = static_cast<std::size_t>((1 - dot(to, view.camera.up) / deep / view.camera.half_height) / 2 * kHeight);
+        const std::size_t pixel = (py * kWidth + px) * 3;
+        const float open = open_to_sky(shaded.shading, side, in_section), facing = std::max(0.0F, day.to_sun.y * (side == Side::up ? 1.0F : 0.0F) + day.to_sun.x * (side == Side::east ? 1.0F : 0.0F));
+        const Vec3 sky = day.sky_light[index_of(side)], sun = day.sun_light * facing;
+        const std::array<float, 3> left{(sun.x + sky.x * open) / (sun.x + sky.x), (sun.y + sky.y * open) / (sun.y + sky.y), (sun.z + sky.z * open) / (sun.z + sky.z)};
+        for (std::size_t i = 0; i < 3; ++i) {
+            const float expected = static_cast<float>(view.without[pixel + i]) * std::pow(left[i], 1 / 2.2F);  // as to_screen() bends it
+            CHECK(std::abs(static_cast<float>(view.with[pixel + i]) - expected) < 2);
+        }
+        return view.without[pixel] - view.with[pixel];
+    };
+    const auto darker = [&](double x, double z) { return darkened(above, {static_cast<float>(x), 2, static_cast<float>(z)}, Side::up); };
+    std::println("in the sun a corner is {} of 255 darker, beside a wall {}, in the open {}", darker(11.1, 11.1), darker(11.1, 15.5), darker(15.5, 15.5));
+    CHECK(darker(11.1, 11.1) > darker(11.1, 15.5) && darker(11.1, 15.5) > darker(11.6, 15.5) && darker(11.6, 15.5) > 0);
+    CHECK(darker(15.5, 15.5) == 0 && darker(12.5, 12.5) == 0);
+    const int foot = darkened(beside, {11, 2.1F, 20.5F}, Side::east), top = darkened(beside, {11, 3.5F, 20.5F}, Side::east);
+    std::println("in the shade the foot of a wall is {} of 255 darker, its top {}", foot, top);
+    CHECK(foot > 10 && foot > 2 * darker(11.1, 15.5) && top == 0);
+    for (const double a : {0.15, 0.35, 0.65, 0.85}) {
+        for (const double b : {0.15, 0.35, 0.65, 0.85}) {
+            CHECK(std::abs(darker(11 + a, 11 + b) - darker(11 + b, 11 + a)) <= 2);
+        }
+    }
+}
+
 void test_small_things(Card& card) {
     CardPainter painter(card, 33, 17, 4);
     CHECK(throws<std::logic_error>([&] { painter.rgb(); }));
@@ -422,6 +493,7 @@ int main(int argc, char** argv) {
     test_enlarging(*card, levels, std::filesystem::current_path());
     test_flat(*card);
     test_outline(*card, levels, std::filesystem::current_path());
+    test_corners(*card, std::filesystem::current_path());
     test_small_things(*card);
     test_no_more_handles(*card, levels);
 }
