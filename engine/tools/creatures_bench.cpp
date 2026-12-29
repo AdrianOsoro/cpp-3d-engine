@@ -55,12 +55,13 @@ bool run(const Region& world, const CellMap& map, const SolidTable& solids, std:
         const double worked = static_cast<double>(std::clock() - began) / CLOCKS_PER_SEC * 1000 / static_cast<double>(times.size());
         std::ranges::sort(times);
         std::vector<Spot> ends;
-        std::size_t walled = 0, touching = 0;
+        std::size_t walled = 0, touching = 0, knowing = 0;
         NearGrid grid(4);
         grid.rebuild<Walker>(things, jobs);
         things.each<const Walker>([&](Thing self, const Walker& walker) {
             const Span3 box = walker.body.box();
             walled += is_free(ground, box) ? 0U : 1U;
+            knowing += walker.body.around.revision != 0 ? 1U : 0U;
             grid.each_within(place_of(walker.body.at), 2.5, [&](const NearGrid::Entry& entry, double) {
                 const Span3 other = things.get<Walker>(entry.thing)->body.box();
                 bool shares = entry.thing != self;
@@ -74,8 +75,8 @@ bool run(const Region& world, const CellMap& map, const SolidTable& solids, std:
         first = first.empty() ? ends : first;
         const double middle = times[times.size() / 2], slow = times[times.size() * 99 / 100];
         good = good && ends == first && walled == 0;
-        std::println("{} creatures, {:2} threads: {:.2f} ms for the quickest tenth of the steps, {:.2f} ms for half, {:.2f} ms for 99 %, {:.2f} ms at worst, {:.2f} ms of work on average; budget {} ms {}; {} in a wall, {} in one another; {}", count, jobs.threads(), times[times.size() / 10], middle, slow, times.back(), worked, kBudget,
-                     slow <= kBudget ? "kept" : "NOT kept", walled, touching / 2, ends == first ? "the same as on one thread" : "NOT the same as on one thread");
+        std::println("{} creatures, {:2} threads: {:.2f} ms for the quickest tenth of the steps, {:.2f} ms for half, {:.2f} ms for 99 %, {:.2f} ms at worst, {:.2f} ms of work on average; budget {} ms {}; {} remember what is round them, {} in a wall, {} in one another; {}", count, jobs.threads(), times[times.size() / 10], middle, slow, times.back(), worked, kBudget,
+                     slow <= kBudget ? "kept" : "NOT kept", knowing, walled, touching / 2, ends == first ? "the same as on one thread" : "NOT the same as on one thread");
     }
     return good;
 }

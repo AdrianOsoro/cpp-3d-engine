@@ -6,6 +6,7 @@
 // Rooms never overlap, and a body never leaves its room; no speed is too high, and the order of the threads means nothing.
 #pragma once
 
+#include <cmath>
 #include <vector>
 
 #include "engine/base/jobs.hpp"
@@ -32,12 +33,17 @@ public:
     Span3 room(const Body& body, float seconds) const;
     bool is_free(const Span3& box) const;
 
-    // visit(Thing, const Span3& box) for all whose boxes are less than `way` from this body along x and z, and for some others.
+    // visit(Thing, const Span3& box) for all whose boxes are less than `way` from this body along x and z, and for some a little further away.
     template <typename Visit>
     void each_near(const Body& body, Grains way, Visit&& visit) const {
         // The grid knows the middles of the feet, so the reach is that between two of those.
         const double reach = static_cast<double>(body.half_width + widest_ + way + 1) / static_cast<double>(kGrains);
-        grid_.each_about(place_of(body.at), reach, [&](const NearGrid::Entry& entry) { visit(entry.thing, boxes_[entry.thing.slot]); });
+        const Place middle = place_of(body.at);
+        grid_.each_about(middle, reach, [&](const NearGrid::Entry& entry) {
+            if (std::abs(entry.at.x - middle.x) <= reach && std::abs(entry.at.z - middle.z) <= reach) {
+                visit(entry.thing, boxes_[entry.thing.slot]);
+            }
+        });
     }
     std::size_t size() const { return grid_.size(); }
 
