@@ -19,6 +19,8 @@
 
 #include "check.hpp"
 #include "real/airfields.hpp"
+#include "real/fences.hpp"
+#include "real/ground.hpp"
 #include "real/survey.hpp"
 #include "real/region.hpp"
 #include "real/span.hpp"
@@ -195,6 +197,54 @@ void check(const std::filesystem::path& tiles, int rx, int rz) {
     }
 }
 
+// A short fence from house to house is a gate that one can walk through, also where the fence jogs; one with an open end has none.
+void short_fences_are_gates() {
+    real::Tile tile;
+    tile.land.assign(static_cast<std::size_t>(real::kTileSide) * real::kTileSide, 10.0F);
+    const auto house = [&](std::int64_t id, double x0, double z0, double x1, double z1) {
+        real::Building b;
+        b.id = id, b.height = 6, b.sort = "house";
+        b.outline.outer = {{x0, z0}, {x1, z0}, {x1, z1}, {x0, z1}};
+        tile.buildings.push_back(b);
+    };
+    house(1, 100, 100, 120, 130);
+    house(2, 128, 100, 150, 130);
+    real::TileLines lines;
+    const auto fence = [&](real::Line points) {
+        real::MapLine line;
+        line.id = static_cast<std::int64_t>(lines.lines.size()) + 1;
+        line.kind = real::LineKind::fence;
+        line.ground.assign(points.size(), 10.0F);
+        line.points = std::move(points);
+        lines.lines.push_back(std::move(line));
+    };
+    fence({{120.5, 104.4}, {127.5, 105.6}});  // from wall to wall, with a jog in the middle
+    fence({{120.5, 120.5}, {127.5, 120.5}});  // the same, straight
+    fence({{110.5, 130.5}, {110.5, 139.5}});  // from a wall into the open
+    const real::Survey s = real::survey(tile);
+    const real::Ground g = real::shape_ground(s);
+    const real::Span span = real::span_of(tile);
+    World w(0, 0, span.bottom, span.top);
+    real::build_lines(w, g, lines);
+    const auto gates = [&](int x0, int z0, int x1, int z1, bool passable) {
+        int found = 0;
+        for (int z = z0; z <= z1; ++z) {
+            for (int x = x0; x <= x1; ++x) {
+                const int y = g.y_on(x, z);
+                if (w.state(w.get(x, y, z)).contains("_fence_gate")) {
+                    ++found;
+                    CHECK(!passable || (w.get(x, y, z - 1) == air && w.get(x, y, z + 1) == air && w.get(x, y + 1, z) == air));
+                }
+            }
+        }
+        return found;
+    };
+    CHECK(gates(119, 102, 129, 108, true) == 1);
+    CHECK(gates(119, 118, 129, 123, true) == 1);
+    CHECK(gates(105, 128, 115, 142, false) == 0);
+    CHECK(w.state(w.get(110, g.y_on(110, 135), 135)).contains("oak_fence"));
+}
+
 // The map gives Sacred Heart Cathedral 13 m, its spire has 86.6: the region must reach high enough for all of it.
 void spire_is_whole(const std::filesystem::path& tiles) {
     constexpr int kX = -77630, kZ = -107387, kAround = 4, kLeast = 82;
@@ -221,6 +271,7 @@ void spire_is_whole(const std::filesystem::path& tiles) {
 int main(int argc, char** argv) {
     numbers();
     files();
+    short_fences_are_gates();
     const char* folder = std::getenv("TILES");
     const std::filesystem::path tiles = folder != nullptr ? std::filesystem::path(folder) : std::filesystem::path(PROJECT_DIR) / "data/tiles";
     std::vector<std::pair<int, int>> regions{{-93, 83}, {-94, 84}, {-26, -30}, {-26, -29}, {-28, -29}, {-89, -358}, {-152, -143}, {255, 213}};

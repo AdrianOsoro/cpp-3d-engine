@@ -108,7 +108,21 @@ void Lines::barrier(const MapLine& line, const std::function<bool(int, int)>& on
     if (gates == 0 && !columns.empty() && line.kind != LineKind::hedge && at_house(columns.front()) && at_house(columns.back())) {
         const auto [fx, fz] = columns.front();
         const auto [bx, bz] = columns.back();
-        gate[columns.size() / 2] = std::abs(bx - fx) > std::abs(bz - fz) ? 1 : 2;
+        const bool along_x = std::abs(bx - fx) > std::abs(bz - fz);
+        // As near the middle as it runs straight: beside a corner the next post would stand before the gate.
+        const auto in_line = [&](std::size_t k, std::size_t other) { return along_x ? columns[k].second == columns[other].second : columns[k].first == columns[other].first; };
+        const std::size_t middle = columns.size() / 2;
+        const auto off = [&](std::size_t k) { return k > middle ? k - middle : middle - k; };
+        std::size_t best = columns.size();
+        for (std::size_t k = 0; k < columns.size(); ++k) {
+            const bool straight = (k == 0 || in_line(k, k - 1)) && (k + 1 == columns.size() || in_line(k, k + 1));
+            if (straight && (best == columns.size() || off(k) < off(best))) {
+                best = k;
+            }
+        }
+        if (best < columns.size()) {
+            gate[best] = along_x ? 1 : 2;
+        }
     }
     const std::string in_wall = line.kind == LineKind::wall ? "true" : "false";
     for (std::size_t k = 0; k < columns.size(); ++k) {
