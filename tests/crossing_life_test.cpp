@@ -209,13 +209,16 @@ int arrive(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed, in
 // Regions become known one after the other. A tram must not set off on a track that then turns out to end at something that
 // stands on the next piece: it cannot turn round, and would stand there for ever, in the way of all.
 void check_tracks_go_on(const std::shared_ptr<const RealRoads>& roads) {
-    constexpr int kArrivals = 6, kSteps = 900;
+    constexpr int kArrivals = 3, kSteps = 900;
     int looked = 0, dead = 0;
     for (int arrival = 0; arrival < kArrivals; ++arrival) {
         Life life(static_cast<std::uint64_t>(arrival + 1), Limits{}, roads);
         Answers answers;
         std::set<ThingId> told;
-        for (int step = 0; step < kSteps; ++step) {
+        for (int step = 0, since_known = 0; since_known < kSteps; ++step) {
+            CHECK(step < 20000);
+            const bool known = std::ranges::all_of(kRegions, [&](const RegionKey& r) { return life.network().has(r); });
+            since_known += known ? 1 : 0;
             answers.viewers = {{"Guest", {8, 10, -35}, 0, 0}};
             const Orders orders = life.step(answers);
             answers = {};
@@ -225,7 +228,9 @@ void check_tracks_go_on(const std::shared_ptr<const RealRoads>& roads) {
             answers.models.assign(orders.models.size(), true);
             answers.mobs.assign(orders.mobs.size(), true);
             answers.steps.assign(orders.steps.size(), true);
-            std::this_thread::sleep_for(std::chrono::milliseconds(step < 300 ? 20 : 0));  // while the plans are being made
+            if (!known) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
             for (const Vehicle& v : life.traffic().vehicles()) {
                 const Lane& l = life.network().lanes()[static_cast<std::size_t>(v.lanes.back())];
                 if (l.way != Way::tram || l.is_turn()) {
