@@ -70,9 +70,15 @@ void test_doors_and_beds() {
     // Without the floor it goes too, and comes back with it.
     CHECK(land.take(floor) && land.at(low) == "air" && land.at(high) == "air");
     CHECK(land.act(undo_of(land.done)) && land.at(floor) == "stone" && land.at(low) == kLower && land.at(high) == kUpper);
-    // Where the upper half was there is a lower one now: the door stands a cell higher, whole, and undone it is as before.
-    CHECK(land.put(high, kLower) && land.at(low) == "air" && land.at(high) == kLower && land.at(high + Int3{0, 1, 0}) == kUpper);
-    CHECK(land.act(undo_of(land.done)) && land.at(low) == kLower && land.at(high) == kUpper && land.at(high + Int3{0, 1, 0}) == "air");
+    // A lower half where the upper one was would stand on the old lower half, which goes with its partner: nothing is done.
+    CHECK(!land.put(high, kLower) && land.at(low) == kLower && land.at(high) == kUpper && land.at(high + Int3{0, 1, 0}) == "air");
+    // An upper half put down alone brings the lower one, which stands on the floor.
+    CHECK(land.put({15, 3, 5}, "stone") && land.put({15, 5, 5}, "stone") && land.put({15, 6, 5}, kLower) && land.take({15, 5, 5}) && land.at({15, 6, 5}) == "air");
+    CHECK(land.put({15, 5, 5}, kUpper) && land.at({15, 4, 5}) == kLower);
+    // A bed's foot where its head was: the old foot goes, and the new bed lies one cell further on.
+    const std::string_view foot = "red_bed[facing=east,occupied=false,part=foot]", head = "red_bed[facing=east,occupied=false,part=head]";
+    CHECK(land.put({24, 5, 15}, foot) && land.put({25, 5, 15}, foot) && land.at({24, 5, 15}) == "air" && land.at({25, 5, 15}) == foot && land.at({26, 5, 15}) == head);
+    CHECK(land.act(undo_of(land.done)) && land.at({24, 5, 15}) == foot && land.at({25, 5, 15}) == head && land.at({26, 5, 15}) == "air");
     // No room above: no door.
     CHECK(land.put({9, 7, 9}, "stone") && !land.put({9, 6, 9}, kLower) && land.at({9, 6, 9}) == "air");
     // Both halves put down in one deed, as hands do.
