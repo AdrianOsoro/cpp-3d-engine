@@ -287,6 +287,24 @@ void test_edge_and_damage() {
     CHECK(items.size() > before);
 }
 
+// A machine so quick that all regions arrive between two frames. A column was wished for before anyone knew that its region
+// lies beyond the edge of the world: it must not be built from nothing.
+void test_all_at_once() {
+    Hills world;
+    world.edge = 0;
+    Counter painter;
+    Errands errands(0);
+    LoadRules rules = small_rules();
+    rules.errands = 1000;
+    WorldLoader loader(world, painter, errands, rules);
+    for (int i = 0; i < 20; ++i) {
+        loader.update({500, 30, 100}, {});
+        while (errands.run_one()) {
+        }
+    }
+    CHECK(!painter.meshes.empty() && loader.state().problems.empty());
+}
+
 // With real threads, to let the sanitizers see them, and leaving in the middle of the work.
 void test_threads() {
     Hills world;
@@ -310,5 +328,6 @@ int main() {
     test_little_memory();
     test_cover_and_seams();
     test_edge_and_damage();
+    test_all_at_once();
     test_threads();
 }
