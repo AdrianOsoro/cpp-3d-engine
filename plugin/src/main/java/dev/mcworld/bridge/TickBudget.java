@@ -1,35 +1,26 @@
 package dev.mcworld.bridge;
 
-/** How much work one server tick may still do: a number of blocks and a deadline, whichever ends first. */
+/** How much work one server tick may still do. Only time counts: some blocks cost a hundred times as much as others. */
 final class TickBudget {
     private static final int BLOCKS_BETWEEN_CLOCK_CHECKS = 256;
 
     private final long deadline;
-    private int blocksLeft;
+    private int blocks;
+    private boolean spent;
 
-    TickBudget(int blocks, long nanos) {
-        this.blocksLeft = blocks;
+    TickBudget(long nanos) {
         this.deadline = System.nanoTime() + nanos;
     }
 
     /** Takes one block from the budget, or returns false if this tick has done enough. */
     boolean takeBlock() {
-        if (blocksLeft <= 0) {
-            return false;
+        if (++blocks % BLOCKS_BETWEEN_CLOCK_CHECKS == 0) {
+            spent = spent || System.nanoTime() >= deadline;
         }
-        blocksLeft--;
-        if (blocksLeft % BLOCKS_BETWEEN_CLOCK_CHECKS == 0 && System.nanoTime() >= deadline) {
-            blocksLeft = 0;
-        }
-        return true;
-    }
-
-    /** Takes a whole section at once, for reads. It may overdraw, which only ends the tick. */
-    void takeSection() {
-        blocksLeft -= Protocol.SECTION_CELLS;
+        return !spent;
     }
 
     boolean isSpent() {
-        return blocksLeft <= 0 || System.nanoTime() >= deadline;
+        return spent || System.nanoTime() >= deadline;
     }
 }
