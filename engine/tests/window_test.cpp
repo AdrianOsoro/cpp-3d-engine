@@ -1,14 +1,20 @@
 // Keyboard and mouse of the window, played by the test itself. The window belongs to SDL's own invisible desktop, so nothing
 // appears and the real mouse and keyboard are left alone.
 #include <SDL3/SDL.h>
+#include <csignal>
+#include <sys/wait.h>
+#include <unistd.h>
 
+#include <algorithm>
 #include <cmath>
 #include <print>
 
+#include "engine/base/frame_pace.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/card/sdl_window.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tests/dice.hpp"
 
 using namespace engine;
 
@@ -203,6 +209,19 @@ void test_showing(SdlWindow& window, CardPainter& painter) {
     CHECK(window.width() > 0 && window.height() > 0 && window.beat() >= 0 && window.beat() < 1);
 }
 
+// Showing pictures at once or by the beat, changed while pictures are on their way, and with the size changing too.
+void test_beat(SdlWindow& window, CardPainter& painter) {
+    for (int i = 0; i < 12; ++i) {
+        const bool follow = i % 2 == 1;
+        CHECK(window.follow_beat(follow) || !follow);  // only the beat is there on every screen
+        painter.resize(window.width() - i % 3, window.height());
+        painter.draw({}, {});
+        window.show();
+        window.show();
+    }
+    CHECK(window.follow_beat(true));
+}
+
 void test_hidden(SdlWindow& window, SDL_Window* real) {
     CHECK(window.visible());
     CHECK(SDL_HideWindow(real));
@@ -214,6 +233,103 @@ void test_hidden(SdlWindow& window, SDL_Window* real) {
     CHECK(watch.milliseconds() > 50);  // it rests
     key(SDL_SCANCODE_E, true);
     CHECK(window.read_actions(0.01).was_pressed(Action::use));  // and loses nothing
+}
+
+// The main loop of a game, as in engine/tools/play.cpp.
+struct Loop {
+    SdlWindow& window;
+    CardPainter& painter;
+    FramePace pace = {};
+    Stopwatch clock = {};
+    int drawn = 0;
+
+    FramePace::Frame frame() {
+        sleep_exactly(pace.wait(clock.seconds()));
+        const FramePace::Frame now = pace.next(clock.seconds());
+        window.read_actions(now.world);
+        CHECK(now.world >= 0 && now.world <= FramePace::kLongestStep);
+        if (!window.visible()) {
+            return now;
+        }
+        if (painter.width() != window.width() || painter.height() != window.height()) {
+            painter.resize(window.width(), window.height());
+        }
+        painter.draw({}, {});
+        window.show();
+        ++drawn;
+        return now;
+    }
+};
+
+// Everything a desktop does to a window, again and again and in any order. SDL's invisible desktop obeys only some of the calls, so
+// the news of the others is told as an event.
+void test_storm(SdlWindow& window, CardPainter& painter, SDL_Window* real) {
+    Loop loop{window, painter};
+    Dice dice;
+    const auto any = [&](int most) { return static_cast<int>(dice.next(static_cast<std::uint32_t>(most))); };
+    for (int i = 0; i < 400; ++i) {
+        switch (any(12)) {
+            case 0: SDL_SetWindowSize(real, 1 + any(900), 1 + any(600)); break;
+            case 1: SDL_SetWindowSize(real, 1, 1); break;
+            case 2: SDL_HideWindow(real); break;
+            case 3: SDL_MinimizeWindow(real); break;
+            case 4: window.fill_screen(any(2) == 0); break;
+            case 5: tell(SDL_EVENT_WINDOW_FOCUS_LOST); break;
+            case 6: tell(SDL_EVENT_WINDOW_FOCUS_GAINED); break;
+            case 7: tell(any(2) == 0 ? SDL_EVENT_WINDOW_DISPLAY_CHANGED : SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED); break;
+            case 8: tell(any(2) == 0 ? SDL_EVENT_DISPLAY_REMOVED : SDL_EVENT_DISPLAY_ADDED); break;
+            case 9: window.follow_beat(any(2) == 0); break;
+            case 10: window.hold_mouse(any(2) == 0); break;
+            default: key(SDL_SCANCODE_W, any(2) == 0); break;
+        }
+        if (!window.visible() && any(3) != 0) {  // mostly soon seen again, or the test would only wait
+            SDL_ShowWindow(real);
+            SDL_RestoreWindow(real);
+        }
+        loop.frame();
+        CHECK(window.width() > 0 && window.height() > 0 && window.beat() >= 0 && window.beat() < 1);
+    }
+    CHECK(loop.drawn > 200);
+    window.fill_screen(false);
+    window.hold_mouse(false);
+    window.follow_beat(true);
+    SDL_ShowWindow(real);
+    SDL_RestoreWindow(real);
+    SDL_SetWindowSize(real, 320, 200);
+    tell(SDL_EVENT_WINDOW_FOCUS_LOST);
+    loop.frame();
+    CHECK(window.visible() && window.width() == 320 && window.height() == 200 && painter.width() == 320);
+}
+
+// The computer sleeps in the middle of a frame: the whole program stands still, and its clock goes on.
+void test_sleep(SdlWindow& window, CardPainter& painter) {
+    Loop loop{window, painter};
+    for (int i = 0; i < 5; ++i) {
+        loop.frame();
+    }
+    key(SDL_SCANCODE_W, true);
+    const pid_t me = ::getpid(), other = ::fork();
+    CHECK(other >= 0);
+    if (other == 0) {  // it does nothing but stop this one, and wake it again
+        ::kill(me, SIGSTOP);
+        ::usleep(1500000);
+        ::kill(me, SIGCONT);
+        ::_exit(0);
+    }
+    double longest = 0, moved = 0;
+    int halts = 0;
+    const Stopwatch watch;
+    while (watch.seconds() < 2) {
+        const FramePace::Frame frame = loop.frame();
+        longest = std::max(longest, frame.passed);
+        moved += frame.world;
+        halts += frame.halted ? 1 : 0;
+    }
+    CHECK(::waitpid(other, nullptr, 0) == other);
+    CHECK(longest > 1.4 && halts >= 1 && moved < watch.seconds() - 1.3);  // the world slept too
+    CHECK(window.read_actions(0.01).forward == 1);  // the key is still down: nobody said otherwise
+    key(SDL_SCANCODE_W, false);
+    window.read_actions(0);
 }
 
 }  // namespace
@@ -235,9 +351,12 @@ int main() {
     test_row(window);
     test_menu(window);
     test_showing(window, painter);
+    test_beat(window, painter);
     int count = 0;
     SDL_Window** const all = SDL_GetWindows(&count);
     CHECK(count == 1);
+    test_storm(window, painter, all[0]);
+    test_sleep(window, painter);
     test_hidden(window, all[0]);
     SDL_free(all);
     std::println("keys, mouse, the row, showing and hiding are right");

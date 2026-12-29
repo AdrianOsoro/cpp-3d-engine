@@ -36,7 +36,8 @@ After that it starts at once.
 | Esc | the menu, and back to the game |
 
 It begins with a menu: arrows, Enter and Esc, or the mouse, or a gamepad (cross, A, B). There are the settings too: how far one
-sees, sharpness (as F4), the mouse, full screen. They are kept in `~/.config/victoria/settings.txt`, or where
+sees, sharpness (as F4), the mouse, full screen, whether pictures wait for the screen's beat ("No tearing") and how many there
+may be in a second. They are kept in `~/.config/victoria/settings.txt`, or where
 `$XDG_CONFIG_HOME` says; the file is plain text, and without it everything is as usual. While playing, the keys stand on the
 left until each was used once.
 
@@ -55,7 +56,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), what every thread did (`profiler`), names of threads (`thread_name`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`). Knows nothing of cells. |
 | `measure/` | `heap_count`: how often each thread asks the heap for memory. `heap_places`: which functions do. Only in programs that want it. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
@@ -149,7 +150,7 @@ build/engine/engine_walk build/regions/0_0.vox,build/regions/0_-1.vox,build/regi
 const Timed timed("mesh");  // from here to the end of the scope
 ```
 
-Every thread writes start and end into a ring of its own, always. When a frame takes over 33 ms, `engine_play` names the part that
+Every thread writes start and end into a ring of its own, always. When a frame takes over 33 ms (not counting the wait for the player's limit, and more on a slow screen), `engine_play` names the part that
 took longest by itself, and writes the last ten seconds of all threads to `build/traces`, as it does on F8 and when the program
 fails. Open such a file in Chrome (`chrome://tracing`) or at `ui.perfetto.dev`. A name of a scope must
 be a text in the program. `cmake -DENGINE_PROFILER=OFF` compiles all scopes away.
@@ -180,9 +181,30 @@ owns the land carries it out (`engine/change`), with what follows from it, such 
 - Held down, `use` places four a second. Nothing is placed into a body that it would stop, the player's or anyone else's.
 - A click on a door, trapdoor or gate opens or shuts it, once for each press. Whoever crouches builds there instead. A body in
   the way of a shutting door is moved out gently by `step_body`, as out of any wall.
+- Two halves of a kind fill a cell: click on the open side of the first. A door hangs on the side where one aims, or where a wall
+  is; two beside each other open away from one another, and the first is turned round for that if need be.
 - The engine knows no doors: `HandTable` says for each number what a click makes of it, how it is kept in the row, and which form
   it takes for each side and direction. For the replica, `adapter/replica_play` works that out from the names, and joins fences,
   walls, panes and stair corners by the same rules as the generator. A test compares the two.
+
+```cpp
+player.frame(land, seconds, wishes, [&](const engine::Walker& walker, const engine::Wishes& now) {  // after each step
+    {
+        engine::Ground ground(land.cells(), land.solids());
+        step_hands(ground, land.hands(), hands, walker, others, now, {}, 1.0F / 60, deed);
+    }
+    if (!deed.empty()) {
+        changes.change(deed);  // a LandChanges
+    }
+    changes.end_step();
+});
+```
+
+`engine_walk` has orders for all of it. This list builds a stair and climbs it, opens a door, goes in and shuts it:
+
+```bash
+build/engine/engine_walk build/regions/0_-1.vox engine/tools/walks/build.txt build
+```
 
 ## Changing the world, and saving it
 
@@ -265,6 +287,11 @@ makes a race on purpose, and fails if nobody notices it.
   from the middle all is as exact as in the middle.
 - **One axis at a time, through every cell on the way.** Nothing is too fast to be stopped.
 - **The world moves in steps of 1/60 second**, pictures are drawn between them, and the view turns with every frame.
+- **The world moves by a tenth of a second at most in one frame**, however long that was: nobody is thrown through the land.
+- **A slow frame is no halt.** Only when the window was hidden, the computer slept or a world was opened, or for a single frame of
+  over a second, is the time left out of the numbers and of the automatic sharpness, and `--test` says how much that was. All
+  other long frames count: a row of them is a slow computer, which needs fewer pixels most of all.
+- **The wait for a frame limit comes before the keys are read**, so a limit makes no answer late.
 - **Land that is not loaded is solid.** Someone put there waits until it comes, and nobody falls out of the world.
 
 - **One format in memory and in the file.** A section keeps a list of the few kinds it holds, and for each cell only a place in
@@ -319,6 +346,7 @@ Walking, in the four city regions together (1024 x 1024 m), while other programs
 | What single cells need beside the 17.7 MB of packed ones | 3.7 MB |
 | Making that ready, in an errand, for all four regions | 56 ms |
 | A ray from someone's eye, up to 100 m | 2.8 us |
+| A step of one player's hands, alone and with 100 bodies near | 1.7 us and 3.3 us on average; 14 us and 18 us for all but one in a thousand, on a busy machine |
 | A step of 10,000 walkers on 1, 4 and 16 threads | 23.7 ms, 7.1 ms, 2.6 ms on average; 50, 30, 14 ms at worst |
 
 Of the city's 6.55 million triangles, 59 % belong to closed rooms, which nobody outside sees except through a window, and

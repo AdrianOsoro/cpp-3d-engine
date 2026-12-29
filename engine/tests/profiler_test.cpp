@@ -6,6 +6,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -24,6 +25,7 @@
 #include "engine/base/thread_name.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tests/watched_memory.hpp"
 
 using namespace engine;
 
@@ -233,6 +235,12 @@ void test_culprit() {
     }
     CHECK(slow.is_worth_a_file(0.05) && !slow.is_worth_a_file(0.05));
     CHECK(!slow.is_worth_a_file(1) && slow.is_worth_a_file(0.2) && !slow.is_worth_a_file(2) && !slow.is_worth_a_file(2));
+
+    profiler::SlowFrames slow_screen(0.033, 1, 1);  // 24 pictures a second
+    for (int i = 0; i < 100; ++i) {
+        CHECK(!slow_screen.is_worth_a_file(1 / 24.0, 1 / 24.0));
+    }
+    CHECK(slow_screen.is_worth_a_file(2 / 24.0, 1 / 24.0));
 }
 
 // A program that dies of an exception leaves its file behind.
@@ -254,30 +262,74 @@ void test_crash() {
     std::filesystem::remove(path);
 }
 
+// The exception that nobody catches comes from the profiler itself, in the middle of writing, while it holds its own lock. The
+// program must end all the same.
+void test_crash_within() {
+    int in_the_middle = 0;
+    for (const bool stays_out : {false, true}) {  // the memory is there again for the handler, or it is not
+        for (long after = 0; after < 40; after += 3) {
+            std::fflush(stdout);
+            const pid_t child = fork();
+            if (child == 0) {
+                std::freopen("/dev/null", "w", stderr);
+                alarm(30);  // ends it if it waits for ever
+                profiler::write_when_crashing("/dev/null");
+                const Timed timed("the last thing");
+                std::vector<std::jthread> others;  // the last one of them crashes while the first one does
+                for (int i = 0; i < 2; ++i) {
+                    others.emplace_back([after, stays_out, i] {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(5 * i));
+                        watched_memory::stays_out = stays_out;
+                        watched_memory::refuse_after = after;
+                        profiler::trace();
+                        watched_memory::refuse_after = -1;
+                    });
+                }
+                others.clear();
+                _exit(0);
+            }
+            int status = 0;
+            CHECK(waitpid(child, &status, 0) == child);
+            CHECK(!(WIFSIGNALED(status) && WTERMSIG(status) == SIGALRM));
+            in_the_middle += WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
+        }
+    }
+    std::println("{} crashes while the profiler was writing", in_the_middle);
+    CHECK(in_the_middle > 4);
+}
+
 // Something small that the compiler cannot leave out, with a scope round it or without.
 enum class What { scope, no_scope, two_ticks };
 template <What kWhat>
 double nanoseconds() {
     constexpr int kRounds = 200'000;
-    double best = std::numeric_limits<double>::infinity();  // others use the processor too, so the quickest of many tries
-    for (int attempt = 0; attempt < 30; ++attempt) {
-        const Stopwatch watch;
-        for (int i = 0; i < kRounds; ++i) {
-            const TimedIf<kWhat == What::scope> timed("cost");
-            const std::uint64_t now = kWhat == What::two_ticks ? profiler::ticks() + profiler::ticks() : 0;
-            asm volatile("" : : "r"(i), "r"(now) : "memory");
-        }
-        best = std::min(best, watch.seconds() / kRounds * 1e9);
+    const Stopwatch watch;
+    for (int i = 0; i < kRounds; ++i) {
+        const TimedIf<kWhat == What::scope> timed("cost");
+        const std::uint64_t now = kWhat == What::two_ticks ? profiler::ticks() + profiler::ticks() : 0;
+        asm volatile("" : : "r"(i), "r"(now) : "memory");
     }
-    return best;
+    return watch.seconds() / kRounds * 1e9;
 }
 void test_cost() {
-    const double with = nanoseconds<What::scope>(), without = nanoseconds<What::no_scope>(), ticks = nanoseconds<What::two_ticks>();
+    double with = std::numeric_limits<double>::infinity(), without = with, ticks = with;
+    // How many nanoseconds it is depends on the computer and on what else runs there. But it must not be much more than reading the
+    // counter at both ends, and nothing if it is compiled away. Others use the processor too, so the quickest of many tries
+    // counts, and all three take turns.
+    const auto cheap = [&] { return with < 4 * ticks && without < with / 4; };
+    for (int attempt = 0; attempt < 30 || (attempt < 1000 && !cheap()); ++attempt) {
+        with = std::min(with, nanoseconds<What::scope>());
+        without = std::min(without, nanoseconds<What::no_scope>());
+        ticks = std::min(ticks, nanoseconds<What::two_ticks>());
+#if !defined(NDEBUG) || defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+        if (attempt >= 29) {
+            break;  // here it costs what it costs
+        }
+#endif
+    }
     std::println("a scope costs {:.1f} ns, {:.1f} ns when it is compiled away; to read the counter twice costs {:.1f} ns", with, without, ticks);
 #if defined(NDEBUG) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-    // How many nanoseconds it is depends on the computer and on what else runs there. But it must not be much more than reading
-    // the counter at both ends, and nothing if it is compiled away.
-    CHECK(with < 4 * ticks && without < with / 4);
+    CHECK(cheap());
 #endif
     CHECK(sizeof(TimedIf<false>) == 1);
 }
@@ -294,4 +346,5 @@ int main() {
     test_cost();
     test_reading_while_writing();
     test_crash();
+    test_crash_within();
 }
