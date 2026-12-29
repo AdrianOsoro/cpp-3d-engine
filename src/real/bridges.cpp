@@ -121,6 +121,13 @@ void lay_bridges(World& world, const Ground& g) {
                     if (halves == kNone || land >= halves - 3 || decks.at(x, z) >= halves - 3 || pier) {
                         continue;
                     }
+                    // The ramp of a footbridge often runs close along a tram track: no parapet reaches into the tram.
+                    constexpr float kBody = 1.6f;  // to the middle of the last block that its side touches
+                    constexpr int kTram = 5;       // from the rails up, with room for a ramp that lies half a block lower
+                    const Near* tram = s.storeys.at(0).find(Sort::tram, x, z);
+                    if (tram != nullptr && std::abs(tram->side) < kBody && kSea + Ground::floor_half(halves) < g.y_on(x, z) + kTram) {
+                        continue;
+                    }
                 }
                 const int y = kSea + Ground::floor_half(halves), ground = kSea + Ground::floor_half(g.top.at(x, z)), thick = slim ? 1 : 2;
                 // No crawl space where the deck leaves the bank.

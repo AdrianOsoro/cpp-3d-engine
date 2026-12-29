@@ -825,7 +825,7 @@ void corners_are_named(const Tile& tile, const World& world) {
 // Without arguments: the map made by hand and three regions of the city. With "X,Z" ones: those regions of the true map.
 // "--tiles=FOLDER" takes the tiles from there.
 int main(int argc, char** argv) {
-    std::vector<std::pair<int, int>> regions{{0, -1}, {0, 0}, {-1, -1}, {15, 5}};
+    std::vector<std::pair<int, int>> regions{{0, -1}, {0, 0}, {-1, -1}, {15, 5}, {2, 0}};
     constexpr std::string_view kTiles = "--tiles=";
     if (argc > 1 && std::string_view(argv[1]).starts_with(kTiles)) {
         tiles_folder = std::string_view(argv[1]).substr(kTiles.size());

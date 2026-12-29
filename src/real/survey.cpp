@@ -625,6 +625,22 @@ void set_levels(Survey& s, const Meetings& meetings) {
             }
             course.samples[i].raise = up.at(c, i) - down.at(c, i) + (course.storey == 0 ? fill.at(c, i) - cut.at(c, i) : 0);
         }
+        // A path that comes down from a bridge and ends without meeting another is on the ground there, if need be as steep as stairs.
+        constexpr float kSteepPath = 0.5f;
+        for (const bool at_end : {false, true}) {
+            const Sample& end = at_end ? course.samples.back() : course.samples.front();
+            if (course.storey != 0 || !on_foot(*course.way) || meetings.contains(end.node) || !within(end.at)) {
+                continue;
+            }
+            const auto most = [&](const Sample& p) { return std::abs(p.s - end.s) * kSteepPath; };
+            // Too short even for stairs: it stays joined to what it meets.
+            if (std::ranges::any_of(course.samples, [&](const Sample& p) { return meetings.contains(p.node) && p.raise > most(p); })) {
+                continue;
+            }
+            for (Sample& p : course.samples) {
+                p.raise = std::min(p.raise, most(p));
+            }
+        }
     }
 }
 
