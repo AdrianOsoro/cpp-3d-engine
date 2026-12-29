@@ -14,13 +14,11 @@ layout(std140, set = 3, binding = 0) uniform Cameras {
     vec4 moved;                           // xyz: from the old eye to the new one; w: 1 if there is a picture before
     vec4 sizes;                           // xy: pixels of the new picture; zw: of the finished one
     vec4 shift;                           // xy: by how many of its pixels the new picture was shifted, to the right and down
+    vec4 knobs, more;  // TRIAL: mode, curve, whose motion, spread; new share, thrown away: middle, clip off, -
 };
 
 layout(location = 0) in vec2 at;
 layout(location = 0) out vec4 colour;
-
-const float kNew = 0.1;     // how much a new picture counts: about the last 20 can be seen in the mix
-const float kSpread = 1.25;  // how far old colours may lie outside of what is usual round the pixel
 
 // Bright lights count less, or a single one would sparkle whenever a picture happens to hit it. The way back is exact.
 vec3 calm(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
@@ -33,7 +31,8 @@ vec3 from_parts(vec3 p) { return vec3(p.x + p.y - p.z, p.x + p.z, p.x - p.y - p.
 // and more. The outermost corners matter so little that five looks do for sixteen.
 vec3 old_colour(vec2 where) {
     const vec2 size = sizes.zw, pixel = where * size, middle = floor(pixel - 0.5) + 0.5, f = pixel - middle;
-    const vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+    const float A = more.w > 0.0 ? more.w : 0.5;
+    const vec2 w0 = A * f * (-1.0 + f * (2.0 - f)), w1 = 1.0 + f * f * (A - 3.0 + (2.0 - A) * f), w2 = f * (A + f * (3.0 - 2.0 * A + (A - 2.0) * f)), w3 = A * f * f * (f - 1.0);
     const vec2 w12 = w1 + w2, p0 = (middle - 1.0) / size, p12 = (middle + w2 / w12) / size, p3 = (middle + 2.0) / size;
     const vec3 sum = calm(texture(before, vec2(p12.x, p0.y)).rgb) * (w12.x * w0.y) + calm(texture(before, vec2(p0.x, p12.y)).rgb) * (w0.x * w12.y) +
                      calm(texture(before, p12).rgb) * (w12.x * w12.y) + calm(texture(before, vec2(p3.x, p12.y)).rgb) * (w3.x * w12.y) +
@@ -52,7 +51,7 @@ void main() {
             const ivec2 p = clamp(middle + ivec2(x, y), ivec2(0), last);
             const vec2 shows = vec2(p) + 0.5 - shift.xy, away = shows - here;  // the place that this pixel was drawn for
             const vec3 c = to_parts(calm(texelFetch(light, p, 0).rgb));
-            const float weight = exp(-2.3 * dot(away, away));
+            const float weight = exp(-knobs.y * dot(away, away));
             sum += c * weight;
             weights += weight;
             mean += c;
@@ -70,10 +69,16 @@ void main() {
     const ivec2 own = clamp(middle, ivec2(0), last);
     const float close = texelFetch(depth, own, 0).r / forward.w;
     const vec3 fresh = sum / weights;
-    colour = vec4(wild(from_parts(fresh)), close);
+    colour = vec4(more.y == 1.0 ? texelFetch(light, own, 0).rgb : wild(from_parts(fresh)), close);
+    if (knobs.x > 0.0) { colour.rgb = vec3(1.0, 0.0, 0.0); }
+    if (knobs.z == 2.0 || knobs.z == 1.0 && nearest < close * 1.05 && farthest > close * 0.95) {
+        nearest = close;
+        nearest_at = vec2(own) + 0.5 - shift.xy;
+    }
     if (moved.w == 0.0) {
         return;
     }
+    if (more.y == 2.0) { nearest_at = here; }
     // The edge of a near thing moves with that thing, so the nearest of the nine says where all of them were.
     const vec2 on_screen = nearest_at / sizes.xy * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
     const vec3 ray = forward.xyz + right.xyz * (on_screen.x * right.w) + up.xyz * (on_screen.y * up.w);
@@ -94,12 +99,13 @@ void main() {
         return;
     }
     mean /= 9.0;
-    const vec3 spread = sqrt(max(square / 9.0 - mean * mean, 0.0)) * kSpread;
+    const vec3 spread = sqrt(max(square / 9.0 - mean * mean, 0.0)) * knobs.w;
     const vec3 low = max(least, mean - spread), high = min(most, mean + spread), half_box = 0.5 * (high - low) + 1e-4, centre = 0.5 * (high + low);
     const vec3 off = to_parts(old_colour(old_place)) - centre, over = abs(off / half_box);
-    const vec3 old = centre + off / max(1.0, max(over.x, max(over.y, over.z)));
+    const vec3 old = centre + off / (more.z > 0.0 ? 1.0 : max(1.0, max(over.x, max(over.y, over.z))));
     // With fewer pixels than the finished picture has, a new one counts only as far as it was drawn for this very place.
     const vec2 away = vec2(own) + 0.5 - shift.xy - here;
-    const float part = mix(1.0, kNew * mix(1.0, exp(-2.3 * dot(away, away)), sizes.x < sizes.z ? 1.0 : 0.0), texelFetch(light, own, 0).a);
+    const float part = mix(1.0, more.x * mix(1.0, exp(-knobs.y * dot(away, away)), sizes.x < sizes.z ? 1.0 : 0.0), texelFetch(light, own, 0).a);
     colour.rgb = wild(clamp(from_parts(mix(old, fresh, part)), 0.0, 0.9999));
+    if (knobs.x > 0.0) { colour.rgb = vec3(0.0, max(over.x, max(over.y, over.z)) > 1.0 ? 1.0 : 0.0, 0.0); }
 }

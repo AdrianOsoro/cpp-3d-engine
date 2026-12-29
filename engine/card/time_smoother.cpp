@@ -7,6 +7,8 @@
 
 namespace engine {
 
+std::array<float, 8> smooth_knobs{0, 2.3F, 0, 1.25F, 0.1F, 0, 0, 0};
+
 namespace {
 
 constexpr std::uint32_t kWholeVert[] =
@@ -20,7 +22,7 @@ constexpr float kJump = 32;  // metres. Nobody goes so far from one picture to t
 constexpr int kPlaces = 8;   // in a pixel, visited in turn
 
 struct Cameras {  // see smooth_time.frag
-    std::array<float, 4> right, up, forward, old_right, old_up, old_forward, moved, sizes, shift;
+    std::array<float, 4> right, up, forward, old_right, old_up, old_forward, moved, sizes, shift, knobs, more;
 };
 
 // Numbers from 0 to 1 that fill the space between evenly, however many of them one takes.
@@ -87,7 +89,9 @@ SDL_GPUTexture* TimeSmoother::run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* 
                           four(old.forward, old.nearest),
                           four(camera_.eye - old.eye, before_ ? 1 : 0),
                           {static_cast<float>(scene_.width), static_cast<float>(scene_.height), static_cast<float>(full_.width), static_cast<float>(full_.height)},
-                          {shift_[0], shift_[1], 0, 0}};
+                          {shift_[0], shift_[1], 0, 0},
+                          {smooth_knobs[0], smooth_knobs[1], smooth_knobs[2], smooth_knobs[3]},
+                          {smooth_knobs[4], smooth_knobs[5], smooth_knobs[6], smooth_knobs[7]}};
     SDL_PushGPUFragmentUniformData(buffer, 0, &cameras, sizeof(cameras));
     SDL_GPUTexture* const from = kept_[newest_].get();
     newest_ = 1 - newest_;

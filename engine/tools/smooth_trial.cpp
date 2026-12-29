@@ -21,6 +21,10 @@
 using namespace engine;
 using namespace tools;
 
+namespace engine {
+extern std::array<float, 8> smooth_knobs;
+}
+
 namespace {
 
 constexpr int kTimes = 4, kSecond = 60;
@@ -196,6 +200,102 @@ int compare(const std::filesystem::path& regions, const std::filesystem::path& p
     return 0;
 }
 
+double sharpness(const std::vector<std::uint8_t>& p) {
+    double sum = 0;
+    const auto at = [&](std::size_t x, std::size_t y) { const std::size_t i = (y * kWidth + x) * 3; return p[i] + 2 * p[i + 1] + p[i + 2]; };
+    for (std::size_t y = 1; y + 1 < kHeight; ++y) {
+        for (std::size_t x = 1; x + 1 < kWidth; ++x) {
+            sum += std::abs(4 * at(x, y) - at(x - 1, y) - at(x + 1, y) - at(x, y - 1) - at(x, y + 1));
+        }
+    }
+    return sum;
+}
+
+int why(const std::filesystem::path& regions) {
+    std::string text;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, text);
+    if (!card) {
+        return 1;
+    }
+    replica::RegionFolder city(regions, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
+    const std::vector<Gaze> way = find_way(city);
+    CardPainter reference(*card, kWidth * kTimes, kHeight * kTimes, 1), painter(*card, kWidth, kHeight, 1, Smooth::time), one_sample(*card, kWidth, kHeight, 1), four_samples(*card, kWidth, kHeight, 4);
+    All all({&reference, &painter, &one_sample, &four_samples});
+    Errands errands(6);
+    LoadRules rules;
+    rules.view = 2048;
+    WorldLoader loader(city, all, errands, rules);
+    std::vector<DrawItem> items;
+    struct Try { const char* name; std::array<float, 8> knobs; };
+    const std::vector<Try> tries{{"as it is", {0, 2.3F, 0, 1.25F, 0.1F, 0, 0, 0}}, {"curve 8", {0, 8, 0, 1.25F, 0.1F, 0, 0, 0}}, {"8, own place", {0, 8, 0, 1.25F, 0.1F, 2, 0, 0}}, {"8, own place, no box", {0, 8, 0, 1.25F, 0.1F, 2, 1, 0}},
+        {"8, own place, old 0.65", {0, 8, 0, 1.25F, 0.1F, 2, 0, 0.65F}}, {"8, own place, old 0.8", {0, 8, 0, 1.25F, 0.1F, 2, 0, 0.8F}}, {"8, own place, old 1", {0, 8, 0, 1.25F, 0.1F, 2, 0, 1}},
+        {"8, own place, new 20 %", {0, 8, 0, 1.25F, 0.2F, 2, 0, 0}}, {"8, own, 20 %, old 0.8", {0, 8, 0, 1.25F, 0.2F, 2, 0, 0.8F}}, {"8, own, 20 %, old 1", {0, 8, 0, 1.25F, 0.2F, 2, 0, 1}}};
+    for (int place = 0; place < 2; ++place) {
+        Gaze last = way[place == 0 ? way.size() / 4 : way.size() * 3 / 4];
+        if (place == 1) {
+            last.at.y += 150;
+            last.forward.y -= 0.35F;
+        }
+        const Camera camera = camera_at(last);
+        do {
+            loader.update(camera.eye, {});
+            loader.choose(camera, items);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        } while (items.empty() || loader.state().under_way > 0 || loader.state().late > 0);
+        reference.draw(camera, items);
+        const std::vector<std::uint8_t> wanted = made_small(reference.rgb());
+        const double sharp = sharpness(wanted);
+        std::println("== {}: off, sharpness of the reference, % thrown away, % cut to the box", place == 0 ? "street" : "above");
+        for (CardPainter* plain : {&one_sample, &four_samples}) {
+            plain->draw(camera, items);
+            const std::vector<std::uint8_t> picture = plain->rgb();
+            std::println("{} off {:.2f}, sharpness {:.2f}", plain == &one_sample ? "1 sample" : "4 samples", apart(picture, wanted), sharpness(picture) / sharp);
+        }
+        for (const Try& one : tries) {
+            std::print("{:26}", one.name);
+            for (const char* move : {"standing", "turning", "forward", "sideways"}) {
+                const auto seen = [&](int back) {
+                    Gaze gaze = last;
+                    const std::string_view m = move;
+                    const engine::Vec3 ahead = unit(last.forward);
+                    const engine::Vec3 side = unit(engine::Vec3{-ahead.z, 0, ahead.x});
+                    const float far = static_cast<float>(back) * 0.0717F;
+                    if (m == "turning") {
+                        gaze.forward = ahead + side * (static_cast<float>(back) * 0.0073F);
+                    } else if (m == "forward") {
+                        gaze.at.x -= ahead.x * far; gaze.at.y -= ahead.y * far; gaze.at.z -= ahead.z * far;
+                    } else if (m == "sideways") {
+                        gaze.at.x -= side.x * far; gaze.at.z -= side.z * far;
+                    }
+                    return camera_at(gaze);
+                };
+                smooth_knobs = one.knobs;
+                std::vector<std::uint8_t> picture;
+                for (const float mode : {0.0F, 1.0F}) {
+                    painter.forget_pictures();
+                    for (int back = 40; back >= 0; --back) {
+                        smooth_knobs[0] = back == 0 ? mode : 0;
+                        painter.draw(seen(back), items);
+                    }
+                    picture = painter.rgb();
+                    if (mode == 0) {
+                        std::print(" | {} {:.2f} {:.2f}", move, apart(picture, wanted), sharpness(picture) / sharp);
+                    } else {
+                        double thrown = 0, cut = 0;
+                        for (std::size_t i = 0; i < picture.size(); i += 3) {
+                            thrown += picture[i] > 100 && picture[i + 1] < 100 ? 1 : 0;
+                            cut += picture[i + 1] > 100 && picture[i] < 100 ? 1 : 0;
+                        }
+                        std::print(" {:4.1f} {:4.1f}", thrown * 100 / (kWidth * kHeight), cut * 100 / (kWidth * kHeight));
+                    }
+                }
+            }
+            std::println("");
+        }
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -204,6 +304,9 @@ int main(int argc, char** argv) {
         return 2;
     }
     try {
+        if (std::getenv("WHY")) {
+            return why(argv[1]);
+        }
         return compare(argv[1], argv[2], argc > 3 ? static_cast<int>(numbers(argv[3]).at(0)) : 4);
     } catch (const std::exception& error) {
         std::println(stderr, "{}", error.what());
