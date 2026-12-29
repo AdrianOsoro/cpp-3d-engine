@@ -82,20 +82,22 @@ void Messages::draw(Flat& flat, int width, int height) const {
     }
 }
 
-std::vector<Hint> usual_hints() {
+std::vector<Hint> usual_hints(const std::function<std::string(Control)>& label) {
     using Of = Hint::Of;
+    const auto key = [&](Action action) { return label(control_of(action)); };
+    const std::string going = label(Control::forward) + " " + label(Control::left) + " " + label(Control::back) + " " + label(Control::right);
     return {
         {Of::turning, {}, "look", "Mouse", "look round"},
-        {Of::going, {}, "walk", "W A S D", "walk"},
-        {Of::action, Action::jump, "jump", "Space", "jump; fly up"},
-        {Of::action, Action::sprint, "run", "Shift", "run"},
-        {Of::action, Action::crouch, "crouch", "Ctrl", "crouch; fly down"},
-        {Of::action, Action::attack, "take", "Left button", "take away"},
-        {Of::action, Action::use, "put", "Right button", "put down; open a door"},
+        {Of::going, {}, "walk", going, "walk"},
+        {Of::action, Action::jump, "jump", key(Action::jump), "jump; fly up"},
+        {Of::action, Action::sprint, "run", key(Action::sprint), "run"},
+        {Of::action, Action::crouch, "crouch", key(Action::crouch), "crouch; fly down"},
+        {Of::action, Action::attack, "take", key(Action::attack), "take away"},
+        {Of::action, Action::use, "put", key(Action::use), "put down; open a door"},
         {Of::choosing, {}, "choose", "Wheel, 1 to 9", "choose what to put down"},
-        {Of::action, Action::pick, "pick", "Middle button", "take the same kind in hand"},
-        {Of::action, Action::fly, "fly", "F", "fly, and walk again"},
-        {Of::action, Action::menu, "menu", "Esc", "menu"},
+        {Of::action, Action::pick, "pick", key(Action::pick), "take the same kind in hand"},
+        {Of::action, Action::fly, "fly", key(Action::fly), "fly, and walk again"},
+        {Of::action, Action::menu, "menu", key(Action::menu), "menu"},
     };
 }
 
