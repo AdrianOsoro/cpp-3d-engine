@@ -221,7 +221,7 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 - [ ] Component reflection: one description drives saving, the editor and networking
 - [ ] Prefabs with per-instance overrides
 - [ ] Events with a defined lifetime and order
-- [ ] 10,000 moving entities within the 2 ms entity budget
+- [x] 10,000 moving entities within the 2 ms entity budget
 
 ### Physics
 
