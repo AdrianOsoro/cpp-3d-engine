@@ -120,10 +120,9 @@ ctest --preset long   # needs build/city-regions and a graphics card
 It flies for more than ten minutes of game time over all 36 regions of the city, three rounds, and after the third the game may hold no more
 memory and no more open files than after the first. `ctest --test-dir build` without a preset runs it with all others.
 
-What the game *holds* from the system grows for longer than that and then levels off: in 40 such rounds from about 200 to 430 MB in the first
-twenty, and 430 to 450 MB in the next twenty, while what is in use stays near 135 MB. It is no leak. The system's allocator keeps several heaps, 13
-here, so that threads do not wait for each other. Each grows towards the most that was ever needed in it at once, and what is given back there,
-about 240 MB in all, waits for the next region.
+What the game *holds* from the system rises ever more slowly: about 210 MB at the start, 429 MB after 20 such rounds, 451 after 40, most of it
+free, while what is in use stays near 135 MB. It is no leak. The system's allocator keeps several heaps, 13 here, so that threads do not wait
+for each other. Each grows towards the most that was ever needed in it at once, and what is given back there waits for the next region.
 
 A debug build lets Vulkan check every call to the graphics card (the validation layer), and a test fails on every message of it.
 `scripts/get-engine-packages.sh --checks` fetches the checks into `build/packages`; without them a debug build says so and goes on. A
