@@ -190,6 +190,9 @@ const std::string wrong = save.save();
   *Between the files:* a deed across a border lies in two of them, the player's hands in a third, and each takes its name by itself. So
   all are first written beside their places, then a small list of them goes to the disk (`together`), and only then do they take their
   names. With the list the matter is decided: whoever opens the save next finishes what is on it, and without it nothing has happened.
+  It is finished only if all of it can be: if one of the files is lost, or another program (also one that knows no lists) has opened the
+  world since, which the number in the file `world` tells, nothing is put anywhere, the files are kept as `.damaged` and the player is told.
+  The price: one file that cannot be written holds back the whole save. The player is told that too, and it is tried again.
   *While copying:* the game goes on while an errand saves, so an errand that reads one region after another gets half of a deed.
   So `update()` takes everything between two steps, by pointers; what is changed meanwhile is a copy.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.

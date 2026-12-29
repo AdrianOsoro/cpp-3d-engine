@@ -9,6 +9,7 @@
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace engine {
 
@@ -157,6 +158,23 @@ std::uint64_t write_part(const fs::path& path, std::string_view what, std::uint3
     return checksum(out.view());
 }
 
+std::string name_in(const fs::path& list, const fs::path& path) { return path.lexically_relative(list.parent_path()).generic_string(); }
+
+// Whether the disk has spoiled it. A file that is not there is not broken.
+bool is_broken(const Contents& contents) {
+    if (contents.state != Contents::State::read) {
+        return contents.state == Contents::State::unreadable;
+    }
+    if (contents.bytes.size() < kHead) {
+        return true;
+    }
+    ByteReader in(contents.bytes);
+    in.bytes(4);
+    const auto version = in.number<std::uint32_t>();
+    const auto length = in.number<std::uint64_t>(), seal = in.number<std::uint64_t>();
+    return length != in.left() || seal_of(in.bytes(in.left()), version) != seal;
+}
+
 // The part takes its place, and the file that was there becomes the older one.
 void take_place(const fs::path& path) {
     const fs::path second_name = with_ending(path, ".older.part");
@@ -199,8 +217,10 @@ void write_sealed(const fs::path& path, std::string_view what, std::uint32_t ver
     }
 }
 
-void write_sealed_together(const fs::path& list, std::span<const SealedFile> files) {
-    finish_together(list);
+void write_sealed_together(const fs::path& list, const fs::path& witness, std::span<const SealedFile> files) {
+    if (std::string problem = finish_together(list); !problem.empty()) {
+        throw std::runtime_error(std::move(problem));
+    }
     if (files.size() < 2) {
         for (const SealedFile& file : files) {
             write_sealed(file.path, file.what, file.version, file.content);
@@ -209,11 +229,13 @@ void write_sealed_together(const fs::path& list, std::span<const SealedFile> fil
     }
     try {
         ByteWriter names;
+        names.text(name_in(list, witness));
+        names.number(checksum(contents_of(witness).bytes));
         names.number(static_cast<std::uint32_t>(files.size()));
         std::set<fs::path> folders;
         for (const SealedFile& file : files) {
             about(file.path, [&] {
-                names.text(file.path.lexically_relative(list.parent_path()).generic_string());
+                names.text(name_in(list, file.path));
                 names.number(write_part(file.path, file.what, file.version, file.content));
             });
             folders.insert(file.path.parent_path());
@@ -223,38 +245,79 @@ void write_sealed_together(const fs::path& list, std::span<const SealedFile> fil
         }
         write_sealed(list, kListFile, kListVersion, names.view());
     } catch (...) {
-        std::error_code ignored;
-        for (const SealedFile& file : files) {
-            fs::remove(part_of(file.path), ignored);
+        // The list may stand although writing it failed: when the disk refused only the last step, to flush its name. Then the
+        // matter is decided and the parts are needed. If it cannot even be told whether it stands, they stay as well.
+        std::error_code problem;
+        if (!fs::exists(list, problem) && !problem) {
+            for (const SealedFile& file : files) {
+                fs::remove(part_of(file.path), problem);
+            }
         }
         throw;
     }
-    finish_together(list);
+    if (std::string problem = finish_together(list); !problem.empty()) {
+        throw std::runtime_error(std::move(problem));
+    }
 }
 
-void finish_together(const fs::path& list) {
+std::string finish_together(const fs::path& list) {
+    std::string problem;
     about(list, [&] {
-        if (const std::optional<Unsealed> found = read_sealed(list, kListFile, kListVersion); found && found->version != 0) {
-            ByteReader in(found->content);
-            std::set<fs::path> folders;
-            for (auto count = in.number<std::uint32_t>(); count > 0; --count) {
-                const fs::path path = list.parent_path() / in.text();
-                const auto sum = in.number<std::uint64_t>();
-                // Without a part the file has taken its place already. A part of another content belongs to a save that came to nothing.
-                if (const Contents part = contents_of(part_of(path)); part.state == Contents::State::read && checksum(part.bytes) == sum) {
-                    take_place(path);
-                }
-                folders.insert(path.parent_path());
-            }
-            for (const fs::path& folder : folders) {
-                folder_to_disk(folder / "any");
-            }
-            // Only now, when all are in their places on the disk too, may the list go.
-            fs::remove(older_of(list));
-            fs::remove(list);
-            folder_to_disk(list);
+        const std::optional<Unsealed> found = read_sealed(list, kListFile, kListVersion);
+        if (!found) {
+            return;
         }
+        if (found->version == 0) {
+            problem = found->problem + ": the last save may be there only in part";
+            return;
+        }
+        ByteReader in(found->content);
+        const fs::path witness = list.parent_path() / in.text();
+        const auto witness_sum = in.number<std::uint64_t>();
+        struct File {
+            fs::path path;
+            bool placed = false;
+        };
+        std::vector<File> files;
+        // First look at all of them. A witness that the disk has spoiled speaks of no other program.
+        const Contents seen = contents_of(witness);
+        bool possible = checksum(seen.bytes) == witness_sum || is_broken(seen);
+        for (auto count = in.number<std::uint32_t>(); count > 0; --count) {
+            File& file = files.emplace_back(list.parent_path() / in.text());
+            const auto sum = in.number<std::uint64_t>();
+            const auto is_new = [&](const Contents& contents) { return contents.state == Contents::State::read && checksum(contents.bytes) == sum; };
+            file.placed = is_new(contents_of(file.path));
+            possible = possible && (file.placed || is_new(contents_of(part_of(file.path))));
+        }
+        if (!possible) {
+            // The list goes last: ended in between, the next start comes to the same end.
+            const bool some = std::ranges::any_of(files, &File::placed);
+            for (const File& file : files) {
+                if (const fs::path part = part_of(file.path); !file.placed && fs::exists(part)) {
+                    set_aside(part);
+                }
+            }
+            set_aside(list);
+            problem = std::string("a save that was cut off cannot be finished any more; its files are kept as .damaged, and ") +
+                      (some ? "a part of it had its place already, so not everything in this world is of the same moment" : "the world is as it was before that save");
+            return;
+        }
+        std::set<fs::path> folders;
+        for (const File& file : files) {
+            if (!file.placed) {
+                take_place(file.path);
+            }
+            folders.insert(file.path.parent_path());
+        }
+        for (const fs::path& folder : folders) {
+            folder_to_disk(folder / "any");
+        }
+        // Only now, when all are in their places on the disk too, may the list go.
+        fs::remove(older_of(list));
+        fs::remove(list);
+        folder_to_disk(list);
     });
+    return problem;
 }
 
 std::optional<Unsealed> read_sealed(const fs::path& path, std::string_view what, std::uint32_t newest_version) {
