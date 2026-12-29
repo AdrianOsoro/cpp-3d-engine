@@ -386,9 +386,11 @@ void set_levels(Survey& s, const Meetings& meetings) {
     for (const auto& [node, places] : meetings) {
         const auto storey = [&](const Place& p) { return s.courses[static_cast<std::size_t>(p.course)].storey; };
         if (std::ranges::any_of(places, [&](const Place& p) { return storey(p) == 0; })) {
+            // Where only stairs come up, the deck need not come down: they reach it at its full height.
+            const bool stairs = std::ranges::all_of(places, [&](const Place& p) { return storey(p) != 0 || s.courses[static_cast<std::size_t>(p.course)].way->kind == WayKind::steps; });
             for (const Place& p : places) {
                 if (storey(p) != 0) {
-                    from_ground.offer(static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample), kFar);
+                    from_ground.offer(static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample), stairs && storey(p) > 0 ? kFar - kRampReach : kFar);
                 }
             }
         }
