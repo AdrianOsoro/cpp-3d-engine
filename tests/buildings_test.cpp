@@ -12,6 +12,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "check.hpp"
@@ -212,7 +213,7 @@ void expect(bool good, std::string_view what, std::string_view where, double ang
     }
 }
 
-void check_building(const World& world, const real::Building& b, const Site& site, std::string_view what) {
+void check_building(const World& world, const real::Building& b, const Site& site, std::string_view what, long passage = 0) {
     const real::built::Shape s = real::built::shape_of(b.outline);
     const int high = static_cast<int>(std::lround(b.height));
     const Box box(world, s, high);
@@ -244,7 +245,7 @@ void check_building(const World& world, const real::Building& b, const Site& sit
             }
         }
     }
-    expect(drafts == 0, "the wind blows in", what, site.angle, drafts, 0);
+    expect(drafts <= passage, "the wind blows in", what, site.angle, drafts, 0);
     expect(rooms > 0 && reached * 100 >= rooms * 85, "places one can reach", what, site.angle, reached, rooms);
     expect(dark == 0, "dark places", what, site.angle, dark, reached);
     for (std::size_t h = 0; h < all.size(); ++h) {
@@ -282,7 +283,7 @@ void at_angle(double angle) {
     {
         real::Tile tile = street_at(site);
         add(tile, 4001, turned(site, {{-24, 0}, {24, 0}, {24, 44}, {-24, 44}}), 19, "apartments").outline.holes.push_back(turned(site, {{-10, 14}, {-10, 30}, {10, 30}, {10, 14}}));
-        check_building(built(tile), tile.buildings[0], site, "flats round a courtyard");
+        check_building(built(tile), tile.buildings[0], site, "flats round a courtyard", 2 * 3 * 24);  // two lanes three high lead through a wing 14 deep, slantwise at some angles
     }
 }
 
@@ -389,6 +390,217 @@ void same_again() {
     CHECK(alone == print_of(true));
 }
 
+// Fences, sheds and yards on the true map: where two regions meet, no more breaks off than anywhere else inside them.
+void yards_meet(const std::filesystem::path& tiles) {
+    struct Pair {
+        int x, z;
+        bool east;  // the neighbour lies to the east, or else to the south
+    };
+    for (const Pair& p : {Pair{-10, -9, true}, Pair{-9, -9, false}}) {
+        const int nx = p.x + (p.east ? 1 : 0), nz = p.z + (p.east ? 0 : 1);
+        if (!real::has_tile(tiles, p.x, p.z) || !real::has_tile(tiles, nx, nz)) {
+            continue;
+        }
+        const real::Tile first = real::load_tile(tiles, p.x, p.z), second = real::load_tile(tiles, nx, nz);
+        const World a = built(first), b = built(second);
+        // What stands one and two blocks over the ground at `across` from the border's line and `along` it.
+        const auto stands = [&](int across, int along, bool fences) {
+            const World& w = across < region_size ? a : b;
+            const real::Tile& tile = across < region_size ? first : second;
+            const int x = p.x * region_size + (p.east ? across : along), z = p.z * region_size + (p.east ? along : across), y = real::ground_y(tile, x, z);
+            const std::string_view one = w.state(w.get(x, y + 1, z)), two = w.state(w.get(x, y + 2, z));
+            return fences ? one.contains("_fence[") || one.contains("_wall[") || one.contains("iron_bars") : one != "minecraft:air" && two != "minecraft:air";
+        };
+        for (const bool fences : {true, false}) {
+            // Things in one column that nothing within a block goes on from in the next, both ways.
+            const auto broken = [&](int across) {
+                int count = 0;
+                for (int along = 2; along < region_size - 2; ++along) {
+                    for (const int side : {0, 1}) {
+                        const int here = across + side, next = across + 1 - side, behind = here + (side == 0 ? -1 : 1);
+                        const bool comes = stands(here, along, fences) && (stands(behind, along, fences) || stands(behind, along - 1, fences) || stands(behind, along + 1, fences)) && !stands(here, along - 1, fences) && !stands(here, along + 1, fences);
+                        count += comes && !stands(next, along, false) && !stands(next, along - 1, false) && !stands(next, along + 1, false) && !stands(next, along, true) && !stands(next, along - 1, true) && !stands(next, along + 1, true) ? 1 : 0;
+                    }
+                }
+                return count;
+            };
+            int most = 0;
+            for (int across = 20; across < 2 * region_size - 20; across += 11) {
+                most = std::abs(across - region_size) > 20 ? std::max(most, broken(across)) : most;
+            }
+            const int edge = broken(region_size - 1);
+            std::println("border of {},{}: {} {} broken off, at most {} inside", p.x, p.z, edge, fences ? "fences" : "things", most);
+            expect(edge <= most + 1, fences ? "fences that break off" : "things that break off", "the true border", 0, edge, most);
+        }
+        // A shed is three by three with a door: none may be cut in two.
+        int cut = 0, sheds = 0;
+        for (int along = 1; along < region_size - 1; ++along) {
+            for (const int across : {region_size - 3, region_size - 2, region_size - 1, region_size, region_size + 1, region_size + 2}) {
+                const auto roof = [&](int c, int l) {
+                    const World& w = c < region_size ? a : b;
+                    const int x = p.x * region_size + (p.east ? c : l), z = p.z * region_size + (p.east ? l : c), y = real::ground_y(c < region_size ? first : second, x, z);
+                    for (int h = 2; h <= 4; ++h) {
+                        if (w.state(w.get(x, y + h, z)).contains("concrete_slab[type=bottom")) {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                const World& w = across < region_size ? a : b;
+                const int x = p.x * region_size + (p.east ? across : along), z = p.z * region_size + (p.east ? along : across), y = real::ground_y(across < region_size ? first : second, x, z);
+                const bool middle = w.get(x, y, z) != air && w.state(w.get(x, y, z)).contains("smooth_stone") && w.get(x, y + 1, z) == air && w.get(x, y + 2, z) == air && w.state(w.get(x, y + 3, z)).contains("concrete_slab[type=bottom");
+                // Verandas have such a floor and roof too, but no door of a shed beside every place on them.
+                int doors = 0, walls = 0;
+                for (const Dir d : all_dirs) {
+                    const int c = across + (p.east ? dx(d) : dz(d)), l = along + (p.east ? dz(d) : dx(d));
+                    const World& beside = c < region_size ? a : b;
+                    const std::string_view s = beside.state(beside.get(x + dx(d), y + 1, z + dz(d)));
+                    doors += s.contains("spruce_door") ? 1 : 0;
+                    walls += l >= 0 && s != "minecraft:air" ? 1 : 0;
+                }
+                if (!middle || doors != 1 || walls < 3) {
+                    continue;
+                }
+                ++sheds;
+                for (int c = -1; c <= 1; ++c) {
+                    for (int l = -1; l <= 1; ++l) {
+                        cut += roof(across + c, along + l) ? 0 : 1;
+                    }
+                }
+            }
+        }
+        std::println("border of {},{}: {} sheds on it", p.x, p.z, sheds);
+        expect(cut == 0, "sheds cut in two", "the true border", 0, cut, sheds * 9L);
+    }
+}
+
+// Four wings round a court, by themselves and across a border: one can walk out without opening a door.
+void courts_open() {
+    for (const double angle : {0.0, 28.0, 62.0}) {
+        for (const double middle : {256.0, 506.0}) {
+            const Site site{middle, 200, angle};
+            const auto side = [&](int region) {
+                real::Tile tile = street_at(site, region);
+                add(tile, 1001, turned(site, {{-22, 0}, {22, 0}, {22, 10}, {-22, 10}}), 9, "school");
+                add(tile, 1002, turned(site, {{-22, 34}, {22, 34}, {22, 42}, {-22, 42}}), 9, "school");
+                add(tile, 1003, turned(site, {{-22, 10}, {-12, 10}, {-12, 34}, {-22, 34}}), 9, "school");
+                add(tile, 1004, turned(site, {{12, 10}, {22, 10}, {22, 34}, {12, 34}}), 9, "school");
+                // Raised parts on top, as the map draws large blocks: the court stays closed under them.
+                for (std::size_t n = 0; n < 4 && angle > 50; ++n) {
+                    real::Building part = tile.buildings[tile.buildings.size() - 4];
+                    part.id += 100;
+                    part.from = 9;
+                    part.height = 16;
+                    tile.buildings.push_back(part);
+                }
+                return tile;
+            };
+            const World a = built(side(0)), b = built(side(1));
+            const auto free = [&](int x, int z) {
+                const World& w = x < region_size ? a : b;
+                const auto passes = [&](int y) {
+                    const std::string_view s = w.state(w.get(x, y, z));
+                    return w.get(x, y, z) == air || s.contains("grass") || s.contains("fern") || s.contains("sign");
+                };
+                return passes(kGround + 1) && passes(kGround + 2);
+            };
+            const real::Metres start = turned(site, {{0, 22}}).front(), street = turned(site, {{0, -8}}).front();
+            std::vector<char> seen(static_cast<std::size_t>(region_size) * 2 * region_size, 0);
+            std::deque<std::pair<int, int>> queue{{static_cast<int>(start.x), static_cast<int>(start.z)}};
+            bool out = false;
+            while (!queue.empty() && !out) {
+                const auto [x, z] = queue.front();
+                queue.pop_front();
+                out = std::hypot(x - street.x, z - street.z) < 3;
+                for (const Dir d : all_dirs) {
+                    const int nx = x + dx(d), nz = z + dz(d);
+                    if (nx < 1 || nz < 1 || nx >= 2 * region_size - 1 || nz >= region_size - 1 || !free(nx, nz)) {
+                        continue;
+                    }
+                    if (char& been = seen[static_cast<std::size_t>(nz) * 2 * region_size + static_cast<std::size_t>(nx)]; been == 0) {
+                        been = 1;
+                        queue.emplace_back(nx, nz);
+                    }
+                }
+            }
+            expect(out, "a court without a way out", "court", angle, static_cast<long>(middle), 0);
+        }
+    }
+}
+
+// A building never takes away water that it does not stand in: a pond in a court, and a lake right behind a wing.
+void water_stays() {
+    for (const double angle : {0.0, 28.0}) {
+        const Site site{256, 200, angle};
+        real::Tile tile = street_at(site);
+        add(tile, 1001, turned(site, {{-22, 0}, {22, 0}, {22, 10}, {-22, 10}}), 9, "school");
+        add(tile, 1002, turned(site, {{-22, 34}, {22, 34}, {22, 40}, {-22, 40}}), 9, "school");
+        add(tile, 1003, turned(site, {{-22, 10}, {-12, 10}, {-12, 34}, {-22, 34}}), 9, "school");
+        add(tile, 1004, turned(site, {{12, 10}, {22, 10}, {22, 34}, {12, 34}}), 9, "school");
+        const real::Span span = real::span_of(tile);
+        World world(0, 0, span.bottom, span.top);
+        const BlockId water = world.id("water[level=0]");
+        world.box(0, kGround - 5, 0, region_size - 1, kGround, region_size - 1, world.mix({{"stone", 1.0}}));
+        std::vector<std::tuple<int, int, int>> wet;
+        for (int z = 0; z < region_size; ++z) {
+            for (int x = 0; x < region_size; ++x) {
+                const bool built_on = std::ranges::any_of(tile.buildings, [&](const real::Building& b) { return real::built::shape_of(b.outline).cell(x, z) != real::built::Cell::outside; });
+                const double v = -(x + 0.5 - site.x) * std::sin(angle * std::numbers::pi / 180) + (z + 0.5 - site.z) * std::cos(angle * std::numbers::pi / 180);
+                if (!built_on && v > 12) {
+                    for (const int y : {kGround - 1, kGround, kGround + 1, kGround + 2}) {
+                        world.set(x, y, z, water);
+                        wet.emplace_back(x, y, z);
+                    }
+                }
+            }
+        }
+        real::build_buildings(world, tile);
+        const auto lost = std::ranges::count_if(wet, [&](const auto& at) { return world.get(std::get<0>(at), std::get<1>(at), std::get<2>(at)) == air; });
+        expect(lost == 0, "water taken away", "a school by a lake", angle, lost, static_cast<long>(wet.size()));
+    }
+}
+
+// A track along a station's wall and one through its hall, and a tram close by a row of shops: what runs there, 3 wide and
+// 4 high, meets nothing.
+void trains_pass() {
+    for (const double angle : {0.0, 28.0}) {
+        const Site site{256, 200, angle};
+        real::Tile tile = street_at(site);
+        add(tile, 1001, turned(site, {{-40, 0}, {40, 0}, {40, 30}, {-40, 30}}), 8, "train_station");
+        for (const double v : {15.0, 30.5}) {
+            real::Way track;
+            track.id = 50 + static_cast<std::int64_t>(v);
+            track.kind = real::WayKind::train;
+            track.points = turned(site, {{-90, v}, {90, v}});
+            track.width = 3;
+            tile.ways.push_back(track);
+        }
+        for (int n = 0; n < 5; ++n) {
+            const double left = -40 + 12.0 * n;
+            add(tile, 1010 + n, turned(site, {{left, 60}, {left + 12, 60}, {left + 12, 76}, {left, 76}}), 7, "retail");
+        }
+        real::Way tram;
+        tram.id = 90;
+        tram.kind = real::WayKind::tram;
+        tram.points = turned(site, {{-90, 58}, {90, 58}});
+        tram.width = 3;
+        tile.ways.push_back(tram);
+        const World world = built(tile);
+        long stands = 0, looked = 0;
+        for (const double v : {15.0, 30.5, 58.0}) {
+            for (double u = -60; u <= 60; u += 0.5) {
+                for (double side = -1.5; side <= 1.5; side += 0.5) {
+                    const real::Metres at = turned(site, {{u, v + side}}).front();
+                    for (int h = 2; h <= 5; ++h, ++looked) {
+                        stands += world.get(static_cast<int>(std::floor(at.x)), kGround + h, static_cast<int>(std::floor(at.z))) != air ? 1 : 0;
+                    }
+                }
+            }
+        }
+        expect(stands == 0, "something in a train's way", "a station", angle, stands, looked);
+    }
+}
+
 void nothing_changes(const World& world) {
     for (const std::string& full : world.palette().states()) {
         const std::string_view s = std::string_view(full).substr(std::string_view("minecraft:").size());
@@ -412,9 +624,13 @@ int main() {
     }
     borders();
     same_again();
+    courts_open();
+    water_stays();
+    trains_pass();
     // Central Melbourne too, where its tiles are at hand.
     const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
     int real_ones = 0;
+    yards_meet(tiles);
     for (const auto& [x, z] : {std::pair{-1, -1}, std::pair{0, -1}, std::pair{-1, 0}}) {
         if (real::has_tile(tiles, x, z)) {
             nothing_changes(built(real::load_tile(tiles, x, z)));

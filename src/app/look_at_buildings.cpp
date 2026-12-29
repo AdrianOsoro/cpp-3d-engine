@@ -15,6 +15,7 @@
 #include "core/settle.hpp"
 #include "real/buildings.hpp"
 #include "real/span.hpp"
+#include "real/whole_tile.hpp"
 #include "render/render.hpp"
 
 namespace {
@@ -76,7 +77,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     const auto whole = [](const char* text) { return static_cast<int>(numbers(text).at(0)); };
-    const real::Tile tile = real::load_tile(argv[1], whole(argv[2]), whole(argv[3]));
+    const real::Tile tile = real::load_whole_tile(argv[1], whole(argv[2]), whole(argv[3]));
     const real::Span span = real::span_of(tile);
     World world(tile.region_x, tile.region_z, span.bottom, span.top);
     if (std::string_view(argv[5]) == "names") {
