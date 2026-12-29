@@ -21,7 +21,10 @@ public:
     ShadowQuality quality() const { return quality_; }
     double coarse_casters_within(Vec3 to_sun) const;
     void throw_from(std::span<const DrawItem> casters, std::span<const DrawItem> coarser);
+    void throw_moving(std::span<const DrawItem> casters);
 
+    // What moves is drawn on sheets of its own for every picture, so the maps of the land need not be drawn anew because someone walks.
+    //
     // For each picture, in this order. A map is used for many pictures, so it counts as drawn only once the card has taken the work. If
     // an error comes before handing_in(), nothing has happened to the maps; if it comes after, nobody knows, and they are drawn anew.
     //
@@ -29,7 +32,7 @@ public:
     // old sheet is free for the next one. Only a map that no longer reaches far enough is drawn whole and at once.
     void draw(SDL_GPUCommandBuffer* buffer, CardPainter::Parts& parts, Place eye);
     void tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const;                 // to the programs that light the land
-    void bind(SDL_GPURenderPass* pass) const;                                       // as their second picture
+    void bind(SDL_GPURenderPass* pass) const;                                       // as their second and third picture
     void handing_in();
     void handed_in();
 
@@ -44,6 +47,7 @@ private:
         SunTurn turn;
         std::uint8_t sheet;
         bool begins;  // on an empty sheet
+        bool moving;  // of the maps for what moves
         std::size_t runs_from, runs_to;
     };
     struct Shown {  // a map that is in use
@@ -68,20 +72,27 @@ private:
     std::uint64_t find_casters(const CardPainter::Parts& parts, const SunTurn& turn);  // into found_. See Shown::casters
     // Lists what is to be drawn, from `next` on up to about so many triangles, and returns where it stopped.
     std::size_t list(const CardPainter::Parts& parts, const SunTurn& turn, std::span<const DrawItem> casters, std::size_t next, std::size_t triangles);
+    void draw_moving(const CardPainter::Parts& parts, Place eye);
     bool draw_portion(const CardPainter::Parts& parts, Place eye);  // of the map that is being made, if any. Whether it is ready now
     void send_lists(SDL_GPUCommandBuffer* buffer);
     void draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const Job& job) const;
 
     SDL_GPUDevice* device_;
     ShadowQuality quality_ = ShadowQuality::off;
-    SunRules rules_;
+    SunRules rules_, moving_rules_;
     State now_, coming_;  // the maps as they are, and as they will be with the picture that is being made
     bool open_ = false;   // a picture was begun and not handed in
     CardPipeline solid_, cut_out_;
     CardSampler sampler_;
-    CardTexture maps_;
+    CardTexture maps_, moving_maps_;
 
-    std::vector<DrawItem> casters_, coarser_, making_from_;
+    std::vector<DrawItem> casters_, coarser_, making_from_, moving_;
+    struct Moving {  // a map of what moves, for this picture
+        Place middle;
+        SunArea area;
+    };
+    std::array<Moving, kMovingMaps> moving_now_;
+    SunAxes moving_axes_{Vec3{0, 1, 0}};
     // For the maps of this frame, and kept so that no memory is asked for in each.
     std::vector<DrawItem> found_;
     std::vector<PlaceOfSection> places_;

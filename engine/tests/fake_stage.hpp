@@ -29,6 +29,7 @@ struct FakeStage final : Stage {
     double shared = 0;
     ShadowQuality shadows = ShadowQuality::off;  // as last asked for
     std::size_t casters = 0;
+    std::vector<DrawItem> moving;  // what throws moving shadows in the last picture
     std::function<void()> on_show = [] {};
     Painter& painter() override { return paints; }
     Window& window() override { return opened; }
@@ -39,6 +40,7 @@ struct FakeStage final : Stage {
     void show(const Picture& picture, double share, Enlarge) override {
         ++pictures;
         casters = picture.casters.items.size();
+        moving = picture.casters.moving;
         boxes = picture.flat.boxes().size();
         shared = share;
         CHECK(picture.width == 320 && picture.height == 200);

@@ -31,6 +31,17 @@ struct SunRules {
 };
 SunRules sun_rules(ShadowQuality quality);
 
+// What moves has maps of its own, over the first ones of the land: they are drawn anew for each picture, and those of the land stay as
+// they are. People throw shadows as far as the second map reaches, about 80 m; further away they are a few pixels.
+inline constexpr std::size_t kMovingMaps = 2;
+SunRules moving_sun_rules(ShadowQuality quality);
+
+// A rectangle on a map, from the eye, that the shadows of some things cannot leave. Empty at first.
+struct SunArea {
+    std::array<float, 2> low{1, 1}, high{-1, -1};
+    bool empty() const { return low[0] > high[0]; }
+};
+
 // Shares of a map's radius, counted from the eye. Up to `kWhole` only this map is used, from there it fades into the next one,
 // and from `kGone` on it is not looked at any more. What is left to its rim is room for the eye to move before it is drawn anew.
 inline constexpr double kWhole = 0.72, kGone = 0.88;
@@ -63,6 +74,9 @@ double sun_map_left(const SunAxes& axes, const SunRules& rules, std::size_t map,
 
 // Whether a box may throw a shadow onto what this map shows. What lies nearer to the sun counts, however far away it is.
 bool sun_map_sees(const SunAxes& axes, const SunRules& rules, std::size_t map, Place middle, Place low, double edge);
+
+// Makes the area larger, by the shadow of a box. `margin`: metres that the edge of a shadow is soft.
+void add_to_area(SunArea& area, const SunAxes& axes, Place eye, Place low, double edge, double margin);
 
 // Which maps to draw next, so that a frame seldom has to draw more than one.
 struct SunTurn {

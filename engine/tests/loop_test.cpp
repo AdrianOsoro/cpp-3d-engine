@@ -337,8 +337,14 @@ void test_casters() {
             CHECK(picture.casters.wanted == (self.frames < 3 || self.frames >= 5));
             CHECK(picture.casters.items.size() == (self.frames == 1 ? 0 : 7));
             picture.casters.items.resize(7);
+            CHECK(picture.casters.moving.empty());  // unlike the land, whatever moves is said anew each time
+            picture.casters.moving.push_back({.corner = {static_cast<double>(pictures), 0, 0}});
+        };
+        machine.stage.on_show = [&] {  // where they are now, not where they were
+            CHECK(machine.stage.moving.size() == 1 && machine.stage.moving[0].corner.x == static_cast<double>(pictures));
         };
     });
+    machine.stage.on_show = [] {};
     CHECK(pictures == 6 && machine.stage.casters == 7);
 }
 

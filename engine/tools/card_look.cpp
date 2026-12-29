@@ -1,12 +1,15 @@
 // Pictures from the graphics card, and how long each takes:
 //   engine_card_look FOLDER WIDTH,HEIGHT,SAMPLES,VIEW EYE_X,Y,Z,TO_X,Y,Z PICTURE.png [EYE... PICTURE.png]...
 // WALK=600 walks towards the second place while it measures, for so many pictures, as fast as someone runs: then shadow maps have to be
-// drawn anew now and then, as in a game. PLAIN=clouds,glow,shadows leaves out what it names, to see what that costs; FINE=1 draws the finer shadows.
+// drawn anew now and then, as in a game. PLAIN=clouds,glow,shadows,moving leaves out what it names, to see what that costs (moving: the
+// shadows of people); FINE=1 draws the finer shadows. PEOPLE=300 puts so many round the eye, who walk along with it.
 // The same land for all of them, loaded once round each eye, so that the look of the same place can be compared from day to day.
 // Nothing appears on the desktop.
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <print>
 #include <thread>
 
@@ -14,6 +17,7 @@
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/tools/arguments.hpp"
+#include "engine/view/figures.hpp"
 #include "engine/view/world_loader.hpp"
 #include "render/png.hpp"
 
@@ -47,11 +51,28 @@ int main(int argc, char** argv) {
     LoadRules rules;
     rules.view = how.at(3);
     WorldLoader loader(world, painter, errands, rules);
-    std::vector<DrawItem> items, casters, coarser;
+    std::vector<DrawItem> items, casters, coarser, all_items, moving;
+    const char* const people = std::getenv("PEOPLE");
+    const int many = people == nullptr ? 0 : std::atoi(people);
+    std::optional<Figures> figures;
+    int drawn = 0;
     const auto draw = [&](const Camera& camera) {
         loader.casters(painter.coarse_casters_within(), casters, coarser);
         painter.throw_shadows(casters, coarser);
-        painter.draw(camera, items);
+        all_items = items;
+        moving.clear();
+        if (many > 0 && !figures) {
+            const CellId kind = loader.names().number(std::string(replica::creature_look()));
+            figures.emplace(painter, *loader.looks_of(kind), kind, standing_figure());
+        }
+        for (int i = 0; i < many; ++i) {  // in rows of 20, two metres apart; every second one goes the other way
+            const double on = std::fmod(drawn * 0.02, 2.0) * (i % 2 == 0 ? 1 : -1);
+            const Place at{camera.eye.x + (i % 20 - 9.5) * 2 + on, camera.eye.y - 1.7, camera.eye.z + (i / 20 - many / 40.0) * 2 + 0.7};
+            figures->add({at, static_cast<float>(i), 0}, camera, 200, all_items, &moving);
+        }
+        painter.throw_moving_shadows(without.contains("moving") ? std::span<const DrawItem>() : moving);
+        painter.draw(camera, all_items);
+        ++drawn;
     };
     for (int i = 3; i + 1 < argc; i += 2) {
         const std::vector<double> n = tools::numbers(argv[i]);
