@@ -12,7 +12,7 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 
-foreach(test base_test region_file_test mesh_test view_test flight_test flat_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test land_changes_test)
+foreach(test base_test region_file_test mesh_test view_test flight_test flat_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test disk_order_test land_changes_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
@@ -48,6 +48,9 @@ foreach(tool bench look anatomy drive walk walk_bench)
   target_link_libraries(engine_${tool} PRIVATE engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
+
+add_executable(engine_save_bench tools/save_bench.cpp)
+target_link_libraries(engine_save_bench PRIVATE engine)
 
 # The window and the graphics card need SDL3 and the shader compiler glslc: from the system, or unpacked by
 # scripts/get-engine-packages.sh. Without them everything above is still built.
