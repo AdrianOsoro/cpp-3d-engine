@@ -261,6 +261,51 @@ std::string numbers_of(const CardPainter& painter, const LoadState& state, Frame
     return out;
 }
 
+// One world being played, from the moment it is chosen. Another world gets another one of these.
+class Session {
+public:
+    Session(std::string name, WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules, std::span<const double> from, bool through_walls)
+        : name_(std::move(name)), loader_(source, painter, errands, rules), through_walls_(through_walls),
+          flight_{.eye = {from[0], from[1], from[2]}, .gaze = Gaze::towards({from[0], from[1], from[2]}, {from[3], from[4], from[5]})},
+          player_({from[0], from[1] - static_cast<double>(Pace{}.eyes), from[2]}) {  // its feet
+        player_.frame(land_.cells(), land_.solids(), 0, {.turn_right = static_cast<float>(flight_.gaze.yaw), .turn_up = static_cast<float>(flight_.gaze.pitch)});
+    }
+
+    // While it is paused the land still loads, but nobody moves.
+    void step(const Actions& actions, double seconds, bool paused) {
+        if (through_walls_) {
+            if (!paused) {
+                flight_.step(actions, seconds);
+            }
+            loader_.update(flight_.eye, paused ? engine::Vec3{} : flight_.velocity);
+            return;
+        }
+        loader_.update(player_.eye().at, paused ? engine::Vec3{} : player_.walker().body.velocity);
+        land_.update(loader_);
+        if (!paused) {
+            flying_ = flying_ != actions.was_pressed(Action::fly);
+            player_.frame(land_.cells(), land_.solids(), seconds, wishes_of(actions, flying_));
+        }
+        const Eye eye = player_.eye();
+        flight_.eye = eye.at;
+        flight_.gaze = {static_cast<double>(eye.yaw), static_cast<double>(eye.pitch)};
+    }
+
+    const std::string& name() const { return name_; }
+    void rename(std::string name) { name_ = std::move(name); }
+    WorldLoader& loader() { return loader_; }
+    Place eye() const { return flight_.eye; }
+    const Gaze& gaze() const { return flight_.gaze; }
+
+private:
+    std::string name_;
+    WorldLoader loader_;
+    LoadedLand land_;
+    bool through_walls_, flying_ = false;
+    Flight flight_;  // the eye, also of someone who walks
+    Player player_;
+};
+
 int play(const Options& options) {
     const Stopwatch since_start;
     const bool test = !options.test.empty();
@@ -291,16 +336,12 @@ int play(const Options& options) {
     LoadRules rules;
     rules.view = settings.view;
     rules.memory = static_cast<std::size_t>(options.memory * 1e6);
-    WorldLoader loader(world, painter, errands, rules);
+    // Behind the start menu lies the world that was played last, so that going on with it takes no time.
+    std::optional<Session> session;
+    session.emplace("", world, painter, errands, rules, options.from, options.through_walls);
 
-    const std::vector<double>& at = options.from;
-    Flight flight{.eye = {at[0], at[1], at[2]}, .gaze = Gaze::towards({at[0], at[1], at[2]}, {at[3], at[4], at[5]})};
-    LoadedLand land;
-    Player player({at[0], at[1] - static_cast<double>(Pace{}.eyes), at[2]});  // its feet
-    player.frame(land.cells(), land.solids(), 0, {.turn_right = static_cast<float>(flight.gaze.yaw), .turn_up = static_cast<float>(flight.gaze.pitch)});
-    bool flying = false;
-
-    GameMenu menu("Victoria", settings, {});
+    std::vector<std::string> worlds;  // the one played last comes first
+    GameMenu menu("Victoria", settings, worlds);
     const Hints hints(usual_hints());
     Messages messages;
     FreshPresses fresh;
@@ -314,14 +355,23 @@ int play(const Options& options) {
     const auto follow_settings = [&] {
         const LookRules usual;
         window.look_by({.mouse = usual.mouse * static_cast<float>(settings.mouse), .stick = usual.stick, .mouse_turned = settings.mouse_turned});
-        loader.see(settings.view);
+        rules.view = settings.view;
+        session->loader().see(settings.view);
         if (window.fills_screen() != settings.full_screen) {
             window.fill_screen(settings.full_screen);
         }
         menu.show(settings);
     };
     follow_settings();
-    const auto start_playing = [&] {
+    const auto start_playing = [&](const std::string& name) {
+        if (!session->name().empty() && session->name() != name) {
+            session.reset();  // first, so that the card and the memory never hold two worlds
+            session.emplace(name, world, painter, errands, rules, options.from, options.through_walls);
+        }
+        session->rename(name);
+        std::erase(worlds, name);
+        worlds.insert(worlds.begin(), name);
+        menu.know_worlds(worlds);
         menu.close();
         fresh.forget_held();
         window.hold_mouse(!test);
@@ -348,11 +398,11 @@ int play(const Options& options) {
                 // The time of a test begins after the keys.
             } else if (options.route.empty()) {
                 actions.forward = menu.is_open() ? 0 : 1;
-            } else if (!runner.run(flight.eye, flight.gaze.yaw, seconds, actions)) {
+            } else if (!runner.run(session->eye(), session->gaze().yaw, seconds, actions)) {
                 break;
             }
             if (keys.done()) {
-                measured.note(passed, loader.state());
+                measured.note(passed, session->loader().state());
             }
         }
         if (actions.wants_to_close || (test && measured.seconds >= options.test[0])) {
@@ -380,8 +430,8 @@ int play(const Options& options) {
             if (const std::optional<MenuWish> wish = menu.step(actions.menu, window.width(), window.height())) {
                 switch (wish->what) {
                     case MenuWish::What::play:
-                    case MenuWish::What::create:
-                    case MenuWish::What::go_on: start_playing(); break;
+                    case MenuWish::What::create: start_playing(wish->name); break;
+                    case MenuWish::What::go_on: start_playing(session->name()); break;
                     case MenuWish::What::to_start: menu.open_start(); break;
                     case MenuWish::What::quit: over = true; break;
                     case MenuWish::What::changed:
@@ -414,22 +464,8 @@ int play(const Options& options) {
 
         const double share = sharpness.share(settings, passed, window.beat());
         const bool paused = menu.is_open();
-        if (options.through_walls) {
-            if (!paused) {
-                flight.step(actions, seconds);
-            }
-            loader.update(flight.eye, paused ? engine::Vec3{} : flight.velocity);
-        } else {
-            flying = flying != actions.was_pressed(Action::fly);
-            loader.update(player.eye().at, paused ? engine::Vec3{} : player.walker().body.velocity);
-            land.update(loader);
-            if (!paused) {
-                player.frame(land.cells(), land.solids(), seconds, wishes_of(actions, flying));
-            }
-            const Eye eye = player.eye();
-            flight.eye = eye.at;
-            flight.gaze = {static_cast<double>(eye.yaw), static_cast<double>(eye.pitch)};
-        }
+        session->step(actions, seconds, paused);
+        WorldLoader& loader = session->loader();
         // The first picture is drawn in any case: some desktops call a window covered until it has shown something.
         if (!window.visible() && !first) {
             continue;  // read_actions() waits, so this does not keep the processor busy
@@ -438,15 +474,18 @@ int play(const Options& options) {
             painter.resize(window.width(), window.height());
         }
         painter.draw_share(share, options.enlarge);
-        const Camera camera = flight.gaze.camera(flight.eye, kAngle, painter.width(), painter.height());
+        const Camera camera = session->gaze().camera(session->eye(), kAngle, painter.width(), painter.height());
         loader.choose(camera, items);
 
         const int width = painter.width(), height = painter.height();
         messages.step(seconds);
         flat.clear();
         if (!paused) {
-            if (world_ends_near(loader, flight.eye)) {
+            if (world_ends_near(loader, session->eye())) {
                 messages.say("The world ends here", 0.5);
+            }
+            if (items.empty()) {
+                messages.say("Loading...", 0.2);
             }
             Hud{}.draw(flat, width, height);
             if (teaches) {
@@ -456,7 +495,7 @@ int play(const Options& options) {
         since_numbers += passed;
         if (numbers && since_numbers >= kNumbersEvery) {
             since_numbers = 0;
-            number_lines = numbers_of(painter, loader.state(), timer.times(), flight.eye, options, share, settings.share <= 0);
+            number_lines = numbers_of(painter, loader.state(), timer.times(), session->eye(), options, share, settings.share <= 0);
         }
         if (numbers) {
             const int size = letter_size(height);
@@ -478,15 +517,16 @@ int play(const Options& options) {
             std::println("everything in full detail after {:.0f} ms", since_start.milliseconds());
         }
     }
-    for (const std::string& problem : loader.state().problems) {
+    const LoadState& state = session->loader().state();
+    for (const std::string& problem : state.problems) {
         std::println(stderr, "{}", problem);
     }
     if (test) {
         if (!measured.frames.empty()) {
-            measured.print(painter, loader.state());
+            measured.print(painter, state);
         }
         if (!options.route.empty()) {
-            std::println("{} of {} places reached; at {:.0f} {:.0f} {:.0f} after {:.0f} s", runner.reached(), options.route.size() / 2, flight.eye.x, flight.eye.y, flight.eye.z, measured.seconds);
+            std::println("{} of {} places reached; at {:.0f} {:.0f} {:.0f} after {:.0f} s", runner.reached(), options.route.size() / 2, session->eye().x, session->eye().y, session->eye().z, measured.seconds);
         }
         write_png(options.picture, painter.width(), painter.height(), painter.rgb());
     }
