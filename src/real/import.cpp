@@ -461,7 +461,11 @@ Tile TileMaker::make(int region_x, int region_z) const {
             lay(*ranked.whole, [&](std::size_t i) { return river[i]; });
         } else if (is_water(area.kind) && area.kind != AreaKind::sea) {
             const float depth = area.kind == AreaKind::river ? kTidalDepth : area.kind == AreaKind::lake ? kLakeDepth : kPoolDepth;
-            lay(*ranked.whole, [&](std::size_t) { return area.level - depth; });
+            // Below the sea lies only a lake at the bottom of an open cut. The map draws it round slopes that the radar, which is
+            // older, shows high above the water: they stay dry, or the lake would stand at the foot of an upright wall.
+            constexpr float kRadarNoise = 3;
+            const bool in_a_pit = area.kind == AreaKind::lake && area.level < 0;
+            lay(*ranked.whole, [&](std::size_t i) { return in_a_pit && tile.land[i] > area.level + kRadarNoise ? tile.land[i] : area.level - depth; });
         }
         tile.areas.push_back(std::move(ranked.area));
     }
