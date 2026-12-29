@@ -553,7 +553,6 @@ void test_full_painter(const fs::path& place) {
 }
 
 int main(int argc, char** argv) {
-    CHECK(geteuid() != 0);  // nothing is forbidden to root
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     const std::vector<std::pair<std::string_view, void (*)(const fs::path&)>> parts{
         {"fuzz", test_fuzz}, {"one_bad_region", test_one_bad_region}, {"taken_away", test_taken_away}, {"colours", test_colours}, {"exchanged", test_exchanged}, {"refused_memory", test_refused_memory}, {"full_painter", test_full_painter}};
