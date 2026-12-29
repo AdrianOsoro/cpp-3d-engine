@@ -181,7 +181,7 @@ foreach(test card_test window_test)
   set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
 add_library(engine_names_heard MODULE tests/names_heard.cpp)
-add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard>
+add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard> -DCARD=$<TARGET_FILE:engine_card_test>
   "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
 set_tests_properties(engine_names_arrive PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -216,10 +216,10 @@ option(ENGINE_COUNT_HEAP "The game counts how often its frames ask the heap for 
 if(ENGINE_COUNT_HEAP)
   target_link_libraries(engine_play PRIVATE engine_measure)
   target_compile_definitions(engine_play PRIVATE ENGINE_COUNT_HEAP=1)
-  # What is true today, with the keys on the screen. Whoever saves a request lowers it.
-  add_test(NAME engine_play_requests COMMAND engine_play ${CMAKE_SOURCE_DIR}/build/city --view 256 --settings ${CMAKE_CURRENT_BINARY_DIR}/play_requests.txt
+  # What is true today, with the keys on the screen. Whoever saves a request lowers it. 77: no graphics card.
+  add_test(NAME engine_play_requests COMMAND engine_play ${CMAKE_SOURCE_DIR}/build/city-regions --view 256 --settings ${CMAKE_CURRENT_BINARY_DIR}/play_requests.txt
     --test 5,960,600 ${CMAKE_CURRENT_BINARY_DIR}/play_requests.png --most-requests 0.5)
-  set_tests_properties(engine_play_requests PROPERTIES SKIP_RETURN_CODE 77 SKIP_REGULAR_EXPRESSION "No regions in" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}"
+  set_tests_properties(engine_play_requests PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}"
     ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endif()
 
@@ -228,7 +228,7 @@ endif()
 foreach(story story:first_evening:next_day trouble:trouble:after_trouble)
   string(REPLACE ":" ";" story ${story})
   list(POP_FRONT story name first second)
-  add_test(NAME engine_${name} COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DREGIONS=${CMAKE_SOURCE_DIR}/build/city -DLISTS=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays
+  add_test(NAME engine_${name} COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DCARD=$<TARGET_FILE:engine_card_test> -DREGIONS=${CMAKE_SOURCE_DIR}/build/city-regions -DLISTS=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays
     -DFIRST=${first} -DSECOND=${second} -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/${name} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story.cmake)
   set_tests_properties(engine_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
