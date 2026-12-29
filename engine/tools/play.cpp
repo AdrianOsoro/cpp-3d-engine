@@ -1,7 +1,8 @@
-// Fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE] [--smooth SAMPLES] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+// Walk and fly through saved regions in a window:
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE] [--smooth SAMPLES] [--through-walls] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.7 draws seven tenths as many pixels each way, for screens too fine for the card. --smooth is 1, 2, 4 or 8.
-// --test opens nothing on the desktop: it flies ahead for some seconds, saves the last picture and says how fast it was.
+// --through-walls flies freely, without a body that walls could stop.
+// --test opens nothing on the desktop: it goes straight ahead for some seconds, saves the last picture and says how fast it was.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -16,8 +17,10 @@
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
+#include "engine/physics/walker.hpp"
 #include "engine/tools/arguments.hpp"
 #include "engine/view/flight.hpp"
+#include "engine/view/loaded_land.hpp"
 #include "engine/view/world_loader.hpp"
 #include "render/png.hpp"
 
@@ -31,9 +34,10 @@ constexpr double kNumbersEvery = 0.5;
 
 struct Options {
     std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/regions";
-    std::vector<double> from{-60, 40, 120, 40, 20, -60};
+    std::vector<double> from{24.5, 13.7, -35.5, -60, 24, 20};  // the crossing before Flinders Street Station
     double view = 2048, memory = 1000, sharp = 1;
     int smooth = 4;
+    bool through_walls = false;
     std::vector<double> test;  // seconds, width, height
     std::string picture;
 };
@@ -61,6 +65,8 @@ Options read_options(int argc, char** argv) {
             out.sharp = std::clamp(tools::numbers(next()).at(0), 0.25, 2.0);
         } else if (word == "--smooth") {
             out.smooth = static_cast<int>(tools::numbers(next()).at(0));
+        } else if (word == "--through-walls") {
+            out.through_walls = true;
         } else if (word == "--test") {
             out.test = tools::numbers(next());
             out.picture = next();
@@ -84,6 +90,11 @@ bool has_regions(const std::filesystem::path& folder) {
         }
     }
     return false;
+}
+
+Wishes wishes_of(const Actions& a, bool fly) {
+    return {.forward = a.forward, .right = a.right, .turn_right = a.turn_right, .turn_up = a.turn_up, .jump = a.is_held(Action::jump) || a.was_pressed(Action::jump),
+            .crouch = a.is_held(Action::crouch), .run = a.is_held(Action::sprint), .fly = fly};
 }
 
 int play(const Options& options) {
@@ -112,6 +123,10 @@ int play(const Options& options) {
 
     const std::vector<double>& at = options.from;
     Flight flight{.eye = {at[0], at[1], at[2]}, .gaze = Gaze::towards({at[0], at[1], at[2]}, {at[3], at[4], at[5]})};
+    LoadedLand land;
+    Player player({at[0], at[1] - static_cast<double>(Pace{}.eyes), at[2]});  // its feet
+    player.frame(land.cells(), land.solids(), 0, {.turn_right = static_cast<float>(flight.gaze.yaw), .turn_up = static_cast<float>(flight.gaze.pitch)});
+    bool flying = false;
     std::vector<DrawItem> items;
     FrameTimer timer;
     bool numbers = test, first = true, all_there = false;
@@ -146,8 +161,18 @@ int play(const Options& options) {
         if (actions.was_pressed(Action::numbers) || held != window.holds_mouse()) {
             since_numbers = kNumbersEvery;
         }
-        flight.step(actions, seconds);
-        loader.update(flight.eye, flight.velocity);
+        if (options.through_walls) {
+            flight.step(actions, seconds);
+            loader.update(flight.eye, flight.velocity);
+        } else {
+            flying = flying != actions.was_pressed(Action::fly);
+            loader.update(player.eye().at, player.walker().body.velocity);
+            land.update(loader);
+            player.frame(land.cells(), land.solids(), seconds, wishes_of(actions, flying));
+            const Eye eye = player.eye();
+            flight.eye = eye.at;
+            flight.gaze = {static_cast<double>(eye.yaw), static_cast<double>(eye.pitch)};
+        }
         if (!window.visible()) {
             continue;  // read_actions() waits, so this does not keep the processor busy
         }
@@ -170,7 +195,7 @@ int play(const Options& options) {
                                     painter.numbers().calls, flight.eye.x, flight.eye.y, flight.eye.z, static_cast<double>(loader.state().memory) / 1e6, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
             }
             if (!test && !window.holds_mouse()) {
-                lines += std::string(lines.empty() ? "" : "\n") + "Click to fly on, Esc to quit";
+                lines += std::string(lines.empty() ? "" : "\n") + "Click to go on, Esc to quit";
             }
             painter.write(lines);
         }

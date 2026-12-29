@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fly through the middle of Melbourne in our own engine: builds it, makes the regions from the map once, and starts it.
+# Walk and fly through the middle of Melbourne in our own engine: builds it, makes the regions from the map once, and starts it.
 # Everything after the name goes to engine_play, for instance: scripts/fly.sh --view 1000
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -25,5 +25,5 @@ if ((${#missing[@]} > 0)); then
     echo "Making ${#missing[@]} regions of 512 m from the map. This happens only once."
     build/engine/engine_export data/tiles "$regions" "${missing[@]}"
 fi
-echo "Mouse: look round. W A S D: fly. Space: up. Left Ctrl: down. Shift: faster. F3: numbers. F11: full screen. Esc: free the mouse, once more: quit."
+echo "Mouse: look round. W A S D: walk. Space: jump. Left Ctrl: crouch. Shift: run. F: fly and back (then Space: up, Ctrl: down). F3: numbers. F11: full screen. Esc: free the mouse, once more: quit."
 exec build/engine/engine_play "$regions" "$@"
