@@ -121,14 +121,14 @@ int main(int argc, char** argv) {
         write_png(argv[1], kWidth, kHeight, red);
     }
     need(red != without, "the picture is the same with and without a line. Is something in line_ends, and does draw_debug() draw?");
-    std::println("1 of 7: a line changes the picture");
+    std::println("1 of 8: a line changes the picture");
 
     need(near_is(red, pixel_of(camera, along(0.05)), 0) && near_is(red, pixel_of(camera, along(0.95)), 0),
          "there is something, but no red where the line should be. Look at the picture: is it the place, or the colour?");
-    std::println("2 of 7: it is red, and where it should be");
+    std::println("2 of 8: it is red, and where it should be");
 
     need(!near_is(red, pixel_of(camera, along(0.5)), 0), "the line shows through the wall. Does its pipeline test the depth?");
-    std::println("3 of 7: the wall hides it");
+    std::println("3 of 8: the wall hides it");
 
     DebugLines two;
     two.line(at(30, 5, 40), at(30, 8, 40), kGreen);
@@ -137,7 +137,7 @@ int main(int argc, char** argv) {
     need(near_is(both, pixel_of(camera, at(30, 6.5, 40)), 1) && near_is(both, pixel_of(camera, at(34, 6.5, 40)), 0) && !near_is(both, pixel_of(camera, at(32, 6.5, 40)), 0) &&
              !near_is(both, pixel_of(camera, at(32, 8, 40)), 1),
          "two lines should be two lines, one green and one red. Do they have two ends each, and is it a LINELIST?");
-    std::println("4 of 7: two lines, two colours, nothing between them");
+    std::println("4 of 8: two lines, two colours, nothing between them");
 
     DebugLines past, gone;
     past.line(at(30, 4, 60), at(30, 4, 34), kRed);  // begins behind the eye
@@ -145,7 +145,7 @@ int main(int argc, char** argv) {
     need(near_is(picture_with(past), pixel_of(camera, at(30, 4, 36)), 0), "a line that begins behind the eye should still be seen where it is ahead");
     need(picture_with(gone) == without, "a line behind the eye should not be seen at all");
     need(picture_with({}) == without, "when the list is empty again, the lines should be gone");
-    std::println("5 of 7: what lies behind the eye stays away");
+    std::println("5 of 8: what lies behind the eye stays away");
 
     // The same line as at first, but through the wall, and with it one that still hides: each keeps to its own rule.
     DebugLines through;
@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
     const Picture seen = picture_with(through);
     need(near_is(seen, pixel_of(camera, along(0.5)), 0), "a line through walls should be seen in front of the wall");
     need(!near_is(seen, pixel_of(camera, at(32, 3.5, 26)), 1) && near_is(seen, pixel_of(camera, at(21.2, 3.5, 26)), 1), "a line beside it that hides should still hide");
-    std::println("6 of 7: through walls if one asks for it, and only then");
+    std::println("6 of 8: through walls if one asks for it, and only then");
 
     // So many lines side by side that they fill whole pixels: those have the very colour that was asked for.
     DebugLines full;
@@ -165,5 +165,9 @@ int main(int argc, char** argv) {
     const Pixel middle = pixel_of(camera, at(32, 5, 40));
     const std::uint8_t* const p = filled.data() + (static_cast<std::size_t>(middle.y) * kWidth + static_cast<std::size_t>(middle.x)) * 3;
     need(std::abs(p[0] - 200) <= 2 && std::abs(p[1] - 120) <= 2 && std::abs(p[2] - 40) <= 2, "the colour on the screen is not the one that was asked for");
-    std::println("7 of 7: the colour is the one that was asked for");
+    std::println("7 of 8: the colour is the one that was asked for");
+
+    // The memory for lines is kept and has grown. A short list must not bring back what the long one left there.
+    need(picture_with(behind) == red, "after a long list, a short one should give the same picture as before");
+    std::println("8 of 8: nothing is left over from a longer list");
 }
