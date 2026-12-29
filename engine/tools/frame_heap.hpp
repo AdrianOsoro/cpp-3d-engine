@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -24,7 +25,7 @@ class FrameHeapIf {
 public:
     static constexpr bool kCounts = false;
     void next_frame(bool) {}
-    std::string line() const { return {}; }
+    void add_line(std::string&) const {}
     std::string report() { return "This program was built without ENGINE_COUNT_HEAP\n"; }
     double average() const { return 0; }
 };
@@ -45,7 +46,7 @@ public:
         frames_ += notes ? 1 : 0;
     }
     // For the screen: the frame before this one.
-    std::string line() const { return std::format("\n{} requests for memory in a frame", last_); }
+    void add_line(std::string& out) const { std::format_to(std::back_inserter(out), "\n{} requests for memory in a frame", last_); }
 
     // At the end: how often a frame asked, and the busiest places. The driver of the card and SDL are counted apart, because
     // nobody here can change them. They only show with a sanitizer, for they ask with malloc().

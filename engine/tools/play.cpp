@@ -262,16 +262,17 @@ private:
     AutoShare chooser_{kGoal};
 };
 
-std::string numbers_of(const CardPainter& painter, const LoadState& state, FrameTimes times, Place eye, const Options& options, double share, bool automatic) {
+// Into a text that the caller keeps, so that its room is used again.
+void write_numbers(std::string& out, const CardPainter& painter, const LoadState& state, FrameTimes times, Place eye, const Options& options, double share, bool automatic) {
     const CardNumbers& drawn = painter.numbers();
-    std::string out = std::format("{:.0f} frames a second, slow ones {:.1f} ms, slowest {:.0f} ms\n{:.2f} million triangles in {} sections, {} draw calls\n{:.0f} {:.0f} {:.0f}   {:.0f} MB of world, {:.0f} MB on the card",
+    out.clear();
+    std::format_to(std::back_inserter(out), "{:.0f} frames a second, slow ones {:.1f} ms, slowest {:.0f} ms\n{:.2f} million triangles in {} sections, {} draw calls\n{:.0f} {:.0f} {:.0f}   {:.0f} MB of world, {:.0f} MB on the card",
                                   times.average > 0 ? 1 / times.average : 0, times.slow * 1000, times.worst * 1000, static_cast<double>(drawn.triangles) / 1e6, drawn.sections, drawn.calls, eye.x, eye.y, eye.z,
                                   static_cast<double>(state.memory) / 1e6, static_cast<double>(drawn.reserved_bytes) / 1e6);
-    out += std::format("\n{} x {} pixels, {:.0f} %{}", painter.scene_width(), painter.scene_height(), share * 100, automatic ? ", automatic" : "");
+    std::format_to(std::back_inserter(out), "\n{} x {} pixels, {:.0f} %{}", painter.scene_width(), painter.scene_height(), share * 100, automatic ? ", automatic" : "");
     if (share < 1) {
-        out += std::format(", enlarged to {} x {} by {}", painter.width(), painter.height(), options.enlarge == Enlarge::fsr1 ? "FSR 1" : "mixing");
+        std::format_to(std::back_inserter(out), ", enlarged to {} x {} by {}", painter.width(), painter.height(), options.enlarge == Enlarge::fsr1 ? "FSR 1" : "mixing");
     }
-    return out;
 }
 
 // One world being played, from the moment it is chosen. Another world gets another one of these.
@@ -592,6 +593,7 @@ int play(const Options& options) {
     double since_numbers = kNumbersEvery;
     std::string number_lines;
     Measured measured;
+    measured.frames.reserve(test ? 100'000 : 0);  // or its growing would count as the game's requests for memory
     Runner runner(options.route);
     tools::FrameHeap heap;
     while (!over) {
@@ -733,7 +735,8 @@ int play(const Options& options) {
         since_numbers += passed;
         if (numbers && since_numbers >= kNumbersEvery) {
             since_numbers = 0;
-            number_lines = numbers_of(painter, loader.state(), timer.times(), session->eye(), options, share, settings.share <= 0) + heap.line();
+            write_numbers(number_lines, painter, loader.state(), timer.times(), session->eye(), options, share, settings.share <= 0);
+            heap.add_line(number_lines);
         }
         if (numbers) {
             const int size = letter_size(height);
