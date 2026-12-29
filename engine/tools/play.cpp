@@ -9,9 +9,13 @@
 // --list: a test begins in the start menu and plays this written list, see play_list.hpp. Its pictures lie beside PICTURE.png.
 // --test opens nothing on the desktop: it goes straight ahead for some seconds, saves the last picture and says how fast it was.
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -19,7 +23,6 @@
 #include <span>
 #include <string>
 #include <thread>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -36,8 +39,10 @@
 #include "engine/menu/hud.hpp"
 #include "engine/menu/settings.hpp"
 #include "engine/physics/walker.hpp"
+#include "engine/tests/card_leaks.hpp"
 #include "engine/tools/arguments.hpp"
 #include "engine/tools/play_list.hpp"
+#include "engine/tools/row_pictures.hpp"
 #include "engine/view/auto_share.hpp"
 #include "engine/view/flight.hpp"
 #include "engine/view/land_changes.hpp"
@@ -245,31 +250,6 @@ std::string numbers_of(const CardPainter& painter, const LoadState& state, Frame
     return out;
 }
 
-// How the things in the row look, small and flat. It has an Appearance of its own, since the world's is busy on other threads.
-class RowPictures {
-public:
-    explicit RowPictures(const std::filesystem::path& colours) : appearance_(colours) {}
-    const RowThing& of(const std::string& name) {
-        const auto [entry, fresh] = known_.try_emplace(name);
-        if (fresh) {
-            const std::array<std::string, 2> names{"minecraft:air", name};  // it wants air first, as in every region
-            const std::vector<Look> looks = appearance_.looks_of(names);
-            const Material material = appearance_.materials()[looks[1].material[static_cast<std::size_t>(Side::north)]];
-            entry->second = {replica::label_of(name), {material.red, material.green, material.blue}, side_view(looks[1].boxes)};
-            if (name.contains("_door[")) {  // both halves, so half as wide as it is high
-                entry->second.shape = {{4, 0, 12, 16}};
-            } else if (name.contains("ladder")) {
-                entry->second.shape = {{2, 0, 4, 16}, {12, 0, 14, 16}, {4, 2, 12, 4}, {4, 7, 12, 9}, {4, 12, 12, 14}};
-            }
-        }
-        return entry->second;
-    }
-
-private:
-    replica::Appearance appearance_;
-    std::unordered_map<std::string, RowThing> known_;
-};
-
 // One world being played, from the moment it is chosen. Another world gets another one of these.
 class Session {
 public:
@@ -354,14 +334,12 @@ public:
     }
     bool is_saved() const { return save_ != nullptr; }
 
-    Hud hud(RowPictures& pictures) {
-        Hud out{.chosen = hands_.slot};
-        for (const CellId id : hands_.row) {
-            const std::string name = id == kUnknown ? std::string() : loader_.names().name(id);
-            out.row.push_back(name.empty() ? RowThing{} : pictures.of(name));
-        }
+    std::array<std::string, kRow> row() {  // the names; empty where nothing lies
+        std::array<std::string, kRow> out;
+        std::ranges::transform(hands_.row, out.begin(), [&](CellId id) { return id == kUnknown ? std::string() : loader_.names().name(id); });
         return out;
     }
+    std::size_t chosen() const { return hands_.slot; }
     std::optional<BoxEdges> looked_at() const {
         if (through_walls_ || !hands_.seen) {
             return std::nullopt;
@@ -414,6 +392,30 @@ private:
     std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0;
 };
 
+// When something goes wrong in the middle of the game, such as a lost graphics card, the world is all right and can still be saved.
+// What went wrong goes on its way, whatever comes of the saving.
+class SaveInTrouble {
+public:
+    explicit SaveInTrouble(std::optional<Session>& session) : session_(session) {}
+    SaveInTrouble(const SaveInTrouble&) = delete;
+    SaveInTrouble& operator=(const SaveInTrouble&) = delete;
+    ~SaveInTrouble() {
+        if (std::uncaught_exceptions() == before_ || !session_ || !session_->is_saved()) {
+            return;
+        }
+        try {
+            const std::string problem = session_->save();
+            std::println(stderr, "{}", problem.empty() ? "The world is saved." : problem);
+        } catch (const std::exception& error) {
+            std::fputs(error.what(), stderr);
+        }
+    }
+
+private:
+    std::optional<Session>& session_;
+    int before_ = std::uncaught_exceptions();
+};
+
 int play(const Options& options) {
     const Stopwatch since_start;
     const bool test = !options.test.empty();
@@ -436,6 +438,9 @@ int play(const Options& options) {
         return test ? 77 : 1;  // 77: a test that cannot be done here
     }
     std::println("{}", card->name());
+    if (test) {
+        keep_driver_loaded();  // so that a report of lost memory can name the driver
+    }
     CardPainter painter(*card, 64, 64, options.smooth);
     SdlWindow window(*card, painter, "Victoria", test ? static_cast<int>(options.test[1]) : 1280, test ? static_cast<int>(options.test[2]) : 720);
     replica::RegionFolder world(options.folder, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
@@ -453,6 +458,7 @@ int play(const Options& options) {
         }
     }
     std::optional<Session> session;
+    const SaveInTrouble save_in_trouble(session);
     // False, and a world without a save behind the menu, if the one that was wanted cannot be used.
     std::string trouble;
     const auto enter = [&](const std::string& name) {
@@ -470,7 +476,7 @@ int play(const Options& options) {
     enter(worlds.empty() ? "" : worlds.front());
 
     GameMenu menu("Victoria", settings, worlds);
-    RowPictures pictures(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
+    tools::RowPictures pictures(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt", errands);
     const Hints hints(usual_hints());
     Messages messages;
     FreshPresses fresh;
@@ -493,6 +499,7 @@ int play(const Options& options) {
         menu.show(settings);
     };
     follow_settings();
+    UnsavedWarning unsaved;
     const auto start_playing = [&](const std::string& name) {
         if (session->name() != name && !enter(name)) {
             messages.say(trouble, 10);
@@ -502,21 +509,22 @@ int play(const Options& options) {
         worlds.insert(worlds.begin(), name);
         menu.know_worlds(worlds);
         menu.close();
+        unsaved.forget();
         fresh.forget_held();
         window.hold_mouse(!test);
     };
-    // True if it may be left now. What cannot be saved is told once; whoever still wants to go may then go.
-    std::string told;
+    // True if it may be left now.
     const auto save_world = [&] {
         const std::string problem = session->save();
+        const bool may_leave = unsaved.may_leave(problem);
         if (problem.empty()) {
             if (session->is_saved() && !session->name().empty()) {
                 messages.say("Saved");
             }
-            return true;
+        } else {
+            messages.say(problem + ". Once more leaves without saving", 10);
         }
-        messages.say(problem + ". Once more leaves without saving", 10);
-        return std::exchange(told, problem) == problem;
+        return may_leave;
     };
     tools::PlayList list = options.list.empty() ? tools::PlayList() : tools::PlayList(options.list);
     const bool listed = !options.list.empty();
@@ -641,6 +649,8 @@ int play(const Options& options) {
         }
         messages.step(seconds);
         flat.clear();
+        const std::array<std::string, kRow> row = session->row();
+        pictures.want(row);
         if (!paused) {
             if (world_ends_near(loader, session->eye())) {
                 messages.say("The world ends here", 0.5);
@@ -648,7 +658,9 @@ int play(const Options& options) {
             if (items.empty()) {
                 messages.say("Loading...", 0.2);
             }
-            session->hud(pictures).draw(flat, width, height);
+            Hud hud{.chosen = session->chosen()};
+            std::ranges::transform(row, std::back_inserter(hud.row), [&](const std::string& name) { return pictures.of(name); });
+            hud.draw(flat, width, height);
             if (teaches) {
                 hints.draw(flat, width, height, settings.known_keys);
             }

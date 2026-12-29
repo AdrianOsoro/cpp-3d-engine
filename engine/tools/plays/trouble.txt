@@ -1,0 +1,12 @@
+# Two blocks are put down, and right after the second something goes wrong in the middle of the game, as when the graphics card is lost.
+# Start as first_evening.txt.
+key choose
+land
+wait 4                   # a save comes at most every three seconds: the first block is saved at once, the second not yet
+slot 1
+aim 57.5 10 -53.5
+use
+aim 57.5 11 -53.5
+use
+cell 57 11 -54 stone_bricks
+cell 57 10 -54 something_goes_wrong
