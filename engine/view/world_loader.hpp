@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -58,7 +59,7 @@ struct LoadState {
     double detail = 1;                        // below 1 the memory did not suffice and detail reaches less far
     std::size_t gaps = 0;                     // places in view where nothing could be drawn, in the last picture
     std::size_t late = 0;                     // places that were drawn more coarsely than they should be
-    std::vector<std::string> problems;        // regions that could not be loaded, and why; they stay empty
+    std::vector<std::string> problems;        // what went wrong, each region once: it stays empty, or as it was
 };
 
 class WorldLoader {
@@ -118,6 +119,7 @@ private:
         bool missing = false;           // beyond the edge of the world, or not to be loaded
         std::uint64_t try_again = 0;    // not before this frame, after a failure
         int needed = kLevels;           // the finest level that this frame's columns need
+        bool there() const { return levels.back().cells != nullptr; }  // at least coarsely
     };
     struct Piece {
         int y = 0;  // of the section
@@ -128,6 +130,7 @@ private:
         std::size_t bytes = 0;
         bool ready = false, under_way = false;
         std::uint64_t wanted_in = 0;  // the frame of the last plan that wanted it
+        std::uint64_t try_again = 0;  // not before this frame, after a failure
     };
     struct Wish {
         double urgency = 0;
@@ -137,12 +140,14 @@ private:
         Key key;
         std::vector<std::pair<int, Mesh>> meshes;  // with the section's y
         std::size_t bytes = 0;
+        std::string problem;
     };
     struct NewRegion {
         Key key;
         RegionLevels levels;
         bool missing = false;
         std::string problem;
+        bool for_all = false;  // the problem is not this region's: no region can do without what is missing
     };
     struct Shared;  // what errands and frames both touch
 
@@ -166,6 +171,9 @@ private:
     void ask_column(const Key& key);
     bool make_room(std::size_t bytes);
     void drop(Column& column);
+    void tell(const Key& region, const std::string& problem);
+    void tell_once(const std::string& problem);
+    bool keep_meshes(Column& column, const NewMeshes& fresh);
     void walk(const Key& key, const Camera& camera);
 
     WorldSource& source_;
@@ -178,6 +186,7 @@ private:
     std::unordered_map<Key, Column, HashKey> columns_;
     std::vector<NewMeshes> arrived_;  // waiting to be handed to the painter
     std::vector<Wish> wishes_;
+    std::set<Key> told_;  // regions whose trouble has been named
     std::vector<Key> drawn_;
     std::array<Place, 3> eyes_{};  // now, and where the player will be if nothing changes
     std::vector<std::pair<float, DrawItem>> found_;

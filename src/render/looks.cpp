@@ -1,7 +1,9 @@
 #include "render/looks.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
+#include <sstream>
 #include <print>
 #include <stdexcept>
 #include <string>
@@ -181,21 +183,46 @@ void shape(const BlockState& state, Look& look) {
 
 }  // namespace
 
-std::vector<Look> looks_of(const Palette& palette, const std::filesystem::path& colours) {
-    std::ifstream file(colours);
+ColourTable::ColourTable(const std::filesystem::path& path) {
+    std::ifstream file(path);
     if (!file) {
-        throw std::runtime_error("cannot read " + colours.string());
+        throw std::runtime_error("cannot read " + path.string());
     }
-    std::unordered_map<std::string, std::pair<Colour, Colour>> table;
-    std::string name;
-    for (Colour top, side; file >> name >> top.r >> top.g >> top.b >> side.r >> side.g >> side.b;) {
+    std::string line, name;
+    std::size_t number = 0, strange = 0, first_strange = 0;
+    while (std::getline(file, line)) {
+        ++number;
+        std::istringstream words(line);
+        if (!(words >> name)) {
+            continue;  // an empty line
+        }
+        std::array<float, 6> v{};
+        bool good = true;
+        for (float& one : v) {
+            good = good && words >> one && one >= 0 && one <= 255;
+        }
+        if (std::string more; !good || words >> more) {
+            first_strange = strange++ == 0 ? number : first_strange;
+            continue;
+        }
         // The sum of light is only right in linear space, so undo the screen's gamma here and redo it at the end.
-        const auto linear = [](Colour c) {
-            const auto f = [](float v) { return std::pow(v / 255.0f, 2.2f); };
-            return Colour{f(c.r), f(c.g), f(c.b)};
-        };
-        table.emplace(name, std::pair{linear(top), linear(side)});
+        const auto linear = [&](std::size_t i) { return std::pow(v[i] / 255.0f, 2.2f); };
+        of.emplace(name, std::pair{Colour{linear(0), linear(1), linear(2)}, Colour{linear(3), linear(4), linear(5)}});
     }
+    if (of.empty()) {
+        throw std::runtime_error("no colours in " + path.string());
+    }
+    if (strange > 0) {
+        std::println(stderr, "{}: {} lines say no colour, the first is line {}", path.string(), strange, first_strange);
+    }
+}
+
+std::vector<Look> looks_of(const Palette& palette, const std::filesystem::path& colours) {
+    ColourTable table(colours);
+    return looks_of(palette, table);
+}
+
+std::vector<Look> looks_of(const Palette& palette, ColourTable& colours) {
     std::vector<Look> looks;
     for (const std::string& text : palette.states()) {
         const BlockState state(text);
@@ -205,10 +232,10 @@ std::vector<Look> looks_of(const Palette& palette, const std::filesystem::path& 
             looks.push_back(look);
             continue;
         }
-        if (const auto found = table.find(state.name); found != table.end()) {
+        if (const auto found = colours.of.find(state.name); found != colours.of.end()) {
             look.top = found->second.first;
             look.side = found->second.second;
-        } else {
+        } else if (colours.missing.insert(state.name).second) {
             std::println(stderr, "renderer: no colour for {}", state.name);
         }
         const auto axis = state.get("axis", "y");

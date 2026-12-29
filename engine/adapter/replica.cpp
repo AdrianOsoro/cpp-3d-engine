@@ -224,9 +224,12 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
             throw std::runtime_error("the names of the block states do not begin with air, or one is there twice");
         }
     }
+    if (!colours_) {
+        colours_ = std::make_shared<ColourTable>(path_);
+    }
     std::vector<engine::Look> out;
     std::map<std::string, std::uint16_t, std::less<>> bodies;  // all states of one block are of one body
-    for (const ::Look& from : ::looks_of(palette, colours_)) {
+    for (const ::Look& from : ::looks_of(palette, *colours_)) {
         const std::string& state = names[out.size()];
         const std::string name = state.substr(0, state.find('['));
         const auto same_but = [&](Colour colour) { return engine::Material{colour.r, colour.g, colour.b, from.opacity, from.glows}; };
@@ -249,7 +252,35 @@ std::optional<engine::Region> RegionFolder::load(int x, int z) {
     if (!std::filesystem::exists(file)) {
         return std::nullopt;
     }
-    return engine::load_region(file);
+    engine::Region region = engine::load_region(file);
+    check_names(region.names);
+    return region;
+}
+
+// One table holds the looks of all regions. So names that cannot be in it are refused here, together with their region, or
+// every region that comes later would be refused because of them.
+void RegionFolder::check_names(std::span<const std::string> names) {
+    constexpr std::size_t kMostNames = 50'000;  // Minecraft has about 30,000 states of blocks
+    if (names.empty() || names[0] != Palette().states()[0]) {
+        throw std::runtime_error("its names do not begin with air");
+    }
+    for (const std::string& name : names) {
+        const auto plain = [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || std::string_view("_-./:=,[]").contains(c); };
+        if (name.empty() || name.size() > 500 || !std::ranges::all_of(name, plain)) {
+            throw std::runtime_error("a name in it is not the name of a block");
+        }
+    }
+    const std::scoped_lock lock(mutex_);
+    std::vector<std::string_view> fresh;
+    for (const std::string& name : names) {
+        if (!names_.contains(name)) {
+            fresh.push_back(name);
+        }
+    }
+    if (names_.size() + fresh.size() > kMostNames) {
+        throw std::runtime_error("it brings too many names of blocks");
+    }
+    names_.insert(fresh.begin(), fresh.end());
 }
 
 }  // namespace replica
