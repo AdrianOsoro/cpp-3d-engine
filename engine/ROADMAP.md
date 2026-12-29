@@ -22,6 +22,29 @@ Agreed with the owner on 29 December 2026. Every stage ends with something to se
 - A feature is added only when a game needs it.
 - Every part is tested, and speed is measured before anyone tries to improve it.
 
+## Architecture
+
+What large commercial engines rely on, what we have of it, and when the rest comes. The owner asked for this on 29 December 2026: the engine is to be
+robust and comprehensive. Each part is built when its stage needs it, and measured before and after.
+
+| Idea | Known from | Here | When |
+|---|---|---|---|
+| Strict layers: the core knows nothing of a game | nearly all | Yes, checked by a test (`tests/layers.cmake`) | done |
+| Fixed simulation step, drawing in between | nearly all | Yes, `base/fixed_steps` | done |
+| Work spread over all threads | Naughty Dog, Unity | `base/jobs`, `base/errands`. Missing: jobs that wait for other jobs, and priorities | 4, once the profiler shows waiting |
+| World loaded in pieces, with levels of detail | Unreal (World Partition) | Yes, `view/world_loader`, within a fixed amount of memory | done |
+| Many draws in few calls to the card | most | Yes, indirect draws from shared buffers | done |
+| Things as plain data in tables (ECS) | Unity (DOTS), Unreal (Mass) | Written and tested on branch `engine-things` | 6 |
+| Built-in profiler, always on | Unreal (Insights) | Only times of whole frames | 4 |
+| Record and replay of what a player did | id Software (demos), fighting games | The step repeats exactly; no recording yet | 4 |
+| Changes to the world as one list | games with multiplayer | In work, `change/` | 4 |
+| Textures and models prepared beforehand, exchanged while running | Unreal, Unity | No | 5 |
+| Render graph: each pass says what it reads and writes | Frostbite | No. A few passes in a fixed order suffice today | 5, by the owner |
+| What is hidden is not drawn, decided on the card | Unreal, Ubisoft | Only what lies outside the view is left out | 5, if measuring shows a need |
+| Data that describes itself, for an editor and scripts | Unreal, Unity | No | 9 |
+
+Not planned: inheritance trees of game objects, and a system of plugins loaded at run time. Both cost more than they bring in an engine of this size.
+
 ## Decisions
 
 - **Language:** C++23 everywhere. C only where another library or program must talk to us: SDL3 is a C library, and scripting (stage 9) may get a small
