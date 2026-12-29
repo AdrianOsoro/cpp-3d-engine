@@ -151,6 +151,7 @@ void Walkways::add_real(RegionKey region) {
         way.path = piece.path;
         way.density = piece.density;
         way.narrow = piece.narrow;
+        way.over_tracks = piece.over_tracks;
         if (piece.crossing) {
             way.crossing = true;
             way.signals_at = piece.crossing->signals;
@@ -291,4 +292,47 @@ void Walkways::link_ends(std::size_t first) {
             }
         }
     }
+}
+
+std::optional<Spot> Walkways::waiting_place(int way, double along, int direction, double aside, int before_them) const {
+    constexpr double kEach = 0.5, kClear = 1.27 + 0.45 + 0.05;  // half a bus, and the room that Traffic leaves beside people
+    constexpr int kFarthestBack = 16;
+    const Walkway& w = walkways_[static_cast<std::size_t>(way)];
+    const auto place = [&](int back) {
+        const Pose p = w.path.at(std::clamp(along - direction * back * kEach, 0.0, w.path.length()));
+        const double out = w.narrow ? 0 : aside * direction;
+        return Spot{p.at.x - p.along_z * out, p.at.y, p.at.z + p.along_x * out};
+    };
+    const auto clear = [&](const Spot& at) {
+        const auto& stretches = network_.stretches(region_of(at.x, at.z));
+        return std::ranges::none_of(stretches, [&](const Stretch& s) {
+            if (std::hypot(s.middle.x - at.x, s.middle.z - at.z) > 14) {
+                return false;
+            }
+            const Path& lane = network_.lanes()[static_cast<std::size_t>(s.lane)].path;
+            for (double t = s.from; t <= s.to; t += 0.5) {
+                const Spot p = lane.at(t).at;
+                if (std::abs(p.y - at.y) < 2.5 && std::hypot(p.x - at.x, p.z - at.z) < kClear) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    };
+    const auto is_off_tracks = [&](int back) {
+        const double at = std::clamp(along - direction * back * kEach, 0.0, w.path.length());
+        return std::ranges::none_of(w.over_tracks, [&](const auto& tracks) { return at > tracks.first && at < tracks.second; });
+    };
+    // The kerb is full of posts, so they wait one behind the other. If a track runs behind them, they stand closer together.
+    for (int back = before_them; back >= 0; --back) {
+        if (const Spot at = place(back); is_off_tracks(back) && clear(at)) {
+            return at;
+        }
+    }
+    for (int back = before_them + 1; back <= kFarthestBack && back * kEach <= (direction > 0 ? along : w.path.length() - along); ++back) {
+        if (const Spot at = place(back); is_off_tracks(back) && clear(at)) {
+            return at;
+        }
+    }
+    return std::nullopt;
 }

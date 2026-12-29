@@ -20,6 +20,7 @@ struct Walkway {
     bool narrow = false;             // no room to keep to one side
     double density = 0;              // people wanted for each block; 0: it follows from the place
     bool crosses_north_south = false;
+    std::vector<std::pair<double, double>> over_tracks;  // here nobody stops, and nobody sets foot before a tram
     // Where one can go on from each end: a walkway, and how far along it one arrives.
     struct Link {
         int walkway;
@@ -40,6 +41,9 @@ public:
     void add_region(RegionKey region);
 
     const std::vector<Walkway>& all() const { return walkways_; }
+    // On the real map: where somebody stands who has come this far along a way and waits to cross, with so many before them.
+    // Clear of all lanes and tracks; nothing if there is no such place.
+    std::optional<Spot> waiting_place(int way, double along, int direction, double aside, int before_them) const;
     const std::vector<Stretch>& stretches(RegionKey region) const;  // `lane` is a walkway here
 
 private:

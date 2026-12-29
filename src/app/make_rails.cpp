@@ -1,10 +1,11 @@
 // Works out the heights of all railways along whole lines and puts them beside the tiles:
-//   make_rails TILES [--write] [X0 Z0 X1 Z1]
-// Without --write it only says what would come out. A window of regions is for trials: heights near its edge are then wrong.
+//   make_rails TILES [--write | --to=FOLDER] [X0 Z0 X1 Z1]
+// With --to they go into a folder of their own. Without either it only says what would come out. A window of regions is for trials: heights near its edge are then wrong.
 #include <atomic>
 #include <charconv>
 #include <cstdio>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <print>
@@ -40,9 +41,19 @@ struct Box {
 
 int main(int count, char** words) {
     std::vector<std::string_view> given(words + 1, words + count);
-    const bool write = std::erase(given, "--write") > 0;
+    bool write = std::erase(given, "--write") > 0;
+    std::optional<std::filesystem::path> folder;
+    std::erase_if(given, [&](std::string_view word) {
+        constexpr std::string_view kTo = "--to=";
+        if (!word.starts_with(kTo)) {
+            return false;
+        }
+        folder = word.substr(kTo.size());
+        write = true;
+        return true;
+    });
     if (given.size() != 1 && given.size() != 5) {
-        std::println(stderr, "make_rails TILES [--write] [X0 Z0 X1 Z1]");
+        std::println(stderr, "make_rails TILES [--write | --to=FOLDER] [X0 Z0 X1 Z1]");
         return 2;
     }
     const std::filesystem::path tiles(given[0]);
@@ -60,7 +71,7 @@ int main(int count, char** words) {
     std::println("{} tiles", regions.size());
 
     real::RailInput input;
-    std::set<std::int64_t> platforms;
+    std::map<std::int64_t, real::Outline> platforms;  // in one order, whichever thread finds them first
     std::map<Region, std::pair<std::int64_t, std::vector<std::int64_t>>> tracks;  // of each tile: its number and its ways
     std::mutex one_at_a_time;
     std::atomic<std::size_t> next = 0;
@@ -109,8 +120,8 @@ int main(int count, char** words) {
                         for (const real::Building& b : tile.buildings) {
                             // A station's own outline counts too where the map draws no platforms, as in Flinders Street.
                             constexpr float kUpstairs = 3;
-                            if ((b.sort == "platform" || (b.sort == "train_station" && b.from < kUpstairs)) && platforms.insert(b.id).second) {
-                                input.platforms.push_back(b.outline);
+                            if ((b.sort == "platform" || (b.sort == "train_station" && b.from < kUpstairs))) {
+                                platforms.try_emplace(b.id, b.outline);
                             }
                         }
                     } catch (const std::exception& problem) {
@@ -120,6 +131,9 @@ int main(int count, char** words) {
                 }
             });
         }
+    }
+    for (auto& [id, outline] : platforms) {
+        input.platforms.push_back(std::move(outline));
     }
     std::println("{} railway ways in {} tiles, {} ways they cross, {} platforms; {} tiles could not be read", input.rails.size(), tracks.size(), input.crossed.size(), input.platforms.size(), damaged.load());
     const real::RailLevels levels = real::rail_levels(input);
@@ -140,12 +154,15 @@ int main(int count, char** words) {
         std::println(stderr, "nothing written: heights along whole lines need every tile");
         return 1;
     }
+    if (folder) {
+        std::filesystem::create_directories(*folder);
+    }
     for (const auto& [region, known] : tracks) {
         real::TileRails rails{region.first, region.second, known.first, {}};
         for (const std::int64_t id : known.second) {
             rails.ways.push_back({id, levels.at(id)});
         }
-        real::save_rails(tiles, rails);
+        real::save_rails(folder.value_or(tiles), rails);
     }
     std::println("{} files written", tracks.size());
 }

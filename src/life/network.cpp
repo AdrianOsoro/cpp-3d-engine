@@ -168,6 +168,9 @@ bool Network::prepare(RegionKey region) {
     if (!real_ || regions_.contains(region) || !real_->has(region)) {
         return true;
     }
+    if (real_->at_once()) {
+        return real_->is_due(region);  // add_region makes the plan
+    }
     if (const auto found = coming_.find(region); found != coming_.end()) {
         return found->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }
@@ -236,6 +239,10 @@ void Network::find_ends() {
             if (!l.is_turn() && !l.leads_nowhere && !l.turns.empty() && std::ranges::all_of(l.turns, [&](int t) { return lanes_[static_cast<std::size_t>(lanes_[static_cast<std::size_t>(t)].to)].leads_nowhere; })) {
                 l.leads_nowhere = again = true;
             }
+            // A terminus that cannot be left is not driven into either.
+            if (!l.leads_nowhere && l.turns_back >= 0 && lanes_[static_cast<std::size_t>(l.turns_back)].leads_nowhere) {
+                l.leads_nowhere = again = true;
+            }
         }
     }
 }
@@ -286,6 +293,7 @@ void Network::add_real_region(RegionKey region, RoadPlan plan) {
         for (RoadPlan::Turn& t : m.turns) {
             const int turn = add_turn(id, ids[static_cast<std::size_t>(t.from)], ids[static_cast<std::size_t>(t.to)], std::move(t.path), t.north_south);
             lanes_[static_cast<std::size_t>(turn)].rank = t.rank;
+            lanes_[static_cast<std::size_t>(turn)].walked = std::move(t.walked);
             lanes_[static_cast<std::size_t>(turn)].real = true;
         }
         // Round a corner, vehicles side by side come into each other's way; there they go one after the other.

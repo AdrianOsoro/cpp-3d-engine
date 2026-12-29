@@ -1,0 +1,46 @@
+# Builds the engine alone and runs those of its tests that need neither the map nor a graphics card, in release and in debug
+# with AddressSanitizer and UndefinedBehaviorSanitizer. Only for pull requests that touch the engine.
+# Expected, reckoned from times on another computer: release 3 to 5 minutes, debug 8 to 12, side by side.
+name: Engine
+
+on:
+  pull_request:
+    paths:
+      - engine/**
+      - CMakeLists.txt
+      - CMakePresets.json
+      - .github/workflows/engine.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.preset }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [release, debug]
+    container:
+      # GCC 16.2.0 on Debian 13. The runner's own GCC is older than what the engine is written for.
+      image: gcc:16.2.0@sha256:e2338072078aed0635b9e06de17d9fe2692adbd6d86515523e9f7cb635dc2e34
+      # LeakSanitizer looks into its own process, which a container forbids otherwise.
+      options: --cap-add SYS_PTRACE
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Fetch CMake, Ninja and zlib
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends cmake ninja-build zlib1g-dev
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} --target engine_tests
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} -L engine_alone --no-tests=error --output-on-failure --parallel "$(nproc)"

@@ -4,6 +4,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "core/noise.hpp"
@@ -28,6 +29,7 @@ struct Vehicle {
     int next_turn = -1;            // chosen when it enters a lane
     bool may_cross = false;        // it has the junction ahead, or the one it is on
     double patience = 0;           // seconds it has stood still
+    double for_people = 0;         // seconds it has stood for nothing but people in its way
     double eagerness = 1;          // of its driver: a factor on the speed limit
     double aside = 0;              // of its lane's middle, towards the kerb
     bool urgent = false, held = false;  // see set_urgent and hold
@@ -47,6 +49,9 @@ struct Body {
     double length = 0, width = 0;
 };
 bool touch(const Body& a, const Body& b, double margin = 0);
+// The next step of somebody who is in the way of a tram, or nothing if they are not. `onwards`: they may still finish their way
+// over the track before it, else they go to the nearer side.
+std::optional<Spot> step_aside(const Body& tram, const Pose& somebody, bool onwards, double step);
 float yaw_of(double along_x, double along_z);
 
 struct Bodies {
@@ -82,6 +87,7 @@ public:
     // The way past a crossing's zebra is clear of vehicles that move.
     bool someone_drives_near(const Spot& at, double reach) const;
 
+    bool is_tram(const Vehicle& v) const { return lane(v.lanes.back()).way == Way::tram; }
 private:
     struct Taken {
         double front, rear;
@@ -98,12 +104,14 @@ private:
         double from, to;         // from the tram's front
         std::vector<const TrackCrossing*> parts;
     };
-    bool is_tram(const Vehicle& v) const { return lane(v.lanes.back()).way == Way::tram; }
     std::vector<Ahead> crossings_ahead(const Vehicle& v) const;
     double way_for_a_tram(Vehicle& v, std::size_t self, double time, double horizon);
-    bool take_crossing(Vehicle& v, std::size_t self, const Ahead& crossing, double time);
+    bool is_clear_for_a_tram(const Ahead& crossing, const std::vector<int>& turns) const;
+    std::vector<std::pair<int, double>> route_ahead(const Vehicle& v) const;
+    double before_walkers(const Vehicle& v, double away) const;
+    bool take_crossings(Vehicle& v, std::size_t self, std::span<const Ahead> crossings, double time);
     void leave_crossings(const Vehicle& v);
-    bool tram_comes(int key, int turn) const;
+    bool tram_comes(int key, int turn, const Vehicle& v) const;
     double clear_of_tracks(const Vehicle& v) const;
     bool another_goes_before(const Vehicle& tram) const;
     double way_to_stop(Vehicle& v, double seconds);

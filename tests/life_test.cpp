@@ -531,6 +531,34 @@ void bodies_touch_when_they_should() {
 }
 
 // The middle and the edge of the nearest city, a village, a freeway and the capital's market.
+// At Flinders and Swanston Streets people stood beside the tail of a tram, and their way led through it: the tail would have
+// brushed them in the bend, so it waited for them, they for it, and the whole junction for both.
+void people_make_way_for_a_tram() {
+    const Body tram{{0, 0, 0}, 0, 1, 0, 11.7, 2.5};
+    constexpr double kStep = 0.2, kRoom = 2.5;  // so far from its middle no tail reaches in the bends there
+    for (const double along : {-6.8, -6.1, -5.5, 0.0, 5.5}) {
+        for (const double side : {-1.7, -1.4, 1.4, 1.7}) {
+            for (const bool onwards : {true, false}) {
+                Pose somebody{.at = {side, 0, along}, .along_x = side < 0 ? 1.0 : -1.0, .along_z = 0};  // right through it
+                for (int i = 0; i < 50; ++i) {
+                    somebody.at = step_aside(tram, somebody, onwards, kStep).value_or(somebody.at);
+                    CHECK(std::abs(somebody.at.x) > std::abs(side) - 0.001);
+                }
+                CHECK(std::abs(somebody.at.x) > kRoom && somebody.at.x * side > 0);
+            }
+        }
+    }
+    // Before it they may go on to the other side, and whoever is far from it stays where they are.
+    Pose before{.at = {1, 0, 8}, .along_x = -1, .along_z = 0};
+    for (int i = 0; i < 50; ++i) {
+        before.at = step_aside(tram, before, true, kStep).value_or(before.at);
+    }
+    CHECK(before.at.x < -1.9);
+    CHECK(!step_aside(tram, Pose{.at = {1, 0, 12}, .along_x = -1, .along_z = 0}, true, kStep));
+    CHECK(!step_aside(tram, Pose{.at = {4, 0, 0}, .along_x = -1, .along_z = 0}, true, kStep));
+    CHECK(!step_aside(tram, Pose{.at = {1.4, 5, 0}, .along_x = -1, .along_z = 0}, true, kStep));
+}
+
 void every_place_obeys(std::uint64_t seed) {
     const Atlas atlas(seed);
     std::optional<CitySite> city;
@@ -573,6 +601,7 @@ int main(int argc, char** argv) {
     lanes_can_be_closed_and_vehicles_held();
     parts_are_stepped();
     bodies_touch_when_they_should();
+    people_make_way_for_a_tram();
     lanes_follow_the_roads();
     vehicles_stop_for_people();
     the_same_seed_gives_the_same_orders();

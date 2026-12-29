@@ -68,6 +68,20 @@ bool touch(const Body& a, const Body& b, double margin) {
     return true;
 }
 
+std::optional<Spot> step_aside(const Body& tram, const Pose& somebody, bool onwards, double step) {
+    // Beside it, as before it: in a bend its nose and its tail reach farther to the side than they do now.
+    constexpr double kClose = 5, kBesideIt = 2.6, kAcross = 0.3;
+    const double dx = somebody.at.x - tram.middle.x, dz = somebody.at.z - tram.middle.z;
+    const double before = dx * tram.along_x + dz * tram.along_z - tram.length / 2, side = -dx * tram.along_z + dz * tram.along_x;
+    if (std::abs(somebody.at.y - tram.middle.y) > 3 || before < -tram.length - 1 || before > kClose || std::abs(side) > kBesideIt) {
+        return std::nullopt;
+    }
+    const double going = -somebody.along_x * tram.along_z + somebody.along_z * tram.along_x;
+    const double to = (before > 0 && std::abs(going) > kAcross && onwards ? going : side) < 0 ? -1 : 1;
+    const double most = std::min(step, std::max(0.0, kBesideIt + 0.05 - side * to));
+    return Spot{somebody.at.x - tram.along_z * to * most, somebody.at.y, somebody.at.z + tram.along_x * to * most};
+}
+
 Traffic::Traffic(const Network& network, const Fleet& fleet, std::uint64_t seed) : network_(network), fleet_(fleet), rng_(stream_seed(seed, "traffic")) {}
 
 // A place this far behind the vehicle's front, back along the lanes it came by.
@@ -311,7 +325,7 @@ bool Traffic::try_to_cross(Vehicle& v, double time) {
         }
     }
     std::vector<ThingId>& inside = crossing_[turn.junction];
-    if (tram_comes(turn.junction, v.next_turn)) {
+    if (tram_comes(turn.junction, v.next_turn, v)) {
         return false;
     }
     if (turn.bend > kSharpestWay && !inside.empty()) {
@@ -455,7 +469,11 @@ double Traffic::clear_of_people_crossing(const Vehicle& v, double horizon) const
     constexpr double kEvery = 0.4, kFarthest = 16, kSize = 0.4, kMargin = 0.12, kBeside = 5;
     const Bodies now = bodies(v);
     const double reach = std::min(horizon, kFarthest);
-    std::vector<Body> people;
+    struct Person {
+        Body body;
+        double margin;
+    };
+    std::vector<Person> people;
     const double around = kind(v).whole_length() + reach + kBeside;
     const auto [x0, z0] = cell_of(now.vehicle.middle.x - around, now.vehicle.middle.z - around);
     const auto [x1, z1] = cell_of(now.vehicle.middle.x + around, now.vehicle.middle.z + around);
@@ -466,7 +484,8 @@ double Traffic::clear_of_people_crossing(const Vehicle& v, double horizon) const
                 const Body person{o.at, o.along_x, o.along_z, 0, kSize, kSize};
                 // Whom it touches already it can only leave behind.
                 if (o.crosses && !touches(now, person, 0)) {
-                    people.push_back(person);
+                    // Beside whoever stands so close already it drives on, as long as it comes no closer than that.
+                    people.push_back({person, touches(now, person, kMargin) ? 0 : kMargin});
                 }
             }
         }
@@ -487,7 +506,7 @@ double Traffic::clear_of_people_crossing(const Vehicle& v, double horizon) const
             later.lanes.push_back(next);
         }
         const Bodies its = bodies(later);
-        if (std::ranges::any_of(people, [&](const Body& person) { return touches(its, person, kMargin); })) {
+        if (std::ranges::any_of(people, [&](const Person& person) { return touches(its, person.body, person.margin); })) {
             return d - kEvery;
         }
     }
@@ -574,7 +593,7 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
             room = std::min(room, to_end + closed.from - lane(next).begin - 0.5);
         }
     }
-    room = std::min({room, clear_of_obstacles(v, std::min(horizon, 24.0)) - kObstacleRoom, clear_of_people_crossing(v, horizon)});
+    const double to_people = std::min(clear_of_obstacles(v, std::min(horizon, 24.0)) - kObstacleRoom, clear_of_people_crossing(v, horizon));
     if (v.urgent && !l.is_turn()) {
         // Whoever is on the way out of the junction cannot pull over before all of it is in the street.
         for (const ThingId id : l.junction >= 0 ? crossing_[l.junction] : std::vector<ThingId>{}) {
@@ -603,7 +622,9 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
             room = std::min(room, to_end - back - 0.2);
         }
     }
-    room = std::max(0.0, room);
+    constexpr double kSetsOff = 1;  // with this much room it would drive
+    v.for_people = v.speed < 0.1 && to_people < kSetsOff && room > kSetsOff ? v.for_people + seconds : 0;
+    room = std::max(0.0, std::min(room, to_people));
     wanted = std::min({wanted, stopping_speed(room), room / kHeadway + 0.5});
     if (v.held || (v.gives_way && !l.is_turn())) {
         wanted = std::min(wanted, std::max(0.0, v.speed - kBrake * seconds));  // gently, wherever that is
