@@ -75,8 +75,11 @@ public:
     virtual void take_text(bool take) = 0;  // whether typed letters are wanted, see MenuInput::typed
     virtual void fill_screen(bool fill) = 0;
     virtual bool fills_screen() const = 0;
+    // Pictures follow the screen's beat (vsync), as at the start, or each is shown at once: the quickest answer to a key, but it may
+    // show parts of two pictures. False if this screen cannot do that; then all stays as it was.
+    virtual bool follow_beat(bool follow) = 0;
     virtual double beat() const = 0;  // seconds from one picture of the screen to the next, 0 if unknown
-    virtual void show() = 0;  // puts the last picture on the screen and waits for the screen's own beat
+    virtual void show() = 0;  // puts the last picture on the screen, and waits for its beat if it follows that
 };
 
 }  // namespace engine

@@ -35,7 +35,8 @@ After that it starts at once.
 | Esc | the menu, and back to the game |
 
 It begins with a menu: arrows, Enter and Esc, or the mouse, or a gamepad (cross, A, B). There are the settings too: how far one
-sees, sharpness (as F4), the mouse, full screen. They are kept in `~/.config/victoria/settings.txt`, or where
+sees, sharpness (as F4), the mouse, full screen, whether pictures wait for the screen's beat ("No tearing") and how many there
+may be in a second. They are kept in `~/.config/victoria/settings.txt`, or where
 `$XDG_CONFIG_HOME` says; the file is plain text, and without it everything is as usual. While playing, the keys stand on the
 left until each was used once.
 
@@ -54,7 +55,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`). Knows nothing of cells. |
 | `measure/` | `heap_count`: how often each thread asks the heap for memory. `heap_places`: which functions do. Only in programs that want it. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
@@ -68,7 +69,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -226,6 +227,15 @@ const std::string wrong = save.save();
 - **A power cut costs the last few seconds, never more.** Every file is written beside the old one, brought to the disk and then takes
   its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used; so is
   one that the disk cannot read any more. A file of a newer program is not touched. A second program that opens the same save is refused.
+- **A save holds one moment, all of it or nothing.** Two things could break that, and a forced end showed both: 238 of 300 left a mixture.
+  *Between the files:* a deed across a border lies in two of them, the player's hands in a third, and each takes its name by itself. So
+  all are first written beside their places, then a small list of them goes to the disk (`together`), and only then do they take their
+  names. With the list the matter is decided: whoever opens the save next finishes what is on it, and without it nothing has happened.
+  It is finished only if all of it can be: if one of the files is lost, or another program (also one that knows no lists) has opened the
+  world since, which the number in the file `world` tells, nothing is put anywhere, the files are kept as `.damaged` and the player is told.
+  The price: one file that cannot be written holds back the whole save. The player is told that too, and it is tried again.
+  *While copying:* the game goes on while an errand saves, so an errand that reads one region after another gets half of a deed.
+  So `update()` takes everything between two steps, by pointers; what is changed meanwhile is a copy.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
 
 ## Measuring
@@ -267,6 +277,11 @@ makes a race on purpose, and fails if nobody notices it.
   from the middle all is as exact as in the middle.
 - **One axis at a time, through every cell on the way.** Nothing is too fast to be stopped.
 - **The world moves in steps of 1/60 second**, pictures are drawn between them, and the view turns with every frame.
+- **The world moves by a tenth of a second at most in one frame**, however long that was: nobody is thrown through the land.
+- **A slow frame is no halt.** Only when the window was hidden, the computer slept or a world was opened, or for a single frame of
+  over a second, is the time left out of the numbers and of the automatic sharpness, and `--test` says how much that was. All
+  other long frames count: a row of them is a slow computer, which needs fewer pixels most of all.
+- **The wait for a frame limit comes before the keys are read**, so a limit makes no answer late.
 - **Land that is not loaded is solid.** Someone put there waits until it comes, and nobody falls out of the world.
 
 - **One format in memory and in the file.** A section keeps a list of the few kinds it holds, and for each cell only a place in
@@ -359,6 +374,18 @@ laptop (Radeon 780M) that was busy with other builds (load 16):
 The goal was: under 2 frames, and no frame above 16 ms. The first is met except now and then, the second only for single blocks. What is
 left is work in the frame itself: packing the changed sections, and copying the lists of sections of the regions they lie in.
 
+### Saving, on the frame's thread
+
+`engine_save_copy_bench FOLDER`, 40 saves each, on a laptop busy with other builds (load 31). "Work" is what the thread itself did; by the clock single
+copies took up to 5 ms, and up to 2 ms even with one section, since others got their turn on the processor in between.
+
+| Sections changed, of those in the save | Taking what is unsaved: usual | Work, at most | Noting a change meanwhile: work, at most | The errand beside it |
+| --- | --- | --- | --- | --- |
+| 1 of 1 | 0.02 ms | 0.04 ms | 0.04 ms | 10 ms |
+| 100 of 100 | 0.02 ms | 0.04 ms | 0.03 ms | 44 ms |
+| 1 of 2,000 | 0.32 ms | 0.64 ms | 0.03 ms | 17 ms |
+| 2,000 of 2,000 | 0.28 ms | 0.53 ms | 0.41 ms | 488 ms |
+
 ### Fewer pixels, enlarged
 
 The street, four samples: milliseconds a frame, and in brackets the mean difference to the picture with all pixels, of 255. Other
@@ -385,8 +412,9 @@ with the 67 % it chose.
 
 - Creatures have no aim and find no way: they go straight on until something stops them. A closed door is a wall until someone clicks on it.
 - A figure turns in quarters and has no joints. `view/moving` can do both, but the painter of the graphics card does not draw its models yet.
-- A save writes one file for each changed region. If the program is killed or the power goes between two of them, one region is a save newer
-  than the next: a bed across the border may then have only one half, and the player's hands may not fit the world.
+- No test here cuts the power. SIGKILL ends the program, but the system still brings to the disk whatever it was given, in full. What is
+  tested is that everything is brought to the disk in the order that a power cut asks for; a disk that says "done" too early can still
+  break it. A single file that the disk spoils is replaced by the older one, and is then a save behind the others; the player is told.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
