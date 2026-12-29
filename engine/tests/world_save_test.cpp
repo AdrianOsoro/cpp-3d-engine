@@ -490,16 +490,18 @@ void test_together() {
         const auto found = read_sealed(file, "TEST", 1);
         return found ? std::string(found->content.begin(), found->content.end()) : "none";
     };
-    finish_together(list);  // nothing to do
-    write_sealed_together(list, files("old"));
+    const fs::path witness = path / "witness";
+    write_sealed(witness, "TEST", 1, text("nobody else"));
+    CHECK(finish_together(list).empty());  // nothing to do
+    write_sealed_together(list, witness, files("old"));
     CHECK(now(one) == "old" && now(two) == "old" && !fs::exists(list) && !fs::exists(older_of(list)));
 
     // The state before, the parts and the list of a second time, as they are when the matter is just decided. A folder in the
     // place of the older file stops it there.
-    write_sealed_together(list, files("mid"));
+    write_sealed_together(list, witness, files("mid"));
     fs::remove(older_of(one));
     fs::create_directory(older_of(one));
-    CHECK(throws<std::runtime_error>([&] { write_sealed_together(list, files("new")); }));
+    CHECK(throws<std::runtime_error>([&] { write_sealed_together(list, witness, files("new")); }));
     CHECK(fs::exists(list) && fs::exists(path / "a/one.part") && fs::exists(path / "two.part"));
     fs::remove(older_of(one));
     const fs::path decided = folder() / "decided";
@@ -520,25 +522,27 @@ void test_together() {
     finish_together(list);
     fs::copy_file(decided / "list", list);
     put(path / "two.part", text("half a file"));
-    finish_together(list);
+    CHECK(finish_together(list).empty());
     CHECK(now(one) == "new" && now(two) == "new" && !fs::exists(list));
     again();  // the next save finishes what this one had begun
-    write_sealed_together(list, files("next"));
+    write_sealed_together(list, witness, files("next"));
     CHECK(now(one) == "next" && now(two) == "next");
-    // The list cut off, or with any byte spoiled: it was never decided.
+    again();  // the file that is replaced, and the witness, are spoiled: that stops nobody
+    put(two, text("nonsense"));
+    put(witness, text("nonsense"));
+    CHECK(finish_together(list).empty() && now(one) == "new" && now(two) == "new");
+    // The list cut off, or with any byte spoiled: nothing is put anywhere, and it is told.
     const Bytes good = bytes_of(decided / "list");
     for (std::size_t i = 0; i < good.size(); ++i) {
         again();
         put(list, ByteView(good).first(i));
-        finish_together(list);
-        CHECK(now(one) == "mid" && now(two) == "mid");
+        CHECK(finish_together(list).contains("only in part") && now(one) == "mid" && now(two) == "mid");
         again();
         Bytes spoiled = good;
         spoiled[i] ^= 0x10;
         put(list, spoiled);
-        finish_together(list);
-        CHECK(now(one) == "mid" && now(two) == "mid");
-        write_sealed_together(list, files("next"));  // and it stands in nobody's way
+        CHECK(finish_together(list).contains("only in part") && now(one) == "mid" && now(two) == "mid");
+        write_sealed_together(list, witness, files("next"));  // and it stands in nobody's way
         CHECK(now(one) == "next" && now(two) == "next");
     }
 }
