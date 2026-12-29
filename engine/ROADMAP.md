@@ -41,6 +41,16 @@ finished only when the owner has seen it as well.
 - [ ] Parents and children, parents first
 - [ ] The existing walk tests end in the same places
 
+**F. Rigid bodies** (`rigid/`, all measured by `engine_rigid_test`; begun before D and E at the owner's wish of 30 December)
+- [x] A falling body follows the formula: 19.66 m in 2 s, the formula says 19.62
+- [x] A stack of 10 boxes stays still for a minute and sleeps: not a hair to the side, 5 mm lower at each joint, asleep after 1.05 s
+- [x] A box slides 20 m over flat blocks without hopping: 24.44 m, the formula says 24.46
+- [x] A body at 100 m/s does not pass a wall one block thick: 126 throws, straight and at a slant. Not yet safe: two fast bodies that meet each other
+- [ ] The same scene ends in the same state on 1, 4 and 16 threads. Today it runs on one, twice the same to the last bit
+- [x] A stack 300 km from the middle behaves as at the middle
+- [x] How many moving bodies fit into 2 ms: about 950 boxes in towers of 5, all awake, on one thread
+- [ ] All of this can be seen in `engine_lab`
+
 ## Rules
 
 - There is always a version that runs. Work comes in small pull requests.

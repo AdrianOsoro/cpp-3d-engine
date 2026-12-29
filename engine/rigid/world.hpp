@@ -1,0 +1,130 @@
+// Rigid bodies: things with weight that fall, tip over, slide, bounce and lie on each other. It knows nothing of blocks, of a store or
+// of pictures: a game puts bodies in, calls step() at a steady beat, and reads where they are.
+//
+// How a step works, in the manner of "Soft Step" (Erin Catto, box2d.org, 2024):
+//   1. Who could touch whom: the bodies' bounds, sorted along x.
+//   2. Where they touch: touch.hpp, up to four points for each pair.
+//   3. Speeds: each point asks for the push that stops its two bodies from going into each other, one after another, and again
+//      ("sequential impulses"). It begins with the pushes of the step before ("warm starting"), or a tower would never come to rest.
+//      The step is cut into four short ones, which steadies a tower more than four rounds in one step do.
+//   4. What has been still for half a second falls asleep, together with all that it touches, and costs almost nothing.
+//
+// Places are doubles; everything that is reckoned counts from one of the two bodies. So a tower 300 km out stands as well as here.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "engine/base/rotation.hpp"
+#include "engine/rigid/touch.hpp"
+
+namespace engine::rigid {
+
+struct Setup {
+    Solid solid;
+    Transform where;
+    Vec3 velocity{};           // metres a second
+    Vec3 spin{};               // radians a second, about the axis it points along
+    float density = 500;       // kg a cubic metre, as wood; 0: it never moves, like ground
+    float friction = 0.6f;     // of two bodies that touch, the geometric mean counts
+    float bounce = 0;          // 0 to 1; of two, the greater
+    float rolling = 0.05f;     // what slows a rolling ball: like friction, but far less. As a football on grass; steel on steel has 0.001
+};
+
+struct BodyId {
+    std::uint32_t slot = UINT32_MAX, round = 0;
+    friend bool operator==(BodyId, BodyId) = default;
+};
+
+struct Rules {
+    Vec3 gravity{0, -9.81f, 0};
+    int parts = 4;             // each step is cut into so many
+};
+
+class World {
+public:
+    explicit World(Rules rules = {}) : rules_(rules) {}
+
+    BodyId add(const Setup& setup);
+    bool remove(BodyId id);    // what lay on it wakes up
+    bool alive(BodyId id) const { return id.slot < bodies_.size() && bodies_[id.slot].alive && bodies_[id.slot].round == id.round; }
+
+    void step(float seconds);
+
+    // All of these ask for a body that is alive.
+    const Transform& where(BodyId id) const { return bodies_[id.slot].where; }
+    Vec3 velocity(BodyId id) const { return bodies_[id.slot].velocity; }
+    Vec3 spin(BodyId id) const { return bodies_[id.slot].spin; }
+    float mass(BodyId id) const { return bodies_[id.slot].per_kilo > 0 ? 1 / bodies_[id.slot].per_kilo : 0; }
+    bool asleep(BodyId id) const { return bodies_[id.slot].asleep; }
+    Vec3 angular_momentum(BodyId id) const;
+    // `push` in newton seconds, at a point `from_middle` of the body. Wakes it.
+    void push(BodyId id, Vec3 push, Vec3 from_middle = {});
+    void wake(BodyId id);
+
+    std::size_t bodies() const { return alive_; }
+    std::size_t awake() const;
+
+    struct Contact {
+        std::uint32_t a = 0, b = 0;  // slots, a < b
+        Vec3 away;
+        int count = 0;
+        struct Point {
+            Vec3 on_a, on_b;
+            float gap = 0;           // when the step began
+            float push = 0, most_push = 0;
+            Vec3 rub;                // the push of friction, across `away`
+            std::uint32_t name = 0;
+            float rest = 0, per_push = 0, per_rub = 0, coming = 0;
+        };
+        std::array<Point, 4> point;
+        float friction = 0, bounce = 0, rolling = 0;  // rolling: metres, times the push = the turning it takes away
+    };
+    std::span<const Contact> contacts() const { return contacts_; }  // for debug lines and for sounds
+
+private:
+    struct Body {
+        Transform where;
+        Vec3 velocity, spin;
+        Vec3 moved;                  // since the step began
+        Quat turned;                 // since the step began
+        float per_kilo = 0;          // 1 / mass; 0 for what never moves
+        Vec3 heavy;                  // inertia about its own three axes
+        Mat3 loose;                  // 1 / inertia, as the world's axes see it
+        Solid solid;
+        float friction = 0, bounce = 0, rolling = 0, reach = 0;  // reach: from the middle to the farthest corner
+        float still = 0;             // seconds
+        std::uint32_t round = 0, group = 0;  // group: who fell asleep together
+        bool alive = false, asleep = false;
+    };
+    struct Bound {
+        double x0, x1, y0, y1, z0, z1;
+        std::uint32_t body;
+        bool active;
+    };
+
+    void find_contacts(float seconds);
+    static Vec3 arm(const Body& b, Vec3 point);
+    void begin(Contact& c);
+    void push_again(Contact& c);
+    void solve(Contact& c, float part, bool soft);
+    void turn_on(Body& b, float part);
+    void stop_at_walls();
+    void fall_asleep(float seconds);
+    void wake_group(std::uint32_t slot);
+    static void set_loose(Body& b);
+
+    Rules rules_;
+    std::vector<Body> bodies_;
+    std::vector<std::uint32_t> free_, root_, moving_;
+    std::vector<Contact> contacts_, before_;
+    std::vector<Bound> bounds_;
+    std::vector<std::uint64_t> pairs_;
+    std::vector<std::uint8_t> restless_;
+    std::size_t alive_ = 0;
+    std::uint32_t next_group_ = 1;
+};
+
+}  // namespace engine::rigid
