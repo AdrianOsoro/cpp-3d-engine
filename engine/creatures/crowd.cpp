@@ -10,17 +10,21 @@ namespace engine {
 
 namespace {
 
-// How far a body can get in a step along any axis: by its speed, by an edge that it steps up, and by what it gains in speed.
-Grains way_of(const Body& body, float seconds) {
-    const Vec3 v = body.velocity;
-    const float fastest = std::max({std::abs(v.x), std::abs(v.y), std::abs(v.z)});
-    return body.step + grains_of(0.2) + static_cast<Grains>(fastest * seconds * static_cast<float>(kGrains));
+struct Way {
+    Grains flat, up;
+};
+// How far a body may go in a step, sideways and up or down: by its speed, by what it may gain in speed, and by an edge that it
+// steps up.
+Way way_of(const Body& body, float seconds) {
+    const auto grains = [&](float speed) { return static_cast<Grains>(std::abs(speed) * seconds * static_cast<float>(kGrains)); };
+    constexpr Grains kGain = grains_of(0.2);
+    return {std::max(grains(body.velocity.x), grains(body.velocity.z)) + kGain, grains(body.velocity.y) + body.step + kGain};
 }
 
-Span3 round_about(Span3 box, Grains way) {
+Span3 round_about(Span3 box, const Way& way) {
     for (std::size_t i = 0; i < 3; ++i) {
-        box.low[i] -= way;
-        box.high[i] += way;
+        box.low[i] -= i == 1 ? way.up : way.flat;
+        box.high[i] += i == 1 ? way.up : way.flat;
     }
     return box;
 }
@@ -63,24 +67,22 @@ void narrow(Span3& room, const Span3& own, const Gap& gap, Grains share) {
 
 void Crowd::look(Things& things, Jobs& jobs, float seconds) {
     grid_.rebuild<Walker>(things, jobs);
-    furthest_ = widest_ = highest_ = 0;
+    furthest_ = widest_ = 0;
     std::uint32_t slots = 0;
     std::mutex mutex;
     things.each_block<const Walker>(jobs, [&](std::size_t, std::span<const Thing> who, std::span<const Walker> walkers) {
         std::uint32_t most = 0;
-        Grains furthest = 0, widest = 0, highest = 0;
+        Grains furthest = 0, widest = 0;
         for (std::size_t i = 0; i < who.size(); ++i) {
             const Body& body = walkers[i].body;
             most = std::max(most, who[i].slot + 1);
-            furthest = std::max(furthest, way_of(body, seconds));
+            furthest = std::max(furthest, way_of(body, seconds).flat);
             widest = std::max<Grains>(widest, body.half_width);
-            highest = std::max<Grains>(highest, body.height);
         }
         const std::scoped_lock lock(mutex);
         slots = std::max(slots, most);
         furthest_ = std::max(furthest_, furthest);
         widest_ = std::max(widest_, widest);
-        highest_ = std::max(highest_, highest);
     });
     boxes_.resize(slots);
     things.each_block<const Walker>(jobs, [&](std::size_t, std::span<const Thing> who, std::span<const Walker> walkers) {
@@ -92,7 +94,7 @@ void Crowd::look(Things& things, Jobs& jobs, float seconds) {
 
 Elbow Crowd::elbow(const Body& body, Thing self, const Body* still, float seconds) const {
     const Span3 own = body.box();
-    const Grains way = way_of(body, seconds);
+    const Way way = way_of(body, seconds);
     Elbow out{.room = round_about(own, way)};
     Grains deepest = 0;
     const auto heed = [&](const Span3& other, bool moves, bool is_first) {
@@ -111,7 +113,7 @@ Elbow Crowd::elbow(const Body& body, Thing self, const Body* still, float second
             out.push = -gap.side;
         }
     };
-    each_near(body, way + furthest_, [&](Thing other, const Span3& box) {
+    each_near(body, way.flat + furthest_, [&](Thing other, const Span3& box) {
         if (other != self) {
             heed(box, true, self.slot < other.slot);
         }
@@ -124,9 +126,9 @@ Elbow Crowd::elbow(const Body& body, Thing self, const Body* still, float second
 
 Span3 Crowd::room(const Body& body, float seconds) const {
     const Span3 own = body.box();
-    const Grains way = way_of(body, seconds);
+    const Way way = way_of(body, seconds);
     Span3 out = round_about(own, way);
-    each_near(body, way, [&](Thing, const Span3& other) {
+    each_near(body, way.flat, [&](Thing, const Span3& other) {
         if (const Gap gap = gap_between(own, other); gap.wide >= 0) {  // whoever stands in us is pushed out, and does not hold us
             narrow(out, own, gap, gap.wide);
         }

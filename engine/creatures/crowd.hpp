@@ -6,8 +6,6 @@
 // Rooms never overlap, and a body never leaves its room; no speed is too high, and the order of the threads means nothing.
 #pragma once
 
-#include <algorithm>
-#include <cmath>
 #include <vector>
 
 #include "engine/base/jobs.hpp"
@@ -34,13 +32,12 @@ public:
     Span3 room(const Body& body, float seconds) const;
     bool is_free(const Span3& box) const;
 
-    // visit(Thing, const Span3& box) for all whose boxes may be less than `way` from this body, and some a little further away.
+    // visit(Thing, const Span3& box) for all whose boxes are less than `way` from this body along x and z, and for some others.
     template <typename Visit>
     void each_near(const Body& body, Grains way, Visit&& visit) const {
         // The grid knows the middles of the feet, so the reach is that between two of those.
-        const auto metres = [](Grains grains) { return static_cast<double>(grains) / static_cast<double>(kGrains); };
-        const double flat = metres(body.half_width + widest_ + way), up = metres(std::max<Grains>(body.height, highest_) + way);
-        grid_.each_within(place_of(body.at), std::sqrt(2 * flat * flat + up * up) + 0.001, [&](const NearGrid::Entry& entry, double) { visit(entry.thing, boxes_[entry.thing.slot]); });
+        const double reach = static_cast<double>(body.half_width + widest_ + way + 1) / static_cast<double>(kGrains);
+        grid_.each_about(place_of(body.at), reach, [&](const NearGrid::Entry& entry) { visit(entry.thing, boxes_[entry.thing.slot]); });
     }
     std::size_t size() const { return grid_.size(); }
 
@@ -48,8 +45,7 @@ private:
 
     NearGrid grid_{4};
     std::vector<Span3> boxes_;  // by the slot of the thing
-    // Of all together: the furthest that anybody can go in a step, and the largest body.
-    Grains furthest_ = 0, widest_ = 0, highest_ = 0;
+    Grains furthest_ = 0, widest_ = 0;  // of all: the furthest that anybody can go sideways in a step, and the widest body
 };
 
 }  // namespace engine

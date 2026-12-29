@@ -50,6 +50,18 @@ public:
     // number of threads may ask at once.
     template <typename Visit>
     void each_within(Place middle, double r, Visit&& visit) const {
+        each_about(middle, r, [&](const Entry& entry) {
+            const double x = entry.at.x - middle.x, y = entry.at.y - middle.y, z = entry.at.z - middle.z;
+            const double squared = x * x + y * y + z * z;
+            if (squared <= r * r) {
+                visit(entry, squared);
+            }
+        });
+    }
+    // Quicker, for whoever looks more closely anyway: visit(const Entry&) for everything at most r away along x and along z, at any
+    // height, and for some that are further away.
+    template <typename Visit>
+    void each_about(Place middle, double r, Visit&& visit) const {
         if (!(r >= 0) || sorted_.empty() || !is_sane(middle.x) || !is_sane(middle.z) || !is_sane(r)) {
             return;
         }
@@ -58,8 +70,8 @@ public:
             const std::size_t row = ((zs.first + i) & (side_ - 1)) * side_;
             // A run along x that leaves the grid on the right goes on from the left.
             const std::size_t straight = std::min(xs.count, side_ - xs.first);
-            scan(row + xs.first, straight, middle, r * r, visit);
-            scan(row, xs.count - straight, middle, r * r, visit);
+            scan(row + xs.first, straight, visit);
+            scan(row, xs.count - straight, visit);
         }
     }
 
@@ -94,14 +106,9 @@ private:
         return count >= side_ ? Range{0, side_} : Range{static_cast<std::size_t>(first) & (side_ - 1), count};
     }
     template <typename Visit>
-    void scan(std::size_t square, std::size_t count, Place middle, double most, Visit& visit) const {
+    void scan(std::size_t square, std::size_t count, Visit& visit) const {
         for (std::uint32_t i = starts_[square]; i < starts_[square + count]; ++i) {
-            const Entry& entry = sorted_[i];
-            const double x = entry.at.x - middle.x, y = entry.at.y - middle.y, z = entry.at.z - middle.z;
-            const double squared = x * x + y * y + z * z;
-            if (squared <= most) {
-                visit(entry, squared);
-            }
+            visit(sorted_[i]);
         }
     }
     void sort(Jobs& jobs);
