@@ -74,7 +74,7 @@ bool run(const Region& world, const CellMap& map, const SolidTable& solids, std:
         first = first.empty() ? ends : first;
         const double middle = times[times.size() / 2], slow = times[times.size() * 99 / 100];
         good = good && ends == first && walled == 0;
-        std::println("{} creatures, {:2} threads: {:.2f} ms for half of the steps, {:.2f} ms for 99 %, {:.2f} ms at worst, {:.2f} ms of work on average; budget {} ms {}; {} in a wall, {} in one another; {}", count, jobs.threads(), middle, slow, times.back(), worked, kBudget,
+        std::println("{} creatures, {:2} threads: {:.2f} ms for the quickest tenth of the steps, {:.2f} ms for half, {:.2f} ms for 99 %, {:.2f} ms at worst, {:.2f} ms of work on average; budget {} ms {}; {} in a wall, {} in one another; {}", count, jobs.threads(), times[times.size() / 10], middle, slow, times.back(), worked, kBudget,
                      slow <= kBudget ? "kept" : "NOT kept", walled, touching / 2, ends == first ? "the same as on one thread" : "NOT the same as on one thread");
     }
     return good;

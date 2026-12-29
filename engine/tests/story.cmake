@@ -6,7 +6,7 @@ endif()
 file(REMOVE_RECURSE ${FOLDER})
 file(MAKE_DIRECTORY ${FOLDER})
 foreach(list first_evening next_day)
-  execute_process(COMMAND ${PLAY} ${REGIONS} --view 256 --from 61.5,12.62,-53.5,57.5,11,-53.5 --worlds ${FOLDER}/worlds --settings ${FOLDER}/settings.txt
+  execute_process(COMMAND ${PLAY} ${REGIONS} --view 256 --creatures 0 --from 61.5,12.62,-53.5,57.5,11,-53.5 --worlds ${FOLDER}/worlds --settings ${FOLDER}/settings.txt
     --test 1,960,600 ${FOLDER}/end.png --list ${LISTS}/${list}.txt RESULT_VARIABLE result)
   if(result EQUAL 77)
     message("skipped: no graphics card")
