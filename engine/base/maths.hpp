@@ -19,6 +19,7 @@ inline Vec3 unit(Vec3 a) { return a * (1 / std::sqrt(dot(a, a))); }
 
 struct Place {
     double x = 0, y = 0, z = 0;
+    friend bool operator==(const Place&, const Place&) = default;
     friend constexpr Vec3 operator-(Place a, Place b) {
         return {static_cast<float>(a.x - b.x), static_cast<float>(a.y - b.y), static_cast<float>(a.z - b.z)};
     }

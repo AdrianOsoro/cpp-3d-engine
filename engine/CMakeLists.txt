@@ -12,7 +12,7 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 
-foreach(test base_test region_file_test mesh_test view_test flight_test flat_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test loaded_land_test change_test world_save_test land_changes_test)
+foreach(test base_test region_file_test mesh_test view_test flight_test flat_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test land_changes_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
@@ -94,3 +94,4 @@ foreach(tool play card_bench change_bench)
   target_link_libraries(engine_${tool} PRIVATE engine_card engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
+target_sources(engine_play PRIVATE tools/play_list.cpp)
