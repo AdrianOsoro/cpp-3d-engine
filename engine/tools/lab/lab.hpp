@@ -30,6 +30,9 @@ inline constexpr engine::ActionTable kKeys(kKeyRows, Action::count);
 struct Options {
     std::string scene;  // empty: the first
     int steps = 0;
+    unsigned threads = 0;  // all
+    int larger = 1;
+    bool words = false;  // in a test: a changed word would make every approved picture wrong
     std::filesystem::path picture, like, approve;
     bool is_test() const { return !picture.empty(); }
 };

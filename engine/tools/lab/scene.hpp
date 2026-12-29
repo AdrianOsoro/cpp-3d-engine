@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -35,6 +36,8 @@ public:
     virtual void draw(engine::Picture& picture, double share) = 0;
     // A number made of all that moves. The same steps have to give the same number, on every run.
     virtual std::uint64_t state() const = 0;
+    // What is not as the scene promises, or nothing. Tests ask after every step.
+    virtual std::string wrong() const { return {}; }
 };
 
 struct SceneEntry {

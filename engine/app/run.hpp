@@ -23,6 +23,7 @@ struct AppRules {
     int samples = 4;                 // 1, 2, 4 or 8: how many points of each pixel are looked at along edges
     double step = 1.0 / 60;          // seconds that the world moves on by
     std::filesystem::path traces{};  // see LoopRules. It also gets crash.json, what all threads did before an error
+    unsigned threads = 0;            // for Host::jobs(); 0 is one for each of the processor's. A world must come out the same on any number
     // For tests: nothing appears on the desktop, and each picture is exactly one step.
     Desktop desktop = Desktop::yes;
     bool step_each_picture = false;

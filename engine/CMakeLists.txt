@@ -148,6 +148,13 @@ foreach(story story:first_evening:next_day trouble:trouble:after_trouble)
   set_tests_properties(engine_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
 
+# The scenes of the lab: each keeps its promise in every step, comes out the same twice and on one thread, and looks as approved.
+if(TARGET engine_lab)
+  add_test(NAME engine_lab_scenes COMMAND ${CMAKE_COMMAND} -DLAB=$<TARGET_FILE:engine_lab> -DCARD=$<TARGET_FILE:engine_card_test> -DAPPROVED=${CMAKE_CURRENT_SOURCE_DIR}/tests/pictures
+    -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/lab_scenes -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/lab_scenes.cmake)
+  set_tests_properties(engine_lab_scenes PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+endif()
+
 # A game in a repository of its own, which gets the engine in each of the two ways. It lies in the system's folder for such things,
 # outside of this repository. Both build the engine anew, which takes a minute or two.
 string(SHA1 here ${ENGINE_ROOT})  # so that two copies of this repository do not get in each other's way
