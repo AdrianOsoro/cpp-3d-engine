@@ -337,6 +337,20 @@ bool is_free(Ground& ground, const Span3& box) {
     return free;
 }
 
+void touched_by(Ground& ground, const Span3& box, std::vector<Span3>& out) {
+    out.clear();
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        Span3 wider = box;  // by one grain to both sides
+        --wider.low[axis];
+        ++wider.high[axis];
+        each_overlap(ground, wider, [&](const Spot& low, const Spot& high) {
+            if (high[axis] <= box.low[axis] || low[axis] >= box.high[axis]) {
+                out.push_back({low, high});
+            }
+        });
+    }
+}
+
 Grains sweep(Ground& ground, const Span3& box, int axis, Grains distance) {
     if (distance == 0) {
         return 0;

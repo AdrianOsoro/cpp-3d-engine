@@ -32,6 +32,7 @@ After that it starts at once.
 | F3 | frames a second and how much is drawn |
 | F8 | writes what every thread did in the last ten seconds |
 | F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
+| F6 | the borders of regions (blue) and sections (green), what is still loading (orange), and your body (white) with what it touches (red) |
 | F11, or Alt and Enter | full screen and back |
 | Esc | the menu, and back to the game |
 
