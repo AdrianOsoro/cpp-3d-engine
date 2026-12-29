@@ -109,6 +109,9 @@ ctest --preset debug -L engine_alone --parallel 8
 
 Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
 
+`engine_long_run` is not run there either: ten minutes in the air over all 36 regions of the city, played in three to six, and at the end the game may
+hold no more memory and no more open files than after the first of three rounds. `ctest --preset release -R long_run`; it needs `build/city-regions`.
+
 A debug build lets Vulkan check every call to the graphics card (the validation layer), and a test fails on every message of it.
 `scripts/get-engine-packages.sh --checks` fetches the checks into `build/packages`; without them a debug build says so and goes on. A
 release build knows nothing of them. Everything on the card has a name (`card/named.hpp`), so a message says which thing is meant.
@@ -292,7 +295,7 @@ Races between threads, which AddressSanitizer does not see, are looked for in a 
 cmake --preset threads && cmake --build --preset threads && ctest --preset threads
 ```
 
-That runs the tests of `base/jobs`, `base/errands` and those parts of loading and of changing
+That runs the tests of `base/jobs`, `base/errands`, things, creatures and saving, and those parts of loading and of changing
 the land that have real threads, in a few minutes. One more test
 makes a race on purpose, and fails if nobody notices it.
 

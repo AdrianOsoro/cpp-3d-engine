@@ -129,3 +129,9 @@ foreach(story story:first_evening:next_day trouble:trouble:after_trouble)
     -DFIRST=${first} -DSECOND=${second} -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/${name} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story.cmake)
   set_tests_properties(engine_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
+# Too long for a debug build, where a frame takes ten times as long; the sanitizers watch the same code in the other tests.
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+  add_test(NAME engine_long_run COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DCARD=$<TARGET_FILE:engine_card_test> -DREGIONS=${CMAKE_SOURCE_DIR}/build/city-regions
+    -DLIST=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays/all_regions.txt -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/long_run -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/long_run.cmake)
+  set_tests_properties(engine_long_run PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" COST 2000)
+endif()

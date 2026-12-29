@@ -26,6 +26,7 @@ public:
     struct Now {
         const engine::FramePace::Frame& frame;
         const FrameParts& last;  // of the frame before
+        const engine::CardPainter& painter;
         bool land_seen = false, all_there = false;
     };
     // Presses the keys of this frame. False when the test is over.
