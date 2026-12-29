@@ -90,7 +90,7 @@ class WorldBuilderTest {
             }
             default -> unexpected(method);
         });
-        builder = new WorldBuilder(plugin, world, null, 80_000, 25);
+        builder = new WorldBuilder(plugin, world, null, 80_000, new Pace(25, 35));
         server = new BridgeServer(0, 8, builder, quiet);
         server.start();
         ticker = Thread.ofPlatform().start(() -> {

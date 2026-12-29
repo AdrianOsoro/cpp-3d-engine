@@ -92,25 +92,10 @@ void rider(const Place& p, const Stuff& s) {
 }
 
 void plaque(const Place& p, int half, int h, std::string_view title) {
-    std::array<std::string, 4> lines;
-    constexpr std::size_t kWide = 15;
-    std::size_t line = 0;
-    while (!title.empty() && line < lines.size()) {
-        const std::size_t end = std::min(title.find(' '), title.size());
-        std::string word(title.substr(0, std::min(end, kWide)));
-        if (!lines[line].empty() && lines[line].size() + 1 + word.size() > kWide && ++line == lines.size()) {
-            break;
-        }
-        lines[line] += (lines[line].empty() ? "" : " ") + word;
-        title.remove_prefix(std::min(end + 1, title.size()));
-    }
     const Place at = p.at(0, h, half + 1);
     if (at.world.inside(at.x, at.y, at.z)) {
         at.put(0, 0, 0, "dark_oak_wall_sign[facing=" + std::string(name_of(p.out)) + ",waterlogged=false]");
-        ::SignText text;
-        text.front.lines = lines;
-        text.front.ink = Dye::white;
-        at.world.write_on(at.x, at.y, at.z, text);
+        at.world.write_on(at.x, at.y, at.z, sign_of(title, Dye::white));
     }
 }
 

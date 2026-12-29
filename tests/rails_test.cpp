@@ -112,24 +112,24 @@ void heights() {
 void station() {
     RailInput in = line();
     Outline platform;
-    platform.outer = {{460, 102}, {590, 102}, {590, 106}, {460, 106}};
+    platform.outer = {{2210, 102}, {2340, 102}, {2340, 106}, {2210, 106}};
     in.platforms.push_back(platform);
     const RailLevels levels = rail_levels(in), without = rail_levels(line());
-    const Way &open = in.rails.at(3), &tunnel = in.rails.at(4);
+    const Way &open = in.rails.at(5), &tunnel = in.rails.at(4);
     float street = -1e6f;
-    for (std::size_t i = 0; tunnel.points[i].x <= 660; ++i) {
-        street = std::max(street, tunnel.ground[i]);
+    for (std::size_t i = 0; i < tunnel.points.size(); ++i) {
+        street = tunnel.points[i].x >= 2140 ? std::max(street, tunnel.ground[i]) : street;
     }
     float lowest = 1e6f, highest = -1e6f;
     for (std::size_t i = 0; i < open.points.size(); ++i) {
-        if (open.points[i].x >= 460 && open.points[i].x <= 590) {
-            lowest = std::min(lowest, levels.at(3)[i]);
-            highest = std::max(highest, levels.at(3)[i]);
+        if (open.points[i].x >= 2210 && open.points[i].x <= 2340) {
+            lowest = std::min(lowest, levels.at(5)[i]);
+            highest = std::max(highest, levels.at(5)[i]);
         }
     }
-    std::println("  street {:.1f}, rails at the platform {:.1f} to {:.1f}, without it {:.1f}", street, lowest, highest, without.at(3).back());
+    std::println("  street {:.1f}, rails at the platform {:.1f} to {:.1f}, without it {:.1f}", street, lowest, highest, without.at(5).front());
     CHECK(highest <= street - kTunnelRoom && highest - lowest < 0.01f);
-    CHECK(highest < without.at(3).back());
+    CHECK(highest < without.at(5).front());
     // The tracks on both sides come down to it no steeper than anywhere, and the bridge keeps its height over the street.
     const std::vector<RailProblem> problems = rail_problems(in, levels);
     CHECK(std::ranges::count(problems, RailProblem::Kind::steep, &RailProblem::kind) == 0);

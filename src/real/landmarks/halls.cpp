@@ -34,7 +34,7 @@ bool build_southern_cross(Job& j) {
     const Frame f = frame_of(j.b.outline);
     const Shape& s = j.shape;
     World& w = j.world;
-    const BlockId skin = j.id("light_gray_concrete"), rib = j.id("white_concrete"), light = j.id("sea_lantern"), pane = j.id("light_gray_stained_glass"), post = j.id("light_gray_concrete");
+    const BlockId skin = j.id("light_gray_concrete"), rib = j.id("smooth_stone"), light = j.id("sea_lantern"), pane = j.id("light_gray_stained_glass"), post = j.id("light_gray_concrete");
     constexpr double kWave = 38;
     constexpr int kPosts = 19;
     const double swing = (j.high - j.lowest) / 2.0;
@@ -46,7 +46,7 @@ bool build_southern_cross(Job& j) {
             const double u = f.u(x + 0.5, z + 0.5), v = f.v(x + 0.5, z + 0.5);
             const double wave = std::cos(u / kWave * 2 * std::numbers::pi) * (0.65 + 0.35 * std::cos(v / kWave * 2 * std::numbers::pi));
             const int y = j.base + j.lowest + static_cast<int>(std::lround(swing * (1 + wave)));
-            const bool crest = std::abs(std::remainder(u, kWave)) < 1.2, ribs = std::abs(std::remainder(v, 6.0)) < 0.5;
+            const bool crest = std::abs(std::remainder(u, kWave)) < 1.2, ribs = std::abs(std::remainder(v, 19.0)) < 0.6;
             w.set(x, y, z, crest ? pane : ribs ? rib : skin);
             w.set(x, y - 1, z, s.cell(x, z) == Cell::wall || ribs ? rib : (x % 7 == 0 && z % 7 == 0) ? light : air);
             const double pu = std::remainder(u + kPosts, static_cast<double>(kPosts) * 2), pv = std::remainder(v, static_cast<double>(kPosts));
