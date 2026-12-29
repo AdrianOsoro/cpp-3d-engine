@@ -205,6 +205,9 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     if (framed) {
         draw_outline(buffer, pass, camera);
     }
+    if (!line_ends.empty()) {
+        draw_debug(pass);
+    }
     if (!glass_runs.empty()) {
         // Panes side by side must not reach over each other, or their common edge would be tinted twice.
         frame.eye_rest[3] = 0;
@@ -269,6 +272,34 @@ void CardPainter::Parts::draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURende
     SDL_DrawGPUPrimitives(pass, 12 * 6, 1, 0, 0);
 }
 
+// Your step 2: from each line in debug_list make two ends in line_ends, counted from the eye.
+void CardPainter::Parts::fill_debug([[maybe_unused]] const Camera& camera) {
+    line_ends.clear();
+}
+
+void CardPainter::Parts::send_debug(SDL_GPUCommandBuffer* buffer) {
+    if (line_ends.empty()) {
+        return;
+    }
+    const auto bytes = static_cast<std::uint32_t>(line_ends.size() * sizeof(LineEnd));
+    if (line_ends.size() > line_room) {
+        line_room = std::bit_ceil(std::max<std::size_t>(line_ends.size(), 1024));
+        line_buffer = make_buffer(device, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, static_cast<std::uint32_t>(line_room * sizeof(LineEnd)));
+    }
+    const CardTransfer way = make_transfer(device, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes);
+    std::memcpy(check(SDL_MapGPUTransferBuffer(device, way.get(), false), "the way to the graphics card"), line_ends.data(), bytes);
+    SDL_UnmapGPUTransferBuffer(device, way.get());
+    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(buffer);
+    const SDL_GPUTransferBufferLocation from{way.get(), 0};
+    const SDL_GPUBufferRegion to{line_buffer.get(), 0, bytes};
+    SDL_UploadToGPUBuffer(pass, &from, &to, true);
+    SDL_EndGPUCopyPass(pass);
+}
+
+// Your step 2: choose the pipeline, hand over line_buffer, and draw.
+void CardPainter::Parts::draw_debug([[maybe_unused]] SDL_GPURenderPass* pass) {
+}
+
 void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     Parts& p = *parts_;
     p.list_commands(camera, items);
@@ -279,6 +310,8 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.flush(buffer);
     p.send_lists(buffer);
     p.send_flat(buffer);
+    p.fill_debug(camera);
+    p.send_debug(buffer);
     p.draw_world(buffer, camera);
     p.finish_picture(buffer);
     check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card did not take the picture");
@@ -315,6 +348,8 @@ void CardPainter::put_on_top(const Flat& flat) {
 }
 
 void CardPainter::show_edges(const std::optional<BoxEdges>& edges) { parts_->framed = edges; }
+
+void CardPainter::show_lines(const DebugLines& lines) { parts_->debug_list.assign(lines.lines().begin(), lines.lines().end()); }
 
 std::vector<std::uint8_t> CardPainter::rgb() {
     Parts& p = *parts_;
