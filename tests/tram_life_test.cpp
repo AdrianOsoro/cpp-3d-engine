@@ -1,20 +1,19 @@
 // Is there a tram in sight on the streets that have them? People stand along the real streets of the middle of Melbourne and
 // look round every second. Needs the map's tiles.
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <map>
 #include <print>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "check.hpp"
 #include "life/life.hpp"
 #include "life/real_roads.hpp"
 #include "real/tile.hpp"
+#include "stepped_roads.hpp"
 
 namespace {
 
@@ -74,7 +73,7 @@ int main() {
     const char* folder = std::getenv("TILES");
     const std::filesystem::path tiles = folder != nullptr ? std::filesystem::path(folder) : std::filesystem::path(PROJECT_DIR) / "data/tiles";
     const std::vector<RegionKey> regions{{0, 0}, {0, -1}, {-1, -1}, {-1, 0}};
-    const auto roads = std::make_shared<const RealRoads>(tiles);
+    const auto roads = std::make_shared<const SteppedRoads>(std::make_shared<const KeptRoads>(tiles));  // so that every run is the same
     if (!std::ranges::all_of(regions, [&](const RegionKey& r) { return roads->has(r); })) {
         constexpr int kSkipped = 77;  // SKIP_RETURN_CODE in CMakeLists.txt
         std::println("SKIPPED: no true tiles in {}", tiles.string());
@@ -96,7 +95,6 @@ int main() {
     for (int waited = 0; !std::ranges::all_of(regions, [&](const RegionKey& r) { return life.network().has(r); }); ++waited) {
         CHECK(waited < 6000);
         step_at({waited % 2 == 0 ? 40.0 : -40.0, 14, waited / 2 % 2 == 0 ? 40.0 : -40.0}, "Waiting");
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     int bunched = 0, trams_seen = 0, blocked = 0;
     bool enough = true;
@@ -121,7 +119,6 @@ int main() {
             for (int waited = 0; !neighbours_known(); ++waited) {
                 CHECK(waited < 6000);
                 step_at(places[n], street.name + std::to_string(n));
-                std::this_thread::sleep_for(std::chrono::milliseconds(50));
             }
             if (!a_tram_can_come(places[n], life.network())) {
                 ++blocked;
