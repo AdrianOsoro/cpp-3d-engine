@@ -84,26 +84,42 @@ std::string plain(std::string text) {
 }
 
 // Another thread writes the file, for this one may have died in the middle of the profiler and still hold its locks: then there is
-// no file, but the program ends. Nothing here may throw or wait for ever.
+// no file, but the program ends. Writing may take long on a busy computer, so once the locks are had it gets more time, and the
+// file has its name only when it is whole. Nothing here may throw or wait for ever.
 [[noreturn]] void crash() {
-    static std::atomic<bool> begun = false, over = false;
-    const bool first = !begun.exchange(true);
-    if (first) {
+    static std::atomic<bool> begun = false, has_locks = false, over = false;
+    const auto wait_for = [](const std::atomic<bool>& what, int seconds) {
+        for (int i = 0; i < seconds * 100 && !what; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return what.load();
+    };
+    if (begun.exchange(true)) {
+        static const std::atomic<bool> never = false;
+        wait_for(never, 90);  // another thread crashed first and will end the program
+    } else {
         try {
             std::thread([] {
                 try {
-                    write_trace(book().crash_file);
+                    {
+                        const std::scoped_lock lock(book().mutex);
+                    }
+                    thread_name(this_thread_number());  // the names have a lock of their own
+                    has_locks = true;
+                    const std::filesystem::path& path = book().crash_file;
+                    std::filesystem::path part = path;
+                    part += ".part";
+                    write_trace(part);
+                    std::filesystem::rename(part, path);
                 } catch (...) {  // the first trouble is the one to tell of
                 }
-                over = true;
+                has_locks = over = true;
             }).detach();
+            if (wait_for(has_locks, 5)) {
+                wait_for(over, 60);
+            }
         } catch (...) {  // not even a thread can be had any more
-            over = true;
         }
-    }
-    // Whoever crashes while another one does waits longer, so that the first one ends the program.
-    for (int i = 0; i < (first ? 500 : 2000) && !(first && over); ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     if (book().before != nullptr) {
         book().before();

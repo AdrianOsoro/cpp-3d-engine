@@ -164,7 +164,7 @@ void test_threads() {
             });
         }
         for (const Stopwatch watch; done < 8;) {
-            CHECK(watch.seconds() < 60);
+            CHECK(watch.seconds() < 300);
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     }
@@ -185,15 +185,19 @@ void test_reading_while_writing() {
     std::jthread writer([&] {
         name_this_thread("writer");
         while (!stop) {
-            const Timed a("first");
-            const Timed b("second");
-            const Timed c("third");
+            for (int i = 0; i < 20'000; ++i) {  // nearly the whole ring at once
+                const Timed a("first");
+                const Timed b("second");
+                const Timed c("third");
+            }
+            // A reader that is interrupted while it copies would otherwise find all of it written over, every time.
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     });
     std::size_t seen = 0;
     const Stopwatch since_start;
     for (int i = 0; i < 12 || seen <= 1000; ++i) {  // on a busy computer the writer may not get its turn at once
-        CHECK(since_start.seconds() < 60);
+        CHECK(since_start.seconds() < 300);
         work(10);
         const Trace trace = read(profiler::trace());
         std::vector<Span> spans = trace.spans;
@@ -272,6 +276,8 @@ void test_crash() {
 // The exception that nobody catches comes from the profiler itself, in the middle of writing, while it holds its own lock. The
 // program must end all the same.
 void test_crash_within() {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("profiler_test_" + std::to_string(getpid()));
+    std::filesystem::create_directories(folder);
     std::vector<pid_t> children;  // side by side, for each waits a few seconds for a file that cannot come
     for (const bool stays_out : {false, true}) {  // the memory is there again for the handler, or it is not
         for (long after = 0; after < 40; after += 3) {
@@ -279,8 +285,8 @@ void test_crash_within() {
             const pid_t child = fork();
             if (child == 0) {
                 std::freopen("/dev/null", "w", stderr);
-                alarm(30);  // ends it if it waits for ever
-                profiler::write_when_crashing("/dev/null");
+                alarm(150);  // ends it if it waits for ever
+                profiler::write_when_crashing(folder / (std::to_string(getpid()) + ".json"));
                 const Timed timed("the last thing");
                 std::vector<std::jthread> others;  // the last one of them crashes while the first one does
                 for (int i = 0; i < 2; ++i) {
@@ -306,7 +312,16 @@ void test_crash_within() {
         CHECK(!(WIFSIGNALED(status) && WTERMSIG(status) == SIGALRM));
         in_the_middle += WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
     }
-    std::println("{} crashes while the profiler was writing", in_the_middle);
+    int whole = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+        if (entry.path().extension() == ".json") {
+            std::ifstream file(entry.path());
+            read({std::istreambuf_iterator<char>(file), {}});  // no file is cut off
+            ++whole;
+        }
+    }
+    std::filesystem::remove_all(folder);
+    std::println("{} crashes while the profiler was writing, {} files", in_the_middle, whole);
     CHECK(in_the_middle > 4);
 }
 
