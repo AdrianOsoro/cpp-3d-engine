@@ -26,6 +26,7 @@ After that it starts at once.
 | Shift | run, or fly four times as fast |
 | F | fly, and back to walking |
 | F3 | frames a second and how much is drawn |
+| F8 | writes what every thread did in the last ten seconds |
 | F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
 | F11, or Alt and Enter | full screen and back |
 | Esc | lets the mouse go; once more quits; a click goes on |
@@ -41,7 +42,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), timing (`timing`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), timing (`timing`), what every thread did (`profiler`), names of threads (`thread_name`). Knows nothing of cells. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on). |
@@ -112,6 +113,19 @@ same wishes at the same steps give the same walk, whatever the number of frames 
 ```bash
 build/engine/engine_walk build/regions/0_0.vox,build/regions/0_-1.vox,build/regions/-1_0.vox,build/regions/-1_-1.vox engine/tools/walks/city.txt build
 ```
+
+## Why was that frame slow?
+
+```cpp
+const Timed timed("mesh");  // from here to the end of the scope
+```
+
+Every thread writes start and end into a ring of its own, always. When a frame takes over 33 ms, `engine_play` names the part that
+took longest by itself, and writes the last ten seconds of all threads to `build/traces`, as it does on F8 and when the program
+fails. Open such a file in Chrome (`chrome://tracing`) or at `ui.perfetto.dev`. A name of a scope must
+be a text in the program. `cmake -DENGINE_PROFILER=OFF` compiles all scopes away.
+
+The graphics card's own times are not in it: SDL_GPU 3.4.22 has no function for them (its header and its library have none).
 
 ## Decisions and why
 

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "engine/base/profiler.hpp"
 #include "engine/draw/letters.hpp"
 #include "engine/card/painter_parts.hpp"
 
@@ -240,16 +241,21 @@ void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
 }
 
 void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
+    const Timed timed("draw");
     Parts& p = *parts_;
     p.list_commands(camera, items);
     if (!p.materials && p.numbers.commands > 0) {
         throw std::logic_error("use_materials() comes before draw()");
     }
     SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(p.device), "the graphics card");
-    p.flush(buffer);
-    p.send_lists(buffer);
+    {
+        const Timed uploading("upload");
+        p.flush(buffer);
+        p.send_lists(buffer);
+    }
     p.draw_world(buffer, camera);
     p.finish_picture(buffer);
+    const Timed submitting("submit");
     check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card did not take the picture");
     p.drawn = true;
 }

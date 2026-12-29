@@ -4,6 +4,8 @@
 #include <cmath>
 #include <numbers>
 
+#include "engine/base/profiler.hpp"
+
 namespace engine {
 
 namespace {
@@ -138,6 +140,7 @@ void Player::frame(const CellMap& map, const SolidTable& solids, double seconds,
     Wishes now = wishes;
     Ground ground(map, solids);
     for (int step = steps_.add(seconds); step > 0; --step) {
+        const Timed timed("step");
         now.jump = jump_waits_ || wishes.jump;
         jump_waits_ = false;
         step_walker(ground, walker_, now, pace_, nature_, static_cast<float>(steps_.step()));

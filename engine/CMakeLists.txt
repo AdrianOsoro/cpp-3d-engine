@@ -6,13 +6,15 @@ file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp physics/*.cpp 
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR})  # so that every path begins with engine/
 target_link_libraries(engine PUBLIC Threads::Threads)
+option(ENGINE_PROFILER "Note what every thread does (engine/base/profiler.hpp). It costs far less than one frame in a hundred" ON)
+target_compile_definitions(engine PUBLIC ENGINE_PROFILER=$<BOOL:${ENGINE_PROFILER}>)
 
 add_library(engine_replica adapter/replica.cpp adapter/replica_feels.cpp)
 target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 
-foreach(test base_test thread_name_test region_file_test mesh_test view_test flight_test auto_share_test cell_map_test physics_test walker_test loaded_land_test)
+foreach(test base_test thread_name_test profiler_test region_file_test mesh_test view_test flight_test auto_share_test cell_map_test physics_test walker_test loaded_land_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
@@ -31,6 +33,11 @@ add_executable(engine_replica_test tests/replica_test.cpp)
 target_link_libraries(engine_replica_test PRIVATE engine_replica real)
 target_compile_definitions(engine_replica_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME engine_replica_test COMMAND engine_replica_test)
+add_executable(engine_slow_frame_test tests/slow_frame_test.cpp)
+target_link_libraries(engine_slow_frame_test PRIVATE engine_replica real)
+target_compile_definitions(engine_slow_frame_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME engine_slow_frame_test COMMAND engine_slow_frame_test)
+set_tests_properties(engine_slow_frame_test PROPERTIES SKIP_RETURN_CODE 77)
 
 # engine_export makes region files from the map, the others only read those files.
 add_executable(engine_export tools/export.cpp)
