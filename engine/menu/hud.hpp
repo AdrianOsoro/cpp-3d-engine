@@ -45,7 +45,7 @@ private:
 
 // The keys, on the left, until each was used once. Which ones the player knows is kept with the settings.
 struct Hint {
-    enum class Of { turning, going, action };
+    enum class Of { turning, going, choosing, action };
     Of of = Of::action;
     Action action{};
     std::string name;  // for the settings

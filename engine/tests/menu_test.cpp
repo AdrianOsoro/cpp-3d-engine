@@ -267,6 +267,7 @@ void test_hints() {
     CHECK(!before.boxes().empty());
     Actions all;
     all.turn_up = 1;
+    all.scroll = 1;
     all.pressed.fill(true);
     CHECK(hints.step(all, known));
     hints.draw(after, kWide, kHigh, known);

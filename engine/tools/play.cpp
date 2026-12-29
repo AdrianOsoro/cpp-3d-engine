@@ -1,37 +1,45 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--keys WORD,WORD...] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
 // --through-walls flies freely, without a body that walls could stop.
 // --settings: where the player's settings are kept; usually in their folder for such things. A test keeps none without it.
-// --keys: a test begins in the start menu and plays these: up, down, left, right, choose, back, menu, or '"' and letters to type.
+// --worlds: where the worlds that were played are saved, in the same way.
+// --list: a test begins in the start menu and plays this written list, see play_list.hpp. Its pictures lie beside PICTURE.png.
 // --test opens nothing on the desktop: it goes straight ahead for some seconds, saves the last picture and says how fast it was.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <print>
-#include <ranges>
 #include <span>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "engine/adapter/replica.hpp"
+#include "engine/adapter/replica_play.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
+#include "engine/change/world_save.hpp"
+#include "engine/hands/hands.hpp"
+#include "engine/hands/player_state.hpp"
 #include "engine/menu/game_menu.hpp"
 #include "engine/menu/hud.hpp"
 #include "engine/menu/settings.hpp"
 #include "engine/physics/walker.hpp"
 #include "engine/tools/arguments.hpp"
+#include "engine/tools/play_list.hpp"
 #include "engine/view/auto_share.hpp"
 #include "engine/view/flight.hpp"
+#include "engine/view/land_changes.hpp"
 #include "engine/view/loaded_land.hpp"
 #include "engine/view/world_loader.hpp"
 #include "render/png.hpp"
@@ -57,9 +65,8 @@ struct Options {
     bool through_walls = false;
     std::vector<double> test;  // seconds, width, height
     std::vector<double> route;
-    std::string picture;
-    std::filesystem::path settings;
-    std::vector<std::string> keys;
+    std::filesystem::path picture, settings;
+    std::filesystem::path worlds, list;
 };
 
 Options read_options(int argc, char** argv) {
@@ -101,10 +108,10 @@ Options read_options(int argc, char** argv) {
             }
         } else if (word == "--settings") {
             out.settings = next();
-        } else if (word == "--keys") {
-            for (const auto one : std::string_view(next()) | std::views::split(',')) {
-                out.keys.emplace_back(std::string_view(one));
-            }
+        } else if (word == "--worlds") {
+            out.worlds = next();
+        } else if (word == "--list") {
+            out.list = next();
         } else if (word == "--test") {
             out.test = tools::numbers(next());
             out.picture = next();
@@ -132,7 +139,9 @@ bool has_regions(const std::filesystem::path& folder) {
 
 Wishes wishes_of(const Actions& a, bool fly) {
     return {.forward = a.forward, .right = a.right, .turn_right = a.turn_right, .turn_up = a.turn_up, .jump = a.is_held(Action::jump) || a.was_pressed(Action::jump),
-            .crouch = a.is_held(Action::crouch), .run = a.is_held(Action::sprint), .fly = fly};
+            .crouch = a.is_held(Action::crouch), .run = a.is_held(Action::sprint), .fly = fly,
+            .strike = a.is_held(Action::attack) || a.was_pressed(Action::attack), .use = a.is_held(Action::use) || a.was_pressed(Action::use),
+            .pick = a.is_held(Action::pick) || a.was_pressed(Action::pick), .slot = a.slot, .scroll = a.scroll};
 }
 
 // Runs along a list of places as a player would, by turning the head and pressing keys.
@@ -180,32 +189,6 @@ bool world_ends_near(const WorldLoader& loader, Place at) {
     }
     return false;
 }
-
-// Plays a written list of keys, as if someone pressed one every few pictures.
-class KeyPlayer {
-public:
-    explicit KeyPlayer(std::span<const std::string> keys) : keys_(keys) {}
-    bool done() const { return next_ == keys_.size(); }
-    void play(Actions& actions) {
-        if (done() || ++frame_ % 5 != 0) {
-            return;
-        }
-        const std::string& word = keys_[next_++];
-        MenuInput& menu = actions.menu;
-        for (const auto& [name, field] : {std::pair{"up", &MenuInput::up}, {"down", &MenuInput::down}, {"left", &MenuInput::left}, {"right", &MenuInput::right}, {"choose", &MenuInput::choose},
-                                          {"back", &MenuInput::back}, {"menu", &MenuInput::back}, {"erase", &MenuInput::erase}}) {
-            menu.*field = menu.*field || word == name;
-        }
-        actions.pressed[static_cast<std::size_t>(Action::menu)] = word == "menu";
-        if (word.starts_with('"')) {
-            menu.typed = word.substr(1);
-        }
-    }
-
-private:
-    std::span<const std::string> keys_;
-    std::size_t next_ = 0, frame_ = 0;
-};
 
 // What a --test has seen, one entry for each frame.
 struct Measured {
@@ -261,14 +244,48 @@ std::string numbers_of(const CardPainter& painter, const LoadState& state, Frame
     return out;
 }
 
+// The colours of what lies in the row. It has an Appearance of its own, since the world's is busy on other threads.
+class RowColours {
+public:
+    explicit RowColours(const std::filesystem::path& colours) : appearance_(colours) {}
+    std::array<float, 3> of(const std::string& name) {
+        const auto [entry, fresh] = known_.try_emplace(name);
+        if (fresh) {
+            const std::vector<Look> looks = appearance_.looks_of({&name, 1});
+            const Material material = appearance_.materials()[looks[0].material[static_cast<std::size_t>(Side::north)]];
+            entry->second = {material.red, material.green, material.blue};
+        }
+        return entry->second;
+    }
+
+private:
+    replica::Appearance appearance_;
+    std::unordered_map<std::string, std::array<float, 3>> known_;
+};
+
 // One world being played, from the moment it is chosen. Another world gets another one of these.
 class Session {
 public:
-    Session(std::string name, WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules, std::span<const double> from, bool through_walls)
-        : name_(std::move(name)), loader_(source, painter, errands, rules), through_walls_(through_walls),
-          flight_{.eye = {from[0], from[1], from[2]}, .gaze = Gaze::towards({from[0], from[1], from[2]}, {from[3], from[4], from[5]})},
-          player_({from[0], from[1] - static_cast<double>(Pace{}.eyes), from[2]}) {  // its feet
-        player_.frame(land_.cells(), land_.solids(), 0, {.turn_right = static_cast<float>(flight_.gaze.yaw), .turn_up = static_cast<float>(flight_.gaze.pitch)});
+    // Without a folder nothing is saved. Throws std::runtime_error if there is a save that cannot be used.
+    Session(std::string name, const std::filesystem::path& folder, WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules, std::span<const double> from, bool through_walls)
+        : name_(std::move(name)), save_(folder.empty() ? nullptr : std::make_unique<WorldSave>(folder, kRegionEdge)), errands_(errands), loader_(source, painter, errands, rules, save_.get()),
+          changes_(loader_, land_, jobs_), through_walls_(through_walls), player_({}) {
+        const Gaze gaze = Gaze::towards({from[0], from[1], from[2]}, {from[3], from[4], from[5]});
+        PlayerState state{.feet = {from[0], from[1] - static_cast<double>(Pace{}.eyes), from[2]}, .yaw = gaze.yaw, .pitch = gaze.pitch};
+        std::ranges::copy(replica::first_row(), state.row.begin());
+        if (save_) {
+            if (const std::optional<Bytes> kept = save_->kept(kPlayer)) {
+                state = player_state_from(*kept).value_or(state);
+            }
+        }
+        player_.put(state.feet);
+        player_.frame(land_.cells(), land_.solids(), 0, {.turn_right = static_cast<float>(state.yaw), .turn_up = static_cast<float>(state.pitch)});
+        flying_ = state.flying;
+        hands_.slot = state.slot;
+        for (std::size_t i = 0; i < kRow; ++i) {
+            hands_.row[i] = state.row[i].empty() ? kUnknown : loader_.names().number(state.row[i]);
+        }
+        look_through_eyes();
     }
 
     // While it is paused the land still loads, but nobody moves.
@@ -284,26 +301,94 @@ public:
         land_.update(loader_);
         if (!paused) {
             flying_ = flying_ != actions.was_pressed(Action::fly);
-            player_.frame(land_.cells(), land_.solids(), seconds, wishes_of(actions, flying_));
+            player_.frame(land_, seconds, wishes_of(actions, flying_), [&](const Walker& walker, const Wishes& now) {
+                {
+                    Ground ground(land_.cells(), land_.solids());
+                    step_hands(ground, land_.hands(), hands_, walker, {}, now, {}, 1.0F / 60, deed_);
+                }
+                if (!deed_.empty()) {
+                    changes_.change(deed_);
+                }
+                changes_.end_step();
+            });
+            look_through_eyes();
         }
+        if (save_) {
+            if ((since_kept_ += seconds) > 1) {
+                keep_player();
+            }
+            save_->update(seconds, errands_);
+        }
+    }
+
+    // Everything to the disk, now. Returns what went wrong, or nothing.
+    std::string save() {
+        if (!save_) {
+            return {};
+        }
+        keep_player();
+        return save_->save();
+    }
+    std::vector<std::string> take_problems() { return save_ ? save_->take_problems() : std::vector<std::string>(); }
+    bool is_saved() const { return save_ != nullptr; }
+
+    Hud hud(RowColours& colours) {
+        Hud out{.chosen = hands_.slot};
+        for (const CellId id : hands_.row) {
+            const std::string name = id == kUnknown ? std::string() : loader_.names().name(id);
+            out.row.push_back(name.empty() ? RowThing{} : RowThing{replica::label_of(name), colours.of(name)});
+        }
+        return out;
+    }
+    std::optional<BoxEdges> looked_at() const {
+        if (through_walls_ || !hands_.seen) {
+            return std::nullopt;
+        }
+        const Outline outline = outline_of(land_.solids(), *hands_.seen);
+        return BoxEdges{outline.low, outline.high};
+    }
+    std::string name_of_cell(Int3 cell) {
+        const CellId id = CellReader(land_.cells()).at(cell);
+        return id == kUnknown ? "nothing loaded" : loader_.names().name(id);
+    }
+
+    const std::string& name() const { return name_; }
+    WorldLoader& loader() { return loader_; }
+    Place eye() const { return flight_.eye; }
+    Place feet() const { return place_of(player_.walker().body.at); }
+    const Gaze& gaze() const { return flight_.gaze; }
+
+private:
+    static constexpr std::string_view kPlayer = "player";
+
+    void look_through_eyes() {
         const Eye eye = player_.eye();
         flight_.eye = eye.at;
         flight_.gaze = {static_cast<double>(eye.yaw), static_cast<double>(eye.pitch)};
     }
+    void keep_player() {
+        since_kept_ = 0;
+        PlayerState state{.feet = feet(), .yaw = flight_.gaze.yaw, .pitch = flight_.gaze.pitch, .flying = flying_, .slot = hands_.slot};
+        for (std::size_t i = 0; i < kRow; ++i) {
+            state.row[i] = hands_.row[i] == kUnknown ? std::string() : loader_.names().name(hands_.row[i]);
+        }
+        save_->keep(kPlayer, to_bytes(state));
+    }
 
-    const std::string& name() const { return name_; }
-    void rename(std::string name) { name_ = std::move(name); }
-    WorldLoader& loader() { return loader_; }
-    Place eye() const { return flight_.eye; }
-    const Gaze& gaze() const { return flight_.gaze; }
-
-private:
     std::string name_;
+    // In this order: loading reads from the save, so the loader has to go first.
+    std::unique_ptr<WorldSave> save_;
+    Errands& errands_;
+    Jobs jobs_;
     WorldLoader loader_;
     LoadedLand land_;
+    LandChanges changes_;
     bool through_walls_, flying_ = false;
     Flight flight_;  // the eye, also of someone who walks
     Player player_;
+    Hands hands_;
+    Deed deed_;
+    double since_kept_ = 0;
 };
 
 int play(const Options& options) {
@@ -336,17 +421,38 @@ int play(const Options& options) {
     LoadRules rules;
     rules.view = settings.view;
     rules.memory = static_cast<std::size_t>(options.memory * 1e6);
-    // Behind the start menu lies the world that was played last, so that going on with it takes no time.
-    std::optional<Session> session;
-    session.emplace("", world, painter, errands, rules, options.from, options.through_walls);
-
+    const std::filesystem::path worlds_folder = !options.worlds.empty() ? options.worlds : test || data_folder("victoria").empty() ? "" : data_folder("victoria") / "worlds";
+    const SavedWorlds saved(worlds_folder);
     std::vector<std::string> worlds;  // the one played last comes first
+    if (!worlds_folder.empty()) {
+        for (const SavedWorlds::World& one : saved.list()) {
+            worlds.push_back(one.name);
+        }
+    }
+    std::optional<Session> session;
+    // False, and a world without a save behind the menu, if the one that was wanted cannot be used.
+    std::string trouble;
+    const auto enter = [&](const std::string& name) {
+        session.reset();  // first, so that the card and the memory never hold two worlds
+        try {
+            session.emplace(name, name.empty() || worlds_folder.empty() ? "" : saved.folder_of(name), world, painter, errands, rules, options.from, options.through_walls);
+            return true;
+        } catch (const std::exception& error) {
+            trouble = error.what();
+            session.emplace("", "", world, painter, errands, rules, options.from, options.through_walls);
+            return false;
+        }
+    };
+    // Behind the start menu lies the world that was played last, so that going on with it takes no time.
+    enter(worlds.empty() ? "" : worlds.front());
+
     GameMenu menu("Victoria", settings, worlds);
+    RowColours colours(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
     const Hints hints(usual_hints());
     Messages messages;
     FreshPresses fresh;
     Flat flat;
-    const auto save = [&] {
+    const auto save_settings_now = [&] {
         if (!settings_file.empty() && !save_settings(settings_file, kept)) {
             messages.say("The settings could not be saved");
         }
@@ -364,11 +470,10 @@ int play(const Options& options) {
     };
     follow_settings();
     const auto start_playing = [&](const std::string& name) {
-        if (!session->name().empty() && session->name() != name) {
-            session.reset();  // first, so that the card and the memory never hold two worlds
-            session.emplace(name, world, painter, errands, rules, options.from, options.through_walls);
+        if (session->name() != name && !enter(name)) {
+            messages.say(trouble, 10);
+            return;
         }
-        session->rename(name);
         std::erase(worlds, name);
         worlds.insert(worlds.begin(), name);
         menu.know_worlds(worlds);
@@ -376,43 +481,68 @@ int play(const Options& options) {
         fresh.forget_held();
         window.hold_mouse(!test);
     };
-    if (!test || !options.keys.empty()) {
+    // True if it may be left now. What cannot be saved is told once; whoever still wants to go may then go.
+    std::string told;
+    const auto save_world = [&] {
+        const std::string problem = session->save();
+        if (problem.empty()) {
+            if (session->is_saved() && !session->name().empty()) {
+                messages.say("Saved");
+            }
+            return true;
+        }
+        messages.say(problem + ". Once more leaves without saving", 10);
+        return std::exchange(told, problem) == problem;
+    };
+    tools::PlayList list = options.list.empty() ? tools::PlayList() : tools::PlayList(options.list);
+    const bool listed = !options.list.empty();
+    if (!test || listed) {
         menu.open_start();
+    }
+    if (!trouble.empty()) {
+        messages.say(trouble, 10);
     }
 
     std::vector<DrawItem> items;
     FrameTimer timer;
     Sharpness sharpness;
-    bool numbers = test && options.keys.empty(), first = true, all_there = false, over = false;
+    bool numbers = test && !listed, first = true, all_there = false, over = false;
     double since_numbers = kNumbersEvery;
     std::string number_lines;
     Measured measured;
     Runner runner(options.route);
-    KeyPlayer keys(options.keys);
     while (!over) {
-        const double passed = timer.next_frame(), seconds = std::min(passed, kLongestStep);
+        const double passed = timer.next_frame(), seconds = listed ? tools::PlayList::kFrame : std::min(passed, kLongestStep);
         Actions actions = window.read_actions(seconds);
-        if (test && all_there) {
-            keys.play(actions);
-            if (!keys.done()) {
-                // The time of a test begins after the keys.
-            } else if (options.route.empty()) {
-                actions.forward = menu.is_open() ? 0 : 1;
+        std::optional<std::string> picture;
+        if (listed) {
+            if (list.done()) {
+                std::println("the list was played to its end");
+                break;
+            }
+            const LoadState& state = session->loader().state();
+            picture = list.step({.eye = session->eye(), .feet = session->feet(), .yaw = session->gaze().yaw, .pitch = session->gaze().pitch,
+                                 .all_loaded = !items.empty() && state.under_way == 0 && state.late == 0, .name_of_cell = [&](Int3 cell) { return session->name_of_cell(cell); }},
+                                actions);
+        } else if (test && all_there) {
+            if (options.route.empty()) {
+                actions.forward = 1;
             } else if (!runner.run(session->eye(), session->gaze().yaw, seconds, actions)) {
                 break;
             }
-            if (keys.done()) {
-                measured.note(passed, session->loader().state());
-            }
+            measured.note(passed, session->loader().state());
         }
-        if (actions.wants_to_close || (test && measured.seconds >= options.test[0])) {
+        if (test && !listed && measured.seconds >= options.test[0]) {
+            break;
+        }
+        if (actions.wants_to_close && save_world()) {
             break;
         }
 
         if (actions.was_pressed(Action::full_screen)) {
             kept.full_screen = settings.full_screen = !window.fills_screen();
             follow_settings();
-            save();
+            save_settings_now();
         }
         if (actions.was_pressed(Action::numbers)) {
             numbers = !numbers;
@@ -422,7 +552,7 @@ int play(const Options& options) {
             sharpness.next_step(settings);
             kept.share = settings.share;
             menu.show(settings);
-            save();
+            save_settings_now();
             since_numbers = kNumbersEvery;
         }
 
@@ -432,18 +562,22 @@ int play(const Options& options) {
                     case MenuWish::What::play:
                     case MenuWish::What::create: start_playing(wish->name); break;
                     case MenuWish::What::go_on: start_playing(session->name()); break;
-                    case MenuWish::What::to_start: menu.open_start(); break;
-                    case MenuWish::What::quit: over = true; break;
+                    case MenuWish::What::to_start:
+                        if (save_world()) {
+                            menu.open_start();
+                        }
+                        break;
+                    case MenuWish::What::quit: over = save_world(); break;
                     case MenuWish::What::changed:
                         menu.copy(wish->name, settings);
                         menu.copy(wish->name, kept);
                         follow_settings();
-                        save();
+                        save_settings_now();
                         break;
                     case MenuWish::What::show_keys:
                         kept.known_keys.clear();
                         settings.known_keys.clear();
-                        save();
+                        save_settings_now();
                         break;
                 }
             }
@@ -452,7 +586,7 @@ int play(const Options& options) {
             fresh.step(actions);
             if (teaches && hints.step(actions, settings.known_keys)) {
                 kept.known_keys = settings.known_keys;
-                save();
+                save_settings_now();
             }
             if (actions.was_pressed(Action::menu)) {
                 window.hold_mouse(false);
@@ -478,6 +612,9 @@ int play(const Options& options) {
         loader.choose(camera, items);
 
         const int width = painter.width(), height = painter.height();
+        for (const std::string& problem : session->take_problems()) {
+            messages.say(problem, 8);
+        }
         messages.step(seconds);
         flat.clear();
         if (!paused) {
@@ -487,7 +624,7 @@ int play(const Options& options) {
             if (items.empty()) {
                 messages.say("Loading...", 0.2);
             }
-            Hud{}.draw(flat, width, height);
+            session->hud(colours).draw(flat, width, height);
             if (teaches) {
                 hints.draw(flat, width, height, settings.known_keys);
             }
@@ -506,8 +643,12 @@ int play(const Options& options) {
         }
         messages.draw(flat, width, height);
         painter.put_on_top(flat);
+        painter.show_edges(paused ? std::nullopt : session->looked_at());
         painter.draw(camera, items);
         window.show();
+        if (picture) {
+            write_png(options.picture.parent_path() / (*picture + ".png"), width, height, painter.rgb());
+        }
         if (first && !items.empty()) {
             first = false;
             std::println("first picture after {:.0f} ms", since_start.milliseconds());
