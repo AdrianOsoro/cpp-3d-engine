@@ -152,7 +152,7 @@ public:
 
 private:
     static constexpr int kWarm = 60, kLast = 300;
-    static constexpr std::array<std::string_view, 4> kOthers{"[libvulkan_", "[libVkLayer_", "[libVulkanSafeStruct.", "[libSDL3."};
+    static constexpr std::array<std::string_view, 5> kOthers{"[libvulkan_", "[libdrm_amdgpu.", "[libVkLayer_", "[libVulkanSafeStruct.", "[libSDL3."};
     Host& host_;
     bool& seen_;
     std::uint64_t& asked_;
