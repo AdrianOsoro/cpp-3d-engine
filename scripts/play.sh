@@ -5,13 +5,14 @@
 #                                       It goes on building outwards by itself until the world takes 100 GB on disk;
 #                                       --gigabytes=N gives it more or less, and 50 GB of the disk always stay free
 #   scripts/play.sh PLAYER --invented   the invented world with the old capital, filled with traffic, people and animals
+#   scripts/play.sh PLAYER --changes-only   builds only the chunks that an update changes, so what you built elsewhere stays
 #   scripts/play.sh PLAYER --keep       leaves finished regions as they are, even if they are out of date
 # Both worlds stay as they are while the other is open. What it builds is written to build/explore.txt, and who is about to
 # build/live.txt.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-player=${1:?Usage: scripts/play.sh PLAYER [--invented] [--keep]}
+player=${1:?Usage: scripts/play.sh PLAYER [--invented] [--keep] [--changes-only]}
 shift
 world=victoria folder=victoria options=()
 for option in "$@"; do

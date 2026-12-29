@@ -43,7 +43,7 @@ BuildResult send_grid(Bridge& bridge, const Palette& palette, const Grid& grid, 
     return bridge.finish();
 }
 
-std::size_t count_differences(Bridge& bridge, const Palette& palette, const Grid& grid) {
+std::size_t count_differences(Bridge& bridge, const Palette& palette, const Grid& grid, PerChunk* by_chunk) {
     bridge.define_palette(palette.states());  // the last one sent may have been for something else
     struct Read {
         std::uint32_t request;
@@ -66,6 +66,9 @@ std::size_t count_differences(Bridge& bridge, const Palette& palette, const Grid
                 continue;
             }
             ++differences;
+            if (by_chunk != nullptr) {
+                ++(*by_chunk)[{section.x, section.z}];
+            }
             Kind& kind = kinds[{expected[i], actual[i]}];
             if (kind.count++ == 0) {
                 const int cell = static_cast<int>(i);

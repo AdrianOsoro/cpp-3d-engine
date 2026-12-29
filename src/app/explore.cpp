@@ -236,12 +236,19 @@ private:
         }
         const auto& [world, contents] = made;
         const Journal::Entry fresh{version, this_program(), contents.fingerprint, world->bottom(), world->top(), std::time(nullptr)};
-        const bool built = options_.keep ? is_finished(bridge, *world) : is_up_to_date(bridge, *world, contents);
-        if (!built) {
+        std::vector<int> chunks;
+        if (!options_.keep) {
+            chunks = outdated_chunks(bridge, *world, contents, entry && options_.changes_only ? std::optional(Built{entry->fingerprint, entry->bottom, entry->top}) : std::nullopt);
+        }
+        if (options_.keep ? !is_finished(bridge, *world) : !chunks.empty()) {
             std::println("region {},{}: {}", region.first, region.second, source_.kind(region));
             prepare_after(region);
             const auto before = entry ? std::optional(Heights{entry->bottom, entry->top}) : std::nullopt;
-            const BuildResult result = build_region(bridge, *world, contents, source_.arrival(*world), before);
+            const BuildResult result = options_.keep ? build_region(bridge, *world, contents, source_.arrival(*world), before)
+                                                     : build_region(bridge, *world, contents, source_.arrival(*world), before, chunks);
+            if (options_.changes_only) {
+                std::println("  sent {} of its {} chunks", options_.keep ? std::size_t{1024} : chunks.size(), 1024);
+            }
             std::println("  {:.1f} million blocks in {:.1f} s, slowest tick {:.0f} ms", static_cast<double>(result.blocks_placed) / 1e6,
                          std::chrono::duration<double>(result.elapsed).count(), std::chrono::duration<double, std::milli>(result.slowest_tick).count());
             ++made_;

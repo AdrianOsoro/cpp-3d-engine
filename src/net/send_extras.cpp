@@ -179,7 +179,7 @@ void send_extras(Bridge& bridge, std::span<const PlacedExtra> extras) {
     }
 }
 
-std::size_t count_extra_differences(Bridge& bridge, std::span<const PlacedExtra> extras) {
+std::size_t count_extra_differences(Bridge& bridge, std::span<const PlacedExtra> extras, PerChunk* by_chunk) {
     constexpr std::size_t kShown = 12;
     std::size_t differences = 0;
     const auto ask_for = [](wire::Writer& out, const PlacedExtra& extra) { out.vec3(extra.at); };
@@ -198,6 +198,9 @@ std::size_t count_extra_differences(Bridge& bridge, std::span<const PlacedExtra>
             const extras_wire::Answer actual = extras_wire::read(in);
             if (actual.present && actual.extra == expected) {
                 continue;
+            }
+            if (by_chunk != nullptr) {
+                ++(*by_chunk)[{expected.at.x >> 4, expected.at.z >> 4}];
             }
             if (++differences <= kShown) {
                 std::println("  at {} {} {}: {} became {}", expected.at.x, expected.at.y, expected.at.z, describe(expected.what),
