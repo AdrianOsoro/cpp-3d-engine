@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <format>
+#include <memory>
 #include <numbers>
 #include <print>
 #include <string>
@@ -18,6 +20,11 @@
 #include "check.hpp"
 #include "core/connect.hpp"
 #include "core/settle.hpp"
+#include "life/network.hpp"
+#include "life/real_roads.hpp"
+#include "real/ground.hpp"
+#include "real/lanes.hpp"
+#include "real/survey.hpp"
 #include "real/lines.hpp"
 #include "real/region.hpp"
 #include "real/shape.hpp"
@@ -603,6 +610,102 @@ void trains_pass() {
     }
 }
 
+// Where a footpath, a path or a kerb crosses the rails of a street it lies level with them, as the plan of the streets says, and nothing
+// of a building stands there. On a carriageway the road has its own height.
+void rails_are_level(const std::filesystem::path& tiles) {
+    const auto look = [](const real::Tile& tile, std::string_view what) {
+        const real::Span span = real::span_of(tile);
+        World world(tile.region_x, tile.region_z, span.bottom, span.top);
+        real::build_real_region(world, tile);
+        const real::StreetPlan plan(tile);
+        const real::Survey survey = real::survey(tile);
+        const real::Ground ground = real::shape_ground(survey);
+        long uneven = 0, looked = 0;
+        for (std::size_t w = 0; w < tile.ways.size(); ++w) {
+            const real::Way& way = tile.ways[w];
+            if (way.kind != real::WayKind::tram || way.bridge || way.tunnel || way.layer != 0) {
+                continue;
+            }
+            for (float s = 0; s <= plan.length(w); s += 0.5F) {
+                const real::Metres at = plan.place(w, s, 0);
+                const int x = static_cast<int>(std::floor(at.x)), z = static_cast<int>(std::floor(at.z));
+                const double surface = plan.surface(w, s, 0);
+                const int y = static_cast<int>(std::ceil(surface)) - 1;
+                if (!world.inside(x, y, z) || !world.inside(x, y + 1, z)) {
+                    continue;
+                }
+                const real::Cover cover = ground.cover.at(x, z);
+                if (cover != real::Cover::path && cover != real::Cover::footpath && cover != real::Cover::kerb) {
+                    continue;
+                }
+                ++looked;
+                const bool half = surface < y + 1, slab = world.state(world.get(x, y, z)).contains("_slab[type=bottom");
+                if ((world.get(x, y, z) == air || world.get(x, y + 1, z) != air || half != slab) && ++uneven <= 3) {
+                    std::println("  {}: {} at {} {} {} should be {:.1f} high: {} under {}", what, way.name, x, y, z, surface, world.state(world.get(x, y, z)), world.state(world.get(x, y + 1, z)));
+                }
+            }
+        }
+        expect(uneven == 0 && looked > 0, "rails that are not level", std::string(what), 0, uneven, looked);
+    };
+    for (const double angle : {0.0, 28.0}) {
+        const Site site{256, 200, angle};
+        real::Tile tile = street_at(site);
+        real::Way tram;
+        tram.id = 90;
+        tram.kind = real::WayKind::tram;
+        tram.points = turned(site, {{-90, -12}, {90, -12}});
+        tram.width = 3;
+        tile.ways[0].points = turned(site, {{-90, -7}, {90, -7}});
+        tile.ways[0].width = 6;
+        real::Way other = tile.ways[0];
+        other.id = 6;
+        other.points = turned(site, {{90, -17}, {-90, -17}});
+        real::Way path;
+        path.id = 91;
+        path.kind = real::WayKind::footway;
+        path.points = turned(site, {{10, -30}, {10, 6}});
+        path.width = 3;
+        tile.ways.insert(tile.ways.end(), {tram, other, path});
+        look(tile, std::format("a crossing at {} degrees", angle));
+    }
+    for (const auto& [x, z] : {std::pair{0, -1}, std::pair{0, 0}, std::pair{-1, -1}, std::pair{-1, 0}}) {
+        if (real::has_tile(tiles, x, z)) {
+            look(real::load_tile(tiles, x, z), std::format("region {} {}", x, z));
+        }
+    }
+}
+
+// No lane, turn or track of the finished network of streets round Flinders Street Station runs into a block, whatever stands beside it:
+// a building, a veranda or a sign. A vehicle may stop anywhere, so this looks every few centimetres.
+void lanes_are_free(const std::filesystem::path& tiles) {
+    const std::array<RegionKey, 4> regions{{{0, 0}, {0, -1}, {-1, -1}, {-1, 0}}};
+    if (!std::ranges::all_of(regions, [&](const RegionKey& r) { return real::has_tile(tiles, r.first, r.second); })) {
+        return;
+    }
+    Network network(1, std::make_shared<const RealRoads>(tiles));
+    for (const RegionKey& r : regions) {
+        network.add_region(r);
+    }
+    long hit = 0, looked = 0;
+    for (const RegionKey& r : regions) {
+        const real::Tile tile = real::load_tile(tiles, r.first, r.second);
+        const real::Span span = real::span_of(tile);
+        World world(tile.region_x, tile.region_z, span.bottom, span.top);
+        real::build_real_region(world, tile);
+        for (const Lane& lane : network.lanes()) {
+            constexpr double kLook = 0.1, kHalf = 0.8;
+            for (double s = lane.begin; s <= lane.end && !lane.closed; s += kLook, ++looked) {
+                if (const auto at = first_block(world, lane.path, s, s, kHalf)) {
+                    std::println("  a {} of the {} runs into a block at {:.1f} {:.1f} {:.1f}", lane.is_turn() ? "turn" : "lane", lane.way == Way::tram ? "trams" : "cars", at->x, at->y, at->z);
+                    ++hit;
+                    break;
+                }
+            }
+        }
+    }
+    expect(hit == 0 && looked > 0, "lanes that run into something", "the city", 0, hit, looked);
+}
+
 void nothing_changes(const World& world) {
     for (const std::string& full : world.palette().states()) {
         const std::string_view s = std::string_view(full).substr(std::string_view("minecraft:").size());
@@ -668,6 +771,8 @@ int main() {
     int real_ones = 0;
     yards_meet(tiles);
     field_is_mown(tiles);
+    rails_are_level(tiles);
+    lanes_are_free(tiles);
     for (const auto& [x, z] : {std::pair{-1, -1}, std::pair{0, -1}, std::pair{-1, 0}}) {
         if (real::has_tile(tiles, x, z)) {
             nothing_changes(built(real::load_tile(tiles, x, z)));
