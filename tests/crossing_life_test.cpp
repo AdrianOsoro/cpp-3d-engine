@@ -1,7 +1,6 @@
 // People who cross the streets by Flinders Street Station are never touched by a vehicle that moves: with many seeds, and
 // with regions that arrive late, as they do on a busy computer. Nothing here depends on real time. Needs the map's tiles.
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -17,7 +16,7 @@
 
 #include "check.hpp"
 #include "life/life.hpp"
-#include "life/real_roads.hpp"
+#include "stepped_roads.hpp"
 
 namespace {
 
@@ -30,6 +29,7 @@ struct Outcome {
     int close = 0;      // looks at people within 15 blocks of the busiest crossing
     int stuck = 0;      // who stood there for a minute
     int waiting = 0;    // the longest that anybody stood still on a crossing, in steps
+    std::uint64_t mark = 0;  // of where everything was at every step
 };
 
 // The regions are known to the player's server one after the other, each so many steps after the one before.
@@ -47,11 +47,10 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
         return place < std::ssize(kRegions) && step >= late * static_cast<int>(place);
     };
     for (int waited = 0; step < steps;) {
-        // First all plans, so that how fast this computer makes them changes nothing.
+        // First all plans, so that everybody finds the whole network.
         const bool ready = std::ranges::all_of(kRegions, [&](const RegionKey& r) { return life.network().has(r); });
         if (!ready) {
             CHECK(++waited < 6000);
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
         answers.viewers.clear();
         if (ready) {
@@ -82,6 +81,7 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
             vehicles.emplace_back(&v, life.traffic().bodies(v));
         }
         for (const Passerby& w : life.walkers()) {
+            out.mark = out.mark * 1099511628211U + static_cast<std::uint64_t>(std::llround(w.pose.at.x * 1000)) * 31U + static_cast<std::uint64_t>(std::llround(w.pose.at.z * 1000));
             const bool crossing = life.walkways().all()[static_cast<std::size_t>(w.way)].crossing;
             const Body me{w.pose.at, w.pose.along_x, w.pose.along_z, 0, 0.4, 0.4};
             ++out.looks;
@@ -152,7 +152,6 @@ int arrive(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed, in
         const bool ready = std::ranges::all_of(kRegions, [&](const RegionKey& r) { return life.network().has(r); });
         if (!ready) {
             CHECK(++waited < 6000);
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
         answers.viewers.clear();
         const int visit = step / (kStay + kAway);
@@ -208,15 +207,20 @@ int arrive(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed, in
 
 // Regions become known one after the other. A tram must not set off on a track that then turns out to end at something that
 // stands on the next piece: it cannot turn round, and would stand there for ever, in the way of all.
-void check_tracks_go_on(const std::shared_ptr<const RealRoads>& roads) {
-    constexpr int kArrivals = 3, kSteps = 900;
+void check_tracks_go_on(const std::shared_ptr<const KeptRoads>& kept) {
+    constexpr int kArrivals = 3, kSteps = 900, kApart = 300;
     int looked = 0, dead = 0;
     for (int arrival = 0; arrival < kArrivals; ++arrival) {
+        std::vector<RegionKey> order{{-1, -1}, {-1, 0}, {0, -1}, {0, 0}};
+        std::ranges::rotate(order, order.begin() + arrival);
+        int now = 0;
+        const auto roads = std::make_shared<const SteppedRoads>(kept, [&](RegionKey r) { return now >= kApart * (std::ranges::find(order, r) - order.begin()); });
         Life life(static_cast<std::uint64_t>(arrival + 1), Limits{}, roads);
         Answers answers;
         std::set<ThingId> told;
         for (int step = 0, since_known = 0; since_known < kSteps; ++step) {
             CHECK(step < 20000);
+            now = step;
             const bool known = std::ranges::all_of(kRegions, [&](const RegionKey& r) { return life.network().has(r); });
             since_known += known ? 1 : 0;
             answers.viewers = {{"Guest", {8, 10, -35}, 0, 0}};
@@ -228,9 +232,6 @@ void check_tracks_go_on(const std::shared_ptr<const RealRoads>& roads) {
             answers.models.assign(orders.models.size(), true);
             answers.mobs.assign(orders.mobs.size(), true);
             answers.steps.assign(orders.steps.size(), true);
-            if (!known) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            }
             for (const Vehicle& v : life.traffic().vehicles()) {
                 const Lane& l = life.network().lanes()[static_cast<std::size_t>(v.lanes.back())];
                 if (l.way != Way::tram || l.is_turn()) {
@@ -304,7 +305,6 @@ void check_waiting_places(const std::shared_ptr<const RealRoads>& roads) {
             }
         }
         life.step(answers);
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     const Network& network = life.network();
     const std::vector<Walkway>& ways = life.walkways().all();
@@ -383,7 +383,8 @@ void check_arrivals(const std::shared_ptr<const RealRoads>& roads) {
 int main(int argc, char** argv) {
     const char* folder = std::getenv("TILES");
     const std::filesystem::path tiles = folder != nullptr ? std::filesystem::path(folder) : std::filesystem::path(PROJECT_DIR) / "data/tiles";
-    const auto roads = std::make_shared<const RealRoads>(tiles);
+    const auto kept = std::make_shared<const KeptRoads>(tiles);
+    const auto roads = std::make_shared<const SteppedRoads>(kept);
     if (!std::ranges::all_of(kRegions, [&](const RegionKey& r) { return roads->has(r); })) {
         constexpr int kSkipped = 77;  // SKIP_RETURN_CODE in CMakeLists.txt
         std::println("SKIPPED: no true tiles in {}", tiles.string());
@@ -395,20 +396,22 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc > 1 && std::string(argv[1]) == "tracks") {
-        check_tracks_go_on(roads);
+        check_tracks_go_on(kept);
         return 0;
     }
     if (argc > 1 && std::string(argv[1]) == "arrive") {  // only that part
         check_arrivals(roads);
         return 0;
     }
+    constexpr int kAWhile = 600;
+    CHECK(watch(roads, 1, 170, {8, 10, -35}, kAWhile).mark == watch(roads, 1, 170, {8, 10, -35}, kAWhile).mark);  // the same every time
     const auto number = [&](int which, int otherwise) { return argc > which ? std::atoi(argv[which]) : otherwise; };
     const int first = number(1, 1), seeds = number(2, 1), minutes = number(3, 15);
     for (int seed = first; seed < first + seeds; ++seed) {
         for (const int late : {0, 170}) {
             const Outcome one = watch(roads, static_cast<std::uint64_t>(seed), late, {8, 10, -35}, minutes * 600);
-            std::println("seed {}, regions {:.0f} s after each other: {} looks at people, {} on a crossing, {} close to the busiest; at most {} vehicles; nobody stood on a crossing longer than {:.0f} s; touched by a moving vehicle {} times, on a crossing by a standing one {} times, beside the road by one that stood for at most {:.1f} s", seed, late * 0.1, one.looks,
-                         one.crossed, one.close, one.vehicles, one.waiting * 0.1, one.run_over, one.clipped, one.leaning * 0.1);
+            std::println("seed {}, regions {:.0f} s after each other: {} looks at people, {} on a crossing, {} close to the busiest; at most {} vehicles; nobody stood on a crossing longer than {:.0f} s; touched by a moving vehicle {} times, on a crossing by a standing one {} times, beside the road by one that stood for at most {:.1f} s; mark {:x}", seed, late * 0.1, one.looks,
+                         one.crossed, one.close, one.vehicles, one.waiting * 0.1, one.run_over, one.clipped, one.leaning * 0.1, one.mark);
             all.looks += one.looks;
             all.crossed += one.crossed;
             all.close += one.close;
@@ -425,7 +428,7 @@ int main(int argc, char** argv) {
     CHECK(all.leaning < 30);
     // Nor does anybody wait for ever. Behind a queue before a busy junction it can take minutes: 208 s was the most in 16 runs.
     CHECK(all.waiting < 3000);
-    check_tracks_go_on(roads);
+    check_tracks_go_on(kept);
     check_waiting_places(roads);
     check_arrivals(roads);
     std::println("crossing_life_test passed");
