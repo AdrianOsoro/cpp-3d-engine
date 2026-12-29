@@ -39,10 +39,14 @@ constexpr std::string_view help = R"(usage:
                                 they need, until the world takes --gigabytes=N (100); nothing at all is
                                 built when the disk has less than --leave-free=N (50) left
                --then-stop      ends when nothing is left to build, instead of waiting for the player
+               --changes-only   when a finished region is built again, send only the chunks that differ;
+                                what players changed in the others stays
   city explore --around=X,Z     build the regions round this one, then stop
   city build [--verify]         generate the capital and build it on the running server;
                                 --verify then reads every block back and compares it
-  city verify                   compare the region on the running server with a freshly generated one
+  city verify [--players-build-there]
+                                compare the region on the running server with a freshly generated one;
+                                with the option, what changed after it was built is told but is no fault
   city live [--at X,Y,Z] [--seconds N] [--limits FILE]
                                 fill the running server with traffic, people and animals round
                                 every player, until stopped (in the real Victoria no
@@ -122,18 +126,21 @@ double seconds_since(std::chrono::steady_clock::time_point start) {
 }
 
 // Reads every block and every word back from the server.
-bool matches_world(Bridge& bridge, const World& world) {
-    const std::size_t differences = count_differences(bridge, world.palette(), world.grid());
-    std::println("read the city back: {} blocks differ", differences);
+bool matches_world(Bridge& bridge, const World& world, bool players_build_there = false) {
+    const ReadBack found = read_back(bridge, world);
+    std::println("read the city back: {} blocks differ", found.blocks);
     const std::vector<PlacedExtra> extras = extras_of(world);
-    const std::size_t wrong_words = count_extra_differences(bridge, extras);
     // A sign nobody wrote on is blank on both sides, so comparing would never show it.
     const auto blank = std::ranges::count_if(extras, [](const PlacedExtra& extra) {
         const auto* sign = std::get_if<SignText>(&extra.what);
         return sign != nullptr && *sign == SignText{};
     });
-    std::println("read {} signs, banners and books back: {} differ, {} signs are blank", extras.size(), wrong_words, blank);
-    return differences + wrong_words == 0;
+    std::println("read {} signs, banners and books back: {} differ, {} signs are blank", extras.size(), found.words, blank);
+    const std::size_t all = found.blocks + found.words;
+    if (all > 0) {
+        std::println("{} of these are in chunks that arrived as they should and changed afterwards, {} in chunks that are not of this version", found.changed_since, all - found.changed_since);
+    }
+    return all == (players_build_there ? found.changed_since : 0);
 }
 
 }  // namespace
@@ -175,6 +182,8 @@ int main(int argc, char** argv) {
                     options.most_gigabytes = read_number("--gigabytes", number, 1, 100'000);
                 } else if (value.starts_with("--leave-free=")) {
                     options.least_free = read_number("--leave-free", number, 0, 100'000);
+                } else if (value == "--changes-only") {
+                    options.changes_only = true;
                 } else if (value == "--keep") {
                     options.keep = true;
                 } else if (!value.starts_with("--") && options.player.empty()) {
@@ -252,7 +261,7 @@ int main(int argc, char** argv) {
             return problems.empty() ? 0 : 1;
         } else if (command == "verify") {
             Bridge bridge;
-            return matches_world(bridge, world) ? 0 : 1;
+            return matches_world(bridge, world, args.size() > 1 && args[1] == "--players-build-there") ? 0 : 1;
         } else {
             Bridge bridge;
             bridge.on_progress = [](const Progress& p) { std::println("  {:.1f} million blocks placed", static_cast<double>(p.blocks_placed) / 1e6); };

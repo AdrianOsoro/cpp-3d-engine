@@ -20,9 +20,11 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "check.hpp"
+#include "net/send_extras.hpp"
 #include "net/wire.hpp"
 
 struct Misbehaviour {
@@ -64,6 +66,11 @@ public:
         const std::scoped_lock lock(guard_);
         return extras_;
     }
+    // The sections written since the last call.
+    std::vector<Place> take_writes() {
+        const std::scoped_lock lock(guard_);
+        return std::exchange(writes_, {});
+    }
     bool has_arrival() const { return has_arrival_; }
     // Sections that hold a chunk loaded: asked for and not yet let go by DONE or by leaving.
     std::size_t held() const { return held_; }
@@ -73,6 +80,7 @@ public:
     void forget_chunk(int x, int z) {
         const std::scoped_lock lock(guard_);
         std::erase_if(sections_, [&](const auto& entry) { return std::get<0>(entry.first) == x && std::get<2>(entry.first) == z; });
+        std::erase_if(written_on_, [&](const auto& entry) { return std::get<0>(entry.first) >> 4 == x && std::get<2>(entry.first) >> 4 == z; });
     }
     // The state of one block, by name. Empty if nothing was ever put there.
     std::string block(int x, int y, int z) {
@@ -185,6 +193,7 @@ private:
                 }
                 ++held_;
                 ++written_;
+                writes_.emplace_back(x, y, z);
                 break;
             }
             case wire::Type::get_section: {
@@ -208,8 +217,26 @@ private:
                 held_ = 0;
                 break;
             case wire::Type::set_extras:
-                extras_ += in.u16();
+                for (int left = in.u16(); left > 0; --left) {
+                    PlacedExtra extra = extras_wire::read(in).extra;
+                    ++extras_;
+                    written_on_[{extra.at.x, extra.at.y, extra.at.z}] = std::move(extra);
+                }
                 break;
+            case wire::Type::get_extras: {
+                const std::uint16_t count = in.u16();
+                body.u16(count);
+                for (int left = count; left > 0; --left) {
+                    const int x = whole(), y = whole(), z = whole();
+                    if (const auto found = written_on_.find({x, y, z}); found != written_on_.end()) {
+                        extras_wire::write(body, found->second);
+                    } else {
+                        body.vec3({x, y, z});
+                        body.u8(0);  // nothing to write on
+                    }
+                }
+                break;
+            }
             case wire::Type::set_arrival:
                 has_arrival_ = true;
                 break;
@@ -247,5 +274,7 @@ private:
     std::vector<std::string> names_{""};
     std::vector<std::uint16_t> palette_;
     std::map<Place, Names> sections_;
+    std::vector<Place> writes_;
+    std::map<Place, PlacedExtra> written_on_;
     std::jthread thread_;
 };

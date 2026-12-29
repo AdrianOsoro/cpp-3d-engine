@@ -12,6 +12,9 @@ struct ExploreOptions {
     std::optional<std::pair<int, int>> around;  // ...or build round this region instead
     int reach = 1;    // how many regions to keep finished in every direction
     bool keep = false;  // leave finished regions alone, even if this program would now build them differently
+    // When a finished region is built again, send only the chunks that differ. What players changed in the others then stays;
+    // without this, building a region again removes it everywhere.
+    bool changes_only = false;
     bool outwards = false;  // while nothing is missing near the player, build on from the middle of the world, ring by ring
     std::filesystem::path folder = {};  // the world's own folder on this computer: remembers there what is built, and measures it
     double most_gigabytes = 100;   // stop building outwards when the world takes this much; near a player it goes on
