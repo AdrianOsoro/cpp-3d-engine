@@ -1,5 +1,6 @@
 #include "engine/tools/row_pictures.hpp"
 
+#include <algorithm>
 #include <exception>
 #include <utility>
 #include <vector>
@@ -35,11 +36,17 @@ std::vector<RowThing> things_of(const std::filesystem::path& colours, const std:
 
 }  // namespace
 
-void RowPictures::want(std::span<const std::string> names) {
+bool RowPictures::want(std::span<const std::string> names) {
+    bool changed = false;
     {
         const std::scoped_lock hold(shared_->mutex);
+        changed = !shared_->fresh.empty();
         known_.merge(shared_->fresh);
     }
+    if (std::ranges::equal(names, wanted_)) {
+        return changed;
+    }
+    wanted_.assign(names.begin(), names.end());
     std::vector<std::string> missing;
     for (const std::string& name : names) {
         if (!name.empty() && name != "minecraft:air" && asked_.insert(name).second) {
@@ -47,7 +54,7 @@ void RowPictures::want(std::span<const std::string> names) {
         }
     }
     if (missing.empty()) {
-        return;
+        return true;
     }
     errands_.send_urgent([shared = shared_, colours = colours_, missing = std::move(missing)] {
         std::vector<RowThing> things;
@@ -64,6 +71,7 @@ void RowPictures::want(std::span<const std::string> names) {
             shared->fresh.emplace(missing[i], std::move(things[i]));
         }
     });
+    return true;
 }
 
 const RowThing& RowPictures::of(const std::string& name) const {

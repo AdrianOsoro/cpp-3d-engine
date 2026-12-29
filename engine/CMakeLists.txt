@@ -86,7 +86,7 @@ target_link_libraries(engine_replica_rules_test PRIVATE engine_replica)
 add_test(NAME engine_replica_rules_test COMMAND engine_replica_rules_test)
 
 add_executable(engine_row_pictures_test tests/row_pictures_test.cpp tools/row_pictures.cpp)
-target_link_libraries(engine_row_pictures_test PRIVATE engine_replica)
+target_link_libraries(engine_row_pictures_test PRIVATE engine_replica engine_measure)
 target_compile_definitions(engine_row_pictures_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME engine_row_pictures_test COMMAND engine_row_pictures_test)
 

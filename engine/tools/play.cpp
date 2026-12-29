@@ -340,10 +340,15 @@ public:
     }
     bool is_saved() const { return save_ != nullptr; }
 
-    std::array<std::string, kRow> row() {  // the names; empty where nothing lies
-        std::array<std::string, kRow> out;
-        std::ranges::transform(hands_.row, out.begin(), [&](CellId id) { return id == kUnknown ? std::string() : loader_.names().name(id); });
-        return out;
+    // The names; empty where nothing lies. They are looked up only when something else lies there: a number never gets another name.
+    const std::array<std::string, kRow>& row() {
+        for (std::size_t i = 0; i < kRow; ++i) {
+            if (named_[i] != hands_.row[i]) {
+                named_[i] = hands_.row[i];
+                names_[i] = named_[i] == kUnknown ? std::string() : loader_.names().name(named_[i]);
+            }
+        }
+        return names_;
     }
     std::size_t chosen() const { return hands_.slot; }
     std::optional<BoxEdges> looked_at() const {
@@ -392,6 +397,8 @@ private:
     Flight flight_;  // the eye, also of someone who walks
     Player player_;
     Hands hands_;
+    std::array<CellId, kRow> named_ = Hands::empty_row();  // what names_ was made for
+    std::array<std::string, kRow> names_;
     Deed deed_;
     double since_kept_ = 0;
     std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0, told_ = 0;  // told_: problems of the loader
@@ -482,6 +489,7 @@ int play(const Options& options) {
 
     GameMenu menu("Victoria", settings, worlds);
     tools::RowPictures pictures(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt", errands);
+    Hud hud;
     const Hints hints(usual_hints());
     Messages messages;
     FreshPresses fresh;
@@ -657,8 +665,10 @@ int play(const Options& options) {
         }
         messages.step(seconds);
         flat.clear();
-        const std::array<std::string, kRow> row = session->row();
-        pictures.want(row);
+        if (const std::array<std::string, kRow>& row = session->row(); pictures.want(row)) {
+            hud.row.clear();
+            std::ranges::transform(row, std::back_inserter(hud.row), [&](const std::string& name) { return pictures.of(name); });
+        }
         if (!paused) {
             if (world_ends_near(loader, session->eye())) {
                 messages.say("The world ends here", 0.5);
@@ -666,8 +676,7 @@ int play(const Options& options) {
             if (items.empty()) {
                 messages.say("Loading...", 0.2);
             }
-            Hud hud{.chosen = session->chosen()};
-            std::ranges::transform(row, std::back_inserter(hud.row), [&](const std::string& name) { return pictures.of(name); });
+            hud.chosen = session->chosen();
             hud.draw(flat, width, height);
             if (teaches) {
                 hints.draw(flat, width, height, settings.known_keys);
