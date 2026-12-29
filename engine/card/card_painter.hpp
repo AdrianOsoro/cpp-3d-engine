@@ -25,10 +25,6 @@ struct CardNumbers {
 // edges sharp. A new way is added in enlarger.cpp.
 enum class Enlarge : std::uint8_t { linear, fsr1 };
 
-struct BoxEdges {  // of a cell, or of a shape within one
-    Place low, high;
-};
-
 class CardPainter : public Painter {
 public:
     // `samples` is 1, 2, 4 or 8: how many points of each pixel are looked at along edges, which makes them smooth.
