@@ -26,8 +26,10 @@ double rail_top(const Survey& s, const Course& c, float at) {
     return kSea + 1 + level + p.raise - 0.5;  // tracks lie half a block down, as the roadway does
 }
 
-// The underside of the lowest deck over this place, or something very high.
-double underside(const Survey& s, int storey, int x, int z) {
+// The underside of the lowest deck over rails at this place, or something very high. A deck about as high as the rails lies beside
+// them or ahead of them.
+double underside(const Survey& s, int storey, int x, int z, double rail) {
+    constexpr double kOver = 3;
     constexpr double kThick = 3;  // two blocks, and the roadway half a block down
     double lowest = 1e6;
     for (const auto& [number, map] : s.storeys) {
@@ -36,7 +38,8 @@ double underside(const Survey& s, int storey, int x, int z) {
             const float edge = sort == Sort::road ? 4.5f : 1.5f;  // a deck may carry a walkway beside its lanes, and a parapet
             if (near != nullptr && near->course >= 0 && near->out <= edge) {
                 const Sample p = s.courses[static_cast<std::size_t>(near->course)].at(near->s);
-                lowest = std::min(lowest, kSea + 1.0 + p.base + p.raise - kThick);
+                const double deck = kSea + 1.0 + p.base + p.raise;
+                lowest = deck > rail + kOver ? std::min(lowest, deck - kThick) : lowest;
             }
         }
     }
@@ -50,7 +53,7 @@ Point wire_at(const Survey& s, const Course& c, float at) {
     double under = 1e6;
     for (const float ahead : {-kBefore, 0.f, kBefore}) {
         const Metres there = c.at(std::clamp(at + ahead, 0.f, c.length())).at;
-        under = std::min(under, underside(s, c.storey, column(there.x), column(there.z)) - kUnderDeck);
+        under = std::min(under, underside(s, c.storey, column(there.x), column(there.z), rail) - kUnderDeck);
     }
     const Metres p = c.at(at).at;
     return {p.x, std::max(rail + kLowest, std::min(rail + kHigh, under)), p.z};
@@ -84,7 +87,7 @@ bool indoors(const Survey& s, const Point& p) {
 
 // Straight pieces that keep near enough to the wire's course, both sideways and in height.
 void add_pieces(const std::vector<Point>& course, std::size_t from, std::size_t to, std::vector<std::size_t>& ends) {
-    constexpr double kOff = 0.35;
+    constexpr double kOff = 0.35, kSag = 0.2;  // less in height, or a tram that comes over a crest has no room
     const Point &a = course[from], &b = course[to];
     const double length = std::max(1e-6, std::hypot(b.x - a.x, b.z - a.z));
     double worst = kOff;
@@ -92,7 +95,7 @@ void add_pieces(const std::vector<Point>& course, std::size_t from, std::size_t 
     for (std::size_t i = from + 1; i < to; ++i) {
         const Point& p = course[i];
         const double t = std::clamp(((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / (length * length), 0.0, 1.0);
-        const double off = std::max(std::hypot(p.x - std::lerp(a.x, b.x, t), p.z - std::lerp(a.z, b.z, t)), std::abs(p.y - std::lerp(a.y, b.y, t)));
+        const double off = std::max(std::hypot(p.x - std::lerp(a.x, b.x, t), p.z - std::lerp(a.z, b.z, t)), std::abs(p.y - std::lerp(a.y, b.y, t)) * (kOff / kSag));
         if (off > worst) {
             worst = off;
             at = i;
@@ -142,7 +145,7 @@ std::vector<TramPole> tram_poles(const Survey& s, const Ground& g) {
                     foot = column(rail_top(s, c, at)) + 1;
                 }
                 const int top = column(wire.y) + 1;
-                if (underside(s, c.storey, x, z) > top) {  // otherwise the bridge itself holds the wire
+                if (underside(s, c.storey, x, z, rail_top(s, c, at)) > top) {  // otherwise the bridge itself holds the wire
                     all.push_back({x, foot, z, top, wire.x, wire.y, wire.z, c.storey == 0});
                 }
                 break;

@@ -360,7 +360,9 @@ void trams_run_free(const World& world, const Survey& s, const Ground& g) {
             for (const float side : {-kHalf, 0.f, kHalf}) {
                 const int x = column(p.x - ahead.z * side), z = column(p.z + ahead.x * side);
                 // From the block above the rails on; a kerb of half a block passes below the body.
-                const int rails = g.y_on(column(p.x), column(p.z));
+                // Where a bridge begins the ground of the map may already lie below its deck: the tram drives at the height of its track.
+                const int land = g.y_on(column(p.x), column(p.z)), own = kSea + column(s.land.near(column(p.x), column(p.z)) + c.at(at).raise);
+                const int rails = own > land + 2 ? own : land;
                 for (int y = rails + 1; y < rails + kHigh && free && world.inside(x, y, z); ++y) {
                     if (const std::string_view there = world.state(world.get(x, y, z)); there != "minecraft:air") {
                         free = false;
