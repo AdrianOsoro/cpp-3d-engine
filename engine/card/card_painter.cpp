@@ -116,8 +116,9 @@ void CardPainter::Parts::send_lists(SDL_GPUCommandBuffer* buffer) {
     }
     const auto grow = [&](CardBuffer& to, std::size_t& room, std::size_t needed, std::size_t size, const char* name, SDL_GPUBufferUsageFlags usage) {
         if (needed > room) {
-            room = std::bit_ceil(std::max<std::size_t>(needed, 1024));
-            to = make_buffer(device, name, usage, static_cast<std::uint32_t>(room * size));
+            const std::size_t larger = std::bit_ceil(std::max<std::size_t>(needed, 1024));
+            to = make_buffer(device, name, usage, static_cast<std::uint32_t>(larger * size));
+            room = larger;
         }
     };
     grow(places, place_room, section_places.size(), sizeof(PlaceOfSection), "places of sections", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
@@ -125,8 +126,9 @@ void CardPainter::Parts::send_lists(SDL_GPUCommandBuffer* buffer) {
     const auto place_bytes = static_cast<std::uint32_t>(section_places.size() * sizeof(PlaceOfSection));
     const auto command_bytes = static_cast<std::uint32_t>(numbers.commands * sizeof(Command));
     if (place_bytes + command_bytes > lists_room) {
-        lists_room = std::bit_ceil(place_bytes + command_bytes);
-        lists = make_transfer(device, "lists on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, lists_room);
+        const std::uint32_t larger = std::bit_ceil(place_bytes + command_bytes);
+        lists = make_transfer(device, "lists on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, larger);
+        lists_room = larger;
     }
     auto* to = static_cast<std::byte*>(check(SDL_MapGPUTransferBuffer(device, lists.get(), true), "the way to the graphics card"));
     const auto put = [&](const auto& list) {
@@ -250,11 +252,11 @@ void CardPainter::Parts::send_flat(SDL_GPUCommandBuffer* buffer) {
     if (!flat_changed || flat.empty()) {
         return;
     }
-    flat_changed = false;
     const auto bytes = static_cast<std::uint32_t>(flat.size() * sizeof(FlatBox));
     if (flat.size() > flat_room) {
-        flat_room = std::bit_ceil(std::max<std::size_t>(flat.size(), 1024));
-        flat_buffer = make_buffer(device, "flat boxes", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, static_cast<std::uint32_t>(flat_room * sizeof(FlatBox)));
+        const std::size_t larger = std::bit_ceil(std::max<std::size_t>(flat.size(), 1024));
+        flat_buffer = make_buffer(device, "flat boxes", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, static_cast<std::uint32_t>(larger * sizeof(FlatBox)));
+        flat_room = larger;
     }
     const CardTransfer way = make_transfer(device, "flat boxes on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes);
     std::memcpy(check(SDL_MapGPUTransferBuffer(device, way.get(), false), "the way to the graphics card"), flat.data(), bytes);
@@ -263,6 +265,7 @@ void CardPainter::Parts::send_flat(SDL_GPUCommandBuffer* buffer) {
     const SDL_GPUTransferBufferLocation from{way.get(), 0};
     const SDL_GPUBufferRegion to{flat_buffer.get(), 0, bytes};
     SDL_UploadToGPUBuffer(pass.get(), &from, &to, true);
+    flat_changed = false;
 }
 
 void CardPainter::Parts::draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera) {
@@ -336,7 +339,11 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     if (!p.materials && p.numbers.commands > 0) {
         throw std::logic_error("use_materials() comes before draw()");
     }
-    SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(p.device), "the graphics card");
+    if (!p.picture) {
+        throw std::logic_error("there is no picture to draw into, since the last resize() failed");
+    }
+    Commands work(p.device);
+    SDL_GPUCommandBuffer* const buffer = work.get();
     {
         const Timed uploading("upload");
         p.flush(buffer);
@@ -348,7 +355,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.draw_world(buffer, camera);
     p.finish_picture(buffer);
     const Timed submitting("submit");
-    p.watch.handed_in(check(SDL_SubmitGPUCommandBufferAndAcquireFence(buffer), "the graphics card did not take the picture"));
+    p.watch.handed_in(work.hand_in_with_fence("the graphics card did not take the picture"));
     p.drawn = true;
 }
 
@@ -393,7 +400,8 @@ std::vector<std::uint8_t> CardPainter::rgb() {
     }
     const std::size_t pixels = static_cast<std::size_t>(p.width) * static_cast<std::size_t>(p.height);
     const CardTransfer way = make_transfer(p.device, "picture on its way back", SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, static_cast<std::uint32_t>(pixels * 4));
-    SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(p.device), "the graphics card");
+    Commands work(p.device);
+    SDL_GPUCommandBuffer* const buffer = work.get();
     SDL_GPUTextureRegion from{};
     from.texture = p.picture.get();
     from.w = static_cast<Uint32>(p.width);
@@ -402,7 +410,7 @@ std::vector<std::uint8_t> CardPainter::rgb() {
     SDL_GPUTextureTransferInfo to{};
     to.transfer_buffer = way.get();
     SDL_DownloadFromGPUTexture(CopyPass(buffer, "fetch the picture").get(), &from, &to);
-    SDL_GPUFence* const fence = check(SDL_SubmitGPUCommandBufferAndAcquireFence(buffer), "the graphics card gave no picture");
+    SDL_GPUFence* const fence = work.hand_in_with_fence("the graphics card gave no picture");
     const bool done = SDL_WaitForGPUFences(p.device, true, &fence, 1);
     SDL_ReleaseGPUFence(p.device, fence);
     check(done, "the graphics card gave no picture");

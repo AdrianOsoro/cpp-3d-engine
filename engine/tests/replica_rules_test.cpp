@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <ranges>
 #include <print>
+#include <set>
 
 #include "engine/adapter/replica.hpp"
 #include "engine/adapter/replica_play.hpp"
@@ -54,6 +55,23 @@ struct Land {
 
 constexpr std::string_view kLower = "oak_door[facing=east,half=lower,hinge=left,open=false,powered=false]", kUpper = "oak_door[facing=east,half=upper,hinge=left,open=false,powered=false]";
 constexpr std::string_view kLowerOpen = "oak_door[facing=east,half=lower,hinge=left,open=true,powered=false]", kUpperOpen = "oak_door[facing=east,half=upper,hinge=left,open=true,powered=false]";
+
+// Asked together they become the same as each by itself.
+void test_all_forms() {
+    std::vector<std::string> names{"minecraft:cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]", "minecraft:cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=tall]",
+                                   "minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]", "minecraft:oak_slab[type=top,waterlogged=true]"};
+    for (const std::string_view some : kSome) {
+        names.push_back("minecraft:" + std::string(some));
+    }
+    std::set<std::string> right;
+    for (const std::string& name : names) {
+        right.insert_range(replica::forms_of(name));
+    }
+    std::vector<std::string> all = names;
+    all.append_range(replica::forms_of_all(names));
+    CHECK(all.size() == right.size() && all.size() > names.size() + 100);  // none twice
+    CHECK(std::set<std::string>(all.begin(), all.end()) == right);
+}
 
 void test_doors_and_beds() {
     Land land;
@@ -149,6 +167,7 @@ void test_at_random() {
 }  // namespace
 
 int main() {
+    test_all_forms();
     test_doors_and_beds();
     test_falling();
     test_fences();
