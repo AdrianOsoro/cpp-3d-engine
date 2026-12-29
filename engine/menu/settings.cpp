@@ -27,7 +27,7 @@ std::optional<double> number(std::string_view text) {
 }  // namespace
 
 std::string to_text(const Settings& s) {
-    std::string out = std::format("view = {}\nshare = {}\nmouse = {}\nmouse_turned = {}\nfull_screen = {}\nfollow_beat = {}\nmost_frames = {}\n", s.view, s.share, s.mouse, s.mouse_turned ? "yes" : "no", s.full_screen ? "yes" : "no",
+    std::string out = std::format("view = {}\nshare = {}\nover_time = {}\nmouse = {}\nmouse_turned = {}\nfull_screen = {}\nfollow_beat = {}\nmost_frames = {}\n", s.view, s.share, s.over_time ? "yes" : "no", s.mouse, s.mouse_turned ? "yes" : "no", s.full_screen ? "yes" : "no",
                                   s.follow_beat ? "yes" : "no", s.most_frames);
     for (const std::string& key : s.known_keys) {
         out += "known = " + key + "\n";
@@ -52,6 +52,8 @@ Settings settings_from(std::string_view text) {
             out.view = std::clamp(*amount, 128.0, 8192.0);
         } else if (name == "share" && amount) {
             out.share = *amount <= 0 ? 0 : std::clamp(*amount, 0.5, 1.0);
+        } else if (name == "over_time" && answers) {
+            out.over_time = value == "yes";
         } else if (name == "mouse" && amount) {
             out.mouse = std::clamp(*amount, 0.1, 10.0);
         } else if (name == "mouse_turned" && answers) {

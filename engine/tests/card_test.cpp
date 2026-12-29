@@ -447,12 +447,20 @@ void test_smooth_over_time(Card& card, const Levels& levels, const std::filesyst
     fresh.painter.forget_pictures();
     CHECK(time.after(camera, 1) == fresh.after(camera, 1));
 
-    // Another share of the pixels throws nothing away.
     time.painter.resize(kWidth, kHeight);
     fresh.painter.resize(kWidth, kHeight);
+    // The way can be changed while playing, and nothing of the old one is left.
+    time.painter.smooth_by(4, Smooth::nothing);
+    CHECK(time.after(leaves, 1) == four.after(leaves, 1));
+    time.painter.smooth_by(1, Smooth::time);
+    fresh.painter.forget_pictures();
+    CHECK(time.after(leaves, 3) == fresh.after(leaves, 3));
+
+    // Another share of the pixels throws nothing away.
     time.after(leaves, 40);
     time.painter.draw_share(0.67);
     fresh.painter.draw_share(0.67);
+    fresh.painter.forget_pictures();
     rough.painter.draw_share(0.67);
     const auto best = sixteen_for_one(card, levels, leaves);
     const double kept = difference(time.after(leaves, 1), best).mean, begun = difference(fresh.after(leaves, 1), best).mean;
@@ -462,6 +470,7 @@ void test_smooth_over_time(Card& card, const Levels& levels, const std::filesyst
     std::println("with 67 % of the pixels: {:.2f} at once, {:.2f} without the pictures before, {:.2f} after a second; FSR 1 {:.2f}", kept, begun, settled, enlarged);
     CHECK(kept < begun);
     CHECK(settled < enlarged);
+}
 
 // Copies more than there is room for, to see that Vulkan's checks notice it and call the buffer by its name. The work is
 // thrown away before the card sees it.

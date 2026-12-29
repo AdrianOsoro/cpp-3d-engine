@@ -35,8 +35,8 @@ After that it starts at once.
 | Esc | the menu, and back to the game |
 
 It begins with a menu: arrows, Enter and Esc, or the mouse, or a gamepad (cross, A, B). There are the settings too: how far one
-sees, sharpness (as F4), the mouse, full screen, whether pictures wait for the screen's beat ("No tearing") and how many there
-may be in a second. They are kept in `~/.config/victoria/settings.txt`, or where
+sees, sharpness (as F4), the mouse, full screen, whether pictures wait for the screen's beat ("No tearing"), how many there
+may be in a second, and how edges are made smooth (see "Smooth edges"). They are kept in `~/.config/victoria/settings.txt`, or where
 `$XDG_CONFIG_HOME` says; the file is plain text, and without it everything is as usual. While playing, the keys stand on the
 left until each was used once.
 
@@ -46,7 +46,7 @@ never written to. So all worlds begin as the same city.
 
 A gamepad works too: left stick to walk, right stick to look, A to jump, B to crouch, Y to fly, Start for the menu, right trigger to take, left trigger to put down, shoulders to choose, the left stick pressed to run.
 If it is slow on a very fine screen, press F4, or start with `scripts/fly.sh --sharp auto` or `--sharp 0.67`; `--smooth 1`
-leaves edges rough and is quicker too. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
+leaves edges rough and is quicker too, and `--smooth time` lies between. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
 and `--through-walls` flies without a body that walls could stop. Where the regions end there is a wall, and a line says so.
 
 ## The parts
@@ -387,6 +387,10 @@ frame with all pixels takes longer than the screen's beat, for example with shad
 a frame of about 20 ms under 16.7 ms at 1920 x 1200. At 3840 x 2160 77 % gains almost nothing, and 67 or 50 % is needed. That is why
 the engine starts with 100 %. "Automatic" was tried at 3840 x 2400 with eight samples: 21.8 ms with all pixels, 15.9 ms on average
 with the 67 % it chose.
+
+### Smooth edges
+
+@@TABLE@@
 
 ## Known limits
 

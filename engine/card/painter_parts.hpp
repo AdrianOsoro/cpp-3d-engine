@@ -77,6 +77,7 @@ struct CardPainter::Parts {
     void draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);
     void draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera);
     void send_flat(SDL_GPUCommandBuffer* buffer);
+    void set_smoothing(int wanted, Smooth how_smooth);     // needs a resize() afterwards
     void smooth_and_colour(SDL_GPUCommandBuffer* buffer);  // from light to the picture
     void finish_picture(SDL_GPUCommandBuffer* buffer);
 

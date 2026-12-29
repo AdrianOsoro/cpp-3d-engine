@@ -11,6 +11,7 @@ namespace engine {
 struct Settings {
     double view = 2048;         // metres
     double share = 1;           // of the pixels each way, see CardPainter::draw_share; 0 is automatic
+    bool over_time = false;     // edges are smoothed over many pictures instead of with several samples in each pixel
     double mouse = 1;           // times the usual speed
     bool mouse_turned = false;  // pushing the mouse away looks down
     bool full_screen = false;

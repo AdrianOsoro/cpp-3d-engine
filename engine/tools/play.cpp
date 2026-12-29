@@ -68,8 +68,7 @@ struct Options {
     std::optional<double> view, sharp;  // instead of what the settings say, for this time. A share of 0 is automatic
     double memory = 1000;
     Enlarge enlarge = Enlarge::fsr1;
-    int samples = 4;
-    Smooth smooth = Smooth::nothing;
+    std::optional<std::pair<int, Smooth>> smooth;  // otherwise as in the settings
     bool through_walls = false;
     std::vector<double> test;  // seconds, width, height
     std::vector<double> route;
@@ -107,8 +106,8 @@ Options read_options(int argc, char** argv) {
             out.enlarge = how == "linear" ? Enlarge::linear : Enlarge::fsr1;
         } else if (word == "--smooth") {
             const std::string_view how = next();
-            out.smooth = how == "picture" ? Smooth::picture : how == "time" ? Smooth::time : Smooth::nothing;
-            out.samples = out.smooth == Smooth::nothing ? static_cast<int>(tools::numbers(how).at(0)) : 1;
+            const Smooth smooth = how == "picture" ? Smooth::picture : how == "time" ? Smooth::time : Smooth::nothing;
+            out.smooth = {smooth == Smooth::nothing ? static_cast<int>(tools::numbers(how).at(0)) : 1, smooth};
         } else if (word == "--through-walls") {
             out.through_walls = true;
         } else if (word == "--route") {
@@ -460,7 +459,10 @@ int play(const Options& options) {
     if (test) {
         keep_driver_loaded();  // so that a report of lost memory can name the driver
     }
-    CardPainter painter(*card, 64, 64, options.samples, options.smooth);
+    std::optional<std::pair<int, Smooth>> asked_for = options.smooth;  // until something else is chosen in the menu
+    const auto edges_by = [&] { return asked_for.value_or(settings.over_time ? std::pair(1, Smooth::time) : std::pair(4, Smooth::nothing)); };
+    std::pair<int, Smooth> edges = edges_by();
+    CardPainter painter(*card, 64, 64, edges.first, edges.second);
     SdlWindow window(*card, painter, "Victoria", test ? static_cast<int>(options.test[1]) : 1280, test ? static_cast<int>(options.test[2]) : 720);
     replica::RegionFolder world(options.folder, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
     // One thread for the frames and one for the desktop; the rest may load.
@@ -528,6 +530,10 @@ int play(const Options& options) {
             }
         }
         pace.limit_to(settings.most_frames);
+        if (edges_by() != edges) {
+            edges = edges_by();
+            painter.smooth_by(edges.first, edges.second);
+        }
         menu.show(settings);
     };
     follow_settings();
@@ -543,6 +549,7 @@ int play(const Options& options) {
         menu.close();
         unsaved.forget();
         fresh.forget_held();
+        painter.forget_pictures();  // the same place may look different there
         window.hold_mouse(!test);
     };
     // True if it may be left now.
@@ -643,6 +650,9 @@ int play(const Options& options) {
                     case MenuWish::What::changed:
                         menu.copy(wish->name, settings);
                         menu.copy(wish->name, kept);
+                        if (wish->name == "over_time") {
+                            asked_for.reset();
+                        }
                         follow_settings();
                         save_settings_now();
                         break;

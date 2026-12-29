@@ -23,23 +23,26 @@ struct Frame {  // see common.glsl
 }  // namespace
 
 CardPainter::CardPainter(Card& card, int width, int height, int samples, Smooth smooth) : parts_(std::make_unique<Parts>(card)) {
-    Parts& p = *parts_;
-    p.samples = samples >= 8 ? SDL_GPU_SAMPLECOUNT_8 : samples >= 4 ? SDL_GPU_SAMPLECOUNT_4 : samples >= 2 ? SDL_GPU_SAMPLECOUNT_2 : SDL_GPU_SAMPLECOUNT_1;
-    while (p.samples != SDL_GPU_SAMPLECOUNT_1 &&
-           !(SDL_GPUTextureSupportsSampleCount(p.device, kLightFormat, p.samples) && SDL_GPUTextureSupportsSampleCount(p.device, kDepthFormat, p.samples))) {
-        p.samples = static_cast<SDL_GPUSampleCount>(p.samples - 1);
-    }
-    p.smooth = smooth;
-    if (smooth == Smooth::time) {
-        p.samples = SDL_GPU_SAMPLECOUNT_1;
-        p.over_time.emplace(p.device);
-    }
-    p.make_pipelines();
-    p.index_up_to(1);
-    p.resize(width, height);
+    parts_->set_smoothing(samples, smooth);
+    parts_->index_up_to(1);
+    parts_->resize(width, height);
 }
 
 CardPainter::~CardPainter() = default;
+
+void CardPainter::Parts::set_smoothing(int wanted, Smooth how_smooth) {
+    samples = wanted >= 8 ? SDL_GPU_SAMPLECOUNT_8 : wanted >= 4 ? SDL_GPU_SAMPLECOUNT_4 : wanted >= 2 ? SDL_GPU_SAMPLECOUNT_2 : SDL_GPU_SAMPLECOUNT_1;
+    while (samples != SDL_GPU_SAMPLECOUNT_1 && !(SDL_GPUTextureSupportsSampleCount(device, kLightFormat, samples) && SDL_GPUTextureSupportsSampleCount(device, kDepthFormat, samples))) {
+        samples = static_cast<SDL_GPUSampleCount>(samples - 1);
+    }
+    smooth = how_smooth;
+    over_time.reset();
+    if (smooth == Smooth::time) {
+        samples = SDL_GPU_SAMPLECOUNT_1;
+        over_time.emplace(device);
+    }
+    make_pipelines();
+}
 
 void CardPainter::Parts::list_commands(const Camera& camera, std::span<const DrawItem> items) {
     section_places.clear();
@@ -333,6 +336,11 @@ void CardPainter::draw_share(double share, Enlarge how) {
         p.how = how;
         p.resize(p.width, p.height);
     }
+}
+
+void CardPainter::smooth_by(int samples, Smooth smooth) {
+    parts_->set_smoothing(samples, smooth);
+    parts_->resize(parts_->width, parts_->height);
 }
 
 void CardPainter::forget_pictures() {

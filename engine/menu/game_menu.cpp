@@ -50,7 +50,7 @@ std::vector<Page> all_pages(std::string title) {
          .entries = {choice("view", "View distance", options(kViews, [](double view) { return std::format("{:.0f} m", view); })), choice("share", "Sharpness", std::move(shares)),
                      choice("mouse", "Mouse speed", options(kSpeeds, [](double speed) { return std::format("{:.0f} %", speed * 100); })), choice("mouse_turned", "Invert mouse", no_yes),
                      choice("full_screen", "Full screen", no_yes), choice("follow_beat", "No tearing", no_yes),
-                     choice("most_frames", "Most frames", std::move(most_frames)), button("show keys", "Show the keys again")}},
+                     choice("most_frames", "Most frames", std::move(most_frames)), choice("over_time", "Smooth edges", {"4 samples", "over time"}), button("show keys", "Show the keys again")}},
     };
 }
 
@@ -119,6 +119,7 @@ void GameMenu::show(const Settings& settings) {
     set("mouse_turned", settings.mouse_turned ? 1 : 0);
     set("full_screen", settings.full_screen ? 1 : 0);
     set("follow_beat", settings.follow_beat ? 1 : 0);
+    set("over_time", settings.over_time ? 1 : 0);
     set("most_frames", settings.most_frames <= 0 ? 0 : 1 + nearest(kMostFrames, settings.most_frames));
 }
 
@@ -143,6 +144,8 @@ void GameMenu::copy(std::string_view setting, Settings& to) const {
         to.follow_beat = chosen == 1;
     } else if (setting == "most_frames") {
         to.most_frames = chosen == 0 ? 0 : kMostFrames[chosen - 1];
+    } else if (setting == "over_time") {
+        to.over_time = chosen == 1;
     }
 }
 

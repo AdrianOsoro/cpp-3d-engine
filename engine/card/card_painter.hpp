@@ -55,6 +55,7 @@ public:
     // Draws the scene with this share of the pixels each way, 0.5 to 1, and makes it larger afterwards. What lies on
     // top is always drawn at full size. At 1 nothing is enlarged and `how` does not matter.
     void draw_share(double share, Enlarge how = Enlarge::fsr1);  // `how` does not matter with Smooth::time
+    void smooth_by(int samples, Smooth smooth);  // from the next picture on, as the constructor. Takes too long for every frame
     void forget_pictures();  // the next one has nothing to do with those before. A jump of the eye is noticed without this
     double share() const;
     int scene_width() const;  // how many pixels the scene is drawn with
