@@ -294,9 +294,10 @@ struct WorldSave::Shared {
     std::mutex one_saves;   // so that an older state never overwrites a newer one
     std::mutex one_merges;  // see sections_of()
 
-    ~Shared() {
+    ~Shared() { unlock(); }
+    void unlock() {
         if (lock >= 0) {
-            ::close(lock);  // and with it the lock
+            ::close(std::exchange(lock, -1));  // and with it the lock
         }
     }
     fs::path file_of(int x, int z) const { return folder / "changes" / (std::to_string(x) + "_" + std::to_string(z) + ".changes"); }
@@ -448,6 +449,7 @@ WorldSave::WorldSave(fs::path folder, int region_edge) : shared_(std::make_share
 WorldSave::~WorldSave() {
     std::unique_lock hold(shared_->mutex);
     shared_->saved.wait(hold, [this] { return !shared_->saving; });
+    shared_->unlock();  // here, since the errand may hold the rest a moment longer, and the world may be opened again at once
 }
 
 void WorldSave::apply_to(int x, int z, Region& region) {
@@ -565,7 +567,20 @@ void WorldSave::update(double seconds, Errands& errands) {
         shared_->saving = true;
     }
     since_save_ = 0;
-    errands.send([shared = shared_] {
+    // The save is over when the errand is gone, whether it was done or dropped with others that had not begun.
+    struct UnderWay {
+        std::shared_ptr<Shared> shared;
+        explicit UnderWay(std::shared_ptr<Shared> of) : shared(std::move(of)) {}
+        UnderWay(const UnderWay&) = delete;
+        UnderWay& operator=(const UnderWay&) = delete;
+        ~UnderWay() {
+            const std::scoped_lock hold(shared->mutex);
+            shared->saving = false;
+            shared->saved.notify_all();
+        }
+    };
+    errands.send([under_way = std::make_shared<UnderWay>(shared_)] {
+        Shared* const shared = under_way->shared.get();
         std::string wrong;
         try {
             wrong = shared->save();
@@ -575,9 +590,6 @@ void WorldSave::update(double seconds, Errands& errands) {
         if (!wrong.empty()) {
             shared->add_problem(std::move(wrong));
         }
-        const std::scoped_lock hold(shared->mutex);
-        shared->saving = false;
-        shared->saved.notify_all();
     });
 }
 

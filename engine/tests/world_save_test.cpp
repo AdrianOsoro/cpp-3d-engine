@@ -437,6 +437,30 @@ void test_worlds() {
     CHECK(throws<std::runtime_error>([] { WorldSave("/proc/no/such/place", kEdge); }));
 }
 
+// The game drops errands that have not begun when a world is left. A save among them must not be waited for: nobody would do it.
+void test_dropped_errand() {
+    const fs::path at = fresh_folder("dropped");
+    {
+        WorldSave save(at, kEdge);
+        Names names;
+        names.number("air");
+        const CellId glass = names.number("glass");
+        save.note(std::vector<Change>{{{1, 2, 3}, glass}}, names);
+        {
+            Errands dropped(0);
+            save.update(5, dropped);
+        }
+        Errands errands(0);
+        save.update(5, errands);
+        CHECK(errands.run_one());  // it is asked for again, since it was not done
+        save.note(std::vector<Change>{{{4, 2, 3}, glass}}, names);
+        Errands also_dropped(0);
+        save.update(5, also_dropped);
+    }  // the save goes last, and has nothing to wait for
+    WorldSave again(at, kEdge);
+    CHECK(name_at(loaded(again, 0, 0), {1, 2, 3}) == "glass");
+}
+
 // Someone changes the world while an errand saves it and another loads it again.
 void test_threads() {
     WorldSave save(fresh_folder("threads"), kEdge);
@@ -467,6 +491,7 @@ int main() {
     test_other_land();
     test_two_programs();
     test_worlds();
+    test_dropped_errand();
     test_threads();
     fs::remove_all(folder());
     std::println("saving: all good");
