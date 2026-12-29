@@ -23,6 +23,16 @@ void NearGrid::sort(Jobs& jobs) {
     while (side_ < kLargestSide && side_ * side_ < count / 2) {
         side_ *= 2;
     }
+    // A few thousand are sorted before the other threads have woken up.
+    const auto for_each = [&](std::size_t many, const auto& work) {
+        if (count > kBlock) {
+            jobs.for_each(many, work);
+        } else {
+            for (std::size_t i = 0; i < many; ++i) {
+                work(i);
+            }
+        }
+    };
     const std::size_t blocks = (count + kBlock - 1) / kBlock;
     by_row_.resize(count);
     sorted_.resize(count);
@@ -33,7 +43,7 @@ void NearGrid::sort(Jobs& jobs) {
             use(unsorted_[i]);
         }
     };
-    jobs.for_each(blocks, [&](std::size_t block) {
+    for_each(blocks, [&](std::size_t block) {
         std::uint32_t* const rows = counts_.data() + block * side_;
         each_of(block, [&](const Entry& entry) { ++rows[in_grid(entry.at.z)]; });
     });
@@ -46,12 +56,12 @@ void NearGrid::sort(Jobs& jobs) {
         }
     }
     row_starts[side_] = sum;
-    jobs.for_each(blocks, [&](std::size_t block) {
+    for_each(blocks, [&](std::size_t block) {
         std::uint32_t* const next = counts_.data() + block * side_;
         each_of(block, [&](const Entry& entry) { by_row_[next[in_grid(entry.at.z)]++] = entry; });
     });
     constexpr std::size_t kRowsInAJob = 8;
-    jobs.for_each(side_ / kRowsInAJob, [&](std::size_t job) {
+    for_each(side_ / kRowsInAJob, [&](std::size_t job) {
         std::array<std::uint32_t, kLargestSide> next;
         for (std::size_t row = job * kRowsInAJob; row < (job + 1) * kRowsInAJob; ++row) {
             const std::uint32_t from = row_starts[row], to = row_starts[row + 1];

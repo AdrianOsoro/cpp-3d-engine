@@ -93,6 +93,12 @@ int run(int argc, char** argv) {
         return Int3{x, y, z};
     };
     const CellId glow = loader.names().number("minecraft:glowstone");
+    for (const Stopwatch asked; !loader.knows(glow);) {  // as a game does with what lies in the row, before anyone can put it down
+        frame([] {});
+        if (loader.knows(glow)) {
+            std::println("a name that no region has: its looks are there after {:.0f} ms", asked.milliseconds());
+        }
+    }
     std::vector<Case> cases{{"one block", {{{top(-20, 60), glow}}}}, {"1,000 spread out", {}}, {"1,000 in one heap", {}}, {"1,000 dug out as one", {Deed{}}}};
     for (int i = 0; i < 1000; ++i) {
         cases[1].deeds.push_back({{top(-120 + i % 40 * 5, -20 + i / 40 * 6), glow}});
@@ -101,7 +107,7 @@ int run(int argc, char** argv) {
         cases[3].deeds[0].push_back({middle_of + Int3{i % 10, -i / 100, i / 10 % 10}, kEmpty});
     }
     for (const Case& one : cases) {
-        std::vector<double> waited, seen_after, frames, steps, settling;
+        std::vector<double> waited, seen_after, frames, steps, ends, settling;
         std::size_t done = 0;
         for (int turn = 0; turn < 2 * kTurns; ++turn) {
             const Stopwatch since;
@@ -111,12 +117,18 @@ int run(int argc, char** argv) {
                 if (turn % 2 == 0) {
                     done = changes.change_all(one.deeds);
                 } else {
+                    std::vector<Deed> back;
                     for (std::size_t i = 0; i < done; ++i) {
-                        changes.undo(before - i);
+                        back.push_back(undo_of(changes.done(before - i)));
+                    }
+                    if (changes.change_all(back) != done) {
+                        throw std::logic_error("something could not be undone");
                     }
                 }
-                changes.end_step();
                 steps.push_back(watch.milliseconds());
+                const Stopwatch end;
+                changes.end_step();
+                ends.push_back(end.milliseconds());
             }));
             int count = 0;
             while (loader.state().remaking > 0) {
@@ -133,8 +145,8 @@ int run(int argc, char** argv) {
         for (int i = 0; i < 120; ++i) {  // now the coarser levels follow
             settling.push_back(frame([] {}));
         }
-        std::println("{:20} {:4} deeds: frames until seen {:.0f}, at most {:.0f} ({:.1f} ms); step {:.2f} ms, at most {:.2f}; frame {:.2f} ms, longest {:.2f}; longest while the distance follows {:.2f}", one.name, done,
-                     middle(waited), most(waited), most(seen_after), middle(steps), most(steps), middle(frames), most(frames), most(settling));
+        std::println("{:20} {:4} deeds: frames until seen {:.0f}, at most {:.0f} ({:.1f} ms); deeds {:.2f} ms, at most {:.2f}, end of step {:.2f}, at most {:.2f}; frame {:.2f} ms, longest {:.2f}; longest while the distance follows {:.2f}", one.name, done,
+                     middle(waited), most(waited), most(seen_after), middle(steps), most(steps), middle(ends), most(ends), middle(frames), most(frames), most(settling));
     }
     return 0;
 }

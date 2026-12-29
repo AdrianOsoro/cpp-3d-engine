@@ -33,11 +33,18 @@ public:
     // places, wherever the things go: so while systems move them, all see the same.
     template <typename... Also>
     void rebuild(Things& things, Jobs& jobs) {
+        rebuild<Also...>(things, jobs, [](const auto&...) {});
+    }
+    // Calls note(std::span<const Thing>, std::span<const Also>...) for each block as well, from any thread, for whoever has to look
+    // at all of them anyway.
+    template <typename... Also, typename Note>
+    void rebuild(Things& things, Jobs& jobs, Note&& note) {
         unsorted_.resize(things.count<Pose, Also...>());
-        things.each_block<const Pose, const Also...>(jobs, [&](std::size_t first, std::span<const Thing> who, std::span<const Pose> poses, const auto&...) {
+        things.each_block<const Pose, const Also...>(jobs, [&](std::size_t first, std::span<const Thing> who, std::span<const Pose> poses, std::span<const Also>... also) {
             for (std::size_t i = 0; i < who.size(); ++i) {
                 unsorted_[first + i] = {poses[i].at, who[i]};
             }
+            note(who, also...);
         });
         sort(jobs);
     }

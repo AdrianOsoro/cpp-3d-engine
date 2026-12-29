@@ -109,9 +109,10 @@ public:
     // For those who change the land (see land_changes.hpp). The names of all numbers in all cells: a number asked for here has
     // its looks a few frames later; in the picture it appears together with them. Better is WorldSource::may_become().
     Names& names() { return *names_; }
+    bool knows(CellId id) const { return kinds_ && id < kinds_->names; }  // whether its looks are there
     // How this number looks, for whoever makes meshes of their own with the land's materials; nullptr as long as that is not known.
     // It holds until the next update().
-    const LookTable* looks_of(CellId id) const { return kinds_ && id < kinds_->names ? &kinds_->near : nullptr; }
+    const LookTable* looks_of(CellId id) const { return knows(id) ? &kinds_->near : nullptr; }
     WorldSave* save() const { return save_; }
     std::shared_ptr<const CellRules> rules() const { return kinds_ ? kinds_->rules : nullptr; }
     std::shared_ptr<const HandTable> hands() const { return kinds_ ? kinds_->hands : nullptr; }
