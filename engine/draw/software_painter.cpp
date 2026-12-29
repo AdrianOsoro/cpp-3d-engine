@@ -4,6 +4,8 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "engine/draw/directions.hpp"
+
 namespace engine {
 
 namespace {
@@ -19,7 +21,10 @@ std::uint32_t mix_up(int x, int y, int z) {
     return h ^ h >> 15;
 }
 
-float along(Vec3 v, int axis) { return axis == 0 ? v.x : axis == 1 ? v.y : v.z; }
+Vec3 normal_of(Side side) {
+    const float direction = is_positive(side) ? 1.0F : -1.0F;
+    return {axis_of(side) == 0 ? direction : 0, axis_of(side) == 1 ? direction : 0, axis_of(side) == 2 ? direction : 0};
+}
 
 std::uint8_t to_screen(float light) {
     light = light / (1 + light * 0.35F) * 1.12F;  // bright places keep some difference
@@ -65,10 +70,15 @@ std::size_t SoftwarePainter::faces_in_picture() const {
 
 void SoftwarePainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     camera_ = camera;
-    faces_.resize(items.size());
-    jobs_.for_each(items.size(), [&](std::size_t i) {
+    prepare_models();
+    faces_.resize(items.size() + batches_.size());
+    jobs_.for_each(faces_.size(), [&](std::size_t i) {
         faces_[i].clear();
-        flatten(items[i], faces_[i]);
+        if (i < items.size()) {
+            flatten(items[i], faces_[i]);
+        } else {
+            flatten_models(i - items.size(), faces_[i]);
+        }
     });
     // Each strip belongs to one job, and within a strip the items come in their given order: the picture never depends on
     // which thread was quicker.
@@ -100,18 +110,24 @@ void SoftwarePainter::flatten(const DrawItem& item, std::vector<Face>& out) cons
 bool SoftwarePainter::flatten(const Vertex* corners, const DrawItem& item, Layer layer, Face& face) const {
     const Vec3 shift = item.corner - camera_.eye;
     const float fine = item.cell / kFine;
-    std::array<Vec3, 4> seen;
-    const auto from_eye = [&](const Vertex& v) {
-        return shift + Vec3{static_cast<float>(v.x()), static_cast<float>(v.y()), static_cast<float>(v.z())} * fine;
-    };
-    const Side side = corners[0].side();
-    const int axis = axis_of(side);
-    const float height = along(from_eye(corners[0]), axis);  // of the face's plane over the eye, along its axis
-    if (is_positive(side) ? height >= 0 : height <= 0) {
+    std::array<Vec3, 4> from_eye;
+    for (std::size_t i = 0; i < 4; ++i) {
+        const Vertex& v = corners[i];
+        from_eye[i] = shift + Vec3{static_cast<float>(v.x()), static_cast<float>(v.y()), static_cast<float>(v.z())} * fine;
+    }
+    face.layer = layer;
+    face.look = corners[0].look;
+    return flatten(from_eye, normal_of(corners[0].side()), face);
+}
+
+bool SoftwarePainter::flatten(const std::array<Vec3, 4>& from_eye, Vec3 normal, Face& face) const {
+    const float height = dot(from_eye[0], normal);  // of the face's plane over the eye, along its normal
+    if (height >= 0) {
         return false;  // seen from behind
     }
+    std::array<Vec3, 4> seen;
     for (std::size_t i = 0; i < 4; ++i) {
-        const Vec3 p = from_eye(corners[i]);
+        const Vec3 p = from_eye[i];
         seen[i] = {dot(p, camera_.right), dot(p, camera_.up), dot(p, camera_.forward)};
     }
     float left = 1e30F, right = -1e30F, top = 1e30F, bottom = -1e30F;
@@ -144,13 +160,11 @@ bool SoftwarePainter::flatten(const Vertex* corners, const DrawItem& item, Layer
     }
     face.top = std::max(0, static_cast<int>(std::floor(top)));
     face.bottom = std::min(height_, static_cast<int>(std::ceil(std::min(bottom, static_cast<float>(height_)))) + 1);
-    face.layer = layer;
-    face.look = corners[0].look;
-    // On the plane, depth * (ray along the axis) = height. So 1 / depth is the ray divided by the height.
+    // On the plane, depth * (ray along the normal) = height. So 1 / depth is the ray divided by the height.
     const float per_x = 2 * camera_.half_width / static_cast<float>(width_), per_y = -2 * camera_.half_height / static_cast<float>(height_);
-    face.right = along(camera_.right, axis) * per_x / height;
-    face.down = along(camera_.up, axis) * per_y / height;
-    face.at = along(ray(0, 0), axis) / height;
+    face.right = dot(camera_.right, normal) * per_x / height;
+    face.down = dot(camera_.up, normal) * per_y / height;
+    face.at = dot(ray(0, 0), normal) / height;
     face.distance = std::max({seen[0].z, seen[1].z, seen[2].z, seen[3].z});
     return true;
 }
@@ -223,27 +237,20 @@ void SoftwarePainter::paint_strip(int strip) {
             const std::size_t at = row_start(y) + static_cast<std::size_t>(x);
             const Vec3 direction = ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F);
             const Point& point = points_[at];
-            if (point.face == nullptr) {
-                colours_[at] = sky(unit(direction));
-                continue;
-            }
-            const Face& face = *point.face;
-            const Side side = static_cast<Side>(face.look >> 16 & 7);
-            const Vec3 from_eye = direction * (1 / point.inverse_depth);
-            colours_[at] = lit(materials_.at(face.look & 0xffff), side, from_eye, open_to_sky(*face.cells, side, (from_eye - face.corner) * (1 / face.cell)));
+            colours_[at] = point.inverse_depth > 0 ? colour_of(*point.face, direction * (1 / point.inverse_depth))
+                                                   : sky(unit(direction));
         }
     }
     std::ranges::stable_sort(clear, std::ranges::greater{}, &Face::distance);
     for (const Face* face : clear) {
-        const Material& material = materials_.at(face->look & 0xffff);
+        const float a = material_of(face->look).opacity;
         each_row(*face, top, bottom, [&](int from, int to, int y) {
             for (int x = from; x < to; ++x) {
                 const std::size_t at = row_start(y) + static_cast<std::size_t>(x);
                 const float inverse = depth_at(*face, x, y);
                 if (inverse > points_[at].inverse_depth) {
-                    const Colour over = lit(material, static_cast<Side>(face->look >> 16 & 7), ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse), 1);
+                    const Colour over = colour_of(*face, ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse));
                     Colour& under = colours_[at];
-                    const float a = material.opacity;
                     under = {under.r * (1 - a) + over.r * a, under.g * (1 - a) + over.g * a, under.b * (1 - a) + over.b * a};
                 }
             }
@@ -266,22 +273,33 @@ bool SoftwarePainter::is_hole(Vec3 from_eye, Side side) const {
     return (mix_up(square(camera_.eye.x, from_eye.x, 0), square(camera_.eye.y, from_eye.y, 1), square(camera_.eye.z, from_eye.z, 2)) & 3) == 0;
 }
 
-SoftwarePainter::Colour SoftwarePainter::lit(const Material& material, Side side, Vec3 from_eye, float corners) const {
+const Material& SoftwarePainter::material_of(std::uint32_t look) const {
+    return (look >> 16 & 7) == kModelSide ? model_materials_.at(look & 0xffff) : materials_.at(look & 0xffff);
+}
+
+SoftwarePainter::Colour SoftwarePainter::colour_of(const Face& face, Vec3 from_eye) const {
+    const std::uint32_t side = face.look >> 16 & 7;
+    if (side == kModelSide) {
+        return lit(material_of(face.look), unpack_direction(face.look >> 19), from_eye, false, 1);
+    }
+    const auto way = static_cast<Side>(side);
+    const float corners = face.layer == Layer::see_through || face.cells == nullptr ? 1 : open_to_sky(*face.cells, way, (from_eye - face.corner) * (1 / face.cell));
+    return lit(material_of(face.look), normal_of(way), from_eye, true, corners);
+}
+
+SoftwarePainter::Colour SoftwarePainter::lit(const Material& material, Vec3 normal, Vec3 from_eye, bool in_cells, float corners) const {
     const float distance = std::sqrt(dot(from_eye, from_eye));
     float light_r = 1, light_g = 1, light_b = 1;
     if (!material.glows) {
-        const float direction = is_positive(side) ? 1.0F : -1.0F;
-        const float sun = std::max(0.0F, along(kSun, axis_of(side)) * direction);
-        const float open = axis_of(side) == 1 ? 0.62F + 0.38F * direction : 0.62F;
+        const float sun = std::max(0.0F, dot(kSun, normal));
+        const float open = 0.62F + 0.38F * normal.y;
         light_r = 2.1F * sun + (0.52F * open + 0.10F) * corners;
         light_g = 1.9F * sun + (0.62F * open + 0.09F) * corners;
         light_b = 1.55F * sun + (0.80F * open + 0.08F) * corners;
-        if (distance < 200) {
+        if (in_cells && distance < 200) {
             // Each block a little lighter or darker, so that near ones can be told apart.
-            const auto cell = [&](double eye, float v, int axis) {
-                return static_cast<int>(std::floor(eye + static_cast<double>(v) - (axis == axis_of(side) ? 0.01 * static_cast<double>(direction) : 0)));
-            };
-            const std::uint32_t chance = mix_up(cell(camera_.eye.x, from_eye.x, 0), cell(camera_.eye.y, from_eye.y, 1), cell(camera_.eye.z, from_eye.z, 2)) & 0xff;
+            const auto cell = [&](double eye, float v, float outward) { return static_cast<int>(std::floor(eye + static_cast<double>(v) - 0.01 * static_cast<double>(outward))); };
+            const std::uint32_t chance = mix_up(cell(camera_.eye.x, from_eye.x, normal.x), cell(camera_.eye.y, from_eye.y, normal.y), cell(camera_.eye.z, from_eye.z, normal.z)) & 0xff;
             const float shade = 1 + (static_cast<float>(chance) / 255 - 0.5F) * 0.16F * (1 - distance / 200);
             light_r *= shade;
             light_g *= shade;

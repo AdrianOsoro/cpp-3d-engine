@@ -1,0 +1,5 @@
+engine_test(errands_test)
+if(CMAKE_BUILD_TYPE STREQUAL "Threads")
+  add_test(NAME engine_races_are_noticed COMMAND engine_errands_test race)
+  set_tests_properties(engine_races_are_noticed PROPERTIES PASS_REGULAR_EXPRESSION "data race.*race_on_purpose" LABELS engine_alone)
+endif()

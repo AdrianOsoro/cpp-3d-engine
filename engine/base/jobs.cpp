@@ -31,8 +31,8 @@ Jobs::~Jobs() {
 }
 
 void Jobs::run(std::size_t count, Call call, void* what) {
-    if (inside_a_job) {
-        // All threads have work already. Waiting for them from in here could wait for ever.
+    if (inside_a_job || count < 2) {
+        // All threads have work already, and waiting for them from in here could wait for ever. Or there is nothing to share.
         for (std::size_t i = 0; i < count; ++i) {
             call(what, i);
         }
@@ -43,12 +43,14 @@ void Jobs::run(std::size_t count, Call call, void* what) {
         batch_ = {call, what, count};
         error_ = nullptr;
         next_ = 0;
-        busy_ = workers_.size();
+        open_ = true;
         ++round_;
     }
     start_.notify_all();
     take_part(batch_);
+    // All is done or being done. Whoever has not woken up yet need not come any more: on a busy computer that takes milliseconds.
     std::unique_lock lock(mutex_);
+    open_ = false;
     finished_.wait(lock, [this] { return busy_ == 0; });
     if (error_) {
         std::rethrow_exception(std::exchange(error_, nullptr));
@@ -61,12 +63,13 @@ void Jobs::work_loop() {
         Batch batch;
         {
             std::unique_lock lock(mutex_);
-            start_.wait(lock, [&] { return stop_ || round_ != seen; });
+            start_.wait(lock, [&] { return stop_ || (open_ && round_ != seen); });
             if (stop_) {
                 return;
             }
             seen = round_;
             batch = batch_;
+            ++busy_;
         }
         take_part(batch);
         const std::scoped_lock lock(mutex_);
