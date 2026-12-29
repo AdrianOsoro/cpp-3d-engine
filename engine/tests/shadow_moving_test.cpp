@@ -166,6 +166,66 @@ void test_they_walk(Card& card) {
     CHECK(field.painter.numbers().shadow_triangles == 0 && field.painter.numbers().moving_shadow_maps == 0);
 }
 
+// Where the shadows of the people lie on the floor and how large they are, in metres. The people themselves are left out of the picture.
+struct OnFloor {
+    double area = 0, x = 0, z = 0;
+};
+OnFloor on_floor(Field& field, const std::vector<Place>& where, const Camera& camera) {
+    field.painter.throw_shadows(field.land, field.land);
+    const auto picture = [&](std::span<const DrawItem> moving) {
+        field.painter.throw_moving_shadows(moving);
+        field.painter.draw(camera, field.land);
+        return field.painter.rgb();
+    };
+    std::vector<DrawItem> seen;
+    const std::vector<DrawItem> all = field.people(where, camera, seen);
+    const Picture without = picture({}), with = picture(all);
+    OnFloor out;
+    for (int y = 0; y < kHeight; ++y) {
+        for (int x = 0; x < kWidth; ++x) {
+            const float right = ((static_cast<float>(x) + 0.5F) * 2 / kWidth - 1) * camera.half_width, up = (1 - (static_cast<float>(y) + 0.5F) * 2 / kHeight) * camera.half_height;
+            const Vec3 way = camera.forward + camera.right * right + camera.up * up;
+            const double far = (2 - camera.eye.y) / static_cast<double>(way.y);
+            // The camera looks straight down, so each pixel shows as much of the floor as any other.
+            const double size = far * far * 4 * static_cast<double>(camera.half_width * camera.half_height) / (kWidth * kHeight);
+            // The share of its brightness that it has lost: the floor's cells are not equally bright, but lose the same share.
+            const double dark = std::max(0.0, 1 - static_cast<double>(at(with, x, y)) / at(without, x, y)) * size;
+            out.area += dark;
+            out.x += dark * (camera.eye.x + static_cast<double>(way.x) * far);
+            out.z += dark * (camera.eye.z + static_cast<double>(way.z) * far);
+        }
+    }
+    out.x /= out.area;
+    out.z /= out.area;
+    return out;
+}
+
+// Someone walks, each time to another place within a texel. A map knows an edge to half a texel, so by that much the middle of the shadow may
+// be off. If it stayed one picture behind it would be off by a whole step, which is three times as much. While they stand and only the
+// eye moves, the shadow may not move or change its size at all: that is the shimmer one would see.
+void test_no_shimmer(Card& card) {
+    Field field(card);
+    const double texel = moving_sun_rules(ShadowQuality::normal).texel(0);
+    for (const bool eye_moves : {false, true}) {
+        double least = 1e9, most = 0, furthest = 0;
+        OnFloor first;
+        for (int i = 0; i < 24; ++i) {
+            const double by = (i - 12) * texel * 1.27;
+            const Place person{eye_moves ? 0 : by, 2, eye_moves ? 0 : by * 0.6};
+            const Place eye{0.5 + (eye_moves ? by : 0), 9, 0.6 + (eye_moves ? by * 0.6 : 0)};
+            const OnFloor now = on_floor(field, {person}, Camera::looking(eye, {eye.x, 2, eye.z - 0.01}, 40, kWidth, kHeight));
+            if (i == 0) {
+                first = {now.area, now.x - person.x, now.z - person.z};
+            }
+            least = std::min(least, now.area);
+            most = std::max(most, now.area);
+            furthest = std::max(furthest, std::hypot(now.x - person.x - first.x, now.z - person.z - first.z));
+        }
+        std::println("{}: the shadow has {:.4f} to {:.4f} m2, and its middle is off by {:.4f} m at most; a texel has {:.4f}", eye_moves ? "the eye moves" : "someone walks", least, most, furthest, texel);
+        CHECK(least > 0.1 && most - least < (eye_moves ? 0.005 : 0.04) * most && furthest < (eye_moves ? 0.05 : 0.5) * texel);
+    }
+}
+
 // Someone floats behind the eye and above it, towards the sun: only the shadow reaches into the picture.
 void test_behind_the_eye(Card& card) {
     Field field(card);
@@ -195,5 +255,6 @@ int main() {
     keep_driver_loaded();
     test_like_the_land(*card);
     test_they_walk(*card);
+    test_no_shimmer(*card);
     test_behind_the_eye(*card);
 }
