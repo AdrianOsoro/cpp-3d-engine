@@ -22,6 +22,9 @@ std::vector<std::string> forms_of(const std::string& name);
 // Names that are not in the list are left out of the rules: with may_become() all of them are there.
 engine::HandTable hands_of(std::span<const std::string> names);
 
+// What lies in the row when a new world begins: nine names, in the forms in which they are held.
+std::span<const std::string> first_row();
+
 // "minecraft:oak_stairs[facing=north]" is "Oak stairs" to people.
 std::string label_of(std::string_view name);
 
