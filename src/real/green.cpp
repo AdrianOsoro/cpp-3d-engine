@@ -372,7 +372,7 @@ void Planter::trim() {
     for (int z = world_.z0(); z < world_.z0() + region_size; ++z) {
         for (int x = world_.x0(); x < world_.x0() + region_size; ++x) {
             const Cover cover = g_.cover.at(x, z);
-            const bool wheels = cover == Cover::road || cover == Cover::lane || cover == Cover::tram || cover == Cover::train;
+            const bool wheels = cover == Cover::road || cover == Cover::lane || cover == Cover::tram || cover == Cover::train || brushes_cars(s_, x, z);
             const bool feet = cover == Cover::footpath || cover == Cover::path || cover == Cover::kerb;
             constexpr int kTram = 5, kHead = 2;
             const int y = g_.y_on(x, z);
