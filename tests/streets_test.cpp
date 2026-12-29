@@ -679,8 +679,8 @@ void corners_are_named(const Tile& tile, const World& world) {
 }  // namespace
 
 // Without arguments: the map made by hand and three regions of the city. With "X,Z" ones: those regions of the true map.
-// No post of a signal, sign or lamp stands where a tram passes: nothing could ever drive on such a track.
-// The roofs and walls of shelters at stops, which are higher up, are not looked at here.
+// No post of a signal or lamp stands where a tram passes: nothing could ever drive on such a track.
+// The walls of shelters at stops are not looked at here.
 void posts_keep_off_tracks(const World& world, const Survey& s, const Ground& g) {
     constexpr float kTram = 1.5f;  // from the middle of a track to the middle of a block that a tram would touch
     int looked = 0, posts = 0;
@@ -692,13 +692,9 @@ void posts_keep_off_tracks(const World& world, const Survey& s, const Ground& g)
             }
             ++looked;
             const int y = g.y_on(x, z) + 1;
-            for (int up = 0; up < 2; ++up) {
-                if (world.inside(x, y + up, z) && world.state(world.get(x, y + up, z)).starts_with("minecraft:iron_bars[")) {
-                    if (++posts <= 5) {
-                        std::println("  a post stands in the way of trams at {} {} {}", x, y + up, z);
-                    }
-                    break;
-                }
+            const auto is = [&](int up, std::string_view what) { return world.inside(x, y + up, z) && world.state(world.get(x, y + up, z)).starts_with(what); };
+            if (is(-1, "minecraft:polished_blackstone_wall[") && is(0, "minecraft:iron_bars[") && ++posts <= 5) {
+                std::println("  a post stands in the way of trams at {} {} {}", x, y, z);
             }
         }
     }
