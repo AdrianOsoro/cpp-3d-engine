@@ -244,7 +244,7 @@ void Mesher::skirt(const LookTable& looks, Side side) {
         return looks.face_key(cells_[cell_at(p[0], p[1], p[2])], side);
     };
     join_squares(rows, key, [&](int u0, int v0, int u1, int v1) {
-        add(3 + index_of(side), {side, is_positive(side) ? kSectionEdge * kFine : 0, u0 * kFine, v0 * kFine, u1 * kFine, v1 * kFine}, key(u0, v0) & 0xffff);
+        add(kLayers + index_of(side), {side, is_positive(side) ? kSectionEdge * kFine : 0, u0 * kFine, v0 * kFine, u1 * kFine, v1 * kFine}, key(u0, v0) & 0xffff);
     });
 }
 

@@ -27,8 +27,10 @@ constexpr int v_axis_of(Side side) { return axis_of(side) == 1 ? 2 : 1; }
 enum class Layer : std::uint8_t {
     solid,        // drawn first; hides what lies behind it
     cut_out,      // has holes, such as leaves and bars: each point is there or not
-    see_through,  // tints what lies behind it, such as glass and water: drawn last, from far to near
+    see_through,  // tints what lies behind it, such as glass: drawn last, from far to near
+    water,        // see view/water.hpp. A painter that was told of no water shows it as solid
 };
+inline constexpr std::size_t kLayers = 4;
 
 // In sixteenths of a cell, as fine as the shapes of a block game need. 0..16 is the whole width.
 inline constexpr int kFine = 16;
@@ -41,6 +43,7 @@ struct Material {
     float red = 1, green = 0, blue = 1;  // of linear light, so that light can be added up
     float opacity = 1;
     bool glows = false;
+    std::uint8_t water = 0;  // for Layer::water: which of the painter's waters, counted from 1
     friend bool operator==(const Material&, const Material&) = default;
 };
 
@@ -53,9 +56,11 @@ struct Look {
     std::vector<Box> boxes;                   // none means that it fills its cell
     // Water reaches a little below the top of its cell, but fills it if there is more water above.
     bool fills_under_itself = false;
+    // It hides what touches it, although its layer is not solid: far water, whose bed nobody sees.
+    bool hides_all = false;
 };
 
-// Coarse cells stand for many small ones, so for them everything is a plain solid cube, or nothing if it is thin.
+// Coarse cells stand for many small ones, so for them everything is a plain cube that hides what touches it, or nothing if it is thin.
 std::vector<Look> far_looks(std::span<const Look> looks);
 
 // A rectangle on the surface of a shape, in sixteenths from the cell's corner.

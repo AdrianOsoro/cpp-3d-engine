@@ -51,7 +51,8 @@ std::vector<Look> far_looks(std::span<const Look> looks) {
     std::vector<Look> far(looks.begin(), looks.end());
     for (Look& look : far) {
         look.empty = look.empty || (!look.boxes.empty() && FineCells(look.boxes).count() < kLeast);
-        look.layer = Layer::solid;
+        look.layer = look.layer == Layer::water ? Layer::water : Layer::solid;
+        look.hides_all = true;
         look.boxes.clear();
         look.fills_under_itself = false;
     }
@@ -92,7 +93,7 @@ void LookTable::add(const Look& look, CellId id) {
     }
     covers_.emplace_back();
     std::uint16_t& traits = traits_[id];
-    const bool solid = look.layer == Layer::solid;
+    const bool solid = look.layer == Layer::solid || look.hides_all;
     if (look.empty) {
         traits = 0;
     } else if (look.boxes.empty()) {

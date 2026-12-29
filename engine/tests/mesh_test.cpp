@@ -23,7 +23,8 @@ std::vector<Look> sample_looks() {
     }
     looks[nothing].empty = true;
     looks[grass].material[index_of(Side::up)] = 100;
-    looks[glass].layer = looks[blue_glass].layer = looks[pane].layer = looks[water].layer = Layer::see_through;
+    looks[glass].layer = looks[blue_glass].layer = looks[pane].layer = Layer::see_through;
+    looks[water].layer = Layer::water;
     looks[leaves].layer = Layer::cut_out;
     looks[slab].boxes = {{{0, 0, 0}, {16, 8, 16}}};
     looks[top_slab].boxes = {{{0, 8, 0}, {16, 16, 16}}};
@@ -82,7 +83,7 @@ std::uint64_t square(Int3 p, Side side, std::uint32_t material, std::size_t laye
 
 std::vector<std::uint64_t> squares_of(const Mesh& mesh) {
     std::vector<std::uint64_t> out;
-    for (std::size_t layer = 0; layer < 3; ++layer) {
+    for (std::size_t layer = 0; layer < kLayers; ++layer) {
         const auto part = mesh.part(layer);
         CHECK(part.size() % 4 == 0);
         for (std::size_t i = 0; i < part.size(); i += 4) {
@@ -227,7 +228,7 @@ void test_joining(const LookTable& table) {
         }
         const Mesh mesh = fast(scene, table);
         int highest = 0;
-        for (const Vertex& v : mesh.layer(Layer::see_through)) {
+        for (const Vertex& v : mesh.layer(Layer::water)) {
             highest = std::max(highest, v.y());
         }
         CHECK(highest == 13 * 16 + 14 && mesh.rectangles() <= 10);
@@ -269,7 +270,20 @@ void test_skirts(const LookTable& table) {
 void test_far(const std::vector<Look>& looks) {
     const std::vector<Look> far = far_looks(looks);
     CHECK(far[nothing].empty && far[fence].empty && far[thin].empty && far[pane].empty);
-    CHECK(!far[slab].empty && far[slab].boxes.empty() && far[water].layer == Layer::solid && !far[leaves].empty);
+    CHECK(!far[slab].empty && far[slab].boxes.empty() && !far[leaves].empty);
+    CHECK(far[slab].layer == Layer::solid && far[leaves].layer == Layer::solid && far[water].layer == Layer::water && far[water].hides_all);
+    // A lake of far water on stone: its surface is still water, and the bed below it is not drawn.
+    const auto far_table = std::make_unique<LookTable>(far);
+    Scene scene;
+    for (int z = -1; z < 33; ++z) {
+        for (int x = -1; x < 33; ++x) {
+            for (int y = -1; y < 10; ++y) {
+                scene.at(x, y, z) = y < 8 ? stone : water;
+            }
+        }
+    }
+    const Mesh lake = fast(scene, *far_table);
+    CHECK(lake.rectangles() == 1 && lake.layer(Layer::water).size() == 4 && lake.layer(Layer::solid).empty());
     CHECK(throws<std::invalid_argument>([] {
         std::vector<Look> bad(1);
         bad[0].boxes = {{{4, 0, 0}, {4, 16, 16}}};
