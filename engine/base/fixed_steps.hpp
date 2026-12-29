@@ -9,15 +9,21 @@ namespace engine {
 
 class FixedSteps {
 public:
-    // After a long halt at most `most` steps are made up for: otherwise a computer that needs longer for a step than the step
-    // lasts would fall behind further and further.
+    // At most `most` steps are made up for at once: otherwise a computer that needs longer for a step than the step lasts would
+    // fall behind further and further.
     explicit FixedSteps(double seconds = 1.0 / 60, int most = 8) : step_(seconds), most_(most) {}
 
-    // How many steps to take now that a frame of that many seconds has passed.
+    // How many steps to take now that a frame of that many seconds has passed. When the limit is reached, after a long halt or
+    // on a computer that is too slow, all time that is left over is dropped: the world goes on from now. A frame that says it
+    // took less than nothing, or no number at all, counts as none.
     int add(double seconds) {
-        waiting_ += std::max(seconds, 0.0);
-        const int steps = static_cast<int>(std::min(waiting_ / step_, static_cast<double>(most_)));
-        waiting_ = std::min(waiting_ - steps * step_, step_);
+        waiting_ += seconds > 0 ? seconds : 0;
+        if (waiting_ >= most_ * step_) {
+            waiting_ = 0;
+            return most_;
+        }
+        const int steps = static_cast<int>(waiting_ / step_);
+        waiting_ = std::max(waiting_ - steps * step_, 0.0);
         return steps;
     }
     double step() const { return step_; }

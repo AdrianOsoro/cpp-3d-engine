@@ -26,7 +26,7 @@ constexpr std::uint32_t kVersion = 1;
 // The file of lines is made the same way.
 constexpr std::uint8_t kLinesMagic[]{'M', 'C', 'R', 'L'};
 constexpr std::uint32_t kLinesVersion = 1;
-constexpr std::uint8_t kRailsMagic[]{'M', 'C', 'R', 'H'};
+constexpr std::uint8_t kRailsMagic[]{'M', 'C', 'R', 'R'};
 constexpr std::uint32_t kRailsVersion = 1;
 constexpr std::size_t kHeader = 16;
 constexpr std::uint32_t kMostBytes = 1U << 30;  // refuses a damaged size before memory is taken for it
