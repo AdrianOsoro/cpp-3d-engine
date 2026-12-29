@@ -29,9 +29,12 @@ take_version() {
     [[ -z $changed ]] || git stash --quiet
     git checkout --quiet FETCH_HEAD
     [[ -z $changed ]] || git stash pop --quiet
+    # Versions before the generator have nothing the server could find under that name.
+    if [[ ! -e scripts/set-generator.sh ]]; then
+        perl -0pi -e 's/  victoria:\n    generator: McWorldBridge\n//' server/bukkit.yml
+    fi
     echo "version $(git log --oneline -1)"
 }
-take_version "${REV:-HEAD}"
 
 game='' visitor=''
 log() { sed 's/\x1b\[[0-9;]*m//g' "$work/play.txt"; }
@@ -57,12 +60,39 @@ stop() {
     cp "$work/play.txt" "$work/console-$1.txt"
     cp build/explore.txt "$work/explore-$1.txt"
     cp build/live.txt "$work/live-$1.txt"
-    ! log | grep -E " ERROR|Exception|Request failed" || bad=1
+    echo "  waiting for memory and for the disk in all: $(awk '/^full/ {print $NF}' /proc/pressure/memory /proc/pressure/io | paste -sd' ') us; the server stood still for ten seconds $(log | grep -c 'has not responded for') times"
+    if log | grep -E " ERROR|Exception|Request failed" > "$work/errors-$1.txt"; then
+        bad=1
+        echo "  $(wc -l < "$work/errors-$1.txt") lines with errors, in $work/errors-$1.txt; the first:"
+        head -n 3 "$work/errors-$1.txt"
+    fi
 }
 log_in() { # seconds
     python3 "$here/scripts/log_in.py" "$port" Tester "$1" > "$work/visit.txt" 2>&1 &
     visitor=$!
     seen 'Tester\[.*logged in with entity id' 60
+}
+# Where the player is, and what is under and round their feet.
+look_round() { # when
+    local at under before
+    before=$(log | grep -c 'Tester has the following entity data' || true)
+    echo "data get entity Tester Pos" >&7
+    for ((i = 0; i < 100; i++)); do
+        if (($(log | grep -c 'Tester has the following entity data' || true) > before)); then break; fi
+        sleep 0.3
+    done
+    at=$(log | grep -oE 'Tester has the following entity data: \[-?[0-9].*\]' | tail -n 1 | grep -oE '\[.*\]' || true)
+    looks=$((${looks:-0} + 1))
+    {
+        echo "execute at Tester unless block ~ ~-0.1 ~ #minecraft:replaceable run say TRIAL_${looks}_GROUND"
+        echo "execute at Tester unless block ~ ~ ~ #minecraft:replaceable run say TRIAL_${looks}_INSIDE_FEET"
+        echo "execute at Tester unless block ~ ~1 ~ #minecraft:replaceable run say TRIAL_${looks}_INSIDE_HEAD"
+        echo "execute at Tester run say TRIAL_${looks}_LOOKED"
+    } >&7
+    seen "TRIAL_${looks}_LOOKED" 10
+    under=$(log | grep -oE "TRIAL_${looks}_(GROUND|INSIDE_FEET|INSIDE_HEAD)" | cut -d_ -f3- | sort -u | paste -sd' ' || true)
+    echo "  $1 the player is at $at: ${under:-nothing under them}"
+    [[ $under == GROUND ]] || bad=1
 }
 ticks() { # how often, twelve seconds apart
     for ((n = 0; n < $1; n++)); do
@@ -71,6 +101,15 @@ ticks() { # how often, twelve seconds apart
         echo "  load $(cut -d' ' -f1 /proc/loadavg): $(log | grep -oE 'Average time per tick: [0-9.]+ms' | tail -1), $(log | grep -oE 'P50.*' | tail -1)"
         sleep 10
     done
+}
+
+# The bridge serves one program at a time, so the one that builds must go before anything is read back.
+stop_building() {
+    local p
+    for p in $(pgrep -f 'build/city explore Tester'); do
+        if [[ $(readlink "/proc/$p/cwd") == "$copy" ]]; then kill "$p"; fi
+    done
+    sleep 2
 }
 
 # Nothing is moved before the server has let go of it: it holds the lock of play.sh until it has saved.
@@ -87,6 +126,7 @@ flock --nonblock build/play.lock true || { echo "A server still runs in $copy." 
 aside=$copy/server/victoria-aside
 [[ ! -e $aside ]] || { echo "$aside is still there from a trial that was cut off. Put it back first." >&2; exit 1; }
 cp server/bukkit.yml "$work/bukkit.yml"
+take_version "${REV:-HEAD}"
 sed -i 's/^white-list=.*/white-list=false/' server/server.properties
 bad=0
 
@@ -100,9 +140,7 @@ if [[ $what == ticks ]]; then
     sleep 45
     echo "-- traffic, and building outwards"
     ticks 5
-    for p in $(pgrep -f 'build/city explore Tester'); do
-        if [[ $(readlink "/proc/$p/cwd") == "$copy" ]]; then kill "$p"; fi
-    done
+    stop_building
     sleep 20
     echo "-- traffic alone"
     ticks 5
@@ -142,10 +180,12 @@ all_built() { # waits until every tile of the window is in the journal and nothi
         sleep 5
     done
     echo "  $tiles tiles in the window, $(awk 'NF > 1 {seen[$1 " " $2]} END {print length(seen)}' "$journal") regions in the journal, $now built in this start"
+    echo "  built: $(awk '/^region .*: Victoria/ {sub(":", "", $2); region = $2} /million blocks/ {print region}' build/explore.txt | sort | uniq -c | awk '{printf "%s%s ", $2, ($1 > 1 ? "(" $1 " times)" : "")}')"
     echo "  slowest: $(grep -oE 'in [0-9.]+ s' build/explore.txt | sort -k2 -rn | head -n 1), slowest tick $(grep -oE 'slowest tick [0-9]+' build/explore.txt | sort -k3 -rn | head -n 1 | cut -d' ' -f3) ms"
 }
 read_back() {
     local whole=0 all=0 region
+    stop_building
     for tile in "$TILES"/*.bin; do
         region=$(basename "$tile" .bin)
         region=${region/_/,}
@@ -166,8 +206,9 @@ trap finish EXIT
 
 export TILES=$work/old
 start "a new world from the old map"
-log_in 60
+log_in 3600
 all_built
+look_round "after building"
 read_back
 stop old
 
@@ -181,14 +222,19 @@ done
 [[ -z ${REV_NEW:-} ]] || take_version "$REV_NEW"
 export TILES=$work/new
 start "the same world with the new map; $changed tiles changed or have more beside them"
-log_in 120
+log_in 3600
+sleep 15
+look_round "on arrival"
 all_built
+look_round "after building"
 ticks 3
 read_back
 stop new
 
 start "once more: nothing may be built"
-log_in 30
+log_in 3600
+sleep 15
+look_round "on arrival"
 all_built
 [[ $(built) == 0 ]] || bad=1
 stop again
