@@ -13,7 +13,30 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 add_test(NAME engine_named COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/named.cmake)
 
-foreach(test base_test errands_test region_file_test mesh_test view_test flight_test flat_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test)
+# One to a line and in order, so that two branches that each add a test do not collide.
+foreach(test
+  auto_share_test
+  base_test
+  cell_map_test
+  change_test
+  disk_order_test
+  errands_test
+  flat_test
+  flight_test
+  frame_pace_test
+  hands_test
+  killed_save_test
+  loaded_land_test
+  menu_test
+  mesh_test
+  physics_test
+  player_state_test
+  region_file_test
+  save_steps_test
+  view_test
+  walker_test
+  world_save_test
+)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
@@ -99,6 +122,9 @@ foreach(tool bench look anatomy drive walk walk_bench)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
 
+add_executable(engine_save_bench tools/save_bench.cpp)
+target_link_libraries(engine_save_bench PRIVATE engine)
+
 # The window and the graphics card need SDL3 and the shader compiler glslc: from the system, or unpacked by
 # scripts/get-engine-packages.sh. Without them everything above is still built.
 set(ENGINE_PACKAGES ${CMAKE_SOURCE_DIR}/build/packages/root/usr CACHE PATH "Where get-engine-packages.sh has unpacked SDL3 and glslc")
@@ -166,6 +192,9 @@ if(ENGINE_HAS_CHECKS)
   set_tests_properties(engine_faults_are_noticed PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" PASS_REGULAR_EXPRESSION "VUID-vkCmdCopyBuffer.*a buffer too small"
     ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endif()
+
+add_executable(engine_save_copy_bench tools/save_copy_bench.cpp)
+target_link_libraries(engine_save_copy_bench PRIVATE engine)
 
 foreach(tool play card_bench change_bench)
   add_executable(engine_${tool} tools/${tool}.cpp)
