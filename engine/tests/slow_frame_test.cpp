@@ -24,15 +24,18 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Keeps nothing, and is slow with one mesh when told to be.
+// Keeps nothing, and is slow with one mesh when told to be. It measures itself how long that took.
 class Stumbling : public Painter {
 public:
     int stumble_in = -1;  // meshes from now
+    double slept = 0;     // seconds
     std::size_t kept = 0;
     void use_materials(std::span<const Material>) override {}
     MeshHandle keep(const Mesh&) override {
         if (stumble_in >= 0 && stumble_in-- == 0) {
+            const Stopwatch watch;
             std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            slept = watch.seconds();
         }
         return static_cast<MeshHandle>(kept++);
     }
@@ -50,32 +53,36 @@ void walk(const fs::path& regions, const fs::path& file) {
     LoadedLand land;
     Player player({24.5, 12, -35.5});
     std::vector<DrawItem> items;
-    profiler::SlowFrames slow(0.25, 0);  // with sanitizers many frames take over 33 ms by themselves
     FrameTimer timer;
     timer.next_frame();
-    int named = 0;
-    for (int i = 0; i < 3000 && named == 0; ++i) {
-        const Timed frame("frame");
+    const Stopwatch since_start;
+    for (bool named = false; !named;) {
+        CHECK(since_start.seconds() < 200);
         const double seconds = timer.next_frame();
-        if (slow.is_worth_a_file(seconds) && painter.stumble_in == -1 && painter.kept > 50) {
-            const auto found = profiler::slowest_within("frame");
-            CHECK(found);
-            std::println("frame {} took {:.1f} ms, {:.1f} of them in \"{}\"", i, seconds * 1000, found->seconds * 1000, found->name);
-            CHECK(found->name == "hand meshes to the painter" && found->seconds > 0.29);
-            ++named;
-        }
+        painter.slept = 0;
         if (painter.kept > 50 && painter.stumble_in == -1) {
             painter.stumble_in = 3;
         }
-        loader.update(player.eye().at, player.walker().body.velocity);
-        land.update(loader);
-        player.frame(land.cells(), land.solids(), seconds, {.forward = 1});
-        const Eye eye = player.eye();
-        const engine::Vec3 ahead = eye.forward();
-        loader.choose(Camera::looking(eye.at, {eye.at.x + static_cast<double>(ahead.x), eye.at.y, eye.at.z + static_cast<double>(ahead.z)}, 80, 160, 90), items);
+        const Stopwatch whole;
+        {
+            const Timed frame("frame");
+            loader.update(player.eye().at, player.walker().body.velocity);
+            land.update(loader);
+            player.frame(land.cells(), land.solids(), seconds, {.forward = 1});
+            const Eye eye = player.eye();
+            const engine::Vec3 ahead = eye.forward();
+            loader.choose(Camera::looking(eye.at, {eye.at.x + static_cast<double>(ahead.x), eye.at.y, eye.at.z + static_cast<double>(ahead.z)}, 80, 160, 90), items);
+        }
+        // If the computer itself stood still for longer than the painter, somewhere else in this frame, there is another culprit.
+        if (const double took = whole.seconds(); painter.slept > took / 2) {
+            const auto found = profiler::slowest_within("frame");
+            CHECK(found);
+            std::println("a frame took {:.1f} ms, {:.1f} of them in \"{}\"", found->of * 1000, found->seconds * 1000, found->name);
+            CHECK(found->name == "hand meshes to the painter" && found->seconds > painter.slept * 0.99 && found->seconds < took * 1.01);
+            named = true;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    CHECK(named == 1);
     profiler::write_trace(file);
 }
 
