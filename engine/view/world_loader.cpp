@@ -538,7 +538,7 @@ std::shared_ptr<const WorldLoader::Kinds> WorldLoader::make_kinds(Shared& shared
     }
     const std::vector<Look> looks = source.looks_of(names);
     kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(), std::make_shared<const SolidTable>(looks, source.feels_of(names)),
-                                          source.rules_of(names), names.size());
+                                          source.rules_of(names), std::make_shared<const HandTable>(source.hands_of(names)), names.size());
     const std::scoped_lock lock(shared.mutex);
     shared.kinds = kinds;
     return kinds;

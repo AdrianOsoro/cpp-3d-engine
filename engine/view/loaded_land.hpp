@@ -5,6 +5,7 @@
 #include <memory>
 #include <vector>
 
+#include "engine/hands/hand_table.hpp"
 #include "engine/physics/solids.hpp"
 #include "engine/view/world_loader.hpp"
 #include "engine/voxel/cell_map.hpp"
@@ -21,11 +22,13 @@ public:
 
     const CellMap& cells() const { return map_; }
     const SolidTable& solids() const { return *solids_; }
+    const HandTable& hands() const { return *hands_; }
 
 private:
     CellMap map_;
     std::vector<WorldLoader::NearRegion> regions_;  // holds the cells for as long as the map points at them
     std::shared_ptr<const SolidTable> solids_ = std::make_shared<const SolidTable>(std::vector<Look>{}, std::vector<Feel>{});
+    std::shared_ptr<const HandTable> hands_ = std::make_shared<const HandTable>();
 };
 
 }  // namespace engine

@@ -152,8 +152,8 @@ public:
         } else if (order == "aim") {
             const double x = number(), y = number(), z = number();
             const Eye eye = player_.eye();
-            const Vec3 way = Place{x, y, z} - eye.at;
-            player_.frame(map_, solids_, 0, {.turn_right = std::atan2(way.x, -way.z) - eye.yaw, .turn_up = std::atan2(way.y, std::hypot(way.x, way.z)) - eye.pitch});
+            const engine::Vec3 line = Place{x, y, z} - eye.at;
+            player_.frame(map_, solids_, 0, {.turn_right = std::atan2(line.x, -line.z) - eye.yaw, .turn_up = std::atan2(line.y, std::hypot(line.x, line.z)) - eye.pitch});
         } else if (order == "use" || order == "strike" || order == "pick") {
             Wishes wanted;
             (order == "use" ? wanted.use : order == "strike" ? wanted.strike : wanted.pick) = true;
