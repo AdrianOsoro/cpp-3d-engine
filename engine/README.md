@@ -231,7 +231,7 @@ limits are what is true today; whoever saves one lowers them. Per frame, the sam
 |---|---|---|---|
 | Standing still, or walking against a wall | 4 | 4 | `near_regions` 3 (a list made anew), `choose` 1 (the room in which `stable_sort` works) |
 | Walking slowly for a minute | 4 | 14 | the same, and now and then `take_arrivals`, `plan`, `ask_column` |
-| With all keys shown on the left | 9 | 9 | the first two, and `Hints::draw` 5 |
+| With all keys shown on the left | 4 | 4 | as when standing still |
 
 Races between threads, which AddressSanitizer does not see, are looked for in a build of its own, `build/threads`:
 
