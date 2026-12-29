@@ -112,8 +112,12 @@ int SdlWindow::height() const {
     return std::max(1, high);
 }
 bool SdlWindow::visible() const { return (SDL_GetWindowFlags(window_) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) == 0; }
-void SdlWindow::hold_mouse(bool hold) { SDL_SetWindowRelativeMouseMode(window_, hold); }
-bool SdlWindow::holds_mouse() const { return SDL_GetWindowRelativeMouseMode(window_); }
+// What was asked for counts, also where the desktop cannot hide the mouse: it then still turns the head.
+void SdlWindow::hold_mouse(bool hold) {
+    mouse_held_ = hold;
+    SDL_SetWindowRelativeMouseMode(window_, hold);
+}
+bool SdlWindow::holds_mouse() const { return mouse_held_; }
 void SdlWindow::fill_screen(bool fill) { SDL_SetWindowFullscreen(window_, fill); }
 bool SdlWindow::fills_screen() const { return (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0; }
 

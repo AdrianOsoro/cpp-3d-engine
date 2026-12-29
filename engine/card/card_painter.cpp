@@ -12,7 +12,7 @@ namespace engine {
 
 namespace {
 
-constexpr float kGrow = 0.3F;  // of a pixel, see world.vert
+constexpr float kGrow = 0.04F;  // of a pixel, see world.vert. The card places corners to 1/256 of one, so this is plenty
 
 struct Frame {  // see common.glsl
     std::array<float, 4> right, up, forward;

@@ -20,7 +20,7 @@ struct Flight {
     Place eye;
     Gaze gaze;
     double speed = 20;  // metres a second; five times as much with sprint
-    Vec3 velocity;      // follows the player's wish softly
+    Vec3 velocity{};    // follows the player's wish softly
 
     void step(const Actions& actions, double seconds);  // gets to the same place at any number of frames a second
 };
