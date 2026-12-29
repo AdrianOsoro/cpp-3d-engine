@@ -77,15 +77,8 @@ private:
 std::shared_ptr<const engine::CellRules> rules_of(std::span<const std::string> names) { return std::make_shared<const Rules>(names); }
 
 std::vector<std::string> forms_of_all(std::span<const std::string> names) {
-    std::vector<std::string> all;
-    std::unordered_set<std::string> known(names.begin(), names.end());
-    for (const std::string& name : names) {
-        for (std::string& form : forms_of(name)) {
-            if (known.insert(form).second) {
-                all.push_back(std::move(form));
-            }
-        }
-    }
+    std::vector<std::string> all = forms_of(names);
+    all.erase(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(names.size()));
     return all;
 }
 

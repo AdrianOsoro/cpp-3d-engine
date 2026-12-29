@@ -1,6 +1,7 @@
 #include "engine/tools/play/play_list.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <numbers>
@@ -53,6 +54,11 @@ void key(Actions& actions, const std::string& word) {
         }
     }
     throw std::runtime_error("no such key: " + word);
+}
+
+// What only does something in the world itself. While a menu is open it would go there, or nowhere.
+bool is_for_the_world(const std::vector<std::string>& words) {
+    return std::ranges::contains(std::array{"use", "attack", "slot", "look", "aim", "go"}, words[0]) || (words[0] == "wait" && words.size() > 2);
 }
 
 // Whether "oak_door[open=true]" is true of "minecraft:oak_door[facing=east,open=true]".
@@ -122,6 +128,7 @@ std::optional<std::string> PlayList::step(const Around& around, Actions& actions
     try {
         const std::string& what = word(0);
         const int frame = frame_++;
+        bool must_be_closed = is_for_the_world(words);
         if (what == "key") {  // down in one frame and up in the next, one after another
             if (frame % 2 == 0) {
                 key(actions, word(static_cast<std::size_t>(1 + frame / 2)));
@@ -138,6 +145,7 @@ std::optional<std::string> PlayList::step(const Around& around, Actions& actions
         } else if (what == "land") {
             // The first frames ask for what is missing; before that nothing is under way.
             over = frame > 10 && around.all_loaded;
+            must_be_closed = over;
             if (frame * kFrame > kLoadPatience * 60) {
                 throw std::runtime_error("the land does not come");
             }
@@ -185,6 +193,9 @@ std::optional<std::string> PlayList::step(const Around& around, Actions& actions
             picture = word(1);
         } else {
             throw std::runtime_error("no such order: " + what);
+        }
+        if (must_be_closed && around.menu_open) {
+            throw std::runtime_error("the menu is still open" + (around.trouble.empty() ? "" : ": " + std::string(around.trouble)));
         }
     } catch (const std::exception& error) {
         throw std::runtime_error("line " + std::to_string(order.line) + ": " + error.what());
