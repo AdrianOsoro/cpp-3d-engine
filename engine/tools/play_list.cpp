@@ -131,6 +131,10 @@ std::optional<std::string> PlayList::step(const Around& around, Actions& actions
             for (std::size_t i = 1; i < words.size(); ++i) {
                 actions.menu.typed += (i > 1 ? " " : "") + words[i];
             }
+        } else if (what == "press") {
+            for (std::size_t i = 1; i < words.size(); ++i) {
+                actions.menu.pressed += (i > 1 ? " " : "") + words[i];
+            }
         } else if (what == "land") {
             // The first frames ask for what is missing; before that nothing is under way.
             over = frame > 10 && around.all_loaded;
