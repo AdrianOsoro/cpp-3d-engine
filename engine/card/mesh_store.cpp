@@ -140,7 +140,7 @@ void CardPainter::use_materials(std::span<const Material> materials) {
     std::vector<std::array<float, 4>> list;
     list.reserve(materials.size());
     for (const Material& m : materials) {
-        list.push_back({m.red, m.green, m.blue, m.opacity + (m.glows ? 2.0F : 0.0F)});
+        list.push_back({m.red, m.green, m.blue, m.opacity + 2 * (m.glows ? 1.0F : m.mirrors == Mirrors::like_water ? 2.0F : m.mirrors == Mirrors::like_a_pane ? 3.0F : 0.0F)});
     }
     if (!list.empty()) {
         parts_->materials = parts_->filled("materials", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(list)));

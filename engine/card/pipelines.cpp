@@ -113,7 +113,7 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
 void CardPainter::Parts::make_pipelines() {
     const CardShader world = make_shader(device, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1});
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    const auto lit = [&](const char* name, std::span<const std::uint32_t> code) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1, .uniforms = 1}); };
+    const auto lit = [&](const char* name, std::span<const std::uint32_t> code) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 1}); };
     solid = pipeline(device, "solid", world, lit("solid", kSolidFrag), Does::hides, samples, kLightFormat);
     cut_out = pipeline(device, "cut out", world, lit("cut out", kCutOutFrag), Does::hides, samples, kLightFormat);
     glass = pipeline(device, "glass", world, lit("glass", kGlassFrag), Does::tints, samples, kLightFormat);
@@ -126,10 +126,16 @@ void CardPainter::Parts::make_pipelines() {
     nearest = make_sampler(device, "nearest", info);
     info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
     info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+    info.max_lod = 16;
     mixing = make_sampler(device, "mixing four", info);
+    info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+    info.enable_anisotropy = true;  // a river is mostly seen from the side, where a pixel covers a long strip of it
+    info.max_anisotropy = 4;
+    repeating = make_sampler(device, "over and over", info);
 }
 
-CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high, SDL_GPUSampleCount count) {
+CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high, SDL_GPUSampleCount count, int levels) {
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D;
     info.format = format;
@@ -137,7 +143,7 @@ CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTexture
     info.width = static_cast<Uint32>(wide);
     info.height = static_cast<Uint32>(high);
     info.layer_count_or_depth = 1;
-    info.num_levels = 1;
+    info.num_levels = static_cast<Uint32>(levels);
     info.sample_count = count;
     return make_texture(device, name, info);
 }

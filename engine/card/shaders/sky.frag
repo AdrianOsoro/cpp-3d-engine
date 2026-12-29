@@ -6,7 +6,6 @@
 layout(set = 3, binding = 0) uniform Frames { Frame frame; };
 #include "sky.glsl"
 #include "clouds.glsl"
-layout(set = 2, binding = 1) uniform sampler2D cloud_map;
 
 layout(location = 0) in vec2 at;
 layout(location = 0) out vec4 colour;
@@ -19,6 +18,5 @@ void main() {
     // The angle comes from the distance between the two directions: near the sun a cosine changes too little to tell them apart.
     const float angle = length(direction - frame.to_sun.xyz);
     light += frame.sun_light.rgb * 150.0 * (1.0 - smoothstep(0.0070, 0.0085, angle));
-    const vec4 cloud = textureLod(cloud_map, cloud_map_at(direction), 0.0) * vec4(2.0, 2.0, 0.0, 1.0);
-    colour = vec4(light * (1.0 - cloud.a) + frame.sun_light.rgb * cloud.r + (frame.sky_light[2].rgb + frame.sky_light[3].rgb) * cloud.g, 1.0);
+    colour = vec4(behind_clouds(light, direction, 0.0), 1.0);
 }

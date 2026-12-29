@@ -9,7 +9,7 @@
 
 layout(std430, set = 0, binding = 0) readonly buffer Rectangles { uvec4 rectangles[]; };
 layout(std430, set = 0, binding = 1) readonly buffer Places { vec4 places[]; };        // of sections: corner, and metres in a sixteenth
-layout(std430, set = 0, binding = 2) readonly buffer Materials { vec4 materials[]; };  // colour, and opacity + 2 if it glows
+layout(std430, set = 0, binding = 2) readonly buffer Materials { vec4 materials[]; };  // colour, and see kind_of()
 layout(set = 1, binding = 0) uniform Frames { Frame frame; };
 
 layout(location = 0) out vec3 from_eye;

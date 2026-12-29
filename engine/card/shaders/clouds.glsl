@@ -15,3 +15,13 @@ vec3 direction_at(vec2 at) {
     const float square = min(dot(p, p), 1.0), up = (1.0 - square) / (1.0 + kToRim * square);
     return normalize(vec3(p.x, 0.0, p.y) * sqrt((1.0 + up) * (1.0 + kToRim * up)) + vec3(0.0, up, 0.0));
 }
+
+#ifndef DRAWS_CLOUDS
+layout(set = 2, binding = 1) uniform sampler2D cloud_map;
+
+// What comes from `direction` when `light` comes from the sky behind the clouds. `blur`: 0 sharp, one more makes it half as sharp.
+vec3 behind_clouds(vec3 light, vec3 direction, float blur) {
+    const vec4 cloud = textureLod(cloud_map, cloud_map_at(direction), blur) * vec4(2.0, 2.0, 0.0, 1.0);
+    return light * (1.0 - cloud.a) + frame.sun_light.rgb * cloud.r + (frame.sky_light[2].rgb + frame.sky_light[3].rgb) * cloud.g;
+}
+#endif

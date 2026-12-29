@@ -23,6 +23,9 @@ static_assert(engine::kEmpty == air && engine::kUnknown == untouched, "the numbe
 
 namespace {
 
+// The Yarra is brown with clay: one sees no further than a metre into it. Without this its bed would show, block by block.
+constexpr float kMuddy = 0.88F;
+
 void write_side(ByteWriter& out, const SignSide& side) {
     for (const std::string& line : side.lines) {
         out.text(line);
@@ -239,14 +242,17 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
     for (const ::Look& from : ::looks_of(palette, *colours_)) {
         const std::string& state = names[out.size()];
         const std::string name = state.substr(0, state.find('['));
-        const auto same_but = [&](Colour colour) { return engine::Material{colour.r, colour.g, colour.b, from.opacity, from.glows}; };
+        const bool water = name == "minecraft:water";
+        const auto mirrors = water ? engine::Mirrors::like_water : name.contains("glass") ? engine::Mirrors::like_a_pane : engine::Mirrors::no;
+        const float opacity = water ? kMuddy : from.opacity;
+        const auto same_but = [&](Colour colour) { return engine::Material{colour.r, colour.g, colour.b, opacity, from.glows, mirrors}; };
         engine::Look& to = out.emplace_back();
         to.empty = from.empty;
         to.body = bodies.try_emplace(name, static_cast<std::uint16_t>(bodies.size())).first->second;
         to.material.fill(material(same_but(from.side)));
         to.material[engine::index_of(engine::Side::up)] = material(same_but(from.top));
         to.layer = from.opacity < 1 ? engine::Layer::see_through : has_holes(name) ? engine::Layer::cut_out : engine::Layer::solid;
-        to.fills_under_itself = name == "minecraft:water";
+        to.fills_under_itself = water;
         if (!from.full) {
             std::ranges::transform(from.boxes, std::back_inserter(to.boxes), in_sixteenths);
         }

@@ -38,7 +38,7 @@ CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const 
 // From one picture to another. `mixes`: with what is there already, by the share that the program gives as its fourth number.
 CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format = kPictureFormat, bool mixes = false);
 CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high,
-                         SDL_GPUSampleCount count = SDL_GPU_SAMPLECOUNT_1);
+                         SDL_GPUSampleCount count = SDL_GPU_SAMPLECOUNT_1, int levels = 1);
 void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to, bool keeps = false);
 
 class Glow;  // glow.hpp
@@ -86,6 +86,7 @@ struct CardPainter::Parts {
     // clouds.cpp
     void use_daylight(const Daylight& now);
     void make_clouds(bool wanted);
+    void make_wave_map();
 
     // card_painter.cpp
     void list_commands(const Camera& camera, std::span<const DrawItem> items);
@@ -105,9 +106,10 @@ struct CardPainter::Parts {
     Enlarge made_for = Enlarge::fsr1;
 
     CardPipeline solid, cut_out, glass, sky, finish, lines, flat_boxes;
-    CardSampler nearest, mixing;  // the first takes one texel, the other mixes four, up to the edge
+    CardSampler nearest, mixing, repeating;  // the first takes one texel, the second mixes four, up to the edge, the third goes on without end
     Daylight day;
-    CardTexture sky_table, cloud_map;
+    CardTexture sky_table, cloud_map, waves;
+    std::int32_t milliseconds = 0;  // for what moves by itself
     bool cloudy = false;
     std::unique_ptr<Glow> glow;
     bool glows = false;

@@ -52,6 +52,8 @@ public:
     void draw_clouds(bool wanted);
     // A faint glow round very bright places, from now on.
     void draw_glow(bool wanted);
+    // Waves on water are where they are `seconds` after the start. Without this they stand still.
+    void move_waves_to(double seconds);
     int scene_width() const;  // how many pixels the scene is drawn with
     int scene_height() const;
     // What to draw besides, in all pictures from now on until told otherwise. It is copied.

@@ -37,10 +37,13 @@ struct Box {
     friend bool operator==(const Box&, const Box&) = default;
 };
 
+enum class Mirrors : std::uint8_t { no, like_water, like_a_pane };
+
 struct Material {
     float red = 1, green = 0, blue = 1;  // of linear light, so that light can be added up
     float opacity = 1;
     bool glows = false;
+    Mirrors mirrors = Mirrors::no;  // drawn by the graphics card only; the software painter shows its colour
     friend bool operator==(const Material&, const Material&) = default;
 };
 

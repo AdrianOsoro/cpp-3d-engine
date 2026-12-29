@@ -6,6 +6,7 @@
 
 layout(set = 3, binding = 0) uniform Frames { Frame frame; };
 #include "cubes.glsl"
+#define DRAWS_CLOUDS
 #include "clouds.glsl"
 
 layout(location = 0) in vec2 at;

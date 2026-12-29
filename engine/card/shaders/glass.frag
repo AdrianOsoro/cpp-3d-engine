@@ -12,6 +12,5 @@ layout(location = 2) flat in uint side;
 layout(location = 0) out vec4 colour;
 
 void main() {
-    const bool glows = material.a >= 2.0;
-    colour = vec4(glows ? hazy(material.rgb * frame.sun_light.w, from_eye) : lit(material.rgb, side, from_eye, 1.0), glows ? material.a - 2.0 : material.a);
+    colour = seen(material, opacity_of(material), side, from_eye, 1.0);
 }

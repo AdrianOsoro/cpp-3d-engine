@@ -17,5 +17,5 @@ void main() {
     if ((mix_up(cube_at(from_eye, outward, 8)) & 3u) == 0u) {
         discard;
     }
-    colour = vec4(material.a >= 2.0 ? hazy(material.rgb * frame.sun_light.w, from_eye) : lit(material.rgb, side, from_eye, 1.0), 1.0);
+    colour = seen(material, 1.0, side, from_eye, 1.0);
 }

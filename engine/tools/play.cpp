@@ -722,6 +722,7 @@ int play(const Options& options) {
         messages.draw(flat, width, height);
         painter.put_on_top(flat);
         painter.show_edges(paused ? std::nullopt : session->looked_at());
+        painter.move_waves_to(test ? 0 : since_start.seconds());  // a --test shall make the same picture each time
         painter.draw(camera, items);
         window.show();
         if (picture) {

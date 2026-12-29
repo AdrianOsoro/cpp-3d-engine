@@ -27,6 +27,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples) : parts
     p.make_pipelines();
     p.glow = std::make_unique<Glow>(p.device);
     p.use_daylight(afternoon());
+    p.make_wave_map();
     p.index_up_to(1);
     p.resize(width, height);
 }
@@ -148,7 +149,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     Frame frame{four(camera.right, camera.half_width),
                 four(camera.up, camera.half_height),
                 four(camera.forward, camera.nearest),
-                {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
+                {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), milliseconds},
                 four(camera.eye - metres, grow),
                 four(day.to_sun, day.haze_metres),
                 four(day.sun_light, day.glowing),
@@ -193,8 +194,8 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     };
     const SDL_GPUBufferBinding corners{indices.get(), 0};
     SDL_BindGPUIndexBuffer(pass, &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-    const SDL_GPUTextureSamplerBinding of_sky{sky_table.get(), mixing.get()};
-    SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
+    const std::array<SDL_GPUTextureSamplerBinding, 3> pictures{{{sky_table.get(), mixing.get()}, {cloud_map.get(), mixing.get()}, {waves.get(), repeating.get()}}};
+    SDL_BindGPUFragmentSamplers(pass, 0, pictures.data(), pictures.size());
     SDL_BindGPUGraphicsPipeline(pass, solid.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, solid_commands[i].size());
@@ -206,8 +207,6 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     {
         const NamedWork work(buffer, "the sky");
         SDL_BindGPUGraphicsPipeline(pass, sky.get());
-        const SDL_GPUTextureSamplerBinding of_clouds{cloud_map.get(), mixing.get()};
-        SDL_BindGPUFragmentSamplers(pass, 1, &of_clouds, 1);
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     }
     if (framed) {
@@ -332,6 +331,11 @@ void CardPainter::put_on_top(const Flat& flat) {
         p.flat.assign(flat.boxes().begin(), flat.boxes().end());
         p.flat_changed = true;
     }
+}
+
+void CardPainter::move_waves_to(double seconds) {
+    // The waves come round after 1000 seconds, see waves_at() in water.glsl.
+    parts_->milliseconds = static_cast<std::int32_t>(std::fmod(std::max(seconds, 0.0), 1000.0) * 1000);
 }
 
 void CardPainter::draw_glow(bool wanted) {
