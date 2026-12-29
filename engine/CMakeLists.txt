@@ -12,7 +12,7 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 
-foreach(test base_test region_file_test mesh_test view_test loading_test flight_test cell_map_test physics_test walker_test loaded_land_test)
+foreach(test base_test region_file_test mesh_test view_test loading_test flight_test auto_share_test cell_map_test physics_test walker_test loaded_land_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
@@ -43,14 +43,15 @@ if(NOT SDL3_FOUND OR NOT ENGINE_GLSLC)
 endif()
 
 set(shaders "")
-file(GLOB shader_parts CONFIGURE_DEPENDS card/shaders/*.glsl)
+file(GLOB shader_parts CONFIGURE_DEPENDS card/shaders/*.glsl card/fsr1/*.h)
 file(GLOB shader_sources CONFIGURE_DEPENDS card/shaders/*.vert card/shaders/*.frag)
 foreach(source ${shader_sources})
   get_filename_component(name ${source} NAME)
   set(made ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.inc)
   # Numbers to #include, so that a program needs no files beside it.
   add_custom_command(OUTPUT ${made} COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/shaders
-    COMMAND ${ENGINE_GLSLC} -O -Werror -mfmt=c -o ${made} ${source} DEPENDS ${source} ${shader_parts} VERBATIM)
+    COMMAND ${ENGINE_GLSLC} -O -Werror -mfmt=c -I ${CMAKE_CURRENT_SOURCE_DIR}/card/fsr1 -o ${made} ${source}
+    DEPENDS ${source} ${shader_parts} VERBATIM)
   list(APPEND shaders ${made})
 endforeach()
 file(GLOB card_sources CONFIGURE_DEPENDS card/*.cpp)

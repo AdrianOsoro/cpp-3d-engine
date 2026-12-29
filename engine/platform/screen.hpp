@@ -49,6 +49,7 @@ public:
     virtual bool holds_mouse() const = 0;
     virtual void fill_screen(bool fill) = 0;
     virtual bool fills_screen() const = 0;
+    virtual double beat() const = 0;  // seconds from one picture of the screen to the next, 0 if unknown
     virtual void show() = 0;  // puts the last picture on the screen and waits for the screen's own beat
 };
 

@@ -33,6 +33,7 @@ public:
     bool holds_mouse() const override;
     void fill_screen(bool fill) override;
     bool fills_screen() const override;
+    double beat() const override;
     void show() override;
 
 private:

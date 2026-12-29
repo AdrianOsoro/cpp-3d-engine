@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <print>
 #include <vector>
 
@@ -180,6 +181,71 @@ void test_coming_and_going(Card& card, const Levels& levels) {
     CHECK(busy.rgb() == expected);
 }
 
+// How much neighbours differ on average: high where edges are sharp.
+double contrast(std::span<const std::uint8_t> picture) {
+    double sum = 0;
+    for (std::size_t i = 3; i < picture.size(); ++i) {
+        sum += std::abs(picture[i] - picture[i - 3]);
+    }
+    return sum / static_cast<double>(picture.size());
+}
+// The mean difference if `a` were moved by some pixels.
+double moved(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b, int right, int down) {
+    double sum = 0;
+    int count = 0;
+    for (int y = 2; y < kHeight - 2; ++y) {
+        for (int x = 2 * 3; x < (kWidth - 2) * 3; ++x, ++count) {
+            sum += std::abs(a[static_cast<std::size_t>((y + down) * kWidth * 3 + x + right * 3)] - b[static_cast<std::size_t>(y * kWidth * 3 + x)]);
+        }
+    }
+    return sum / count;
+}
+
+// Fewer pixels, made larger again: near the full picture, not moved by even a pixel, and FSR 1 is nearer and sharper than
+// mixing. (Sharpened too much it is not nearer: see fsr1_sharpen.frag.)
+void test_enlarging(Card& card, const Levels& levels, const std::filesystem::path& folder) {
+    const Camera camera = Camera::looking(at(40.5, 11, 50), at(24, 12, 24), 75, kWidth, kHeight);
+    CardPainter painter(card, kWidth, kHeight, 4);
+    painter.use_materials(kMaterials);
+    const std::vector<DrawItem> items = scene(levels, camera, 1e9, painter);
+    painter.draw(camera, items);
+    const std::vector<std::uint8_t> full = painter.rgb();
+    for (const double share : {0.77, 0.67, 0.5}) {
+        double soft = 0, mixed = 0;
+        for (const Enlarge how : {Enlarge::linear, Enlarge::fsr1}) {
+            painter.draw_share(share, how);
+            CHECK(painter.width() == kWidth && painter.scene_width() == std::lround(kWidth * share) && painter.scene_height() == std::lround(kHeight * share));
+            painter.draw(camera, items);
+            const std::vector<std::uint8_t> picture = painter.rgb();
+            const bool fsr = how == Enlarge::fsr1;
+            write_png(folder / std::format("card_test_{:.0f}_{}.png", share * 100, fsr ? "fsr1" : "linear"), kWidth, kHeight, picture);
+            const Difference d = difference(picture, full);
+            std::println("{:.0f} % {:6}   mean difference {:.2f} of 255 to the full picture, {:.2f} % of the pixels far off", share * 100, fsr ? "FSR 1" : "linear", d.mean, d.far_off * 100);
+            CHECK(d.mean < 4);
+            const double here = moved(picture, full, 0, 0);
+            CHECK(here < moved(picture, full, 1, 0) && here < moved(picture, full, -1, 0) && here < moved(picture, full, 0, 1) && here < moved(picture, full, 0, -1));
+            CHECK(!fsr || (contrast(picture) > soft && d.mean < mixed));
+            soft = contrast(picture);
+            mixed = d.mean;
+        }
+    }
+    painter.draw_share(1);
+    painter.draw(camera, items);
+    CHECK(painter.rgb() == full);
+    // Letters are not enlarged: where they are, nothing else shows.
+    painter.write("sharp");
+    painter.draw(camera, items);
+    const std::vector<std::uint8_t> written = painter.rgb();
+    painter.draw_share(0.5);
+    painter.draw(camera, items);
+    const std::vector<std::uint8_t> half = painter.rgb();
+    CHECK(std::equal(written.begin(), written.begin() + 3 * 20, half.begin()));
+    for (const double wrong : {0.0, 0.4, 1.1}) {
+        CHECK(throws<std::invalid_argument>([&] { painter.draw_share(wrong); }));
+    }
+    CHECK(throws<std::invalid_argument>([&] { painter.draw_share(std::nan("")); }));
+}
+
 void test_small_things(Card& card) {
     CardPainter painter(card, 33, 17, 4);
     CHECK(throws<std::logic_error>([&] { painter.rgb(); }));
@@ -189,6 +255,7 @@ void test_small_things(Card& card) {
     painter.write("30 frames\nand more letters than fit in the picture");
     for (const int size : {1, 7, 700, 64}) {
         painter.resize(size, size);
+        painter.draw_share(size == 7 ? 0.5 : 1);
         painter.draw({}, {});
         CHECK(painter.rgb().size() == static_cast<std::size_t>(size * size * 3));
     }
@@ -218,5 +285,6 @@ int main() {
     const Levels levels(sample_region(), LookTable(looks), LookTable(far_looks(looks)), jobs);
     test_same_pictures(*card, levels, std::filesystem::current_path());
     test_coming_and_going(*card, levels);
+    test_enlarging(*card, levels, std::filesystem::current_path());
     test_small_things(*card);
 }

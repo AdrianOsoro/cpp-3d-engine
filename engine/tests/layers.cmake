@@ -48,7 +48,7 @@ foreach(part view platform draw)
   endif()
 endforeach()
 if(EXISTS ${ROOT}/engine/card)
-  check("^engine/(base|voxel|view|platform|draw|card)/|^[a-z_]+\\.(vert|frag)\\.inc$" ${ROOT}/engine/card)
+  check("^engine/(base|voxel|view|platform|draw|card)/|^[a-z0-9_]+\\.(vert|frag)\\.inc$" ${ROOT}/engine/card)
 endif()
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
 

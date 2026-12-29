@@ -24,12 +24,13 @@ After that it starts at once.
 | Shift | run, or fly four times as fast |
 | F | fly, and back to walking |
 | F3 | frames a second and how much is drawn |
+| F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
 | F11, or Alt and Enter | full screen and back |
 | Esc | lets the mouse go; once more quits; a click goes on |
 
 A gamepad works too: left stick to walk, right stick to look, A to jump, B to crouch, Y to fly, the left stick pressed to run.
-If it is slow on a very fine screen, try `scripts/fly.sh --sharp 0.7`, which draws fewer pixels, or `--smooth 1`, which leaves
-edges rough. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
+If it is slow on a very fine screen, press F4, or start with `scripts/fly.sh --sharp auto` or `--sharp 0.67`; `--smooth 1`
+leaves edges rough and is quicker too. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
 and `--through-walls` flies without a body that walls could stop.
 
 ## The parts
@@ -41,14 +42,29 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), timing (`timing`). Knows nothing of cells. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
-| `view/` | What to draw: `camera`, `flight` (looking round and flying), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on). |
+| `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on). |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, without a word about keys. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. |
-| `card/` | `card_painter`: draws with the graphics card. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
+| `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks. |
 | `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the window), `engine_card_bench` (times of the graphics card). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
+
+## From a cell to a pixel
+
+Where to begin if you want to change how the world looks. Five places, in this order:
+
+1. `voxel/mesh.cpp`, `Mesher::build`: finds the faces that can be seen (`cube_faces`), joins equal neighbours to larger rectangles
+   (`join_squares`, which asks a `key` whether two faces are equal), and writes four corners for each (`add`).
+2. `voxel/mesh.hpp`, `Vertex`: what a corner knows. 8 bytes: its place, its material, its side. Bits for a shade are kept free.
+3. `card/mesh_store.cpp`, `to_rectangle`: packs the four corners into one rectangle of 16 bytes and sends it to the card.
+4. `card/shaders/world.vert`: runs once for each corner. It unpacks the rectangle, finds where the corner lies on the screen, and
+   hands over (`out`) what the next step needs. Marked `flat`, a value is the same on the whole rectangle; without it, the card blends
+   it from corner to corner.
+5. `card/shaders/solid.frag`: runs once for each pixel, and says its colour. The sums are in `light.glsl`.
+
+`draw/software_painter.cpp` does steps 3 to 5 without a card. `card_test` compares the two, so a change of the light belongs in both.
 
 ## Try it
 
