@@ -59,6 +59,8 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
+| `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are and where they were a step ago, `near` who is near whom. It knows no cells. |
+| `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
@@ -128,6 +130,31 @@ same wishes at the same steps give the same walk, whatever the number of frames 
 ```bash
 build/engine/engine_walk build/regions/0_0.vox,build/regions/0_-1.vox,build/regions/-1_0.vox,build/regions/-1_-1.vox engine/tools/walks/city.txt build
 ```
+
+## Things and creatures
+
+A thing is only a number. What it is follows from the plain structs it has, and a loop asks for those it wants:
+
+```cpp
+engine::Things things;
+const engine::Thing cart = things.make(engine::Pose{{x, y, z}}, Wheels{4});
+things.each<const Wheels, engine::Pose>(jobs, [](const Wheels& wheels, engine::Pose& pose) { ... });  // on all threads
+things.each<const Wheels>([](engine::Later& later, engine::Thing thing, const Wheels& wheels) { if (wheels.count == 0) later.remove(thing); });
+```
+
+- **Changes wait.** Inside a loop nothing may be made or removed; `Later` writes it down, and it is done when the loop is over, in the
+  order in which one thread would have met it.
+- **A handle never lies.** The place of a thing that is gone is used again, but an old `Thing` does not name the new one.
+- **Pictures lie between two steps**, so everything has a `Before`. Whoever puts a thing elsewhere sets that too, or it is seen
+  flying there. `Creatures::put` and `Player::put` do.
+
+`Creatures` are the first to live there. All of them move at once, so none can know where the others will be. But two boxes that do not
+touch have a gap between them, and if each goes no further than to the middle of the widest one, they cannot meet. So before every step
+each body gets a room of its own (`Crowd::elbow`), and no way out of it at any speed; the threads need no order and no second round. The
+player is one of them (`LandWithCreatures`), and builds nothing where somebody stands. Those that were put into one another are pushed apart.
+
+`engine_play --creatures 1000` shows them, as plain figures of one colour (`view/figures`). One walks about near the player without it.
+They are not saved.
 
 ## Hands
 
@@ -214,7 +241,7 @@ const std::string wrong = save.save();
 4. **Loading round the player.** Done: `view/world_loader`.
 5. **Physics.** Done for upright boxes: `physics/`.
 6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
-7. **Sound**, then **things that move** (trams, walkers).
+7. **Things that move.** Begun: `things/`, `creatures/`. Then **sound**.
 8. **Changing the world.** Done: `change/`, `view/land_changes`.
 
 ## Measured
@@ -298,7 +325,8 @@ with the 67 % it chose.
 - Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order.
 - SDL_GPU has no clock on the card, so the times above include the way there and back.
 
-- Bodies pass through each other. A closed door is a wall until someone clicks on it.
+- Creatures have no aim and find no way: they go straight on until something stops them. A closed door is a wall until someone clicks on it.
+- A figure turns in quarters and has no joints. `view/moving` can do both, but the painter of the graphics card does not draw its models yet.
 - A save writes one file for each changed region. If the program is killed or the power goes between two of them, one region is a save newer
   than the next: a bed across the border may then have only one half, and the player's hands may not fit the world.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
