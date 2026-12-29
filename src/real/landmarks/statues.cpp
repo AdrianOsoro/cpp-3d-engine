@@ -10,7 +10,7 @@
 #include <utility>
 
 #include "core/connect.hpp"
-#include "real/houses.hpp"
+#include "real/house_field.hpp"
 #include "real/landmarks/figures.hpp"
 #include "real/site.hpp"
 #include "real/streets.hpp"
@@ -78,33 +78,16 @@ const std::vector<Work>& works() {
     constexpr auto kOldWork = Origin::old_work, kOwn = Origin::own, kMarker = Origin::marker;
     static const std::vector<Work> kWorks{
         // ---- The nineteenth and early twentieth century, after the originals ----
-        {"Burke and Wills Monument", 2, kOldWork, "Burke standing, his arm on the shoulder of Wills, who sits with a journal; bronze on rough granite with four reliefs", [](const Place& p) {
-             const int h = p.courses(0, {2, 1, 1, 1}, kGranite);
+        {"Burke and Wills Monument", 2, kOldWork, "Burke standing, his forearm on the shoulder of Wills, who sits with an open book; bronze on rough granite with four reliefs", [](const Place& p) {
+             // The figures are models of the living world: src/life/statue_figures.cpp, which must know the plinth's height.
+             p.courses(0, {2, 1, 1}, kGranite);
              for (const int side : {-1, 1}) {
-                 p.put(side, 2, 0, "waxed_exposed_cut_copper");
+                 p.put(side, 1, 0, "waxed_exposed_cut_copper");
                  p.put(0, 2, side, "waxed_exposed_cut_copper");
              }
-             hero(p.at(-1, h, 0), kOld);
-             p.put(0, h + 2, 0, kOld.bar(p.right()));  // the arm
-             seated(p.at(1, h, 0), kOld);
-             p.put(1, h + 1, 1, kOld.shelf(false));    // the open book
          }},
-        {"Matthew Flinders", 3, kOldWork, "Flinders in the bow of a boat that two seamen bring ashore; bronze on granite", [](const Place& p) {
-             const int h = p.courses(0, {2, 2}, kGranite);
-             const Dir r = p.right();
-             for (int f = -2; f <= 2; ++f) {
-                 p.put(0, h, f, kBrown.cut);
-                 if (f < 2) {
-                     p.put(1, h, f, kBrown.stairs(opposite(r), true));
-                     p.put(-1, h, f, kBrown.stairs(r, true));
-                 }
-             }
-             p.put(0, h, 3, kBrown.stairs(opposite(p.out), true));
-             p.put(0, h + 1, 2, kBrown.cut);
-             p.put(0, h + 1, 3, kBrown.slab());
-             hero(p.at(0, h + 1, 0), kBrown, Pose::folded);
-             person(p.at(2, h, -1), kBrown);
-             person(p.at(-2, h, -1), kBrown);
+        {"Matthew Flinders", 2, kOldWork, "Flinders in the bow of a boat that two seamen bring ashore; bronze on granite", [](const Place& p) {
+             p.courses(0, {2, 2}, kGranite);  // the figures and the boat: src/life/statue_figures.cpp
          }},
         {"Redmond Barry", 1, kOldWork, "standing in his robe, a hand held out; bronze on granite", on_plinth({1, 1, 0}, kGranite, kOld, hero, Pose::reaching)},
         {"Queen Victoria Memorial", 4, kOldWork, "the Queen in marble with orb and sceptre, below her four women and lions, on stepped granite", [](const Place& p) {
@@ -578,7 +561,8 @@ Sketch sketch_of(const Statue& s) {
     return sketch;
 }
 
-// The files list some works twice, at places too far apart for the importer to notice. The place of the newer source stays.
+// Works that are not built. The files list some twice, at places too far apart for the importer to notice; then the place of
+// the newer source stays.
 constexpr std::array kSecondEntries{
     SecondEntry{9008298766368959, "Larry LaTrobe", "Larry La Trobe", "the map's newer entry, 118 blocks away"},
     SecondEntry{9008298766368995, "The Travellers", "The Travellers", "the city's newer list has it at Queensbridge Square"},
@@ -587,6 +571,7 @@ constexpr std::array kSecondEntries{
     SecondEntry{13712448552, "Wurrunggi Biik - Law of the Land", "Wurrunggi Biik: Law of the Land", "the map's newer entry"},
     SecondEntry{3375919547, "The River Runs Through It", "The River Runs Through It", "the city's list has it by Australian Wharf"},
     SecondEntry{555742276, "South African War Memorial", "Boer War Monument", "very likely the same: the city's list describes it at that corner"},
+    SecondEntry{8000095116, "Ante Pavelić", "", "he led the fascist Croatian state in the war; the owner may decide otherwise"},
 };
 
 bool is_work(SpotKind kind) { return kind == SpotKind::statue || kind == SpotKind::fountain || kind == SpotKind::memorial || kind == SpotKind::artwork; }

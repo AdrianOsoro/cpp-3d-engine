@@ -6,7 +6,7 @@
 #include <string_view>
 
 #include "core/connect.hpp"
-#include "real/houses.hpp"
+#include "real/house_field.hpp"
 #include "real/streets.hpp"
 
 namespace real::laneways {

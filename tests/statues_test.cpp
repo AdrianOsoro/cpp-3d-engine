@@ -15,10 +15,11 @@
 #include <print>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "core/connect.hpp"
-#include "real/houses.hpp"
+#include "real/house_field.hpp"
 #include "real/region.hpp"
 #include "real/span.hpp"
 
@@ -90,6 +91,34 @@ std::string words_near(const World& world, Metres at, double reach) {
     return without_spaces(all) + "|" + without_spaces(back);
 }
 
+// Where the table says that each work was built, by its name and true place.
+const std::map<std::tuple<std::string, int, int>, std::string>& table_places() {
+    static const auto kPlaces = [] {
+        std::map<std::tuple<std::string, int, int>, std::string> places;
+        std::ifstream in(kTable);
+        for (std::string line; std::getline(in, line);) {
+            std::vector<std::string> cells(1);
+            bool inside = false;
+            for (std::size_t i = 0; i < line.size(); ++i) {
+                if (line[i] == '"' && inside && i + 1 < line.size() && line[i + 1] == '"') {
+                    cells.back() += line[++i];
+                } else if (line[i] == '"') {
+                    inside = !inside;
+                } else if (line[i] == ',' && !inside) {
+                    cells.emplace_back();
+                } else {
+                    cells.back() += line[i];
+                }
+            }
+            if (cells.size() == 14 && cells[0] != "name" && !cells[10].empty()) {
+                places[{cells[0], column(std::atof(cells[1].c_str())), column(std::atof(cells[2].c_str()))}] = cells[10] + "," + cells[11] + "," + cells[12] + "," + cells[13];
+            }
+        }
+        return places;
+    }();
+    return kPlaces;
+}
+
 void look_at(int region_x, int region_z) {
     const Tile tile = load_tile(kTiles, region_x, region_z);
     const Span span = span_of(tile);
@@ -108,7 +137,7 @@ void look_at(int region_x, int region_z) {
             continue;
         }
         if (is_second(spot)) {
-            expect(!placed.contains(spot.id), spot.name + " is built twice");
+            expect(!placed.contains(spot.id), spot.name + " is built, but must not be");
             continue;
         }
         ++named;
@@ -119,6 +148,10 @@ void look_at(int region_x, int region_z) {
             continue;
         }
         const Statue& st = found->second;
+        // The living world puts the figures where the table says.
+        if (const auto row = table_places().find({name, column(spot.at.x), column(spot.at.z)}); row != table_places().end() && st.y != statues::kNoRoom) {
+            expect(row->second == std::format("{},{},{},{}", st.x, st.y, st.z, name_of(st.out)), where + " stands elsewhere than config/statues.csv says; write the table again");
+        }
         // The plaque. One over a border hangs in the neighbour region.
         constexpr int kEdge = 10;
         const bool inner = st.x - world.x0() > kEdge && st.z - world.z0() > kEdge && world.x0() + region_size - st.x > kEdge && world.z0() + region_size - st.z > kEdge;
@@ -191,7 +224,7 @@ int write_table(int from, int to) {
                 for (const statues::SecondEntry& e : statues::second_entries()) {
                     if (e.id == spot.id && lies_in(tile, spot.at)) {
                         out << std::format("{},{:.1f},{:.1f},{},{},{},not built,{},{},,,,,\n", quoted(statues::plain_name(spot.name)), spot.at.x, spot.at.z, rx, rz, quoted(spot.detail),
-                                           quoted(std::format("second entry of {}", e.built_as)), quoted(std::string(e.why)));
+                                           quoted(e.built_as.empty() ? std::string("left out") : std::format("second entry of {}", e.built_as)), quoted(std::string(e.why)));
                     }
                 }
             }

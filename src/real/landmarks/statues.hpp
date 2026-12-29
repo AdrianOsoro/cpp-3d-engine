@@ -44,7 +44,7 @@ std::vector<Statue> place_statues(const Ground& ground);
 // A plinth, a figure and a plaque, nothing else; what stood there gives way.
 void draw_statue(World& world, const Statue& statue);
 std::vector<std::pair<Vec3, std::string>> blocks_of(const Statue& statue);  // what draw_statue sets
-// A work that the data has twice; this entry is not built.
+// A work that is not built: the data has it twice, or, where `built_as` is empty, it was left out on purpose.
 struct SecondEntry {
     std::int64_t id;
     std::string_view name, built_as, why;

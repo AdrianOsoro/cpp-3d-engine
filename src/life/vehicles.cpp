@@ -9,6 +9,7 @@
 #include "core/noise.hpp"
 #include "country/atlas.hpp"
 #include "life/places.hpp"
+#include "life/statue_figures.hpp"
 
 namespace {
 
@@ -569,6 +570,9 @@ Fleet make_fleet() {
                 }
             }
         }
+    }
+    for (Model& m : statue_models()) {
+        add(std::move(m));
     }
     return fleet;
 }
