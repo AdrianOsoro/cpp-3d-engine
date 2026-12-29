@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
     std::println("start: {:.1f} s until all is there, {} columns, {:.0f} MB", watch.seconds(), loader.state().columns, static_cast<double>(loader.state().memory) / 1e6);
 
     constexpr double kFrame = 1.0 / 60;
-    std::vector<double> costs;
+    std::vector<double> costs, choosing;
     std::size_t gaps = 0, late_frames = 0, frames = 0, most_items = 0;
     double least_detail = 1;
     int picture = 0;
@@ -92,8 +92,9 @@ int main(int argc, char** argv) {
     for (double now = 0; now * speed < way; now = watch.seconds() - paused) {
         const Stopwatch frame;
         loader.update(eye_at(now * speed), velocity);
-        loader.choose(camera_at(now * speed), items);
         costs.push_back(frame.milliseconds());
+        loader.choose(camera_at(now * speed), items);
+        choosing.push_back(frame.milliseconds() - costs.back());
         ++frames;
         gaps += loader.state().gaps;
         late_frames += loader.state().late > 0 ? 1 : 0;
@@ -108,10 +109,14 @@ int main(int argc, char** argv) {
         }
         std::this_thread::sleep_for(std::chrono::duration<double>(kFrame - frame.seconds()));
     }
-    std::ranges::sort(costs);
-    const auto cost = [&](double part) { return costs[static_cast<std::size_t>(static_cast<double>(costs.size() - 1) * part)]; };
+    const auto say = [](std::string_view what, std::vector<double>& list) {
+        std::ranges::sort(list);
+        const auto part = [&](double p) { return list[static_cast<std::size_t>(static_cast<double>(list.size() - 1) * p)]; };
+        std::println("{} in a frame: half under {:.2f} ms, 99 % under {:.2f} ms, 99.9 % under {:.2f} ms, longest {:.2f} ms", what, part(0.5), part(0.99), part(0.999), list.back());
+    };
     std::println("{:.0f} m at {:.0f} m/s: {} frames, {} gaps, {} frames with something late, up to {} meshes in view", way, speed, frames, gaps, late_frames, most_items);
-    std::println("loader in a frame: half under {:.2f} ms, 99 % under {:.2f} ms, longest {:.2f} ms", cost(0.5), cost(0.99), costs.back());
+    say("update", costs);
+    say("choose", choosing);
     std::println("memory: at most {:.0f} of {:.0f} MB kept, detail never under {:.2f}; the whole program {:.0f} MB", static_cast<double>(loader.state().most_memory) / 1e6, how[2], least_detail, most_memory_of_program());
     for (const std::string& problem : loader.state().problems) {
         std::println("problem: {}", problem);
