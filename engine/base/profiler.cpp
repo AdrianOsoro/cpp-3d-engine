@@ -154,6 +154,28 @@ std::string trace(double seconds) {
     return out + "\n]}\n";
 }
 
+std::uint64_t scopes() {
+    const std::scoped_lock lock(book().mutex);
+    std::uint64_t entries = 0;
+    for (const auto& known : book().all) {
+        entries += known->ring.written.load(std::memory_order_relaxed);
+    }
+    return entries / 2;
+}
+
+double seconds_of_a_scope() {
+    constexpr int kTimes = 10'000;
+    double best = 1;  // others use the processor too, so the quickest of several tries
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        const auto before = std::chrono::steady_clock::now();
+        for (int i = 0; i < kTimes; ++i) {
+            const TimedIf<true> timed("cost of a scope");
+        }
+        best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count() / kTimes);
+    }
+    return best;
+}
+
 std::optional<Culprit> slowest_within(Name of) {
     if (own_ring == nullptr) {
         return std::nullopt;

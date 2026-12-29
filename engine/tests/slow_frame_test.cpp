@@ -57,9 +57,6 @@ void walk(const fs::path& regions, const fs::path& file) {
     for (int i = 0; i < 3000 && named == 0; ++i) {
         const Timed frame("frame");
         const double seconds = timer.next_frame();
-        if (painter.kept > 50 && painter.stumble_in == -1) {
-            painter.stumble_in = 3;
-        }
         if (slow.is_worth_a_file(seconds) && painter.stumble_in == -1 && painter.kept > 50) {
             const auto found = profiler::slowest_within("frame");
             CHECK(found);
@@ -67,11 +64,14 @@ void walk(const fs::path& regions, const fs::path& file) {
             CHECK(found->name == "hand meshes to the painter" && found->seconds > 0.055);
             ++named;
         }
+        if (painter.kept > 50 && painter.stumble_in == -1) {
+            painter.stumble_in = 3;
+        }
         loader.update(player.eye().at, player.walker().body.velocity);
         land.update(loader);
         player.frame(land.cells(), land.solids(), seconds, {.forward = 1});
         const Eye eye = player.eye();
-        const Vec3 ahead = eye.forward();
+        const engine::Vec3 ahead = eye.forward();
         loader.choose(Camera::looking(eye.at, {eye.at.x + static_cast<double>(ahead.x), eye.at.y, eye.at.z + static_cast<double>(ahead.z)}, 80, 160, 90), items);
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }

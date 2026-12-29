@@ -89,6 +89,10 @@ struct Culprit {
     double of = 0;       // how long the whole took
 };
 std::optional<Culprit> slowest_within(Name of);
+// How many scopes the threads have begun and ended so far, all together.
+std::uint64_t scopes();
+// What one costs here and now: tried a few thousand times on the calling thread, whose ring is full of it afterwards.
+double seconds_of_a_scope();
 // If the program ends because of an exception that nobody catches, the file is written first.
 void write_when_crashing(const std::filesystem::path& path);
 

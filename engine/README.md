@@ -125,7 +125,9 @@ took longest by itself, and writes the last ten seconds of all threads to `build
 fails. Open such a file in Chrome (`chrome://tracing`) or at `ui.perfetto.dev`. A name of a scope must
 be a text in the program. `cmake -DENGINE_PROFILER=OFF` compiles all scopes away.
 
-The graphics card's own times are not in it: SDL_GPU 3.4.22 has no function for them (its header and its library have none).
+Of the graphics card it knows only how long a picture took from handing it in until the card was done, waiting for the picture
+before included: the lines "card 1" to "card 3", and a number on F3. SDL_GPU 3.4.22 has no function for the time of a single
+pass. The previews of SDL 3.6 have one (`SDL_GPUTimestampInfo`).
 
 ## Decisions and why
 
