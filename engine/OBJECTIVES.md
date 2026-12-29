@@ -240,7 +240,7 @@ For full rigid bodies, integrate Jolt Physics unless writing a solver is a learn
 
 - [ ] Format version in every file, with a tested upgrade path from each released version
 - [ ] Atomic write: write a temporary file, flush it to disk, then rename it over the old one
-- [ ] Checksum on each region, with a backup used when it fails
+- [x] Checksum on each region, with a backup used when it fails
 - [ ] Region files grouping many chunks; only changed chunks rewritten
 - [ ] Saving runs in the background from a consistent snapshot, adding under 1 ms to the frame
 - [ ] Clear handling of a full disk and a read-only folder
