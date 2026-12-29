@@ -211,6 +211,20 @@ double sharpness(const std::vector<std::uint8_t>& p) {
     return sum;
 }
 
+// How far one picture lies beside another, in pixels.
+std::pair<double, double> moved(const std::vector<std::uint8_t>& p, const std::vector<std::uint8_t>& from) {
+    double xx = 0, yy = 0, xy = 0, xd = 0, yd = 0;
+    for (std::size_t y = 1; y + 1 < kHeight; ++y) {
+        for (std::size_t x = 1; x + 1 < kWidth; ++x) {
+            const std::size_t i = (y * kWidth + x) * 3 + 1;
+            const double gx = (from[i + 3] - from[i - 3]) / 2.0, gy = (from[i + kWidth * 3] - from[i - kWidth * 3]) / 2.0, d = p[i] - from[i];
+            xx += gx * gx, yy += gy * gy, xy += gx * gy, xd += gx * d, yd += gy * d;
+        }
+    }
+    const double all = xx * yy - xy * xy;
+    return {-(xd * yy - yd * xy) / all, -(yd * xx - xd * xy) / all};
+}
+
 int why(const std::filesystem::path& regions) {
     std::string text;
     const std::unique_ptr<Card> card = Card::open(Desktop::none, text);
@@ -227,9 +241,14 @@ int why(const std::filesystem::path& regions) {
     WorldLoader loader(city, all, errands, rules);
     std::vector<DrawItem> items;
     struct Try { const char* name; std::array<float, 8> knobs; };
-    const std::vector<Try> tries{{"as it is", {0, 2.3F, 0, 1.25F, 0.1F, 0, 0, 0}}, {"curve 8", {0, 8, 0, 1.25F, 0.1F, 0, 0, 0}}, {"8, own place", {0, 8, 0, 1.25F, 0.1F, 2, 0, 0}}, {"8, own place, no box", {0, 8, 0, 1.25F, 0.1F, 2, 1, 0}},
-        {"8, own place, old 0.65", {0, 8, 0, 1.25F, 0.1F, 2, 0, 0.65F}}, {"8, own place, old 0.8", {0, 8, 0, 1.25F, 0.1F, 2, 0, 0.8F}}, {"8, own place, old 1", {0, 8, 0, 1.25F, 0.1F, 2, 0, 1}},
-        {"8, own place, new 20 %", {0, 8, 0, 1.25F, 0.2F, 2, 0, 0}}, {"8, own, 20 %, old 0.8", {0, 8, 0, 1.25F, 0.2F, 2, 0, 0.8F}}, {"8, own, 20 %, old 1", {0, 8, 0, 1.25F, 0.2F, 2, 0, 1}}};
+    const std::vector<Try> tries{{"five looks 30 %", {0, 8, 0.30F, 1.25F, 0.1F, 2, 0, 0.80F}},
+        {"five, calmed 30 %", {0, 8, 0.30F, 1.25F, 0.1F, 4, 0, 0.80F}},
+        {"sixteen 30 %", {0, 8, 0.30F, 1.25F, 0.1F, 3, 0, 0.80F}},
+        {"five looks 40 %", {0, 8, 0.40F, 1.25F, 0.1F, 2, 0, 0.80F}},
+        {"five, calmed 40 %", {0, 8, 0.40F, 1.25F, 0.1F, 4, 0, 0.80F}},
+        {"sixteen 40 %", {0, 8, 0.40F, 1.25F, 0.1F, 3, 0, 0.80F}},
+        {"five, calmed 60 %", {0, 8, 0.60F, 1.25F, 0.1F, 4, 0, 0.80F}},
+        {"five, calmed 10 %", {0, 8, 0.10F, 1.25F, 0.1F, 4, 0, 0.80F}}};
     for (int place = 0; place < 2; ++place) {
         Gaze last = way[place == 0 ? way.size() / 4 : way.size() * 3 / 4];
         if (place == 1) {
@@ -250,6 +269,54 @@ int why(const std::filesystem::path& regions) {
             plain->draw(camera, items);
             const std::vector<std::uint8_t> picture = plain->rgb();
             std::println("{} off {:.2f}, sharpness {:.2f}", plain == &one_sample ? "1 sample" : "4 samples", apart(picture, wanted), sharpness(picture) / sharp);
+        }
+        constexpr int kLast = 4;
+        const std::vector<const char*> moves{"standing", "turning", "forward", "sideways"};
+        const auto camera_of = [&](std::string_view m, int back) {
+            Gaze gaze = last;
+            const engine::Vec3 ahead = unit(last.forward), side = unit(engine::Vec3{-ahead.z, 0, ahead.x});
+            const float far = static_cast<float>(back) * 0.0717F;
+            if (m == "turning") {
+                gaze.forward = ahead + side * (static_cast<float>(back) * 0.0073F);
+            } else if (m == "forward") {
+                gaze.at.x -= ahead.x * far, gaze.at.y -= ahead.y * far, gaze.at.z -= ahead.z * far;
+            } else if (m == "sideways") {
+                gaze.at.x -= side.x * far, gaze.at.z -= side.z * far;
+            }
+            return camera_at(gaze);
+        };
+        std::vector<std::vector<std::vector<std::uint8_t>>> right(moves.size());
+        for (std::size_t m = 0; m < moves.size(); ++m) {
+            for (int back = 0; back < kLast; ++back) {
+                reference.draw(camera_of(moves[m], back), items);
+                right[m].push_back(made_small(reference.rgb()));
+            }
+        }
+        // How much what is wrong changes from one picture to the next: that is what one sees as flicker.
+        const auto flicker = [&](CardPainter& by, std::size_t m) {
+            double sum = 0;
+            std::vector<std::uint8_t> before;
+            by.forget_pictures();
+            for (int back = 40; back >= 0; --back) {
+                by.draw(camera_of(moves[m], back), items);
+                if (back >= kLast) {
+                    continue;
+                }
+                std::vector<std::uint8_t> now = by.rgb();
+                for (std::size_t i = 0; back + 1 < kLast && i < now.size(); ++i) {
+                    sum += std::abs((now[i] - right[m][static_cast<std::size_t>(back)][i]) - (before[i] - right[m][static_cast<std::size_t>(back) + 1][i]));
+                }
+                before = std::move(now);
+            }
+            return sum / (kLast - 1) / (static_cast<double>(kWidth) * kHeight * 3);
+        };
+        std::println("flicker: {} {} {} {}", moves[0], moves[1], moves[2], moves[3]);
+        const auto say = [&](const char* name, CardPainter& by) { std::println("flicker {:20} {:.2f} {:.2f} {:.2f} {:.2f}", name, flicker(by, 0), flicker(by, 1), flicker(by, 2), flicker(by, 3)); };
+        say("1 sample", one_sample);
+        say("4 samples", four_samples);
+        for (const Try& one : tries) {
+            smooth_knobs = one.knobs;
+            say(one.name, painter);
         }
         for (const Try& one : tries) {
             std::print("{:26}", one.name);
@@ -279,14 +346,15 @@ int why(const std::filesystem::path& regions) {
                     }
                     picture = painter.rgb();
                     if (mode == 0) {
-                        std::print(" | {} {:.2f} {:.2f}", move, apart(picture, wanted), sharpness(picture) / sharp);
+                        const auto [x, y] = moved(picture, wanted);
+                        std::print(" | {} {:.2f} {:.2f} ({:+.2f} {:+.2f})", move, apart(picture, wanted), sharpness(picture) / sharp, x, y);
                     } else {
                         double thrown = 0, cut = 0;
                         for (std::size_t i = 0; i < picture.size(); i += 3) {
                             thrown += picture[i] > 100 && picture[i + 1] < 100 ? 1 : 0;
                             cut += picture[i + 1] > 100 && picture[i] < 100 ? 1 : 0;
                         }
-                        std::print(" {:4.1f} {:4.1f}", thrown * 100 / (kWidth * kHeight), cut * 100 / (kWidth * kHeight));
+                        std::print(" {:3.1f} {:2.0f}", thrown * 100 / (kWidth * kHeight), cut * 100 / (kWidth * kHeight));
                     }
                 }
             }

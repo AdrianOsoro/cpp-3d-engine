@@ -33,6 +33,19 @@ vec3 old_colour(vec2 where) {
     const vec2 size = sizes.zw, pixel = where * size, middle = floor(pixel - 0.5) + 0.5, f = pixel - middle;
     const float A = more.w > 0.0 ? more.w : 0.5;
     const vec2 w0 = A * f * (-1.0 + f * (2.0 - f)), w1 = 1.0 + f * f * (A - 3.0 + (2.0 - A) * f), w2 = f * (A + f * (3.0 - 2.0 * A + (A - 2.0) * f)), w3 = A * f * f * (f - 1.0);
+    if (more.y >= 3.0) {
+        const vec2 w[4] = vec2[4](w0, w1, w2, w3);
+        vec3 all = vec3(0.0);
+        float parts = 0.0;
+        for (int y = 0; y < 4; ++y) {
+            for (int x = 0; x < 4; ++x) {
+                if (more.y == 4.0 && (x == 0 || x == 3) && (y == 0 || y == 3)) { continue; }  // what five looks at calmed pixels would give
+                parts += w[x].x * w[y].y;
+                all += calm(texelFetch(before, clamp(ivec2(middle) + ivec2(x - 1, y - 1), ivec2(0), ivec2(size) - 1), 0).rgb) * (w[x].x * w[y].y);
+            }
+        }
+        return max(all / parts, 0.0);
+    }
     const vec2 w12 = w1 + w2, p0 = (middle - 1.0) / size, p12 = (middle + w2 / w12) / size, p3 = (middle + 2.0) / size;
     const vec3 sum = calm(texture(before, vec2(p12.x, p0.y)).rgb) * (w12.x * w0.y) + calm(texture(before, vec2(p0.x, p12.y)).rgb) * (w0.x * w12.y) +
                      calm(texture(before, p12).rgb) * (w12.x * w12.y) + calm(texture(before, vec2(p3.x, p12.y)).rgb) * (w3.x * w12.y) +
@@ -71,14 +84,14 @@ void main() {
     const vec3 fresh = sum / weights;
     colour = vec4(more.y == 1.0 ? texelFetch(light, own, 0).rgb : wild(from_parts(fresh)), close);
     if (knobs.x > 0.0) { colour.rgb = vec3(1.0, 0.0, 0.0); }
-    if (knobs.z == 2.0 || knobs.z == 1.0 && nearest < close * 1.05 && farthest > close * 0.95) {
+    if (false) {
         nearest = close;
         nearest_at = vec2(own) + 0.5 - shift.xy;
     }
     if (moved.w == 0.0) {
         return;
     }
-    if (more.y == 2.0) { nearest_at = here; }
+    if (more.y >= 2.0) { nearest_at = here; }
     // The edge of a near thing moves with that thing, so the nearest of the nine says where all of them were.
     const vec2 on_screen = nearest_at / sizes.xy * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
     const vec3 ray = forward.xyz + right.xyz * (on_screen.x * right.w) + up.xyz * (on_screen.y * up.w);
@@ -105,7 +118,8 @@ void main() {
     const vec3 old = centre + off / (more.z > 0.0 ? 1.0 : max(1.0, max(over.x, max(over.y, over.z))));
     // With fewer pixels than the finished picture has, a new one counts only as far as it was drawn for this very place.
     const vec2 away = vec2(own) + 0.5 - shift.xy - here;
-    const float part = mix(1.0, more.x * mix(1.0, exp(-knobs.y * dot(away, away)), sizes.x < sizes.z ? 1.0 : 0.0), texelFetch(light, own, 0).a);
+    const float speed = length((old_place - place) * sizes.zw), share = max(more.x, knobs.z * min(speed / 0.5, 1.0));
+    const float part = mix(1.0, share * mix(1.0, exp(-knobs.y * dot(away, away)), sizes.x < sizes.z ? 1.0 : 0.0), texelFetch(light, own, 0).a);
     colour.rgb = wild(clamp(from_parts(mix(old, fresh, part)), 0.0, 0.9999));
     if (knobs.x > 0.0) { colour.rgb = vec3(0.0, max(over.x, max(over.y, over.z)) > 1.0 ? 1.0 : 0.0, 0.0); }
 }
