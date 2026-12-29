@@ -48,7 +48,7 @@ std::string name_only(std::string_view function) {
         } else if (rest.starts_with("{lambda")) {
             out += "{lambda}";
             i = after_bracket(function, i);
-        } else if (rest[0] == '<') {
+        } else if (rest[0] == '<' || rest.starts_with("[abi:")) {
             i = after_bracket(function, i);
         } else if (rest[0] == '(') {
             // The arguments: the name ends here, unless something within that function follows.
