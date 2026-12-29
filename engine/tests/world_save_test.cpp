@@ -5,10 +5,14 @@
 #include <csignal>
 #include <fcntl.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <fstream>
 #include <print>
@@ -20,6 +24,24 @@
 
 using namespace engine;
 namespace fs = std::filesystem;
+
+// Stands in for the system's own in this program, because a disk that cannot read a block cannot be had for a test.
+namespace {
+struct stat unreadable{};  // the file whose second half gives an error
+int read_error = 0;        // which one; 0: none
+}  // namespace
+extern "C" ssize_t read(int file, void* to, size_t count) {
+    struct stat own{};
+    if (read_error != 0 && ::fstat(file, &own) == 0 && own.st_dev == unreadable.st_dev && own.st_ino == unreadable.st_ino) {
+        const off_t from = ::lseek(file, 0, SEEK_CUR);
+        if (from >= own.st_size / 2) {
+            errno = read_error;
+            return -1;
+        }
+        count = std::min(count, static_cast<size_t>(own.st_size / 2 - from));
+    }
+    return ::syscall(SYS_read, file, to, count);
+}
 
 namespace {
 
@@ -171,6 +193,7 @@ void test_every_length() {
     const auto spoil = [&](ByteView bytes) {
         put(file, bytes);
         put(older, before);
+        fs::remove(fs::path(file) += ".damaged");  // of the last time
         read("glass", true);
         CHECK(!fs::exists(file) && bytes_of(fs::path(file) += ".damaged").size() == bytes.size());
         // And playing on makes a good file again, without losing the older one.
@@ -212,6 +235,105 @@ void test_every_length() {
     WorldSave save(path, kEdge);
     Region region = sample_region(1, 0);
     CHECK(throws<std::runtime_error>([&] { save.apply_to(1, 0, region); }) && fs::exists(path / "changes/1_0.changes"));
+}
+
+// The disk says that it cannot read the newest file. On btrfs that is how a spoiled block shows, not by wrong bytes.
+void test_read_error() {
+    const fs::path path = fresh_folder("unreadable");
+    Names names;
+    names.number("air");
+    const CellId glass = names.number("glass"), lamp = names.number("lamp");
+    for (const CellId id : {glass, lamp}) {
+        WorldSave save(path, kEdge);
+        save.note(std::vector<Change>{{{3, 3, 3}, id}}, names);
+        save.keep("player", text(names.name(id)));
+        CHECK(save.save().empty());
+    }
+    const auto fail = [&](const fs::path& file, int error) {
+        CHECK(::stat(file.c_str(), &unreadable) == 0);
+        read_error = error;
+    };
+    const fs::path file = path / "changes/0_0.changes", world = path / "world", player = path / "kept/player";
+    const Bytes newest = bytes_of(file), older = bytes_of(older_of(file));
+
+    // Another reason: the file is most likely whole, so nothing is touched, and nobody plays on with the older one.
+    for (const int error : {EACCES, EMFILE, ENOMEM}) {
+        fail(file, error);
+        WorldSave save(path, kEdge);
+        Region region = sample_region(0, 0);
+        CHECK(throws<std::runtime_error>([&] { save.apply_to(0, 0, region); }));
+        read_error = 0;
+        CHECK(bytes_of(file) == newest && bytes_of(older_of(file)) == older && !fs::exists(fs::path(file) += ".damaged"));
+    }
+    {
+        fail(file, EIO);
+        WorldSave save(path, kEdge);
+        CHECK(name_at(loaded(save, 0, 0), {3, 3, 3}) == "glass");
+        const std::vector<std::string> problems = save.take_problems();
+        CHECK(problems.size() == 1 && problems[0].contains("0_0.changes") && problems[0].contains("an older save was used"));
+        // The file is kept as it is, and what is saved now does not push out the good one.
+        read_error = 0;
+        CHECK(!fs::exists(file) && bytes_of(fs::path(file) += ".damaged") == newest && bytes_of(older_of(file)) == older);
+        save.note(std::vector<Change>{{{4, 3, 3}, lamp}}, names);
+        CHECK(save.save().empty() && bytes_of(older_of(file)) == older);
+        fail(player, EIO);
+        CHECK(save.kept("player") == text("glass") && save.take_problems().size() == 1);
+        // The next one that is spoiled does not take the place of the first.
+        save.note(std::vector<Change>{{{5, 3, 3}, lamp}}, names);
+        read_error = 0;
+        CHECK(save.save().empty());
+    }
+    fail(file, EIO);
+    {
+        WorldSave save(path, kEdge);
+        CHECK(name_at(loaded(save, 0, 0), {4, 3, 3}) == "lamp");
+    }
+    read_error = 0;
+    CHECK(bytes_of(fs::path(file) += ".damaged") == newest && fs::exists(fs::path(file) += ".damaged2"));
+    fail(world, EIO);  // without this one nothing could be opened
+    { WorldSave save(path, kEdge); }
+    read_error = 0;
+    CHECK(fs::exists(world) && fs::exists(fs::path(world) += ".damaged"));
+}
+
+// The frame asks which changes do not fit while a large save is put together beside it: it must not wait for that.
+void test_misfits_beside_a_save() {
+    using Clock = std::chrono::steady_clock;
+    const fs::path path = fresh_folder("large");
+    Names names;
+    names.number("air");
+    const CellId glass = names.number("glass");
+    WorldSave save(path, 512);
+    std::vector<Change> all;
+    for (int y = 0; y < 8; ++y) {
+        for (int z = 0; z < 16; ++z) {
+            for (int x = 0; x < 16; ++x) {
+                all.push_back({{x * 32, y * 32, z * 32}, glass});
+            }
+        }
+    }
+    double best = 1;  // the longest wait as a share of the save; the best of some tries, since a busy computer stops anyone at times
+    for (int i = 0; i < 6 && best > 0.1; ++i) {
+        save.note(all, names);
+        std::atomic<bool> done = false;
+        Clock::duration took{}, longest{};
+        std::jthread beside([&] {
+            const auto begin = Clock::now();
+            CHECK(save.save().empty());
+            took = Clock::now() - begin;
+            done = true;
+        });
+        while (!done) {
+            const auto begin = Clock::now();
+            CHECK(save.misfits().empty());
+            longest = std::max(longest, Clock::now() - begin);
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        beside.join();
+        best = std::min(best, std::chrono::duration<double>(longest) / std::chrono::duration<double>(took));
+    }
+    std::println("misfits() waits for {:.1f} % of a save at most", best * 100);
+    CHECK(best < 0.25);
 }
 
 // The disk is full after any number of bytes.
@@ -486,6 +608,8 @@ int main() {
     test_there_and_back();
     test_kept();
     test_every_length();
+    test_misfits_beside_a_save();
+    test_read_error();
     test_full_disk();
     test_killed();
     test_other_land();
