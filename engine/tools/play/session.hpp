@@ -57,7 +57,8 @@ public:
     std::vector<std::string> take_problems();
     bool is_saved() const { return save_ != nullptr && !thrown_away_; }  // the world is there again next time
 
-    std::array<std::string, engine::kRow> row();  // the names; empty where nothing lies
+    // The names; empty where nothing lies. They are looked up only when something else lies there: a number never gets another name.
+    const std::array<std::string, engine::kRow>& row();
     std::size_t chosen() const { return hands_.slot; }
     std::optional<engine::BoxEdges> looked_at() const;
     // The player's body, what it touches, and what the hands would take.
@@ -79,7 +80,7 @@ private:
     static constexpr std::string_view kPlayer = "player";
     static constexpr double kArm = 6;  // metres: nothing is built further away
     static constexpr int kNewInAStep = 8;
-    static constexpr double kLongestWait = 30;  // seconds by the clock that a recording waits for land
+    static constexpr double kLongestWait = 180;  // seconds by the clock that a recording waits for land. A busy computer with memory checks needed 40
 
     void after_step(const engine::Walker& walker, const engine::Wishes& now);  // hands, land and creatures, once the player has moved
     bool knows_land() const;  // all that a step could need
@@ -106,6 +107,8 @@ private:
     engine::Flight flight_;  // the eye, also of someone who walks
     engine::Player player_;
     engine::Hands hands_;
+    std::array<engine::CellId, engine::kRow> named_ = engine::Hands::empty_row();  // what names_ was made for
+    std::array<std::string, engine::kRow> names_;
     engine::Deed deed_;
     engine::PlayerState start_;
     std::unique_ptr<engine::GameWriter> writer_;

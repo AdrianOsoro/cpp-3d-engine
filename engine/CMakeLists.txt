@@ -5,7 +5,7 @@ find_package(Threads REQUIRED)
 file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp menu/*.cpp)
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR})  # so that every path begins with engine/
-target_link_libraries(engine PUBLIC Threads::Threads)
+target_link_libraries(engine PUBLIC Threads::Threads stdc++exp)  # the latter is part of GCC and holds std::stacktrace
 option(ENGINE_PROFILER "Note what every thread does (engine/base/profiler.hpp). It costs far less than one frame in a hundred" ON)
 target_compile_definitions(engine PUBLIC ENGINE_PROFILER=$<BOOL:${ENGINE_PROFILER}>)
 
@@ -19,9 +19,12 @@ set_tests_properties(engine_layers engine_named PROPERTIES LABELS engine_alone)
 # Counts what each thread asks of the heap, in those programs alone that link it: its new and delete take the place of the
 # usual ones. An object library, or the linker would leave out what nobody calls by name. std::stacktrace is in stdc++exp, a part
 # of GCC's standard library.
-add_library(engine_measure OBJECT measure/heap_count.cpp measure/heap_places.cpp measure/symbols.cpp)
-target_include_directories(engine_measure PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(engine_measure PUBLIC stdc++exp)
+foreach(library engine_measure engine_measure_refusing)  # the second can also refuse memory, for tests: measure/heap_refuse.hpp
+  add_library(${library} OBJECT measure/heap_count.cpp measure/heap_places.cpp measure/symbols.cpp)
+  target_include_directories(${library} PUBLIC ${CMAKE_SOURCE_DIR})
+  target_link_libraries(${library} PUBLIC stdc++exp)
+endforeach()
+target_compile_definitions(engine_measure_refusing PRIVATE ENGINE_HEAP_REFUSES)
 
 include(card/card.cmake)  # engine_card, with the window. Without SDL3 or glslc there is no such target
 
