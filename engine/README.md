@@ -200,6 +200,15 @@ limits are what is true today; whoever saves one lowers them. Per frame, the sam
 | Walking slowly for a minute | 4 | 14 | the same, and now and then `take_arrivals`, `plan`, `ask_column` |
 | With all keys shown on the left | 9 | 9 | the first two, and `Hints::draw` 5 |
 
+Races between threads, which AddressSanitizer does not see, are looked for in a build of its own, `build/threads`:
+
+```bash
+cmake --preset threads && cmake --build --preset threads && ctest --preset threads
+```
+
+That runs the tests of `base/jobs`, `base/errands` and the loading parts with real threads, in half a minute or so. One more test
+makes a race on purpose, and fails if nobody notices it.
+
 ## Decisions and why
 
 - **Bodies stand on whole numbers**, 65536 to a metre. So a body touches a wall exactly, is never a hair inside it, and 300 km
