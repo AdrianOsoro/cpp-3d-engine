@@ -5,7 +5,9 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <print>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -22,6 +24,16 @@ using engine::Region;
 static_assert(engine::kEmpty == air && engine::kUnknown == untouched, "the numbers are taken over as they are");
 
 namespace {
+
+// The land and the pictures of the row each have an Appearance, on threads of their own, and all meet the same trouble.
+void tell_once(const std::string& sentence) {
+    static std::mutex mutex;
+    static std::set<std::string> told;
+    const std::scoped_lock lock(mutex);
+    if (told.insert(sentence).second) {
+        std::println(stderr, "{}", sentence);
+    }
+}
 
 void write_side(ByteWriter& out, const SignSide& side) {
     for (const std::string& line : side.lines) {
@@ -229,7 +241,7 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
         try {
             colours_ = std::make_shared<ColourTable>(path_);
         } catch (const std::runtime_error& error) {  // better one colour than no world
-            std::println(stderr, "{}. All blocks are drawn grey until the next start", error.what());
+            tell_once(std::string(error.what()) + ". All blocks are drawn grey until the next start");
             colours_ = std::make_shared<ColourTable>();
             colours_->others = Colour{0.35F, 0.35F, 0.35F};
         }

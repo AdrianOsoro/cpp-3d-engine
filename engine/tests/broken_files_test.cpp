@@ -1,10 +1,13 @@
 // Files as they come from outside: cut off, changed, empty, missing, not to be read, and exchanged while the world is being
 // loaded from them. The world has to go on: a region that cannot be read stays empty and is named once.
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -514,6 +517,20 @@ void test_changed_region(const fs::path& place) {
     CHECK(name_at(loader, land, beside) == "minecraft:glass");
 }
 
+template <typename Work>
+std::string said_on_stderr(const fs::path& file, Work work) {
+    std::fflush(stderr);
+    const int usual = dup(STDERR_FILENO), other = open(file.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0600);
+    CHECK(usual >= 0 && other >= 0 && dup2(other, STDERR_FILENO) >= 0);
+    work();
+    std::fflush(stderr);
+    CHECK(dup2(usual, STDERR_FILENO) >= 0);
+    close(usual);
+    close(other);
+    const Bytes bytes = read_whole(file);
+    return {bytes.begin(), bytes.end()};
+}
+
 void test_colours(const fs::path& place) {
     const Folder folder(place / "regions");
     const fs::path path = folder.path / "colours.txt";
@@ -572,6 +589,13 @@ void test_colours(const fs::path& place) {
         }
         CHECK(colours.size() <= 2);  // grey, and that of what is empty
     }
+    // The land and the pictures of the row each read the colours for themselves, on threads of their own. The player is told once.
+    const fs::path missing = folder.path / "no_colours.txt";
+    const std::string said = said_on_stderr(place / "said.txt", [&] {
+        Jobs jobs(4);
+        jobs.for_each(8, [&](std::size_t) { CHECK(replica::Appearance(missing).looks_of(names).size() == names.size()); });
+    });
+    CHECK(said.contains(missing.string()) && std::ranges::count(said, '\n') == 1);
     // After the first look the file may go: what a block was once said to look like stays.
     write_raw(path, good);
     replica::RegionFolder world(folder.path, path);
