@@ -120,6 +120,7 @@ private:
         bool under_way = false;
         bool missing = false;           // beyond the edge of the world, or not to be loaded
         std::uint64_t try_again = 0;    // not before this frame, if it failed or was missing
+        std::size_t refused = 0;        // bytes of a level for which there was no room when it came last
         int needed = kLevels;           // the finest level that this frame's columns need
         bool there() const { return levels.back().cells != nullptr; }  // at least coarsely
     };
@@ -134,6 +135,7 @@ private:
         bool outdated = false;  // land has come up beside it since it was made. It is drawn until its new self is there
         std::uint64_t wanted_in = 0;  // the frame of the last plan that wanted it
         std::uint64_t try_again = 0;  // not before this frame, after a failure
+        std::size_t refused = 0;      // bytes for which there was no room when it came last
     };
     struct Wish {
         double urgency = 0;
@@ -174,7 +176,8 @@ private:
     static NewRegion load_region(Shared& shared, WorldSource& source, const Key& key, RegionLevels have, int finest);
     void ask_column(const Key& key);
     bool make_room(std::size_t bytes);
-    std::uint64_t when_there_may_be_room() const;
+    void squeeze();
+    bool may_fit(std::size_t bytes);
     std::size_t limit() const { return std::min(rules_.memory, full_at_); }
     void drop(Column& column);
     void tell(const Key& region, const std::string& problem);

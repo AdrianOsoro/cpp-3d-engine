@@ -535,7 +535,9 @@ void test_full_painter(const fs::path& place) {
         WorldLoader loader(world, painter, errands, near_rules());
         run(loader, errands, 3000);
         const int in_vain = run(loader, errands, 1800);  // half a minute in which nothing changes
-        CHECK(in_vain < 200);
+        // A little more is tried every 600 frames, so three times, with 8 columns under way at most: 24. Twice that is allowed for
+        // the detail that goes up and down with it.
+        CHECK(in_vain <= 48);
         const std::size_t refused = painter.refused, columns = loader.state().columns;
         std::println("room for {} of 100: {} corners, detail {:.2f}, {} meshes refused, {} columns; {} errands in the last 1800 frames", share, painter.corners(), loader.state().detail, refused, columns, in_vain);
         CHECK(refused > 0 && refused < 200);

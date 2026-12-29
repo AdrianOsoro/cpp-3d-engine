@@ -16,7 +16,6 @@ constexpr int kCoarsest = kLevels - 1;
 constexpr double kLeastDetail = 0.1;
 constexpr double kPlanEvery = 2;  // metres
 constexpr std::uint64_t kLookAgain = 3600;  // frames until one looks again whether there is land where there was none
-constexpr std::uint64_t kSqueezed = 30, kSqueezedOut = 120;  // frames until room is asked for again: detail is on its way down, or lowest already
 constexpr std::uint64_t kTryAgain = 600;  // frames after a failure: the file may just have been in the hands of another
 
 int width_of(int level) { return kSectionEdge << level; }
@@ -190,7 +189,7 @@ void WorldLoader::plan(const Key& key) {
     column.wanted_in = planned_in_;
     const double distance = distance_soon(key);
     if (!column.ready) {
-        if (!column.under_way && frame_ >= column.try_again) {
+        if (!column.under_way && frame_ >= column.try_again && may_fit(column.refused)) {
             // Finer columns by how far within their range they are: 1 is where one begins to be drawn. A whole region that is
             // missing would be a hole, so those go before all others.
             const double begins = rules_.full_detail * state_.detail * (1 << key.level);
@@ -199,7 +198,7 @@ void WorldLoader::plan(const Key& key) {
         }
         return;
     }
-    if (column.outdated && !column.under_way && frame_ >= column.try_again) {
+    if (column.outdated && !column.under_way && frame_ >= column.try_again && may_fit(column.refused)) {
         wishes_.push_back({0, key});
     }
     if (key.level == 0) {
@@ -253,16 +252,27 @@ bool WorldLoader::make_room(std::size_t bytes) {
         state_.most_memory = std::max(state_.most_memory, state_.memory);
         return true;
     }
-    if (frame_ - squeezed_in_ > 10) {  // the last step needs a moment to show
+    squeeze();
+    return false;
+}
+
+void WorldLoader::squeeze() {
+    if (state_.detail > kLeastDetail && frame_ - squeezed_in_ > 10) {  // the last step needs a moment to show
         state_.detail = std::max(kLeastDetail, state_.detail * 0.9);
         squeezed_in_ = frame_;
         changed_ = true;
     }
-    return false;
 }
 
-// To read and mesh the same again in every frame, only to find no room for it, would keep a whole thread busy for nothing.
-std::uint64_t WorldLoader::when_there_may_be_room() const { return frame_ + (state_.detail > kLeastDetail ? kSqueezed : kSqueezedOut); }
+// To read or mesh again what was refused, only to find again that there is no room for it, would be work for nothing. So its
+// size is remembered, and it is asked for once that much is free. Until then there has to be less detail.
+bool WorldLoader::may_fit(std::size_t bytes) {
+    if (bytes == 0 || state_.memory + bytes <= limit()) {
+        return true;
+    }
+    squeeze();
+    return false;
+}
 
 void WorldLoader::take_arrivals() {
     std::vector<NewRegion> regions;
@@ -293,6 +303,7 @@ void WorldLoader::take_arrivals() {
             continue;
         }
         slot.try_again = fresh.missing ? frame_ + kLookAgain : 0;
+        slot.refused = 0;
         if (slot.missing && !fresh.missing) {
             renew_beside(fresh.key);
         }
@@ -304,7 +315,7 @@ void WorldLoader::take_arrivals() {
             if (make_room(fresh.levels[level].bytes)) {
                 slot.levels[level] = std::move(fresh.levels[level]);
             } else {
-                slot.try_again = when_there_may_be_room();
+                slot.refused = fresh.levels[level].bytes;
             }
         }
     }
@@ -327,9 +338,7 @@ void WorldLoader::take_arrivals() {
         }
         if (column.wanted_in != planned_in_ || !make_room(fresh.bytes) || !keep_meshes(column, fresh)) {
             column.outdated = true;
-            if (column.wanted_in == planned_in_) {
-                column.try_again = std::max(column.try_again, when_there_may_be_room());
-            }
+            column.refused = fresh.bytes;
             continue;  // no longer wanted, or no room; if it is still wanted, plan() asks again
         }
         uploaded += fresh.bytes;
@@ -403,7 +412,7 @@ void WorldLoader::ask() {
                 return;
             }
             all_there = false;
-            if (!slot.under_way && frame_ >= slot.try_again && !busy()) {
+            if (!slot.under_way && frame_ >= slot.try_again && !busy() && may_fit(slot.refused)) {
                 ask_region(key, slot);
             }
         });
@@ -506,6 +515,7 @@ void WorldLoader::ask_column(const Key& key) {
     Column& column = columns_.at(key);
     column.under_way = true;
     column.outdated = false;
+    column.refused = 0;
     {
         const std::scoped_lock lock(shared_->mutex);
         state_.under_way = ++shared_->under_way;
