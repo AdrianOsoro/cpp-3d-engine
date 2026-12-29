@@ -25,6 +25,10 @@ After that it starts at once.
 | Space, left Ctrl | jump, crouch; in flight and in water up and down |
 | Shift | run, or fly four times as fast |
 | F | fly, and back to walking |
+| Left mouse button | take away what you look at (hold it for a moment) |
+| Right mouse button, or E | put down what you hold; open and shut a door |
+| Middle mouse button | take the same kind in hand |
+| Wheel, or 1 to 9 | choose from the row |
 | F3 | frames a second and how much is drawn |
 | F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
 | F11, or Alt and Enter | full screen and back |
@@ -35,7 +39,11 @@ sees, sharpness (as F4), the mouse, full screen. They are kept in `~/.config/vic
 `$XDG_CONFIG_HOME` says; the file is plain text, and without it everything is as usual. While playing, the keys stand on the
 left until each was used once.
 
-A gamepad works too: left stick to walk, right stick to look, A to jump, B to crouch, Y to fly, Start for the menu, the left stick pressed to run.
+Each world is saved by itself every few seconds, and when you leave it or quit. A world is a folder in
+`~/.local/share/victoria/worlds`, or where `$XDG_DATA_HOME` says, with only what you changed; the regions from the map are
+never written to. So all worlds begin as the same city.
+
+A gamepad works too: left stick to walk, right stick to look, A to jump, B to crouch, Y to fly, Start for the menu, right trigger to take, left trigger to put down, shoulders to choose, the left stick pressed to run.
 If it is slow on a very fine screen, press F4, or start with `scripts/fly.sh --sharp auto` or `--sharp 0.67`; `--smooth 1`
 leaves edges rough and is quicker too. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
 and `--through-walls` flies without a body that walls could stop. Where the regions end there is a wall, and a line says so.
@@ -56,7 +64,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks. |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the window), `engine_card_bench` (times of the graphics card). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
