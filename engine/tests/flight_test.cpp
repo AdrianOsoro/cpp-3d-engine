@@ -102,11 +102,12 @@ void test_gaze() {
 void test_flight() {
     Actions actions;
     actions.forward = 1;
-    actions.held[static_cast<std::size_t>(Action::jump)] = true;
+    const float rise = 1;
+    bool fast = false;
     const auto after = [&](int frames, double seconds) {
         Flight flight{.eye = {200000, 10, -200000}, .gaze = {0.7, 0.2}};
         for (int i = 0; i < frames; ++i) {
-            flight.step(actions, seconds / frames);
+            flight.step(actions, rise, fast, seconds / frames);
         }
         return flight;
     };
@@ -115,12 +116,12 @@ void test_flight() {
     CHECK(slow.eye.x > 200010 && slow.eye.y > 30 && slow.eye.z < -200010);
     Flight resting = quick;
     for (int i = 0; i < 200; ++i) {
-        resting.step({}, 0.01);
+        resting.step({}, 0, false, 0.01);
     }
     CHECK(dot(resting.velocity, resting.velocity) < 1e-6F);
-    resting.step({}, 0);
+    resting.step({}, 0, false, 0);
     const double walked = after(10, 1).eye.y - 10;
-    actions.held[static_cast<std::size_t>(Action::sprint)] = true;
+    fast = true;
     CHECK(close(after(10, 1).eye.y - 10, 5 * walked, 1e-3));
 }
 

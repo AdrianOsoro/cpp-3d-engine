@@ -83,30 +83,13 @@ void Messages::draw(Flat& flat, int width, int height) const {
     }
 }
 
-std::vector<Hint> usual_hints() {
-    using Of = Hint::Of;
-    return {
-        {Of::turning, {}, "look", "Mouse", "look round"},
-        {Of::going, {}, "walk", "W A S D", "walk"},
-        {Of::action, Action::jump, "jump", "Space", "jump; fly up"},
-        {Of::action, Action::sprint, "run", "Shift", "run"},
-        {Of::action, Action::crouch, "crouch", "Ctrl", "crouch; fly down"},
-        {Of::action, Action::attack, "take", "Left button", "take away"},
-        {Of::action, Action::use, "put", "Right button", "put down; open a door"},
-        {Of::choosing, {}, "choose", "Wheel, 1 to 9", "choose what to put down"},
-        {Of::action, Action::pick, "pick", "Middle button", "take the same kind in hand"},
-        {Of::action, Action::fly, "fly", "F", "fly, and walk again"},
-        {Of::action, Action::menu, "menu", "Esc", "menu"},
-    };
-}
-
 bool Hints::step(const Actions& actions, std::set<std::string>& known) const {
     bool fresh = false;
     for (const Hint& hint : hints_) {
         const bool used = hint.of == Hint::Of::turning ? actions.turn_right != 0 || actions.turn_up != 0
                           : hint.of == Hint::Of::going ? actions.forward != 0 || actions.right != 0
                           : hint.of == Hint::Of::choosing ? actions.slot >= 0 || actions.scroll != 0
-                                                       : actions.was_pressed(hint.action);
+                                                       : actions.was_pressed(hint.control);
         fresh = (used && known.insert(hint.name).second) || fresh;
     }
     return fresh;

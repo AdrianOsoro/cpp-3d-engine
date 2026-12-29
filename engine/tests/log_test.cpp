@@ -162,6 +162,24 @@ void test_lines() {
     CHECK(lines_of(path) == lines);
 }
 
+// An error ends the game, and main() catches it: to the log that looks like any other end, so it must not say that all was well.
+void test_end_after_an_error() {
+    fs::path path;
+    try {
+        const LogFile file(folder() / "caught", "test");
+        path = file.path();
+        try {
+            throw std::runtime_error("the graphics card is lost");
+        } catch (const std::exception& error) {
+            log_error("program", "{}", error.what());
+        }
+    } catch (...) {
+        CHECK(false);
+    }
+    const std::vector<std::string> lines = lines_of(path);
+    CHECK(has(lines, "the graphics card is lost") && lines.back().ends_with("the end of the log"));
+}
+
 void test_files() {
     const fs::path logs = folder() / "files";
     fs::create_directories(logs);
@@ -458,6 +476,7 @@ int main(int argc, char** argv) {
     name_this_thread("frames");
     test_many_threads();
     test_lines();
+    test_end_after_an_error();
     test_files();
     test_should();
     test_bad_ends();
