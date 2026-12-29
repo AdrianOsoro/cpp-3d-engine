@@ -23,6 +23,7 @@ struct Entry {
     std::size_t chosen = 0;
     std::string text = {};  // words: what has been typed
     std::size_t longest = 32;
+    std::string value = {};  // button: what it stands at now, on the right of its label
     bool simple = false;  // words: only a to z, A to Z, digits, spaces and -, because it becomes the name of a folder
 };
 

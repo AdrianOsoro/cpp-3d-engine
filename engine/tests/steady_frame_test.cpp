@@ -27,6 +27,7 @@
 #include "engine/menu/hud.hpp"
 #include "engine/physics/walker.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tools/play/keys.hpp"
 #include "engine/view/flight.hpp"
 #include "engine/view/land_changes.hpp"
 #include "engine/view/loaded_land.hpp"
@@ -120,14 +121,15 @@ struct Game {
     Deed deed;
     Hud hud{.row = std::vector<RowThing>(kRow, RowThing{.name = "Oak planks"})};
     Messages messages;
-    Hints hints{usual_hints()};
+    static std::vector<Hint> all_hints() { return tools::usual_hints([](Control) { return std::string("key"); }); }
+    Hints hints{all_hints()};
     std::set<std::string> known;
     Flat flat;
     std::vector<DrawItem> items;
 
     Game() {
         hands.row.fill(loader.names().number("stone"));
-        for (const Hint& hint : usual_hints()) {
+        for (const Hint& hint : all_hints()) {
             known.insert(hint.name);
         }
     }

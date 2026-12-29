@@ -10,7 +10,9 @@
 
 #include "engine/adapter/replica_play.hpp"
 #include "engine/base/log.hpp"
+#include "engine/base/quietly.hpp"
 #include "engine/base/timing.hpp"
+#include "engine/tools/play/keys.hpp"
 #include "engine/view/known_land.hpp"
 
 namespace tools {
@@ -28,12 +30,12 @@ Wishes wishes_of(const Actions& a, bool fly) {
 
 }  // namespace
 
-Session::Session(std::string name, const std::filesystem::path& folder, WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures,
+Session::Session(std::string name, const std::filesystem::path& folder, WorldSource& source, Painter& painter, Errands& errands, Jobs& jobs, const LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures,
                  const PlayerState* begin)
-    : name_(std::move(name)), save_(folder.empty() ? nullptr : std::make_unique<WorldSave>(folder, kRegionEdge)), errands_(errands), loader_(source, painter, errands, rules, save_.get()),
+    : name_(std::move(name)), save_(folder.empty() ? nullptr : std::make_unique<WorldSave>(folder, kRegionEdge)), errands_(errands), jobs_(jobs), loader_(source, painter, errands, rules, save_.get()),
       changes_(loader_, land_, jobs_), painter_(painter), creatures_(things_, jobs_), wanted_creatures_(creatures), through_walls_(through_walls), player_({}) {
-    const Gaze gaze = Gaze::towards({from[0], from[1], from[2]}, {from[3], from[4], from[5]});
-    PlayerState state{.feet = {from[0], from[1] - static_cast<double>(Pace{}.eyes), from[2]}, .yaw = gaze.yaw, .pitch = gaze.pitch};
+    const Gaze start = Gaze::towards({from[0], from[1], from[2]}, {from[3], from[4], from[5]});
+    PlayerState state{.feet = {from[0], from[1] - static_cast<double>(Pace{}.eyes), from[2]}, .yaw = start.yaw, .pitch = start.pitch};
     std::ranges::copy(replica::first_row(), state.row.begin());
     if (save_) {
         if (const std::optional<Bytes> kept = save_->kept(kPlayer)) {
@@ -45,59 +47,76 @@ Session::Session(std::string name, const std::filesystem::path& folder, WorldSou
     }
     start_ = state;
     player_.put(state.feet);
-    player_.frame(land_.cells(), land_.solids(), 0, {.turn_right = static_cast<float>(state.yaw), .turn_up = static_cast<float>(state.pitch)});
+    player_.turn({.turn_right = static_cast<float>(state.yaw), .turn_up = static_cast<float>(state.pitch)});
     flying_ = state.flying;
     hands_.slot = state.slot;
     for (std::size_t i = 0; i < kRow; ++i) {
         hands_.row[i] = state.row[i].empty() ? kUnknown : loader_.names().number(state.row[i]);
     }
-    look_through_eyes();
+    const Eye eye = player_.eye(share_);
+    flight_.eye = eye.at;
+    flight_.gaze = {static_cast<double>(eye.yaw), static_cast<double>(eye.pitch)};
 }
 
-void Session::step(const Actions& actions, double seconds, bool paused) {
+void Session::frame(const Actions& actions, double seconds, bool paused) {
     if (through_walls_) {
         if (!paused) {
-            flight_.step(actions, seconds);
+            const float rise = (actions.is_held(Action::jump) ? 1.0F : 0.0F) - (actions.is_held(Action::crouch) ? 1.0F : 0.0F);
+            flight_.step(actions, rise, actions.is_held(Action::sprint), seconds);
         }
-        loader_.update(flight_.eye, paused ? engine::Vec3{} : flight_.velocity);
+        loader_.update(flight_.eye, paused ? Vec3{} : flight_.velocity);
         return;
     }
-    loader_.update(player_.eye().at, paused ? engine::Vec3{} : player_.walker().body.velocity);
+    save_now_and_then(seconds);
+    loader_.update(eye(), paused ? Vec3{} : player_.walker().body.velocity);
     land_.update(loader_);
-    const bool waits = writer_ && !paused && !knows_land();
-    if (!waits) {
+    if (paused || ready()) {
         since_step_.restart();
     } else if (since_step_.seconds() > kLongestWait) {
         end_recording("the land here does not come; is the memory too small?");
     }
-    if (!paused && !waits) {
-        flying_ = flying_ != actions.was_pressed(Action::fly);
-        player_.frame(LandWithCreatures<LoadedLand>{land_, creatures_}, seconds, wishes_of(actions, flying_), [&](const Walker& walker, const Wishes& now) {
-            after_step(walker, now);
-            if (writer_) {
-                try {
-                    writer_->step({now, walker.yaw, walker.pitch}, [this] { return hash(); });
-                } catch (const std::runtime_error& error) {
-                    end_recording(error.what());  // a full disk, say: no reason to end the game
-                }
-            }
-        });
-        look_through_eyes();
-    }
-    if (save_) {
-        keep_player();  // in every frame, so that a save holds the player and the world of the same moment
-        if ((since_kept_ += seconds) > 1) {
-            since_kept_ = 0;
-            if (const std::size_t regions = loader_.state().regions; regions != seen_regions_) {  // only new land can bring new ones
-                seen_regions_ = regions;
-                misfits_ = save_->misfits().size();
-            }
-        }
-        save_->update(seconds, errands_);
+    if (!paused) {
+        player_.turn(wishes_of(actions, flying_));
     }
 }
 
-void Session::after_step(const Walker& walker, const Wishes& now) {
+void Session::step(const Actions& actions) {
+    if (through_walls_) {
+        return;
+    }
+    flying_ = flying_ != actions.was_pressed(Action::fly);
+    Wishes wishes = wishes_of(actions, flying_);
+    wishes.turn_right = wishes.turn_up = 0;  // done already
+    player_.step(LandWithCreatures<LoadedLand>{land_, creatures_}, wishes);
+    after_step(wishes);
+    if (writer_) {
+        // The wishes, not the keys: whoever has bound other keys since can still play it again.
+        const Walker& walker = player_.walker();
+        try {
+            writer_->step({wishes, walker.yaw, walker.pitch}, [this] { return hash(); });
+        } catch (const std::runtime_error& error) {
+            end_recording(error.what());  // a full disk, say: no reason to end the game
+        }
+    }
+}
+
+void Session::save_now_and_then(double seconds) {
+    if (!save_) {
+        return;
+    }
+    keep_player();  // in every frame, so that a save holds the player and the world of the same moment
+    if ((since_kept_ += seconds) > 1) {
+        since_kept_ = 0;
+        if (const std::size_t regions = loader_.state().regions; regions != seen_regions_) {  // only new land can bring new ones
+            seen_regions_ = regions;
+            misfits_ = save_->misfits().size();
+        }
+    }
+    save_->update(seconds, errands_);
+}
+
+void Session::after_step(const Wishes& now) {
+    const Walker& walker = player_.walker();
     {
         Ground ground(land_.cells(), land_.solids());
         creatures_.near(walker.body, kArm, near_);
@@ -131,7 +150,7 @@ bool Session::repeat(const PlayedStep& step) {
         return false;
     }
     player_.repeat(LandWithCreatures<LoadedLand>{land_, creatures_}, step.wishes, step.yaw, step.pitch);
-    after_step(player_.walker(), step.wishes);
+    after_step(step.wishes);
     return true;
 }
 
@@ -221,18 +240,20 @@ void Session::show_creatures(const Camera& camera, std::vector<DrawItem>& items)
         }
     }
     if (figures_) {
-        figures_->add<Head>(things_, camera, static_cast<float>(player_.share()), 200, items);
+        figures_->add<Head>(things_, camera, static_cast<float>(share_), 200, items);
     }
 }
 
-void Session::look_through_eyes() {
-    const Eye eye = player_.eye();
-    flight_.eye = eye.at;
-    flight_.gaze = {static_cast<double>(eye.yaw), static_cast<double>(eye.pitch)};
+Gaze Session::gaze() const {
+    if (through_walls_) {
+        return flight_.gaze;
+    }
+    const Eye eye = player_.eye(share_);
+    return {static_cast<double>(eye.yaw), static_cast<double>(eye.pitch)};
 }
 
 void Session::keep_player() {
-    PlayerState state{.feet = feet(), .yaw = flight_.gaze.yaw, .pitch = flight_.gaze.pitch, .flying = flying_, .slot = hands_.slot};
+    PlayerState state{.feet = feet(), .yaw = gaze().yaw, .pitch = gaze().pitch, .flying = flying_, .slot = hands_.slot};
     for (std::size_t i = 0; i < kRow; ++i) {
         state.row[i] = hands_.row[i] == kUnknown ? std::string() : loader_.names().name(hands_.row[i]);
     }
@@ -243,12 +264,10 @@ SaveInTrouble::~SaveInTrouble() {
     if (std::uncaught_exceptions() == before_ || !session_ || !session_->is_saved()) {
         return;
     }
-    try {
+    quietly("saving", [&] {
         const std::string problem = session_->save();
         std::println(stderr, "{}", problem.empty() ? "The world is saved." : problem);
-    } catch (const std::exception& error) {
-        std::fputs(error.what(), stderr);
-    }
+    });
 }
 
 }  // namespace tools

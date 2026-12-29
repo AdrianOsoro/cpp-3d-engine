@@ -29,14 +29,16 @@ std::optional<double> number(std::string_view text) {
 std::string to_text(const Settings& s) {
     std::string out = std::format("view = {}\nshare = {}\nmouse = {}\nmouse_turned = {}\nfull_screen = {}\nfollow_beat = {}\nmost_frames = {}\n", s.view, s.share, s.mouse, s.mouse_turned ? "yes" : "no", s.full_screen ? "yes" : "no",
                                   s.follow_beat ? "yes" : "no", s.most_frames);
+    out += s.bindings.to_text();
     for (const std::string& key : s.known_keys) {
         out += "known = " + key + "\n";
     }
     return out;
 }
 
-Settings settings_from(std::string_view text) {
-    Settings out;
+Settings settings_from(std::string_view text, const Settings& usual) {
+    Settings out = usual;
+    Bindings::Reader bindings(out.bindings);
     while (!text.empty()) {
         const std::size_t end = text.find('\n');
         const std::string_view line = text.substr(0, end);
@@ -62,6 +64,8 @@ Settings settings_from(std::string_view text) {
             out.follow_beat = value == "yes";
         } else if (name == "most_frames" && amount) {
             out.most_frames = *amount <= 0 ? 0 : std::clamp(*amount, 10.0, 1000.0);
+        } else if (name.starts_with("control ")) {
+            bindings.line(trimmed(name.substr(8)), value);
         } else if (name == "known" && !value.empty()) {
             out.known_keys.emplace(value);
         }
@@ -82,7 +86,7 @@ std::filesystem::path settings_folder(std::string_view game) {
     return home.empty() ? home : home / ".config" / game;
 }
 
-Settings load_settings(const std::filesystem::path& file) {
+Settings load_settings(const std::filesystem::path& file, const Settings& usual) {
     std::ifstream in(file, std::ios::binary);
     std::string text;
     if (in) {
@@ -90,7 +94,7 @@ Settings load_settings(const std::filesystem::path& file) {
         in.read(text.data(), static_cast<std::streamsize>(text.size()));
         text.resize(static_cast<std::size_t>(std::max<std::streamsize>(0, in.gcount())));
     }
-    return settings_from(text);
+    return settings_from(text, usual);
 }
 
 bool save_settings(const std::filesystem::path& file, const Settings& settings) {

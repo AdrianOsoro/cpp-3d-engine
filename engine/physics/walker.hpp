@@ -82,26 +82,38 @@ class Player {
 public:
     explicit Player(Place feet, const Pace& pace = {}, const Nature& nature = {});
 
-    // after(walker, wishes) is called after each step with the wishes of that step, for whatever else belongs to the steps. A
-    // button that went down and up within a short frame is there for one step.
+    // A game with a main loop that makes the steps (engine/app) turns the head once for each picture and calls step() for each step.
+    void turn(const Wishes& wishes) { engine::turn(walker_, wishes); }
+    template <WalkedLand Land>
+    void step(const Land& land, const Wishes& wishes) {
+        std::optional<Span3> room;
+        if constexpr (SharedLand<Land>) {
+            room = land.room(walker_.body);
+        }
+        step(land.cells(), land.solids(), room, wishes);
+    }
+    Eye eye(double share) const;  // on the way from the step before the last one (0) to the last one (1)
+
+    // Or it counts the steps itself. after(walker, wishes) is called after each step with the wishes of that step, for whatever
+    // else belongs to the steps. A button that went down and up within a short frame is there for one step.
     template <WalkedLand Land, std::invocable<const Walker&, const Wishes&> After>
     void frame(const Land& land, double seconds, const Wishes& wishes, After after) {
         hear(wishes);
         for (int left = steps_.add(seconds); left > 0; --left) {
             const Wishes now = next_wishes(wishes);
-            step_on(land, now);
+            step(land, now);
             after(std::as_const(walker_), now);
         }
     }
-    // One step with exactly these wishes, looking there: for whoever plays again what was written down in after().
+    // One step with exactly these wishes, looking there: for whoever plays again what was written down.
     template <WalkedLand Land>
     void repeat(const Land& land, const Wishes& wishes, float yaw, float pitch) {
         walker_.yaw = yaw;
         walker_.pitch = pitch;
-        step_on(land, wishes);
+        step(land, wishes);
     }
     void frame(const CellMap& map, const SolidTable& solids, double seconds, const Wishes& wishes);
-    Eye eye() const;
+    Eye eye() const { return eye(steps_.share()); }
     double share() const { return steps_.share(); }  // where the picture lies between the last two steps, for others that take the same steps
     void put(Place feet);  // somewhere else at once
     const Walker& walker() const { return walker_; }
@@ -109,14 +121,6 @@ public:
 private:
     void hear(const Wishes& wishes);
     Wishes next_wishes(const Wishes& wishes);
-    template <WalkedLand Land>
-    void step_on(const Land& land, const Wishes& wishes) {
-        std::optional<Span3> room;
-        if constexpr (SharedLand<Land>) {
-            room = land.room(walker_.body);
-        }
-        step(land.cells(), land.solids(), room, wishes);
-    }
     void step(const CellMap& map, const SolidTable& solids, const std::optional<Span3>& room, const Wishes& wishes);
 
     Pace pace_;

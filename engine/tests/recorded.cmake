@@ -25,6 +25,9 @@ endfunction()
 
 run("record" 0 "the list was played to its end" ${record} --record ${FOLDER}/walk.game)
 run("again" 0 "the same after each of [1-9][0-9] seconds with 30 creatures" ${PLAY} ${REGIONS} --replay ${FOLDER}/walk.game)
+# Whoever has bound other keys since, and turned the mouse round, still plays the same game.
+file(WRITE ${FOLDER}/other_keys.txt "control forward = key Up\ncontrol jump = key J\ncontrol use = key U\ncontrol attack = key K\ncontrol fly =\nmouse = 5\nmouse_turned = yes\n")
+run("other keys" 0 "the same after each of [1-9][0-9] seconds with 30 creatures" ${PLAY} ${REGIONS} --replay ${FOLDER}/walk.game --settings ${FOLDER}/other_keys.txt)
 file(GLOB left ${FOLDER}/tmp/*)
 if(left)
   message(FATAL_ERROR "these were left behind: ${left}")

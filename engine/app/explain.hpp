@@ -5,9 +5,9 @@
 
 #include "engine/base/errands.hpp"
 
-namespace tools {
+namespace engine {
 
 // Says what took so long in the frame before this one, and lets an errand write what all threads did.
-void explain(double frame, const std::filesystem::path& folder, engine::Errands& errands);
+void explain(double frame, const std::filesystem::path& folder, Errands& errands);
 
-}  // namespace tools
+}  // namespace engine
