@@ -1,4 +1,5 @@
-// How long the graphics card needs for a picture of saved regions: engine_card_bench FOLDER WIDTH,HEIGHT,SAMPLES,VIEW [PICTURES_FOLDER]
+// How long the graphics card needs for a picture of saved regions: engine_card_bench FOLDER WIDTH,HEIGHT,SAMPLES,VIEW [PICTURES_FOLDER] [--shares]
+// --shares: also with fewer pixels, enlarged in each way, and how far that is from the picture with all pixels.
 // With 1 sample it also compares each picture with the software painter's, which draws the same meshes.
 // Nothing appears on the desktop. SDL has no clock on the card itself, so two times are taken:
 //   alone: a picture is asked for and waited for. This is what the player waits for at least, the way there and back included.
@@ -53,7 +54,7 @@ private:
     Painter* second_;
 };
 
-void compare(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b) {
+void compare(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b, std::string_view what) {
     double sum = 0;
     std::size_t far_off = 0;
     for (std::size_t i = 0; i < a.size(); i += 3) {
@@ -65,7 +66,7 @@ void compare(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b) {
         }
         far_off += most > 40 ? 1 : 0;
     }
-    std::println("{:14} against the software painter: mean difference {:.2f} of 255, {:.2f} % of the pixels more than 40 off", "", sum / static_cast<double>(a.size()), 300.0 * static_cast<double>(far_off) / static_cast<double>(a.size()));
+    std::println("{:14} against {}: mean difference {:.2f} of 255, {:.2f} % of the pixels more than 40 off", "", what, sum / static_cast<double>(a.size()), 300.0 * static_cast<double>(far_off) / static_cast<double>(a.size()));
 }
 
 }  // namespace
@@ -75,6 +76,8 @@ int main(int argc, char** argv) {
         std::println(stderr, "engine_card_bench FOLDER WIDTH,HEIGHT,SAMPLES,VIEW [PICTURES_FOLDER]");
         return 2;
     }
+    const bool shares = std::string_view(argv[argc - 1]) == "--shares";
+    argc -= shares ? 1 : 0;
     const std::vector<double> how = tools::numbers(argv[2]);
     const int width = static_cast<int>(how.at(0)), height = static_cast<int>(how.at(1)), samples = static_cast<int>(how.at(2));
     std::string why;
@@ -139,13 +142,47 @@ int main(int argc, char** argv) {
                      static_cast<double>(n.reserved_bytes) / 1e6);
         if (software) {
             software->draw(camera, items);
-            compare(painter.rgb(), software->rgb());
+            compare(painter.rgb(), software->rgb(), "the software painter");
         }
         if (argc > 3) {
             std::filesystem::create_directories(argv[3]);
             write_png(std::filesystem::path(argv[3]) / std::format("{}.png", view.name), width, height, painter.rgb());
             if (software) {
                 write_png(std::filesystem::path(argv[3]) / std::format("{} software.png", view.name), width, height, software->rgb());
+            }
+        }
+        if (shares) {
+            const std::vector<std::uint8_t> full = painter.rgb();
+            struct Way {
+                double share;
+                Enlarge how;
+                double best = 1e9;
+            };
+            std::vector<Way> ways{{1, Enlarge::fsr1}};
+            for (const double share : {0.77, 0.67, 0.5}) {
+                ways.push_back({share, Enlarge::linear});
+                ways.push_back({share, Enlarge::fsr1});
+            }
+            // In turns, and the best of them: whatever else the computer does then meets all alike.
+            for (int turn = 0; turn < 6; ++turn) {
+                for (Way& way : ways) {
+                    painter.draw_share(way.share, way.how);
+                    many(5, true);
+                    way.best = std::min(way.best, many(40, false));
+                }
+            }
+            for (const Way& way : ways) {
+                const char* const name = way.how == Enlarge::fsr1 ? "FSR 1" : "linear";
+                painter.draw_share(way.share, way.how);
+                painter.draw(camera, items);
+                const std::vector<std::uint8_t> picture = painter.rgb();
+                std::println("{:14} {:3.0f} % {:6} {:.2f} ms in a row", "", way.share * 100, way.share < 1 ? name : "", way.best);
+                if (way.share < 1) {
+                    compare(picture, full, "all pixels");
+                    if (argc > 3) {
+                        write_png(std::filesystem::path(argv[3]) / std::format("{} {:.0f} {}.png", view.name, way.share * 100, name), width, height, picture);
+                    }
+                }
             }
         }
     }

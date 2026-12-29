@@ -3,7 +3,7 @@
 //   x: the lowest corner in sixteenths of a cell, 10 bits for each of x, y, z
 //   y: material in 16 bits, side in 3
 //   z: width - 1 in 9 bits, height - 1 in 9 bits
-//   w: free for light
+//   w: not used yet. Kept free: bits 0 to 7 for `shade`, how dark each corner is, 2 bits for each of corners 0 to 3
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 

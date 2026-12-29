@@ -149,7 +149,7 @@ void CardPainter::Parts::send_lists(SDL_GPUCommandBuffer* buffer) {
 void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
     const auto four = [](Vec3 v, float w) { return std::array{v.x, v.y, v.z, w}; };
     const Place metres{std::floor(camera.eye.x), std::floor(camera.eye.y), std::floor(camera.eye.z)};
-    const float grow = kGrow * 2 * camera.half_width / static_cast<float>(width);
+    const float grow = kGrow * 2 * camera.half_width / static_cast<float>(scene.width);
     Frame frame{four(camera.right, camera.half_width),
                 four(camera.up, camera.half_height),
                 four(camera.forward, camera.nearest),
@@ -216,17 +216,11 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
 }
 
 void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
-    SDL_GPUColorTargetInfo target{};
-    target.texture = picture.get();
-    target.load_op = SDL_GPU_LOADOP_DONT_CARE;
-    target.store_op = SDL_GPU_STOREOP_STORE;
-    target.cycle = true;
-    SDL_GPURenderPass* const pass = check(SDL_BeginGPURenderPass(buffer, &target, 1, nullptr), "drawing on the graphics card");
-    SDL_BindGPUGraphicsPipeline(pass, finish.get());
-    const SDL_GPUTextureSamplerBinding from{light.get(), nearest.get()};
-    SDL_BindGPUFragmentSamplers(pass, 0, &from, 1);
-    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-    SDL_EndGPURenderPass(pass);
+    // Enlarging comes after the light has become screen colours, which is what its methods are made for, and before the letters.
+    draw_picture(buffer, finish, light.get(), nearest, small ? small.get() : picture.get());
+    if (small) {
+        enlarger->run(buffer, small.get(), picture.get());
+    }
     if (text) {
         // Letters grow with the picture, but only by whole numbers, so that they stay sharp.
         const int times = std::max(1, height / 540);
@@ -263,6 +257,22 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
 void CardPainter::resize(int width, int height) { parts_->resize(width, height); }
 int CardPainter::width() const { return parts_->width; }
 int CardPainter::height() const { return parts_->height; }
+double CardPainter::share() const { return parts_->share; }
+int CardPainter::scene_width() const { return parts_->scene.width; }
+int CardPainter::scene_height() const { return parts_->scene.height; }
+
+void CardPainter::draw_share(double share, Enlarge how) {
+    Parts& p = *parts_;
+    if (!(share >= 0.5 && share <= 1)) {
+        throw std::invalid_argument("the scene can be drawn with 0.5 to 1 of the pixels");
+    }
+    if (share != p.share || how != p.how) {
+        p.share = share;
+        p.how = how;
+        p.resize(p.width, p.height);
+    }
+}
+
 const CardNumbers& CardPainter::numbers() const { return parts_->numbers; }
 
 void CardPainter::write(std::string_view lines) {
@@ -275,7 +285,7 @@ void CardPainter::write(std::string_view lines) {
     if (!p.text || drawn.width != p.text_width || drawn.height != p.text_height) {
         p.text_width = drawn.width;
         p.text_height = drawn.height;
-        p.text = p.texture(kPictureFormat, SDL_GPU_TEXTUREUSAGE_SAMPLER, drawn.width, drawn.height, SDL_GPU_SAMPLECOUNT_1);
+        p.text = make_texture(p.device, kPictureFormat, SDL_GPU_TEXTUREUSAGE_SAMPLER, drawn.width, drawn.height);
     }
     const CardTransfer way = make_transfer(p.device, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, static_cast<std::uint32_t>(drawn.rgba.size()));
     std::memcpy(check(SDL_MapGPUTransferBuffer(p.device, way.get(), false), "the way to the graphics card"), drawn.rgba.data(), drawn.rgba.size());

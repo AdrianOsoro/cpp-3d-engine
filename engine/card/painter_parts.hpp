@@ -9,6 +9,7 @@
 
 #include "engine/base/room.hpp"
 #include "engine/card/card_painter.hpp"
+#include "engine/card/enlarger.hpp"
 #include "engine/card/parts.hpp"
 
 namespace engine {
@@ -16,6 +17,16 @@ namespace engine {
 inline constexpr auto kLightFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
 inline constexpr auto kDepthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
 inline constexpr auto kPictureFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+
+// pipelines.cpp
+struct ShaderReads {
+    std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
+};
+CardShader make_shader(SDL_GPUDevice* device, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
+CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const CardShader& whole, const CardShader& fragment);  // from one picture to another
+CardTexture make_texture(SDL_GPUDevice* device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high,
+                         SDL_GPUSampleCount count = SDL_GPU_SAMPLECOUNT_1);
+void draw_picture(SDL_GPUCommandBuffer* buffer, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to);
 
 struct CardPainter::Parts {
     using Command = SDL_GPUIndexedIndirectDrawCommand;
@@ -48,7 +59,6 @@ struct CardPainter::Parts {
 
     // pipelines.cpp
     void make_pipelines();
-    CardTexture texture(SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high, SDL_GPUSampleCount count) const;
     void resize(int wide, int high);
 
     // mesh_store.cpp
@@ -67,10 +77,15 @@ struct CardPainter::Parts {
     SDL_GPUDevice* device;
     SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1;
     int width = 0, height = 0;
+    PictureSize scene;  // smaller than the picture, or the same
+    double share = 1;
+    Enlarge how = Enlarge::fsr1;
+    std::unique_ptr<Enlarger> enlarger;  // made when first needed, and used only while there is a `small` picture
+    Enlarge made_for = Enlarge::fsr1;
 
     CardPipeline solid, cut_out, glass, sky, finish;
     CardSampler nearest;
-    CardTexture edges, light, depth, picture;  // `edges` holds the samples; without them light is drawn at once
+    CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     bool drawn = false;
 
     std::vector<Kept> kept;

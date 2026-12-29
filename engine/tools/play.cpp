@@ -1,6 +1,7 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE] [--smooth SAMPLES] [--through-walls] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
-// --sharp 0.7 draws seven tenths as many pixels each way, for screens too fine for the card. --smooth is 1, 2, 4 or 8.
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+// --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
+// frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --through-walls flies freely, without a body that walls could stop.
 // --test opens nothing on the desktop: it goes straight ahead for some seconds, saves the last picture and says how fast it was.
 #include <algorithm>
@@ -19,6 +20,7 @@
 #include "engine/card/sdl_window.hpp"
 #include "engine/physics/walker.hpp"
 #include "engine/tools/arguments.hpp"
+#include "engine/view/auto_share.hpp"
 #include "engine/view/flight.hpp"
 #include "engine/view/loaded_land.hpp"
 #include "engine/view/world_loader.hpp"
@@ -31,11 +33,14 @@ namespace {
 constexpr float kAngle = 80;         // of view, from left to right
 constexpr double kLongestStep = 0.1;  // seconds: after a pause the player must not be thrown far away
 constexpr double kNumbersEvery = 0.5;
+constexpr double kGoal = 1.0 / 60;    // seconds a frame may take before "automatic" draws fewer pixels
 
 struct Options {
     std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/regions";
     std::vector<double> from{24.5, 13.7, -35.5, -60, 24, 20};  // the crossing before Flinders Street Station
     double view = 2048, memory = 1000, sharp = 1;
+    bool automatic = false;
+    Enlarge enlarge = Enlarge::fsr1;
     int smooth = 4;
     bool through_walls = false;
     std::vector<double> test;  // seconds, width, height
@@ -62,7 +67,15 @@ Options read_options(int argc, char** argv) {
         } else if (word == "--memory") {
             out.memory = tools::numbers(next()).at(0);
         } else if (word == "--sharp") {
-            out.sharp = std::clamp(tools::numbers(next()).at(0), 0.25, 2.0);
+            const std::string_view share = next();
+            out.automatic = share == "auto";
+            out.sharp = out.automatic ? 1 : std::clamp(tools::numbers(std::string(share).c_str()).at(0), 0.5, 1.0);
+        } else if (word == "--enlarge") {
+            const std::string_view how = next();
+            if (how != "linear" && how != "fsr1") {
+                throw std::invalid_argument("--enlarge is linear or fsr1");
+            }
+            out.enlarge = how == "linear" ? Enlarge::linear : Enlarge::fsr1;
         } else if (word == "--smooth") {
             out.smooth = static_cast<int>(tools::numbers(next()).at(0));
         } else if (word == "--through-walls") {
@@ -129,6 +142,9 @@ int play(const Options& options) {
     bool flying = false;
     std::vector<DrawItem> items;
     FrameTimer timer;
+    AutoShare chooser(kGoal);
+    bool automatic = options.automatic;
+    double share = options.sharp;
     bool numbers = test, first = true, all_there = false;
     double since_numbers = kNumbersEvery, flown = 0;
     std::vector<double> frames;  // of a test
@@ -158,7 +174,23 @@ int play(const Options& options) {
         if (actions.was_pressed(Action::numbers)) {
             numbers = !numbers;
         }
-        if (actions.was_pressed(Action::numbers) || held != window.holds_mouse()) {
+        if (actions.was_pressed(Action::fewer_pixels)) {  // 100 %, 77 %, ... 50 %, automatic, and from the start
+            const auto lower = std::ranges::find_if(kShares, [&](double one) { return one < share; });
+            if (automatic) {
+                share = 1;
+            } else if (lower != kShares.end()) {
+                share = *lower;
+            }
+            automatic = !automatic && lower == kShares.end();
+            if (automatic) {
+                chooser = AutoShare(kGoal);
+            }
+        }
+        if (automatic) {
+            chooser.set_goal(std::max(kGoal, window.beat()));
+            share = chooser.next(passed);
+        }
+        if (actions.was_pressed(Action::fewer_pixels) || actions.was_pressed(Action::numbers) || held != window.holds_mouse()) {
             since_numbers = kNumbersEvery;
         }
         if (options.through_walls) {
@@ -177,10 +209,10 @@ int play(const Options& options) {
         if (!window.visible() && !first) {
             continue;  // read_actions() waits, so this does not keep the processor busy
         }
-        const auto pixels = [&](int side) { return std::max(1, static_cast<int>(std::lround(side * options.sharp))); };
-        if (painter.width() != pixels(window.width()) || painter.height() != pixels(window.height())) {
-            painter.resize(pixels(window.width()), pixels(window.height()));
+        if (painter.width() != window.width() || painter.height() != window.height()) {
+            painter.resize(window.width(), window.height());
         }
+        painter.draw_share(share, options.enlarge);
         const Camera camera = flight.gaze.camera(flight.eye, kAngle, painter.width(), painter.height());
         loader.choose(camera, items);
         painter.draw(camera, items);
@@ -194,6 +226,10 @@ int play(const Options& options) {
                 lines = std::format("{:.0f} frames a second, slow ones {:.1f} ms\n{:.2f} million triangles in {} sections, {} draw calls\n{:.0f} {:.0f} {:.0f}   {:.0f} MB of world, {:.0f} MB on the card",
                                     times.average > 0 ? 1 / times.average : 0, times.slow * 1000, static_cast<double>(painter.numbers().triangles) / 1e6, painter.numbers().sections,
                                     painter.numbers().calls, flight.eye.x, flight.eye.y, flight.eye.z, static_cast<double>(loader.state().memory) / 1e6, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
+            }
+            if (numbers) {
+                lines += std::format("\n{} x {} pixels, {:.0f} %{}", painter.scene_width(), painter.scene_height(), share * 100, automatic ? ", automatic" : "");
+                lines += share < 1 ? std::format(", enlarged to {} x {} by {}", painter.width(), painter.height(), options.enlarge == Enlarge::fsr1 ? "FSR 1" : "mixing") : "";
             }
             if (!test && !window.holds_mouse()) {
                 lines += std::string(lines.empty() ? "" : "\n") + "Click to go on, Esc to quit";

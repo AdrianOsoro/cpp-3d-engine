@@ -27,6 +27,7 @@ std::optional<Action> action_of(SDL_Scancode key) {
         case SDL_SCANCODE_ESCAPE: return Action::menu;
         case SDL_SCANCODE_F11: return Action::full_screen;
         case SDL_SCANCODE_F3: return Action::numbers;
+        case SDL_SCANCODE_F4: return Action::fewer_pixels;
         default: return std::nullopt;
     }
 }
@@ -120,6 +121,11 @@ void SdlWindow::hold_mouse(bool hold) {
 bool SdlWindow::holds_mouse() const { return mouse_held_; }
 void SdlWindow::fill_screen(bool fill) { SDL_SetWindowFullscreen(window_, fill); }
 bool SdlWindow::fills_screen() const { return (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0; }
+
+double SdlWindow::beat() const {
+    const SDL_DisplayMode* const mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window_));
+    return mode != nullptr && mode->refresh_rate > 0 ? 1 / static_cast<double>(mode->refresh_rate) : 0;
+}
 
 void SdlWindow::open_gamepad(unsigned id) {
     if (gamepad_ == nullptr) {

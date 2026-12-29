@@ -72,6 +72,9 @@ void test_keys(SdlWindow& window) {
     key(SDL_SCANCODE_RETURN, true, false, SDL_KMOD_LALT);
     CHECK(window.read_actions(0.01).was_pressed(Action::full_screen));
     key(SDL_SCANCODE_RETURN, false);
+    key(SDL_SCANCODE_F4, true);
+    CHECK(window.read_actions(0.01).was_pressed(Action::fewer_pixels));
+    key(SDL_SCANCODE_F4, false);
     CHECK(!window.read_actions(0.01).wants_to_close);
     tell(SDL_EVENT_WINDOW_CLOSE_REQUESTED);
     CHECK(window.read_actions(0.01).wants_to_close);
@@ -104,7 +107,7 @@ void test_showing(SdlWindow& window, CardPainter& painter) {
         painter.draw({}, {});
         window.show();
     }
-    CHECK(window.width() > 0 && window.height() > 0);
+    CHECK(window.width() > 0 && window.height() > 0 && window.beat() >= 0 && window.beat() < 1);
 }
 
 void test_hidden(SdlWindow& window, SDL_Window* real) {

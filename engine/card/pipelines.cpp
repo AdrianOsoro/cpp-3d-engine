@@ -1,4 +1,7 @@
 // The programs on the card and the pictures they draw into.
+#include <algorithm>
+#include <cmath>
+
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {
@@ -26,23 +29,6 @@ constexpr std::uint32_t kSkyFrag[] =
 constexpr std::uint32_t kFinishFrag[] =
 #include "finish.frag.inc"
     ;
-
-struct Reads {
-    std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
-};
-
-CardShader shader(SDL_GPUDevice* device, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const Reads& reads) {
-    SDL_GPUShaderCreateInfo info{};
-    info.code = reinterpret_cast<const Uint8*>(code.data());
-    info.code_size = code.size_bytes();
-    info.entrypoint = "main";
-    info.format = SDL_GPU_SHADERFORMAT_SPIRV;
-    info.stage = stage;
-    info.num_samplers = reads.samplers;
-    info.num_storage_buffers = reads.buffers;
-    info.num_uniform_buffers = reads.uniforms;
-    return {check(SDL_CreateGPUShader(device, &info), "a program for the graphics card"), {device}};
-}
 
 enum class Does : std::uint8_t { hides, tints, fills_rest, finishes };
 
@@ -80,20 +66,51 @@ CardPipeline pipeline(SDL_GPUDevice* device, const CardShader& vertex, const Car
 
 }  // namespace
 
+CardShader make_shader(SDL_GPUDevice* device, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads) {
+    SDL_GPUShaderCreateInfo info{};
+    info.code = reinterpret_cast<const Uint8*>(code.data());
+    info.code_size = code.size_bytes();
+    info.entrypoint = "main";
+    info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+    info.stage = stage;
+    info.num_samplers = reads.samplers;
+    info.num_storage_buffers = reads.buffers;
+    info.num_uniform_buffers = reads.uniforms;
+    return {check(SDL_CreateGPUShader(device, &info), "a program for the graphics card"), {device}};
+}
+
+CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const CardShader& whole, const CardShader& fragment) {
+    return pipeline(device, whole, fragment, Does::finishes, SDL_GPU_SAMPLECOUNT_1);
+}
+
+void draw_picture(SDL_GPUCommandBuffer* buffer, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to) {
+    SDL_GPUColorTargetInfo target{};
+    target.texture = to;
+    target.load_op = SDL_GPU_LOADOP_DONT_CARE;
+    target.store_op = SDL_GPU_STOREOP_STORE;
+    target.cycle = true;
+    SDL_GPURenderPass* const pass = check(SDL_BeginGPURenderPass(buffer, &target, 1, nullptr), "drawing on the graphics card");
+    SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
+    const SDL_GPUTextureSamplerBinding read{from, sampler.get()};
+    SDL_BindGPUFragmentSamplers(pass, 0, &read, 1);
+    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    SDL_EndGPURenderPass(pass);
+}
+
 void CardPainter::Parts::make_pipelines() {
-    const CardShader world = shader(device, kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1});
-    const CardShader whole = shader(device, kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    const auto lit = [&](std::span<const std::uint32_t> code) { return shader(device, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1}); };
+    const CardShader world = make_shader(device, kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1});
+    const CardShader whole = make_shader(device, kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
+    const auto lit = [&](std::span<const std::uint32_t> code) { return make_shader(device, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1}); };
     solid = pipeline(device, world, lit(kSolidFrag), Does::hides, samples);
     cut_out = pipeline(device, world, lit(kCutOutFrag), Does::hides, samples);
     glass = pipeline(device, world, lit(kGlassFrag), Does::tints, samples);
     sky = pipeline(device, whole, lit(kSkyFrag), Does::fills_rest, samples);
-    finish = pipeline(device, whole, shader(device, kFinishFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), Does::finishes, SDL_GPU_SAMPLECOUNT_1);
+    finish = make_picture_pipeline(device, whole, make_shader(device, kFinishFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}));
     const SDL_GPUSamplerCreateInfo info{};
     nearest = {check(SDL_CreateGPUSampler(device, &info), "a sampler of the graphics card"), {device}};
 }
 
-CardTexture CardPainter::Parts::texture(SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high, SDL_GPUSampleCount count) const {
+CardTexture make_texture(SDL_GPUDevice* device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high, SDL_GPUSampleCount count) {
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D;
     info.format = format;
@@ -112,19 +129,30 @@ void CardPainter::Parts::resize(int wide, int high) {
     }
     width = wide;
     height = high;
+    const auto part = [&](int side) { return std::max(1, static_cast<int>(std::lround(side * share))); };
+    scene = {part(wide), part(high)};
     drawn = false;
     // The old ones go first: two sets of a large picture need not fit beside each other.
     edges.reset();
     light.reset();
     depth.reset();
+    small.reset();
     picture.reset();
     if (samples != SDL_GPU_SAMPLECOUNT_1) {
-        edges = texture(kLightFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, wide, high, samples);
+        edges = make_texture(device, kLightFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, scene.width, scene.height, samples);
     }
     constexpr SDL_GPUTextureUsageFlags kDrawnAndRead = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    light = texture(kLightFormat, kDrawnAndRead, wide, high, SDL_GPU_SAMPLECOUNT_1);
-    depth = texture(kDepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, wide, high, samples);
-    picture = texture(kPictureFormat, kDrawnAndRead, wide, high, SDL_GPU_SAMPLECOUNT_1);
+    light = make_texture(device, kLightFormat, kDrawnAndRead, scene.width, scene.height);
+    depth = make_texture(device, kDepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, scene.width, scene.height, samples);
+    picture = make_texture(device, kPictureFormat, kDrawnAndRead, wide, high);
+    if (share < 1) {
+        small = make_texture(device, kPictureFormat, kDrawnAndRead, scene.width, scene.height);
+        if (!enlarger || made_for != how) {
+            enlarger = make_enlarger(how, device);
+            made_for = how;
+        }
+        enlarger->resize(scene, {wide, high});
+    }
 }
 
 }  // namespace engine
