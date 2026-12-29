@@ -44,6 +44,8 @@ Options read_options(int argc, char** argv) {
             out.smooth = static_cast<int>(numbers(next()).at(0));
         } else if (word == "--through-walls") {
             out.through_walls = true;
+        } else if (word == "--traces") {
+            out.traces = next();
         } else if (word == "--creatures") {
             out.creatures = static_cast<std::size_t>(std::clamp(numbers(next()).at(0), 0.0, 20000.0));
         } else if (word == "--route") {

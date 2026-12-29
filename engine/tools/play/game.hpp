@@ -52,6 +52,7 @@ public:
 
     bool is_over() const { return over_; }  // someone has chosen to leave, and this is the last frame
     bool sees_land() const { return !items_.empty(); }
+    bool follows_beat() const { return follows_beat_; }  // each picture waits for the screen's next one
     Session& session() { return *session_; }
     // Whether something took long that has nothing to do with speed, such as opening a world. Tells it once.
     bool take_halt() { return std::exchange(halted_, false); }
