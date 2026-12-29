@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 namespace engine {
 
@@ -157,8 +158,22 @@ private:
         if (step_ == 0 || !on_ground || gone(flat) == x * x + z * z) {
             return flat;
         }
+        // No higher than the edges in the way: under a low roof there may be room for that, but not for a whole step.
+        Span3 reached = from;
+        for (const auto& [axis, way] : {std::pair{std::size_t{0}, x}, std::pair{std::size_t{2}, z}}) {
+            (way < 0 ? reached.low : reached.high)[axis] += way;
+        }
+        Grains rise = 0;
+        each_overlap(ground_, reached, [&](const Spot&, const Spot& top) {
+            if (const Grains edge = top[1] - from.low[1]; edge <= step_) {
+                rise = std::max(rise, edge);
+            }
+        });
+        if (rise == 0) {
+            return flat;
+        }
         Span3 high = from;
-        const Grains up = sweep(ground_, high, 1, step_);
+        const Grains up = sweep(ground_, high, 1, rise);
         high.shift(1, up);
         high = slide(high, x, z);
         if (gone(high) <= gone(flat)) {

@@ -91,12 +91,11 @@ void step_walker(Ground& ground, Walker& walker, const Wishes& wishes, const Pac
     } else if (climbs) {
         const bool pushes = was_blocked && length > 0;
         v.y = wishes.jump || pushes ? pace.climb : wishes.crouch ? 0 : std::max(v.y - nature.gravity * seconds, -pace.climb);
+    } else if (around.under_water > 0 && !body.on_ground && was_blocked && length > 0 && can_climb_out(ground, body, wish)) {
+        v.y = std::max(v.y, kClimbOut);  // until the feet have left the water, and the swing carries them over the edge
     } else if (swims) {
         if (up != 0) {
             v.y = towards(v.y, up * pace.swim, pace.grip, seconds);
-        }
-        if (was_blocked && length > 0 && can_climb_out(ground, body, wish)) {
-            v.y = std::max(v.y, kClimbOut);
         }
     } else if (wishes.jump && body.on_ground) {
         // The first step takes its share of gravity at once, so half of it is added for the height to come out right.
