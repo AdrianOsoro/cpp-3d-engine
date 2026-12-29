@@ -1,6 +1,7 @@
 // People who cross the streets by Flinders Street Station are never touched by a vehicle that moves: with many seeds, and
 // with regions that arrive late, as they do on a busy computer. Nothing here depends on real time. Needs the map's tiles.
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -407,19 +408,39 @@ int main(int argc, char** argv) {
     CHECK(watch(roads, 1, 170, {8, 10, -35}, kAWhile).mark == watch(roads, 1, 170, {8, 10, -35}, kAWhile).mark);  // the same every time
     const auto number = [&](int which, int otherwise) { return argc > which ? std::atoi(argv[which]) : otherwise; };
     const int first = number(1, 1), seeds = number(2, 1), minutes = number(3, 15);
+    struct Run {
+        int seed = 0, late = 0;
+        Outcome out;
+    };
+    std::vector<Run> runs;
     for (int seed = first; seed < first + seeds; ++seed) {
         for (const int late : {0, 170}) {
-            const Outcome one = watch(roads, static_cast<std::uint64_t>(seed), late, {8, 10, -35}, minutes * 600);
-            std::println("seed {}, regions {:.0f} s after each other: {} looks at people, {} on a crossing, {} close to the busiest; at most {} vehicles; nobody stood on a crossing longer than {:.0f} s; touched by a moving vehicle {} times, on a crossing by a standing one {} times, beside the road by one that stood for at most {:.1f} s; mark {:x}", seed, late * 0.1, one.looks,
-                         one.crossed, one.close, one.vehicles, one.waiting * 0.1, one.run_over, one.clipped, one.leaning * 0.1, one.mark);
-            all.looks += one.looks;
-            all.crossed += one.crossed;
-            all.close += one.close;
-            all.run_over += one.run_over;
-            all.clipped += one.clipped;
-            all.leaning = std::max(all.leaning, one.leaning);
-            all.waiting = std::max(all.waiting, one.waiting);
+            runs.push_back({seed, late, {}});
         }
+    }
+    {
+        // Side by side, each a city of its own.
+        constexpr std::size_t kThreads = 4;
+        std::atomic<std::size_t> next = 0;
+        std::vector<std::jthread> threads;
+        for (std::size_t i = 0; i < std::min(kThreads, runs.size()); ++i) {
+            threads.emplace_back([&] {
+                for (std::size_t n = next++; n < runs.size(); n = next++) {
+                    runs[n].out = watch(roads, static_cast<std::uint64_t>(runs[n].seed), runs[n].late, {8, 10, -35}, minutes * 600);
+                }
+            });
+        }
+    }
+    for (const auto& [seed, late, one] : runs) {
+        std::println("seed {}, regions {:.0f} s after each other: {} looks at people, {} on a crossing, {} close to the busiest; at most {} vehicles; nobody stood on a crossing longer than {:.0f} s; touched by a moving vehicle {} times, on a crossing by a standing one {} times, beside the road by one that stood for at most {:.1f} s; mark {:x}", seed, late * 0.1, one.looks,
+                     one.crossed, one.close, one.vehicles, one.waiting * 0.1, one.run_over, one.clipped, one.leaning * 0.1, one.mark);
+        all.looks += one.looks;
+        all.crossed += one.crossed;
+        all.close += one.close;
+        all.run_over += one.run_over;
+        all.clipped += one.clipped;
+        all.leaning = std::max(all.leaning, one.leaning);
+        all.waiting = std::max(all.waiting, one.waiting);
     }
     std::println("{} looks, {} on a crossing, {} close to the busiest, touched {} times by moving vehicles, {} times by standing ones", all.looks, all.crossed, all.close, all.run_over, all.clipped);
     CHECK(all.crossed > 1000);
