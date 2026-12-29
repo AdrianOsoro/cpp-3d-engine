@@ -3,6 +3,7 @@
 // The same land for all of them, loaded once round each eye, so that the look of the same place can be compared from day to day.
 // Nothing appears on the desktop.
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <print>
 #include <thread>
@@ -24,15 +25,18 @@ int main(int argc, char** argv) {
     const std::vector<double> how = tools::numbers(argv[2]);
     const int width = static_cast<int>(how.at(0)), height = static_cast<int>(how.at(1));
     std::string why;
-    const std::unique_ptr<Card> card = Card::open(Desktop::none, why);
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why, std::getenv("SDL_VULKAN_LIBRARY") != nullptr);  // see card_clock.cpp
     if (!card) {
         std::println(stderr, "{}", why);
         return 1;
     }
     CardPainter painter(*card, width, height, static_cast<int>(how.at(2)));
+    // What to leave out, to see what it costs: PLAIN=clouds, glow or both
+    const char* const plain = std::getenv("PLAIN");
+    const std::string_view without = plain == nullptr ? "" : plain;
     const Stopwatch cloud_watch;
-    painter.draw_clouds(true);
-    painter.draw_glow(true);
+    painter.draw_clouds(without != "clouds" && without != "both");
+    painter.draw_glow(without != "glow" && without != "both");
     card->wait();
     std::println("clouds made in {:.0f} ms", cloud_watch.milliseconds());
     replica::RegionFolder world(argv[1], std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
@@ -50,17 +54,21 @@ int main(int argc, char** argv) {
             loader.choose(camera, items);
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         } while (items.empty() || loader.state().under_way > 0 || loader.state().late > 0);
-        std::vector<double> times;
+        std::vector<double> times, asking;  // the whole, and the processor's part of it
         for (int frame = 0; frame < 220; ++frame) {
             const Stopwatch watch;
             painter.draw(camera, items);
+            const double asked = watch.milliseconds();
             card->wait();
             if (frame >= 20) {  // the card first has to wake up
                 times.push_back(watch.milliseconds());
+                asking.push_back(asked);
             }
         }
         std::ranges::sort(times);
-        std::println("{:40} {:.2f} ms, a tenth under {:.2f}, 99 % under {:.2f}", argv[i + 1], times[times.size() / 2], times[times.size() / 10], times[times.size() * 99 / 100]);
+        std::ranges::sort(asking);
+        std::println("{:40} {:.2f} ms, a tenth under {:.2f}, 99 % under {:.2f}; the processor {:.2f}, 99 % under {:.2f}", argv[i + 1], times[times.size() / 2], times[times.size() / 10], times[times.size() * 99 / 100], asking[asking.size() / 2],
+                     asking[asking.size() * 99 / 100]);
         write_png(argv[i + 1], width, height, painter.rgb());
     }
 }

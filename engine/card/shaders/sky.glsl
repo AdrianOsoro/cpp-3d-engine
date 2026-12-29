@@ -3,9 +3,10 @@
 layout(set = 2, binding = 0) uniform sampler2D sky_table;
 
 // How much of the light dust sends on at an angle whose cosine is `c`. Most of it goes nearly straight on: hence the glow round the sun.
+// Small grains (0.7) and a few large ones (0.95), which give the bright ring close to the sun.
 float dust_turns(float c) {
-    const float x = 1.49 - 1.4 * c;
-    return 0.51 / (12.56637 * x * sqrt(x));
+    const vec2 on = vec2(0.7, 0.95), x = 1.0 + on * on - 2.0 * on * c;
+    return dot(vec2(0.88, 0.12) * (1.0 - on * on) / (12.56637 * x * sqrt(x)), vec2(1.0));
 }
 
 // Below the horizon it stays as it is there. `direction` has the length 1.

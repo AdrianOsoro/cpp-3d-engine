@@ -202,6 +202,7 @@ foreach(tool play card_bench card_look change_bench)
   target_link_libraries(engine_${tool} PRIVATE engine_card engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
+add_library(engine_card_clock MODULE tools/card_clock.cpp)  # times on the card's own clock, see the file
 target_sources(engine_play PRIVATE tools/play_list.cpp tools/row_pictures.cpp)
 
 # The whole game by written lists. story: a new world, a stair, a door, saving, and all still there after a new start. trouble:

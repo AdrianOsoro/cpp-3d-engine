@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <print>
+#include <utility>
 #include <vector>
 
 #include "engine/card/card_painter.hpp"
@@ -116,6 +117,36 @@ void test_still(Card& card) {
     CHECK(painter.rgb() == plain);
 }
 
+// While the head turns, clouds move over the screen as one picture: turned by one pixel, everything lies one pixel further and is
+// otherwise the same. Grain finer than a pixel would swim or flicker here instead.
+void test_clouds_do_not_swim(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    painter.draw_clouds(true);
+    constexpr int kEdge = 60;  // at the middle of the picture a small turn is the same as a shift
+    int most = 0;
+    double sum = 0, count = 0;
+    for (const float around : {0.3F, 1.7F, 2.9F, 4.4F, 5.5F}) {
+        const auto look = [&](float turn) {
+            const Camera camera = Camera::looking({}, {std::cos(around + turn), 0.14, std::sin(around + turn)}, 40, kWidth, kHeight);
+            painter.draw(camera, {});
+            return std::pair(painter.rgb(), camera.half_width);
+        };
+        const auto [before, half_width] = look(0);
+        const Picture after = look(2 * half_width / kWidth).first;  // to the right, so that things move to the left
+        for (int y = kHeight / 2 - kEdge / 2; y < kHeight / 2 + kEdge / 2; ++y) {
+            for (int x = kWidth / 2 - kEdge; x < kWidth / 2 + kEdge; ++x) {
+                const int changed = std::abs(brightness(before, x + 1, y) - brightness(after, x, y));
+                most = std::max(most, changed);
+                sum += changed;
+                ++count;
+            }
+        }
+    }
+    std::println("turned by one pixel, the clouds change by {:.2f} of 765, at most {}", sum / count, most);
+    CHECK(sum / count < 3);  // of which dithering is about 1.5
+    CHECK(most < 24);
+}
+
 // Without dithering, a clear sky has broad stripes of one colour with a sharp step in between.
 void test_no_bands(Card& card) {
     CardPainter painter(card, kWidth, kHeight, 1);
@@ -147,6 +178,7 @@ int main() {
     test_sun_is_where_light_comes_from(*card);
     test_far_things_become_sky(*card);
     test_still(*card);
+    test_clouds_do_not_swim(*card);
     test_no_bands(*card);
     std::println("sky, haze and glow: all as they should be");
 }
