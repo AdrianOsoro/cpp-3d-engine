@@ -5,7 +5,6 @@
 #include <numbers>
 #include <optional>
 #include <queue>
-#include <set>
 #include <tuple>
 
 namespace real {
@@ -463,14 +462,35 @@ void set_levels(Survey& s, const Meetings& meetings) {
         }
     }
     // A street beside one that climbs to a deck stays low where it passes under that deck: a wall stands between the two. The
-    // stretch without a link is so long that what still comes round its ends has run out below the deck.
-    std::set<std::pair<std::size_t, std::size_t>> low;
+    // stretch without a link is so long that what still comes round its ends has run out below the deck. The map often cuts a road
+    // in pieces right at a bridge, so the stretch goes on through the ways that carry the same road.
+    // A freeway has a slip road on each side that climbs to the bridge from far away; it stays low until those have come down. That
+    // is as far as every region sees beyond its own edge, so that both sides of a border find the same.
+    std::map<std::pair<std::size_t, std::size_t>, float> low;  // and how much of the stretch is left there
+    std::priority_queue<std::tuple<float, std::size_t, std::size_t>> ahead;
     for (const Place& p : below) {
-        const auto c = static_cast<std::size_t>(p.course);
-        const std::vector<Sample>& samples = s.courses[c].samples;
-        for (std::size_t i = 0; i < samples.size(); ++i) {
-            if (std::abs(samples[i].s - samples[static_cast<std::size_t>(p.sample)].s) <= kRampReach / 2) {
-                low.emplace(c, i);
+        const bool freeway = is_motorway(*s.courses[static_cast<std::size_t>(p.course)].way);
+        ahead.emplace(freeway ? static_cast<float>(kMargin) : kRampReach / 2, static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample));
+    }
+    while (!ahead.empty()) {
+        const auto [left, c, i] = ahead.top();
+        ahead.pop();
+        if (left < 0 || !low.try_emplace({c, i}, left).second) {
+            continue;
+        }
+        const Course& course = s.courses[c];
+        if (i > 0) {
+            ahead.emplace(left - (course.samples[i].s - course.samples[i - 1].s), c, i - 1);
+        }
+        if (i + 1 < course.samples.size()) {
+            ahead.emplace(left - (course.samples[i + 1].s - course.samples[i].s), c, i + 1);
+        }
+        if (const auto found = meetings.find(course.samples[i].node); found != meetings.end()) {
+            for (const Place& p : found->second) {
+                const Course& other = s.courses[static_cast<std::size_t>(p.course)];
+                if (other.storey == 0 && other.way->kind == course.way->kind && other.way->name == course.way->name) {
+                    ahead.emplace(left, static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample));
+                }
             }
         }
     }
