@@ -4,6 +4,7 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <optional>
@@ -14,7 +15,6 @@
 
 #include "engine/base/quietly.hpp"
 #include "engine/change/world_save.hpp"
-#include "engine/measure/heap_count.hpp"
 #include "engine/measure/heap_places.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
@@ -98,17 +98,21 @@ class Boxes final : public Game {
 public:
     Boxes(Host& host, bool& seen, std::uint64_t& asked) : host_(host), seen_(seen), asked_(asked) {}
     void frame(Actions&, const Frame&) override {
-        const heap::Count count = meter_.next_frame();
         ++frames_;
         if (frames_ == kWarm) {
             record_.emplace();
         } else if (frames_ == kLast) {
             for (const heap::Place& place : record_->places()) {
-                std::println("the heap was asked {} times by {}", place.asked, place.functions);
+                // With a sanitizer malloc() is counted as well, and with it what the driver and its checks do for themselves. No one
+                // here can change that. Whatever a function of ours asks for has that function's name in front.
+                const bool others = !place.functions.empty() && std::ranges::any_of(kOthers, [&](std::string_view library) { return place.functions.front().starts_with(library); });
+                if (!others) {
+                    asked_ += place.asked;
+                    std::println("the heap was asked {} times by {}", place.asked, place.functions);
+                }
             }
             record_.reset();
         }
-        asked_ += frames_ > kWarm && frames_ < kLast ? count.asked : 0;
         if (frames_ == kLast) {
             host_.take_picture([&](int width, int height, std::span<const std::uint8_t> rgb) {
                 const auto at = [&](int x, int y) {
@@ -133,10 +137,10 @@ public:
 
 private:
     static constexpr int kWarm = 60, kLast = 300;
+    static constexpr std::array<std::string_view, 4> kOthers{"[libvulkan_", "[libVkLayer_", "[libVulkanSafeStruct.", "[libSDL3."};
     Host& host_;
     bool& seen_;
     std::uint64_t& asked_;
-    heap::Meter meter_;
     std::optional<heap::Record> record_;  // so that the test says who it was
     int frames_ = 0;
 };
@@ -145,7 +149,7 @@ void test_picture() {
     bool seen = false;
     std::uint64_t asked = 0;
     CHECK(run(hidden("boxes"), [&](Host& host) { return std::make_unique<Boxes>(host, seen, asked); }) == 0);
-    std::println("239 frames alike asked the heap {} times", asked);
+    std::println("240 frames alike asked the heap {} times", asked);
     CHECK(seen && asked == 0);
 }
 
