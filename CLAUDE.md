@@ -1,6 +1,34 @@
-# Procedural Fantasy Capital
+# Our 3D engine, and the city that tests it
 
-C++23 generator that builds a detailed 500x500 city in Minecraft Java through a small Paper plugin. The generator will later be reused in a custom voxel engine.
+**The engine in `engine/` is the main project:** a general 3D engine with an advanced physics simulator and good graphics, in C++23 and GLSL, for games of any kind. Physics and graphics carry equal weight. The Melbourne world and the Minecraft generator are its largest test scene. No new city, traffic or Minecraft features unless the owner asks; fix bugs there only when they lose data or block the engine.
+
+- Work on the engine: read `engine/README.md`, `engine/ROADMAP.md` (the steps A to H, one after another) and `engine/OBJECTIVES.md` (its wording is the owner's; only tick boxes that a test has shown).
+- Work on the generator: the sections "Start of every session", "Minecraft pitfalls" and "End of every stage" below, and `SPEC.md`.
+- The other sections hold for both.
+
+## Commands for the engine
+
+```bash
+scripts/get-engine-packages.sh --checks   # SDL3, glslc and Vulkan's checks, unpacked in build/packages; nothing is installed
+cmake --preset release && cmake --build --preset release
+ctest --preset release -R '^engine' --output-on-failure    # with window and graphics card
+ctest --preset release -L engine_alone --parallel 8        # without either, as on GitHub
+scripts/fly.sh                                             # walk and fly through the city
+```
+
+The same with `debug` (sanitizers and Vulkan's checks) and `threads` (races).
+
+## Rules for the engine
+
+- Strict layers, checked by `engine/tests/layers.cmake`. Only `card/` knows SDL; only `adapter/` knows the city.
+- One step at a time, in small pull requests that each leave a version that runs. The owner merges.
+- Measure before and after; the budgets are in `engine/OBJECTIVES.md`.
+- For everything visible: make the picture, look at it, name its three worst faults, fix them, compare again.
+- Explain decisions to the owner in plain words, with a picture or something to run.
+
+# The generator
+
+C++23 generator that builds cities in Minecraft Java through a small Paper plugin.
 
 ## Start of every session
 
