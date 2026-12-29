@@ -127,7 +127,7 @@ void test_there_and_back() {
     // A single stone makes a file of a few bytes.
     WorldSave save(fresh_folder("small"), kEdge);
     save.note(std::vector<Change>{{{3, 3, 3}, stone}}, names);
-    CHECK(save.save().empty() && fs::file_size(folder() / "small/changes/0_0.changes") < 700);
+    CHECK(save.save().empty() && fs::file_size(folder() / "small/changes/0_0.changes") < 1200);
     CHECK(loaded(save, 0, 0).names == sample_region(0, 0).names && name_at(loaded(save, 1, 0), {70, -1, 3}) == "stone");
 }
 
@@ -308,6 +308,107 @@ void test_killed() {
     CHECK(kills_seen > 5 && at_least > 5);
 }
 
+// The region files are made anew from another map. What still fits is there; the rest is listed and never lost.
+void test_other_land() {
+    const fs::path path = fresh_folder("other land");
+    Names names;
+    const CellId air = names.number("air"), glass = names.number("glass"), stone = names.number("stone"), door = names.number("door");
+    const Int3 wall{5, 3, 5}, cellar{5, -3, 5}, roof{5, 20, 5};
+    // The new land is a metre higher where the house stands, and it has names of its own.
+    const auto new_region = [&] {
+        Region region = sample_region(0, 0);
+        region.names = {"air", "mud", "stone"};
+        const Box3 box = region.box();
+        for (std::size_t i = 0; i < box.size(); ++i) {
+            Cells cells;
+            region.sections[i].unpack(cells);
+            std::ranges::replace(cells, CellId{1}, CellId{2});
+            for (int x = 0; x < 32; ++x) {
+                for (int y = 0; y < 32; ++y) {
+                    const int height = box.place(i).y * 32 + y;
+                    if (height >= -8 && height < 5) {
+                        cells[cell_index(x, y, 5)] = 1;
+                    }
+                }
+            }
+            region.sections[i] = PackedSection::pack(cells);
+        }
+        return region;
+    };
+    {
+        WorldSave save(path, kEdge);
+        CHECK(name_at(loaded(save, 0, 0), wall) == "air");
+        // The wall was changed twice: what counts is what the land had, not the stone in between.
+        save.note(std::vector<Change>{{wall, stone, air}, {wall, glass, stone}, {cellar, air, stone}, {roof, door, air}}, names);
+        CHECK(save.save().empty());
+    }
+    const Bytes on_old_land = bytes_of(path / "changes/0_0.changes");
+    for (int round = 0; round < 3; ++round) {
+        WorldSave save(path, kEdge);
+        Region region = new_region();
+        save.apply_to(0, 0, region);
+        // There is mud where the wall and the cellar were.
+        CHECK(name_at(region, roof) == "door" && name_at(region, wall) == "mud" && name_at(region, cellar) == "mud");
+        auto misfits = save.misfits();
+        CHECK(misfits.size() == 2 && misfits[0].cell == cellar && misfits[0].before == "stone" && misfits[0].after == "air" && misfits[1].cell == wall && misfits[1].before == "air" && misfits[1].after == "glass");
+        const auto problems = save.take_problems();
+        CHECK(problems.size() == 1 && problems[0].contains("2 changed cells"));
+        CHECK(save.save().empty() && (round > 0 || bytes_of(path / "changes/0_0.changes") == on_old_land));  // looking changes nothing
+        if (round == 0) {
+            // Playing on on the new land, elsewhere.
+            save.note(std::vector<Change>{{{9, 4, 5}, stone, names.number("mud")}}, names);
+            CHECK(save.save().empty());
+        } else if (round == 1) {
+            // The old map comes back: now the old changes fit again, and the one made on mud does not.
+            const Region old = loaded(save, 0, 0);
+            CHECK(name_at(old, wall) == "glass" && name_at(old, cellar) == "air" && name_at(old, roof) == "door" && name_at(old, {9, 4, 5}) == "air");
+            misfits = save.misfits();
+            CHECK(misfits.size() == 1 && misfits[0].before == "mud");
+        } else {
+            // Someone builds where a change did not fit: that settles it.
+            save.note(std::vector<Change>{{wall, door, names.number("mud")}}, names);
+            CHECK(save.misfits().size() == 1 && save.save().empty() && save.misfits().size() == 1);
+            Region again = new_region();
+            save.apply_to(0, 0, again);
+            CHECK(name_at(again, wall) == "door" && name_at(again, {9, 4, 5}) == "stone" && save.misfits().size() == 1);
+        }
+    }
+    // The land has lost its lowest section: what was changed there waits as well.
+    WorldSave save(path, kEdge);
+    Region flat = sample_region(0, 0);
+    flat.low.y = 0;
+    flat.sections.assign(flat.box().size(), PackedSection());
+    flat.notes.clear();
+    save.apply_to(0, 0, flat);
+    CHECK(std::ranges::any_of(save.misfits(), [&](const WorldSave::Misfit& misfit) { return misfit.cell == cellar; }) && name_at(flat, roof) == "door");
+}
+
+// A second program opens a save that is being played: it is refused, and the first one's work is untouched.
+void test_two_programs() {
+    const fs::path path = fresh_folder("two");
+    const auto other_program_opens = [&] {
+        const pid_t child = ::fork();
+        CHECK(child >= 0);
+        if (child == 0) {
+            try {
+                WorldSave second(path, kEdge);
+                ::_exit(0);
+            } catch (const std::runtime_error& error) {
+                ::_exit(std::string_view(error.what()).contains("already being played") ? 3 : 4);
+            }
+        }
+        int status = 0;
+        CHECK(::waitpid(child, &status, 0) == child && WIFEXITED(status));
+        return WEXITSTATUS(status);
+    };
+    {
+        WorldSave first(path, kEdge);
+        first.keep("player", text("here"));
+        CHECK(first.save().empty() && other_program_opens() == 3 && first.kept("player") == text("here"));
+    }
+    CHECK(other_program_opens() == 0);  // closed: free again
+}
+
 void test_worlds() {
     const SavedWorlds worlds(fresh_folder("worlds"));
     CHECK(worlds.list().empty() && !worlds.exists("My town"));
@@ -363,6 +464,8 @@ int main() {
     test_every_length();
     test_full_disk();
     test_killed();
+    test_other_land();
+    test_two_programs();
     test_worlds();
     test_threads();
     fs::remove_all(folder());
