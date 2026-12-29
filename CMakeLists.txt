@@ -104,6 +104,10 @@ add_test(NAME real_trains_tiles_test COMMAND real_trains_test tiles)
 add_test(NAME real_trains_blocks_test COMMAND real_trains_test blocks)
 set_tests_properties(real_trains_tiles_test real_trains_blocks_test PROPERTIES SKIP_RETURN_CODE 77)
 
+add_executable(station_map_test tests/station_map_test.cpp)
+target_link_libraries(station_map_test PRIVATE life)
+add_test(NAME station_map_test COMMAND station_map_test)
+
 add_executable(level_crossing_test tests/level_crossing_test.cpp)
 target_link_libraries(level_crossing_test PRIVATE life real)
 target_compile_definitions(level_crossing_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")

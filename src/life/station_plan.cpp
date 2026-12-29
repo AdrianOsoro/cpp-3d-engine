@@ -71,10 +71,11 @@ StationPlan plan_stations(const real::Tile& tile, const World& built) {
                         continue;
                     }
                     const std::string& state = built.state(built.get(x, y, z));
-                    const int feet = 2 * y + (state.contains("_slab[type=bottom") ? 1 : 2);
+                    const bool stair = state.contains("_stairs[") && state.contains("half=bottom");
+                    const int feet = 2 * y + (stair || state.contains("_slab[type=bottom") ? 1 : 2);
                     const bool rails = on_track[index(x, z)] && std::abs(feet / 2.0 - static_cast<double>(rail_at[index(x, z)])) < 2.5;
                     if (is_floor(state) && !rails) {
-                        f.feet[level++] = static_cast<std::int16_t>(feet);
+                        f.feet[level++] = StationPlan::floor(feet, stair);
                     }
                 }
             }
