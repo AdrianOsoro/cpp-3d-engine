@@ -83,6 +83,7 @@ Game::Game(const Host& host, WorldSource& source, const Options& options)
 
 bool Game::enter(const std::string& name) {
     halted_ = true;
+    trouble_.clear();
     session_.reset();  // first, so that the card and the memory never hold two worlds
     const std::size_t creatures = options_.creatures.value_or(options_.is_test() ? 0 : 1);
     try {
