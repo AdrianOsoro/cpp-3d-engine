@@ -689,6 +689,35 @@ void coast_beside_a_region() {
     }
 }
 
+// The radar shows a pit in the west and high ground in the east; the map's lake covers both.
+void lake_in_a_pit() {
+    const auto heights = kFolder / "pit";
+    std::filesystem::create_directories(heights);
+    const int middle = static_cast<int>((Projection::to_degrees({256, 256}).lon - 144) * 3600);
+    std::string raw;
+    for (int row = 0; row <= 3600; ++row) {
+        for (int column = 0; column <= 3600; ++column) {
+            const auto h = static_cast<std::uint16_t>(static_cast<std::int16_t>(column < middle ? -40 : 40));
+            raw += static_cast<char>(h >> 8), raw += static_cast<char>(h & 255);
+        }
+    }
+    const gzFile file = gzopen((heights / "S38E144.hgt.gz").c_str(), "wb1");
+    gzwrite(file, raw.data(), static_cast<unsigned>(raw.size()));
+    gzclose(file);
+    MapWriter w;
+    w.way({{-600, -600}, {1100, -600}, {1100, 1100}, {-600, 1100}, {-600, -600}}, {{"landuse", "quarry"}});
+    w.way({{20, 20}, {490, 20}, {490, 490}, {20, 490}, {20, 20}}, {{"natural", "water"}});
+    const auto path = kFolder / "map.osm.pbf";
+    w.write(path);
+    ImportOptions options;
+    options.osm = path;
+    const Tile tile = TileMaker(read_map(options), heights, {{0, 0}}).make(0, 0);
+    const auto lake = std::ranges::find(tile.areas, AreaKind::lake, &Area::kind);
+    CHECK(lake != tile.areas.end() && lake->level < -25 && lake->level >= Land::kPitFloor);
+    CHECK(tile.height(40, 256) == lake->level - 2 && tile.height(470, 256) > 25 && tile.height(-40, 256) < 0);
+    std::filesystem::remove_all(heights);
+}
+
 void coast_that_ends() {
     MapWriter w;
     w.way({{-3000, 200}, {-1000, 200}, {400, 200}}, {{"natural", "coastline"}});
@@ -994,6 +1023,7 @@ int main() {
     coasts();
     known_places();
     coast_beside_a_region();
+    lake_in_a_pit();
     coast_that_ends();
     damaged_maps();
     city_over_map();

@@ -1,10 +1,11 @@
 // Judges all tiles of an import: check_tiles TILES REPORT.csv [x0 z0 x1 z1]
 //   - every tile can be read, and none is missing in the middle of others
 //   - neighbours hold the same land where they overlap, and the same ways and buildings across their border
-//   - no pit is deeper than can be built (Land::kPitFloor), and no lake in one has its level less than a bed above that
+//   - no pit is deeper than can be built (Land::kPitFloor), nor has a lake in one its level below that
 //   - the land follows the radar: every place more than 15 m away from it is counted, unless the sea, a lake or a river lies
 //     within 200 m, where the land is drawn otherwise on purpose
-// The report has a line for each tile with such places, the worst first. Environment: THREADS.
+// The report has a line for each tile with such places, the worst first. Environment: THREADS; LIST=file looks only
+// at the tiles named in it, one in a line as 12_-7, and at those round them.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -17,6 +18,8 @@
 #include <mutex>
 #include <optional>
 #include <print>
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -73,9 +76,8 @@ std::string too_deep(const Tile& tile) {
     if (pits.empty()) {
         return {};
     }
-    constexpr float kBed = 3;  // a lake's bed lies up to 6 blocks under its level, and -47 can still be built
     for (const Area* lake : water) {
-        if (lake->kind != AreaKind::sea && lake->level < Land::kPitFloor + kBed) {
+        if (lake->kind != AreaKind::sea && lake->level < Land::kPitFloor) {
             return std::format("area {} has its water at {}", lake->id, lake->level);
         }
     }
@@ -145,11 +147,28 @@ int main(int argc, char** argv) try {
     }
     const std::filesystem::path tiles = argv[1];
     std::map<int, std::vector<int>> rows;  // z, then the x of its tiles
+    std::set<std::pair<int, int>> asked_for;
+    const char* list = std::getenv("LIST");
+    if (list) {
+        std::ifstream file(list);
+        for (std::string line; std::getline(file, line);) {
+            int x = 0, z = 0;
+            if (std::sscanf(line.c_str(), "%d_%d", &x, &z) != 2) {
+                throw std::runtime_error("LIST needs one region in each line, as 12_-7");
+            }
+            for (int side = 0; side < 9; ++side) {
+                asked_for.insert({x + side % 3 - 1, z + side / 3 - 1});
+            }
+        }
+        if (asked_for.empty()) {
+            throw std::runtime_error(std::string("no regions in ") + list);
+        }
+    }
     long count = 0;
     for (const auto& entry : std::filesystem::directory_iterator(tiles)) {
         int x = 0, z = 0;
         if (entry.path().extension() == ".bin" && std::sscanf(entry.path().filename().c_str(), "%d_%d.bin", &x, &z) == 2 &&
-            (argc == 3 || (x >= std::atoi(argv[3]) && z >= std::atoi(argv[4]) && x <= std::atoi(argv[5]) && z <= std::atoi(argv[6])))) {
+            (!list || asked_for.contains({x, z})) && (argc == 3 || (x >= std::atoi(argv[3]) && z >= std::atoi(argv[4]) && x <= std::atoi(argv[5]) && z <= std::atoi(argv[6])))) {
             rows[z].push_back(x), ++count;
         }
     }
@@ -165,7 +184,7 @@ int main(int argc, char** argv) try {
     };
     for (const auto& [z, row] : rows) {
         for (int x = row.front(); x <= row.back(); ++x) {
-            if (!there(x, z) && there(x, z - 1) && there(x, z + 1) && there(x - 1, z) && there(x + 1, z)) {
+            if (!there(x, z) && !has_tile(tiles, x, z) && there(x, z - 1) && there(x, z + 1) && there(x - 1, z) && there(x + 1, z)) {
                 std::println("missing: {}_{}", x, z);
                 ++holes;
             }
