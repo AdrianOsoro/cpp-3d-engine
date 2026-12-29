@@ -6,6 +6,7 @@
 
 #include <array>
 #include <filesystem>
+#include <optional>
 #include <print>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,7 @@
 #include "engine/base/quietly.hpp"
 #include "engine/change/world_save.hpp"
 #include "engine/measure/heap_count.hpp"
+#include "engine/measure/heap_places.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 
@@ -98,6 +100,14 @@ public:
     void frame(Actions&, const Frame&) override {
         const heap::Count count = meter_.next_frame();
         ++frames_;
+        if (frames_ == kWarm) {
+            record_.emplace();
+        } else if (frames_ == kLast) {
+            for (const heap::Place& place : record_->places()) {
+                std::println("the heap was asked {} times by {}", place.asked, place.functions);
+            }
+            record_.reset();
+        }
         asked_ += frames_ > kWarm && frames_ < kLast ? count.asked : 0;
         if (frames_ == kLast) {
             host_.take_picture([&](int width, int height, std::span<const std::uint8_t> rgb) {
@@ -127,6 +137,7 @@ private:
     bool& seen_;
     std::uint64_t& asked_;
     heap::Meter meter_;
+    std::optional<heap::Record> record_;  // so that the test says who it was
     int frames_ = 0;
 };
 
