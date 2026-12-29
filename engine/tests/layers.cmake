@@ -2,7 +2,10 @@
 #   engine/base                      only itself: it knows no cells, blocks or cities
 #   engine/voxel                     base and itself
 #   engine/physics                   base, voxel and itself: it needs no picture and no window
+#   engine/change                    base, voxel and itself
+#   engine/hands                     base, voxel, physics, change and itself
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
+#   engine/menu                      base, voxel, platform, view, draw and itself: it decides nothing about blocks
 #   engine/card                      the parts above and SDL, which nobody else may know
 #   engine/adapter, tests, tools     everything
 #   src, tests, plugin               nothing of engine/
@@ -42,11 +45,14 @@ endfunction()
 check("^engine/base/" ${ROOT}/engine/base)
 check("^engine/(base|voxel)/" ${ROOT}/engine/voxel)
 check("^engine/(base|voxel|physics)/" ${ROOT}/engine/physics)
+check("^engine/(base|voxel|change)/" ${ROOT}/engine/change)
+check("^engine/(base|voxel|physics|change|hands)/" ${ROOT}/engine/hands)
 foreach(part view platform draw)
   if(EXISTS ${ROOT}/engine/${part})
-    check("^engine/(base|voxel|physics|view|platform|draw)/" ${ROOT}/engine/${part})
+    check("^engine/(base|voxel|physics|change|hands|view|platform|draw)/" ${ROOT}/engine/${part})
   endif()
 endforeach()
+check("^engine/(base|voxel|platform|view|draw|menu)/" ${ROOT}/engine/menu)
 if(EXISTS ${ROOT}/engine/card)
   check("^engine/(base|voxel|view|platform|draw|card)/|^[a-z0-9_]+\\.(vert|frag)\\.inc$" ${ROOT}/engine/card)
 endif()

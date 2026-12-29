@@ -40,8 +40,37 @@ std::optional<Action> action_of(SDL_GamepadButton button) {
         case SDL_GAMEPAD_BUTTON_WEST: return Action::use;
         case SDL_GAMEPAD_BUTTON_NORTH: return Action::fly;
         case SDL_GAMEPAD_BUTTON_START: return Action::menu;
+        case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return Action::pick;
         case SDL_GAMEPAD_BUTTON_BACK: return Action::numbers;
         default: return std::nullopt;
+    }
+}
+
+void note(MenuInput& menu, const SDL_KeyboardEvent& key) {
+    switch (key.scancode) {
+        case SDL_SCANCODE_UP: menu.up = true; break;
+        case SDL_SCANCODE_DOWN:
+        case SDL_SCANCODE_TAB: menu.down = true; break;
+        case SDL_SCANCODE_LEFT: menu.left = true; break;
+        case SDL_SCANCODE_RIGHT: menu.right = true; break;
+        case SDL_SCANCODE_BACKSPACE: menu.erase = true; break;
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_KP_ENTER: menu.choose = menu.choose || (!key.repeat && (key.mod & SDL_KMOD_ALT) == 0); break;
+        case SDL_SCANCODE_ESCAPE: menu.back = menu.back || !key.repeat; break;
+        default: break;
+    }
+}
+
+void note(MenuInput& menu, SDL_GamepadButton button) {
+    switch (button) {
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: menu.up = true; break;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: menu.down = true; break;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: menu.left = true; break;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: menu.right = true; break;
+        case SDL_GAMEPAD_BUTTON_SOUTH: menu.choose = true; break;
+        case SDL_GAMEPAD_BUTTON_EAST:
+        case SDL_GAMEPAD_BUTTON_START: menu.back = true; break;
+        default: break;
     }
 }
 
@@ -70,7 +99,9 @@ Stick stick(SDL_Gamepad* pad, SDL_GamepadAxis x_axis, SDL_GamepadAxis y_axis) {
 struct SdlWindow::Events {
     std::array<bool, SDL_SCANCODE_COUNT> keys{};
     std::array<bool, SDL_GAMEPAD_BUTTON_COUNT> buttons{};
-    bool left_click = false, right_click = false;
+    bool left_click = false, right_click = false, middle_click = false;
+    float wheel = 0;  // what is left of a notch: fine wheels turn by parts of one
+    bool stick_over = false;  // it counts in a menu once each time it is pushed
 
     bool key(SDL_Scancode code) const { return keys[static_cast<std::size_t>(code)]; }
     void let_all_go() { *this = {}; }
@@ -119,6 +150,11 @@ void SdlWindow::hold_mouse(bool hold) {
     SDL_SetWindowRelativeMouseMode(window_, hold);
 }
 bool SdlWindow::holds_mouse() const { return mouse_held_; }
+void SdlWindow::take_text(bool take) {
+    if (take != SDL_TextInputActive(window_)) {
+        take ? SDL_StartTextInput(window_) : SDL_StopTextInput(window_);
+    }
+}
 void SdlWindow::fill_screen(bool fill) { SDL_SetWindowFullscreen(window_, fill); }
 bool SdlWindow::fills_screen() const { return (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0; }
 
@@ -141,6 +177,11 @@ Actions SdlWindow::read_actions(double seconds) {
             out.pressed[static_cast<std::size_t>(*action)] = true;
         }
     };
+    const auto point = [&](float x, float y) {  // the mouse counts in the desktop's units
+        const float sharp = SDL_GetWindowPixelDensity(window_);
+        out.menu.pointer_x = static_cast<int>(x * sharp);
+        out.menu.pointer_y = static_cast<int>(y * sharp);
+    };
     if (!visible()) {
         SDL_WaitEventTimeout(nullptr, kHiddenWait);  // the event stays in the queue
     }
@@ -150,8 +191,12 @@ Actions SdlWindow::read_actions(double seconds) {
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED: out.wants_to_close = true; break;
             case SDL_EVENT_WINDOW_FOCUS_LOST: e.let_all_go(); break;  // keys let go elsewhere are never told to us
             case SDL_EVENT_KEY_DOWN:
+                note(out.menu, event.key);
                 if (!event.key.repeat && event.key.scancode < SDL_SCANCODE_COUNT) {
                     e.keys[static_cast<std::size_t>(event.key.scancode)] = true;
+                    if (event.key.scancode >= SDL_SCANCODE_1 && event.key.scancode <= SDL_SCANCODE_9) {
+                        out.slot = event.key.scancode - SDL_SCANCODE_1;
+                    }
                     press(event.key.scancode == SDL_SCANCODE_RETURN && (event.key.mod & SDL_KMOD_ALT) != 0 ? Action::full_screen : action_of(event.key.scancode));
                 }
                 break;
@@ -160,10 +205,14 @@ Actions SdlWindow::read_actions(double seconds) {
                     e.keys[static_cast<std::size_t>(event.key.scancode)] = false;
                 }
                 break;
+            case SDL_EVENT_TEXT_INPUT: out.menu.typed += event.text.text; break;
             case SDL_EVENT_MOUSE_MOTION:
-                if (holds_mouse()) {
+                if (!holds_mouse()) {
+                    point(event.motion.x, event.motion.y);
+                    out.menu.pointer_moved = true;
+                } else {
                     out.turn_right += event.motion.xrel * look_.mouse;
-                    out.turn_up -= event.motion.yrel * look_.mouse;
+                    out.turn_up -= event.motion.yrel * look_.mouse * (look_.mouse_turned ? -1.0F : 1.0F);
                 }
                 break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -171,11 +220,28 @@ Actions SdlWindow::read_actions(double seconds) {
                 if (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT) {
                     const bool left = event.button.button == SDL_BUTTON_LEFT;
                     (left ? e.left_click : e.right_click) = event.button.down;
+                    if (event.button.down && left && !holds_mouse()) {
+                        point(event.button.x, event.button.y);
+                        out.menu.clicked = true;
+                    }
                     if (event.button.down) {
                         press(left ? Action::attack : Action::use);
                     }
+                } else if (event.button.button == SDL_BUTTON_MIDDLE) {
+                    e.middle_click = event.button.down;
+                    if (event.button.down) {
+                        press(Action::pick);
+                    }
                 }
                 break;
+            case SDL_EVENT_MOUSE_WHEEL: {
+                e.wheel -= event.wheel.y;  // towards the player is further along the row
+                const float notches = std::trunc(e.wheel);
+                out.scroll += static_cast<int>(notches);
+                out.menu.scroll += static_cast<int>(notches);
+                e.wheel -= notches;
+                break;
+            }
             case SDL_EVENT_GAMEPAD_ADDED: open_gamepad(event.gdevice.which); break;
             case SDL_EVENT_GAMEPAD_REMOVED:
                 if (gamepad_ != nullptr && SDL_GetGamepadID(gamepad_) == event.gdevice.which) {
@@ -189,7 +255,9 @@ Actions SdlWindow::read_actions(double seconds) {
                 if (event.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) {
                     e.buttons[event.gbutton.button] = event.gbutton.down;
                     if (event.gbutton.down) {
+                        note(out.menu, static_cast<SDL_GamepadButton>(event.gbutton.button));
                         press(action_of(static_cast<SDL_GamepadButton>(event.gbutton.button)));
+                        out.scroll += event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 1 : event.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ? -1 : 0;
                     }
                 }
                 break;
@@ -214,6 +282,9 @@ Actions SdlWindow::read_actions(double seconds) {
     if (e.right_click) {
         hold(Action::use);
     }
+    if (e.middle_click) {
+        hold(Action::pick);
+    }
     const auto trigger = [&](SDL_GamepadAxis axis) { return gamepad_ != nullptr && static_cast<float>(SDL_GetGamepadAxis(gamepad_, axis)) > kTriggerPulled * SDL_JOYSTICK_AXIS_MAX; };
     if (trigger(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
         hold(Action::attack);
@@ -224,6 +295,12 @@ Actions SdlWindow::read_actions(double seconds) {
 
     const auto keys = [&](SDL_Scancode more, SDL_Scancode less) { return (e.key(more) ? 1.0F : 0.0F) - (e.key(less) ? 1.0F : 0.0F); };
     const Stick go = stick(gamepad_, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY), turn = stick(gamepad_, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY);
+    if (const bool over = std::hypot(go.x, go.y) > 0.6F; over != e.stick_over) {
+        e.stick_over = over;
+        if (over) {
+            (std::abs(go.x) > std::abs(go.y) ? go.x > 0 ? out.menu.right : out.menu.left : go.y > 0 ? out.menu.down : out.menu.up) = true;
+        }
+    }
     out.forward = keys(SDL_SCANCODE_W, SDL_SCANCODE_S) - go.y;
     out.right = keys(SDL_SCANCODE_D, SDL_SCANCODE_A) + go.x;
     if (const float length = std::hypot(out.forward, out.right); length > 1) {

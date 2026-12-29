@@ -2,17 +2,17 @@
 # generator. tests/layers.cmake makes sure that it stays so in both directions.
 find_package(Threads REQUIRED)
 
-file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp physics/*.cpp view/*.cpp draw/*.cpp)
+file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp view/*.cpp draw/*.cpp menu/*.cpp)
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR})  # so that every path begins with engine/
 target_link_libraries(engine PUBLIC Threads::Threads)
 
-add_library(engine_replica adapter/replica.cpp adapter/replica_feels.cpp)
+add_library(engine_replica adapter/replica.cpp adapter/replica_feels.cpp adapter/replica_play.cpp adapter/replica_rules.cpp)
 target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 
-foreach(test base_test thread_name_test region_file_test mesh_test view_test flight_test auto_share_test cell_map_test physics_test walker_test loaded_land_test)
+foreach(test base_test thread_name_test region_file_test mesh_test view_test flight_test flat_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test land_changes_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
@@ -31,6 +31,14 @@ add_executable(engine_replica_test tests/replica_test.cpp)
 target_link_libraries(engine_replica_test PRIVATE engine_replica real)
 target_compile_definitions(engine_replica_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME engine_replica_test COMMAND engine_replica_test)
+
+add_executable(engine_replica_play_test tests/replica_play_test.cpp)
+target_link_libraries(engine_replica_play_test PRIVATE engine_replica)
+add_test(NAME engine_replica_play_test COMMAND engine_replica_play_test)
+
+add_executable(engine_replica_rules_test tests/replica_rules_test.cpp)
+target_link_libraries(engine_replica_rules_test PRIVATE engine_replica)
+add_test(NAME engine_replica_rules_test COMMAND engine_replica_rules_test)
 
 # engine_export makes region files from the map, the others only read those files.
 add_executable(engine_export tools/export.cpp)
@@ -81,8 +89,15 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endif()
 
-foreach(tool play card_bench)
+foreach(tool play card_bench change_bench)
   add_executable(engine_${tool} tools/${tool}.cpp)
   target_link_libraries(engine_${tool} PRIVATE engine_card engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
+target_sources(engine_play PRIVATE tools/play_list.cpp)
+
+# The whole game by two written lists: a new world, a stair, a door, saving, and all still there after a new start. It needs the
+# regions that scripts/fly.sh makes, and a graphics card.
+add_test(NAME engine_story COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DREGIONS=${CMAKE_SOURCE_DIR}/build/city -DLISTS=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays
+  -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/story -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story.cmake)
+set_tests_properties(engine_story PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")

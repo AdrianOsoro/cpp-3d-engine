@@ -2,7 +2,9 @@
 // whether they come from a keyboard, a gamepad, a test or a creature's own head.
 #pragma once
 
+#include <concepts>
 #include <span>
+#include <utility>
 
 #include "engine/base/fixed_steps.hpp"
 #include "engine/physics/bodies.hpp"
@@ -14,6 +16,10 @@ struct Wishes {
     float turn_right = 0, turn_up = 0;  // radians since the last wishes
     bool jump = false, crouch = false, run = false;  // for as long as they last. In flight and in water jump is up, crouch is down
     bool fly = false;
+    // Of the hands (see engine/hands).
+    bool strike = false, use = false, pick = false;  // for as long as the button is held
+    int slot = -1;   // 0..8 chooses this one of the row; -1 leaves it
+    int scroll = 0;  // so many further along the row
 };
 
 struct Pace {
@@ -54,24 +60,46 @@ void step_walker(Ground& ground, Walker& walker, const Wishes& wishes, const Pac
 void step_walkers(Jobs& jobs, const CellMap& map, const SolidTable& solids, std::span<Walker> walkers, std::span<const Wishes> wishes, const Pace& pace,
                   const Nature& nature, float seconds);
 
+// Land that may change while one walks on it: it is asked again before every step.
+template <typename T>
+concept WalkedLand = requires(const T& land) {
+    { land.cells() } -> std::same_as<const CellMap&>;
+    { land.solids() } -> std::same_as<const SolidTable&>;
+};
+
 // The one whose eyes the player looks through. Frames may be of any length: it walks in steps of 1/60 second, and the eye is
 // drawn between them. It turns with every frame, because even a sixtieth of a second late can be felt there.
 class Player {
 public:
     explicit Player(Place feet, const Pace& pace = {}, const Nature& nature = {});
 
+    // after(walker, wishes) is called after each step with the wishes of that step, for whatever else belongs to the steps. A
+    // button that went down and up within a short frame is there for one step.
+    template <WalkedLand Land, std::invocable<const Walker&, const Wishes&> After>
+    void frame(const Land& land, double seconds, const Wishes& wishes, After after) {
+        hear(wishes);
+        for (int left = steps_.add(seconds); left > 0; --left) {
+            const Wishes now = next_wishes(wishes);
+            step(land.cells(), land.solids(), now);
+            after(std::as_const(walker_), now);
+        }
+    }
     void frame(const CellMap& map, const SolidTable& solids, double seconds, const Wishes& wishes);
     Eye eye() const;
     void put(Place feet);  // somewhere else at once
     const Walker& walker() const { return walker_; }
 
 private:
+    void hear(const Wishes& wishes);
+    Wishes next_wishes(const Wishes& wishes);
+    void step(const CellMap& map, const SolidTable& solids, const Wishes& wishes);
+
     Pace pace_;
     Nature nature_;
     Walker walker_;
     FixedSteps steps_;
     Place before_, now_;  // of the eyes, at the last two steps
-    bool jump_waits_ = false;  // pressed in a frame that was too short for a step
+    Wishes waiting_;       // what was pressed in frames that were too short for a step
 };
 
 }  // namespace engine

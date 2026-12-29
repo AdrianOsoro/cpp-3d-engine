@@ -1,6 +1,7 @@
 // A small world of stone, slabs, stairs, fences, grass, ladders and water, for tests of whatever moves in it.
 #pragma once
 
+#include <utility>
 #include <vector>
 
 #include "engine/physics/solids.hpp"
@@ -28,7 +29,8 @@ inline std::vector<Feel> feels() {
 }
 
 struct World {
-    explicit World(Int3 low_section = {-1, -1, -1}, Int3 sections = {2, 2, 2}) : box{low_section, sections}, cells(box.size(), Cells{}), table(looks(), feels()) {}
+    explicit World(Int3 low_section = {-1, -1, -1}, Int3 sections = {2, 2, 2}, SolidTable solids = SolidTable(looks(), feels()))
+        : box{low_section, sections}, cells(box.size(), Cells{}), table(std::move(solids)) {}
 
     CellId& at(Int3 p) {
         const Int3 section = floor_div(p, kSectionEdge), in = p - section * kSectionEdge;

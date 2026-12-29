@@ -9,18 +9,17 @@ namespace engine {
 
 Errands::Errands(unsigned threads) {
     for (unsigned i = 0; i < threads; ++i) {
-        workers_.emplace_back([this, i] {
+        workers_.emplace_back([this, i, urgent_only = i == 0 && threads > 2] {
             name_this_thread("errands " + std::to_string(i + 1));
             while (true) {
                 std::function<void()> errand;
                 {
                     std::unique_lock lock(mutex_);
-                    news_.wait(lock, [this] { return stop_ || !waiting_.empty(); });
+                    news_.wait(lock, [&] { return stop_ || !urgent_.empty() || (!urgent_only && !waiting_.empty()); });
                     if (stop_) {
                         return;
                     }
-                    errand = std::move(waiting_.front());
-                    waiting_.pop_front();
+                    errand = next(urgent_only);
                 }
                 errand();
             }
@@ -44,18 +43,34 @@ void Errands::send(std::function<void()> errand) {
         const std::scoped_lock lock(mutex_);
         waiting_.push_back(std::move(errand));
     }
-    news_.notify_one();
+    news_.notify_all();  // one alone might wake the thread that waits for urgent ones only
+}
+
+void Errands::send_urgent(std::function<void()> errand) {
+    {
+        const std::scoped_lock lock(mutex_);
+        urgent_.push_back(std::move(errand));
+    }
+    news_.notify_all();
+}
+
+std::function<void()> Errands::next(bool urgent_only) {
+    std::function<void()> errand;
+    if (auto& from = urgent_.empty() ? waiting_ : urgent_; !from.empty() && !(urgent_only && urgent_.empty())) {
+        errand = std::move(from.front());
+        from.pop_front();
+    }
+    return errand;
 }
 
 bool Errands::run_one() {
     std::function<void()> errand;
     {
         const std::scoped_lock lock(mutex_);
-        if (waiting_.empty()) {
-            return false;
-        }
-        errand = std::move(waiting_.front());
-        waiting_.pop_front();
+        errand = next(false);
+    }
+    if (!errand) {
+        return false;
     }
     errand();
     return true;
