@@ -15,8 +15,10 @@
 #include <vector>
 
 #include "engine/card/card_painter.hpp"
+#include "engine/measure/heap_count.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/view/figures.hpp"
 #include "engine/voxel/mesh.hpp"
 #include "render/png.hpp"
 
@@ -355,6 +357,138 @@ void test_with_fewer_pixels(Card& card, const std::filesystem::path& folder) {
     CHECK(apart(over_time, wanted) < apart(one, wanted));
 }
 
+// Mean distance only where the two pictures `with` and `without` differ, and up to `around` pixels beside that.
+double apart_near(const Picture& a, const Picture& b, const Picture& with, const Picture& without, int around = 2) {
+    double sum = 0;
+    std::size_t count = 0;
+    for (int y = around; y < kHeight - around; ++y) {
+        for (int x = around; x < kWidth - around; ++x) {
+            bool near = false;
+            for (int j = y - around; j <= y + around && !near; ++j) {
+                for (int i = x - around; i <= x + around && !near; ++i) {
+                    const auto at_pixel = static_cast<std::size_t>(3 * (j * kWidth + i));
+                    near = std::abs(with[at_pixel] - without[at_pixel]) + std::abs(with[at_pixel + 1] - without[at_pixel + 1]) > 10;
+                }
+            }
+            for (std::size_t c = 0; near && c < 3; ++c) {
+                const std::size_t i = static_cast<std::size_t>(3 * (y * kWidth + x)) + c;
+                sum += std::abs(a[i] - b[i]);
+                ++count;
+            }
+        }
+    }
+    CHECK(count > 1000);
+    return sum / static_cast<double>(count);
+}
+
+// A person before a wall. The painter remembers where they were in the picture before, so their edges are smooth while they walk, and
+// nothing of them stays behind.
+struct Walk {
+    Walk(Card& card, int wide, int high, int samples) : scene(card, wide, high, samples), figures(scene.painter, LookTable(looks()), yellow, standing_figure()) {}
+    Picture picture(const Camera& camera, double x, std::uint64_t thing) {
+        std::vector<DrawItem> items = scene.items;
+        figures.add({at(x, 2, 8.2), 0, 0}, camera, 200, items, nullptr, thing);  // 30 cm before it with the nose
+        scene.painter.draw(camera, items);
+        return scene.painter.rgb();
+    }
+    Scene scene;
+    Figures figures;
+};
+void test_walking_person(Card& card, const std::filesystem::path& folder) {
+    Walk large(card, kWidth * kTimes, kHeight * kTimes, 1), rough(card, kWidth, kHeight, 1), four(card, kWidth, kHeight, 4);
+    const Camera standing = looking(at(14, 4, 13), at(14, 3, 7));
+    const auto along = [](int i) { return 12.5 + 0.05 * i; };                                                  // 3 m a second
+    const auto beside = [&](int i) { return looking(at(along(i) + 1, 4, 13), at(along(i) + 1, 3, 7)); };  // whoever walks along with them sees the wall go by
+    constexpr int kSteps = 30;
+    for (const bool follows : {false, true}) {
+        const auto seen = [&](int i) { return follows ? beside(i) : standing; };
+        const auto walked = [&](std::uint64_t thing) {
+            Walk one(card, kWidth, kHeight, 1);
+            one.scene.painter.smooth_over_time(true);
+            Picture last;
+            for (int i = 0; i <= kSteps; ++i) {
+                last = one.picture(seen(i), along(i), thing);
+            }
+            return last;
+        };
+        const Picture wanted = made_small(large.picture(seen(kSteps), along(kSteps), 0)), nobody = rough.picture(seen(kSteps), 1000, 0), with = rough.picture(seen(kSteps), along(kSteps), 0);
+        const Picture known = walked(7), unknown = walked(0), with_four = four.picture(seen(kSteps), along(kSteps), 0);
+        write_png(folder / (follows ? "smooth_test_beside.png" : "smooth_test_person.png"), kWidth, kHeight, known);
+        const auto off = [&](const Picture& picture) { return apart_near(picture, wanted, with, nobody); };
+        std::println("{}: round the person 1 sample is {:.2f} of 255 off, 4 samples {:.2f}, over time {:.2f}, and {:.2f} if they are taken for land", follows ? "walking beside them" : "standing", off(with), off(with_four), off(known), off(unknown));
+        CHECK(off(known) < 0.8 * off(with) && off(known) < 0.9 * off(unknown));
+        // What they have left behind them is the wall as it is without them.
+        const Picture before = rough.picture(seen(kSteps), along(kSteps) - 0.9, 0);
+        double ghost = 0, bare = 0;
+        for (std::size_t i = 0; i < known.size(); i += 3) {
+            const auto between = [&](const Picture& a, const Picture& b) { return std::abs(a[i] - b[i]) + std::abs(a[i + 1] - b[i + 1]) + std::abs(a[i + 2] - b[i + 2]); };
+            if (between(before, nobody) > 60 && between(with, nobody) == 0) {
+                ++bare;
+                ghost += between(known, before) < between(known, nobody) ? 1 : 0;
+            }
+        }
+        std::println("{} of {} pixels where they were still show them", ghost, bare);
+        CHECK(bare > 500 && ghost < 0.01 * bare);
+    }
+}
+
+// The painter remembers a thing from the last picture that was drawn, and only from that.
+void test_what_is_remembered(Card& card) {
+    Walk walk(card, kWidth, kHeight, 1);
+    CardPainter& painter = walk.scene.painter;
+    const Camera camera = looking(at(14, 4, 13), at(14, 3, 7));
+    const auto draw = [&](std::span<const std::pair<std::uint64_t, Pose>> people, const Camera& from) {
+        std::vector<DrawItem> items = walk.scene.items;
+        for (const auto& [thing, pose] : people) {
+            walk.figures.add(pose, from, 200, items, nullptr, thing);
+        }
+        painter.draw(from, items);
+        return std::pair{painter.numbers().things_seen_before, painter.numbers().things_begun_anew};
+    };
+    using Counts = std::pair<std::size_t, std::size_t>;
+    const auto one = [&](std::uint64_t thing, double x, float turn = 0) { return draw(std::vector<std::pair<std::uint64_t, Pose>>{{thing, {at(x, 2, 8.2), turn, 0}}}, camera); };
+    CHECK(one(1, 13) == Counts(0, 0));  // as long as nobody asks for it
+    painter.smooth_over_time(true);
+    CHECK(one(1, 13) == Counts(0, 1));
+    CHECK(one(1, 13.05) == Counts(1, 0));
+    CHECK(one(1, 13.05) == Counts(1, 0));
+    CHECK(one(0, 13.05) == Counts(0, 0));     // land
+    CHECK(one(1, 13.05) == Counts(0, 1));     // it was not in the picture before
+    CHECK(one(2, 13.05) == Counts(0, 1));     // someone else in the same place
+    CHECK(one(2, 17) == Counts(0, 1));        // farther than it is wide: it was put there
+    CHECK(one(2, 17.1) == Counts(1, 0));
+    CHECK(one(2, 17.1, 1.6F) == Counts(0, 1));  // turned, it has another mesh
+    CHECK(one(2, 17.1, 1.6F) == Counts(1, 0));
+    painter.forget_pictures();
+    CHECK(one(2, 17.1, 1.6F) == Counts(0, 1));
+    using People = std::vector<std::pair<std::uint64_t, Pose>>;
+    const Pose a{at(13, 2, 8.2), 0, 0}, b{at(14, 2, 8.2), 0, 0}, c{at(15, 2, 8.2), 0, 0};
+    CHECK(draw(People{{9, a}, {std::uint64_t{5} << 40, b}, {4, c}}, camera) == Counts(0, 3));
+    CHECK(draw(People{{4, c}, {6, a}, {std::uint64_t{5} << 40, b}}, camera) == Counts(2, 1));  // in any order
+    const Camera far = looking(at(14, 40, 60), at(14, 3, 7));
+    CHECK(draw(People{{4, c}, {6, a}, {std::uint64_t{5} << 40, b}}, far) == Counts(0, 3));  // a cut
+}
+
+// While someone walks and people move, nothing asks the heap for memory once the lists have grown.
+void test_heap(Card& card) {
+    Walk walk(card, kWidth, kHeight, 1);
+    walk.scene.painter.smooth_over_time(true);
+    std::vector<DrawItem> items;
+    std::uint64_t asked = 0;
+    for (int i = 0; i < 60; ++i) {
+        const Camera camera = looking(at(14 + i * 0.01, 4, 13), at(14, 3, 7));
+        items = walk.scene.items;
+        for (int person = 0; person < 40 - i % 3; ++person) {
+            walk.figures.add({at(8 + 0.3 * person + i * 0.02, 2, 8.2), 0, 0}, camera, 200, items, nullptr, static_cast<std::uint64_t>(person) + 1);
+        }
+        heap::Meter meter;
+        walk.scene.painter.draw(camera, items);
+        asked += i >= 20 ? meter.next_frame().asked : 0;
+    }
+    std::println("{} requests to the heap in 40 pictures", asked);
+    CHECK(asked == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -373,4 +507,7 @@ int main() {
     test_settles(*card);
     test_cuts(*card);
     test_with_fewer_pixels(*card, folder);
+    test_walking_person(*card, folder);
+    test_what_is_remembered(*card);
+    test_heap(*card);
 }

@@ -53,7 +53,7 @@ void places() {
         CHECK(painter.meshes.size() == 4);
         Things things;
         const auto stand = [](double x, double z, float turn) { return Pose{{x, 5, z}, turn, 0}; };
-        things.make(stand(0.5, -10, 0), Before{stand(-0.5, -10, 0), {}}, Seen{});
+        const Thing first = things.make(stand(0.5, -10, 0), Before{stand(-0.5, -10, 0), {}}, Seen{});
         things.make(stand(0, 10, 0), Before{stand(0, 10, 0), {}}, Seen{});       // behind the eye
         things.make(stand(0, -300, 0), Before{stand(0, -300, 0), {}}, Seen{});   // too far away
         things.make(stand(0, -10, 0), Before{stand(0, -10, 0), {}});             // nobody wants to see it
@@ -62,6 +62,7 @@ void places() {
             std::vector<DrawItem> items, throwing;
             figures.add<Seen>(things, camera, share, 200, items, &throwing);
             CHECK(items.size() == 1);
+            CHECK(items[0].thing == number_of(first) && items[0].thing != 0 && throwing[0].thing != throwing[1].thing);
             CHECK(throwing.size() == 2 && std::ranges::count(throwing, items[0].corner.x, [](const DrawItem& item) { return item.corner.x; }) == 1);  // the one behind the eye too
             // Its soles stand where it is, and its middle is over that place.
             const Bounds b = bounds_of(painter.meshes[static_cast<std::size_t>(items[0].mesh)]);
