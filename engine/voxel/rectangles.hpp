@@ -3,14 +3,20 @@
 #pragma once
 
 #include <bit>
+#include <concepts>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 
 namespace engine {
 
+// Something to call with a square's u and v that says how the square looks. Two answers can be compared with ==.
+template <typename Key>
+concept SquareKey = std::regular_invocable<Key&, int, int> && std::equality_comparable<std::invoke_result_t<Key&, int, int>>;
+
 // rows[v] has a bit for each u where there is a square; all are taken away. key(u, v) tells which squares are equal, and
 // take(u0, v0, u1, v1) receives each rectangle, u1 and v1 not included.
-template <typename Key, typename Take>
+template <SquareKey Key, std::invocable<int, int, int, int> Take>
 void join_squares(std::span<std::uint32_t> rows, Key key, Take take) {
     const int height = static_cast<int>(rows.size());
     for (int v = 0; v < height; ++v) {

@@ -4,6 +4,8 @@ The base of our own game engine, in C++23. Its first world is the replica of Vic
 other games can use the rest. It needs nothing but the standard library, except for the window and the graphics card: those
 use SDL3, and everything else is built and tested without it.
 
+What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
+
 ## Walk and fly through Melbourne
 
 One command, from the folder of the project:
@@ -13,7 +15,7 @@ scripts/fly.sh
 ```
 
 The first time it takes about five minutes: it fetches two small packages from Fedora (nothing is installed, no password is
-needed; they lie in `build/packages`), builds the program, and makes four regions round the middle of the city from the map.
+needed; they lie in `build/packages`), builds the program, and makes 36 regions, 3 km by 3 km round the middle of the city, from the map.
 After that it starts at once.
 
 | Keys | |
@@ -188,7 +190,9 @@ programs ran beside it. "Alone" is a picture asked for and waited for, half of t
 | Straight down from 300 m | 7.1 to 9.5 ms | 4.4 ms | 1.10 M | 0.83 |
 
 Of this the processor needs 0.3 to 0.5 ms. The first picture comes 0.5 to 1.1 s after the start, full detail after 1.6 to 2.3 s, and
-134 MB are set aside on the card. The four regions are only 1 km wide, so a wider world has not been measured yet.
+134 MB are set aside on the card. In the 36 regions
+of `fly.sh`, someone ran from the station up Swanston Street to RMIT, 1.2 km in 175 s, at 1920 x 1200: 6.8 ms a frame, one in a hundred
+longer than 17.7 ms, the longest 56 ms. No picture had a gap or anything too coarse, with at most 372 MB of world in memory.
 
 ### Fewer pixels, enlarged
 
