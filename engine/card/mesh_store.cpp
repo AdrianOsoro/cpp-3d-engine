@@ -7,6 +7,7 @@
 #include "engine/base/must.hpp"
 #include "engine/card/glow.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/shadows.hpp"
 
 namespace engine {
 

@@ -40,6 +40,11 @@ Options read_options(int argc, char** argv) {
                 throw std::invalid_argument("--enlarge is linear or fsr1");
             }
             out.enlarge = how == "linear" ? Enlarge::linear : Enlarge::fsr1;
+        } else if (word == "--shadows") {
+            out.shadows = next();
+            if (out.shadows != "off" && out.shadows != "normal" && out.shadows != "fine") {
+                throw std::invalid_argument("--shadows is off, normal or fine");
+            }
         } else if (word == "--smooth") {
             out.smooth = static_cast<int>(numbers(next()).at(0));
         } else if (word == "--through-walls") {

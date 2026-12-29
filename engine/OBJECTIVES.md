@@ -142,7 +142,7 @@ The draw list and sorted passes exist. The path from here is debug lines, then c
 - [ ] Mipmaps and anisotropic filtering on block textures, without bleeding between tiles (use a texture array)
 - [ ] Physically based materials: GGX distribution, Smith visibility, Schlick Fresnel
 - [ ] Image-based ambient light from the sky
-- [ ] Cascaded shadow maps for the sun, 3 to 4 cascades, snapped to texels so edges do not shimmer
+- [x] Cascaded shadow maps for the sun, 3 to 4 cascades, snapped to texels so edges do not shimmer
 - [ ] Ambient occlusion: baked per block corner first, screen-space after
 - [ ] Glass and water sorted within a chunk, or order-independent transparency
 

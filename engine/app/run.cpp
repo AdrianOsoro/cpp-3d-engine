@@ -4,6 +4,7 @@
 #include <exception>
 #include <optional>
 #include <print>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -24,7 +25,7 @@ namespace {
 
 class CardStage final : public Stage {
 public:
-    CardStage(Card& card, const AppRules& rules) : painter_(card, 64, 64, rules.samples, rules.to_sun), window_(card, painter_, rules.title.c_str(), rules.width, rules.height) {
+    CardStage(Card& card, const AppRules& rules) : painter_(card, 64, 64, rules.samples, rules.to_sun), window_(card, painter_, rules.title.c_str(), rules.width, rules.height), has_shadows_(rules.shadows) {
         window_.use_bindings(Bindings(rules.actions));
         painter_.draw_clouds(rules.clouds, Clouds::little_by_little);
         painter_.draw_glow(rules.glow);
@@ -32,6 +33,21 @@ public:
 
     Painter& painter() override { return painter_; }
     Window& window() override { return window_; }
+    void prepare(ShadowQuality wanted, Casters& casters) override {
+        if (!has_shadows_) {
+            return;
+        }
+        if (wanted != shadows_asked_for_) {
+            shadows_asked_for_ = wanted;  // once, and not again for each picture if the card has no room
+            try {
+                painter_.draw_shadows(wanted);
+            } catch (const std::runtime_error& error) {
+                log_warning("shadows", "they stay as they are: {}", error.what());
+            }
+        }
+        casters.wanted = painter_.shadows() != ShadowQuality::off;
+        casters.coarse_within = painter_.coarse_casters_within();
+    }
     void show(const Picture& picture, double share, Enlarge enlarge) override {
         if (painter_.width() != picture.width || painter_.height() != picture.height) {
             painter_.resize(picture.width, picture.height);
@@ -40,6 +56,9 @@ public:
         painter_.show_lines(picture.lines);
         painter_.put_on_top(picture.flat);
         painter_.show_edges(picture.edges);
+        if (const Casters& casters = picture.casters; casters.wanted) {
+            painter_.throw_shadows(casters.items, casters.coarser.empty() ? casters.items : casters.coarser);
+        }
         painter_.draw(picture.camera, picture.items);
         window_.show();
     }
@@ -47,7 +66,7 @@ public:
         const CardNumbers& drawn = painter_.numbers();
         return {.width = painter_.width(), .height = painter_.height(), .scene_width = painter_.scene_width(), .scene_height = painter_.scene_height(),
                 .triangles = drawn.triangles, .sections = drawn.sections, .commands = drawn.commands, .calls = drawn.calls,
-                .reserved_bytes = drawn.reserved_bytes, .seconds_until_done = painter_.seconds_until_done(), .sky_ready = painter_.sky_ready()};
+                .reserved_bytes = drawn.reserved_bytes, .shadow_maps = drawn.shadow_maps, .shadow_bytes = drawn.shadow_bytes, .seconds_until_done = painter_.seconds_until_done(), .sky_ready = painter_.sky_ready()};
     }
     void read(const Host::Take& take) override {
         const std::vector<std::uint8_t> rgb = painter_.rgb();
@@ -57,6 +76,8 @@ public:
 private:
     CardPainter painter_;
     SdlWindow window_;
+    bool has_shadows_;
+    ShadowQuality shadows_asked_for_ = ShadowQuality::off;
 };
 
 class RealClock final : public Clock {
