@@ -13,6 +13,7 @@
 #include <numeric>
 #include <print>
 #include <stdexcept>
+#include <string>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -148,7 +149,13 @@ void test_no_threads() {
         std::vector<int> done(100);
         jobs.for_each(done.size(), [&](std::size_t i) { ++done[i]; });
         CHECK(jobs.threads() == 1 && std::ranges::count(done, 1) == 100);
-        CHECK(throws<std::runtime_error>([] { const Errands errands(3); }));
+        std::string said;
+        try {
+            const Errands errands(3);
+        } catch (const std::runtime_error& error) {
+            said = error.what();
+        }
+        CHECK(said.contains("no more threads"));
         CHECK(!throws<std::exception>([] { const Errands errands(0); }));
     } else {
         std::println("not tried: this user may start as many threads as they like");  // root

@@ -70,8 +70,8 @@ void same_flight() {
         actions.forward = 1;
         actions.turn_right = 0.001F;
         for (int frame = 0; frame < 2000; ++frame) {
-            a.step(actions, 0.0071);
-            b.step(actions, 0.0071);
+            a.step(actions, 0, false, 0.0071);
+            b.step(actions, 0, false, 0.0071);
             CHECK(std::abs(b.eye.x - away - a.eye.x) < 1e-3 && std::abs(b.eye.z + away - a.eye.z) < 1e-3);
         }
     }
