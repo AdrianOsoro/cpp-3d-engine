@@ -202,7 +202,8 @@ minute or so it is looked for again. What is in memory already stays when its fi
 `config/block_colours.txt` costs only itself. Without that file all blocks are grey, and the engine says so at once. `tests/broken_files_test.cpp` does all of this on purpose, with a fixed seed.
 
 When a painter says that it has no room (`NoRoom`), the world gets by with less detail and tries a little more every ten seconds.
-`CardPainter` does not say so yet: a graphics card that runs out of memory still ends the program with a sentence.
+`CardPainter` says so when it gets no further buffer for meshes. A card that is missing, lost, or without room even for the picture
+itself ends the program with a sentence. `tests/card_faults_test.cpp` refuses, one after another, everything the engine asks of SDL.
 
 The checksums are against damage, not against forgery: whoever writes a region with a right checksum can put any blocks in it.
 

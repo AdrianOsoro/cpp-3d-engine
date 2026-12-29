@@ -545,7 +545,7 @@ LogFile::~LogFile() {
     flush_log(10s);  // makes room, or the last line could be lost
     all.lowest = std::min(all.lowest.load(), LogLevel::note);  // this is always said
     all.stop = true;
-    log_line(LogLevel::note, "log", "the end, as it should be");  // wakes the writer as well
+    log_line(LogLevel::note, "log", "the end of the log");  // wakes the writer as well
     all.writer.join();
     take_out(all, false);  // what was said after the writer had looked for the last time
     ::fdatasync(all.file);

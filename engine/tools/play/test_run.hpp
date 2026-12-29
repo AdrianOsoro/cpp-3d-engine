@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "engine/base/frame_pace.hpp"
 #include "engine/base/profiler.hpp"
@@ -30,7 +31,8 @@ public:
     struct Now {
         const engine::FramePace::Frame& frame;
         const FrameParts& last;  // of the frame before
-        bool land_seen = false, all_there = false;
+        bool land_seen = false, all_there = false, menu_open = false;
+        std::string_view trouble = {};  // why the last world could not be entered
     };
     // Presses the keys of this frame. False when the test is over.
     bool step(Session& session, const Now& now, engine::Actions& actions);
