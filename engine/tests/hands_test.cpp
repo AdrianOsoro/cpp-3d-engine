@@ -383,6 +383,18 @@ void random_hands_wall_nobody_in() {
     CHECK(deeds > 200);
 }
 
+void numbers_tell_hands_apart() {
+    const Hands plain;
+    CHECK(numbers_of(plain) == numbers_of(Hands{}));
+    const auto differs = [&](auto change) {
+        Hands other;
+        change(other);
+        return numbers_of(other) != numbers_of(plain);
+    };
+    CHECK(differs([](Hands& h) { h.row[8] = stone; }) && differs([](Hands& h) { h.slot = 1; }) && differs([](Hands& h) { h.struck = 0.1F; }));
+    CHECK(differs([](Hands& h) { h.striking.z = -1; }) && differs([](Hands& h) { h.wait = 0.1F; }) && differs([](Hands& h) { h.used = true; }) && differs([](Hands& h) { h.picked = true; }));
+}
+
 void bad_tables_are_noticed() {
     const auto bad = [](auto spoil) {
         HandTable table = rules();
@@ -399,6 +411,7 @@ void bad_tables_are_noticed() {
 }  // namespace
 
 int main() {
+    numbers_tell_hands_apart();
     bad_tables_are_noticed();
     looks_no_further_than_five_metres();
     takes_away();

@@ -1,6 +1,7 @@
 #include "engine/hands/hands.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numbers>
 #include <utility>
@@ -70,6 +71,16 @@ void pick(const HandTable& table, Hands& hands, CellId id) {
 }
 
 }  // namespace
+
+HandNumbers numbers_of(const Hands& hands) {
+    HandNumbers out{};
+    std::ranges::copy(hands.row, out.begin());
+    const std::array<std::uint32_t, 7> rest{static_cast<std::uint32_t>(hands.slot), std::bit_cast<std::uint32_t>(hands.struck), static_cast<std::uint32_t>(hands.striking.x),
+                                            static_cast<std::uint32_t>(hands.striking.y), static_cast<std::uint32_t>(hands.striking.z), std::bit_cast<std::uint32_t>(hands.wait),
+                                            (hands.used ? 1U : 0U) | (hands.picked ? 2U : 0U)};
+    std::ranges::copy(rest, out.begin() + kRow);
+    return out;
+}
 
 Outline outline_of(const SolidTable& solids, const Seen& seen) {
     std::array<std::int32_t, 3> low{}, high{};
