@@ -103,6 +103,32 @@ std::uint64_t together(std::span<const std::uint64_t> marks) {
     return hash.mark();
 }
 
+// As every version before the marks of single chunks made it.
+std::uint64_t old_mark(const World& world, std::span<const PlacedExtra> extras) {
+    Hash hash;
+    for (const std::string& state : world.palette().states()) {
+        hash.mix(state);
+    }
+    const Vec3 count = world.grid().sections();
+    for (int z = 0; z < count.z; ++z) {
+        for (int x = 0; x < count.x; ++x) {
+            for (int y = 0; y < count.y; ++y) {
+                for (const BlockId cell : world.grid().section(x, y, z)) {
+                    hash.mix(cell);
+                }
+            }
+        }
+    }
+    for (const PlacedExtra& extra : extras) {
+        wire::Writer bytes;
+        extras_wire::write(bytes, extra);
+        for (const std::uint8_t byte : bytes.bytes()) {
+            hash.mix(byte);
+        }
+    }
+    return hash.mark();
+}
+
 int chunk_of(const World& world, const Vec3& at) { return (at.z - world.z0()) / 16 * kChunks + (at.x - world.x0()) / 16; }
 
 std::vector<int> all_chunks() {
@@ -196,6 +222,29 @@ std::vector<int> outdated_chunks(Bridge& bridge, const World& world, const Conte
         }
     }
     return differing;
+}
+
+bool takes_over_old_marks(Bridge& bridge, const World& world, const Contents& contents) {
+    const std::uint64_t old = old_mark(world, contents.extras);
+    std::vector<int> replaced;
+    bool all = true;
+    // Some may be replaced already, if that was cut off. Either kind proves that its chunk is right.
+    read_marks(bridge, site_of(world), [&](int chunk, std::uint64_t mark) {
+        if (mark != contents.chunks[static_cast<std::size_t>(chunk)]) {
+            replaced.push_back(chunk);
+            all = mark == old;
+        }
+        return all;
+    });
+    if (!all) {
+        return false;
+    }
+    bridge.define_palette(std::array{std::string("minecraft:air"), std::string(kMarkBlock)});
+    for (const int chunk : replaced) {
+        write_mark(bridge, world, chunk, contents.chunks[static_cast<std::size_t>(chunk)], 1);
+    }
+    bridge.finish();
+    return true;
 }
 
 bool is_finished(Bridge& bridge, const World& world) {

@@ -40,6 +40,10 @@ struct Built {
 // that only if the marks prove that the region is still what was finished. In any doubt it is all of them.
 std::vector<int> outdated_chunks(Bridge& bridge, const World& world, const Contents& contents, const std::optional<Built>& built);
 
+// Until December 2026 every chunk carried the same mark, made from the whole region. Whether the server holds exactly this
+// version with those marks; if so, they are replaced by the present ones, and no other block is touched.
+bool takes_over_old_marks(Bridge& bridge, const World& world, const Contents& contents);
+
 // Sends the region, marks which version it is, and makes `arrival`, if there is one, the place where players log in.
 // `before` are the heights of an earlier version of the region, if it had others: what is left outside the new ones goes.
 struct Heights {
