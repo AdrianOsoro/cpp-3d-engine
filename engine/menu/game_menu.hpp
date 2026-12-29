@@ -36,7 +36,7 @@ private:
 
 class GameMenu {
 public:
-    // `worlds` begins with the one played last.
+    // `worlds` begins with the one played last. The bindings in `settings` say which actions there are.
     GameMenu(std::string title, const Settings& settings, std::vector<std::string> worlds);
 
     void open_start();
@@ -59,6 +59,7 @@ public:
 private:
     void forget_question();
     std::vector<std::string> worlds_;
+    const Bindings keys_;  // only for the names of what can be bound
     Menu menu_;
     std::optional<Control> asks_;  // a key is wanted for this
     bool open_ = false;
