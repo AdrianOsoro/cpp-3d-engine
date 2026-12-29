@@ -3,21 +3,22 @@
 #pragma once
 
 #include <concepts>
-#include <cstdio>
 #include <exception>
+
+#include "engine/base/log.hpp"
 
 namespace engine {
 
-// Does it, and writes to the terminal what went wrong with it, instead of throwing. True if nothing did.
+// Does it, and tells the log what went wrong with it, instead of throwing. True if nothing did.
 template <std::invocable Deed>
 bool quietly(const char* what, Deed&& deed) noexcept {
     try {
         deed();
         return true;
     } catch (const std::exception& error) {
-        std::fprintf(stderr, "%s: %s\n", what, error.what());  // it asks for no memory, which may be just what is missing
+        log_error("program", "{}: {}", what, error.what());  // it asks for no memory, which may be just what is missing
     } catch (...) {
-        std::fprintf(stderr, "%s: an error that says nothing about itself\n", what);
+        log_error("program", "{}: an error that says nothing about itself", what);
     }
     return false;
 }

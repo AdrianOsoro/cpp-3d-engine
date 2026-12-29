@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+#include "engine/base/handles.hpp"
 #include "engine/base/room.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/card_watch.hpp"
@@ -70,6 +71,7 @@ struct CardPainter::Parts {
 
     // mesh_store.cpp
     void find_room(Kept& mesh, std::uint32_t count);
+    void give_back(const Kept& mesh);
     std::byte* stage(std::uint32_t block, std::uint32_t to, std::uint32_t bytes);
     void flush(SDL_GPUCommandBuffer* with);  // sends off what is staged, with this picture, or by itself if there is none
     void index_up_to(std::uint32_t rectangles);
@@ -101,8 +103,7 @@ struct CardPainter::Parts {
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     bool drawn = false;
 
-    std::vector<Kept> kept;
-    std::vector<std::uint32_t> free_handles;
+    Handles<MeshHandle, Kept> kept;
     std::vector<Block> blocks;
 
     CardTransfer staging;

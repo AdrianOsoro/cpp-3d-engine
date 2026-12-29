@@ -95,21 +95,21 @@ void Things::leave_row(std::uint32_t number, std::uint32_t row) {
 }
 
 void Things::lay(Table& table) {
+    // Through a copy that is kept, for this comes again and again and should not ask the heap each time.
     for (Column& column : table.columns) {
-        std::vector<things_detail::Line> lines(column.lines.size());
-        auto* const to = reinterpret_cast<std::byte*>(lines.data());
+        const std::size_t bytes = order_.size() * column.bytes;
+        spare_.resize(std::max(spare_.size(), column.lines.size()));
+        auto* const to = reinterpret_cast<std::byte*>(spare_.data());
         for (std::size_t row = 0; row < order_.size(); ++row) {
             std::memcpy(to + row * column.bytes, column.at(order_[row].second), column.bytes);
         }
-        column.lines = std::move(lines);
+        std::memcpy(column.lines.data(), to, bytes);
     }
-    std::vector<Thing> owners;
-    owners.reserve(order_.size());
-    for (const auto& [key, row] : order_) {
-        slots_[table.owners[row].slot].row = static_cast<std::uint32_t>(owners.size());
-        owners.push_back(table.owners[row]);
+    spare_owners_.assign(table.owners.begin(), table.owners.end());
+    for (std::size_t row = 0; row < order_.size(); ++row) {
+        table.owners[row] = spare_owners_[order_[row].second];
+        slots_[table.owners[row].slot].row = static_cast<std::uint32_t>(row);
     }
-    table.owners = std::move(owners);
 }
 
 bool Things::remove(Thing thing) {

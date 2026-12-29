@@ -60,7 +60,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), numbers that are never valid again once given back (`handles`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`), the log (`log`) and checks for our own mistakes (`must`). Knows nothing of cells. |
 | `measure/` | `heap_count`: how often each thread asks the heap for memory. `heap_places`: which functions do. Only in programs that want it. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
@@ -101,7 +101,7 @@ Two rules that the compiler cannot check:
 - **What an errand uses must outlive the errands**, and they end after the game. So the errand holds a `shared_ptr` to it, or the game's
   destructor waits for the errand, or `main()` makes it before `run()`, as the city does with its regions.
 
-Full screen, sharpness, frame limits and F8 (`traces`) come with it.
+Full screen, sharpness, frame limits, F8 (`traces`) and a log (`logs`, a folder) come with it. Without such folders the game runs all the same.
 
 ```cmake
 include(FetchContent)
@@ -320,11 +320,34 @@ const std::string wrong = save.save();
   So `update()` takes everything between two steps, by pointers; what is changed meanwhile is a copy.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
 
+## The log, and our own mistakes
+
+`log_note("world", "region {}, {}", x, z)` writes a line with the time, the thread and a category; there are also `log_detail`
+(at first only in debug builds), `log_warning` and `log_error`, which are shown in the terminal as well. Whoever says a line never
+waits, and asks nothing of the heap if the text has less than 512 bytes; it takes about 1 µs. A thread of its own writes, to the disk and to the terminal, and
+finds the names for a call stack. (In a release build functions can be missing from
+it: those into which the compiler has folded another, which `addr2line -i` knows, and those whose last call became a jump.) There is room for 2,048 lines. If more is said than can be written, lines are lost: the log then has
+`(2208 lines were lost here: …)` where they are missing. The last 256 places are for errors only, so those are lost last.
+Without a `LogFile`, as in a game that gives `run()` no `logs` or `engine_play --test` without `--logs FOLDER`, there is no such thread: then warnings and errors are written at once by whoever says them.
+The game keeps its last 5 files in `~/.local/share/victoria/logs`.
+
+`ENGINE_MUST(x)` is for what cannot be false unless the program is wrong: it logs the expression, the place and the call stack, and ends
+the program. Only at such an end, and when the `LogFile` is closed, someone waits until the log is written, 10 seconds at most. `ENGINE_SHOULD(x)` logs the same, but goes on; it is false then, so the caller can leave. Mistakes of players,
+files and disks are no matter for either: those throw exceptions.
+
+When the program ends by one of these, by an exception that nobody caught or by a signal (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT), the
+log is written out first, with the thread and, for a signal, the instruction's place in the file, for `addr2line`. The
+signal then goes on to whoever was there before, so the system can still keep a picture of the memory. In the same way a handler for `std::terminate` that was set before the `LogFile`
+has its turn after the log, for
+`ENGINE_MUST` as well. The log waits 10 seconds at most for its own disk before that, all in all. So `run()` opens the log after
+`profiler::write_when_crashing`: first the last words, then `crash.json`, which may take a minute on a busy computer. Only SIGKILL and a power cut leave no time.
+
 ## Measuring
 
 `engine/measure` counts what each thread asks of the general heap. Only a program that links `engine_measure` is counted: its `new`
 and `delete` take the place of the usual ones, and all other programs have nothing of this in them. With AddressSanitizer or
-ThreadSanitizer it listens to the sanitizer's heap instead, so that their checks all stay.
+ThreadSanitizer it listens to the sanitizer's heap instead, so that their checks all stay. A test that links `engine_measure_refusing`
+can also refuse a request, to see whether the program goes on (`measure/heap_refuse.hpp`).
 
 ```cpp
 heap::Record record;                               // notes who asks, on this thread; leave it out to count only
@@ -334,14 +357,12 @@ const heap::Count frame = meter.next_frame();      // how often, and how many by
 for (const heap::Place& place : record.places()) { tell(place.asked, place.functions); }
 ```
 
-`engine_steady_frame_test all` says how often a frame asks when nothing new happens, and where. The goal is never. Until then its
-limits are what is true today; whoever saves one lowers them. Per frame, the same in a release build and with AddressSanitizer:
+`engine_steady_frame_test all` says how often a frame asks, and where. When nothing new happens it is never: standing still, walking
+against a wall, with or without the keys on the screen. Walking slowly for a minute, while land comes and goes, it is 0.04 a frame
+on average and 10 at most. The numbers are the same in a release build and with AddressSanitizer. A test holds them there.
 
-| | Usual | At most | Where |
-|---|---|---|---|
-| Standing still, or walking against a wall | 4 | 4 | `near_regions` 3 (a list made anew), `choose` 1 (the room in which `stable_sort` works) |
-| Walking slowly for a minute | 4 | 14 | the same, and now and then `take_arrivals`, `plan`, `ask_column` |
-| With all keys shown on the left | 9 | 9 | the first two, and `Hints::draw` 5 |
+The game itself is counted if it was built with `-DENGINE_COUNT_HEAP=ON`, as in the preset `debug`: F3 shows the last frame's
+number, and a `--test` ends with a list of the places. The test `engine_play_requests` holds it at what is true today.
 
 Races between threads, which AddressSanitizer does not see, are looked for in a build of its own, `build/threads`:
 

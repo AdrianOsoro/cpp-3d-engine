@@ -36,7 +36,7 @@ private:
     std::atomic<double> seconds_ = 0;
     std::mutex mutex_;
     std::condition_variable news_;
-    std::vector<Picture> under_way_;  // the oldest first. Only ever a few, and unlike a deque it keeps its memory
+    std::vector<Picture> under_way_;  // in turn, few at a time; a deque would ask the heap again and again
     bool stop_ = false;
     std::vector<std::jthread> threads_;  // as many as pictures can be under way, each with its own line in a trace
 };
