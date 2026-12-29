@@ -1,6 +1,6 @@
 // The system gives no more threads: too many programs, or a limit. A game in engine::run() must go on with those that it has, or end
 // in good order and say why, whichever thread is the first that cannot be had. The log hears of it, or the terminal if the log has
-// none either. Threads that the driver starts for itself are not refused: that would test the driver.
+// none either. Threads that the driver or Vulkan's checks start for themselves are not refused: that would test those.
 #include <dlfcn.h>
 #include <pthread.h>
 #include <unistd.h>
@@ -28,9 +28,10 @@ std::atomic<bool> one_only = false;               // the one after them is refus
 extern "C" int pthread_create(pthread_t* thread, const pthread_attr_t* how, void* (*work)(void*), void* what) noexcept {
     using Create = int (*)(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*);
     static const auto real = reinterpret_cast<Create>(dlsym(RTLD_NEXT, "pthread_create"));
-    Dl_info from{};
-    const bool ours = dladdr(reinterpret_cast<void*>(work), &from) != 0 && std::string_view(from.dli_fname).contains("libstdc++");
-    if (ours) {
+    // A std::thread hands over an object, and the table of its functions lies in the program or library that wrote the thread's code.
+    Dl_info starts{}, writes{}, here{};
+    const bool in_cpp = dladdr(reinterpret_cast<void*>(work), &starts) != 0 && std::string_view(starts.dli_fname).contains("libstdc++");
+    if (in_cpp && dladdr(*static_cast<void**>(what), &writes) != 0 && dladdr(static_cast<void*>(&asked), &here) != 0 && writes.dli_fbase == here.dli_fbase) {
         const int number = asked++;
         if (one_only ? number == given : number >= given) {
             return EAGAIN;
