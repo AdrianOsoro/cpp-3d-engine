@@ -15,6 +15,7 @@ namespace engine {
 class Errands {
 public:
     // With 0 threads nothing happens until run_one() is called: tests decide in this way how slow the machine is.
+    // Throws std::runtime_error if the system does not give so many.
     explicit Errands(unsigned threads);
     ~Errands();  // finishes what has begun and drops the rest
     Errands(const Errands&) = delete;
@@ -30,6 +31,9 @@ public:
     unsigned threads() const { return static_cast<unsigned>(workers_.size()); }
 
 private:
+    void work_loop(bool urgent_only);
+    void leave();
+
     std::mutex mutex_;
     std::condition_variable news_;
     std::function<void()> next(bool urgent_only);  // empty if there is none; the mutex must be held
