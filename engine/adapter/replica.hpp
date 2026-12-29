@@ -11,6 +11,8 @@
 
 #include "core/extras.hpp"
 #include "core/world.hpp"
+#include "engine/adapter/replica_play.hpp"
+#include "engine/adapter/replica_rules.hpp"
 #include "engine/base/jobs.hpp"
 #include "engine/physics/solids.hpp"
 #include "engine/view/world_loader.hpp"
@@ -52,6 +54,10 @@ class RegionFolder : public engine::WorldSource {
 public:
     RegionFolder(std::filesystem::path folder, std::filesystem::path colours) : folder_(std::move(folder)), appearance_(std::move(colours)) {}
     std::optional<engine::Region> load(int x, int z) override;
+    std::string name_of_empty() override { return "minecraft:air"; }
+    std::vector<std::string> may_become(std::span<const std::string> names) override { return forms_of_all(names); }
+    std::shared_ptr<const engine::CellRules> rules_of(std::span<const std::string> names) override { return replica::rules_of(names); }
+    engine::HandTable hands_of(std::span<const std::string> names) override { return replica::hands_of(names); }
     std::vector<engine::Look> looks_of(std::span<const std::string> names) override { return appearance_.looks_of(names); }
     std::vector<engine::Feel> feels_of(std::span<const std::string> names) override { return replica::feels_of(names); }
     std::vector<engine::Material> materials() override { return {appearance_.materials().begin(), appearance_.materials().end()}; }

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <span>
 
@@ -38,6 +39,11 @@ struct Hands {
         return row;
     }
 };
+
+// All that the next step depends on, as plain numbers: whoever repeats a game compares them. `seen` is left out, since every
+// step looks anew.
+using HandNumbers = std::array<std::uint32_t, kRow + 7>;
+HandNumbers numbers_of(const Hands& hands);
 
 // The box round the thing that is looked at, for whoever draws a frame round it: a pole gets a thin one.
 struct Outline {
