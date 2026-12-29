@@ -320,14 +320,32 @@ void test_threads() {
     }
 }
 
+struct Part {
+    std::string_view name;
+    void (*run)();
+};
+constexpr std::array kParts{Part{"drive", test_drive}, Part{"slow_machine", test_slow_machine}, Part{"little_memory", test_little_memory}, Part{"cover_and_seams", test_cover_and_seams},
+                            Part{"edge_and_damage", test_edge_and_damage}, Part{"all_at_once", test_all_at_once}, Part{"threads", test_threads}};
+
 }  // namespace
 
-int main() {
-    test_drive();
-    test_slow_machine();
-    test_little_memory();
-    test_cover_and_seams();
-    test_edge_and_damage();
-    test_all_at_once();
-    test_threads();
+// Alone it checks everything. With names it checks those parts, so that ctest can run them side by side; "complete" and names
+// makes sure that no part was left out there.
+int main(int argc, char** argv) {
+    const std::vector<std::string_view> words(argv + 1, argv + argc);
+    if (!words.empty() && words.front() == "complete") {
+        CHECK(words.size() == kParts.size() + 1);
+        for (const Part& part : kParts) {
+            CHECK(std::ranges::find(words, part.name) != words.end());
+        }
+        return 0;
+    }
+    for (const std::string_view word : words) {
+        CHECK(std::ranges::find(kParts, word, &Part::name) != kParts.end());
+    }
+    for (const Part& part : kParts) {
+        if (words.empty() || std::ranges::find(words, part.name) != words.end()) {
+            part.run();
+        }
+    }
 }

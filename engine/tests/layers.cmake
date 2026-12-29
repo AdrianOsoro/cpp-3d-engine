@@ -3,6 +3,7 @@
 #   engine/voxel                     base and itself
 #   engine/physics                   base, voxel and itself: it needs no picture and no window
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
+#   engine/menu                      base, platform, view, draw and itself: it decides nothing about blocks
 #   engine/card                      the parts above and SDL, which nobody else may know
 #   engine/adapter, tests, tools     everything
 #   src, tests, plugin               nothing of engine/
@@ -47,6 +48,7 @@ foreach(part view platform draw)
     check("^engine/(base|voxel|physics|view|platform|draw)/" ${ROOT}/engine/${part})
   endif()
 endforeach()
+check("^engine/(base|platform|view|draw|menu)/" ${ROOT}/engine/menu)
 if(EXISTS ${ROOT}/engine/card)
   check("^engine/(base|voxel|view|platform|draw|card)/|^[a-z0-9_]+\\.(vert|frag)\\.inc$" ${ROOT}/engine/card)
 endif()
