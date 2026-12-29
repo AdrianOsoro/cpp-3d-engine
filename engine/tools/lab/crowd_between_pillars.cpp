@@ -117,7 +117,7 @@ private:
     static constexpr double kFurther = 1;         // metres
     static constexpr int kPatience = 20 * 60;     // steps
     static constexpr int kHalf = 17;
-    static constexpr std::size_t kMany = 240;
+    static constexpr std::size_t kMany = 300;
     Yard yard_;
     Figures yellow_, blue_;
     mutable Things things_;  // looking at them counts as a use
