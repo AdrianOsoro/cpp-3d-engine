@@ -107,5 +107,5 @@ void odd_lengths() {
 int main() {
     every_computer();
     odd_lengths();
-    std::println("the loop: all good");
+    std::println("from the clock to the feet: all good");
 }

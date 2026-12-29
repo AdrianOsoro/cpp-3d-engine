@@ -7,12 +7,14 @@
 #include <system_error>
 #include <utility>
 
+#include "engine/base/thread_name.hpp"
+
 namespace engine {
 
 Errands::Errands(unsigned threads) {
     try {
         for (unsigned i = 0; i < threads; ++i) {
-            workers_.emplace_back([this, urgent_only = i == 0 && threads > 2] { work_loop(urgent_only); });
+            workers_.emplace_back([this, i, urgent_only = i == 0 && threads > 2] { work_loop(i + 1, urgent_only); });
         }
     } catch (const std::system_error& error) {
         leave();  // or those that have begun would end the program
@@ -33,7 +35,8 @@ void Errands::leave() {
     }
 }
 
-void Errands::work_loop(bool urgent_only) {
+void Errands::work_loop(unsigned number, bool urgent_only) {
+    name_this_thread(urgent_only ? "urgent errands" : "errands " + std::to_string(number));
     while (true) {
         std::function<void()> errand;
         {

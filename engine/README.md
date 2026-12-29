@@ -30,6 +30,7 @@ After that it starts at once.
 | Middle mouse button | take the same kind in hand |
 | Wheel, or 1 to 9 | choose from the row |
 | F3 | frames a second and how much is drawn |
+| F8 | writes what every thread did in the last ten seconds |
 | F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
 | F11, or Alt and Enter | full screen and back |
 | Esc | the menu, and back to the game |
@@ -55,7 +56,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`). Knows nothing of cells. |
 | `measure/` | `heap_count`: how often each thread asks the heap for memory. `heap_places`: which functions do. Only in programs that want it. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
@@ -109,8 +110,15 @@ ctest --preset debug -L engine_alone --parallel 8
 
 Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
 
-`engine_long_run` is not run there either: ten minutes in the air over all 36 regions of the city, played in three to six, and at the end the game may
-hold no more memory and no more open files than after the first of three rounds. `ctest --preset release -R long_run`; it needs `build/city-regions`.
+**`ctest --preset release` leaves one test out: `engine_long_run`.** It takes over three minutes (188 s on the owner's laptop, more when
+the laptop is busy). Run it before a pull request that touches loading, memory or the graphics card:
+
+```bash
+ctest --preset long   # needs build/city-regions and a graphics card
+```
+
+It flies for more than ten minutes of game time over all 36 regions of the city, three rounds, and after the third the game may hold no more
+memory and no more open files than after the first. `ctest --test-dir build` without a preset runs it with all others.
 
 A debug build lets Vulkan check every call to the graphics card (the validation layer), and a test fails on every message of it.
 `scripts/get-engine-packages.sh --checks` fetches the checks into `build/packages`; without them a debug build says so and goes on. A
@@ -151,6 +159,21 @@ same wishes at the same steps give the same walk, whatever the number of frames 
 ```bash
 build/engine/engine_walk build/regions/0_0.vox,build/regions/0_-1.vox,build/regions/-1_0.vox,build/regions/-1_-1.vox engine/tools/walks/city.txt build
 ```
+
+## Why was that frame slow?
+
+```cpp
+const Timed timed("mesh");  // from here to the end of the scope
+```
+
+Every thread writes start and end into a ring of its own, always. When a frame takes over 33 ms (not counting the wait for the player's limit, and more on a slow screen), `engine_play` names the part that
+took longest by itself, and writes the last ten seconds of all threads to `build/traces`, as it does on F8 and when the program
+fails. Open such a file in Chrome (`chrome://tracing`) or at `ui.perfetto.dev`. A name of a scope must
+be a text in the program. `cmake -DENGINE_PROFILER=OFF` compiles all scopes away.
+
+Of the graphics card it knows only how long a picture took from handing it in until the card was done, waiting for the picture
+before included: the lines "card 1" to "card 3", and a number on F3. SDL_GPU 3.4.22 has no function for the time of a single
+pass. The previews of SDL 3.6 have one (`SDL_GPUTimestampInfo`).
 
 ## Things and creatures
 

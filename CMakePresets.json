@@ -26,7 +26,8 @@
     { "name": "threads", "configurePreset": "threads", "targets": ["engine_base_test", "engine_errands_test", "engine_loading_test", "engine_land_changes_test", "engine_things_test", "engine_creatures_test", "engine_world_save_test"] }
   ],
   "testPresets": [
-    { "name": "release", "configurePreset": "release" },
+    { "name": "release", "configurePreset": "release", "filter": { "exclude": { "label": "^long$" } } },
+    { "name": "long", "configurePreset": "release", "output": { "verbosity": "verbose" }, "filter": { "include": { "label": "^long$" } } },
     { "name": "debug", "configurePreset": "debug" },
     {
       "name": "threads",
