@@ -48,7 +48,13 @@ void CardPainter::Parts::find_room(Kept& mesh, std::uint32_t count) {
         }
     }
     const std::uint32_t size = std::max(count, kBlock);
-    CardBuffer buffer = make_buffer(device, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, size * kRectangle);
+    SDL_GPUBufferCreateInfo info{};
+    info.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+    info.size = size * kRectangle;
+    CardBuffer buffer(SDL_CreateGPUBuffer(device, &info), {device});
+    if (!buffer) {
+        throw NoRoom(std::string("the graphics card has no room for more: ") + SDL_GetError());
+    }
     if (!unused) {
         unused = static_cast<std::uint32_t>(blocks.size());
         blocks.emplace_back();
@@ -87,8 +93,11 @@ void CardPainter::Parts::flush(SDL_GPUCommandBuffer* with) {
     SDL_UnmapGPUTransferBuffer(device, staging.get());
     staged = nullptr;
     staged_bytes = 0;
-    SDL_GPUCommandBuffer* const buffer = with != nullptr ? with : check(SDL_AcquireGPUCommandBuffer(device), "the graphics card");
-    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(buffer);
+    std::optional<Commands> own;
+    if (with == nullptr) {
+        with = own.emplace(device).get();
+    }
+    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(with);
     for (const Copy& copy : copies) {
         const SDL_GPUTransferBufferLocation from{staging.get(), copy.from};
         const SDL_GPUBufferRegion to{blocks[copy.block].buffer.get(), copy.to, copy.bytes};
@@ -96,8 +105,8 @@ void CardPainter::Parts::flush(SDL_GPUCommandBuffer* with) {
     }
     SDL_EndGPUCopyPass(pass);
     copies.clear();
-    if (with == nullptr) {
-        check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card took no meshes");
+    if (own) {
+        own->hand_in("the graphics card took no meshes");
     }
 }
 
@@ -106,15 +115,16 @@ void CardPainter::Parts::index_up_to(std::uint32_t rectangles) {
     if (rectangles <= index_rectangles) {
         return;
     }
-    index_rectangles = std::bit_ceil(std::max(rectangles, 16384U));
+    const std::uint32_t longer = std::bit_ceil(std::max(rectangles, 16384U));
     std::vector<std::uint32_t> list;
-    list.reserve(std::size_t{index_rectangles} * 6);
-    for (std::uint32_t i = 0; i < index_rectangles; ++i) {
+    list.reserve(std::size_t{longer} * 6);
+    for (std::uint32_t i = 0; i < longer; ++i) {
         for (const std::uint32_t corner : {0U, 1U, 2U, 0U, 2U, 3U}) {
             list.push_back(4 * i + corner);
         }
     }
     indices = filled(SDL_GPU_BUFFERUSAGE_INDEX, std::as_bytes(std::span(list)));
+    index_rectangles = longer;
 }
 
 // A new buffer with this content, for what seldom changes.
@@ -124,13 +134,13 @@ CardBuffer CardPainter::Parts::filled(SDL_GPUBufferUsageFlags usage, std::span<c
     const CardTransfer way = make_transfer(device, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size);
     std::memcpy(check(SDL_MapGPUTransferBuffer(device, way.get(), false), "the way to the graphics card"), bytes.data(), bytes.size());
     SDL_UnmapGPUTransferBuffer(device, way.get());
-    SDL_GPUCommandBuffer* const list = check(SDL_AcquireGPUCommandBuffer(device), "the graphics card");
-    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(list);
+    Commands list(device);
+    SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(list.get());
     const SDL_GPUTransferBufferLocation from{way.get(), 0};
     const SDL_GPUBufferRegion to{buffer.get(), 0, size};
     SDL_UploadToGPUBuffer(pass, &from, &to, false);
     SDL_EndGPUCopyPass(pass);
-    check(SDL_SubmitGPUCommandBuffer(list), "the graphics card took no data");
+    list.hand_in("the graphics card took no data");
     return buffer;
 }
 
@@ -169,8 +179,8 @@ MeshHandle CardPainter::keep(const Mesh& mesh) {
         next[i] = kept.starts[i];
     }
     if (const std::uint32_t count = kept.starts.back(); count > 0) {
-        p.find_room(kept, count);
         p.index_up_to(count);
+        p.find_room(kept, count);  // last, so that no room is lost if the other fails
         // Memory shared with the card is quick to write from front to back, but slow to jump about in: so sort beside it.
         thread_local std::vector<Rectangle> sorted;
         sorted.resize(count);

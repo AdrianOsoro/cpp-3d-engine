@@ -7,6 +7,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace engine {
 
@@ -51,5 +52,25 @@ inline CardTransfer make_transfer(SDL_GPUDevice* device, SDL_GPUTransferBufferUs
     info.size = bytes;
     return {check(SDL_CreateGPUTransferBuffer(device, &info), "no memory for the way to the graphics card"), {device}};
 }
+
+// What the card is asked to do. If something goes wrong before it is handed in, it is forgotten, not lost.
+class Commands {
+public:
+    explicit Commands(SDL_GPUDevice* device) : buffer_(check(SDL_AcquireGPUCommandBuffer(device), "the graphics card")) {}
+    ~Commands() {
+        if (buffer_ != nullptr) {
+            SDL_CancelGPUCommandBuffer(buffer_);
+        }
+    }
+    Commands(const Commands&) = delete;
+    Commands& operator=(const Commands&) = delete;
+
+    SDL_GPUCommandBuffer* get() const { return buffer_; }
+    void hand_in(const char* what) { check(SDL_SubmitGPUCommandBuffer(std::exchange(buffer_, nullptr)), what); }
+    SDL_GPUFence* hand_in_with_fence(const char* what) { return check(SDL_SubmitGPUCommandBufferAndAcquireFence(std::exchange(buffer_, nullptr)), what); }
+
+private:
+    SDL_GPUCommandBuffer* buffer_;
+};
 
 }  // namespace engine

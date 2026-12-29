@@ -96,6 +96,18 @@ foreach(test card_test window_test)
   add_test(NAME engine_${test} COMMAND engine_${test})
   set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
+add_executable(engine_card_faults_test tests/card_faults_test.cpp)
+target_link_libraries(engine_card_faults_test PRIVATE engine_card SDL3::SDL3)
+# The test stands between the engine and these, so that they can fail.
+foreach(function InitSubSystem CreateGPUDevice CreateWindow ClaimWindowForGPUDevice CreateGPUBuffer CreateGPUTexture CreateGPUTransferBuffer CreateGPUShader CreateGPUSampler
+        CreateGPUGraphicsPipeline MapGPUTransferBuffer AcquireGPUCommandBuffer WaitAndAcquireGPUSwapchainTexture SubmitGPUCommandBuffer SubmitGPUCommandBufferAndAcquireFence
+        WaitForGPUIdle WaitForGPUFences)
+  target_link_options(engine_card_faults_test PRIVATE -Wl,--wrap=SDL_${function})
+endforeach()
+foreach(part nowhere sizes refusals)
+  add_test(NAME engine_card_faults_${part} COMMAND engine_card_faults_test ${part})
+  set_tests_properties(engine_card_faults_${part} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+endforeach()
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   # What is forgiven must be the driver's alone: a leak of our own has to appear in the report.
   add_test(NAME engine_leaks_are_noticed COMMAND engine_card_test leak)
