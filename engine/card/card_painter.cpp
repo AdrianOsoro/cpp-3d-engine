@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "engine/base/profiler.hpp"
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {
@@ -271,18 +272,23 @@ void CardPainter::Parts::draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURende
 }
 
 void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
+    const Timed timed("draw");
     Parts& p = *parts_;
     p.list_commands(camera, items);
     if (!p.materials && p.numbers.commands > 0) {
         throw std::logic_error("use_materials() comes before draw()");
     }
     SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(p.device), "the graphics card");
-    p.flush(buffer);
-    p.send_lists(buffer);
-    p.send_flat(buffer);
+    {
+        const Timed uploading("upload");
+        p.flush(buffer);
+        p.send_lists(buffer);
+        p.send_flat(buffer);
+    }
     p.draw_world(buffer, camera);
     p.finish_picture(buffer);
-    check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card did not take the picture");
+    const Timed submitting("submit");
+    p.watch.handed_in(check(SDL_SubmitGPUCommandBufferAndAcquireFence(buffer), "the graphics card did not take the picture"));
     p.drawn = true;
 }
 
@@ -306,6 +312,7 @@ void CardPainter::draw_share(double share, Enlarge how) {
 }
 
 const CardNumbers& CardPainter::numbers() const { return parts_->numbers; }
+double CardPainter::seconds_until_done() const { return parts_->watch.seconds(); }
 
 void CardPainter::put_on_top(const Flat& flat) {
     Parts& p = *parts_;

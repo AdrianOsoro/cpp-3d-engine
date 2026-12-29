@@ -41,17 +41,17 @@ The loop, platform layer, file loading and jobs already work. What remains is me
 ### Main loop
 
 - [x] After the 8-step catch-up limit is hit, discard the leftover time
-- [ ] Interpolate every moving object and the camera between the last two simulation states
-- [ ] Skip interpolation after a teleport, so objects do not streak across the screen
+- [x] Interpolate every moving object and the camera between the last two simulation states
+- [x] Skip interpolation after a teleport, so objects do not streak across the screen
 - [ ] Handle minimise, focus loss, resize, monitor change and sleep without a crash or time jump
 - [ ] Support vsync on, vsync off and a frame limiter
 
 ### Profiling and logging
 
-- [ ] Scoped CPU timers with nesting and thread names, costing under 1% of the frame
+- [x] Scoped CPU timers with nesting and thread names, costing under 1% of the frame
 - [ ] GPU timestamp queries per pass, read back a few frames later so the CPU never waits
 - [ ] On-screen graph with average, 99th percentile and maximum
-- [ ] Capture export to a timeline viewer such as Tracy or the Chrome trace format
+- [x] Capture export to a timeline viewer such as Tracy or the Chrome trace format
 - [ ] Log levels, categories, timestamps and thread ids, with the last 5 log files kept
 - [ ] Log written by a background thread and flushed on a crash
 - [ ] Asserts that print the expression, file, line and call stack
@@ -214,8 +214,8 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 
 ### Entities (ECS)
 
-- [ ] Entity ids with generation counters, used in the running game
-- [ ] Structural changes (create, destroy, add, remove) queued during iteration and applied at a fixed point
+- [x] Entity ids with generation counters, used in the running game
+- [x] Structural changes (create, destroy, add, remove) queued during iteration and applied at a fixed point
 - [ ] Each system declares what it reads and writes; systems that do not conflict run in parallel
 - [ ] Parent and child transforms, updated in depth order
 - [ ] Component reflection: one description drives saving, the editor and networking
@@ -229,7 +229,7 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 - [ ] Step-up, slopes, ladders, swimming, crouching and moving platforms
 - [ ] Ray, box and sphere queries with layer filters
 - [ ] Trigger volumes with enter and leave events
-- [ ] Broad phase for entities: a spatial hash grid or dynamic bounding-volume tree
+- [x] Broad phase for entities: a spatial hash grid or dynamic bounding-volume tree
 - [ ] Rigid bodies: contact manifolds, sequential impulses, warm starting, friction, sleeping
 - [ ] Continuous collision for fast objects
 - [ ] A stack of 10 boxes stays still and goes to sleep

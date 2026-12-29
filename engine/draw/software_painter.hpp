@@ -20,6 +20,9 @@ public:
     void use_materials(std::span<const Material> materials) override { materials_.assign(materials.begin(), materials.end()); }
     MeshHandle keep(const Mesh& mesh) override;
     void forget(MeshHandle mesh) override;
+    ModelHandle keep_model(const BoxModel& model) override;
+    void forget_model(ModelHandle model) override;
+    void place_models(std::span<const ModelGroup> groups) override { groups_ = groups; }
     void draw(const Camera& camera, std::span<const DrawItem> items) override;
 
     int width() const { return width_; }
@@ -49,20 +52,39 @@ private:
 
     void flatten(const DrawItem& item, std::vector<Face>& out) const;
     bool flatten(const Vertex* corners, const DrawItem& item, Layer layer, Face& face) const;
+    // Puts a flat piece with four corners on the picture; false if nothing of it shows. Leaves layer and look to the caller.
+    bool flatten(const std::array<Vec3, 4>& from_eye, Vec3 normal, Face& face) const;
+    void prepare_models();  // models.cpp
+    void flatten_models(std::size_t batch, std::vector<Face>& out) const;
+    const Material& material_of(std::uint32_t look) const;
     void paint_strip(int strip);
     template <typename Paint>
     void each_row(const Face& face, int top, int bottom, Paint paint) const;
     Vec3 ray(float x, float y) const;  // to a point of the picture, one metre deep
     bool is_hole(Vec3 from_eye, Side side) const;
-    Colour lit(const Material& material, Side side, Vec3 from_eye) const;
+    // `in_cells`: each cell gets a shade of its own. A thing that moves through cells would flicker.
+    Colour lit(const Material& material, Vec3 normal, Vec3 from_eye, bool in_cells) const;
+    Colour colour_of(std::uint32_t look, Vec3 from_eye) const;
     Colour sky(Vec3 direction) const;
 
     int width_, height_;
     Jobs& jobs_;
     std::vector<Material> materials_;
     Handles<MeshHandle, Mesh> meshes_;
+    struct KeptModel {
+        BoxModel model;
+        bool used = false;
+        std::uint32_t first_material = 0;  // of its palette in model_materials_
+    };
+    struct Batch {  // things of one group that one job flattens
+        std::size_t group = 0, from = 0, count = 0;
+    };
+    std::vector<KeptModel> models_;
+    std::vector<Material> model_materials_;
+    std::span<const ModelGroup> groups_;
+    std::vector<Batch> batches_;
     Camera camera_;
-    std::vector<std::vector<Face>> faces_;  // one list for each item, so that threads never share one
+    std::vector<std::vector<Face>> faces_;  // one list for each item and batch of models, so that threads never share one
     std::vector<Point> points_;
     std::vector<Colour> colours_;
     std::vector<std::uint8_t> rgb_;

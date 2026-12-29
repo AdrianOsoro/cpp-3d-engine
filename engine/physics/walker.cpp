@@ -4,6 +4,8 @@
 #include <cmath>
 #include <numbers>
 
+#include "engine/base/profiler.hpp"
+
 namespace engine {
 
 namespace {
@@ -66,7 +68,7 @@ void step_walker(Ground& ground, Walker& walker, const Wishes& wishes, const Pac
         // Only where there is room to stand up.
         Body tall = body;
         tall.height = pace.height;
-        if (is_free(ground, tall.box())) {
+        if (is_free(ground, tall.box()) && (!ground.room || ground.room->holds(tall.box()))) {
             body = tall;
             walker.crouching = false;
         }
@@ -155,8 +157,10 @@ Wishes Player::next_wishes(const Wishes& wishes) {
     return now;
 }
 
-void Player::step(const CellMap& map, const SolidTable& solids, const Wishes& wishes) {
+void Player::step(const CellMap& map, const SolidTable& solids, const std::optional<Span3>& room, const Wishes& wishes) {
+    const Timed timed("step");
     Ground ground(map, solids);
+    ground.room = room;
     step_walker(ground, walker_, wishes, pace_, nature_, static_cast<float>(steps_.step()));
     before_ = now_;
     now_ = walker_.eye().at;
@@ -165,7 +169,7 @@ void Player::step(const CellMap& map, const SolidTable& solids, const Wishes& wi
 void Player::frame(const CellMap& map, const SolidTable& solids, double seconds, const Wishes& wishes) {
     hear(wishes);
     for (int left = steps_.add(seconds); left > 0; --left) {
-        step(map, solids, next_wishes(wishes));
+        step(map, solids, {}, next_wishes(wishes));
     }
 }
 

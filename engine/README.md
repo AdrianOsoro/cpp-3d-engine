@@ -30,6 +30,7 @@ After that it starts at once.
 | Middle mouse button | take the same kind in hand |
 | Wheel, or 1 to 9 | choose from the row |
 | F3 | frames a second and how much is drawn |
+| F8 | writes what every thread did in the last ten seconds |
 | F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
 | F11, or Alt and Enter | full screen and back |
 | Esc | the menu, and back to the game |
@@ -55,12 +56,14 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), numbers that are never valid again once given back (`handles`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), names of threads (`thread_name`), the log (`log`) and checks for our own mistakes (`must`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), numbers that are never valid again once given back (`handles`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`), the log (`log`) and checks for our own mistakes (`must`). Knows nothing of cells. |
 | `measure/` | `heap_count`: how often each thread asks the heap for memory. `heap_places`: which functions do. Only in programs that want it. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
+| `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are and where they were a step ago, `near` who is near whom. It knows no cells. |
+| `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
@@ -107,6 +110,10 @@ ctest --preset debug -L engine_alone --parallel 8
 
 Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
 
+A debug build lets Vulkan check every call to the graphics card (the validation layer), and a test fails on every message of it.
+`scripts/get-engine-packages.sh --checks` fetches the checks into `build/packages`; without them a debug build says so and goes on. A
+release build knows nothing of them. Everything on the card has a name (`card/named.hpp`), so a message says which thing is meant.
+
 ## Loading round the player
 
 ```cpp
@@ -142,6 +149,46 @@ same wishes at the same steps give the same walk, whatever the number of frames 
 ```bash
 build/engine/engine_walk build/regions/0_0.vox,build/regions/0_-1.vox,build/regions/-1_0.vox,build/regions/-1_-1.vox engine/tools/walks/city.txt build
 ```
+
+## Why was that frame slow?
+
+```cpp
+const Timed timed("mesh");  // from here to the end of the scope
+```
+
+Every thread writes start and end into a ring of its own, always. When a frame takes over 33 ms (not counting the wait for the player's limit, and more on a slow screen), `engine_play` names the part that
+took longest by itself, and writes the last ten seconds of all threads to `build/traces`, as it does on F8 and when the program
+fails. Open such a file in Chrome (`chrome://tracing`) or at `ui.perfetto.dev`. A name of a scope must
+be a text in the program. `cmake -DENGINE_PROFILER=OFF` compiles all scopes away.
+
+Of the graphics card it knows only how long a picture took from handing it in until the card was done, waiting for the picture
+before included: the lines "card 1" to "card 3", and a number on F3. SDL_GPU 3.4.22 has no function for the time of a single
+pass. The previews of SDL 3.6 have one (`SDL_GPUTimestampInfo`).
+
+## Things and creatures
+
+A thing is only a number. What it is follows from the plain structs it has, and a loop asks for those it wants:
+
+```cpp
+engine::Things things;
+const engine::Thing cart = things.make(engine::Pose{{x, y, z}}, Wheels{4});
+things.each<const Wheels, engine::Pose>(jobs, [](const Wheels& wheels, engine::Pose& pose) { ... });  // on all threads
+things.each<const Wheels>([](engine::Later& later, engine::Thing thing, const Wheels& wheels) { if (wheels.count == 0) later.remove(thing); });
+```
+
+- **Changes wait.** Inside a loop nothing may be made or removed; `Later` writes it down, and it is done when the loop is over, in the
+  order in which one thread would have met it.
+- **A handle never lies.** The place of a thing that is gone is used again, but an old `Thing` does not name the new one.
+- **Pictures lie between two steps**, so everything has a `Before`. Whoever puts a thing elsewhere sets that too, or it is seen
+  flying there. `Creatures::put` and `Player::put` do.
+
+`Creatures` are the first to live there. All of them move at once, so none can know where the others will be. But two boxes that do not
+touch have a gap between them, and if each goes no further than to the middle of the widest one, they cannot meet. So before every step
+each body gets a room of its own (`Crowd::elbow`), and no way out of it at any speed; the threads need no order and no second round. The
+player is one of them (`LandWithCreatures`), and builds nothing where somebody stands. Those that were put into one another are pushed apart.
+
+`engine_play --creatures 1000` shows them, as plain figures of one colour (`view/figures`). Without it one walks about near the player, and none in a test.
+They are not saved with the world: whoever leaves it and comes back meets others.
 
 ## Damaged files
 
@@ -251,7 +298,8 @@ When the program ends by one of these, by an exception that nobody caught or by 
 log is written out first, with the thread and, for a signal, the instruction's place in the file, for `addr2line`. The
 signal then goes on to whoever was there before, so the system can still keep a picture of the memory. In the same way a handler for `std::terminate` that was set before the `LogFile`
 has its turn after the log, for
-`ENGINE_MUST` as well. The log waits 10 seconds at most for its own disk before that, all in all. Only SIGKILL and a power cut leave no time.
+`ENGINE_MUST` as well. The log waits 10 seconds at most for its own disk before that, all in all. So `engine_play` opens its log after
+`profiler::write_when_crashing`: first the last words, then `crash.json`, which may take a minute on a busy computer. Only SIGKILL and a power cut leave no time.
 
 ## Measuring
 
@@ -329,7 +377,7 @@ makes a race on purpose, and fails if nobody notices it.
 4. **Loading round the player.** Done: `view/world_loader`.
 5. **Physics.** Done for upright boxes: `physics/`.
 6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
-7. **Sound**, then **things that move** (trams, walkers).
+7. **Things that move.** Begun: `things/`, `creatures/`. Then **sound**.
 8. **Changing the world.** Done: `change/`, `view/land_changes`.
 
 ## Measured
@@ -426,7 +474,8 @@ with the 67 % it chose.
 - Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order.
 - SDL_GPU has no clock on the card, so the times above include the way there and back.
 
-- Bodies pass through each other. A closed door is a wall until someone clicks on it.
+- Creatures have no aim and find no way: they go straight on until something stops them. A closed door is a wall until someone clicks on it.
+- A figure turns in quarters and has no joints. `view/moving` can do both, but the painter of the graphics card does not draw its models yet.
 - No test here cuts the power. SIGKILL ends the program, but the system still brings to the disk whatever it was given, in full. What is
   tested is that everything is brought to the disk in the order that a power cut asks for; a disk that says "done" too early can still
   break it. A single file that the disk spoils is replaced by the older one, and is then a save behind the others; the player is told.

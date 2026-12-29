@@ -85,6 +85,9 @@ public:
     // After a change of one section. Over the top of what is there a column grows; false if there is no such column, or
     // the section lies below it.
     bool replace(Int3 section, const PackedSection& by);
+    // Another number after every change, and never the same one for two maps, so that whoever remembers what was in a cell knows
+    // whether that still holds. Never 0.
+    std::uint64_t revision() const { return revision_; }
 
 private:
     friend class CellReader;
@@ -95,7 +98,10 @@ private:
         return found == columns_.end() ? nullptr : found->second.get();
     }
 
+    static std::uint64_t next_revision();
+
     std::unordered_map<std::uint64_t, std::shared_ptr<const Column>> columns_;
+    std::uint64_t revision_ = next_revision();
 };
 
 // Asks a map. It remembers the columns it was in last, so that neighbouring cells come quickly: each thread needs its own, and
@@ -104,6 +110,7 @@ class CellReader {
 public:
     explicit CellReader(const CellMap& map) : map_(&map) {}
 
+    std::uint64_t revision() const { return map_->revision(); }
     // kUnknown where nothing is loaded.
     CellId at(Int3 cell) {
         const int x = cell.x >> 5, z = cell.z >> 5;  // rounds down, left of zero too

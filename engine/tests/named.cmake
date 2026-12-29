@@ -12,7 +12,7 @@ function(find_makers files result)
   set(${result} "${found}" PARENT_SCOPE)
 endfunction()
 
-file(GLOB files ${ROOT}/engine/card/*.cpp ${ROOT}/engine/card/*.hpp ${ROOT}/engine/tools/*.cpp ${ROOT}/engine/tests/*.cpp)
+file(GLOB_RECURSE files ${ROOT}/engine/card/*.cpp ${ROOT}/engine/card/*.hpp ${ROOT}/engine/tools/*.cpp ${ROOT}/engine/tests/*.cpp)
 list(REMOVE_ITEM files ${ROOT}/engine/card/named.hpp)
 find_makers("${files}" others)
 find_makers("${ROOT}/engine/card/named.hpp" own)
