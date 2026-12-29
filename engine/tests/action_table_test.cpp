@@ -46,6 +46,8 @@ static_assert(!wrong(std::array{kBrake, row(Car::horn, "horn", "Horn", {"key S"}
 static_assert(!wrong(std::array{row(Car::brake, "menu", "Brake", {"key S"})}).empty(), "a name of the engine's own");
 static_assert(!wrong(std::array{row(Car::brake, "brake", "Brake", {"key Escape"})}).empty(), "the key that always leads to the menu");
 
+static_assert(!problem_in(std::span(kOwnRows).first(kOwnControls - 1), kOwnControls, {}).empty(), "the engine's own rows are held to the same");
+
 // And no table can be made of them at all.
 template <const auto& rows, auto count>
 concept Taken = requires { typename std::bool_constant<(ActionTable(rows, count), true)>; };
@@ -85,7 +87,7 @@ void test_the_city() {
         {"sprint", "Run", {"key Left Shift", "key Right Shift", "pad leftstick"}}, {"use", "Use, put down", {"mouse right", "key E", "pad x", "pad lefttrigger"}},
         {"attack", "Take away", {"mouse left", "pad righttrigger"}}, {"fly", "Fly", {"key F", "pad y"}}, {"menu", "Menu", {"key Escape", "pad start"}},
         {"full_screen", "Full screen", {"key F11"}}, {"numbers", "Numbers", {"key F3", "pad back"}}, {"fewer_pixels", "Sharpness", {"key F4"}},
-        {"pick", "Take same kind", {"mouse middle", "pad rightstick"}}, {"borders", "Land borders", {"key F6"}},
+        {"pick", "Take same kind", {"mouse middle", "pad rightstick"}}, {"borders", "Land borders", {"key F6"}}, {"trace", "Write a trace", {"key F8"}},
         {"next", "Next item", {"pad rightshoulder"}}, {"previous", "Previous item", {"pad leftshoulder"}},
     };
     const Bindings city(tools::kKeys);
