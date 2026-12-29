@@ -278,7 +278,7 @@ longer than 17.7 ms, the longest 56 ms. No picture had a gap or anything too coa
 
 ### Saving, on the frame's thread
 
-`engine_save_bench FOLDER`, 40 saves each, on a laptop busy with other builds (load 31). "Work" is what the thread itself did; by the clock single
+`engine_save_copy_bench FOLDER`, 40 saves each, on a laptop busy with other builds (load 31). "Work" is what the thread itself did; by the clock single
 copies took up to 5 ms, and up to 2 ms even with one section, since others got their turn on the processor in between.
 
 | Sections changed, of those in the save | Taking what is unsaved: usual | Work, at most | Noting a change meanwhile: work, at most | The errand beside it |
