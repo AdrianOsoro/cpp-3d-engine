@@ -1,8 +1,10 @@
 // The shadows of the sun as the graphics card draws them, against rays that are followed cell by cell through a small world.
 // Each pixel is asked: does the sun reach what it shows? So a shadow in the wrong place, light under a wall and dark specks
-// on a lit face are all found. Not a single pixel may be wrong. Not asked are only those where the light changes within one texel
-// of the map, which cannot know it finer, and those behind leaves; their numbers are printed. Not a single pixel may be wrong. Only those are left out where the light changes within one texel of
-// the map: finer than that it cannot know. How many they are is printed. Nothing appears on the desktop.
+// on a lit face are all found. Not a single pixel may be wrong.
+//
+// Two sorts are not asked: where the light changes within one texel of the map, which cannot know it finer, and what lies
+// behind leaves, whose holes the rays do not know. Each view has a limit for how many those may be, so that no fault can
+// hide among them. Nothing appears on the desktop.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -134,6 +136,7 @@ Place at(double x, double y, double z) { return {kFar.x + x, kFar.y + y, kFar.z 
 struct View {
     const char* name;
     Place from, to;
+    int at_edges, leafy;  // at most so many pixels of this view may stay unasked: a little more than there are
 };
 
 // The width of a texel in the coarsest map that is looked at for this place.
@@ -228,10 +231,14 @@ Verdict judge(const Answer& answer, double kept_here, const std::array<double, 3
 
 void test_against_rays(Card& card, const Levels& levels, Jobs& jobs, const std::filesystem::path& folder) {
     const std::vector<View> views{
-        {"tower's shadow", at(70, 6, 90), at(54, 0, 44)},         {"tower behind the eye", at(50, 3, 58), at(70, 0, 36)},
-        {"foot of the wall", at(66, 2.5, 60), at(61, 0.2, 52)},   {"sunny side of the wall", at(54, 2.5, 60), at(60, 0.5, 66)},
-        {"under the roof", at(15, 3, 40), at(30, 1, 22)},         {"step and glass", at(110, 9, 90), at(86, 1, 60)},
-        {"from above", at(64, 90, 64), at(64.01, 0, 64)},         {"from high above", at(64, 420, 64), at(64.01, 0, 64)},
+        {"tower's shadow", at(70, 6, 90), at(54, 0, 44), 200, 0},
+        {"tower behind the eye", at(50, 3, 58), at(70, 0, 36), 400, 0},
+        {"foot of the wall", at(66, 2.5, 60), at(61, 0.2, 52), 420, 0},
+        {"sunny side of the wall", at(54, 2.5, 60), at(60, 0.5, 66), 0, 0},
+        {"under the roof", at(15, 3, 40), at(30, 1, 22), 440, 20},
+        {"step and glass", at(110, 9, 90), at(86, 1, 60), 40, 220},
+        {"from above", at(64, 90, 64), at(64.01, 0, 64), 700, 0},
+        {"from high above", at(64, 420, 64), at(64.01, 0, 64), 3800, 0},  // seen in the third map, whose texels are 1/4 metre
     };
     int wrong_views = 0;  // all are looked at before the test fails
     std::array<int, 2> in_all{};
@@ -303,6 +310,7 @@ void test_against_rays(Card& card, const Levels& levels, Jobs& jobs, const std::
             }
             std::println("{:23} wrong: {} of {} in the sun, {} of {} in the shadow, {} of {} turned away; {} show the face beside; not asked: {} at a shadow's edge, {} behind leaves", view.name, wrong[1], asked[1],
                          wrong[0], asked[0], turned_wrong, turned_away, other_face, at_edges, leafy);
+            CHECK(at_edges <= view.at_edges && leafy <= view.leafy);
             CHECK(other_face <= 10);  // of 100,000. More would be a fault that hides behind this rule
             CHECK(asked[0] + asked[1] > 20000);
             in_all[0] += asked[0];
