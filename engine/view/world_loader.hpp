@@ -19,8 +19,10 @@
 #include <vector>
 
 #include "engine/base/errands.hpp"
+#include "engine/physics/solids.hpp"
 #include "engine/platform/screen.hpp"
 #include "engine/view/level_cells.hpp"
+#include "engine/voxel/cell_map.hpp"
 
 namespace engine {
 
@@ -36,6 +38,8 @@ public:
     // material was told to be must not change. Never called twice at once.
     virtual std::vector<Look> looks_of(std::span<const std::string> names) = 0;
     virtual std::vector<Material> materials() = 0;
+    // What each name is to a body that walks into it. Everything is an obstacle if the game does not say otherwise.
+    virtual std::vector<Feel> feels_of(std::span<const std::string> names) { return std::vector<Feel>(names.size(), Feel::solid); }
 };
 
 struct LoadRules {
@@ -71,6 +75,16 @@ public:
     void choose(const Camera& camera, std::vector<DrawItem>& items);
     const LoadState& state() const { return state_; }
 
+    // For those who walk here (see loaded_land.hpp): the regions whose single metres are in memory now, and what their cells
+    // are to a body. nullptr before the first region has come.
+    struct NearRegion {
+        int x = 0, z = 0;
+        std::shared_ptr<const LevelCells> cells;
+        std::shared_ptr<const ReadyColumns> columns;  // of those cells
+    };
+    std::vector<NearRegion> near_regions() const;
+    std::shared_ptr<const SolidTable> solids() const { return kinds_ ? kinds_->solids : nullptr; }
+
 private:
     struct Key {
         int level = 0, x = 0, z = 0;
@@ -87,10 +101,12 @@ private:
     struct Kinds {
         LookTable near, far;
         std::vector<Material> materials;
+        std::shared_ptr<const SolidTable> solids;
     };
     struct SharedCells {
         std::shared_ptr<const LevelCells> cells;  // empty for a level finer than needed
         std::size_t bytes = 0;
+        std::shared_ptr<const ReadyColumns> columns;  // only of level 0, for those who walk there
     };
     using RegionLevels = std::array<SharedCells, kLevels>;
     struct RegionSlot {

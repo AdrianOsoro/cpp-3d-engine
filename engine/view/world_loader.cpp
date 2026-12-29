@@ -361,7 +361,8 @@ WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& sou
             }
             if (shared.names.size() != shared.names_with_looks) {
                 const std::vector<Look> looks = source.looks_of(shared.names);
-                shared.kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials());
+                shared.kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(),
+                                                             std::make_shared<const SolidTable>(looks, source.feels_of(shared.names)));
                 shared.names_with_looks = shared.names.size();
             }
             kinds = shared.kinds;
@@ -380,7 +381,11 @@ WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& sou
                 level = std::make_shared<const LevelCells>(coarser_level(*level, kinds->far));
             }
             if (i >= finest) {
-                fresh.levels[at] = {level, level->bytes()};
+                fresh.levels[at] = {level, level->bytes(), nullptr};
+                if (i == 0) {
+                    fresh.levels[at].columns = std::make_shared<const ReadyColumns>(level->box, level->sections);
+                    fresh.levels[at].bytes += fresh.levels[at].columns->bytes();
+                }
             }
         }
     } catch (const std::exception& error) {
@@ -449,6 +454,16 @@ void WorldLoader::ask_column(const Key& key) {
             shared->all_done.notify_all();
         }
     });
+}
+
+std::vector<WorldLoader::NearRegion> WorldLoader::near_regions() const {
+    std::vector<NearRegion> near;
+    for (const auto& [key, slot] : regions_) {
+        if (slot.levels[0].cells) {
+            near.push_back({key.x, key.z, slot.levels[0].cells, slot.levels[0].columns});
+        }
+    }
+    return near;
 }
 
 // Finds the columns to draw: the coarsest one that is fine enough for its distance, or the finest that is there.
