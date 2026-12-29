@@ -18,6 +18,18 @@ foreach(test base_test region_file_test mesh_test view_test flight_test flat_tes
   add_test(NAME engine_${test} COMMAND engine_${test})
 endforeach()
 
+# Counts what each thread asks of the heap, in those programs alone that link it: its new and delete take the place of the
+# usual ones. An object library, or the linker would leave out what nobody calls by name. std::stacktrace is in stdc++exp, a part
+# of GCC's standard library.
+add_library(engine_measure OBJECT measure/heap_count.cpp measure/heap_places.cpp measure/symbols.cpp)
+target_include_directories(engine_measure PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(engine_measure PUBLIC stdc++exp)
+foreach(test heap_count_test steady_frame_test)
+  add_executable(engine_${test} tests/${test}.cpp)
+  target_link_libraries(engine_${test} PRIVATE engine engine_measure)
+  add_test(NAME engine_${test} COMMAND engine_${test})
+endforeach()
+
 # By far the longest test, so its parts run side by side.
 add_executable(engine_loading_test tests/loading_test.cpp)
 target_link_libraries(engine_loading_test PRIVATE engine)

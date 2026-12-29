@@ -55,6 +55,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | Folder | What it does |
 |---|---|
 | `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`). Knows nothing of cells. |
+| `measure/` | `heap_count`: how often each thread asks the heap for memory. `heap_places`: which functions do. Only in programs that want it. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
@@ -175,6 +176,29 @@ const std::string wrong = save.save();
   its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used. A file
   of a newer program is not touched. A second program that opens the same save is refused.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
+
+## Measuring
+
+`engine/measure` counts what each thread asks of the general heap. Only a program that links `engine_measure` is counted: its `new`
+and `delete` take the place of the usual ones, and all other programs have nothing of this in them. With AddressSanitizer or
+ThreadSanitizer it listens to the sanitizer's heap instead, so that their checks all stay.
+
+```cpp
+heap::Record record;                               // notes who asks, on this thread; leave it out to count only
+heap::Meter meter;
+...                                                // a frame
+const heap::Count frame = meter.next_frame();      // how often, and how many bytes
+for (const heap::Place& place : record.places()) { tell(place.asked, place.functions); }
+```
+
+`engine_steady_frame_test all` says how often a frame asks when nothing new happens, and where. The goal is never. Until then its
+limits are what is true today; whoever saves one lowers them. Per frame, the same in a release build and with AddressSanitizer:
+
+| | Usual | At most | Where |
+|---|---|---|---|
+| Standing still, or walking against a wall | 4 | 4 | `near_regions` 3 (a list made anew), `choose` 1 (the room in which `stable_sort` works) |
+| Walking slowly for a minute | 4 | 14 | the same, and now and then `take_arrivals`, `plan`, `ask_column` |
+| With all keys shown on the left | 9 | 9 | the first two, and `Hints::draw` 5 |
 
 ## Decisions and why
 
