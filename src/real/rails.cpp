@@ -1,6 +1,7 @@
 #include "real/rails.hpp"
 
 #include "real/lanes.hpp"
+#include "real/spans.hpp"
 #include "real/streets.hpp"
 #include "real/wires.hpp"
 
@@ -48,6 +49,15 @@ void Tracks::wires(const Course& c) {
     for (std::size_t i = 0; i + 1 < c.samples.size(); ++i) {
         const Metres a = c.samples[i].at, b = c.samples[i + 1].at;
         const int y = rail_y(c, c.samples[i].s) + high;
+        // Blocks make a clean wire only along an axis. A slanted one steps aside every few blocks, and that reads as a zigzag or as
+        // loose dashes in the sky; most streets of the city lie 28 degrees off, so there the poles stand without it.
+        constexpr float kLook = 20;
+        constexpr double kPiece = 8;  // the shortest straight piece
+        const Metres from = c.at(std::max(0.f, c.samples[i].s - kLook)).at, to = c.at(std::min(c.length(), c.samples[i].s + kLook)).at;
+        const double dx = std::abs(to.x - from.x), dz = std::abs(to.z - from.z);
+        if (std::min(dx, dz) * kPiece > std::max(dx, dz)) {
+            continue;
+        }
         along_line(a, b, [&](int x, int z) { hang(x, y, z); });
         // Where the wire climbs, a link joins the two heights.
         const int next = i + 2 < c.samples.size() ? rail_y(c, c.samples[i + 1].s) + high : y;
@@ -78,7 +88,8 @@ void Tracks::poles(const Course& c) {
                 if (g_.cover.at(x, z) == Cover::building) {
                     break;
                 }
-                if ((other != nullptr && std::abs(other->side) < 2) || !stand_on(world_, g_, x, z, foot)) {
+                constexpr float kTrain = 2.2f;  // a train is wider than a tram
+                if ((other != nullptr && std::abs(other->side) < kTrain) || !stand_on(world_, g_, x, z, foot)) {
                     continue;
                 }
             } else if (const Near* road = s_.storeys.at(c.storey).find(Sort::road, x, z); out < c.half_at(at) + 1 || (road != nullptr && road->out <= 0.5f)) {
@@ -162,7 +173,7 @@ void Tracks::stop(const Spot& spot) {
         for (const Dir d : {faces, opposite(faces), turn(faces, 1), turn(faces, -1)}) {
             const Cover under = g_.cover.has(x + dx(d), z + dz(d)) ? g_.cover.at(x + dx(d), z + dz(d)) : Cover::road;
             // Nothing hangs over a lane: a lorry would hit it.
-            if (under != Cover::road && under != Cover::lane && under != Cover::tram && world_.get(x + dx(d), y + 2, z + dz(d)) == air) {
+            if (under != Cover::road && under != Cover::lane && under != Cover::tram && !brushes_cars(s_, x + dx(d), z + dz(d)) && world_.get(x + dx(d), y + 2, z + dz(d)) == air) {
                 set(x + dx(d), y + 2, z + dz(d), "birch_wall_sign[facing=" + std::string(name_of(d)) + ",waterlogged=false]");
                 SignSide side;
                 std::size_t line = 0;
@@ -210,7 +221,7 @@ void Tracks::stop(const Spot& spot) {
     for (float out = 2; out < 14; out += 0.5f) {
         const int x = column(middle.x + ahead.z * out), z = column(middle.z - ahead.x * out);
         int y = 0;
-        if (g_.cover.has(x, z) && (g_.cover.at(x, z) == Cover::footpath || g_.cover.at(x, z) == Cover::kerb) && stand_on(world_, g_, x, z, y)) {
+        if (g_.cover.has(x, z) && (g_.cover.at(x, z) == Cover::footpath || g_.cover.at(x, z) == Cover::kerb) && !brushes_cars(s_, x, z) && stand_on(world_, g_, x, z, y)) {
             sign(x, y, z);
             break;
         }
@@ -253,7 +264,7 @@ void dress_rails(World& world, const Ground& g) {
         }
     }
     for (const Course& c : s.courses) {
-        if ((c.way->kind == WayKind::tram || c.way->kind == WayKind::train) && c.storey >= 0) {
+        if (c.way->kind == WayKind::train && c.storey >= 0) {
             tracks.poles(c);
         }
         if (sort_of(*c.way) == Sort::road && c.storey == 0) {
@@ -265,11 +276,21 @@ void dress_rails(World& world, const Ground& g) {
         }
     }
     for (const Course& c : s.courses) {
-        if ((c.way->kind == WayKind::tram || c.way->kind == WayKind::train) && c.storey >= 0) {
+        if (c.way->kind == WayKind::train && c.storey >= 0) {
             tracks.wires(c);
         }
     }
     tracks.draw_wires();
+    // The wires that these hold are no blocks; see spans.hpp.
+    for (const TramPole& p : tram_poles(s, g)) {
+        int foot = p.foot;
+        if (!world.inside(p.x, foot, p.z) || (p.on_ground && !stand_on(world, g, p.x, p.z, foot))) {
+            continue;
+        }
+        for (int y = foot; y <= p.top; ++y) {
+            world.set(p.x, y, p.z, world.id(y == foot ? "polished_blackstone_wall" : "iron_bars"));
+        }
+    }
     for (const Spot& spot : s.tile->spots) {
         if (spot.kind == SpotKind::tram_stop) {
             tracks.stop(spot);

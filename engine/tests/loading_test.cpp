@@ -1,0 +1,333 @@
+// A drive through an endless made-up world. The errands run on this thread, so many in each frame as the test allows: that
+// is how it plays a quick and a slow machine, the same way every time.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <map>
+#include <mutex>
+#include <print>
+#include <set>
+#include <stdexcept>
+#include <thread>
+
+#include "engine/tests/check.hpp"
+#include "engine/view/world_loader.hpp"
+
+using namespace engine;
+
+namespace {
+
+// Hills of stone under grass, with a tower here and there. Odd regions list their names in another order.
+class Hills : public WorldSource {
+public:
+    int edge = 1000;     // regions from the middle to where the world ends
+    bool broken = false;  // region 1, 0 cannot be read
+    std::optional<Region> load(int x, int z) override {
+        if (std::abs(x) > edge || std::abs(z) > edge) {
+            return std::nullopt;
+        }
+        if (broken && x == 1 && z == 0) {
+            throw std::runtime_error("the file is damaged");
+        }
+        {
+            const std::scoped_lock lock(mutex_);
+            if (const auto known = made_.find({x, z}); known != made_.end()) {
+                return known->second;
+            }
+        }
+        Region region;
+        region.low = {x * 512, -16, z * 512};
+        region.high = {x * 512 + 512, 64, z * 512 + 512};
+        const bool odd = (x & 1) != 0;
+        region.names = odd ? std::vector<std::string>{"nothing", "grass", "stone"} : std::vector<std::string>{"nothing", "stone", "grass"};
+        const CellId stone = odd ? 2 : 1, grass = odd ? 1 : 2;
+        const Box3 box = region.box();
+        thread_local Cells cells;
+        for (std::size_t i = 0; i < box.size(); ++i) {
+            const Int3 corner = box.place(i) * kSectionEdge;
+            for (int pz = 0; pz < 32; ++pz) {
+                for (int px = 0; px < 32; ++px) {
+                    const int wx = corner.x + px, wz = corner.z + pz;
+                    const int ground = static_cast<int>(8 + 6 * std::sin(wx * 0.011) * std::cos(wz * 0.013));
+                    const int top = (wx & 127) < 9 && (wz & 127) < 9 ? 60 : ground;
+                    for (int py = 0; py < 32; ++py) {
+                        const int y = corner.y + py;
+                        cells[cell_index(px, py, pz)] = y < region.low.y || y > top ? kEmpty : y == ground ? grass : stone;
+                    }
+                }
+            }
+            region.sections.push_back(PackedSection::pack(cells));
+        }
+        const std::scoped_lock lock(mutex_);
+        return made_[{x, z}] = region;
+    }
+    std::vector<Look> looks_of(std::span<const std::string> names) override {
+        std::vector<Look> looks;
+        for (const std::string& name : names) {
+            Look& look = looks.emplace_back();
+            look.empty = name == "nothing";
+            look.body = name == "stone" ? 1 : 2;
+            look.material.fill(look.body);
+        }
+        return looks;
+    }
+    std::vector<Material> materials() override { return std::vector<Material>(3); }
+
+private:
+    inline static std::mutex mutex_;
+    inline static std::map<std::pair<int, int>, Region> made_;  // for all tests: making one takes longer than loading it
+};
+
+// Keeps the meshes and counts what it was asked to do.
+class Counter : public Painter {
+public:
+    std::map<MeshHandle, Mesh> meshes;
+    std::size_t bytes_this_frame = 0, largest = 0, materials = 0;
+    void use_materials(std::span<const Material> list) override { materials = list.size(); }
+    MeshHandle keep(const Mesh& mesh) override {
+        const auto handle = static_cast<MeshHandle>(next_++);
+        meshes[handle] = mesh;
+        bytes_this_frame += mesh.vertices.size() * sizeof(Vertex);
+        for (const Vertex& v : mesh.vertices) {
+            CHECK(v.material() < materials);  // never a material that the painter does not know yet
+        }
+        return handle;
+    }
+    void forget(MeshHandle mesh) override { CHECK(meshes.erase(mesh) == 1); }
+    void draw(const Camera&, std::span<const DrawItem>) override {}
+
+private:
+    std::uint32_t next_ = 0;
+};
+
+LoadRules small_rules() {
+    LoadRules rules;
+    rules.full_detail = 64;
+    rules.view = 700;
+    return rules;
+}
+
+void settle(WorldLoader& loader, Errands& errands, Place eye) {
+    for (int i = 0; i < 3000; ++i) {
+        loader.update(eye, {});
+        if (i > 40 && loader.state().under_way == 0 && !errands.run_one()) {
+            return;
+        }
+        while (errands.run_one()) {
+        }
+    }
+    CHECK(false);
+}
+
+Camera look_from(Place eye, double x, double z) { return Camera::looking(eye, {eye.x + x, eye.y - 5, eye.z + z}, 80, 160, 90); }
+
+struct Trip {
+    std::size_t gaps = 0, late = 0, columns = 0;
+    double least_detail = 1;
+};
+
+// `work` errands in each frame, 20 frames a second.
+Trip drive(WorldLoader& loader, Errands& errands, Counter& painter, const LoadRules& rules, double speed, int frames, int work, int every = 1) {
+    Trip trip;
+    std::vector<DrawItem> items;
+    for (int i = 0; i < frames; ++i) {
+        const double way = speed * i / 20;
+        const Place eye{100 + way * 0.8, 30, 100 + way * 0.6};
+        painter.bytes_this_frame = 0;
+        loader.update(eye, {static_cast<float>(speed * 0.8), 0, static_cast<float>(speed * 0.6)});
+        CHECK(painter.bytes_this_frame <= rules.upload_a_frame);
+        loader.choose(look_from(eye, i % 40 < 20 ? 80 : -60, i % 80 < 40 ? 60 : -80), items);  // turning round all the time
+        CHECK(!items.empty());
+        const LoadState& state = loader.state();
+        CHECK(state.memory <= rules.memory && state.under_way <= rules.errands);
+        trip.gaps += state.gaps;
+        trip.late += state.late;
+        trip.columns = std::max(trip.columns, state.columns);
+        trip.least_detail = std::min(trip.least_detail, state.detail);
+        for (int n = 0; n < work && i % every == 0; ++n) {
+            errands.run_one();
+        }
+    }
+    return trip;
+}
+
+void test_drive() {
+    LoadRules rules = small_rules();
+    rules.errands = 8;
+    Hills world;
+    Counter painter;
+    Errands errands(0);
+    {
+        WorldLoader loader(world, painter, errands, rules);
+        settle(loader, errands, {100, 30, 100});
+        const std::size_t at_start = loader.state().memory;
+        // 28 metres a second for over two kilometres, through more than four regions.
+        const Trip trip = drive(loader, errands, painter, rules, 28, 1500, 2);
+        std::println("drive: {} gaps, {} late, up to {} columns, memory {} at first, at most {}", trip.gaps, trip.late, trip.columns, at_start, loader.state().most_memory);
+        CHECK(trip.gaps == 0 && trip.late == 0 && trip.least_detail == 1);
+        CHECK(loader.state().most_memory < 2 * at_start);  // what is behind is let go
+        CHECK(loader.state().problems.empty());
+    }
+    CHECK(painter.meshes.empty());  // the loader gives everything back
+}
+
+void test_slow_machine() {
+    LoadRules rules = small_rules();
+    rules.errands = 4;
+    Hills world;
+    Counter painter;
+    Errands errands(0);
+    WorldLoader loader(world, painter, errands, rules);
+    settle(loader, errands, {100, 30, 100});
+    // Three times too slow for the finest columns: they come late, but the ground is always there.
+    const Trip trip = drive(loader, errands, painter, rules, 28, 900, 1, 8);
+    std::println("slow machine: {} gaps, {} late", trip.gaps, trip.late);
+    CHECK(trip.gaps == 0 && trip.late > 0);
+}
+
+void test_little_memory() {
+    Hills world;
+    Counter painter;
+    Errands errands(0);
+    LoadRules rules = small_rules();
+    std::size_t plenty = 0;
+    {
+        WorldLoader loader(world, painter, errands, rules);
+        settle(loader, errands, {100, 30, 100});
+        plenty = loader.state().memory;
+    }
+    rules.errands = 8;
+    rules.memory = plenty * 7 / 10;
+    WorldLoader loader(world, painter, errands, rules);
+    std::vector<DrawItem> items;
+    for (int i = 0; i < 1200; ++i) {
+        loader.update({100, 30, 100}, {});
+        CHECK(loader.state().memory <= rules.memory);
+        for (int n = 0; n < 4; ++n) {
+            errands.run_one();
+        }
+    }
+    const Trip trip = drive(loader, errands, painter, rules, 28, 900, 3);
+    std::println("little memory ({} of {}): {} gaps, detail down to {:.2f}", rules.memory, plenty, trip.gaps, trip.least_detail);
+    CHECK(trip.gaps == 0 && trip.least_detail < 1);
+}
+
+// The columns drawn cover every place in view once, and at the seam between two regions the meshes are those of one world.
+void test_cover_and_seams() {
+    const LoadRules rules = small_rules();
+    Hills world;
+    Counter painter;
+    Errands errands(0);
+    WorldLoader loader(world, painter, errands, rules);
+    const Place eye{505, 30, 20};
+    settle(loader, errands, eye);
+    std::vector<DrawItem> items;
+    std::set<std::pair<int, int>> covered;
+    std::size_t at_seam = 0;
+    std::vector<Region> parts;
+    for (const auto& [x, z] : {std::pair{0, 0}, {1, 0}, {0, -1}, {1, -1}}) {
+        parts.push_back(*world.load(x, z));
+    }
+    const Region joined = join_regions(parts);
+    const LookTable near(world.looks_of(joined.names));
+    const LevelCells cells = finest_level(joined);
+    for (const auto& [x, z] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+        loader.choose(look_from(eye, x * 50, z * 50), items);
+        CHECK(loader.state().gaps == 0 && loader.state().late == 0);
+        std::set<std::tuple<double, double, double, float>> once;
+        for (const DrawItem& item : items) {
+            CHECK(once.insert({item.corner.x, item.corner.y, item.corner.z, item.cell}).second);
+            const int width = static_cast<int>(item.cell);
+            for (int a = 0; a < width; ++a) {
+                for (int b = 0; b < width; ++b) {
+                    covered.insert({static_cast<int>(item.corner.x) / 32 + a, static_cast<int>(item.corner.z) / 32 + b});
+                }
+            }
+            const Int3 section = floor_div(Int3{static_cast<int>(item.corner.x), static_cast<int>(item.corner.y), static_cast<int>(item.corner.z)}, 32);
+            if (item.cell == 1 && (section.x == 15 || section.x == 16)) {
+                std::array<const PackedSection*, 6> around{};
+                for (std::size_t side = 0; side < 6; ++side) {
+                    around[side] = &cells.at(section + kSideSteps[side]);
+                }
+                CHECK(painter.meshes.at(item.mesh) == mesh_section(near, cells.at(section), around));
+                ++at_seam;
+            }
+        }
+    }
+    CHECK(at_seam > 4);
+    for (int x = -20; x < 52; ++x) {
+        for (int z = -20; z < 20; ++z) {
+            if (std::hypot(x * 32 + 16 - eye.x, z * 32 + 16 - eye.z) < 600) {
+                CHECK(covered.contains({x, z}));
+            }
+        }
+    }
+}
+
+void test_edge_and_damage() {
+    Hills world;
+    world.edge = 1;
+    world.broken = true;
+    Counter painter;
+    Errands errands(0);
+    WorldLoader loader(world, painter, errands, small_rules());
+    settle(loader, errands, {500, 30, 100});
+    std::vector<DrawItem> items;
+    loader.choose(look_from({500, 30, 100}, 50, 0), items);
+    CHECK(loader.state().gaps == 0 && loader.state().problems.size() == 1 && loader.state().problems[0].contains("damaged"));
+    // Some time after the file is whole again, the region appears by itself.
+    world.broken = false;
+    for (int i = 0; i < 700; ++i) {
+        loader.update({500, 30, 100}, {});
+        errands.run_one();
+    }
+    settle(loader, errands, {500, 30, 100});
+    const std::size_t before = items.size();
+    loader.choose(look_from({500, 30, 100}, 50, 0), items);
+    CHECK(items.size() > before);
+}
+
+// A machine so quick that all regions arrive between two frames. A column was wished for before anyone knew that its region
+// lies beyond the edge of the world: it must not be built from nothing.
+void test_all_at_once() {
+    Hills world;
+    world.edge = 0;
+    Counter painter;
+    Errands errands(0);
+    LoadRules rules = small_rules();
+    rules.errands = 1000;
+    WorldLoader loader(world, painter, errands, rules);
+    for (int i = 0; i < 20; ++i) {
+        loader.update({500, 30, 100}, {});
+        while (errands.run_one()) {
+        }
+    }
+    CHECK(!painter.meshes.empty() && loader.state().problems.empty());
+}
+
+// With real threads, to let the sanitizers see them, and leaving in the middle of the work.
+void test_threads() {
+    Hills world;
+    Counter painter;
+    Errands errands(4);
+    WorldLoader loader(world, painter, errands, small_rules());
+    std::vector<DrawItem> items;
+    for (int i = 0; i < 300; ++i) {
+        const Place eye{100 + i * 3.0, 30, 100};
+        loader.update(eye, {60, 0, 0});
+        loader.choose(look_from(eye, 1, 0), items);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+}  // namespace
+
+int main() {
+    test_drive();
+    test_slow_machine();
+    test_little_memory();
+    test_cover_and_seams();
+    test_edge_and_damage();
+    test_all_at_once();
+    test_threads();
+}

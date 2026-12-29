@@ -565,10 +565,12 @@ void Traffic::drive(std::size_t index, double time, double seconds) {
     // Between the lanes it passes beside those who have pulled over; elsewhere it stays behind the one in front.
     const bool between = std::abs(v.aside) > 0.3 && !l.is_turn() && !v.gives_way;
     double room = (between ? clear_ahead(v, index, horizon + 20) : free_way(v, index, horizon + 20)) - kGap;
+    // Whoever is in a closed piece that goes on in the next lane drives on through it.
+    const bool shut_in = std::ranges::any_of(closures_, [&](const auto& c) { return c.second.lane == v.lanes.back() && v.front >= c.second.from; });
     for (const auto& [id, closed] : closures_) {
         if (closed.lane == v.lanes.back() && v.front < closed.from) {
             room = std::min(room, closed.from - v.front - 0.5);
-        } else if (closed.lane == next) {
+        } else if (closed.lane == next && !(shut_in && closed.from < lane(next).begin + 1)) {
             room = std::min(room, to_end + closed.from - lane(next).begin - 0.5);
         }
     }
