@@ -357,8 +357,10 @@ void test_with_fewer_pixels(Card& card, const std::filesystem::path& folder) {
     CHECK(apart(over_time, wanted) < apart(one, wanted));
 }
 
-// Mean distance only where the two pictures `with` and `without` differ, and up to `around` pixels beside that.
-double apart_near(const Picture& a, const Picture& b, const Picture& with, const Picture& without, int around = 2) {
+// Mean distance only where the two pictures `with` and `without` differ, and up to 2 pixels beside that. Not where `without` is far from
+// `finer`, if that is given: there the land has an edge of its own.
+double apart_near(const Picture& a, const Picture& b, const Picture& with, const Picture& without, const Picture* finer = nullptr) {
+    constexpr int around = 2;
     double sum = 0;
     std::size_t count = 0;
     for (int y = around; y < kHeight - around; ++y) {
@@ -369,6 +371,10 @@ double apart_near(const Picture& a, const Picture& b, const Picture& with, const
                     const auto at_pixel = static_cast<std::size_t>(3 * (j * kWidth + i));
                     near = std::abs(with[at_pixel] - without[at_pixel]) + std::abs(with[at_pixel + 1] - without[at_pixel + 1]) > 10;
                 }
+            }
+            for (std::size_t c = 0; near && finer != nullptr && c < 3; ++c) {
+                const std::size_t i = static_cast<std::size_t>(3 * (y * kWidth + x)) + c;
+                near = std::abs(without[i] - (*finer)[i]) < 6;
             }
             for (std::size_t c = 0; near && c < 3; ++c) {
                 const std::size_t i = static_cast<std::size_t>(3 * (y * kWidth + x)) + c;
@@ -411,12 +417,17 @@ void test_walking_person(Card& card, const std::filesystem::path& folder) {
             }
             return last;
         };
-        const Picture wanted = made_small(large.picture(seen(kSteps), along(kSteps), 0)), nobody = rough.picture(seen(kSteps), 1000, 0), with = rough.picture(seen(kSteps), along(kSteps), 0);
+        const Picture wanted = made_small(large.picture(seen(kSteps), along(kSteps), 0)), bare_land = made_small(large.picture(seen(kSteps), 1000, 0)), nobody = rough.picture(seen(kSteps), 1000, 0), with = rough.picture(seen(kSteps), along(kSteps), 0);
         const Picture known = walked(7), unknown = walked(0), with_four = four.picture(seen(kSteps), along(kSteps), 0);
         write_png(folder / (follows ? "smooth_test_beside.png" : "smooth_test_person.png"), kWidth, kHeight, known);
-        const auto off = [&](const Picture& picture) { return apart_near(picture, wanted, with, nobody); };
-        std::println("{}: round the person 1 sample is {:.2f} of 255 off, 4 samples {:.2f}, over time {:.2f}, and {:.2f} if they are taken for land", follows ? "walking beside them" : "standing", off(with), off(with_four), off(known), off(unknown));
-        CHECK(off(known) < 0.8 * off(with) && off(known) < 0.9 * off(unknown));
+        const auto off = [&](const Picture& picture) { return apart_near(picture, wanted, with, nobody, &bare_land); };
+        const auto with_land = [&](const Picture& picture) { return apart_near(picture, wanted, with, nobody); };
+        const char* const how = follows ? "walking beside them" : "standing";
+        std::println("{}: the person's edges are {:.2f} of 255 off with 1 sample, {:.2f} with 4, {:.2f} over time, and {:.2f} if they are taken for land", how, off(with), off(with_four), off(known), off(unknown));
+        // What they have just uncovered begins with one sample.
+        std::println("{}: with the edges of the land behind them {:.2f}, {:.2f}, {:.2f} and {:.2f}", how, with_land(with), with_land(with_four), with_land(known), with_land(unknown));
+        // Whoever crosses the picture loses what the land loses while the eye walks: each picture is taken from the one before, between its pixels.
+        CHECK(off(known) < (follows ? 0.8 : 0.95) * off(with) && off(known) < 0.9 * off(unknown) && with_land(known) < with_land(with));
         // What they have left behind them is the wall as it is without them.
         const Picture before = rough.picture(seen(kSteps), along(kSteps) - 0.9, 0);
         double ghost = 0, bare = 0;
@@ -484,6 +495,7 @@ void test_heap(Card& card) {
         heap::Meter meter;
         walk.scene.painter.draw(camera, items);
         asked += i >= 20 ? meter.next_frame().asked : 0;
+        walk.scene.painter.rgb();  // waits for the card, as a game does: otherwise more and more pictures are under way, and their list grows
     }
     std::println("{} requests to the heap in 40 pictures", asked);
     CHECK(asked == 0);

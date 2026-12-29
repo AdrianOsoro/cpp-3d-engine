@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "engine/base/handles.hpp"
@@ -16,6 +17,7 @@
 #include "engine/card/parts.hpp"
 #include "engine/card/time_smoother.hpp"
 #include "engine/view/daylight.hpp"
+#include "engine/view/model.hpp"
 
 namespace engine {
 
@@ -77,6 +79,14 @@ struct CardPainter::Parts {
         Colour colour;
     };
     static_assert(sizeof(LineEnd) == 16);
+    // Where a thing was in a picture. What turns freely needs its rotation here as well; the card is ready for it, see thing.vert.
+    struct SeenThing {
+        std::uint64_t thing = 0;
+        MeshHandle mesh{};
+        Place corner;
+        float cell = 0;
+        auto key() const { return std::pair(thing, static_cast<std::uint32_t>(mesh)); }
+    };
     struct Run {  // commands one after another that use the same block
         std::uint32_t block, first, count;
     };
@@ -89,9 +99,10 @@ struct CardPainter::Parts {
     // pipelines.cpp
     struct WorldPrograms {  // those that draw the scene, all with as many samples
         CardPipeline solid, cut_out, glass, sky, lines, debug, debug_through;
+        CardPipeline thing_solid, thing_cut_out;  // only for smoothing over time
     };
     void make_pipelines();
-    WorldPrograms world_programs(SDL_GPUSampleCount with) const;
+    WorldPrograms world_programs(SDL_GPUSampleCount with, bool over_time) const;
     void resize(int wide, int high);
 
     // mesh_store.cpp
@@ -111,6 +122,7 @@ struct CardPainter::Parts {
 
     // card_painter.cpp
     void list_commands(const Camera& camera, std::span<const DrawItem> items);
+    void find_old_place(const DrawItem& item, const Camera& camera);  // to old_places
     void send_lists(SDL_GPUCommandBuffer* buffer);
     std::uint64_t content_of(const Camera& camera) const;  // one number for all that the scene shows in this picture
     void draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);
@@ -151,6 +163,7 @@ struct CardPainter::Parts {
     bool glows = false;  // wanted, that is; without its pictures there is none
     std::unique_ptr<Shadows> shadows;
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
+    CardTexture moved;                                // see moved.glsl. Only for smoothing over time
     bool drawn = false;
 
     Handles<MeshHandle, Kept> kept;
@@ -161,10 +174,10 @@ struct CardPainter::Parts {
     std::uint32_t staged_bytes = 0;
     std::vector<Copy> copies;
 
-    CardBuffer materials, indices, places, commands;
+    CardBuffer materials, indices, places, commands, thens;
     std::uint32_t index_rectangles = 0;
-    std::size_t place_room = 0, command_room = 0;
-    CardTransfer lists;  // places and commands on their way
+    std::size_t place_room = 0, command_room = 0, then_room = 0;
+    CardTransfer lists;  // places, commands and thens on their way
     std::uint32_t lists_room = 0;
 
     std::vector<FlatBox> flat;
@@ -182,9 +195,13 @@ struct CardPainter::Parts {
 
     // Kept from picture to picture, so that no memory is asked for in each.
     std::vector<std::vector<Command>> solid_commands, cut_out_commands;  // for each block
+    std::vector<std::vector<Command>> thing_solid_commands, thing_cut_out_commands;  // the same for what moves, while edges are smoothed over time
     std::vector<Command> glass_commands;
     std::vector<Run> glass_runs;
-    std::vector<PlaceOfSection> section_places;
+    std::vector<PlaceOfSection> section_places;  // one for each item, and then one more for each thing that moves
+    std::vector<PlaceOfSection> thing_places;    // the latter
+    std::vector<Placement> old_places;           // for each of the latter, see thing.vert
+    std::vector<SeenThing> seen_now, seen_before;  // the second by key(), of the last picture that was drawn
     CardNumbers numbers;
 };
 
