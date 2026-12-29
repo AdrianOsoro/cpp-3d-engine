@@ -1,6 +1,7 @@
 # Who may include what. Run as a test: cmake -DROOT=... -P layers.cmake
 #   engine/base                      only itself: it knows no cells, blocks or cities
 #   engine/voxel                     base and itself
+#   engine/change                    base, voxel and itself
 #   engine/physics                   base, voxel and itself: it needs no picture and no window
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
 #   engine/card                      the parts above and SDL, which nobody else may know
@@ -42,9 +43,10 @@ endfunction()
 check("^engine/base/" ${ROOT}/engine/base)
 check("^engine/(base|voxel)/" ${ROOT}/engine/voxel)
 check("^engine/(base|voxel|physics)/" ${ROOT}/engine/physics)
+check("^engine/(base|voxel|change)/" ${ROOT}/engine/change)
 foreach(part view platform draw)
   if(EXISTS ${ROOT}/engine/${part})
-    check("^engine/(base|voxel|physics|view|platform|draw)/" ${ROOT}/engine/${part})
+    check("^engine/(base|voxel|change|physics|view|platform|draw)/" ${ROOT}/engine/${part})
   endif()
 endforeach()
 if(EXISTS ${ROOT}/engine/card)
