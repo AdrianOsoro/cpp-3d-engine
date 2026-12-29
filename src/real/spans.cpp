@@ -11,7 +11,7 @@ namespace {
 
 constexpr float kEvery = 40;        // from pole to pole
 constexpr double kHigh = 5.5;       // of the wire above the top of the rails
-constexpr double kLowest = 4.8;     // room for a tram and its pantograph, and half a block for the rounding of the rails
+constexpr double kLowest = 4.5;     // room for a tram and its pantograph, and half a block for the rounding of the rails
 constexpr double kUnderDeck = 0.2;  // from the wire up to a bridge
 
 struct Point {
@@ -28,12 +28,13 @@ double rail_top(const Survey& s, const Course& c, float at) {
 
 // The underside of the lowest deck over this place, or something very high.
 double underside(const Survey& s, int storey, int x, int z) {
-    constexpr double kThick = 2.5;
+    constexpr double kThick = 3;  // two blocks, and the roadway half a block down
     double lowest = 1e6;
     for (const auto& [number, map] : s.storeys) {
         for (const Sort sort : {Sort::road, Sort::lane, Sort::tram, Sort::train, Sort::path}) {
             const Near* near = number > storey ? map.find(sort, x, z) : nullptr;
-            if (near != nullptr && near->course >= 0 && near->out <= 1.5f) {
+            const float edge = sort == Sort::road ? 4.5f : 1.5f;  // a deck may carry a walkway beside its lanes, and a parapet
+            if (near != nullptr && near->course >= 0 && near->out <= edge) {
                 const Sample p = s.courses[static_cast<std::size_t>(near->course)].at(near->s);
                 lowest = std::min(lowest, kSea + 1.0 + p.base + p.raise - kThick);
             }
