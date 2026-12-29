@@ -1,0 +1,39 @@
+# To approve pictures is a deliberate act. Somebody who builds every target there is must not approve anything by it: without the word
+# nothing is played and nothing written. With it the pictures of all scenes are there. All in FOLDER, never in tests/pictures.
+include(${CMAKE_CURRENT_LIST_DIR}/find_card.cmake)
+
+file(REMOVE_RECURSE ${FOLDER})
+file(MAKE_DIRECTORY ${FOLDER}/pictures)
+
+function(approve word)
+  set(ENV{ENGINE_APPROVE} "${word}")
+  execute_process(COMMAND ${CMAKE_COMMAND} -DAPPROVE=ON -DLAB=${LAB} -DCARD=${CARD} -DAPPROVED=${FOLDER}/pictures -DFOLDER=${FOLDER}/played -P ${CMAKE_CURRENT_LIST_DIR}/lab_scenes.cmake
+    RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE told)
+  if(NOT code EQUAL 0)
+    message(FATAL_ERROR "with ENGINE_APPROVE='${word}': ${code}\n${told}")
+  endif()
+  file(GLOB made RELATIVE ${FOLDER}/pictures ${FOLDER}/pictures/*)
+  set(made "${made}" PARENT_SCOPE)
+  set(told "${told}" PARENT_SCOPE)
+endfunction()
+
+foreach(word "" no YES 1)
+  approve("${word}")
+  if(made OR EXISTS ${FOLDER}/played)
+    message(FATAL_ERROR "ENGINE_APPROVE='${word}' is no clear yes, but it approved: ${made}\n${told}")
+  endif()
+  if(NOT told MATCHES "ENGINE_APPROVE=yes cmake --build build --target engine_lab_approve")
+    message(FATAL_ERROR "it does not say how to approve:\n${told}")
+  endif()
+endforeach()
+
+if(NO_CARD)
+  message("skipped: no graphics card")
+  return()
+endif()
+approve(yes)
+file(GLOB wanted RELATIVE ${CMAKE_CURRENT_LIST_DIR}/pictures ${CMAKE_CURRENT_LIST_DIR}/pictures/*.ppm)
+if(NOT made STREQUAL wanted)
+  message(FATAL_ERROR "approved were ${made}, not ${wanted}\n${told}")
+endif()
+message("without the word nothing, with it ${made}")
