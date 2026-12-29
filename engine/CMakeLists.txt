@@ -172,7 +172,7 @@ endif()
 add_executable(engine_save_copy_bench tools/save_copy_bench.cpp)
 target_link_libraries(engine_save_copy_bench PRIVATE engine)
 
-foreach(tool play card_bench card_limits change_bench)
+foreach(tool play card_bench card_limits change_bench smooth_trial)
   add_executable(engine_${tool} tools/${tool}.cpp)
   target_link_libraries(engine_${tool} PRIVATE engine_card engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
