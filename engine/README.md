@@ -183,7 +183,7 @@ minute or so it is looked for again. What is in memory already stays when its fi
 
 When a painter says that it has no room (`NoRoom`), the world gets by with less detail and tries a little more every ten seconds.
 `CardPainter` says so when it gets no further buffer for meshes. A card that is missing, lost, or without room even for the picture
-itself ends the program with a sentence. `tests/card_faults_test.cpp` refuses every single thing the engine asks of SDL, once and for ever.
+itself ends the program with a sentence. `tests/card_faults_test.cpp` refuses, one after another, everything the engine asks of SDL.
 
 The checksums are against damage, not against forgery: whoever writes a region with a right checksum can put any blocks in it.
 
