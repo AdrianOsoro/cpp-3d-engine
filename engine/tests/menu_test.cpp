@@ -138,6 +138,10 @@ void test_settings_page() {
     CHECK(play(menu, "down choose") == MenuWish(What::changed, "full_screen"));
     menu.copy("full_screen", settings);
     CHECK(!settings.full_screen && settings.view == 4096);
+    CHECK(play(menu, "down choose") == MenuWish(What::changed, "follow_beat") && play(menu, "down right right") == MenuWish(What::changed, "most_frames"));
+    menu.copy("follow_beat", settings);
+    menu.copy("most_frames", settings);
+    CHECK(!settings.follow_beat && settings.most_frames == 60);
 }
 
 // The mouse finds each entry where it is drawn: the chosen one has a ground of its own colour.
@@ -208,10 +212,10 @@ void test_wrong_pages() {
 }
 
 void test_settings_file(const std::filesystem::path& folder) {
-    const Settings some{.view = 1536, .share = 0, .mouse = 0.75, .mouse_turned = true, .full_screen = true, .known_keys = {"look", "walk"}};
+    const Settings some{.view = 1536, .share = 0, .mouse = 0.75, .mouse_turned = true, .full_screen = true, .follow_beat = false, .most_frames = 144, .known_keys = {"look", "walk"}};
     CHECK(settings_from(to_text(some)) == some && settings_from(to_text({})) == Settings{} && settings_from("") == Settings{});
-    const Settings odd = settings_from("view = 1e99\nshare=0.1\r\nmouse = fast\nmouse_turned = maybe\nnonsense\n= 3\nfull_screen = yes\nview = nan\nknown =\n");
-    CHECK(odd.view == 8192 && odd.share == 0.5 && odd.mouse == 1 && !odd.mouse_turned && odd.full_screen && odd.known_keys.empty());
+    const Settings odd = settings_from("view = 1e99\nshare=0.1\r\nmouse = fast\nmouse_turned = maybe\nnonsense\n= 3\nfull_screen = yes\nmost_frames = 1\nfollow_beat = 0\nview = nan\nknown =\n");
+    CHECK(odd.view == 8192 && odd.share == 0.5 && odd.mouse == 1 && !odd.mouse_turned && odd.full_screen && odd.follow_beat && odd.most_frames == 10 && odd.known_keys.empty());
 
     const std::filesystem::path file = folder / "deeper/settings.txt";
     CHECK(load_settings(file) == Settings{});
