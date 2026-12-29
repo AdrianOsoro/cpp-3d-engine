@@ -20,6 +20,7 @@ void test_afternoon() {
     CHECK(day.sun_light.x > day.sun_light.y && day.sun_light.y > day.sun_light.z);  // warm
     for (const std::size_t side : {0U, 1U, 2U, 4U, 5U}) {
         CHECK(day.sky_light[side].z > day.sky_light[side].x);  // shade is bluish
+        CHECK(side / 2 == 1 || day.sky_light[side].z < 2 * day.sky_light[side].x);  // but a grey wall does not look painted blue
         CHECK(brightness(day.sky_light[side]) < 0.5F * brightness(day.sun_light));
     }
     // All light together is nearly white: colours of things stay what they are.

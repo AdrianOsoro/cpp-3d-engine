@@ -134,11 +134,12 @@ private:
 
 // How much of the light goes on at an angle whose cosine is `c`, for a whole sphere of 1. Dust sends most of it nearly straight on.
 float air_turns(float c) { return 3 / (16 * kPi) * (1 + c * c); }
-float dust_turns(float c) {
-    constexpr float kOn = 0.7F;
-    const float x = 1 + kOn * kOn - 2 * kOn * c;
-    return (1 - kOn * kOn) / (4 * kPi * x * std::sqrt(x));
+// Small grains and a few large ones, which give the bright ring close to the sun.
+float grains_turn(float on, float c) {
+    const float x = 1 + on * on - 2 * on * c;
+    return (1 - on * on) / (4 * kPi * x * std::sqrt(x));
 }
+float dust_turns(float c) { return 0.88F * grains_turn(0.7F, c) + 0.12F * grains_turn(0.95F, c); }
 
 }  // namespace
 
@@ -182,8 +183,14 @@ Daylight daylight_at(Vec3 to_sun) {
     day.sky_light = gather(0, kHigh, [&](Vec3 direction) { return sky_towards(day, direction); });
     const Vec3 land = (day.sun_light * whole + day.sky_light[2]) * kLandReflects;
     const std::array<Vec3, 6> below = gather(-kHigh, 0, [&](Vec3) { return land; });
+    // A wall sees more than the ground: other houses, trees and hills stand before the lowest part of the sky, and what comes from
+    // them is less blue. Without this a grey tower in the shade looks painted blue.
+    const std::array<Vec3, 6> walls = gather(0, kHigh, [&](Vec3 direction) {
+        const float hidden = 0.6F * std::max(0.0F, 1 - direction.y / 0.6F);
+        return sky_towards(day, direction) * (1 - hidden) + land * hidden;
+    });
     for (std::size_t side = 0; side < 6; ++side) {
-        day.sky_light[side] = day.sky_light[side] + below[side];
+        day.sky_light[side] = (side / 2 == 1 ? day.sky_light[side] : walls[side]) + below[side];
     }
     return day;
 }

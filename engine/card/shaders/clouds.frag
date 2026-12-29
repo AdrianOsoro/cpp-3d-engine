@@ -47,8 +47,11 @@ float dense(vec3 p, float height, int octaves) {
         return 0.0;
     }
     // Large patches say where there are clouds at all, and how high they grow.
-    const float where = hills(vec3(p.xz / 2600.0, 3.7)) * 0.65 + hills(vec3(p.xz / 900.0, 8.2)) * 0.35;
-    const float grown = smoothstep(0.50, 0.80, where);
+    // Three sizes, each bent by the next larger one: with one size alone the clouds would stand in rows like trees in an orchard.
+    const float wide = hills(vec3(p.xz / 7100.0, 1.3));
+    const vec2 bent = p.xz + 2400.0 * vec2(wide, hills(vec3(p.zx / 5300.0, 6.1)));
+    const float where = wide * 0.40 + hills(vec3(bent / 2300.0, 3.7)) * 0.40 + hills(vec3(bent / 800.0, 8.2)) * 0.26;
+    const float grown = smoothstep(0.52, 0.80, where);
     const float shape = grown * smoothstep(0.0, 0.07, up) * (1.0 - smoothstep(0.35 * grown, 0.35 + 0.65 * grown, up));
     if (shape <= 0.0) {
         return 0.0;
@@ -62,9 +65,13 @@ float height_of(vec3 p) { return p.y + dot(p.xz, p.xz) / (2.0 * kEarth); }  // t
 float way_to(float height, float up) { return 2.0 * height / (up + sqrt(up * up + 2.0 * height / kEarth)); }
 
 void main() {
+    if (dot(at, at) > 1.01) {  // the corners outside the round map
+        made = vec4(0.0);
+        return;
+    }
     const vec3 direction = direction_at(at * 0.5 + 0.5);
     const vec3 to_sun = frame.to_sun.xyz;
-    const float from = way_to(kLow, direction.y), to = way_to(kHigh, direction.y), step = clamp((to - from) / 60.0, 20.0, 60.0);
+    const float from = way_to(kLow, direction.y), to = way_to(kHigh, direction.y), step = clamp((to - from) / 60.0, 16.0, 45.0);
     // Drops send light on in nearly all directions after it has met many of them, but thin edges near the sun shine.
     const float towards = dot(direction, to_sun);
     const float shine = 0.85 + 0.9 * pow(max(towards, 0.0), 24.0);

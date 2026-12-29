@@ -203,10 +203,13 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, cut_out_commands[i].size());
     }
-    SDL_BindGPUGraphicsPipeline(pass, sky.get());
-    const SDL_GPUTextureSamplerBinding of_clouds{cloud_map.get(), mixing.get()};
-    SDL_BindGPUFragmentSamplers(pass, 1, &of_clouds, 1);
-    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    {
+        const NamedWork work(buffer, "the sky");
+        SDL_BindGPUGraphicsPipeline(pass, sky.get());
+        const SDL_GPUTextureSamplerBinding of_clouds{cloud_map.get(), mixing.get()};
+        SDL_BindGPUFragmentSamplers(pass, 1, &of_clouds, 1);
+        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    }
     if (framed) {
         draw_outline(buffer, pass, camera);
     }

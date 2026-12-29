@@ -15,6 +15,10 @@ constexpr std::uint32_t kCloudsFrag[] =
 #include "clouds.frag.inc"
     ;
 
+constexpr std::uint32_t kSoftenFrag[] =
+#include "soften.frag.inc"
+    ;
+
 constexpr int kMapEdge = 2048;  // about 14 texels to a degree, half as many as a screen of 1920 has pixels: clouds are soft
 constexpr int kStrips = 16;     // each sent off by itself, so that the desktop gets its turn in between
 
@@ -52,8 +56,12 @@ void CardPainter::Parts::make_clouds(bool wanted) {
     cloudy = wanted;
     const int edge = wanted ? kMapEdge : 1;  // without clouds one empty texel, because the sky's program wants to be given something
     cloud_map.reset();
-    cloud_map = make_texture(device, "cloud map", kPictureFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, edge, edge);
-    const CardPipeline pipeline = make_picture_pipeline(device, "clouds", make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {}),
+    const auto map = [&](const char* name) { return make_texture(device, name, kPictureFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, edge, edge); };
+    cloud_map = map("cloud map");
+    const CardTexture grainy = map("cloud map, still grainy");
+    const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
+    const CardPipeline soften = make_picture_pipeline(device, "soften", whole, make_shader(device, "soften", kSoftenFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}));
+    const CardPipeline pipeline = make_picture_pipeline(device, "clouds", whole,
                                                         make_shader(device, "clouds", kCloudsFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1}));
     Frame frame{};
     frame.to_sun = four(day.to_sun, day.haze_metres);
@@ -62,7 +70,7 @@ void CardPainter::Parts::make_clouds(bool wanted) {
         SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(device), "the graphics card");
         SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
         SDL_GPUColorTargetInfo target{};
-        target.texture = cloud_map.get();
+        target.texture = grainy.get();
         target.load_op = i == 0 ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
         target.store_op = SDL_GPU_STOREOP_STORE;
         {
@@ -73,6 +81,9 @@ void CardPainter::Parts::make_clouds(bool wanted) {
                 SDL_SetGPUScissor(pass.get(), &strip);
                 SDL_DrawGPUPrimitives(pass.get(), 3, 1, 0, 0);
             }
+        }
+        if (i == strips - 1) {
+            draw_picture(buffer, "soften the clouds", soften, grainy.get(), mixing, cloud_map.get());
         }
         check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card did not take the clouds");
     }
