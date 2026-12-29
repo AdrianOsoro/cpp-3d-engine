@@ -16,7 +16,6 @@
 #include "engine/base/errands.hpp"
 #include "engine/base/jobs.hpp"
 #include "engine/base/timing.hpp"
-#include "engine/card/card_painter.hpp"
 #include "engine/change/world_save.hpp"
 #include "engine/creatures/creatures.hpp"
 #include "engine/draw/debug_lines.hpp"
@@ -38,7 +37,7 @@ namespace tools {
 class Session {
 public:
     // Without a folder nothing is saved. Throws std::runtime_error if there is a save that cannot be used.
-    Session(std::string name, const std::filesystem::path& folder, engine::WorldSource& source, engine::Painter& painter, engine::Errands& errands, const engine::LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures,
+    Session(std::string name, const std::filesystem::path& folder, engine::WorldSource& source, engine::Painter& painter, engine::Errands& errands, engine::Jobs& jobs, const engine::LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures,
             const engine::PlayerState* begin = nullptr);  // begin: how the player starts, instead of as the save or `from` says
 
     // From now on every step is written down, and none is made until all land that it could need is there: then it does not matter
@@ -48,8 +47,12 @@ public:
     bool repeat(const engine::PlayedStep& step);
     std::uint64_t hash();  // of all that the next step depends on
 
-    // While it is paused the land still loads, but nobody moves.
-    void step(const engine::Actions& actions, double seconds, bool paused);
+    // Once for each picture, before the steps: saves now and then, loads the land, turns the head. While it is paused the land still
+    // loads, but nobody moves.
+    void frame(const engine::Actions& actions, double seconds, bool paused);
+    bool ready() const { return !writer_ || knows_land(); }  // to be asked before each step
+    void step(const engine::Actions& actions);
+    void look_from(double share) { share_ = share; }  // the picture lies there between the last two steps
 
     // Everything to the disk, now. Returns what went wrong, or nothing.
     std::string save();
@@ -72,9 +75,9 @@ public:
 
     const std::string& name() const { return name_; }
     engine::WorldLoader& loader() { return loader_; }
-    engine::Place eye() const { return flight_.eye; }
+    engine::Place eye() const { return through_walls_ ? flight_.eye : player_.eye(share_).at; }
     engine::Place feet() const { return engine::place_of(player_.walker().body.at); }
-    const engine::Gaze& gaze() const { return flight_.gaze; }
+    engine::Gaze gaze() const;
 
 private:
     static constexpr std::string_view kPlayer = "player";
@@ -82,17 +85,17 @@ private:
     static constexpr int kNewInAStep = 8;
     static constexpr double kLongestWait = 30;  // seconds by the clock that a recording waits for land
 
-    void after_step(const engine::Walker& walker, const engine::Wishes& now);  // hands, land and creatures, once the player has moved
+    void after_step(const engine::Wishes& now);  // hands, land and creatures, once the player has moved
     bool knows_land() const;  // all that a step could need
     void end_recording(const std::string& why);
-    void look_through_eyes();
     void keep_player();
+    void save_now_and_then(double seconds);
 
     std::string name_;
     // In this order: loading reads from the save, so the loader has to go first.
     std::unique_ptr<engine::WorldSave> save_;
     engine::Errands& errands_;
-    engine::Jobs jobs_;
+    engine::Jobs& jobs_;
     engine::WorldLoader loader_;
     engine::LoadedLand land_;
     engine::LandChanges changes_;
@@ -104,7 +107,8 @@ private:
     std::optional<engine::Figures> figures_;
     StepTimes creature_steps_;
     bool through_walls_, flying_ = false;
-    engine::Flight flight_;  // the eye, also of someone who walks
+    double share_ = 0;
+    engine::Flight flight_;  // the eye of someone who goes through walls
     engine::Player player_;
     engine::Hands hands_;
     std::array<engine::CellId, engine::kRow> named_ = engine::Hands::empty_row();  // what names_ was made for

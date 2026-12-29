@@ -1,4 +1,4 @@
-#include "engine/tools/play/explain.hpp"
+#include "engine/app/explain.hpp"
 
 #include <cstdio>
 #include <exception>
@@ -9,9 +9,7 @@
 #include "engine/base/log.hpp"
 #include "engine/base/profiler.hpp"
 
-namespace tools {
-
-using namespace engine;
+namespace engine {
 
 void explain(double frame, const std::filesystem::path& folder, Errands& errands) {
     static int number = 0;
@@ -29,4 +27,4 @@ void explain(double frame, const std::filesystem::path& folder, Errands& errands
     });
 }
 
-}  // namespace tools
+}  // namespace engine

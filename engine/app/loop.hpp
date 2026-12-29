@@ -1,0 +1,99 @@
+// The main loop of every game: when a frame begins, how many steps the world makes in it, and in which order the game's functions
+// are called. It knows neither SDL nor a graphics card nor a clock, only what stands for them, so a test can play a year in a second.
+#pragma once
+
+#include <cstddef>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "engine/app/game.hpp"
+#include "engine/base/fixed_steps.hpp"
+#include "engine/base/frame_pace.hpp"
+#include "engine/base/profiler.hpp"
+#include "engine/view/auto_share.hpp"
+
+namespace engine {
+
+// Shows whole pictures: a graphics card with its window (run.cpp), or a test.
+class Stage {
+public:
+    virtual ~Stage() = default;
+    virtual Painter& painter() = 0;
+    virtual Window& window() = 0;
+    // Draws it with this share of the pixels each way, and puts it on the screen.
+    virtual void show(const Picture& picture, double share, Enlarge enlarge) = 0;
+    virtual PictureNumbers numbers() const = 0;
+    virtual void read(const Host::Take& take) = 0;  // the picture shown last
+};
+
+class Clock {
+public:
+    virtual ~Clock() = default;
+    virtual double now() = 0;             // seconds, never back
+    virtual void wait(double seconds) = 0;
+    virtual bool slept() = 0;             // the computer, since the last call
+};
+
+struct LoopRules {
+    double step = 1.0 / 60;          // seconds that the world moves on by
+    bool step_each_picture = false;  // for tests: every frame is exactly one step, whatever the clock says
+    std::filesystem::path traces{};  // a folder for what all threads did in a frame that was too slow, or on the key for it. Empty: none
+};
+
+class Loop final : public Host {
+public:
+    // All of these must outlive the loop.
+    Loop(Stage& stage, Clock& clock, Jobs& jobs, Errands& errands, const LoopRules& rules = {});
+
+    // Plays one game from its start to its end, and returns what the program should return. The game ends before this returns, also
+    // when something throws: the error goes on to the caller, who has to catch it.
+    int run(const Start& start);
+
+    Painter& painter() override { return stage_.painter(); }
+    Window& window() override { return stage_.window(); }
+    Jobs& jobs() override { return jobs_; }
+    Errands& errands() override { return errands_; }
+    FrameTimes times() const override { return timer_.times(); }
+    PictureNumbers numbers() const override { return stage_.numbers(); }
+    double share() const override { return share_; }
+    bool follow(const ScreenRules& rules) override;
+    void halt() override { halted_ = true; }
+    void take_picture(Take take) override { takes_.push_back(std::move(take)); }
+    void leave(int code, Leave when) override;
+
+private:
+    static constexpr double kGoal = 1.0 / 60;  // seconds a frame may take before fewer pixels are drawn
+
+    void wait_for_limit();
+    void make_frame(Game& game);
+    Frame begin_frame();
+    void explain_if_slow(const Frame& frame, const Actions& actions);
+    void hand_out_pictures();
+    void choose_share(const Frame& frame);
+    void make_steps(Game& game, const Actions& actions, double seconds);
+    void draw(Game& game);
+
+    Stage& stage_;
+    Clock& clock_;
+    Jobs& jobs_;
+    Errands& errands_;
+    LoopRules rules_;
+    ScreenRules screen_;
+    FramePace pace_;
+    FixedSteps steps_;
+    FrameTimer timer_;
+    profiler::SlowFrames slow_frames_;
+    AutoShare chooser_{kGoal};
+    double share_ = 1, painting_ = 0, waited_ = 0;  // waited_: for the player's limit, before this frame
+    bool halted_ = false;  // since the last frame began, by the game or because the window was hidden
+    bool shown_ = false;   // some desktops call a window covered until it has shown something
+    Actions waiting_;      // what was pressed in frames too short for a step
+    Picture picture_;
+    std::vector<Take> takes_;
+    std::optional<Leave> leaves_;
+    int code_ = 0;
+};
+
+}  // namespace engine

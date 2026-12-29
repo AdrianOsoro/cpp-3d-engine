@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <optional>
 #include <print>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "render/png.hpp"
@@ -11,17 +14,27 @@ namespace tools {
 
 using namespace engine;
 
-bool TestRun::step(Session& session, const Now& now, Actions& actions) {
-    picture_.reset();
-    const double seconds = this->seconds(now.frame);
+namespace {
+
+Host::Take to_file(std::filesystem::path path) {
+    return [path = std::move(path)](int width, int height, std::span<const std::uint8_t> rgb) { write_png(path, width, height, rgb); };
+}
+
+}  // namespace
+
+bool TestRun::step(Session& session, const Now& now, Actions& actions, Host& host) {
     if (is_listed()) {
         if (list_.done()) {
             std::println("the list was played to its end");
             return false;
         }
-        picture_ = list_.step({.eye = session.eye(), .feet = session.feet(), .yaw = session.gaze().yaw, .pitch = session.gaze().pitch,
-                               .all_loaded = now.land_seen && session.loader().state().all_there(), .name_of_cell = [&](Int3 cell) { return session.name_of_cell(cell); }},
+        const std::optional<std::string> picture = list_.step({.eye = session.eye(), .feet = session.feet(), .yaw = session.gaze().yaw, .pitch = session.gaze().pitch,
+                               .all_loaded = now.land_seen && session.loader().state().all_there(), .menu_open = now.menu_open, .trouble = now.trouble,
+                               .name_of_cell = [&](Int3 cell) { return session.name_of_cell(cell); }},
                               actions);
+        if (picture) {
+            host.take_picture(to_file(options_.picture.parent_path() / (*picture + ".png")));
+        }
         return true;
     }
     if (!options_.is_test()) {
@@ -30,7 +43,7 @@ bool TestRun::step(Session& session, const Now& now, Actions& actions) {
     if (now.all_there) {
         if (options_.route.empty()) {
             actions.forward = options_.most_requests ? 0 : 1;
-        } else if (!runner_.run(session.eye(), session.gaze().yaw, seconds, actions)) {
+        } else if (!runner_.run(session.eye(), session.gaze().yaw, now.frame.seconds, actions)) {
             return false;
         }
         measured_.note(now.frame, session.loader().state(), now.last);
@@ -46,18 +59,12 @@ bool TestRun::waits_too_long(double since_start, bool all_there) const {
     return true;
 }
 
-void TestRun::keep_picture(CardPainter& painter) {
-    if (picture_) {
-        write_png(options_.picture.parent_path() / (*picture_ + ".png"), painter.width(), painter.height(), painter.rgb());
-    }
-}
-
-void TestRun::finish(Session& session, CardPainter& painter) {
+void TestRun::finish(Session& session, Host& host) {
     if (!options_.is_test()) {
         return;
     }
     if (!measured_.frames.empty()) {
-        measured_.print(painter, session.loader().state());
+        measured_.print(host.numbers(), session.loader().state());
         if (std::vector<double> times = session.creature_steps().all; !times.empty()) {
             std::ranges::sort(times);
             std::println("{} creatures: half of the steps took less than {:.2f} ms, 99 % less than {:.2f} ms, the longest {:.2f} ms", session.creatures(), times[times.size() / 2], times[times.size() * 99 / 100], times.back());
@@ -66,7 +73,7 @@ void TestRun::finish(Session& session, CardPainter& painter) {
     if (!options_.route.empty()) {
         std::println("{} of {} places reached; at {:.0f} {:.0f} {:.0f} after {:.0f} s", runner_.reached(), options_.route.size() / 2, session.eye().x, session.eye().y, session.eye().z, measured_.seconds);
     }
-    write_png(options_.picture, painter.width(), painter.height(), painter.rgb());
+    host.take_picture(to_file(options_.picture));
 }
 
 }  // namespace tools

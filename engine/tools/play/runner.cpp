@@ -4,6 +4,8 @@
 #include <cmath>
 #include <numbers>
 
+#include "engine/tools/play/keys.hpp"
+
 namespace tools {
 
 using namespace engine;
@@ -20,10 +22,10 @@ bool Runner::run(Place eye, double yaw, double seconds, Actions& actions) {
             const double turn = std::remainder(std::atan2(x, -z) - yaw, 2 * std::numbers::pi);
             actions.turn_right = static_cast<float>(std::clamp(turn, -4 * seconds, 4 * seconds));
             actions.forward = std::abs(turn) < 0.5 ? 1 : 0;
-            actions.held[static_cast<std::size_t>(Action::sprint)] = true;
+            actions.hold(Action::sprint);
             if (waited_ > 0.5) {  // round a post: some steps to one side, then further to the other
                 actions.right = waited_ < 1.5 ? 1.0F : waited_ < 4 ? -1.0F : 1.0F;
-                actions.held[static_cast<std::size_t>(Action::jump)] = true;
+                actions.hold(Action::jump);
             }
             return waited_ < kPatience;
         }

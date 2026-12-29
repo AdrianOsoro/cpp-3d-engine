@@ -4,11 +4,16 @@
 //   Window: SdlWindow (engine/card).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "engine/platform/actions.hpp"
+#include "engine/platform/bindings.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/model.hpp"
 #include "engine/voxel/looks.hpp"
@@ -37,6 +42,10 @@ struct ModelGroup {
 // The free value of a Side. In a word that says how a surface looks it means: this belongs to a model, and faces anywhere.
 inline constexpr std::uint32_t kModelSide = 7;
 
+struct BoxEdges {  // of a cell, or of a shape within one
+    Place low, high;
+};
+
 // Thrown by keep() when the painter has no memory left for another mesh. All that it holds already stays good, so whoever
 // draws the world can do with less detail.
 struct NoRoom : std::runtime_error {
@@ -59,6 +68,24 @@ public:
     virtual void draw(const Camera& camera, std::span<const DrawItem> items) = 0;
 };
 
+// How a picture drawn with fewer pixels is made as large as it should be: by mixing neighbours, or by AMD's FSR 1, which keeps
+// edges sharp. A new way is added in card/enlarger.cpp.
+enum class Enlarge : std::uint8_t { linear, fsr1 };
+
+// Of the last picture. A painter without a graphics card leaves at 0 what it does not know.
+struct PictureNumbers {
+    int width = 0, height = 0, scene_width = 0, scene_height = 0;  // in pixels; the scene may be drawn with fewer
+    std::size_t triangles = 0, sections = 0, commands = 0, calls = 0;
+    std::size_t reserved_bytes = 0;  // on the card, for all meshes kept
+    double seconds_until_done = 0;   // from handing in a picture until the card was done with it
+};
+
+struct LookRules {
+    float mouse = 0.0022F;  // radians for each step of the mouse
+    float stick = 2.6F;     // radians a second with the stick pushed right over; arrow keys turn as fast
+    bool mouse_turned = false;  // pushing the mouse away looks down
+};
+
 class Window {
 public:
     virtual ~Window() = default;
@@ -70,6 +97,11 @@ public:
     // What the player did since the last call, `seconds` ago. While nothing is visible it waits a moment for something to
     // happen, so that a hidden game costs next to nothing.
     virtual Actions read_actions(double seconds) = 0;
+    // From now on these keys do what they say; what is down is let go. Returns the inputs that this window does not know.
+    virtual std::vector<std::string> use_bindings(const Bindings& bindings) = 0;
+    // An input as the player reads it on the thing itself, on this keyboard.
+    virtual std::string label_of(std::string_view input) const = 0;
+    virtual void look_by(const LookRules& look) = 0;  // how far the head turns for the mouse and the stick
     // A held mouse is hidden, stays inside and turns the head. Without it the player can click elsewhere.
     virtual void hold_mouse(bool hold) = 0;
     virtual bool holds_mouse() const = 0;
