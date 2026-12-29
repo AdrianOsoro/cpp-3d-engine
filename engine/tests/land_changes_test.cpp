@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -15,6 +16,7 @@
 
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
+#include "engine/tests/parts.hpp"
 
 using namespace engine;
 namespace fs = std::filesystem;
@@ -339,14 +341,9 @@ void test_leaving() {
     }
 }
 
+constexpr std::array kParts{Part{"one_change", test_one_change}, Part{"all_together", test_all_together}, Part{"like_loaded_anew", [] { test_like_loaded_anew(0); }},
+                            Part{"like_loaded_anew_threads", [] { test_like_loaded_anew(4); }}, Part{"fingerprint", test_fingerprint}, Part{"leaving", test_leaving}};
+
 }  // namespace
 
-int main() {
-    test_one_change();
-    test_all_together();
-    test_like_loaded_anew(0);
-    test_like_loaded_anew(4);
-    test_fingerprint();
-    test_leaving();
-    std::println("changing the land: all good");
-}
+int main(int argc, char** argv) { run_parts(kParts, argc, argv); }
