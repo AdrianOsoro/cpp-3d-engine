@@ -208,6 +208,16 @@ void test_little_memory() {
             errands.run_one();
         }
     }
+    // Standing still it comes to rest, instead of reading for ever what does not fit.
+    int busy_frames = 0;
+    for (int i = 0; i < 1500; ++i) {
+        loader.update({100, 30, 100}, {});
+        for (int n = 0; n < 4; ++n) {
+            busy_frames += errands.run_one() ? 1 : 0;
+        }
+    }
+    std::println("standing still with little memory: {} errands in 1500 frames", busy_frames);
+    CHECK(busy_frames < 40);
     const Trip trip = drive(loader, errands, painter, rules, 28, 900, 3);
     std::println("little memory ({} of {}): {} gaps, detail down to {:.2f}", rules.memory, plenty, trip.gaps, trip.least_detail);
     CHECK(trip.gaps == 0 && trip.least_detail < 1);

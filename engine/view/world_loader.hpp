@@ -104,7 +104,7 @@ public:
     std::shared_ptr<const SolidTable> solids() const { return kinds_ ? kinds_->solids : nullptr; }
 
     // For those who change the land (see land_changes.hpp). The names of all numbers in all cells: a number asked for here has
-    // its looks from the next update() on, or as soon as it is used in replace().
+    // its looks a few frames later; in the picture it appears together with them. Better is WorldSource::may_become().
     Names& names() { return *names_; }
     WorldSave* save() const { return save_; }
     std::shared_ptr<const CellRules> rules() const { return kinds_ ? kinds_->rules : nullptr; }
@@ -232,6 +232,9 @@ private:
     void drop(Column& column);
     void walk(const Key& key, const Camera& camera);
     static std::shared_ptr<const Kinds> make_kinds(Shared& shared, WorldSource& source);
+    static std::shared_ptr<const Kinds> kinds_for(Shared& shared, WorldSource& source, std::shared_ptr<const Kinds> known, std::size_t names);
+    void ask_kinds();
+    bool waits_for_room();
     void take_kinds();
     PackedSection cells_at(int level, Int3 place) const;
     static void put_cells(SharedCells& cells, std::span<const NewSection> sections);
@@ -264,6 +267,14 @@ private:
     Place planned_at_;
     bool changed_ = true;  // since then
     std::uint64_t squeezed_in_ = 0;
+    // What did not fit is not asked for again until something was let go or a while has passed, each time a longer one. Without
+    // this the loader would read the same regions for ever.
+    std::uint64_t pause_ = 0, wait_until_ = 0;  // frames
+    std::size_t memory_at_refusal_ = 0;
+    std::uint64_t grow_after_ = 0;  // frames without a refusal, until more detail is tried again
+    Place refused_at_;
+    std::size_t names_in_play_ = 0;     // the kinds have to know so many names to show all that was changed
+    std::size_t kinds_asked_for_ = 0;   // names
     std::shared_ptr<const Kinds> kinds_;
 };
 
