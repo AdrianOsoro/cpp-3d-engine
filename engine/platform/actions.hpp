@@ -12,9 +12,9 @@
 namespace engine {
 
 // Everything a key can stand for. These here belong to every game; what a game adds follows after them, see action_table.hpp.
-enum class Control : std::uint8_t { forward, back, left, right, menu, full_screen, numbers, fewer_pixels, next, previous, first_of_game };
+enum class Control : std::uint8_t { forward, back, left, right, menu, full_screen, numbers, fewer_pixels, trace, next, previous, first_of_game };
 inline constexpr std::size_t kOwnControls = static_cast<std::size_t>(Control::first_of_game);
-inline constexpr std::size_t kMostControls = 64;
+inline constexpr std::size_t kMostControls = 64;  // the room for all of them; a table with more is refused
 constexpr std::size_t index_of(Control control) { return static_cast<std::size_t>(control); }
 
 // The actions of a game: an enum of its own, counted from 0.

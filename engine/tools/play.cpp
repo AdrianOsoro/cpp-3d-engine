@@ -1,9 +1,10 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--creatures N] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--creatures N] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--traces FOLDER] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
 // --through-walls flies freely, without a body that walls could stop.
+// --traces: where to write what every thread did, when a frame takes over 33 ms, on F8 and when the program fails (build/traces).
 // --creatures: so many walk about near the player. Without it 1, but none in a test, where it could stand in the way.
 // --settings: where the player's settings are kept; usually in their folder for such things. A test keeps none without it.
 // --worlds: where the worlds that were played are saved, in the same way.
@@ -24,10 +25,13 @@
 
 #include "engine/adapter/replica.hpp"
 #include "engine/base/frame_pace.hpp"
+#include "engine/base/profiler.hpp"
+#include "engine/base/thread_name.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
 #include "engine/tests/card_leaks.hpp"
+#include "engine/tools/play/explain.hpp"
 #include "engine/tools/play/game.hpp"
 #include "engine/tools/play/measured.hpp"
 #include "engine/tools/play/options.hpp"
@@ -77,8 +81,14 @@ int play(const tools::Options& options) {
 
     bool first = true, all_there = false, hidden = false;  // hidden: reading waited, since the last frame began
     double worked_before = 0;
+    profiler::SlowFrames slow_frames;
     while (!game.is_over()) {
-        sleep_exactly(pace.wait(since_start.seconds()));
+        const double wait = pace.wait(since_start.seconds());
+        if (wait > 0) {
+            const Timed waiting("wait for the player's limit");
+            sleep_exactly(wait);
+        }
+        const Timed whole("frame");
         const bool slept = sleep_watch.slept(), game_halted = game.take_halt();
         const FramePace::Frame frame = pace.next(since_start.seconds(), hidden || game_halted || slept);
         const double seconds = test_run.seconds(frame);
@@ -92,6 +102,9 @@ int play(const tools::Options& options) {
         hidden = !window.visible();  // reading waits then
         Actions actions = window.read_actions(seconds);
         hidden = hidden || !window.visible();
+        if (slow_frames.is_worth_a_file(frame.halted ? 0 : frame.passed - wait, game.follows_beat() ? window.beat() : 0) || actions.was_pressed(Control::trace)) {
+            tools::explain(frame.passed, options.traces, errands);
+        }
         if (!test_run.step(game.session(), {.frame = frame, .last = last, .land_seen = game.sees_land(), .all_there = all_there}, actions)) {
             break;
         }
@@ -114,6 +127,7 @@ int play(const tools::Options& options) {
         }
         if (const LoadState& state = game.session().loader().state(); !all_there && game.sees_land() && state.under_way == 0 && state.late == 0) {
             all_there = true;
+            test_run.begin_measuring();
             std::println("everything in full detail after {:.0f} ms", since_start.milliseconds());
         }
     }
@@ -125,10 +139,19 @@ int play(const tools::Options& options) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    tools::Options options;
     try {
-        return play(tools::read_options(argc, argv));
+        name_this_thread("frames");
+        options = tools::read_options(argc, argv);
+        std::filesystem::create_directories(options.traces);
+        profiler::write_when_crashing(options.traces / "crash.json");
+        return play(options);
     } catch (const std::exception& error) {
         std::println(stderr, "{}", error.what());
+        try {
+            profiler::write_trace(options.traces / "crash.json");
+        } catch (const std::exception&) {  // the first trouble is the one to tell of
+        }
         return 1;
     }
 }
