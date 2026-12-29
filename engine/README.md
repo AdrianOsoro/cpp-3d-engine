@@ -31,6 +31,7 @@ After that it starts at once.
 | Wheel, or 1 to 9 | choose from the row |
 | F3 | frames a second and how much is drawn |
 | F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
+| F6 | the borders of regions (blue) and sections (green), what is still loading (orange), and your body (white) with what it touches (red) |
 | F11, or Alt and Enter | full screen and back |
 | Esc | the menu, and back to the game |
 

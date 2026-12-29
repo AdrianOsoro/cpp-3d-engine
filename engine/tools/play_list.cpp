@@ -30,7 +30,7 @@ void hold(Actions& actions, const std::string& word, bool now) {
             return;
         }
     }
-    for (const auto& [name, action] : {std::pair{"jump", Action::jump}, {"crouch", Action::crouch}, {"sprint", Action::sprint}, {"fly", Action::fly}, {"use", Action::use}, {"attack", Action::attack}}) {
+    for (const auto& [name, action] : {std::pair{"jump", Action::jump}, {"crouch", Action::crouch}, {"sprint", Action::sprint}, {"fly", Action::fly}, {"use", Action::use}, {"attack", Action::attack}, {"borders", Action::borders}}) {
         if (word == name) {
             press(actions, action, now);
             return;

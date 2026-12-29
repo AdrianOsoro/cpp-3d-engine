@@ -31,8 +31,8 @@
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
-#include "engine/draw/debug_lines.hpp"
 #include "engine/change/world_save.hpp"
+#include "engine/draw/debug_lines.hpp"
 #include "engine/hands/hands.hpp"
 #include "engine/hands/player_state.hpp"
 #include "engine/menu/game_menu.hpp"
@@ -45,6 +45,7 @@
 #include "engine/tools/row_pictures.hpp"
 #include "engine/view/auto_share.hpp"
 #include "engine/view/flight.hpp"
+#include "engine/view/land_borders.hpp"
 #include "engine/view/land_changes.hpp"
 #include "engine/view/loaded_land.hpp"
 #include "engine/view/world_loader.hpp"
@@ -347,6 +348,24 @@ public:
         const Outline outline = outline_of(land_.solids(), *hands_.seen);
         return BoxEdges{outline.low, outline.high};
     }
+    // The player's body, what it touches, and what the hands would take.
+    void draw_body(DebugLines& lines) {
+        if (through_walls_) {
+            return;
+        }
+        Ground ground(land_.cells(), land_.solids());
+        const Span3 body = player_.walker().body.box();
+        touched_by(ground, body, touched_);
+        for (const Span3& box : touched_) {
+            lines.box(place_of(box.low), place_of(box.high), {255, 60, 40}, true);
+        }
+        lines.box(place_of(body.low), place_of(body.high), {255, 255, 255}, true);
+        if (hands_.seen) {
+            const Outline outline = outline_of(land_.solids(), *hands_.seen);
+            const auto middle = [](double low, double high) { return (low + high) / 2; };
+            lines.cross({middle(outline.low.x, outline.high.x), middle(outline.low.y, outline.high.y), middle(outline.low.z, outline.high.z)}, 0.5, {255, 230, 60}, true);
+        }
+    }
     std::string name_of_cell(Int3 cell) {
         const CellId id = CellReader(land_.cells()).at(cell);
         return id == kUnknown ? "nothing loaded" : loader_.names().name(id);
@@ -388,6 +407,7 @@ private:
     Player player_;
     Hands hands_;
     Deed deed_;
+    std::vector<Span3> touched_;
     double since_kept_ = 0;
     std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0;
 };
@@ -482,6 +502,7 @@ int play(const Options& options) {
     FreshPresses fresh;
     Flat flat;
     DebugLines debug;
+    LandBorders borders;
     const auto save_settings_now = [&] {
         if (!settings_file.empty() && !save_settings(settings_file, kept)) {
             messages.say("The settings could not be saved");
@@ -538,7 +559,7 @@ int play(const Options& options) {
     std::vector<DrawItem> items;
     FrameTimer timer;
     Sharpness sharpness;
-    bool numbers = test && !listed, first = true, all_there = false, over = false;
+    bool numbers = test && !listed, shows_borders = false, first = true, all_there = false, over = false;
     double since_numbers = kNumbersEvery;
     std::string number_lines;
     Measured measured;
@@ -579,6 +600,9 @@ int play(const Options& options) {
         if (actions.was_pressed(Action::numbers)) {
             numbers = !numbers;
             since_numbers = kNumbersEvery;
+        }
+        if (actions.was_pressed(Action::borders)) {
+            shows_borders = !shows_borders;
         }
         if (actions.was_pressed(Action::fewer_pixels)) {
             sharpness.next_step(settings);
@@ -678,9 +702,11 @@ int play(const Options& options) {
             menu.draw(flat, width, height);
         }
         messages.draw(flat, width, height);
-        // The first line, in front of Flinders Street Station: a trial, until the engine's parts draw their own.
         debug.clear();
-        debug.line({-4, 11, -33}, {10, 15, -10}, {255, 0, 0});
+        if (shows_borders) {
+            borders.draw(loader, camera, debug);
+            session->draw_body(debug);
+        }
         painter.show_lines(debug);
         painter.put_on_top(flat);
         painter.show_edges(paused ? std::nullopt : session->looked_at());

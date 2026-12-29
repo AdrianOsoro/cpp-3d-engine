@@ -54,6 +54,7 @@ public:
     // What to draw besides, in all pictures from now on until told otherwise. It is copied.
     void put_on_top(const Flat& flat);
     void show_edges(const std::optional<BoxEdges>& edges);
+    // Lines through walls lie over everything but glass. Without any lines this costs nothing.
     void show_lines(const DebugLines& lines);
     std::vector<std::uint8_t> rgb();     // of the last picture, three bytes a pixel from the top left. Waits for the card
     const CardNumbers& numbers() const;

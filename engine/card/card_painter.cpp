@@ -274,9 +274,16 @@ void CardPainter::Parts::draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURende
 // so a line does not shake 200 km from the middle of the world.
 void CardPainter::Parts::fill_debug(const Camera& camera) {
     line_ends.clear();
-    for (const DebugLine& line : debug_list) {
-        line_ends.push_back({line.from - camera.eye, line.colour});
-        line_ends.push_back({line.to - camera.eye, line.colour});
+    for (const bool through_walls : {false, true}) {
+        for (const DebugLine& line : debug_list) {
+            if (line.through_walls == through_walls) {
+                line_ends.push_back({line.from - camera.eye, line.colour});
+                line_ends.push_back({line.to - camera.eye, line.colour});
+            }
+        }
+        if (!through_walls) {
+            hidden_ends = line_ends.size();
+        }
     }
 }
 
@@ -299,10 +306,17 @@ void CardPainter::Parts::send_debug(SDL_GPUCommandBuffer* buffer) {
 }
 
 void CardPainter::Parts::draw_debug(SDL_GPURenderPass* pass) {
-    SDL_BindGPUGraphicsPipeline(pass, debug.get());
-    SDL_GPUBuffer* const read = line_buffer.get();
-    SDL_BindGPUVertexStorageBuffers(pass, 0, &read, 1);
-    SDL_DrawGPUPrimitives(pass, static_cast<std::uint32_t>(line_ends.size()), 1, 0, 0);  // the number of ends, not of lines
+    const auto run = [&](const CardPipeline& pipeline, std::size_t from, std::size_t to) {  // ends, not lines
+        if (from == to) {
+            return;
+        }
+        SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
+        SDL_GPUBuffer* const read = line_buffer.get();
+        SDL_BindGPUVertexStorageBuffers(pass, 0, &read, 1);
+        SDL_DrawGPUPrimitives(pass, static_cast<std::uint32_t>(to - from), 1, static_cast<std::uint32_t>(from), 0);
+    };
+    run(debug, 0, hidden_ends);
+    run(debug_through, hidden_ends, line_ends.size());
 }
 
 void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {

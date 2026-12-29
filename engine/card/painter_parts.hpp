@@ -94,7 +94,7 @@ struct CardPainter::Parts {
     std::unique_ptr<Enlarger> enlarger;  // made when first needed, and used only while there is a `small` picture
     Enlarge made_for = Enlarge::fsr1;
 
-    CardPipeline solid, cut_out, glass, sky, finish, lines, flat_boxes, debug;
+    CardPipeline solid, cut_out, glass, sky, finish, lines, flat_boxes, debug, debug_through;
     CardSampler nearest;
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     bool drawn = false;
@@ -122,6 +122,7 @@ struct CardPainter::Parts {
 
     std::vector<DebugLine> debug_list;  // as the game gave them
     std::vector<LineEnd> line_ends;     // two for each line, made anew for each picture because the eye moves
+    std::size_t hidden_ends = 0;        // so many of them, the first ones, hide behind walls
     CardBuffer line_buffer;
     std::size_t line_room = 0;
 
