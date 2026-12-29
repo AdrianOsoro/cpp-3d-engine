@@ -41,6 +41,11 @@ Cover cover_at(const Survey& s, const Storey& ground, int x, int z) {
     const Near *road = ground.find(Sort::road, x, z), *lane = ground.find(Sort::lane, x, z), *path = ground.find(Sort::path, x, z);
     const Near *tram = ground.find(Sort::tram, x, z), *train = ground.find(Sort::train, x, z);
     const float beyond = s.beyond_road.at(x, z);
+    // The verge of a road that dives below a bridge may reach under the ramp to it. The ramp goes on to the deck, and a wall holds it.
+    constexpr float kAbove = 2.5f, kVerge = 1.5f;
+    if (tram != nullptr && tram->out <= 0 && road != nullptr && road->out > -kVerge && raise_of(s, *tram) > raise_of(s, *road) + kAbove) {
+        return Cover::tram;
+    }
     if (road != nullptr && beyond <= 0) {
         return Cover::road;
     }
