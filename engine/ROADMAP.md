@@ -26,6 +26,17 @@ Agreed with the owner on 29 December 2026. Every stage ends with something to se
 
 - **Language:** C++23 everywhere. C only where another library or program must talk to us: SDL3 is a C library, and scripting (stage 9) may get a small
   interface of C functions. Shaders are GLSL, compiled by glslc.
-- **Packages:** SDL3 and glslc, nothing else without the owner's yes.
+- **Packages:** SDL3 and glslc, and for upscaling AMD's FSR 1 (see below), nothing else without the owner's yes.
+- **Upscaling** (drawing fewer pixels and working out the rest), wanted by the owner on 29 December 2026. Behind an interface of our own, so that methods
+  can be exchanged and no game depends on one. In this order:
+  1. Now: the scene is drawn at a chosen share of the window's size (50 to 100 %), then made larger by FSR 1. That needs only the finished picture, runs on
+     every graphics card, and is two header files under the MIT licence, which are kept in the project with their licence. Text and menus are drawn
+     afterwards at full size. A setting "automatic" chooses the share by the time a frame takes.
+  2. When things move (stage 6): a method that also uses the frames before, for a calmer picture. It needs depth, the movement of every pixel and a small
+     shift of the camera in each frame. Candidate: FSR 2, whose shaders are open source as well. Measure first whether it is worth it.
+  3. Not planned: FSR 4 (its present licence forbids changes to parts of it, and SDL_GPU offers no documented way to hand it our Vulkan device) and
+     DLSS (NVIDIA cards only).
 - **Multiplayer:** not built yet, but kept possible: a fixed simulation step, input as plain actions, and a world whose changes are listed one by one.
 - **Open until stage 7:** what the second game is.
+- **The owner writes the rendering code** from stage 5 on, step by step with explanations, beginning with ambient occlusion on block faces. Nobody builds
+  that ahead of them. What draws today (`card/`, `draw/`) stays as the ground they build on.
