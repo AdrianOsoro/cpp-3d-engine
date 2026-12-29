@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "engine/base/must.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/card/painter_parts.hpp"
 
@@ -50,7 +51,9 @@ void CardPainter::Parts::list_commands(const Camera& camera, std::span<const Dra
     numbers.sections = items.size();
     for (std::uint32_t i = 0; i < items.size(); ++i) {
         const DrawItem& item = items[i];
-        const Kept& mesh = kept.at(static_cast<std::uint32_t>(item.mesh));
+        const Kept* const found = kept.find(item.mesh);
+        static constexpr Kept kNothing;  // for one that was given back: that is better than another mesh
+        const Kept& mesh = ENGINE_SHOULD(found != nullptr) ? *found : kNothing;
         const Vec3 low = item.corner - camera.eye;
         section_places.push_back({low.x, low.y, low.z, item.cell / kFine});
         if (mesh.starts.back() == 0) {
@@ -95,7 +98,7 @@ void CardPainter::Parts::list_commands(const Camera& camera, std::span<const Dra
     }
     std::ranges::reverse(glass_commands);  // from far to near
     for (std::uint32_t i = 0; i < glass_commands.size(); ++i) {
-        const std::uint32_t block = kept[static_cast<std::uint32_t>(items[glass_commands[i].first_instance].mesh)].block;
+        const std::uint32_t block = kept.find(items[glass_commands[i].first_instance].mesh)->block;
         if (glass_runs.empty() || glass_runs.back().block != block) {
             glass_runs.push_back({block, i, 0});
         }

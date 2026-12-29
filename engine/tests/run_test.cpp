@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <print>
 #include <stdexcept>
@@ -88,8 +90,21 @@ bool test_trouble() {
         CHECK(where == "constructor" ? !saved : saved && *saved == Bytes{5});
     }
     // The saving fails as well: the first trouble is still told, and the program goes on to its end.
-    CHECK(run(hidden("trouble"), [&](Host& host) { return std::make_unique<Counting>(host, kFolder / "full", "step", true); }) == kFailed);
+    // The log has both. And that no folder can be made for the traces keeps nobody from playing.
+    std::ofstream(kFolder / "a_file") << "no folder can be made in here";
+    AppRules rules = hidden("My Trouble");
+    rules.traces = kFolder / "a_file/traces";
+    rules.logs = kFolder / "logs";
+    CHECK(run(rules, [&](Host& host) { return std::make_unique<Counting>(host, kFolder / "full", "step", true); }) == kFailed);
     CHECK(!saved_in(kFolder / "full"));
+    const auto log = std::filesystem::directory_iterator(rules.logs);
+    CHECK(log != std::filesystem::directory_iterator() && log->path().filename().string().starts_with("my_trouble"));
+    std::ifstream file(log->path());
+    const std::string told(std::istreambuf_iterator<char>(file), {});
+    CHECK(told.contains("traces: there will be none") && told.contains("saving: the disk is full") && told.contains("lost in step"));
+    // Nor does a log that cannot be written.
+    rules.logs = kFolder / "a_file/logs";
+    CHECK(run(rules, [&](Host& host) { return std::make_unique<Counting>(host, kFolder / "no_log", "nowhere"); }) == 3);
     return true;
 }
 

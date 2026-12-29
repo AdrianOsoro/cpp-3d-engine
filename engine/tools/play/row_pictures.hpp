@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "engine/base/errands.hpp"
 #include "engine/menu/hud.hpp"
@@ -19,7 +20,9 @@ class RowPictures {
 public:
     RowPictures(std::filesystem::path colours, engine::Errands& errands) : colours_(std::move(colours)), errands_(errands) {}
     // Once in each frame, also behind the menu, so that they are there when playing begins. Empty names are places without a thing.
-    void want(std::span<const std::string> names);
+    // True if they look different than at the last call, because the names are others or a picture has come. Otherwise it asks for no
+    // memory, and whoever keeps what of() said may go on using it.
+    bool want(std::span<const std::string> names);
     // A thing without a name until its errand is done.
     const engine::RowThing& of(const std::string& name) const;
 
@@ -34,6 +37,7 @@ private:
     std::shared_ptr<Shared> shared_ = std::make_shared<Shared>();  // an errand may end after this has gone
     std::set<std::string, std::less<>> asked_;
     Things known_;
+    std::vector<std::string> wanted_;  // at the last call
 };
 
 }  // namespace tools

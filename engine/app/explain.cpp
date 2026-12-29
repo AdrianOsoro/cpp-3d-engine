@@ -6,6 +6,7 @@
 #include <print>
 #include <string>
 
+#include "engine/base/log.hpp"
 #include "engine/base/profiler.hpp"
 
 namespace engine {
@@ -21,7 +22,7 @@ void explain(double frame, const std::filesystem::path& folder, Errands& errands
             std::filesystem::create_directories(file.parent_path());
             profiler::write_trace(file);
         } catch (const std::exception& error) {
-            std::println(stderr, "{}", error.what());
+            log_warning("traces", "{}", error.what());
         }
     });
 }

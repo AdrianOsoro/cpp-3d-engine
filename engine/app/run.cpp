@@ -3,11 +3,16 @@
 #include <algorithm>
 #include <cstdio>
 #include <exception>
+#include <optional>
 #include <print>
+#include <string>
+#include <string_view>
+#include <system_error>
 #include <thread>
 #include <vector>
 
 #include "engine/app/loop.hpp"
+#include "engine/base/log.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/base/thread_name.hpp"
 #include "engine/card/card_painter.hpp"
@@ -63,11 +68,33 @@ private:
     SleepWatch sleep_watch_;
 };
 
-int play(const AppRules& rules, const Start& start) {
+// "My game" writes my_game_... .log
+std::string name_for_files(std::string_view title) {
+    std::string out;
+    for (const char c : title) {
+        const bool letter = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'), large = c >= 'A' && c <= 'Z';
+        out += letter ? c : large ? static_cast<char>(c - 'A' + 'a') : '_';
+    }
+    return out.empty() ? "game" : out;
+}
+
+// Neither a missing trace nor a missing log keeps anybody from playing.
+void open_records(const AppRules& rules, std::optional<LogFile>& log) {
+    std::error_code no_folder;
     if (!rules.traces.empty()) {
-        std::filesystem::create_directories(rules.traces);
+        std::filesystem::create_directories(rules.traces, no_folder);
         profiler::write_when_crashing(rules.traces / "crash.json");
     }
+    // After the profiler: whoever comes last has the first turn when the program ends badly, and a trace takes longer than a line.
+    if (!rules.logs.empty()) {
+        log.emplace(rules.logs, name_for_files(rules.title));
+    }
+    if (no_folder) {
+        log_warning("traces", "there will be none: no folder {}: {}", rules.traces.string(), no_folder.message());
+    }
+}
+
+int play(const AppRules& rules, const Start& start) {
     std::string why;
     const std::unique_ptr<Card> card = Card::open(rules.desktop, why);
     if (!card) {
@@ -75,6 +102,7 @@ int play(const AppRules& rules, const Start& start) {
         return rules.desktop == Desktop::none ? kNoCard : kFailed;
     }
     std::println("{}", card->name());
+    log_note("card", "{}", card->name());
     // They end in the reverse order: the game, which lives in loop.run(), then errands and jobs, then the window and the card.
     CardStage stage(*card, rules);
     RealClock clock;
@@ -88,13 +116,15 @@ int play(const AppRules& rules, const Start& start) {
 
 int run(const AppRules& rules, const Start& start) {
     name_this_thread("frames");
+    std::optional<LogFile> log;  // out here, so that it hears of what ends the game
     // Without a catch somewhere the system may end the program without calling a single destructor, and nothing would be saved.
     try {
+        open_records(rules, log);
         return play(rules, start);
     } catch (const std::exception& error) {
-        std::println(stderr, "{}", error.what());
+        log_error("program", "{}", error.what());
     } catch (...) {
-        std::println(stderr, "the game ended by an error that says nothing about itself");
+        log_error("program", "the game ended by an error that says nothing about itself");
     }
     if (!rules.traces.empty()) {
         try {

@@ -28,9 +28,8 @@ bool TestRun::step(Session& session, const Now& now, Actions& actions, Host& hos
             std::println("the list was played to its end");
             return false;
         }
-        const LoadState& state = session.loader().state();
         const std::optional<std::string> picture = list_.step({.eye = session.eye(), .feet = session.feet(), .yaw = session.gaze().yaw, .pitch = session.gaze().pitch,
-                               .all_loaded = now.land_seen && state.under_way == 0 && state.late == 0, .name_of_cell = [&](Int3 cell) { return session.name_of_cell(cell); }},
+                               .all_loaded = now.land_seen && session.loader().state().all_there(), .name_of_cell = [&](Int3 cell) { return session.name_of_cell(cell); }},
                               actions);
         if (picture) {
             host.take_picture(to_file(options_.picture.parent_path() / (*picture + ".png")));
@@ -42,7 +41,7 @@ bool TestRun::step(Session& session, const Now& now, Actions& actions, Host& hos
     }
     if (now.all_there) {
         if (options_.route.empty()) {
-            actions.forward = 1;
+            actions.forward = options_.most_requests ? 0 : 1;
         } else if (!runner_.run(session.eye(), session.gaze().yaw, now.frame.seconds, actions)) {
             return false;
         }
