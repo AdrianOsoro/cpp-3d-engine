@@ -437,6 +437,21 @@ void set_levels(Survey& s, const Meetings& meetings) {
                 need(i, water + kOverWater);
             } else if (!on_foot(*course.way) && inside >= kRampReach) {
                 need(i, land_at(s, here.at) + kClearance);  // a viaduct
+            } else if (inside >= kRampReach) {
+                // A long footbridge that runs over the edge of a road without ever crossing its middle.
+                for (int dz = -1; dz <= 1; ++dz) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const auto found = squares.find({column(here.at.x / kSquare) + dx, column(here.at.z / kSquare) + dz});
+                        for (std::size_t k = 0; found != squares.end() && k < found->second.size(); ++k) {
+                            const Place& p = found->second[k];
+                            const Course& other = s.courses[static_cast<std::size_t>(p.course)];
+                            if (other.storey == 0 && sort_of(*other.way) == Sort::road && distance(here.at, other.samples[static_cast<std::size_t>(p.sample)].at) < other.half + course.half) {
+                                need(i, land_at(s, here.at) + kClearance);
+                                below.push_back(p);
+                            }
+                        }
+                    }
+                }
             }
             if (i + 1 == course.samples.size()) {
                 continue;
@@ -456,7 +471,7 @@ void set_levels(Survey& s, const Meetings& meetings) {
                             continue;
                         }
                         const float level = has_rail_height(other) ? a.base + kClearance : land_at(s, here.at) + kClearance * static_cast<float>(1 + other.storey);
-                        if (other.storey == 0 && sort_of(*other.way) == Sort::road) {
+                        if (other.storey == 0 && (sort_of(*other.way) == Sort::road || other.way->kind == WayKind::tram)) {
                             below.push_back(p);
                             below.push_back({p.course, p.sample + 1});
                         }
@@ -478,8 +493,10 @@ void set_levels(Survey& s, const Meetings& meetings) {
     std::map<std::pair<std::size_t, std::size_t>, float> low;  // and how much of the stretch is left there
     std::priority_queue<std::tuple<float, std::size_t, std::size_t>> ahead;
     for (const Place& p : below) {
-        const bool freeway = is_motorway(*s.courses[static_cast<std::size_t>(p.course)].way);
-        ahead.emplace(freeway ? static_cast<float>(kMargin) : kRampReach / 2, static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample));
+        // The same for tram tracks of their own beside a path that climbs; those in a street go with its lanes.
+        const Course& course = s.courses[static_cast<std::size_t>(p.course)];
+        const bool apart = is_motorway(*course.way) || (course.way->kind == WayKind::tram && !course.samples[static_cast<std::size_t>(p.sample)].in_road);
+        ahead.emplace(apart ? static_cast<float>(kMargin) : kRampReach / 2, static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample));
     }
     while (!ahead.empty()) {
         const auto [left, c, i] = ahead.top();
@@ -934,7 +951,10 @@ bool is_motorway(const Way& way) { return way.kind == WayKind::motorway || (way.
 
 int storey_of(const Way& way) {
     const int layer = way.layer;
-    return way.kind == WayKind::pier ? 1 : way.bridge ? std::max(1, layer) : way.tunnel && layer < 0 ? layer : 0;
+    // Inside car parks and shops many ways have a layer and are no bridges. A walk as wide as a street that lies above the ground is
+    // one, though the map forgets to say so for the middle of the William Barak Bridge.
+    const bool bridge = way.bridge || (way.kind == WayKind::pedestrian && layer > 0 && !way.tunnel);
+    return way.kind == WayKind::pier ? 1 : bridge ? std::max(1, layer) : way.tunnel && layer < 0 ? layer : 0;
 }
 
 Sort sort_of(const Way& way) {
