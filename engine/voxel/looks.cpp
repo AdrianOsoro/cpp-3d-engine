@@ -162,7 +162,8 @@ void LookTable::add(const Look& look, CellId id) {
                         passage |= blocks_light(side);
                     }
                 }
-                join_squares(rows, [](int, int) { return 0; }, [&](int u0, int v0, int u1, int v1) {
+                const auto yes = [](int) { return true; };
+                join_squares(rows, [](int, int) { return 0; }, yes, yes, [&](int u0, int v0, int u1, int v1) {
                     const auto small = [](int value) { return static_cast<std::uint8_t>(value); };
                     faces_.push_back({side, depth == border, small(depth + (is_positive(side) ? 1 : 0)), small(u0), small(v0), small(u1), small(v1)});
                 });

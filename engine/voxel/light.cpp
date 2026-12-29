@@ -80,8 +80,8 @@ std::size_t edge_cell(Side side, bool ours, int a, int b) {
 
 class Lighting {
 public:
-    Lighting(const LookTable& looks, const SectionAt& cells, Box3 box, int top, Jobs& jobs, const Finer* finer)
-        : looks_(looks), cells_(cells), box_(box), all_{box.low - Int3{1, 1, 1}, box.count + Int3{2, 2, 2}}, top_(top), jobs_(jobs), finer_(finer), works_(all_.size()) {}
+    Lighting(const LookTable& looks, const SectionAt& cells, Box3 box, int top, Jobs& jobs, const LightStart& start)
+        : looks_(looks), cells_(cells), box_(box), all_{box.low - Int3{1, 1, 1}, box.count + Int3{2, 2, 2}}, top_(top), jobs_(jobs), start_(start), works_(all_.size()) {}
 
     std::vector<PackedSection> run() {
         jobs_.for_each(static_cast<std::size_t>(all_.count.x) * static_cast<std::size_t>(all_.count.z), [&](std::size_t i) {
@@ -120,7 +120,8 @@ private:
                     beam.fill(0);
                     continue;
                 }
-                if (passage == 0 && (work == nullptr || std::ranges::all_of(beam, [](Row row) { return row == ~Row{0}; }))) {
+                const bool all_bright = std::ranges::all_of(beam, [](Row row) { return row == ~Row{0}; }) && !starts_with_lamps(place);
+                if (passage == 0 && (work == nullptr || all_bright)) {
                     if (work != nullptr) {
                         work->kind = Work::Kind::bright;
                         work->changed = true;
@@ -136,9 +137,17 @@ private:
             lamps.clear();
             fall_through(cells, beam, work, lamps);
             if (work != nullptr) {
-                begin(*work, lamps);
+                begin(*work, lamps, place);
             }
         }
+    }
+
+    bool starts_with_lamps(Int3 place) const {
+        if (!start_.light || !all_.contains(place)) {
+            return false;
+        }
+        const PackedSection& light = start_.light(place);
+        return !light.same_everywhere() || lamp_of(light.everywhere()) != 0;
     }
 
     void fall_through(const Cells& cells, std::array<Row, kSectionEdge>& beam, Work* work, std::vector<Seed>& lamps) const {
@@ -182,42 +191,71 @@ private:
     }
 
     // The section's own light from above and from its lamps, spread within it. `outside` holds where light falls straight down.
-    void begin(Work& work, const std::vector<Seed>& lamps) const {
+    void begin(Work& work, const std::vector<Seed>& lamps, Int3 place) const {
         Work::Memory& m = *work.memory;
         const Rows beam = m.outside;
+        m.outside.fill(0);  // so that spreading sees them as new
         thread_local std::vector<SeedRow> rows;
         rows.clear();
+        if (start_.light) {
+            take_start(m, place, rows);
+        }
         for (int y = 0; y < kSectionEdge; ++y) {
             for (int z = 0; z < kSectionEdge; ++z) {
-                const Row row = beam[row_index(y, z)];
-                if (row == 0) {
-                    continue;
-                }
-                m.any[kSky] = true;
-                rows.push_back({static_cast<std::uint16_t>(row_index(y, z)), row});
-                // Only from the edge of a beam can light spread; within it all is bright already.
-                Row rim = ~(row << 1 | 1U) | ~(row >> 1 | 1U << 31);
-                for (const auto& [ny, nz] : {std::pair{y - 1, z}, {y, z + 1}, {y, z - 1}}) {
-                    rim |= ny >= 0 && nz >= 0 && nz < kSectionEdge ? ~beam[row_index(ny, nz)] : 0;
-                }
-                for (Row left = row; left != 0; left &= left - 1) {
-                    const std::size_t cell = cell_index(std::countr_zero(left), y, z);
-                    m.level[kSky][cell] = kFullLight;
-                    if (finer_ == nullptr && (rim & left & (~left + 1)) != 0) {
-                        push(kFullLight, cell);
+                if (const Row row = beam[row_index(y, z)]; row != 0) {
+                    rows.push_back({static_cast<std::uint16_t>(row_index(y, z)), row});
+                    if (!start_.light) {
+                        begin_beam(m, beam, y, z);
                     }
                 }
             }
         }
-        if (finer_ == nullptr) {
+        if (!start_.light) {
             spread(work, kSky);
             for (const Seed& lamp : lamps) {
                 plant(work, lamp);
             }
             spread(work, kLamp);
         }
-        m.outside.fill(0);  // so that spreading sees them as new
         spread_outside(work, rows);
+    }
+
+    static void begin_beam(Work::Memory& m, const Rows& beam, int y, int z) {
+        m.any[kSky] = true;
+        // Only from the edge of a beam can light spread; within it all is bright already.
+        const Row row = beam[row_index(y, z)];
+        Row rim = ~(row << 1 | 1U) | ~(row >> 1 | 1U << 31);
+        for (const auto& [ny, nz] : {std::pair{y - 1, z}, {y, z + 1}, {y, z - 1}}) {
+            rim |= ny >= 0 && nz >= 0 && nz < kSectionEdge ? ~beam[row_index(ny, nz)] : 0;
+        }
+        for (Row left = row; left != 0; left &= left - 1) {
+            const std::size_t cell = cell_index(std::countr_zero(left), y, z);
+            m.level[kSky][cell] = kFullLight;
+            if ((rim & left & (~left + 1)) != 0) {
+                push(kFullLight, cell);
+            }
+        }
+    }
+
+    // Light that is known already has been spread within its section already. Only what neighbours add is new.
+    void take_start(Work::Memory& m, Int3 place, std::vector<SeedRow>& rows) const {
+        thread_local Cells light;
+        start_.light(place).unpack(light);
+        m.any = {true, true};
+        for (std::size_t row = 0; row < m.outside.size(); ++row) {
+            Row outside = 0;
+            for (std::size_t x = 0; x < kSectionEdge; ++x) {
+                const std::size_t cell = row << 5 | x;
+                if ((m.passage[cell] & LookTable::kAllSides) != LookTable::kAllSides) {
+                    m.level[kSky][cell] = static_cast<std::uint8_t>(sky_of(light[cell]));
+                    m.level[kLamp][cell] = static_cast<std::uint8_t>(lamp_of(light[cell]));
+                    outside |= is_outside(light[cell]) ? Row{1} << x : 0;
+                }
+            }
+            if (outside != 0) {
+                rows.push_back({static_cast<std::uint16_t>(row), outside});
+            }
+        }
     }
 
     using Buckets = std::array<std::vector<std::uint16_t>, kFullLight + 1>;
@@ -312,7 +350,7 @@ private:
                 continue;
             }
             for (const Channel channel : {kSky, kLamp}) {
-                if (finer_ == nullptr && other.has(channel) && !(channel == kSky && work.kind == Work::Kind::bright)) {
+                if (!start_.only_outside && other.has(channel) && !(channel == kSky && work.kind == Work::Kind::bright)) {
                     see_light(work, other, side, channel);
                 }
             }
@@ -380,47 +418,20 @@ private:
 
     PackedSection finish(Int3 place) const {
         const Work& work = works_[all_.index(place)];
-        if (work.kind == Work::Kind::closed) {
-            return PackedSection(0);
-        }
-        if (finer_ == nullptr && work.kind == Work::Kind::bright) {
-            return PackedSection(kDaylight);
+        if (work.kind != Work::Kind::mixed) {
+            return PackedSection(work.kind == Work::Kind::bright ? kDaylight : std::uint16_t{0});
         }
         thread_local Cells out;
-        if (finer_ != nullptr) {
-            brightest_within(place, out);
-        } else {
-            for (std::size_t i = 0; i < kSectionCells; ++i) {
-                out[i] = light_in_cell(work.memory->level[kSky][i], work.memory->level[kLamp][i], false);
-            }
-        }
+        const Work::Memory& m = *work.memory;
         std::uint16_t last = 0;
         for (std::size_t i = 0; i < kSectionCells; ++i) {
             // Where no light can be, the cell before is repeated: longer runs, fewer bytes.
-            if ((work.passage(i) & LookTable::kAllSides) != LookTable::kAllSides) {
-                last = static_cast<std::uint16_t>(out[i] | ((work.outside(i >> 5) >> (i & 31) & 1) != 0 ? light_in_cell(0, 0, true) : 0));
+            if ((m.passage[i] & LookTable::kAllSides) != LookTable::kAllSides) {
+                last = light_in_cell(m.level[kSky][i], m.level[kLamp][i], (m.outside[i >> 5] >> (i & 31) & 1) != 0);
             }
             out[i] = last;
         }
         return PackedSection::pack(out);
-    }
-
-    void brightest_within(Int3 place, Cells& out) const {
-        thread_local Cells cells, light;
-        out.fill(0);
-        for (int part = 0; part < 8; ++part) {
-            const Int3 corner{part & 1, part >> 1 & 1, part >> 2}, child = place * 2 + corner;
-            finer_->cells(child).unpack(cells);
-            finer_->light(child).unpack(light);
-            for (std::size_t i = 0; i < kSectionCells; ++i) {
-                if ((finer_->looks.passage(cells[i]) & LookTable::kAllSides) == LookTable::kAllSides) {
-                    continue;
-                }
-                const int x = static_cast<int>(i & 31), z = static_cast<int>(i >> 5 & 31), y = static_cast<int>(i >> 10);
-                CellId& to = out[cell_index(corner.x * 16 + x / 2, corner.y * 16 + y / 2, corner.z * 16 + z / 2)];
-                to = light_in_cell(std::max(sky_of(to), sky_of(light[i])), std::max(lamp_of(to), lamp_of(light[i])), false);
-            }
-        }
     }
 
     const LookTable& looks_;
@@ -428,18 +439,34 @@ private:
     Box3 box_, all_;
     int top_;
     Jobs& jobs_;
-    const Finer* finer_;
+    const LightStart& start_;
     std::vector<Work> works_;
 };
 
 }  // namespace
 
-std::vector<PackedSection> light_sections(const LookTable& looks, const SectionAt& cells, Box3 box, int top, Jobs& jobs) {
-    return Lighting(looks, cells, box, top, jobs, nullptr).run();
+std::vector<PackedSection> light_sections(const LookTable& looks, const SectionAt& cells, Box3 box, int top, Jobs& jobs, const LightStart& start) {
+    return Lighting(looks, cells, box, top, jobs, start).run();
 }
 
-std::vector<PackedSection> light_sections(const LookTable& looks, const SectionAt& cells, Box3 box, int top, Jobs& jobs, const Finer& finer) {
-    return Lighting(looks, cells, box, top, jobs, &finer).run();
+void halve_light(const LookTable& looks, CellsView cells, CellsView light, Int3 corner, CellsSpan coarse) {
+    constexpr int kHalf = kSectionEdge / 2;
+    for (int y = 0; y < kHalf; ++y) {
+        for (int z = 0; z < kHalf; ++z) {
+            CellId* const to = coarse.data() + cell_index(corner.x * kHalf, corner.y * kHalf + y, corner.z * kHalf + z);
+            std::fill_n(to, kHalf, CellId{0});
+            for (int part = 0; part < 4; ++part) {
+                const std::size_t from = cell_index(0, 2 * y + part / 2, 2 * z + part % 2);
+                for (std::size_t x = 0; x < kSectionEdge; ++x) {
+                    if ((looks.passage(cells[from + x]) & LookTable::kAllSides) != LookTable::kAllSides) {
+                        CellId& best = to[x / 2];
+                        const unsigned other = light[from + x];
+                        best = light_in_cell(std::max(sky_of(best), sky_of(other)), std::max(lamp_of(best), lamp_of(other)), false);
+                    }
+                }
+            }
+        }
+    }
 }
 
 }  // namespace engine

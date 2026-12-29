@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <vector>
 
+#include "engine/base/jobs.hpp"
+#include "engine/voxel/light.hpp"
 #include "engine/voxel/looks.hpp"
 #include "engine/voxel/mesh.hpp"
 #include "engine/voxel/region_file.hpp"
@@ -19,25 +21,30 @@ inline constexpr std::array<Int3, 6> kSideSteps{{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0
 struct LevelCells {
     Box3 box;  // in sections of this level
     std::vector<PackedSection> sections;
+    std::vector<PackedSection> light;  // of each section (voxel/light.hpp), as far as this region alone tells
 
     // Outside the region too: over it is only sky, and nothing is known beside and under it.
     const PackedSection& at(Int3 place) const;
+    const PackedSection& light_at(Int3 place) const;
     std::size_t bytes() const;
 };
 
-LevelCells finest_level(const Region& region);
+// `looks` is always the table of the level's own cells: the near one at level 0, that of far_looks() at the others.
+LevelCells finest_level(const Region& region, const LookTable& looks, Jobs& jobs);
 
 // Fills one eighth of the coarse section from a fine one; `corner` has 0 or 1 for x, y and z. Of two by two by two cells,
 // four must be filled for the coarse cell to be: so a wall one cell thick stays, and a lamp post goes. The upper cells count
 // twice in the choice of material, because the ground is mostly seen from above. `far` is made from far_looks().
 void halve(const LookTable& far, CellsView fine, Int3 corner, CellsSpan coarse);
 
-// One section of the next coarser level.
-PackedSection coarser_section(const LevelCells& fine, const LookTable& far, Int3 place);
 Box3 coarser_box(const Box3& fine);
-LevelCells coarser_level(const LevelCells& fine, const LookTable& far);
+LevelCells coarser_level(const LevelCells& fine, const LookTable& looks, const LookTable& far, Jobs& jobs);
 
-// The mesh of one section, given the six around it; nullptr where nothing is known.
-Mesh mesh_section(const LookTable& looks, const PackedSection& section, const std::array<const PackedSection*, 6>& around);
+// The light in `box` with all that is known around it: starts from the light that each region has on its own, and adds what
+// crosses the borders between regions.
+std::vector<PackedSection> mended_light(const LookTable& looks, const SectionAt& cells, const SectionAt& light, Box3 box, int top, int level, Jobs& jobs);
+
+// The mesh of one section, given the cells and the light of everything around it.
+Mesh mesh_section(const LookTable& looks, const SectionAt& cells, const SectionAt& light, Int3 place, int level);
 
 }  // namespace engine

@@ -9,6 +9,7 @@
 #include <span>
 
 #include "engine/view/camera.hpp"
+#include "engine/view/daylight.hpp"
 #include "engine/voxel/looks.hpp"
 #include "engine/voxel/mesh.hpp"
 
@@ -21,6 +22,13 @@ struct DrawItem {
     Place corner;             // of the section, in metres
     float cell = 1;           // width of a cell in metres: 1, 2, 4, 8 or 16
     std::uint8_t skirts = 0;  // a bit for each Side whose skirt is wanted
+    bool rooms = false;       // draw its closed rooms, and its windows as glass; else its windows are solid
+};
+
+struct Scene {
+    std::span<const DrawItem> seen;     // nearest first, so that a graphics card can skip what is hidden
+    std::span<const DrawItem> casters;  // what may throw a shadow into the picture, also from outside it. None: no shadows
+    Daylight daylight;
 };
 
 class Painter {
@@ -29,8 +37,8 @@ public:
     virtual void use_materials(std::span<const Material> materials) = 0;
     virtual MeshHandle keep(const Mesh& mesh) = 0;
     virtual void forget(MeshHandle mesh) = 0;
-    // One whole picture. Items come nearest first, so that a graphics card can skip what is hidden.
-    virtual void draw(const Camera& camera, std::span<const DrawItem> items) = 0;
+    virtual void draw(const Camera& camera, const Scene& scene) = 0;  // one whole picture
+    void draw(const Camera& camera, std::span<const DrawItem> items) { draw(camera, Scene{items, {}, {}}); }
 };
 
 enum class Key : std::uint8_t { forward, back, left, right, jump, crouch, sprint, use, menu };

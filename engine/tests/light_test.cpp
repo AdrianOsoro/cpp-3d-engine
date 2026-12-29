@@ -251,6 +251,12 @@ void test_arrival(const LookTable& looks) {
     const Box3 west{{0, 0, 0}, {2, 2, 2}}, beside{{1, 0, 0}, {1, 2, 2}};
     const auto light = [&](Box3 known, Box3 box) { return light_sections(looks, world.sections(known), box, world.top(), jobs); };
     const auto whole = light(world.box, world.box), before = light(west, west), mended = light(world.box, beside);
+    // Each half was lit alone. Starting from that gives the same as starting in the dark.
+    const Box3 east{{2, 0, 0}, {2, 2, 2}};
+    const auto alone = light(east, east);
+    const PackedSection bright(kDaylight), dark_section(0);
+    const LightStart start{[&](Int3 p) -> const PackedSection& { return west.contains(p) ? before[west.index(p)] : east.contains(p) ? alone[east.index(p)] : p.y >= 2 ? bright : dark_section; }};
+    const auto quicker = light_sections(looks, world.sections(world.box), beside, world.top(), jobs, start);
     std::size_t differ = 0;
     static Cells a, b;
     for (std::size_t i = 0; i < beside.size(); ++i) {
@@ -258,6 +264,7 @@ void test_arrival(const LookTable& looks) {
         whole[world.box.index(beside.place(i))].unpack(b);
         CHECK(std::ranges::equal(a, b, {}, [](CellId v) { return v & 0xff; }, [](CellId v) { return v & 0xff; }));
         differ += before[west.index(beside.place(i))] == mended[i] ? 0 : 1;
+        CHECK(quicker[i] == mended[i]);
     }
     CHECK(differ > 0);  // or this test would prove nothing
 }
@@ -325,9 +332,14 @@ void test_coarser(const std::vector<Look>& looks, const LookTable& near) {
         }
     }
     coarse.pack();
-    const Finer finer{near, fine.sections(fine.box), [&](Int3 p) -> const PackedSection& { return light[fine.box.index(p)]; }};
-    const auto got = light_sections(far, coarse.sections(coarse.box), coarse.box, 1, jobs, finer);
-    static Cells values, small;
+    static Cells values, small, halved;
+    for (std::size_t i = 0; i < fine.box.size(); ++i) {
+        light[i].unpack(small);
+        halve_light(near, fine.cells[i], small, fine.box.place(i), halved);
+    }
+    const PackedSection taken = PackedSection::pack(halved), bright(kDaylight), nothing_known(0);
+    const LightStart start{[&](Int3 p) -> const PackedSection& { return p == Int3{} ? taken : p.y > 0 ? bright : nothing_known; }, true};
+    const auto got = light_sections(far, coarse.sections(coarse.box), coarse.box, 1, jobs, start);
     got[0].unpack(values);
     for (int i = 0; i < 32 * 32 * 32; ++i) {
         const Int3 p{i & 31, i >> 10, i >> 5 & 31};

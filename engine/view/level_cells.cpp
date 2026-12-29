@@ -8,12 +8,12 @@ namespace {
 
 constexpr Int3 corner_of(int i) { return {i & 1, i >> 2, i >> 1 & 1}; }  // the same order as the cells in halve()
 
+constexpr std::uint16_t kFilled = LookTable::kClosed | LookTable::kOtherCube;  // glass fills its cell, though one sees through
+
 bool draws_nothing(const LookTable& looks, const PackedSection& section) {
     return section.same_everywhere() && (section.everywhere() == kUnknown || looks.traits(section.everywhere()) == 0);
 }
-bool closed(const LookTable& looks, const PackedSection* section) {
-    return section == nullptr || (section->same_everywhere() && (looks.traits(section->everywhere()) & LookTable::kClosed) != 0);
-}
+bool closed(const LookTable& looks, const PackedSection& section) { return section.same_everywhere() && (looks.traits(section.everywhere()) & LookTable::kClosed) != 0; }
 
 }  // namespace
 
@@ -26,16 +26,26 @@ const PackedSection& LevelCells::at(Int3 place) const {
     return over ? sky : beyond;
 }
 
+const PackedSection& LevelCells::light_at(Int3 place) const {
+    static const PackedSection bright(kDaylight), dark(0);
+    if (box.contains(place)) {
+        return light[box.index(place)];
+    }
+    return at(place).everywhere() == kEmpty ? bright : dark;
+}
+
 std::size_t LevelCells::bytes() const {
-    std::size_t sum = sizeof(LevelCells) + sections.capacity() * sizeof(PackedSection);
-    for (const PackedSection& section : sections) {
-        sum += section.bytes().size();
+    std::size_t sum = sizeof(LevelCells) + (sections.capacity() + light.capacity()) * sizeof(PackedSection);
+    for (const auto* list : {&sections, &light}) {
+        for (const PackedSection& section : *list) {
+            sum += section.bytes().size();
+        }
     }
     return sum;
 }
 
-LevelCells finest_level(const Region& region) {
-    LevelCells level{region.box(), region.sections};
+LevelCells finest_level(const Region& region, const LookTable& looks, Jobs& jobs) {
+    LevelCells level{region.box(), region.sections, {}};
     // What the lowest sections hold below the region is unknown, not empty, or the world's underside would be drawn.
     if (const int below = region.low.y - level.box.low.y * kSectionEdge; below > 0) {
         thread_local Cells cells;
@@ -45,6 +55,7 @@ LevelCells finest_level(const Region& region) {
             level.sections[i] = PackedSection::pack(cells);
         }
     }
+    level.light = light_sections(looks, [&](Int3 p) -> const PackedSection& { return level.at(p); }, level.box, level.box.low.y + level.box.count.y, jobs);
     return level;
 }
 
@@ -61,13 +72,13 @@ void halve(const LookTable& far, CellsView fine, Int3 corner, CellsSpan coarse) 
                     ids[i] = rows[i >> 1][static_cast<std::size_t>(2 * x) + (i & 1)];
                 }
                 if (std::ranges::all_of(ids, [&](CellId id) { return id == ids[0]; })) {
-                    to[x] = (far.traits(ids[0]) & LookTable::kClosed) != 0 ? ids[0] : kEmpty;
+                    to[x] = (far.traits(ids[0]) & kFilled) != 0 ? ids[0] : kEmpty;
                     continue;
                 }
                 int filled = 0, best_votes = 0;
                 CellId best = kEmpty;
                 for (std::size_t i = 0; i < 8; ++i) {
-                    if ((far.traits(ids[i]) & LookTable::kClosed) == 0) {
+                    if ((far.traits(ids[i]) & kFilled) == 0) {
                         continue;
                     }
                     ++filled;
@@ -91,6 +102,8 @@ Box3 coarser_box(const Box3& fine) {
     return {low, ceil_div(fine.low + fine.count, 2) - low};
 }
 
+namespace {
+
 PackedSection coarser_section(const LevelCells& fine, const LookTable& far, Int3 place) {
     thread_local Cells small, large;
     std::array<const PackedSection*, 8> parts{};
@@ -99,7 +112,7 @@ PackedSection coarser_section(const LevelCells& fine, const LookTable& far, Int3
     }
     const PackedSection& first = *parts[0];
     if (std::ranges::all_of(parts, [&](const PackedSection* part) { return part->same_everywhere() && part->everywhere() == first.everywhere(); })) {
-        return PackedSection((far.traits(first.everywhere()) & LookTable::kClosed) != 0 ? first.everywhere() : kEmpty);
+        return PackedSection((far.traits(first.everywhere()) & kFilled) != 0 ? first.everywhere() : kEmpty);
     }
     for (int i = 0; i < 8; ++i) {
         parts[static_cast<std::size_t>(i)]->unpack(small);
@@ -108,33 +121,61 @@ PackedSection coarser_section(const LevelCells& fine, const LookTable& far, Int3
     return PackedSection::pack(large);
 }
 
-LevelCells coarser_level(const LevelCells& fine, const LookTable& far) {
-    LevelCells coarse{coarser_box(fine.box), {}};
-    coarse.sections.reserve(coarse.box.size());
-    for (std::size_t i = 0; i < coarse.box.size(); ++i) {
-        coarse.sections.push_back(coarser_section(fine, far, coarse.box.place(i)));
+PackedSection coarser_light(const LevelCells& fine, const LookTable& looks, Int3 place) {
+    thread_local Cells cells, small, large;
+    bool all_bright = true;
+    for (int i = 0; i < 8; ++i) {
+        const PackedSection& light = fine.light_at(place * 2 + corner_of(i));
+        all_bright = all_bright && light.same_everywhere() && light.everywhere() == kDaylight;
     }
+    if (all_bright) {
+        return PackedSection(light_in_cell(kFullLight, 0, false));
+    }
+    for (int i = 0; i < 8; ++i) {
+        fine.at(place * 2 + corner_of(i)).unpack(cells);
+        fine.light_at(place * 2 + corner_of(i)).unpack(small);
+        halve_light(looks, cells, small, corner_of(i), large);
+    }
+    return PackedSection::pack(large);
+}
+
+}  // namespace
+
+LevelCells coarser_level(const LevelCells& fine, const LookTable& looks, const LookTable& far, Jobs& jobs) {
+    LevelCells coarse{coarser_box(fine.box), {}, {}};
+    coarse.sections.resize(coarse.box.size());
+    coarse.light.resize(coarse.box.size());
+    jobs.for_each(coarse.box.size(), [&](std::size_t i) {
+        coarse.sections[i] = coarser_section(fine, far, coarse.box.place(i));
+        coarse.light[i] = coarser_light(fine, looks, coarse.box.place(i));
+    });
+    coarse.light = mended_light(far, [&](Int3 p) -> const PackedSection& { return coarse.at(p); }, [&](Int3 p) -> const PackedSection& { return coarse.light_at(p); }, coarse.box,
+                                coarse.box.low.y + coarse.box.count.y, 1, jobs);
     return coarse;
 }
 
-Mesh mesh_section(const LookTable& looks, const PackedSection& section, const std::array<const PackedSection*, 6>& around) {
-    // Air, and rock with rock all round it: most sections.
-    if (draws_nothing(looks, section) || (closed(looks, &section) && std::ranges::all_of(around, [&](const PackedSection* s) { return closed(looks, s); }))) {
+std::vector<PackedSection> mended_light(const LookTable& looks, const SectionAt& cells, const SectionAt& light, Box3 box, int top, int level, Jobs& jobs) {
+    // At the coarser levels light would reach much too far, one for each cell of many metres. There only rooms matter.
+    return light_sections(looks, cells, box, top, jobs, {light, level > 0});
+}
+
+Mesh mesh_section(const LookTable& looks, const SectionAt& cells, const SectionAt& light, Int3 place, int level) {
+    const PackedSection& section = cells(place);
+    // Air that all lies outside, and rock with rock all round it: most sections. A hall has open sides, even if it is empty.
+    const PackedSection& own_light = light(place);
+    const bool nothing_here = draws_nothing(looks, section) && (level > 0 || (own_light.same_everywhere() && is_outside(own_light.everywhere())));
+    if (nothing_here || (closed(looks, section) && std::ranges::all_of(kSideSteps, [&](Int3 step) { return closed(looks, cells(place + step)); }))) {
         return {};
     }
-    thread_local Cells cells;
-    thread_local Mesher mesher;
-    std::array<Borders, 6> borders;
-    std::array<const Borders*, 6> beyond{};
-    for (std::size_t side = 0; side < 6; ++side) {
-        if (around[side] != nullptr) {
-            around[side]->unpack(cells);
-            borders[side] = Borders::of(*around[side], cells);
-            beyond[side] = &borders[side];
-        }
+    Neighbours around;
+    for (int i = 0; i < 27; ++i) {
+        const Int3 step{i % 3 - 1, i / 9 - 1, i / 3 % 3 - 1};
+        around.cells[Neighbours::index(step)] = &cells(place + step);
+        around.light[Neighbours::index(step)] = &light(place + step);
     }
-    section.unpack(cells);
-    return mesher.build(looks, cells, beyond);
+    thread_local Mesher mesher;
+    // From where coarse cells are seen, neither corners nor rooms can be made out.
+    return mesher.build(looks, around, {level == 0, level == 0});
 }
 
 }  // namespace engine

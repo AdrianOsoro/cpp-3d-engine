@@ -30,18 +30,23 @@ inline constexpr std::uint16_t kDaylight = light_in_cell(kFullLight, 0, true);
 // Which section is at a place, counted in sections; one that is all kUnknown where nothing is known. Called on all threads.
 using SectionAt = std::function<const PackedSection&(Int3)>;
 
+// What is known about the light before the work begins.
+struct LightStart {
+    // Light worked out earlier for the same cells, when less was known around them, or halve_light() of a finer level. It may
+    // be too dark, never too bright. Starting from it is much quicker than starting in the dark.
+    SectionAt light;
+    // Take the light as it is, and find out only what lies outside.
+    bool only_outside = false;
+};
+
 // The light of each section in `box`, in the box's own order. It looks at the sections one further on each side, and in each
 // column up to `top`, from where on there is only sky. What is unknown gives no light. Cells that light cannot enter hold
 // anything: nobody may look at them.
-std::vector<PackedSection> light_sections(const LookTable& looks, const SectionAt& cells, Box3 box, int top, Jobs& jobs);
+std::vector<PackedSection> light_sections(const LookTable& looks, const SectionAt& cells, Box3 box, int top, Jobs& jobs, const LightStart& start = {});
 
-// The same for a coarser level (see view/levels.hpp). There lamps are too small to be left, so the light is taken over from
-// the cells within: the brightest of the eight. Only what lies outside is worked out anew, because where a thin wall was
-// lost a room is no longer closed.
-struct Finer {
-    const LookTable& looks;
-    SectionAt cells, light;
-};
-std::vector<PackedSection> light_sections(const LookTable& looks, const SectionAt& cells, Box3 box, int top, Jobs& jobs, const Finer& finer);
+// Light for a coarser level (see view/levels.hpp), one eighth of a section at a time like halve(). Lamps are too small to be
+// left there, so each coarse cell takes over the brightest light of the eight cells within. What lies outside is not taken
+// over but has to be worked out with the coarse cells: where a thin wall was lost, a room is no longer closed.
+void halve_light(const LookTable& looks, CellsView cells, CellsView light, Int3 corner, CellsSpan coarse);
 
 }  // namespace engine

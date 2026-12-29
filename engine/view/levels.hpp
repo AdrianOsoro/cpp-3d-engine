@@ -26,7 +26,7 @@ public:
     const Level& level(int i) const { return levels_[static_cast<std::size_t>(i)]; }
 
 private:
-    static void mesh_all(Level& level, LevelCells cells, const LookTable& looks, Jobs& jobs);
+    static void mesh_all(Level& level, LevelCells cells, const LookTable& looks, int number, Jobs& jobs);
 
     std::array<Level, kLevels> levels_;
 };
@@ -36,11 +36,13 @@ struct Chosen {
     Int3 section;             // in sizes of its level
     std::uint8_t skirts = 0;  // a bit for each Side where the neighbour is not drawn at the same level
     float distance = 0;       // from the eye to its nearest point
+    bool rooms = false;       // draw its closed rooms too
 };
 
 struct ChooseRules {
     double full_detail = 256;  // metres; up to here everything is drawn at level 0, up to twice as far at level 1, and so on
     bool leave_out_unseen = true;
+    double rooms = 48;  // metres: how near the eye must be to a room or its window (see rooms.hpp)
 };
 
 // What has to be drawn for this camera, nearest first. Every place in view is covered exactly once.
