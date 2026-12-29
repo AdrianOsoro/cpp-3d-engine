@@ -132,17 +132,40 @@ void Player::put(Place feet) {
     before_ = now_ = walker_.eye().at;
 }
 
-void Player::frame(const CellMap& map, const SolidTable& solids, double seconds, const Wishes& wishes) {
+void Player::hear(const Wishes& wishes) {
     turn(walker_, wishes);
-    jump_waits_ = jump_waits_ || wishes.jump;
+    waiting_.jump = waiting_.jump || wishes.jump;
+    waiting_.strike = waiting_.strike || wishes.strike;
+    waiting_.use = waiting_.use || wishes.use;
+    waiting_.pick = waiting_.pick || wishes.pick;
+    waiting_.slot = wishes.slot >= 0 ? wishes.slot : waiting_.slot;
+    waiting_.scroll += wishes.scroll;
+}
+
+Wishes Player::next_wishes(const Wishes& wishes) {
     Wishes now = wishes;
+    now.turn_right = now.turn_up = 0;  // done already
+    now.jump = now.jump || waiting_.jump;
+    now.strike = now.strike || waiting_.strike;
+    now.use = now.use || waiting_.use;
+    now.pick = now.pick || waiting_.pick;
+    now.slot = waiting_.slot;
+    now.scroll = waiting_.scroll;
+    waiting_ = {};
+    return now;
+}
+
+void Player::step(const CellMap& map, const SolidTable& solids, const Wishes& wishes) {
     Ground ground(map, solids);
-    for (int step = steps_.add(seconds); step > 0; --step) {
-        now.jump = jump_waits_ || wishes.jump;
-        jump_waits_ = false;
-        step_walker(ground, walker_, now, pace_, nature_, static_cast<float>(steps_.step()));
-        before_ = now_;
-        now_ = walker_.eye().at;
+    step_walker(ground, walker_, wishes, pace_, nature_, static_cast<float>(steps_.step()));
+    before_ = now_;
+    now_ = walker_.eye().at;
+}
+
+void Player::frame(const CellMap& map, const SolidTable& solids, double seconds, const Wishes& wishes) {
+    hear(wishes);
+    for (int left = steps_.add(seconds); left > 0; --left) {
+        step(map, solids, next_wishes(wishes));
     }
 }
 
