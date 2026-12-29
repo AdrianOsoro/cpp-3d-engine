@@ -73,11 +73,24 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
         answers.models.assign(orders.models.size(), true);
         answers.mobs.assign(orders.mobs.size(), true);
         answers.steps.assign(orders.steps.size(), true);
+        const auto& sites = trains->crossings().sites();
+        const auto site_of = [&](const Spot& p) {
+            return static_cast<std::size_t>(std::ranges::find_if(sites, [&](const LevelCrossings::Site& s) { return std::hypot(p.x - s.at.x, p.z - s.at.z) < s.reach && std::abs(p.y - s.at.y) < 4; }) - sites.begin());
+        };
+        // From the very first step: a train that came while the regions were still being read has not started where it is seen first.
+        for (const Train& t : trains->railway().trains()) {
+            if (known.insert(t.number).second) {
+                for (const Body& car : trains->railway().cars(t)) {
+                    if (site_of(car.middle) < sites.size() && ++out.starts_there <= 3) {
+                        std::println("    train {} starts at {:.1f} {:.1f}, on a crossing, step {}, {}", t.number, car.middle.x, car.middle.z, step, ready ? "all read" : "still reading");
+                    }
+                }
+            }
+        }
         if (!ready) {
             continue;
         }
         ++step;
-        const auto& sites = trains->crossings().sites();
         out.sites = std::max(out.sites, sites.size());
         for (std::size_t i = 0; i < sites.size(); ++i) {
             double& since = shut[i];
@@ -88,16 +101,11 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
         for (const Vehicle& v : life.traffic().vehicles()) {
             came.try_emplace(v.id, step, v.lanes.back(), v.front);
         }
-        const auto site_of = [&](const Spot& p) {
-            return static_cast<std::size_t>(std::ranges::find_if(sites, [&](const LevelCrossings::Site& s) { return std::hypot(p.x - s.at.x, p.z - s.at.z) < s.reach && std::abs(p.y - s.at.y) < 4; }) - sites.begin());
-        };
         for (const Train& t : trains->railway().trains()) {
-            const bool is_new = known.insert(t.number).second;
             out.longest_wait = std::max(out.longest_wait, t.waited);
             for (const Body& car : trains->railway().cars(t)) {
                 if (const std::size_t i = site_of(car.middle); i < sites.size()) {
                     over.insert({t.number, i});
-                    out.starts_there += is_new ? 1 : 0;
                     const bool up = sites[i].lift > 0 || sites[i].state == LevelCrossings::State::open;
                     if (up && ++out.gates_up <= 3) {
                         std::println("    at {:.1f} s train {} at {:.1f} m/s, a car at {:.1f} {:.1f}, is on the crossing at {:.1f} {:.1f} (reach {:.1f}): state {} for {:.1f} s, gates {:.2f}; front {:.1f}, claimed {:.1f}, next stop {:.1f}", step * 0.1, t.number, t.speed, car.middle.x, car.middle.z,
