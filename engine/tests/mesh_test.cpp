@@ -2,6 +2,7 @@
 #include "engine/voxel/mesh.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <print>
 #include <set>
@@ -71,7 +72,17 @@ Mesh fast(Scene& scene, const LookTable& table) {
             }
         }
     }
-    return mesher.build(table, cells, beyond);
+    std::vector<RimCell> rim;
+    for (int y = -1; y <= 32; ++y) {
+        for (int z = -1; z <= 32; ++z) {
+            for (int x = -1; x <= 32; ++x) {
+                if ((x < 0 || x > 31) + (y < 0 || y > 31) + (z < 0 || z > 31) >= 2) {
+                    rim.push_back({{x, y, z}, scene.at(x, y, z)});
+                }
+            }
+        }
+    }
+    return mesher.build(table, cells, beyond, rim);
 }
 
 // One fine square of a surface as one number: where it is, which way it looks, and what it is made of.
@@ -200,6 +211,73 @@ void test_random(const std::vector<Look>& looks, const LookTable& table) {
     }
 }
 
+// What keeps light of the sky from corners: which cells do, those beyond the section's edges and corners too, and how dark
+// each corner of a face gets, counted straight from the cells.
+void test_shades(const std::vector<Look>& looks, const LookTable& table) {
+    Dice dice;
+    int dark = 0;
+    for (int round = 0; round < 30; ++round) {
+        Scene scene;
+        const auto place = [&] { return static_cast<int>(dice.next(28)) - 1; };
+        const Int3 low = round % 3 == 0 ? Int3{-1, -1, 27} : round % 3 == 1 ? Int3{27, 27, -1} : Int3{place(), place(), place()};
+        const std::uint32_t density = 1 + dice.next(7);
+        for (int i = 0; i < 6 * 6 * 6; ++i) {
+            if (dice.next(10) < density) {
+                scene.at(low.x + i % 6, low.y + i / 36, low.z + i / 6 % 6) = static_cast<CellId>(1 + dice.next(kinds - 1));
+            }
+        }
+        const Mesh mesh = fast(scene, table);
+        const auto filled = [&](Int3 p) {
+            const CellId id = scene.at(p.x, p.y, p.z);
+            return id == stone || id == grass || id == leaves;
+        };
+        const int lowest = mesh.shading.low(), layers = static_cast<int>(mesh.shading.words().size() / ShadingCells::kLayer);
+        for (int i = 0; i < 34 * 34 * 34; ++i) {
+            const Int3 p{i % 34 - 1, i / 34 / 34 - 1, i / 34 % 34 - 1};
+            CHECK(mesh.shading.at(p) == (p.y >= lowest && p.y < lowest + layers && filled(p)));  // that nothing is missing shows below
+        }
+        for (std::size_t i = 0; i < mesh.starts[3]; i += 4) {
+            const Side side = mesh.vertices[i].side();
+            const Int3 out = kSteps[index_of(side)];
+            const Vertex& first = mesh.vertices[i];  // the lowest corner: the first cell of the rectangle begins there
+            if ((first.place & 0x00f03c0fU) != 0) {
+                continue;  // of a shape, inside its cell
+            }
+            const Int3 at{first.x() / 16, first.y() / 16, first.z() / 16}, front = is_positive(side) ? at : at + out;
+            const int u = u_axis_of(side), v = v_axis_of(side);
+            const auto along = [](int axis, int by) { return Int3{axis == 0 ? by : 0, axis == 1 ? by : 0, axis == 2 ? by : 0}; };
+            double sum = 0;
+            for (const int du : {-1, 1}) {
+                for (const int dv : {-1, 1}) {
+                    const bool a = filled(front + along(u, du)), b = filled(front + along(v, dv)), c = filled(front + along(u, du) + along(v, dv));
+                    const int count = a && b ? 3 : a + b + c;
+                    // Just inside the corner, or it would belong to the next cell.
+                    const Int3 high = along(u, du > 0 ? 1 : 0) + along(v, dv > 0 ? 1 : 0), inwards = along(u, -du) + along(v, -dv);
+                    const auto coordinate = [](int whole, int end, int in) { return static_cast<float>(whole + end) + static_cast<float>(in) * 1e-4F; };
+                    const float open = open_to_sky(mesh.shading, side, {coordinate(at.x, high.x, inwards.x), coordinate(at.y, high.y, inwards.y), coordinate(at.z, high.z, inwards.z)});
+                    CHECK(std::abs(open - (1 - 0.2F * static_cast<float>(count))) < 1e-3F);
+                    sum += count;
+                    dark += count > 0 ? 1 : 0;
+                }
+            }
+            // In the middle it is the mean of the four.
+            const auto middle = [&](int whole, int axis) { return static_cast<float>(whole) + (axis == axis_of(side) ? 0.0F : 0.5F); };
+            CHECK(std::abs(static_cast<double>(open_to_sky(mesh.shading, side, {middle(at.x, 0), middle(at.y, 1), middle(at.z, 2)})) - (1 - 0.2 * sum / 4)) < 1e-5);
+        }
+    }
+    CHECK(dark > 1000);
+    {
+        // A slab beside a wall lies half a cell deeper, so the wall in its own layer shades it. A slab shades nothing itself.
+        Scene scene;
+        scene.at(5, 5, 5) = slab;
+        scene.at(6, 5, 5) = stone;
+        const Mesh mesh = fast(scene, table);
+        CHECK(open_to_sky(mesh.shading, Side::up, {5.99F, 5.5F, 5.5F}) < 0.81F && open_to_sky(mesh.shading, Side::up, {5.01F, 5.5F, 5.5F}) > 0.99F);
+        CHECK(open_to_sky(mesh.shading, Side::west, {6, 5.9F, 5.5F}) == 1);
+    }
+    CHECK(looks[leaves].layer == Layer::cut_out);
+}
+
 void test_joining(const LookTable& table) {
     const auto rectangles = [&](Scene& scene) { return fast(scene, table).rectangles(); };
     {
@@ -286,4 +364,5 @@ int main() {
     test_skirts(*table);
     test_far(looks);
     test_random(looks, *table);
+    test_shades(looks, *table);
 }

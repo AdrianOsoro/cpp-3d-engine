@@ -112,11 +112,11 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
 void CardPainter::Parts::make_pipelines() {
     const CardShader world = make_shader(device, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1});
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    const auto lit = [&](const char* name, std::span<const std::uint32_t> code) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1}); };
+    const auto lit = [&](const char* name, std::span<const std::uint32_t> code, std::uint32_t buffers = 1) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.buffers = buffers, .uniforms = 1}); };
     solid = pipeline(device, "solid", world, lit("solid", kSolidFrag), Does::hides, samples);
     cut_out = pipeline(device, "cut out", world, lit("cut out", kCutOutFrag), Does::hides, samples);
-    glass = pipeline(device, "glass", world, lit("glass", kGlassFrag), Does::tints, samples);
-    sky = pipeline(device, "sky", whole, lit("sky", kSkyFrag), Does::fills_rest, samples);
+    glass = pipeline(device, "glass", world, lit("glass", kGlassFrag, 0), Does::tints, samples);
+    sky = pipeline(device, "sky", whole, lit("sky", kSkyFrag, 0), Does::fills_rest, samples);
     lines = pipeline(device, "outline", make_shader(device, "outline", kOutlineVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), make_shader(device, "outline", kOutlineFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}), Does::outlines, samples);
     flat_boxes = pipeline(device, "flat boxes", make_shader(device, "flat boxes", kFlatVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1}), make_shader(device, "flat boxes", kFlatFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}),
                           Does::lies_on_top, SDL_GPU_SAMPLECOUNT_1);

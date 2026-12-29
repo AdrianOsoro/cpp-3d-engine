@@ -289,11 +289,9 @@ void test_cover_and_seams() {
             }
             const Int3 section = floor_div(Int3{static_cast<int>(item.corner.x), static_cast<int>(item.corner.y), static_cast<int>(item.corner.z)}, 32);
             if (item.cell == 1 && (section.x == 15 || section.x == 16)) {
-                std::array<const PackedSection*, 6> around{};
-                for (std::size_t side = 0; side < 6; ++side) {
-                    around[side] = &cells.at(section + kSideSteps[side]);
-                }
-                CHECK(painter.meshes.at(item.mesh) == mesh_section(near, cells.at(section), around));
+                SectionBlock block{};
+                std::ranges::transform(kBlockSteps, block.begin(), [&](Int3 step) { return &cells.at(section + step); });
+                CHECK(painter.meshes.at(item.mesh) == mesh_section(near, block));
                 ++at_seam;
             }
         }

@@ -304,6 +304,56 @@ void test_outline(Card& card, const Levels& levels, const std::filesystem::path&
     CHECK(painter.rgb() == without);
 }
 
+// Seen from above, a floor in the corner of two walls: darkest where the walls meet, as bright as ever away from them, and the
+// same on both sides of the line through the corner.
+void test_corners(Card& card, const std::filesystem::path& folder) {
+    Region region;
+    region.low = kFar;
+    region.high = kFar + Int3{32, 32, 32};
+    region.names = {"nothing", "stone"};
+    static Cells cells;
+    for (int i = 0; i < 32 * 32 * 32; ++i) {
+        const Int3 p{i % 32, i / 1024, i / 32 % 32};
+        cells[cell_index(p.x, p.y, p.z)] = p.y < 2 || (p.y < 4 && (p.x == 10 || p.z == 10)) ? stone : nothing;
+    }
+    region.sections.push_back(PackedSection::pack(cells));
+    const std::vector<Look> looks = sample_looks();
+    const LookTable table(looks);
+    const PackedSection air;
+    SectionBlock block;
+    block.fill(&air);
+    block[kMiddle] = &region.sections[0];
+    const Mesh shaded = mesh_section(table, block);
+    Mesh plain = shaded;
+    plain.shading = {};
+    const Camera camera = Camera::looking(at(14, 20, 14), at(14, 0, 14.001), 60, kWidth, kHeight);
+    const auto picture_of = [&](const Mesh& mesh) {
+        CardPainter painter(card, kWidth, kHeight, 1);
+        painter.use_materials(kMaterials);
+        painter.draw(camera, std::vector<DrawItem>{{painter.keep(mesh), at(0, 0, 0), 1, 0}});
+        return painter.rgb();
+    };
+    const std::vector<std::uint8_t> with = picture_of(shaded), without = picture_of(plain);
+    write_png(folder / "card_test_corners.png", kWidth, kHeight, with);
+    // By how much the shade darkens a point of the floor, in steps of the screen.
+    const auto darker = [&](double x, double z) {
+        const Vec3 to = at(x, 2, z) - camera.eye;
+        const float deep = dot(to, camera.forward);
+        const auto px = static_cast<std::size_t>((dot(to, camera.right) / deep / camera.half_width + 1) / 2 * kWidth);
+        const auto py = static_cast<std::size_t>((1 - dot(to, camera.up) / deep / camera.half_height) / 2 * kHeight);
+        const std::size_t pixel = (py * kWidth + px) * 3;
+        return without[pixel] - with[pixel];
+    };
+    std::println("a corner is {} of 255 darker, beside a wall {}, in the open {}", darker(11.1, 11.1), darker(11.1, 15.5), darker(15.5, 15.5));
+    CHECK(darker(11.1, 11.1) > darker(11.1, 15.5) + 3 && darker(11.1, 15.5) > darker(11.6, 15.5) && darker(11.6, 15.5) > 0);
+    CHECK(darker(15.5, 15.5) == 0 && darker(12.5, 12.5) == 0);
+    for (const double a : {0.15, 0.35, 0.65, 0.85}) {
+        for (const double b : {0.15, 0.35, 0.65, 0.85}) {
+            CHECK(std::abs(darker(11 + a, 11 + b) - darker(11 + b, 11 + a)) <= 2);
+        }
+    }
+}
+
 void test_small_things(Card& card) {
     CardPainter painter(card, 33, 17, 4);
     CHECK(throws<std::logic_error>([&] { painter.rgb(); }));
@@ -368,5 +418,6 @@ int main(int argc, char** argv) {
     test_enlarging(*card, levels, std::filesystem::current_path());
     test_flat(*card);
     test_outline(*card, levels, std::filesystem::current_path());
+    test_corners(*card, std::filesystem::current_path());
     test_small_things(*card);
 }

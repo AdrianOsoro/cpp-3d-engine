@@ -5,12 +5,15 @@
 
 layout(set = 3, binding = 0) uniform Frames { Frame frame; };
 #include "light.glsl"
+#include "corners.glsl"
 
 layout(location = 0) in vec3 from_eye;
 layout(location = 1) flat in vec4 material;
 layout(location = 2) flat in uint side;
+layout(location = 2, component = 1) flat in uint cells;
+layout(location = 3) centroid in vec3 in_cells;
 layout(location = 0) out vec4 colour;
 
 void main() {
-    colour = vec4(lit(material.rgb, material.a >= 2.0, side, from_eye), 1.0);
+    colour = vec4(lit(material.rgb, material.a >= 2.0, side, from_eye, open_to_sky(cells, side, in_cells)), 1.0);
 }

@@ -80,6 +80,9 @@ void SoftwarePainter::flatten(const DrawItem& item, std::vector<Face>& out) cons
     const auto take = [&](std::span<const Vertex> part, Layer layer) {
         for (std::size_t i = 0; i < part.size(); i += 4) {
             if (Face face; flatten(part.data() + i, item, layer, face)) {
+                face.cells = &mesh.shading;
+                face.corner = item.corner - camera_.eye;
+                face.cell = item.cell;
                 out.push_back(face);
             }
         }
@@ -208,7 +211,7 @@ void SoftwarePainter::paint_strip(int strip) {
                         if (face.layer == Layer::cut_out && is_hole(ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse), side)) {
                             continue;
                         }
-                        points[x] = {inverse, face.look};
+                        points[x] = {inverse, &face};
                     }
                 }
             });
@@ -220,8 +223,14 @@ void SoftwarePainter::paint_strip(int strip) {
             const std::size_t at = row_start(y) + static_cast<std::size_t>(x);
             const Vec3 direction = ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F);
             const Point& point = points_[at];
-            colours_[at] = point.inverse_depth > 0 ? lit(materials_.at(point.look & 0xffff), static_cast<Side>(point.look >> 16 & 7), direction * (1 / point.inverse_depth))
-                                                   : sky(unit(direction));
+            if (point.face == nullptr) {
+                colours_[at] = sky(unit(direction));
+                continue;
+            }
+            const Face& face = *point.face;
+            const Side side = static_cast<Side>(face.look >> 16 & 7);
+            const Vec3 from_eye = direction * (1 / point.inverse_depth);
+            colours_[at] = lit(materials_.at(face.look & 0xffff), side, from_eye, open_to_sky(*face.cells, side, (from_eye - face.corner) * (1 / face.cell)));
         }
     }
     std::ranges::stable_sort(clear, std::ranges::greater{}, &Face::distance);
@@ -232,7 +241,7 @@ void SoftwarePainter::paint_strip(int strip) {
                 const std::size_t at = row_start(y) + static_cast<std::size_t>(x);
                 const float inverse = depth_at(*face, x, y);
                 if (inverse > points_[at].inverse_depth) {
-                    const Colour over = lit(material, static_cast<Side>(face->look >> 16 & 7), ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse));
+                    const Colour over = lit(material, static_cast<Side>(face->look >> 16 & 7), ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse), 1);
                     Colour& under = colours_[at];
                     const float a = material.opacity;
                     under = {under.r * (1 - a) + over.r * a, under.g * (1 - a) + over.g * a, under.b * (1 - a) + over.b * a};
@@ -257,16 +266,16 @@ bool SoftwarePainter::is_hole(Vec3 from_eye, Side side) const {
     return (mix_up(square(camera_.eye.x, from_eye.x, 0), square(camera_.eye.y, from_eye.y, 1), square(camera_.eye.z, from_eye.z, 2)) & 3) == 0;
 }
 
-SoftwarePainter::Colour SoftwarePainter::lit(const Material& material, Side side, Vec3 from_eye) const {
+SoftwarePainter::Colour SoftwarePainter::lit(const Material& material, Side side, Vec3 from_eye, float corners) const {
     const float distance = std::sqrt(dot(from_eye, from_eye));
     float light_r = 1, light_g = 1, light_b = 1;
     if (!material.glows) {
         const float direction = is_positive(side) ? 1.0F : -1.0F;
         const float sun = std::max(0.0F, along(kSun, axis_of(side)) * direction);
         const float open = axis_of(side) == 1 ? 0.62F + 0.38F * direction : 0.62F;
-        light_r = 2.1F * sun + 0.52F * open + 0.10F;
-        light_g = 1.9F * sun + 0.62F * open + 0.09F;
-        light_b = 1.55F * sun + 0.80F * open + 0.08F;
+        light_r = 2.1F * sun + (0.52F * open + 0.10F) * corners;
+        light_g = 1.9F * sun + (0.62F * open + 0.09F) * corners;
+        light_b = 1.55F * sun + (0.80F * open + 0.08F) * corners;
         if (distance < 200) {
             // Each block a little lighter or darker, so that near ones can be told apart.
             const auto cell = [&](double eye, float v, int axis) {

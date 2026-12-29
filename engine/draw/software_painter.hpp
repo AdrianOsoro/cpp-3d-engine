@@ -36,11 +36,15 @@ private:
         // One divided by the depth changes evenly across the picture: at + right * x + down * y.
         float at = 0, right = 0, down = 0;
         float distance = 0;
+        // For the shade of corners: the section's cells, where its corner lies from the eye, and how wide its cells are.
+        const ShadingCells* cells = nullptr;
+        Vec3 corner;
+        float cell = 1;
         int top = 0, bottom = 0;
     };
     struct Point {  // what one pixel shows
         float inverse_depth = 0;
-        std::uint32_t look = 0;
+        const Face* face = nullptr;
     };
     struct Colour {
         float r = 0, g = 0, b = 0;
@@ -53,7 +57,7 @@ private:
     void each_row(const Face& face, int top, int bottom, Paint paint) const;
     Vec3 ray(float x, float y) const;  // to a point of the picture, one metre deep
     bool is_hole(Vec3 from_eye, Side side) const;
-    Colour lit(const Material& material, Side side, Vec3 from_eye) const;
+    Colour lit(const Material& material, Side side, Vec3 from_eye, float corners) const;
     Colour sky(Vec3 direction) const;
 
     int width_, height_;
