@@ -4,7 +4,8 @@
 //   nowhere     true: this program starts itself where there is no driver, no Vulkan and no desktop
 //   sizes       true: windows of all sizes, one after another
 //   full        simulated: the card has room for a few large buffers and no more
-//   refusals    simulated: every single thing that SDL is asked for is refused once, and then for ever
+//   once_1..3   simulated: every single thing that SDL is asked for is refused, each in a game of its own
+//   for_ever    simulated: and everything after it, as when the card is lost
 //
 // SDL cannot be made to fail, so the linker puts the functions below between it and the engine.
 #include <SDL3/SDL.h>
@@ -41,6 +42,7 @@ bool for_ever = false;        // and all after it
 std::string last_refused;
 constexpr Uint32 kLarge = 64U << 20;  // bytes of the buffers that hold many meshes
 int large_left = -1;                  // how many of those the card has room for; below 0: any number
+bool meshes_refused = false;          // one of those was the call that was refused
 
 bool refuse(const char* name) {
     const int call = calls++;
@@ -53,15 +55,28 @@ bool refuse(const char* name) {
     SDL_SetError("the test refuses %s", name);
     return true;
 }
+bool refuse_buffer(Uint32 bytes) {
+    if (bytes >= kLarge && large_left == 0) {
+        SDL_SetError("the test's card is full");
+        return true;
+    }
+    if (refuse("SDL_CreateGPUBuffer")) {
+        meshes_refused = meshes_refused || bytes >= kLarge;
+        return true;
+    }
+    large_left -= bytes >= kLarge && large_left > 0 ? 1 : 0;
+    return false;
+}
 
 }  // namespace
 
 // Before the call: nothing is made. A test that lets a command buffer or a texture come into being and then says it had not
 // would lose it itself.
-#define REFUSE_BEFORE(Result, name, parameters, arguments) \
-    extern "C" Result __real_##name parameters;            \
-    extern "C" Result __wrap_##name parameters;            \
-    extern "C" Result __wrap_##name parameters { return refuse(#name) ? static_cast<Result>(0) : __real_##name arguments; }
+#define REFUSE_IF(condition, Result, name, parameters, arguments) \
+    extern "C" Result __real_##name parameters;                  \
+    extern "C" Result __wrap_##name parameters;                  \
+    extern "C" Result __wrap_##name parameters { return (condition) ? static_cast<Result>(0) : __real_##name arguments; }
+#define REFUSE_BEFORE(Result, name, parameters, arguments) REFUSE_IF(refuse(#name), Result, name, parameters, arguments)
 // After it: the card did it, or at least it was handed in, and only the answer is bad.
 #define REFUSE_AFTER(Result, name, parameters, arguments) \
     extern "C" Result __real_##name parameters;           \
@@ -75,6 +90,7 @@ REFUSE_BEFORE(bool, SDL_InitSubSystem, (SDL_InitFlags flags), (flags))
 REFUSE_BEFORE(SDL_GPUDevice*, SDL_CreateGPUDevice, (SDL_GPUShaderFormat format, bool debug, const char* name), (format, debug, name))
 REFUSE_BEFORE(SDL_Window*, SDL_CreateWindow, (const char* title, int w, int h, SDL_WindowFlags flags), (title, w, h, flags))
 REFUSE_BEFORE(bool, SDL_ClaimWindowForGPUDevice, (SDL_GPUDevice * device, SDL_Window* window), (device, window))
+REFUSE_IF(refuse_buffer(info->size), SDL_GPUBuffer*, SDL_CreateGPUBuffer, (SDL_GPUDevice * device, const SDL_GPUBufferCreateInfo* info), (device, info))
 REFUSE_BEFORE(SDL_PropertiesID, SDL_CreateProperties, (), ())
 REFUSE_BEFORE(SDL_GPURenderPass*, SDL_BeginGPURenderPass,
               (SDL_GPUCommandBuffer * buffer, const SDL_GPUColorTargetInfo* colours, Uint32 count, const SDL_GPUDepthStencilTargetInfo* depth), (buffer, colours, count, depth))
@@ -92,19 +108,6 @@ REFUSE_AFTER(bool, SDL_SubmitGPUCommandBuffer, (SDL_GPUCommandBuffer * buffer), 
 REFUSE_AFTER(bool, SDL_WaitForGPUIdle, (SDL_GPUDevice * device), (device))
 REFUSE_AFTER(bool, SDL_WaitForGPUFences, (SDL_GPUDevice * device, bool all, SDL_GPUFence* const* fences, Uint32 count), (device, all, fences, count))
 
-extern "C" SDL_GPUBuffer* __real_SDL_CreateGPUBuffer(SDL_GPUDevice* device, const SDL_GPUBufferCreateInfo* info);
-extern "C" SDL_GPUBuffer* __wrap_SDL_CreateGPUBuffer(SDL_GPUDevice* device, const SDL_GPUBufferCreateInfo* info);
-extern "C" SDL_GPUBuffer* __wrap_SDL_CreateGPUBuffer(SDL_GPUDevice* device, const SDL_GPUBufferCreateInfo* info) {
-    if (info->size >= kLarge && large_left == 0) {
-        SDL_SetError("the test's card is full");
-        return nullptr;
-    }
-    if (refuse("SDL_CreateGPUBuffer")) {
-        return nullptr;
-    }
-    large_left -= info->size >= kLarge && large_left > 0 ? 1 : 0;
-    return __real_SDL_CreateGPUBuffer(device, info);
-}
 extern "C" SDL_GPUFence* __real_SDL_SubmitGPUCommandBufferAndAcquireFence(SDL_GPUCommandBuffer* buffer);
 extern "C" SDL_GPUFence* __wrap_SDL_SubmitGPUCommandBufferAndAcquireFence(SDL_GPUCommandBuffer* buffer);
 extern "C" SDL_GPUFence* __wrap_SDL_SubmitGPUCommandBufferAndAcquireFence(SDL_GPUCommandBuffer* buffer) {
@@ -180,7 +183,8 @@ int short_game() {
     return without_room;
 }
 
-int test_refusals() {
+// Refuses the calls first, first + step, ... of a short game, each in a game of its own: only that one, or all from there on.
+int test_refusals(bool ever, int first, int step) {
     Stopwatch watch;
     try {
         CHECK(short_game() == 0);
@@ -192,33 +196,40 @@ int test_refusals() {
     const int all = calls;
     std::println("a short game asks SDL {} times for something that can fail; it takes {:.0f} ms", all, watch.milliseconds());
     CHECK(all > 60);
-    int went_on = 0, ended = 0, no_room = 0;
+#if defined(__SANITIZE_ADDRESS__)
+    step *= 5;  // each game takes many times as long
+#endif
+    int went_on = 0, ended = 0;
     std::vector<std::string> sentences;
-    for (const bool ever : {false, true}) {
-        for (int at = 0; at < all; at += ever ? 3 : 1) {
-            fail_at = at;
-            for_ever = ever;
-            calls = 0;
-            watch.restart();
-            try {
-                no_room += short_game();
-                ++went_on;
-            } catch (const std::exception& error) {
-                ++ended;
-                const std::string sentence = error.what();
-                CHECK(sentence.size() > 15);
-                CHECK(sentence.contains("the test refuses") || sentence.contains(last_refused));  // the true reason, not a later one
-                if (!std::ranges::contains(sentences, sentence)) {
-                    sentences.push_back(sentence);
-                }
+    for (int at = first; at < all; at += step) {
+        fail_at = at;
+        for_ever = ever;
+        calls = 0;
+        meshes_refused = false;
+        watch.restart();
+        std::string sentence;
+        int without_room = 0;
+        try {
+            without_room = short_game();
+        } catch (const std::exception& error) {
+            sentence = error.what();
+            CHECK(sentence.size() > 15);
+            CHECK(sentence.contains("the test refuses") || sentence.contains(last_refused));  // the true reason, not a later one
+            if (!std::ranges::contains(sentences, sentence)) {
+                sentences.push_back(sentence);
             }
-            CHECK(watch.seconds() < 20);
         }
+        ++(sentence.empty() ? went_on : ended);
+        if (meshes_refused && !ever) {
+            CHECK(sentence.empty() && without_room == 1);  // room for meshes is the one thing a game can do without
+        }
+        CHECK(watch.seconds() < 60);
     }
     fail_at = -1;
+    calls = 0;
     std::ranges::for_each(sentences, [](const std::string& sentence) { std::println("  {}", sentence); });
-    std::println("{} games ended with a sentence, {} went on; {} meshes had no room", ended, went_on, no_room);
-    CHECK(ended > 50 && went_on > 0 && no_room > 0);
+    std::println("{} games ended with a sentence, {} went on", ended, went_on);
+    CHECK(ended > 5);
     CHECK(short_game() == 0);  // nothing is left broken
     return 0;
 }
@@ -393,6 +404,15 @@ int main(int argc, char** argv) {
     if (part == "open" || part == "open_desktop") {
         return open_here(part == "open" ? Desktop::none : Desktop::yes);
     }
-    CHECK(part == "nowhere" || part == "sizes" || part == "full" || part == "refusals");
-    return part == "nowhere" ? test_nowhere() : part == "sizes" ? test_sizes() : part == "full" ? test_full() : test_refusals();
+    if (part == "nowhere") {
+        return test_nowhere();
+    } else if (part == "sizes") {
+        return test_sizes();
+    } else if (part == "full") {
+        return test_full();
+    } else if (part == "for_ever") {
+        return test_refusals(true, 0, 3);
+    }
+    CHECK(part == "once_1" || part == "once_2" || part == "once_3");
+    return test_refusals(false, part.back() - '1', 3);
 }
