@@ -380,6 +380,17 @@ void houses() {
     CHECK(here.houses[1].id == there.houses[0].id && std::ranges::equal(here.houses[1].outline.outer, there.houses[0].outline.outer, [](Metres a, Metres b) { return a.x == b.x && a.z == b.z; }) && here.houses[1].height == there.houses[0].height);
     CHECK(here.houses[1].height == 5.5f && !here.houses[1].height_measured && here.houses[1].sort == "yes");
     CHECK(load_houses(tiles, 5, 5).houses.empty());
+    // A small house in the corner of one shaped like an L has its middle in the same square metre, and so the same number: only
+    // the larger one stays.
+    const auto corner = kFolder / "corner", corner_pictures = kFolder / "corner_pictures";
+    std::filesystem::create_directories(corner), std::filesystem::create_directories(corner_pictures);
+    const Line bent{{1200, 1400}, {1224, 1400}, {1224, 1403}, {1203, 1403}, {1203, 1424}, {1200, 1424}};
+    const gzFile pair = gzopen((corner_pictures / "a.geojsonl.gz").c_str(), "wb");
+    gzputs(pair, (feature(bent) + "\n" + feature(block_at(1204.7, 1404.7, 4.8, 4.8)) + "\n").c_str());
+    gzclose(pair);
+    add_houses(corner_pictures, tiles, corner, {{2, 2}}, 1);
+    const auto alike = load_houses(corner, 2, 2).houses;
+    CHECK(alike.size() == 1 && alike[0].outline.outer.size() == 6);
     // Each house has one owner, the tile its middle lies in: a neighbour made alone comes to the same, and what the owner's map
     // refuses is in neither, though the neighbour's own map would let it stand.
     const auto alone = kFolder / "alone";
