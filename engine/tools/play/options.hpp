@@ -14,6 +14,7 @@ struct Options {
     bool is_test() const { return !test.empty(); }
 
     std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/regions", traces = std::filesystem::path(PROJECT_DIR) / "build/traces";
+    std::filesystem::path logs;  // empty: the player's folder, or none in a test
     std::vector<double> from{24.5, 13.7, -35.5, -60, 24, 20};  // the crossing before Flinders Street Station
     std::optional<double> view, sharp;  // instead of what the settings say, for this time. A share of 0 is automatic
     double memory = 1000;
