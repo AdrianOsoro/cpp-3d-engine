@@ -194,7 +194,6 @@ MeshHandle CardPainter::keep(const Mesh& mesh) {
     }
     if (const std::uint32_t count = kept.starts.back(); count > 0) {
         p.index_up_to(count);
-        p.find_room(kept, count);  // last, so that no room is lost if the other fails
         // Memory shared with the card is quick to write from front to back, but slow to jump about in: so sort beside it.
         thread_local std::vector<Rectangle> sorted;
         sorted.resize(count);
