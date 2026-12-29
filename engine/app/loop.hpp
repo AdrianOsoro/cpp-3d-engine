@@ -3,12 +3,15 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "engine/app/game.hpp"
 #include "engine/base/fixed_steps.hpp"
 #include "engine/base/frame_pace.hpp"
+#include "engine/base/profiler.hpp"
 #include "engine/view/auto_share.hpp"
 
 namespace engine {
@@ -20,7 +23,8 @@ public:
     virtual Painter& painter() = 0;
     virtual Window& window() = 0;
     // Draws it with this share of the pixels each way, and puts it on the screen.
-    virtual void show(const Picture& picture, double share) = 0;
+    virtual void show(const Picture& picture, double share, Enlarge enlarge) = 0;
+    virtual PictureNumbers numbers() const = 0;
     virtual void read(const Host::Take& take) = 0;  // the picture shown last
 };
 
@@ -35,6 +39,7 @@ public:
 struct LoopRules {
     double step = 1.0 / 60;          // seconds that the world moves on by
     bool step_each_picture = false;  // for tests: every frame is exactly one step, whatever the clock says
+    std::filesystem::path traces{};  // a folder for what all threads did in a frame that was too slow, or on the key for it. Empty: none
 };
 
 class Loop final : public Host {
@@ -51,16 +56,21 @@ public:
     Jobs& jobs() override { return jobs_; }
     Errands& errands() override { return errands_; }
     FrameTimes times() const override { return timer_.times(); }
+    PictureNumbers numbers() const override { return stage_.numbers(); }
     double share() const override { return share_; }
-    void show_by(const ScreenRules& rules) override;
+    bool follow(const ScreenRules& rules) override;
     void halt() override { halted_ = true; }
-    void take_picture(Take take) override { take_ = std::move(take); }
+    void take_picture(Take take) override { takes_.push_back(std::move(take)); }
     void leave(int code, Leave when) override;
 
 private:
     static constexpr double kGoal = 1.0 / 60;  // seconds a frame may take before fewer pixels are drawn
 
+    void wait_for_limit();
+    void make_frame(Game& game);
     Frame begin_frame();
+    void explain_if_slow(const Frame& frame, const Actions& actions);
+    void hand_out_pictures();
     void choose_share(const Frame& frame);
     void make_steps(Game& game, const Actions& actions, double seconds);
     void draw(Game& game);
@@ -74,13 +84,14 @@ private:
     FramePace pace_;
     FixedSteps steps_;
     FrameTimer timer_;
+    profiler::SlowFrames slow_frames_;
     AutoShare chooser_{kGoal};
-    double share_ = 1, painting_ = 0;
+    double share_ = 1, painting_ = 0, waited_ = 0;  // waited_: for the player's limit, before this frame
     bool halted_ = false;  // since the last frame began, by the game or because the window was hidden
     bool shown_ = false;   // some desktops call a window covered until it has shown something
     Actions waiting_;      // what was pressed in frames too short for a step
     Picture picture_;
-    Take take_;
+    std::vector<Take> takes_;
     std::optional<Leave> leaves_;
     int code_ = 0;
 };

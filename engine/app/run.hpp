@@ -1,0 +1,38 @@
+// Opens the graphics card and a window, plays one game in it, and closes everything again. This is all that a game's main() needs:
+//
+//   int main() {
+//       return engine::run({.title = "Mine", .actions = kKeys}, [](engine::Host& host) { return std::make_unique<Mine>(host); });
+//   }
+//
+// Whatever an errand still uses must outlive the errands, which end after the game: make it in main(), before run().
+#pragma once
+
+#include <filesystem>
+#include <string>
+
+#include "engine/app/game.hpp"
+#include "engine/card/card.hpp"
+#include "engine/platform/action_table.hpp"
+
+namespace engine {
+
+struct AppRules {
+    std::string title = "Game";
+    ActionTable actions{};           // the usual keys; a game with settings tells the window of others by itself
+    int width = 1280, height = 720;  // of the window at the start, in the desktop's units
+    int samples = 4;                 // 1, 2, 4 or 8: how many points of each pixel are looked at along edges
+    double step = 1.0 / 60;          // seconds that the world moves on by
+    std::filesystem::path traces{};  // see LoopRules. It also gets crash.json, what all threads did before an error
+    // For tests: nothing appears on the desktop, and each picture is exactly one step.
+    Desktop desktop = Desktop::yes;
+    bool step_each_picture = false;
+};
+
+inline constexpr int kFailed = 1, kNoCard = 77;  // a test that cannot be done on this computer returns 77
+
+// Returns what main() should return: what the game said when it left, or kFailed after an error, or kNoCard if there is no card
+// for a test. The error is written to the terminal once the game has ended, so its destructor may still save something.
+// An error on a thread that is not the engine's own, or a second one while the game ends, ends the program at once.
+int run(const AppRules& rules, const Start& start);
+
+}  // namespace engine

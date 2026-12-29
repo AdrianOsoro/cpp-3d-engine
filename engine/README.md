@@ -73,10 +73,41 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
+| `app/` | What every game would otherwise write again: `game` (what a game is to the engine), `loop` (the order of a frame), `run` (opens card and window, catches errors, closes all). The only part that nothing else in the engine may use. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
 | `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
+
+## A game of your own
+
+The city is only the largest game on this engine. A small one, in a repository of its own, is `tests/foreign`: one file for the build and
+one for the game. It writes a class with these functions, and calls `engine::run()` from its `main()`:
+
+| Function | When | What for |
+|---|---|---|
+| constructor | once, when card and window are there | opens what the game needs. It gets the `Host`: painter, window, threads |
+| `frame` | once for each picture | menus, turning the head, loading, saving |
+| `ready` | before each step | false while the world stands still |
+| `step` | every 1/60 s of the world, 0 to 8 times for a picture | moves the world on |
+| `draw` | once for each picture | puts into a `Picture` what is to be seen. The engine draws it |
+| `close` | when someone closes the window | false: not yet |
+| destructor | in the end, also after an error | saves |
+
+So a game moves as far on a slow computer as on a fast one, a short press is never lost, and after an error the world can still be saved.
+Full screen, sharpness, frame limits and F8 (`traces`) come with it.
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(engine GIT_REPOSITORY https://github.com/AdrianOsoro/mc-world GIT_TAG a-tag GIT_SHALLOW ON SOURCE_SUBDIR engine)
+FetchContent_MakeAvailable(engine)
+target_link_libraries(my_game PRIVATE engine_app)
+```
+
+`GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
+disk goes too: `add_subdirectory(../mc-world/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
+where `scripts/get-engine-packages.sh` has unpacked them. Build with `-DCMAKE_BUILD_TYPE=Release`, or all will be slow. Compiler and switches must
+be the same for the engine and the game, which this way they are.
 
 ## From a cell to a pixel
 
@@ -331,6 +362,10 @@ makes a race on purpose, and fails if nobody notices it.
 - **Each game names its own actions**, in one table (`platform/action_table`; the city's is `tools/play/keys.hpp`). Every row says which
   action it belongs to, and a missing row, name, label or key does not compile. The engine has only what all games need: going, the menu,
   full screen, numbers, sharpness, a trace, next and previous. A key that a game wants for itself is taken from those.
+- **The game fills a `Picture`, the engine draws it.** So models, lamps and a sun can be added without changing a game, and a game never
+  sees the graphics card. The lists keep their memory: a frame like the one before asks the heap for nothing.
+- **The game is a class, because of its destructor.** It is the one place that C++ passes through after an error too, while card, window and
+  threads are still there. What is saved there must not throw again (`base/quietly`).
 - **The wait for a frame limit comes before the keys are read**, so a limit makes no answer late.
 - **Land that is not loaded is solid.** Someone put there waits until it comes, and nobody falls out of the world.
 
@@ -353,12 +388,12 @@ makes a race on purpose, and fails if nobody notices it.
 - **Skirts between levels.** Where a fine section meets a coarse one, two rows of otherwise hidden faces close the crack.
 - **The eye's place in doubles, the rest in floats** counted from the eye. Victoria is so wide that floats alone would shake.
 - **Same result on any number of threads.** Each job writes only its own place. Tests compare one thread with many.
-- **Plain structs and functions.** `Painter` and `Window` are the only classes with virtual functions, because only they will
-  have more than one maker.
+- **Plain structs and functions.** Only what has more than one maker has virtual functions: `Painter`, `Window`, `WorldSource`, `CellRules`, `Game`, and what
+  stands for the machine in `app/loop`, so that a test can play it.
 
 ## What comes next, in this order
 
-1. **Window, input and frame loop.** Done: `card/sdl_window`, `tools/play`.
+1. **Window, input and frame loop.** Done: `card/sdl_window`, `app/`, `tools/play`.
 2. **Graphics card.** Done: `card/card_painter`.
 3. **Camera and walking.** Done: `physics/walker`, and `view/flight` for flying through walls.
 4. **Loading round the player.** Done: `view/world_loader`.
