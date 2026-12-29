@@ -332,11 +332,11 @@ void SdlWindow::show() {
     if (!p.drawn) {
         return;
     }
-    SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(p.device), "the graphics card");
+    Commands work(p.device);
+    SDL_GPUCommandBuffer* const buffer = work.get();
     SDL_GPUTexture* screen = nullptr;
     Uint32 wide = 0, high = 0;
     if (!SDL_WaitAndAcquireGPUSwapchainTexture(buffer, window_, &screen, &wide, &high)) {
-        SDL_CancelGPUCommandBuffer(buffer);
         fail("the window");
     }
     if (screen != nullptr) {  // there is none while the window is minimised
@@ -351,7 +351,7 @@ void SdlWindow::show() {
         info.filter = info.source.w == wide && info.source.h == high ? SDL_GPU_FILTER_NEAREST : SDL_GPU_FILTER_LINEAR;
         blit(buffer, "to the screen", info);
     }
-    check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card did not take the picture");
+    work.hand_in("the graphics card did not take the picture");
 }
 
 }  // namespace engine
