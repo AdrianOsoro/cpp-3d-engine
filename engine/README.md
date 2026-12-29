@@ -264,6 +264,18 @@ Of this the processor needs 0.3 to 0.5 ms. The first picture comes 0.5 to 1.1 s 
 of `fly.sh`, someone ran from the station up Swanston Street to RMIT, 1.2 km in 175 s, at 1920 x 1200: 6.8 ms a frame, one in a hundred
 longer than 17.7 ms, the longest 56 ms. No picture had a gap or anything too coarse, with at most 372 MB of world in memory.
 
+### Saving, on the frame's thread
+
+`engine_save_bench FOLDER`, 40 saves each, on a laptop busy with other builds (load 31). "Work" is what the thread itself did; by the clock single
+copies took up to 5 ms, and up to 2 ms even with one section, since others got their turn on the processor in between.
+
+| Sections changed, of those in the save | Taking what is unsaved: usual | Work, at most | Noting a change meanwhile: work, at most | The errand beside it |
+| --- | --- | --- | --- | --- |
+| 1 of 1 | 0.02 ms | 0.04 ms | 0.04 ms | 10 ms |
+| 100 of 100 | 0.02 ms | 0.04 ms | 0.03 ms | 44 ms |
+| 1 of 2,000 | 0.32 ms | 0.64 ms | 0.03 ms | 17 ms |
+| 2,000 of 2,000 | 0.28 ms | 0.53 ms | 0.41 ms | 488 ms |
+
 ### Fewer pixels, enlarged
 
 The street, four samples: milliseconds a frame, and in brackets the mean difference to the picture with all pixels, of 255. Other
