@@ -114,6 +114,7 @@ void test_names() {
     CHECK(heap::name_only("void std::vector<engine::FlatBox, std::allocator<engine::FlatBox> >::_M_realloc_append<engine::FlatBox>(engine::FlatBox&&)") == "std::vector::_M_realloc_append");
     CHECK(heap::name_only("engine::(anonymous namespace)::far_away(int (*)(int))") == "engine::(anonymous namespace)::far_away");
     CHECK(heap::name_only("engine::Hud::draw(engine::Flat&, int, int) const::{lambda(int)#1}::operator()(int) const") == "engine::Hud::draw::{lambda}::operator()");
+    CHECK(heap::name_only("engine::Names::name[abi:cxx11](unsigned short) const") == "engine::Names::name");
     CHECK(heap::name_only("operator new(unsigned long, std::align_val_t)") == "operator new");
 }
 
