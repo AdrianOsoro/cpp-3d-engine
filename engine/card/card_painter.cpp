@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #include "engine/base/must.hpp"
 #include "engine/base/profiler.hpp"
@@ -24,11 +25,12 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, Vec3 to
 
 CardPainter::CardPainter(Card& card, int width, int height, int samples, const Daylight& day) : parts_(std::make_unique<Parts>(card)) {
     Parts& p = *parts_;
-    p.samples = samples >= 8 ? SDL_GPU_SAMPLECOUNT_8 : samples >= 4 ? SDL_GPU_SAMPLECOUNT_4 : samples >= 2 ? SDL_GPU_SAMPLECOUNT_2 : SDL_GPU_SAMPLECOUNT_1;
-    while (p.samples != SDL_GPU_SAMPLECOUNT_1 &&
-           !(SDL_GPUTextureSupportsSampleCount(p.device, kLightFormat, p.samples) && SDL_GPUTextureSupportsSampleCount(p.device, kDepthFormat, p.samples))) {
-        p.samples = static_cast<SDL_GPUSampleCount>(p.samples - 1);
+    p.wanted_samples = samples >= 8 ? SDL_GPU_SAMPLECOUNT_8 : samples >= 4 ? SDL_GPU_SAMPLECOUNT_4 : samples >= 2 ? SDL_GPU_SAMPLECOUNT_2 : SDL_GPU_SAMPLECOUNT_1;
+    while (p.wanted_samples != SDL_GPU_SAMPLECOUNT_1 &&
+           !(SDL_GPUTextureSupportsSampleCount(p.device, kLightFormat, p.wanted_samples) && SDL_GPUTextureSupportsSampleCount(p.device, kDepthFormat, p.wanted_samples))) {
+        p.wanted_samples = static_cast<SDL_GPUSampleCount>(p.wanted_samples - 1);
     }
+    p.samples = p.wanted_samples;
     p.make_pipelines();
     p.glow = std::make_unique<Glow>(p.device);
     p.use_daylight(day);
@@ -152,6 +154,60 @@ void CardPainter::Parts::send_lists(SDL_GPUCommandBuffer* buffer) {
     SDL_UploadToGPUBuffer(pass.get(), &from_commands, &to_commands, true);
 }
 
+std::uint64_t CardPainter::Parts::content_of(const Camera& camera) const {
+    std::uint64_t sum = mixed(changes, reinterpret_cast<std::uintptr_t>(cloud_map.get()));
+    const auto add = [&]<typename Number>(Number number) {
+        if constexpr (sizeof(Number) == 8) {
+            sum = mixed(sum, std::bit_cast<std::uint64_t>(number));
+        } else {
+            sum = mixed(sum, std::bit_cast<std::uint32_t>(number));
+        }
+    };
+    const auto add_list = [&](const auto& list) {
+        const std::span<const std::byte> bytes = std::as_bytes(std::span(list));
+        std::size_t done = 0;
+        for (std::uint64_t word = 0; done + sizeof(word) <= bytes.size(); done += sizeof(word)) {
+            std::memcpy(&word, bytes.data() + done, sizeof(word));
+            sum = mixed(sum, word);
+        }
+        for (; done < bytes.size(); ++done) {
+            sum = mixed(sum, static_cast<std::uint64_t>(bytes[done]));
+        }
+        sum = mixed(sum, bytes.size());
+    };
+    const auto add_place = [&](Place place) {
+        add(place.x);
+        add(place.y);
+        add(place.z);
+    };
+    const auto add_vector = [&](Vec3 vector) {
+        add(vector.x);
+        add(vector.y);
+        add(vector.z);
+    };
+    add_place(camera.eye);
+    add_vector(camera.forward);
+    add_vector(camera.right);
+    add_vector(camera.up);
+    add(camera.half_width);
+    add(camera.half_height);
+    add(camera.nearest);
+    add_list(section_places);
+    std::ranges::for_each(solid_commands, add_list);
+    std::ranges::for_each(cut_out_commands, add_list);
+    add_list(glass_commands);
+    add_list(line_ends);
+    add(static_cast<std::uint64_t>(hidden_ends));
+    if (framed) {
+        add_place(framed->low);
+        add_place(framed->high);
+    }
+    add_list(shift);
+    add(cloud_share);
+    add(shadows->content());
+    return sum;
+}
+
 void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
     const Place metres{std::floor(camera.eye.x), std::floor(camera.eye.y), std::floor(camera.eye.z)};
     const float grow = kGrow * 2 * camera.half_width / static_cast<float>(scene.width);
@@ -169,7 +225,8 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     // A shifted scene is seen by a camera whose right and up lean a little forward: what is twice as deep then moves twice as many metres,
     // which is as many pixels. So the programs that place corners need not know of it. Those that colour pixels get the true camera,
     // and the sky one that looks past the middle, since it begins with a pixel and asks where that looks.
-    const float to_right = 2 * shift[0] / static_cast<float>(scene.width) * camera.half_width, to_top = -2 * shift[1] / static_cast<float>(scene.height) * camera.half_height;
+    const std::array<float, 2> own = smoother ? smoother->shift() : std::array<float, 2>{};
+    const float to_right = 2 * (shift[0] + own[0]) / static_cast<float>(scene.width) * camera.half_width, to_top = -2 * (shift[1] + own[1]) / static_cast<float>(scene.height) * camera.half_height;
     Frame leaning = frame, for_sky = frame;
     leaning.right = four(camera.right + camera.forward * to_right, camera.half_width);
     leaning.up = four(camera.up + camera.forward * to_top, camera.half_height);
@@ -194,7 +251,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     deep.texture = depth.get();
     deep.clear_depth = 0;
     deep.load_op = SDL_GPU_LOADOP_CLEAR;
-    deep.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    deep.store_op = smoother ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
     deep.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     deep.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     deep.cycle = true;
@@ -218,17 +275,17 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     const SDL_GPUTextureSamplerBinding of_sky{sky_table.get(), mixing.get()};
     SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
     shadows->bind(pass);
-    SDL_BindGPUGraphicsPipeline(pass, solid.get());
+    SDL_BindGPUGraphicsPipeline(pass, programs.solid.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, solid_commands[i].size());
     }
-    SDL_BindGPUGraphicsPipeline(pass, cut_out.get());
+    SDL_BindGPUGraphicsPipeline(pass, programs.cut_out.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, cut_out_commands[i].size());
     }
     {
         const NamedWork work(buffer, "the sky");
-        SDL_BindGPUGraphicsPipeline(pass, sky.get());
+        SDL_BindGPUGraphicsPipeline(pass, programs.sky.get());
         SDL_PushGPUFragmentUniformData(buffer, 0, &for_sky, sizeof(for_sky));
         const SDL_GPUTextureSamplerBinding of_clouds{cloud_map.get(), mixing.get()};
         SDL_BindGPUFragmentSamplers(pass, 1, &of_clouds, 1);
@@ -245,7 +302,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         // Panes side by side must not reach over each other, or their common edge would be tinted twice.
         leaning.eye_rest[3] = 0;
         SDL_PushGPUVertexUniformData(buffer, 0, &leaning, sizeof(leaning));
-        SDL_BindGPUGraphicsPipeline(pass, glass.get());
+        SDL_BindGPUGraphicsPipeline(pass, programs.glass.get());
         shadows->bind(pass);  // the clouds lay there
         for (const Run& one : glass_runs) {
             run(one.block, one.count);
@@ -255,7 +312,8 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
 
 void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
     // Enlarging comes after the light has become screen colours, which is what its methods are made for, and before the letters.
-    glow->run(buffer, light.get(), mixing);
+    SDL_GPUTexture* const lit = smoother ? smoother->run(buffer, light.get(), depth.get()) : light.get();
+    glow->run(buffer, lit, mixing);
     const std::array<float, 4> brightness{day.exposure, glow->picture() != nullptr ? kGlow : 0, 0, 0};
     SDL_PushGPUFragmentUniformData(buffer, 0, brightness.data(), sizeof(brightness));
     {
@@ -266,7 +324,7 @@ void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
         target.cycle = true;
         const RenderPass colours(buffer, "light to colours", target);
         SDL_BindGPUGraphicsPipeline(colours.get(), finish.get());
-        const std::array<SDL_GPUTextureSamplerBinding, 2> read{{{light.get(), nearest.get()}, {glow->picture() != nullptr ? glow->picture() : cloud_map.get(), mixing.get()}}};
+        const std::array<SDL_GPUTextureSamplerBinding, 2> read{{{lit, nearest.get()}, {glow->picture() != nullptr ? glow->picture() : cloud_map.get(), mixing.get()}}};
         SDL_BindGPUFragmentSamplers(colours.get(), 0, read.data(), 2);
         SDL_DrawGPUPrimitives(colours.get(), 3, 1, 0, 0);
     }
@@ -315,7 +373,7 @@ void CardPainter::Parts::draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURende
     const float strip = std::max(1.0F, static_cast<float>(scene.height) / 540);  // pixels
     const std::array<float, 8> box{low.x, low.y, low.z, strip / static_cast<float>(scene.width), high.x, high.y, high.z, strip / static_cast<float>(scene.height)};
     SDL_PushGPUVertexUniformData(buffer, 1, box.data(), sizeof(box));
-    SDL_BindGPUGraphicsPipeline(pass, lines.get());
+    SDL_BindGPUGraphicsPipeline(pass, programs.lines.get());
     SDL_DrawGPUPrimitives(pass, 12 * 6, 1, 0, 0);
 }
 
@@ -370,8 +428,8 @@ void CardPainter::Parts::draw_debug(SDL_GPURenderPass* pass) {
         SDL_BindGPUVertexStorageBuffers(pass, 0, &read, 1);
         SDL_DrawGPUPrimitives(pass, static_cast<std::uint32_t>(to - from), 1, static_cast<std::uint32_t>(from), 0);
     };
-    run(debug, 0, hidden_ends);
-    run(debug_through, hidden_ends, line_ends.size());
+    run(programs.debug, 0, hidden_ends);
+    run(programs.debug_through, hidden_ends, line_ends.size());
 }
 
 void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
@@ -396,12 +454,19 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         p.send_debug(buffer);
     }
     p.shadows->draw(buffer, p, camera.eye);
+    if (p.smoother) {
+        p.changes += p.numbers.shadow_maps;  // of the land, that are drawn anew for this picture
+        p.smoother->begin(camera, p.content_of(camera));
+    }
     p.draw_world(buffer, camera);
     p.finish_picture(buffer);
     const Timed submitting("submit");
     p.shadows->handing_in();
     SDL_GPUFence* const fence = work.hand_in_with_fence("the graphics card did not take the picture");
     p.shadows->handed_in();
+    if (p.smoother) {
+        p.smoother->handed_in();
+    }
     p.watch.handed_in(fence);
     p.drawn = true;
 }
@@ -427,9 +492,33 @@ void CardPainter::draw_share(double share, Enlarge how) {
 
 void CardPainter::shift_scene(float right, float down) { parts_->shift = {right, down}; }
 
-void CardPainter::smooth_over_time(bool) {}
-bool CardPainter::smooths_over_time() const { return false; }
-void CardPainter::forget_pictures() {}
+void CardPainter::smooth_over_time(bool wanted) {
+    Parts& p = *parts_;
+    if (wanted == smooths_over_time()) {
+        return;
+    }
+    SDL_GPUSampleCount samples = wanted ? SDL_GPU_SAMPLECOUNT_1 : p.wanted_samples;
+    Parts::WorldPrograms programs = p.world_programs(samples);
+    std::unique_ptr<TimeSmoother> smoother = wanted ? std::make_unique<TimeSmoother>(p.device) : nullptr;
+    const auto change = [&] {
+        std::swap(p.samples, samples);
+        std::swap(p.programs, programs);
+        std::swap(p.smoother, smoother);
+        p.resize(p.width, p.height);
+    };
+    try {
+        change();
+    } catch (...) {
+        change();  // back again. If there is not even room for that any more, that is what the caller hears
+        throw;
+    }
+}
+bool CardPainter::smooths_over_time() const { return parts_->smoother != nullptr; }
+void CardPainter::forget_pictures() {
+    if (parts_->smoother) {
+        parts_->smoother->forget();
+    }
+}
 
 const CardNumbers& CardPainter::numbers() const { return parts_->numbers; }
 double CardPainter::seconds_until_done() const { return parts_->watch.seconds(); }

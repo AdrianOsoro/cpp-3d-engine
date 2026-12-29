@@ -1,0 +1,50 @@
+// Smooth edges out of many pictures: see shaders/smooth_time.frag.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include "engine/card/enlarger.hpp"
+#include "engine/card/parts.hpp"
+#include "engine/view/camera.hpp"
+
+namespace engine {
+
+class TimeSmoother {
+public:
+    explicit TimeSmoother(SDL_GPUDevice* device);
+
+    void resize(PictureSize scene);
+    void forget() { before_.reset(); }  // the pictures so far have nothing to do with the next one
+
+    // For each picture, in this order. What is kept counts only once the card has taken the work: if that never happens the next picture
+    // begins anew. `content` is a number for everything that this picture shows, so the same one twice means that nothing has changed.
+    void begin(const Camera& camera, std::uint64_t content);
+    std::array<float, 2> shift() const { return shift_; }  // by how many pixels this picture has to be shifted, to the right and down
+    // Returns the smooth light. Of `depth` only the part that was drawn is read.
+    SDL_GPUTexture* run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* light, SDL_GPUTexture* depth);
+    void handed_in();
+
+private:
+    struct Drawn {
+        Camera camera;
+        std::uint64_t content = 0;
+        int unchanged = 0;  // so many pictures before it were the same
+    };
+
+    SDL_GPUDevice* device_;
+    CardPipeline pipeline_;
+    CardSampler nearest_, mixing_;
+    PictureSize size_;
+    std::array<CardTexture, 2> kept_;  // the last one, and the next one to be made from it
+    CardTexture light_;
+    std::size_t newest_ = 0, pictures_ = 0;
+    std::optional<Drawn> before_;
+    Drawn now_;
+    bool open_ = false;  // a picture was begun and not handed in
+    std::array<float, 2> shift_{};
+};
+
+}  // namespace engine

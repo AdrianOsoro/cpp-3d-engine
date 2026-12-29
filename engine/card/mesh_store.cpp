@@ -172,6 +172,7 @@ void CardPainter::use_materials(std::span<const Material> materials) {
         list.push_back({m.red, m.green, m.blue, m.opacity + (m.glows ? 2.0F : 0.0F)});
     }
     if (!list.empty()) {
+        ++parts_->changes;
         parts_->materials = parts_->filled("materials", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(list)));
     }
 }
@@ -219,6 +220,7 @@ MeshHandle CardPainter::keep(const Mesh& mesh) {
             if (!cells.empty()) {
                 std::memcpy(p.stage(kept.block, (kept.first + count) * kRectangle, static_cast<std::uint32_t>(cells.size_bytes())), cells.data(), cells.size_bytes());
             }
+            ++p.changes;
             return p.kept.add(kept);
         } catch (...) {  // nobody would have a handle with which to give the room back
             p.give_back(kept);
