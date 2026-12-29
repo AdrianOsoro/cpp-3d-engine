@@ -4,6 +4,8 @@
 #   engine/physics                   base, voxel and itself: it needs no picture and no window
 #   engine/change                    base, voxel and itself
 #   engine/hands                     base, voxel, physics, change and itself
+#   engine/things                    base, voxel and itself
+#   engine/creatures                 base, voxel, physics, things and itself
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
 #   engine/menu                      base, voxel, platform, view, draw and itself: it decides nothing about blocks
 #   engine/card                      the parts above and SDL, which nobody else may know
@@ -47,9 +49,11 @@ check("^engine/(base|voxel)/" ${ROOT}/engine/voxel)
 check("^engine/(base|voxel|physics)/" ${ROOT}/engine/physics)
 check("^engine/(base|voxel|change)/" ${ROOT}/engine/change)
 check("^engine/(base|voxel|physics|change|hands)/" ${ROOT}/engine/hands)
+check("^engine/(base|voxel|things)/" ${ROOT}/engine/things)
+check("^engine/(base|voxel|physics|things|creatures)/" ${ROOT}/engine/creatures)
 foreach(part view platform draw)
   if(EXISTS ${ROOT}/engine/${part})
-    check("^engine/(base|voxel|physics|change|hands|view|platform|draw)/" ${ROOT}/engine/${part})
+    check("^engine/(base|voxel|physics|change|hands|things|creatures|view|platform|draw)/" ${ROOT}/engine/${part})
   endif()
 endforeach()
 check("^engine/(base|voxel|platform|view|draw|menu)/" ${ROOT}/engine/menu)
