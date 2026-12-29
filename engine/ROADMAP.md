@@ -63,3 +63,25 @@ Not planned: inheritance trees of game objects, and a system of plugins loaded a
 - **Open until stage 7:** what the second game is.
 - **The owner writes the rendering code** from stage 5 on, step by step with explanations, beginning with ambient occlusion on block faces. Nobody builds
   that ahead of them. What draws today (`card/`, `draw/`) stays as the ground they build on.
+
+## What Windows would need
+
+A list only, nothing of it is built (stage 9). Looked up on 29 December 2026 in the code of this branch and of `engine-stage4`. Effort: S is a small change in one
+or two files, M a part of its own with tests, L work that also needs several rounds on a real Windows computer.
+
+| What | Why | Effort |
+|---|---|---|
+| A Windows computer to try it on, with cards of AMD, NVIDIA and Intel sooner or later | Nothing here can start a Windows program, and drivers differ most of all | the owner's |
+| Decide the compiler: MSVC, clang-cl, or MinGW from Linux | `-O3`, `-march`, `-Wall`, `-ffp-contract=off`, `gnu::` attributes are GCC's words; MSVC says `/O2 /arch:AVX2 /fp:precise /W4`. MinGW keeps our flags and builds here, but is a new package | M |
+| SDL3 and zlib for Windows, and glslc on the building computer | `get-engine-packages.sh` fetches Fedora's. SDL offers ready Windows files | S |
+| Start without a black text window, errors in a message box | Today everything that goes wrong is a sentence in the terminal. `SDL_ShowSimpleMessageBox` does it, and would help on Linux too | S |
+| The check of the processor | `.preinit_array` exists only on Linux. A small starter program that asks and then starts the game is the plain way | S |
+| Where the program lies, and where saves and settings go | `/proc/self/exe`, `XDG_DATA_HOME` and `HOME` become `SDL_GetBasePath` and `SDL_GetPrefPath`, or `%APPDATA%` | S |
+| Saving safely (`base/sealed_file`, `change/world_save`, on `engine-stage4`) | `open`, `fsync`, `flock` and renaming over a file that is open: Windows has `FlushFileBuffers`, `LockFileEx`, `ReplaceFile`, and refuses to rename or delete what is open. The tests that cut power in the middle have to be written anew | M to L |
+| Paths and names with letters beyond ASCII | `path.string()` gives the system's old alphabet there; user folders are often called so | S |
+| The graphics card | SDL_GPU with Vulkan and our SPIR-V runs on Windows where the driver has Vulkan, which those of the three makers do. Direct3D 12 would need every shader a second time, as DXIL: only if Vulkan turns out not to suffice | S to try, L with Direct3D 12 |
+| Shell scripts: `fly.sh`, `package.sh`, `check-package.sh`, `play.sh` | A `.zip` with an `.exe` that finds its regions itself. `drive.cpp` reads its memory from `/proc`, tests use `fork` and `dlfcn.h` | M |
+| The same walk, the same hashes | `sin`, `cos`, `exp` come from the system's library, and Windows rounds some of them otherwise in the last bit. Saves are not touched by that. Recordings, and multiplayer between systems, would need our own versions of the few functions in `physics/` | M |
+| Windows warns of unknown programs | SmartScreen shows a warning until a program is signed; a signature costs money each year | the owner's |
+
+In this order: compiler, SDL3, a window that opens, loading and walking, saving, the archive. The first four need no change to how the engine is built up.

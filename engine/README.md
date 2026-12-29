@@ -35,6 +35,20 @@ If it is slow on a very fine screen, press F4, or start with `scripts/fly.sh --s
 leaves edges rough and is quicker too. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
 and `--through-walls` flies without a body that walls could stop. Where the regions end there is a wall, and a line says so.
 
+## Give it to a friend
+
+```bash
+scripts/package.sh          # makes build/give/melbourne-linux-x86_64.tar.gz, and the same as a folder
+scripts/check-package.sh    # unpacks it elsewhere and tries it out as on a computer that never saw this project
+```
+
+Neither sends anything anywhere. In the archive are the program, its libraries, the 36 regions, `play.sh`, a README for whoever plays,
+CREDITS and licences. It is built with the preset `package`: for every processor with AVX2 (`-march=x86-64-v3`) instead of only this
+one, into `build/package`. `package/processor_check.cpp` says a friendly sentence on older ones. Your own build stays `native`.
+
+The archive needs a Linux with glibc 2.43, of 2026 or newer, because Fedora's SDL3 and our own program are built against that. For older
+systems both would have to be built on an older system, for instance in a container.
+
 ## The parts
 
 Read them in this order. Each part may use only the parts above it (and `tests/layers.cmake` fails if one does otherwise).
@@ -48,6 +62,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, without a word about keys. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. |
 | `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
+| `package/` | What only the build for others has: `processor_check`, `program_folder`, and the texts and the start script that go into the archive. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks. |
 | `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the window), `engine_card_bench` (times of the graphics card). |
 

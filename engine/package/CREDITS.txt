@@ -1,0 +1,44 @@
+CREDITS
+=======
+
+The map (folder regions)
+------------------------
+
+These lines belong with every copy of the map.
+
+Streets, buildings, names and places:
+    (c) OpenStreetMap contributors, under the Open Database License (ODbL) 1.0.
+    https://www.openstreetmap.org/copyright        https://opendatacommons.org/licenses/odbl/1-0/
+    Extracts by Geofabrik and BBBike. Changed: turned to blocks, together with what follows.
+
+Buildings with heights, trees, street furniture, works of art and memorials in the city:
+    City of Melbourne Open Data, under CC BY 4.0.
+    https://data.melbourne.vic.gov.au              https://creativecommons.org/licenses/by/4.0/
+    Changed: joined with the map, turned to blocks.
+
+Houses that the map does not have:
+    Microsoft, GlobalMLBuildingFootprints, under CDLA-Permissive-2.0 (licences/CDLA-Permissive-2.0.txt).
+    https://github.com/microsoft/GlobalMLBuildingFootprints
+    Changed: walls made straight and square, and only those kept that touch nothing on the map.
+
+Heights of the land, and depths of the sea:
+    Terrain Tiles on AWS, by Mapzen.               https://registry.opendata.aws/terrain-tiles/
+    SRTM data courtesy of the U.S. Geological Survey.
+    ETOPO1: DOC/NOAA/NESDIS/NCEI > National Centers for Environmental Information, NESDIS, NOAA, U.S. Department of Commerce.
+    That collection also names, for parts of Australia's coast: (c) Commonwealth of Australia (Geoscience Australia) 2017,
+    under CC BY 4.0.
+    Changed: roofs and tree tops taken off, smoothed.
+
+
+Libraries and code by others (texts in the folder licences)
+-----------------------------------------------------------
+
+SDL 3, by Sam Lantinga and others: window, keys, graphics card. zlib licence, SDL3.txt. Fedora's build, unchanged.
+FidelityFX Super Resolution 1, by AMD: makes a smaller picture larger. MIT licence, FSR1.txt.
+zlib-ng, by its contributors: compression. zlib licence, zlib-ng.txt. Fedora's build, unchanged.
+libstdc++ and libgcc, by the Free Software Foundation: what every C++ program needs, used only where the system's own are too
+    old. GPL 3 with the GCC Runtime Library Exception, GPL-3.txt and GCC-exception.txt. Fedora's build, unchanged:
+    @GCC@. Its source: https://src.fedoraproject.org/rpms/gcc and https://gcc.gnu.org
+
+
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

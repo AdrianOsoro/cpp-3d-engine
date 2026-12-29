@@ -9,8 +9,14 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
-# Tuned for this CPU. Fused multiply-add stays off so a seed gives the same city on every machine.
-add_compile_options("$<$<CONFIG:Release>:-O3;-march=native;-ffp-contract=off>")
+# Tuned for this CPU, unless the preset "package" builds for other computers. Fused multiply-add stays off so a seed gives the
+# same city on every machine.
+set(MC_PROCESSOR native CACHE STRING "What -march gets in a release build: native, or x86-64-v3 for computers since about 2013 to 2015")
+option(MC_PACKAGE "Build what scripts/package.sh gives to others: no path of this computer in it, libraries looked for beside the program" OFF)
+add_compile_options("$<$<CONFIG:Release>:-O3;-march=${MC_PROCESSOR};-ffp-contract=off>")
+if(MC_PACKAGE)
+  add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=)
+endif()
 add_compile_options("$<$<CONFIG:Debug>:-O1;-ffp-contract=off;-fno-omit-frame-pointer;-fsanitize=address,undefined;-fno-sanitize-recover=all>")
 add_link_options("$<$<CONFIG:Debug>:-fsanitize=address,undefined>")
 
