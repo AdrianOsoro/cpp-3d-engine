@@ -30,7 +30,8 @@ struct Change {
     friend bool operator==(const Change&, const Change&) = default;
 };
 
-// All of it is done, or nothing.
+// All of it is done, or nothing. That holds for the world in memory. On the disk each region is a file of its own, so if the
+// program is killed while a deed across the border of two regions is being saved, one half may be there and the other not.
 using Deed = std::vector<Change>;
 Deed undo_of(std::span<const Change> done);  // undoing is a deed too
 
