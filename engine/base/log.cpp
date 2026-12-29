@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
@@ -16,6 +17,9 @@
 #include <ctime>
 #include <exception>
 #include <memory>
+#include <memory_resource>
+#include <span>
+#include <stacktrace>
 #include <system_error>
 #include <thread>
 #include <vector>
@@ -34,14 +38,22 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
 constexpr std::uint64_t kLines = 2048;  // a power of two
+constexpr std::uint64_t kForErrors = 256;  // of these places are free for errors when all others are taken
 constexpr std::size_t kLongest = 500;   // bytes of a line; a longer one is cut
+constexpr std::size_t kMostCalls = 60;  // of a call stack; what is further out is left out
 
 struct Line {
     // Whose turn it is: `n` for whoever says line n, n + 1 for whoever writes it to the file, n + kLines for the next to use it.
     std::atomic<std::uint64_t> turn;
+    std::uint64_t lost_before = 0;  // so many lines were lost between the one before and this one
     std::uint16_t length = 0;
-    bool important = false;
-    std::array<char, kLongest + 1> text;
+    std::uint16_t category_at = 0, category_length = 0, text_at = 0;  // for the terminal, which shows no more than these two
+    bool important = false;                                          // shown in the terminal, and safe on the disk at once
+    std::uint16_t calls = 0;  // if not 0, this is no text but so many addresses: to find their names takes long, so the writer does it
+    union {
+        std::array<char, kLongest + 1> text;
+        std::array<std::uintptr_t, kMostCalls> addresses;
+    };
 };
 
 struct Ring {
@@ -52,7 +64,7 @@ struct Ring {
     }
     std::array<Line, kLines> lines;
     std::atomic<std::uint64_t> said = 0, written = 0;  // so many so far
-    std::atomic<std::uint64_t> dropped = 0;            // because the ring was full
+    std::atomic<std::uint64_t> lost = 0;               // since the last line for which there was room
     std::atomic<bool> writing = false;                 // someone takes lines out
     std::atomic<int> file = -1;
     std::atomic<bool> stop = false;
@@ -85,31 +97,12 @@ void write_all(int file, const char* text, std::size_t length) {
     }
 }
 
-// Writes what is there, in order. A line that someone has begun but not finished is waited for, except at the end of the program,
-// when that thread may never go on. Returns whether something important was among them.
-bool take_out(Ring& all, bool at_the_end) {
-    const int file = all.file.load();
-    bool important = false;
-    for (std::uint64_t next = all.written.load(); next < all.said.load(); ++next) {
-        Line& line = all.lines[next % kLines];
-        if (line.turn.load(std::memory_order_acquire) == next + 1) {
-            write_all(file, line.text.data(), line.length);
-            important = important || line.important;
-            line.turn.store(next + kLines, std::memory_order_release);
-        } else if (!at_the_end) {
-            break;
-        }
-        all.written.store(next + 1);
-    }
-    return important;
-}
-
 // A text that is put together without asking for memory.
 class ShortText {
 public:
-    ShortText& operator<<(const char* text) {
-        for (; *text != '\0' && length_ < text_.size(); ++text) {
-            text_[length_++] = *text;
+    ShortText& operator<<(std::string_view text) {
+        for (const char c : text.substr(0, text_.size() - length_)) {
+            text_[length_++] = c;
         }
         return *this;
     }
@@ -167,6 +160,64 @@ void write_where(int file, std::uintptr_t address) {
         text << "    that lies in " << line.data() << "\n";
         text.write_to(file);
     }
+}
+
+// The names of the functions if there is time to look for them; that reads files and needs memory. Otherwise what addr2line needs.
+void write_calls(int file, std::span<const std::uintptr_t> addresses, bool at_the_end) {
+    static_assert(sizeof(std::stacktrace_entry) == sizeof(std::uintptr_t) && std::is_trivially_copyable_v<std::stacktrace_entry>);
+    for (const std::uintptr_t address : addresses) {
+        if (at_the_end) {
+            ShortText text;
+            text << "    called from 0x";
+            text.number(address, 16) << "\n";
+            text.write_to(file);
+            write_where(file, address);
+            continue;
+        }
+        const std::string text = "    " + std::to_string(std::bit_cast<std::stacktrace_entry>(address)) + "\n";
+        write_all(file, text.data(), text.size());
+        write_all(STDERR_FILENO, text.data(), text.size());
+    }
+}
+
+void write_lost(int file, std::uint64_t lost) {
+    if (lost > 0) {
+        ShortText text;
+        text << "(";
+        text.number(lost, 10) << " lines were lost here: more was said than could be written)\n";
+        text.write_to(file);
+    }
+}
+
+// Writes what is there, in order. A line that someone has begun but not finished is waited for, except at the end of the program,
+// when that thread may never go on. Returns whether something important was among them.
+bool take_out(Ring& all, bool at_the_end) {
+    const int file = all.file.load();
+    bool important = false;
+    for (std::uint64_t next = all.written.load(); next < all.said.load(); ++next) {
+        Line& line = all.lines[next % kLines];
+        if (line.turn.load(std::memory_order_acquire) == next + 1) {
+            write_lost(file, line.lost_before);
+            if (line.calls > 0) {
+                write_calls(file, std::span(line.addresses).first(line.calls), at_the_end);
+            } else {
+                const std::string_view text(line.text.data(), line.length);
+                write_all(file, text.data(), text.size());
+                if (line.important) {
+                    ShortText shown;
+                    shown << text.substr(line.category_at, line.category_length) << ": " << text.substr(line.text_at);
+                    shown.write_to(STDERR_FILENO);
+                }
+            }
+            important = important || line.important;
+            line.turn.store(next + kLines, std::memory_order_release);
+        } else if (!at_the_end) {
+            return important;
+        }
+        all.written.store(next + 1);
+    }
+    write_lost(file, all.lost.exchange(0));  // nothing was said after them
+    return important;
 }
 
 struct Caught {
@@ -250,25 +301,20 @@ std::terminate_handler old_terminate = nullptr;
             why = "nobody caught something that is no std::exception";
         }
     }
+    flush_log(10s);  // makes room for what follows
     log_line(LogLevel::error, "program", why);
     log_call_stack(1);
-    flush_log();
+    flush_log(10s);
     std::abort();
 }
 
 void write_until_stopped() {
     name_this_thread("log");
     Ring& all = ring();
-    std::uint64_t told = 0;
     while (true) {
         const std::uint64_t seen = all.said.load();
         if (!all.writing.exchange(true)) {
             const bool important = take_out(all, false);
-            if (const std::uint64_t dropped = all.dropped.load(); dropped != told) {
-                const std::string line = std::format("({} lines were left out, because there was no more room)\n", dropped - told);
-                write_all(all.file, line.data(), line.size());
-                told = dropped;
-            }
             all.writing = false;
             if (important) {
                 ::fdatasync(all.file);
@@ -285,42 +331,44 @@ void write_until_stopped() {
     }
 }
 
-std::string stamp(const char* how) {
-    timespec now{};
+tm local_time(timespec& now) {
     ::clock_gettime(CLOCK_REALTIME, &now);
     tm local{};
     ::localtime_r(&now.tv_sec, &local);
-    std::array<char, 64> text{};
-    const std::size_t length = std::strftime(text.data(), text.size(), how, &local);
-    return std::string(text.data(), length) + (std::string_view(how).ends_with("%S") && std::string_view(how).starts_with("%H:") ? std::format(".{:03}", now.tv_nsec / 1'000'000) : "");
+    return local;
 }
 
-void say(Ring& all, std::string_view line, bool important) {
-    // For something important it is worth waiting a little for room. A frame never waits for anything else.
-    for (int tries = important ? 100 : 1;; std::this_thread::sleep_for(1ms)) {
-        std::uint64_t number = all.said.load();
-        while (true) {
-            Line& place = all.lines[number % kLines];
-            const std::uint64_t turn = place.turn.load(std::memory_order_acquire);
-            if (turn == number) {
-                if (all.said.compare_exchange_weak(number, number + 1)) {
-                    place.length = static_cast<std::uint16_t>(std::min(line.size(), kLongest));
-                    std::ranges::copy(line.substr(0, place.length), place.text.begin());
-                    place.text[place.length++] = '\n';
-                    place.important = important;
-                    place.turn.store(number + 1, std::memory_order_release);
-                    all.said.notify_one();
-                    return;
-                }
-            } else if (turn < number) {
-                break;  // full
-            } else {
-                number = all.said.load();
-            }
+std::string date(const char* how) {
+    timespec now{};
+    const tm local = local_time(now);
+    std::array<char, 64> text{};
+    return std::string(text.data(), std::strftime(text.data(), text.size(), how, &local));
+}
+
+// Finds a place and lets `fill` write into it. Never waits: if there is no room, the line is lost and counted.
+template <typename Fill>
+bool say(Ring& all, bool is_error, const Fill& fill) {
+    const std::uint64_t room = is_error ? kLines : kLines - kForErrors;
+    std::uint64_t number = all.said.load();
+    while (true) {
+        const std::uint64_t written = all.written.load();
+        if (number >= written && number - written >= room) {
+            ++all.lost;
+            return false;
         }
-        if (--tries == 0) {
-            ++all.dropped;
-            return;
+        Line& place = all.lines[number % kLines];
+        // Another turn: others were faster, and `number` is out of date.
+        if (place.turn.load(std::memory_order_acquire) == number) {
+            if (all.said.compare_exchange_weak(number, number + 1)) {
+                place.lost_before = all.lost.exchange(0);
+                place.calls = 0;
+                fill(place);
+                place.turn.store(number + 1, std::memory_order_release);
+                all.said.notify_one();
+                return true;
+            }
+        } else {
+            number = all.said.load();
         }
     }
 }
@@ -340,28 +388,65 @@ void log_line(LogLevel level, std::string_view category, std::string_view text) 
     if (!important && !to_file) {
         return;
     }
-    const std::string head = std::format("{} {} {:15} {:8} ", stamp("%H:%M:%S"), kNames[static_cast<std::size_t>(level)], this_thread_name(), category);
+    timespec now{};
+    const tm local = local_time(now);
+    const char* const thread = this_thread_name();
+    category = category.substr(0, kLongest / 4);  // or there would be no room for the text
     while (true) {
-        const std::size_t end = std::min(text.find('\n'), text.size());
-        const std::string line = head + std::string(text.substr(0, end));
-        if (important) {
-            const std::string shown = std::format("{}: {}\n", category, text.substr(0, end));
+        const std::string_view part = text.substr(0, text.find('\n'));
+        if (to_file) {
+            say(all, level == LogLevel::error, [&](Line& line) {
+                char* const begin = line.text.data();
+                char* at = std::format_to_n(begin, kLongest / 4, "{:02}:{:02}:{:02}.{:03} {} {:15} ", local.tm_hour, local.tm_min, local.tm_sec, now.tv_nsec / 1'000'000, kNames[static_cast<std::size_t>(level)], thread).out;
+                line.category_at = static_cast<std::uint16_t>(at - begin);
+                line.category_length = static_cast<std::uint16_t>(category.size());
+                at = std::format_to(at, "{:8} ", category);
+                line.text_at = static_cast<std::uint16_t>(at - begin);
+                at = std::ranges::copy(part.substr(0, kLongest - line.text_at), at).out;
+                *at++ = '\n';
+                line.length = static_cast<std::uint16_t>(at - begin);
+                line.important = important;
+            });
+        } else {
+            const std::string shown = std::format("{}: {}\n", category, part);
             write_all(STDERR_FILENO, shown.data(), shown.size());
         }
-        if (to_file) {
-            say(all, line, important);
-        }
-        if (end + 1 >= text.size()) {
+        if (part.size() + 1 >= text.size()) {
             return;
         }
-        text.remove_prefix(end + 1);
+        text.remove_prefix(part.size() + 1);
     }
 }
 
-void flush_log() {
+void log_call_stack(std::uint16_t leave_out) {
+    std::array<std::byte, 2 * kMostCalls * sizeof(std::stacktrace_entry)> room;
+    std::pmr::monotonic_buffer_resource memory(room.data(), room.size());
+    const auto calls = std::pmr::stacktrace::current(leave_out + 1U, kMostCalls, &memory);
+    std::array<std::uintptr_t, kMostCalls> addresses{};
+    std::ranges::transform(calls, addresses.begin(), [](const std::stacktrace_entry& call) { return std::bit_cast<std::uintptr_t>(call); });
+    if (calls.empty()) {
+        return;
+    }
+    Ring& all = ring();
+    if (all.file.load() < 0) {
+        for (const std::stacktrace_entry& call : calls) {
+            const std::string text = "    " + std::to_string(call) + "\n";
+            write_all(STDERR_FILENO, text.data(), text.size());
+        }
+        return;
+    }
+    say(all, true, [&](Line& line) {
+        line.addresses = addresses;
+        line.calls = static_cast<std::uint16_t>(calls.size());
+        line.important = true;
+    });
+}
+
+void flush_log(std::chrono::milliseconds longest) {
     Ring& all = ring();
     const std::uint64_t said = all.said.load();
-    for (int i = 0; i < 1000 && all.file.load() >= 0 && all.written.load() < said; ++i) {
+    const auto end = std::chrono::steady_clock::now() + longest;
+    while (all.file.load() >= 0 && all.written.load() < said && std::chrono::steady_clock::now() < end) {
         std::this_thread::sleep_for(1ms);
     }
 }
@@ -372,7 +457,7 @@ LogFile::LogFile(const fs::path& folder, std::string_view program, std::size_t k
     const std::string begins = std::string(program) + " ";
     std::error_code problem;
     fs::create_directories(folder, problem);
-    path_ = folder / (begins + stamp("%Y-%m-%d %H.%M.%S") + " " + std::to_string(::getpid()) + ".log");
+    path_ = folder / (begins + date("%Y-%m-%d %H.%M.%S") + " " + std::to_string(::getpid()) + ".log");
     const int file = ::open(path_.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     if (file < 0) {
         log_line(LogLevel::warning, "log", "cannot write " + path_.string() + ": " + std::system_category().message(errno));
@@ -413,9 +498,9 @@ LogFile::LogFile(const fs::path& folder, std::string_view program, std::size_t k
         ::sigaction(kCaught[i].signal, &action, &old_actions[i]);
     }
     old_terminate = std::set_terminate(on_terminate);
-    static const int at_exit = std::atexit(flush_log);  // for whoever leaves by std::exit
+    static const int at_exit = std::atexit([] { flush_log(); });  // for whoever leaves by std::exit
     static_cast<void>(at_exit);
-    log_line(LogLevel::note, "log", begins + "begins, " + stamp("%Y-%m-%d %H:%M"));
+    log_line(LogLevel::note, "log", begins + "begins, " + date("%Y-%m-%d %H:%M"));
 }
 
 LogFile::~LogFile() {
@@ -427,9 +512,13 @@ LogFile::~LogFile() {
     }
     std::set_terminate(old_terminate);
     Ring& all = ring();
+    flush_log(10s);  // makes room, or the last line could be lost
+    all.lowest = std::min(all.lowest.load(), LogLevel::note);  // this is always said
     all.stop = true;
-    say(all, stamp("%H:%M:%S") + " the end, as it should be", true);  // wakes the writer as well
+    log_line(LogLevel::note, "log", "the end, as it should be");  // wakes the writer as well
     all.writer.join();
+    take_out(all, false);  // what was said after the writer had looked for the last time
+    ::fdatasync(all.file);
     ::close(all.file.exchange(-1));
 }
 

@@ -213,12 +213,15 @@ const std::string wrong = save.save();
 ## The log, and our own mistakes
 
 `log_note("world", "region {}, {}", x, z)` writes a line with the time, the thread and a category; there are also `log_detail`
-(at first only in debug builds), `log_warning` and `log_error`, which are shown in the terminal as well. Saying a line takes about 3 µs
-and never waits for the disk: a thread of its own writes. If more is said than it can write, lines are left out and counted.
+(at first only in debug builds), `log_warning` and `log_error`, which are shown in the terminal as well. Whoever says a line never
+waits, and asks nothing of the heap if the text has less than 512 bytes; it takes about 1 µs. A thread of its own writes, to the disk and to the terminal, and
+finds the names for a call stack. There is room for 2,048 lines. If more is said than can be written, lines are lost: the log then has
+`(2208 lines were lost here: …)` where they are missing. The last 256 places are for errors only, so those are lost last.
+Without a `LogFile`, as in `engine_play --test`, there is no such thread: then warnings and errors are written at once by whoever says them.
 The game keeps its last 5 files in `~/.local/share/victoria/logs`.
 
 `ENGINE_MUST(x)` is for what cannot be false unless the program is wrong: it logs the expression, the place and the call stack, and ends
-the program. `ENGINE_SHOULD(x)` logs the same, but goes on; it is false then, so the caller can leave. Mistakes of players,
+the program. Only at such an end, and when the `LogFile` is closed, someone waits until the log is written, 10 seconds at most. `ENGINE_SHOULD(x)` logs the same, but goes on; it is false then, so the caller can leave. Mistakes of players,
 files and disks are no matter for either: those throw exceptions.
 
 When the program ends by one of these, by an exception that nobody caught or by a signal (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT), the
