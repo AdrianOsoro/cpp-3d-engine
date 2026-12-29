@@ -4,6 +4,7 @@
 #include <cstring>
 #include <optional>
 
+#include "engine/base/must.hpp"
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {
@@ -44,11 +45,15 @@ void CardPainter::Parts::find_room(Kept& mesh, std::uint32_t count) {
         } else if (const auto place = blocks[i].room.take(count)) {
             mesh.block = i;
             mesh.first = *place;
+            numbers.mesh_bytes += std::size_t{count} * kRectangle;
             return;
         }
     }
     const std::uint32_t size = std::max(count, kBlock);
-    CardBuffer buffer = make_buffer(device, "meshes", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, size * kRectangle);
+    CardBuffer buffer = try_buffer(device, "meshes", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, size * kRectangle);
+    if (!buffer) {
+        throw NoRoom(std::string("the graphics card has no room for more: ") + SDL_GetError());
+    }
     if (!unused) {
         unused = static_cast<std::uint32_t>(blocks.size());
         blocks.emplace_back();
@@ -57,6 +62,22 @@ void CardPainter::Parts::find_room(Kept& mesh, std::uint32_t count) {
     blocks[mesh.block] = {std::move(buffer), Room(size)};
     mesh.first = *blocks[mesh.block].room.take(count);
     numbers.reserved_bytes += std::size_t{size} * kRectangle;
+    numbers.mesh_bytes += std::size_t{count} * kRectangle;
+}
+
+void CardPainter::Parts::give_back(const Kept& mesh) {
+    const std::uint32_t count = mesh.starts.back();
+    if (count == 0) {
+        return;
+    }
+    Block& block = blocks[mesh.block];
+    block.room.give_back(mesh.first, count);
+    numbers.mesh_bytes -= std::size_t{count} * kRectangle;
+    if (block.room.used() == 0) {
+        numbers.reserved_bytes -= std::size_t{block.room.size()} * kRectangle;
+        std::erase_if(copies, [&](const Copy& copy) { return copy.block == mesh.block; });
+        block.buffer.reset();
+    }
 }
 
 std::byte* CardPainter::Parts::stage(std::uint32_t block, std::uint32_t to, std::uint32_t bytes) {
@@ -87,9 +108,12 @@ void CardPainter::Parts::flush(SDL_GPUCommandBuffer* with) {
     SDL_UnmapGPUTransferBuffer(device, staging.get());
     staged = nullptr;
     staged_bytes = 0;
-    SDL_GPUCommandBuffer* const buffer = with != nullptr ? with : check(SDL_AcquireGPUCommandBuffer(device), "the graphics card");
+    std::optional<Commands> own;
+    if (with == nullptr) {
+        with = own.emplace(device).get();
+    }
     {
-        const CopyPass pass(buffer, "send meshes");
+        const CopyPass pass(with, "send meshes");
         for (const Copy& copy : copies) {
             const SDL_GPUTransferBufferLocation from{staging.get(), copy.from};
             const SDL_GPUBufferRegion to{blocks[copy.block].buffer.get(), copy.to, copy.bytes};
@@ -97,8 +121,8 @@ void CardPainter::Parts::flush(SDL_GPUCommandBuffer* with) {
         }
     }
     copies.clear();
-    if (with == nullptr) {
-        check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card took no meshes");
+    if (own) {
+        own->hand_in("the graphics card took no meshes");
     }
 }
 
@@ -107,15 +131,16 @@ void CardPainter::Parts::index_up_to(std::uint32_t rectangles) {
     if (rectangles <= index_rectangles) {
         return;
     }
-    index_rectangles = std::bit_ceil(std::max(rectangles, 16384U));
+    const std::uint32_t longer = std::bit_ceil(std::max(rectangles, 16384U));
     std::vector<std::uint32_t> list;
-    list.reserve(std::size_t{index_rectangles} * 6);
-    for (std::uint32_t i = 0; i < index_rectangles; ++i) {
+    list.reserve(std::size_t{longer} * 6);
+    for (std::uint32_t i = 0; i < longer; ++i) {
         for (const std::uint32_t corner : {0U, 1U, 2U, 0U, 2U, 3U}) {
             list.push_back(4 * i + corner);
         }
     }
     indices = filled("corners of rectangles", SDL_GPU_BUFFERUSAGE_INDEX, std::as_bytes(std::span(list)));
+    index_rectangles = longer;  // only now: if there was no memory, the old list is still the one in use
 }
 
 // A new buffer with this content, for what seldom changes.
@@ -125,11 +150,11 @@ CardBuffer CardPainter::Parts::filled(const char* name, SDL_GPUBufferUsageFlags 
     const CardTransfer way = make_transfer(device, name, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size);
     std::memcpy(check(SDL_MapGPUTransferBuffer(device, way.get(), false), "the way to the graphics card"), bytes.data(), bytes.size());
     SDL_UnmapGPUTransferBuffer(device, way.get());
-    SDL_GPUCommandBuffer* const list = check(SDL_AcquireGPUCommandBuffer(device), "the graphics card");
+    Commands list(device);
     const SDL_GPUTransferBufferLocation from{way.get(), 0};
     const SDL_GPUBufferRegion to{buffer.get(), 0, size};
-    SDL_UploadToGPUBuffer(CopyPass(list, name).get(), &from, &to, false);
-    check(SDL_SubmitGPUCommandBuffer(list), "the graphics card took no data");
+    SDL_UploadToGPUBuffer(CopyPass(list.get(), name).get(), &from, &to, false);
+    list.hand_in("the graphics card took no data");
     return buffer;
 }
 
@@ -168,47 +193,38 @@ MeshHandle CardPainter::keep(const Mesh& mesh) {
         next[i] = kept.starts[i];
     }
     if (const std::uint32_t count = kept.starts.back(); count > 0) {
-        p.find_room(kept, count);
         p.index_up_to(count);
         // Memory shared with the card is quick to write from front to back, but slow to jump about in: so sort beside it.
         thread_local std::vector<Rectangle> sorted;
         sorted.resize(count);
         each([&](std::size_t part, const Vertex* corners) { sorted[next[part]++] = to_rectangle(corners); });
-        for (std::uint32_t done = 0; done < count;) {
-            const std::uint32_t now = std::min(count - done, kStaging / kRectangle);
-            std::memcpy(p.stage(kept.block, (kept.first + done) * kRectangle, now * kRectangle), sorted.data() + done, now * kRectangle);
-            done += now;
+        p.find_room(kept, count);
+        try {
+            for (std::uint32_t done = 0; done < count;) {
+                const std::uint32_t now = std::min(count - done, kStaging / kRectangle);
+                std::memcpy(p.stage(kept.block, (kept.first + done) * kRectangle, now * kRectangle), sorted.data() + done, now * kRectangle);
+                done += now;
+            }
+            return p.kept.add(kept);
+        } catch (...) {  // nobody would have a handle with which to give the room back
+            p.give_back(kept);
+            throw;
         }
-        p.numbers.mesh_bytes += std::size_t{count} * kRectangle;
     }
-    if (p.free_handles.empty()) {
-        p.kept.push_back(kept);
-        return static_cast<MeshHandle>(p.kept.size() - 1);
-    }
-    const std::uint32_t handle = p.free_handles.back();
-    p.free_handles.pop_back();
-    p.kept[handle] = kept;
-    return static_cast<MeshHandle>(handle);
+    return p.kept.add(kept);
 }
 
 // The card may still be drawing pictures with this mesh. That is safe: it does everything in the order in which it was
-// asked, so whatever is written to this place later waits for them.
+// asked, so whatever is written to this place later waits for them. And SDL keeps a buffer that is let go until the last
+// picture that uses it is finished.
 void CardPainter::forget(MeshHandle mesh) {
     Parts& p = *parts_;
-    const auto handle = static_cast<std::uint32_t>(mesh);
-    Parts::Kept& kept = p.kept.at(handle);
-    if (const std::uint32_t count = kept.starts.back(); count > 0) {
-        Parts::Block& block = p.blocks[kept.block];
-        block.room.give_back(kept.first, count);
-        p.numbers.mesh_bytes -= std::size_t{count} * kRectangle;
-        if (block.room.used() == 0) {
-            p.numbers.reserved_bytes -= std::size_t{block.room.size()} * kRectangle;
-            std::erase_if(p.copies, [&](const Parts::Copy& copy) { return copy.block == kept.block; });
-            block.buffer.reset();
-        }
+    const Parts::Kept* const found = p.kept.find(mesh);
+    if (!ENGINE_SHOULD(found != nullptr)) {
+        return;  // a second time: its place may belong to another mesh by now
     }
-    kept = {};
-    p.free_handles.push_back(handle);
+    p.give_back(*found);
+    p.kept.remove(mesh);
 }
 
 }  // namespace engine

@@ -1,27 +1,46 @@
 # The game engine. The library `engine` stands on the standard library alone; `engine_replica` is the one bridge to the
 # generator. tests/layers.cmake makes sure that it stays so in both directions.
+#
+# A game in a repository of its own adds this folder and links engine_app; README.md shows how. It gets the libraries alone: tests,
+# tools and the bridge to the generator are built only where this repository itself is the project.
+cmake_path(GET CMAKE_CURRENT_SOURCE_DIR PARENT_PATH ENGINE_ROOT)  # so that every path begins with engine/
+if(CMAKE_SOURCE_DIR STREQUAL ENGINE_ROOT)
+  set(ENGINE_AT_HOME ON)
+else()
+  set(ENGINE_AT_HOME OFF)
+endif()
 find_package(Threads REQUIRED)
 
-file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp menu/*.cpp)
+file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp platform/*.cpp menu/*.cpp app/loop.cpp app/explain.cpp)
 add_library(engine ${engine_sources})
-target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR})  # so that every path begins with engine/
-target_link_libraries(engine PUBLIC Threads::Threads)
+target_include_directories(engine PUBLIC ${ENGINE_ROOT})
+target_compile_features(engine PUBLIC cxx_std_23)
+target_compile_options(engine PUBLIC -ffp-contract=off)  # so that the same steps give the same world on every computer, also in the game's own files
+target_link_libraries(engine PUBLIC Threads::Threads stdc++exp)  # the latter is part of GCC and holds std::stacktrace
 option(ENGINE_PROFILER "Note what every thread does (engine/base/profiler.hpp). It costs far less than one frame in a hundred" ON)
 target_compile_definitions(engine PUBLIC ENGINE_PROFILER=$<BOOL:${ENGINE_PROFILER}>)
+
+if(NOT ENGINE_AT_HOME)
+  include(card/card.cmake)
+  return()
+endif()
 
 add_library(engine_replica adapter/replica.cpp adapter/replica_feels.cpp adapter/replica_play.cpp adapter/replica_rules.cpp)
 target_link_libraries(engine_replica PUBLIC engine generator render)
 
-add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
-add_test(NAME engine_named COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/named.cmake)
+add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
+add_test(NAME engine_named COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/named.cmake)
 set_tests_properties(engine_layers engine_named PROPERTIES LABELS engine_alone)
 
 # Counts what each thread asks of the heap, in those programs alone that link it: its new and delete take the place of the
 # usual ones. An object library, or the linker would leave out what nobody calls by name. std::stacktrace is in stdc++exp, a part
 # of GCC's standard library.
-add_library(engine_measure OBJECT measure/heap_count.cpp measure/heap_places.cpp measure/symbols.cpp)
-target_include_directories(engine_measure PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(engine_measure PUBLIC stdc++exp)
+foreach(library engine_measure engine_measure_refusing)  # the second can also refuse memory, for tests: measure/heap_refuse.hpp
+  add_library(${library} OBJECT measure/heap_count.cpp measure/heap_places.cpp measure/symbols.cpp)
+  target_include_directories(${library} PUBLIC ${ENGINE_ROOT})
+  target_link_libraries(${library} PUBLIC stdc++exp)
+endforeach()
+target_compile_definitions(engine_measure_refusing PRIVATE ENGINE_HEAP_REFUSES)
 
 include(card/card.cmake)  # engine_card, with the window. Without SDL3 or glslc there is no such target
 
@@ -72,7 +91,7 @@ function(engine_test name)
     target_link_libraries(${program} PRIVATE ${this_LINK} engine)
   endif()
   if(this_PROJECT_DIR)
-    target_compile_definitions(${program} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+    target_compile_definitions(${program} PRIVATE PROJECT_DIR="${ENGINE_ROOT}")
   endif()
   set(tests "")
   if(this_PARTS)
@@ -107,7 +126,7 @@ function(engine_tool name)
   add_executable(engine_${name} tools/${name}.cpp ${parts})
   target_link_libraries(engine_${name} PRIVATE ${this_LINK})
   if(this_PROJECT_DIR)
-    target_compile_definitions(engine_${name} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+    target_compile_definitions(engine_${name} PRIVATE PROJECT_DIR="${ENGINE_ROOT}")
   endif()
 endfunction()
 engine_find(tools/* engine_tool PROJECT_DIR LINK engine_replica)
@@ -118,7 +137,7 @@ endif()
 # What all programs that draw have in common.
 get_property(on_card GLOBAL PROPERTY ENGINE_ON_CARD)
 add_library(engine_names_heard MODULE tests/names_heard.cpp)
-add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard> -DCARD=$<TARGET_FILE:engine_card_test>
+add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -DHEARD=$<TARGET_FILE:engine_names_heard> -DCARD=$<TARGET_FILE:engine_card_test>
   "-DPROGRAMS=${on_card}" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
 set_tests_properties(engine_names_arrive PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 
@@ -127,7 +146,7 @@ set_tests_properties(engine_names_arrive PROPERTIES SKIP_REGULAR_EXPRESSION "ski
 foreach(story story:first_evening:next_day trouble:trouble:after_trouble)
   string(REPLACE ":" ";" story ${story})
   list(POP_FRONT story name first second)
-  add_test(NAME engine_${name} COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DCARD=$<TARGET_FILE:engine_card_test> -DREGIONS=${CMAKE_SOURCE_DIR}/build/city-regions -DLISTS=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays
+  add_test(NAME engine_${name} COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DCARD=$<TARGET_FILE:engine_card_test> -DREGIONS=${ENGINE_ROOT}/build/city-regions -DLISTS=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays
     -DFIRST=${first} -DSECOND=${second} -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/${name} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story.cmake)
   set_tests_properties(engine_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
@@ -137,3 +156,26 @@ if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
     -DLIST=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays/all_regions.txt -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/long_run -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/long_run.cmake)
   set_tests_properties(engine_long_run PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" LABELS long)
 endif()
+add_test(NAME engine_story_alone COMMAND ${CMAKE_COMMAND} -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/story_alone -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story_alone.cmake)
+
+# The scenes of the lab: each keeps its promise in every step, comes out the same twice and on one thread, and looks as approved.
+if(TARGET engine_lab)
+  set(play_scenes -DLAB=$<TARGET_FILE:engine_lab> -DCARD=$<TARGET_FILE:engine_card_test> -DAPPROVED=${CMAKE_CURRENT_SOURCE_DIR}/tests/pictures
+    -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/lab_scenes -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/lab_scenes.cmake)
+  add_test(NAME engine_lab_scenes COMMAND ${CMAKE_COMMAND} ${play_scenes})
+  add_custom_target(engine_lab_approve COMMAND ${CMAKE_COMMAND} -DAPPROVE=ON ${play_scenes} DEPENDS engine_lab engine_card_test VERBATIM)
+  set_tests_properties(engine_lab_scenes PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+endif()
+
+# A game in a repository of its own, which gets the engine in each of the two ways. It lies in the system's folder for such things,
+# outside of this repository. Both build the engine anew, which takes a minute or two.
+string(SHA1 here ${ENGINE_ROOT})  # so that two copies of this repository do not get in each other's way
+string(SUBSTRING ${here} 0 8 here)
+foreach(way folder fetched)
+  set(fetch OFF)
+  if(way STREQUAL "fetched")
+    set(fetch ON)
+  endif()
+  add_test(NAME engine_foreign_${way} COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -DFOLDER=/tmp/engine_foreign_${here}_${way} -DPACKAGES=${ENGINE_PACKAGES} -DFETCH=${fetch} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/foreign.cmake)
+  set_tests_properties(engine_foreign_${way} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" RUN_SERIAL ON)
+endforeach()

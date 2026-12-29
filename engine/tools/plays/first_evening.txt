@@ -37,10 +37,19 @@ cell 57 10 -47 oak_door[half=lower,open=true]
 cell 57 11 -47 oak_door[half=upper,open=true]
 wait 0.5
 picture 5_door
+wait 0.1 borders         # F6: how the land is cut up, and what the body touches
+picture 5_door_borders
+wait 0.1 borders
 slot 7
 key menu
 picture 6_pause
-key down down choose     # leave this world: it is saved
+key down choose          # the settings
+key up up choose         # and there the keys
+key down down down down choose
+press key J              # to jump with
+picture 6_keys
+key back back
+key down choose          # leave this world: it is saved
 picture 7_saved
 key up choose            # quit
 wait 5                   # must not come to this

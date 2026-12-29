@@ -12,10 +12,12 @@ constexpr int kUnderWay = 3;  // SDL lets no more wait for a window
 }
 
 CardWatch::CardWatch(SDL_GPUDevice* device) : device_(device) {
+    under_way_.reserve(16);
     for (int i = 1; i <= kUnderWay; ++i) {
         threads_.emplace_back([this, i] {
             name_this_thread("card " + std::to_string(i));
             watch();
+            SDL_CleanupTLS();  // SDL keeps its errors for each thread, and frees them by itself only in threads that it has started
         });
     }
 }
@@ -46,7 +48,7 @@ void CardWatch::watch() {
                 return;
             }
             picture = under_way_.front();
-            under_way_.pop_front();
+            under_way_.erase(under_way_.begin());
         }
         const Timed timed("card: from handing in until done");
         // A card that is lost gives false; whoever draws next says so.

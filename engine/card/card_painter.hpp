@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "engine/card/card.hpp"
+#include "engine/draw/debug_lines.hpp"
 #include "engine/draw/flat.hpp"
 #include "engine/platform/screen.hpp"
 
@@ -18,14 +19,6 @@ namespace engine {
 struct CardNumbers {
     std::size_t triangles = 0, sections = 0, commands = 0, calls = 0;  // of the last picture
     std::size_t mesh_bytes = 0, reserved_bytes = 0;                    // on the card, for all meshes kept
-};
-
-// How a picture drawn with fewer pixels is made as large as it should be: by mixing neighbours, or by AMD's FSR 1, which keeps
-// edges sharp. A new way is added in enlarger.cpp.
-enum class Enlarge : std::uint8_t { linear, fsr1 };
-
-struct BoxEdges {  // of a cell, or of a shape within one
-    Place low, high;
 };
 
 class CardPainter : public Painter {
@@ -53,6 +46,8 @@ public:
     // What to draw besides, in all pictures from now on until told otherwise. It is copied.
     void put_on_top(const Flat& flat);
     void show_edges(const std::optional<BoxEdges>& edges);
+    // Lines through walls lie over everything but glass. Without any lines this costs nothing.
+    void show_lines(const DebugLines& lines);
     std::vector<std::uint8_t> rgb();     // of the last picture, three bytes a pixel from the top left. Waits for the card
     const CardNumbers& numbers() const;
     // From handing in a picture until the card was done with it, for the last one that is done. Waiting for the picture before is

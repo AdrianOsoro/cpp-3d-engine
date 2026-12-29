@@ -135,7 +135,7 @@ void Player::put(Place feet) {
 }
 
 void Player::hear(const Wishes& wishes) {
-    turn(walker_, wishes);
+    turn(wishes);
     waiting_.jump = waiting_.jump || wishes.jump;
     waiting_.strike = waiting_.strike || wishes.strike;
     waiting_.use = waiting_.use || wishes.use;
@@ -173,8 +173,7 @@ void Player::frame(const CellMap& map, const SolidTable& solids, double seconds,
     }
 }
 
-Eye Player::eye() const {
-    const double share = steps_.share();
+Eye Player::eye(double share) const {
     const auto between = [&](double a, double b) { return a + (b - a) * share; };
     return {{between(before_.x, now_.x), between(before_.y, now_.y), between(before_.z, now_.z)}, walker_.yaw, walker_.pitch};
 }

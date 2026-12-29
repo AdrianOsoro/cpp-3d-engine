@@ -12,6 +12,7 @@
 #include "engine/draw/flat.hpp"
 #include "engine/draw/side_view.hpp"
 #include "engine/platform/actions.hpp"
+#include "engine/platform/bindings.hpp"
 
 namespace engine {
 
@@ -47,13 +48,12 @@ private:
 
 // The keys, on the left, until each was used once. Which ones the player knows is kept with the settings.
 struct Hint {
-    enum class Of { turning, going, choosing, action };
-    Of of = Of::action;
-    Action action{};
+    enum class Of { turning, going, choosing, control };
+    Of of = Of::control;
+    Control control{};
     std::string name;  // for the settings
     std::string keys, does;
 };
-std::vector<Hint> usual_hints();
 
 class Hints {
 public:

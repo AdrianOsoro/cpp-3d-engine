@@ -34,7 +34,31 @@ Entry choice(std::string name, std::string label, std::vector<std::string> optio
     return {.kind = Entry::Kind::choice, .name = std::move(name), .label = std::move(label), .options = std::move(options)};
 }
 
-std::vector<Page> all_pages(std::string title) {
+// Going first, then what the game is about, then the rest.
+std::vector<Control> in_order(const Bindings& bindings) {
+    std::vector<Control> out;
+    const auto add = [&](std::size_t from, std::size_t to) {
+        for (std::size_t i = from; i < to; ++i) {
+            out.push_back(static_cast<Control>(i));
+        }
+    };
+    constexpr std::size_t kAfterGoing = index_of(Control::right) + 1;
+    add(0, kAfterGoing);
+    add(kOwnControls, bindings.controls());
+    add(kAfterGoing, kOwnControls);
+    return out;
+}
+
+std::vector<Entry> key_entries(const Bindings& bindings) {
+    std::vector<Entry> out;
+    for (const Control control : in_order(bindings)) {
+        out.push_back(button(std::string(bindings.name_of(control)), std::string(bindings.label_of(control))));
+    }
+    out.push_back(button("usual keys", "All as at the start"));
+    return out;
+}
+
+std::vector<Page> all_pages(std::string title, const Bindings& bindings) {
     std::vector<std::string> shares = options(kShares, [](double share) { return std::format("{:.0f} %", share * 100); });
     shares.insert(shares.begin(), "automatic");
     std::vector<std::string> most_frames = options(kMostFrames, [](double frames) { return std::format("{:.0f}", frames); });
@@ -50,7 +74,8 @@ std::vector<Page> all_pages(std::string title) {
          .entries = {choice("view", "View distance", options(kViews, [](double view) { return std::format("{:.0f} m", view); })), choice("share", "Sharpness", std::move(shares)),
                      choice("mouse", "Mouse speed", options(kSpeeds, [](double speed) { return std::format("{:.0f} %", speed * 100); })), choice("mouse_turned", "Invert mouse", no_yes),
                      choice("full_screen", "Full screen", no_yes), choice("follow_beat", "No tearing", no_yes),
-                     choice("most_frames", "Most frames", std::move(most_frames)), button("show keys", "Show the keys again")}},
+                     choice("most_frames", "Most frames", std::move(most_frames)), button("", "Keys", "keys"), button("show keys", "Show the keys again")}},
+        {.name = "keys", .title = "Keys", .entries = key_entries(bindings)},
     };
 }
 
@@ -70,17 +95,24 @@ std::string without_outer_spaces(std::string_view text) {
 
 }  // namespace
 
-GameMenu::GameMenu(std::string title, const Settings& settings, std::vector<std::string> worlds) : menu_(all_pages(std::move(title))) {
+GameMenu::GameMenu(std::string title, const Settings& settings, std::vector<std::string> worlds) : keys_(settings.bindings), menu_(all_pages(std::move(title), keys_)) {
     know_worlds(std::move(worlds));
     show(settings);
 }
 
 void GameMenu::open_start() {
+    forget_question();
     menu_.open("start");
     open_ = true;
 }
 
+void GameMenu::forget_question() {
+    asks_.reset();
+    menu_.page("keys").note.clear();
+}
+
 void GameMenu::open_pause() {
+    forget_question();
     menu_.open("pause");
     open_ = true;
 }
@@ -146,10 +178,27 @@ void GameMenu::copy(std::string_view setting, Settings& to) const {
     }
 }
 
+void GameMenu::show_keys(const std::function<std::string(Control)>& label) {
+    for (std::size_t i = 0; i < keys_.controls(); ++i) {
+        const auto control = static_cast<Control>(i);
+        const std::string keys = label(control);
+        menu_.entry("keys", keys_.name_of(control)).value = keys.empty() ? "-" : keys;
+    }
+}
+
 void GameMenu::complain(std::string_view text) { menu_.page("new").note = text; }
 
 std::optional<MenuWish> GameMenu::step(const MenuInput& input, int width, int height) {
     using What = MenuWish::What;
+    if (asks_) {
+        if (input.pressed.empty()) {
+            return std::nullopt;
+        }
+        const Control control = *std::exchange(asks_, std::nullopt);
+        menu_.page("keys").note.clear();
+        const bool gives_up = input.pressed == kAlwaysMenu || (input.pressed == "pad start" && control != Control::menu);
+        return gives_up ? std::nullopt : std::optional(MenuWish{What::bind, std::string(keys_.name_of(control)), input.pressed});
+    }
     if (!input.typed.empty() || input.erase) {
         menu_.page("new").note.clear();
     }
@@ -161,6 +210,14 @@ std::optional<MenuWish> GameMenu::step(const MenuInput& input, int width, int he
     const std::string& name = event->name;
     if (name == "back") {  // from the start there is no way back but to quit, and that has its own button
         return page == "pause" ? std::optional(MenuWish{What::go_on}) : std::nullopt;
+    }
+    if (page == "keys") {
+        asks_ = keys_.control_named(name);
+        if (!asks_) {
+            return MenuWish{What::usual_keys};
+        }
+        menu_.page("keys").note = std::format("{}: press its new key, or Esc", keys_.label_of(*asks_));
+        return std::nullopt;
     }
     if (page == "settings") {
         return name == "show keys" ? MenuWish{What::show_keys} : MenuWish{What::changed, name};

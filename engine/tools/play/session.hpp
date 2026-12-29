@@ -14,9 +14,9 @@
 
 #include "engine/base/errands.hpp"
 #include "engine/base/jobs.hpp"
-#include "engine/card/card_painter.hpp"
 #include "engine/change/world_save.hpp"
 #include "engine/creatures/creatures.hpp"
+#include "engine/draw/debug_lines.hpp"
 #include "engine/hands/hands.hpp"
 #include "engine/physics/walker.hpp"
 #include "engine/platform/actions.hpp"
@@ -33,10 +33,13 @@ namespace tools {
 class Session {
 public:
     // Without a folder nothing is saved. Throws std::runtime_error if there is a save that cannot be used.
-    Session(std::string name, const std::filesystem::path& folder, engine::WorldSource& source, engine::Painter& painter, engine::Errands& errands, const engine::LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures);
+    Session(std::string name, const std::filesystem::path& folder, engine::WorldSource& source, engine::Painter& painter, engine::Errands& errands, engine::Jobs& jobs, const engine::LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures);
 
-    // While it is paused the land still loads, but nobody moves.
-    void step(const engine::Actions& actions, double seconds, bool paused);
+    // Once for each picture, before the steps: saves now and then, loads the land, turns the head. While it is paused the land still
+    // loads, but nobody moves.
+    void frame(const engine::Actions& actions, double seconds, bool paused);
+    void step(const engine::Actions& actions);
+    void look_from(double share) { share_ = share; }  // the picture lies there between the last two steps
 
     // Everything to the disk, now. Returns what went wrong, or nothing.
     std::string save();
@@ -44,9 +47,12 @@ public:
     std::vector<std::string> take_problems();
     bool is_saved() const { return save_ != nullptr; }
 
-    std::array<std::string, engine::kRow> row();  // the names; empty where nothing lies
+    // The names; empty where nothing lies. They are looked up only when something else lies there: a number never gets another name.
+    const std::array<std::string, engine::kRow>& row();
     std::size_t chosen() const { return hands_.slot; }
     std::optional<engine::BoxEdges> looked_at() const;
+    // The player's body, what it touches, and what the hands would take.
+    void draw_body(engine::DebugLines& lines);
     std::string name_of_cell(engine::Int3 cell);
 
     // The creatures in view, for the picture that comes now.
@@ -56,23 +62,23 @@ public:
 
     const std::string& name() const { return name_; }
     engine::WorldLoader& loader() { return loader_; }
-    engine::Place eye() const { return flight_.eye; }
+    engine::Place eye() const { return through_walls_ ? flight_.eye : player_.eye(share_).at; }
     engine::Place feet() const { return engine::place_of(player_.walker().body.at); }
-    const engine::Gaze& gaze() const { return flight_.gaze; }
+    engine::Gaze gaze() const;
 
 private:
     static constexpr std::string_view kPlayer = "player";
     static constexpr double kArm = 6;  // metres: nothing is built further away
     static constexpr int kNewInAStep = 8;
 
-    void look_through_eyes();
     void keep_player();
+    void save_now_and_then(double seconds);
 
     std::string name_;
     // In this order: loading reads from the save, so the loader has to go first.
     std::unique_ptr<engine::WorldSave> save_;
     engine::Errands& errands_;
-    engine::Jobs jobs_;
+    engine::Jobs& jobs_;
     engine::WorldLoader loader_;
     engine::LoadedLand land_;
     engine::LandChanges changes_;
@@ -84,10 +90,14 @@ private:
     std::optional<engine::Figures> figures_;
     StepTimes creature_steps_;
     bool through_walls_, flying_ = false;
-    engine::Flight flight_;  // the eye, also of someone who walks
+    double share_ = 0;
+    engine::Flight flight_;  // the eye of someone who goes through walls
     engine::Player player_;
     engine::Hands hands_;
+    std::array<engine::CellId, engine::kRow> named_ = engine::Hands::empty_row();  // what names_ was made for
+    std::array<std::string, engine::kRow> names_;
     engine::Deed deed_;
+    std::vector<engine::Span3> touched_;
     double since_kept_ = 0;
     std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0, told_ = 0;  // told_: problems of the loader
 };
