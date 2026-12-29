@@ -546,7 +546,9 @@ WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& sou
         for (PackedSection& section : region->sections) {
             section = section.renumbered(new_ids);
         }
-        auto level = std::make_shared<const LevelCells>(finest_level(*region));
+        auto finest_cells = std::make_shared<LevelCells>(finest_level(*region));
+        finest_cells->waters = std::make_shared<const WaterTops>(*finest_cells, kinds->near);
+        std::shared_ptr<const LevelCells> level = std::move(finest_cells);
         region.reset();
         for (int i = 0; i < kLevels; ++i) {
             const auto at = static_cast<std::size_t>(i);
@@ -619,6 +621,9 @@ void WorldLoader::ask_column(const Key& key) {
                     around[side] = beside[side] ? &beside[side]->at(here + kSideSteps[side]) : &unknown;
                 }
                 Mesh mesh = mesh_section(key.level == 0 ? kinds->near : kinds->far, own->at(here), around);
+                if (own->waters) {
+                    own->waters->lay(mesh, here, key.level);
+                }
                 if (!mesh.empty()) {
                     fresh.bytes += bytes_of(mesh);
                     fresh.meshes.emplace_back(y, std::move(mesh));
@@ -796,7 +801,7 @@ void WorldLoader::put_cells(SharedCells& cells, std::span<const NewSection> sect
         top = std::max(top, fresh.place.y + 1);
     }
     if (top > old_top) {
-        LevelCells higher{{changed->box.low, {changed->box.count.x, top - changed->box.low.y, changed->box.count.z}}, {}};
+        LevelCells higher{{changed->box.low, {changed->box.count.x, top - changed->box.low.y, changed->box.count.z}}, {}, changed->waters};
         higher.sections.reserve(higher.box.size());
         for (std::size_t i = 0; i < higher.box.size(); ++i) {
             higher.sections.push_back(changed->at(higher.box.place(i)));
@@ -897,7 +902,10 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
         std::vector<MeshWork> work;
         for (const auto& [key, y] : std::span(meshes).subspan(from, std::min(kMeshesInAnErrand, meshes.size() - from))) {
             const Int3 place{key.x, y, key.z};
-            MeshWork& one = work.emplace_back(MeshWork{key, y, cells_at(key.level, place), {}});
+            MeshWork& one = work.emplace_back(MeshWork{key, y, cells_at(key.level, place), {}, nullptr});
+            if (const auto region = regions_.find(region_of({key.level, key.x, key.z})); region != regions_.end() && region->second.levels[static_cast<std::size_t>(key.level)].cells) {
+                one.waters = region->second.levels[static_cast<std::size_t>(key.level)].cells->waters;
+            }
             for (std::size_t side = 0; side < 6; ++side) {
                 one.around[side] = cells_at(key.level, place + kSideSteps[side]);
             }
@@ -912,7 +920,11 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
                     for (const MeshWork& one : work) {
                         std::array<const PackedSection*, 6> around{};
                         std::ranges::transform(one.around, around.begin(), [](const PackedSection& section) { return &section; });
-                        part.meshes.push_back({one.key, one.y, mesh_section(one.key.level == 0 ? kinds->near : kinds->far, one.own, around)});
+                        Mesh mesh = mesh_section(one.key.level == 0 ? kinds->near : kinds->far, one.own, around);
+                        if (one.waters) {
+                            one.waters->lay(mesh, {one.key.x, one.y, one.key.z}, one.key.level);
+                        }
+                        part.meshes.push_back({one.key, one.y, std::move(mesh)});
                     }
                 }
             } catch (const std::exception& error) {

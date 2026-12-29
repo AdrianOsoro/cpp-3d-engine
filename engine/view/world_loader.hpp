@@ -234,6 +234,7 @@ private:
         int y = 0;
         PackedSection own;
         std::array<PackedSection, 6> around;
+        std::shared_ptr<const WaterTops> waters;
     };
     struct Remade {
         Key key;

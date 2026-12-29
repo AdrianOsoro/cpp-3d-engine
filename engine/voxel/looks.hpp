@@ -56,11 +56,12 @@ struct Look {
     std::vector<Box> boxes;                   // none means that it fills its cell
     // Water reaches a little below the top of its cell, but fills it if there is more water above.
     bool fills_under_itself = false;
-    // It hides what touches it, although its layer is not solid: far water, whose bed nobody sees.
-    bool hides_all = false;
+    // It hides the upper side of what lies under it, although its layer is not solid: far water, whose bed nobody sees. The banks beside
+    // it stay, for its surface is not always as high as its cells (see WaterTops in view/level_cells.hpp).
+    bool hides_ground = false;
 };
 
-// Coarse cells stand for many small ones, so for them everything is a plain cube that hides what touches it, or nothing if it is thin.
+// Coarse cells stand for many small ones, so for them everything is a plain solid cube, or water, or nothing if it is thin.
 std::vector<Look> far_looks(std::span<const Look> looks);
 
 // A rectangle on the surface of a shape, in sixteenths from the cell's corner.
@@ -77,7 +78,8 @@ public:
     explicit LookTable(std::span<const Look> looks);
 
     // One small number tells the mesher what to do with a cell; most cells need nothing else.
-    static constexpr std::uint16_t kSolidCube = 1, kOtherCube = 2, kShape = 4, kClosed = 8, kFillsUnderItself = 16;
+    static constexpr std::uint16_t kSolidCube = 1, kOtherCube = 2, kShape = 4, kClosed = 8, kFillsUnderItself = 16, kFillsFarCells = 32;
+    // `hides(side)`: that side of it covers what lies beyond. kClosed: all six do. kFillsFarCells: it counts where cells are put together.
     static constexpr std::uint16_t hides(Side side) { return static_cast<std::uint16_t>(0x100U << index_of(side)); }
     std::uint16_t traits(CellId id) const { return traits_[id]; }
 

@@ -26,7 +26,7 @@ public:
     const Level& level(int i) const { return levels_[static_cast<std::size_t>(i)]; }
 
 private:
-    static void mesh_all(Level& level, LevelCells cells, const LookTable& looks, Jobs& jobs);
+    void mesh_all(std::size_t i, LevelCells cells, const LookTable& looks, Jobs& jobs);
 
     std::array<Level, kLevels> levels_;
 };
