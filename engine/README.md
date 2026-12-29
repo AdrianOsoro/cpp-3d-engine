@@ -579,6 +579,7 @@ with the 67 % it chose.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
+- Lamps shine but light nothing around them, and a deep room gets as much light from around as an open street.
 - Only the land throws shadows. People and loose boxes lie in them but throw none yet.
 - While much land is loading, a shadow far away may have a hole for part of a second.
 - Glass throws no shadow at all, not even a tinted one. Leaves have holes in their shadow only near the eye, further off it is whole.
