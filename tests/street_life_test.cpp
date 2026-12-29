@@ -57,7 +57,7 @@ bool on_road(const Regions& regions, const Spot& at) {
     return (c == real::Cover::road || c == real::Cover::tram || c == real::Cover::train) && std::abs(at.y - ground.top.near(x, z) / 2.0) < 2;
 }
 
-constexpr RegionKey kSuburb{-3, -4};  // set from the count of houses
+constexpr RegionKey kSuburb{-3, 4};  // more than nine hundred houses, the most of all round the city
 
 struct Seen {
     double people = 0, most = 0, dogs = 0, things = 0;  // people and things on average

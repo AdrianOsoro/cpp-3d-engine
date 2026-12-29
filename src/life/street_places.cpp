@@ -485,7 +485,7 @@ void Places::find_haunts() {
     }
     std::vector<Spot> houses;
     for (const real::Building& b : tile_.buildings) {
-        if (b.outline.outer.empty() || !any_of(b.sort, {"house", "detached", "terrace", "residential", "bungalow"}) || b.height > 12) {
+        if (b.outline.outer.empty() || !any_of(b.sort, {"house", "detached", "semidetached_house", "terrace", "residential", "bungalow"}) || b.height > 12) {
             continue;
         }
         Spot middle;
