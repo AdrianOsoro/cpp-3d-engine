@@ -604,11 +604,14 @@ void WorldLoader::replace(std::span<const NewSection> sections) {
     if (sections.empty()) {
         return;
     }
-    if (kinds_ && kinds_->names < names_->size()) {
+    take_kinds();
+    const auto is_new = [this](CellId id) { return id != kUnknown && id >= kinds_->names; };
+    if (kinds_ && std::ranges::any_of(sections, [&](const NewSection& fresh) { return std::ranges::any_of(fresh.cells.kinds(), is_new); })) {
+        // Only for a name that no region has and may_become() has not told: this can wait for an errand that makes kinds.
         const std::scoped_lock lock(shared_->kinds_mutex);
         make_kinds(*shared_, source_);
+        take_kinds();
     }
-    take_kinds();
     std::map<Key, std::vector<NewSection>> by_region;
     for (const NewSection& fresh : sections) {
         by_region[region_of({0, fresh.place.x, fresh.place.z})].push_back(fresh);
