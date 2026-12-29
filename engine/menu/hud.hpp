@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -12,6 +13,7 @@
 #include "engine/draw/flat.hpp"
 #include "engine/draw/side_view.hpp"
 #include "engine/platform/actions.hpp"
+#include "engine/platform/bindings.hpp"
 
 namespace engine {
 
@@ -53,7 +55,8 @@ struct Hint {
     std::string name;  // for the settings
     std::string keys, does;
 };
-std::vector<Hint> usual_hints();
+// `label`: the key of a control in the player's words.
+std::vector<Hint> usual_hints(const std::function<std::string(Control)>& label);
 
 class Hints {
 public:

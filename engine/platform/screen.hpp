@@ -6,8 +6,12 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "engine/platform/actions.hpp"
+#include "engine/platform/bindings.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/voxel/looks.hpp"
 #include "engine/voxel/mesh.hpp"
@@ -44,6 +48,10 @@ public:
     // What the player did since the last call, `seconds` ago. While nothing is visible it waits a moment for something to
     // happen, so that a hidden game costs next to nothing.
     virtual Actions read_actions(double seconds) = 0;
+    // From now on these keys do what they say; what is down is let go. Returns the inputs that this window does not know.
+    virtual std::vector<std::string> use_bindings(const Bindings& bindings) = 0;
+    // An input as the player reads it on the thing itself, on this keyboard.
+    virtual std::string label_of(std::string_view input) const = 0;
     // A held mouse is hidden, stays inside and turns the head. Without it the player can click elsewhere.
     virtual void hold_mouse(bool hold) = 0;
     virtual bool holds_mouse() const = 0;

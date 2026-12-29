@@ -477,8 +477,25 @@ int play(const Options& options) {
 
     GameMenu menu("Victoria", settings, worlds);
     tools::RowPictures pictures(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt", errands);
-    const Hints hints(usual_hints());
     Messages messages;
+    // What a player would look for: the first key or button of the mouse; for the list in the menu, all of them.
+    const auto keys_of = [&](Control control, bool all) {
+        std::string out;
+        for (const std::string& input : settings.bindings.of(control)) {
+            if (all || (out.empty() && !input.starts_with("pad "))) {
+                out += (out.empty() ? "" : ", ") + window.label_of(input);
+            }
+        }
+        return out;
+    };
+    Hints hints({});
+    const auto follow_bindings = [&] {
+        for (const std::string& unknown : window.use_bindings(settings.bindings)) {
+            messages.say("There is no \"" + unknown + "\" here, see the settings", 10);
+        }
+        menu.show_keys([&](Control control) { return keys_of(control, true); });
+        hints = Hints(usual_hints([&](Control control) { return keys_of(control, false); }));
+    };
     FreshPresses fresh;
     Flat flat;
     const auto save_settings_now = [&] {
@@ -509,6 +526,7 @@ int play(const Options& options) {
         menu.show(settings);
     };
     follow_settings();
+    follow_bindings();
     UnsavedWarning unsaved;
     const auto start_playing = [&](const std::string& name) {
         if (session->name() != name && !enter(name)) {
@@ -586,6 +604,9 @@ int play(const Options& options) {
             break;
         }
 
+        if (menu.asks_for_key()) {
+            actions.pressed.fill(false);
+        }
         if (actions.was_pressed(Action::full_screen)) {
             kept.full_screen = settings.full_screen = !window.fills_screen();
             follow_settings();
@@ -619,6 +640,17 @@ int play(const Options& options) {
                         menu.copy(wish->name, settings);
                         menu.copy(wish->name, kept);
                         follow_settings();
+                        save_settings_now();
+                        break;
+                    case MenuWish::What::bind:
+                    case MenuWish::What::usual_keys:
+                        if (wish->what == MenuWish::What::usual_keys) {
+                            settings.bindings = {};
+                        } else if (const std::optional<Control> control = control_named(wish->name)) {
+                            settings.bindings.bind(*control, wish->input);
+                        }
+                        kept.bindings = settings.bindings;
+                        follow_bindings();
                         save_settings_now();
                         break;
                     case MenuWish::What::show_keys:

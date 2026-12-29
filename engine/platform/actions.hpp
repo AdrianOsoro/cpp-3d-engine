@@ -19,6 +19,7 @@ struct MenuInput {
     int pointer_x = 0, pointer_y = 0;  // pixels of the window
     bool pointer_moved = false, clicked = false;
     int scroll = 0;  // notches of the wheel, down is positive
+    std::string pressed = {};  // the key or button that went down last, as bindings.hpp writes it: for "press a key"
 };
 
 struct Actions {
