@@ -1,5 +1,5 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--logs FOLDER] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
@@ -7,6 +7,7 @@
 // --settings: where the player's settings are kept; usually in their folder for such things. A test keeps none without it.
 // --worlds: where the worlds that were played are saved, in the same way.
 // --list: a test begins in the start menu and plays this written list, see play_list.hpp. Its pictures lie beside PICTURE.png.
+// --logs: where to write the log (~/.local/share/victoria/logs; a --test writes none unless told where).
 // --test opens nothing on the desktop: it goes straight ahead for some seconds, saves the last picture and says how fast it was.
 #include <algorithm>
 #include <array>
@@ -64,7 +65,7 @@ constexpr double kTestStarts = 180;   // seconds within which a --test must have
 constexpr double kGoal = 1.0 / 60;    // seconds a frame may take before "automatic" draws fewer pixels
 
 struct Options {
-    std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/regions";
+    std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/regions", logs;
     std::vector<double> from{24.5, 13.7, -35.5, -60, 24, 20};  // the crossing before Flinders Street Station
     std::optional<double> view, sharp;  // instead of what the settings say, for this time. A share of 0 is automatic
     double memory = 1000;
@@ -109,6 +110,8 @@ Options read_options(int argc, char** argv) {
             out.smooth = static_cast<int>(tools::numbers(next()).at(0));
         } else if (word == "--through-walls") {
             out.through_walls = true;
+        } else if (word == "--logs") {
+            out.logs = next();
         } else if (word == "--route") {
             out.route = tools::numbers(next());
             if (out.route.empty() || out.route.size() % 2 != 0) {
@@ -436,11 +439,6 @@ private:
 int play(const Options& options) {
     const Stopwatch since_start;
     const bool test = !options.test.empty();
-    name_this_thread("frames");
-    std::optional<LogFile> log;  // a test leaves nothing in the player's folder
-    if (const std::filesystem::path data = data_folder("victoria"); !test && !data.empty()) {
-        log.emplace(data / "logs", "victoria");
-    }
     if (!has_regions(options.folder)) {
         std::println(stderr, "No regions in {}. engine_export makes them; see engine/README.md.", options.folder.string());
         return 1;
@@ -759,10 +757,19 @@ int play(const Options& options) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    std::optional<LogFile> log;  // out here, so that it hears of what ends the game
     try {
-        return play(read_options(argc, argv));
+        name_this_thread("frames");
+        Options options = read_options(argc, argv);
+        if (const std::filesystem::path data = data_folder("victoria"); options.logs.empty() && options.test.empty() && !data.empty()) {  // a test leaves nothing in the player's folder
+            options.logs = data / "logs";
+        }
+        if (!options.logs.empty()) {
+            log.emplace(options.logs, "victoria");
+        }
+        return play(options);
     } catch (const std::exception& error) {
-        std::println(stderr, "{}", error.what());
+        log_error("program", "{}", error.what());
         return 1;
     }
 }

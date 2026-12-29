@@ -240,7 +240,7 @@ waits, and asks nothing of the heap if the text has less than 512 bytes; it take
 finds the names for a call stack. (In a release build functions can be missing from
 it: those into which the compiler has folded another, which `addr2line -i` knows, and those whose last call became a jump.) There is room for 2,048 lines. If more is said than can be written, lines are lost: the log then has
 `(2208 lines were lost here: …)` where they are missing. The last 256 places are for errors only, so those are lost last.
-Without a `LogFile`, as in `engine_play --test`, there is no such thread: then warnings and errors are written at once by whoever says them.
+Without a `LogFile`, as in `engine_play --test` without `--logs FOLDER`, there is no such thread: then warnings and errors are written at once by whoever says them.
 The game keeps its last 5 files in `~/.local/share/victoria/logs`.
 
 `ENGINE_MUST(x)` is for what cannot be false unless the program is wrong: it logs the expression, the place and the call stack, and ends
@@ -250,7 +250,8 @@ files and disks are no matter for either: those throw exceptions.
 When the program ends by one of these, by an exception that nobody caught or by a signal (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT), the
 log is written out first, with the thread and, for a signal, the instruction's place in the file, for `addr2line`. The
 signal then goes on to whoever was there before, so the system can still keep a picture of the memory. In the same way a handler for `std::terminate` that was set before the `LogFile`
-still has its turn, for `ENGINE_MUST` as well. Only SIGKILL and a power cut leave no time.
+has its turn after the log, for
+`ENGINE_MUST` as well. The log waits 10 seconds at most for its own disk before that, all in all. Only SIGKILL and a power cut leave no time.
 
 ## Measuring
 
