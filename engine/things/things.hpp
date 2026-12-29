@@ -168,6 +168,7 @@ public:
 
     bool alive(Thing thing) const { return thing.slot < slots_.size() && slots_[thing.slot].round == thing.round && slots_[thing.slot].table != kNoTable; }
     std::size_t size() const { return slots_.size() - free_.size(); }
+    std::size_t slots() const { return slots_.size(); }  // Thing::slot is below this, for lists that are asked by it
 
     // The data of one thing, or nullptr if it is gone or has none of that kind. The pointer holds until things are made,
     // removed or given other kinds of data.

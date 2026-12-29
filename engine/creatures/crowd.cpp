@@ -66,29 +66,20 @@ void narrow(Span3& room, const Span3& own, const Gap& gap, Grains share) {
 }  // namespace
 
 void Crowd::look(Things& things, Jobs& jobs, float seconds) {
-    grid_.rebuild<Walker>(things, jobs);
     furthest_ = widest_ = 0;
-    std::uint32_t slots = 0;
+    boxes_.resize(things.slots());
     std::mutex mutex;
-    things.each_block<const Walker>(jobs, [&](std::size_t, std::span<const Thing> who, std::span<const Walker> walkers) {
-        std::uint32_t most = 0;
+    grid_.rebuild<Walker>(things, jobs, [&](std::span<const Thing> who, std::span<const Walker> walkers) {
         Grains furthest = 0, widest = 0;
         for (std::size_t i = 0; i < who.size(); ++i) {
             const Body& body = walkers[i].body;
-            most = std::max(most, who[i].slot + 1);
+            boxes_[who[i].slot] = body.box();
             furthest = std::max(furthest, way_of(body, seconds).flat);
             widest = std::max<Grains>(widest, body.half_width);
         }
         const std::scoped_lock lock(mutex);
-        slots = std::max(slots, most);
         furthest_ = std::max(furthest_, furthest);
         widest_ = std::max(widest_, widest);
-    });
-    boxes_.resize(slots);
-    things.each_block<const Walker>(jobs, [&](std::size_t, std::span<const Thing> who, std::span<const Walker> walkers) {
-        for (std::size_t i = 0; i < who.size(); ++i) {
-            boxes_[who[i].slot] = walkers[i].body.box();
-        }
     });
 }
 

@@ -1,6 +1,7 @@
 #include "engine/creatures/creatures.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <numbers>
 #include <span>
@@ -13,7 +14,7 @@ namespace {
 
 constexpr float kPi = std::numbers::pi_v<float>;
 constexpr float kTurn = 0.12F;           // radians in a step
-constexpr std::size_t kInAJob = 64;      // each one is a microsecond or two of work
+constexpr std::size_t kInAJob = 128;     // each one is about a microsecond of work
 constexpr std::uint64_t kArrangeEvery = 256;  // steps; in that time nobody gets far from the old neighbours
 constexpr double kHighest = 24;          // metres above or below the player: neither on towers nor in shafts
 
@@ -124,11 +125,16 @@ void Creatures::step(const CellMap& map, const SolidTable& solids, const Body& p
         things_.arrange<Walker>(neighbourhood);
     }
     look();
-    remember(things_, jobs_);
-    things_.each_block<Head, Walker, Pose>(jobs_, [&](std::size_t, std::span<const Thing> who, std::span<Head> heads, std::span<Walker> walkers, std::span<Pose> poses) {
+    const Place middle = place_of(player.at);
+    const auto is_far = [&](const Pose& pose) { return std::hypot(pose.at.x - middle.x, pose.at.y - middle.y, pose.at.z - middle.z) > rules_.farthest; };
+    std::atomic<bool> some_are_far = false;
+    // All that each one does in a step in one loop: the threads meet once, not once for every little thing.
+    things_.each_block<Head, Walker, Pose, Before>(jobs_, [&](std::size_t, std::span<const Thing> who, std::span<Head> heads, std::span<Walker> walkers, std::span<Pose> poses, std::span<Before> before) {
         Ground ground(map, solids);
+        bool far = false;
         for (std::size_t i = 0; i < who.size(); ++i) {
             Walker& walker = walkers[i];
+            before[i].pose = poses[i];
             const Elbow elbow = crowd_.elbow(walker.body, who[i], &player, kStep);
             ground.room = elbow.room;
             if (elbow.push != 0) {
@@ -140,14 +146,19 @@ void Creatures::step(const CellMap& map, const SolidTable& solids, const Body& p
             turn(walker, wishes);
             step_walker(ground, walker, wishes, rules_.pace, rules_.nature, kStep);
             poses[i] = pose_of(walker);
+            far = far || is_far(poses[i]);
+        }
+        if (far) {
+            some_are_far = true;
         }
     }, kInAJob);
-    const Place middle = place_of(player.at);
-    things_.each<const Head, const Pose>(jobs_, [&](Later& later, Thing creature, const Head&, const Pose& pose) {
-        if (std::hypot(pose.at.x - middle.x, pose.at.y - middle.y, pose.at.z - middle.z) > rules_.farthest) {
-            later.remove(creature);
-        }
-    });
+    if (some_are_far) {
+        things_.each<const Head, const Pose>([&](Later& later, Thing creature, const Head&, const Pose& pose) {
+            if (is_far(pose)) {
+                later.remove(creature);
+            }
+        });
+    }
     looked_ = false;
     look();
 }
