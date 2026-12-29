@@ -114,7 +114,7 @@ int main(int argc, char** argv) {
         std::map<std::uint16_t, std::size_t> by_material;
         const Levels levels(region, near, far, jobs);
         for (const Mesh& mesh : levels.level(0).meshes) {
-            for (std::size_t v = 0; v < mesh.starts[3]; v += 4) {
+            for (std::size_t v = 0; v < mesh.starts[kLayers]; v += 4) {
                 const Vertex a = mesh.vertices[v], c = mesh.vertices[v + 2];
                 const int area = std::max(1, std::abs(a.x() - c.x())) * std::max(1, std::abs(a.y() - c.y())) * std::max(1, std::abs(a.z() - c.z()));
                 by_size[{area < 256, area == 256}] += 2;
