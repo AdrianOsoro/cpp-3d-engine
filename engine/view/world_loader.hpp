@@ -72,12 +72,16 @@ struct LoadRules {
 
 struct LoadState {
     std::size_t columns = 0, regions = 0, under_way = 0;
+    std::size_t waiting = 0;                  // columns that are made and wait until the painter may take them
     std::size_t memory = 0, most_memory = 0;  // bytes, now and at most so far
     double detail = 1;                        // below 1 the memory did not suffice and detail reaches less far
     std::size_t gaps = 0;                     // places in view where nothing could be drawn, in the last picture
     std::size_t late = 0;                     // places that were drawn more coarsely than they should be
     std::size_t remaking = 0;                 // changes of the land that the picture does not show yet
     std::vector<std::string> problems;        // what went wrong, each region once: it stays empty, or as it was
+
+    // All that is in view is drawn as finely as it should be, and nothing more is on its way. Right after choose().
+    bool all_there() const { return under_way == 0 && waiting == 0 && gaps == 0 && late == 0; }
 };
 
 class WorldLoader {

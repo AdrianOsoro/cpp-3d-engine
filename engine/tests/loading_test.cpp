@@ -380,6 +380,37 @@ public:
     }
 };
 
+// In slow frames all that was asked for is made before the next one begins, but the painter takes only a little at a time. Then
+// no errand is under way, and much is still missing.
+void test_says_when_all_is_there() {
+    LoadRules rules = small_rules();
+    rules.upload_a_frame = 1;  // one mesh in each frame
+    rules.errands = 32;
+    Hills world;
+    Counter painter;
+    Errands errands(0);
+    WorldLoader loader(world, painter, errands, rules);
+    const Place eye{100, 30, 100};
+    std::vector<DrawItem> items;
+    const auto frame = [&] {
+        loader.update(eye, {});
+        loader.choose(look_from(eye, 80, 60), items);
+        while (errands.run_one()) {
+        }
+    };
+    int frames = 0;
+    for (; frames < 11 || items.empty() || !loader.state().all_there(); ++frames) {  // the first frames only begin to ask
+        CHECK(frames < 20'000);
+        frame();
+    }
+    const std::size_t meshes = painter.meshes.size();
+    for (int i = 0; i < 500; ++i) {
+        frame();
+    }
+    std::println("all there: said after {} frames with {} meshes, {} in the end", frames, meshes, painter.meshes.size());
+    CHECK(painter.meshes.size() == meshes && loader.state().all_there());
+}
+
 void test_slow_looks() {
     SlowLooks world;
     Counter painter;
@@ -397,7 +428,8 @@ void test_slow_looks() {
 
 constexpr std::array kParts{Part{"drive", test_drive}, Part{"slow_machine", test_slow_machine}, Part{"little_memory_standing", test_little_memory_standing},
                             Part{"little_memory_driving", test_little_memory_driving}, Part{"cover_and_seams", test_cover_and_seams},
-                            Part{"edge_and_damage", test_edge_and_damage}, Part{"all_at_once", test_all_at_once}, Part{"threads", test_threads}, Part{"slow_looks", test_slow_looks}};
+                            Part{"edge_and_damage", test_edge_and_damage}, Part{"all_at_once", test_all_at_once}, Part{"threads", test_threads}, Part{"slow_looks", test_slow_looks},
+                            Part{"says_when_all_is_there", test_says_when_all_is_there}};
 
 }  // namespace
 

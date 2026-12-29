@@ -110,7 +110,7 @@ int play(const tools::Options& options) {
         if (slow_frames.is_worth_a_file(frame.halted ? 0 : frame.passed - wait, game.follows_beat() ? window.beat() : 0) || actions.was_pressed(Action::trace)) {
             tools::explain(frame.passed, options.traces, errands);
         }
-        if (!test_run.step(game.session(), {.frame = frame, .last = last, .land_seen = game.sees_land(), .all_there = all_there}, actions)) {
+        if (!test_run.step(game.session(), {.frame = frame, .last = last, .land_seen = game.sees_land(), .all_there = all_there, .menu_open = game.menu_is_open(), .trouble = game.trouble()}, actions)) {
             break;
         }
         if (!game.step(actions, frame, seconds)) {
@@ -130,7 +130,7 @@ int play(const tools::Options& options) {
             first = false;
             std::println("first picture after {:.0f} ms", since_start.milliseconds());
         }
-        if (const LoadState& state = game.session().loader().state(); !all_there && game.sees_land() && state.under_way == 0 && state.late == 0) {
+        if (!all_there && game.sees_land() && game.session().loader().state().all_there()) {
             all_there = true;
             test_run.begin_measuring();
             std::println("everything in full detail after {:.0f} ms", since_start.milliseconds());

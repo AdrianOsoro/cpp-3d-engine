@@ -111,7 +111,7 @@ int main(int argc, char** argv) {
             loader.update(view.from, {});
             loader.choose(camera, items);
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        } while (items.empty() || loader.state().under_way > 0 || loader.state().late > 0);
+        } while (items.empty() || !loader.state().all_there());
         const auto many = [&](int count, bool wait) {
             const Stopwatch watch;
             for (int i = 0; i < count; ++i) {
