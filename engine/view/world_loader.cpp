@@ -251,6 +251,7 @@ void WorldLoader::plan(const Key& key) {
 }
 
 void WorldLoader::drop(Column& column) {
+    mesh_changes_ += column.pieces.empty() ? 0 : 1;
     for (const Piece& piece : column.pieces) {
         painter_.forget(piece.mesh);
     }
@@ -433,6 +434,7 @@ bool WorldLoader::keep_meshes(Column& column, const NewMeshes& fresh) {
         painter_is_full(full);
         return false;
     }
+    ++mesh_changes_;
     forget(column.pieces);
     state_.memory -= column.bytes;
     column.pieces = std::move(pieces);
@@ -1091,7 +1093,13 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
     }
 }
 
-void WorldLoader::casters(double coarse_within, std::vector<DrawItem>& items, std::vector<DrawItem>& coarser) {
+bool WorldLoader::casters(double coarse_within, std::vector<DrawItem>& items, std::vector<DrawItem>& coarser) {
+    constexpr double kStep = 8;  // metres. So far the eye may move before the coarser ones are chosen anew
+    if (casters_for_ && casters_for_->mesh_changes == mesh_changes_ && casters_for_->coarse_within == coarse_within && casters_for_->drawn == drawn_ &&
+        std::hypot(casters_for_->eye.x - drawn_from_.x, casters_for_->eye.y - drawn_from_.y, casters_for_->eye.z - drawn_from_.z) < kStep) {
+        return false;
+    }
+    casters_for_ = {drawn_, mesh_changes_, coarse_within, drawn_from_};
     items.clear();
     coarser.clear();
     coarse_casters_.clear();
@@ -1117,7 +1125,7 @@ void WorldLoader::casters(double coarse_within, std::vector<DrawItem>& items, st
             for (const Piece& piece : found->second.pieces) {
                 y = std::max({y, std::abs(piece.y * width - drawn_from_.y), std::abs((piece.y + 1) * width - drawn_from_.y)});
             }
-            if (std::hypot(x + width / 2, y, z + width / 2) < coarse_within) {
+            if (std::hypot(x + width / 2, y, z + width / 2) < coarse_within - kStep) {
                 coarse_casters_.push_back(coarse);
                 continue;
             }
@@ -1130,6 +1138,7 @@ void WorldLoader::casters(double coarse_within, std::vector<DrawItem>& items, st
     for (const Key& key : coarse_casters_) {
         put(key, 0, coarser);
     }
+    return true;
 }
 
 }  // namespace engine
