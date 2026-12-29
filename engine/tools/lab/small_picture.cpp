@@ -71,7 +71,7 @@ PlainPicture load_ppm(const std::filesystem::path& file) {
     int most = 0;
     in >> kind >> picture.width >> picture.height >> most;
     if (!in || in.get() != '\n' || kind != "P6" || most != 255 || picture.width < 1 || picture.height < 1 || picture.width > 10000 || picture.height > 10000) {
-        throw std::runtime_error("no picture that can be read: " + file.string());
+        throw std::runtime_error("it cannot be read as a picture: " + file.string());
     }
     std::string bytes(size_of(picture.width, picture.height), '\0');
     if (!in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))) {

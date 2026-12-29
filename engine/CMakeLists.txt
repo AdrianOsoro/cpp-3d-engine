@@ -150,8 +150,10 @@ endforeach()
 
 # The scenes of the lab: each keeps its promise in every step, comes out the same twice and on one thread, and looks as approved.
 if(TARGET engine_lab)
-  add_test(NAME engine_lab_scenes COMMAND ${CMAKE_COMMAND} -DLAB=$<TARGET_FILE:engine_lab> -DCARD=$<TARGET_FILE:engine_card_test> -DAPPROVED=${CMAKE_CURRENT_SOURCE_DIR}/tests/pictures
+  set(play_scenes -DLAB=$<TARGET_FILE:engine_lab> -DCARD=$<TARGET_FILE:engine_card_test> -DAPPROVED=${CMAKE_CURRENT_SOURCE_DIR}/tests/pictures
     -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/lab_scenes -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/lab_scenes.cmake)
+  add_test(NAME engine_lab_scenes COMMAND ${CMAKE_COMMAND} ${play_scenes})
+  add_custom_target(engine_lab_approve COMMAND ${CMAKE_COMMAND} -DAPPROVE=ON ${play_scenes} DEPENDS engine_lab engine_card_test VERBATIM)
   set_tests_properties(engine_lab_scenes PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endif()
 
