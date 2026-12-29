@@ -5,6 +5,7 @@
 #include <system_error>
 #include <utility>
 
+#include "engine/base/log.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/base/thread_name.hpp"
 
@@ -26,7 +27,8 @@ Jobs::Jobs(unsigned threads) {
                 work_loop();
             });
         }
-    } catch (const std::system_error&) {  // the system gives no more: those that are there do all the work
+    } catch (const std::system_error&) {  // those that are there do all the work
+        log_warning("jobs", "the system gives no more threads: {} instead of {}, so everything takes longer", workers_.size() + 1, threads);
     }
 }
 
