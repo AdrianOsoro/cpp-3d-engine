@@ -17,7 +17,8 @@ wanted=(SDL3-devel glslc)
 mkdir -p "$root"
 fetched=$(mktemp -d "$packages/fetched.XXXX")
 trap 'rm -rf "$fetched"' EXIT
-dnf download --arch "$(uname -m)" --destdir "$fetched" "${wanted[@]}"
+# Only Fedora's own two sources: others that are set up on the computer are no business of ours, and might ask questions.
+dnf download --quiet --repo fedora,updates --arch "$(uname -m)" --destdir "$fetched" "${wanted[@]}"
 for package in "$fetched"/*.rpm; do
     # -K alone accepts a package without any signature, so the word itself has to be there.
     checked=$(rpm -K "$package") || { echo "damaged or not from Fedora: $checked" >&2; exit 1; }
@@ -30,4 +31,4 @@ if [[ ! -e $root/usr/lib64/libSDL3.so.0 ]]; then
         ln -sf "$library" "$root/usr/lib64/$(basename "$library")"
     done
 fi
-echo "SDL3 and glslc are in $packages. Now: cmake --preset release"
+echo "SDL3 and glslc are in $packages"

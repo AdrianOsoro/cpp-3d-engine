@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 regions=build/regions
 if [[ ! -x build/engine/engine_play ]]; then
-    echo "The first time this builds everything, which takes a few minutes. After that it starts within seconds."
+    echo "The first time this builds everything, which takes about five minutes. After that it starts within seconds."
 fi
 mkdir -p build
 scripts/get-engine-packages.sh
