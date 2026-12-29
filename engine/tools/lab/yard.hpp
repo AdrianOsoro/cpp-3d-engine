@@ -45,6 +45,7 @@ private:
     engine::SolidTable solids_;
     engine::Box3 box_{{-1, -1, -1}, {2, 2, 2}};  // in sections
     std::vector<engine::Cells> sections_;
+    std::vector<engine::PackedSection> packed_;  // the map only points to these, so they stay
     engine::CellMap map_;
     std::vector<Piece> pieces_;
 };

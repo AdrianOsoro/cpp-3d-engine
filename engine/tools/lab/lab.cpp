@@ -42,9 +42,19 @@ Options read_options(int argc, char** argv) {
         const std::string_view value = argv[++i];
         if (word == "--scene") {
             out.scene = value;
-        } else if (word == "--steps") {
-            if (std::from_chars(value.data(), value.data() + value.size(), out.steps).ptr != value.data() + value.size() || out.steps < 1) {
-                throw std::invalid_argument("--steps needs a number");
+        } else if (word == "--steps" || word == "--threads" || word == "--larger" || word == "--words") {
+            int number = 0;
+            if (std::from_chars(value.data(), value.data() + value.size(), number).ptr != value.data() + value.size() || number < 1) {
+                throw std::invalid_argument(std::string(word) + " needs a number");
+            }
+            if (word == "--steps") {
+                out.steps = number;
+            } else if (word == "--larger") {
+                out.larger = std::min(number, 6);
+            } else if (word == "--words") {
+                out.words = true;
+            } else {
+                out.threads = static_cast<unsigned>(number);
             }
         } else if (word == "--picture") {
             out.picture = value;
@@ -128,12 +138,17 @@ void Lab::step(const Actions&) {
     scene_->step();
     ++steps_;
     steps_wanted_ = std::max(steps_wanted_ - 1, 0);
+    if (options_.is_test()) {
+        if (const std::string wrong = scene_->wrong(); !wrong.empty()) {
+            throw std::runtime_error(std::format("{}, step {}: {}", scenes()[chosen_]->name, steps_, wrong));
+        }
+    }
 }
 
 void Lab::draw(Picture& picture, double share) {
     picture.camera = flight_.gaze.camera(flight_.eye, kAngle, picture.width, picture.height);
     scene_->draw(picture, share);
-    if (shows_words_ && !options_.is_test()) {  // a changed word would make every approved picture wrong
+    if (options_.is_test() ? options_.words : shows_words_) {
         write(picture.flat, picture.width, picture.height);
     }
 }

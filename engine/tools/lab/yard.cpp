@@ -12,7 +12,7 @@ using namespace engine;
 namespace {
 
 std::vector<Material> materials() {  // in the order of Kind, in linear light
-    return {{}, {0.42F, 0.44F, 0.46F}, {0.12F, 0.13F, 0.15F}, {0.5F, 0.42F, 0.3F}, {0.5F, 0.42F, 0.3F}, {0.3F, 0.16F, 0.06F}, {0.6F, 0.07F, 0.05F}, {0.75F, 0.5F, 0.05F}, {0.05F, 0.2F, 0.6F}};
+    return {{}, {0.17F, 0.19F, 0.2F}, {0.05F, 0.055F, 0.065F}, {0.42F, 0.3F, 0.16F}, {0.42F, 0.3F, 0.16F}, {0.2F, 0.09F, 0.03F}, {0.6F, 0.07F, 0.05F}, {0.75F, 0.5F, 0.05F}, {0.05F, 0.2F, 0.6F}};
 }
 
 std::vector<Look> all_looks() {
@@ -56,13 +56,13 @@ void Yard::fill(Int3 low, Int3 high, Kind kind) {
 }
 
 void Yard::finish() {
-    std::vector<PackedSection> packed;
+    packed_.clear();
     std::vector<Borders> borders;
     for (const Cells& cells : sections_) {
-        packed.push_back(PackedSection::pack(cells));
-        borders.push_back(Borders::of(packed.back(), cells));
+        packed_.push_back(PackedSection::pack(cells));
+        borders.push_back(Borders::of(packed_.back(), cells));
     }
-    map_.add(box_, packed);
+    map_.add(box_, packed_);
     const auto mesher = std::make_unique<Mesher>();
     for (std::size_t i = 0; i < sections_.size(); ++i) {
         const Int3 at = box_.place(i);
