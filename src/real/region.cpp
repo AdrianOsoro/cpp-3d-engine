@@ -12,6 +12,7 @@
 #include "real/port.hpp"
 #include "real/racing_and_zoos.hpp"
 #include "real/rails.hpp"
+#include "real/railway.hpp"
 #include "real/streets.hpp"
 
 #if __has_include("real/buildings.hpp")
@@ -38,6 +39,7 @@ void build_real_region(World& world, const Tile& tile, const TileLines& lines) {
     plant_trees(world, ground);
     furnish_streets(world, ground);
     dress_rails(world, ground);
+    clear_railway(world, ground);
     dress_freeways(world, ground);
     park_aircraft(world, ground, lines);
     build_port(world, ground);

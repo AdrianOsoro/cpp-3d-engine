@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "app/explore.hpp"
@@ -126,7 +127,12 @@ bool matches_world(Bridge& bridge, const World& world) {
     std::println("read the city back: {} blocks differ", differences);
     const std::vector<PlacedExtra> extras = extras_of(world);
     const std::size_t wrong_words = count_extra_differences(bridge, extras);
-    std::println("read {} signs, banners and books back: {} differ", extras.size(), wrong_words);
+    // A sign nobody wrote on is blank on both sides, so comparing would never show it.
+    const auto blank = std::ranges::count_if(extras, [](const PlacedExtra& extra) {
+        const auto* sign = std::get_if<SignText>(&extra.what);
+        return sign != nullptr && *sign == SignText{};
+    });
+    std::println("read {} signs, banners and books back: {} differ, {} signs are blank", extras.size(), wrong_words, blank);
     return differences + wrong_words == 0;
 }
 
