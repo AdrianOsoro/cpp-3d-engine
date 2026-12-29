@@ -4,7 +4,7 @@ The base of our own game engine, in C++23. Its first world is the replica of Vic
 other games can use the rest. It needs nothing but the standard library, except for the window and the graphics card: those
 use SDL3, and everything else is built and tested without it.
 
-What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
+What the engine shall become is in [OBJECTIVES.md](OBJECTIVES.md). What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
 
 ## Walk and fly through Melbourne
 
@@ -55,6 +55,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | Folder | What it does |
 |---|---|
 | `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`). Knows nothing of cells. |
+| `measure/` | `heap_count`: how often each thread asks the heap for memory. `heap_places`: which functions do. Only in programs that want it. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
@@ -92,6 +93,18 @@ build/engine/engine_export data/tiles build/regions 0,0 0,-1 -1,0 -1,-1        #
 build/engine/engine_bench build/regions/0_-1.vox
 build/engine/engine_look build/regions/0_0.vox,build/regions/0_-1.vox 1200,700,256  -60,40,120,40,20,-60  build/look.png
 ```
+
+## Tested on every pull request
+
+`.github/workflows/engine.yml` builds the target `engine_tests` with warnings as errors, once in release and once in debug with sanitizers, and
+runs the tests that need neither the map nor a graphics card. The same here:
+
+```bash
+cmake --preset debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON && cmake --build --preset debug --target engine_tests
+ctest --preset debug -L engine_alone --parallel 8
+```
+
+Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
 
 ## Loading round the player
 
@@ -172,9 +185,42 @@ const std::string wrong = save.save();
   anew from a better map, a change is put in where the land still has the same; `misfits()` lists the others, and they stay in
   the save. A door may then keep only one half: each cell is judged by itself.
 - **A power cut costs the last few seconds, never more.** Every file is written beside the old one, brought to the disk and then takes
-  its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used. A file
-  of a newer program is not touched. A second program that opens the same save is refused.
+  its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used; so is
+  one that the disk cannot read any more. A file of a newer program is not touched. A second program that opens the same save is refused.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
+
+## Measuring
+
+`engine/measure` counts what each thread asks of the general heap. Only a program that links `engine_measure` is counted: its `new`
+and `delete` take the place of the usual ones, and all other programs have nothing of this in them. With AddressSanitizer or
+ThreadSanitizer it listens to the sanitizer's heap instead, so that their checks all stay.
+
+```cpp
+heap::Record record;                               // notes who asks, on this thread; leave it out to count only
+heap::Meter meter;
+...                                                // a frame
+const heap::Count frame = meter.next_frame();      // how often, and how many bytes
+for (const heap::Place& place : record.places()) { tell(place.asked, place.functions); }
+```
+
+`engine_steady_frame_test all` says how often a frame asks when nothing new happens, and where. The goal is never. Until then its
+limits are what is true today; whoever saves one lowers them. Per frame, the same in a release build and with AddressSanitizer:
+
+| | Usual | At most | Where |
+|---|---|---|---|
+| Standing still, or walking against a wall | 4 | 4 | `near_regions` 3 (a list made anew), `choose` 1 (the room in which `stable_sort` works) |
+| Walking slowly for a minute | 4 | 14 | the same, and now and then `take_arrivals`, `plan`, `ask_column` |
+| With all keys shown on the left | 9 | 9 | the first two, and `Hints::draw` 5 |
+
+Races between threads, which AddressSanitizer does not see, are looked for in a build of its own, `build/threads`:
+
+```bash
+cmake --preset threads && cmake --build --preset threads && ctest --preset threads
+```
+
+That runs the tests of `base/jobs`, `base/errands` and those parts of loading and of changing
+the land that have real threads, in a few minutes. One more test
+makes a race on purpose, and fails if nobody notices it.
 
 ## Decisions and why
 
@@ -283,6 +329,8 @@ with the 67 % it chose.
 - SDL_GPU has no clock on the card, so the times above include the way there and back.
 
 - Bodies pass through each other. A closed door is a wall until someone clicks on it.
+- A save writes one file for each changed region. If the program is killed or the power goes between two of them, one region is a save newer
+  than the next: a bed across the border may then have only one half, and the player's hands may not fit the world.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 

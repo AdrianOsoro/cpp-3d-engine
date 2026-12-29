@@ -11,21 +11,56 @@ add_library(engine_replica adapter/replica.cpp adapter/replica_feels.cpp adapter
 target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
+add_test(NAME engine_named COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/named.cmake)
 
-foreach(test base_test region_file_test mesh_test view_test flight_test flat_test debug_lines_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test land_changes_test)
+foreach(test base_test errands_test region_file_test mesh_test view_test flight_test flat_test debug_lines_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
 endforeach()
 
-# By far the longest test, so its parts run side by side.
-add_executable(engine_loading_test tests/loading_test.cpp)
-target_link_libraries(engine_loading_test PRIVATE engine)
-set(loading_parts drive slow_machine little_memory cover_and_seams edge_and_damage all_at_once threads slow_looks)
-foreach(part ${loading_parts})
-  add_test(NAME engine_loading_${part} COMMAND engine_loading_test ${part})
+if(CMAKE_BUILD_TYPE STREQUAL "Threads")
+  add_test(NAME engine_races_are_noticed COMMAND engine_errands_test race)
+  set_tests_properties(engine_races_are_noticed PROPERTIES PASS_REGULAR_EXPRESSION "data race.*race_on_purpose")
+endif()
+
+# Counts what each thread asks of the heap, in those programs alone that link it: its new and delete take the place of the
+# usual ones. An object library, or the linker would leave out what nobody calls by name. std::stacktrace is in stdc++exp, a part
+# of GCC's standard library.
+add_library(engine_measure OBJECT measure/heap_count.cpp measure/heap_places.cpp measure/symbols.cpp)
+target_include_directories(engine_measure PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(engine_measure PUBLIC stdc++exp)
+foreach(test heap_count_test steady_frame_test)
+  add_executable(engine_${test} tests/${test}.cpp)
+  target_link_libraries(engine_${test} PRIVATE engine engine_measure)
+  add_test(NAME engine_${test} COMMAND engine_${test})
 endforeach()
-add_test(NAME engine_loading_complete COMMAND engine_loading_test complete ${loading_parts})
+
+# The longest tests: their parts run side by side, see tests/parts.hpp.
+foreach(long "loading:drive slow_machine little_memory cover_and_seams edge_and_damage all_at_once threads slow_looks"
+        "land_changes:one_change all_together like_loaded_anew like_loaded_anew_threads fingerprint leaving")
+  string(REGEX REPLACE ":.*" "" name "${long}")
+  string(REGEX REPLACE "^[^:]*:" "" parts "${long}")
+  separate_arguments(parts)
+  add_executable(engine_${name}_test tests/${name}_test.cpp)
+  target_link_libraries(engine_${name}_test PRIVATE engine)
+  foreach(part ${parts})
+    add_test(NAME engine_${name}_${part} COMMAND engine_${name}_test ${part})
+  endforeach()
+  add_test(NAME engine_${name}_complete COMMAND engine_${name}_test complete ${parts})
+endforeach()
+# These take longest, so they begin first when several run at once. The numbers only say the order.
+set_tests_properties(engine_loading_little_memory PROPERTIES COST 1000)
+set_tests_properties(engine_loading_drive engine_land_changes_like_loaded_anew engine_land_changes_like_loaded_anew_threads PROPERTIES COST 500)
+
+# Everything so far needs neither the map nor a graphics card nor anything of src/. Continuous integration builds the target
+# engine_tests and runs the tests with this label: ctest -L engine_alone
+add_custom_target(engine_tests)
+get_property(alone DIRECTORY PROPERTY TESTS)
+set_tests_properties(${alone} PROPERTIES LABELS engine_alone)
+get_property(programs DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+list(FILTER programs INCLUDE REGEX "^engine_.*_test$")
+add_dependencies(engine_tests ${programs})
 
 add_executable(engine_replica_test tests/replica_test.cpp)
 target_link_libraries(engine_replica_test PRIVATE engine_replica real)
@@ -39,6 +74,11 @@ add_test(NAME engine_replica_play_test COMMAND engine_replica_play_test)
 add_executable(engine_replica_rules_test tests/replica_rules_test.cpp)
 target_link_libraries(engine_replica_rules_test PRIVATE engine_replica)
 add_test(NAME engine_replica_rules_test COMMAND engine_replica_rules_test)
+
+add_executable(engine_row_pictures_test tests/row_pictures_test.cpp tools/row_pictures.cpp)
+target_link_libraries(engine_row_pictures_test PRIVATE engine_replica)
+target_compile_definitions(engine_row_pictures_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME engine_row_pictures_test COMMAND engine_row_pictures_test)
 
 # engine_export makes region files from the map, the others only read those files.
 add_executable(engine_export tools/export.cpp)
@@ -82,6 +122,10 @@ foreach(test card_test window_test debug_picture_test)
   add_test(NAME engine_${test} COMMAND engine_${test})
   set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
+add_library(engine_names_heard MODULE tests/names_heard.cpp)
+add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard>
+  "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
+set_tests_properties(engine_names_arrive PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   # What is forgiven must be the driver's alone: a leak of our own has to appear in the report.
   add_test(NAME engine_leaks_are_noticed COMMAND engine_card_test leak)
@@ -94,10 +138,14 @@ foreach(tool play card_bench change_bench)
   target_link_libraries(engine_${tool} PRIVATE engine_card engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
-target_sources(engine_play PRIVATE tools/play_list.cpp)
+target_sources(engine_play PRIVATE tools/play_list.cpp tools/row_pictures.cpp)
 
-# The whole game by two written lists: a new world, a stair, a door, saving, and all still there after a new start. It needs the
-# regions that scripts/fly.sh makes, and a graphics card.
-add_test(NAME engine_story COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DREGIONS=${CMAKE_SOURCE_DIR}/build/city -DLISTS=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays
-  -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/story -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story.cmake)
-set_tests_properties(engine_story PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+# The whole game by written lists. story: a new world, a stair, a door, saving, and all still there after a new start. trouble:
+# something goes wrong in the middle of the game, and nothing is lost. They need the regions that scripts/fly.sh makes, and a graphics card.
+foreach(story story:first_evening:next_day trouble:trouble:after_trouble)
+  string(REPLACE ":" ";" story ${story})
+  list(POP_FRONT story name first second)
+  add_test(NAME engine_${name} COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DREGIONS=${CMAKE_SOURCE_DIR}/build/city -DLISTS=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays
+    -DFIRST=${first} -DSECOND=${second} -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/${name} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story.cmake)
+  set_tests_properties(engine_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+endforeach()
