@@ -24,7 +24,7 @@ using namespace engine;
 
 namespace {
 
-constexpr double kLongestWait = 60;  // seconds for the land of one step; then it will never come
+constexpr double kLongestWait = 180;  // seconds for the land of one step; then it will never come
 
 class NoPainter : public Painter {
 public:

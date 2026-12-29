@@ -304,25 +304,34 @@ private:
     std::size_t run_blocks(Jobs* jobs, std::size_t most, Run&& run) {
         static_assert(sizeof...(Data) > 0);
         const std::uint64_t wanted = (things_detail::bit_of<Data>() | ...);
-        std::vector<Block> blocks;
-        std::size_t first = 0;
+        const auto blocks_of = [&](const things_detail::Table& table) { return (table.kinds & wanted) == wanted ? (table.owners.size() + most - 1) / most : 0; };
+        std::size_t blocks = 0;
         for (const auto& table : tables_) {
-            if ((table->kinds & wanted) == wanted) {
-                for (std::size_t from = 0; from < table->owners.size(); from += most) {
-                    blocks.push_back({table.get(), from, std::min(most, table->owners.size() - from), first});
-                    first += blocks.back().count;
-                }
-            }
+            blocks += blocks_of(*table);
         }
+        // Each block is found from its number: there are few tables, and a list of blocks would ask the heap in every loop.
+        const auto run_one = [&](std::size_t number) {
+            std::size_t before = 0, first = 0;  // blocks and things in the tables that come earlier
+            for (const auto& table : tables_) {
+                const std::size_t here = blocks_of(*table);
+                if (number - before < here) {
+                    const std::size_t from = (number - before) * most;
+                    run(number, Block{table.get(), from, std::min(most, table->owners.size() - from), first + from});
+                    return;
+                }
+                before += here;
+                first += here > 0 ? table->owners.size() : 0;
+            }
+        };
         const Looping looping(looping_);
-        if (jobs == nullptr || blocks.size() < 2) {
-            for (std::size_t i = 0; i < blocks.size(); ++i) {
-                run(i, blocks[i]);
+        if (jobs == nullptr || blocks < 2) {
+            for (std::size_t i = 0; i < blocks; ++i) {
+                run_one(i);
             }
         } else {
-            jobs->for_each(blocks.size(), [&](std::size_t i) { run(i, blocks[i]); });
+            jobs->for_each(blocks, run_one);
         }
-        return blocks.size();
+        return blocks;
     }
 
     template <typename... Data, typename Work>

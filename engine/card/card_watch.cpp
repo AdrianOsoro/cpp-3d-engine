@@ -47,7 +47,7 @@ void CardWatch::watch() {
                 return;
             }
             picture = under_way_.front();
-            under_way_.pop_front();
+            under_way_.erase(under_way_.begin());
         }
         const Timed timed("card: from handing in until done");
         // A card that is lost gives false; whoever draws next says so.
