@@ -92,6 +92,7 @@ void Yard::finish() {
 void Yard::draw(Picture& picture) const {
     for (const Piece& piece : pieces_) {
         picture.items.push_back({.mesh = piece.mesh, .corner = piece.corner});
+        picture.casters.items.push_back(picture.items.back());
     }
 }
 

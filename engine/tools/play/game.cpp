@@ -35,8 +35,11 @@ Settings usual_settings() { return {.bindings = Bindings(kKeys)}; }
 Settings settings_now(Settings kept, const Options& options) {
     kept.view = options.view.value_or(kept.view);
     kept.share = options.sharp.value_or(kept.share);
+    kept.shadows = options.shadows.value_or(kept.shadows);
     return kept;
 }
+
+ShadowQuality quality_of(const std::string& shadows) { return shadows == "off" ? ShadowQuality::off : shadows == "fine" ? ShadowQuality::fine : ShadowQuality::normal; }
 
 LoadRules load_rules(const Settings& settings, const Options& options) {
     LoadRules rules;
@@ -136,7 +139,7 @@ void CityGame::follow_settings() {
     host_.window().look_by({.mouse = usual.mouse * static_cast<float>(settings_.mouse), .stick = usual.stick, .mouse_turned = settings_.mouse_turned});
     rules_.view = settings_.view;
     session_->loader().see(settings_.view);
-    if (!host_.follow({.share = settings_.share, .enlarge = options_.enlarge, .full_screen = settings_.full_screen, .follow_beat = settings_.follow_beat, .most_frames = settings_.most_frames})) {
+    if (!host_.follow({.share = settings_.share, .enlarge = options_.enlarge, .shadows = quality_of(settings_.shadows), .full_screen = settings_.full_screen, .follow_beat = settings_.follow_beat, .most_frames = settings_.most_frames})) {
         messages_.say("This screen always waits for whole pictures", 5);
         kept_.follow_beat = settings_.follow_beat = !settings_.follow_beat;
     }
@@ -337,6 +340,9 @@ void CityGame::draw(Picture& picture, double share) {
     picture.camera = session_->gaze().camera(session_->eye(), kAngle, picture.width, picture.height);
     const Stopwatch choosing_watch;
     session_->loader().choose(picture.camera, picture.items);
+    if (Casters& casters = picture.casters; casters.wanted) {
+        session_->loader().casters(casters.coarse_within, casters.items, casters.coarser);  // fills them anew only if they have changed
+    }
     sees_land_ = !picture.items.empty();
     if (sees_land_) {
         session_->show_creatures(picture.camera, picture.items);
