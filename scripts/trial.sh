@@ -7,6 +7,7 @@
 #                      BLOCKS="-292,7,-131 -292,8,-131" are looked at after each start and after building.
 #   scripts/trial.sh ticks COPY                          tick times after a restart with a player at the station, first
 #                      while it builds outwards, then with traffic alone. For a computer with nothing else running.
+#                      LOOKS and LEAVE are asked and done there, see look_at_blocks.
 #                      PLAY_NEW="--changes-only" are options for play.sh from the exchange on.
 # COPY is a clone with a server folder of its own, on other ports than the usual ones and with online-mode=false. It
 # must hold an empty file named "throwaway". REV is the version to try, normally the one checked out here, and REV_NEW the
@@ -110,10 +111,16 @@ look_at_blocks() { # when
         echo "execute if block $x $y $z air run say BLOCK_${looks}_FREE $at" >&7
         echo "execute if loaded $x $y $z unless block $x $y $z air run say BLOCK_${looks}_TAKEN $at" >&7
     done
+    # What else is asked at these places: a line for each, "name: conditions of the execute command".
+    while IFS= read -r at; do
+        [[ -z $at ]] || echo "execute ${at#*: } run say ALSO_${looks}_TRUE ${at%%: *}" >&7
+    done <<< "${LOOKS:-}"
     echo "say BLOCK_${looks}_LOOKED" >&7
     seen "BLOCK_${looks}_LOOKED" 10
     free=$(log | grep -oE "BLOCK_${looks}_(FREE|TAKEN) [-0-9,]+" | cut -d_ -f3 | paste -sd';' || true)
     echo "  $1 the blocks are: $free"
+    [[ -z ${LOOKS:-} ]] || echo "  $1 it is true that: $(log | grep -oE "ALSO_${looks}_TRUE .*" | cut -d' ' -f2- | paste -sd';')"
+    [[ -z ${LEAVE:-} || $looks != 2 ]] || { echo "$LEAVE" >&7; sleep 1; }  # commands after the first look, such as summon
     for at in $BLOCKS; do echo "forceload remove ${at%%,*} ${at##*,}" >&7; done
 }
 ticks() { # how often, twelve seconds apart
@@ -198,7 +205,8 @@ all_built() { # waits until every tile of the window is in the journal and nothi
     tiles=$(find "$TILES" -name '*.bin' | wc -l)
     for ((i = 0; i < 360; i++)); do
         now=$(built)
-        if [[ $now == "$before" ]]; then still=$((still + 1)); else still=0; fi
+        # Under load the first region takes longer than any pause between two.
+        if [[ $now == "$before" ]] && grep -q "^everything near" build/explore.txt; then still=$((still + 1)); else still=0; fi
         before=$now
         if ((still >= 6)); then break; fi
         sleep 5
