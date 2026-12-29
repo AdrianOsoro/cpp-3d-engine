@@ -49,8 +49,35 @@ struct Difference {
     Both packed;
     std::vector<Since> since;            // what was changed since then, in order
     std::vector<std::uint16_t> misfits;  // cells of `packed` that the land does not fit, rising
+    std::uint64_t merges = 0;            // how often `since` has gone into `packed`
 };
-using Sections = std::map<Int3, Difference>;
+// A save must hold one moment, and the frame waits while that is taken: so it takes only pointers. A difference that a save may
+// be looking at is never changed again; who wants to change it puts a copy in its place.
+class SharedDifference {
+public:
+    const Difference& operator*() const { return *difference_; }
+    const Difference* operator->() const { return difference_.get(); }
+    std::shared_ptr<const Difference> share() {
+        shared_ = true;
+        return difference_;
+    }
+    bool is(const std::shared_ptr<const Difference>& other) const { return difference_ == other; }
+    Difference& change() {
+        if (std::exchange(shared_, false)) {
+            difference_ = std::make_shared<Difference>(*difference_);
+        }
+        return *difference_;
+    }
+    std::shared_ptr<const Difference> put(std::shared_ptr<Difference> fresh) {  // returns the old one
+        shared_ = false;
+        return std::exchange(difference_, std::move(fresh));
+    }
+
+private:
+    std::shared_ptr<Difference> difference_ = std::make_shared<Difference>();
+    bool shared_ = false;  // not use_count(): that may already say 1 while the last reader's work is not yet seen here
+};
+using Sections = std::map<Int3, SharedDifference>;
 using PackedSections = std::vector<std::pair<Int3, Both>>;  // by rising place
 
 Both merged(const Difference& difference) {
@@ -71,6 +98,15 @@ Both merged(const Difference& difference) {
     }
     return {PackedSection::pack(now), PackedSection::pack(before)};
 }
+
+// The misfits that are none any more, because the cell was changed again, are left out.
+std::vector<std::uint16_t> left_after(const Difference& difference, std::vector<std::uint16_t> misfits) {
+    for (const Since& change : difference.since) {
+        std::erase(misfits, change.index);
+    }
+    return misfits;
+}
+std::vector<std::uint16_t> left_after(const Difference& difference) { return left_after(difference, difference.misfits); }
 
 // Never 0, which stands for "not known".
 std::uint64_t checksum_of(const Region& region) {
@@ -167,7 +203,7 @@ ReadChanges from_bytes(ByteView bytes, int x, int z, int region_sections, Names&
         if (floor_div(place.x, region_sections) != x || floor_div(place.z, region_sections) != z) {
             throw std::runtime_error("it holds cells of another region");
         }
-        out.sections[place].packed = std::move(both);
+        out.sections[place].change().packed = std::move(both);
     }
     return out;
 }
@@ -292,7 +328,6 @@ struct WorldSave::Shared {
     std::condition_variable saved;
 
     std::mutex one_saves;   // so that an older state never overwrites a newer one
-    std::mutex one_merges;  // see sections_of()
 
     ~Shared() { unlock(); }
     void unlock() {
@@ -337,83 +372,131 @@ struct WorldSave::Shared {
         regions.try_emplace({x, z}, std::move(region));
     }
 
-    // The differences of a region, packed. The packing is done without holding up those who change the world.
-    PackedSections sections_of(int x, int z) {
-        const std::scoped_lock alone(one_merges);
-        std::vector<std::pair<Int3, Difference>> copies;
-        {
-            const std::scoped_lock hold(mutex);
-            const Sections& sections = regions.at({x, z}).sections;
-            copies.assign(sections.begin(), sections.end());
-        }
-        PackedSections out;
-        out.reserve(copies.size());
-        for (const auto& [place, difference] : copies) {
-            out.emplace_back(place, merged(difference));
-        }
-        const std::scoped_lock hold(mutex);
-        Sections& sections = regions.at({x, z}).sections;
-        for (std::size_t i = 0; i < copies.size(); ++i) {
-            // Meanwhile more may have been added, but only at the end.
-            Difference& now = sections.at(copies[i].first);
-            now.packed = out[i].second;
-            for (const Since& change : copies[i].second.since) {
-                std::erase(now.misfits, change.index);
-            }
-            now.since.erase(now.since.begin(), now.since.begin() + static_cast<std::ptrdiff_t>(copies[i].second.since.size()));
+    struct RegionCopy {
+        std::vector<std::pair<Int3, std::shared_ptr<const Difference>>> sections;
+        std::uint64_t land = 0;
+    };
+    RegionCopy copy_of(int x, int z) {  // the mutex must be held
+        ChangedRegion& region = regions.at({x, z});
+        RegionCopy out{{}, region.land};
+        out.sections.reserve(region.sections.size());
+        for (auto& [place, difference] : region.sections) {
+            // While some do not fit, the changes belong to two lands, and have to be compared with either.
+            out.land = difference->misfits.empty() ? out.land : 0;
+            out.sections.emplace_back(place, difference.share());
         }
         return out;
     }
 
-    std::string save() {
+    // The differences of a region, packed. The packing is done without holding up those who change the world.
+    PackedSections sections_of(int x, int z) {
+        RegionCopy copy;
+        {
+            const std::scoped_lock hold(mutex);
+            copy = copy_of(x, z);
+        }
+        return packed(x, z, copy);
+    }
+    PackedSections packed(int x, int z, const RegionCopy& copy) {
+        PackedSections out;
+        out.reserve(copy.sections.size());
+        std::vector<std::shared_ptr<Difference>> together(copy.sections.size());
+        for (std::size_t i = 0; i < copy.sections.size(); ++i) {
+            const auto& [place, old] = copy.sections[i];
+            out.emplace_back(place, merged(*old));
+            if (!old->since.empty()) {
+                together[i] = std::make_shared<Difference>(Difference{out.back().second, {}, left_after(*old), old->merges + 1});
+            }
+        }
+        // Next time only what comes from now on has to be merged. The frame may want to note something meanwhile, so the mutex is
+        // held for some at a time; and what is replaced is let go without it.
+        constexpr std::size_t kAtOnce = 64;
+        std::vector<std::shared_ptr<const Difference>> replaced;
+        replaced.reserve(copy.sections.size());
+        for (std::size_t from = 0; from < copy.sections.size(); from += kAtOnce) {
+            const std::scoped_lock hold(mutex);
+            Sections& sections = regions.at({x, z}).sections;
+            for (std::size_t i = from; i < std::min(from + kAtOnce, copy.sections.size()); ++i) {
+                const auto& [place, old] = copy.sections[i];
+                SharedDifference& now = sections.at(place);
+                if (!together[i] || now->merges != old->merges) {
+                    continue;  // nothing to do, or somebody else has done it meanwhile
+                }
+                if (!now.is(old)) {  // more was noted, but only at the end
+                    together[i]->since.assign(now->since.begin() + static_cast<std::ptrdiff_t>(old->since.size()), now->since.end());
+                    together[i]->misfits = left_after(*old, now->misfits);
+                }
+                replaced.push_back(now.put(std::move(together[i])));
+            }
+        }
+        return out;
+    }
+
+    // Everything that is new, all of the same moment.
+    struct Unsaved {
+        std::vector<std::pair<std::pair<int, int>, RegionCopy>> regions;
+        std::vector<std::pair<std::string, Bytes>> kept;
+    };
+    std::optional<Unsaved> waiting;  // copied for an errand that has not begun yet
+
+    Unsaved all_unsaved() {  // the mutex must be held
+        Unsaved out;
+        if (waiting) {  // the errand would write its older copy over this one, so this one takes all of it
+            mark_unsaved(*waiting);
+            waiting.reset();
+        }
+        // Counts as saved from here on: what is changed meanwhile is unsaved again.
+        for (auto& [key, region] : regions) {
+            if (std::exchange(region.unsaved, false)) {
+                out.regions.emplace_back(key, copy_of(key.first, key.second));
+            }
+        }
+        for (auto& [name, one] : kept) {
+            if (std::exchange(one.unsaved, false)) {
+                out.kept.emplace_back(name, one.what.value());
+            }
+        }
+        return out;
+    }
+
+    void mark_unsaved(const Unsaved& unsaved) {  // the mutex must be held
+        for (const auto& entry : unsaved.regions) {
+            regions.at(entry.first).unsaved = true;
+        }
+        for (const auto& entry : unsaved.kept) {
+            kept.find(entry.first)->second.unsaved = true;
+        }
+    }
+
+    // All that is new, or only what waits for the errand. All of it is saved or nothing. Returns what went wrong; then it stays unsaved.
+    std::string save(bool only_waiting) {
         const std::scoped_lock alone(one_saves);
-        std::string wrong;
-        const auto attempt = [&](auto& things, auto write) {
-            std::vector<typename std::remove_reference_t<decltype(things)>::key_type> keys;
-            {
-                // Marked as saved before it is read: what is changed meanwhile is unsaved again.
-                const std::scoped_lock hold(mutex);
-                for (auto& [key, thing] : things) {
-                    if (std::exchange(thing.unsaved, false)) {
-                        keys.push_back(key);
-                    }
-                }
+        Unsaved unsaved;
+        {
+            const std::scoped_lock hold(mutex);
+            unsaved = only_waiting ? std::exchange(waiting, std::nullopt).value_or(Unsaved{}) : all_unsaved();
+        }
+        try {
+            std::vector<SealedFile> files;
+            for (const auto& [key, copy] : unsaved.regions) {
+                const auto [x, z] = key;
+                files.push_back({file_of(x, z), kChangesFile, kVersion, to_bytes(x, z, copy.land, packed(x, z, copy), names)});
             }
-            for (const auto& key : keys) {
-                try {
-                    write(key);
-                } catch (const std::exception& error) {
-                    wrong += (wrong.empty() ? "" : "\n") + std::string(error.what());
-                    const std::scoped_lock hold(mutex);
-                    things.at(key).unsaved = true;
-                }
+            for (const auto& [name, what] : unsaved.kept) {
+                files.push_back({folder / "kept" / name, kKeptFile, kVersion, what});
             }
-        };
-        attempt(regions, [&](const std::pair<int, int>& key) {
-            const PackedSections sections = sections_of(key.first, key.second);
-            std::uint64_t land = 0;
-            {
-                const std::scoped_lock hold(mutex);
-                const ChangedRegion& region = regions.at(key);
-                // While some do not fit, the changes belong to two lands, and have to be compared with either.
-                land = std::ranges::any_of(region.sections, [](const auto& entry) { return !entry.second.misfits.empty(); }) ? 0 : region.land;
-            }
-            write_sealed(file_of(key.first, key.second), kChangesFile, kVersion, to_bytes(key.first, key.second, land, sections, names));
-        });
-        attempt(kept, [&](const std::string& name) {
-            Bytes what;
-            {
-                const std::scoped_lock hold(mutex);
-                what = kept.at(name).what.value();
-            }
-            write_sealed(folder / "kept" / name, kKeptFile, kVersion, what);
-        });
-        return wrong;
+            write_sealed_together(folder / "together", folder / "world", files);
+            return {};
+        } catch (const std::exception& error) {
+            const std::scoped_lock hold(mutex);
+            mark_unsaved(unsaved);
+            return error.what();
+        }
     }
 
     bool has_unsaved() const {
         const auto unsaved = [](const auto& entry) { return entry.second.unsaved; };
-        return std::ranges::any_of(regions, unsaved) || std::ranges::any_of(kept, unsaved);
+        return waiting || std::ranges::any_of(regions, unsaved) || std::ranges::any_of(kept, unsaved);
     }
 };
 
@@ -439,11 +522,23 @@ WorldSave::WorldSave(fs::path folder, int region_edge) : shared_(std::make_share
         throw std::runtime_error(errno == EWOULDBLOCK ? shared_->folder.filename().string() + " is already being played in another window"
                                                       : "cannot lock " + lock.string() + ": " + std::system_category().message(errno));
     }
-    const fs::path world = shared_->folder / "world";
-    if (const auto file = read_sealed(world, kWorldFile, kVersion); file && !file->problem.empty()) {
-        shared_->add_problem(file->problem);
+    if (const std::string problem = finish_together(shared_->folder / "together"); !problem.empty()) {
+        shared_->add_problem(shared_->folder.filename().string() + ": " + problem);
     }
-    write_sealed(world, kWorldFile, kVersion, {});
+    const fs::path world = shared_->folder / "world";
+    std::uint64_t starts = 0;
+    if (const auto file = read_sealed(world, kWorldFile, kVersion)) {
+        if (!file->problem.empty()) {
+            shared_->add_problem(file->problem);
+        }
+        if (file->content.size() == sizeof starts) {
+            starts = ByteReader(file->content).number<std::uint64_t>();
+        }
+    }
+    // Another content at each start: see `witness` in write_sealed_together(). Programs from before that wrote nothing in here.
+    ByteWriter content;
+    content.number(starts + 1);
+    write_sealed(world, kWorldFile, kVersion, content.view());
 }
 
 WorldSave::~WorldSave() {
@@ -468,8 +563,10 @@ void WorldSave::apply_to(int x, int z, Region& region) {
         Shared::ChangedRegion& changed = shared_->regions.at({x, z});
         for (auto& [place, difference] : changed.sections) {
             const auto found = misfits.find(place);
-            difference.misfits = found == misfits.end() ? std::vector<std::uint16_t>() : found->second;
-            count += difference.misfits.size();
+            if (found != misfits.end() || !difference->misfits.empty()) {
+                difference.change().misfits = found == misfits.end() ? std::vector<std::uint16_t>() : found->second;
+            }
+            count += difference->misfits.size();
         }
         changed.land = count == 0 ? land : 0;
     }
@@ -480,18 +577,18 @@ void WorldSave::apply_to(int x, int z, Region& region) {
 }
 
 std::vector<WorldSave::Misfit> WorldSave::misfits() {
-    // Not `one_merges`: that is held while a whole save is packed, and the frame waits for this answer.
+    // Nothing here may wait for a save under way: the frame waits for this answer.
     const std::scoped_lock hold(shared_->mutex);
     std::vector<Misfit> out;
     const auto name = [&](CellId id) { return id == kUnknown ? std::string() : shared_->names.name(id); };
     for (const auto& [key, region] : shared_->regions) {
         for (const auto& [place, difference] : region.sections) {
-            if (difference.misfits.empty()) {
+            if (difference->misfits.empty()) {
                 continue;
             }
-            const SectionReader now(difference.packed.now), before(difference.packed.before);
-            for (const std::uint16_t index : difference.misfits) {
-                if (!std::ranges::contains(difference.since, index, &Since::index)) {
+            const SectionReader now(difference->packed.now), before(difference->packed.before);
+            for (const std::uint16_t index : difference->misfits) {
+                if (!std::ranges::contains(difference->since, index, &Since::index)) {
                     out.push_back({place * kSectionEdge + Int3{index & 31, index >> 10, index >> 5 & 31}, name(before.at(index)), name(now.at(index))});
                 }
             }
@@ -517,7 +614,7 @@ void WorldSave::note(std::span<const Change> done, const Names& names) {
                 return id == kUnknown ? CellId{kUnknown} : shared_->own_number[id];
             };
             const Int3 cell = done[i].cell, place = floor_div(cell, kSectionEdge), in = cell - place * kSectionEdge;
-            region.sections[place].since.push_back({static_cast<std::uint16_t>(cell_index(in.x, in.y, in.z)), own(done[i].after), own(done[i].before)});
+            region.sections[place].change().since.push_back({static_cast<std::uint16_t>(cell_index(in.x, in.y, in.z)), own(done[i].after), own(done[i].before)});
         }
     }
 }
@@ -552,7 +649,7 @@ std::optional<Bytes> WorldSave::kept(std::string_view name) {
     return shared_->kept.try_emplace(std::string(name), Shared::Kept{file->content, false}).first->second.what;
 }
 
-std::string WorldSave::save() { return shared_->save(); }
+std::string WorldSave::save() { return shared_->save(false); }
 
 void WorldSave::update(double seconds, Errands& errands) {
     since_save_ += seconds;
@@ -565,6 +662,8 @@ void WorldSave::update(double seconds, Errands& errands) {
             return;
         }
         shared_->saving = true;
+        // Copied here, between two steps, and not in the errand: that would find half of a step's changes.
+        shared_->waiting = shared_->all_unsaved();
     }
     since_save_ = 0;
     // The save is over when the errand is gone, whether it was done or dropped with others that had not begun.
@@ -583,7 +682,7 @@ void WorldSave::update(double seconds, Errands& errands) {
         Shared* const shared = under_way->shared.get();
         std::string wrong;
         try {
-            wrong = shared->save();
+            wrong = shared->save(true);
         } catch (const std::exception& error) {
             wrong = error.what();
         }
@@ -591,6 +690,11 @@ void WorldSave::update(double seconds, Errands& errands) {
             shared->add_problem(std::move(wrong));
         }
     });
+}
+
+bool WorldSave::is_idle() const {
+    const std::scoped_lock hold(shared_->mutex);
+    return !shared_->saving;
 }
 
 std::vector<std::string> WorldSave::take_problems() {

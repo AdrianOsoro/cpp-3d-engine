@@ -188,6 +188,22 @@ std::optional<BlockState> clicked(BlockState s) {
     return s;
 }
 
+std::optional<BlockState> doubled(BlockState s) {
+    if (!s.ends_with("_slab") || s.get("type") == "double") {
+        return std::nullopt;
+    }
+    set(s, "type", "double");
+    set_if_there(s, "waterlogged", "false");
+    return s;
+}
+std::optional<BlockState> rehung(BlockState s) {
+    if (!is_door(s)) {
+        return std::nullopt;
+    }
+    set(s, "hinge", s.get("hinge") == "right" ? "left" : "right");
+    return s;
+}
+
 struct Half {
     Int3 step;
     BlockState state;
@@ -275,6 +291,12 @@ std::vector<std::string> forms_of(const std::string& name) {
         if (const auto half = other_half(state)) {
             add(half->state);
         }
+        if (const auto full = doubled(state)) {
+            add(*full);
+        }
+        if (const auto turned = rehung(state)) {
+            add(*turned);
+        }
     }
     return all;
 }
@@ -299,6 +321,15 @@ engine::HandTable hands_of(std::span<const std::string> names) {
         if (const auto half = other_half(state)) {
             kind.other_id = numbers.of(half->state);
             kind.other = kind.other_id == engine::kUnknown ? Int3{} : half->step;
+        }
+        if (const auto full = doubled(state)) {
+            kind.doubled = numbers.of(*full);
+            kind.open_side = state.get("type") == "top" ? Side::down : Side::up;
+        }
+        if (const auto turned = rehung(state)) {
+            kind.rehung = numbers.of(*turned);
+            kind.hangs_right = state.get("hinge") == "right";
+            kind.quarter = static_cast<std::uint8_t>(quarter_of(state.get("facing")));
         }
         if (kind.stays) {
             continue;
@@ -325,7 +356,7 @@ engine::HandTable hands_of(std::span<const std::string> names) {
 std::span<const std::string> first_row() {
     static const std::vector<std::string> kRow = [] {
         std::vector<std::string> row;
-        for (const char* const state : {"stone_bricks", "oak_planks", "glass", "oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]", "oak_slab[waterlogged=false]", "oak_door[facing=north,half=lower,hinge=left,open=false,powered=false]", "oak_fence[waterlogged=false]", "ladder[facing=north,waterlogged=false]", "torch"}) {
+        for (const char* const state : {"stone_bricks", "oak_planks", "glass", "oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]", "oak_slab[type=bottom,waterlogged=false]", "oak_door[facing=north,half=lower,hinge=left,open=false,powered=false]", "oak_fence[waterlogged=false]", "ladder[facing=north,waterlogged=false]", "torch"}) {
             row.push_back(text_of(held_form(BlockState(state))));
         }
         return row;
