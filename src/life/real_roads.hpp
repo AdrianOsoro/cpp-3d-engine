@@ -11,6 +11,7 @@
 #include "life/network.hpp"
 #include "life/rail_net.hpp"
 #include "life/real_walks.hpp"
+#include "life/street_places.hpp"
 
 namespace real {
 struct Tile;
@@ -44,6 +45,7 @@ struct RoadPlan {
     std::vector<Meeting> meetings;
     std::vector<RoadMouth> mouths;
     WalkPlan walks;            // only with RealRoads::plan
+    WorkPlan work;             // only with RealRoads::plan
     std::vector<Spot> blocked; // where something stands in the way of a lane or turn
     int left_out = 0;          // lanes and turns with something in the way, and lanes that lead nowhere else
 };
