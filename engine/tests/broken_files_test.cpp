@@ -16,13 +16,13 @@
 #include <thread>
 
 #include "engine/adapter/replica.hpp"
+#include "engine/base/jobs.hpp"
 #include "engine/base/timing.hpp"
+#include "engine/change/world_save.hpp"
 #include "engine/draw/software_painter.hpp"
+#include "engine/measure/heap_refuse.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
-#include "engine/tests/watched_memory.hpp"
-#include "engine/base/jobs.hpp"
-#include "engine/change/world_save.hpp"
 #include "engine/view/land_changes.hpp"
 #include "engine/view/loaded_land.hpp"
 
@@ -140,7 +140,7 @@ void test_fuzz(const fs::path& folder) {
             ++refused;
         }
     };
-    watched_memory::largest = 0;
+    heap::largest = 0;
     const std::size_t head_end = Layout::kHead + Layout::number(whole, 8, 4);
     // Cut off at every place in the head and at many behind it, by itself and with a checksum that fits.
     for (std::size_t length = 0; length < whole.size(); length += length < head_end ? 3 : 331) {
@@ -176,18 +176,18 @@ void test_fuzz(const fs::path& folder) {
         Layout::seal_sections(file, region.sections.size());
         try_it(file);
     }
-    std::println("{} damaged files refused, {} with a right checksum read; the largest piece of memory was {} bytes for files of {}", refused, read, watched_memory::largest.load(), whole.size());
+    std::println("{} damaged files refused, {} with a right checksum read; the largest piece of memory was {} bytes for files of {}", refused, read, heap::largest.load(), whole.size());
     CHECK(read > 100 && refused > 6'000);
-    CHECK(watched_memory::largest < 64'000'000);  // what a file claims is not believed
+    CHECK(heap::largest < 64'000'000);  // what a file claims is not believed
 
     // A start that is right and then five gigabytes of nothing (the disk does not really hold them).
     Bytes start(whole.begin(), whole.begin() + 200);
     Layout::put(start, 8, 4, 0xffffffff);
     write_raw(path, start);
     fs::resize_file(path, 5'000'000'000);
-    watched_memory::largest = 0;
+    heap::largest = 0;
     CHECK(throws<std::runtime_error>([&] { load_region(path); }));
-    CHECK(watched_memory::largest < 64'000'000);
+    CHECK(heap::largest < 64'000'000);
 
     write_raw(path, {});
     CHECK(throws<std::runtime_error>([&] { load_region(path); }));
@@ -436,12 +436,12 @@ void test_refused_memory(const fs::path& place) {
         Errands errands(0);
         replica::RegionFolder world(folder.path, kColours);
         WorldLoader loader(world, painter, errands, near_rules());
-        watched_memory::refuse_after = refused;
-        const auto keep_count = [&] { return std::exchange(watched_memory::refuse_after, -1); };
+        heap::refuse_after = refused;
+        const auto keep_count = [&] { return std::exchange(heap::refuse_after, -1); };
         long left = keep_count();
         for (int i = 0; i < 1000; ++i) {
             loader.update(kEye, {});
-            watched_memory::refuse_after = left;
+            heap::refuse_after = left;
             while (errands.run_one()) {
             }
             left = keep_count();
