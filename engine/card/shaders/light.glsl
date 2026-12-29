@@ -4,7 +4,8 @@
 #include "sky.glsl"
 #include "shadow.glsl"
 
-// `corners`: how much of the sky's light reaches this point, 1 in the open. The sun's light does not care about corners.
+// `corners`: how much of the light from around (the sky, and what stands before it) reaches this point, 1 in the open. The sun's light
+// does not care about corners.
 vec3 lit(vec3 colour, uint side, vec3 from_eye, float corners) {
     vec3 outward = vec3(0.0);
     outward[side >> 1] = (side & 1u) == 0u ? 1.0 : -1.0;

@@ -160,6 +160,9 @@ Where to begin if you want to change how the world looks. Five places, in this o
 The numbers for sun, sky and shade all come from one place, `view/daylight.cpp`. It works them out from the air of the earth and the
 sun's place in the sky, so a change there changes everything together, and nothing can disagree.
 
+Light in the shade comes from the sky with its clouds and from what stands before the sky. The lower one looks, the more houses and
+trees there are, and they throw back warmer light. This one rule holds for floors and walls alike, so white stays white in the shade.
+
 `draw/software_painter.cpp` does steps 3 to 6 without a card. `card_test` compares the two, so a change of the light belongs in both.
 
 ## Try it
