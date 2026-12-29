@@ -358,7 +358,7 @@ struct Loop {
         sleep_exactly(pace.wait(clock.seconds()));
         const FramePace::Frame now = pace.next(clock.seconds());
         window.read_actions(now.world);
-        CHECK(now.world >= 0 && now.world <= FramePace::kHalt);
+        CHECK(now.world >= 0 && now.world <= FramePace::kLongestStep);
         if (!window.visible()) {
             return now;
         }
@@ -423,21 +423,21 @@ void test_sleep(SdlWindow& window, CardPainter& painter) {
     CHECK(other >= 0);
     if (other == 0) {  // it does nothing but stop this one, and wake it again
         ::kill(me, SIGSTOP);
-        ::usleep(700000);
+        ::usleep(1500000);
         ::kill(me, SIGCONT);
         ::_exit(0);
     }
     double longest = 0, moved = 0;
     int halts = 0;
     const Stopwatch watch;
-    while (watch.seconds() < 1.2) {
+    while (watch.seconds() < 2) {
         const FramePace::Frame frame = loop.frame();
         longest = std::max(longest, frame.passed);
         moved += frame.world;
         halts += frame.halted ? 1 : 0;
     }
     CHECK(::waitpid(other, nullptr, 0) == other);
-    CHECK(longest > 0.6 && halts >= 1 && moved < watch.seconds() - 0.5);  // the world slept too
+    CHECK(longest > 1.4 && halts >= 1 && moved < watch.seconds() - 1.3);  // the world slept too
     CHECK(window.read_actions(0.01).forward == 1);  // the key is still down: nobody said otherwise
     key(SDL_SCANCODE_W, false);
     window.read_actions(0);

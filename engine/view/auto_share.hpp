@@ -29,6 +29,7 @@ private:
     double since_change_ = 0;
     double patience_ = kShortest;   // how long all must have gone well before one step up is tried
     bool went_up_ = false;          // by the last change
+    bool hitch_before_ = false;     // the last frame was a very long one
     double at_full_ = 0;            // how long a frame took before the first step down
     static constexpr double kShortest = 5, kLongest = 300;
 };
