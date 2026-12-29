@@ -88,6 +88,11 @@ std::array<WorldLoader::Key, 4> WorldLoader::children(const Key& key) {
     return {{{level, x, z}, {level, x + 1, z}, {level, x, z + 1}, {level, x + 1, z + 1}}};
 }
 
+bool WorldLoader::ends_at(Place at) const {
+    const auto region = regions_.find({kCoarsest, floor_div(static_cast<int>(std::floor(at.x)), kRegionEdge), floor_div(static_cast<int>(std::floor(at.z)), kRegionEdge)});
+    return region != regions_.end() && region->second.missing;
+}
+
 bool WorldLoader::ready(const Key& key) const {
     const auto region = regions_.find(region_of(key));
     if (region != regions_.end() && region->second.missing) {

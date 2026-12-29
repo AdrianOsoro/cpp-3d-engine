@@ -31,7 +31,7 @@ After that it starts at once.
 A gamepad works too: left stick to walk, right stick to look, A to jump, B to crouch, Y to fly, the left stick pressed to run.
 If it is slow on a very fine screen, press F4, or start with `scripts/fly.sh --sharp auto` or `--sharp 0.67`; `--smooth 1`
 leaves edges rough and is quicker too. `--view 1000` sees less far, and `--from X,Y,Z,TO_X,Y,Z` starts elsewhere,
-and `--through-walls` flies without a body that walls could stop.
+and `--through-walls` flies without a body that walls could stop. Where the regions end there is a wall, and a line says so.
 
 ## The parts
 
@@ -189,6 +189,25 @@ programs ran beside it. "Alone" is a picture asked for and waited for, half of t
 
 Of this the processor needs 0.3 to 0.5 ms. The first picture comes 0.5 to 1.1 s after the start, full detail after 1.6 to 2.3 s, and
 134 MB are set aside on the card. The four regions are only 1 km wide, so a wider world has not been measured yet.
+
+### Fewer pixels, enlarged
+
+The street, four samples: milliseconds a frame, and in brackets the mean difference to the picture with all pixels, of 255. Other
+programs used the card too, so take the times as roughly right; the differences are exact.
+
+| Pixels each way | 1920 x 1200, mixing | 1920 x 1200, FSR 1 | 3840 x 2160, mixing | 3840 x 2160, FSR 1 |
+|---|---|---|---|---|
+| 100 % | 4.9 | 4.9 | 13.7 | 13.7 |
+| 77 % | 3.1 (1.04) | 3.9 (0.91) | 8.1 (0.60) | 12.4 (0.52) |
+| 67 % | 2.6 (1.26) | 3.5 (1.08) | 6.8 (0.73) | 10.8 (0.62) |
+| 50 % | 1.9 (1.94) | 2.6 (1.56) | 4.2 (1.14) | 8.9 (0.91) |
+
+FSR 1 is nearer to the full picture than mixing in all four views and at all shares. It costs about 1 ms at 1920 x 1200 and 4 to 5 ms
+at 3840 x 2160. So it is of no use today at 1920 x 1200: a frame takes 5 ms and the screen waits for 16.7. It begins to pay when a
+frame with all pixels takes longer than the screen's beat, for example with shadows, or on a finer screen. Then 67 % should bring
+a frame of about 20 ms under 16.7 ms at 1920 x 1200. At 3840 x 2160 77 % gains almost nothing, and 67 or 50 % is needed. That is why
+the engine starts with 100 %. "Automatic" was tried at 3840 x 2400 with eight samples: 21.8 ms with all pixels, 15.9 ms on average
+with the 67 % it chose.
 
 ## Known limits
 
