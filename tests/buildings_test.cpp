@@ -13,6 +13,7 @@
 #include <memory>
 #include <numbers>
 #include <print>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -611,6 +612,55 @@ void trains_pass() {
     }
 }
 
+// Behind a row of houses that touch, with a row of garages at the back, every garden can be walked out of: no fence shuts one in.
+void yards_have_a_gate() {
+    for (const double angle : {0.0, 28.0}) {
+        const Site site{256, 200, angle};
+        real::Tile tile = street_at(site);
+        for (int n = 0; n < 6; ++n) {
+            const double left = -24 + 8.0 * n;
+            add(tile, 1001 + n, turned(site, {{left, 0}, {left + 8, 0}, {left + 8, 12}, {left, 12}}), 6, "residential");
+            add(tile, 1101 + n, turned(site, {{left, 32}, {left + 8, 32}, {left + 8, 38}, {left, 38}}), 3.5, "yes");
+        }
+        // One end is a wall of building; the other lets people out to the street.
+        add(tile, 1201, turned(site, {{-32, 0}, {-24, 0}, {-24, 38}, {-32, 38}}), 6, "residential");
+        const World world = built(tile);
+        // From the street, a step up or down at a time; gates open.
+        const auto open = [&](int x, int y, int z) {
+            const std::string_view state = world.state(world.get(x, y, z));
+            return state == "minecraft:air" || state.contains("_fence_gate") || state.contains("short_grass") || state.contains("fern") || state.contains("_door");
+        };
+        const auto start = turned(site, {{0, -12}}).front();
+        std::set<std::pair<int, int>> seen{{static_cast<int>(start.x), static_cast<int>(start.z)}};
+        std::deque<std::pair<int, int>> next(seen.begin(), seen.end());
+        while (!next.empty()) {
+            const auto [x, z] = next.front();
+            next.pop_front();
+            for (const Dir d : all_dirs) {
+                const int nx = x + dx(d), nz = z + dz(d);
+                if (world.inside(nx, kGround, nz) && std::abs(nx - 256) < 120 && std::abs(nz - 200) < 120 && open(nx, kGround + 1, nz) && open(nx, kGround + 2, nz) && seen.emplace(nx, nz).second) {
+                    next.emplace_back(nx, nz);
+                }
+            }
+        }
+        long reached = 0, looked = 0;
+        for (int n = 0; n < 6; ++n) {
+            for (const double v : {18.0, 22.0, 26.0}) {
+                const auto at = turned(site, {{-20 + 8.0 * n, v}}).front();
+                bool found = false;
+                for (int a = -2; a <= 2; ++a) {
+                    for (int b = -2; b <= 2; ++b) {
+                        found = found || seen.contains({static_cast<int>(std::floor(at.x)) + a, static_cast<int>(std::floor(at.z)) + b});
+                    }
+                }
+                ++looked;
+                reached += found ? 1 : 0;
+            }
+        }
+        expect(reached == looked, "gardens that nobody can walk out of", "a row of terraces", angle, reached, looked);
+    }
+}
+
 // Where a footpath, a path or a kerb crosses the rails of a street it lies level with them, as the plan of the streets says, and nothing
 // of a building stands there. On a carriageway the road has its own height.
 void rails_are_level(const std::filesystem::path& tiles) {
@@ -770,6 +820,7 @@ int main() {
     // Central Melbourne too, where its tiles are at hand.
     const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
     int real_ones = 0;
+    yards_have_a_gate();
     yards_meet(tiles);
     field_is_mown(tiles);
     rails_are_level(tiles);

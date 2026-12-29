@@ -80,9 +80,10 @@ public:
 
     void back_yards() {
         find_homes();
-        const std::array<BlockId, 5> kinds{id("spruce_fence"), id("spruce_fence"), id("dark_oak_fence"), id("oak_fence"), id("deepslate_tile_wall")};
-        for (int z = world_.z0(); z < world_.z0() + region_size; ++z) {
-            for (int x = world_.x0(); x < world_.x0() + region_size; ++x) {
+        // Over the whole tile, margin included, so that both regions of a border see the same yards.
+        std::vector<std::uint8_t> fence(home_.size(), 0);  // which kind stands there, counted from 1
+        for (int z = z0_ + 1; z < z0_ + kTileSide - 1; ++z) {
+            for (int x = x0_ + 1; x < x0_ + kTileSide - 1; ++x) {
                 const int here = home_[at(x, z)];
                 if (here == -1 || off_[at(x, z)] == 0 || !free(x, z) || field_.street(x, z) < kFenceLine + 3) {
                     continue;
@@ -97,9 +98,19 @@ public:
                     }
                 }
                 if (other != -1) {
-                    const BlockId fence = kinds[hash_at(static_cast<std::uint64_t>(number(here)), static_cast<int>(number(other) & 0xFFFFFF), 5, 1) % kinds.size()];
-                    stand(x, z, 1, fence);
-                    stand(x, z, 2, fence);
+                    fence[at(x, z)] = static_cast<std::uint8_t>(1 + hash_at(static_cast<std::uint64_t>(number(here)), static_cast<int>(number(other) & 0xFFFFFF), 5, 1) % kPalings.size());
+                }
+            }
+        }
+        const std::vector<std::uint8_t> gate = garden_gates(fence);
+        for (int z = world_.z0(); z < world_.z0() + region_size; ++z) {
+            for (int x = world_.x0(); x < world_.x0() + region_size; ++x) {
+                if (const std::size_t n = at(x, z); gate[n] == 1 || gate[n] == 2) {
+                    stand(x, z, 1, id("spruce_fence_gate[facing=" + std::string(gate[n] == 1 ? "north" : "east") + ",in_wall=false,open=false,powered=false]"));
+                } else if (fence[n] != 0 && gate[n] == 0) {
+                    const BlockId paling = id(kPalings[fence[n] - 1U]);
+                    stand(x, z, 1, paling);
+                    stand(x, z, 2, paling);
                 }
             }
         }
@@ -205,6 +216,106 @@ private:
             world_.set(x, y + h, z, block);
         }
     }
+    // Low eaves and steps keep people out of a column that no building covers. Beyond the region nobody has built yet.
+    bool has_headroom(int x, int z) const {
+        const int y = ground_y(tile_, x, z);
+        return !mine(x, z) || (world_.get(x, y + 1, z) == air && world_.get(x, y + 2, z) == air);
+    }
+
+    static constexpr std::array<std::string_view, 5> kPalings{"spruce_fence", "spruce_fence", "dark_oak_fence", "oak_fence", "deepslate_tile_wall"};
+
+    // Behind a row of terraces the fences and the houses can shut a yard in on every side. Such a yard gets a gate, and so does the
+    // next one on its way out; whoever has a way round the house needs none. 1: the fence runs along x there, 2: along z,
+    // kGap: nothing stands there.
+    static constexpr std::uint8_t kGap = 3;
+    std::vector<std::uint8_t> garden_gates(const std::vector<std::uint8_t>& fence) const {
+        constexpr int kShut = -1, kUnseen = -2;
+        constexpr std::size_t kSmallest = 16, kLarge = 8000;  // less is a corner behind a shed; so much is no yard
+        std::vector<int> piece(fence.size(), kShut);
+        for (int z = z0_; z < z0_ + kTileSide; ++z) {
+            for (int x = x0_; x < x0_ + kTileSide; ++x) {
+                if (!field_.stands(x, z) && fence[at(x, z)] == 0 && has_headroom(x, z)) {
+                    piece[at(x, z)] = kUnseen;
+                }
+            }
+        }
+        std::vector<std::size_t> size;
+        std::vector<int> group;  // pieces between which one can walk; the first is the world outside
+        size.push_back(kLarge), group.push_back(0);
+        std::vector<std::pair<int, int>> queue;
+        for (int z = z0_; z < z0_ + kTileSide; ++z) {
+            for (int x = x0_; x < x0_ + kTileSide; ++x) {
+                if (piece[at(x, z)] != kUnseen) {
+                    continue;
+                }
+                const int number = static_cast<int>(size.size());
+                bool outside = false;
+                queue.assign(1, {x, z});
+                piece[at(x, z)] = number;
+                for (std::size_t n = 0; n < queue.size(); ++n) {
+                    const auto [cx, cz] = queue[n];
+                    outside = outside || field_.street(cx, cz) <= 0;
+                    for (const Dir d : all_dirs) {
+                        const int nx = cx + dx(d), nz = cz + dz(d);
+                        if (!field_.known(nx, nz)) {
+                            outside = true;
+                        } else if (piece[at(nx, nz)] == kUnseen) {
+                            piece[at(nx, nz)] = number;
+                            queue.emplace_back(nx, nz);
+                        }
+                    }
+                }
+                size.push_back(queue.size());
+                group.push_back(outside || queue.size() >= kLarge ? 0 : number);
+            }
+        }
+        struct Place {
+            bool bent;  // the fence does not run straight on both sides
+            int thick;  // slanted fences are two columns thick
+            int x, z, from, to;
+            std::uint8_t runs;
+        };
+        std::vector<Place> places;
+        for (int z = z0_ + 1; z < z0_ + kTileSide - 2; ++z) {
+            for (int x = x0_ + 1; x < x0_ + kTileSide - 2; ++x) {
+                if (fence[at(x, z)] == 0) {
+                    continue;
+                }
+                for (const auto& [ox, oz, runs] : {std::tuple{0, 1, std::uint8_t{1}}, std::tuple{1, 0, std::uint8_t{2}}}) {
+                    const int thick = fence[at(x + ox, z + oz)] == 0 ? 1 : 2;
+                    const int a = piece[at(x - ox, z - oz)], b = piece[at(x + thick * ox, z + thick * oz)];
+                    bool level = true;
+                    for (int n = 0; n <= thick; ++n) {
+                        level = level && std::abs(ground_y(tile_, x + n * ox, z + n * oz) - ground_y(tile_, x + (n - 1) * ox, z + (n - 1) * oz)) <= 1;
+                    }
+                    if (a == kShut || b == kShut || a == b || !level || size[static_cast<std::size_t>(a)] < kSmallest || size[static_cast<std::size_t>(b)] < kSmallest) {
+                        continue;
+                    }
+                    places.push_back({fence[at(x - oz, z - ox)] == 0 || fence[at(x + oz, z + ox)] == 0, thick, x, z, a, b, runs});
+                }
+            }
+        }
+        std::ranges::sort(places, [](const Place& a, const Place& b) { return std::tuple(a.thick, a.bent, a.x, a.z, a.runs) < std::tuple(b.thick, b.bent, b.x, b.z, b.runs); });
+        const auto root = [&](int n) {
+            while (group[static_cast<std::size_t>(n)] != n) {
+                n = group[static_cast<std::size_t>(n)];
+            }
+            return n;
+        };
+        std::vector<std::uint8_t> gate(fence.size(), 0);
+        for (const Place& p : places) {
+            const int a = root(p.from), b = root(p.to);
+            if (a != b) {
+                group[static_cast<std::size_t>(std::max(a, b))] = std::min(a, b);
+                gate[at(p.x, p.z)] = p.runs;
+                if (p.thick == 2) {
+                    gate[at(p.x + (p.runs == 2 ? 1 : 0), p.z + (p.runs == 1 ? 1 : 0))] = kGap;
+                }
+            }
+        }
+        return gate;
+    }
+
     void put(int x, int y, int z, BlockId block) const {
         if (mine(x, z)) {
             world_.set(x, y, z, block);
