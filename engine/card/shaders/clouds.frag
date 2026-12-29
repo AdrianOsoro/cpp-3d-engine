@@ -71,7 +71,10 @@ void main() {
     }
     const vec3 direction = direction_at(at * 0.5 + 0.5);
     const vec3 to_sun = frame.to_sun.xyz;
-    const float from = way_to(kLow, direction.y), to = way_to(kHigh, direction.y), step = clamp((to - from) / 60.0, 16.0, 45.0);
+    // Just above the horizon the way through the layer is 50 km long. There the steps are longer, because the slowest ray decides how
+    // long the card is busy with a piece; haze hides nearly all of what is that far away.
+    const float from = way_to(kLow, direction.y), to = way_to(kHigh, direction.y), way = to - from;
+    const float step = max(clamp(way / 60.0, 16.0, 45.0), way / 180.0);
     // Drops send light on in nearly all directions after it has met many of them, but thin edges near the sun shine.
     const float towards = dot(direction, to_sun);
     const float shine = 0.85 + 0.9 * pow(max(towards, 0.0), 24.0);

@@ -1,5 +1,5 @@
 // A picture of all clouds as one sees them from the middle of the town: a round map of the sky, the highest point in its middle, the
-// horizon at its rim. clouds.frag draws it once while loading, since marching through clouds is far too slow for every frame;
+// horizon at its rim. clouds.frag draws it once after the start, since marching through clouds is far too slow for every frame;
 // after that a cloud costs one look into this map.
 //   r: how much of the sun's light comes from there, g: how much of the sky's, a: how much of what lies behind is hidden.
 

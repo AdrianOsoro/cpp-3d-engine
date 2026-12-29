@@ -253,7 +253,7 @@ int test_sky() {
         use(false);
         CHECK(picture() == plain);
         int refused = 0;
-        for (int at = 0; at < all; at += at < 20 || at > all - 10 ? 1 : 17) {  // in between lies one strip of clouds like the other
+        for (int at = 0; at < all; at += at < 20 || at > all - 10 ? 1 : 17) {  // in between lies one piece of the clouds like the other
             calls = 0;
             fail_at = at;
             CHECK(throws<std::runtime_error>([&] { use(true); }));
@@ -266,6 +266,25 @@ int test_sky() {
         use(false);
         std::println("{}: {} of {} calls refused, and the sky stayed whole", clouds ? "clouds" : "glow", refused, all);
     }
+    // Little by little the card may refuse a piece in the middle of the game. That picture fails; the next goes on with the same piece.
+    painter.draw_clouds(true);
+    const std::vector<std::uint8_t> right = picture();
+    painter.draw_clouds(false);
+    painter.draw_clouds(true, Clouds::little_by_little);
+    int refused = 0;
+    for (int i = 0; !painter.sky_ready(); ++i) {
+        CHECK(i < 1000);
+        if (i % 13 == 5) {
+            calls = 0;
+            fail_at = refused % 3;
+            CHECK(throws<std::runtime_error>(picture));
+            fail_at = -1;
+            ++refused;
+        }
+        picture();
+    }
+    CHECK(refused > 10 && picture() == right);
+    std::println("little by little: {} pictures refused, and the clouds are the same in the end", refused);
     return 0;
 }
 

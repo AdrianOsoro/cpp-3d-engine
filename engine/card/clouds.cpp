@@ -1,5 +1,6 @@
 // The map of the clouds, drawn once by the card itself (shaders/clouds.frag), and the table of the clear sky.
 #include <algorithm>
+#include <cmath>
 #include <stdfloat>
 #include <utility>
 
@@ -21,7 +22,26 @@ constexpr std::uint32_t kSoftenFrag[] =
     ;
 
 constexpr int kMapEdge = 2048;  // about 14 texels to a degree, half as many as a screen of 1920 has pixels: clouds are soft
-constexpr int kStrips = 64;     // each sent off by itself, some 20 ms of work, so that the desktop gets its turn in between
+
+// The map is made in tiles, and a few of them are one piece of work. Nothing else gets a turn on the card while it is busy with one, so
+// that no piece may take long: about 4 ms on a Radeon 780M. Tiles near the horizon take up to twenty times as long as those above,
+// and so do those with thick clouds, which lie side by side. So the tiles of a piece come from all over the sky.
+constexpr int kTiles = 32, kAllTiles = kTiles * kTiles;
+constexpr int kFurther = 343;       // from one tile to the next. Odd, so that it meets each once
+constexpr float kMostWork = 3.3F;   // in one piece, by the guess below
+constexpr float kFadeIn = 1.0F / 60;  // in each picture
+
+// About how many milliseconds a tile takes; 0 if it lies outside the round map.
+float work_in(int tile) {
+    const auto ends = [](int at) {
+        const float low = std::abs(static_cast<float>(at) * 2 / kTiles - 1), high = std::abs(static_cast<float>(at + 1) * 2 / kTiles - 1);
+        return std::pair(std::min(low, high), std::max(low, high));  // the end nearer to the middle, and the other
+    };
+    const auto [near_x, far_x] = ends(tile % kTiles);
+    const auto [near_y, far_y] = ends(tile / kTiles);
+    const float furthest = std::min(far_x * far_x + far_y * far_y, 1.0F);
+    return near_x * near_x + near_y * near_y >= 1 ? 0 : 0.2F + 2 * furthest * furthest * furthest * furthest;
+}
 
 }  // namespace
 
@@ -54,52 +74,105 @@ void CardPainter::Parts::use_daylight(const Daylight& now) {
         sky_table = std::move(first);
     }
     day = now;
-    make_clouds(cloudy);
+    make_clouds(cloudy, Clouds::at_once);
 }
 
-void CardPainter::Parts::make_clouds(bool wanted) {
+void CardPainter::Parts::begin_clouds(bool wanted) {
     const int edge = wanted ? kMapEdge : 1;  // without clouds one empty texel, because the sky's program wants to be given something
     // 16 bits for each number: with 8 the edges of thin clouds showed as lines. The map takes 32 MB of the card's memory so, not 16.
     const auto map = [&](const char* name) { return make_texture(device, name, kLightFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, edge, edge); };
-    CardTexture soft = map("cloud map");
-    const CardTexture grainy = map("cloud map, still grainy");
+    auto work = std::make_unique<CloudWork>();
+    work->soft = map("cloud map");
+    work->grainy = map("cloud map, still grainy");
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    const CardPipeline soften = make_picture_pipeline(device, "soften", whole, make_shader(device, "soften", kSoftenFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kLightFormat);
-    const CardPipeline pipeline = make_picture_pipeline(device, "clouds", whole,
-                                                        make_shader(device, "clouds", kCloudsFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1}), kLightFormat);
-    Frame frame{};
-    frame.to_sun = four(day.to_sun, day.haze_metres);
-    const int strips = wanted ? kStrips : 1;
-    for (int i = 0; i < strips; ++i) {
-        Commands work(device);
-        SDL_GPUCommandBuffer* const buffer = work.get();
-        SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
-        SDL_GPUColorTargetInfo target{};
-        target.texture = grainy.get();
-        target.load_op = i == 0 ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
-        target.store_op = SDL_GPU_STOREOP_STORE;
-        {
-            const RenderPass pass(buffer, "draw the clouds", target);
-            if (wanted) {
-                SDL_BindGPUGraphicsPipeline(pass.get(), pipeline.get());
-                const SDL_Rect strip{0, edge * i / strips, edge, edge / strips};
-                SDL_SetGPUScissor(pass.get(), &strip);
-                SDL_DrawGPUPrimitives(pass.get(), 3, 1, 0, 0);
-            }
-        }
-        if (i == strips - 1) {
-            draw_picture(buffer, "soften the clouds", soften, grainy.get(), mixing, soft.get());
-        }
-        work.hand_in("the graphics card did not take the clouds");
-    }
-    cloud_map = std::move(soft);  // only now: if anything was refused, the old sky is still whole
+    work->soften = make_picture_pipeline(device, "soften", whole, make_shader(device, "soften", kSoftenFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kLightFormat);
+    work->clouds = make_picture_pipeline(device, "clouds", whole, make_shader(device, "clouds", kCloudsFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1}), kLightFormat);
+    work->next = wanted ? 0 : kAllTiles;
+    cloud_work = std::move(work);
     cloudy = wanted;
 }
 
-void CardPainter::draw_clouds(bool wanted) {
-    if (wanted != parts_->cloudy) {
-        parts_->make_clouds(wanted);
+// The next piece, or the last touch. Each is handed in by itself, so that pictures get their turn in between. If the card refuses
+// one, the same comes again at the next call.
+void CardPainter::Parts::go_on_with_clouds() {
+    CloudWork& now = *cloud_work;
+    Commands work(device);
+    SDL_GPUCommandBuffer* const buffer = work.get();
+    int next = now.next;
+    const bool last = next == kAllTiles;
+    if (last && !cloudy) {
+        SDL_GPUColorTargetInfo target{};
+        target.texture = now.soft.get();
+        target.load_op = SDL_GPU_LOADOP_CLEAR;
+        target.store_op = SDL_GPU_STOREOP_STORE;
+        const RenderPass pass(buffer, "no clouds", target);
+    } else if (last) {
+        draw_picture(buffer, "soften the clouds", now.soften, now.grainy.get(), mixing, now.soft.get());
+    } else {
+        Frame frame{};
+        frame.to_sun = four(day.to_sun, day.haze_metres);
+        SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
+        SDL_GPUColorTargetInfo target{};
+        target.texture = now.grainy.get();
+        target.load_op = next == 0 ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
+        target.store_op = SDL_GPU_STOREOP_STORE;
+        const RenderPass pass(buffer, "draw the clouds", target);
+        SDL_BindGPUGraphicsPipeline(pass.get(), now.clouds.get());
+        for (float sum = 0; next < kAllTiles; ++next) {
+            const int tile = next * kFurther % kAllTiles;
+            const float more = work_in(tile);
+            if (sum > 0 && sum + more > kMostWork) {
+                break;
+            }
+            sum += more;
+            if (more > 0) {
+                constexpr int kEdge = kMapEdge / kTiles;
+                const SDL_Rect place{tile % kTiles * kEdge, tile / kTiles * kEdge, kEdge, kEdge};
+                SDL_SetGPUScissor(pass.get(), &place);
+                SDL_DrawGPUPrimitives(pass.get(), 3, 1, 0, 0);
+            }
+        }
+    }
+    work.hand_in("the graphics card did not take the clouds");
+    now.next = next;
+    if (last) {
+        cloud_map = std::move(now.soft);
+        cloud_share = 0;
+        cloud_work.reset();
     }
 }
+
+// Before each picture but the first, which should not have to wait.
+void CardPainter::Parts::step_clouds() {
+    if (cloud_work && drawn) {
+        go_on_with_clouds();
+    } else if (!cloud_work) {
+        cloud_share = std::min(cloud_share + kFadeIn, 1.0F);
+    }
+}
+
+void CardPainter::Parts::make_clouds(bool wanted, Clouds when) {
+    const bool before = cloudy;
+    try {
+        begin_clouds(wanted);
+        while (cloud_work && when == Clouds::at_once) {
+            go_on_with_clouds();
+        }
+    } catch (...) {
+        cloud_work.reset();  // the old sky is still whole
+        cloudy = before;
+        throw;
+    }
+    if (when == Clouds::at_once) {
+        cloud_share = 1;
+    }
+}
+
+void CardPainter::draw_clouds(bool wanted, Clouds when) {
+    if (wanted != parts_->cloudy || (when == Clouds::at_once && !sky_ready())) {
+        parts_->make_clouds(wanted, when);
+    }
+}
+bool CardPainter::sky_ready() const { return !parts_->cloud_work && parts_->cloud_share >= 1; }
 
 }  // namespace engine

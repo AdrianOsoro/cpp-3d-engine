@@ -1,6 +1,6 @@
 // How long each part of a picture takes on the graphics card, by the card's own clock. SDL offers no such thing, so this library
 // stands between SDL and Vulkan, as tests/names_heard.cpp does: where SDL tells Vulkan the name of a pass, it has the card write down
-// the time. At the end it prints for each name how often it ran, the median and what 99 of 100 stay under. No picture changes.
+// the time. At the end it prints for each name how often it ran, the median, what 99 of 100 stay under and the longest. No picture changes.
 //   SDL_VULKAN_LIBRARY=build/engine/libengine_card_clock.so build/engine/engine_card_look ...
 // The program has to open the card as careful, or SDL passes on no names. The times are those of one part after another; where the
 // card works on two at once, the second gets only what it takes longer.
@@ -44,7 +44,7 @@ using Write = void (*)(Handle, std::uint32_t, std::uint64_t, std::uint32_t);
 using Results = std::int32_t (*)(Handle, std::uint64_t, std::uint32_t, std::uint32_t, std::size_t, void*, std::uint64_t, std::uint32_t);
 
 constexpr std::uint32_t kInside = 16;    // questions for each outer part and what lies within it, two for each name
-constexpr std::uint32_t kKept = 512;     // outer parts before their places are used again: far more than the card has under way
+constexpr std::uint32_t kKept = 2048;    // outer parts before their places are used again: far more than the card has under way
 constexpr double kNanosecondsATick = 10;  // of AMD's cards since 2015; for others see VkPhysicalDeviceLimits::timestampPeriod
 
 struct Part {
@@ -118,7 +118,7 @@ struct Report {
     ~Report() {
         for (auto& [name, list] : times) {
             std::ranges::sort(list);
-            std::printf("card clock  %-28s %6zu times, %7.3f ms, 99 %% under %7.3f, together %8.1f\n", name.c_str(), list.size(), list[list.size() / 2], list[list.size() * 99 / 100],
+            std::printf("card clock  %-28s %6zu times, %7.3f ms, 99 %% under %7.3f, the longest %7.3f, together %8.1f\n", name.c_str(), list.size(), list[list.size() / 2], list[list.size() * 99 / 100], list.back(),
                         std::accumulate(list.begin(), list.end(), 0.0));
         }
     }

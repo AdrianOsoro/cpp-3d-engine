@@ -119,6 +119,46 @@ void test_still(Card& card) {
     CHECK(painter.rgb() == plain);
 }
 
+// Clouds that are made little by little: the plain sky until they are finished, then more and more of them, and in the end exactly
+// those that are made at once.
+void test_clouds_little_by_little(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    const Camera camera = Camera::looking({}, {0.5, 0.6, 1}, 80, kWidth, kHeight);
+    const auto look = [&] {
+        painter.draw(camera, {});
+        return painter.rgb();
+    };
+    const Picture plain = look();
+    CHECK(painter.sky_ready());
+    painter.draw_clouds(true, Clouds::little_by_little);
+    int before = 0, fading = 0, last = 0;
+    Picture now;
+    while (!painter.sky_ready()) {
+        CHECK(before + fading < 1000);
+        now = look();
+        const int changed = most_different(now, plain);
+        CHECK(changed >= last - 1 && changed <= last + 12);  // no jump
+        last = changed;
+        ++(changed == 0 ? before : fading);
+    }
+    painter.draw_clouds(true, Clouds::at_once);  // they are there already
+    CHECK(look() == now);
+    CardPainter other(card, kWidth, kHeight, 1);
+    other.draw_clouds(true);
+    CHECK(other.sky_ready());
+    other.draw(camera, {});
+    CHECK(other.rgb() == now);
+    std::println("clouds little by little: {} pictures without them, then {} until all is there", before, fading);
+    CHECK(before > 50 && fading > 30);
+    // Whoever is in a hurry in the middle of it gets them at once.
+    painter.draw_clouds(false);
+    CHECK(look() == plain);
+    painter.draw_clouds(true, Clouds::little_by_little);
+    CHECK(look() == plain && !painter.sky_ready());
+    painter.draw_clouds(true);
+    CHECK(painter.sky_ready() && look() == now);
+}
+
 // While the head turns, clouds move over the screen as one picture: turned by one pixel, everything lies one pixel further and is
 // otherwise the same. Grain finer than a pixel would swim or flicker here instead.
 void test_clouds_do_not_swim(Card& card) {
@@ -285,6 +325,7 @@ int main() {
     test_sun_is_where_light_comes_from(*card);
     test_far_things_become_sky(*card);
     test_still(*card);
+    test_clouds_little_by_little(*card);
     test_clouds_do_not_swim(*card);
     test_no_bands(*card);
     test_no_lines_in_clouds(*card);
