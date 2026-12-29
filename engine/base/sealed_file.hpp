@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -28,6 +29,20 @@ std::filesystem::path older_of(const std::filesystem::path& path);
 // one takes its place. Whenever the power goes, a whole file has this name. Throws std::runtime_error if it cannot be done,
 // and then the newest whole file is still there.
 void write_sealed(const std::filesystem::path& path, std::string_view what, std::uint32_t version, ByteView content);
+
+struct SealedFile {
+    std::filesystem::path path;
+    std::string_view what;
+    std::uint32_t version = 0;
+    Bytes content;
+};
+// Several files that belong together: whenever the program or the power ends, either all of them are the new ones or none,
+// once finish_together() has been called. All are first written beside the old ones; then a list of them, `list`, is brought to the
+// disk, and with it the matter is decided; then each takes its place. They must lie in or below the folder of the list.
+// Throws std::runtime_error if it cannot be done. Were they decided on by then, the next call of either function finishes it.
+void write_sealed_together(const std::filesystem::path& list, std::span<const SealedFile> files);
+// To be called before any of the files is read: puts in their places those that were decided on, if the program ended in between.
+void finish_together(const std::filesystem::path& list);
 
 struct Unsealed {
     std::uint32_t version = 0;

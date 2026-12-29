@@ -3,7 +3,8 @@
 //
 // Every file is first written beside the old one, brought to the disk, and then takes its place; the one before it is kept as
 // well. So a power cut costs what happened since the last save and never more, and if a disk spoils a file, the older one is
-// used. All files have a version number and a checksum.
+// used. All files have a version number and a checksum. The files of one save take their places together, see
+// write_sealed_together(): a world where one region is newer than the next, or than the player's hands, never comes about.
 //
 // A save goes with the region files that it was made on, but those may be made anew from a better map. With each changed cell
 // the save remembers what was there before. If the land is another one now, a change is put in only where that still fits; the
@@ -57,6 +58,8 @@ public:
     std::optional<Bytes> kept(std::string_view name);
 
     // Saves all that is new, now, and returns what went wrong, or nothing. What could not be saved is tried again next time.
+    // Whatever ends the program, all that is saved together is there afterwards or nothing of it: note(), keep() and these two are called
+    // by the same thread, between the steps, so that a save never holds half of a step.
     std::string save();
     // Once in each frame: every few seconds sends an errand that saves.
     void update(double seconds, Errands& errands);
