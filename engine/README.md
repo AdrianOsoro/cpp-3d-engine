@@ -162,6 +162,16 @@ On this computer (16 threads), release build, a region of 512 x 512 m:
 | Meshes of all five levels, 1 and 16 threads | 440 ms, 73 ms | 121 ms, 19 ms |
 | Triangles at 1 m, 2 m, 4 m, 8 m, 16 m | 6.55 M, 781 k, 79 k, 14 k, 3 k | 704 k, 56 k, 14 k, 3 k, 1 k |
 
+Walking, in the four city regions together (1024 x 1024 m), while other programs were running too:
+
+| | |
+|---|---|
+| One cell, anywhere and beside the last one | 88 ns, 46 ns (unpacking its section first: 8.9 us) |
+| What single cells need beside the 17.7 MB of packed ones | 3.7 MB |
+| Making that ready, in an errand, for all four regions | 56 ms |
+| A ray from someone's eye, up to 100 m | 2.8 us |
+| A step of 10,000 walkers on 1, 4 and 16 threads | 23.7 ms, 7.1 ms, 2.6 ms on average; 50, 30, 14 ms at worst |
+
 Of the city's 6.55 million triangles, 59 % belong to closed rooms, which nobody outside sees except through a window, and
 46 % to small shapes (much of them the furniture in those rooms). Joining faces of different blocks would save only 10 %. In
 the suburb 41 % is grass. So the next savings are: rooms in a part of their own, drawn only when near; grass as two crossed
