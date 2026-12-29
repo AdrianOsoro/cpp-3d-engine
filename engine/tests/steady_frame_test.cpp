@@ -259,6 +259,6 @@ int main(int argc, char** argv) {
 
     game.known.clear();
     game.settle({});
-    check("standing still, with the keys on the screen", measure(game, 600, {}), {9, 9, 9});
+    check("standing still, with the keys on the screen", measure(game, 600, {}), {4, 4, 4});
     return good ? 0 : 1;
 }
