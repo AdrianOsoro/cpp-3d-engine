@@ -20,7 +20,7 @@ void NearGrid::sort(Jobs& jobs) {
         throw std::invalid_argument("a grid of things needs a width of squares, and has room for four thousand million things");
     }
     side_ = kSmallestSide;
-    while (side_ < kLargestSide && side_ * side_ < count / 2) {
+    while (side_ < kLargestSide && side_ * side_ < count * 2) {  // or things far away from each other share too many squares
         side_ *= 2;
     }
     // A few thousand are sorted before the other threads have woken up.

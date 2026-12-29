@@ -13,6 +13,8 @@ constexpr Grains kLongestPiece = kGrains / 2;  // of a move; short pieces keep a
 constexpr Grains kNearWayOut = 3 * kGrains;    // a body in a wall is let out to any side within this,
 constexpr Grains kFarWayOut = 256 * kGrains;   // and otherwise only upwards, up to the open sky
 
+constexpr Grains kLittleWay = kGrains / 6;     // some steps of someone who walks
+
 constexpr std::size_t at(int axis) { return static_cast<std::size_t>(axis); }
 constexpr int cell_of(Grains place) { return static_cast<int>(place >> kGrainBits); }       // of a lower edge
 constexpr int last_cell_of(Grains place) { return static_cast<int>((place - 1) >> kGrainBits); }  // of an upper one
@@ -120,38 +122,50 @@ bool lies_over(const Span3& box, const Span3& floor) {
 
 bool knows_around(const Ground& ground, const Body& body) { return body.around.revision == ground.cells.revision() && body.around.open.holds(body.box()); }
 
-// All of the cells that it stands in, from its soles up, and what it stands on. It knows nothing where anything is in them: then
-// every way has to be looked at by itself.
+// Nothing solid, no water and no ladder in all of the cells that this box touches, and nothing solid in the box itself.
+bool is_open(Ground& ground, const Span3& box) {
+    for (int y = cell_of(box.low[1]); y <= last_cell_of(box.high[1]); ++y) {
+        for (int z = cell_of(box.low[2]); z <= last_cell_of(box.high[2]); ++z) {
+            for (int x = cell_of(box.low[0]); x <= last_cell_of(box.high[0]); ++x) {
+                if (const Feel feel = ground.solids->feel(ground.at({x, y, z})); feel == Feel::liquid || feel == Feel::climbable) {
+                    return false;
+                }
+            }
+        }
+    }
+    return is_free(ground, box);
+}
+
+// All of the cells that it stands in, from its soles up, or if something is in them at least a little way round it. And what it
+// stands on. If it stands right at a wall it knows nothing, and every way has to be looked at by itself.
 void look_around(Ground& ground, Body& body) {
     body.around.revision = 0;
     if (!body.on_ground) {
         return;  // it will be somewhere else at once
     }
     const Span3 box = body.box();
-    const Span3 open{{corner_of(cell_of(box.low[0])), box.low[1], corner_of(cell_of(box.low[2]))}, {corner_of(last_cell_of(box.high[0]) + 1), box.high[1], corner_of(last_cell_of(box.high[2]) + 1)}};
-    bool nothing = true;
-    for (int y = cell_of(open.low[1]); nothing && y <= last_cell_of(open.high[1]); ++y) {
-        for (int z = cell_of(open.low[2]); z <= last_cell_of(open.high[2]); ++z) {
-            for (int x = cell_of(open.low[0]); x <= last_cell_of(open.high[0]); ++x) {
-                const Feel feel = ground.solids->feel(ground.at({x, y, z}));
-                nothing = nothing && feel != Feel::liquid && feel != Feel::climbable;
-            }
-        }
+    Span3 open = box, cells = box;
+    for (const std::size_t axis : {std::size_t{0}, std::size_t{2}}) {
+        cells.low[axis] = corner_of(cell_of(box.low[axis]));
+        cells.high[axis] = corner_of(last_cell_of(box.high[axis]) + 1);
+        open.low[axis] = std::max(cells.low[axis], box.low[axis] - kLittleWay);
+        open.high[axis] = std::min(cells.high[axis], box.high[axis] + kLittleWay);
     }
-    if (!nothing || !is_free(ground, open)) {
+    if (is_open(ground, cells)) {
+        open = cells;
+    } else if (!is_open(ground, open)) {
         return;
     }
     // The largest piece of floor under it: over that it can go on the longest.
     Grains most = 0;
-    Span3 under = open;
-    under.high[1] = open.low[1];
-    under.low[1] = open.low[1] - 1;
+    Span3 under = box;
+    under.high[1] = box.low[1];
+    under.low[1] = box.low[1] - 1;
     each_overlap(ground, under, [&](const Spot& low, const Spot& high) {
-        const Span3 floor{low, high};
         const auto shared = [&](std::size_t axis) { return std::min(high[axis], box.high[axis]) - std::max(low[axis], box.low[axis]); };
-        if (high[1] == open.low[1] && lies_over(box, floor) && shared(0) * shared(2) > most) {
+        if (high[1] == box.low[1] && shared(0) * shared(2) > most) {
             most = shared(0) * shared(2);
-            body.around.floor = floor;
+            body.around.floor = {low, high};
         }
     });
     if (most > 0) {
