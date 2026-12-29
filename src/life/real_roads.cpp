@@ -1015,6 +1015,7 @@ RoadPlan RealRoads::plan(RegionKey region) const {
     const real::Ground ground = real::shape_ground(survey);
     plan.walks = plan_walks(tile, real::StreetPlan(tile), ground, world, plan.mouths);
     plan.work = plan_work(tile, ground, world, plan.walks);
+    plan.stations = plan_stations(tile, world);
     return plan;
 }
 

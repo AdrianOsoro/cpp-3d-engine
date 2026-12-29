@@ -11,6 +11,7 @@
 #include <print>
 #include <set>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "check.hpp"
@@ -48,6 +49,7 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
     std::set<std::pair<int, std::size_t>> over;
     std::set<ThingId> drove, walked;
     std::map<std::size_t, double> shut;
+    std::map<ThingId, std::tuple<int, int, double>> came;  // when, on which lane and how far along it each vehicle appeared
     for (int step = 0, waited = 0; step < steps;) {
         const bool ready = std::ranges::all_of(near, [&](const RegionKey& r) { return life.network().has(r); });
         if (!ready) {
@@ -83,6 +85,9 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
             out.longest_shut = std::max(out.longest_shut, since);
             out.longest_held = std::max(out.longest_held, sites[i].held);
         }
+        for (const Vehicle& v : life.traffic().vehicles()) {
+            came.try_emplace(v.id, step, v.lanes.back(), v.front);
+        }
         const auto site_of = [&](const Spot& p) {
             return static_cast<std::size_t>(std::ranges::find_if(sites, [&](const LevelCrossings::Site& s) { return std::hypot(p.x - s.at.x, p.z - s.at.z) < s.reach && std::abs(p.y - s.at.y) < 4; }) - sites.begin());
         };
@@ -93,13 +98,29 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
                 if (const std::size_t i = site_of(car.middle); i < sites.size()) {
                     over.insert({t.number, i});
                     out.starts_there += is_new ? 1 : 0;
-                    out.gates_up += sites[i].lift > 0 || sites[i].state == LevelCrossings::State::open ? 1 : 0;
+                    const bool up = sites[i].lift > 0 || sites[i].state == LevelCrossings::State::open;
+                    if (up && ++out.gates_up <= 3) {
+                        std::println("    at {:.1f} s train {} at {:.1f} m/s, a car at {:.1f} {:.1f}, is on the crossing at {:.1f} {:.1f} (reach {:.1f}): state {} for {:.1f} s, gates {:.2f}; front {:.1f}, claimed {:.1f}, next stop {:.1f}", step * 0.1, t.number, t.speed, car.middle.x, car.middle.z,
+                                     sites[i].at.x, sites[i].at.z, sites[i].reach, static_cast<int>(sites[i].state), sites[i].since, sites[i].lift, t.front, t.claimed, t.stops.empty() ? -1 : t.stops.front().front);
+                    }
                 }
                 for (const Vehicle& v : life.traffic().vehicles()) {
                     const Bodies b = life.traffic().bodies(v);
                     if (std::hypot(b.vehicle.middle.x - car.middle.x, b.vehicle.middle.z - car.middle.z) < 40 && std::abs(b.vehicle.middle.y - car.middle.y) < 4 && (touch(b.vehicle, car) || (b.trailer && touch(*b.trailer, car)))) {
                         if (++out.cars_met <= 5) {
-                            std::println("    at {:.1f} s vehicle {} at {:.1f} {:.1f} and train {} at {:.1f} m/s touch", step * 0.1, v.id, b.vehicle.middle.x, b.vehicle.middle.z, t.number, t.speed);
+                            const Lane& lane = life.network().lanes()[static_cast<std::size_t>(v.lanes.back())];
+                            const auto& [first_step, first_lane, first_front] = came.at(v.id);
+                            std::println("    at {:.1f} s vehicle {} at {:.1f} {:.1f}, {:.1f} long at {:.1f} m/s, and train {} at {:.1f} m/s touch; it is {:.1f} along lane {} ({:.1f} to {:.1f}, a turn: {}), its next turn {}, and came at {:.1f} s on lane {} at {:.1f}", step * 0.1, v.id, b.vehicle.middle.x,
+                                         b.vehicle.middle.z, b.vehicle.length, v.speed, t.number, t.speed, v.front, v.lanes.back(), lane.begin, lane.end, lane.is_turn(), v.next_turn, first_step * 0.1, first_lane, first_front);
+                            for (const LevelCrossings::Site& s : sites) {
+                                if (std::hypot(s.at.x - b.vehicle.middle.x, s.at.z - b.vehicle.middle.z) < 60) {
+                                    std::print("      crossing at {:.1f} {:.1f} {:.1f}, reach {:.1f}: state {} for {:.1f} s, gates {:.2f}, held {:.1f} by {};", s.at.x, s.at.y, s.at.z, s.reach, static_cast<int>(s.state), s.since, s.lift, s.held, s.by);
+                                    for (const LevelCrossings::Piece& p : s.pieces) {
+                                        std::print(" {}{}:{:.1f}..{:.1f}", p.walk ? "walk " : "lane ", p.way, p.from, p.to);
+                                    }
+                                    std::println("");
+                                }
+                            }
                         }
                     }
                 }

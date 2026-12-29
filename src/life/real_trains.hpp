@@ -29,6 +29,8 @@ struct TrainKind {
     double length() const { return cars * car_length + (cars - 1) * gap; }
 };
 const std::vector<TrainKind>& train_kinds();
+// How far behind a train's front the middles of its doors are.
+std::vector<double> train_doors(int kind);
 // All models that trains are shown with, for make_fleet(). They are found again by name.
 std::vector<Model> train_models();
 
@@ -68,6 +70,7 @@ public:
     }
     const RailNet& net() const { return net_; }
 
+    std::vector<std::shared_ptr<const Route>> routes(int kind) const;  // of all lines
     int version() const { return version_; }  // another number after each finish_settle()
     // Trains, by number, that may not drive beyond a place of their route for now.
     void bar(std::map<int, double> until) { barred_ = std::move(until); }
@@ -120,6 +123,7 @@ private:
 
 // What the player sees of it.
 class LevelCrossings;
+class StationPeople;
 class RealTrains : public Part {
 public:
     explicit RealTrains(std::uint64_t seed);
@@ -127,14 +131,11 @@ public:
     const char* name() const override { return "trains"; }
     void step(Scene& scene) override;
     std::string summary() const override;
+    int people() const override;
+    const StationPeople& passengers() const { return *passengers_; }
     const Railway& railway() const { return railway_; }
     // For tests: waits for what goes on beside the game, so that the same seed gives the same however fast the computer is.
-    void wait() const {
-        railway_.wait();
-        if (plan_.valid()) {
-            plan_.wait();
-        }
-    }
+    void wait() const;
     const LevelCrossings& crossings() const { return *crossings_; }
     int displays() const { return displays_; }
     static constexpr int kMostDisplays = 150;  // for one player
@@ -159,6 +160,7 @@ private:
 
     Railway railway_;
     std::unique_ptr<LevelCrossings> crossings_;
+    std::unique_ptr<StationPeople> passengers_;
     std::set<RegionKey> asked_;
     bool settled_ = true;
     std::optional<RegionKey> loading_;

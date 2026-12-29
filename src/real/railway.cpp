@@ -4,6 +4,7 @@
 #include <cmath>
 #include <string>
 
+#include "real/landmarks/landmarks.hpp"
 #include "real/lanes.hpp"
 #include "real/span.hpp"
 
@@ -76,10 +77,13 @@ void clear(World& world, const Ground& g) {
                 if (!world.inside(x, rail, z) || !g.top.has(x, z)) {
                     continue;
                 }
+                // Under the hall of Flinders Street trains have just their own height: its floor lies right over them.
+                constexpr int kUnderTheHall = 4;
+                const int high = built::in_flinders_hall(x, z) ? kUnderTheHall : kTrainHigh;
                 // A street or square above a tunnel stays whole.
-                const int cover = c.storey < 0 ? kSea + Ground::floor_half(g.top.at(x, z)) - 1 : rail + kTrainHigh + 1;
+                const int cover = c.storey < 0 ? kSea + Ground::floor_half(g.top.at(x, z)) - 1 : rail + high + 1;
                 const int lid = std::min(cover, deck_over(*g.survey, c.storey, rail, x, z));
-                for (int y = rail + 1; y <= rail + kTrainHigh && y < lid; ++y) {
+                for (int y = rail + 1; y <= rail + high && y < lid; ++y) {
                     if (world.inside(x, y, z) && world.get(x, y, z) != air && !belongs_to_wires(world.state(world.get(x, y, z)))) {
                         world.set(x, y, z, air);
                     }

@@ -90,6 +90,7 @@ class RealRoads;
 struct RoadPlan;
 struct WalkPlan;
 struct WorkPlan;
+struct StationPlan;
 
 class Network {
 public:
@@ -99,6 +100,7 @@ public:
     bool is_real() const { return real_ != nullptr; }
     const RealRoads* real_roads() const { return real_.get(); }
     const WalkPlan* walks(RegionKey region) const;  // of the real map; null where there is none
+    const StationPlan* stations(RegionKey region) const;
     const WorkPlan* work(RegionKey region) const;   // the same for people at work
     // Works out a region in the background; true once add_region will not have to wait for that.
     bool prepare(RegionKey region);
@@ -156,6 +158,7 @@ private:
     std::shared_ptr<const RealRoads> real_;
     std::map<RegionKey, std::future<RoadPlan>> coming_;
     std::map<RegionKey, std::unique_ptr<WalkPlan>> walks_;
+    std::map<RegionKey, std::unique_ptr<StationPlan>> stations_;
     std::map<RegionKey, std::unique_ptr<WorkPlan>> work_;
     std::map<std::tuple<std::int64_t, int, int>, int> handed_over_, taken_over_;  // lanes that end and begin where a region does
     Atlas atlas_;

@@ -113,6 +113,12 @@ add_executable(station_map_test tests/station_map_test.cpp)
 target_link_libraries(station_map_test PRIVATE life)
 add_test(NAME station_map_test COMMAND station_map_test)
 
+add_executable(station_people_test tests/station_people_test.cpp)
+target_link_libraries(station_people_test PRIVATE life real)
+target_compile_definitions(station_people_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME station_people_test COMMAND station_people_test)
+set_tests_properties(station_people_test PROPERTIES SKIP_RETURN_CODE 77)
+
 add_executable(level_crossing_test tests/level_crossing_test.cpp)
 target_link_libraries(level_crossing_test PRIVATE life real)
 target_compile_definitions(level_crossing_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")

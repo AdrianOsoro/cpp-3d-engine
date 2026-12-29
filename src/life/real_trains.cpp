@@ -8,6 +8,7 @@
 
 #include "life/level_crossings.hpp"
 #include "life/real_roads.hpp"
+#include "life/station_people.hpp"
 #include "life/vehicles.hpp"
 
 namespace {
@@ -270,6 +271,14 @@ void Railway::step(double seconds, const std::vector<Viewer>& viewers, const std
     }
 }
 
+std::vector<std::shared_ptr<const Route>> Railway::routes(int kind) const {
+    std::vector<std::shared_ptr<const Route>> out;
+    for (const Line& line : lines_) {
+        out.push_back(line.routes[static_cast<std::size_t>(kind)]);
+    }
+    return out;
+}
+
 std::vector<Body> Railway::cars(const Train& t) const {
     const TrainKind& kind = train_kinds()[static_cast<std::size_t>(t.kind)];
     std::vector<Body> out;
@@ -362,6 +371,19 @@ Model regional(std::string_view name, bool end, bool near) {
 
 }  // namespace
 
+std::vector<double> train_doors(int kind) {
+    const TrainKind& k = train_kinds()[static_cast<std::size_t>(kind)];
+    std::vector<double> out;
+    for (int car = 0; car < k.cars; ++car) {
+        for (const double at : kDoorsAt) {
+            if (kind == kMetro || at != 0) {  // regional ones have none in the middle
+                out.push_back(car * (k.car_length + k.gap) + k.car_length / 2 + at);
+            }
+        }
+    }
+    return out;
+}
+
 std::vector<Model> train_models() {
     std::vector<Model> models{
         metro(kLookNames[kMetroEnd], true, true),         metro(kLookNames[kMetroMiddle], false, true),       metro(kLookNames[kMetroFar], false, false),
@@ -377,8 +399,18 @@ std::vector<Model> train_models() {
     return models;
 }
 
-RealTrains::RealTrains(std::uint64_t seed) : railway_(seed), crossings_(std::make_unique<LevelCrossings>()) {}
+RealTrains::RealTrains(std::uint64_t seed) : railway_(seed), crossings_(std::make_unique<LevelCrossings>()), passengers_(std::make_unique<StationPeople>(stream_seed(seed, "passengers"))) {}
 RealTrains::~RealTrains() = default;
+
+int RealTrains::people() const { return passengers_->people(); }
+
+void RealTrains::wait() const {
+    railway_.wait();
+    passengers_->wait();
+    if (plan_.valid()) {
+        plan_.wait();
+    }
+}
 
 void RealTrains::learn_looks(const Fleet& fleet) {
     for (const std::string_view name : kLookNames) {
@@ -459,6 +491,7 @@ void RealTrains::step(Scene& scene) {
     }
     crossings_->step(scene, railway_);
     railway_.step(scene.seconds, scene.viewers, [&](const Spot& p) { return scene.nearest_viewer(p.x, p.z) > Railway::kSeen || scene.may_appear(p); });
+    passengers_->step(scene, railway_);
 
     // The nearest trains first, until this player has enough.
     struct Seen {
@@ -547,6 +580,9 @@ void RealTrains::step(Scene& scene) {
 }
 
 std::string RealTrains::summary() const {
-    const std::string gates = crossings_->summary();
-    return railway_.trains().empty() ? gates : std::format("{} trains ({} displays){}{}", railway_.trains().size(), displays_, gates.empty() ? "" : ", ", gates);
+    std::string out = railway_.trains().empty() ? "" : std::format("{} trains ({} displays)", railway_.trains().size(), displays_);
+    for (const std::string& more : {crossings_->summary(), passengers_->summary()}) {
+        out += out.empty() || more.empty() ? more : ", " + more;
+    }
+    return out;
 }
