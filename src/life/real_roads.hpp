@@ -64,9 +64,11 @@ std::optional<Spot> first_block(const World& built, const Path& path, double fro
 class RealRoads {
 public:
     explicit RealRoads(std::filesystem::path tiles) : tiles_(std::move(tiles)) {}
+    virtual ~RealRoads() = default;
     bool has(RegionKey region) const;
     // Takes some seconds, for it builds the region to see what stands in the way. Can be called from any thread.
-    RoadPlan plan(RegionKey region) const;
+    // Always the same for the same tile, so tests that make many cities keep it: tests/kept_roads.hpp.
+    virtual RoadPlan plan(RegionKey region) const;
     // The railway tracks need only the tile: well under a second.
     RailPlan rails(RegionKey region) const;
 

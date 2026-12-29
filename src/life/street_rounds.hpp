@@ -27,6 +27,7 @@ public:
         Spot at;
         double yaw = 0;
         double pause = 0, waited = 0;
+        double roomy = 1e9;       // blocks since the first of them left the last narrow way
         std::vector<Spot> trail;  // where the first of them has been, the latest last
         ThingId lead = 0;         // of a dog, in its owner's hand
         double lead_yaw = 0;

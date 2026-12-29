@@ -137,6 +137,9 @@ void StreetRounds::place(Scene& scene, Party& p, bool is_new) const {
         const double t = most / away;
         goal = {lerp(p.at.x, goal.x, t), goal.y, lerp(p.at.z, goal.z, t)};
     }
+    // Whoever comes behind is still beside the post when the first is past it.
+    constexpr double kStillNarrow = 0.8;
+    p.roomy = way.narrow ? 0 : is_new ? p.roomy : p.roomy + flat(p.at, goal);
     p.at = goal;
     constexpr double kMoved = 0.01;
     if (p.trail.empty() || flat(p.trail.back(), goal) > kMoved) {
@@ -163,7 +166,7 @@ void StreetRounds::place(Scene& scene, Party& p, bool is_new) const {
         const double heading = std::hypot(dx, dz) < 1e-6 ? m.yaw : yaw_of(dx, dz);
         const double was = is_new ? heading : m.yaw;
         m.yaw = std::remainder(was + std::clamp(std::remainder(heading - was, 360.0), -kTurn, kTurn), 360.0);
-        const double turned = m.yaw * std::numbers::pi / 180, left = way.narrow ? 0 : m.left;
+        const double turned = m.yaw * std::numbers::pi / 180, left = way.narrow || p.roomy < m.behind + kStillNarrow ? 0 : m.left;
         at.x += left * std::cos(turned);
         at.z += left * std::sin(turned);
         if (!is_new) {  // nobody jumps to the other side where the way becomes narrow
