@@ -26,5 +26,8 @@ void crown_airport(Job& job);
 void dress_goldfields(Job& job);
 void crown_goldfields(Job& job);
 bool in_gold_town(double x, double z);  // Sovereign Hill, where nothing is paved
+// werribee.cpp
+void dress_werribee(Job& job);
+void crown_werribee(Job& job);
 
 }  // namespace real::built
