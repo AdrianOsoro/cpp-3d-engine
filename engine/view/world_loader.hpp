@@ -44,7 +44,7 @@ struct LoadRules {
     double ahead = 6;          // seconds: what will be needed so soon is loaded now
     double spare = 48;         // metres more in every direction, for turning round
     std::size_t memory = 1'000'000'000;    // bytes of cells and meshes together. Detail gives way when they would not fit
-    std::size_t upload_a_frame = 4'000'000;  // bytes of meshes handed to the painter in one frame, or one mesh if larger
+    std::size_t upload_a_frame = 1'000'000;  // bytes of meshes handed to the painter in one frame, or one mesh if larger
     std::size_t errands = 0;                 // how many go on at once; 0 means two for each thread
 };
 
@@ -108,7 +108,7 @@ private:
         std::vector<Piece> pieces;
         std::size_t bytes = 0;
         bool ready = false, under_way = false;
-        std::uint64_t wanted_in = 0;  // the frame in which it was last wanted
+        std::uint64_t wanted_in = 0;  // the frame of the last plan that wanted it
     };
     struct Wish {
         double urgency = 0;
@@ -161,7 +161,12 @@ private:
     std::vector<Wish> wishes_;
     std::vector<Key> drawn_;
     std::array<Place, 3> eyes_{};  // now, and where the player will be if nothing changes
+    std::vector<std::pair<float, DrawItem>> found_;
+    std::vector<std::shared_ptr<const void>> rubbish_;  // freeing much memory takes milliseconds, so the next errand does it
     std::uint64_t frame_ = 0;
+    std::uint64_t planned_in_ = 0;  // the frame of the last plan()
+    Place planned_at_;
+    bool changed_ = true;  // since then
     std::uint64_t squeezed_in_ = 0;
     std::shared_ptr<const Kinds> kinds_;
 };

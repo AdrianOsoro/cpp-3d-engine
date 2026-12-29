@@ -110,8 +110,7 @@ LoadRules small_rules() {
 void settle(WorldLoader& loader, Errands& errands, Place eye) {
     for (int i = 0; i < 3000; ++i) {
         loader.update(eye, {});
-        if (!errands.run_one() && i > 3 && loader.state().under_way == 0) {
-            loader.update(eye, {});
+        if (i > 40 && loader.state().under_way == 0 && !errands.run_one()) {
             return;
         }
         while (errands.run_one()) {

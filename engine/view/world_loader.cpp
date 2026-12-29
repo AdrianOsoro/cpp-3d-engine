@@ -6,6 +6,7 @@
 #include <exception>
 #include <mutex>
 #include <stdexcept>
+#include <utility>
 
 namespace engine {
 
@@ -13,6 +14,7 @@ namespace {
 
 constexpr int kCoarsest = kLevels - 1;
 constexpr double kLeastDetail = 0.1;
+constexpr double kPlanEvery = 2;  // metres
 constexpr std::uint64_t kTryAgain = 600;  // frames after a failure: the file may just have been in the hands of another
 
 int width_of(int level) { return kSectionEdge << level; }
@@ -135,18 +137,26 @@ void WorldLoader::update(Place eye, Vec3 velocity) {
         const double seconds = rules_.ahead * static_cast<double>(i) / static_cast<double>(eyes_.size() - 1);
         eyes_[i] = {eye.x + static_cast<double>(velocity.x) * seconds, eye.y, eye.z + static_cast<double>(velocity.z) * seconds};
     }
-    for (auto& [key, slot] : regions_) {
-        slot.needed = kLevels;
-    }
-    wishes_.clear();
-    const double speed = std::hypot(static_cast<double>(velocity.x), static_cast<double>(velocity.z));
-    each_root(eye, rules_.view + rules_.spare + speed * rules_.ahead + kRegionEdge / 2.0, [&](const Key& key) { plan(key); });
-    let_go();
     take_arrivals();
+    // Looking through all columns takes a while, so only after a few metres or when something has changed.
+    const Vec3 moved = eye - planned_at_;
+    if (changed_ || std::hypot(moved.x, moved.z) > kPlanEvery || frame_ - planned_in_ > 30) {
+        changed_ = false;
+        planned_at_ = eye;
+        planned_in_ = frame_;
+        for (auto& [key, slot] : regions_) {
+            slot.needed = kLevels;
+        }
+        wishes_.clear();
+        const double speed = std::hypot(static_cast<double>(velocity.x), static_cast<double>(velocity.z));
+        each_root(eye, rules_.view + rules_.spare + speed * rules_.ahead + kRegionEdge / 2.0, [&](const Key& key) { plan(key); });
+        let_go();
+    }
     ask();
     if (state_.detail < 1 && state_.memory < rules_.memory / 10 * 7 && frame_ - squeezed_in_ > 120) {
         state_.detail = std::min(1.0, state_.detail * 1.1);
         squeezed_in_ = frame_;
+        changed_ = true;
     }
     state_.columns = columns_.size();
     state_.regions = regions_.size();
@@ -166,7 +176,7 @@ void WorldLoader::plan(const Key& key) {
         slot.needed = std::min(slot.needed, key.level);
     });
     Column& column = columns_[key];
-    column.wanted_in = frame_;
+    column.wanted_in = planned_in_;
     const double distance = distance_soon(key);
     if (!column.ready) {
         if (!column.under_way) {
@@ -203,7 +213,7 @@ void WorldLoader::drop(Column& column) {
 void WorldLoader::let_go() {
     std::erase_if(columns_, [&](auto& entry) {
         Column& column = entry.second;
-        if (column.wanted_in == frame_) {
+        if (column.wanted_in == planned_in_) {
             return false;
         }
         drop(column);
@@ -214,6 +224,9 @@ void WorldLoader::let_go() {
         for (int level = 0; level < kept_from(slot.needed); ++level) {
             SharedCells& cells = slot.levels[static_cast<std::size_t>(level)];
             state_.memory -= cells.bytes;
+            if (cells.cells) {
+                rubbish_.push_back(std::move(cells.cells));
+            }
             cells = {};
         }
         return slot.needed == kLevels && !slot.under_way;
@@ -229,6 +242,7 @@ bool WorldLoader::make_room(std::size_t bytes) {
     if (frame_ - squeezed_in_ > 10) {  // the last step needs a moment to show
         state_.detail = std::max(kLeastDetail, state_.detail * 0.9);
         squeezed_in_ = frame_;
+        changed_ = true;
     }
     return false;
 }
@@ -242,6 +256,7 @@ void WorldLoader::take_arrivals() {
         regions.swap(shared_->regions);
         state_.under_way = shared_->under_way;
     }
+    changed_ = changed_ || !regions.empty();
     for (NewRegion& fresh : regions) {
         RegionSlot& slot = regions_.at(fresh.key);
         slot.under_way = false;
@@ -272,10 +287,11 @@ void WorldLoader::take_arrivals() {
     // Handing a mesh to the painter takes time that the frame has to wait for, so only so much at once.
     std::size_t uploaded = 0, taken = 0;
     for (; taken < arrived_.size() && (uploaded == 0 || uploaded + arrived_[taken].bytes <= rules_.upload_a_frame); ++taken) {
-        const NewMeshes& fresh = arrived_[taken];
+        NewMeshes& fresh = arrived_[taken];
+        changed_ = true;
         Column& column = columns_.at(fresh.key);
         column.under_way = false;
-        if (column.wanted_in != frame_ || !make_room(fresh.bytes)) {
+        if (column.wanted_in != planned_in_ || !make_room(fresh.bytes)) {
             continue;  // no longer wanted, or no room; if it is still wanted, plan() asks again
         }
         for (const auto& [y, mesh] : fresh.meshes) {
@@ -284,6 +300,7 @@ void WorldLoader::take_arrivals() {
         column.bytes = fresh.bytes;
         column.ready = true;
         uploaded += fresh.bytes;
+        rubbish_.push_back(std::make_shared<const std::vector<std::pair<int, Mesh>>>(std::move(fresh.meshes)));
     }
     arrived_.erase(arrived_.begin(), arrived_.begin() + static_cast<std::ptrdiff_t>(taken));
 }
@@ -295,6 +312,9 @@ void WorldLoader::ask() {
     for (const Wish& wish : wishes_) {
         if (busy()) {
             return;
+        }
+        if (const Column& column = columns_.at(wish.key); column.ready || column.under_way) {
+            continue;  // since the list was made
         }
         bool all_there = true;
         each_region_of(wish.key, [&](const Key& key) {
@@ -376,7 +396,7 @@ void WorldLoader::ask_region(const Key& key, RegionSlot& slot) {
         const std::scoped_lock lock(shared_->mutex);
         state_.under_way = ++shared_->under_way;
     }
-    errands_.send([shared = shared_.get(), source = &source_, key, have = slot.levels, finest = kept_from(slot.needed)] {
+    errands_.send([shared = shared_.get(), source = &source_, key, have = slot.levels, finest = kept_from(slot.needed), rubbish = std::exchange(rubbish_, {})] {
         bool closing = false;
         {
             const std::scoped_lock lock(shared->mutex);
@@ -403,7 +423,7 @@ void WorldLoader::ask_column(const Key& key) {
     for (std::size_t side = 0; side < 6; ++side) {
         beside[side] = cells_at(key.x + kSideSteps[side].x, key.z + kSideSteps[side].z);
     }
-    errands_.send([shared = shared_.get(), kinds = kinds_, key, own = cells_at(key.x, key.z), beside] {
+    errands_.send([shared = shared_.get(), kinds = kinds_, key, own = cells_at(key.x, key.z), beside, rubbish = std::exchange(rubbish_, {})] {
         NewMeshes fresh{key, {}, 0};
         bool closing = false;
         {
@@ -458,8 +478,11 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
     drawn_.clear();
     each_root(camera.eye, rules_.view, [&](const Key& key) { walk(key, camera); });
     std::ranges::sort(drawn_);
-    std::vector<std::pair<float, DrawItem>> found;
+    found_.clear();
     for (const Key& key : drawn_) {
+        if (!in_view(key, camera)) {
+            continue;
+        }
         const float cell = static_cast<float>(1 << key.level);
         const double width = width_of(key.level);
         std::uint8_t skirts = 0;
@@ -473,13 +496,13 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
             const Vec3 low = corner - camera.eye, high = Place{corner.x + width, corner.y + width, corner.z + width} - camera.eye;
             if (camera.sees(low, high)) {
                 const auto gap = [](float a, float b) { return std::max({a, -b, 0.0F}); };
-                found.emplace_back(std::hypot(gap(low.x, high.x), gap(low.y, high.y), gap(low.z, high.z)), DrawItem{piece.mesh, corner, cell, skirts});
+                found_.emplace_back(std::hypot(gap(low.x, high.x), gap(low.y, high.y), gap(low.z, high.z)), DrawItem{piece.mesh, corner, cell, skirts});
             }
         }
     }
-    std::ranges::stable_sort(found, {}, [](const auto& entry) { return entry.first; });
+    std::ranges::stable_sort(found_, {}, [](const auto& entry) { return entry.first; });
     items.clear();
-    for (const auto& entry : found) {
+    for (const auto& entry : found_) {
         items.push_back(entry.second);
     }
 }
