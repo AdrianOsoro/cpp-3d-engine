@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "engine/base/errands.hpp"
+#include "engine/change/changes.hpp"
 #include "engine/physics/solids.hpp"
 #include "engine/platform/screen.hpp"
 #include "engine/view/level_cells.hpp"
@@ -40,6 +41,11 @@ public:
     virtual std::vector<Material> materials() = 0;
     // What each name is to a body that walks into it. Everything is an obstacle if the game does not say otherwise.
     virtual std::vector<Feel> feels_of(std::span<const std::string> names) { return std::vector<Feel>(names.size(), Feel::solid); }
+    // Names that cells with these names may get in play, such as the open door for a closed one. They get their numbers and
+    // looks while the region loads, so that no frame has to wait for that later.
+    virtual std::vector<std::string> may_become(std::span<const std::string>) { return {}; }
+    // Which cells follow others when they change; names[i] is what number i means. nullptr if none do.
+    virtual std::shared_ptr<const CellRules> rules_of(std::span<const std::string>) { return nullptr; }
 };
 
 struct LoadRules {
