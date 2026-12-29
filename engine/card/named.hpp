@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 
 #include "engine/card/parts.hpp"
 
@@ -77,6 +78,8 @@ class RenderPass {
 public:
     RenderPass(SDL_GPUCommandBuffer* buffer, const char* name, const SDL_GPUColorTargetInfo& target, const SDL_GPUDepthStencilTargetInfo* depth = nullptr)
         : work_(buffer, name), pass_(check(SDL_BeginGPURenderPass(buffer, &target, 1, depth), "drawing on the graphics card")) {}
+    RenderPass(SDL_GPUCommandBuffer* buffer, const char* name, std::span<const SDL_GPUColorTargetInfo> targets)
+        : work_(buffer, name), pass_(check(SDL_BeginGPURenderPass(buffer, targets.data(), static_cast<Uint32>(targets.size()), nullptr), "drawing on the graphics card")) {}
     ~RenderPass() { SDL_EndGPURenderPass(pass_); }
     RenderPass(const RenderPass&) = delete;
     RenderPass& operator=(const RenderPass&) = delete;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 #include "engine/card/painter_parts.hpp"
 
@@ -37,7 +38,7 @@ float halton(std::size_t index, std::size_t base) {
 
 TimeSmoother::TimeSmoother(SDL_GPUDevice* device) : device_(device) {
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    pipeline_ = make_picture_pipeline(device, "smooth over time", whole, make_shader(device, "smooth over time", kSmoothFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 1}), kLightFormat);
+    pipeline_ = make_picture_pipeline(device, "smooth over time", whole, make_shader(device, "smooth over time", kSmoothFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 1}), kLightFormat, 2);
     SDL_GPUSamplerCreateInfo info{};
     info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     nearest_ = make_sampler(device, "single pixels", info);
@@ -51,7 +52,7 @@ void TimeSmoother::resize(PictureSize full) {
     }
     full_ = full;
     forget();
-    for (CardTexture& one : kept_) {
+    for (CardTexture& one : {std::ref(kept_[0]), std::ref(kept_[1]), std::ref(light_)}) {
         one.reset();
         one = make_texture(device_, "smooth over time", kLightFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, full.width, full.height);
     }
@@ -91,17 +92,20 @@ SDL_GPUTexture* TimeSmoother::run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* 
     SDL_PushGPUFragmentUniformData(buffer, 0, &cameras, sizeof(cameras));
     SDL_GPUTexture* const from = kept_[newest_].get();
     newest_ = 1 - newest_;
-    SDL_GPUColorTargetInfo target{};
-    target.texture = kept_[newest_].get();
-    target.load_op = SDL_GPU_LOADOP_DONT_CARE;
-    target.store_op = SDL_GPU_STOREOP_STORE;
-    const RenderPass whole(buffer, "smooth over time", target);
+    std::array<SDL_GPUColorTargetInfo, 2> targets{};
+    targets[0].texture = light_.get();
+    targets[1].texture = kept_[newest_].get();
+    for (SDL_GPUColorTargetInfo& one : targets) {
+        one.load_op = SDL_GPU_LOADOP_DONT_CARE;
+        one.store_op = SDL_GPU_STOREOP_STORE;
+    }
+    const RenderPass whole(buffer, "smooth over time", targets);
     SDL_BindGPUGraphicsPipeline(whole.get(), pipeline_.get());
     const std::array<SDL_GPUTextureSamplerBinding, 3> read{{{light, nearest_.get()}, {depth, nearest_.get()}, {from, mixing_.get()}}};
     SDL_BindGPUFragmentSamplers(whole.get(), 0, read.data(), 3);
     SDL_DrawGPUPrimitives(whole.get(), 3, 1, 0, 0);
     before_ = camera_;
-    return kept_[newest_].get();
+    return light_.get();
 }
 
 }  // namespace engine

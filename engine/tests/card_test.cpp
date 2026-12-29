@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "engine/card/card_painter.hpp"
+#include "engine/card/named.hpp"
 #include "engine/draw/software_painter.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
@@ -423,6 +424,7 @@ void test_smooth_over_time(Card& card, const Levels& levels, const std::filesyst
         std::println("{}: {} of {} pixels still show it", what, ghost, was);
         return static_cast<double>(ghost) < 0.02 * static_cast<double>(was);
     };
+    CHECK(gone(time.after(camera, 30), "before it was there"));  // so many edges are nearer to its colour by chance
     time.after(camera, with(time, in_front), 30);
     write_png(folder / "card_test_smooth_thing.png", kWidth, kHeight, time.painter.rgb());
     CHECK(gone(time.after(camera, 1), "one picture after a block was taken"));
@@ -460,11 +462,26 @@ void test_smooth_over_time(Card& card, const Levels& levels, const std::filesyst
     std::println("with 67 % of the pixels: {:.2f} at once, {:.2f} without the pictures before, {:.2f} after a second; FSR 1 {:.2f}", kept, begun, settled, enlarged);
     CHECK(kept < begun);
     CHECK(settled < enlarged);
+
+// Copies more than there is room for, to see that Vulkan's checks notice it and call the buffer by its name. The work is
+// thrown away before the card sees it.
+void copy_too_much(SDL_GPUDevice* device) {
+    const CardBuffer small = make_buffer(device, "a buffer too small", SDL_GPU_BUFFERUSAGE_VERTEX, 16);
+    const CardTransfer large = make_transfer(device, "too much for it", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, 4096);
+    SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(device), "work for the card");
+    {
+        const CopyPass pass(buffer, "a fault on purpose");
+        const SDL_GPUTransferBufferLocation from{large.get(), 0};
+        const SDL_GPUBufferRegion to{small.get(), 0, 4096};
+        SDL_UploadToGPUBuffer(pass.get(), &from, &to, false);
+    }
+    SDL_CancelGPUCommandBuffer(buffer);
 }
 
 }  // namespace
 
-int main(int argc, char**) {
+int main(int argc, char** argv) {
+    const std::string_view only = argc > 1 ? argv[1] : "";
     std::string why;
     const std::unique_ptr<Card> card = Card::open(Desktop::none, why, true);
     if (!card) {
@@ -473,8 +490,11 @@ int main(int argc, char**) {
     }
     std::println("{}", card->name());
     keep_driver_loaded();
-    if (argc > 1) {  // see engine_leaks_are_noticed in CMakeLists.txt
-        forget_on_purpose();
+    if (only == "nothing") {  // see find_card.cmake
+        return 0;
+    }
+    if (!only.empty()) {  // see engine_leaks_are_noticed and engine_faults_are_noticed in CMakeLists.txt
+        only == "leak" ? forget_on_purpose() : copy_too_much(card->device());
         return 0;
     }
     Jobs jobs;

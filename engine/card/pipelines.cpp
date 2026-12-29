@@ -1,6 +1,7 @@
 // The programs on the card and the pictures they draw into.
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "engine/card/painter_parts.hpp"
 
@@ -48,7 +49,7 @@ constexpr std::uint32_t kSmoothFrag[] =
 enum class Does : std::uint8_t { hides, tints, outlines, fills_rest, finishes, lies_on_top };
 
 CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples,
-                      SDL_GPUTextureFormat finished = kPictureFormat) {
+                      SDL_GPUTextureFormat finished = kPictureFormat, std::uint32_t pictures = 1) {
     SDL_GPUColorTargetDescription target{};
     target.format = what == Does::finishes || what == Does::lies_on_top ? finished : kLightFormat;
     if (what == Does::tints || what == Does::outlines || what == Does::lies_on_top) {
@@ -66,8 +67,9 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
     info.rasterizer_state.cull_mode = what == Does::hides || what == Does::tints ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
     info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
     info.rasterizer_state.enable_depth_clip = true;
-    info.target_info.color_target_descriptions = &target;
-    info.target_info.num_color_targets = 1;
+    const std::vector<SDL_GPUColorTargetDescription> targets(pictures, target);
+    info.target_info.color_target_descriptions = targets.data();
+    info.target_info.num_color_targets = pictures;
     if (what != Does::finishes && what != Does::lies_on_top) {
         info.multisample_state.sample_count = samples;
         info.target_info.has_depth_stencil_target = true;
@@ -95,8 +97,8 @@ CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const 
     return make_shader(device, name, info);
 }
 
-CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format) {
-    return pipeline(device, name, whole, fragment, Does::finishes, SDL_GPU_SAMPLECOUNT_1, format);
+CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format, std::uint32_t pictures) {
+    return pipeline(device, name, whole, fragment, Does::finishes, SDL_GPU_SAMPLECOUNT_1, format, pictures);
 }
 
 void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to) {

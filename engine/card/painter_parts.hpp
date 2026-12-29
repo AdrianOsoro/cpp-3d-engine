@@ -26,7 +26,7 @@ struct ShaderReads {
 };
 CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
 CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment,
-                                   SDL_GPUTextureFormat format = kPictureFormat);  // from one picture to another
+                                   SDL_GPUTextureFormat format = kPictureFormat, std::uint32_t pictures = 1);  // from one picture to another, or to several of one format
 CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high,
                          SDL_GPUSampleCount count = SDL_GPU_SAMPLECOUNT_1);
 void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to);

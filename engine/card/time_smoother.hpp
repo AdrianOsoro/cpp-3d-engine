@@ -29,7 +29,8 @@ private:
     SDL_GPUDevice* device_;
     CardPipeline pipeline_;
     CardSampler mixing_, nearest_;
-    std::array<CardTexture, 2> kept_;  // the one before and the new one, in turns
+    std::array<CardTexture, 2> kept_;  // calmed colours of the picture before and of the new one, in turns
+    CardTexture light_;                // the new one again as light
     std::size_t newest_ = 0, pictures_ = 0;
     PictureSize full_, scene_;
     std::array<float, 2> shift_{};
