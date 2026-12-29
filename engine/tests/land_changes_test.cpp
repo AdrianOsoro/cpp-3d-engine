@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -16,6 +17,7 @@
 
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
+#include "engine/tests/parts.hpp"
 #include "engine/tests/watched_memory.hpp"
 
 using namespace engine;
@@ -151,7 +153,7 @@ struct Game {
             }
             quiet = worked || loader.state().under_way > 0 || loader.state().remaking > 0 ? 0 : quiet + 1;
         }
-        CHECK(loader.state().problems.size() == (troubled ? 1 : 0));
+        CHECK(troubled || loader.state().problems.empty());
     }
     bool troubled = false;  // something went wrong on purpose
     Picture picture() {
@@ -352,6 +354,7 @@ void test_full_painter(std::size_t share) {
             CHECK(game.at(cell) == glow);
         }
         std::println("room for {} of 100: {} deeds, {} meshes refused, detail {:.2f}, {} errands in the last 600 frames", share, deeds, game.painter.refused, game.loader.state().detail, errands);
+        CHECK(game.loader.state().problems.size() == 1);
         CHECK(deeds > 30 && expected.size() > 1000 && game.painter.refused > 0 && errands <= 48);
         game.painter.room = std::numeric_limits<std::size_t>::max();
         for (int i = 0; i < 18'000 && (i < 1200 || game.loader.state().detail < 1); ++i) {
@@ -373,11 +376,12 @@ void test_full_painter(std::size_t share) {
 
 // The computer has no memory for a moment, while changed land is being meshed or its coarser levels are worked out.
 void test_refused_memory() {
+    Game game(nullptr);
+    game.settle();
+    const Picture before = game.picture();
     Picture right;
-    int failed = 0;
-    for (long after = -1; after < 3000; after = after * 3 + 4) {  // first without
-        Game game(nullptr);
-        game.settle();
+    int refused = 0;
+    for (const long after : {-1, 0, 7, 40, 79, 100, 120, 140, 160, 180, 200, 230, 300, 500}) {  // requests until one fails; first without
         const CellId glow = game.number("glow");
         Deed tower;
         for (int y = 10; y < 34; ++y) {
@@ -385,28 +389,35 @@ void test_refused_memory() {
             tower.push_back({{512, y, 0}, glow});
         }
         std::ranges::sort(tower, {}, &Change::cell);
-        CHECK(game.changes.change(tower) > 0);
+        const DeedNumber number = game.changes.change(tower);
+        CHECK(number > 0);
         game.changes.end_step();
         long left = after;
-        for (int i = 0; i < 1500; ++i) {  // what failed is tried again after ten seconds at the latest
+        for (int i = 0; i < 800; ++i) {  // what failed is tried again after ten seconds at the latest
             game.frame();
             watched_memory::refuse_after = left;
             while (game.errands.run_one()) {
             }
             left = std::exchange(watched_memory::refuse_after, -1);
         }
-        game.troubled = !game.loader.state().problems.empty();
-        failed += game.troubled ? 1 : 0;
+        refused += after >= 0 && left < 0 ? 1 : 0;
+        game.troubled = refused > 0;
         game.settle();
         if (after < 0) {
-            CHECK(!game.troubled);
             right = game.picture();
+            CHECK(right != before);
         }
-        std::println("refused after {}: {}", after, game.troubled ? game.loader.state().problems[0] : "nothing");
         CHECK(game.picture() == right);
+        CHECK(game.changes.undo(number) > 0);
+        game.changes.end_step();
+        game.settle();
+        CHECK(game.picture() == before);
     }
-    std::println("memory was refused {} times", failed);
-    CHECK(failed > 3);
+    std::println("memory was refused {} times", refused);
+    for (const std::string& problem : game.loader.state().problems) {
+        std::println("  {}", problem);
+    }
+    CHECK(refused > 6 && game.loader.state().problems.size() >= 2);
 }
 
 // The same deeds give the same number, whichever region came first and however many threads there were.
@@ -449,17 +460,10 @@ void test_leaving() {
     }
 }
 
+constexpr std::array kParts{Part{"one_change", test_one_change}, Part{"all_together", test_all_together}, Part{"like_loaded_anew", [] { test_like_loaded_anew(0); }},
+                            Part{"like_loaded_anew_threads", [] { test_like_loaded_anew(4); }}, Part{"full_painter", [] { test_full_painter(100); }},
+                            Part{"overfull_painter", [] { test_full_painter(60); }}, Part{"refused_memory", test_refused_memory}, Part{"fingerprint", test_fingerprint}, Part{"leaving", test_leaving}};
+
 }  // namespace
 
-int main() {
-    test_one_change();
-    test_all_together();
-    test_like_loaded_anew(0);
-    test_like_loaded_anew(4);
-    test_full_painter(100);
-    test_full_painter(60);
-    test_refused_memory();
-    test_fingerprint();
-    test_leaving();
-    std::println("changing the land: all good");
-}
+int main(int argc, char** argv) { run_parts(kParts, argc, argv); }
