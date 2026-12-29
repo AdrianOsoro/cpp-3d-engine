@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/base/bytes.hpp"
 #include "engine/base/errands.hpp"
 #include "engine/base/jobs.hpp"
 #include "engine/base/timing.hpp"
@@ -82,6 +83,8 @@ public:
     // the upper left. Waits for the card.
     using Take = std::function<void(int width, int height, std::span<const std::uint8_t> rgb)>;
     virtual void take_picture(Take take) = 0;
+    // The game began anew by itself: another level, or the same from its start. A recording of it ends here and the next one begins.
+    virtual void began_anew() = 0;
     virtual void leave(int code = 0, Leave when = Leave::after_picture) = 0;  // `code`: what the program returns
 };
 
@@ -101,6 +104,26 @@ public:
     virtual void draw(Picture& picture, double share) = 0;
     // Someone closes the window. False: not yet, for example because the world could not be saved.
     virtual bool close() { return true; }
+};
+
+// What a game adds to be written down and played again (AppRules::record and replay): class Mine : public Game, public Recordable.
+// The engine writes down what each step gets, and compares the fingerprints when the same steps are made again without a window.
+//
+// It works for a game whose steps depend on nothing but what is written here: not on the clock, frames, threads or the disk. Then the
+// states are the same on this computer, in a debug build as well as in a release build. For another computer or another compiler
+// nothing is promised: their sine, for one, may differ in its last digit.
+class Recordable {
+public:
+    virtual ~Recordable() = default;
+    // How the world is just before its first step, so that begin_as() can make it again. That throws std::runtime_error, with a
+    // sentence for the player, if it cannot; it is called once, before the first frame.
+    virtual void write_start(ByteWriter& out) const = 0;
+    virtual void begin_as(ByteReader& in) = 0;
+    // What a step depends on beside its actions because frame() did it, such as where the player looks. Called before each step.
+    virtual void write_step([[maybe_unused]] ByteWriter& out) const {}
+    virtual void read_step([[maybe_unused]] ByteReader& in) {}
+    // One number for all that the next step depends on. What is missing in it can differ without anybody noticing.
+    virtual std::uint64_t fingerprint() const = 0;
 };
 
 using Start = std::function<std::unique_ptr<Game>(Host& host)>;

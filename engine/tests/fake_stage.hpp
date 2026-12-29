@@ -5,46 +5,24 @@
 #include <cstdint>
 #include <functional>
 #include <span>
-#include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
-#include "engine/app/loop.hpp"
+#include "engine/app/blind_stage.hpp"
 #include "engine/tests/check.hpp"
 
 namespace engine {
 
-struct FakePainter final : Painter {
-    void use_materials(std::span<const Material>) override {}
-    MeshHandle keep(const Mesh&) override { return {}; }
-    void forget(MeshHandle) override {}
-    void draw(const Camera&, std::span<const DrawItem>) override {}
-};
-
-struct FakeWindow final : Window {
+struct FakeWindow final : BlindWindow {
     bool shows = true;
     Actions next;
-    int width() const override { return 320; }
-    int height() const override { return 200; }
     bool visible() const override { return shows; }
     Actions read_actions(double) override { return std::exchange(next, {}); }
-    std::vector<std::string> use_bindings(const Bindings&) override { return {}; }
-    std::string label_of(std::string_view input) const override { return std::string(input); }
-    void look_by(const LookRules&) override {}
-    void hold_mouse(bool) override {}
-    bool holds_mouse() const override { return false; }
-    void take_text(bool) override {}
-    void fill_screen(bool) override {}
-    bool fills_screen() const override { return false; }
-    bool follow_beat(bool) override { return true; }
-    double beat() const override { return 1.0 / 60; }
-    void show() override {}
 };
 
 // A window of 320 x 200 on no screen: it only counts.
 struct FakeStage final : Stage {
-    FakePainter paints;
+    BlindPainter paints;
     FakeWindow opened;
     int pictures = 0;
     std::size_t boxes = 0;
