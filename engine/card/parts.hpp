@@ -39,17 +39,4 @@ Thing* check(Thing* thing, const char* what) {
     return thing;
 }
 
-inline CardBuffer make_buffer(SDL_GPUDevice* device, SDL_GPUBufferUsageFlags usage, std::uint32_t bytes) {
-    SDL_GPUBufferCreateInfo info{};
-    info.usage = usage;
-    info.size = bytes;
-    return {check(SDL_CreateGPUBuffer(device, &info), "no memory on the graphics card"), {device}};
-}
-inline CardTransfer make_transfer(SDL_GPUDevice* device, SDL_GPUTransferBufferUsage usage, std::uint32_t bytes) {
-    SDL_GPUTransferBufferCreateInfo info{};
-    info.usage = usage;
-    info.size = bytes;
-    return {check(SDL_CreateGPUTransferBuffer(device, &info), "no memory for the way to the graphics card"), {device}};
-}
-
 }  // namespace engine
