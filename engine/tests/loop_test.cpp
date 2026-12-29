@@ -35,6 +35,7 @@ struct FakeWindow final : Window {
     Actions read_actions(double) override { return std::exchange(next, {}); }
     std::vector<std::string> use_bindings(const Bindings&) override { return {}; }
     std::string label_of(std::string_view input) const override { return std::string(input); }
+    void look_by(const LookRules&) override {}
     void hold_mouse(bool) override {}
     bool holds_mouse() const override { return false; }
     void take_text(bool) override {}
@@ -53,12 +54,13 @@ struct FakeStage final : Stage {
     double shared = 0;
     Painter& painter() override { return paints; }
     Window& window() override { return opened; }
-    void show(const Picture& picture, double share) override {
+    void show(const Picture& picture, double share, Enlarge) override {
         ++pictures;
         boxes = picture.flat.boxes().size();
         shared = share;
         CHECK(picture.width == 320 && picture.height == 200);
     }
+    PictureNumbers numbers() const override { return {.width = 320, .height = 200}; }
     void read(const Host::Take& take) override { take(1, 1, std::vector<std::uint8_t>{1, 2, 3}); }
 };
 
@@ -264,7 +266,7 @@ void test_halts_and_limits() {
     Machine quick;
     quick.clock.frame = 0.001;
     const Result out = play(quick, [](Played& game) {
-        game.host.show_by({.share = 0.5, .most_frames = 50});
+        game.host.follow({.share = 0.5, .most_frames = 50});
         game.on_frame = [](Played& self, Actions&, const Frame&) {
             CHECK(self.host.share() == 0.5);
             if (self.frames == 101) {
@@ -277,12 +279,13 @@ void test_halts_and_limits() {
     // Fewer pixels when the computer is too slow, and all of them again for the asking.
     Machine slow;
     slow.clock.frame = 0.04;
-    play(slow, [](Played& game) {
-        game.host.show_by({.share = 0});
-        game.on_frame = [](Played& self, Actions&, const Frame&) {
+    play(slow, [&](Played& game) {
+        game.host.follow({.share = 0});
+        game.on_frame = [&](Played& self, Actions&, const Frame&) {
+            slow.clock.frame = 0.01 + 0.03 * self.host.share() * self.host.share();  // the card has less to do then
             if (self.frames == 500) {
                 CHECK(self.host.share() < 1);
-                self.host.show_by({.share = 1});
+                self.host.follow({.share = 1});
             }
             if (self.frames == 502) {
                 CHECK(self.host.share() == 1);

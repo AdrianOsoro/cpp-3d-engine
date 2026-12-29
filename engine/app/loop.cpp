@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "engine/app/explain.hpp"
+
 namespace engine {
 
 namespace {
@@ -23,9 +25,19 @@ void add_presses(Actions& to, const Actions& from) {
 Loop::Loop(Stage& stage, Clock& clock, Jobs& jobs, Errands& errands, const LoopRules& rules)
     : stage_(stage), clock_(clock), jobs_(jobs), errands_(errands), rules_(rules), steps_(rules.step) {}
 
-void Loop::show_by(const ScreenRules& rules) {
+bool Loop::follow(const ScreenRules& rules) {
+    const bool beat_before = screen_.follow_beat;
     screen_ = rules;
     pace_.limit_to(rules.most_frames);
+    share_ = rules.share > 0 ? rules.share : share_;
+    if (window().fills_screen() != rules.full_screen) {
+        window().fill_screen(rules.full_screen);
+    }
+    if (rules.follow_beat != beat_before && !window().follow_beat(rules.follow_beat)) {
+        screen_.follow_beat = beat_before;
+        return false;
+    }
+    return true;
 }
 
 void Loop::leave(int code, Leave when) {
@@ -38,37 +50,58 @@ void Loop::leave(int code, Leave when) {
 int Loop::run(const Start& start) {
     const std::unique_ptr<Game> game = start(*this);
     while (!leaves_) {
-        const Frame frame = begin_frame();
-        halted_ = !window().visible();  // reading waits then
-        Actions actions = window().read_actions(frame.seconds);
-        halted_ = halted_ || !window().visible();
-        if (actions.wants_to_close && game->close()) {
-            return code_;
-        }
-        choose_share(frame);
-        game->frame(actions, frame);
-        if (leaves_ == Leave::now) {
-            break;
-        }
-        make_steps(*game, actions, frame.seconds);
-        // A press that made the game leave has done its work: this is the last picture.
-        if (leaves_ != Leave::now && (window().visible() || !shown_)) {
-            draw(*game);
-        }
+        wait_for_limit();
+        make_frame(*game);
     }
+    hand_out_pictures();
     return code_;
 }
 
-Frame Loop::begin_frame() {
-    if (const double wait = pace_.wait(clock_.now()); wait > 0) {  // before the keys are read, so that it makes no answer late
-        clock_.wait(wait);
+// Before the keys are read, so that it makes no answer late.
+void Loop::wait_for_limit() {
+    waited_ = pace_.wait(clock_.now());
+    if (waited_ > 0) {
+        const Timed timed("wait for the player's limit");
+        clock_.wait(waited_);
     }
+}
+
+void Loop::make_frame(Game& game) {
+    const Timed timed("frame");
+    const Frame frame = begin_frame();
+    halted_ = !window().visible();  // reading waits then
+    Actions actions = window().read_actions(frame.seconds);
+    halted_ = halted_ || !window().visible();
+    explain_if_slow(frame, actions);
+    if (actions.wants_to_close && game.close()) {
+        leave(code_, Leave::now);
+        return;
+    }
+    game.frame(actions, frame);
+    choose_share(frame);
+    if (leaves_ != Leave::now) {
+        make_steps(game, actions, frame.seconds);
+    }
+    // A press that made the game leave has done its work: this is the last picture.
+    if (leaves_ != Leave::now && (window().visible() || !shown_)) {
+        draw(game);
+    }
+}
+
+Frame Loop::begin_frame() {
     const bool slept = clock_.slept(), halted = std::exchange(halted_, false);
     const FramePace::Frame frame = pace_.next(clock_.now(), halted || slept);
     if (!frame.halted) {
         timer_.add(frame.passed);
     }
     return {.seconds = rules_.step_each_picture ? rules_.step : frame.world, .passed = frame.passed, .halted = frame.halted, .painting = painting_};
+}
+
+void Loop::explain_if_slow(const Frame& frame, const Actions& actions) {
+    const bool slow = slow_frames_.is_worth_a_file(frame.halted ? 0 : frame.passed - waited_, screen_.follow_beat ? window().beat() : 0);
+    if (!rules_.traces.empty() && (slow || actions.was_pressed(Control::trace))) {
+        explain(frame.passed, rules_.traces, errands_);
+    }
 }
 
 void Loop::choose_share(const Frame& frame) {
@@ -105,12 +138,19 @@ void Loop::draw(Game& game) {
     picture_.height = window().height();
     game.draw(picture_, steps_.share());
     const double before = clock_.now();
-    stage_.show(picture_, share_);
+    stage_.show(picture_, share_, screen_.enlarge);
     painting_ = (clock_.now() - before) * 1000;
     shown_ = true;
-    if (const Take take = std::exchange(take_, nullptr)) {
-        stage_.read(take);
+    hand_out_pictures();
+}
+
+void Loop::hand_out_pictures() {
+    if (shown_) {
+        for (const Take& take : takes_) {
+            stage_.read(take);
+        }
     }
+    takes_.clear();
 }
 
 }  // namespace engine

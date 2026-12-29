@@ -12,12 +12,6 @@ struct SDL_Gamepad;
 
 namespace engine {
 
-struct LookRules {
-    float mouse = 0.0022F;  // radians for each step of the mouse
-    float stick = 2.6F;     // radians a second with the stick pushed right over; arrow keys turn as fast
-    bool mouse_turned = false;  // pushing the mouse away looks down
-};
-
 class SdlWindow : public Window {
 public:
     // Width and height in the desktop's units. Throws std::runtime_error if there can be no window.
@@ -32,7 +26,7 @@ public:
     Actions read_actions(double seconds) override;
     std::vector<std::string> use_bindings(const Bindings& bindings) override;
     std::string label_of(std::string_view input) const override;
-    void look_by(const LookRules& look) { look_ = look; }
+    void look_by(const LookRules& look) override { look_ = look; }
     void hold_mouse(bool hold) override;
     bool holds_mouse() const override;
     void take_text(bool take) override;

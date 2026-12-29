@@ -79,23 +79,31 @@ class Player {
 public:
     explicit Player(Place feet, const Pace& pace = {}, const Nature& nature = {});
 
-    // after(walker, wishes) is called after each step with the wishes of that step, for whatever else belongs to the steps. A
-    // button that went down and up within a short frame is there for one step.
+    // A game with a main loop that makes the steps (engine/app) turns the head once for each picture and calls step() for each step.
+    void turn(const Wishes& wishes) { engine::turn(walker_, wishes); }
+    template <WalkedLand Land>
+    void step(const Land& land, const Wishes& wishes) {
+        std::optional<Span3> room;
+        if constexpr (SharedLand<Land>) {
+            room = land.room(walker_.body);
+        }
+        step(land.cells(), land.solids(), room, wishes);
+    }
+    Eye eye(double share) const;  // on the way from the step before the last one (0) to the last one (1)
+
+    // Or it counts the steps itself. after(walker, wishes) is called after each step with the wishes of that step, for whatever
+    // else belongs to the steps. A button that went down and up within a short frame is there for one step.
     template <WalkedLand Land, std::invocable<const Walker&, const Wishes&> After>
     void frame(const Land& land, double seconds, const Wishes& wishes, After after) {
         hear(wishes);
         for (int left = steps_.add(seconds); left > 0; --left) {
             const Wishes now = next_wishes(wishes);
-            std::optional<Span3> room;
-            if constexpr (SharedLand<Land>) {
-                room = land.room(walker_.body);
-            }
-            step(land.cells(), land.solids(), room, now);
+            step(land, now);
             after(std::as_const(walker_), now);
         }
     }
     void frame(const CellMap& map, const SolidTable& solids, double seconds, const Wishes& wishes);
-    Eye eye() const;
+    Eye eye() const { return eye(steps_.share()); }
     double share() const { return steps_.share(); }  // where the picture lies between the last two steps, for others that take the same steps
     void put(Place feet);  // somewhere else at once
     const Walker& walker() const { return walker_; }

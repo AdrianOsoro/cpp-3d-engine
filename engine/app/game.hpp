@@ -51,7 +51,8 @@ struct Picture {
 };
 
 struct ScreenRules {
-    double share = 1;        // of the pixels each way, 0.5 to 1; 0: as many as the computer can do in time
+    double share = 1;         // of the pixels each way, 0.5 to 1; 0: as many as the computer can do in time
+    Enlarge enlarge = Enlarge::fsr1;
     bool full_screen = false;
     bool follow_beat = true;  // see Window::follow_beat
     double most_frames = 0;   // a second; 0 is no limit
@@ -70,12 +71,15 @@ public:
     virtual Jobs& jobs() = 0;        // for the frame alone: never use them from an errand
     virtual Errands& errands() = 0;  // whoever sends one waits for it, or shares with it what it needs
     virtual FrameTimes times() const = 0;
-    virtual double share() const = 0;  // of the pixels each way, in this frame
+    virtual PictureNumbers numbers() const = 0;
+    virtual double share() const = 0;  // of the pixels each way, in the picture that comes next
 
-    virtual void show_by(const ScreenRules& rules) = 0;
+    // False if this screen always waits for whole pictures; then only that stays as it was.
+    virtual bool follow(const ScreenRules& rules) = 0;
     // Something takes long that has nothing to do with speed, such as opening a world: the next frame is not counted as a slow one.
     virtual void halt() = 0;
-    // Gets the picture of this frame once it is drawn: three bytes a pixel from the upper left. Waits for the card.
+    // Gets the picture of this frame once it is drawn, or the last one if the game leaves before that: three bytes a pixel from
+    // the upper left. Waits for the card.
     using Take = std::function<void(int width, int height, std::span<const std::uint8_t> rgb)>;
     virtual void take_picture(Take take) = 0;
     virtual void leave(int code = 0, Leave when = Leave::after_picture) = 0;  // `code`: what the program returns
@@ -83,7 +87,7 @@ public:
 
 class Game {
 public:
-    virtual ~Game() = default;  // Runs after an exception too. What it saves then must not throw again, or the program ends there.
+    virtual ~Game() = default;  // Runs after an exception too, so it can save. That must not throw: see quietly() in base/quietly.hpp
 
     // Once for each picture, before the steps: turning the head, menus, loading, saving. What it takes out of `actions` never
     // reaches a step.
