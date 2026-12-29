@@ -737,6 +737,7 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
         const std::scoped_lock lock(shared_->mutex);
         shared_->urgent_under_way += errands;
     }
+    std::vector<std::function<void()>> together;
     for (std::size_t from = 0; from < meshes.size(); from += kMeshesInAnErrand) {
         std::vector<MeshWork> work;
         for (const auto& [key, y] : std::span(meshes).subspan(from, std::min(kMeshesInAnErrand, meshes.size() - from))) {
@@ -746,21 +747,30 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
                 one.around[side] = cells_at(key.level, place + kSideSteps[side]);
             }
         }
-        errands_.send_urgent([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, number = remakes_begun_, work = std::move(work)] {
+        together.push_back([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, number = remakes_begun_, work = std::move(work)] {
             RemadePart part{number, {}};
-            if (!shared->is_closing()) {
-                const auto kinds = kinds_for(*shared, *source, known, names);
-                for (const MeshWork& one : work) {
-                    std::array<const PackedSection*, 6> around{};
-                    std::ranges::transform(one.around, around.begin(), [](const PackedSection& section) { return &section; });
-                    part.meshes.push_back({one.key, one.y, mesh_section(one.key.level == 0 ? kinds->near : kinds->far, one.own, around)});
+            std::string problem;
+            try {
+                if (!shared->is_closing()) {
+                    const auto kinds = kinds_for(*shared, *source, known, names);
+                    for (const MeshWork& one : work) {
+                        std::array<const PackedSection*, 6> around{};
+                        std::ranges::transform(one.around, around.begin(), [](const PackedSection& section) { return &section; });
+                        part.meshes.push_back({one.key, one.y, mesh_section(one.key.level == 0 ? kinds->near : kinds->far, one.own, around)});
+                    }
                 }
+            } catch (const std::exception& error) {  // then the old picture of these sections stays
+                problem = std::string("no new picture for what was changed: ") + error.what();
             }
             const std::scoped_lock lock(shared->mutex);
+            if (!problem.empty()) {
+                shared->problems.push_back(std::move(problem));
+            }
             shared->remade.push_back(std::move(part));
             shared->one_done(shared->urgent_under_way);
         });
     }
+    errands_.send_urgent(std::move(together));
 }
 
 // Shows the remakes that are complete, in their order. Returns how many bytes went to the painter.
