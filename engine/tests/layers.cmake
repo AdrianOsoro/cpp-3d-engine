@@ -77,10 +77,10 @@ foreach(file ${app_files})
 endforeach()
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
 
-# Only the card's folder and two of its tests know SDL: one plays a keyboard, the other lets SDL fail.
+# Only the card's folder and its tests know SDL: one plays a keyboard, the others let SDL fail.
 files_in(files ${ROOT}/engine)
 foreach(file ${files})
-  if(NOT file MATCHES "/engine/card/|/engine/tests/(window|card_faults)_test.cpp$")
+  if(NOT file MATCHES "/engine/card/|/engine/tests/((window|card_faults)_test.cpp|refusing_card.hpp)$")
     file(STRINGS ${file} lines REGEX "^[ \t]*#[ \t]*include[ \t]*<SDL")
     if(lines)
       list(APPEND failed "${file} includes SDL")
