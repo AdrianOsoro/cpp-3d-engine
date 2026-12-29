@@ -26,7 +26,7 @@ constexpr std::size_t kMeshesInAnErrand = 3;              // of a remake: few, s
 constexpr std::uint64_t kTryRemake = 60;  // frames until changed land that could not be drawn is tried again
 constexpr std::uint64_t kTryAgain = 600;  // frames after a failure: the file may just have been in the hands of another
 
-std::size_t bytes_of(const Mesh& mesh) { return mesh.vertices.size() * sizeof(Vertex) + sizeof(Mesh); }
+std::size_t bytes_of(const Mesh& mesh) { return mesh.vertices.size() * sizeof(Vertex) + mesh.shading.words().size_bytes() + sizeof(Mesh); }
 
 int width_of(int level) { return kSectionEdge << level; }
 
@@ -139,13 +139,17 @@ bool WorldLoader::in_view(const Key& key, const Camera& camera) const {
     return camera.sees(Place{x, kLowest, z} - camera.eye, Place{x + width, kHighest, z + width} - camera.eye);
 }
 
-// The regions whose cells a column's mesh depends on: its own, and those that its four sides touch.
+// The regions whose cells a column's mesh depends on: its own, and those that it touches at a side or a corner.
 template <typename Visit>
 void WorldLoader::each_region_of(const Key& key, Visit visit) {
     const Key own = region_of(key);
     visit(own);
-    for (const auto& [x, z] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-        if (const Key other = region_of({key.level, key.x + x, key.z + z}); other != own) {
+    std::array<Key, 9> seen{};
+    std::size_t count = 0;
+    for (int i = 0; i < 9; ++i) {
+        const Key other = region_of({key.level, key.x + i % 3 - 1, key.z + i / 3 - 1});
+        if (other != own && !std::ranges::contains(std::span(seen).first(count), other)) {
+            seen[count++] = other;
             visit(other);
         }
     }
@@ -428,6 +432,7 @@ void WorldLoader::take_arrivals() {
 bool WorldLoader::keep_meshes(Column& column, const NewMeshes& fresh) {
     const Timed timed("hand meshes to the painter");
     std::vector<Piece> pieces;
+    pieces.reserve(fresh.meshes.size());
     const auto forget = [&](const std::vector<Piece>& all) { std::ranges::for_each(all, [&](const Piece& piece) { painter_.forget(piece.mesh); }); };
     try {
         for (const auto& [y, mesh] : fresh.meshes) {
@@ -600,11 +605,11 @@ void WorldLoader::ask_column(const Key& key) {
         state_.under_way = ++shared_->under_way;
         shared_->meshes.reserve(shared_->under_way + shared_->meshes.size());
     }
-    // The column's own region, and those beyond its four sides, as it happens the same one for most.
+    // The column's own region, and those beyond its sides and corners: the same one for most.
     const auto cells_at = [&](int x, int z) { return regions_.at(region_of({key.level, x, z})).levels[static_cast<std::size_t>(key.level)].cells; };
-    std::array<std::shared_ptr<const LevelCells>, 6> beside{};
-    for (std::size_t side = 0; side < 6; ++side) {
-        beside[side] = cells_at(key.x + kSideSteps[side].x, key.z + kSideSteps[side].z);
+    std::array<std::shared_ptr<const LevelCells>, 9> beside{};  // x fastest, then z, each from -1 to 1
+    for (int i = 0; i < 9; ++i) {
+        beside[static_cast<std::size_t>(i)] = cells_at(key.x + i % 3 - 1, key.z + i / 3 - 1);
     }
     errands_.send([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, key, own = cells_at(key.x, key.z), beside, rubbish = std::exchange(rubbish_, {})] {
         const Timed timed("errand: mesh");
@@ -616,11 +621,11 @@ void WorldLoader::ask_column(const Key& key) {
             fresh.all_known = kinds->names >= names;
             for (int y = own->box.low.y; !closing && y < own->box.low.y + own->box.count.y; ++y) {
                 const Int3 here{key.x, y, key.z};
-                std::array<const PackedSection*, 6> around{};
-                for (std::size_t side = 0; side < 6; ++side) {
-                    around[side] = beside[side] ? &beside[side]->at(here + kSideSteps[side]) : &unknown;
+                SectionBlock block{};
+                for (std::size_t i = 0; i < kBlock; ++i) {
+                    block[i] = beside[i % 9] ? &beside[i % 9]->at(here + kBlockSteps[i]) : &unknown;
                 }
-                Mesh mesh = mesh_section(key.level == 0 ? kinds->near : kinds->far, own->at(here), around);
+                Mesh mesh = mesh_section(key.level == 0 ? kinds->near : kinds->far, block);
                 if (own->waters) {
                     own->waters->lay(mesh, here, key.level);
                 }
@@ -854,7 +859,8 @@ void WorldLoader::replace(std::span<const NewSection> sections) {
     remake(0, sections);
 }
 
-// Finds out which meshes the new cells change: their own, and those of the neighbours whose side they touch.
+// Finds out which meshes the new cells change: their own, and those of the neighbours that they touch, be it only at a corner,
+// because their cells still shade there.
 void WorldLoader::remake(int level, std::span<const NewSection> sections) {
     std::vector<std::pair<Key, int>> meshes;
     const auto add = [&](Int3 place) {
@@ -872,11 +878,10 @@ void WorldLoader::remake(int level, std::span<const NewSection> sections) {
         }
     };
     for (const NewSection& fresh : sections) {
-        add(fresh.place);
-        const std::array<bool, 6> touches{fresh.high.x == 31, fresh.low.x == 0, fresh.high.y == 31, fresh.low.y == 0, fresh.high.z == 31, fresh.low.z == 0};  // by Side
-        for (std::size_t side = 0; side < 6; ++side) {
-            if (touches[side]) {
-                add(fresh.place + kSideSteps[side]);
+        const auto reaches = [](int way, int low, int high) { return way == 0 || (way < 0 ? low == 0 : high == kSectionEdge - 1); };
+        for (const Int3 step : kBlockSteps) {
+            if (reaches(step.x, fresh.low.x, fresh.high.x) && reaches(step.y, fresh.low.y, fresh.high.y) && reaches(step.z, fresh.low.z, fresh.high.z)) {
+                add(fresh.place + step);
             }
         }
     }
@@ -902,12 +907,10 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
         std::vector<MeshWork> work;
         for (const auto& [key, y] : std::span(meshes).subspan(from, std::min(kMeshesInAnErrand, meshes.size() - from))) {
             const Int3 place{key.x, y, key.z};
-            MeshWork& one = work.emplace_back(MeshWork{key, y, cells_at(key.level, place), {}, nullptr});
+            MeshWork& one = work.emplace_back(MeshWork{key, y, {}, nullptr});
+            std::ranges::transform(kBlockSteps, one.block.begin(), [&](Int3 step) { return cells_at(key.level, place + step); });
             if (const auto region = regions_.find(region_of({key.level, key.x, key.z})); region != regions_.end() && region->second.levels[static_cast<std::size_t>(key.level)].cells) {
                 one.waters = region->second.levels[static_cast<std::size_t>(key.level)].cells->waters;
-            }
-            for (std::size_t side = 0; side < 6; ++side) {
-                one.around[side] = cells_at(key.level, place + kSideSteps[side]);
             }
         }
         together.push_back([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, number = remakes_begun_, work = std::move(work)] {
@@ -918,9 +921,9 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
                     const auto kinds = kinds_for(*shared, *source, known, names);
                     part.all_known = kinds->names >= names;
                     for (const MeshWork& one : work) {
-                        std::array<const PackedSection*, 6> around{};
-                        std::ranges::transform(one.around, around.begin(), [](const PackedSection& section) { return &section; });
-                        Mesh mesh = mesh_section(one.key.level == 0 ? kinds->near : kinds->far, one.own, around);
+                        SectionBlock block{};
+                        std::ranges::transform(one.block, block.begin(), [](const PackedSection& section) { return &section; });
+                        Mesh mesh = mesh_section(one.key.level == 0 ? kinds->near : kinds->far, block);
                         if (one.waters) {
                             one.waters->lay(mesh, {one.key.x, one.y, one.key.z}, one.key.level);
                         }

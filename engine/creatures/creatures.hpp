@@ -51,6 +51,10 @@ public:
     void near(const Body& body, double metres, std::vector<Body>& out);
     std::size_t size() const { return things_.count<Head, Walker>(); }
 
+    // Stands for all of them, with all that their next step depends on. Two runs that did the same have the same.
+    std::uint64_t fingerprint();
+    double farthest() const { return rules_.farthest; }
+
 private:
     void look();
 

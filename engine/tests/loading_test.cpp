@@ -275,6 +275,9 @@ void test_cover_and_seams() {
     const Region joined = join_regions(parts);
     const LookTable near(world.looks_of(joined.names));
     const LevelCells cells = finest_level(joined);
+    const LookTable far(far_looks(world.looks_of(joined.names)));
+    const LevelCells coarse = coarser_level(cells, far);
+    std::size_t at_change_of_level = 0;
     for (const auto& [x, z] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
         loader.choose(look_from(eye, x * 50, z * 50), items);
         CHECK(loader.state().gaps == 0 && loader.state().late == 0);
@@ -289,16 +292,23 @@ void test_cover_and_seams() {
             }
             const Int3 section = floor_div(Int3{static_cast<int>(item.corner.x), static_cast<int>(item.corner.y), static_cast<int>(item.corner.z)}, 32);
             if (item.cell == 1 && (section.x == 15 || section.x == 16)) {
-                std::array<const PackedSection*, 6> around{};
-                for (std::size_t side = 0; side < 6; ++side) {
-                    around[side] = &cells.at(section + kSideSteps[side]);
-                }
-                CHECK(painter.meshes.at(item.mesh) == mesh_section(near, cells.at(section), around));
+                SectionBlock block{};
+                std::ranges::transform(kBlockSteps, block.begin(), [&](Int3 step) { return &cells.at(section + step); });
+                CHECK(painter.meshes.at(item.mesh) == mesh_section(near, block));
                 ++at_seam;
+            }
+            // Where the detail changes, corners are shaded by the cells of the same level, as if it went on like that. The
+            // regions joined here reach to 16 of these sections along x, and from -8 to 7 along z.
+            const Int3 wide = floor_div(Int3{static_cast<int>(item.corner.x), static_cast<int>(item.corner.y), static_cast<int>(item.corner.z)}, 64);
+            if (item.cell == 2 && item.skirts != 0 && wide.x > 0 && wide.x < 15 && wide.z > -8 && wide.z < 7) {
+                SectionBlock block{};
+                std::ranges::transform(kBlockSteps, block.begin(), [&](Int3 step) { return &coarse.at(wide + step); });
+                CHECK(painter.meshes.at(item.mesh) == mesh_section(far, block));
+                ++at_change_of_level;
             }
         }
     }
-    CHECK(at_seam > 4);
+    CHECK(at_seam > 4 && at_change_of_level > 4);
     for (int x = -20; x < 52; ++x) {
         for (int z = -20; z < 20; ++z) {
             if (std::hypot(x * 32 + 16 - eye.x, z * 32 + 16 - eye.z) < 600) {

@@ -17,6 +17,7 @@ namespace engine {
 class Jobs {
 public:
     // How many threads work together, the caller included. 0 means as many as the processor runs at once.
+    // If the system gives no more threads, there are fewer.
     explicit Jobs(unsigned threads = 0);
     ~Jobs();
     Jobs(const Jobs&) = delete;

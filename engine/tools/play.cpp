@@ -1,5 +1,5 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--shadows off|normal|fine] [--smooth SAMPLES] [--through-walls] [--creatures N] [--borders] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--traces FOLDER] [--logs FOLDER] [--test SECONDS,WIDTH,HEIGHT PICTURE.png] [--most-requests N]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--shadows off|normal|fine] [--smooth SAMPLES] [--through-walls] [--creatures N] [--borders] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--record FILE | --replay FILE] [--traces FOLDER] [--logs FOLDER] [--test SECONDS,WIDTH,HEIGHT PICTURE.png] [--most-requests N]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --shadows: of the sun, instead of what the settings say. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
@@ -11,6 +11,9 @@
 // --settings: where the player's settings are kept; usually in their folder for such things. A test keeps none without it.
 // --worlds: where the worlds that were played are saved, in the same way.
 // --list: a test begins in the start menu and plays this written list, see play/play_list.hpp. Its pictures lie beside PICTURE.png.
+// --record writes every step of the player into FILE while they play, in a new world that is not kept. A --list then begins in
+// that world and not in the menu. --replay plays FILE again without a window, on the same regions, and says whether every second
+// ends as it did then.
 // --test opens nothing on the desktop: it goes straight ahead for some seconds, saves the last picture and says how fast it was.
 // --most-requests: such a test stands still, since new land needs memory, and fails if its frames ask the heap for some more often
 // than this on average. Only for a program built with ENGINE_COUNT_HEAP, as in the debug preset.
@@ -31,6 +34,7 @@
 #include "engine/tools/play/game.hpp"
 #include "engine/tools/play/keys.hpp"
 #include "engine/tools/play/options.hpp"
+#include "engine/tools/play/recorded.hpp"
 
 using namespace engine;
 
@@ -70,11 +74,18 @@ int play(const tools::Options& options) {
     });
 }
 
+// Plays again what was written down, without a card. A game is recorded because something in it goes wrong, so an error here leaves
+// the same traces; a log only where one is asked for.
+int play_again(const tools::Options& options) {
+    return run_without_window({.title = "Victoria", .traces = options.traces, .logs = options.logs}, [&] { return tools::replay(options); });
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     try {
-        return play(tools::read_options(argc, argv));
+        const tools::Options options = tools::read_options(argc, argv);
+        return options.replay.empty() ? play(options) : play_again(options);
     } catch (const std::exception& error) {
         std::println(stderr, "{}", error.what());
         return kFailed;

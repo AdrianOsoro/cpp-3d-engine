@@ -11,7 +11,7 @@ else()
 endif()
 find_package(Threads REQUIRED)
 
-file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp platform/*.cpp menu/*.cpp app/loop.cpp app/explain.cpp)
+file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp platform/*.cpp menu/*.cpp app/loop.cpp app/explain.cpp app/record.cpp)
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${ENGINE_ROOT})
 target_compile_features(engine PUBLIC cxx_std_23)
@@ -150,6 +150,12 @@ foreach(story story:first_evening:next_day trouble:trouble:after_trouble)
     -DFIRST=${first} -DSECOND=${second} -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/${name} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story.cmake)
   set_tests_properties(engine_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
+# Up to three minutes, so the preset "release" leaves it out and "long" runs it; README.md says when. Too long for a debug build, where a frame takes ten times as long; the sanitizers watch the same code in the other tests.
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+  add_test(NAME engine_long_run COMMAND ${CMAKE_COMMAND} -DPLAY=$<TARGET_FILE:engine_play> -DCARD=$<TARGET_FILE:engine_card_test> -DREGIONS=${CMAKE_SOURCE_DIR}/build/city-regions
+    -DLIST=${CMAKE_CURRENT_SOURCE_DIR}/tools/plays/all_regions.txt -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/long_run -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/long_run.cmake)
+  set_tests_properties(engine_long_run PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" LABELS long)
+endif()
 add_test(NAME engine_story_alone COMMAND ${CMAKE_COMMAND} -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/story_alone -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story_alone.cmake)
 
 # The scenes of the lab: each keeps its promise in every step, comes out the same twice and on one thread, and looks as approved.

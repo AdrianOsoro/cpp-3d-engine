@@ -34,13 +34,14 @@ struct Look {
     std::vector<Aabb> boxes;
 };
 
-// config/block_colours.txt: a block and the colours of its top and its sides on each line. A line that says something else is
-// reported and costs only itself. Throws std::runtime_error if there is no such file, or no colour in it.
+// config/block_colours.txt: a block and the colours of its top and its sides on each line. A line that says something else
+// costs only itself, and `trouble` tells of it. Throws std::runtime_error if there is no such file, or no colour in it.
 struct ColourTable {
     ColourTable() = default;
     explicit ColourTable(const std::filesystem::path& path);
     std::unordered_map<std::string, std::pair<Colour, Colour>> of;  // top and side, in linear light
     std::set<std::string> missing;                                  // reported already
+    std::string trouble;                                            // a sentence for whoever made the table to report, or empty
     std::optional<Colour> others;                                   // for all blocks that are not in `of`, without a word
 };
 
