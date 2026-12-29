@@ -248,7 +248,8 @@ files and disks are no matter for either: those throw exceptions.
 
 When the program ends by one of these, by an exception that nobody caught or by a signal (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT), the
 log is written out first, with the thread and, for a signal, the instruction's place in the file, for `addr2line`. The
-signal then goes on to whoever was there before, so the system can still keep a picture of the memory. Only SIGKILL and a power cut leave no time.
+signal then goes on to whoever was there before, so the system can still keep a picture of the memory. In the same way a handler for `std::terminate` that was set before the `LogFile`
+still has its turn, for `ENGINE_MUST` as well. Only SIGKILL and a power cut leave no time.
 
 ## Measuring
 

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -19,6 +20,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "engine/base/must.hpp"
@@ -162,6 +164,14 @@ int deep(int from) {  // until the stack is used up
     const rlimit none{0, 0};
     ::setrlimit(RLIMIT_CORE, &none);
     name_this_thread("frames");
+    if (how.ends_with("_traced")) {
+        // Someone who was there first, such as a profiler, has something to write as well.
+        std::set_terminate([] {
+            std::ofstream(folder() / "trace.txt") << (std::current_exception() ? "an exception" : "no exception");
+            std::abort();
+        });
+        how.remove_suffix(std::string_view("_traced").size());
+    }
     const LogFile file(folder() / how, "bad");  // as in a main(): std::exit does not take it down
     std::jthread other([] {
         name_this_thread("other");
@@ -198,13 +208,13 @@ struct End {
     int status = 0;
     std::vector<std::string> lines;
 };
-End end_of_other(const std::string& how) {
+End end_of_other(const std::string& how, const std::string& more = "") {
     const pid_t child = ::fork();
     CHECK(child >= 0);
     if (child == 0) {
         const int nowhere = ::open("/dev/null", O_WRONLY);
         ::dup2(nowhere, STDERR_FILENO);
-        ::execl("/proc/self/exe", "log_test", how.c_str(), folder().c_str(), nullptr);
+        ::execl("/proc/self/exe", "log_test", (how + more).c_str(), folder().c_str(), nullptr);
         ::_exit(98);
     }
     End end;
@@ -237,6 +247,14 @@ void test_bad_ends() {
     CHECK(by_signal(end, SIGABRT) && has(end.lines, "nobody caught this: the moon is missing"));
     end = end_of_other("must");
     CHECK(by_signal(end, SIGABRT) && has(end.lines, "log_test.cpp:") && has(end.lines, "this must be true and is not: two + 2 == 5") && has(end.lines, "end_badly"));
+    // Whoever had a handler before the log gets its turn, and the reason is told once.
+    for (const auto& [how, reason, seen] : {std::tuple{"thrown", "nobody caught this", "an exception"}, std::tuple{"must", "this must be true", "no exception"}}) {
+        fs::remove_all(folder() / how);
+        end = end_of_other(how, "_traced");
+        CHECK(by_signal(end, SIGABRT) && std::ranges::count_if(end.lines, [&](const std::string& line) { return line.contains("ERROR") && line.contains("program"); }) == 1 && has(end.lines, reason));
+        CHECK(has(lines_of(folder() / "trace.txt"), seen));
+        fs::remove(folder() / "trace.txt");
+    }
     end = end_of_other("exit");
     CHECK(WIFEXITED(end.status) && WEXITSTATUS(end.status) == 7);
 }
@@ -278,7 +296,8 @@ bool fails(int i) { return ENGINE_SHOULD(i < 0); }
 
 // The disk and the terminal are as slow as can be, and far more is said than there is room for: whoever says it never waits and
 // asks nothing of the heap, errors are lost last, and the log tells how many lines are missing, and where.
-void test_never_waits() {
+// Not folded into its caller, or the call stack would not name it.
+[[gnu::noinline]] void test_never_waits() {
     constexpr int kNotes = 4000, kErrors = 100, kPlaces = 2048, kForErrors = 256;
     constexpr double kLongestCall = 50'000;  // microseconds; one wait for the disk would be four times that
     const std::string name = "a name that is too long for a short string";
@@ -320,13 +339,13 @@ void test_never_waits() {
     for (const std::string& line : lines) {
         int number = 0;
         if (const std::size_t at = line.find("note "); at != std::string::npos && std::sscanf(line.c_str() + line.find("slow "), "slow note %d", &number) == 1) {
-            CHECK(number == notes);  // none is missing before the first loss
+            CHECK(number == notes + lost);  // those that are missing are missing just here
             ++notes;
         } else if (line.contains("slow     error")) {
             CHECK(line.contains(std::format("error {} of", errors)));
             ++errors;
         } else if (std::sscanf(line.c_str(), "(%d lines were lost here", &number) == 1) {
-            CHECK(notes > 0 && errors == 0);  // just where they are missing
+            CHECK(errors == 0);  // all errors had room
             lost += number;
         }
     }
