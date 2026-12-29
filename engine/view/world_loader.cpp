@@ -28,18 +28,18 @@ int kept_from(int needed) {
 }  // namespace
 
 struct WorldLoader::Shared {
-    std::mutex mutex;  // for the results and the count
+    std::mutex mutex;  // for the results, the count and `kinds`. Frames wait for it, so it is only ever held for a moment
     std::condition_variable all_done;
     std::vector<NewMeshes> meshes;
     std::vector<NewRegion> regions;
     std::size_t under_way = 0;
     bool closing = false;
+    std::shared_ptr<const Kinds> kinds;
 
-    std::mutex names_mutex;  // for the rest
+    std::mutex names_mutex;  // for the rest. Held while looks are worked out, which can take seconds: never in a frame
     std::unordered_map<std::string, CellId> numbers;
     std::vector<std::string> names;
     std::size_t names_with_looks = 0;
-    std::shared_ptr<const Kinds> kinds;
 };
 
 WorldLoader::WorldLoader(WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules)
@@ -254,8 +254,10 @@ bool WorldLoader::make_room(std::size_t bytes) {
 
 void WorldLoader::take_arrivals() {
     std::vector<NewRegion> regions;
+    std::shared_ptr<const Kinds> kinds;
     {
         const std::scoped_lock lock(shared_->mutex);
+        kinds = shared_->kinds;
         std::ranges::move(shared_->meshes, std::back_inserter(arrived_));
         shared_->meshes.clear();
         regions.swap(shared_->regions);
@@ -279,11 +281,6 @@ void WorldLoader::take_arrivals() {
                 slot.levels[level] = std::move(fresh.levels[level]);
             }
         }
-    }
-    std::shared_ptr<const Kinds> kinds;
-    {
-        const std::scoped_lock lock(shared_->names_mutex);
-        kinds = shared_->kinds;
     }
     if (kinds != kinds_) {
         kinds_ = kinds;
@@ -366,10 +363,13 @@ WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& sou
             }
             if (shared.names.size() != shared.names_with_looks) {
                 const std::vector<Look> looks = source.looks_of(shared.names);
-                shared.kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(),
-                                                             std::make_shared<const SolidTable>(looks, source.feels_of(shared.names)));
+                auto fresh_kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(),
+                                                                 std::make_shared<const SolidTable>(looks, source.feels_of(shared.names)));
                 shared.names_with_looks = shared.names.size();
+                const std::scoped_lock moment(shared.mutex);
+                shared.kinds = std::move(fresh_kinds);
             }
+            const std::scoped_lock moment(shared.mutex);
             kinds = shared.kinds;
         }
         for (PackedSection& section : region->sections) {

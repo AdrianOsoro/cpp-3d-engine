@@ -1,6 +1,7 @@
 // A drive through an endless made-up world. The errands run on this thread, so many in each frame as the test allows: that
 // is how it plays a quick and a slow machine, the same way every time.
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <map>
@@ -320,14 +321,63 @@ void test_threads() {
     }
 }
 
+// To work out how all blocks look can take seconds. Frames go on meanwhile: here the work ends only after three more of them.
+class SlowLooks : public Hills {
+public:
+    std::atomic<int> frames = 0;
+    std::atomic<bool> held_up = false;
+    std::vector<Look> looks_of(std::span<const std::string> names) override {
+        const int first = frames;
+        const auto begun = std::chrono::steady_clock::now();
+        while (frames < first + 3 && !held_up) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            held_up = std::chrono::steady_clock::now() - begun > std::chrono::seconds(5);
+        }
+        return Hills::looks_of(names);
+    }
+};
+
+void test_slow_looks() {
+    SlowLooks world;
+    Counter painter;
+    Errands errands(3);
+    WorldLoader loader(world, painter, errands, small_rules());
+    std::vector<DrawItem> items;
+    while (items.empty() && !world.held_up) {
+        loader.update({100, 30, 100}, {});
+        ++world.frames;
+        loader.choose(look_from({100, 30, 100}, 80, 60), items);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(!world.held_up);
+}
+
+struct Part {
+    std::string_view name;
+    void (*run)();
+};
+constexpr std::array kParts{Part{"drive", test_drive}, Part{"slow_machine", test_slow_machine}, Part{"little_memory", test_little_memory}, Part{"cover_and_seams", test_cover_and_seams},
+                            Part{"edge_and_damage", test_edge_and_damage}, Part{"all_at_once", test_all_at_once}, Part{"threads", test_threads}, Part{"slow_looks", test_slow_looks}};
+
 }  // namespace
 
-int main() {
-    test_drive();
-    test_slow_machine();
-    test_little_memory();
-    test_cover_and_seams();
-    test_edge_and_damage();
-    test_all_at_once();
-    test_threads();
+// Alone it checks everything. With names it checks those parts, so that ctest can run them side by side; "complete" and names
+// makes sure that no part was left out there.
+int main(int argc, char** argv) {
+    const std::vector<std::string_view> words(argv + 1, argv + argc);
+    if (!words.empty() && words.front() == "complete") {
+        CHECK(words.size() == kParts.size() + 1);
+        for (const Part& part : kParts) {
+            CHECK(std::ranges::find(words, part.name) != words.end());
+        }
+        return 0;
+    }
+    for (const std::string_view word : words) {
+        CHECK(std::ranges::find(kParts, word, &Part::name) != kParts.end());
+    }
+    for (const Part& part : kParts) {
+        if (words.empty() || std::ranges::find(words, part.name) != words.end()) {
+            part.run();
+        }
+    }
 }
