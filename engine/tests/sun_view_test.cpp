@@ -106,6 +106,29 @@ void test_turns() {
     CHECK(next({eye.x + 1e5, eye.y, eye.z}) == rules.maps);  // somewhere else altogether
 }
 
+// The sun moves on. Until its turn comes a map keeps the sun that it was drawn with, for it is only right with that one.
+void test_the_sun_moves() {
+    const SunRules rules = sun_rules(ShadowQuality::normal);
+    SunTurns turns;
+    std::array<SunTurn, kMostSunMaps> out;
+    turns.next(kAxes, rules, kFar, out);
+    const SunAxes later(unit({-0.56F, 0.84F, -0.62F}));
+    std::array<int, kMostSunMaps> drawn{};
+    for (int frame = 1; frame <= 30; ++frame) {
+        const std::size_t count = turns.next(later, rules, kFar, out);
+        CHECK(count <= 1);
+        for (std::size_t k = 0; k < count; ++k) {
+            CHECK(out[k].moved && out[k].axes.to_sun == later.to_sun && drawn[out[k].map]++ == 0);
+        }
+        for (std::size_t map = 0; map < rules.maps; ++map) {
+            const SunTurns::Map& now = turns.map(map);
+            const SunAxes& own = drawn[map] > 0 ? later : kAxes;
+            CHECK(now.axes.to_sun == own.to_sun && *now.middle == sun_map_middle(own, rules, map, kFar));
+        }
+    }
+    CHECK(std::ranges::all_of(drawn, [](int count) { return count == 1; }));
+}
+
 }  // namespace
 
 int main() {
@@ -113,4 +136,5 @@ int main() {
     test_axes();
     test_what_throws_shadows();
     test_turns();
+    test_the_sun_moves();
 }

@@ -74,18 +74,18 @@ void Shadows::use(ShadowQuality quality) {
     if (maps_ && quality == quality_) {
         return;
     }
-    quality_ = quality;
-    rules_ = sun_rules(quality);
-    turns_.forget_all();
-    maps_.reset();  // before the new ones, so that both need not fit
+    const SunRules rules = sun_rules(quality);
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;
     info.format = kMapFormat;
     info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    info.width = info.height = static_cast<Uint32>(rules_.texels);  // without shadows one texel, because the programs want to be given something
-    info.layer_count_or_depth = static_cast<Uint32>(std::max<std::size_t>(rules_.maps, 1));
+    info.width = info.height = static_cast<Uint32>(rules.texels);  // without shadows one texel, because the programs want to be given something
+    info.layer_count_or_depth = static_cast<Uint32>(std::max<std::size_t>(rules.maps, 1));
     info.num_levels = 1;
-    maps_ = make_texture(device_, "shadow maps", info);
+    maps_ = make_texture(device_, "shadow maps", info);  // for a moment both sets need room, so that the old one is still there if the card refuses
+    quality_ = quality;
+    rules_ = rules;
+    turns_.forget_all();
     if (rules_.maps == 0) {
         casters_.clear();
         coarser_.clear();
@@ -120,7 +120,7 @@ void Shadows::throw_from(std::span<const DrawItem> casters, std::span<const Draw
     }
 }
 
-bool Shadows::list_casters(const CardPainter::Parts& parts, const SunTurn& turn) {
+std::optional<std::uint64_t> Shadows::list_casters(const CardPainter::Parts& parts, const SunTurn& turn) {
     const bool last = turn.map + 1 == rules_.maps;
     const bool holes = rules_.texel(turn.map) < kHole;  // in a coarser map they would only flicker
     const std::size_t blocks = parts.blocks.size(), places_before = places_.size();
@@ -154,16 +154,15 @@ bool Shadows::list_casters(const CardPainter::Parts& parts, const SunTurn& turn)
     }
     if (!turn.moved && sum == drawn_from_[turn.map]) {
         places_.resize(places_before);
-        return false;
+        return std::nullopt;
     }
-    drawn_from_[turn.map] = sum;
     for (std::size_t i = 0; i < sorted_.size(); ++i) {
         if (!sorted_[i].empty()) {
             runs_.push_back({static_cast<std::uint32_t>(i % blocks), static_cast<std::uint32_t>(commands_.size()), static_cast<std::uint32_t>(sorted_[i].size()), i >= blocks});
             commands_.insert(commands_.end(), sorted_[i].begin(), sorted_[i].end());
         }
     }
-    return true;
+    return sum;
 }
 
 void Shadows::draw(SDL_GPUCommandBuffer* buffer, CardPainter::Parts& parts, Place eye) {
@@ -175,11 +174,12 @@ void Shadows::draw(SDL_GPUCommandBuffer* buffer, CardPainter::Parts& parts, Plac
     runs_.clear();
     jobs_.clear();
     std::array<SunTurn, kMostSunMaps> turns;
-    const std::size_t count = turns_.next(SunAxes(parts.day.to_sun), rules_, eye, turns);
+    coming_ = turns_;
+    const std::size_t count = coming_.next(SunAxes(parts.day.to_sun), rules_, eye, turns);
     for (std::size_t i = 0; i < count; ++i) {
         const std::size_t from = runs_.size();
-        if (list_casters(parts, turns[i])) {
-            jobs_.push_back({turns[i], from, runs_.size()});
+        if (const std::optional<std::uint64_t> listed = list_casters(parts, turns[i])) {
+            jobs_.push_back({turns[i], *listed, from, runs_.size()});
         }
     }
     send_lists(buffer);
@@ -198,16 +198,18 @@ void Shadows::send_lists(SDL_GPUCommandBuffer* buffer) {
     }
     const auto grow = [&](CardBuffer& to, std::size_t& room, std::size_t needed, std::size_t size, const char* name, SDL_GPUBufferUsageFlags usage) {
         if (needed > room) {
-            room = std::bit_ceil(std::max<std::size_t>(needed, 4096));
-            to = make_buffer(device_, name, usage, static_cast<std::uint32_t>(room * size));
+            const std::size_t larger = std::bit_ceil(std::max<std::size_t>(needed, 4096));
+            to = make_buffer(device_, name, usage, static_cast<std::uint32_t>(larger * size));
+            room = larger;  // only now: the card may have refused
         }
     };
     grow(place_buffer_, place_room_, places_.size(), sizeof(PlaceOfSection), "places of what throws shadows", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
     grow(command_buffer_, command_room_, commands_.size(), sizeof(Command), "draw commands of shadows", SDL_GPU_BUFFERUSAGE_INDIRECT);
     const auto place_bytes = static_cast<std::uint32_t>(places_.size() * sizeof(PlaceOfSection)), command_bytes = static_cast<std::uint32_t>(commands_.size() * sizeof(Command));
     if (place_bytes + command_bytes > way_room_) {
-        way_room_ = std::bit_ceil(place_bytes + command_bytes);
-        way_ = make_transfer(device_, "lists of shadows on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, way_room_);
+        const std::uint32_t larger = std::bit_ceil(place_bytes + command_bytes);
+        way_ = make_transfer(device_, "lists of shadows on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, larger);
+        way_room_ = larger;
     }
     auto* const to = static_cast<std::byte*>(check(SDL_MapGPUTransferBuffer(device_, way_.get(), true), "the way to the graphics card"));
     std::memcpy(to, places_.data(), place_bytes);
@@ -254,10 +256,23 @@ void Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& p
     }
 }
 
+void Shadows::handing_in() {
+    for (const Job& job : jobs_) {
+        turns_.forget(job.turn.map);
+    }
+}
+
+void Shadows::handed_in() {
+    turns_ = coming_;
+    for (const Job& job : jobs_) {
+        drawn_from_[job.turn.map] = job.casters;
+    }
+}
+
 void Shadows::tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const {
     Suns suns{{static_cast<float>(kWhole), static_cast<float>(kGone), static_cast<float>(kDeep), static_cast<float>(rules_.maps)}, {}, {}, {}, {}};
     for (std::size_t i = 0; i < rules_.maps; ++i) {
-        const SunTurns::Map& map = turns_.map(i);
+        const SunTurns::Map& map = coming_.map(i);
         suns.right[i] = four(small(map.axes.right), 0);
         suns.up[i] = four(small(map.axes.up), map.axes.steep_right);
         suns.away[i] = four(small(map.axes.away), map.axes.steep_up);
