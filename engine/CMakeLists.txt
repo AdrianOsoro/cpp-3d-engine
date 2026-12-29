@@ -155,6 +155,21 @@ foreach(tool play card_bench change_bench)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
 target_sources(engine_play PRIVATE tools/play_list.cpp tools/row_pictures.cpp)
+# The number stands on the screen with F3, and a --test says at its end where the memory was asked for.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(count_heap ON)
+else()
+  set(count_heap OFF)
+endif()
+option(ENGINE_COUNT_HEAP "The game counts how often its frames ask the heap for memory (engine/measure)" ${count_heap})
+if(ENGINE_COUNT_HEAP)
+  target_link_libraries(engine_play PRIVATE engine_measure)
+  target_compile_definitions(engine_play PRIVATE ENGINE_COUNT_HEAP=1)
+  # What is true today, with the keys on the screen. Whoever saves a request lowers it.
+  add_test(NAME engine_play_requests COMMAND engine_play ${CMAKE_SOURCE_DIR}/build/city --view 256 --settings ${CMAKE_CURRENT_BINARY_DIR}/play_requests.txt
+    --test 5,960,600 ${CMAKE_CURRENT_BINARY_DIR}/play_requests.png --most-requests 4.5)
+  set_tests_properties(engine_play_requests PROPERTIES SKIP_RETURN_CODE 77 SKIP_REGULAR_EXPRESSION "No regions in" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+endif()
 
 # The whole game by written lists. story: a new world, a stair, a door, saving, and all still there after a new start. trouble:
 # something goes wrong in the middle of the game, and nothing is lost. They need the regions that scripts/fly.sh makes, and a graphics card.

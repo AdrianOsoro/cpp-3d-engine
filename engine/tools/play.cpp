@@ -1,5 +1,5 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png] [--most-requests N]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
@@ -8,6 +8,8 @@
 // --worlds: where the worlds that were played are saved, in the same way.
 // --list: a test begins in the start menu and plays this written list, see play_list.hpp. Its pictures lie beside PICTURE.png.
 // --test opens nothing on the desktop: it goes straight ahead for some seconds, saves the last picture and says how fast it was.
+// --most-requests: such a test stands still, since new land needs memory, and fails if its frames ask the heap for some more often
+// than this on average. Only for a program built with ENGINE_COUNT_HEAP, as in the debug preset.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -40,6 +42,7 @@
 #include "engine/physics/walker.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tools/arguments.hpp"
+#include "engine/tools/frame_heap.hpp"
 #include "engine/tools/play_list.hpp"
 #include "engine/tools/row_pictures.hpp"
 #include "engine/view/auto_share.hpp"
@@ -70,6 +73,7 @@ struct Options {
     int smooth = 4;
     bool through_walls = false;
     std::vector<double> test;  // seconds, width, height
+    std::optional<double> most_requests;
     std::vector<double> route;
     std::filesystem::path picture, settings;
     std::filesystem::path worlds, list;
@@ -124,11 +128,16 @@ Options read_options(int argc, char** argv) {
             if (out.test.size() != 3) {
                 throw std::invalid_argument("--test needs seconds, width and height");
             }
+        } else if (word == "--most-requests") {
+            out.most_requests = tools::numbers(next()).at(0);
         } else if (word.starts_with("--")) {
             throw std::invalid_argument("unknown: " + std::string(word));
         } else {
             out.folder = word;
         }
+    }
+    if (out.most_requests && (!tools::FrameHeap::kCounts || out.test.empty() || !out.list.empty())) {
+        throw std::invalid_argument("--most-requests needs --test without a list, and a program built with ENGINE_COUNT_HEAP");
     }
     return out;
 }
@@ -555,7 +564,9 @@ int play(const Options& options) {
     std::string number_lines;
     Measured measured;
     Runner runner(options.route);
+    tools::FrameHeap heap;
     while (!over) {
+        heap.next_frame(test && !listed && all_there);
         const double passed = timer.next_frame(), seconds = listed ? tools::PlayList::kFrame : std::min(passed, kLongestStep);
         Actions actions = window.read_actions(seconds);
         std::optional<std::string> picture;
@@ -570,7 +581,7 @@ int play(const Options& options) {
                                 actions);
         } else if (test && all_there) {
             if (options.route.empty()) {
-                actions.forward = 1;
+                actions.forward = options.most_requests ? 0 : 1;
             } else if (!runner.run(session->eye(), session->gaze().yaw, seconds, actions)) {
                 break;
             }
@@ -685,7 +696,7 @@ int play(const Options& options) {
         since_numbers += passed;
         if (numbers && since_numbers >= kNumbersEvery) {
             since_numbers = 0;
-            number_lines = numbers_of(painter, loader.state(), timer.times(), session->eye(), options, share, settings.share <= 0);
+            number_lines = numbers_of(painter, loader.state(), timer.times(), session->eye(), options, share, settings.share <= 0) + heap.line();
         }
         if (numbers) {
             const int size = letter_size(height);
@@ -717,10 +728,17 @@ int play(const Options& options) {
         if (!measured.frames.empty()) {
             measured.print(painter, state);
         }
+        if (tools::FrameHeap::kCounts && !listed) {
+            std::print("{}", heap.report());
+        }
         if (!options.route.empty()) {
             std::println("{} of {} places reached; at {:.0f} {:.0f} {:.0f} after {:.0f} s", runner.reached(), options.route.size() / 2, session->eye().x, session->eye().y, session->eye().z, measured.seconds);
         }
         write_png(options.picture, painter.width(), painter.height(), painter.rgb());
+        if (options.most_requests && !(heap.average() <= *options.most_requests)) {
+            std::println(stderr, "that is more than the {} that --most-requests allows", *options.most_requests);
+            return 1;
+        }
     }
     return 0;
 }
