@@ -2,7 +2,9 @@
 # Longer trials of scripts/play.sh, as an owner would use it, in a copy of this project that may be spoiled:
 #   scripts/trial.sh exchange COPY OLD_TILES NEW_TILES   a world built from the old map, then opened with the new one:
 #                      what changed must be built again, everything must then read back whole, and a third start must
-#                      find nothing to do. WINDOW="-3 -3 5 2" are the first and last region taken from both maps.
+#                      find nothing to do. WINDOW="-3 -3 5 2" are the first and last region taken from both maps,
+#                      or REGIONS="0,-1 36,-24" names them one by one.
+#                      BLOCKS="-292,7,-131 -292,8,-131" are looked at after each start and after building.
 #   scripts/trial.sh ticks COPY                          tick times after a restart with a player at the station, first
 #                      while it builds outwards, then with traffic alone. For a computer with nothing else running.
 # COPY is a clone with a server folder of its own, on other ports than the usual ones and with online-mode=false. It
@@ -94,6 +96,24 @@ look_round() { # when
     echo "  $1 the player is at $at: ${under:-nothing under them}"
     [[ $under == GROUND ]] || bad=1
 }
+# Names the blocks at the places in BLOCKS, by what a stone put there would replace: air or something.
+look_at_blocks() { # when
+    local at x y z free=
+    [[ -n ${BLOCKS:-} ]] || return 0
+    looks=$((${looks:-0} + 1))
+    for at in $BLOCKS; do echo "forceload add ${at%%,*} ${at##*,}" >&7; done
+    sleep 5
+    for at in $BLOCKS; do
+        IFS=, read -r x y z <<< "$at"
+        echo "execute if block $x $y $z air run say BLOCK_${looks}_FREE $at" >&7
+        echo "execute if loaded $x $y $z unless block $x $y $z air run say BLOCK_${looks}_TAKEN $at" >&7
+    done
+    echo "say BLOCK_${looks}_LOOKED" >&7
+    seen "BLOCK_${looks}_LOOKED" 10
+    free=$(log | grep -oE "BLOCK_${looks}_(FREE|TAKEN) [-0-9,]+" | cut -d_ -f3 | paste -sd';' || true)
+    echo "  $1 the blocks are: $free"
+    for at in $BLOCKS; do echo "forceload remove ${at%%,*} ${at##*,}" >&7; done
+}
 ticks() { # how often, twelve seconds apart
     for ((n = 0; n < $1; n++)); do
         echo "tick query" >&7
@@ -152,13 +172,15 @@ fi
 [[ $what == exchange ]] || { echo "exchange or ticks, not $what" >&2; exit 1; }
 old=$(cd "${3:?the old tiles}" && pwd) new=$(cd "${4:?the new tiles}" && pwd)
 read -r x0 z0 x1 z1 <<< "${WINDOW:--3 -3 5 2}"
-take() { # from, to: the tiles of the window only, with what lies beside them
+if [[ -z ${REGIONS:-} ]]; then
+    REGIONS=
+    for ((x = x0; x <= x1; x++)); do for ((z = z0; z <= z1; z++)); do REGIONS+=" $x,$z"; done; done
+fi
+take() { # from, to: only the tiles that are tried, with what lies beside them
     rm -rf "$2"
     mkdir -p "$2"
-    for ((x = x0; x <= x1; x++)); do
-        for ((z = z0; z <= z1; z++)); do
-            for file in "$1/${x}_$z".*; do if [[ -e $file ]]; then cp -p "$file" "$2/"; fi; done
-        done
+    for region in $REGIONS; do
+        for file in "$1/${region/,/_}".*; do if [[ -e $file ]]; then cp -p "$file" "$2/"; fi; done
     done
     for file in "$1"/*.txt; do if [[ -e $file ]]; then cp -p "$file" "$2/"; fi; done
     echo "$1: $(find "$2" -name '*.bin' | wc -l) tiles, $(find "$2" -name '*.lines' | wc -l) with lines, $(find "$2" -name '*.txt' | wc -l) lists beside them"
@@ -209,6 +231,7 @@ start "a new world from the old map"
 log_in 3600
 all_built
 look_round "after building"
+look_at_blocks "after building"
 read_back
 stop old
 
@@ -222,16 +245,19 @@ done
 [[ -z ${REV_NEW:-} ]] || take_version "$REV_NEW"
 export TILES=$work/new
 start "the same world with the new map; $changed tiles changed or have more beside them"
+look_at_blocks "at the start"
 log_in 3600
 sleep 15
 look_round "on arrival"
 all_built
 look_round "after building"
+look_at_blocks "after building"
 ticks 3
 read_back
 stop new
 
 start "once more: nothing may be built"
+look_at_blocks "at the start"
 log_in 3600
 sleep 15
 look_round "on arrival"
