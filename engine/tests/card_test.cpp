@@ -4,9 +4,12 @@
 #include <filesystem>
 #include <format>
 #include <print>
+#include <stdexcept>
 #include <vector>
 
+#include "engine/base/handles.hpp"
 #include "engine/card/card_painter.hpp"
+#include "engine/card/named.hpp"
 #include "engine/draw/software_painter.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
@@ -355,9 +358,47 @@ void test_small_things(Card& card) {
     CHECK(painter.keep({}) != empty);
 }
 
+// Copies more than there is room for, to see that Vulkan's checks notice it and call the buffer by its name. The work is
+// thrown away before the card sees it.
+void copy_too_much(SDL_GPUDevice* device) {
+    const CardBuffer small = make_buffer(device, "a buffer too small", SDL_GPU_BUFFERUSAGE_VERTEX, 16);
+    const CardTransfer large = make_transfer(device, "too much for it", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, 4096);
+    SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(device), "work for the card");
+    {
+        const CopyPass pass(buffer, "a fault on purpose");
+        const SDL_GPUTransferBufferLocation from{large.get(), 0};
+        const SDL_GPUBufferRegion to{small.get(), 0, 4096};
+        SDL_UploadToGPUBuffer(pass.get(), &from, &to, false);
+    }
+    SDL_CancelGPUCommandBuffer(buffer);
+}
+
+// Every handle is given out. The next mesh is refused, and leaves no room taken that nobody could give back.
+void test_no_more_handles(Card& card, const Levels& levels) {
+    const std::vector<Mesh>& meshes = levels.level(0).meshes;
+    const Mesh& mesh = *std::ranges::find_if(meshes, [](const Mesh& one) { return !one.empty(); });
+    CardPainter painter(card, 64, 64, 1);
+    painter.use_materials(kMaterials);
+    const MeshHandle first = painter.keep({});
+    for (std::uint32_t i = 1; i < Handles<MeshHandle, Mesh>::kPlaces; ++i) {
+        painter.keep({});  // takes a handle, but no room on the card
+    }
+    bool refused = false;
+    try {
+        painter.keep(mesh);
+    } catch (const std::length_error&) {
+        refused = true;
+    }
+    CHECK(refused && painter.numbers().mesh_bytes == 0 && painter.numbers().reserved_bytes == 0);
+    painter.forget(first);
+    painter.forget(painter.keep(mesh));
+    CHECK(painter.numbers().mesh_bytes == 0 && painter.numbers().reserved_bytes == 0);
+}
+
 }  // namespace
 
-int main(int argc, char**) {
+int main(int argc, char** argv) {
+    const std::string_view only = argc > 1 ? argv[1] : "";
     std::string why;
     const std::unique_ptr<Card> card = Card::open(Desktop::none, why, true);
     if (!card) {
@@ -366,8 +407,11 @@ int main(int argc, char**) {
     }
     std::println("{}", card->name());
     keep_driver_loaded();
-    if (argc > 1) {  // see engine_leaks_are_noticed in CMakeLists.txt
-        forget_on_purpose();
+    if (only == "nothing") {  // see find_card.cmake
+        return 0;
+    }
+    if (!only.empty()) {  // see engine_leaks_are_noticed and engine_faults_are_noticed in CMakeLists.txt
+        only == "leak" ? forget_on_purpose() : copy_too_much(card->device());
         return 0;
     }
     Jobs jobs;
@@ -379,4 +423,5 @@ int main(int argc, char**) {
     test_flat(*card);
     test_outline(*card, levels, std::filesystem::current_path());
     test_small_things(*card);
+    test_no_more_handles(*card, levels);
 }

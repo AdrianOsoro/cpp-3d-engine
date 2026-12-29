@@ -10,6 +10,7 @@
 #include "engine/base/handles.hpp"
 #include "engine/base/room.hpp"
 #include "engine/card/card_painter.hpp"
+#include "engine/card/card_watch.hpp"
 #include "engine/card/enlarger.hpp"
 #include "engine/card/named.hpp"
 #include "engine/card/parts.hpp"
@@ -54,7 +55,7 @@ struct CardPainter::Parts {
         std::uint32_t block, first, count;
     };
 
-    explicit Parts(Card& card) : device(card.device()) {}
+    explicit Parts(Card& card) : device(card.device()), watch(device) {}
     ~Parts();
     Parts(const Parts&) = delete;
     Parts& operator=(const Parts&) = delete;
@@ -65,6 +66,7 @@ struct CardPainter::Parts {
 
     // mesh_store.cpp
     void find_room(Kept& mesh, std::uint32_t count);
+    void give_back(const Kept& mesh);
     std::byte* stage(std::uint32_t block, std::uint32_t to, std::uint32_t bytes);
     void flush(SDL_GPUCommandBuffer* with);  // sends off what is staged, with this picture, or by itself if there is none
     void index_up_to(std::uint32_t rectangles);
@@ -79,6 +81,7 @@ struct CardPainter::Parts {
     void finish_picture(SDL_GPUCommandBuffer* buffer);
 
     SDL_GPUDevice* device;
+    CardWatch watch;
     SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1;
     int width = 0, height = 0;
     PictureSize scene;  // smaller than the picture, or the same

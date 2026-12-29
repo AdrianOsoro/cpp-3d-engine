@@ -10,6 +10,7 @@
 
 #include "engine/platform/actions.hpp"
 #include "engine/view/camera.hpp"
+#include "engine/view/model.hpp"
 #include "engine/voxel/looks.hpp"
 #include "engine/voxel/mesh.hpp"
 
@@ -24,6 +25,18 @@ struct DrawItem {
     std::uint8_t skirts = 0;  // a bit for each Side whose skirt is wanted
 };
 
+enum class ModelHandle : std::uint32_t {};
+
+// All things in view that have the same model: one call to the graphics card.
+struct ModelGroup {
+    ModelHandle model{};
+    std::span<const Placement> placements;    // the first thing's parts, then the second's, and so on, counted from the eye
+    std::span<const std::uint16_t> variants;  // one for each thing: which row of the model's palette it has
+};
+
+// The free value of a Side. In a word that says how a surface looks it means: this belongs to a model, and faces anywhere.
+inline constexpr std::uint32_t kModelSide = 7;
+
 // Thrown by keep() when the painter has no memory left for another mesh. All that it holds already stays good, so whoever
 // draws the world can do with less detail.
 struct NoRoom : std::runtime_error {
@@ -37,6 +50,11 @@ public:
     virtual MeshHandle keep(const Mesh& mesh) = 0;
     // From now on the handle shows nothing, whatever is kept later. To use it still is a mistake, which the log tells.
     virtual void forget(MeshHandle mesh) = 0;
+    // Models of things that move. A painter that cannot draw them leaves them out.
+    virtual ModelHandle keep_model(const BoxModel&) { return {}; }
+    virtual void forget_model(ModelHandle) {}
+    // What the next picture shows of them. It must stay where it is until that picture is drawn.
+    virtual void place_models(std::span<const ModelGroup>) {}
     // One whole picture. Items come nearest first, so that a graphics card can skip what is hidden.
     virtual void draw(const Camera& camera, std::span<const DrawItem> items) = 0;
 };

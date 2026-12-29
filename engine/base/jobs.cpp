@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 
+#include "engine/base/profiler.hpp"
 #include "engine/base/thread_name.hpp"
 
 namespace engine {
@@ -54,6 +55,7 @@ void Jobs::run(std::size_t count, Call call, void* what) {
     }
     start_.notify_all();
     take_part(batch_);
+    const Timed timed("wait for jobs");
     // All is done or being done. Whoever has not woken up yet need not come any more: on a busy computer that takes milliseconds.
     std::unique_lock lock(mutex_);
     open_ = false;
@@ -86,6 +88,7 @@ void Jobs::work_loop() {
 }
 
 void Jobs::take_part(const Batch& batch) {
+    const Timed timed("jobs");
     inside_a_job = true;
     for (std::size_t i = next_++; i < batch.count; i = next_++) {
         try {

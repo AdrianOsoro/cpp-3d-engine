@@ -1,13 +1,18 @@
 # Every name given on the graphics card has to reach Vulkan, where tools such as RenderDoc read it. Plays the card's and the
 # window's tests with names_heard.cpp between SDL and Vulkan, and looks for each name that stands in engine/card.
-# Run as a test: cmake -DROOT=... -DHEARD=library -DPROGRAMS=... -P names_arrive.cmake
+# Run as a test: cmake -DROOT=... -DHEARD=library -DCARD=engine_card_test -DPROGRAMS=... -P names_arrive.cmake
+include(${CMAKE_CURRENT_LIST_DIR}/find_card.cmake)
+if(NO_CARD)
+  message("skipped: no graphics card")
+  return()
+endif()
+if(NOT EXISTS ${HEARD})
+  message(FATAL_ERROR "${HEARD} is not built; without it SDL finds no Vulkan")
+endif()
 set(heard "")
 foreach(program ${PROGRAMS})
   execute_process(COMMAND ${CMAKE_COMMAND} -E env SDL_VULKAN_LIBRARY=${HEARD} ${program} RESULT_VARIABLE result OUTPUT_VARIABLE said ERROR_VARIABLE errors)
-  if(result EQUAL 77)
-    message("skipped: no graphics card")
-    return()
-  elseif(NOT result EQUAL 0)
+  if(NOT result EQUAL 0)  # also 77: there is a card
     message(FATAL_ERROR "${program}: ${result}\n${errors}")
   endif()
   string(APPEND heard "\n${said}")
