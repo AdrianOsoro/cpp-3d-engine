@@ -237,7 +237,8 @@ const std::string wrong = save.save();
 `log_note("world", "region {}, {}", x, z)` writes a line with the time, the thread and a category; there are also `log_detail`
 (at first only in debug builds), `log_warning` and `log_error`, which are shown in the terminal as well. Whoever says a line never
 waits, and asks nothing of the heap if the text has less than 512 bytes; it takes about 1 µs. A thread of its own writes, to the disk and to the terminal, and
-finds the names for a call stack. There is room for 2,048 lines. If more is said than can be written, lines are lost: the log then has
+finds the names for a call stack. (In a release build functions can be missing from
+it: those into which the compiler has folded another, which `addr2line -i` knows, and those whose last call became a jump.) There is room for 2,048 lines. If more is said than can be written, lines are lost: the log then has
 `(2208 lines were lost here: …)` where they are missing. The last 256 places are for errors only, so those are lost last.
 Without a `LogFile`, as in `engine_play --test`, there is no such thread: then warnings and errors are written at once by whoever says them.
 The game keeps its last 5 files in `~/.local/share/victoria/logs`.
