@@ -15,6 +15,7 @@
 #include "engine/platform/screen.hpp"
 #include "engine/view/daylight.hpp"
 #include "engine/view/sun_view.hpp"
+#include "engine/view/water.hpp"
 
 namespace engine {
 
@@ -71,6 +72,11 @@ public:
     double coarse_casters_within() const;
     // What moves and may throw a shadow in the next pictures, seen or not. Say it anew for each. It throws shadows up to about 80 m away.
     void throw_moving_shadows(std::span<const DrawItem> casters);
+    // What the materials call water, and surfaces of it, look like water from now on. Without this call nothing is kept for it. If the
+    // card refuses, everything stays as it was.
+    void use_waters(std::span<const Water> waters) override;
+    // Water that is no cells, and how long the waves have run. Both stay until told otherwise.
+    void lay_waters(std::span<const WaterSurface> surfaces, double seconds);
     void show_edges(const std::optional<BoxEdges>& edges);
     // Lines through walls lie over everything but glass. Without any lines this costs nothing.
     void show_lines(const DebugLines& lines);
@@ -83,6 +89,7 @@ public:
 private:
     friend class SdlWindow;  // puts the picture on the screen
     friend class Shadows;
+    friend class Waters;
     struct Parts;
     std::unique_ptr<Parts> parts_;
 };

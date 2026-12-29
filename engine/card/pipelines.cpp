@@ -4,6 +4,7 @@
 
 #include "engine/card/glow.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/water.hpp"
 
 namespace engine {
 
@@ -180,6 +181,7 @@ void CardPainter::Parts::resize(int wide, int high) {
     light = make_texture(device, "light", kLightFormat, kDrawnAndRead, scene.width, scene.height);
     depth = make_texture(device, "depth", kDepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, scene.width, scene.height, samples);
     glow->use(glows, scene);
+    waters->resize(scene);
     picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
     if (share < 1) {
         small = make_texture(device, "picture, not yet enlarged", kPictureFormat, kDrawnAndRead, scene.width, scene.height);

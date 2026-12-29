@@ -8,6 +8,7 @@
 //   for_ever    simulated: and everything after it, as when the card is lost
 //   sky         simulated: the clouds and the glow are refused, and the picture stays as it was
 //   shadows     simulated: the maps of the shadows are refused, or a picture in which some are drawn, and no shadow lies wrong
+//   water       simulated: the water is refused, or a picture with it, and where none is in view nothing is asked for it
 //   watch       simulated: the threads that measure how long the card takes never hear from it
 //
 // tests/refusing_card.hpp makes SDL refuse.
@@ -61,6 +62,7 @@ Played short_game(bool with_lines = true) {
     painter.use_materials(kMaterials);
     painter.draw_glow(true);
     painter.draw_shadows(ShadowQuality::normal);
+    painter.use_waters(std::vector<Water>(2));
     static const Mesh large = a_mesh(32), small = a_mesh(3);
     std::vector<DrawItem> items;
     Played out;
@@ -94,6 +96,7 @@ Played short_game(bool with_lines = true) {
             painter.show_lines(lines);
         }
         painter.throw_shadows(items, items);
+        painter.lay_waters(std::vector<WaterSurface>{{{-50, 1, -50}, {0, 0, 100}, {100, 0, 0}, 2}}, frame);
         painter.draw(Camera::looking({10, 20, -30}, {40, 0, 20}, 80, painter.width(), painter.height()), items);
         window.show();
     }
@@ -431,6 +434,91 @@ int test_shadows() {
     return 0;
 }
 
+// Water may be refused when a game first says what it is, and in each picture. And a painter that knows of water, but has none in view,
+// asks the card for exactly as much as one that does not.
+int test_water() {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return kSkipped;
+    }
+    keep_driver_loaded();
+    CardPainter painter(*card, 200, 120, 4);
+    painter.use_materials(kMaterials);
+    painter.draw_clouds(true);  // so that there is something to mirror
+    const std::vector<DrawItem> land{{painter.keep(a_mesh(32)), {0, 0, 0}}};
+    const std::vector<WaterSurface> lake{{{-60, 33, -60}, {0, 0, 120}, {120, 0, 0}, 1}}, behind{{{-60, 33, -160}, {0, 0, 60}, {120, 0, 0}, 1}};
+    const std::vector<Water> waters{{.sees = 3}};
+    const auto draw = [&](const std::vector<WaterSurface>& surfaces) {
+        painter.lay_waters(surfaces, 7);
+        painter.draw(Camera::looking({2, 42, -8}, {8, 30, 14}, 80, painter.width(), painter.height()), land);
+    };
+    const auto picture = [&](const std::vector<WaterSurface>& surfaces) {
+        draw(surfaces);
+        return painter.rgb();
+    };
+    const auto calls_for = [&](const std::vector<WaterSurface>& surfaces) {
+        draw(surfaces);
+        calls = 0;
+        draw(surfaces);
+        return calls;
+    };
+    const std::vector<std::uint8_t> plain = picture(lake);
+    const int without = calls_for({});
+    const std::size_t draws = painter.numbers().calls, commands = painter.numbers().commands;
+
+    calls = 0;
+    painter.use_waters(waters);
+    const int to_use = calls;
+    const std::vector<std::uint8_t> right = picture(lake);
+    CHECK(to_use > 10 && right != plain);
+    painter.use_waters({});
+    for (int at = 0; at < to_use; ++at) {
+        calls = 0;
+        fail_at = at;
+        CHECK(throws<std::runtime_error>([&] { painter.use_waters(waters); }));
+        fail_at = -1;
+        CHECK(picture(lake) == plain);
+    }
+    painter.use_waters(waters);
+    CHECK(picture(lake) == right);
+
+    CHECK(calls_for(behind) == without && painter.numbers().calls == draws && painter.numbers().commands == commands);
+    CHECK(picture(behind) == picture({}));
+    const int with = calls_for(lake);
+    std::println("water: {} calls to begin with it, then {} for a picture with it in view and {} without", to_use, with, without);
+    CHECK(with > without && with <= without + 3);
+
+    // In the first picture with water the clouds are copied as well. Refused at any call, the next one is right.
+    for (int at = 0; at <= with; ++at) {
+        painter.use_waters({});
+        painter.use_waters(waters);
+        calls = 0;
+        fail_at = at;
+        const bool refused = throws<std::runtime_error>([&] { draw(lake); });
+        fail_at = -1;
+        CHECK(refused || calls <= at);
+        CHECK(picture(lake) == right);
+    }
+
+    // Another size, and no room for it.
+    calls = 0;
+    painter.resize(160, 90);
+    const int to_resize = calls;
+    const std::vector<std::uint8_t> smaller = picture(lake);
+    for (int at = 0; at < to_resize; ++at) {
+        calls = 0;
+        fail_at = at;
+        CHECK(throws<std::runtime_error>([&] { painter.resize(200, 120); }));
+        fail_at = -1;
+        CHECK(throws<std::logic_error>([&] { draw(lake); }));  // says so, and does not crash
+        painter.resize(160, 90);
+        CHECK(picture(lake) == smaller);
+    }
+    return 0;
+}
+
 std::size_t memory_in_use() {
     std::ifstream file("/proc/self/statm");
     std::size_t all = 0, here = 0;
@@ -568,6 +656,8 @@ int main(int argc, char** argv) {
         return test_sky();
     } else if (part == "shadows") {
         return test_shadows();
+    } else if (part == "water") {
+        return test_water();
     } else if (part == "watch") {
         return test_watch();
     }

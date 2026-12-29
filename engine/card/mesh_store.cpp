@@ -8,12 +8,13 @@
 #include "engine/card/glow.hpp"
 #include "engine/card/painter_parts.hpp"
 #include "engine/card/shadows.hpp"
+#include "engine/card/water.hpp"
 
 namespace engine {
 
 namespace {
 
-struct Rectangle {  // see world.vert
+struct Rectangle {  // see rectangles.glsl
     std::uint32_t place = 0, look = 0, size = 0, light = 0;
 };
 static_assert(sizeof(Rectangle) == 16);
@@ -166,7 +167,7 @@ void CardPainter::use_materials(std::span<const Material> materials) {
     std::vector<std::array<float, 4>> list;
     list.reserve(materials.size());
     for (const Material& m : materials) {
-        list.push_back({m.red, m.green, m.blue, m.opacity + (m.glows ? 2.0F : 0.0F)});
+        list.push_back({m.red, m.green, m.blue, m.water > 0 ? -static_cast<float>(m.water) : m.opacity + (m.glows ? 2.0F : 0.0F)});
     }
     if (!list.empty()) {
         parts_->materials = parts_->filled("materials", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(list)));
@@ -185,6 +186,7 @@ MeshHandle CardPainter::keep(const Mesh& mesh) {
         part(mesh.layer(Layer::solid), Parts::kSolid, true);
         part(mesh.layer(Layer::cut_out), Parts::kCutOut, true);
         part(mesh.layer(Layer::see_through), Parts::kGlass, false);
+        part(mesh.layer(Layer::water), Parts::kWater, false);
         for (const Side side : kSides) {
             part(mesh.skirt(side), Parts::kSkirts + index_of(side), false);
         }
