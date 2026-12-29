@@ -179,16 +179,8 @@ foreach(test card_test sky_test water_test window_test)
   set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
 add_library(engine_names_heard MODULE tests/names_heard.cpp)
-<<<<<<< HEAD
-add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard>
-  "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_sky_test>;$<TARGET_FILE:engine_water_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
-||||||| 0b9f95e
-add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard>
-  "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_sky_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
-=======
 add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard> -DCARD=$<TARGET_FILE:engine_card_test>
-  "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_sky_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
->>>>>>> engine-sky
+  "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_sky_test>;$<TARGET_FILE:engine_water_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
 set_tests_properties(engine_names_arrive PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   # What is forgiven must be the driver's alone: a leak of our own has to appear in the report.

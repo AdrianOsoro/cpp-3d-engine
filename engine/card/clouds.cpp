@@ -23,7 +23,6 @@ constexpr std::uint32_t kSoftenFrag[] =
 constexpr int kMapEdge = 2048;  // about 14 texels to a degree, half as many as a screen of 1920 has pixels: clouds are soft
 constexpr int kMapLevels = 8;   // each half as sharp, for clouds in rough water
 constexpr int kStrips = 64;     // each sent off by itself, some 20 ms of work, so that the desktop gets its turn in between
-constexpr int kStrips = 64;     // each sent off by itself, some 20 ms of work, so that the desktop gets its turn in between
 
 }  // namespace
 
