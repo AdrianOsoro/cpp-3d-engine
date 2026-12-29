@@ -106,8 +106,10 @@ public:
                 // With a sanitizer malloc() is counted as well, and with it what the driver and its checks do for themselves. No one
                 // here can change that. Whatever a function of ours asks for has that function's name in front.
                 const bool others = !place.functions.empty() && std::ranges::any_of(kOthers, [&](std::string_view library) { return place.functions.front().starts_with(library); });
-                asked_ += others ? 0 : place.asked;
-                std::println("the heap was asked {} times by {}", place.asked, place.functions);
+                if (!others) {
+                    asked_ += place.asked;
+                    std::println("the heap was asked {} times by {}", place.asked, place.functions);
+                }
             }
             record_.reset();
         }
@@ -135,7 +137,7 @@ public:
 
 private:
     static constexpr int kWarm = 60, kLast = 300;
-    static constexpr std::array<std::string_view, 3> kOthers{"[libvulkan_", "[libVkLayer_", "[libSDL3."};
+    static constexpr std::array<std::string_view, 4> kOthers{"[libvulkan_", "[libVkLayer_", "[libVulkanSafeStruct.", "[libSDL3."};
     Host& host_;
     bool& seen_;
     std::uint64_t& asked_;
