@@ -8,7 +8,9 @@
 #include <optional>
 #include <print>
 #include <span>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <string_view>
 #include <vector>
 
@@ -315,6 +317,11 @@ BuildResult build_region(Bridge& bridge, const World& world, const Contents& con
         }
         if (!waits[static_cast<std::size_t>(chunk)]) {
             write_mark(bridge, world, chunk, marks[static_cast<std::size_t>(chunk)], mark_block);
+        }
+        if (chunks.size() < 1024) {  // measuring only: slow enough to be killed between two chunks
+            bridge.finish();
+            std::println("  sent chunk {}", chunk);
+            std::this_thread::sleep_for(std::chrono::seconds(1));
         }
     }
     const BuildResult result = bridge.finish();
