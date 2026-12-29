@@ -41,4 +41,5 @@ void main() {
     // Depth runs from 1 at the nearest plane to 0 without end: floats are finest near 0, so far things get the precision
     // that they need, and nothing is ever too far to draw.
     gl_Position = vec4(dot(at, frame.right.xyz) / frame.right.w, dot(at, frame.up.xyz) / frame.up.w, frame.forward.w, dot(at, frame.forward.xyz));
+    gl_Position.xy += frame.shift.xy * gl_Position.w;
 }

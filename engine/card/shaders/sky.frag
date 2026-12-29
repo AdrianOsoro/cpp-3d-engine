@@ -9,6 +9,7 @@ layout(location = 0) in vec2 at;
 layout(location = 0) out vec4 colour;
 
 void main() {
-    const vec3 direction = frame.forward.xyz + frame.right.xyz * (at.x * frame.right.w) + frame.up.xyz * (at.y * frame.up.w);
+    const vec2 place = at - frame.shift.xy;
+    const vec3 direction = frame.forward.xyz + frame.right.xyz * (place.x * frame.right.w) + frame.up.xyz * (place.y * frame.up.w);
     colour = vec4(sky(normalize(direction).y), 1.0);
 }

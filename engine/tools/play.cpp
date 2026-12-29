@@ -1,7 +1,8 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES|picture|time] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
-// frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
+// frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8 samples for each pixel, or one sample and
+// mixing along edges within a picture or over time.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
 // --through-walls flies freely, without a body that walls could stop.
 // --settings: where the player's settings are kept; usually in their folder for such things. A test keeps none without it.
@@ -67,7 +68,8 @@ struct Options {
     std::optional<double> view, sharp;  // instead of what the settings say, for this time. A share of 0 is automatic
     double memory = 1000;
     Enlarge enlarge = Enlarge::fsr1;
-    int smooth = 4;
+    int samples = 4;
+    Smooth smooth = Smooth::nothing;
     bool through_walls = false;
     std::vector<double> test;  // seconds, width, height
     std::vector<double> route;
@@ -104,7 +106,9 @@ Options read_options(int argc, char** argv) {
             }
             out.enlarge = how == "linear" ? Enlarge::linear : Enlarge::fsr1;
         } else if (word == "--smooth") {
-            out.smooth = static_cast<int>(tools::numbers(next()).at(0));
+            const std::string_view how = next();
+            out.smooth = how == "picture" ? Smooth::picture : how == "time" ? Smooth::time : Smooth::nothing;
+            out.samples = out.smooth == Smooth::nothing ? static_cast<int>(tools::numbers(how).at(0)) : 1;
         } else if (word == "--through-walls") {
             out.through_walls = true;
         } else if (word == "--route") {
@@ -456,7 +460,7 @@ int play(const Options& options) {
     if (test) {
         keep_driver_loaded();  // so that a report of lost memory can name the driver
     }
-    CardPainter painter(*card, 64, 64, options.smooth);
+    CardPainter painter(*card, 64, 64, options.samples, options.smooth);
     SdlWindow window(*card, painter, "Victoria", test ? static_cast<int>(options.test[1]) : 1280, test ? static_cast<int>(options.test[2]) : 720);
     replica::RegionFolder world(options.folder, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
     // One thread for the frames and one for the desktop; the rest may load.

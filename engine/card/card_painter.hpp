@@ -25,6 +25,13 @@ struct CardNumbers {
 // edges sharp. A new way is added in enlarger.cpp.
 enum class Enlarge : std::uint8_t { linear, fsr1 };
 
+// What makes edges smooth besides the samples of each pixel, or instead of them.
+enum class Smooth : std::uint8_t {
+    nothing,
+    picture,  // mixes along the edges of the finished picture
+    time,     // mixes each picture with those before. Always with one sample, and it makes a picture with fewer pixels larger as well
+};
+
 struct BoxEdges {  // of a cell, or of a shape within one
     Place low, high;
 };
@@ -32,7 +39,7 @@ struct BoxEdges {  // of a cell, or of a shape within one
 class CardPainter : public Painter {
 public:
     // `samples` is 1, 2, 4 or 8: how many points of each pixel are looked at along edges, which makes them smooth.
-    CardPainter(Card& card, int width, int height, int samples = 4);
+    CardPainter(Card& card, int width, int height, int samples = 4, Smooth smooth = Smooth::nothing);
     ~CardPainter() override;
 
     void use_materials(std::span<const Material> materials) override;
@@ -47,7 +54,8 @@ public:
     int height() const;
     // Draws the scene with this share of the pixels each way, 0.5 to 1, and makes it larger afterwards. What lies on
     // top is always drawn at full size. At 1 nothing is enlarged and `how` does not matter.
-    void draw_share(double share, Enlarge how = Enlarge::fsr1);
+    void draw_share(double share, Enlarge how = Enlarge::fsr1);  // `how` does not matter with Smooth::time
+    void forget_pictures();  // the next one has nothing to do with those before. A jump of the eye is noticed without this
     double share() const;
     int scene_width() const;  // how many pixels the scene is drawn with
     int scene_height() const;

@@ -41,12 +41,16 @@ constexpr std::uint32_t kOutlineFrag[] =
 constexpr std::uint32_t kFinishFrag[] =
 #include "finish.frag.inc"
     ;
+constexpr std::uint32_t kSmoothFrag[] =
+#include "smooth_picture.frag.inc"
+    ;
 
 enum class Does : std::uint8_t { hides, tints, outlines, fills_rest, finishes, lies_on_top };
 
-CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples) {
+CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples,
+                      SDL_GPUTextureFormat finished = kPictureFormat) {
     SDL_GPUColorTargetDescription target{};
-    target.format = what == Does::finishes || what == Does::lies_on_top ? kPictureFormat : kLightFormat;
+    target.format = what == Does::finishes || what == Does::lies_on_top ? finished : kLightFormat;
     if (what == Does::tints || what == Does::outlines || what == Does::lies_on_top) {
         target.blend_state.enable_blend = true;
         target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
@@ -91,8 +95,8 @@ CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const 
     return make_shader(device, name, info);
 }
 
-CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment) {
-    return pipeline(device, name, whole, fragment, Does::finishes, SDL_GPU_SAMPLECOUNT_1);
+CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format) {
+    return pipeline(device, name, whole, fragment, Does::finishes, SDL_GPU_SAMPLECOUNT_1, format);
 }
 
 void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to) {
@@ -121,8 +125,12 @@ void CardPainter::Parts::make_pipelines() {
     flat_boxes = pipeline(device, "flat boxes", make_shader(device, "flat boxes", kFlatVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1}), make_shader(device, "flat boxes", kFlatFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}),
                           Does::lies_on_top, SDL_GPU_SAMPLECOUNT_1);
     finish = make_picture_pipeline(device, "light to colours", whole, make_shader(device, "light to colours", kFinishFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}));
-    const SDL_GPUSamplerCreateInfo info{};
+    within_picture = make_picture_pipeline(device, "smooth within a picture", whole, make_shader(device, "smooth within a picture", kSmoothFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}));
+    SDL_GPUSamplerCreateInfo info{};
     nearest = make_sampler(device, "nearest", info);
+    info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
+    info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    mixing = make_sampler(device, "mixing up to the edge", info);
 }
 
 CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high, SDL_GPUSampleCount count) {
@@ -151,6 +159,7 @@ void CardPainter::Parts::resize(int wide, int high) {
     edges.reset();
     light.reset();
     depth.reset();
+    rough.reset();
     small.reset();
     picture.reset();
     if (samples != SDL_GPU_SAMPLECOUNT_1) {
@@ -158,8 +167,15 @@ void CardPainter::Parts::resize(int wide, int high) {
     }
     constexpr SDL_GPUTextureUsageFlags kDrawnAndRead = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
     light = make_texture(device, "light", kLightFormat, kDrawnAndRead, scene.width, scene.height);
-    depth = make_texture(device, "depth", kDepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, scene.width, scene.height, samples);
+    depth = make_texture(device, "depth", kDepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | (over_time ? SDL_GPU_TEXTUREUSAGE_SAMPLER : 0U), scene.width, scene.height, samples);
     picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
+    if (over_time) {
+        over_time->resize({wide, high});
+        return;
+    }
+    if (smooth == Smooth::picture) {
+        rough = make_texture(device, "picture with rough edges", kPictureFormat, kDrawnAndRead, scene.width, scene.height);
+    }
     if (share < 1) {
         small = make_texture(device, "picture, not yet enlarged", kPictureFormat, kDrawnAndRead, scene.width, scene.height);
         if (!enlarger || made_for != how) {

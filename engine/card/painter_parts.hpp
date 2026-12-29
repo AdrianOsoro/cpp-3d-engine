@@ -12,6 +12,7 @@
 #include "engine/card/enlarger.hpp"
 #include "engine/card/named.hpp"
 #include "engine/card/parts.hpp"
+#include "engine/card/time_smoother.hpp"
 
 namespace engine {
 
@@ -24,7 +25,8 @@ struct ShaderReads {
     std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
 };
 CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
-CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment);  // from one picture to another
+CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment,
+                                   SDL_GPUTextureFormat format = kPictureFormat);  // from one picture to another
 CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high,
                          SDL_GPUSampleCount count = SDL_GPU_SAMPLECOUNT_1);
 void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to);
@@ -75,6 +77,7 @@ struct CardPainter::Parts {
     void draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);
     void draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera);
     void send_flat(SDL_GPUCommandBuffer* buffer);
+    void smooth_and_colour(SDL_GPUCommandBuffer* buffer);  // from light to the picture
     void finish_picture(SDL_GPUCommandBuffer* buffer);
 
     SDL_GPUDevice* device;
@@ -86,9 +89,12 @@ struct CardPainter::Parts {
     std::unique_ptr<Enlarger> enlarger;  // made when first needed, and used only while there is a `small` picture
     Enlarge made_for = Enlarge::fsr1;
 
-    CardPipeline solid, cut_out, glass, sky, finish, lines, flat_boxes;
-    CardSampler nearest;
-    CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
+    Smooth smooth = Smooth::nothing;
+    std::optional<TimeSmoother> over_time;
+
+    CardPipeline solid, cut_out, glass, sky, finish, lines, flat_boxes, within_picture;
+    CardSampler nearest, mixing;
+    CardTexture edges, light, depth, rough, small, picture;  // `edges` holds the samples; without them light is drawn at once
     bool drawn = false;
 
     std::vector<Kept> kept;

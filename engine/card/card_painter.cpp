@@ -17,17 +17,22 @@ constexpr float kGrow = 0.04F;  // of a pixel, see world.vert. The card places c
 struct Frame {  // see common.glsl
     std::array<float, 4> right, up, forward;
     std::array<std::int32_t, 4> eye_metres;
-    std::array<float, 4> eye_rest;
+    std::array<float, 4> eye_rest, shift;
 };
 
 }  // namespace
 
-CardPainter::CardPainter(Card& card, int width, int height, int samples) : parts_(std::make_unique<Parts>(card)) {
+CardPainter::CardPainter(Card& card, int width, int height, int samples, Smooth smooth) : parts_(std::make_unique<Parts>(card)) {
     Parts& p = *parts_;
     p.samples = samples >= 8 ? SDL_GPU_SAMPLECOUNT_8 : samples >= 4 ? SDL_GPU_SAMPLECOUNT_4 : samples >= 2 ? SDL_GPU_SAMPLECOUNT_2 : SDL_GPU_SAMPLECOUNT_1;
     while (p.samples != SDL_GPU_SAMPLECOUNT_1 &&
            !(SDL_GPUTextureSupportsSampleCount(p.device, kLightFormat, p.samples) && SDL_GPUTextureSupportsSampleCount(p.device, kDepthFormat, p.samples))) {
         p.samples = static_cast<SDL_GPUSampleCount>(p.samples - 1);
+    }
+    p.smooth = smooth;
+    if (smooth == Smooth::time) {
+        p.samples = SDL_GPU_SAMPLECOUNT_1;
+        p.over_time.emplace(p.device);
     }
     p.make_pipelines();
     p.index_up_to(1);
@@ -153,7 +158,13 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
                 four(camera.up, camera.half_height),
                 four(camera.forward, camera.nearest),
                 {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
-                four(camera.eye - metres, grow)};
+                four(camera.eye - metres, grow),
+                {}};
+    if (over_time) {
+        over_time->begin(camera, scene);
+        const auto [x, y] = over_time->shift();
+        frame.shift = {2 * x / static_cast<float>(scene.width), -2 * y / static_cast<float>(scene.height), 0, 0};
+    }
     SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
 
@@ -173,7 +184,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     deep.texture = depth.get();
     deep.clear_depth = 0;
     deep.load_op = SDL_GPU_LOADOP_CLEAR;
-    deep.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    deep.store_op = over_time ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
     deep.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     deep.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     deep.cycle = true;
@@ -217,12 +228,24 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     }
 }
 
-void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
+void CardPainter::Parts::smooth_and_colour(SDL_GPUCommandBuffer* buffer) {
+    if (over_time) {  // it mixes light, so it comes before that becomes screen colours, and gives all pixels
+        draw_picture(buffer, "light to colours", finish, over_time->run(buffer, light.get(), depth.get()), nearest, picture.get());
+        return;
+    }
     // Enlarging comes after the light has become screen colours, which is what its methods are made for, and before the letters.
-    draw_picture(buffer, "light to colours", finish, light.get(), nearest, small ? small.get() : picture.get());
+    SDL_GPUTexture* const drawn_size = small ? small.get() : picture.get();
+    draw_picture(buffer, "light to colours", finish, light.get(), nearest, rough ? rough.get() : drawn_size);
+    if (rough) {
+        draw_picture(buffer, "smooth within a picture", within_picture, rough.get(), mixing, drawn_size);
+    }
     if (small) {
         enlarger->run(buffer, small.get(), picture.get());
     }
+}
+
+void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
+    smooth_and_colour(buffer);
     if (flat.empty()) {
         return;
     }
@@ -309,6 +332,12 @@ void CardPainter::draw_share(double share, Enlarge how) {
         p.share = share;
         p.how = how;
         p.resize(p.width, p.height);
+    }
+}
+
+void CardPainter::forget_pictures() {
+    if (parts_->over_time) {
+        parts_->over_time->forget();
     }
 }
 

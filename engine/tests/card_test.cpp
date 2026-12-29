@@ -329,6 +329,139 @@ void test_small_things(Card& card) {
     CHECK(throws<std::out_of_range>([&] { painter.draw({}, std::vector<DrawItem>{{static_cast<MeshHandle>(9), {}, 1, 0}}); }));
 }
 
+// All sections, whichever way a camera looks.
+std::vector<DrawItem> whole_scene(const Levels& levels, Painter& painter) { return scene(levels, Camera::looking(at(-400, 400, -400), at(128, 0, 128), 90, kWidth, kWidth), 1e9, painter); }
+
+// Sixteen pixels for each one, mixed as the eye would: what every way to smooth edges tries to come near. Samples are no measure,
+// since they do nothing for the holes in leaves.
+std::vector<std::uint8_t> sixteen_for_one(Card& card, const Levels& levels, const Camera& camera) {
+    constexpr int kTimes = 4;
+    CardPainter painter(card, kWidth * kTimes, kHeight * kTimes, 4);
+    painter.use_materials(kMaterials);
+    painter.draw(camera, whole_scene(levels, painter));
+    const std::vector<std::uint8_t> large = painter.rgb();
+    std::vector<int> sums(static_cast<std::size_t>(kWidth) * kHeight * 3);
+    for (std::size_t y = 0; y < std::size_t{kHeight} * kTimes; ++y) {
+        for (std::size_t x = 0; x < std::size_t{kWidth} * kTimes * 3; ++x) {
+            sums[y / kTimes * kWidth * 3 + x / 3 / kTimes * 3 + x % 3] += large[y * kWidth * kTimes * 3 + x];
+        }
+    }
+    std::vector<std::uint8_t> out;
+    for (const int sum : sums) {
+        out.push_back(static_cast<std::uint8_t>(sum / (kTimes * kTimes)));
+    }
+    return out;
+}
+
+// Edges smoothed over time: as good as many samples where all stands still, and nothing of the past where something has changed.
+void test_smooth_over_time(Card& card, const Levels& levels, const std::filesystem::path& folder) {
+    const Camera camera = Camera::looking(at(40.5, 11, 50), at(24, 12, 24), 75, kWidth, kHeight);
+    struct Set {
+        CardPainter painter;
+        std::vector<DrawItem> items;
+        Set(Card& card, const Levels& levels, int samples, Smooth smooth) : painter(card, kWidth, kHeight, samples, smooth) {
+            painter.use_materials(kMaterials);
+            items = whole_scene(levels, painter);
+        }
+        std::vector<std::uint8_t> after(const Camera& camera, std::span<const DrawItem> what, int pictures) {
+            for (int i = 0; i < pictures; ++i) {
+                painter.draw(camera, what);
+            }
+            return painter.rgb();
+        }
+        std::vector<std::uint8_t> after(const Camera& camera, int pictures) { return after(camera, items, pictures); }
+    };
+    Set four(card, levels, 4, Smooth::nothing), rough(card, levels, 1, Smooth::nothing), within(card, levels, 1, Smooth::picture), time(card, levels, 1, Smooth::time);
+    const auto compare = [&](const char* what, const Camera& seen, const std::vector<std::uint8_t>& mixed) {
+        const auto wanted = sixteen_for_one(card, levels, seen);
+        const double one = difference(rough.after(seen, 1), wanted).mean, over_time = difference(mixed, wanted).mean;
+        std::println("{} against 16 pixels for each: 1 sample {:.2f} of 255, 4 samples {:.2f}, smoothed within the picture {:.2f}, over time {:.2f}", what, one, difference(four.after(seen, 1), wanted).mean,
+                     difference(within.after(seen, 1), wanted).mean, over_time);
+        write_png(folder / std::format("card_test_smooth_{}.png", what), kWidth, kHeight, mixed);
+        return over_time / one;
+    };
+    const Place tree = at(43.7, 8.3, 40.2);
+    const Camera leaves = Camera::looking(tree, at(50, 13, 48), 75, kWidth, kHeight), above = Camera::looking(at(10, 90, 10), at(140, 0, 150), 75, kWidth, kHeight);
+    CHECK(compare("above", above, time.after(above, 40)) < 0.6);
+    const auto still = time.after(leaves, 40);
+    CHECK(compare("leaves", leaves, still) < 0.6);
+    // It must not go on changing, or edges would crawl.
+    const double restless = difference(time.after(leaves, 1), still).mean;
+    std::println("from one picture to the next: {:.3f}", restless);
+    CHECK(restless < 0.25);
+
+    // While one walks and turns the edges stay smooth, and nothing smears.
+    Camera last = leaves;
+    for (int i = 0; i < 30; ++i) {
+        last = Camera::looking({tree.x - 0.03 * i, tree.y + 0.02 * std::sin(i * 0.5), tree.z - 0.07 * i}, at(50 + 0.1 * i, 13, 48), 75, kWidth, kHeight);
+        time.painter.draw(last, time.items);
+    }
+    CHECK(compare("walking", last, time.painter.rgb()) < 1);
+
+    // A thing in front of all is taken away, or goes away: where it was there is the land again, at once.
+    const auto with = [&](Set& set, Place where) {
+        std::vector<DrawItem> items = set.items;
+        items.insert(items.begin(), {items.front().mesh, where, 1.0F / 16, 0});
+        return items;
+    };
+    const Place in_front = at(37, 10.5, 43);
+    const auto wanted = four.after(camera, 1), thing = four.after(camera, with(four, in_front), 1);
+    CHECK(difference(thing, wanted).far_off > 0.01);  // or the test would prove nothing
+    const auto gone = [&](const std::vector<std::uint8_t>& now, std::string_view what) {
+        // Only where the thing was, and only what is nearer to the thing than to the land.
+        std::size_t was = 0, ghost = 0;
+        for (std::size_t i = 0; i < now.size(); i += 3) {
+            int apart = 0, to_thing = 0, to_land = 0;
+            for (std::size_t c = 0; c < 3; ++c) {
+                apart += std::abs(thing[i + c] - wanted[i + c]);
+                to_thing += std::abs(now[i + c] - thing[i + c]);
+                to_land += std::abs(now[i + c] - wanted[i + c]);
+            }
+            was += apart > 90 ? 1 : 0;
+            ghost += apart > 90 && to_thing < to_land ? 1 : 0;
+        }
+        std::println("{}: {} of {} pixels still show it", what, ghost, was);
+        return static_cast<double>(ghost) < 0.02 * static_cast<double>(was);
+    };
+    time.after(camera, with(time, in_front), 30);
+    write_png(folder / "card_test_smooth_thing.png", kWidth, kHeight, time.painter.rgb());
+    CHECK(gone(time.after(camera, 1), "one picture after a block was taken"));
+    CHECK(gone(time.after(camera, 1), "two pictures after it"));
+    time.after(camera, 30);
+    for (int i = 0; i < 40; ++i) {
+        time.painter.draw(camera, with(time, {in_front.x + (i < 38 ? 0.0 : 6.0), in_front.y, in_front.z}));
+    }
+    CHECK(gone(time.painter.rgb(), "two pictures after a creature went on"));
+
+    // Somewhere else at once, or in a picture of another size: just as if it had only begun.
+    const Camera elsewhere = Camera::looking(at(100, 40, 100), at(180, 0, 60), 75, kWidth, kHeight);
+    Set fresh(card, levels, 1, Smooth::time);
+    CHECK(time.after(elsewhere, 1) == fresh.after(elsewhere, 1));
+    time.painter.forget_pictures();
+    fresh.painter.forget_pictures();
+    CHECK(time.after(camera, 1) == fresh.after(camera, 1));
+    time.painter.resize(kWidth / 2, kHeight / 2);
+    fresh.painter.resize(kWidth / 2, kHeight / 2);
+    fresh.painter.forget_pictures();
+    CHECK(time.after(camera, 1) == fresh.after(camera, 1));
+
+    // Another share of the pixels throws nothing away.
+    time.painter.resize(kWidth, kHeight);
+    fresh.painter.resize(kWidth, kHeight);
+    time.after(leaves, 40);
+    time.painter.draw_share(0.67);
+    fresh.painter.draw_share(0.67);
+    rough.painter.draw_share(0.67);
+    const auto best = sixteen_for_one(card, levels, leaves);
+    const double kept = difference(time.after(leaves, 1), best).mean, begun = difference(fresh.after(leaves, 1), best).mean;
+    const auto fewer = time.after(leaves, 60);
+    write_png(folder / "card_test_smooth_fewer.png", kWidth, kHeight, fewer);
+    const double enlarged = difference(rough.after(leaves, 1), best).mean, settled = difference(fewer, best).mean;
+    std::println("with 67 % of the pixels: {:.2f} at once, {:.2f} without the pictures before, {:.2f} after a second; FSR 1 {:.2f}", kept, begun, settled, enlarged);
+    CHECK(kept < begun);
+    CHECK(settled < enlarged);
+}
+
 }  // namespace
 
 int main(int argc, char**) {
@@ -353,4 +486,5 @@ int main(int argc, char**) {
     test_flat(*card);
     test_outline(*card, levels, std::filesystem::current_path());
     test_small_things(*card);
+    test_smooth_over_time(*card, levels, std::filesystem::current_path());
 }

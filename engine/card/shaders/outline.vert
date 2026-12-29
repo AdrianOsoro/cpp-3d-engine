@@ -10,7 +10,8 @@ layout(set = 1, binding = 1) uniform Boxes {
 };
 
 vec4 seen(vec3 at) {
-    return vec4(dot(at, frame.right.xyz) / frame.right.w, dot(at, frame.up.xyz) / frame.up.w, frame.forward.w, dot(at, frame.forward.xyz));
+    const float deep = dot(at, frame.forward.xyz);
+    return vec4(dot(at, frame.right.xyz) / frame.right.w + frame.shift.x * deep, dot(at, frame.up.xyz) / frame.up.w + frame.shift.y * deep, frame.forward.w, deep);
 }
 
 void main() {
