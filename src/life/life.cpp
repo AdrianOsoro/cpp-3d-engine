@@ -974,7 +974,7 @@ void Life::advance(Passerby& w) {
         // Not everyone sets off in the same moment.
         const double hesitates = static_cast<double>(w.id % 11) * 0.25;
         bool may_go = false;
-        if (std::ranges::any_of(closed_ways_, [&](const auto& closed) { return closed.second.way == w.waits_for; })) {
+        if (!in_the_way && std::ranges::any_of(closed_ways_, [&](const auto& closed) { return closed.second.way == w.waits_for; })) {
             // Not before the gates are open again.
         } else if (crossing.junction >= 0) {
             const Junction& j = network_.junctions()[static_cast<std::size_t>(crossing.junction)];
@@ -1085,7 +1085,7 @@ void Life::advance(Passerby& w) {
         return;
     }
     const Walkway::Link& link = rng_.of(links);
-    if (is_shut(link.walkway, -1e9, link.at)) {
+    if (is_shut(link.walkway, -1e9, link.at) && !in_the_way) {  // the gates may shut in the end of one way and the beginning of the next
         stand();
         return;
     }
