@@ -66,7 +66,7 @@ Game::Game(const Host& host, WorldSource& source, const Options& options)
     : host_(host), source_(source), options_(options), settings_file_(settings_file(options)), kept_(settings_file_.empty() ? Settings{} : load_settings(settings_file_)),
       settings_(settings_now(kept_, options)), teaches_(!options.is_test() || !settings_file_.empty()), rules_(load_rules(settings_, options)), worlds_folder_(worlds_folder(options)), saved_(worlds_folder_),
       worlds_(names_of(saved_, !worlds_folder_.empty())), menu_("Victoria", settings_, worlds_), pictures_(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt", host.errands),
-      numbers_(options.is_test() && options.list.empty()), since_numbers_(kNumbersEvery) {
+      shows_borders_(options.borders), numbers_(options.is_test() && options.list.empty()), since_numbers_(kNumbersEvery) {
     // Behind the start menu lies the world that was played last, so that going on with it takes no time.
     enter(worlds_.empty() ? "" : worlds_.front());
     follow_settings();
@@ -161,6 +161,9 @@ void Game::press_keys(const Actions& actions) {
     if (actions.was_pressed(Action::numbers)) {
         numbers_ = !numbers_;
         since_numbers_ = kNumbersEvery;
+    }
+    if (actions.was_pressed(Action::borders)) {
+        shows_borders_ = !shows_borders_;
     }
     if (actions.was_pressed(Action::fewer_pixels)) {
         sharpness_.next_step(settings_);
@@ -291,7 +294,13 @@ void Game::draw(const FramePace::Frame& frame, double seconds) {
         menu_.draw(flat_, width, height);
     }
     messages_.draw(flat_, width, height);
+    debug_.clear();
+    if (shows_borders_) {
+        borders_.draw(session_->loader(), *camera_, debug_);
+        session_->draw_body(debug_);
+    }
     const Stopwatch painting_watch;
+    painter.show_lines(debug_);
     painter.put_on_top(flat_);
     painter.show_edges(paused ? std::nullopt : session_->looked_at());
     painter.draw(*camera_, items_);
