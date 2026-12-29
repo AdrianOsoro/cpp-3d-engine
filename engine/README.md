@@ -35,7 +35,8 @@ After that it starts at once.
 | Esc | the menu, and back to the game |
 
 It begins with a menu: arrows, Enter and Esc, or the mouse, or a gamepad (cross, A, B). There are the settings too: how far one
-sees, sharpness (as F4), the mouse, full screen. They are kept in `~/.config/victoria/settings.txt`, or where
+sees, sharpness (as F4), the mouse, full screen, whether pictures wait for the screen's beat ("No tearing") and how many there
+may be in a second. They are kept in `~/.config/victoria/settings.txt`, or where
 `$XDG_CONFIG_HOME` says; the file is plain text, and without it everything is as usual. While playing, the keys stand on the
 left until each was used once.
 
@@ -54,7 +55,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`). Knows nothing of cells. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
@@ -182,6 +183,9 @@ const std::string wrong = save.save();
   from the middle all is as exact as in the middle.
 - **One axis at a time, through every cell on the way.** Nothing is too fast to be stopped.
 - **The world moves in steps of 1/60 second**, pictures are drawn between them, and the view turns with every frame.
+- **After a halt the world goes on by a tenth of a second at most**, whether the computer slept, the window was hidden or something
+  was loaded: nobody is thrown through the land. A halt says nothing about the graphics card either, so the sharpness stays.
+- **The wait for a frame limit comes before the keys are read**, so a limit makes no answer late.
 - **Land that is not loaded is solid.** Someone put there waits until it comes, and nobody falls out of the world.
 
 - **One format in memory and in the file.** A section keeps a list of the few kinds it holds, and for each cell only a place in
