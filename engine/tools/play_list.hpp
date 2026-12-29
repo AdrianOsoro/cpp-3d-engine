@@ -2,6 +2,7 @@
 // the keys. What follows a # is a remark. Nothing here is told to the game but what a player could press.
 //   key WORD...               up, down, left, right, choose, back or erase in a menu; menu for Esc
 //   type TEXT                 letters, in a menu
+//   press key J               any key or button by its name in bindings.hpp, for a menu that asks for one
 //   land                      waits until everything round here is loaded
 //   wait SECONDS [ACTION...]  forward, back, left, right, jump, crouch, sprint, fly, use, attack: held as long as that
 //   aim X Y Z, look YAW PITCH turns the head to a point, or by degrees; yaw 0 is north, 90 east

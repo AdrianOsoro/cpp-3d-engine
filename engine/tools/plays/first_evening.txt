@@ -40,7 +40,13 @@ picture 5_door
 slot 7
 key menu
 picture 6_pause
-key down down choose     # leave this world: it is saved
+key down choose          # the settings
+key up up choose         # and there the keys
+key down down down down choose
+press key J              # to jump with
+picture 6_keys
+key back back
+key down choose          # leave this world: it is saved
 picture 7_saved
 key up choose            # quit
 wait 5                   # must not come to this
