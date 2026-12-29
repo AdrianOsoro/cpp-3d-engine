@@ -1,5 +1,7 @@
 # mc-world
 
+**The main project here is now the game engine, in C++23 and GLSL: see [engine/README.md](engine/README.md).**
+
 A C++23 program that generates a fantasy capital and builds it in Minecraft Java Edition through a small Paper
 plugin. The full specification is in [SPEC.md](SPEC.md), the byte format in [PROTOCOL.md](PROTOCOL.md), and the
 current state in [PROGRESS.md](PROGRESS.md).
