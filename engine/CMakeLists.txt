@@ -150,6 +150,7 @@ foreach(story story:first_evening:next_day trouble:trouble:after_trouble)
     -DFIRST=${first} -DSECOND=${second} -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/${name} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story.cmake)
   set_tests_properties(engine_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
+add_test(NAME engine_story_alone COMMAND ${CMAKE_COMMAND} -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/story_alone -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/story_alone.cmake)
 
 # The scenes of the lab: each keeps its promise in every step, comes out the same twice and on one thread, and looks as approved.
 if(TARGET engine_lab)

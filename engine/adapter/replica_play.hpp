@@ -18,6 +18,8 @@ namespace replica {
 
 // All names that this one can become by being put down, clicked or joined to its neighbours, itself among them, in a fixed order.
 std::vector<std::string> forms_of(const std::string& name);
+// These names, and behind them all others that they can become, each once.
+std::vector<std::string> forms_of(std::span<const std::string> names);
 
 // Names that are not in the list are left out of the rules: with may_become() all of them are there.
 engine::HandTable hands_of(std::span<const std::string> names);
