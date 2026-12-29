@@ -18,7 +18,10 @@ int main(int argc, char** argv) {
     using namespace engine;
     try {
         const lab::Options options = lab::read_options(argc, argv);
-        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .glow = true, .threads = options.threads};
+        // Every scene is first seen from the south and from above, most of them a little from the east. The sun stands high behind the
+        // eye there, so that the sides one looks at are in its light, one more than the other.
+        const Vec3 to_sun = unit({0.2F, 1, 0.8F});
+        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .to_sun = to_sun, .glow = true, .threads = options.threads};
         if (options.is_test()) {
             rules.width = 640 * options.larger;
             rules.height = 360 * options.larger;

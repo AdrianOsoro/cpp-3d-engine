@@ -13,6 +13,7 @@
 #include "engine/app/game.hpp"
 #include "engine/card/card.hpp"
 #include "engine/platform/action_table.hpp"
+#include "engine/view/daylight.hpp"
 
 namespace engine {
 
@@ -21,6 +22,7 @@ struct AppRules {
     ActionTable actions{};           // the usual keys; a game with settings tells the window of others by itself
     int width = 1280, height = 720;  // of the window at the start, in the desktop's units
     int samples = 4;                 // 1, 2, 4 or 8: how many points of each pixel are looked at along edges
+    Vec3 to_sun = kAfternoonSun;     // from where the light comes: the sky, its colours and the shade follow from it (view/daylight.hpp)
     bool clouds = false;             // in the sky. The card works them out once at the start, which took 1.5 seconds
     bool glow = false;               // a faint one round what is very bright, such as the sun
     double step = 1.0 / 60;          // seconds that the world moves on by

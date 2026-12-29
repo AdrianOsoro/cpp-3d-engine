@@ -23,7 +23,7 @@ namespace {
 
 class CardStage final : public Stage {
 public:
-    CardStage(Card& card, const AppRules& rules) : painter_(card, 64, 64, rules.samples), window_(card, painter_, rules.title.c_str(), rules.width, rules.height) {
+    CardStage(Card& card, const AppRules& rules) : painter_(card, 64, 64, rules.samples, rules.to_sun), window_(card, painter_, rules.title.c_str(), rules.width, rules.height) {
         window_.use_bindings(Bindings(rules.actions));
         painter_.draw_clouds(rules.clouds);
         painter_.draw_glow(rules.glow);
