@@ -306,6 +306,55 @@ void crowd_on_any_number_of_threads() {
     }
 }
 
+// What a body remembers of the cells round it only saves time: one that forgets everything before each step goes the same way,
+// over stairs, slabs and fences, through water and up ladders, and also when the land changes under its feet.
+void memory_changes_nothing() {
+    World world;
+    Dice dice;
+    world.fill({-32, -1, -32}, {31, -1, 31}, stone);
+    for (int i = 0; i < 260; ++i) {
+        const auto along = [&] { return static_cast<int>(dice.next(62)) - 31; };
+        world.at({along(), static_cast<int>(dice.next(3)), along()}) = static_cast<CellId>(1 + dice.next(kKinds - 1));
+    }
+    world.fill({-31, -1, -31}, {-20, -1, -20}, water);
+    world.fill({-32, 0, -32}, {31, 4, -32}, stone);
+    world.fill({-32, 0, 31}, {31, 4, 31}, stone);
+    world.fill({-32, 0, -32}, {-32, 4, 31}, stone);
+    world.fill({31, 0, -32}, {31, 4, 31}, stone);
+    world.pack();
+    std::size_t knew = 0;
+    std::vector<Walker> all(200), forgetful(200);
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        all[i].body.at = spot_of({static_cast<double>(dice.next(600)) / 10 - 30, 3, static_cast<double>(dice.next(600)) / 10 - 30});
+        all[i].yaw = static_cast<float>(dice.next(628)) / 100;
+        forgetful[i] = all[i];
+    }
+    for (int step = 0; step < 1500; ++step) {
+        if (step % 100 == 99) {  // a hole in the floor, and a stone somewhere
+            for (int i = 0; i < 40; ++i) {
+                const int x = static_cast<int>(dice.next(60)) - 30, z = static_cast<int>(dice.next(60)) - 30;
+                world.at({x, dice.next(2) == 0 ? -1 : 0, z}) = dice.next(2) == 0 ? CellId{air} : CellId{slab};
+            }
+            world.fill({-32, -2, -32}, {31, -2, 31}, stone);
+            world.pack();
+        }
+        Ground ground(world.map, world.table);
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            const Wishes wishes{.forward = 1, .turn_right = all[i].body.blocked ? 0.3F : 0.0F, .jump = dice.next(80) == 0, .crouch = i % 5 == 1, .run = i % 5 == 0};
+            forgetful[i].body.around = {};
+            for (Walker* const walker : {&all[i], &forgetful[i]}) {
+                turn(*walker, wishes);
+                step_walker(ground, *walker, wishes, {}, {}, kStep);
+            }
+            const Body &a = all[i].body, &b = forgetful[i].body;
+            CHECK(a.at == b.at && a.velocity.x == b.velocity.x && a.velocity.y == b.velocity.y && a.velocity.z == b.velocity.z);
+            CHECK(a.on_ground == b.on_ground && a.blocked == b.blocked && a.stepped == b.stepped && a.in_a_wall == b.in_a_wall && all[i].eyes_behind == forgetful[i].eyes_behind);
+            knew += a.around.revision != 0 ? 1U : 0U;
+        }
+    }
+    CHECK(knew > 100'000);  // of 300,000: or it would have tested nothing
+}
+
 }  // namespace
 
 int main() {
@@ -320,4 +369,5 @@ int main() {
     same_at_any_frame_rate();
     looks_about();
     crowd_on_any_number_of_threads();
+    memory_changes_nothing();
 }

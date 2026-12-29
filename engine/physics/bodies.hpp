@@ -68,6 +68,14 @@ bool is_free(Ground& ground, const Span3& box);
 // free where it starts.
 Grains sweep(Ground& ground, const Span3& box, int axis, Grains distance);
 
+// What a body found out about the cells round it, so that it need not ask again in every step: someone who walks is in the
+// same cells for half a second. It holds until the map has another revision, and only saves time: without it all goes the same.
+struct Around {
+    std::uint64_t revision = 0;  // of the map; 0 if it knows nothing
+    Span3 open{};    // nothing solid, no water, no ladder
+    Span3 floor{};   // a solid box whose top is the lower side of `open`
+};
+
 struct Body {
     Spot at{};      // the middle of its underside
     Vec3 velocity;  // metres a second
@@ -82,6 +90,8 @@ struct Body {
     bool blocked = false;     // something stopped it sideways
     bool in_a_wall = false;   // something solid came where it stands; it is being let out
     std::int32_t stepped = 0;  // how far it was lifted, or set down, by an edge
+
+    Around around;
 
     Span3 box() const {
         return {{at[0] - half_width, at[1], at[2] - half_width}, {at[0] + half_width, at[1] + height, at[2] + half_width}};
