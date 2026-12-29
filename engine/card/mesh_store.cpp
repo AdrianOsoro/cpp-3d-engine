@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/shadows.hpp"
 
 namespace engine {
 
@@ -29,6 +30,8 @@ Rectangle to_rectangle(const Vertex* corners) {
 }
 
 }  // namespace
+
+CardPainter::Parts::Parts(Card& card) : device(card.device()) {}
 
 CardPainter::Parts::~Parts() {
     if (staged != nullptr) {
@@ -147,6 +150,7 @@ void CardPainter::use_materials(std::span<const Material> materials) {
 MeshHandle CardPainter::keep(const Mesh& mesh) {
     Parts& p = *parts_;
     Parts::Kept kept;
+    kept.number = ++p.kept_so_far;
     const auto each = [&](auto what) {
         const auto part = [&](std::span<const Vertex> corners, std::size_t to, bool by_side) {
             for (std::size_t i = 0; i < corners.size(); i += 4) {

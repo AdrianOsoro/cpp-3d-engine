@@ -13,6 +13,7 @@ namespace engine {
 namespace {
 
 constexpr std::array<double, 7> kViews{256, 512, 1024, 1536, 2048, 3072, 4096};
+const std::vector<std::string> kShadows{"off", "normal", "fine"};  // as in Settings::shadows
 constexpr std::array<double, 9> kSpeeds{0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4};
 
 std::size_t nearest(std::span<const double> values, double value) {
@@ -44,7 +45,7 @@ std::vector<Page> all_pages(std::string title) {
         {.name = "new", .title = "New world", .entries = {{.kind = Entry::Kind::words, .name = "name", .label = "Name", .simple = true}, button("create", "Create")}},
         {.name = "settings",
          .title = "Settings",
-         .entries = {choice("view", "View distance", options(kViews, [](double view) { return std::format("{:.0f} m", view); })), choice("share", "Sharpness", std::move(shares)),
+         .entries = {choice("view", "View distance", options(kViews, [](double view) { return std::format("{:.0f} m", view); })), choice("share", "Sharpness", std::move(shares)), choice("shadows", "Shadows", kShadows),
                      choice("mouse", "Mouse speed", options(kSpeeds, [](double speed) { return std::format("{:.0f} %", speed * 100); })), choice("mouse_turned", "Invert mouse", no_yes),
                      choice("full_screen", "Full screen", no_yes), button("show keys", "Show the keys again")}},
     };
@@ -111,6 +112,7 @@ void GameMenu::show(const Settings& settings) {
     const auto set = [&](std::string_view name, std::size_t chosen) { menu_.entry("settings", name).chosen = chosen; };
     set("view", nearest(kViews, settings.view));
     set("share", settings.share <= 0 ? 0 : 1 + nearest(kShares, settings.share));
+    set("shadows", static_cast<std::size_t>(std::ranges::find(kShadows, settings.shadows) - kShadows.begin()));
     set("mouse", nearest(kSpeeds, settings.mouse));
     set("mouse_turned", settings.mouse_turned ? 1 : 0);
     set("full_screen", settings.full_screen ? 1 : 0);
@@ -127,6 +129,8 @@ void GameMenu::copy(std::string_view setting, Settings& to) const {
         to.view = kViews[chosen];
     } else if (setting == "share") {
         to.share = chosen == 0 ? 0 : kShares[chosen - 1];
+    } else if (setting == "shadows") {
+        to.shadows = kShadows[chosen];
     } else if (setting == "mouse") {
         to.mouse = kSpeeds[chosen];
     } else if (setting == "mouse_turned") {

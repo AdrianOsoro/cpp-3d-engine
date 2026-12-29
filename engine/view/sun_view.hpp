@@ -1,0 +1,73 @@
+// The world as the sun sees it: what it does not see lies in the shadow. Its pictures (shadow maps) lie round the eye, each
+// four times as wide as the one before. This file only says where they lie and when one has to be drawn anew.
+//
+// Why round the eye, and not only where the player looks: turning the head then changes nothing, a tower behind the player is
+// in the picture anyway, and a picture can be used for many frames. The land hardly changes, so most frames draw none at all.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include "engine/base/maths.hpp"
+
+namespace engine {
+
+inline const Vec3 kToSun = unit({-0.55F, 0.85F, 0.62F});  // south-west, afternoon. light.glsl and software_painter.cpp say the same
+
+enum class ShadowQuality : std::uint8_t { off, normal, fine };
+
+inline constexpr std::size_t kMostSunMaps = 4;
+struct SunRules {
+    std::size_t maps = 0;
+    int texels = 1;                             // along each side of a map
+    std::array<double, kMostSunMaps> radius{};  // metres from a map's middle to its rim
+    double texel(std::size_t map) const { return 2 * radius[map] / texels; }  // metres
+};
+SunRules sun_rules(ShadowQuality quality);
+
+// Shares of a map's radius, counted from the eye. Up to `kWhole` only this map is used, from there it fades into the next one,
+// and from `kGone` on it is not looked at any more. What is left to its rim is room for the eye to move before it is drawn anew.
+inline constexpr double kWhole = 0.72, kGone = 0.88;
+inline constexpr std::array<double, kMostSunMaps> kMayMove{0.1, 0.1, 0.1, 0.04};  // so far, by map. The last one: see coarse_casters_within()
+inline constexpr double kDeep = 2;  // a map reaches so many radii towards the sun and away from it
+
+// Right, up and away from the sun. In doubles: 300 km from the middle floats would be centimetres off.
+struct SunAxes {
+    Place right, up, away;
+    explicit SunAxes(Vec3 to_sun);
+    Place seen(Place from, Place to) const;  // the way from one to the other: right, up, away
+};
+
+// Where the middle of a map belongs for this eye. Always a whole number of texels from the middle of the world: so when the map
+// moves on, each point of the land stays in the same place within its texel, and the edges of shadows do not crawl.
+Place sun_map_middle(const SunAxes& axes, const SunRules& rules, std::size_t map, Place eye);
+
+// Whether a box may throw a shadow onto what this map shows. What lies nearer to the sun counts, however far away it is.
+bool sun_map_sees(const SunAxes& axes, const SunRules& rules, std::size_t map, Place middle, Place low, double edge);
+
+// Which maps to draw next, so that a frame seldom has to draw more than one.
+struct SunTurn {
+    std::size_t map = 0;
+    Place middle;
+    bool moved = false;  // if not, it has to be drawn only if its casters really have changed
+};
+class SunTurns {
+public:
+    struct Map {
+        std::optional<Place> middle;  // where it was drawn; nothing if it never was
+        bool changed = false;         // what throws shadows there may have changed since then
+        int waited = 0;               // frames since then
+    };
+    void casters_changed();
+    void forget_all() { maps_ = {}; }
+    // One more frame. Puts the maps to be drawn now into `out` and returns how many. They count as drawn from then on.
+    std::size_t next(const SunAxes& axes, const SunRules& rules, Place eye, std::array<SunTurn, kMostSunMaps>& out);
+    const Map& map(std::size_t i) const { return maps_[i]; }
+
+private:
+    std::array<Map, kMostSunMaps> maps_{};
+};
+
+}  // namespace engine
