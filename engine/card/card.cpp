@@ -7,6 +7,7 @@ namespace engine {
 std::unique_ptr<Card> Card::open(Desktop desktop, std::string& why, bool careful) {
     if (desktop == Desktop::none) {
         SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "offscreen", SDL_HINT_OVERRIDE);
+        SDL_SetHint(SDL_HINT_ASSERT, "abort");  // a mistake ends a test at once instead of asking someone who is not there
     }
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         why = std::string("no screen: ") + SDL_GetError();

@@ -43,6 +43,7 @@ private:
     LookRules look_;
     SDL_Window* window_ = nullptr;
     SDL_Gamepad* gamepad_ = nullptr;
+    bool mouse_held_ = false;
     std::unique_ptr<Events> events_;
 };
 

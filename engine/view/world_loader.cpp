@@ -296,6 +296,9 @@ void WorldLoader::ask() {
         if (busy()) {
             return;
         }
+        if (const auto own = regions_.find(region_of(wish.key)); own != regions_.end() && own->second.missing) {
+            continue;  // it has just turned out that there is nothing, after the wish was noted
+        }
         bool all_there = true;
         each_region_of(wish.key, [&](const Key& key) {
             RegionSlot& slot = regions_.at(key);

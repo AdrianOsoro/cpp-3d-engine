@@ -53,6 +53,7 @@ CardPipeline pipeline(SDL_GPUDevice* device, const CardShader& vertex, const Car
         target.blend_state.enable_blend = true;
         target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
         target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        target.blend_state.color_blend_op = target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
         target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
         target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     }
