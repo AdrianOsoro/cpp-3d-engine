@@ -1,13 +1,14 @@
 #include "engine/view/auto_share.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace engine {
 
 namespace {
 
 constexpr double kLook = 0.5;       // seconds between two looks at the mean time of a frame
-constexpr double kHitch = 0.1;      // a single frame this long is a file or the desktop, not the graphics card
+constexpr double kHitch = 0.1;      // a single frame this long is a file or the desktop, but a second one after it is not
 constexpr double kMayExceed = 1.1;  // times the goal: clocks and screens are never quite even
 constexpr double kSettled = 30;     // seconds after which a step up counts as a success
 constexpr double kHelped = 0.95;
@@ -24,7 +25,7 @@ void AutoShare::go_to(std::size_t step) {
 // How much time is left over cannot be seen: with a screen to wait for, a frame takes one beat whether the card was busy for
 // all of it or not. So a step up has to be tried, and each try that fails doubles the wait before the next.
 double AutoShare::next(double frame) {
-    if (frame > kHitch) {
+    if (const bool before = std::exchange(hitch_before_, frame > kHitch); hitch_before_ && !before) {
         return share();
     }
     since_change_ += frame;

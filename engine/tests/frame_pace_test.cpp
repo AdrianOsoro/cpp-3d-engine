@@ -1,6 +1,7 @@
 // The time of the main loop, by an invented clock, and once by the real one.
 #include "engine/base/frame_pace.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <print>
 #include <vector>
@@ -8,6 +9,7 @@
 #include "engine/base/timing.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
+#include "engine/view/auto_share.hpp"
 
 using namespace engine;
 
@@ -20,19 +22,87 @@ void test_world_time() {
     CHECK(pace.next(1000).passed == 0);  // it began long before the loop did
     FramePace::Frame frame = pace.next(1000.016);
     CHECK(near(frame.passed, 0.016) && near(frame.world, 0.016) && !frame.halted);
-    // The computer slept for a year, or the window was hidden for a moment.
-    for (const double halt : {0.11, 5.0, 3.2e7}) {
+    // The whole program stood still for a moment, or for a year.
+    for (const double halt : {1.1, 5.0, 3.2e7}) {
         const double before = 2000;
         FramePace one;
         one.next(before);
         frame = one.next(before + halt);
-        CHECK(near(frame.passed, halt) && frame.world == FramePace::kHalt && frame.halted);
+        CHECK(near(frame.passed, halt) && frame.world == FramePace::kLongestStep && frame.halted);
         frame = one.next(before + halt + 0.01);  // and after it everything is as usual
         CHECK(near(frame.passed, 0.01, 1e-7) && near(frame.world, 0.01, 1e-7) && !frame.halted);
     }
     frame = pace.next(900);  // a clock that runs back
     CHECK(frame.passed == 0 && frame.world == 0 && !frame.halted);
     CHECK(near(pace.next(900.01).world, 0.01));
+}
+
+// What play.cpp does with the length of a frame: the numbers on the screen and the automatic sharpness.
+struct Watched {
+    FramePace pace;
+    FrameTimer timer;
+    AutoShare chooser{1.0 / 55};
+    double now = 100, lowest = 1;
+    int halts = 0;
+
+    Watched() { pace.next(now); }
+    void frame(double seconds, bool excused = false) {
+        const FramePace::Frame one = pace.next(now += seconds, excused);
+        CHECK(one.world <= 0.1 + 1e-9);
+        if (one.halted) {
+            ++halts;
+        } else {
+            timer.add(one.passed);
+            lowest = std::min(lowest, chooser.next(one.passed));
+        }
+    }
+};
+
+void test_slow_is_no_halt() {
+    // A computer that manages 8 frames a second needs fewer pixels most of all.
+    Watched slow;
+    for (int i = 0; i < 20; ++i) {
+        slow.frame(0.125);
+    }
+    CHECK(slow.chooser.share() < 1 && slow.halts == 0 && slow.timer.times().frames == 20 && near(slow.timer.times().average, 0.125));
+    // One hitch is seen, but it is not the graphics card's fault.
+    Watched hitch;
+    for (int i = 0; i < 300; ++i) {
+        hitch.frame(i == 150 ? 0.15 : 0.016);
+    }
+    CHECK(near(hitch.timer.times().worst, 0.15) && hitch.chooser.share() == 1 && hitch.halts == 0);
+    // Several among a hundred are among the slow ones too.
+    for (int i = 0; i < 300; ++i) {
+        hitch.frame(i % 40 == 0 ? 0.15 : 0.016);
+    }
+    CHECK(near(hitch.timer.times().slow, 0.15) && hitch.chooser.share() == 1);
+    // A halt of 3 s spoils neither.
+    Watched halt;
+    for (int i = 0; i < 300; ++i) {
+        halt.frame(i == 150 ? 3 : 0.016);
+    }
+    CHECK(near(halt.timer.times().worst, 0.016) && halt.chooser.share() == 1 && halt.halts == 1);
+    // But a row of such frames is a very slow computer, and not even that is hidden.
+    Watched crawling;
+    for (int i = 0; i < 20; ++i) {
+        crawling.frame(1.5);
+    }
+    CHECK(crawling.halts == 1 && crawling.timer.times().frames == 19 && crawling.lowest < 1);
+}
+
+void test_excused() {
+    Watched one;
+    for (int i = 0; i < 300; ++i) {
+        one.frame(i % 10 == 0 ? 0.3 : 0.016, i % 10 == 0);  // hidden again and again
+    }
+    CHECK(one.halts == 30 && near(one.timer.times().worst, 0.016) && one.chooser.share() == 1);
+
+    SleepWatch watch;
+    CHECK(!watch.slept(1000, 5000));  // it slept long before the game began
+    CHECK(!watch.slept(1000.016, 5000.016) && !watch.slept(1003, 5003.001));  // a slow frame is no sleep
+    CHECK(watch.slept(1003.02, 8600) && !watch.slept(1003.04, 8600.02));
+    SleepWatch real;
+    CHECK(!real.slept() && !real.slept());
 }
 
 // Plays a loop whose frames need `work(i)` seconds. Returns the times at which they began.
@@ -103,6 +173,8 @@ void test_real_clock() {
 
 int main() {
     test_world_time();
+    test_slow_is_no_halt();
+    test_excused();
     test_limit();
     test_real_clock();
     std::println("the time of the main loop: all good");
