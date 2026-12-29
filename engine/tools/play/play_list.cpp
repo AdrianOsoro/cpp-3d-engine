@@ -5,6 +5,7 @@
 #include <cmath>
 #include <fstream>
 #include <numbers>
+#include <print>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -173,10 +174,13 @@ std::optional<std::string> PlayList::step(const Around& around, Actions& actions
             } else if ((waited_ += kFrame) > kPatience) {
                 throw std::runtime_error("something is in the way");
             }
-            over = distance < 0.4;
+            over = distance < (words.size() > 3 ? 2 : 0.4);  // who flies fast makes almost a metre in a frame
             if (!over) {
                 turn_to(std::atan2(x, -z), 0);
                 actions.forward = 1;
+                for (std::size_t i = 3; i < words.size(); ++i) {
+                    hold(actions, words[i], frame == 0);
+                }
             }
         } else if (what == "above" || what == "below") {
             if ((what == "above") != (around.feet.y > number(1))) {
@@ -187,6 +191,8 @@ std::optional<std::string> PlayList::step(const Around& around, Actions& actions
             if (!is_like(name, word(4))) {
                 throw std::runtime_error("there is " + name);
             }
+        } else if (what == "memory") {
+            std::println("memory {}: {}", word(1), around.memory());
         } else if (what == "picture") {
             picture = word(1);
         } else {
