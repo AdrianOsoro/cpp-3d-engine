@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tries out what scripts/package.sh has made, as if on somebody else's computer: scripts/check-package.sh [ARCHIVE]
-# Unpacks it elsewhere (into a path with spaces and letters beyond ASCII), looks for traces of this computer, for libraries and instructions that others lack, and plays for a few
-# seconds without a desktop. It needs a graphics card. Ends with 1 if anything is wrong.
+# Unpacks it elsewhere, in a path with spaces and letters beyond ASCII, looks for traces of this computer, for libraries and
+# instructions that others lack, and plays for a few seconds without a desktop. It needs a graphics card. Ends with 1 if anything is wrong.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 archive=$(realpath "${1:-build/give/melbourne-linux-x86_64.tar.gz}")
@@ -19,8 +19,9 @@ program=$game/program/engine_play
 # --- traces of this computer and whoever uses it ---
 traces=("$HOME" "$PWD" "$(id -un)" "$(uname -n)" "$(git config user.name || true)" "$(git config user.email || true)")
 clean=1
+# Fedora calls every new computer "fedora", so there the word says nothing.
 for trace in "${traces[@]}"; do
-    if ((${#trace} >= 4)) && grep -rlaiF -e "$trace" "$game"; then
+    if ((${#trace} >= 4)) && [[ $trace != fedora && $trace != localhost ]] && grep -rlaiF -e "$trace" "$game"; then
         wrong "the files above name something of this computer or its owner"; clean=0
     fi
 done
@@ -31,7 +32,9 @@ fi
 
 # --- instructions ---
 # AVX-512 shows as the wide registers, as registers 16 to 31, or as mask registers.
-if objdump -d --no-show-raw-insn "$program" | grep -m5 -E '%zmm|%[xy]mm(1[6-9]|2[0-9]|3[01])|%k[0-7]'; then
+wide=$(objdump -d --no-show-raw-insn "$program" | grep -E '%zmm|%[xy]mm(1[6-9]|2[0-9]|3[01])|%k[0-7]' || true)
+if [[ -n $wide ]]; then
+    head -5 <<< "$wide"
     wrong "the program has AVX-512 instructions"
 else
     right "no AVX-512 instruction in the program"
@@ -44,7 +47,7 @@ echo "$libraries"
 unexpected=$(echo "$libraries" | awk '{ print $1 }' | grep -vE '^(linux-vdso|libSDL3|libz|libstdc\+\+|libm|libgcc_s|libc)\.so|^/lib64/ld-linux' || true)
 [[ -z $unexpected ]] && right "no unexpected library" || wrong "unexpected: $unexpected"
 for one in libSDL3.so.0 libz.so.1; do
-    echo "$libraries" | grep -qF "$one => $game/program/" && right "$one comes from the package" || wrong "$one does not come from the package"
+    [[ $libraries == *"$one => $game/program/"* ]] && right "$one comes from the package" || wrong "$one does not come from the package"
 done
 for file in "$program" "$game"/program/*.so* "$game"/program/spare/*; do
     echo "   $(basename "$file") needs $(objdump -T "$file" | grep -F '*UND*' | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1)"
@@ -56,12 +59,16 @@ if (cd / && "${alone[@]}" "$game/play.sh" --test 5,1280,720 "$place/picture.png"
 else
     wrong "it does not play"
 fi
-left=$(find "$place/home" -type f)
-echo "   left in the home folder: ${left:-nothing}"
+left=$(find "$place/home" -type f -not -path '*/.cache/mesa_shader_cache*' -not -path '*/.cache/radv_builtin_shaders*')
+echo "   left in the home folder, beside what the graphics driver keeps there: ${left:-nothing}"
 
 # --- older systems, imitated by libraries without the newer functions ---
-echo 'int nothing_here;' | gcc -shared -x c - -Wl,-soname,libstdc++.so.6 -o "$place/old/libstdc++.so.6"
-echo 'int nothing_here;' | gcc -shared -x c - -Wl,-soname,libm.so.6 -o "$place/ancient/libm.so.6"
+old_library() {  # NAME VERSION FOLDER
+    echo "$2 { global: nothing_here; };" > "$3/versions"
+    echo 'int nothing_here;' | gcc -shared -x c - "-Wl,-soname,$1,--version-script,$3/versions" -o "$3/$1"
+}
+old_library libstdc++.so.6 GLIBCXX_3.4 "$place/old"
+old_library libm.so.6 GLIBC_2.2.5 "$place/ancient"
 if (cd / && "${alone[@]}" LD_LIBRARY_PATH="$place/old" "$game/play.sh" --test 1,640,360 "$place/old.png" > "$place/old.txt" 2>&1); then
     right "it plays with the spare libstdc++ where the system's is too old"
 else
@@ -84,8 +91,8 @@ else
     right "the check of the processor has no instruction that needs a new processor"
 fi
 code=0
-gdb -q -batch -return-child-result -ex 'set breakpoint pending on' -ex 'break __cpu_indicator_init' -ex run -ex finish \
-    -ex 'set variable *(int(*)[4])&__cpu_model = {0, 0, 0, 0}' -ex 'set variable *(int(*)[1])&__cpu_features2 = {0}' -ex continue "$unstripped" > "$place/processor.txt" 2>&1 || code=$?
+gdb -q -batch -return-child-result -ex 'break __cpu_indicator_init' -ex run -ex finish -ex delete \
+    -ex 'set {int}((char*)&__cpu_features2 + 8) = 0' -ex continue "$unstripped" > "$place/processor.txt" 2>&1 || code=$?
 if ((code == 3)) && grep -q "too old for this game" "$place/processor.txt"; then
     right "a processor without AVX2: $(grep -A1 'too old for this game' "$place/processor.txt")"
 else

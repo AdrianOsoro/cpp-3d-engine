@@ -7,6 +7,7 @@
 //   go X Z [WISH...]            straight on to there, turning as needed
 //   above HEIGHT, below HEIGHT  fails if the feet are not
 //   picture NAME                what the eyes see
+#include <bit>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -109,6 +110,7 @@ public:
     const Player& player() const { return player_; }
     double seconds() const { return seconds_; }
     double way() const { return way_; }
+    std::uint64_t print() const { return print_; }
 
     std::string ahead() const {
         Ground ground(map_, solids_);
@@ -128,6 +130,21 @@ private:
         if (const Body& body = player_.walker().body; body.in_a_wall || !is_free(ground, body.box())) {
             throw Failure("in a wall");
         }
+        remember();
+    }
+
+    // To the last bit, unlike the numbers that are printed.
+    void remember() {
+        const Walker& walker = player_.walker();
+        ByteWriter out;
+        out.number(print_);
+        for (const std::int32_t value : walker.body.at) {
+            out.signed_number(value);
+        }
+        for (const float value : {walker.body.velocity.x, walker.body.velocity.y, walker.body.velocity.z, walker.yaw, walker.pitch, walker.eyes, walker.eyes_behind}) {
+            out.number(std::bit_cast<std::uint32_t>(value));
+        }
+        print_ = checksum(out.view());
     }
 
     void go(double x, double z, Wishes wishes) {
@@ -158,6 +175,7 @@ private:
     std::span<const std::string> names_;
     Player player_{{0, 0, 0}};
     double seconds_ = 0, way_ = 0;
+    std::uint64_t print_ = 0;
 };
 
 int walk(char** argv) {
@@ -209,6 +227,7 @@ int walk(char** argv) {
         std::println("{:6.1f} s {:7.1f} m  at {:7.2f} {:6.2f} {:7.2f}  {}  <- {}; ahead: {}", walker.seconds(), walker.way(), at.x, at.y, at.z,
                      walker.player().walker().body.on_ground ? "on the ground" : "in the air   ", line, walker.ahead());
     }
+    std::println("fingerprint of every step: {:016x}", walker.print());  // the same in every build and on every processor
     std::println("{}", failures == 0 ? "all went well" : std::format("{} orders failed", failures));
     return failures == 0 ? 0 : 1;
 }
