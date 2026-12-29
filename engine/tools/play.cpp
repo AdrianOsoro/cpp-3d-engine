@@ -1,13 +1,17 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
+// --route: in a test, run from place to place instead, until the last one or until something stays in the way.
 // --through-walls flies freely, without a body that walls could stop.
 // --test opens nothing on the desktop: it goes straight ahead for some seconds, saves the last picture and says how fast it was.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <numbers>
+#include <span>
+#include <utility>
 #include <fstream>
 #include <print>
 #include <string>
@@ -33,6 +37,8 @@ namespace {
 constexpr float kAngle = 80;         // of view, from left to right
 constexpr double kLongestStep = 0.1;  // seconds: after a pause the player must not be thrown far away
 constexpr double kNumbersEvery = 0.5;
+constexpr double kPatience = 8;       // seconds without coming closer before someone on a --route gives up
+constexpr double kEdgeNear = 2;       // metres from the end of the world at which the player is told of it
 constexpr double kGoal = 1.0 / 60;    // seconds a frame may take before "automatic" draws fewer pixels
 
 struct Options {
@@ -44,6 +50,7 @@ struct Options {
     int smooth = 4;
     bool through_walls = false;
     std::vector<double> test;  // seconds, width, height
+    std::vector<double> route;
     std::string picture;
 };
 
@@ -80,6 +87,11 @@ Options read_options(int argc, char** argv) {
             out.smooth = static_cast<int>(tools::numbers(next()).at(0));
         } else if (word == "--through-walls") {
             out.through_walls = true;
+        } else if (word == "--route") {
+            out.route = tools::numbers(next());
+            if (out.route.empty() || out.route.size() % 2 != 0) {
+                throw std::invalid_argument("--route needs x and z of each place");
+            }
         } else if (word == "--test") {
             out.test = tools::numbers(next());
             out.picture = next();
@@ -108,6 +120,52 @@ bool has_regions(const std::filesystem::path& folder) {
 Wishes wishes_of(const Actions& a, bool fly) {
     return {.forward = a.forward, .right = a.right, .turn_right = a.turn_right, .turn_up = a.turn_up, .jump = a.is_held(Action::jump) || a.was_pressed(Action::jump),
             .crouch = a.is_held(Action::crouch), .run = a.is_held(Action::sprint), .fly = fly};
+}
+
+// Runs along a list of places as a player would, by turning the head and pressing keys.
+class Runner {
+public:
+    explicit Runner(std::span<const double> route) : route_(route) {}
+    // False at the end of the route, or if it comes no closer.
+    bool run(Place eye, double yaw, double seconds, Actions& actions) {
+        while (next_ < route_.size()) {
+            const double x = route_[next_] - eye.x, z = route_[next_ + 1] - eye.z, distance = std::hypot(x, z);
+            if (distance > 1) {
+                waited_ += seconds;
+                if (distance < closest_ - 0.5) {
+                    waited_ = 0;
+                    closest_ = distance;
+                }
+                const double turn = std::remainder(std::atan2(x, -z) - yaw, 2 * std::numbers::pi);
+                actions.turn_right = static_cast<float>(std::clamp(turn, -4 * seconds, 4 * seconds));
+                actions.forward = std::abs(turn) < 0.5 ? 1 : 0;
+                actions.held[static_cast<std::size_t>(Action::sprint)] = true;
+                if (waited_ > 0.5) {  // round a post: some steps to one side, then further to the other
+                    actions.right = waited_ < 1.5 ? 1.0F : waited_ < 4 ? -1.0F : 1.0F;
+                    actions.held[static_cast<std::size_t>(Action::jump)] = true;
+                }
+                return waited_ < kPatience;
+            }
+            next_ += 2;
+            closest_ = 1e9;
+        }
+        return false;
+    }
+    std::size_t reached() const { return next_ / 2; }
+
+private:
+    std::span<const double> route_;
+    std::size_t next_ = 0;
+    double closest_ = 1e9, waited_ = 0;
+};
+
+bool world_ends_near(const WorldLoader& loader, Place at) {
+    for (const auto& [x, z] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+        if (loader.ends_at({at.x + x * kEdgeNear, at.y, at.z + z * kEdgeNear})) {
+            return true;
+        }
+    }
+    return false;
 }
 
 int play(const Options& options) {
@@ -148,6 +206,9 @@ int play(const Options& options) {
     bool numbers = test, first = true, all_there = false;
     double since_numbers = kNumbersEvery, flown = 0;
     std::vector<double> frames;  // of a test
+    std::size_t gaps = 0, late = 0, most_late = 0;  // pictures with a gap, pictures with something too coarse, and how much at worst
+    Runner runner(options.route);
+    bool at_edge = false;
     if (!test) {
         window.hold_mouse(true);
     }
@@ -155,7 +216,11 @@ int play(const Options& options) {
         const double passed = timer.next_frame(), seconds = std::min(passed, kLongestStep);
         Actions actions = window.read_actions(seconds);
         if (test && all_there) {
-            actions.forward = 1;
+            if (options.route.empty()) {
+                actions.forward = 1;
+            } else if (!runner.run(flight.eye, flight.gaze.yaw, seconds, actions)) {
+                break;
+            }
             flown += passed;
             frames.push_back(passed);
         }
@@ -217,7 +282,16 @@ int play(const Options& options) {
         loader.choose(camera, items);
         painter.draw(camera, items);
 
+        if (test && all_there) {
+            gaps += loader.state().gaps > 0 ? 1 : 0;
+            late += loader.state().late > 0 ? 1 : 0;
+            most_late = std::max(most_late, loader.state().late);
+        }
         since_numbers += passed;
+        if (const bool near = world_ends_near(loader, flight.eye); near != at_edge) {
+            at_edge = near;
+            since_numbers = kNumbersEvery;
+        }
         if (since_numbers >= kNumbersEvery) {
             since_numbers = 0;
             std::string lines;
@@ -230,6 +304,9 @@ int play(const Options& options) {
             if (numbers) {
                 lines += std::format("\n{} x {} pixels, {:.0f} %{}", painter.scene_width(), painter.scene_height(), share * 100, automatic ? ", automatic" : "");
                 lines += share < 1 ? std::format(", enlarged to {} x {} by {}", painter.width(), painter.height(), options.enlarge == Enlarge::fsr1 ? "FSR 1" : "mixing") : "";
+            }
+            if (at_edge) {
+                lines += std::string(lines.empty() ? "" : "\n") + "The world ends here.";
             }
             if (!test && !window.holds_mouse()) {
                 lines += std::string(lines.empty() ? "" : "\n") + "Click to go on, Esc to quit";
@@ -258,6 +335,10 @@ int play(const Options& options) {
         std::println("{} frames of {} x {}, {:.2f} ms each, one in a hundred longer than {:.2f} ms, longest {:.2f} ms; {} triangles, {} commands in {} calls; {:.0f} MB on the card", frames.size(),
                      painter.width(), painter.height(), sum * 1000 / static_cast<double>(frames.size()), frames[frames.size() * 99 / 100] * 1000, frames.back() * 1000, painter.numbers().triangles,
                      painter.numbers().commands, painter.numbers().calls, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
+        std::println("{} pictures with a gap, {} with something too coarse ({} places at worst); {:.0f} MB of world at most", gaps, late, most_late, static_cast<double>(loader.state().most_memory) / 1e6);
+        if (!options.route.empty()) {
+            std::println("{} of {} places reached; at {:.0f} {:.0f} {:.0f} after {:.0f} s", runner.reached(), options.route.size() / 2, flight.eye.x, flight.eye.y, flight.eye.z, flown);
+        }
         write_png(options.picture, painter.width(), painter.height(), painter.rgb());
     }
     return 0;

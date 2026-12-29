@@ -74,6 +74,9 @@ public:
     // What to draw now, nearest first.
     void choose(const Camera& camera, std::vector<DrawItem>& items);
     const LoadState& state() const { return state_; }
+    // True where the world is known to have no land, not where it is only still to come. To a walker both are walls, and this
+    // tells what to say about it.
+    bool ends_at(Place at) const;
 
     // For those who walk here (see loaded_land.hpp): the regions whose single metres are in memory now, and what their cells
     // are to a body. nullptr before the first region has come.
