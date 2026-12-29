@@ -23,6 +23,10 @@ namespace {
 
 const std::vector<RegionKey> kRegions{{0, -1}, {0, 0}, {-1, -1}, {-1, 0}};
 
+// Between the two tracks before the station. Not on one of them: a tram waits for a player who stands before it, and with it all
+// others.
+const Spot kWatcher{5.5, 10, -38};
+
 struct Outcome {
     int looks = 0, crossed = 0, run_over = 0, vehicles = 0;
     int clipped = 0;    // on a crossing, by one that stands: if it sets off just then, somebody is run over
@@ -76,6 +80,9 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
         }
         ++step;
         out.vehicles = std::max(out.vehicles, static_cast<int>(life.traffic().vehicles().size()));
+        for (const Lane& l : life.network().lanes()) {
+            CHECK(step > 1 || std::ranges::none_of(l.path.points, [&](const Spot& p) { return std::hypot(p.x - at.x, p.z - at.z) < 2; }));  // the watcher stands in nobody's way
+        }
         std::vector<std::pair<const Vehicle*, Bodies>> vehicles;
         for (const Vehicle& v : life.traffic().vehicles()) {
             CHECK(!life.network().lanes()[static_cast<std::size_t>(v.lanes.back())].closed);
@@ -89,7 +96,8 @@ Outcome watch(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed,
             out.crossed += crossing ? 1 : 0;
             out.close += std::hypot(w.pose.at.x - 5, w.pose.at.z + 26) < 15 ? 1 : 0;
             auto& [place, since] = still.try_emplace(w.id, w.pose.at, step).first->second;
-            if (!crossing || std::hypot(place.x - w.pose.at.x, place.z - w.pose.at.z) > 0.5) {
+            // Who has crossed and waits at the kerb for the next crossing still belongs to the first one, but stands off the road.
+            if (!crossing || w.waits_for >= 0 || std::hypot(place.x - w.pose.at.x, place.z - w.pose.at.z) > 0.5) {
                 place = w.pose.at;
                 since = step;
             }
@@ -163,7 +171,7 @@ int arrive(const std::shared_ptr<const RealRoads>& roads, std::uint64_t seed, in
                 }
             }
         } else if (step % (kStay + kAway) < kStay) {
-            answers.viewers = {{"Guest" + std::to_string(visit), {8, 10, -35}, 0, 0}};
+            answers.viewers = {{"Guest" + std::to_string(visit), kWatcher, 0, 0}};
         }
         const Orders orders = life.step(answers);
         answers = {};
@@ -224,7 +232,7 @@ void check_tracks_go_on(const std::shared_ptr<const KeptRoads>& kept) {
             now = step;
             const bool known = std::ranges::all_of(kRegions, [&](const RegionKey& r) { return life.network().has(r); });
             since_known += known ? 1 : 0;
-            answers.viewers = {{"Guest", {8, 10, -35}, 0, 0}};
+            answers.viewers = {{"Guest", kWatcher, 0, 0}};
             const Orders orders = life.step(answers);
             answers = {};
             for (const GroundQuestion& q : orders.questions) {
@@ -405,7 +413,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     constexpr int kAWhile = 600;
-    CHECK(watch(roads, 1, 170, {8, 10, -35}, kAWhile).mark == watch(roads, 1, 170, {8, 10, -35}, kAWhile).mark);  // the same every time
+    CHECK(watch(roads, 1, 170, kWatcher, kAWhile).mark == watch(roads, 1, 170, kWatcher, kAWhile).mark);  // the same every time
     const auto number = [&](int which, int otherwise) { return argc > which ? std::atoi(argv[which]) : otherwise; };
     const int first = number(1, 1), seeds = number(2, 1), minutes = number(3, 15);
     struct Run {
@@ -426,7 +434,7 @@ int main(int argc, char** argv) {
         for (std::size_t i = 0; i < std::min(kThreads, runs.size()); ++i) {
             threads.emplace_back([&] {
                 for (std::size_t n = next++; n < runs.size(); n = next++) {
-                    runs[n].out = watch(roads, static_cast<std::uint64_t>(runs[n].seed), runs[n].late, {8, 10, -35}, minutes * 600);
+                    runs[n].out = watch(roads, static_cast<std::uint64_t>(runs[n].seed), runs[n].late, kWatcher, minutes * 600);
                 }
             });
         }
