@@ -37,6 +37,12 @@ void move_mouse(float x, float y) {
     event.motion.yrel = y;
     CHECK(SDL_PushEvent(&event));
 }
+void turn_wheel(float notches) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_WHEEL;
+    event.wheel.y = notches;
+    CHECK(SDL_PushEvent(&event));
+}
 void tell(Uint32 type) {
     SDL_Event event{};
     event.type = type;
@@ -99,6 +105,37 @@ void test_mouse(SdlWindow& window) {
     click(SDL_BUTTON_LEFT, false);
     a = window.read_actions(0.01);
     CHECK(!a.was_pressed(Action::attack) && !a.is_held(Action::attack));
+    click(SDL_BUTTON_MIDDLE, true);
+    click(SDL_BUTTON_MIDDLE, false);
+    a = window.read_actions(0.01);
+    CHECK(a.was_pressed(Action::pick) && !a.is_held(Action::pick));
+}
+
+void test_row(SdlWindow& window) {
+    Actions a = window.read_actions(0.01);
+    CHECK(a.slot == -1 && a.scroll == 0);
+    key(SDL_SCANCODE_1, true);
+    CHECK(window.read_actions(0.01).slot == 0);
+    CHECK(window.read_actions(0.01).slot == -1);  // still down, but not pressed again
+    key(SDL_SCANCODE_9, true);
+    key(SDL_SCANCODE_0, true);
+    CHECK(window.read_actions(0.01).slot == 8);
+    for (const auto code : {SDL_SCANCODE_1, SDL_SCANCODE_9, SDL_SCANCODE_0}) {
+        key(code, false);
+    }
+    turn_wheel(-1);
+    turn_wheel(-1);
+    a = window.read_actions(0.01);
+    CHECK(a.scroll == 2 && a.menu.scroll == 2);
+    turn_wheel(1);
+    CHECK(window.read_actions(0.01).scroll == -1);
+    // A fine wheel turns by parts of a notch, and none is lost.
+    int scrolled = 0;
+    for (int i = 0; i < 8; ++i) {
+        turn_wheel(-0.25F);
+        scrolled += window.read_actions(0.01).scroll;
+    }
+    CHECK(scrolled == 2);
 }
 
 // The same keys as a menu reads them, and typed letters.
@@ -195,6 +232,7 @@ int main() {
     window.read_actions(0);
     test_keys(window);
     test_mouse(window);
+    test_row(window);
     test_menu(window);
     test_showing(window, painter);
     int count = 0;
@@ -202,5 +240,5 @@ int main() {
     CHECK(count == 1);
     test_hidden(window, all[0]);
     SDL_free(all);
-    std::println("keys, mouse, showing and hiding are right");
+    std::println("keys, mouse, the row, showing and hiding are right");
 }

@@ -9,8 +9,8 @@
 
 namespace engine {
 
-enum class Action : std::uint8_t { jump, crouch, sprint, use, attack, fly, menu, full_screen, numbers, fewer_pixels };
-inline constexpr std::size_t kActions = 10;
+enum class Action : std::uint8_t { jump, crouch, sprint, use, attack, fly, menu, full_screen, numbers, fewer_pixels, pick };
+inline constexpr std::size_t kActions = 11;
 
 // The same keys and buttons once more, as a menu understands them. Held keys repeat themselves, as in every program.
 struct MenuInput {
@@ -26,6 +26,8 @@ struct Actions {
     float turn_right = 0, turn_up = 0;     // radians since the last frame: add them to where the player looks
     std::array<bool, kActions> held{};     // down now
     std::array<bool, kActions> pressed{};  // went down since the last frame, even if it is up again already
+    int slot = -1;                         // the number key that went down since the last frame, from 0; -1 if none did
+    int scroll = 0;                        // so many further along a row since the last frame; less than 0 is back
     bool wants_to_close = false;           // the window's cross was clicked, or the computer is shutting down
     MenuInput menu;
 
