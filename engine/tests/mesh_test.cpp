@@ -271,7 +271,7 @@ void test_far(const std::vector<Look>& looks) {
     const std::vector<Look> far = far_looks(looks);
     CHECK(far[nothing].empty && far[fence].empty && far[thin].empty && far[pane].empty);
     CHECK(!far[slab].empty && far[slab].boxes.empty() && !far[leaves].empty);
-    CHECK(far[slab].layer == Layer::solid && far[leaves].layer == Layer::solid && far[water].layer == Layer::water && far[water].hides_all);
+    CHECK(far[slab].layer == Layer::solid && far[leaves].layer == Layer::solid && far[water].layer == Layer::water && far[water].hides_ground);
     // A lake of far water on stone: its surface is still water, and the bed below it is not drawn.
     const auto far_table = std::make_unique<LookTable>(far);
     Scene scene;

@@ -8,21 +8,24 @@ namespace engine {
 
 Levels::Levels(const Region& region, const LookTable& near, const LookTable& far, Jobs& jobs) {
     LevelCells cells = finest_level(region);
-    mesh_all(levels_[0], std::move(cells), near, jobs);
+    cells.waters = std::make_shared<const WaterTops>(cells, near);
+    mesh_all(0, std::move(cells), near, jobs);
     for (std::size_t i = 1; i < kLevels; ++i) {
         const LevelCells& fine = levels_[i - 1].cells;
         Level& level = levels_[i];
         cells.box = coarser_box(fine.box);
+        cells.waters = fine.waters;
         cells.sections.assign(cells.box.size(), PackedSection());
         jobs.for_each(cells.box.size(), [&](std::size_t at) { cells.sections[at] = coarser_section(fine, far, cells.box.place(at)); });
-        mesh_all(level, std::move(cells), far, jobs);
+        mesh_all(i, std::move(cells), far, jobs);
         for (std::size_t at = 0; at < fine.box.size(); ++at) {
             level.something[level.cells.box.index(floor_div(fine.box.place(at), 2))] |= levels_[i - 1].something[at];
         }
     }
 }
 
-void Levels::mesh_all(Level& level, LevelCells cells, const LookTable& looks, Jobs& jobs) {
+void Levels::mesh_all(std::size_t i, LevelCells cells, const LookTable& looks, Jobs& jobs) {
+    Level& level = levels_[i];
     level.cells = std::move(cells);
     const Box3& box = level.cells.box;
     level.meshes.resize(box.size());
@@ -33,6 +36,7 @@ void Levels::mesh_all(Level& level, LevelCells cells, const LookTable& looks, Jo
             around[side] = &level.cells.at(box.place(at) + kSideSteps[side]);
         }
         level.meshes[at] = mesh_section(looks, level.cells.sections[at], around);
+        level.cells.waters->lay(level.meshes[at], box.place(at), static_cast<int>(i));
         level.something[at] = level.meshes[at].empty() ? 0 : 1;
     });
 }

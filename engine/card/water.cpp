@@ -208,7 +208,7 @@ void Waters::list(const CardPainter::Parts& parts, const Camera& camera, std::sp
         }
         return dot(corner, cross(one.along, one.across)) < 0 && camera.sees(low, high);
     });
-    // Land in less detail has water that hides its bed (see Look::hides_all). So before the nearest of it begins, one must not see
+    // Land in less detail has water that hides its bed (see Look::hides_ground). So before the nearest of it begins, one must not see
     // into the water any more, or a line would show there. Any land counts, not only water: it begins equally far away on all sides, so
     // the water does not change when the eye turns.
     float finest = std::numeric_limits<float>::max();
