@@ -247,6 +247,8 @@ std::vector<Look> looks_of(const Palette& palette, ColourTable& colours) {
         if (const auto found = colours.of.find(state.name); found != colours.of.end()) {
             look.top = found->second.first;
             look.side = found->second.second;
+        } else if (colours.others) {
+            look.top = look.side = *colours.others;
         } else if (colours.missing.insert(state.name).second) {
             std::println(stderr, "renderer: no colour for {}", state.name);
         }

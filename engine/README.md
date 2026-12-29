@@ -118,7 +118,7 @@ build/engine/engine_walk build/regions/0_0.vox,build/regions/0_-1.vox,build/regi
 No file from outside may stop the engine or fill the memory. A region that is empty, cut short, changed, too large in its own
 words, unreadable or no file at all stays empty and is named once in `LoadState::problems`; the others load as usual, and every
 minute or so it is looked for again. What is in memory already stays when its file goes. A wrong line in
-`config/block_colours.txt` costs only itself. `tests/broken_files_test.cpp` does all of this on purpose, with a fixed seed.
+`config/block_colours.txt` costs only itself. Without that file all blocks are grey, and the engine says so at once. `tests/broken_files_test.cpp` does all of this on purpose, with a fixed seed.
 
 When a painter says that it has no room (`NoRoom`), the world gets by with less detail and tries a little more every ten seconds.
 `CardPainter` does not say so yet: a graphics card that runs out of memory still ends the program with a sentence.

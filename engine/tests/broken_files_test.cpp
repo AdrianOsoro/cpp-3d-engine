@@ -11,6 +11,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <set>
 #include <print>
 #include <thread>
 
@@ -472,29 +473,43 @@ void test_colours(const fs::path& place) {
         }
         materials_of(wrong);
     }
-    CHECK(throws<std::runtime_error>([&] { materials_of({}); }));
-    CHECK(throws<std::runtime_error>([&] { materials_of(Bytes(3000, 0)); }));
     // One line that is no colour costs only itself, not all that come after it.
     Bytes with_line = good;
     const std::string_view strange = "stone_of_no_colour nan -5 1e30 blue\n\nand_one_more 1\n";
     with_line.insert(with_line.begin(), strange.begin(), strange.end());
     CHECK(materials_of(with_line) == expected);
 
-    // Without the file there are no looks, so no regions. It is one problem and not one for each region, and it ends when the
-    // file is there. After that the file may go: what a block was once said to look like stays.
-    fs::remove(path);
-    CountingPainter painter;
-    Errands errands(0);
-    replica::RegionFolder world(folder.path, path);
-    WorldLoader loader(world, painter, errands, near_rules());
-    run(loader, errands, 700);
-    for (const std::string& problem : loader.state().problems) {
-        std::println("{}", problem);
+    // Without the file, or without a colour in it, the world is there all the same, in one colour.
+    std::size_t corners = 0;
+    {
+        CountingPainter painter;
+        Errands errands(0);
+        replica::RegionFolder world(folder.path, kColours);
+        WorldLoader loader(world, painter, errands, near_rules());
+        run(loader, errands, 200);
+        corners = painter.corners();
     }
-    CHECK(loader.state().problems.size() == 1 && loader.state().problems[0].contains("colours.txt") && painter.kept.empty());
+    for (const bool there : {false, true}) {
+        fs::remove(path);
+        if (there) {
+            write_raw(path, Bytes(3000, 0));
+        }
+        CountingPainter painter;
+        Errands errands(0);
+        replica::RegionFolder world(folder.path, path);
+        WorldLoader loader(world, painter, errands, near_rules());
+        run(loader, errands, 200);
+        CHECK(loader.state().problems.empty() && loader.state().regions >= 9 && painter.corners() > corners / 2);
+        std::set<std::tuple<float, float, float>> colours;
+        for (const Material& m : world.materials()) {
+            colours.insert({m.red, m.green, m.blue});
+        }
+        CHECK(colours.size() <= 2);  // grey, and that of what is empty
+    }
+    // After the first look the file may go: what a block was once said to look like stays.
     write_raw(path, good);
-    run(loader, errands, 700);
-    CHECK(!painter.kept.empty() && loader.state().problems.size() == 1);
+    replica::RegionFolder world(folder.path, path);
+    CHECK(world.looks_of(names).size() == names.size());
     fs::remove(path);
     const std::vector<std::string> more{"minecraft:air", "minecraft:acacia_door[half=lower]", "minecraft:zombie_head", "minecraft:acacia_button"};
     CHECK(world.looks_of(more).size() == more.size());

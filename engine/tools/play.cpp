@@ -39,6 +39,7 @@ constexpr double kLongestStep = 0.1;  // seconds: after a pause the player must 
 constexpr double kNumbersEvery = 0.5;
 constexpr double kPatience = 8;       // seconds without coming closer before someone on a --route gives up
 constexpr double kEdgeNear = 2;       // metres from the end of the world at which the player is told of it
+constexpr double kTestStarts = 180;   // seconds within which a --test must have loaded everything
 constexpr double kGoal = 1.0 / 60;    // seconds a frame may take before "automatic" draws fewer pixels
 
 struct Options {
@@ -205,6 +206,7 @@ int play(const Options& options) {
     double share = options.sharp;
     bool numbers = test, first = true, all_there = false;
     double since_numbers = kNumbersEvery, flown = 0;
+    std::size_t told = 0;  // problems of the loader
     std::vector<double> frames;  // of a test
     std::size_t gaps = 0, late = 0, most_late = 0;  // pictures with a gap, pictures with something too coarse, and how much at worst
     Runner runner(options.route);
@@ -280,6 +282,13 @@ int play(const Options& options) {
         painter.draw_share(share, options.enlarge);
         const Camera camera = flight.gaze.camera(flight.eye, kAngle, painter.width(), painter.height());
         loader.choose(camera, items);
+        for (; told < loader.state().problems.size(); ++told) {
+            std::println(stderr, "{}", loader.state().problems[told]);
+        }
+        if (test && !all_there && since_start.seconds() > kTestStarts) {
+            std::println(stderr, "after {:.0f} s the land round the start is still not there", since_start.seconds());
+            return 1;
+        }
         painter.draw(camera, items);
 
         if (test && all_there) {
@@ -322,9 +331,6 @@ int play(const Options& options) {
             all_there = true;
             std::println("everything in full detail after {:.0f} ms", since_start.milliseconds());
         }
-    }
-    for (const std::string& problem : loader.state().problems) {
-        std::println(stderr, "{}", problem);
     }
     if (test && !frames.empty()) {
         std::ranges::sort(frames);

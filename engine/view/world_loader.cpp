@@ -16,6 +16,7 @@ constexpr int kCoarsest = kLevels - 1;
 constexpr double kLeastDetail = 0.1;
 constexpr double kPlanEvery = 2;  // metres
 constexpr std::uint64_t kLookAgain = 3600;  // frames until one looks again whether there is land where there was none
+constexpr std::uint64_t kSqueezed = 30, kSqueezedOut = 120;  // frames until room is asked for again: detail is on its way down, or lowest already
 constexpr std::uint64_t kTryAgain = 600;  // frames after a failure: the file may just have been in the hands of another
 
 int width_of(int level) { return kSectionEdge << level; }
@@ -260,6 +261,9 @@ bool WorldLoader::make_room(std::size_t bytes) {
     return false;
 }
 
+// To read and mesh the same again in every frame, only to find no room for it, would keep a whole thread busy for nothing.
+std::uint64_t WorldLoader::when_there_may_be_room() const { return frame_ + (state_.detail > kLeastDetail ? kSqueezed : kSqueezedOut); }
+
 void WorldLoader::take_arrivals() {
     std::vector<NewRegion> regions;
     std::shared_ptr<const Kinds> kinds;
@@ -294,8 +298,13 @@ void WorldLoader::take_arrivals() {
         }
         slot.missing = fresh.missing;
         for (std::size_t level = static_cast<std::size_t>(kept_from(slot.needed)); level < kLevels; ++level) {
-            if (fresh.levels[level].cells && !slot.levels[level].cells && make_room(fresh.levels[level].bytes)) {
+            if (!fresh.levels[level].cells || slot.levels[level].cells) {
+                continue;
+            }
+            if (make_room(fresh.levels[level].bytes)) {
                 slot.levels[level] = std::move(fresh.levels[level]);
+            } else {
+                slot.try_again = when_there_may_be_room();
             }
         }
     }
@@ -318,8 +327,8 @@ void WorldLoader::take_arrivals() {
         }
         if (column.wanted_in != planned_in_ || !make_room(fresh.bytes) || !keep_meshes(column, fresh)) {
             column.outdated = true;
-            if (state_.detail <= kLeastDetail) {  // it cannot get by with less, so asking at once would be in vain
-                column.try_again = std::max(column.try_again, frame_ + kTryAgain);
+            if (column.wanted_in == planned_in_) {
+                column.try_again = std::max(column.try_again, when_there_may_be_room());
             }
             continue;  // no longer wanted, or no room; if it is still wanted, plan() asks again
         }
