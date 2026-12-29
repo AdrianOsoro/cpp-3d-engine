@@ -13,7 +13,30 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 add_test(NAME engine_named COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/named.cmake)
 
-foreach(test base_test errands_test region_file_test mesh_test view_test flight_test flat_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test disk_order_test save_steps_test killed_save_test)
+# One to a line and in order, so that two branches that each add a test do not collide.
+foreach(test
+  auto_share_test
+  base_test
+  cell_map_test
+  change_test
+  disk_order_test
+  errands_test
+  flat_test
+  flight_test
+  frame_pace_test
+  hands_test
+  killed_save_test
+  loaded_land_test
+  menu_test
+  mesh_test
+  physics_test
+  player_state_test
+  region_file_test
+  save_steps_test
+  view_test
+  walker_test
+  world_save_test
+)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
