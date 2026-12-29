@@ -67,7 +67,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card. `clouds`: the map of the clouds, drawn once while loading. `glow`: round what is very bright. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_card_look` (pictures from the graphics card, from any place), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_card_look` (pictures from the graphics card, from any place), `engine_card_clock` (a library: what each part of a picture takes by the card's own clock), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -83,7 +83,7 @@ Where to begin if you want to change how the world looks. Five places, in this o
    hands over (`out`) what the next step needs. Marked `flat`, a value is the same on the whole rectangle; without it, the card blends
    it from corner to corner.
 5. `card/shaders/solid.frag`: runs once for each pixel, and says its colour. The sums are in `light.glsl`, which only puts
-   together what `sky.glsl` (sky, haze) and its neighbours work out.
+   together what `sky.glsl` (sky, haze), `water.glsl` (water and window glass, which mirror) and their neighbours work out.
 6. `card/shaders/finish.frag`: runs last, once for each pixel of the finished picture: from light, which has no upper end, to
    screen colours (`tone.glsl`).
 
@@ -91,6 +91,8 @@ The numbers for sun, sky and shade all come from one place, `view/daylight.cpp`.
 sun's place in the sky, so a change there changes everything together, and nothing can disagree.
 
 `draw/software_painter.cpp` does steps 3 to 6 without a card. `card_test` compares the two, so a change of the light belongs in both.
+Mirrors are the one thing that it leaves out: it shows water and glass in their own colour, and `water_test` checks what the card makes
+of them. Waves are only slopes (`view/waves.cpp`): the water stays flat and mirrors as if it had waves.
 
 ## Try it
 
