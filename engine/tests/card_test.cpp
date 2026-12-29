@@ -4,8 +4,10 @@
 #include <filesystem>
 #include <format>
 #include <print>
+#include <stdexcept>
 #include <vector>
 
+#include "engine/base/handles.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/named.hpp"
 #include "engine/draw/software_painter.hpp"
@@ -178,9 +180,36 @@ void test_coming_and_going(Card& card, const Levels& levels) {
     busy.draw(camera, {});  // nothing but sky
     const std::vector<std::uint8_t> sky = busy.rgb();
     CHECK(sky[2] > 150 && sky[2] > sky[0]);
+    const std::vector<DrawItem> old = items;
     items = scene(levels, camera, 1e9, busy);
     busy.draw(camera, items);
     CHECK(busy.rgb() == expected);
+    busy.draw(camera, old);  // others have their places now
+    CHECK(busy.rgb() == sky);
+    for (const DrawItem& item : old) {
+        busy.forget(item.mesh);  // a second time
+    }
+
+    // While the card draws them, all are given back, and so many others come that they are sent off before the picture is
+    // done: into the same places, and into new memory where a whole buffer was let go.
+    const auto longest = std::ranges::max_element(meshes, {}, [](const Mesh& mesh) { return mesh.vertices.size(); });
+    for (int round = 0; round < 5; ++round) {
+        for (int i = 0; i < 10; ++i) {
+            busy.draw(camera, items);
+        }
+        for (const DrawItem& item : items) {
+            busy.forget(item.mesh);
+        }
+        std::vector<MeshHandle> others;
+        for (std::size_t bytes = 0; bytes < 80'000'000; bytes += longest->rectangles() * 16) {
+            others.push_back(busy.keep(*longest));
+        }
+        CHECK(busy.rgb() == expected);
+        for (const MeshHandle one : others) {
+            busy.forget(one);
+        }
+        items = scene(levels, camera, 1e9, busy);
+    }
 }
 
 // How much neighbours differ on average: high where edges are sharp.
@@ -326,8 +355,7 @@ void test_small_things(Card& card) {
     const MeshHandle empty = painter.keep({});
     painter.draw({}, std::vector<DrawItem>{{empty, {}, 1, 0x3f}});
     painter.forget(empty);
-    CHECK(painter.keep({}) == empty);
-    CHECK(throws<std::out_of_range>([&] { painter.draw({}, std::vector<DrawItem>{{static_cast<MeshHandle>(9), {}, 1, 0}}); }));
+    CHECK(painter.keep({}) != empty);
 }
 
 // Copies more than there is room for, to see that Vulkan's checks notice it and call the buffer by its name. The work is
@@ -343,6 +371,28 @@ void copy_too_much(SDL_GPUDevice* device) {
         SDL_UploadToGPUBuffer(pass.get(), &from, &to, false);
     }
     SDL_CancelGPUCommandBuffer(buffer);
+}
+
+// Every handle is given out. The next mesh is refused, and leaves no room taken that nobody could give back.
+void test_no_more_handles(Card& card, const Levels& levels) {
+    const std::vector<Mesh>& meshes = levels.level(0).meshes;
+    const Mesh& mesh = *std::ranges::find_if(meshes, [](const Mesh& one) { return !one.empty(); });
+    CardPainter painter(card, 64, 64, 1);
+    painter.use_materials(kMaterials);
+    const MeshHandle first = painter.keep({});
+    for (std::uint32_t i = 1; i < Handles<MeshHandle, Mesh>::kPlaces; ++i) {
+        painter.keep({});  // takes a handle, but no room on the card
+    }
+    bool refused = false;
+    try {
+        painter.keep(mesh);
+    } catch (const std::length_error&) {
+        refused = true;
+    }
+    CHECK(refused && painter.numbers().mesh_bytes == 0 && painter.numbers().reserved_bytes == 0);
+    painter.forget(first);
+    painter.forget(painter.keep(mesh));
+    CHECK(painter.numbers().mesh_bytes == 0 && painter.numbers().reserved_bytes == 0);
 }
 
 }  // namespace
@@ -373,4 +423,5 @@ int main(int argc, char** argv) {
     test_flat(*card);
     test_outline(*card, levels, std::filesystem::current_path());
     test_small_things(*card);
+    test_no_more_handles(*card, levels);
 }

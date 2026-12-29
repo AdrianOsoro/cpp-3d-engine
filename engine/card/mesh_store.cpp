@@ -4,6 +4,7 @@
 #include <cstring>
 #include <optional>
 
+#include "engine/base/must.hpp"
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {
@@ -44,6 +45,7 @@ void CardPainter::Parts::find_room(Kept& mesh, std::uint32_t count) {
         } else if (const auto place = blocks[i].room.take(count)) {
             mesh.block = i;
             mesh.first = *place;
+            numbers.mesh_bytes += std::size_t{count} * kRectangle;
             return;
         }
     }
@@ -60,6 +62,22 @@ void CardPainter::Parts::find_room(Kept& mesh, std::uint32_t count) {
     blocks[mesh.block] = {std::move(buffer), Room(size)};
     mesh.first = *blocks[mesh.block].room.take(count);
     numbers.reserved_bytes += std::size_t{size} * kRectangle;
+    numbers.mesh_bytes += std::size_t{count} * kRectangle;
+}
+
+void CardPainter::Parts::give_back(const Kept& mesh) {
+    const std::uint32_t count = mesh.starts.back();
+    if (count == 0) {
+        return;
+    }
+    Block& block = blocks[mesh.block];
+    block.room.give_back(mesh.first, count);
+    numbers.mesh_bytes -= std::size_t{count} * kRectangle;
+    if (block.room.used() == 0) {
+        numbers.reserved_bytes -= std::size_t{block.room.size()} * kRectangle;
+        std::erase_if(copies, [&](const Copy& copy) { return copy.block == mesh.block; });
+        block.buffer.reset();
+    }
 }
 
 std::byte* CardPainter::Parts::stage(std::uint32_t block, std::uint32_t to, std::uint32_t bytes) {
@@ -176,46 +194,37 @@ MeshHandle CardPainter::keep(const Mesh& mesh) {
     }
     if (const std::uint32_t count = kept.starts.back(); count > 0) {
         p.index_up_to(count);
-        p.find_room(kept, count);  // last, so that no room is lost if the other fails
         // Memory shared with the card is quick to write from front to back, but slow to jump about in: so sort beside it.
         thread_local std::vector<Rectangle> sorted;
         sorted.resize(count);
         each([&](std::size_t part, const Vertex* corners) { sorted[next[part]++] = to_rectangle(corners); });
-        for (std::uint32_t done = 0; done < count;) {
-            const std::uint32_t now = std::min(count - done, kStaging / kRectangle);
-            std::memcpy(p.stage(kept.block, (kept.first + done) * kRectangle, now * kRectangle), sorted.data() + done, now * kRectangle);
-            done += now;
+        p.find_room(kept, count);
+        try {
+            for (std::uint32_t done = 0; done < count;) {
+                const std::uint32_t now = std::min(count - done, kStaging / kRectangle);
+                std::memcpy(p.stage(kept.block, (kept.first + done) * kRectangle, now * kRectangle), sorted.data() + done, now * kRectangle);
+                done += now;
+            }
+            return p.kept.add(kept);
+        } catch (...) {  // nobody would have a handle with which to give the room back
+            p.give_back(kept);
+            throw;
         }
-        p.numbers.mesh_bytes += std::size_t{count} * kRectangle;
     }
-    if (p.free_handles.empty()) {
-        p.kept.push_back(kept);
-        return static_cast<MeshHandle>(p.kept.size() - 1);
-    }
-    const std::uint32_t handle = p.free_handles.back();
-    p.free_handles.pop_back();
-    p.kept[handle] = kept;
-    return static_cast<MeshHandle>(handle);
+    return p.kept.add(kept);
 }
 
 // The card may still be drawing pictures with this mesh. That is safe: it does everything in the order in which it was
-// asked, so whatever is written to this place later waits for them.
+// asked, so whatever is written to this place later waits for them. And SDL keeps a buffer that is let go until the last
+// picture that uses it is finished.
 void CardPainter::forget(MeshHandle mesh) {
     Parts& p = *parts_;
-    const auto handle = static_cast<std::uint32_t>(mesh);
-    Parts::Kept& kept = p.kept.at(handle);
-    if (const std::uint32_t count = kept.starts.back(); count > 0) {
-        Parts::Block& block = p.blocks[kept.block];
-        block.room.give_back(kept.first, count);
-        p.numbers.mesh_bytes -= std::size_t{count} * kRectangle;
-        if (block.room.used() == 0) {
-            p.numbers.reserved_bytes -= std::size_t{block.room.size()} * kRectangle;
-            std::erase_if(p.copies, [&](const Parts::Copy& copy) { return copy.block == kept.block; });
-            block.buffer.reset();
-        }
+    const Parts::Kept* const found = p.kept.find(mesh);
+    if (!ENGINE_SHOULD(found != nullptr)) {
+        return;  // a second time: its place may belong to another mesh by now
     }
-    kept = {};
-    p.free_handles.push_back(handle);
+    p.give_back(*found);
+    p.kept.remove(mesh);
 }
 
 }  // namespace engine

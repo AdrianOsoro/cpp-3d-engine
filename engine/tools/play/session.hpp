@@ -57,7 +57,8 @@ public:
     std::vector<std::string> take_problems();
     bool is_saved() const { return save_ != nullptr && !thrown_away_; }  // the world is there again next time
 
-    std::array<std::string, engine::kRow> row();  // the names; empty where nothing lies
+    // The names; empty where nothing lies. They are looked up only when something else lies there: a number never gets another name.
+    const std::array<std::string, engine::kRow>& row();
     std::size_t chosen() const { return hands_.slot; }
     std::optional<engine::BoxEdges> looked_at() const;
     // The player's body, what it touches, and what the hands would take.
@@ -106,6 +107,8 @@ private:
     engine::Flight flight_;  // the eye, also of someone who walks
     engine::Player player_;
     engine::Hands hands_;
+    std::array<engine::CellId, engine::kRow> named_ = engine::Hands::empty_row();  // what names_ was made for
+    std::array<std::string, engine::kRow> names_;
     engine::Deed deed_;
     engine::PlayerState start_;
     std::unique_ptr<engine::GameWriter> writer_;

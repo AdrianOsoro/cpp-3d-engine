@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
         loader.update(eye_at(0), {});
         loader.choose(camera_at(0), items);
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    } while (loader.state().under_way > 0 || loader.state().late > 0 || loader.state().gaps > 0);
+    } while (!loader.state().all_there());
     std::println("start: {:.1f} s until all is there, {} columns, {:.0f} MB", watch.seconds(), loader.state().columns, static_cast<double>(loader.state().memory) / 1e6);
 
     constexpr double kFrame = 1.0 / 60;
