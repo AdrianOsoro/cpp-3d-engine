@@ -147,6 +147,7 @@ int short_game() {
         CHECK(why.size() > 10);
         throw std::runtime_error(why);
     }
+    keep_driver_loaded();  // while it is open: afterwards nobody knows its name
     CardPainter painter(*card, 200, 120, 4);
     SdlWindow window(*card, painter, "faults", 200, 120);
     painter.use_materials(kMaterials);
@@ -192,7 +193,6 @@ int test_refusals(bool ever, int first, int step) {
         std::println("skipped: {}", error.what());
         return kSkipped;
     }
-    keep_driver_loaded();
     const int all = calls;
     std::println("a short game asks SDL {} times for something that can fail; it takes {:.0f} ms", all, watch.milliseconds());
     CHECK(all > 60);
