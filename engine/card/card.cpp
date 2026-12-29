@@ -1,5 +1,6 @@
 #include "engine/card/card.hpp"
 
+#include "engine/card/checks.hpp"
 #include "engine/card/parts.hpp"
 
 namespace engine {
@@ -13,7 +14,8 @@ std::unique_ptr<Card> Card::open(Desktop desktop, std::string& why, bool careful
         why = std::string("no screen: ") + SDL_GetError();
         return nullptr;
     }
-    SDL_GPUDevice* const device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, careful, nullptr);
+    const bool checks = find_checks();
+    SDL_GPUDevice* const device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, careful || checks, nullptr);
     if (device == nullptr) {
         why = std::string("no graphics card that can be used: ") + SDL_GetError();
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
