@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "engine/menu/menu.hpp"
@@ -17,6 +18,17 @@ struct MenuWish {
     What what{};
     std::string name = {};  // play, create: of the world. changed: of the setting, for GameMenu::copy
     friend bool operator==(const MenuWish&, const MenuWish&) = default;
+};
+
+// What cannot be saved is told once; whoever still wants to leave, and asks for it again with nothing in between, may then go.
+class UnsavedWarning {
+public:
+    // After each try to save before leaving; `problem` is empty if it went well.
+    bool may_leave(const std::string& problem) { return std::exchange(told_, problem) == problem || problem.empty(); }
+    void forget() { told_.clear(); }  // someone plays on
+
+private:
+    std::string told_;
 };
 
 class GameMenu {
