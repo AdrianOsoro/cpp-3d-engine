@@ -16,10 +16,15 @@ struct Ring {
     double from, to, gone;
 };
 constexpr Ring kVehicleRing{34, 112, 146}, kWalkerRing{24, 64, 86}, kRoamerRing{16, 52, 78}, kShipRing{50, 125, 150}, kStillRing{0, 85, 110};
+constexpr double kOnTheMove = 3;        // blocks a second; faster than anyone walks about
+constexpr double kSecondsAhead = 5, kFarthestAhead = 85, kForgetsBehind = 0.5;
+constexpr double kLoaded = 145;         // no farther from a player than this the server surely has the ground
+constexpr double kSecondsToPlan = 20;   // so far ahead of a traveller regions are got ready
 constexpr double kExplore = 200;        // regions this near are known
 constexpr double kInView = 58;          // nearer than this, nothing appears in front of a player's eyes
 constexpr double kSettlingIn = 8;       // seconds in which a new player's surroundings may fill up anywhere
 constexpr double kNotOnTop = 9;
+constexpr int kTriesForATraveller = 10;  // in one step: the street ahead must fill before they are there
 constexpr ThingId kIdsForVehicle = 8;
 constexpr double kFollowGap = 1.7;
 constexpr double kPatience = 90;
@@ -74,9 +79,24 @@ ThingId Life::take_ids(ThingId count) {
 double Life::nearest_viewer(double x, double z) const {
     double best = 1e9;
     for (const Watcher& w : watchers_) {
-        best = std::min(best, std::hypot(w.viewer.at.x - x, w.viewer.at.z - z));
+        best = std::min(best, away_from(w, x, z));
     }
     return best;
+}
+
+// How far off this is for somebody on the move: what lies ahead counts from where they will be in some seconds, and what
+// lies behind is soon out of mind. For those who stand still or walk it is simply the distance.
+double Life::away_from(const Watcher& w, double x, double z) {
+    const double dx = x - w.viewer.at.x, dz = z - w.viewer.at.z, plain = std::hypot(dx, dz), speed = w.speed();
+    if (speed < kOnTheMove || plain > kLoaded) {
+        return plain;
+    }
+    const double ux = w.vx / speed, uz = w.vz / speed, along = dx * ux + dz * uz;
+    if (along < 0) {
+        return plain * (1 + std::min(kForgetsBehind, speed / 40));
+    }
+    const double ahead = std::min({speed * kSecondsAhead, kFarthestAhead, along});
+    return std::hypot(dx - ux * ahead, dz - uz * ahead);
 }
 
 // Would nobody see it pop up here?
@@ -93,6 +113,12 @@ bool Life::may_appear(const Spot& at) const {
         const double facing = (-std::sin(yaw) * (at.x - w.viewer.at.x) + std::cos(yaw) * (at.z - w.viewer.at.z)) / away;
         return facing < 0.3;
     });
+}
+
+// For somebody on the move: a place that they come to, but do not see yet. What appears elsewhere is soon left behind.
+bool Life::appears_ahead(const Watcher& w, const Spot& at) const {
+    const double dx = at.x - w.viewer.at.x, dz = at.z - w.viewer.at.z, away = std::hypot(dx, dz);
+    return away < kLoaded && dx * w.vx + dz * w.vz > 0 && may_appear(at);
 }
 
 bool Life::is_built(double x, double z) const { return built_.contains(region_of(x, z)); }
@@ -194,7 +220,14 @@ void Life::hear(const Answers& answers) {
     std::vector<Watcher> now;
     for (const Viewer& viewer : answers.viewers) {
         const auto known = std::ranges::find_if(watchers_, [&](const Watcher& w) { return w.viewer.name == viewer.name && distance(w.viewer.at, viewer.at) < 60; });
-        now.push_back({viewer, known == watchers_.end() ? time_ : known->since});
+        Watcher w{viewer, known == watchers_.end() ? time_ : known->since};
+        if (known != watchers_.end()) {
+            // Evened out over a second or so: positions come in jumps.
+            constexpr double kNew = 0.12;
+            w.vx = std::lerp(known->vx, (viewer.at.x - known->viewer.at.x) / kStepSeconds, kNew);
+            w.vz = std::lerp(known->vz, (viewer.at.z - known->viewer.at.z) / kStepSeconds, kNew);
+        }
+        now.push_back(w);
     }
     watchers_ = std::move(now);
     viewers_ = answers.viewers;
@@ -393,11 +426,26 @@ void Life::hear_ground(const Purpose& purpose, const GroundQuestion& question, c
 // Gets to know the regions round the players, one in each step, and asks whether they have been built.
 void Life::explore() {
     bool added = false;
-    std::set<RegionKey> near;
+    std::vector<RegionKey> near;  // the most urgent first
+    const auto want = [&](double x, double z) {
+        if (const RegionKey region = region_of(x, z); !std::ranges::contains(near, region)) {
+            near.push_back(region);
+        }
+    };
     for (const Watcher& w : watchers_) {
-        for (const double ox : {-kExplore, 0.0, kExplore}) {
-            for (const double oz : {-kExplore, 0.0, kExplore}) {
-                near.insert(region_of(w.viewer.at.x + ox, w.viewer.at.z + oz));
+        want(w.viewer.at.x, w.viewer.at.z);
+    }
+    for (double seconds = 0; seconds <= kSecondsToPlan; seconds += 2) {
+        for (const Watcher& w : watchers_) {
+            const bool travels = w.speed() > kOnTheMove;
+            if (seconds > 0 && !travels) {
+                continue;
+            }
+            const double x = w.viewer.at.x + w.vx * seconds, z = w.viewer.at.z + w.vz * seconds, reach = travels ? kLoaded : kExplore;
+            for (const double ox : {0.0, -reach, reach}) {
+                for (const double oz : {0.0, -reach, reach}) {
+                    want(x + ox, z + oz);
+                }
             }
         }
     }
@@ -618,28 +666,36 @@ void Life::spawn_vehicles(const Watcher& w) {
     const Spot& eye = w.viewer.at;
     int near = 0;
     for (const Vehicle& v : traffic_.vehicles()) {
-        near += distance(traffic_.bodies(v).vehicle.middle, eye) < kVehicleRing.to ? 1 : 0;
+        const Spot at = traffic_.bodies(v).vehicle.middle;
+        near += away_from(w, at.x, at.z) < kVehicleRing.to ? 1 : 0;
     }
     double wanted = 0;
     std::vector<std::pair<double, const Stretch*>> choices;  // running total of weights
-    const RegionKey low = region_of(eye.x - kVehicleRing.to, eye.z - kVehicleRing.to), high = region_of(eye.x + kVehicleRing.to, eye.z + kVehicleRing.to);
+    const bool travels = w.speed() > kOnTheMove;
+    const double reach = travels ? kLoaded : kVehicleRing.to;
+    double possible = 0;  // the part of it where something may appear
+    const RegionKey low = region_of(eye.x - reach, eye.z - reach), high = region_of(eye.x + reach, eye.z + reach);
     for (int rx = low.first; rx <= high.first; ++rx) {
         for (int rz = low.second; rz <= high.second; ++rz) {
             if (!built_.contains({rx, rz})) {
                 continue;
             }
             for (const Stretch& s : network_.stretches({rx, rz})) {
-                if (distance(s.middle, eye) < kVehicleRing.to) {
-                    wanted += (s.to - s.from) * traffic_density(network_.lanes()[static_cast<std::size_t>(s.lane)].way);
-                    choices.emplace_back(wanted, &s);
+                if (away_from(w, s.middle.x, s.middle.z) < kVehicleRing.to) {
+                    const double here = (s.to - s.from) * traffic_density(network_.lanes()[static_cast<std::size_t>(s.lane)].way);
+                    wanted += here;
+                    if (!travels || appears_ahead(w, s.middle)) {
+                        possible += here;
+                        choices.emplace_back(possible, &s);
+                    }
                 }
             }
         }
     }
     const int goal = std::min(limits_.vehicles, static_cast<int>(wanted + 0.5));
-    const int tries = near < goal / 2 ? 5 : near < goal ? 1 : 0;
+    const int tries = near >= goal ? 0 : travels ? kTriesForATraveller : near < goal / 2 ? 5 : 1;
     for (int i = 0; i < tries && near < goal && static_cast<int>(traffic_.vehicles().size()) < limits_.all_vehicles; ++i) {
-        const auto pick = std::ranges::lower_bound(choices, rng_.unit() * wanted, {}, &std::pair<double, const Stretch*>::first);
+        const auto pick = std::ranges::lower_bound(choices, rng_.unit() * possible, {}, &std::pair<double, const Stretch*>::first);
         if (pick == choices.end()) {
             return;
         }
@@ -659,6 +715,11 @@ void Life::spawn_vehicles(const Watcher& w) {
             weights.push_back(total);
         }
         const auto kind = std::ranges::lower_bound(weights, rng_.unit() * total) - weights.begin();
+        // Its rear end must not be seen appearing either, and a tram is long.
+        const double length = fleet_.kinds[static_cast<std::size_t>(kind)].whole_length();
+        if (!may_appear(lane.path.at(std::max(0.0, front - length)).at) || !may_appear(lane.path.at(std::max(0.0, front - length / 2)).at)) {
+            continue;
+        }
         if (const auto index = traffic_.place(s.lane, front, static_cast<int>(kind), next_id_)) {
             take_ids(kIdsForVehicle);
             order_vehicle(traffic_.vehicles()[*index], true);
@@ -866,6 +927,12 @@ int Life::people_near(const Spot& at, double reach) const {
         count += r.people && distance(r.at, at) < reach ? 1 : 0;
     }
     return count;
+}
+
+int Life::trams_near(const Spot& at, double reach) const {
+    return static_cast<int>(std::ranges::count_if(traffic_.vehicles(), [&](const Vehicle& v) {
+        return network_.lanes()[static_cast<std::size_t>(v.lanes.back())].way == Way::tram && distance(traffic_.bodies(v).vehicle.middle, at) < reach;
+    }));
 }
 
 int Life::vehicles_near(const Spot& at, double reach) const {
@@ -1199,27 +1266,34 @@ void Life::run_walkers() {
 
 void Life::spawn_walkers(const Watcher& watcher) {
     const Spot& eye = watcher.viewer.at;
-    const auto near = static_cast<int>(std::ranges::count_if(walkers_, [&](const Passerby& w) { return distance(w.pose.at, eye) < kWalkerRing.to; }));
+    const auto near = static_cast<int>(std::ranges::count_if(walkers_, [&](const Passerby& w) { return away_from(watcher, w.pose.at.x, w.pose.at.z) < kWalkerRing.to; }));
     double wanted = 0;
     std::vector<std::pair<double, const Stretch*>> choices;
-    const RegionKey low = region_of(eye.x - kWalkerRing.to, eye.z - kWalkerRing.to), high = region_of(eye.x + kWalkerRing.to, eye.z + kWalkerRing.to);
+    const bool travels = watcher.speed() > kOnTheMove;
+    const double reach = travels ? kLoaded : kWalkerRing.to;
+    double possible = 0;
+    const RegionKey low = region_of(eye.x - reach, eye.z - reach), high = region_of(eye.x + reach, eye.z + reach);
     for (int rx = low.first; rx <= high.first; ++rx) {
         for (int rz = low.second; rz <= high.second; ++rz) {
             if (!built_.contains({rx, rz})) {
                 continue;
             }
             for (const Stretch& s : walkways_.stretches({rx, rz})) {
-                if (distance(s.middle, eye) < kWalkerRing.to) {
-                    wanted += (s.to - s.from) * walker_density(walkways_.all()[static_cast<std::size_t>(s.lane)], s.middle) * limits_.crowding / 100;
-                    choices.emplace_back(wanted, &s);
+                if (away_from(watcher, s.middle.x, s.middle.z) < kWalkerRing.to) {
+                    const double here = (s.to - s.from) * walker_density(walkways_.all()[static_cast<std::size_t>(s.lane)], s.middle) * limits_.crowding / 100;
+                    wanted += here;
+                    if (!travels || appears_ahead(watcher, s.middle)) {
+                        possible += here;
+                        choices.emplace_back(possible, &s);
+                    }
                 }
             }
         }
     }
     const int goal = static_cast<int>(wanted + 0.5);
-    const int tries = near < goal / 2 ? 6 : near < goal ? 2 : 0;
+    const int tries = near >= goal ? 0 : travels ? kTriesForATraveller : near < goal / 2 ? 6 : 2;
     for (int i = 0; i < tries && near + i < goal && room_for_people(watcher); ++i) {
-        const auto pick = std::ranges::lower_bound(choices, rng_.unit() * wanted, {}, &std::pair<double, const Stretch*>::first);
+        const auto pick = std::ranges::lower_bound(choices, rng_.unit() * possible, {}, &std::pair<double, const Stretch*>::first);
         if (pick == choices.end()) {
             return;
         }
@@ -1543,8 +1617,9 @@ std::string Life::summary() const {
     for (const CarPark& park : car_parks_) {
         parked += park.cars.size();
     }
+    const int trams = trams_near({}, 1e9);
     const auto posted = std::ranges::count_if(posts_, [](const Post& p) { return p.id != 0; });
-    std::string text = std::format("{} vehicles driving, {} parked, {} ships; {} people walking by, {} in squares, {} finding their own way, {} at their posts; {} animals", traffic_.vehicles().size(), parked,
+    std::string text = std::format("{} vehicles driving{}, {} parked, {} ships; {} people walking by, {} in squares, {} finding their own way, {} at their posts; {} animals", traffic_.vehicles().size(), trams > 0 ? std::format(" ({} of them trams)", trams) : std::string{}, parked,
                        shipping_.ships().size(), walkers_.size(), idlers_.size(), people, posted, roamers_.size() - static_cast<std::size_t>(people));
     for (const auto& part : parts_) {
         if (const std::string more = part->summary(); !more.empty()) {
