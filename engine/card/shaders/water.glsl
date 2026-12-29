@@ -26,10 +26,10 @@ vec3 waves_at(vec3 from_eye) {
     const float time = float(frame.eye_metres.w) * 0.001;  // each drift comes round after 1000 seconds, see waves_at()
     const vec3 long_ones = texture(waves, in_square(from_eye, 64) + time * vec2(0.011, 0.007)).xyz;
     const vec3 middle = texture(waves, in_square(from_eye, 16).yx + time * vec2(-0.021, 0.027)).yxz;
-    const vec3 short_ones = texture(waves, in_square(from_eye, 4) + time * vec2(0.080, 0.050)).xyz;
-    const vec2 slope = 0.30 * long_ones.xy + 0.26 * middle.xy + 0.22 * short_ones.xy;
+    const vec3 short_ones = texture(waves, in_square(from_eye, 8) + time * vec2(0.040, 0.025)).xyz;
+    const vec2 slope = 0.30 * long_ones.xy + 0.26 * middle.xy + 0.17 * short_ones.xy;
     const vec3 lost = max(vec3(long_ones.z - dot(long_ones.xy, long_ones.xy), middle.z - dot(middle.xy, middle.xy), short_ones.z - dot(short_ones.xy, short_ones.xy)), 0.0);
-    return vec3(slope, dot(lost, vec3(0.090, 0.068, 0.048)));
+    return vec3(slope, dot(lost, vec3(0.090, 0.068, 0.029)));
 }
 
 // rgb: the light that comes from the water. a: how much of what lies beneath is hidden.

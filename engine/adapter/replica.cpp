@@ -24,7 +24,7 @@ static_assert(engine::kEmpty == air && engine::kUnknown == untouched, "the numbe
 namespace {
 
 // The Yarra is brown with clay: one sees no further than a metre into it. Without this its bed would show, block by block.
-constexpr float kMuddy = 0.88F;
+constexpr float kMuddy = 0.93F;
 constexpr Colour kClay{0.055F, 0.115F, 0.125F};  // the colour of its depth, more green than the blue of the maps
 
 void write_side(ByteWriter& out, const SignSide& side) {

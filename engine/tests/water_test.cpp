@@ -39,12 +39,14 @@ struct Lake {
     }
 };
 
+// Of the 40 rows in the middle, so that the horizon stays out of it.
 Vec3 mean(const Picture& picture) {
+    constexpr std::size_t kFrom = (kHeight / 2 - 20) * kWidth * 3, kTo = (kHeight / 2 + 20) * kWidth * 3;
     Vec3 sum;
-    for (std::size_t i = 0; i < picture.size(); i += 3) {
+    for (std::size_t i = kFrom; i < kTo; i += 3) {
         sum = sum + Vec3{static_cast<float>(picture[i]), static_cast<float>(picture[i + 1]), static_cast<float>(picture[i + 2])};
     }
-    return sum * (3 / static_cast<float>(picture.size()));
+    return sum * (3 / static_cast<float>(kTo - kFrom));
 }
 float apart(Vec3 a, Vec3 b) { return std::max({std::abs(a.x - b.x), std::abs(a.y - b.y), std::abs(a.z - b.z)}); }
 
@@ -54,7 +56,7 @@ void test_flat_angles_mirror(Card& card) {
         Lake lake(card, kind, true);
         const Vec3 away = unit({-afternoon().to_sun.x, 0, -afternoon().to_sun.z});  // the sun is behind us and does not glitter
         float before = 0;
-        for (const float down : {4.0F, 1.0F, 0.45F}) {
+        for (const float down : {4.0F, 0.4F, 0.15F}) {
             const Vec3 colour = mean(lake.seen({away.x, -down, away.z}));
             const float light = colour.x + colour.y + colour.z;
             std::println("looking down {:.2f} for each metre ahead: {:.0f} {:.0f} {:.0f}", down, colour.x, colour.y, colour.z);
