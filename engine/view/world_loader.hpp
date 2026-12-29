@@ -8,8 +8,10 @@
 // columns are asked for before they come into view.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <set>
@@ -172,6 +174,7 @@ private:
     static NewRegion load_region(Shared& shared, WorldSource& source, const Key& key, RegionLevels have, int finest);
     void ask_column(const Key& key);
     bool make_room(std::size_t bytes);
+    std::size_t limit() const { return std::min(rules_.memory, full_at_); }
     void drop(Column& column);
     void tell(const Key& region, const std::string& problem);
     void tell_once(const std::string& problem);
@@ -184,6 +187,8 @@ private:
     Errands& errands_;
     LoadRules rules_;
     LoadState state_;
+    std::size_t full_at_ = std::numeric_limits<std::size_t>::max();  // bytes at which the painter had no more room
+    std::uint64_t try_more_ = 0;                                     // the frame in which a little more is tried
     std::unique_ptr<Shared> shared_;
     std::unordered_map<Key, RegionSlot, HashKey> regions_;  // level is always 4
     std::unordered_map<Key, Column, HashKey> columns_;

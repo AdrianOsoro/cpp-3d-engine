@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <map>
 #include <print>
 #include <thread>
@@ -205,7 +206,13 @@ public:
             CHECK(std::isfinite(m.red + m.green + m.blue + m.opacity) && m.red >= 0 && m.green >= 0 && m.blue >= 0);
         }
     }
+    std::size_t room = std::numeric_limits<std::size_t>::max();  // corners
+    std::size_t refused = 0;
     MeshHandle keep(const Mesh& mesh) override {
+        if (corners() + mesh.vertices.size() > room) {
+            ++refused;
+            throw NoRoom("the painter is full");
+        }
         kept[static_cast<MeshHandle>(next_)] = mesh.vertices.size();
         return static_cast<MeshHandle>(next_++);
     }
@@ -233,13 +240,16 @@ LoadRules near_rules() {
     return rules;
 }
 
-// All frames that `frames` says, with the errands done in between.
-void run(WorldLoader& loader, Errands& errands, int frames, Place eye = kEye) {
+// All frames that `frames` says, with the errands done in between. Returns how many those were.
+int run(WorldLoader& loader, Errands& errands, int frames, Place eye = kEye) {
+    int done = 0;
     for (int i = 0; i < frames; ++i) {
         loader.update(eye, {});
         while (errands.run_one()) {
+            ++done;
         }
     }
+    return done;
 }
 std::string file_of(int x, int z) { return std::to_string(x) + "_" + std::to_string(z) + ".vox"; }
 
@@ -494,11 +504,41 @@ void test_colours(const fs::path& place) {
 
 // Without arguments all parts, one after another; with the name of a part only that one, so that ctest can run them side by
 // side; `complete` and a list of names fails if the list lacks a part.
+// The painter has no room for a while, because another program took it. Meanwhile there is less detail, but nothing is tried in
+// every frame; afterwards everything comes back.
+void test_full_painter(const fs::path& place) {
+    const Folder folder(place / "regions", false);
+    const std::size_t whole = corners_when_whole(folder);
+    for (const std::size_t share : {0, 40, 80}) {  // of 100
+        CountingPainter painter;
+        painter.room = whole * share / 100;
+        Errands errands(0);
+        replica::RegionFolder world(folder.path, kColours);
+        WorldLoader loader(world, painter, errands, near_rules());
+        run(loader, errands, 3000);
+        const int in_vain = run(loader, errands, 1800);  // half a minute in which nothing changes
+        CHECK(in_vain < 200);
+        const std::size_t refused = painter.refused, columns = loader.state().columns;
+        std::println("room for {} of 100: {} corners, detail {:.2f}, {} meshes refused, {} columns; {} errands in the last 1800 frames", share, painter.corners(), loader.state().detail, refused, columns, in_vain);
+        CHECK(refused > 0 && refused < 200);
+        CHECK(loader.state().problems.size() == 1);
+        CHECK(painter.corners() <= painter.room);
+        painter.room = std::numeric_limits<std::size_t>::max();
+        int frames = 0;
+        for (; frames < 40'000 && (painter.corners() != whole || loader.state().detail < 1); frames += 100) {
+            run(loader, errands, 100);
+        }
+        std::println("everything is back {} frames after there is room again, detail {:.2f}", frames, loader.state().detail);
+        CHECK(painter.corners() == whole && loader.state().detail >= 1);
+        CHECK(frames <= 18'000);  // five minutes
+    }
+}
+
 int main(int argc, char** argv) {
     CHECK(geteuid() != 0);  // nothing is forbidden to root
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     const std::vector<std::pair<std::string_view, void (*)(const fs::path&)>> parts{
-        {"fuzz", test_fuzz}, {"one_bad_region", test_one_bad_region}, {"taken_away", test_taken_away}, {"colours", test_colours}, {"exchanged", test_exchanged}, {"refused_memory", test_refused_memory}};
+        {"fuzz", test_fuzz}, {"one_bad_region", test_one_bad_region}, {"taken_away", test_taken_away}, {"colours", test_colours}, {"exchanged", test_exchanged}, {"refused_memory", test_refused_memory}, {"full_painter", test_full_painter}};
     const std::vector<std::string_view> wanted(argv + 1, argv + argc);
     if (!wanted.empty() && wanted[0] == "complete") {
         for (const auto& [name, part] : parts) {

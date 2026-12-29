@@ -159,7 +159,11 @@ void WorldLoader::update(Place eye, Vec3 velocity) {
         let_go();
     }
     ask();
-    if (state_.detail < 1 && state_.memory < rules_.memory / 10 * 7 && frame_ - squeezed_in_ > 120) {
+    if (full_at_ < rules_.memory && frame_ >= try_more_) {  // there may be room again by now
+        full_at_ += rules_.memory / 20;
+        try_more_ = frame_ + kTryAgain;
+    }
+    if (state_.detail < 1 && state_.memory < limit() / 10 * 7 && frame_ - squeezed_in_ > 120) {
         state_.detail = std::min(1.0, state_.detail * 1.1);
         squeezed_in_ = frame_;
         changed_ = true;
@@ -243,7 +247,7 @@ void WorldLoader::let_go() {
 }
 
 bool WorldLoader::make_room(std::size_t bytes) {
-    if (state_.memory + bytes <= rules_.memory) {
+    if (state_.memory + bytes <= limit()) {
         state_.memory += bytes;
         state_.most_memory = std::max(state_.most_memory, state_.memory);
         return true;
@@ -314,6 +318,9 @@ void WorldLoader::take_arrivals() {
         }
         if (column.wanted_in != planned_in_ || !make_room(fresh.bytes) || !keep_meshes(column, fresh)) {
             column.outdated = true;
+            if (state_.detail <= kLeastDetail) {  // it cannot get by with less, so asking at once would be in vain
+                column.try_again = std::max(column.try_again, frame_ + kTryAgain);
+            }
             continue;  // no longer wanted, or no room; if it is still wanted, plan() asks again
         }
         uploaded += fresh.bytes;
@@ -323,7 +330,7 @@ void WorldLoader::take_arrivals() {
 }
 
 // Hands a column to the painter, in place of its older self if it has one. False if there is no room for it: then the world
-// gets by with what fits now.
+// gets by with what fits now, and tries a little more from time to time.
 bool WorldLoader::keep_meshes(Column& column, const NewMeshes& fresh) {
     std::vector<Piece> pieces;
     const auto forget = [&](const std::vector<Piece>& all) { std::ranges::for_each(all, [&](const Piece& piece) { painter_.forget(piece.mesh); }); };
@@ -334,7 +341,8 @@ bool WorldLoader::keep_meshes(Column& column, const NewMeshes& fresh) {
     } catch (const NoRoom& full) {
         forget(pieces);
         state_.memory -= fresh.bytes;
-        rules_.memory = std::min(rules_.memory, state_.memory);
+        full_at_ = state_.memory;
+        try_more_ = column.try_again = frame_ + kTryAgain;
         tell_once(full.what());
         return false;
     }
