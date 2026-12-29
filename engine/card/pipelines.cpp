@@ -138,9 +138,14 @@ CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTexture
     return make_texture(device, name, info);
 }
 
+constexpr int kLargest = 16384;  // pixels along one side: what the cards of today can do
+
 void CardPainter::Parts::resize(int wide, int high) {
     if (wide <= 0 || high <= 0) {
         throw std::invalid_argument("a picture needs a size");
+    }
+    if (std::max(wide, high) > kLargest) {
+        throw std::invalid_argument("a picture of " + std::to_string(wide) + " by " + std::to_string(high) + " is larger than graphics cards can draw");
     }
     width = wide;
     height = high;
