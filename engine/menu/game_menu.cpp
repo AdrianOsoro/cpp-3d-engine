@@ -204,7 +204,7 @@ std::optional<MenuWish> GameMenu::step(const MenuInput& input, int width, int he
         if (!asks_) {
             return MenuWish{What::usual_keys};
         }
-        menu_.page("keys").note = std::format("{}: press a key or a button. Esc changes nothing", kControlLabels[static_cast<std::size_t>(*asks_)]);
+        menu_.page("keys").note = std::format("{}: press its new key, or Esc", kControlLabels[static_cast<std::size_t>(*asks_)]);
         return std::nullopt;
     }
     if (page == "settings") {
