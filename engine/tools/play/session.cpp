@@ -144,7 +144,7 @@ bool Session::knows_land() const { return is_known(loader_, player_.walker().eye
 void Session::end_recording(const std::string& why) {
     writer_.reset();
     problems_.push_back("The recording has ended: " + why);
-    std::println(stderr, "{}", problems_.back());
+    log_warning("recording", "{}", problems_.back());
 }
 
 std::string Session::save() {
