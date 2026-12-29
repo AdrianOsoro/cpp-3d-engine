@@ -104,7 +104,12 @@ struct TurnRule {
 
 struct Tile {
     int region_x = 0, region_z = 0;
-    // The bare land in metres above the sea, for each block column from x0 - kMargin; rows run along x.
+    // The bare land in metres above the sea, for each block column from x0 - kMargin; rows run along x. A height below 0 alone
+    // does not mean sea: there is water only inside an Area of a water kind (sea, lake, river, swimming_pool), up to its level.
+    // Below 0 and outside every such Area, or above its level, lies the dry floor of a quarry or open cut, down to -44; the Area
+    // `quarry` goes round it. No deeper, because the world starts at -64, its lowest section, up to -49, is kept for the marks of
+    // the version, and the ground needs a few blocks under its surface: a region with land at -48 or lower cannot be built. All
+    // other dry land is at least 0.5.
     std::vector<float> land;
     std::vector<Way> ways;
     std::vector<Building> buildings;

@@ -86,6 +86,11 @@ The replica is built from open data. These credits belong with every copy of the
 
 - Streets, buildings, names and places: © OpenStreetMap contributors, under the Open Database License (ODbL), openstreetmap.org/copyright. The extract of Australia is from Geofabrik, an earlier one of Melbourne from BBBike.
 - Buildings with heights, trees, street furniture, works of art and memorials in the city: City of Melbourne Open Data, under CC BY 4.0. Changed: joined with the map, turned to blocks.
+- Houses that the map does not have: Microsoft, GlobalMLBuildingFootprints, 12 November 2026, under CDLA-Permissive-2.0, cdla.dev/permissive-2-0; the text lies beside the data in data/footprints. Changed: walls made straight and square, and only those kept that touch nothing on the map.
 - Heights of the land: SRTM, 1 arc second, by NASA and the USGS (public domain), with sea depths, from the Terrain Tiles on AWS. Changed: roofs and tree tops taken off, smoothed.
 
 `build/import_map` turns the files in `data/` into tiles (`VICTORIA=1` for the whole state), `build/draw_map` draws them.
+
+`build/check_tiles data/tiles report.csv` judges an import: unreadable or missing tiles, borders that do not agree, and land that
+is far from the radar's heights. `config/towns.csv` lists the 100 largest cities and towns by the population that the map gives,
+with the block at their centre; suburbs of Melbourne are not counted.
