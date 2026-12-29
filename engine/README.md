@@ -165,9 +165,30 @@ owns the land carries it out (`engine/change`), with what follows from it, such 
 - Held down, `use` places four a second. Nothing is placed into a body that it would stop, the player's or anyone else's.
 - A click on a door, trapdoor or gate opens or shuts it, once for each press. Whoever crouches builds there instead. A body in
   the way of a shutting door is moved out gently by `step_body`, as out of any wall.
+- Two halves of a kind fill a cell: click on the open side of the first. A door hangs on the side where one aims, or where a wall
+  is; two beside each other open away from one another, and the first is turned round for that if need be.
 - The engine knows no doors: `HandTable` says for each number what a click makes of it, how it is kept in the row, and which form
   it takes for each side and direction. For the replica, `adapter/replica_play` works that out from the names, and joins fences,
   walls, panes and stair corners by the same rules as the generator. A test compares the two.
+
+```cpp
+player.frame(land, seconds, wishes, [&](const engine::Walker& walker, const engine::Wishes& now) {  // after each step
+    {
+        engine::Ground ground(land.cells(), land.solids());
+        step_hands(ground, land.hands(), hands, walker, others, now, {}, 1.0F / 60, deed);
+    }
+    if (!deed.empty()) {
+        changes.change(deed);  // a LandChanges
+    }
+    changes.end_step();
+});
+```
+
+`engine_walk` has orders for all of it. This list builds a stair and climbs it, opens a door, goes in and shuts it:
+
+```bash
+build/engine/engine_walk build/regions/0_-1.vox engine/tools/walks/build.txt build
+```
 
 ## Changing the world, and saving it
 
@@ -309,6 +330,7 @@ Walking, in the four city regions together (1024 x 1024 m), while other programs
 | What single cells need beside the 17.7 MB of packed ones | 3.7 MB |
 | Making that ready, in an errand, for all four regions | 56 ms |
 | A ray from someone's eye, up to 100 m | 2.8 us |
+| A step of one player's hands, alone and with 100 bodies near | 1.7 us and 3.3 us on average; 14 us and 18 us for all but one in a thousand, on a busy machine |
 | A step of 10,000 walkers on 1, 4 and 16 threads | 23.7 ms, 7.1 ms, 2.6 ms on average; 50, 30, 14 ms at worst |
 
 Of the city's 6.55 million triangles, 59 % belong to closed rooms, which nobody outside sees except through a window, and
