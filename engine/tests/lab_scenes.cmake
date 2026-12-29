@@ -31,6 +31,7 @@ endfunction()
 file(REMOVE_RECURSE ${FOLDER})
 file(MAKE_DIRECTORY ${FOLDER})
 execute_process(COMMAND ${LAB} --scene nothing --steps 1 --picture no.ppm WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code ERROR_VARIABLE list OUTPUT_QUIET)
+string(REPLACE "program: " "" list "${list}")  # the log puts its category before every line
 string(REGEX REPLACE "^.*, but:|\n[^ ].*$" "" list "${list}")  # a sanitizer may write more after it
 string(REGEX MATCHALL "\n  [^\n]+" scenes "${list}")
 list(LENGTH scenes many)
