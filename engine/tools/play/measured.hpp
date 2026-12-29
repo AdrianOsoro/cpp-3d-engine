@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "engine/base/frame_pace.hpp"
@@ -35,6 +36,7 @@ struct Measured {
     double seconds = 0, halted = 0;                 // halts are no frames, and their time is counted apart
     std::size_t halts = 0;
     std::size_t gaps = 0, late = 0, most_late = 0;  // pictures with a gap, with something too coarse, and how much at worst
+    std::uint64_t scopes = 0;                       // of the profiler, before the first of these frames
 
     FrameParts of_longest;
     double longest = 0;

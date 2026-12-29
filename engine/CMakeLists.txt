@@ -6,6 +6,8 @@ file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp p
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR})  # so that every path begins with engine/
 target_link_libraries(engine PUBLIC Threads::Threads)
+option(ENGINE_PROFILER "Note what every thread does (engine/base/profiler.hpp). It costs far less than one frame in a hundred" ON)
+target_compile_definitions(engine PUBLIC ENGINE_PROFILER=$<BOOL:${ENGINE_PROFILER}>)
 
 add_library(engine_replica adapter/replica.cpp adapter/replica_feels.cpp adapter/replica_play.cpp adapter/replica_rules.cpp)
 target_link_libraries(engine_replica PUBLIC engine generator render)
