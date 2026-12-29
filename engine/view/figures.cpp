@@ -54,7 +54,7 @@ Figures::~Figures() {
     }
 }
 
-void Figures::add(const Pose& pose, const Camera& camera, double farthest, std::vector<DrawItem>& items, std::vector<DrawItem>* throwing) const {
+void Figures::add(const Pose& pose, const Camera& camera, double farthest, std::vector<DrawItem>& items, std::vector<DrawItem>* throwing, std::uint64_t thing) const {
     constexpr double kCorner = static_cast<double>(kCell) * kMiddle;
     const Place corner{pose.at.x - kCorner, pose.at.y - static_cast<double>(kCell) * kSoles, pose.at.z - kCorner};
     const Vec3 low = corner - camera.eye, high = low + Vec3{1, 1, 1} * (kCell * kSectionEdge);
@@ -63,7 +63,7 @@ void Figures::add(const Pose& pose, const Camera& camera, double farthest, std::
         return;
     }
     const auto quarters = std::lround(pose.turn / (std::numbers::pi_v<float> / 2));
-    const DrawItem item{.mesh = facing_[static_cast<std::size_t>(quarters & 3)], .corner = corner, .cell = kCell};
+    const DrawItem item{.mesh = facing_[static_cast<std::size_t>(quarters & 3)], .corner = corner, .cell = kCell, .thing = thing};
     if (throwing != nullptr) {
         throwing->push_back(item);
     }

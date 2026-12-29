@@ -20,6 +20,7 @@ namespace engine {
 
 struct CardNumbers {
     std::size_t triangles = 0, sections = 0, commands = 0, calls = 0;  // of the last picture
+    std::size_t things_seen_before = 0, things_begun_anew = 0;         // of the last picture's, while edges are smoothed over time
     std::size_t mesh_bytes = 0, reserved_bytes = 0;                    // on the card, for all meshes kept
     std::size_t shadow_maps = 0, shadow_triangles = 0;                 // drawn anew for the last picture
     std::size_t moving_shadow_maps = 0;                                // the same, for what moves
