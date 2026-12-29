@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "check.hpp"
+#include "kept_roads.hpp"
 #include "life/life.hpp"
 #include "life/real_roads.hpp"
 #include "life/traffic.hpp"
@@ -308,7 +309,7 @@ int main() {
     const auto roads = std::make_shared<const RealRoads>(tiles);
     const Trip swanston_street{{12, 14, -58}, -0.473, -0.881, 1, {{0, 40}, {5, 25}, {10, 20}, {28, 10}}, 8, 25, 0, 12, 8};  // north; for vehicles near by see below
     check(travel(worlds, roads, swanston_street));
-    travel_often(worlds, roads, swanston_street, {{0, -1}, {0, 0}, {-1, -1}, {-1, 0}, {-1, -2}, {0, -2}}, 2.5);
+    travel_often(worlds, std::make_shared<const KeptRoads>(tiles), swanston_street, {{0, -1}, {0, 0}, {-1, -1}, {-1, 0}, {-1, -2}, {0, -2}}, 2.5);
     check(travel(worlds, roads, {{420, 14, -270}, -0.882, 0.471, 1, {{0, 40}, {5, 40}, {10, 40}, {28, 26}, {0, 15}}, 10, 25, 5, 16, 20}));
     check(travel(worlds, roads, {{11.5, 30, -22.5}, 1, 0, 5, {{0, 40}, {10, 60}, {0, 20}}, 0, 8, 0, 3, 12}));
     std::println("moving_life_test passed");

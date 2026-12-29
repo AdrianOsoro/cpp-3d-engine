@@ -2,6 +2,7 @@
 // popping up before somebody's eyes, more at noon than at night, and all gone at the end. Needs data/tiles, or the folder TILES.
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "check.hpp"
+#include "kept_roads.hpp"
 #include "life/life.hpp"
 #include "life/real_roads.hpp"
 #include "life/street_life.hpp"
@@ -81,12 +83,26 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
     std::set<ThingId> mine;
     const auto start = Clock::now();
     int ready_at = -1;
+    // Only these: whoever walks by the river never comes near the regions at the other end of the city, and waited for them for ever.
+    std::set<RegionKey> needed;
+    constexpr double kReach = 110;
+    for (const Spot& p : {from, to}) {
+        for (const double ox : {-kReach, kReach}) {
+            for (const double oz : {-kReach, kReach}) {
+                if (const RegionKey r = region_of(p.x + ox, p.z + oz); regions.contains(r)) {
+                    needed.insert(r);
+                }
+            }
+        }
+    }
     ThingId light = 0;
     constexpr int kWarm = 150;
     for (int step = 0; ready_at < 0 || step < ready_at + kWarm + seconds * 10; ++step) {
         const int walked = ready_at < 0 ? 0 : std::max(0, step - ready_at - kWarm);
         const double t = std::min(1.0, walked * 0.1 * 1.4 / std::max(1.0, flat(from, to)));
-        const Viewer viewer{"Walker", {std::lerp(from.x, to.x, t), from.y, std::lerp(from.z, to.z, t)}, yaw_of(to.x - from.x, to.z - from.z), 0};
+        // While the regions come somebody else looks about at both ends, so that all that the walk needs is asked for.
+        const Spot& end = step / 40 % 2 == 0 ? from : to;
+        const Viewer viewer = ready_at < 0 ? Viewer{"Early", end, 0, 0} : Viewer{"Walker", {std::lerp(from.x, to.x, t), from.y, std::lerp(from.z, to.z, t)}, yaw_of(to.x - from.x, to.z - from.z), 0};
         answers.viewers = {viewer};
         answers.hour = hour;
         const auto before = Clock::now();
@@ -215,8 +231,8 @@ Seen visit(const std::shared_ptr<const RealRoads>& roads, const Regions& regions
         }
         seen.summary = street.summary();
         if (ready_at < 0) {
-            CHECK(since(start) < 900);
-            if (std::ranges::all_of(regions, [&](const auto& r) { return life.network().has(r.first); })) {
+            CHECK(since(start) < 240);  // some regions at 15 s each, on a busy machine
+            if (std::ranges::all_of(needed, [&](const RegionKey& r) { return life.network().has(r); })) {
                 ready_at = step;
             } else {
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -339,20 +355,40 @@ void meet(const Regions& regions, const std::shared_ptr<const RealRoads>& roads,
     CHECK(s.walls == 0 && s.roads == 0 && s.strayed == 0 && s.popped == 0 && s.stuck == 0);
 }
 
+// The blocks to stand on, and the plans, which take longest of all: some at a time.
+void prepare(Regions& regions, const std::vector<RegionKey>& wanted, const KeptRoads& roads) {
+    constexpr std::size_t kAtOnce = 4;
+    for (const RegionKey& r : wanted) {
+        regions[r];
+    }
+    std::atomic<std::size_t> next{0};
+    std::vector<std::jthread> threads;
+    for (std::size_t i = 0; i < kAtOnce; ++i) {
+        threads.emplace_back([&] {
+            for (std::size_t job = next++; job < 2 * wanted.size(); job = next++) {
+                const RegionKey r = wanted[job / 2];
+                if (job % 2 == 0) {
+                    regions.at(r) = std::make_unique<Region>(real::load_tile(roads.folder(), r.first, r.second));
+                } else {
+                    roads.keep(r);
+                }
+            }
+        });
+    }
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     const char* folder = std::getenv("TILES");
     const std::filesystem::path tiles = folder != nullptr ? std::filesystem::path(folder) : std::filesystem::path(PROJECT_DIR) / "data/tiles";
-    const auto roads = std::make_shared<const RealRoads>(tiles);
+    const auto roads = std::make_shared<const KeptRoads>(tiles);
     const std::vector<RegionKey> wanted{{0, -1}, {0, 0}, {-1, -1}, {-1, 0}};
     if (!std::ranges::all_of(wanted, [&](const RegionKey& r) { return roads->has(r); })) {
         std::println("SKIPPED: no true tiles in {}", tiles.string());
         return 77;
     }
     Regions regions;
-    for (const RegionKey& r : wanted) {
-        regions[r] = std::make_unique<Region>(real::load_tile(tiles, r.first, r.second));
-    }
+    prepare(regions, wanted, *roads);
     look_at_plan(regions, *roads);
     if (argc > 1 && std::string_view(argv[1]) == "plan") {
         return 0;
@@ -387,7 +423,7 @@ int main(int argc, char** argv) {
     // A suburb of houses: cats by day, possums after dark, and far fewer people than in the middle of the city.
     if (const RegionKey houses = kSuburb; roads->has(houses)) {
         Regions suburb;
-        suburb[houses] = std::make_unique<Region>(real::load_tile(tiles, houses.first, houses.second));
+        prepare(suburb, {houses}, *roads);
         meet(suburb, roads, Haunt::Sort::cat, "cats in a suburb", 13);
         meet(suburb, roads, Haunt::Sort::possum, "possums in a suburb", 22);
         const auto [from, to] = walk_past(suburb, *roads, Haunt::Sort::cat);
