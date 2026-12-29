@@ -455,7 +455,11 @@ double Traffic::clear_of_people_crossing(const Vehicle& v, double horizon) const
     constexpr double kEvery = 0.4, kFarthest = 16, kSize = 0.4, kMargin = 0.12, kBeside = 5;
     const Bodies now = bodies(v);
     const double reach = std::min(horizon, kFarthest);
-    std::vector<Body> people;
+    struct Person {
+        Body body;
+        double margin;
+    };
+    std::vector<Person> people;
     const double around = kind(v).whole_length() + reach + kBeside;
     const auto [x0, z0] = cell_of(now.vehicle.middle.x - around, now.vehicle.middle.z - around);
     const auto [x1, z1] = cell_of(now.vehicle.middle.x + around, now.vehicle.middle.z + around);
@@ -466,7 +470,8 @@ double Traffic::clear_of_people_crossing(const Vehicle& v, double horizon) const
                 const Body person{o.at, o.along_x, o.along_z, 0, kSize, kSize};
                 // Whom it touches already it can only leave behind.
                 if (o.crosses && !touches(now, person, 0)) {
-                    people.push_back(person);
+                    // Beside whoever stands so close already it drives on, as long as it comes no closer than that.
+                    people.push_back({person, touches(now, person, kMargin) ? 0 : kMargin});
                 }
             }
         }
@@ -487,7 +492,7 @@ double Traffic::clear_of_people_crossing(const Vehicle& v, double horizon) const
             later.lanes.push_back(next);
         }
         const Bodies its = bodies(later);
-        if (std::ranges::any_of(people, [&](const Body& person) { return touches(its, person, kMargin); })) {
+        if (std::ranges::any_of(people, [&](const Person& person) { return touches(its, person.body, person.margin); })) {
             return d - kEvery;
         }
     }

@@ -1021,22 +1021,28 @@ void find_walked_tracks(RoadPlan& plan) {
     std::map<std::pair<int, int>, std::vector<Place>> places;
     const auto cell = [](double v) { return static_cast<int>(std::floor(v / kCell)); };
     std::deque<std::pair<std::vector<double>, std::vector<std::pair<double, double>>*>> tracks;
-    const auto add = [&](const Path& path, std::vector<std::pair<double, double>>& walked) {
+    // Where the next region takes a track over, it goes on straight for a while: a way beside the border runs near it, too.
+    constexpr double kBeyond = 4;
+    const auto add = [&](const Path& path, std::vector<std::pair<double, double>>& walked, bool comes_from_there, bool goes_on_there) {
         std::vector<double>& found = tracks.emplace_back(std::vector<double>{}, &walked).first;
-        for (double s = 0; s <= path.length(); s += kStep) {
-            const Spot at = path.at(s).at;
-            places[{cell(at.x), cell(at.z)}].push_back({at, &found, s});
+        const double length = path.length();
+        for (double s = comes_from_there ? -kBeyond : 0; s <= length + (goes_on_there ? kBeyond : 0); s += kStep) {
+            const double on = std::clamp(s, 0.0, length);
+            Pose p = path.at(on);
+            p.at.x += p.along_x * (s - on);
+            p.at.z += p.along_z * (s - on);
+            places[{cell(p.at.x), cell(p.at.z)}].push_back({p.at, &found, on});
         }
     };
     for (RoadPlan::Piece& piece : plan.pieces) {
         if (piece.lane.way == Way::tram && !piece.lane.closed) {
-            add(piece.lane.path, piece.lane.walked);
+            add(piece.lane.path, piece.lane.walked, piece.from.has_value(), piece.to.has_value());
         }
     }
     for (RoadPlan::Meeting& m : plan.meetings) {
         for (RoadPlan::Turn& t : m.turns) {
             if (plan.pieces[static_cast<std::size_t>(t.from)].lane.way == Way::tram) {
-                add(t.path, t.walked);
+                add(t.path, t.walked, false, false);
             }
         }
     }

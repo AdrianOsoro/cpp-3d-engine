@@ -1258,8 +1258,7 @@ void Life::advance(Passerby& w) {
                 // Who turns round walks on the other side of the path from now on; not if a vehicle stands just there.
                 w.direction = -w.direction;
                 if (way.crossing && !fits(w.along)) {
-                    w.direction = -w.direction;
-                    return;
+                    w.aside = -w.aside;  // so they keep to where they are: on the other side stands the vehicle
                 }
                 w.waited = 0;
                 return;
