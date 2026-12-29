@@ -876,6 +876,7 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
         shared_->urgent_under_way += errands;
         shared_->remade.reserve(shared_->urgent_under_way + shared_->remade.size());
     }
+    std::vector<std::function<void()>> together;
     for (std::size_t from = 0; from < meshes.size(); from += kMeshesInAnErrand) {
         std::vector<MeshWork> work;
         for (const auto& [key, y] : std::span(meshes).subspan(from, std::min(kMeshesInAnErrand, meshes.size() - from))) {
@@ -885,7 +886,7 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
                 one.around[side] = cells_at(key.level, place + kSideSteps[side]);
             }
         }
-        errands_.send_urgent([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, number = remakes_begun_, work = std::move(work)] {
+        together.push_back([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, number = remakes_begun_, work = std::move(work)] {
             RemadePart part{number, {}, {}, true};
             try {
                 if (!shared->is_closing()) {
@@ -906,6 +907,7 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
             shared->one_done(shared->urgent_under_way);
         });
     }
+    errands_.send_all_urgent(std::move(together));
 }
 
 // The column goes on being drawn as it is, and after so many frames it is made anew as a whole.

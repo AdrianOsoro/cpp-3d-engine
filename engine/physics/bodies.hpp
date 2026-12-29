@@ -1,10 +1,11 @@
 // Upright boxes that move among cells: people, animals, things that fall. A body never enters a solid cell: each move is a
-// sweep along one axis at a time, through every cell on the way, so nothing is too fast to be stopped. Bodies do not stop
-// each other.
+// sweep along one axis at a time, through every cell on the way, so nothing is too fast to be stopped. Bodies know
+// nothing of each other: whoever has several gives each the room that is its own for a step (see engine/creatures).
 #pragma once
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -27,6 +28,14 @@ struct Span3 {
         low[static_cast<std::size_t>(axis)] += by;
         high[static_cast<std::size_t>(axis)] += by;
     }
+    bool holds(const Span3& other) const {
+        for (std::size_t i = 0; i < 3; ++i) {
+            if (other.low[i] < low[i] || other.high[i] > high[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
 };
 
 // The world as bodies feel it. One for each thread, because the reader remembers where it was.
@@ -34,6 +43,25 @@ struct Ground {
     Ground(const CellMap& map, const SolidTable& table) : cells(map), solids(&table) {}
     CellReader cells;
     const SolidTable* solids;
+    // As cells.at(), for whoever asks for the same few cells again and again, as a body does from all sides in each step: the
+    // last ones are kept, and not looked for in their packed section every time.
+    CellId at(Int3 cell) {
+        Kept& kept = kept_[static_cast<std::size_t>((cell.x & 3) | (cell.z & 3) << 2 | (cell.y & 7) << 4)];
+        if (!kept.filled || kept.cell != cell) {
+            kept = {cell, cells.at(cell), true};
+        }
+        return kept.id;
+    }
+    // Where the body that is stepped next has to stay, as if there were walls round it. Nothing: wherever it likes.
+    std::optional<Span3> room;
+
+private:
+    struct Kept {
+        Int3 cell;
+        CellId id = kEmpty;
+        bool filled = false;
+    };
+    std::array<Kept, 128> kept_{};  // 4 x 8 x 4 cells next to each other never push one another out
 };
 
 bool is_free(Ground& ground, const Span3& box);
@@ -42,6 +70,14 @@ void touched_by(Ground& ground, const Span3& box, std::vector<Span3>& out);
 // How far the box gets along an axis before something solid stops it: `distance` or less, with the same sign. The box must be
 // free where it starts.
 Grains sweep(Ground& ground, const Span3& box, int axis, Grains distance);
+
+// What a body found out about the cells round it, so that it need not ask again in every step: someone who walks is in the
+// same cells for half a second. It holds until the map has another revision, and only saves time: without it all goes the same.
+struct Around {
+    std::uint64_t revision = 0;  // of the map; 0 if it knows nothing
+    Span3 open{};    // nothing solid, no water, no ladder
+    Span3 floor{};   // a solid box whose top is the lower side of `open`
+};
 
 struct Body {
     Spot at{};      // the middle of its underside
@@ -57,6 +93,8 @@ struct Body {
     bool blocked = false;     // something stopped it sideways
     bool in_a_wall = false;   // something solid came where it stands; it is being let out
     std::int32_t stepped = 0;  // how far it was lifted, or set down, by an edge
+
+    Around around;
 
     Span3 box() const {
         return {{at[0] - half_width, at[1], at[2] - half_width}, {at[0] + half_width, at[1] + height, at[2] + half_width}};

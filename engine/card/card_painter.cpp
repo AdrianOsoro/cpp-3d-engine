@@ -293,9 +293,12 @@ void CardPainter::Parts::send_debug(SDL_GPUCommandBuffer* buffer) {
     }
     const auto bytes = static_cast<std::uint32_t>(line_ends.size() * sizeof(LineEnd));
     if (line_ends.size() > line_room) {
-        line_room = std::bit_ceil(std::max<std::size_t>(line_ends.size(), 1024));
-        line_buffer = make_buffer(device, "debug lines", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, static_cast<std::uint32_t>(line_room * sizeof(LineEnd)));
-        line_way = make_transfer(device, "debug lines on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, static_cast<std::uint32_t>(line_room * sizeof(LineEnd)));
+        const std::size_t room = std::bit_ceil(std::max<std::size_t>(line_ends.size(), 1024));
+        const auto room_bytes = static_cast<std::uint32_t>(room * sizeof(LineEnd));
+        line_room = 0;  // until there are both: the card may refuse one, and the next picture must not count on it
+        line_buffer = make_buffer(device, "debug lines", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, room_bytes);
+        line_way = make_transfer(device, "debug lines on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, room_bytes);
+        line_room = room;
     }
     // `true`: other memory, should the card still be fetching the lines of the last picture.
     std::memcpy(check(SDL_MapGPUTransferBuffer(device, line_way.get(), true), "the way to the graphics card"), line_ends.data(), bytes);
