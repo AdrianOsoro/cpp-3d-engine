@@ -4,6 +4,8 @@ The base of our own game engine, in C++23. Its first world is the replica of Vic
 other games can use the rest. It needs nothing but the standard library, except for the window and the graphics card: those
 use SDL3, and everything else is built and tested without it.
 
+What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
+
 ## Walk and fly through Melbourne
 
 One command, from the folder of the project:

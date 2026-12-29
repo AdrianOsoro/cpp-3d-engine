@@ -19,6 +19,7 @@
 #include "real/lanes.hpp"
 #include "real/region.hpp"
 #include "real/span.hpp"
+#include "real/spans.hpp"
 #include "real/streets.hpp"
 
 using namespace real;
@@ -26,6 +27,8 @@ using namespace real;
 namespace {
 
 constexpr int kEdge = region_size;
+
+std::filesystem::path tiles_folder = std::filesystem::path(PROJECT_DIR) / "data/tiles";
 
 std::unique_ptr<World> build(const Tile& tile, const TileLines& lines = {});
 void water_is_closed(const World& world);
@@ -285,6 +288,147 @@ void high_dam_is_a_bank(const std::filesystem::path& tiles) {
     CHECK(crest - top(kDown) > 60);
     CHECK(steepest <= 3);
     CHECK(rock > (kLake - kDown) / 2);
+}
+
+// The wires of the trams, which are no blocks: every holder begins at a pole that stands there, contact wires go on from one to the
+// next, high enough for a tram, and none runs through anything.
+void tram_wires_hang_free(const World& world, const Survey& s, const Ground& g) {
+    const std::vector<WireSpan> spans = tram_wires(s, g), again = tram_wires(s, g);
+    CHECK(std::ranges::equal(spans, again, [](const WireSpan& a, const WireSpan& b) { return a.x0 == b.x0 && a.y0 == b.y0 && a.z0 == b.z0 && a.x1 == b.x1 && a.y1 == b.y1 && a.z1 == b.z1 && a.kind == b.kind; }));
+    const auto state_at = [&](double x, double y, double z) -> std::string_view {
+        const int bx = column(x), by = column(y), bz = column(z);
+        return world.inside(bx, by, bz) ? std::string_view(world.state(world.get(bx, by, bz))) : std::string_view("outside");
+    };
+    int contacts = 0, holders = 0, unheld = 0, hits = 0, low = 0, blocks = 0;
+    std::map<std::string, int> hit;
+    for (const WireSpan& w : spans) {
+        const bool contact = w.kind == SpanKind::contact;
+        ++(contact ? contacts : holders);
+        if (const std::string_view pole = state_at(w.x0, w.y0, w.z0); !contact && pole != "outside" && !pole.contains("iron_bars")) {
+            ++unheld;
+        }
+        const double length = std::hypot(w.x1 - w.x0, w.y1 - w.y0, w.z1 - w.z0);
+        constexpr double kStride = 0.25, kPole = 1;
+        for (double d = contact ? 0 : kPole; d <= length; d += kStride) {
+            const double t = d / length, x = std::lerp(w.x0, w.x1, t), y = std::lerp(w.y0, w.y1, t), z = std::lerp(w.z0, w.z1, t);
+            const std::string_view there = state_at(x, y, z);
+            if (there != "outside" && there != "minecraft:air") {
+                ++hits;
+                if (++hit[std::string(there.substr(0, there.find('[')))] == 1) {
+                    std::println("  a wire of a tram runs through {} at {:.0f} {:.0f} {:.0f}", there, x, y, z);
+                }
+            }
+            // A tram of 3.3 blocks, and room for its pantograph, between the wire and what lies below.
+            constexpr double kTram = 3.7;
+            for (int by = column(y) - 1; contact && by >= column(y) - 5; --by) {
+                if (const std::string_view under = state_at(x, by, z); under != "outside" && under != "minecraft:air") {
+                    const double top = by + (under.contains("_slab[type=bottom") ? 0.5 : 1);
+                    low += y - top < kTram ? 1 : 0;
+                    break;
+                }
+            }
+        }
+    }
+    for (int z = world.z0(); z < world.z0() + region_size; ++z) {
+        for (int x = world.x0(); x < world.x0() + region_size; ++x) {
+            const Near* tram = s.storeys.at(0).find(Sort::tram, x, z);
+            for (int y = world.bottom(); y < world.top() && tram != nullptr && tram->out <= 0 && g.cover.at(x, z) == Cover::tram; ++y) {
+                blocks += y > g.y_on(x, z) && y < g.y_on(x, z) + 9 && world.state(world.get(x, y, z)).starts_with("minecraft:tripwire[") ? 1 : 0;
+            }
+        }
+    }
+    std::println("  {} contact wires and {} holders of trams: {} without a pole, {} places run through something, {} too low, {} blocks of wire left", contacts, holders, unheld, hits, low, blocks);
+    CHECK(unheld == 0);
+    CHECK(hits == 0);
+    CHECK(low == 0);
+}
+
+// A tram fits through everywhere: nothing stands in the way of its body, on any track.
+void trams_run_free(const World& world, const Survey& s, const Ground& g) {
+    constexpr float kHalf = 0.85f;
+    constexpr int kHigh = 4;  // from the rails to its roof
+    int places = 0, blocked = 0;
+    std::map<std::string, int> what;
+    for (const Course& c : s.courses) {
+        for (float at = 0; c.way->kind == WayKind::tram && c.storey == 0 && at <= c.length(); at += 1) {
+            const Metres p = c.at(at).at, ahead = c.ahead(at);
+            if (!world.inside(column(p.x), world.bottom(), column(p.z))) {
+                continue;
+            }
+            ++places;
+            bool free = true;
+            for (const float side : {-kHalf, 0.f, kHalf}) {
+                const int x = column(p.x - ahead.z * side), z = column(p.z + ahead.x * side);
+                // From the block above the rails on; a kerb of half a block passes below the body.
+                // Where a bridge begins the ground of the map may already lie below its deck: the tram drives at the height of its track.
+                const int land = g.y_on(column(p.x), column(p.z)), own = kSea + column(s.land.near(column(p.x), column(p.z)) + c.at(at).raise);
+                const int rails = own > land + 2 ? own : land;
+                for (int y = rails + 1; y < rails + kHigh && free && world.inside(x, y, z); ++y) {
+                    if (const std::string_view there = world.state(world.get(x, y, z)); there != "minecraft:air") {
+                        free = false;
+                        if (++what[std::string(there.substr(0, there.find('[')))] <= 2) {
+                            std::println("  a tram meets {} at {} {} {}", there.substr(0, there.find('[')), x, y, z);
+                        }
+                    }
+                }
+            }
+            blocked += free ? 0 : 1;
+        }
+    }
+    std::println("  {} places on tram tracks, {} blocked", places, blocked);
+    CHECK(blocked == 0);
+}
+
+// No wire is missing at a border and none is there twice.
+void tram_wires_meet(const Tile& a, const Tile& b) {
+    const Survey sa = survey(a), sb = survey(b);
+    std::vector<WireSpan> all = tram_wires(sa, shape_ground(sa));
+    const std::vector<WireSpan> more = tram_wires(sb, shape_ground(sb));
+    all.insert(all.end(), more.begin(), more.end());
+    int twice = 0, open = 0;
+    const auto same = [](double x0, double y0, double z0, double x1, double y1, double z1, double off) { return std::hypot(x1 - x0, y1 - y0, z1 - z0) < off; };
+    constexpr double kTwice = 0.1, kJoined = 0.6;  // two tracks that part at a switch lie close together for a while
+    const bool beside = a.region_x != b.region_x;
+    const double border = region_size * static_cast<double>(beside ? std::max(a.region_x, b.region_x) : std::max(a.region_z, b.region_z));
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const WireSpan& w = all[i];
+        for (std::size_t k = i + 1; k < all.size(); ++k) {
+            twice += w.kind == all[k].kind && same(w.x0, w.y0, w.z0, all[k].x0, all[k].y0, all[k].z0, kTwice) && same(w.x1, w.y1, w.z1, all[k].x1, all[k].y1, all[k].z1, kTwice) ? 1 : 0;
+        }
+        // One that reaches over the border goes on there.
+        const double from = (beside ? w.x0 : w.z0) - border, to = (beside ? w.x1 : w.z1) - border;
+        if (w.kind == SpanKind::contact && from * to < 0) {
+            const bool on = std::ranges::any_of(all, [&](const WireSpan& o) { return &o != &w && o.kind == SpanKind::contact && (same(w.x1, w.y1, w.z1, o.x0, o.y0, o.z0, kJoined) || same(w.x0, w.y0, w.z0, o.x1, o.y1, o.z1, kJoined)); });
+            open += on ? 0 : 1;
+        }
+    }
+    std::println("  wires of trams at the border: {} twice, {} that do not go on", twice, open);
+    CHECK(twice == 0);
+    CHECK(open == 0);
+}
+
+// The game joins a wire to every wire beside it as soon as anything next to it changes. So each must be joined like that already.
+void wires_are_settled(const World& world) {
+    int wires = 0, loose = 0;
+    const auto is_wire = [&](int x, int y, int z) { return world.state(world.get(x, y, z)).starts_with("minecraft:tripwire["); };
+    for (int z = world.z0() + 1; z < world.z0() + region_size - 1; ++z) {
+        for (int x = world.x0() + 1; x < world.x0() + region_size - 1; ++x) {
+            for (int y = world.bottom(); y < world.top(); ++y) {
+                if (!is_wire(x, y, z)) {
+                    continue;
+                }
+                ++wires;
+                for (const Dir d : all_dirs) {
+                    const bool arm = world.state(world.get(x, y, z)).contains(std::string(name_of(d)) + "=true");
+                    if (arm != is_wire(x + dx(d), y, z + dz(d)) && ++loose <= 3) {
+                        std::println("  the wire at {} {} {} would change towards {}", x, y, z, name_of(d));
+                    }
+                }
+            }
+        }
+    }
+    std::println("  {} blocks of wire, {} arms the game would change", wires, loose);
+    CHECK(loose == 0);
 }
 
 // The fence stands on both sides of the border, and every wire that reaches it goes on at the same height or one block off.
@@ -569,7 +713,7 @@ void walkable(const World& world, const Ground& g) {
     const Walked here = walk(world, g);
     const int rx = here.pieces.empty() ? 0 : column(world.x0() / static_cast<double>(region_size)), rz = column(world.z0() / static_cast<double>(region_size));
     std::vector<bool> joined(here.pieces.size(), false);
-    const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
+    const std::filesystem::path tiles = tiles_folder;
     for (const Dir d : all_dirs) {
         const auto faces = [&](const std::array<int, 3>& at) {
             const int x = at[0] + dx(d), z = at[2] + dz(d);
@@ -654,7 +798,7 @@ void corners_are_named(const Tile& tile, const World& world) {
         }
     }
     beyond.erase({tile.region_x, tile.region_z});
-    const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
+    const std::filesystem::path tiles = tiles_folder;
     for (const auto& [x, z] : beyond) {
         if (has_tile(tiles, x, z)) {
             read(*build(load_tile(tiles, x, z)));
@@ -679,8 +823,15 @@ void corners_are_named(const Tile& tile, const World& world) {
 }  // namespace
 
 // Without arguments: the map made by hand and three regions of the city. With "X,Z" ones: those regions of the true map.
+// "--tiles=FOLDER" takes the tiles from there.
 int main(int argc, char** argv) {
-    std::vector<std::pair<int, int>> regions{{0, -1}, {0, 0}, {-1, -1}};
+    std::vector<std::pair<int, int>> regions{{0, -1}, {0, 0}, {-1, -1}, {15, 5}};
+    constexpr std::string_view kTiles = "--tiles=";
+    if (argc > 1 && std::string_view(argv[1]).starts_with(kTiles)) {
+        tiles_folder = std::string_view(argv[1]).substr(kTiles.size());
+        ++argv;
+        --argc;
+    }
     if (argc > 1) {
         regions.clear();
     }
@@ -713,7 +864,7 @@ int main(int argc, char** argv) {
         dams_and_cliffs_stand();
         pits_are_dry();
     }
-    const std::filesystem::path tiles = std::filesystem::path(PROJECT_DIR) / "data/tiles";
+    const std::filesystem::path tiles = tiles_folder;
     if (argc == 1) {
         high_dam_is_a_bank(tiles);
     }
@@ -729,15 +880,21 @@ int main(int argc, char** argv) {
         const auto world = build(tile, load_lines(tiles, tile.region_x, tile.region_z));
         drivable(tile, *world, false);
         water_is_closed(*world);
+        wires_are_settled(*world);
         corners_are_named(tile, *world);
         const Survey s = survey(tile);
-        walkable(*world, shape_ground(s));
+        const Ground g = shape_ground(s);
+        tram_wires_hang_free(*world, s, g);
+        trams_run_free(*world, s, g);
+        walkable(*world, g);
     }
     if (argc > 1) {
         CHECK(real_ones.size() == regions.size());
     } else if (real_ones.size() == regions.size()) {
         borders_agree(real_ones[0], real_ones[1]);
         borders_agree(real_ones[2], real_ones[0]);
+        tram_wires_meet(real_ones[0], real_ones[1]);
+        tram_wires_meet(real_ones[2], real_ones[0]);
     } else {
         std::println("no true tiles here: only the map made by hand was checked");
     }
