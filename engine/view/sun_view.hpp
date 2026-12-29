@@ -35,6 +35,9 @@ SunRules sun_rules(ShadowQuality quality);
 // and from `kGone` on it is not looked at any more. What is left to its rim is room for the eye to move before it is drawn anew.
 inline constexpr double kWhole = 0.72, kGone = 0.88;
 inline constexpr std::array<double, kMostSunMaps> kMayMove{0.1, 0.1, 0.1, 0.04};  // so far, by map. The last one: see coarse_casters_within()
+// A wide map holds millions of triangles, too many for the time of one picture. So it is drawn in portions of so many, by map, one
+// portion for each picture, while the old map is still in use. That is about 0.7 ms on a small card. The first map has few, but large ones.
+inline constexpr std::array<std::size_t, kMostSunMaps> kPortion{30'000, 250'000, 400'000, 400'000};
 inline constexpr double kDeep = 2;  // a map reaches so many radii towards the sun and away from it
 
 // Where a place comes to lie on the map: dot(place, right) and dot(place, up), and dot(place, away) is how far along the rays it
@@ -55,6 +58,9 @@ struct SunAxes {
 // moves on, each point of the land stays in the same place within its texel, and the edges of shadows do not crawl.
 Place sun_map_middle(const SunAxes& axes, const SunRules& rules, std::size_t map, Place eye);
 
+// How far the eye has gone from a map's middle: from 1 on the map no longer reaches far enough.
+double sun_map_left(const SunAxes& axes, const SunRules& rules, std::size_t map, Place middle, Place eye);
+
 // Whether a box may throw a shadow onto what this map shows. What lies nearer to the sun counts, however far away it is.
 bool sun_map_sees(const SunAxes& axes, const SunRules& rules, std::size_t map, Place middle, Place low, double edge);
 
@@ -63,7 +69,8 @@ struct SunTurn {
     std::size_t map = 0;
     SunAxes axes{Vec3{0, 1, 0}};
     Place middle;
-    bool moved = false;  // it, or the sun. If not, it has to be drawn only if its casters really have changed
+    bool at_once = false;  // the map as it is cannot be used any more. If not, there is time to draw it in portions
+    bool moved = false;    // it, or the sun. If not, it has to be drawn only if its casters really have changed
 };
 class SunTurns {
 public:
@@ -76,9 +83,9 @@ public:
     void casters_changed();
     void forget(std::size_t map) { maps_[map] = {}; }  // it has to be drawn anew
     void forget_all() { maps_ = {}; }
-    // One more frame, with the sun where `axes` say. Puts the maps to be drawn now into `out` and returns how many. They count as
+    // One more frame, with the sun where `axes` say. `busy`: only what has to be drawn at once. Puts the maps to be drawn now into `out` and returns how many. They count as
     // drawn from then on, so whoever cannot be sure of that asks a copy.
-    std::size_t next(const SunAxes& axes, const SunRules& rules, Place eye, std::array<SunTurn, kMostSunMaps>& out);
+    std::size_t next(const SunAxes& axes, const SunRules& rules, Place eye, std::array<SunTurn, kMostSunMaps>& out, bool busy = false);
     const Map& map(std::size_t i) const { return maps_[i]; }
 
 private:

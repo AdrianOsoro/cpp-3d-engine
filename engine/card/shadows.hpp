@@ -24,7 +24,10 @@ public:
 
     // For each picture, in this order. A map is used for many pictures, so it counts as drawn only once the card has taken the work. If
     // an error comes before handing_in(), nothing has happened to the maps; if it comes after, nobody knows, and they are drawn anew.
-    void draw(SDL_GPUCommandBuffer* buffer, CardPainter::Parts& parts, Place eye);  // those maps whose turn it is
+    //
+    // Usually draw() draws one portion of one map, on a sheet that nobody looks at yet. With the last portion the map moves there, and its
+    // old sheet is free for the next one. Only a map that no longer reaches far enough is drawn whole and at once.
+    void draw(SDL_GPUCommandBuffer* buffer, CardPainter::Parts& parts, Place eye);
     void tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const;                 // to the programs that light the land
     void bind(SDL_GPURenderPass* pass) const;                                       // as their second picture
     void handing_in();
@@ -37,27 +40,50 @@ private:
         std::uint32_t block, first, count;
         bool cut_out;
     };
-    struct Job {  // one map to be drawn in this frame
+    struct Job {  // to be drawn for this picture: a map or a portion of one
         SunTurn turn;
-        std::uint64_t casters;  // one number for all that throw shadows into it
+        std::uint8_t sheet;
+        bool begins;  // on an empty sheet
         std::size_t runs_from, runs_to;
     };
+    struct Shown {  // a map that is in use
+        SunAxes axes{Vec3{0, 1, 0}};
+        Place middle;
+        std::uint8_t sheet = 0;
+        std::uint64_t casters = 0;  // one number for all that throw shadows into it
+    };
+    struct Making {  // a map that is being drawn in portions. What throws its shadows: making_from_
+        SunTurn turn;
+        std::uint64_t casters = 0;
+        std::size_t next = 0;  // the first one that is still missing
+        int begun = 1;         // so many times
+    };
+    struct State {
+        SunTurns turns;  // a map that is being made counts as drawn there
+        std::array<Shown, kMostSunMaps> shown;
+        std::uint8_t spare = kMostSunMaps;  // the sheet that nobody looks at
+        std::optional<Making> making;
+    };
 
-    std::optional<std::uint64_t> list_casters(const CardPainter::Parts& parts, const SunTurn& turn);  // see Job; nothing if they are those of the map as it is
+    std::uint64_t find_casters(const CardPainter::Parts& parts, const SunTurn& turn);  // into found_. See Shown::casters
+    // Lists what is to be drawn, from `next` on up to about so many triangles, and returns where it stopped.
+    std::size_t list(const CardPainter::Parts& parts, const SunTurn& turn, std::span<const DrawItem> casters, std::size_t next, std::size_t triangles);
+    bool draw_portion(const CardPainter::Parts& parts, Place eye);  // of the map that is being made, if any. Whether it is ready now
     void send_lists(SDL_GPUCommandBuffer* buffer);
     void draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const Job& job) const;
 
     SDL_GPUDevice* device_;
     ShadowQuality quality_ = ShadowQuality::off;
     SunRules rules_;
-    SunTurns turns_, coming_;  // the maps as they are, and as they will be with the picture that is being made
+    State now_, coming_;  // the maps as they are, and as they will be with the picture that is being made
+    bool open_ = false;   // a picture was begun and not handed in
     CardPipeline solid_, cut_out_;
     CardSampler sampler_;
     CardTexture maps_;
-    std::array<std::uint64_t, kMostSunMaps> drawn_from_{};  // see Job
 
-    std::vector<DrawItem> casters_, coarser_;
+    std::vector<DrawItem> casters_, coarser_, making_from_;
     // For the maps of this frame, and kept so that no memory is asked for in each.
+    std::vector<DrawItem> found_;
     std::vector<PlaceOfSection> places_;
     std::vector<Command> commands_;
     std::vector<Run> runs_;

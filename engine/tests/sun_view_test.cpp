@@ -129,6 +129,22 @@ void test_the_sun_moves() {
     CHECK(std::ranges::all_of(drawn, [](int count) { return count == 1; }));
 }
 
+// While a map is being made no other is begun, except one that is of no use any more.
+void test_busy() {
+    const SunRules rules = sun_rules(ShadowQuality::normal);
+    SunTurns turns;
+    std::array<SunTurn, kMostSunMaps> out;
+    CHECK(turns.next(kAxes, rules, kFar, out, true) == rules.maps && out[0].at_once && out[3].at_once);
+    turns.casters_changed();
+    for (int i = 0; i < 30; ++i) {
+        CHECK(turns.next(kAxes, rules, kFar, out, true) == 0);
+    }
+    CHECK(turns.next(kAxes, rules, kFar, out) == 1 && !out[0].at_once);
+    const Place there{kFar.x + rules.radius[0] * kMayMove[0] * 1.5, kFar.y, kFar.z};
+    CHECK(sun_map_left(kAxes, rules, 0, kFar, there) > 1 && sun_map_left(kAxes, rules, 1, kFar, there) < 1);
+    CHECK(turns.next(kAxes, rules, there, out, true) == 1 && out[0].map == 0 && out[0].at_once && out[0].moved);
+}
+
 }  // namespace
 
 int main() {
@@ -137,4 +153,5 @@ int main() {
     test_what_throws_shadows();
     test_turns();
     test_the_sun_moves();
+    test_busy();
 }
