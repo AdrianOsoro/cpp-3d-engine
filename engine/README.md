@@ -172,10 +172,11 @@ const std::string wrong = save.save();
   anew from a better map, a change is put in where the land still has the same; `misfits()` lists the others, and they stay in
   the save. A door may then keep only one half: each cell is judged by itself.
 - **A power cut costs the last few seconds, never more.** Every file is written beside the old one, brought to the disk and then takes
-  its name; the one before stays as `.older`. The files of one save belong together: a list of them is brought to the disk before the
-  first takes its name, and whoever opens the save next finishes what is on it. So after 1,000 forced ends in the middle of saving,
-  each save held the world and the player's hands of one moment. Only a file that the disk itself spoiled can be older than the rest. A damaged file is noticed, set aside as `.damaged`, and the older one is used. A file
-  of a newer program is not touched. A second program that opens the same save is refused.
+  its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used; so is
+  one that the disk cannot read any more. A file of a newer program is not touched. A second program that opens the same save is refused.
+- **The files of one save belong together.** A list of them is brought to the disk before the first takes its name, and whoever opens the
+  save next finishes what is on it. So after 1,000 forced ends while saving, each save held the world and the player's hands of one
+  moment. Only where the disk itself has spoiled a file can one part be older than the rest.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
 
 ## The log, and our own mistakes

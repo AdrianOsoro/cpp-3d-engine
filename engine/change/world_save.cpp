@@ -515,6 +515,7 @@ void WorldSave::apply_to(int x, int z, Region& region) {
 }
 
 std::vector<WorldSave::Misfit> WorldSave::misfits() {
+    // Nothing here may wait for a save under way: the frame waits for this answer.
     const std::scoped_lock hold(shared_->mutex);
     std::vector<Misfit> out;
     const auto name = [&](CellId id) { return id == kUnknown ? std::string() : shared_->names.name(id); };

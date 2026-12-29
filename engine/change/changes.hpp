@@ -30,7 +30,7 @@ struct Change {
     friend bool operator==(const Change&, const Change&) = default;
 };
 
-// All of it is done, or nothing.
+// All of it is done, or nothing: in memory, and on the disk too, see WorldSave.
 using Deed = std::vector<Change>;
 Deed undo_of(std::span<const Change> done);  // undoing is a deed too
 
