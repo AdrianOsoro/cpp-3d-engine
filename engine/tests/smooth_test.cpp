@@ -443,6 +443,44 @@ void test_walking_person(Card& card, const std::filesystem::path& folder) {
     }
 }
 
+// The shadow of someone who walks, on land that stands still: what it has left is bright again two pictures later.
+void test_moving_shadow(Card& card, const std::filesystem::path& folder) {
+    Walk one(card, kWidth, kHeight, 1), rough(card, kWidth, kHeight, 1);
+    const Camera camera = looking(at(14, 9, 17), at(14, 2, 10));
+    const auto draw = [&](Walk& with, int i, bool person) {
+        std::vector<DrawItem> items = with.scene.items, moving;
+        with.scene.painter.draw_shadows(ShadowQuality::normal);
+        with.scene.painter.throw_shadows(with.scene.items, {});
+        if (person) {
+            with.figures.add({at(12.5 + 0.05 * i, 2, 11), 0, 0}, camera, 200, items, &moving, 7);
+        }
+        with.scene.painter.throw_moving_shadows(moving);
+        with.scene.painter.draw(camera, items);
+        return with.scene.painter.rgb();
+    };
+    constexpr int kSteps = 40;
+    one.scene.painter.smooth_over_time(true);
+    Picture known;
+    for (int i = 0; i <= kSteps; ++i) {
+        known = draw(one, i, true);
+    }
+    write_png(folder / "smooth_test_shadow.png", kWidth, kHeight, known);
+    const Picture nobody = draw(rough, 0, false), now = draw(rough, kSteps, true);
+    const auto between = [](const Picture& a, const Picture& b, std::size_t i) { return std::abs(a[i] - b[i]) + std::abs(a[i + 1] - b[i + 1]) + std::abs(a[i + 2] - b[i + 2]); };
+    for (const int ago : {1, 2, 3, 6}) {
+        const Picture then = draw(rough, kSteps - ago, true);
+        std::size_t left = 0, dark = 0;
+        for (std::size_t i = 0; i < known.size(); i += 3) {
+            if (between(then, nobody, i) > 60 && between(now, nobody, i) == 0) {
+                ++left;
+                dark += between(known, then, i) < between(known, nobody, i) ? 1U : 0U;
+            }
+        }
+        std::println("{} of {} pixels that a person and their shadow left within {} pictures still show them", dark, left, ago);
+        CHECK(left > 20 && (ago < 2 || static_cast<double>(dark) < 0.02 * static_cast<double>(left)));
+    }
+}
+
 // The painter remembers a thing from the last picture that was drawn, and only from that.
 void test_what_is_remembered(Card& card) {
     Walk walk(card, kWidth, kHeight, 1);
@@ -520,6 +558,7 @@ int main() {
     test_cuts(*card);
     test_with_fewer_pixels(*card, folder);
     test_walking_person(*card, folder);
+    test_moving_shadow(*card, folder);
     test_what_is_remembered(*card);
     test_heap(*card);
 }

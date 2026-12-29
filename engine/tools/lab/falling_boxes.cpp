@@ -67,7 +67,7 @@ public:
             if (!bodies_[i].on_ground) {  // where it will land
                 picture.lines.line(at, {at.x, lands_at_[i], at.z}, {150, 160, 170});
             }
-            (i + 1 == bodies_.size() ? fast_ : i % 3 == 0 ? tall_ : small_).draw(picture, at);
+            (i + 1 == bodies_.size() ? fast_ : i % 3 == 0 ? tall_ : small_).draw(picture, at, i + 1);
         }
     }
 
