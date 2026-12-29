@@ -240,6 +240,10 @@ private:
         if (!options_.keep) {
             chunks = outdated_chunks(bridge, *world, contents, entry && options_.changes_only ? std::optional(Built{entry->fingerprint, entry->bottom, entry->top}) : std::nullopt);
         }
+        // Only an earlier program's work can carry the old marks.
+        if (!chunks.empty() && entry && entry->program != this_program() && takes_over_old_marks(bridge, *world, contents)) {
+            chunks.clear();
+        }
         if (options_.keep ? !is_finished(bridge, *world) : !chunks.empty()) {
             std::println("region {},{}: {}", region.first, region.second, source_.kind(region));
             prepare_after(region);

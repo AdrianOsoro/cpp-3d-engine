@@ -655,33 +655,47 @@ void whatever_cannot_be_trusted_is_sent_whole() {
     }
 }
 
-// Until this version all chunks had one mark, the region's. The same goes for any later change of what a mark is made of.
-void marks_of_another_kind_make_everything_go_once() {
-    Rebuilt region;
-    region.build();
-    constexpr std::uint64_t kOld = 0x123456789abcdef;
-    {
-        Bridge bridge(region.plugin.port());
-        bridge.define_palette(std::vector<std::string>{"minecraft:air", "minecraft:bedrock"});
-        std::vector<BlockId> cells(section_cells, untouched);
-        for (int bit = 0; bit < 64; ++bit) {
-            cells[static_cast<std::size_t>(15 << 8 | bit / 8 << 4 | bit % 8)] = (kOld >> bit & 1) != 0 ? 1 : air;
+// Until this version all chunks had one mark, the region's. Where that one is right nothing is sent but the new marks, so
+// what players built stays. Everything else goes whole, once; so it does after any later change of what a mark is made of.
+void marks_of_another_kind_make_everything_go_once_unless_the_region_is_the_same() {
+    constexpr std::uint64_t kSame = 0xdacf54e636adb8bb;  // what release 7 (59d94c7) says of this region
+    for (const std::uint64_t old : {kSame, std::uint64_t{0x123456789abcdef}}) {
+        for (const int replaced : {0, 700}) {  // some may have been replaced already when that was cut off
+            Rebuilt region;
+            region.build();
+            {
+                Bridge bridge(region.plugin.port());
+                bridge.define_palette(std::vector<std::string>{"minecraft:air", "minecraft:bedrock", "minecraft:gold_block"});
+                std::vector<BlockId> cells(section_cells, untouched);
+                for (int bit = 0; bit < 64; ++bit) {
+                    cells[static_cast<std::size_t>(15 << 8 | bit / 8 << 4 | bit % 8)] = (old >> bit & 1) != 0 ? 1 : air;
+                }
+                for (int chunk = replaced; chunk < 1024; ++chunk) {
+                    bridge.set_section({3 * region_size / 16 + chunk % 32, Rebuilt::kBottom / 16 - 1, region_size / 16 + chunk / 32}, ConstSection(cells));
+                }
+                std::ranges::fill(cells, untouched);
+                cells[10 << 8] = 2;
+                bridge.set_section({3 * region_size / 16 + 7, 0, region_size / 16 + 2}, ConstSection(cells));
+                bridge.finish();
+                Journal journal(region.folder.path);
+                Journal::Entry entry = *journal.find({3, 1});
+                entry.fingerprint = old;
+                entry.program ^= 1;
+                journal.add({3, 1}, entry);
+            }
+            const auto house = [&] { return region.plugin.block(3 * region_size + 7 * 16, 10, region_size + 2 * 16); };
+            CHECK(region.build().size() == (old == kSame ? 0 : kAllChunks));
+            CHECK(house() == (old == kSame ? "minecraft:gold_block" : "minecraft:air"));
+            {
+                Bridge bridge(region.plugin.port());
+                CHECK(is_up_to_date(bridge, *region.world()));
+            }
+            CHECK(region.build().empty());  // once
+            region.version = "two";
+            region.change = remove_post;
+            CHECK(region.build().size() == 1 && house() == (old == kSame ? "minecraft:gold_block" : "minecraft:air"));
         }
-        for (int chunk = 0; chunk < 1024; ++chunk) {
-            bridge.set_section({3 * region_size / 16 + chunk % 32, Rebuilt::kBottom / 16 - 1, region_size / 16 + chunk / 32}, ConstSection(cells));
-        }
-        bridge.finish();
-        Journal journal(region.folder.path);
-        Journal::Entry entry = *journal.find({3, 1});
-        entry.fingerprint = kOld;
-        entry.program ^= 1;
-        journal.add({3, 1}, entry);
     }
-    CHECK(region.build().size() == kAllChunks && region.is_right());
-    CHECK(region.build().empty());  // once
-    region.version = "two";
-    region.change = remove_post;
-    CHECK(region.build().size() == 1 && region.is_right());
 }
 
 // The program or the server ends anywhere while a change is sent: next time everything goes, or it was finished.
@@ -745,7 +759,7 @@ int main() {
     what_lies_over_a_chunks_edge_is_sent_on_both_sides_or_on_the_one_that_differs();
     the_order_of_the_palette_changes_nothing();
     whatever_cannot_be_trusted_is_sent_whole();
-    marks_of_another_kind_make_everything_go_once();
+    marks_of_another_kind_make_everything_go_once_unless_the_region_is_the_same();
     a_change_that_was_cut_off_is_made_up_for();
     a_grid_arrives_through_a_narrow_pipe();
     a_second_client_is_told_why_it_waits();
