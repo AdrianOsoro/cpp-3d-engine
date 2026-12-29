@@ -22,6 +22,7 @@
 #include "engine/base/errands.hpp"
 #include "engine/change/changes.hpp"
 #include "engine/change/world_save.hpp"
+#include "engine/hands/hand_table.hpp"
 #include "engine/physics/solids.hpp"
 #include "engine/platform/screen.hpp"
 #include "engine/view/level_cells.hpp"
@@ -52,6 +53,8 @@ public:
     virtual std::vector<std::string> may_become(std::span<const std::string>) { return {}; }
     // Which cells follow others when they change; names[i] is what number i means. nullptr if none do.
     virtual std::shared_ptr<const CellRules> rules_of(std::span<const std::string>) { return nullptr; }
+    // What a player's hands can do with them. Everything can be taken and put down as it is if the game does not say otherwise.
+    virtual HandTable hands_of(std::span<const std::string> names) { return plain_hands(names.size()); }
 };
 
 struct LoadRules {
@@ -108,6 +111,7 @@ public:
     Names& names() { return *names_; }
     WorldSave* save() const { return save_; }
     std::shared_ptr<const CellRules> rules() const { return kinds_ ? kinds_->rules : nullptr; }
+    std::shared_ptr<const HandTable> hands() const { return kinds_ ? kinds_->hands : nullptr; }
     // The section of single metres at a place, air over the top of a region, or nullptr where those are not in memory.
     const PackedSection* near_section(Int3 place) const;
     // New cells for sections that near_section() knows. near_regions() has them when this returns. Their meshes, and those of
@@ -133,6 +137,7 @@ private:
         std::vector<Material> materials;
         std::shared_ptr<const SolidTable> solids;
         std::shared_ptr<const CellRules> rules;
+        std::shared_ptr<const HandTable> hands;
         std::size_t names = 0;  // how many it was made for
     };
     struct SharedCells {
