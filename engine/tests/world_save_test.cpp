@@ -375,6 +375,52 @@ void test_full_disk() {
     CHECK(!errands.run_one());  // nothing new
 }
 
+// A folder in which nothing may be written: it is told, nothing is lost, and once it is allowed again everything is saved.
+void test_read_only_folder() {
+    if (::geteuid() == 0) {
+        std::println("the read-only folder is left out: an administrator may write everywhere");
+        return;
+    }
+    const auto allow = [](const fs::path& path, bool writing) { fs::permissions(path, writing ? fs::perms::owner_all : fs::perms::owner_read | fs::perms::owner_exec); };
+    const auto told = [](const fs::path& path) {
+        try {
+            const WorldSave save(path, kEdge);
+        } catch (const std::runtime_error& error) {
+            return std::string(error.what());
+        }
+        return std::string();
+    };
+    const fs::path path = fresh_folder("read only");
+    Names names;
+    names.number("air");
+    const CellId glass = names.number("glass"), lamp = names.number("lamp");
+    {
+        WorldSave save(path, kEdge);
+        save.note(std::vector<Change>{{{3, 3, 3}, glass}}, names);
+        CHECK(save.save().empty());
+        const Bytes good = bytes_of(path / "changes/0_0.changes");
+        save.note(std::vector<Change>{{{3, 3, 3}, lamp}}, names);
+        save.keep("player", text("at the river"));
+        for (const auto& [closed, file] : {std::pair{"changes", "0_0.changes"}, {"kept", "player"}}) {
+            allow(path / closed, false);
+            const std::string wrong = save.save();
+            CHECK(wrong.contains(file) && wrong.contains("Permission denied"));
+            // What belongs together: the other one, which could have been written, stays the old one too.
+            CHECK(bytes_of(path / "changes/0_0.changes") == good && !fs::exists(path / "kept/player"));
+            allow(path / closed, true);
+            CHECK(!fs::exists(path / "changes/0_0.changes.part") && !fs::exists(path / "kept/player.part") && !fs::exists(path / "together"));
+        }
+        CHECK(save.save().empty() && bytes_of(path / "changes/0_0.changes") != good && fs::exists(path / "kept/player"));
+    }
+    // An old world, and a new one, where nothing may be written: each says so at the start instead of losing the work later.
+    allow(path, false);
+    CHECK(told(path).contains("Permission denied") && told(path / "new").contains("Permission denied"));
+    allow(path, true);
+    CHECK(told(path).empty());
+    WorldSave save(path, kEdge);
+    CHECK(name_at(loaded(save, 0, 0), {3, 3, 3}) == "lamp");
+}
+
 // A program that saves again and again is killed, at any moment. What it had said to be saved is there.
 void test_killed() {
     const fs::path path = fresh_folder("killed");
@@ -696,6 +742,7 @@ int main() {
     test_misfits_beside_a_save();
     test_read_error();
     test_full_disk();
+    test_read_only_folder();
     test_killed();
     test_together();
     test_waiting_errand();

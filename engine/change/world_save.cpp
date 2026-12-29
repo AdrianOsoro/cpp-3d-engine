@@ -49,8 +49,35 @@ struct Difference {
     Both packed;
     std::vector<Since> since;            // what was changed since then, in order
     std::vector<std::uint16_t> misfits;  // cells of `packed` that the land does not fit, rising
+    std::uint64_t merges = 0;            // how often `since` has gone into `packed`
 };
-using Sections = std::map<Int3, Difference>;
+// A save must hold one moment, and the frame waits while that is taken: so it takes only pointers. A difference that a save may
+// be looking at is never changed again; who wants to change it puts a copy in its place.
+class SharedDifference {
+public:
+    const Difference& operator*() const { return *difference_; }
+    const Difference* operator->() const { return difference_.get(); }
+    std::shared_ptr<const Difference> share() {
+        shared_ = true;
+        return difference_;
+    }
+    bool is(const std::shared_ptr<const Difference>& other) const { return difference_ == other; }
+    Difference& change() {
+        if (std::exchange(shared_, false)) {
+            difference_ = std::make_shared<Difference>(*difference_);
+        }
+        return *difference_;
+    }
+    std::shared_ptr<const Difference> put(std::shared_ptr<Difference> fresh) {  // returns the old one
+        shared_ = false;
+        return std::exchange(difference_, std::move(fresh));
+    }
+
+private:
+    std::shared_ptr<Difference> difference_ = std::make_shared<Difference>();
+    bool shared_ = false;  // not use_count(): that may already say 1 while the last reader's work is not yet seen here
+};
+using Sections = std::map<Int3, SharedDifference>;
 using PackedSections = std::vector<std::pair<Int3, Both>>;  // by rising place
 
 Both merged(const Difference& difference) {
@@ -71,6 +98,15 @@ Both merged(const Difference& difference) {
     }
     return {PackedSection::pack(now), PackedSection::pack(before)};
 }
+
+// The misfits that are none any more, because the cell was changed again, are left out.
+std::vector<std::uint16_t> left_after(const Difference& difference, std::vector<std::uint16_t> misfits) {
+    for (const Since& change : difference.since) {
+        std::erase(misfits, change.index);
+    }
+    return misfits;
+}
+std::vector<std::uint16_t> left_after(const Difference& difference) { return left_after(difference, difference.misfits); }
 
 // Never 0, which stands for "not known".
 std::uint64_t checksum_of(const Region& region) {
@@ -167,7 +203,7 @@ ReadChanges from_bytes(ByteView bytes, int x, int z, int region_sections, Names&
         if (floor_div(place.x, region_sections) != x || floor_div(place.z, region_sections) != z) {
             throw std::runtime_error("it holds cells of another region");
         }
-        out.sections[place].packed = std::move(both);
+        out.sections[place].change().packed = std::move(both);
     }
     return out;
 }
@@ -272,7 +308,6 @@ struct WorldSave::Shared {
         Sections sections;
         std::uint64_t land = 0;  // the checksum of the region file on which all of them were made; 0 if it is not known
         bool unsaved = false;
-        std::uint64_t merges = 0;  // goes up whenever changes move from `since` to `packed`
     };
     struct Kept {
         std::optional<Bytes> what;
@@ -338,14 +373,19 @@ struct WorldSave::Shared {
     }
 
     struct RegionCopy {
-        std::vector<std::pair<Int3, Difference>> sections;
-        std::uint64_t land = 0, merges = 0;
+        std::vector<std::pair<Int3, std::shared_ptr<const Difference>>> sections;
+        std::uint64_t land = 0;
     };
-    RegionCopy copy_of(int x, int z) const {  // the mutex must be held
-        const ChangedRegion& region = regions.at({x, z});
-        // While some do not fit, the changes belong to two lands, and have to be compared with either.
-        const bool one_land = std::ranges::none_of(region.sections, [](const auto& entry) { return !entry.second.misfits.empty(); });
-        return {{region.sections.begin(), region.sections.end()}, one_land ? region.land : 0, region.merges};
+    RegionCopy copy_of(int x, int z) {  // the mutex must be held
+        ChangedRegion& region = regions.at({x, z});
+        RegionCopy out{{}, region.land};
+        out.sections.reserve(region.sections.size());
+        for (auto& [place, difference] : region.sections) {
+            // While some do not fit, the changes belong to two lands, and have to be compared with either.
+            out.land = difference->misfits.empty() ? out.land : 0;
+            out.sections.emplace_back(place, difference.share());
+        }
+        return out;
     }
 
     // The differences of a region, packed. The packing is done without holding up those who change the world.
@@ -358,27 +398,36 @@ struct WorldSave::Shared {
         return packed(x, z, copy);
     }
     PackedSections packed(int x, int z, const RegionCopy& copy) {
-        const auto& copies = copy.sections;
         PackedSections out;
-        out.reserve(copies.size());
-        for (const auto& [place, difference] : copies) {
-            out.emplace_back(place, merged(difference));
-        }
-        const std::scoped_lock hold(mutex);
-        ChangedRegion& region = regions.at({x, z});
-        if (region.merges != copy.merges) {
-            return out;  // somebody else has put them together meanwhile: the copy is still right, but not its place in `since`
-        }
-        ++region.merges;
-        Sections& sections = region.sections;
-        for (std::size_t i = 0; i < copies.size(); ++i) {
-            // Meanwhile more may have been added, but only at the end.
-            Difference& now = sections.at(copies[i].first);
-            now.packed = out[i].second;
-            for (const Since& change : copies[i].second.since) {
-                std::erase(now.misfits, change.index);
+        out.reserve(copy.sections.size());
+        std::vector<std::shared_ptr<Difference>> together(copy.sections.size());
+        for (std::size_t i = 0; i < copy.sections.size(); ++i) {
+            const auto& [place, old] = copy.sections[i];
+            out.emplace_back(place, merged(*old));
+            if (!old->since.empty()) {
+                together[i] = std::make_shared<Difference>(Difference{out.back().second, {}, left_after(*old), old->merges + 1});
             }
-            now.since.erase(now.since.begin(), now.since.begin() + static_cast<std::ptrdiff_t>(copies[i].second.since.size()));
+        }
+        // Next time only what comes from now on has to be merged. The frame may want to note something meanwhile, so the mutex is
+        // held for some at a time; and what is replaced is let go without it.
+        constexpr std::size_t kAtOnce = 64;
+        std::vector<std::shared_ptr<const Difference>> replaced;
+        replaced.reserve(copy.sections.size());
+        for (std::size_t from = 0; from < copy.sections.size(); from += kAtOnce) {
+            const std::scoped_lock hold(mutex);
+            Sections& sections = regions.at({x, z}).sections;
+            for (std::size_t i = from; i < std::min(from + kAtOnce, copy.sections.size()); ++i) {
+                const auto& [place, old] = copy.sections[i];
+                SharedDifference& now = sections.at(place);
+                if (!together[i] || now->merges != old->merges) {
+                    continue;  // nothing to do, or somebody else has done it meanwhile
+                }
+                if (!now.is(old)) {  // more was noted, but only at the end
+                    together[i]->since.assign(now->since.begin() + static_cast<std::ptrdiff_t>(old->since.size()), now->since.end());
+                    together[i]->misfits = left_after(*old, now->misfits);
+                }
+                replaced.push_back(now.put(std::move(together[i])));
+            }
         }
         return out;
     }
@@ -503,8 +552,10 @@ void WorldSave::apply_to(int x, int z, Region& region) {
         Shared::ChangedRegion& changed = shared_->regions.at({x, z});
         for (auto& [place, difference] : changed.sections) {
             const auto found = misfits.find(place);
-            difference.misfits = found == misfits.end() ? std::vector<std::uint16_t>() : found->second;
-            count += difference.misfits.size();
+            if (found != misfits.end() || !difference->misfits.empty()) {
+                difference.change().misfits = found == misfits.end() ? std::vector<std::uint16_t>() : found->second;
+            }
+            count += difference->misfits.size();
         }
         changed.land = count == 0 ? land : 0;
     }
@@ -521,12 +572,12 @@ std::vector<WorldSave::Misfit> WorldSave::misfits() {
     const auto name = [&](CellId id) { return id == kUnknown ? std::string() : shared_->names.name(id); };
     for (const auto& [key, region] : shared_->regions) {
         for (const auto& [place, difference] : region.sections) {
-            if (difference.misfits.empty()) {
+            if (difference->misfits.empty()) {
                 continue;
             }
-            const SectionReader now(difference.packed.now), before(difference.packed.before);
-            for (const std::uint16_t index : difference.misfits) {
-                if (!std::ranges::contains(difference.since, index, &Since::index)) {
+            const SectionReader now(difference->packed.now), before(difference->packed.before);
+            for (const std::uint16_t index : difference->misfits) {
+                if (!std::ranges::contains(difference->since, index, &Since::index)) {
                     out.push_back({place * kSectionEdge + Int3{index & 31, index >> 10, index >> 5 & 31}, name(before.at(index)), name(now.at(index))});
                 }
             }
@@ -552,7 +603,7 @@ void WorldSave::note(std::span<const Change> done, const Names& names) {
                 return id == kUnknown ? CellId{kUnknown} : shared_->own_number[id];
             };
             const Int3 cell = done[i].cell, place = floor_div(cell, kSectionEdge), in = cell - place * kSectionEdge;
-            region.sections[place].since.push_back({static_cast<std::uint16_t>(cell_index(in.x, in.y, in.z)), own(done[i].after), own(done[i].before)});
+            region.sections[place].change().since.push_back({static_cast<std::uint16_t>(cell_index(in.x, in.y, in.z)), own(done[i].after), own(done[i].before)});
         }
     }
 }
@@ -628,6 +679,11 @@ void WorldSave::update(double seconds, Errands& errands) {
             shared->add_problem(std::move(wrong));
         }
     });
+}
+
+bool WorldSave::is_idle() const {
+    const std::scoped_lock hold(shared_->mutex);
+    return !shared_->saving;
 }
 
 std::vector<std::string> WorldSave::take_problems() {

@@ -63,6 +63,7 @@ public:
     std::string save();
     // Once in each frame: every few seconds sends an errand that saves.
     void update(double seconds, Errands& errands);
+    bool is_idle() const;  // no errand of update() is under way
     // What went wrong lately, for the player to see: each is told once.
     std::vector<std::string> take_problems();
 

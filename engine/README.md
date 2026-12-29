@@ -4,7 +4,7 @@ The base of our own game engine, in C++23. Its first world is the replica of Vic
 other games can use the rest. It needs nothing but the standard library, except for the window and the graphics card: those
 use SDL3, and everything else is built and tested without it.
 
-What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
+What the engine shall become is in [OBJECTIVES.md](OBJECTIVES.md). What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
 
 ## Walk and fly through Melbourne
 
@@ -65,7 +65,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -92,6 +92,18 @@ build/engine/engine_export data/tiles build/regions 0,0 0,-1 -1,0 -1,-1        #
 build/engine/engine_bench build/regions/0_-1.vox
 build/engine/engine_look build/regions/0_0.vox,build/regions/0_-1.vox 1200,700,256  -60,40,120,40,20,-60  build/look.png
 ```
+
+## Tested on every pull request
+
+`.github/workflows/engine.yml` builds the target `engine_tests` with warnings as errors, once in release and once in debug with sanitizers, and
+runs the tests that need neither the map nor a graphics card. The same here:
+
+```bash
+cmake --preset debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON && cmake --build --preset debug --target engine_tests
+ctest --preset debug -L engine_alone --parallel 8
+```
+
+Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
 
 ## Loading round the player
 
@@ -174,9 +186,12 @@ const std::string wrong = save.save();
 - **A power cut costs the last few seconds, never more.** Every file is written beside the old one, brought to the disk and then takes
   its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used; so is
   one that the disk cannot read any more. A file of a newer program is not touched. A second program that opens the same save is refused.
-- **The files of one save belong together.** A list of them is brought to the disk before the first takes its name, and whoever opens the
-  save next finishes what is on it. So after 1,000 forced ends while saving, each save held the world and the player's hands of one
-  moment. Only where the disk itself has spoiled a file can one part be older than the rest.
+- **A save holds one moment, all of it or nothing.** Two things could break that, and a forced end showed both: 238 of 300 left a mixture.
+  *Between the files:* a deed across a border lies in two of them, the player's hands in a third, and each takes its name by itself. So
+  all are first written beside their places, then a small list of them goes to the disk (`together`), and only then do they take their
+  names. With the list the matter is decided: whoever opens the save next finishes what is on it, and without it nothing has happened.
+  *While copying:* the game goes on while an errand saves, so an errand that reads one region after another gets half of a deed.
+  So `update()` takes everything between two steps, by pointers; what is changed meanwhile is a copy.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
 
 ## The log, and our own mistakes
@@ -292,6 +307,18 @@ laptop (Radeon 780M) that was busy with other builds (load 16):
 The goal was: under 2 frames, and no frame above 16 ms. The first is met except now and then, the second only for single blocks. What is
 left is work in the frame itself: packing the changed sections, and copying the lists of sections of the regions they lie in.
 
+### Saving, on the frame's thread
+
+`engine_save_copy_bench FOLDER`, 40 saves each, on a laptop busy with other builds (load 31). "Work" is what the thread itself did; by the clock single
+copies took up to 5 ms, and up to 2 ms even with one section, since others got their turn on the processor in between.
+
+| Sections changed, of those in the save | Taking what is unsaved: usual | Work, at most | Noting a change meanwhile: work, at most | The errand beside it |
+| --- | --- | --- | --- | --- |
+| 1 of 1 | 0.02 ms | 0.04 ms | 0.04 ms | 10 ms |
+| 100 of 100 | 0.02 ms | 0.04 ms | 0.03 ms | 44 ms |
+| 1 of 2,000 | 0.32 ms | 0.64 ms | 0.03 ms | 17 ms |
+| 2,000 of 2,000 | 0.28 ms | 0.53 ms | 0.41 ms | 488 ms |
+
 ### Fewer pixels, enlarged
 
 The street, four samples: milliseconds a frame, and in brackets the mean difference to the picture with all pixels, of 255. Other
@@ -317,6 +344,9 @@ with the 67 % it chose.
 - SDL_GPU has no clock on the card, so the times above include the way there and back.
 
 - Bodies pass through each other. A closed door is a wall until someone clicks on it.
+- No test here cuts the power. SIGKILL ends the program, but the system still brings to the disk whatever it was given, in full. What is
+  tested is that everything is brought to the disk in the order that a power cut asks for; a disk that says "done" too early can still
+  break it. A single file that the disk spoils is replaced by the older one, and is then a save behind the others; the player is told.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 

@@ -1,5 +1,20 @@
 # Roadmap of the engine
 
+**[OBJECTIVES.md](OBJECTIVES.md) is the goal and decides the order.** The owner wrote it and chose it on 29 December 2026; its text is theirs and is not
+changed. A box there is ticked only when a test or a measurement shows it, in the same commit. Its milestones come one after another. The stages below are
+the older plan: they say what each step looks like for the player, and where the two differ, the objectives count.
+
+| Milestone | Stages below |
+|---|---|
+| 1. Visible | the rest of 4 |
+| 2. Alive | first part of 6 (things that move) |
+| 3. Fed, 4. Lit | 5, and the models of 7 |
+| 5. Expressive | the rest of 6 and 7 |
+| 6. Large, 7. Shippable | not planned before |
+| 8. Broad | 8 and 9 |
+
+The objectives name libraries such as Jolt Physics, Dear ImGui and miniaudio. Each still needs the owner's yes before it comes in.
+
 Agreed with the owner on 29 December 2026. Every stage ends with something to see or to play.
 
 | Stage | What is built | Finished when |
@@ -34,7 +49,7 @@ robust and comprehensive. Each part is built when its stage needs it, and measur
 | Work spread over all threads | Naughty Dog, Unity | `base/jobs`, `base/errands`. Missing: jobs that wait for other jobs, and priorities | 4, once the profiler shows waiting |
 | World loaded in pieces, with levels of detail | Unreal (World Partition) | Yes, `view/world_loader`, within a fixed amount of memory | done |
 | Many draws in few calls to the card | most | Yes, indirect draws from shared buffers | done |
-| Things as plain data in tables (ECS) | Unity (DOTS), Unreal (Mass) | Written and tested on branch `engine-things` | 6 |
+| Things as plain data in tables (ECS) | Unity (DOTS), Unreal (Mass) | Written and tested on branch `engine-things` |next: one creature walks with it (milestone 2) |
 | Built-in profiler, always on | Unreal (Insights) | Only times of whole frames | 4 |
 | Record and replay of what a player did | id Software (demos), fighting games | The step repeats exactly; no recording yet | 4 |
 | Changes to the world as one list | games with multiplayer | In work, `change/` | 4 |
