@@ -279,22 +279,42 @@ void grand_steps(Job& j, double half_wide, double inner, std::string_view stone)
     });
 }
 
-// Parliament's front to Spring Street: a row of Doric columns between the wings. Its steps are paths of the map
-// and stay as the streets have them.
+// Parliament's front to Spring Street: a row of Doric columns between the wings. Before it a flight
+// as wide as the columns comes down to the street, half a step a block.
 void parliament_front(Job& j) {
     const Frame f = frame_of(j.b.outline);
     const Turned t{{f.cx, f.cz}, f.ux, f.uz};
     const double street = f.uz > 0 ? 1 : -1;  // v grows to the west if the long side runs south
     constexpr double kHalf = 22, kDeep = 4, kApart = 4.4;
     constexpr int kBeam = 18, kTop = 22;
-    const BlockId column = j.id("smooth_sandstone"), stone = j.id("cut_sandstone"), lamp = j.id("sea_lantern");
-    each_column(j.world, t.c, 70, [&](int x, int z) {
+    const BlockId column = j.id("smooth_sandstone"), stone = j.id("cut_sandstone"), lamp = j.id("sea_lantern"), step = j.id("polished_andesite"), half_step = j.id(slab("polished_andesite"));
+    each_column(j.world, t.c, 80, [&](int x, int z) {
         const double u = t.u(x, z), out = t.v(x, z) * street - f.half_v;
-        if (std::abs(u) > kHalf || out < 0 || out > kDeep) {
+        constexpr int kFloor = 5;
+        const int ground = ground_y(j.tile, x, z), owner = j.field.owner(x, z);
+        if (std::abs(u) > kHalf || out < -3 || (owner != -1 && j.tile.buildings[static_cast<std::size_t>(owner)].name != j.b.name)) {
+            return;
+        }
+        if (out < 0) {
+            for (int h = kFloor + 1; std::abs(u) < 1.6 && h < kFloor + 6; ++h) {
+                j.world.set(x, j.base + h, z, air);  // the great door
+            }
+            return;
+        }
+        const int halves = out <= kDeep ? kFloor * 2 : kFloor * 2 - static_cast<int>(out - kDeep);
+        if (out > kDeep && (j.base * 2 + halves <= ground * 2 || j.field.street(x, z) < 1)) {
+            return;
+        }
+        const bool cheek = std::abs(u) > kHalf - 1.2;
+        for (int y = ground; y <= j.base + (out > kDeep ? kFloor + 5 : kFloor); ++y) {
+            const int h = y - j.base;
+            j.world.set(x, y, z, h * 2 <= halves || (cheek && h * 2 <= halves + 1) ? step : h * 2 == halves + 1 ? half_step : air);
+        }
+        if (out > kDeep) {
             return;
         }
         const double nearest = std::abs(std::remainder(u, kApart));
-        for (int y = ground_y(j.tile, x, z) + 1; y <= j.base + kTop; ++y) {
+        for (int y = j.base + kFloor + 1; y <= j.base + kTop; ++y) {
             const int h = y - j.base;
             const bool pillar = out > kDeep - 1.8 && nearest < 0.95;
             j.world.set(x, y, z, h >= kBeam ? (h == kBeam && out < 2 && nearest > 1.6 ? lamp : stone) : pillar ? column : air);
@@ -337,7 +357,7 @@ void dress_landmark(Job& j) {
         curtain(l, "light_blue_stained_glass", "white_concrete", "white_concrete", 5);
         l.use_upper = Use::flats;
     } else if (name == "Rialto Towers") {
-        curtain(l, "blue_stained_glass", "blue_terracotta", "light_blue_terracotta", 4);
+        curtain(l, "blue_stained_glass", "cyan_terracotta", "gray_concrete", 4);
     } else if (name == "Australia 108") {
         curtain(l, "gray_stained_glass", "light_gray_concrete", "gray_concrete", 5);
         l.use_upper = Use::flats;
@@ -372,6 +392,13 @@ void dress_landmark(Job& j) {
     } else if (name == "Hamer Hall") {
         classical(l, "cut_sandstone", "smooth_sandstone", "smooth_sandstone");
         l.windows = Windows::none, l.pilasters = false;
+        if (j.lowest == 0) {
+            curtain(l, "gray_stained_glass", "smooth_sandstone", "cut_sandstone", 4);  // the foyer looks out on the river
+            l.use_ground = l.use_upper = Use::lobby;
+        }
+    } else if (name == "Palais Theatre") {
+        classical(l, "smooth_sandstone", "white_terracotta", "smooth_quartz");
+        l.windows = Windows::none, l.roof_kind = RoofKind::flat;
     } else if (name == "NGV International") {
         classical(l, "deepslate_bricks", "polished_deepslate", "polished_deepslate");
         l.windows = Windows::none, l.pilasters = l.cornice = l.bands = false;
@@ -437,6 +464,8 @@ void crown_landmark(Job& j) {
         return;
     }
     crown_arena(j);
+    crown_palais(j);
+    crown_southbank(j);
     if (j.b.name == "St Paul's Cathedral" && j.lowest < 30) {
         finish_st_pauls(j);
     }
