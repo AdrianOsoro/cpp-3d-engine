@@ -3,6 +3,8 @@
 // VICTORIA=1 takes them from the map of Australia instead, as far as the state's border. RING="from to" in kilometres makes
 // only regions that far from the city's middle. KEEP=1 leaves tiles that are newer than the map file. It stops
 // when less than ROOM gigabytes are free on the disk. LINES=1 writes only the files of fences, cliffs, dams and power lines.
+// AIRFIELDS=1 writes only the lists of airfields and of racecourses, circuits and zoos, from the map of Australia or the one OSM
+// names; an import of the whole of Victoria ends with them.
 #include <algorithm>
 #include <cstdlib>
 #include <exception>
@@ -11,8 +13,19 @@
 #include <sstream>
 #include <string>
 
+#include "real/airfields.hpp"
 #include "real/import.hpp"
+#include "real/racing_and_zoos.hpp"
 #include "real/victoria.hpp"
+
+namespace {
+
+void write_lists(const real::ImportOptions& options) {
+    std::println("{:9}  runways, taxiways, stands and helipads", real::write_airfields(options.osm, options.tiles));
+    std::println("{:9}  racetracks, circuits and enclosures", real::write_grounds(options.osm, options.tiles));
+}
+
+}  // namespace
 
 int main(int argc, char** argv) try {
     const std::filesystem::path data = std::filesystem::path(PROJECT_DIR) / "data";
@@ -39,6 +52,14 @@ int main(int argc, char** argv) try {
         options.nearest *= 1000, options.furthest *= 1000;
     }
     options.tiles = setting("TILES", data / "tiles");
+    if (setting("AIRFIELDS", "0") == "1") {
+        // Each list holds the whole state: made from the map of Melbourne it would lose most of it.
+        if (!victoria && setting("OSM", "").empty()) {
+            throw std::runtime_error("AIRFIELDS=1 needs VICTORIA=1 or OSM");
+        }
+        write_lists(options);
+        return 0;
+    }
     options.heights = data / "height";
     options.city = data / "city";
     options.threads = std::clamp(std::stoi(setting("THREADS", "6")), 1, 64);
@@ -62,6 +83,10 @@ int main(int argc, char** argv) try {
     }
     for (const auto& problem : report.problems) {
         std::println("  {}", problem);
+    }
+    const bool whole = argc == 1 && setting("WINDOW", "").empty() && setting("RING", "").empty() && setting("LIST", "").empty();
+    if (victoria && whole && !options.only_lines) {
+        write_lists(options);
     }
 } catch (const std::exception& problem) {
     std::println(stderr, "{}", problem.what());
