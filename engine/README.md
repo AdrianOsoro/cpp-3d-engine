@@ -46,6 +46,12 @@ Neither sends anything anywhere. In the archive are the program, its libraries, 
 CREDITS and licences. It is built with the preset `package`: for every processor with AVX2 (`-march=x86-64-v3`) instead of only this
 one, into `build/package`. `package/processor_check.cpp` says a friendly sentence on older ones. Your own build stays `native`.
 
+What that costs, measured in turn while other programs kept this computer busy: the whole of `engine_bench` takes 7 % more of the
+processor's cycles than native. Meshing region 0,-1 at all five levels with one thread took 1.5 s in both at best; reading and checking a section
+10 us in both, unpacking it 9 and 21 us; a frame at 1920 x 1200 on the way up Swanston Street 7.0 and 6.9 ms, because there the card decides.
+The walks in `tools/walks` end in both with the same fingerprint of every step, and their pictures are the same byte for byte. So what one
+build records, the other can play.
+
 The archive needs a Linux with glibc 2.43, of 2026 or newer, because Fedora's SDL3 and our own program are built against that. For older
 systems both would have to be built on an older system, for instance in a container.
 
