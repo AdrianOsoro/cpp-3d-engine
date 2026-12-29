@@ -49,7 +49,7 @@ vec4 water(vec3 colour, uint side, vec3 from_eye, float opacity) {
     const float glitter = exp((square - 1.0) / (square * spread)) / (4.0 * 3.14159 * spread * square * square * max(straight, 0.1));
     const vec3 sun = frame.sun_light.rgb * min(glitter * 0.05, 40.0);
     // What the water itself sends back is light that went in, was turned round by mud and came out again: no side of it is darker.
-    const vec3 body = colour * (frame.sky_light[2].rgb + frame.sun_light.rgb * frame.to_sun.y);
+    const vec3 body = 0.6 * colour * (frame.sky_light[2].rgb + frame.sun_light.rgb * frame.to_sun.y);
     const float hidden = 1.0 - (1.0 - opacity) * (1.0 - share);
     return vec4((body * opacity * (1.0 - share) + (mirrored(bounced, 2.0 + 14.0 * rough) + sun) * share) / hidden, hidden);
 }

@@ -20,6 +20,7 @@ foreach(test
   cell_map_test
   change_test
   daylight_test
+
   disk_order_test
   errands_test
   flat_test
@@ -36,6 +37,7 @@ foreach(test
   save_steps_test
   view_test
   walker_test
+  waves_test
   world_save_test
 )
   add_executable(engine_${test} tests/${test}.cpp)
@@ -171,7 +173,7 @@ endif()
 # A test fails when Vulkan's checks have anything to say, whatever it is.
 set(ENGINE_CHECKS_SPEAK "Validation (Error|Warning|Performance|Information)|VUID-|UNASSIGNED-|SYNC-HAZARD")
 
-foreach(test card_test sky_test window_test)
+foreach(test card_test sky_test water_test window_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine_card render SDL3::SDL3)
   add_test(NAME engine_${test} COMMAND engine_${test})
@@ -179,7 +181,7 @@ foreach(test card_test sky_test window_test)
 endforeach()
 add_library(engine_names_heard MODULE tests/names_heard.cpp)
 add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard>
-  "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_sky_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
+  "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_sky_test>;$<TARGET_FILE:engine_water_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
 set_tests_properties(engine_names_arrive PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   # What is forgiven must be the driver's alone: a leak of our own has to appear in the report.

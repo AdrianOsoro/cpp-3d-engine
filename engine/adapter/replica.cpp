@@ -25,6 +25,7 @@ namespace {
 
 // The Yarra is brown with clay: one sees no further than a metre into it. Without this its bed would show, block by block.
 constexpr float kMuddy = 0.88F;
+constexpr Colour kClay{0.055F, 0.115F, 0.125F};  // the colour of its depth, more green than the blue of the maps
 
 void write_side(ByteWriter& out, const SignSide& side) {
     for (const std::string& line : side.lines) {
@@ -249,8 +250,8 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
         engine::Look& to = out.emplace_back();
         to.empty = from.empty;
         to.body = bodies.try_emplace(name, static_cast<std::uint16_t>(bodies.size())).first->second;
-        to.material.fill(material(same_but(from.side)));
-        to.material[engine::index_of(engine::Side::up)] = material(same_but(from.top));
+        to.material.fill(material(same_but(water ? kClay : from.side)));
+        to.material[engine::index_of(engine::Side::up)] = material(same_but(water ? kClay : from.top));
         to.layer = from.opacity < 1 ? engine::Layer::see_through : has_holes(name) ? engine::Layer::cut_out : engine::Layer::solid;
         to.fills_under_itself = water;
         if (!from.full) {
