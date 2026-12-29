@@ -60,6 +60,7 @@ constexpr double kLongestStep = 0.1;  // seconds: after a pause the player must 
 constexpr double kNumbersEvery = 0.5;
 constexpr double kPatience = 8;       // seconds without coming closer before someone on a --route gives up
 constexpr double kEdgeNear = 2;       // metres from the end of the world at which the player is told of it
+constexpr double kTestStarts = 180;   // seconds within which a --test must have loaded everything
 constexpr double kGoal = 1.0 / 60;    // seconds a frame may take before "automatic" draws fewer pixels
 
 struct Options {
@@ -302,8 +303,9 @@ public:
             look_through_eyes();
         }
         if (save_) {
+            keep_player();  // in every frame, so that a save holds the player and the world of the same moment
             if ((since_kept_ += seconds) > 1) {
-                keep_player();
+                since_kept_ = 0;
                 if (const std::size_t regions = loader_.state().regions; regions != seen_regions_) {  // only new land can bring new ones
                     seen_regions_ = regions;
                     misfits_ = save_->misfits().size();
@@ -323,10 +325,15 @@ public:
     }
     // What the player should be told, each thing once.
     std::vector<std::string> take_problems() {
-        if (!save_) {
-            return {};
+        std::vector<std::string> out;
+        for (const std::vector<std::string>& all = loader_.state().problems; told_ < all.size(); ++told_) {
+            std::println(stderr, "{}", all[told_]);
+            out.push_back(all[told_]);
         }
-        std::vector<std::string> out = save_->take_problems();
+        if (!save_) {
+            return out;
+        }
+        std::ranges::move(save_->take_problems(), std::back_inserter(out));
         if (misfits_ > told_misfits_) {  // the regions were made anew from another map since
             told_misfits_ = misfits_;
             out.push_back(std::format("The land has changed: {} of your changes do not fit there now. They are kept", misfits_));
@@ -386,7 +393,6 @@ private:
         flight_.gaze = {static_cast<double>(eye.yaw), static_cast<double>(eye.pitch)};
     }
     void keep_player() {
-        since_kept_ = 0;
         PlayerState state{.feet = feet(), .yaw = flight_.gaze.yaw, .pitch = flight_.gaze.pitch, .flying = flying_, .slot = hands_.slot};
         for (std::size_t i = 0; i < kRow; ++i) {
             state.row[i] = hands_.row[i] == kUnknown ? std::string() : loader_.names().name(hands_.row[i]);
@@ -409,7 +415,7 @@ private:
     Deed deed_;
     std::vector<Span3> touched_;
     double since_kept_ = 0;
-    std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0;
+    std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0, told_ = 0;  // told_: problems of the loader
 };
 
 // When something goes wrong in the middle of the game, such as a lost graphics card, the world is all right and can still be saved.
@@ -671,6 +677,10 @@ int play(const Options& options) {
         for (const std::string& problem : session->take_problems()) {
             messages.say(problem, 8);
         }
+        if (test && !listed && !all_there && since_start.seconds() > kTestStarts) {
+            std::println(stderr, "after {:.0f} s the land round the start is still not there", since_start.seconds());
+            return 1;
+        }
         messages.step(seconds);
         flat.clear();
         const std::array<std::string, kRow> row = session->row();
@@ -725,9 +735,7 @@ int play(const Options& options) {
         }
     }
     const LoadState& state = session->loader().state();
-    for (const std::string& problem : state.problems) {
-        std::println(stderr, "{}", problem);
-    }
+    session->take_problems();  // so that all of them are printed
     if (test) {
         if (!measured.frames.empty()) {
             measured.print(painter, state);

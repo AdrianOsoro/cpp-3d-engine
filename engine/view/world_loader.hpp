@@ -8,11 +8,14 @@
 // columns are asked for before they come into view.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -74,7 +77,7 @@ struct LoadState {
     std::size_t gaps = 0;                     // places in view where nothing could be drawn, in the last picture
     std::size_t late = 0;                     // places that were drawn more coarsely than they should be
     std::size_t remaking = 0;                 // changes of the land that the picture does not show yet
-    std::vector<std::string> problems;        // regions that could not be loaded, and why; they stay empty
+    std::vector<std::string> problems;        // what went wrong, each region once: it stays empty, or as it was
 };
 
 class WorldLoader {
@@ -159,11 +162,14 @@ private:
         RegionLevels levels;
         bool under_way = false;
         bool missing = false;           // beyond the edge of the world, or not to be loaded
-        std::uint64_t try_again = 0;    // not before this frame, after a failure
+        std::uint64_t try_again = 0;    // not before this frame, if it failed or was missing
+        std::size_t refused = 0;        // bytes of a level for which there was no room when it came last
         int needed = kLevels;           // the finest level that this frame's columns need
+        bool there() const { return levels.back().cells != nullptr; }  // at least coarsely
         // Sections of level 0 that were changed and that the coarser levels do not show yet. Until they do, the region stays.
         std::vector<Int3> stale;
         std::uint64_t stale_since = 0, changed_in = 0;  // frames
+        std::uint64_t settle_from = 0;                  // not before this frame, after a failure
         bool settling = false;                          // an errand works on it
         bool busy() const { return under_way || settling || !stale.empty(); }
     };
@@ -176,8 +182,12 @@ private:
         std::vector<Piece> pieces;
         std::size_t bytes = 0;
         bool ready = false, under_way = false;
+        bool outdated = false;  // land has come up beside it since it was made. It is drawn until its new self is there
         std::uint64_t wanted_in = 0;  // the frame of the last plan that wanted it
+        std::uint64_t try_again = 0;  // not before this frame, after a failure
+        std::size_t refused = 0;      // bytes for which there was no room when it came last
         std::uint64_t remakes_before = 0;  // how many remakes had begun when its cells were taken: it needs only later ones
+        std::uint64_t remakes_asked = 0;   // the same for the meshes on their way
         std::vector<int> changed;          // sections that were changed while its meshes were on their way
     };
     struct Wish {
@@ -188,12 +198,15 @@ private:
         Key key;
         std::vector<std::pair<int, Mesh>> meshes;  // with the section's y
         std::size_t bytes = 0;
+        std::string problem;
+        bool all_known = true;  // as in Remake
     };
     struct NewRegion {
         Key key;
         RegionLevels levels;
         bool missing = false;
         std::string problem;
+        bool for_all = false;  // the problem is not this region's: no region can do without what is missing
     };
     // Meshes to be made anew because cells have changed. All of one remake appear in the same picture, or for a frame one
     // would look through the ground where a cell at the border of two sections was taken.
@@ -212,15 +225,22 @@ private:
         std::uint64_t number = 0;
         std::size_t errands_left = 0;
         std::vector<Remade> meshes;
+        std::vector<std::pair<Key, int>> wanted;  // the sections, by their y
+        bool failed = false;
+        bool all_known = true;  // false: the looks of some name could not be had, and its cells look like nothing
     };
     struct RemadePart {
         std::uint64_t number = 0;
         std::vector<Remade> meshes;
+        std::string problem;  // if there is one, the meshes are empty
+        bool all_known = true;
     };
     struct Settled {  // the coarser levels of a region after changes
         Key key;
         RegionLevels levels;                           // only those that are new
         std::array<std::vector<Int3>, kLevels> places;  // the sections that differ
+        std::vector<Int3> stale;                        // to be done once more, because of a problem or of unknown looks
+        std::string problem;
     };
     struct Shared;  // what errands and frames both touch
 
@@ -238,22 +258,32 @@ private:
     void take_arrivals();
     void plan(const Key& key);
     void let_go();
+    bool busy() const;
     void ask();
     void ask_region(const Key& key, RegionSlot& slot);
     static NewRegion load_region(Shared& shared, WorldSource& source, WorldSave* save, const Key& key, RegionLevels have, int finest);
     void ask_column(const Key& key);
     bool make_room(std::size_t bytes);
+    void squeeze();
+    bool may_fit(std::size_t bytes);
+    std::size_t limit() const { return std::min(rules_.memory, full_at_); }
     void drop(Column& column);
+    void tell(const Key& region, const std::string& problem);
+    void tell_once(const std::string& problem);
+    void renew_beside(const Key& region);
+    bool keep_meshes(Column& column, const NewMeshes& fresh);
     void walk(const Key& key, const Camera& camera);
     static std::shared_ptr<const Kinds> make_kinds(Shared& shared, WorldSource& source);
     static std::shared_ptr<const Kinds> kinds_for(Shared& shared, WorldSource& source, std::shared_ptr<const Kinds> known, std::size_t names);
     void ask_kinds();
-    bool waits_for_room();
     void take_kinds();
     PackedSection cells_at(int level, Int3 place) const;
     static void put_cells(SharedCells& cells, std::span<const NewSection> sections);
     void remake(int level, std::span<const NewSection> sections);
     void send_remake(std::vector<std::pair<Key, int>> meshes);
+    void show_remade(Remade& fresh);
+    void renew_later(Column& column, std::uint64_t frames);
+    void painter_is_full(const NoRoom& full);
     std::size_t take_remakes();
     void settle_all();
     static Settled settle(const RegionLevels& have, std::span<const Int3> stale, const LookTable& far, const Key& key);
@@ -264,11 +294,14 @@ private:
     LoadRules rules_;
     WorldSave* save_;
     LoadState state_;
+    std::size_t full_at_ = std::numeric_limits<std::size_t>::max();  // bytes at which the painter had no more room
+    std::uint64_t try_more_ = 0;                                     // the frame in which a little more is tried
     std::unique_ptr<Shared> shared_;
     std::unordered_map<Key, RegionSlot, HashKey> regions_;  // level is always 4
     std::unordered_map<Key, Column, HashKey> columns_;
     std::vector<NewMeshes> arrived_;  // waiting to be handed to the painter
     std::vector<Wish> wishes_;
+    std::set<Key> told_;  // regions whose trouble has been named
     std::vector<Key> drawn_;
     std::array<Place, 3> eyes_{};  // now, and where the player will be if nothing changes
     std::vector<std::pair<float, DrawItem>> found_;
@@ -281,12 +314,11 @@ private:
     Place planned_at_;
     bool changed_ = true;  // since then
     std::uint64_t squeezed_in_ = 0;
-    // What did not fit is not asked for again until something was let go or a while has passed, each time a longer one. Without
-    // this the loader would read the same regions for ever.
-    std::uint64_t pause_ = 0, wait_until_ = 0;  // frames
-    std::size_t memory_at_refusal_ = 0;
-    std::uint64_t grow_after_ = 0;  // frames without a refusal, until more detail is tried again
-    Place refused_at_;
+    // Each time that more detail was tried and did not fit, the next try waits twice as long, or a loader that stands still would
+    // go on loading and letting go of the same for ever. Somewhere else it may fit again.
+    std::uint64_t grow_after_ = 0;  // frames
+    bool grew_ = false;             // more detail is being tried
+    Place squeezed_at_;
     std::size_t names_in_play_ = 0;     // the kinds have to know so many names to show all that was changed
     std::size_t kinds_asked_for_ = 0;   // names
     std::shared_ptr<const Kinds> kinds_;
