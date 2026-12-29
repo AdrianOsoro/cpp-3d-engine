@@ -29,6 +29,18 @@ as at the middle; and it is measured how many moving bodies fit into the 2 ms fo
 Built before these steps, on the way to the first small game: world storage, region files, detail levels and loading; the window and drawing on the graphics
 card; walking; placing and removing blocks, a menu and saving; creatures.
 
+## How far each step is
+
+Marked against "done when" in the owner's message of 29 December. A box is ticked only when a named test or a measurement has shown it; a step is
+finished only when the owner has seen it as well.
+
+**C. Rotation and transforms**
+- [x] Quaternion, 3 x 3 matrix, and a transform with a double-precision place, in `base/rotation.hpp`; `Placement` moved down to `base/` (`engine_rotation_test`)
+- [x] Tests cover inverse, composition, the shorter way round, and drift over a million steps: 0.0001 radians (`engine_rotation_test`)
+- [ ] `Pose` holds a quaternion, and walkers and creatures go on as they are
+- [ ] Parents and children, parents first
+- [ ] The existing walk tests end in the same places
+
 ## Rules
 
 - There is always a version that runs. Work comes in small pull requests.
