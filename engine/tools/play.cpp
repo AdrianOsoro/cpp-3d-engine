@@ -28,6 +28,7 @@
 
 #include "engine/adapter/replica.hpp"
 #include "engine/adapter/replica_play.hpp"
+#include "engine/base/frame_pace.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
@@ -54,7 +55,6 @@ using namespace engine;
 namespace {
 
 constexpr float kAngle = 80;         // of view, from left to right
-constexpr double kLongestStep = 0.1;  // seconds: after a pause the player must not be thrown far away
 constexpr double kNumbersEvery = 0.5;
 constexpr double kPatience = 8;       // seconds without coming closer before someone on a --route gives up
 constexpr double kEdgeNear = 2;       // metres from the end of the world at which the player is told of it
@@ -224,13 +224,14 @@ public:
         const auto lower = std::ranges::find_if(kShares, [&](double one) { return one < settings.share; });
         settings.share = settings.share <= 0 ? 1 : lower == kShares.end() ? 0 : *lower;
     }
-    double share(const Settings& settings, double passed, double beat) {
+    // `least`: seconds that a frame takes in any case, by the screen's beat or the player's limit
+    double share(const Settings& settings, const FramePace::Frame& frame, double least) {
         if (settings.share > 0) {
             chooser_ = AutoShare(kGoal);
             return settings.share;
         }
-        chooser_.set_goal(std::max(kGoal, beat));
-        return chooser_.next(passed);
+        chooser_.set_goal(std::max(kGoal, least));
+        return frame.halted ? chooser_.share() : chooser_.next(frame.passed);  // a halt is no fault of the graphics card
     }
 
 private:
@@ -486,6 +487,8 @@ int play(const Options& options) {
         }
     };
     // Makes everything follow the settings, after a change and at the start.
+    FramePace pace;
+    bool follows_beat = true;
     const auto follow_settings = [&] {
         const LookRules usual;
         window.look_by({.mouse = usual.mouse * static_cast<float>(settings.mouse), .stick = usual.stick, .mouse_turned = settings.mouse_turned});
@@ -494,6 +497,15 @@ int play(const Options& options) {
         if (window.fills_screen() != settings.full_screen) {
             window.fill_screen(settings.full_screen);
         }
+        if (follows_beat != settings.follow_beat) {
+            if (window.follow_beat(settings.follow_beat)) {
+                follows_beat = settings.follow_beat;
+            } else {
+                messages.say("This screen always waits for whole pictures", 5);
+                kept.follow_beat = settings.follow_beat = follows_beat;
+            }
+        }
+        pace.limit_to(settings.most_frames);
         menu.show(settings);
     };
     follow_settings();
@@ -542,7 +554,12 @@ int play(const Options& options) {
     Measured measured;
     Runner runner(options.route);
     while (!over) {
-        const double passed = timer.next_frame(), seconds = listed ? tools::PlayList::kFrame : std::min(passed, kLongestStep);
+        sleep_exactly(pace.wait(since_start.seconds()));
+        const FramePace::Frame frame = pace.next(since_start.seconds());
+        const double passed = frame.passed, seconds = listed ? tools::PlayList::kFrame : frame.world;
+        if (!frame.halted) {
+            timer.add(passed);
+        }
         Actions actions = window.read_actions(seconds);
         std::optional<std::string> picture;
         if (listed) {
@@ -626,7 +643,7 @@ int play(const Options& options) {
         }
         window.take_text(menu.is_open() && menu.pages().wants_words());
 
-        const double share = sharpness.share(settings, passed, window.beat());
+        const double share = sharpness.share(settings, frame, std::max(follows_beat ? window.beat() : 0, settings.most_frames > 0 ? 1 / settings.most_frames : 0));
         const bool paused = menu.is_open();
         session->step(actions, seconds, paused);
         WorldLoader& loader = session->loader();
