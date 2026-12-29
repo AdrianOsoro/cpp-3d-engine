@@ -1,0 +1,135 @@
+// The system gives no more threads: too many programs, or a limit. A game in engine::run() must go on with those that it has, or end
+// in good order and say why, whichever thread is the first that cannot be had. The log hears of it, or the terminal if the log has
+// none either. Threads that the driver starts for itself are not refused: that would test the driver.
+#include <dlfcn.h>
+#include <pthread.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <cerrno>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <print>
+#include <string>
+#include <string_view>
+
+#include "engine/app/run.hpp"
+#include "engine/tests/card_leaks.hpp"
+#include "engine/tests/check.hpp"
+
+namespace {
+std::atomic<int> asked = 0, given = 1'000'000;  // so many can be had
+std::atomic<bool> one_only = false;               // the one after them is refused, and later ones are given again
+}
+
+// Stands before the C library's, for this program and all its libraries.
+extern "C" int pthread_create(pthread_t* thread, const pthread_attr_t* how, void* (*work)(void*), void* what) noexcept {
+    using Create = int (*)(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*);
+    static const auto real = reinterpret_cast<Create>(dlsym(RTLD_NEXT, "pthread_create"));
+    Dl_info from{};
+    const bool ours = dladdr(reinterpret_cast<void*>(work), &from) != 0 && std::string_view(from.dli_fname).contains("libstdc++");
+    if (ours) {
+        const int number = asked++;
+        if (one_only ? number == given : number >= given) {
+            return EAGAIN;
+        }
+    }
+    return real(thread, how, work, what);
+}
+
+using namespace engine;
+
+namespace {
+
+const std::filesystem::path kFolder = std::filesystem::temp_directory_path() / ("engine_no_threads_test_" + std::to_string(getpid()));
+constexpr int kLeft = 3;
+constexpr unsigned kJobs = 4;
+
+class Short final : public Game {
+public:
+    explicit Short(Host& host) : host_(host) { keep_driver_loaded(); }
+    void step(const Actions&) override {
+        std::atomic<int> done = 0;
+        host_.jobs().for_each(100, [&](std::size_t) { ++done; });
+        CHECK(done == 100);
+        host_.errands().send([this] { ++errands_; });
+        if (++steps_ > 5 && errands_ > 0) {
+            host_.leave(kLeft);
+        }
+        CHECK(steps_ < 100'000);
+    }
+    void draw(Picture&, double) override {}
+
+private:
+    Host& host_;
+    std::atomic<int> errands_ = 0;
+    int steps_ = 0;
+};
+
+struct Told {
+    std::string all;
+    int errors = 0;
+};
+Told log_in(const std::filesystem::path& folder) {
+    Told out;
+    for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+        std::ifstream file(entry.path());
+        for (std::string line; std::getline(file, line);) {
+            out.all += line + "\n";
+            out.errors += line.contains(" ERROR ") ? 1 : 0;
+        }
+    }
+    return out;
+}
+
+// What run() returned, with only so many threads to be had.
+int play(int threads, bool one, Told& told) {
+    const std::filesystem::path logs = kFolder / ((one ? "one " : "all ") + std::to_string(threads));
+    one_only = one;
+    asked = 0;
+    given = threads;
+    const int code = run({.title = "few", .width = 200, .height = 120, .threads = kJobs, .logs = logs, .desktop = Desktop::none, .step_each_picture = true},
+                         [](Host& host) { return std::make_unique<Short>(host); });
+    given = 1'000'000;
+    told = log_in(logs);
+    return code;
+}
+
+}  // namespace
+
+int main() {
+    std::string why;
+    if (const std::unique_ptr<Card> card = Card::open(Desktop::none, why)) {
+        keep_driver_loaded();
+    } else {
+        std::println("skipped: {}", why);
+        return kNoCard;
+    }
+    std::filesystem::create_directories(kFolder);
+    Told told;
+    CHECK(play(1'000'000, false, told) == kLeft && told.errors == 0 && !told.all.contains("threads"));
+    const int all = asked;
+    int ended = 0, went_on = 0;
+    for (const bool one : {false, true}) {
+        for (int threads = 0; threads < all; ++threads) {
+            const int code = play(threads, one, told);
+            if (threads < 6 || threads == all - 1) {
+                std::println("{} of {} threads{}: {}\n{}", threads, all, one ? ", and those after the next" : "", code, told.all);
+            }
+            CHECK(code == kLeft || code == kFailed);
+            ++(code == kLeft ? went_on : ended);
+            if (threads == 0) {  // the first one is the log's own
+                CHECK(told.all.empty());
+            } else {
+                CHECK(told.errors == (code == kFailed ? 1 : 0));
+                CHECK(told.all.contains("no more threads"));
+            }
+        }
+    }
+    std::println("{} games ended with a sentence, {} went on with fewer threads", ended, went_on);
+    CHECK(ended > 0 && went_on > 0);
+    CHECK(play(1'000'000, true, told) == kLeft);
+    std::filesystem::remove_all(kFolder);
+}
