@@ -181,7 +181,30 @@ void test_meshes_can_go(Jobs& jobs) {
     SoftwarePainter painter(8, 8, jobs);
     const MeshHandle a = painter.keep({}), b = painter.keep({});
     painter.forget(a);
-    CHECK(painter.keep({}) == a && painter.keep({}) != b);
+    CHECK(painter.keep({}) != a && painter.keep({}) != b);
+}
+
+// A handle that was given back must not show the mesh that has its place now.
+void test_old_handles(Jobs& jobs, const Levels& levels) {
+    SoftwarePainter painter(64, 64, jobs);
+    painter.use_materials(std::vector<Material>{{}, {0.3F, 0.3F, 0.3F}, {0.1F, 0.4F, 0.1F}, {0.2F, 0.3F, 0.5F, 0.4F}, {0.5F, 0.2F, 0.1F}});
+    const auto& cells = levels.level(0).cells;
+    const auto& meshes = levels.level(0).meshes;
+    const auto full = static_cast<std::size_t>(std::ranges::max_element(meshes, {}, [](const Mesh& mesh) { return mesh.vertices.size(); }) - meshes.begin());
+    CHECK(!meshes[full].empty() && cells.sections.size() == meshes.size());
+    const Camera camera = Camera::looking({16, 80, 16}, {16.5, 0, 16.5}, 60, 64, 64);
+    const auto faces = [&](MeshHandle mesh) {
+        painter.draw(camera, std::vector<DrawItem>{{mesh, {}, 1, 0}});
+        return painter.faces_in_picture();
+    };
+    const MeshHandle old = painter.keep(meshes[full]);
+    CHECK(faces(old) > 0);
+    painter.forget(old);
+    const MeshHandle now = painter.keep(meshes[full]);  // in the same place
+    CHECK(faces(now) > 0 && faces(old) == 0);
+    painter.forget(old);  // a second time: must leave the new one alone
+    CHECK(faces(now) > 0);
+    CHECK(faces(static_cast<MeshHandle>(12345)) == 0 && faces(MeshHandle{}) == 0);  // never given out
 }
 
 }  // namespace
@@ -206,4 +229,5 @@ int main() {
     test_choice(levels);
     test_pictures(levels);
     test_meshes_can_go(jobs);
+    test_old_handles(jobs, levels);
 }
