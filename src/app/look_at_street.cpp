@@ -1,5 +1,6 @@
 // Draws a place of the real map much enlarged, with everybody who is there at some hour: look_at_street TILES X Z HOUR FILE YAW [SEED]
 // It lets the simulation run for a while round somebody who stands at X, Z and looks along YAW (0 south, 90 west), as in the game.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -10,6 +11,7 @@
 #include <numbers>
 #include <print>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include "life/life.hpp"
@@ -149,7 +151,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     const std::filesystem::path tiles = argv[1];
-    const double x = std::atof(argv[2]), z = std::atof(argv[3]), hour = std::atof(argv[4]), yaw = std::atof(argv[6]);
+    const double x = std::atof(argv[2]), z = std::atof(argv[3]), hour = std::atof(argv[4]);
     std::map<RegionKey, std::unique_ptr<World>> worlds;
     Spot eye{x, 0, z};
     for (const double ox : {-kSide / 2.0, kSide / 2.0}) {
@@ -167,11 +169,41 @@ int main(int argc, char** argv) {
             }
         }
     }
-    Life life(argc > 7 ? static_cast<std::uint64_t>(std::atoll(argv[7])) : 1, {}, std::make_shared<const RealRoads>(tiles));
+    // Instead of a direction: "shop" or "table", the nearest with seats, seen from where one has a good view of it.
+    double yaw = std::atof(argv[6]);
+    const auto roads = std::make_shared<const RealRoads>(tiles);
+    if (const std::string_view what = argv[6]; what == "shop" || what == "table") {
+        double nearest = 1e9;
+        const Spot from = eye;
+        for (const auto& [key, world] : worlds) {
+            const WorkPlan work = roads->plan(key).work;
+            const auto look = [&](const Spot& at, const Spot& goal) {
+                nearest = std::hypot(goal.x - from.x, goal.z - from.z);
+                eye = at;
+                yaw = std::atan2(-(goal.x - at.x), goal.z - at.z) * 180 / std::numbers::pi;
+            };
+            for (const WorkPlan::Shop& s : work.shops) {
+                if (what == "shop" && s.seats.size() >= 4 && std::hypot(s.till.at.x - from.x, s.till.at.z - from.z) < nearest) {
+                    const auto far = std::ranges::max_element(s.floor, {}, [&](const auto& c) { return std::hypot(c.first + 0.5 - s.till.at.x, c.second + 0.5 - s.till.at.z); });
+                    look({far->first + 0.5, s.y, far->second + 0.5}, s.till.at);
+                }
+            }
+            for (const WorkPlan::Table& t : work.tables) {
+                if (what == "table" && std::hypot(t.at.at.x - from.x, t.at.at.z - from.z) < nearest) {
+                    // Along the wall, a little to the side.
+                    const double turned = (t.at.yaw + 25) * std::numbers::pi / 180;
+                    look({t.at.at.x - std::sin(turned) * 4.5, t.at.at.y, t.at.at.z + std::cos(turned) * 4.5}, t.at.at);
+                }
+            }
+        }
+        std::println("seen from {:.1f} {:.1f} {:.1f}, turned {:.0f}", eye.x, eye.y, eye.z, yaw);
+    }
+    const Spot away{eye.x + 30, eye.y, eye.z};  // first from there, so that somebody may be right before the eye
+    Life life(argc > 7 ? static_cast<std::uint64_t>(std::atoll(argv[7])) : 1, {}, roads);
     std::map<ThingId, Thing> things;
     Answers answers;
     for (int ready = 0; ready < 500;) {
-        answers.viewers = {{ready < 100 ? "Early" : "Looker", eye, static_cast<float>(yaw), 0}};
+        answers.viewers = {{ready < 100 ? "Early" : "Looker", ready < 100 ? away : eye, static_cast<float>(yaw), 0}};
         answers.hour = hour;
         const Orders orders = life.step(answers);
         answers = {};

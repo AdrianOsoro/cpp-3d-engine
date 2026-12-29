@@ -3,6 +3,10 @@
 // is getting the next regions ready. Needs the true tiles, like "real_life_test tiles".
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <format>
+#include <iterator>
+#include <string>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -51,21 +55,50 @@ struct Trip {
     int vehicles_at_the_end;    // within 128
 };
 
-void travel(const std::map<RegionKey, std::unique_ptr<World>>& worlds, const std::filesystem::path& tiles, const Trip& trip) {
+struct Journey {
+    std::vector<double> near;  // vehicles within 48 blocks on average, for each leg
+    std::string report;
+    bool enough = true;
+    int popped_up = 0;
+};
+
+// By the clock, so that regions come while they travel; or, with `loaded`, as fast as it goes through regions that are all there.
+Journey travel(const std::map<RegionKey, std::unique_ptr<World>>& worlds, const std::shared_ptr<const RealRoads>& roads, const Trip& trip, std::uint64_t seed = 1, const std::vector<RegionKey>& loaded = {}) {
     const Limits limits;
-    Life life(1, limits, std::make_shared<const RealRoads>(tiles));
+    Life life(seed, limits, roads);
     Answers answers;
+    Journey journey;
+    for (int waited = 0; !std::ranges::all_of(loaded, [&](const RegionKey& r) { return life.network().has(r); }); ++waited) {
+        if (waited > 12000) {
+            journey.enough = false;
+            journey.report = "the regions do not come\n";
+            return journey;
+        }
+        const RegionKey& r = loaded[static_cast<std::size_t>(waited / 40) % loaded.size()];  // here and there, so that every region is asked for
+        answers = {};
+        answers.viewers = {{"Early", {(r.first + 0.5) * region_size, 14, (r.second + 0.5) * region_size}, 0, 0}};
+        const Orders orders = life.step(answers);
+        answers = {};
+        answers.grounds.resize(orders.questions.size());
+        answers.models.assign(orders.models.size(), true);
+        answers.mobs.assign(orders.mobs.size(), true);
+        answers.steps.assign(orders.steps.size(), true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
     const double along_x = trip.along_x, along_z = trip.along_z;
     Spot real = trip.from, at = trip.from;  // where they would be, and where the server last put them
-    int popped_up = 0, step = 0;
-    bool enough = true;
+    int& popped_up = journey.popped_up;
+    int step = 0;
+    bool& enough = journey.enough;
     double slowest = 0;
     auto next = Clock::now();
     for (const Leg& leg : trip.legs) {
         Count cars_near, cars, people_near, people;
         for (int i = 0; i < leg.seconds * 10; ++i, ++step) {
             next += std::chrono::milliseconds(100);
-            std::this_thread::sleep_until(next);
+            if (loaded.empty()) {
+                std::this_thread::sleep_until(next);
+            }
             real.x += along_x * leg.speed * 0.1;
             real.z += along_z * leg.speed * 0.1;
             at = step % trip.jump == 0 ? real : at;
@@ -93,7 +126,7 @@ void travel(const std::map<RegionKey, std::unique_ptr<World>>& worlds, const std
                     for (const auto& thing : things) {
                         if (seen(thing.at)) {
                             ++popped_up;
-                            std::println("a {} appeared at {:.0f} {:.0f}, {:.0f} blocks from the player at {:.0f} {:.0f}, step {}", what, thing.at.x, thing.at.z, std::hypot(thing.at.x - at.x, thing.at.z - at.z), at.x, at.z, step);
+                            std::format_to(std::back_inserter(journey.report), "a {} appeared at {:.0f} {:.0f}, {:.0f} blocks from the player at {:.0f} {:.0f}, step {}\n", what, thing.at.x, thing.at.z, std::hypot(thing.at.x - at.x, thing.at.z - at.z), at.x, at.z, step);
                         }
                     }
                 };
@@ -121,25 +154,25 @@ void travel(const std::map<RegionKey, std::unique_ptr<World>>& worlds, const std
             people_near.add(near);
             people.add(far);
         }
-        std::println("{:4.0f} blocks/s, to {:.0f} {:.0f}: vehicles within 48 blocks {:.1f} (least {}), within 128 {:.1f} (least {}); people within 48 {:.1f} (least {}), within 128 {:.1f} (least {})", leg.speed, at.x, at.z, cars_near.mean(), cars_near.least,
+        std::format_to(std::back_inserter(journey.report), "{:4.0f} blocks/s, to {:.0f} {:.0f}: vehicles within 48 blocks {:.1f} (least {}), within 128 {:.1f} (least {}); people within 48 {:.1f} (least {}), within 128 {:.1f} (least {})\n", leg.speed, at.x, at.z, cars_near.mean(), cars_near.least,
                      cars.mean(), cars.least, people_near.mean(), people_near.least, people.mean(), people.least);
         const auto needs = [&](double found, double least, std::string_view what) {
             if (found < least) {
-                std::println("    too few: {} {:.2f}, and it must be {:.2f}", what, found, least);
+                std::format_to(std::back_inserter(journey.report), "    too few: {} {:.2f}, and it must be {:.2f}\n", what, found, least);
                 enough = false;
             }
         };
         needs(cars.least, trip.vehicles, "vehicles within 128, least");
         needs(people.least, trip.people, "people within 128, least");
+        journey.near.push_back(cars_near.mean());
         needs(cars_near.mean(), trip.vehicles_near, "vehicles within 48, on average");
         needs(people_near.mean(), trip.people_near, "people within 48, on average");
         if (&leg == &trip.legs.back()) {
             needs(cars.least, trip.vehicles_at_the_end, "vehicles within 128 at the end, least");
         }
     }
-    std::println("{} things appeared in view; slowest step {:.0f} ms", popped_up, slowest * 1000);
-    CHECK(enough);
-    CHECK(popped_up == 0);
+    std::format_to(std::back_inserter(journey.report), "{} things appeared in view; slowest step {:.0f} ms\n", popped_up, slowest * 1000);
+    return journey;
 }
 
 // To and fro along a street for a long time, without waiting for the clock: does anything ever appear before the player's eyes?
@@ -194,6 +227,44 @@ void nothing_appears_in_view(const std::map<RegionKey, std::unique_ptr<World>>& 
     CHECK(seen == 0);
 }
 
+void check(const Journey& journey) {
+    std::print("{}", journey.report);
+    CHECK(journey.enough);
+    CHECK(journey.popped_up == 0);
+}
+
+// How many vehicles are near on one trip is much a matter of chance: in a street with few cars one trip in six met fewer than 2.
+// So that is measured over several; everything else must hold on each of them.
+void travel_often(const std::map<RegionKey, std::unique_ptr<World>>& worlds, const std::shared_ptr<const RealRoads>& roads, const Trip& trip, const std::vector<RegionKey>& regions, double vehicles_near) {
+    constexpr int kTrips = 8, kAtOnce = 4;
+    std::vector<Journey> journeys(kTrips);
+    std::atomic<int> next{0};
+    {
+        std::vector<std::jthread> threads;
+        for (int t = 0; t < kAtOnce; ++t) {
+            threads.emplace_back([&] {
+                for (int i = next++; i < kTrips; i = next++) {
+                    journeys[static_cast<std::size_t>(i)] = travel(worlds, roads, trip, static_cast<std::uint64_t>(i) + 1, regions);
+                }
+            });
+        }
+    }
+    for (const Journey& journey : journeys) {
+        check(journey);
+    }
+    bool enough = true;
+    for (std::size_t leg = 0; leg < trip.legs.size(); ++leg) {
+        double sum = 0, least = 1e9;
+        for (const Journey& journey : journeys) {
+            sum += journey.near[leg];
+            least = std::min(least, journey.near[leg]);
+        }
+        std::println("leg {} on {} trips: vehicles within 48 blocks {:.2f} on average, {:.2f} on the emptiest trip", leg + 1, kTrips, sum / kTrips, least);
+        enough = enough && sum / kTrips >= vehicles_near;
+    }
+    CHECK(enough);
+}
+
 }  // namespace
 
 int main() {
@@ -228,8 +299,11 @@ int main() {
     // Down Flinders Street, where there is much to see; and a journey past the railway yards and along the river, in jumps of half a
     // second like those of a player whom the console moves. Between x = 400 and 520 there is no street within 128 blocks, so
     // nobody sees a car there, not even who stands still; but there are people, and cars again at the end.
-    travel(worlds, tiles, {{12, 14, -58}, -0.473, -0.881, 1, {{0, 40}, {5, 25}, {10, 20}, {28, 10}}, 8, 25, 2, 12, 8});  // Swanston Street north
-    travel(worlds, tiles, {{420, 14, -270}, -0.882, 0.471, 1, {{0, 40}, {5, 40}, {10, 40}, {28, 26}, {0, 15}}, 10, 25, 5, 16, 20});
-    travel(worlds, tiles, {{11.5, 30, -22.5}, 1, 0, 5, {{0, 40}, {10, 60}, {0, 20}}, 0, 8, 0, 3, 12});
+    const auto roads = std::make_shared<const RealRoads>(tiles);
+    const Trip swanston_street{{12, 14, -58}, -0.473, -0.881, 1, {{0, 40}, {5, 25}, {10, 20}, {28, 10}}, 8, 25, 0, 12, 8};  // north; for vehicles near by see below
+    check(travel(worlds, roads, swanston_street));
+    travel_often(worlds, roads, swanston_street, {{0, -1}, {0, 0}, {-1, -1}, {-1, 0}, {-1, -2}, {0, -2}}, 2.5);
+    check(travel(worlds, roads, {{420, 14, -270}, -0.882, 0.471, 1, {{0, 40}, {5, 40}, {10, 40}, {28, 26}, {0, 15}}, 10, 25, 5, 16, 20}));
+    check(travel(worlds, roads, {{11.5, 30, -22.5}, 1, 0, 5, {{0, 40}, {10, 60}, {0, 20}}, 0, 8, 0, 3, 12}));
     std::println("moving_life_test passed");
 }
