@@ -341,6 +341,72 @@ void test_edge_and_damage() {
     CHECK(items.size() > before);
 }
 
+// Whatever lies round the eye may throw a shadow, also what is behind it. The lists are made anew only when they have to be.
+void test_casters() {
+    const LoadRules rules = small_rules();
+    Hills world;
+    Counter painter;
+    Errands errands(0);
+    WorldLoader loader(world, painter, errands, rules);
+    const Place eye{505, 30, 20};
+    settle(loader, errands, eye);
+    const auto name = [](const DrawItem& item) { return std::tuple{item.corner.x, item.corner.y, item.corner.z, item.cell, item.skirts, item.mesh}; };
+    const auto names = [&](const std::vector<DrawItem>& items) {
+        std::set<decltype(name(items[0]))> out;
+        for (const DrawItem& item : items) {
+            CHECK(painter.meshes.contains(item.mesh) && out.insert(name(item)).second);
+        }
+        return out;
+    };
+    std::vector<DrawItem> seen, casters, coarser;
+    loader.choose(look_from(eye, 50, 0), seen);
+    CHECK(loader.casters(0, casters, coarser) && names(casters) == names(coarser) && casters.size() > seen.size());
+    const auto all = names(casters);
+    for (const auto& [x, z] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {  // turning round changes nothing
+        loader.choose(look_from(eye, x * 50, z * 50), seen);
+        CHECK(!loader.casters(0, casters, coarser) && names(casters) == all && std::ranges::includes(all, names(seen)));
+    }
+
+    // Coarser ones stand for finer ones near by: no piece of land is missing, and none is there twice.
+    const auto places = [](const std::vector<DrawItem>& items) {
+        std::set<std::pair<int, int>> out;
+        std::set<std::tuple<int, int, int>> once;
+        for (const DrawItem& item : items) {
+            const int width = static_cast<int>(item.cell);
+            const Int3 low = floor_div(Int3{static_cast<int>(item.corner.x), static_cast<int>(item.corner.y), static_cast<int>(item.corner.z)}, 32);
+            for (int x = 0; x < width; ++x) {
+                for (int z = 0; z < width; ++z) {
+                    out.insert({low.x + x, low.z + z});
+                    for (int y = 0; y < width; ++y) {
+                        CHECK(once.insert({low.x + x, low.y + y, low.z + z}).second);
+                    }
+                }
+            }
+        }
+        return out;
+    };
+    CHECK(loader.casters(400, casters, coarser) && names(casters) == all && coarser.size() < casters.size());
+    CHECK(std::ranges::includes(places(coarser), places(casters)));
+    loader.forget_casters();
+    CHECK(loader.casters(400, casters, coarser) && !loader.casters(400, casters, coarser));
+
+    // On the way: lists that were not made anew are the same as if they were, and hold no mesh that is gone.
+    std::size_t kept = 0;
+    for (int i = 0; i < 400; ++i) {
+        const Place here{eye.x + i * 0.5, eye.y, eye.z};
+        loader.update(here, {10, 0, 0});
+        errands.run_one();
+        loader.choose(look_from(here, 50, 10), seen);
+        if (!loader.casters(0, casters, coarser)) {
+            ++kept;
+            const auto before = names(casters);
+            loader.forget_casters();
+            CHECK(loader.casters(0, casters, coarser) && names(casters) == before);
+        }
+    }
+    CHECK(kept > 100 && kept < 400);
+}
+
 // A machine so quick that all regions arrive between two frames. A column was wished for before anyone knew that its region
 // lies beyond the edge of the world: it must not be built from nothing.
 void test_all_at_once() {
@@ -493,7 +559,7 @@ void test_says_so_without_room() {
 
 constexpr std::array kParts{Part{"drive", test_drive}, Part{"slow_machine", test_slow_machine}, Part{"little_memory_standing", test_little_memory_standing},
                             Part{"little_memory_driving", test_little_memory_driving}, Part{"cover_and_seams", test_cover_and_seams},
-                            Part{"edge_and_damage", test_edge_and_damage}, Part{"all_at_once", test_all_at_once}, Part{"threads", test_threads}, Part{"slow_looks", test_slow_looks},
+                            Part{"edge_and_damage", test_edge_and_damage}, Part{"casters", test_casters}, Part{"all_at_once", test_all_at_once}, Part{"threads", test_threads}, Part{"slow_looks", test_slow_looks},
                             Part{"says_when_all_is_there", test_says_when_all_is_there},
                             Part{"says_so_without_room", test_says_so_without_room}};
 

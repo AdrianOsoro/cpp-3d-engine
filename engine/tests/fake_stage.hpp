@@ -27,11 +27,18 @@ struct FakeStage final : Stage {
     int pictures = 0;
     std::size_t boxes = 0;
     double shared = 0;
+    ShadowQuality shadows = ShadowQuality::off;  // as last asked for
+    std::size_t casters = 0;
     std::function<void()> on_show = [] {};
     Painter& painter() override { return paints; }
     Window& window() override { return opened; }
+    void prepare(ShadowQuality wanted, Casters& to_fill) override {
+        shadows = wanted;
+        to_fill.wanted = wanted != ShadowQuality::off;
+    }
     void show(const Picture& picture, double share, Enlarge) override {
         ++pictures;
+        casters = picture.casters.items.size();
         boxes = picture.flat.boxes().size();
         shared = share;
         CHECK(picture.width == 320 && picture.height == 200);

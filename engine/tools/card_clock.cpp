@@ -1,6 +1,8 @@
 // How long each part of a picture takes on the graphics card, by the card's own clock. SDL offers no such thing, so this library
 // stands between SDL and Vulkan, as tests/names_heard.cpp does: where SDL tells Vulkan the name of a pass, it has the card write down
 // the time. At the end it prints for each name how often it ran, the median, what 99 of 100 stay under and the longest. No picture changes.
+// "a whole picture" is the sum of all parts up to "light to colours"; CARD_CLOCK_PICTURES names a file for these sums, one to a line, so
+// that two runs of the same walk can be compared picture by picture.
 //   SDL_VULKAN_LIBRARY=build/engine/libengine_card_clock.so build/engine/engine_card_look ...
 // The program has to open the card as careful, or SDL passes on no names. The times are those of one part after another; where the
 // card works on two at once, the second gets only what it takes longer.
@@ -10,10 +12,12 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <numeric>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -59,6 +63,8 @@ std::array<Part, std::size_t{kKept} * kInside / 2> parts;
 std::uint32_t block = 0, used = 0;
 std::vector<std::uint32_t> open;
 std::map<std::string, std::vector<double>> times;
+std::vector<double> pictures;
+double picture = 0;  // so far
 
 Find find_for_device = nullptr;
 Begin begin = nullptr;
@@ -69,11 +75,17 @@ Wanted of_device(const char* name) {
     return reinterpret_cast<Wanted>(find_for_device(device, name));
 }
 
-void take(Part& part) {
+// `outer`: it does not lie within another part, whose time holds this one's already.
+void take(Part& part, bool outer) {
     static const auto results = of_device<Results>("vkGetQueryPoolResults");
     std::array<std::uint64_t, 2> ticks{};
     if (part.waiting && results(device, pool, part.first, 2, sizeof(ticks), ticks.data(), sizeof(ticks[0]), k64Bits) == 0) {
-        times[part.name].push_back(static_cast<double>(ticks[1] - ticks[0]) * kNanosecondsATick / 1e6);
+        const double took = static_cast<double>(ticks[1] - ticks[0]) * kNanosecondsATick / 1e6;
+        times[part.name].push_back(took);
+        picture += outer ? took : 0;
+        if (part.name == "light to colours") {
+            pictures.push_back(std::exchange(picture, 0));
+        }
     }
     part.waiting = false;
 }
@@ -91,7 +103,7 @@ void begins(Handle commands, const Label* label) {
         block = (block + 1) % kKept;
         used = 0;
         for (std::uint32_t i = 0; i < kInside / 2; ++i) {
-            take(parts[block * kInside / 2 + i]);
+            take(parts[block * kInside / 2 + i], i == 0);
         }
         reset(commands, pool, block * kInside, kInside);
     }
@@ -116,6 +128,15 @@ void ends(Handle commands) {
 
 struct Report {
     ~Report() {
+        if (const char* const path = std::getenv("CARD_CLOCK_PICTURES")) {
+            if (std::FILE* const file = std::fopen(path, "w")) {
+                std::ranges::for_each(pictures, [&](double took) { std::fprintf(file, "%.4f\n", took); });
+                std::fclose(file);
+            }
+        }
+        if (!pictures.empty()) {
+            times["a whole picture"] = pictures;
+        }
         for (auto& [name, list] : times) {
             std::ranges::sort(list);
             std::printf("card clock  %-28s %6zu times, %7.3f ms, 99 %% under %7.3f, the longest %7.3f, together %8.1f\n", name.c_str(), list.size(), list[list.size() / 2], list[list.size() * 99 / 100], list.back(),

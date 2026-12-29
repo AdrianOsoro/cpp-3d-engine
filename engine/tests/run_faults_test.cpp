@@ -79,6 +79,7 @@ public:
     void draw(Picture& picture, double) override {
         picture.camera = Camera::looking({10, 20, -30}, {40, 0, 20}, 80, picture.width, picture.height);
         picture.items = items_;
+        picture.casters.items = items_;
         picture.edges = BoxEdges{{0, 0, 0}, {1, 1, 1}};
         picture.flat.text(4, 4, 1, "a line", {240, 240, 240});
         picture.lines.line({0, 0, 0}, {0, 5, 0}, {255, 0, 0});
@@ -117,7 +118,7 @@ int play(int refused, bool ever, std::set<std::string>& sentences) {
     calls = 0;
     watch_refused = false;
     Seen seen;
-    const AppRules rules{.title = "lost", .width = 200, .height = 120, .clouds = true, .glow = true, .logs = kFolder / "logs", .record = kFolder / "game", .desktop = Desktop::none, .step_each_picture = true};
+    const AppRules rules{.title = "lost", .width = 200, .height = 120, .clouds = true, .glow = true, .shadows = true, .logs = kFolder / "logs", .record = kFolder / "game", .desktop = Desktop::none, .step_each_picture = true};
     const int code = run(rules, [&](Host& host) { return std::make_unique<Saving>(host, seen); });
     fail_at = -1;
     watch_refused = false;

@@ -1,8 +1,8 @@
-// How much of the sky's light reaches a point on a face, 1 in the open: cells beside the face keep some of it away. The same as
+// How much of the light from around reaches a point on a face, 1 in the open: cells beside the face keep some of it away. The same as
 // open_to_sky() in corners.cpp. Behind the rectangles of each section lie its cells, one bit for each, 1 for those that shade:
 // 34 by 34 for each y, rounded up to 10 times the size of a rectangle.
-// Binding 1: on the card, buffers of a pixel's step are counted on after its samplers, and there is one, the sky.
-layout(std430, set = 2, binding = 1) readonly buffer Rectangles { uvec4 rectangles[]; };
+// Binding 2: buffers of a pixel's step are counted on after its samplers, and there are two, the sky and the shadows.
+layout(std430, set = 2, binding = 2) readonly buffer Rectangles { uvec4 rectangles[]; };
 
 const float kKeptByEach = 0.2;
 

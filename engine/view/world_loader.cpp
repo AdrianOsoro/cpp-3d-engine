@@ -16,6 +16,7 @@ namespace engine {
 namespace {
 
 constexpr int kCoarsest = kLevels - 1;
+constexpr int kCasterLevel = 2;  // cells of 4 m, for shadows that are only seen from far away. See WorldLoader::casters
 constexpr double kPlanEvery = 2;  // metres
 constexpr std::uint64_t kLookAgain = 3600;  // frames until one looks again whether there is land where there was none
 constexpr std::uint64_t kFirstGrowth = 120, kLongestGrowth = 7200;  // frames, see WorldLoader::grow_after_
@@ -256,6 +257,7 @@ void WorldLoader::plan(const Key& key) {
 }
 
 void WorldLoader::drop(Column& column) {
+    mesh_changes_ += column.pieces.empty() ? 0 : 1;
     for (const Piece& piece : column.pieces) {
         painter_.forget(piece.mesh);
     }
@@ -442,6 +444,7 @@ bool WorldLoader::keep_meshes(Column& column, const NewMeshes& fresh) {
         painter_is_full(full);
         return false;
     }
+    ++mesh_changes_;
     forget(column.pieces);
     state_.memory -= column.bytes;
     column.pieces = std::move(pieces);
@@ -1097,8 +1100,19 @@ void WorldLoader::settle_all() {
     }
 }
 
+std::uint8_t WorldLoader::skirts_of(const Key& key) const {
+    std::uint8_t skirts = 0;
+    for (const Side side : {Side::east, Side::west, Side::south, Side::north}) {
+        const Int3 step = kSideSteps[index_of(side)];
+        const bool same = std::ranges::binary_search(drawn_, Key{key.level, key.x + step.x, key.z + step.z});
+        skirts |= static_cast<std::uint8_t>(same ? 0U : 1U << index_of(side));
+    }
+    return skirts;
+}
+
 void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
     const Timed timed("choose what to draw");
+    drawn_from_ = camera.eye;
     state_.gaps = state_.late = 0;
     drawn_.clear();
     each_root(camera.eye, rules_.view, [&](const Key& key) { walk(key, camera); });
@@ -1110,12 +1124,7 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
         }
         const float cell = static_cast<float>(1 << key.level);
         const double width = width_of(key.level);
-        std::uint8_t skirts = 0;
-        for (const Side side : {Side::east, Side::west, Side::south, Side::north}) {
-            const Int3 step = kSideSteps[index_of(side)];
-            const bool same = std::ranges::binary_search(drawn_, Key{key.level, key.x + step.x, key.z + step.z});
-            skirts |= static_cast<std::uint8_t>(same ? 0U : 1U << index_of(side));
-        }
+        const std::uint8_t skirts = skirts_of(key);
         for (const Piece& piece : columns_.at(key).pieces) {
             const Place corner{key.x * width, piece.y * width, key.z * width};
             const Vec3 low = corner - camera.eye, high = Place{corner.x + width, corner.y + width, corner.z + width} - camera.eye;
@@ -1131,6 +1140,54 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
     for (const Found& found : found_) {
         items.push_back(found.item);
     }
+}
+
+bool WorldLoader::casters(double coarse_within, std::vector<DrawItem>& items, std::vector<DrawItem>& coarser) {
+    constexpr double kStep = 8;  // metres. So far the eye may move before the coarser ones are chosen anew
+    if (casters_for_ && casters_for_->mesh_changes == mesh_changes_ && casters_for_->coarse_within == coarse_within && casters_for_->drawn == drawn_ &&
+        std::hypot(casters_for_->eye.x - drawn_from_.x, casters_for_->eye.y - drawn_from_.y, casters_for_->eye.z - drawn_from_.z) < kStep) {
+        return false;
+    }
+    casters_for_ = {drawn_, mesh_changes_, coarse_within, drawn_from_};
+    items.clear();
+    coarser.clear();
+    coarse_casters_.clear();
+    const auto put = [&](const Key& key, std::uint8_t skirts, std::vector<DrawItem>& to) {
+        const double width = width_of(key.level);
+        for (const Piece& piece : columns_.at(key).pieces) {
+            to.push_back({piece.mesh, {key.x * width, piece.y * width, key.z * width}, static_cast<float>(1 << key.level), skirts});
+        }
+    };
+    for (const Key& key : drawn_) {
+        const std::uint8_t skirts = skirts_of(key);
+        put(key, skirts, items);
+        if (key.level < kCasterLevel) {
+            const int columns = 1 << (kCasterLevel - key.level);
+            const Key coarse{kCasterLevel, floor_div(key.x, columns), floor_div(key.z, columns)};
+            const double width = width_of(coarse.level), x = std::abs((coarse.x + 0.5) * width - drawn_from_.x), z = std::abs((coarse.z + 0.5) * width - drawn_from_.z);
+            const auto found = columns_.find(coarse);
+            if (found == columns_.end()) {  // still loading, or dropped when memory was scarce: then this one throws its own shadow
+                put(key, skirts, coarser);
+                continue;
+            }
+            double y = 0;
+            for (const Piece& piece : found->second.pieces) {
+                y = std::max({y, std::abs(piece.y * width - drawn_from_.y), std::abs((piece.y + 1) * width - drawn_from_.y)});
+            }
+            if (std::hypot(x + width / 2, y, z + width / 2) < coarse_within - kStep) {
+                coarse_casters_.push_back(coarse);
+                continue;
+            }
+        }
+        put(key, skirts, coarser);
+    }
+    std::ranges::sort(coarse_casters_);
+    const auto [from, to] = std::ranges::unique(coarse_casters_);
+    coarse_casters_.erase(from, to);
+    for (const Key& key : coarse_casters_) {
+        put(key, 0, coarser);
+    }
+    return true;
 }
 
 }  // namespace engine

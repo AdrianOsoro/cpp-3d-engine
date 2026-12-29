@@ -101,6 +101,11 @@ public:
     void update(Place eye, Vec3 velocity);
     // What to draw now, nearest first.
     void choose(const Camera& camera, std::vector<DrawItem>& items);
+    // What may throw a shadow: all columns round the eye of the last choose(), seen or not. In `coarser`, those that lie wholly
+    // within `coarse_within` metres of it are taken from a coarser level. False if both lists are still right as they were made
+    // last time: they are long, and land comes and goes only now and then.
+    bool casters(double coarse_within, std::vector<DrawItem>& items, std::vector<DrawItem>& coarser);
+    void forget_casters() { casters_for_.reset(); }  // the next time they are made anew in any case
     void see(double metres);  // another view distance from now on
     const LoadState& state() const { return state_; }
     // True where the world is known to have no land, not where it is only still to come. To a walker both are walls, and this
@@ -284,6 +289,7 @@ private:
     void renew_beside(const Key& region);
     bool keep_meshes(Column& column, const NewMeshes& fresh);
     void walk(const Key& key, const Camera& camera);
+    std::uint8_t skirts_of(const Key& key) const;  // a bit for each side where the last picture has no column of the same level
     static std::shared_ptr<const Kinds> make_kinds(Shared& shared, WorldSource& source);
     static std::shared_ptr<const Kinds> kinds_for(Shared& shared, WorldSource& source, std::shared_ptr<const Kinds> known, std::size_t names);
     void ask_kinds();
@@ -313,7 +319,17 @@ private:
     std::vector<NewMeshes> arrived_;  // waiting to be handed to the painter
     std::vector<Wish> wishes_;
     std::set<Key> told_;  // regions whose trouble has been named
-    std::vector<Key> drawn_;
+    std::vector<Key> drawn_;  // sorted
+    Place drawn_from_;
+    std::vector<Key> coarse_casters_;
+    std::uint64_t mesh_changes_ = 0;  // how often a column has got other meshes, or lost them
+    struct CastersFor {               // what the last lists of casters were made for
+        std::vector<Key> drawn;
+        std::uint64_t mesh_changes;
+        double coarse_within;
+        Place eye;
+    };
+    std::optional<CastersFor> casters_for_;
     std::array<Place, 3> eyes_{};  // now, and where the player will be if nothing changes
     struct Found {
         float distance = 0;
