@@ -125,7 +125,8 @@ void test_row(SdlWindow& window) {
     }
     turn_wheel(-1);
     turn_wheel(-1);
-    CHECK(window.read_actions(0.01).scroll == 2);
+    a = window.read_actions(0.01);
+    CHECK(a.scroll == 2 && a.menu.scroll == 2);
     turn_wheel(1);
     CHECK(window.read_actions(0.01).scroll == -1);
     // A fine wheel turns by parts of a notch, and none is lost.
@@ -135,6 +136,61 @@ void test_row(SdlWindow& window) {
         scrolled += window.read_actions(0.01).scroll;
     }
     CHECK(scrolled == 2);
+}
+
+// The same keys as a menu reads them, and typed letters.
+void test_menu(SdlWindow& window) {
+    window.hold_mouse(false);
+    window.read_actions(0);
+    key(SDL_SCANCODE_DOWN, true);
+    CHECK(window.read_actions(0.01).menu.down);
+    key(SDL_SCANCODE_DOWN, true, true);
+    MenuInput menu = window.read_actions(0.01).menu;
+    CHECK(menu.down && !menu.up && !menu.choose && !menu.back);  // held, it goes on
+    key(SDL_SCANCODE_DOWN, false);
+    key(SDL_SCANCODE_RETURN, true, false, SDL_KMOD_LALT);
+    CHECK(!window.read_actions(0.01).menu.choose);  // that is full screen
+    key(SDL_SCANCODE_RETURN, true);
+    CHECK(window.read_actions(0.01).menu.choose);
+    key(SDL_SCANCODE_RETURN, true, true);
+    menu = window.read_actions(0.01).menu;
+    CHECK(!menu.choose && !menu.down);
+    key(SDL_SCANCODE_RETURN, false);
+    key(SDL_SCANCODE_ESCAPE, true);
+    key(SDL_SCANCODE_ESCAPE, false);
+    CHECK(window.read_actions(0.01).menu.back);
+
+    window.take_text(true);
+    for (const char* const letters : {"M", "\u0101", "o"}) {
+        SDL_Event event{};
+        event.type = SDL_EVENT_TEXT_INPUT;
+        event.text.text = letters;
+        CHECK(SDL_PushEvent(&event));
+    }
+    CHECK(window.read_actions(0.01).menu.typed == "M\u0101o");
+    window.take_text(false);
+
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_MOTION;
+    event.motion.x = 30;
+    event.motion.y = 40;
+    CHECK(SDL_PushEvent(&event));
+    menu = window.read_actions(0.01).menu;
+    CHECK(menu.pointer_moved && !menu.clicked && menu.pointer_x == 30 && menu.pointer_y == 40);
+    click(SDL_BUTTON_LEFT, true);
+    CHECK(window.read_actions(0.01).menu.clicked);
+    click(SDL_BUTTON_LEFT, false);
+    window.hold_mouse(true);
+    window.read_actions(0);
+    click(SDL_BUTTON_LEFT, true);
+    move_mouse(5, 10);
+    window.look_by({.mouse = 0.01F, .mouse_turned = true});
+    const Actions held = window.read_actions(0.01);
+    CHECK(!held.menu.clicked && !held.menu.pointer_moved && std::abs(held.turn_up - 0.1F) < 1e-5F && std::abs(held.turn_right - 0.05F) < 1e-5F);
+    click(SDL_BUTTON_LEFT, false);
+    window.look_by({});
+    window.hold_mouse(false);
+    window.read_actions(0);
 }
 
 void test_showing(SdlWindow& window, CardPainter& painter) {
@@ -177,6 +233,7 @@ int main() {
     test_keys(window);
     test_mouse(window);
     test_row(window);
+    test_menu(window);
     test_showing(window, painter);
     int count = 0;
     SDL_Window** const all = SDL_GetWindows(&count);

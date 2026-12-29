@@ -1,16 +1,14 @@
 #include "engine/draw/letters.hpp"
 
 #include <algorithm>
-#include <array>
+#include <cstddef>
 
 namespace engine {
 
 namespace {
 
-constexpr int kWide = 5, kHigh = 7, kStep = 6, kLine = 10, kMargin = 3;
-
 // From space to '~'. Five columns for each letter, the lowest bit at the top.
-constexpr std::array<std::array<std::uint8_t, kWide>, 95> kLetters{{
+constexpr std::array<std::array<std::uint8_t, Letter::kWide>, 95> kLetters{{
     {0x00, 0x00, 0x00, 0x00, 0x00}, {0x00, 0x00, 0x5f, 0x00, 0x00}, {0x00, 0x07, 0x00, 0x07, 0x00}, {0x14, 0x7f, 0x14, 0x7f, 0x14},
     {0x24, 0x2a, 0x7f, 0x2a, 0x12}, {0x23, 0x13, 0x08, 0x64, 0x62}, {0x36, 0x49, 0x55, 0x22, 0x50}, {0x00, 0x05, 0x03, 0x00, 0x00},
     {0x00, 0x1c, 0x22, 0x41, 0x00}, {0x00, 0x41, 0x22, 0x1c, 0x00}, {0x14, 0x08, 0x3e, 0x08, 0x14}, {0x08, 0x08, 0x3e, 0x08, 0x08},
@@ -37,38 +35,124 @@ constexpr std::array<std::array<std::uint8_t, kWide>, 95> kLetters{{
     {0x00, 0x00, 0x7f, 0x00, 0x00}, {0x00, 0x41, 0x36, 0x08, 0x00}, {0x08, 0x04, 0x08, 0x10, 0x08},
 }};
 
-}  // namespace
+// Letters with an accent are put together. The two rows of the accent, for each column.
+struct Accent {
+    std::u32string_view letters;
+    std::string_view bases;
+    std::array<std::uint8_t, Letter::kWide> rows;
+    bool below = false;
+};
+constexpr std::array<Accent, 9> kAccents{{
+    {U"\u00c0\u00c8\u00cc\u00d2\u00d9\u00e0\u00e8\u00ec\u00f2\u00f9", "AEIOUaeiou", {0, 1, 2, 0, 0}},                          // grave
+    {U"\u00c1\u00c9\u00cd\u00d3\u00da\u00dd\u00e1\u00e9\u00ed\u00f3\u00fa\u00fd", "AEIOUYaeiouy", {0, 0, 2, 1, 0}},            // acute
+    {U"\u00c2\u00ca\u00ce\u00d4\u00db\u00e2\u00ea\u00ee\u00f4\u00fb", "AEIOUaeiou", {0, 2, 1, 2, 0}},                          // circumflex
+    {U"\u00c3\u00d1\u00d5\u00e3\u00f1\u00f5", "ANOano", {2, 1, 2, 1, 0}},                                                      // tilde
+    {U"\u00c4\u00cb\u00cf\u00d6\u00dc\u00e4\u00eb\u00ef\u00f6\u00fc\u00ff", "AEIOUaeiouy", {0, 2, 0, 2, 0}},                    // two dots
+    {U"\u00c5\u00e5", "Aa", {0, 3, 3, 0, 0}},                                                                                  // ring
+    {U"\u0100\u0112\u012a\u014c\u016a\u0101\u0113\u012b\u014d\u016b", "AEIOUaeiou", {0, 2, 2, 2, 0}},                          // long, in Maori
+    {U"\u010c\u0160\u017d\u010d\u0161\u017e", "CSZcsz", {0, 1, 2, 1, 0}},                                                      // caron
+    {U"\u00c7\u00e7", "Cc", {0, 0, 1, 1, 0}, true},                                                                            // cedilla
+}};
 
-Lettering letter(std::string_view lines) {
-    int longest = 0, count = 1, column = 0;
-    for (const char c : lines) {
-        column = c == '\n' ? 0 : column + 1;
-        count += c == '\n' ? 1 : 0;
-        longest = std::max(longest, column);
-    }
-    Lettering out;
-    out.width = longest * kStep + 2 * kMargin;
-    out.height = count * kLine - (kLine - kHigh) + 2 * kMargin;
-    out.rgba.resize(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height) * 4, 20);
-    const auto point = [&](int x, int y) { std::fill_n(out.rgba.begin() + (static_cast<std::ptrdiff_t>(y) * out.width + x) * 4, 3, std::uint8_t{240}); };
-    int x = kMargin, y = kMargin;
-    for (const char c : lines) {
-        if (c == '\n') {
-            x = kMargin;
-            y += kLine;
-            continue;
-        }
-        const auto& shape = kLetters[static_cast<std::size_t>((c >= ' ' && c <= '~' ? c : '?') - ' ')];
-        for (int i = 0; i < kWide; ++i) {
-            for (int j = 0; j < kHigh; ++j) {
-                if ((shape[static_cast<std::size_t>(i)] >> j & 1) != 0) {
-                    point(x + i, y + j);
-                }
-            }
-        }
-        x += kStep;
+struct Sign {
+    char32_t sign;
+    std::array<std::uint8_t, Letter::kWide> columns;
+};
+constexpr std::array<Sign, 13> kSigns{{
+    {U'\u00df', {0x7e, 0x01, 0x49, 0x56, 0x00}}, {U'\u00c6', {0x7e, 0x09, 0x7f, 0x49, 0x49}}, {U'\u00e6', {0x24, 0x54, 0x78, 0x54, 0x58}}, {U'\u00d8', {0x3e, 0x61, 0x5d, 0x43, 0x3e}},
+    {U'\u00f8', {0x38, 0x64, 0x54, 0x4c, 0x38}}, {U'\u0153', {0x38, 0x44, 0x38, 0x54, 0x58}}, {U'\u2026', {0x40, 0x00, 0x40, 0x00, 0x40}}, {U'\u00d7', {0x22, 0x14, 0x08, 0x14, 0x22}},
+    {U'\u00b0', {0x00, 0x06, 0x09, 0x06, 0x00}}, {U'\u00b2', {0x00, 0x09, 0x0d, 0x0a, 0x00}}, {U'\u00b7', {0x00, 0x00, 0x08, 0x00, 0x00}}, {U'\u00a3', {0x48, 0x7e, 0x49, 0x41, 0x42}},
+    {U'\u20ac', {0x14, 0x3e, 0x55, 0x41, 0x22}},
+}};
+
+Letter from(const std::array<std::uint8_t, Letter::kWide>& columns) {
+    Letter out;
+    for (std::size_t i = 0; i < columns.size(); ++i) {
+        out.columns[i] = static_cast<std::uint16_t>(columns[i] << Letter::kAbove);
     }
     return out;
+}
+
+Letter plain(char c) {
+    Letter out = from(kLetters[static_cast<std::size_t>(c - ' ')]);
+    if (std::string_view("gjpqy").contains(c)) {  // their tails hang below the line
+        for (std::uint16_t& column : out.columns) {
+            column = static_cast<std::uint16_t>(column << 1);
+        }
+    }
+    return out;
+}
+
+void trim(Letter& letter) {
+    const auto used = [](std::uint16_t column) { return column != 0; };
+    const auto first = std::ranges::find_if(letter.columns, used);
+    if (first == letter.columns.end()) {
+        letter.width = 3;  // a space
+        return;
+    }
+    letter.first = static_cast<int>(first - letter.columns.begin());
+    letter.width = static_cast<int>(std::find_if(letter.columns.rbegin(), letter.columns.rend(), used).base() - first);
+}
+
+}  // namespace
+
+Letter letter_of(char32_t sign) {
+    switch (sign) {
+        case U'\u2018':
+        case U'\u2019': sign = U'\''; break;
+        case U'\u201c':
+        case U'\u201d': sign = U'"'; break;
+        case U'\u2013':
+        case U'\u2014': sign = U'-'; break;
+        default: break;
+    }
+    if (sign >= U' ' && sign <= U'~') {
+        Letter out = plain(static_cast<char>(sign));
+        if (sign < U'0' || sign > U'9') {  // digits stay equally wide, so that numbers do not jump about as they change
+            trim(out);
+        }
+        return out;
+    }
+    if (const auto own = std::ranges::find(kSigns, sign, &Sign::sign); own != kSigns.end()) {
+        Letter out = from(own->columns);
+        trim(out);
+        return out;
+    }
+    for (const Accent& accent : kAccents) {
+        const std::size_t at = accent.letters.find(sign);
+        if (at == std::u32string_view::npos) {
+            continue;
+        }
+        const char base = accent.bases[at];
+        const bool small = base >= 'a';
+        Letter out = plain(base);
+        if (base == 'i') {
+            out.columns[2] = static_cast<std::uint16_t>(0x7c << Letter::kAbove);  // the accent takes the place of the dot
+        }
+        const int row = accent.below ? Letter::kRows - 1 : small ? 2 : 0;
+        for (std::size_t i = 0; i < out.columns.size(); ++i) {
+            out.columns[i] = static_cast<std::uint16_t>(out.columns[i] | accent.rows[i] << row);
+        }
+        trim(out);
+        return out;
+    }
+    return letter_of(U'?');
+}
+
+char32_t take_sign(std::string_view& text) {
+    const auto byte = [&](std::size_t i) { return static_cast<std::uint8_t>(text[i]); };
+    const std::uint8_t first = byte(0);
+    const std::size_t length = first < 0x80 ? 1 : first >= 0xc2 && first < 0xe0 ? 2 : first >= 0xe0 && first < 0xf0 ? 3 : first >= 0xf0 && first < 0xf5 ? 4 : 0;
+    char32_t sign = length == 1 ? first : first & (0x7fU >> length);
+    bool good = length > 0 && length <= text.size();
+    for (std::size_t i = 1; good && i < length; ++i) {
+        good = (byte(i) & 0xc0) == 0x80;
+        sign = sign << 6 | (byte(i) & 0x3fU);
+    }
+    constexpr std::array<char32_t, 5> kLeast{0, 0, 0x80, 0x800, 0x10000};
+    good = good && sign >= kLeast[length] && sign <= 0x10ffff && (sign < 0xd800 || sign > 0xdfff);
+    text.remove_prefix(good ? length : 1);
+    return good ? sign : U'\ufffd';
 }
 
 }  // namespace engine
