@@ -1,3 +1,5 @@
+#include <limits>
+#include <cmath>
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
@@ -6,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/base/fixed_steps.hpp"
 #include "engine/base/bytes.hpp"
 #include "engine/base/files.hpp"
 #include "engine/base/ints.hpp"
@@ -113,6 +116,40 @@ void test_timing() {
     CHECK(timer.next_frame() >= 0);
 }
 
+// The world moves as far on a quick computer as on a slow one, and a long halt is not made up for.
+void test_fixed_steps() {
+    for (const double rate : {9.7, 60.0, 144.0, 5000.0}) {  // frames a second; below 9 the limit can be reached
+        FixedSteps steps;
+        int taken = 0;
+        for (int frame = 0; frame < static_cast<int>(rate * 60); ++frame) {
+            const int now = steps.add(1 / rate);
+            CHECK(now >= 0 && now <= 8 && steps.share() >= 0 && steps.share() < 1);
+            taken += now;
+        }
+        CHECK(taken >= 3593 && taken <= 3600);  // of a minute
+    }
+    // The laptop slept, or a frame was so slow that the limit is reached: what is left over is dropped, all of it.
+    for (const double halt : {8.0 / 60 + 0.001, 8.9 / 60, 5.0, 1e9, std::numeric_limits<double>::infinity()}) {
+        FixedSteps steps;
+        CHECK(steps.add(0.01) == 0);
+        CHECK(steps.add(halt) == 8);
+        CHECK(steps.share() == 0);
+        CHECK(steps.add(0.9 / 60) == 0);
+        CHECK(steps.add(0.2 / 60) == 1);
+    }
+    // A computer that needs longer for eight steps than they last does not fall behind further and further.
+    FixedSteps slow;
+    for (int frame = 0; frame < 100; ++frame) {
+        CHECK(slow.add(0.5) == 8);
+    }
+    CHECK(slow.add(0.001) == 0);
+    // A clock that runs backwards, or says nothing that is a number, costs nothing but its own frame.
+    FixedSteps odd;
+    CHECK(odd.add(0.5 / 60) == 0);
+    CHECK(odd.add(-3) == 0 && odd.add(std::nan("")) == 0);
+    CHECK(odd.add(0.6 / 60) == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -121,4 +158,5 @@ int main() {
     test_files();
     test_jobs();
     test_timing();
+    test_fixed_steps();
 }
