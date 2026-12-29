@@ -164,11 +164,13 @@ struct Answer {
     bool lit = false;
     int axis = 0;  // of the face
     double plane = 0;  // where the face lies along that axis
+    double texel = 0;  // of the map that shows it
     bool same_face(const Answer& other) const { return sun != Sun::elsewhere && other.sun != Sun::elsewhere && axis == other.axis && std::abs(plane - other.plane) < 0.01; }
 };
 
-// What the rays say about the sun on what one sees at this place of the picture, in pixels.
-Answer ask_rays(const Camera& camera, const SunRules& rules, double px, double py) {
+// What the rays say about the sun on what one sees at this place of the picture, in pixels. `before` is what they said with other
+// rules: where the texels are as wide, it is still true.
+Answer ask_rays(const Camera& camera, const SunRules& rules, double px, double py, const Answer& before = {}) {
     static const SunAxes axes(kToSun);
     const Vec3 way = camera.forward + camera.right * (static_cast<float>(2 * px / kWidth - 1) * camera.half_width) + camera.up * (static_cast<float>(1 - 2 * py / kHeight) * camera.half_height);
     const Place eye{camera.eye.x - kFar.x, camera.eye.y - kFar.y, camera.eye.z - kFar.z};
@@ -182,6 +184,10 @@ Answer ask_rays(const Camera& camera, const SunRules& rules, double px, double p
     if ((to_sun[n] > 0) != hit.positive) {
         return {Sun::turned_away, false, hit.axis, here[n]};
     }
+    const double texel = texel_at(axes, rules, eye, hit.at);
+    if (before.texel == texel) {
+        return before;
+    }
     here[n] += hit.positive ? 1e-6 : -1e-6;
     bool leafy = false;
     const auto reached = [&](const std::array<double, 3>& from) {
@@ -190,8 +196,7 @@ Answer ask_rays(const Camera& camera, const SunRules& rules, double px, double p
                    return id == stone;
                }).id == nothing;
     };
-    Answer out{Sun::clear, reached(here), hit.axis, hit.positive ? here[n] - 1e-6 : here[n] + 1e-6};
-    const double texel = texel_at(axes, rules, eye, hit.at);
+    Answer out{Sun::clear, reached(here), hit.axis, hit.positive ? here[n] - 1e-6 : here[n] + 1e-6, texel};
     for (const double texels : {2.2, 1.0}) {
         bool same = true;
         for (const auto& [across, along] : {std::pair{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}}) {
@@ -242,12 +247,14 @@ void test_against_rays(Card& card, const Levels& levels, Jobs& jobs, const std::
     };
     int wrong_views = 0;  // all are looked at before the test fails
     std::array<int, 2> in_all{};
+    std::vector<std::vector<Answer>> all_answers(views.size(), std::vector<Answer>(static_cast<std::size_t>(kWidth) * kHeight));
     for (const ShadowQuality quality : {ShadowQuality::normal, ShadowQuality::fine}) {
         const SunRules rules = sun_rules(quality);
         CardPainter painter(card, kWidth, kHeight, 1);
         painter.use_materials(kMaterials);
         const std::vector<DrawItem> items = all_of(levels, painter);
-        for (const View& view : views) {
+        for (std::size_t v = 0; v < views.size(); ++v) {
+            const View& view = views[v];
             const Camera camera = Camera::looking(view.from, view.to, view.from.y > 300 ? 20 : 75, kWidth, kHeight);
             painter.draw_shadows(ShadowQuality::off);
             painter.draw(camera, items);
@@ -257,8 +264,8 @@ void test_against_rays(Card& card, const Levels& levels, Jobs& jobs, const std::
             painter.draw(camera, items);
             const std::vector<std::uint8_t> with = painter.rgb();
             write_png(folder / std::format("shadow_test_{}{}.png", view.name, quality == ShadowQuality::fine ? " fine" : ""), kWidth, kHeight, with);
-            std::vector<Answer> answers(with.size() / 3);
-            jobs.for_each(answers.size(), [&](std::size_t i) { answers[i] = ask_rays(camera, rules, static_cast<double>(i % kWidth) + 0.5, static_cast<double>(i / kWidth) + 0.5); });
+            std::vector<Answer>& answers = all_answers[v];
+            jobs.for_each(answers.size(), [&](std::size_t i) { answers[i] = ask_rays(camera, rules, static_cast<double>(i % kWidth) + 0.5, static_cast<double>(i / kWidth) + 0.5, answers[i]); });
             // How much of its light a face keeps in full shadow depends on its side and is not this test's business: it is what
             // most of the dark pixels on such a face have.
             std::array<std::vector<double>, 3> in_shadow;

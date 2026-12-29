@@ -366,6 +366,19 @@ Of this the processor needs 0.3 to 0.5 ms. The first picture comes 0.5 to 1.1 s 
 of `fly.sh`, someone ran from the station up Swanston Street to RMIT, 1.2 km in 175 s, at 1920 x 1200: 6.8 ms a frame, one in a hundred
 longer than 17.7 ms, the longest 56 ms. No picture had a gap or anything too coarse, with at most 372 MB of world in memory.
 
+### Shadows of the sun
+
+A walk up Swanston Street, 30 seconds, 1920 x 1080, all pixels, Radeon 780M; four pairs of runs in turns, on a computer that was
+busy with other work. So the differences count, not the whole. The card's time is this program's alone, as the kernel counts it.
+
+| Setting | More work for the card in each frame | More for the processor (median) | Memory for the maps |
+|---|---|---|---|
+| normal | 0.9 to 1.3 ms | 0.1 to 0.2 ms | 75 MB |
+| fine | 1.2 to 1.8 ms | 0.1 to 0.2 ms | 134 MB |
+
+About one frame in seven draws a map. Both settings have texels of 1/64 m near the eye; "fine" reaches a third further in each map, and
+2 km instead of 1.5 km in the last. `engine_play --test` with `--shadows off|normal|fine` and `--sharp 1` prints these numbers.
+
 ### Saving, on the frame's thread
 
 `engine_save_copy_bench FOLDER`, 40 saves each, on a laptop busy with other builds (load 31). "Work" is what the thread itself did; by the clock single
