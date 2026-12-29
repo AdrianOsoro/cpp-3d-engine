@@ -13,9 +13,16 @@ option(ENGINE_COUNT_HEAP "The game counts how often its frames ask the heap for 
 if(ENGINE_COUNT_HEAP)
   target_link_libraries(engine_play PRIVATE engine_measure)
   target_compile_definitions(engine_play PRIVATE ENGINE_COUNT_HEAP=1)
-  # What is true today, with the keys on the screen. Whoever saves a request lowers it. 77: no graphics card.
-  add_test(NAME engine_play_requests COMMAND engine_play ${CMAKE_SOURCE_DIR}/build/city-regions --view 256 --settings ${CMAKE_CURRENT_BINARY_DIR}/play_requests.txt
-    --test 5,960,600 ${CMAKE_CURRENT_BINARY_DIR}/play_requests.png --most-requests 0.5)
-  set_tests_properties(engine_play_requests PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}"
-    ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+  # What is true today, with the keys on the screen and a log open. Whoever saves a request lowers it. The second time with the
+  # lines of F6 as well. 77: no graphics card.
+  foreach(name play_requests play_requests_borders)
+    set(files ${CMAKE_CURRENT_BINARY_DIR}/${name})
+    if(name MATCHES "borders")
+      set(borders --borders)
+    endif()
+    add_test(NAME engine_${name} COMMAND engine_play ${CMAKE_SOURCE_DIR}/build/city-regions --view 256 --settings ${files}.txt --logs ${files}_logs ${borders}
+      --test 5,960,600 ${files}.png --most-requests 0.3)
+    set_tests_properties(engine_${name} PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}"
+      ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+  endforeach()
 endif()

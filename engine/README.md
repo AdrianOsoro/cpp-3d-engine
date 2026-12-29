@@ -32,6 +32,7 @@ After that it starts at once.
 | F3 | frames a second and how much is drawn |
 | F8 | writes what every thread did in the last ten seconds |
 | F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
+| F6 | the borders of regions (blue) and sections (green), what is still loading (orange), and your body (white) with what it touches (red) |
 | F11, or Alt and Enter | full screen and back |
 | Esc | the menu, and back to the game |
 
@@ -56,7 +57,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), numbers that are never valid again once given back (`handles`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`), the log (`log`) and checks for our own mistakes (`must`). Knows nothing of cells. |
 | `measure/` | `heap_count`: how often each thread asks the heap for memory. `heap_places`: which functions do. Only in programs that want it. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
@@ -278,6 +279,28 @@ const std::string wrong = save.save();
   *While copying:* the game goes on while an errand saves, so an errand that reads one region after another gets half of a deed.
   So `update()` takes everything between two steps, by pointers; what is changed meanwhile is a copy.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
+
+## The log, and our own mistakes
+
+`log_note("world", "region {}, {}", x, z)` writes a line with the time, the thread and a category; there are also `log_detail`
+(at first only in debug builds), `log_warning` and `log_error`, which are shown in the terminal as well. Whoever says a line never
+waits, and asks nothing of the heap if the text has less than 512 bytes; it takes about 1 µs. A thread of its own writes, to the disk and to the terminal, and
+finds the names for a call stack. (In a release build functions can be missing from
+it: those into which the compiler has folded another, which `addr2line -i` knows, and those whose last call became a jump.) There is room for 2,048 lines. If more is said than can be written, lines are lost: the log then has
+`(2208 lines were lost here: …)` where they are missing. The last 256 places are for errors only, so those are lost last.
+Without a `LogFile`, as in `engine_play --test` without `--logs FOLDER`, there is no such thread: then warnings and errors are written at once by whoever says them.
+The game keeps its last 5 files in `~/.local/share/victoria/logs`.
+
+`ENGINE_MUST(x)` is for what cannot be false unless the program is wrong: it logs the expression, the place and the call stack, and ends
+the program. Only at such an end, and when the `LogFile` is closed, someone waits until the log is written, 10 seconds at most. `ENGINE_SHOULD(x)` logs the same, but goes on; it is false then, so the caller can leave. Mistakes of players,
+files and disks are no matter for either: those throw exceptions.
+
+When the program ends by one of these, by an exception that nobody caught or by a signal (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT), the
+log is written out first, with the thread and, for a signal, the instruction's place in the file, for `addr2line`. The
+signal then goes on to whoever was there before, so the system can still keep a picture of the memory. In the same way a handler for `std::terminate` that was set before the `LogFile`
+has its turn after the log, for
+`ENGINE_MUST` as well. The log waits 10 seconds at most for its own disk before that, all in all. So `engine_play` opens its log after
+`profiler::write_when_crashing`: first the last words, then `crash.json`, which may take a minute on a busy computer. Only SIGKILL and a power cut leave no time.
 
 ## Measuring
 

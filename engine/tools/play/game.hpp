@@ -14,6 +14,7 @@
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
 #include "engine/change/world_save.hpp"
+#include "engine/draw/debug_lines.hpp"
 #include "engine/draw/flat.hpp"
 #include "engine/menu/game_menu.hpp"
 #include "engine/menu/hud.hpp"
@@ -25,6 +26,7 @@
 #include "engine/tools/play/row_pictures.hpp"
 #include "engine/tools/play/session.hpp"
 #include "engine/tools/play/sharpness.hpp"
+#include "engine/view/land_borders.hpp"
 #include "engine/view/world_loader.hpp"
 
 namespace tools {
@@ -92,6 +94,9 @@ private:
     engine::Messages messages_;
     engine::FreshPresses fresh_;
     engine::Flat flat_;
+    engine::DebugLines debug_;
+    engine::LandBorders borders_;
+    bool shows_borders_ = false;
     engine::UnsavedWarning unsaved_;
     bool follows_beat_ = true, over_ = false;
 
