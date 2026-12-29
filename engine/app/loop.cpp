@@ -116,10 +116,11 @@ void Loop::choose_share(const Frame& frame) {
 }
 
 void Loop::make_steps(Game& game, const Actions& actions, double seconds) {
-    add_presses(waiting_, actions);
     if (!game.ready()) {
+        waiting_ = {};
         return;
     }
+    add_presses(waiting_, actions);
     for (int left = steps_.add(seconds); left > 0 && game.ready() && leaves_ != Leave::now; --left) {
         Actions now = std::exchange(waiting_, {});
         now.forward = actions.forward;

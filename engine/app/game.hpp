@@ -92,7 +92,8 @@ public:
     // Once for each picture, before the steps: turning the head, menus, loading, saving. What it takes out of `actions` never
     // reaches a step.
     virtual void frame([[maybe_unused]] Actions& actions, [[maybe_unused]] const Frame& frame) {}
-    // Asked before each step. While it is false the world stands still, and that time is not made up for.
+    // Asked before each step. While it is false the world stands still, and that time is not made up for: what the player does in
+    // it reaches frame() but never a step. A press in a frame that is only too short for a step waits for the next one.
     virtual bool ready() const { return true; }
     // Moves the world on by AppRules::step. Each press is given to exactly one step.
     virtual void step(const Actions& actions) = 0;

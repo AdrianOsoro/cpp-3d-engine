@@ -194,23 +194,50 @@ void test_step_each_picture() {
     CHECK(out.steps == 1000 && out.pictures == 1000 && out.code == 5);
 }
 
+// The world waits for something, and then goes on as if that time had not been: without a jump from before, and without all
+// that the mouse has moved meanwhile in one turn of the head.
 void test_standing_still() {
     Machine machine;
-    const Result out = play(machine, [](Played& game) {
+    float turned = 0;
+    const Result out = play(machine, [&](Played& game) {
         game.is_ready = false;
         game.on_frame = [](Played& self, Actions& actions, const Frame&) {
-            if (self.frames == 5) {
-                actions.press(Act::jump);  // while the world waits for something: it is not forgotten
-            }
             CHECK(self.steps == 0 || self.frames > 100);
             self.is_ready = self.frames >= 100;
+            if (!self.is_ready) {
+                actions.turn_right = 0.1F;
+                actions.scroll = 1;
+                actions.slot = 3;
+                if (self.frames % 10 == 5) {
+                    actions.press(Act::jump);
+                }
+            }
             if (self.frames == 110) {
                 self.host.leave();
             }
         };
+        game.on_step = [&](Played&, const Actions& actions) {
+            turned += actions.turn_right;
+            CHECK(actions.scroll == 0 && actions.slot < 0);
+        };
     });
-    std::println("stood still for 99 frames, then {} steps in 11", out.steps);
-    CHECK(out.steps >= 10 && out.steps <= 11 && out.jumps == 1 && out.pictures == 110);  // nothing is made up for; the last may just not be due
+    CHECK(out.steps >= 10 && out.steps <= 11 && out.pictures == 110);  // nothing is made up for; the last may just not be due
+    CHECK(out.jumps == 0 && turned == 0);
+
+    // A press in a frame that is only too short for a step is another matter: it is kept.
+    Machine quick;
+    quick.clock.frame = 0.001;
+    const Result pressed = play(quick, [](Played& game) {
+        game.on_frame = [](Played& self, Actions& actions, const Frame&) {
+            if (self.frames == 3) {
+                actions.press(Act::jump);
+            }
+            if (self.frames == 40) {
+                self.host.leave();
+            }
+        };
+    });
+    CHECK(pressed.jumps == 1);
 
     // It stops within a frame of many steps.
     Machine slow;
