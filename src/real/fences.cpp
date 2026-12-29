@@ -93,6 +93,23 @@ void Lines::barrier(const MapLine& line, const std::function<bool(int, int)>& on
             }
         }
     }
+    // A short one from house to house closes the way into a yard: it is a gate.
+    const auto at_house = [&](std::pair<int, int> end) {
+        constexpr int kNear = 2;
+        for (int oz = -kNear; oz <= kNear; ++oz) {
+            for (int ox = -kNear; ox <= kNear; ++ox) {
+                if (g_.cover.has(end.first + ox, end.second + oz) && g_.cover.at(end.first + ox, end.second + oz) == Cover::building) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    if (gates == 0 && !columns.empty() && line.kind != LineKind::hedge && at_house(columns.front()) && at_house(columns.back())) {
+        const auto [fx, fz] = columns.front();
+        const auto [bx, bz] = columns.back();
+        gate[columns.size() / 2] = std::abs(bx - fx) > std::abs(bz - fz) ? 1 : 2;
+    }
     const std::string in_wall = line.kind == LineKind::wall ? "true" : "false";
     for (std::size_t k = 0; k < columns.size(); ++k) {
         const auto [x, z] = columns[k];
