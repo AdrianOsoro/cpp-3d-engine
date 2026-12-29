@@ -165,7 +165,7 @@ touch have a gap between them, and if each goes no further than to the middle of
 each body gets a room of its own (`Crowd::elbow`), and no way out of it at any speed; the threads need no order and no second round. The
 player is one of them (`LandWithCreatures`), and builds nothing where somebody stands. Those that were put into one another are pushed apart.
 
-`engine_play --creatures 1000` shows them, as plain figures of one colour (`view/figures`). One walks about near the player without it.
+`engine_play --creatures 1000` shows them, as plain figures of one colour (`view/figures`). Without it one walks about near the player, and none in a test.
 They are not saved.
 
 ## Hands
