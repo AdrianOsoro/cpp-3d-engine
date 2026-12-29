@@ -262,7 +262,8 @@ void test_killed() {
     for (int i = 0; i < 1000; ++i) {
         numbers.push_back(names.number("number " + std::to_string(i)));
     }
-    int at_least = 0, kills_seen = 0;
+    Dice dice;
+    int at_least = 0;
     for (int round = 0; round < 25; ++round) {
         int ends[2];
         CHECK(::pipe(ends) == 0);
@@ -285,11 +286,14 @@ void test_killed() {
             ::_exit(0);
         }
         ::close(ends[1]);
-        std::this_thread::sleep_for(std::chrono::microseconds(3000 + round * 1700));
+        // Not before it has saved once: on a busy computer that can take long.
+        int said = 0;
+        CHECK(::read(ends[0], &said, sizeof said) == sizeof said);
+        at_least = said;
+        std::this_thread::sleep_for(std::chrono::microseconds(dice.next(12000)));
         ::kill(child, SIGKILL);
-        for (int i = 0; ::read(ends[0], &i, sizeof i) == sizeof i;) {
-            at_least = i;
-            kills_seen = round + 1;
+        while (::read(ends[0], &said, sizeof said) == sizeof said) {
+            at_least = said;
         }
         ::close(ends[0]);
         int status = 0;
@@ -305,7 +309,7 @@ void test_killed() {
         CHECK(found == at_least || found == at_least + 1);
         at_least = found;
     }
-    CHECK(kills_seen > 5 && at_least > 5);
+    CHECK(at_least >= 24);
 }
 
 // The region files are made anew from another map. What still fits is there; the rest is listed and never lost.

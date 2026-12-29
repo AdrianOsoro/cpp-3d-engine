@@ -9,6 +9,7 @@
 #include <cmath>
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <print>
 #include <thread>
 #include <tuple>
@@ -27,6 +28,12 @@ public:
     std::optional<Region> load(int x, int z) override {
         if (std::abs(x) > 1 || std::abs(z) > 1) {
             return std::nullopt;
+        }
+        {
+            const std::scoped_lock lock(mutex_);
+            if (const auto known = made_.find({x, z}); known != made_.end()) {
+                return known->second;
+            }
         }
         Region region;
         region.low = {x * 512, -16, z * 512};
@@ -49,7 +56,8 @@ public:
             }
             region.sections.push_back(PackedSection::pack(cells));
         }
-        return region;
+        const std::scoped_lock lock(mutex_);
+        return made_[{x, z}] = region;
     }
     std::string name_of_empty() override { return "nothing"; }
     static std::uint16_t body_of(const std::string& name) { return name == "stone" ? 1 : name == "grass" ? 2 : name == "glow" ? 3 : 4; }
@@ -71,6 +79,8 @@ public:
 
 private:
     std::size_t known_ = 1;
+    inline static std::mutex mutex_;
+    inline static std::map<std::pair<int, int>, Region> made_;  // for all tests: making one takes longer than loading it
 };
 
 class Keeper : public Painter {
