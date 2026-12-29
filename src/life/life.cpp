@@ -1132,7 +1132,7 @@ void Life::advance(Passerby& w) {
             const auto meets = [&](const Body& body) {
                 return touch(body, me, 0.2) && !(network_.is_real() && touch(body, here) && distance(body.middle, me.middle) > distance(body.middle, here.middle));
             };
-            return meets(b.vehicle) || (b.trailer && in_the_way(*b.trailer));
+            return meets(b.vehicle) || (b.trailer && meets(*b.trailer));
         });
         // Once it has lost patience it squeezes past, all the way.
         if (blocked) {
