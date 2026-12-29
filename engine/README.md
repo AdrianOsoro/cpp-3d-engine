@@ -115,6 +115,10 @@ build/engine/engine_walk build/regions/0_0.vox,build/regions/0_-1.vox,build/regi
 - **Shapes are measured once.** Every shape is cut into 16 x 16 x 16 when the table is built; its true surface comes out,
   without faces inside a stair, and joins with the next stair's.
 - **Unknown is not empty.** Where nothing is loaded, no wall is drawn.
+- **The card reads rectangles, not corners.** 16 bytes for each, straight from a few buffers of 64 MB. One list of commands
+  draws all sections in a buffer, and sides that face away from the eye are not even listed.
+- **Light first, screen colours last.** The card adds up light without an upper end and only then makes a picture of it, so glass
+  tints as it should, and shadows and lamps can be added.
 - **Skirts between levels.** Where a fine section meets a coarse one, two rows of otherwise hidden faces close the crack.
 - **The eye's place in doubles, the rest in floats** counted from the eye. Victoria is so wide that floats alone would shake.
 - **Same result on any number of threads.** Each job writes only its own place. Tests compare one thread with many.
@@ -147,7 +151,23 @@ Of the city's 6.55 million triangles, 59 % belong to closed rooms, which nobody 
 the suburb 41 % is grass. So the next savings are: rooms in a part of their own, drawn only when near; grass as two crossed
 pictures; 16 bytes for a rectangle instead of 32.
 
+The graphics card, a Radeon 780M that shares the computer's memory, at 1920 x 1080 with four samples and a view of 2 km. Other
+programs ran beside it. "Alone" is a picture asked for and waited for, half of them quicker than this:
+
+| | Alone, 4 samples | Alone, 1 sample | Triangles | Difference from the software painter, of 255 |
+|---|---|---|---|---|
+| Street | 4.7 to 6.0 ms | 3.5 ms | 1.00 M | 0.52 |
+| Overview at 40 m | 6.2 to 7.7 ms | 3.8 ms | 0.97 M | 0.55 |
+| Far, from 180 m | 5.5 to 7.2 ms | 3.3 ms | 0.73 M | 0.66 |
+| Straight down from 300 m | 7.1 to 9.5 ms | 4.4 ms | 1.10 M | 0.83 |
+
+Of this the processor needs 0.3 to 0.5 ms. The first picture comes 0.5 to 1.1 s after the start, full detail after 1.6 to 2.3 s, and
+134 MB are set aside on the card. The four regions are only 1 km wide, so a wider world has not been measured yet.
+
 ## Known limits
+
+- Glass is sorted from far to near by sections, not by single panes: within one section a pane may be tinted in the wrong order.
+- SDL_GPU has no clock on the card, so the times above include the way there and back.
 
 - Bodies pass through each other. Nobody opens doors: a closed door is a wall.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
