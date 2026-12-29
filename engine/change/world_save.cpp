@@ -485,7 +485,7 @@ struct WorldSave::Shared {
             for (const auto& [name, what] : unsaved.kept) {
                 files.push_back({folder / "kept" / name, kKeptFile, kVersion, what});
             }
-            write_sealed_together(folder / "together", files);
+            write_sealed_together(folder / "together", folder / "world", files);
             return {};
         } catch (const std::exception& error) {
             const std::scoped_lock hold(mutex);
@@ -522,12 +522,23 @@ WorldSave::WorldSave(fs::path folder, int region_edge) : shared_(std::make_share
         throw std::runtime_error(errno == EWOULDBLOCK ? shared_->folder.filename().string() + " is already being played in another window"
                                                       : "cannot lock " + lock.string() + ": " + std::system_category().message(errno));
     }
-    finish_together(shared_->folder / "together");
-    const fs::path world = shared_->folder / "world";
-    if (const auto file = read_sealed(world, kWorldFile, kVersion); file && !file->problem.empty()) {
-        shared_->add_problem(file->problem);
+    if (const std::string problem = finish_together(shared_->folder / "together"); !problem.empty()) {
+        shared_->add_problem(shared_->folder.filename().string() + ": " + problem);
     }
-    write_sealed(world, kWorldFile, kVersion, {});
+    const fs::path world = shared_->folder / "world";
+    std::uint64_t starts = 0;
+    if (const auto file = read_sealed(world, kWorldFile, kVersion)) {
+        if (!file->problem.empty()) {
+            shared_->add_problem(file->problem);
+        }
+        if (file->content.size() == sizeof starts) {
+            starts = ByteReader(file->content).number<std::uint64_t>();
+        }
+    }
+    // Another content at each start: see `witness` in write_sealed_together(). Programs from before that wrote nothing in here.
+    ByteWriter content;
+    content.number(starts + 1);
+    write_sealed(world, kWorldFile, kVersion, content.view());
 }
 
 WorldSave::~WorldSave() {
