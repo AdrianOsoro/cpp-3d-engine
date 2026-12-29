@@ -120,7 +120,7 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
 void CardPainter::Parts::make_pipelines() {
     const CardShader world = make_shader(device, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1});
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    const auto lit = [&](const char* name, std::span<const std::uint32_t> code, std::uint32_t buffers) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 2, .buffers = buffers, .uniforms = 2}); };
+    const auto lit = [&](const char* name, std::span<const std::uint32_t> code, std::uint32_t buffers) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .buffers = buffers, .uniforms = 2}); };
     solid = pipeline(device, "solid", world, lit("solid", kSolidFrag, 1), Does::hides, samples, kLightFormat);
     cut_out = pipeline(device, "cut out", world, lit("cut out", kCutOutFrag, 1), Does::hides, samples, kLightFormat);
     glass = pipeline(device, "glass", world, lit("glass", kGlassFrag, 0), Does::tints, samples, kLightFormat);

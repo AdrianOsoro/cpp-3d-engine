@@ -36,7 +36,7 @@ struct Frame {
 };
 
 // What may throw a shadow of the sun: everything round the eye, seen or not, for a tower behind the player darkens the street before
-// them. Unlike the rest of a Picture these lists stay from picture to picture, for most of them do not change: fill them anew when they do.
+// them. The land's lists stay from picture to picture, unlike the rest of a Picture, for they seldom change: fill them anew when they do.
 struct Casters {
     bool wanted = false;          // says the engine. If not, they are not looked at
     std::vector<DrawItem> items;  // in the same detail in which they are drawn
@@ -44,6 +44,7 @@ struct Casters {
     // shadows further away, and saves the card most of the work. Left empty, `items` serve for that as well.
     std::vector<DrawItem> coarser;
     double coarse_within = 0;
+    std::vector<DrawItem> moving;  // people, loose boxes: whatever is in another place in each picture. Empty when draw() gets it
 };
 
 // What is to be seen. It is empty when draw() gets it, but keeps its memory from picture to picture.
@@ -61,6 +62,7 @@ struct Picture {
         edges.reset();
         flat.clear();
         lines.clear();
+        casters.moving.clear();
     }
 };
 

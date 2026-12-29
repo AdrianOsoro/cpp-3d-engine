@@ -362,7 +362,7 @@ void CityGame::draw(Picture& picture, double share) {
     }
     sees_land_ = !picture.items.empty();
     if (sees_land_) {
-        session_->show_creatures(picture.camera, picture.items);
+        session_->show_creatures(picture.camera, picture.items, picture.casters.moving);
     }
     parts_.choosing = choosing_watch.milliseconds();
     for (const std::string& problem : session_->take_problems()) {

@@ -58,6 +58,7 @@ public:
         painter_.show_edges(picture.edges);
         if (const Casters& casters = picture.casters; casters.wanted) {
             painter_.throw_shadows(casters.items, casters.coarser.empty() ? casters.items : casters.coarser);
+            painter_.throw_moving_shadows(casters.moving);
         }
         painter_.draw(picture.camera, picture.items);
         window_.show();

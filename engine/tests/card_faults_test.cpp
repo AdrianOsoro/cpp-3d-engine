@@ -308,8 +308,10 @@ int test_shadows() {
     for (int i = 0; i < 4; ++i) {  // they hang in the air and are not seen themselves
         casters.push_back({painter.keep(a_mesh(4)), {i * 9.0, 12, i * 7.0}});
     }
+    const std::vector<DrawItem> moving{{casters.back().mesh, {4, 9, 6}}, {casters.back().mesh, {38, 9, 9}}};
     const auto picture_from = [&](double x) {
         painter.throw_shadows(casters, casters);
+        painter.throw_moving_shadows(moving);
         painter.draw(Camera::looking({x, 15, -8}, {x + 6, 0, 14}, 80, 200, 120), land);
         return painter.rgb();
     };
@@ -320,11 +322,13 @@ int test_shadows() {
     for (const ShadowQuality quality : {ShadowQuality::normal, ShadowQuality::fine}) {
         const std::vector<std::uint8_t> before = picture_from(2);
         const std::size_t bytes = painter.numbers().shadow_bytes;
-        calls = 0;
-        fail_at = 0;
-        CHECK(throws<std::runtime_error>([&] { painter.draw_shadows(quality); }));
-        fail_at = -1;
-        CHECK(picture_from(2) == before && painter.numbers().shadow_bytes == bytes && painter.numbers().shadow_maps == 0);  // not even drawn anew
+        for (int at = 0; at < 2; ++at) {  // the maps of the land, and those of what moves
+            calls = 0;
+            fail_at = at;
+            CHECK(throws<std::runtime_error>([&] { painter.draw_shadows(quality); }));
+            fail_at = -1;
+            CHECK(picture_from(2) == before && painter.numbers().shadow_bytes == bytes && painter.numbers().shadow_maps == 0);  // not even drawn anew
+        }
         painter.draw_shadows(quality);
         CHECK(picture_from(2) != plain && painter.numbers().shadow_bytes > bytes && painter.numbers().shadow_maps == 4);
         normal = quality == ShadowQuality::normal ? picture_from(2) : normal;
@@ -357,6 +361,8 @@ int test_shadows() {
         }
     }
     std::println("shadows: a picture asks the card {} times; refused at any of them, no shadow lies wrong afterwards", all);
+
+    painter.throw_moving_shadows({});  // from here on a picture without any triangles for shadows means that all maps are ready
 
     // More land than the lists have held so far, at the moment when there is no room for longer ones.
     std::vector<DrawItem> many = casters;
