@@ -55,7 +55,7 @@ unsigned kind_of() {
     if constexpr (std::is_const_v<T>) {
         return kind_of<std::remove_const_t<T>>();
     } else {
-        static const unsigned number = new_kind(sizeof(T));  // in order of first use; nothing depends on that order
+        static const unsigned number = new_kind(sizeof(T));  // in order of first use, so it may differ from run to run: never write it to a file
         return number;
     }
 }

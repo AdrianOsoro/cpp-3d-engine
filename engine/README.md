@@ -172,7 +172,7 @@ each body gets a room of its own (`Crowd::elbow`), and no way out of it at any s
 player is one of them (`LandWithCreatures`), and builds nothing where somebody stands. Those that were put into one another are pushed apart.
 
 `engine_play --creatures 1000` shows them, as plain figures of one colour (`view/figures`). Without it one walks about near the player, and none in a test.
-They are not saved.
+They are not saved with the world: whoever leaves it and comes back meets others.
 
 ## Damaged files
 
