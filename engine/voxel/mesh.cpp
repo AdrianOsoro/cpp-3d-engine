@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <concepts>
 
 #include "engine/voxel/rectangles.hpp"
 
@@ -24,7 +25,8 @@ std::array<int, 3> place_on(Side side, int along, int u, int v) {
     return p;
 }
 
-template <typename Visit>
+// Calls visit(i) for each bit i that is set, from the lowest up.
+template <std::invocable<int> Visit>
 void each_bit(std::uint64_t bits, Visit visit) {
     for (; bits != 0; bits &= bits - 1) {
         visit(std::countr_zero(bits));
