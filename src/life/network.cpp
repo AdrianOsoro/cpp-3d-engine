@@ -159,6 +159,11 @@ const WalkPlan* Network::walks(RegionKey region) const {
     return found == walks_.end() ? nullptr : found->second.get();
 }
 
+const WorkPlan* Network::work(RegionKey region) const {
+    const auto found = work_.find(region);
+    return found == work_.end() ? nullptr : found->second.get();
+}
+
 bool Network::prepare(RegionKey region) {
     if (!real_ || regions_.contains(region) || !real_->has(region)) {
         return true;
@@ -238,6 +243,7 @@ void Network::find_ends() {
 void Network::add_real_region(RegionKey region, RoadPlan plan) {
     const std::size_t first = junctions_.size(), first_lane = lanes_.size();
     walks_[region] = std::make_unique<WalkPlan>(std::move(plan.walks));
+    work_[region] = std::make_unique<WorkPlan>(std::move(plan.work));
     std::vector<int> ids;
     const auto hand_over = [&](int from, int to) {
         const int id = static_cast<int>(junctions_.size());
