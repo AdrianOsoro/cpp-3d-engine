@@ -395,7 +395,7 @@ void test_killed() {
             WorldSave save(path, kEdge);
             Region region = sample_region(0, 0);
             save.apply_to(0, 0, region);
-            for (int i = at_least; i < 1000; ++i) {
+            for (int i = at_least + 1; i < 1000; ++i) {
                 std::vector<Change> done;
                 for (int x = 0; x < 40; ++x) {
                     done.push_back({{x, 3, 3}, numbers[static_cast<std::size_t>(i)]});
@@ -431,7 +431,7 @@ void test_killed() {
         CHECK(found == at_least || found == at_least + 1);
         at_least = found;
     }
-    CHECK(at_least >= 24);
+    CHECK(at_least >= 25);  // each time at least one more
 }
 
 // The region files are made anew from another map. What still fits is there; the rest is listed and never lost.
