@@ -158,6 +158,20 @@ void SdlWindow::take_text(bool take) {
 void SdlWindow::fill_screen(bool fill) { SDL_SetWindowFullscreen(window_, fill); }
 bool SdlWindow::fills_screen() const { return (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0; }
 
+bool SdlWindow::follow_beat(bool follow) {
+    SDL_GPUDevice* const device = painter_.parts_->device;
+    SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;
+    if (!follow) {
+        // MAILBOX does not tear, but it does not wait either.
+        const auto can = [&](SDL_GPUPresentMode one) { return SDL_WindowSupportsGPUPresentMode(device, window_, one); };
+        if (!can(SDL_GPU_PRESENTMODE_IMMEDIATE) && !can(SDL_GPU_PRESENTMODE_MAILBOX)) {
+            return false;
+        }
+        mode = can(SDL_GPU_PRESENTMODE_IMMEDIATE) ? SDL_GPU_PRESENTMODE_IMMEDIATE : SDL_GPU_PRESENTMODE_MAILBOX;
+    }
+    return SDL_SetGPUSwapchainParameters(device, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
+}
+
 double SdlWindow::beat() const {
     const SDL_DisplayMode* const mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window_));
     return mode != nullptr && mode->refresh_rate > 0 ? 1 / static_cast<double>(mode->refresh_rate) : 0;
@@ -335,7 +349,7 @@ void SdlWindow::show() {
         info.destination.h = high;
         info.load_op = SDL_GPU_LOADOP_DONT_CARE;
         info.filter = info.source.w == wide && info.source.h == high ? SDL_GPU_FILTER_NEAREST : SDL_GPU_FILTER_LINEAR;
-        SDL_BlitGPUTexture(buffer, &info);
+        blit(buffer, "to the screen", info);
     }
     check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card did not take the picture");
 }

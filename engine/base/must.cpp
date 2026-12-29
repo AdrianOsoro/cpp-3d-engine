@@ -1,28 +1,22 @@
 #include "engine/base/must.hpp"
 
+#include <chrono>
 #include <cstdlib>
-#include <format>
-#include <stacktrace>
-#include <string>
 
 #include "engine/base/log.hpp"
 
 namespace engine {
 
-void log_call_stack(std::uint16_t leave_out) {
-    std::string lines;
-    for (const std::stacktrace_entry& call : std::stacktrace::current(static_cast<std::uint16_t>(leave_out + 1))) {
-        lines += (lines.empty() ? "" : "\n") + ("    " + std::to_string(call));
-    }
-    if (!lines.empty()) {
-        log_line(LogLevel::error, "program", lines);
-    }
-}
+namespace {
+using namespace std::chrono_literals;
+constexpr auto kAtTheEnd = 10s;  // the program ends anyway, so its last words may take their time
+}  // namespace
 
 void end_by_mistake(const char* expression, std::source_location where) {
+    flush_log(kAtTheEnd);  // makes room for what follows
     log_error("program", "{}:{}: this must be true and is not: {}", where.file_name(), where.line(), expression);
     log_call_stack(1);
-    flush_log();
+    flush_log(kAtTheEnd);
     std::abort();
 }
 
@@ -33,8 +27,10 @@ bool tell_mistake(const char* expression, std::atomic<std::size_t>& times, std::
         next *= 10;
     }
     if (count == next) {
-        log_error("program", "{}:{}: this should be true and is not{}: {}", where.file_name(), where.line(), count > 1 ? std::format(", {} times now", count) : "", expression);
-        if (count == 1) {
+        if (count > 1) {
+            log_error("program", "{}:{}: this should be true and is not, {} times now: {}", where.file_name(), where.line(), count, expression);
+        } else {
+            log_error("program", "{}:{}: this should be true and is not: {}", where.file_name(), where.line(), expression);
             log_call_stack(1);
         }
     }

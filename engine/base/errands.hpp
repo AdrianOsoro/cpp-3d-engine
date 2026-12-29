@@ -23,8 +23,9 @@ public:
     void send(std::function<void()> errand);  // must not throw
     // For what someone is waiting to see. It goes before all others, and if there are more than two threads, one of them does
     // nothing else, so that it never waits behind long work.
-    // Many at once, because waking the threads for each of them would take longer than sending all.
-    void send_urgent(std::vector<std::function<void()>> errands);
+    void send_urgent(std::function<void()> errand);
+    // Many at once: waking the threads for each of them would take longer than sending all.
+    void send_all_urgent(std::vector<std::function<void()>> errands);
     bool run_one();                           // false if none was waiting
     unsigned threads() const { return static_cast<unsigned>(workers_.size()); }
 

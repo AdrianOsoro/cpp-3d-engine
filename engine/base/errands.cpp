@@ -48,7 +48,15 @@ void Errands::send(std::function<void()> errand) {
     news_.notify_all();  // one alone might wake the thread that waits for urgent ones only
 }
 
-void Errands::send_urgent(std::vector<std::function<void()>> errands) {
+void Errands::send_urgent(std::function<void()> errand) {
+    {
+        const std::scoped_lock lock(mutex_);
+        urgent_.push_back(std::move(errand));
+    }
+    news_.notify_all();
+}
+
+void Errands::send_all_urgent(std::vector<std::function<void()>> errands) {
     {
         const std::scoped_lock lock(mutex_);
         std::ranges::move(errands, std::back_inserter(urgent_));

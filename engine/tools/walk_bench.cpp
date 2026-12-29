@@ -1,14 +1,18 @@
-// How long single cells, rays and crowds take in a true world: engine_walk_bench FILE,FILE... [WALKERS] [SECONDS]
+// How long single cells, rays, hands and crowds take in a true world: engine_walk_bench FILE,FILE... [WALKERS] [SECONDS]
 // Afterwards it looks where everybody is: nobody may be in a wall, or below the land.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <numeric>
 #include <print>
+#include <span>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "engine/adapter/replica.hpp"
+#include "engine/adapter/replica_play.hpp"
+#include "engine/hands/hands.hpp"
 #include "engine/physics/ray.hpp"
 #include "engine/physics/walker.hpp"
 #include "engine/tests/dice.hpp"
@@ -54,6 +58,55 @@ void cells(const Region& world, const CellMap& map) {
     std::println("one cell: {:.1f} ns anywhere, {:.1f} ns beside the last one; unpacking its section first {:.0f} ns (sum {})", random, near, unpacking * 1e6 / 2000, sum);
 }
 
+// One player's hands at every kind of work, a step at a time, with a crowd round them. True if a step stays within its budget.
+bool hands(const CellMap& map, const SolidTable& solids, std::span<const std::string> names, std::span<const Walker> places) {
+    constexpr double kBudget = 0.1;  // ms a step, of the 16.7 that a frame has
+    const HandTable table = replica::hands_of(names);
+    std::vector<CellId> held;
+    for (std::size_t id = 0; id < names.size(); ++id) {
+        if (table.kinds[id].held == id) {
+            held.push_back(static_cast<CellId>(id));
+        }
+    }
+    bool good = true;
+    for (const std::size_t crowd : {std::size_t{0}, std::size_t{100}}) {
+        Dice dice;
+        Hands with;
+        Deed deed;
+        std::vector<double> times;
+        std::size_t deeds = 0, seen = 0;
+        for (std::size_t i = 0; i < 200'000; ++i) {
+            Walker walker = places[i % places.size()];
+            walker.yaw = static_cast<float>(dice.next(628)) / 100;
+            walker.pitch = -static_cast<float>(dice.next(150)) / 100;
+            std::vector<Body> others(crowd, walker.body);
+            for (Body& other : others) {
+                other.at[0] += static_cast<Grains>(dice.next(8 * 65536)) - 4 * 65536;
+                other.at[2] += static_cast<Grains>(dice.next(8 * 65536)) - 4 * 65536;
+            }
+            with.row.fill(held[dice.next(static_cast<std::uint32_t>(held.size()))]);
+            with.used = with.picked = false;
+            with.wait = 0;
+            // Placing in most steps, which is the dearest; else the last blow at a cell, or picking.
+            const std::uint32_t what = dice.next(10);
+            const Wishes wishes{.strike = what == 0, .use = what > 1, .pick = what == 1};
+            const Reach reach{.strike = kStep};
+            const Stopwatch watch;
+            Ground ground(map, solids);
+            step_hands(ground, table, with, walker, others, wishes, reach, kStep, deed);
+            times.push_back(watch.milliseconds());
+            deeds += deed.empty() ? 0 : 1;
+            seen += with.seen ? 1 : 0;
+        }
+        std::ranges::sort(times);
+        const double all = std::accumulate(times.begin(), times.end(), 0.0), mean = all / static_cast<double>(times.size()), slow = times[times.size() / 1000 * 999];
+        good = good && slow < kBudget;
+        std::println("hands with {} bodies near: {:.2f} us a step on average, {:.2f} us for all but one in a thousand, {:.1f} us at worst; {} steps saw something, {} deeds; the budget is {:.0f} us: {}", crowd, mean * 1000,
+                     slow * 1000, times.back() * 1000, seen, deeds, kBudget * 1000, slow < kBudget ? "kept" : "NOT kept");
+    }
+    return good;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -66,8 +119,11 @@ int main(int argc, char** argv) {
     for (std::string file; std::getline(files, file, ',');) {
         regions.push_back(load_region(file));
     }
-    const Region world = join_regions(regions);
+    Region world = join_regions(regions);
     regions.clear();
+    // With all that the blocks can become, as a loader gives it out.
+    const std::vector<std::string> more = replica::forms_of_all(world.names);
+    world.names.insert(world.names.end(), more.begin(), more.end());
     replica::Appearance appearance(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
     const SolidTable solids(appearance.looks_of(world.names), replica::feels_of(world.names));
     CellMap map;
@@ -108,7 +164,7 @@ int main(int argc, char** argv) {
     std::println("a ray from someone's eye, up to 100 m: {:.2f} us on average", across / 10);
 
     std::vector<Spot> first;
-    bool good = true;
+    bool good = hands(map, solids, world.names, start);
     for (const unsigned threads : {1U, 4U, 0U}) {
         Jobs jobs(threads);
         std::vector<Walker> crowd = start;
