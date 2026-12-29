@@ -4,6 +4,16 @@
 #include "sky.glsl"
 #include "shadow.glsl"
 
+// A wall that hides the sky from a point sends it some light instead, the more the paler it is: so a white corner is hardly darker
+// than a white floor, and a black one is much darker. `open` is how much is not hidden, `colour` how much of the light the material
+// throws back. Near things are mostly of one material, so its own colour stands for all. The curve was fitted to pictures in which
+// light went from wall to wall three times: Jimenez, Wu, Pesce and Jarabo, "Practical Realtime Strategies for Accurate Indirect
+// Occlusion" (2016), equation 10; max() is from their talk of the same year. corners.cpp does the same.
+vec3 with_light_thrown_back(float open, vec3 colour) {
+    const vec3 a = 2.0404 * colour - 0.3324, b = -4.7951 * colour + 0.6417, c = 2.7552 * colour + 0.6903;
+    return clamp(((open * a + b) * open + c) * open, open, 1.0);  // their numbers are rounded: for white they reach 1.0001
+}
+
 // `corners`: how much of the light from around (the sky, and what stands before it) reaches this point, 1 in the open. The sun's light
 // does not care about corners.
 vec3 lit(vec3 colour, uint side, vec3 from_eye, float corners) {
@@ -13,7 +23,7 @@ vec3 lit(vec3 colour, uint side, vec3 from_eye, float corners) {
     if (sun > 0.0) {  // a face turned away from the sun has none of its light to lose
         sun *= sun_arrives(from_eye);
     }
-    vec3 light = frame.sun_light.rgb * sun + frame.sky_light[side].rgb * corners;
+    vec3 light = frame.sun_light.rgb * sun + frame.sky_light[side].rgb * with_light_thrown_back(corners, colour);
     const float far = length(from_eye);
     if (far < 200.0) {
         // Each block a little lighter or darker, so that near ones can be told apart.

@@ -171,8 +171,9 @@ only faces with equal shade to be joined, and a region of the city would have 10
 
 How dark is not a matter of taste. At its foot a wall fills half of what a point of the floor sees, two walls that meet three quarters,
 and at a distance of d blocks a wall one block high fills (1 - d / sqrt(1 + d²)) / 2. The shade follows that curve, but is stretched to end
-after one block, because no cell further away is looked at. `mesh_test` counts rays to compare. Light that the wall itself throws
-back is left out, so beside a pale wall the shade is darker than it would be.
+after one block, because no cell further away is looked at. `mesh_test` counts rays to compare. But a wall
+that hides the sky throws light back itself, and the paler it is the more, so `with_light_thrown_back` in `light.glsl` returns that part. Its
+curve is from Jimenez, Wu, Pesce and Jarabo, "Practical Realtime Strategies for Accurate Indirect Occlusion" (2016).
 
 `draw/software_painter.cpp` does steps 3 to 6 without a card. `card_test` compares the two, so a change of the light belongs in both.
 

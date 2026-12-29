@@ -383,7 +383,8 @@ void test_corners(Card& card, const std::filesystem::path& folder) {
         const std::size_t pixel = (py * kWidth + px) * 3;
         const float open = open_to_sky(shaded.shading, side, in_section), facing = std::max(0.0F, day.to_sun.y * (side == Side::up ? 1.0F : 0.0F) + day.to_sun.x * (side == Side::east ? 1.0F : 0.0F));
         const Vec3 sky = day.sky_light[index_of(side)], sun = day.sun_light * facing;
-        const std::array<float, 3> left{(sun.x + sky.x * open) / (sun.x + sky.x), (sun.y + sky.y * open) / (sun.y + sky.y), (sun.z + sky.z * open) / (sun.z + sky.z)};
+        const Vec3 arrives = with_light_thrown_back(open, {kMaterials[stone].red, kMaterials[stone].green, kMaterials[stone].blue});
+        const std::array<float, 3> left{(sun.x + sky.x * arrives.x) / (sun.x + sky.x), (sun.y + sky.y * arrives.y) / (sun.y + sky.y), (sun.z + sky.z * arrives.z) / (sun.z + sky.z)};
         for (std::size_t i = 0; i < 3; ++i) {
             const float expected = static_cast<float>(view.without[pixel + i]) * std::pow(left[i], 1 / 2.2F);  // as to_screen() bends it
             CHECK(std::abs(static_cast<float>(view.with[pixel + i]) - expected) < 2);

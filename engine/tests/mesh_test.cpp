@@ -281,9 +281,64 @@ void test_shades(const std::vector<Look>& looks, const LookTable& table) {
     CHECK(looks[leaves].layer == Layer::cut_out);
 }
 
-// The shade against the truth: rays from a point of the floor to all sides, each counted by how steeply it falls, and how many of them
-// meet a wall one block high. At the foot of a wall, and where two walls meet, it is the same; further out it may be lighter by what each
-// wall still hides one block away, where the shade ends: 0.15.
+// Where light comes from that arrives at a point of the floor: at [0] the part straight from the sky, at [n] what was thrown back n times
+// on its way, if nothing were lost there. Followed backwards, along many rays by chance. Everything below y = 5 is filled, and walls are one block high.
+template <typename Wall>
+std::array<double, 4> ways_of_light(Wall wall, double x, double z) {
+    constexpr int kRays = 40000;
+    Dice dice;
+    const auto chance = [&] { return (dice.next(1U << 20) + 0.5) / (1U << 20); };
+    std::array<double, 4> ways{};
+    for (int ray = 0; ray < kRays; ++ray) {
+        std::array<double, 3> at{x, 5, z};
+        std::size_t out = 1;    // the axis of the face where the ray begins
+        double outward = 1;     // and which way that face looks
+        for (std::size_t back = 0; back < ways.size(); ++back) {
+            // To all sides, but more often the steeper: that is how much such light counts.
+            const double round = chance() * 2 * std::numbers::pi, square = chance(), flat = std::sqrt(square);
+            std::array<double, 3> way{};
+            way[out] = outward * std::sqrt(1 - square);
+            way[(out + 1) % 3] = flat * std::cos(round);
+            way[(out + 2) % 3] = flat * std::sin(round);
+            std::array<int, 3> cell{};
+            for (std::size_t i = 0; i < 3; ++i) {
+                cell[i] = static_cast<int>(std::floor(at[i] + (i == out ? outward * 0.5 : 0)));
+            }
+            bool hit = false;
+            while (!hit && cell[1] < 6 && std::abs(cell[0]) < 60 && std::abs(cell[2]) < 60) {
+                double far = 1e30;
+                std::size_t axis = 0;
+                for (std::size_t i = 0; i < 3; ++i) {
+                    const double next = way[i] == 0 ? 1e30 : (cell[i] + (way[i] > 0 ? 1 : 0) - at[i]) / way[i];
+                    if (next < far) {
+                        far = next;
+                        axis = i;
+                    }
+                }
+                std::array<int, 3> beyond = cell;
+                beyond[axis] += way[axis] > 0 ? 1 : -1;
+                if (beyond[1] < 5 || (beyond[1] == 5 && wall(beyond[0], beyond[2]))) {
+                    hit = true;
+                    for (std::size_t i = 0; i < 3; ++i) {
+                        at[i] = i == axis ? cell[i] + (way[i] > 0 ? 1 : 0) : at[i] + way[i] * far;
+                    }
+                    out = axis;
+                    outward = way[axis] > 0 ? -1 : 1;
+                }
+                cell = beyond;
+            }
+            if (!hit) {
+                ways[back] += 1.0 / kRays;
+                break;
+            }
+        }
+    }
+    return ways;
+}
+
+// The shade against the truth. With black walls: at the foot of a wall, and where two walls meet, it is the same; further out it may be
+// lighter by what each wall still hides one block away, where the shade ends: 0.15. With walls that throw light back: the
+// curve for that is right within 0.05, which is half of how far single points lie from it in figure 6 of the paper it is from.
 void test_shade_is_true(const LookTable& table) {
     struct Case {
         const char* name;
@@ -305,23 +360,28 @@ void test_shade_is_true(const LookTable& table) {
         const Mesh mesh = fast(scene, table);
         for (const double d : {0.01, 0.25, 0.5, 0.75, 0.99}) {
             const double x = 6 + d, z = one.z + one.along * d;
-            constexpr int kRound = 360, kSteep = 200;
-            int hidden = 0;
-            for (int ray = 0; ray < kRound * kSteep; ++ray) {
-                // Even steps of the sine's square give each ray the same share of the light.
-                const double round = (ray % kRound + 0.5) * 2 * std::numbers::pi / kRound, flat = std::sqrt((ray / kRound + 0.5) / kSteep), up = std::sqrt(1 - flat * flat);
-                for (double far = 0.002, step = 0.004; far * up < 1 && far * flat < 20; far += step, step = std::min(step * 1.1, 0.05)) {
-                    const int cx = static_cast<int>(std::floor(x + far * flat * std::cos(round))), cz = static_cast<int>(std::floor(z + far * flat * std::sin(round)));
-                    if (one.wall(cx, cz)) {
-                        ++hidden;
-                        break;
-                    }
-                }
+            const std::array<double, 4> ways = ways_of_light(one.wall, x, z);
+            const double hidden = 1 - ways[0], shade = 1 - static_cast<double>(open_to_sky(mesh.shading, Side::up, {static_cast<float>(x), 5, static_cast<float>(z)}));
+            std::print("{:20} {:.2f} blocks away: hides {:.3f}, shade {:.3f};", one.name, d, hidden, shade);
+            CHECK(d > 0.02 || (std::abs(hidden - one.at_foot) < 0.03 && std::abs(shade - one.at_foot) < 0.03));
+            CHECK(shade < hidden + 0.03 && shade > hidden - 0.15 * one.walls - 0.02);
+            for (const double back : {0.05, 0.3, 0.8}) {
+                const double arrives = ways[0] + back * (ways[1] + back * (ways[2] + back * ways[3]));
+                const auto curve = [&](double open) { return static_cast<double>(with_light_thrown_back(static_cast<float>(open), {static_cast<float>(back), 0, 0}).x); };
+                std::print(" throws back {}: arrives {:.3f}, curve {:.3f}, drawn {:.3f};", back, arrives, curve(ways[0]), curve(1 - shade));
+                CHECK(std::abs(curve(ways[0]) - arrives) < 0.05);
+                CHECK(d > 0.02 || std::abs(curve(1 - shade) - arrives) < 0.05);
             }
-            const double truth = static_cast<double>(hidden) / (kRound * kSteep), shade = 1 - static_cast<double>(open_to_sky(mesh.shading, Side::up, {static_cast<float>(x), 5, static_cast<float>(z)}));
-            std::println("{:20} {:.2f} blocks away: hides {:.3f}, shade {:.3f}", one.name, d, truth, shade);
-            CHECK(d > 0.02 || (std::abs(truth - one.at_foot) < 0.03 && std::abs(shade - one.at_foot) < 0.03));
-            CHECK(shade < truth + 0.03 && shade > truth - 0.15 * one.walls - 0.02);
+            std::println("");
+        }
+    }
+    for (int i = 0; i <= 100; ++i) {
+        float before = 0;
+        for (int k = 0; k <= 100; ++k) {
+            const float open = static_cast<float>(i) / 100, now = with_light_thrown_back(open, {static_cast<float>(k) / 100, 0, 0}).x;
+            CHECK(now >= open && now <= 1 && now >= before);  // paler is never darker
+            CHECK((k > 0 && i < 100) || std::abs(now - open) < 1e-6F);
+            before = now;
         }
     }
 }
