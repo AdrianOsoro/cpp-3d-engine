@@ -7,8 +7,8 @@ namespace engine {
 
 namespace {
 
-// How many frames a map may wait if only its casters have changed, or the sun has moved on. The wider a map, the coarser it is and the further away is
-// what it shows: there nobody notices a shadow that comes a third of a second late.
+// How many frames a map may wait if only its casters have changed, or the sun has moved on. The wider a map, the coarser it is and
+// the further away is what it shows: there nobody notices a shadow that comes a third of a second late.
 constexpr std::array<int, kMostSunMaps> kPatience{1, 3, 8, 20};
 
 double dot(Place a, Place b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -64,6 +64,11 @@ Place sun_map_middle(const SunAxes& axes, const SunRules& rules, std::size_t map
     return axes.place({whole(at.x, rules.texel(map)), whole(at.y, rules.texel(map)), whole(at.z, rules.radius[map] / 16)});
 }
 
+double sun_map_left(const SunAxes& axes, const SunRules& rules, std::size_t map, Place middle, Place eye) {
+    const Place way = axes.seen(middle, eye);
+    return std::max({std::abs(way.x), std::abs(way.y), std::abs(way.z) / kDeep}) / (rules.radius[map] * kMayMove[map]);
+}
+
 bool sun_map_sees(const SunAxes& axes, const SunRules& rules, std::size_t map, Place middle, Place low, double edge) {
     const double half = edge / 2;
     const Place at = axes.seen(middle, {low.x + half, low.y + half, low.z + half});
@@ -78,27 +83,24 @@ void SunTurns::casters_changed() {
     }
 }
 
-std::size_t SunTurns::next(const SunAxes& axes, const SunRules& rules, Place eye, std::array<SunTurn, kMostSunMaps>& out) {
+std::size_t SunTurns::next(const SunAxes& axes, const SunRules& rules, Place eye, std::array<SunTurn, kMostSunMaps>& out, bool busy) {
     std::size_t count = 0;
     std::optional<std::size_t> best;
     double most = 0;
-    const auto moved = [&](std::size_t i) {  // 1: it would no longer reach far enough
-        const Place way = maps_[i].axes.seen(*maps_[i].middle, eye);
-        return std::max({std::abs(way.x), std::abs(way.y), std::abs(way.z) / kDeep}) / (rules.radius[i] * kMayMove[i]);
-    };
+    const auto moved = [&](std::size_t i) { return sun_map_left(maps_[i].axes, rules, i, *maps_[i].middle, eye); };
     const auto turned = [&](std::size_t i) { return !(maps_[i].axes.to_sun == axes.to_sun); };
-    const auto draw = [&](std::size_t i) {
+    const auto draw = [&](std::size_t i, bool at_once) {
         // From half the way on it moves, as soon as no other map needs its turn more, so that seldom two fall into one frame.
         const bool moves = !maps_[i].middle || turned(i) || moved(i) > 0.5;
         const Place middle = moves ? sun_map_middle(axes, rules, i, eye) : *maps_[i].middle;
-        out[count++] = {i, axes, middle, moves};
+        out[count++] = {i, axes, middle, at_once, moves};
         maps_[i] = {middle, axes, false, 0};
     };
     for (std::size_t i = 0; i < rules.maps; ++i) {
         Map& map = maps_[i];
         ++map.waited;
         if (!map.middle || moved(i) > 1) {
-            draw(i);
+            draw(i, true);
             continue;
         }
         const double urgency = std::max(moved(i) > 0.5 ? 2 * moved(i) : 0.0, map.changed || turned(i) ? static_cast<double>(map.waited) / kPatience[i] : 0.0);
@@ -107,8 +109,8 @@ std::size_t SunTurns::next(const SunAxes& axes, const SunRules& rules, Place eye
             best = i;
         }
     }
-    if (count == 0 && best) {
-        draw(*best);
+    if (count == 0 && best && !busy) {
+        draw(*best, false);
     }
     return count;
 }

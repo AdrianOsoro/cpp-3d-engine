@@ -5,9 +5,11 @@
 // thing is. Is our point further along than that? Then something stands between it and the sun.
 layout(set = 2, binding = 1) uniform sampler2DArray sun_maps;
 layout(set = 3, binding = 1) uniform Suns {
-    vec4 sun_reach;     // shares of a map's radius: only this map up to x, none of it from y on; z: how many radii it is deep. w: how many maps there are, 0 for no shadows
+    // Shares of a map's radius: only this map up to x, none of it from y on. z: how many radii it is deep. w: how many maps there are,
+    // 0 for no shadows.
+    vec4 sun_reach;
     // The rest is told for each map, because each keeps to the sun as it stood when that map was drawn.
-    vec4 sun_right[4];  // dot(place, this) says how far right on the plan a place lies
+    vec4 sun_right[4];  // dot(place, this) says how far right on the plan a place lies. w: which sheet of `sun_maps` the map is on
     vec4 sun_up[4];     // how far up. w: how steep faces are that rise to the right, see lit_in_map
     vec4 sun_away[4];   // how far along the rays. w: how steep those are that rise upwards
     vec4 sun_shift[4];  // from the map's middle to the eye, on the plan; w: its radius in metres
@@ -35,7 +37,7 @@ float lit_in_map(int i, vec3 at) {
     vec4 blocks[4];
     for (int k = 0; k < 4; ++k) {
         const vec2 corner = first + 2.0 * vec2(k & 1, k >> 1);
-        blocks[k] = (textureGather(sun_maps, vec3(corner / texels, float(i))).wzxy * 2.0 - 1.0) * deep;
+        blocks[k] = (textureGather(sun_maps, vec3(corner / texels, sun_right[i].w)).wzxy * 2.0 - 1.0) * deep;
     }
     // These texels lie beside the point, and a lit face must not throw a shadow onto itself, nor onto one that it meets in a corner.
     // Every lit face is of one of three sorts: flat on the plan, rising to the right, or rising upwards. If all three began right

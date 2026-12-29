@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace engine {
 
@@ -80,12 +81,15 @@ void Shadows::use(ShadowQuality quality) {
     info.format = kMapFormat;
     info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
     info.width = info.height = static_cast<Uint32>(rules.texels);  // without shadows one texel, because the programs want to be given something
-    info.layer_count_or_depth = static_cast<Uint32>(std::max<std::size_t>(rules.maps, 1));
+    info.layer_count_or_depth = static_cast<Uint32>(rules.maps + 1);  // one of them to draw on while the others are used
     info.num_levels = 1;
     maps_ = make_texture(device_, "shadow maps", info);  // for a moment both sets need room, so that the old one is still there if the card refuses
     quality_ = quality;
     rules_ = rules;
-    turns_.forget_all();
+    now_ = {};
+    for (std::size_t i = 0; i < kMostSunMaps; ++i) {
+        now_.shown[i].sheet = static_cast<std::uint8_t>(i);
+    }
     if (rules_.maps == 0) {
         casters_.clear();
         coarser_.clear();
@@ -116,27 +120,42 @@ void Shadows::throw_from(std::span<const DrawItem> casters, std::span<const Draw
     };
     const bool same = take(casters_, casters), coarse_same = take(coarser_, coarser);
     if (!same || !coarse_same) {
-        turns_.casters_changed();
+        now_.turns.casters_changed();
     }
 }
 
-std::optional<std::uint64_t> Shadows::list_casters(const CardPainter::Parts& parts, const SunTurn& turn) {
-    const bool last = turn.map + 1 == rules_.maps;
+std::uint64_t Shadows::find_casters(const CardPainter::Parts& parts, const SunTurn& turn) {
+    found_.clear();
+    std::uint64_t sum = 1;
+    for (const DrawItem& item : turn.map + 1 == rules_.maps ? coarser_ : casters_) {
+        const CardPainter::Parts::Kept* const mesh = parts.kept.find(item.mesh);
+        if (mesh != nullptr && mesh->starts.back() > 0 && sun_map_sees(turn.axes, rules_, turn.map, turn.middle, item.corner, static_cast<double>(item.cell) * kSectionEdge)) {
+            sum = mixed(mixed(sum, static_cast<std::uint32_t>(item.mesh)), item.skirts);
+            for (const double place : {item.corner.x, item.corner.y, item.corner.z, static_cast<double>(item.cell)}) {
+                sum = mixed(sum, std::bit_cast<std::uint64_t>(place));
+            }
+            found_.push_back(item);
+        }
+    }
+    return sum;
+}
+
+std::size_t Shadows::list(const CardPainter::Parts& parts, const SunTurn& turn, std::span<const DrawItem> casters, std::size_t next, std::size_t triangles) {
     const bool holes = rules_.texel(turn.map) < kHole;  // in a coarser map they would only flicker
-    const std::size_t blocks = parts.blocks.size(), places_before = places_.size();
+    const std::size_t blocks = parts.blocks.size();
     sorted_.resize(2 * blocks);
     for (std::vector<Command>& list : sorted_) {
         list.clear();
     }
     const unsigned lit = lit_sides(turn.axes.to_sun);
-    std::uint64_t sum = 1;
-    for (const DrawItem& item : last ? coarser_ : casters_) {
+    std::size_t listed = 0;
+    for (; next < casters.size() && listed < triangles; ++next) {
+        const DrawItem& item = casters[next];
         const CardPainter::Parts::Kept* const found = parts.kept.find(item.mesh);
-        if (found == nullptr || found->starts.back() == 0 || !sun_map_sees(turn.axes, rules_, turn.map, turn.middle, item.corner, static_cast<double>(item.cell) * kSectionEdge)) {
+        if (found == nullptr) {
             continue;
         }
         const CardPainter::Parts::Kept& mesh = *found;
-        sum = mixed(mixed(sum, static_cast<std::uint32_t>(item.mesh)), item.skirts);
         const auto instance = static_cast<std::uint32_t>(places_.size());
         const Vec3 low = item.corner - turn.middle;
         places_.push_back({low.x, low.y, low.z, item.cell / kFine});
@@ -145,6 +164,7 @@ std::optional<std::uint64_t> Shadows::list_casters(const CardPainter::Parts& par
                 const std::uint32_t from = mesh.starts[part + side], to = mesh.starts[part + side + 1];
                 if (from < to && (wanted >> side & 1) != 0) {
                     list.push_back({(to - from) * 6, 1, 0, static_cast<Sint32>((mesh.first + from) * 4), instance});
+                    listed += std::size_t{to - from} * 2;
                 }
             }
         };
@@ -152,44 +172,90 @@ std::optional<std::uint64_t> Shadows::list_casters(const CardPainter::Parts& par
         add_sides(sorted_[mesh.block], CardPainter::Parts::kSkirts, lit & item.skirts);
         add_sides(sorted_[mesh.block + (holes ? blocks : 0)], CardPainter::Parts::kCutOut, lit);
     }
-    if (!turn.moved && sum == drawn_from_[turn.map]) {
-        places_.resize(places_before);
-        return std::nullopt;
-    }
     for (std::size_t i = 0; i < sorted_.size(); ++i) {
         if (!sorted_[i].empty()) {
             runs_.push_back({static_cast<std::uint32_t>(i % blocks), static_cast<std::uint32_t>(commands_.size()), static_cast<std::uint32_t>(sorted_[i].size()), i >= blocks});
             commands_.insert(commands_.end(), sorted_[i].begin(), sorted_[i].end());
         }
     }
-    return sum;
+    return next;
 }
 
 void Shadows::draw(SDL_GPUCommandBuffer* buffer, CardPainter::Parts& parts, Place eye) {
     CardNumbers& numbers = parts.numbers;
+    const auto texels = static_cast<std::size_t>(rules_.texels);
     numbers.shadow_maps = numbers.shadow_triangles = 0;
-    numbers.shadow_bytes = rules_.maps * static_cast<std::size_t>(rules_.texels) * static_cast<std::size_t>(rules_.texels) * 2;
+    numbers.shadow_bytes = rules_.maps == 0 ? 0 : (rules_.maps + 1) * texels * texels * 2;
     places_.clear();
     commands_.clear();
     runs_.clear();
     jobs_.clear();
+    if (open_ && now_.making) {  // the card refused the last picture, so nobody knows what is on the spare sheet
+        now_.turns.forget(now_.making->turn.map);
+        now_.making.reset();
+    }
+    open_ = true;
+    coming_ = now_;
     std::array<SunTurn, kMostSunMaps> turns;
-    coming_ = turns_;
-    const std::size_t count = coming_.next(SunAxes(parts.day.to_sun), rules_, eye, turns);
-    for (std::size_t i = 0; i < count; ++i) {
-        const std::size_t from = runs_.size();
-        if (const std::optional<std::uint64_t> listed = list_casters(parts, turns[i])) {
-            jobs_.push_back({turns[i], *listed, from, runs_.size()});
+    const std::size_t count = coming_.turns.next(SunAxes(parts.day.to_sun), rules_, eye, turns, coming_.making.has_value());
+    for (const SunTurn& turn : std::span(turns).first(count)) {
+        Shown& shown = coming_.shown[turn.map];
+        const std::uint64_t sum = find_casters(parts, turn);
+        if (turn.at_once) {
+            if (coming_.making && coming_.making->turn.map == turn.map) {
+                coming_.making.reset();
+            }
+            const std::size_t from = runs_.size();
+            list(parts, turn, found_, 0, SIZE_MAX);
+            jobs_.push_back({turn, shown.sheet, true, from, runs_.size()});
+            shown = {turn.axes, turn.middle, shown.sheet, sum};
+            ++numbers.shadow_maps;
+        } else if (turn.moved || sum != shown.casters) {
+            coming_.making = Making{.turn = turn, .casters = sum};
+            std::swap(making_from_, found_);
         }
     }
+    numbers.shadow_maps += draw_portion(parts, eye) ? 1 : 0;
     send_lists(buffer);
     for (const Job& job : jobs_) {
         draw_map(buffer, parts, job);
     }
-    numbers.shadow_maps = jobs_.size();
     for (const Command& command : commands_) {
         numbers.shadow_triangles += command.num_indices / 3;
     }
+}
+
+bool Shadows::draw_portion(const CardPainter::Parts& parts, Place eye) {
+    if (!coming_.making) {
+        return false;
+    }
+    Making& making = *coming_.making;
+    const std::size_t map = making.turn.map;
+    Shown& shown = coming_.shown[map];
+    const bool hurry = sun_map_left(shown.axes, rules_, map, shown.middle, eye) > 1;  // the old map will not do any longer
+    if (!jobs_.empty() && !hurry) {
+        return false;  // this picture has enough to do
+    }
+    // Some of the land may have been replaced since the map was begun, and would leave a hole in the shadow. Then it is begun anew. But
+    // not for ever: while much is loading a hole for a few pictures is better than an old map.
+    constexpr int kMostBegun = 3;
+    const auto gone = [&](const DrawItem& item) { return parts.kept.find(item.mesh) == nullptr; };
+    if (making.begun < kMostBegun && std::ranges::any_of(std::span(making_from_).subspan(making.next), gone)) {
+        making.casters = find_casters(parts, making.turn);
+        std::swap(making_from_, found_);
+        making.next = 0;
+        ++making.begun;
+    }
+    const std::size_t from = runs_.size();
+    const bool begins = making.next == 0;
+    making.next = list(parts, making.turn, making_from_, making.next, hurry ? SIZE_MAX : kPortion[map]);
+    jobs_.push_back({making.turn, coming_.spare, begins, from, runs_.size()});
+    if (making.next < making_from_.size()) {
+        return false;
+    }
+    shown = {making.turn.axes, making.turn.middle, std::exchange(coming_.spare, shown.sheet), making.casters};
+    coming_.making.reset();
+    return true;
 }
 
 void Shadows::send_lists(SDL_GPUCommandBuffer* buffer) {
@@ -236,9 +302,9 @@ void Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& p
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
     SDL_GPUDepthStencilTargetInfo target{};
     target.texture = maps_.get();
-    target.layer = static_cast<Uint8>(job.turn.map);
+    target.layer = job.sheet;
     target.clear_depth = 1;
-    target.load_op = SDL_GPU_LOADOP_CLEAR;
+    target.load_op = job.begins ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
     target.store_op = SDL_GPU_STOREOP_STORE;
     target.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     target.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
@@ -258,25 +324,25 @@ void Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& p
 
 void Shadows::handing_in() {
     for (const Job& job : jobs_) {
-        turns_.forget(job.turn.map);
+        if (job.turn.at_once) {  // the others are drawn on the spare sheet
+            now_.turns.forget(job.turn.map);
+        }
     }
 }
 
 void Shadows::handed_in() {
-    turns_ = coming_;
-    for (const Job& job : jobs_) {
-        drawn_from_[job.turn.map] = job.casters;
-    }
+    now_ = coming_;
+    open_ = false;
 }
 
 void Shadows::tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const {
     Suns suns{{static_cast<float>(kWhole), static_cast<float>(kGone), static_cast<float>(kDeep), static_cast<float>(rules_.maps)}, {}, {}, {}, {}};
     for (std::size_t i = 0; i < rules_.maps; ++i) {
-        const SunTurns::Map& map = coming_.map(i);
-        suns.right[i] = four(small(map.axes.right), 0);
+        const Shown& map = coming_.shown[i];
+        suns.right[i] = four(small(map.axes.right), map.sheet);
         suns.up[i] = four(small(map.axes.up), map.axes.steep_right);
         suns.away[i] = four(small(map.axes.away), map.axes.steep_up);
-        suns.shift[i] = four(small(map.axes.seen(*map.middle, eye)), static_cast<float>(rules_.radius[i]));
+        suns.shift[i] = four(small(map.axes.seen(map.middle, eye)), static_cast<float>(rules_.radius[i]));
     }
     SDL_PushGPUFragmentUniformData(buffer, 1, &suns, sizeof(suns));
 }

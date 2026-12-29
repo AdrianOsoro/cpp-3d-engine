@@ -391,6 +391,37 @@ int test_shadows() {
     }
     std::println("with {} casters {} pictures refused, and the next one was right", many.size(), refused);
     CHECK(refused > 5);
+
+    // In the middle of a map that is drawn in portions: the picture that begins it, one of the next, and one so late that others follow.
+    std::vector<DrawItem> wide = many;
+    for (int i = 0; i < 1500; ++i) {
+        wide.push_back({land[0].mesh, {i % 40 * 32.0 - 640, 40, i / 40 * 32.0 - 600}});
+    }
+    const auto to_the_end = [&] {
+        for (int i = 0; i < 60; ++i) {
+            draw();
+        }
+        CHECK(painter.numbers().shadow_triangles == 0);
+        return painter.rgb();
+    };
+    painter.throw_shadows(wide, wide);
+    const std::vector<std::uint8_t> under_them = to_the_end();
+    CHECK(under_them != right);
+    for (const int portions : {0, 1, 4}) {
+        for (int at = 0; at < all; ++at) {
+            painter.throw_shadows(many, many);
+            to_the_end();
+            painter.throw_shadows(wide, wide);
+            for (int i = 0; i < portions; ++i) {
+                draw();
+            }
+            calls = 0;
+            fail_at = at;
+            CHECK(throws<std::runtime_error>(draw) || calls <= at);  // or it asked less often than that
+            fail_at = -1;
+            CHECK(to_the_end() == under_them);
+        }
+    }
     return 0;
 }
 
