@@ -14,6 +14,8 @@ struct Settings {
     double mouse = 1;           // times the usual speed
     bool mouse_turned = false;  // pushing the mouse away looks down
     bool full_screen = false;
+    bool follow_beat = true;    // see Window::follow_beat
+    double most_frames = 0;     // a second; 0 is no limit
     std::set<std::string> known_keys = {};  // hints that are not needed any more, see hud.hpp
     friend bool operator==(const Settings&, const Settings&) = default;
 };
