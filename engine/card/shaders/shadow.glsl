@@ -30,22 +30,30 @@ float lit_in_map(int i, vec3 at) {
     const vec4 across = weights(part.x), down = weights(part.y);
     // Only the rounding of the numbers in the map (16 bits) has to be allowed for.
     const float here = at.z - 2.0 * deep / 65535.0 - 0.02 * metres;
+    // Sixteen depths, four at once: blocks[0] is lower left, [1] lower right, [2] upper left, [3] upper right. The card gives the
+    // four going round; `wzxy` puts them row by row.
+    vec4 blocks[4];
+    for (int k = 0; k < 4; ++k) {
+        const vec2 corner = first + 2.0 * vec2(k & 1, k >> 1);
+        blocks[k] = (textureGather(sun_maps, vec3(corner / texels, float(i))).wzxy * 2.0 - 1.0) * deep;
+    }
+    // These texels lie beside the point, and a lit face must not throw a shadow onto itself, nor onto one that it meets in a corner.
+    // Every lit face is of one of three sorts: flat on the plan, rising to the right, or rising upwards. If all three began right
+    // here, this is how near to the sun they could come at each texel. Only what is nearer still stands in the light.
+    //
+    // But when the sun shines almost along one sort, that sort rises many metres in one texel, and whole walls would be forgiven. So
+    // first the one texel is asked that lies where neither sort can rise. If it is dark the point is in a shadow, and nothing is forgiven.
+    const vec2 steep = vec2(sun_up[i].w, sun_away[i].w);
+    const ivec2 safe = ivec2(steep.x > 0.0 ? 2 : 1, steep.y > 0.0 ? 2 : 1);  // its column and row
+    const float forgives = here < blocks[(safe.x >> 1) + 2 * (safe.y >> 1)][(safe.x & 1) + 2 * (safe.y & 1)] ? 1.0 : 0.0;
     float lit = 0.0;
-    for (int y = 0; y < 2; ++y) {
-        for (int x = 0; x < 2; ++x) {
-            const ivec2 block = 2 * ivec2(x, y);
-            // Four depths at once. The card gives them going round; `wzxy` puts them row by row.
-            const vec4 depth = (textureGather(sun_maps, vec3((first + vec2(block)) / texels, float(i))).wzxy * 2.0 - 1.0) * deep;
-            const vec2 low = (vec2(block) - 1.0 - part) * metres, high = low + metres;  // from the point to those texels
-            // These texels lie beside the point, and a lit face must not throw a shadow onto itself, nor onto one that it meets
-            // in a corner. Every lit face is of one of three sorts: flat on the plan, rising to the right, or rising upwards. If
-            // all three began right here, this is how near to the sun they could come at each texel. Only what is nearer still
-            // stands in the light. That is exact for blocks, so no light creeps in under a wall either.
-            const vec4 corner = min(vec4(0.0), min(sun_up[i].w * vec4(low.x, high.x, low.x, high.x), sun_away[i].w * vec4(low.y, low.y, high.y, high.y)));
-            const vec4 count = vec4(across[block.x], across[block.x + 1], across[block.x], across[block.x + 1]) *
-                               vec4(down[block.y], down[block.y], down[block.y + 1], down[block.y + 1]);
-            lit += dot(count, vec4(lessThan(here + corner, depth)));
-        }
+    for (int k = 0; k < 4; ++k) {
+        const ivec2 block = 2 * ivec2(k & 1, k >> 1);
+        const vec2 low = (vec2(block) - 1.0 - part) * metres, high = low + metres;  // from the point to those texels
+        const vec4 corner = min(vec4(0.0), min(steep.x * vec4(low.x, high.x, low.x, high.x), steep.y * vec4(low.y, low.y, high.y, high.y)));
+        const vec4 count = vec4(across[block.x], across[block.x + 1], across[block.x], across[block.x + 1]) *
+                           vec4(down[block.y], down[block.y], down[block.y + 1], down[block.y + 1]);
+        lit += dot(count, vec4(lessThan(here + forgives * corner, blocks[k])));
     }
     return lit;
 }
