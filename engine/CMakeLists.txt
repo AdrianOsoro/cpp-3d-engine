@@ -26,11 +26,21 @@ foreach(part ${loading_parts})
   add_test(NAME engine_loading_${part} COMMAND engine_loading_test ${part})
 endforeach()
 # These two take longest, so they begin first when several run at once. The numbers only say the order.
-set_tests_properties(engine_loading_little_memory PROPERTIES COST 1000)
+set_tests_properties(engine_loading_little_memory_driving PROPERTIES COST 1000)
 set_tests_properties(engine_loading_drive PROPERTIES COST 500)
 add_test(NAME engine_loading_complete COMMAND engine_loading_test complete ${loading_parts})
 
-# Everything so far needs neither the map nor a graphics card nor anything of src/. Continuous integration builds the target
+# Files as the replica reads them, so this one needs src/ too, but no map: it makes its own small regions.
+add_executable(engine_broken_files_test tests/broken_files_test.cpp)
+target_link_libraries(engine_broken_files_test PRIVATE engine_replica)
+target_compile_definitions(engine_broken_files_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+set(broken_files_parts fuzz one_bad_region taken_away colours exchanged refused_memory full_painter)
+foreach(part ${broken_files_parts})
+  add_test(NAME engine_broken_files_${part} COMMAND engine_broken_files_test ${part})
+endforeach()
+add_test(NAME engine_broken_files_complete COMMAND engine_broken_files_test complete ${broken_files_parts})
+
+# Everything so far needs neither the map nor a graphics card. Continuous integration builds the target
 # engine_tests and runs the tests with this label: ctest -L engine_alone
 add_custom_target(engine_tests)
 get_property(alone DIRECTORY PROPERTY TESTS)
@@ -43,14 +53,6 @@ add_executable(engine_replica_test tests/replica_test.cpp)
 target_link_libraries(engine_replica_test PRIVATE engine_replica real)
 target_compile_definitions(engine_replica_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME engine_replica_test COMMAND engine_replica_test)
-add_executable(engine_broken_files_test tests/broken_files_test.cpp)
-target_link_libraries(engine_broken_files_test PRIVATE engine_replica)
-target_compile_definitions(engine_broken_files_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
-set(broken_files_parts fuzz one_bad_region taken_away colours exchanged refused_memory full_painter)
-foreach(part ${broken_files_parts})
-  add_test(NAME engine_broken_files_${part} COMMAND engine_broken_files_test ${part})
-endforeach()
-add_test(NAME engine_broken_files_complete COMMAND engine_broken_files_test complete ${broken_files_parts})
 
 # engine_export makes region files from the map, the others only read those files.
 add_executable(engine_export tools/export.cpp)
