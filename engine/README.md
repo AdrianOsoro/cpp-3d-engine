@@ -390,7 +390,32 @@ with the 67 % it chose.
 
 ### Smooth edges
 
-@@TABLE@@
+Usually four points of each pixel are looked at. The menu ("Smooth edges") and `--smooth time` choose another way: one sample, each
+picture shifted by a part of a pixel, and mixed with the ones before. `--smooth picture` mixes only along the edges of one picture.
+
+`engine_smooth_trial FOLDER PICTURES_FOLDER` compares them at four places on the walk from the station to the university, one of them seen
+from high above, at 1920 x 1080. "Off" is the mean distance to a picture with 16 pixels for each one, of 255. The computer was busy
+and the card ran at 800 MHz, half of what it can do, so compare the times only with each other.
+
+| | Off, standing | Off, walking | The card needs |
+|---|---|---|---|
+| 1 sample | 1.72 | 1.72 | 4.6 ms |
+| 2 samples | 1.28 | 1.28 | 5.8 ms |
+| 4 samples | 1.01 | 1.01 | 8.5 ms |
+| 1 sample, within the picture | 1.70 | 1.70 | 5.1 ms |
+| 1 sample, over time | 0.70 | 1.21 | 6.7 ms |
+| 67 % of the pixels, over time | 1.21 | 2.06 | 5.7 ms |
+| 67 % of the pixels, 4 samples, FSR 1 | 2.12 | 2.12 | 7.3 ms |
+
+- Over time is better while one stands, on leaves, whose holes samples do nothing for, and with fewer pixels, which it makes larger in the
+  same step. In the street, wires and leaves flicker less than with four samples while one moves.
+- Four samples are better from high above while one moves, where many faces are smaller than a pixel: there, over time is further off and
+  flickers more. They also never change while one stands, and over time does a little (0.2 of 255 from one picture to the next).
+- Over time keeps two more pictures and one for the light, 48 MB at 1920 x 1080, and needs no room for several samples.
+- What moves by itself has to say so, or its old picture is taken for the land's: a shader writes into the light's fourth number how far
+  the old picture counts, 1 for the land and 0 for what moves.
+- Two samples together with smoothing over time are not possible with SDL_GPU: it can neither read nor resolve a depth picture with
+  several samples, and the old place of a pixel is found by its depth.
 
 ## Known limits
 
