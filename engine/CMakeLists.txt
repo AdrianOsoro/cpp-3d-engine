@@ -12,7 +12,7 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 
-foreach(test base_test region_file_test mesh_test view_test loading_test)
+foreach(test base_test region_file_test mesh_test view_test loading_test flight_test)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
@@ -29,5 +29,44 @@ target_link_libraries(engine_export PRIVATE engine_replica real)
 foreach(tool bench look anatomy drive)
   add_executable(engine_${tool} tools/${tool}.cpp)
   target_link_libraries(engine_${tool} PRIVATE engine_replica)
+  target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+endforeach()
+
+# The window and the graphics card need SDL3 and the shader compiler glslc: from the system, or unpacked by
+# scripts/get-engine-packages.sh. Without them everything above is still built.
+set(ENGINE_PACKAGES ${CMAKE_SOURCE_DIR}/build/packages/root/usr CACHE PATH "Where get-engine-packages.sh has unpacked SDL3 and glslc")
+find_package(SDL3 CONFIG QUIET HINTS ${ENGINE_PACKAGES})
+find_program(ENGINE_GLSLC glslc HINTS ${ENGINE_PACKAGES}/bin)
+if(NOT SDL3_FOUND OR NOT ENGINE_GLSLC)
+  message(STATUS "engine: no window, because SDL3 or glslc is missing. scripts/get-engine-packages.sh fetches both")
+  return()
+endif()
+
+set(shaders "")
+file(GLOB shader_parts CONFIGURE_DEPENDS card/shaders/*.glsl)
+file(GLOB shader_sources CONFIGURE_DEPENDS card/shaders/*.vert card/shaders/*.frag)
+foreach(source ${shader_sources})
+  get_filename_component(name ${source} NAME)
+  set(made ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.inc)
+  # Numbers to #include, so that a program needs no files beside it.
+  add_custom_command(OUTPUT ${made} COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/shaders
+    COMMAND ${ENGINE_GLSLC} -O -Werror -mfmt=c -o ${made} ${source} DEPENDS ${source} ${shader_parts} VERBATIM)
+  list(APPEND shaders ${made})
+endforeach()
+file(GLOB card_sources CONFIGURE_DEPENDS card/*.cpp)
+add_library(engine_card ${card_sources} ${shaders})
+target_include_directories(engine_card PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/shaders)
+target_link_libraries(engine_card PUBLIC engine PRIVATE SDL3::SDL3)
+
+foreach(test card_test window_test)
+  add_executable(engine_${test} tests/${test}.cpp)
+  target_link_libraries(engine_${test} PRIVATE engine_card render SDL3::SDL3)
+  add_test(NAME engine_${test} COMMAND engine_${test})
+  set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
+
+foreach(tool play card_bench)
+  add_executable(engine_${tool} tools/${tool}.cpp)
+  target_link_libraries(engine_${tool} PRIVATE engine_card engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()

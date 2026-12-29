@@ -1,0 +1,145 @@
+// Keyboard and mouse of the window, played by the test itself. The window belongs to SDL's own invisible desktop, so nothing
+// appears and the real mouse and keyboard are left alone.
+#include <SDL3/SDL.h>
+
+#include <cmath>
+#include <print>
+
+#include "engine/base/timing.hpp"
+#include "engine/card/sdl_window.hpp"
+#include "engine/tests/check.hpp"
+
+using namespace engine;
+
+namespace {
+
+void key(SDL_Scancode code, bool down, bool repeat = false, SDL_Keymod with = SDL_KMOD_NONE) {
+    SDL_Event event{};
+    event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    event.key.scancode = code;
+    event.key.down = down;
+    event.key.repeat = repeat;
+    event.key.mod = with;
+    CHECK(SDL_PushEvent(&event));
+}
+void click(Uint8 button, bool down) {
+    SDL_Event event{};
+    event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+    event.button.button = button;
+    event.button.down = down;
+    CHECK(SDL_PushEvent(&event));
+}
+void move_mouse(float x, float y) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_MOTION;
+    event.motion.xrel = x;
+    event.motion.yrel = y;
+    CHECK(SDL_PushEvent(&event));
+}
+void tell(Uint32 type) {
+    SDL_Event event{};
+    event.type = type;
+    CHECK(SDL_PushEvent(&event));
+}
+
+void test_keys(SdlWindow& window) {
+    key(SDL_SCANCODE_W, true);
+    key(SDL_SCANCODE_D, true);
+    key(SDL_SCANCODE_SPACE, true);
+    key(SDL_SCANCODE_F3, true);
+    key(SDL_SCANCODE_F3, false);  // both between two frames: pressed all the same
+    Actions a = window.read_actions(0.01);
+    CHECK(a.forward > 0.7F && a.right > 0.7F && std::hypot(a.forward, a.right) < 1.0001F);
+    CHECK(a.is_held(Action::jump) && a.was_pressed(Action::jump) && a.was_pressed(Action::numbers) && !a.is_held(Action::numbers));
+    key(SDL_SCANCODE_SPACE, true, true);  // the keyboard repeats itself
+    key(SDL_SCANCODE_D, false);
+    a = window.read_actions(0.01);
+    CHECK(a.forward == 1 && a.right == 0 && a.is_held(Action::jump) && !a.was_pressed(Action::jump));
+    // Two keys for one action: letting go of one does not end it.
+    key(SDL_SCANCODE_LCTRL, true);
+    key(SDL_SCANCODE_C, true);
+    key(SDL_SCANCODE_C, false);
+    CHECK(window.read_actions(0.01).is_held(Action::crouch));
+    // Opposite keys cancel each other. Without focus nothing stays down.
+    key(SDL_SCANCODE_S, true);
+    CHECK(window.read_actions(0.01).forward == 0);
+    tell(SDL_EVENT_WINDOW_FOCUS_LOST);
+    a = window.read_actions(0.01);
+    CHECK(a.forward == 0 && !a.is_held(Action::jump) && !a.is_held(Action::crouch));
+    key(SDL_SCANCODE_RIGHT, true);
+    CHECK(std::abs(window.read_actions(0.02).turn_right - 2 * window.read_actions(0.01).turn_right) < 1e-6F);
+    key(SDL_SCANCODE_RIGHT, false);
+    key(SDL_SCANCODE_RETURN, true, false, SDL_KMOD_LALT);
+    CHECK(window.read_actions(0.01).was_pressed(Action::full_screen));
+    key(SDL_SCANCODE_RETURN, false);
+    CHECK(!window.read_actions(0.01).wants_to_close);
+    tell(SDL_EVENT_WINDOW_CLOSE_REQUESTED);
+    CHECK(window.read_actions(0.01).wants_to_close);
+}
+
+void test_mouse(SdlWindow& window) {
+    move_mouse(50, 20);
+    Actions a = window.read_actions(0.01);
+    CHECK(a.turn_right == 0 && a.turn_up == 0);  // not held, so it does not turn the head
+    window.hold_mouse(true);
+    CHECK(window.holds_mouse());
+    window.read_actions(0.01);
+    move_mouse(50, 20);
+    move_mouse(50, 0);
+    a = window.read_actions(0.01);
+    CHECK(std::abs(a.turn_right - 0.22F) < 1e-4F && std::abs(a.turn_up + 0.044F) < 1e-4F);  // down is negative
+    window.hold_mouse(false);
+    click(SDL_BUTTON_LEFT, true);
+    a = window.read_actions(0.01);
+    CHECK(a.was_pressed(Action::attack) && a.is_held(Action::attack));
+    click(SDL_BUTTON_LEFT, false);
+    a = window.read_actions(0.01);
+    CHECK(!a.was_pressed(Action::attack) && !a.is_held(Action::attack));
+}
+
+void test_showing(SdlWindow& window, CardPainter& painter) {
+    window.show();  // nothing drawn yet
+    for (int i = 0; i < 5; ++i) {
+        painter.resize(window.width(), window.height() - i);
+        painter.draw({}, {});
+        window.show();
+    }
+    CHECK(window.width() > 0 && window.height() > 0);
+}
+
+void test_hidden(SdlWindow& window, SDL_Window* real) {
+    CHECK(window.visible());
+    CHECK(SDL_HideWindow(real));
+    window.read_actions(0.01);
+    CHECK(!window.visible());
+    SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+    const Stopwatch watch;
+    window.read_actions(0.01);
+    CHECK(watch.milliseconds() > 50);  // it rests
+    key(SDL_SCANCODE_E, true);
+    CHECK(window.read_actions(0.01).was_pressed(Action::use));  // and loses nothing
+}
+
+}  // namespace
+
+int main() {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why, true);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return 77;
+    }
+    CHECK(std::string_view(SDL_GetCurrentVideoDriver()) == "offscreen");
+    CardPainter painter(*card, 64, 64, 4);
+    SdlWindow window(*card, painter, "test", 320, 200);
+    window.read_actions(0);
+    test_keys(window);
+    test_mouse(window);
+    test_showing(window, painter);
+    int count = 0;
+    SDL_Window** const all = SDL_GetWindows(&count);
+    CHECK(count == 1);
+    test_hidden(window, all[0]);
+    SDL_free(all);
+    std::println("keys, mouse, showing and hiding are right");
+}
