@@ -229,6 +229,10 @@ void Network::find_ends() {
             if (!l.is_turn() && !l.leads_nowhere && !l.turns.empty() && std::ranges::all_of(l.turns, [&](int t) { return lanes_[static_cast<std::size_t>(lanes_[static_cast<std::size_t>(t)].to)].leads_nowhere; })) {
                 l.leads_nowhere = again = true;
             }
+            // A terminus that cannot be left is not driven into either.
+            if (!l.leads_nowhere && l.turns_back >= 0 && lanes_[static_cast<std::size_t>(l.turns_back)].leads_nowhere) {
+                l.leads_nowhere = again = true;
+            }
         }
     }
 }

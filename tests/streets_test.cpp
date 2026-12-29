@@ -679,6 +679,33 @@ void corners_are_named(const Tile& tile, const World& world) {
 }  // namespace
 
 // Without arguments: the map made by hand and three regions of the city. With "X,Z" ones: those regions of the true map.
+// No post of a signal, sign or lamp stands where a tram passes: nothing could ever drive on such a track.
+// The roofs and walls of shelters at stops, which are higher up, are not looked at here.
+void posts_keep_off_tracks(const World& world, const Survey& s, const Ground& g) {
+    constexpr float kTram = 1.5f;  // from the middle of a track to the middle of a block that a tram would touch
+    int looked = 0, posts = 0;
+    for (int z = world.z0(); z < world.z0() + region_size; ++z) {
+        for (int x = world.x0(); x < world.x0() + region_size; ++x) {
+            const Near* tram = s.storeys.at(0).find(Sort::tram, x, z);
+            if (tram == nullptr || std::abs(tram->side) >= kTram || tram->out >= kTram) {
+                continue;
+            }
+            ++looked;
+            const int y = g.y_on(x, z) + 1;
+            for (int up = 0; up < 2; ++up) {
+                if (world.inside(x, y + up, z) && world.state(world.get(x, y + up, z)).starts_with("minecraft:iron_bars[")) {
+                    if (++posts <= 5) {
+                        std::println("  a post stands in the way of trams at {} {} {}", x, y + up, z);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    std::println("  {} columns where trams pass, {} posts there", looked, posts);
+    CHECK(posts == 0);
+}
+
 int main(int argc, char** argv) {
     std::vector<std::pair<int, int>> regions{{0, -1}, {0, 0}, {-1, -1}, {15, 5}};
     if (argc > 1) {
@@ -731,7 +758,9 @@ int main(int argc, char** argv) {
         water_is_closed(*world);
         corners_are_named(tile, *world);
         const Survey s = survey(tile);
-        walkable(*world, shape_ground(s));
+        const Ground g = shape_ground(s);
+        walkable(*world, g);
+        posts_keep_off_tracks(*world, s, g);
     }
     if (argc > 1) {
         CHECK(real_ones.size() == regions.size());
