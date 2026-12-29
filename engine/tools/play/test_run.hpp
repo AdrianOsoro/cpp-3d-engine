@@ -5,6 +5,7 @@
 #include <string>
 
 #include "engine/base/frame_pace.hpp"
+#include "engine/base/profiler.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/platform/actions.hpp"
 #include "engine/tools/play/measured.hpp"
@@ -33,6 +34,7 @@ public:
     };
     // Presses the keys of this frame. False when the test is over.
     bool step(Session& session, const Now& now, engine::Actions& actions);
+    void begin_measuring() { measured_.scopes = engine::profiler::scopes(); }  // everything is loaded
     // The land should have been there long ago.
     bool waits_too_long(double since_start, bool all_there) const;
 

@@ -8,6 +8,7 @@
 #include <print>
 #include <vector>
 
+#include "engine/base/profiler.hpp"
 #include "engine/measure/heap_count.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
@@ -330,6 +331,21 @@ void come_and_go() {
     }
 }
 
+// Who asks why a frame was slow has to hear of them.
+void their_step_is_timed() {
+    if (ENGINE_PROFILER == 0) {
+        return;
+    }
+    const World world = yard();
+    Things things;
+    Jobs jobs(2);
+    Creatures creatures(things, jobs, kStay);
+    creatures.make({5, 0, 5}, 0, 1);
+    creatures.step(world.map, world.table, far_away());
+    const auto found = profiler::slowest_within("creatures");
+    CHECK(found && found->of > 0);
+}
+
 }  // namespace
 
 int main() {
@@ -343,5 +359,6 @@ int main() {
     falls_on_a_head();
     player_among_them();
     come_and_go();
+    their_step_is_timed();
     std::println("creatures: all good");
 }

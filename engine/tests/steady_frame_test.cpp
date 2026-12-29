@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "engine/base/profiler.hpp"
 #include "engine/change/world_save.hpp"
 #include "engine/hands/hands.hpp"
 #include "engine/hands/player_state.hpp"
@@ -133,6 +134,7 @@ struct Game {
 
     // In the order of the game's own loop.
     void frame(const Wishes& wishes) {
+        const Timed timed("frame");
         loader.update(player.eye().at, player.walker().body.velocity);
         land.update(loader);
         player.frame(land, kFrame, wishes, [&](const Walker& walker, const Wishes& now) {
@@ -242,7 +244,10 @@ int main(int argc, char** argv) {
     Game game;
     game.settle({});
     CHECK(game.player.walker().body.on_ground);
+    const std::uint64_t scopes = profiler::scopes();
     check("standing still", measure(game, 600, {}), {0, 0, 0});
+    // The profiler was at work in these frames too, and asked for nothing either.
+    CHECK(ENGINE_PROFILER == 0 || profiler::scopes() - scopes >= 600 * 5);
 
     // North against a tower's wall.
     game.player.put({12, 0, 17});

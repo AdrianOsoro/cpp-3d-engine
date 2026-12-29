@@ -89,7 +89,11 @@ static void refuse_if_wanted(std::size_t bytes) {
     std::size_t before = largest;
     while (bytes > before && !largest.compare_exchange_weak(before, bytes)) {
     }
-    if (bytes > kTooMuch || (refuse_after >= 0 && refuse_after-- == 0)) {
+    const bool refused = refuse_after >= 0 && refuse_after-- == 0;
+    if (refused && stays_out) {
+        none_left = true;
+    }
+    if (bytes > kTooMuch || refused || none_left) {
         throw std::bad_alloc();
     }
 }
