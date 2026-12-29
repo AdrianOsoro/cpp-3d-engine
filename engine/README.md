@@ -214,7 +214,8 @@ const std::string wrong = save.save();
 
 `engine/measure` counts what each thread asks of the general heap. Only a program that links `engine_measure` is counted: its `new`
 and `delete` take the place of the usual ones, and all other programs have nothing of this in them. With AddressSanitizer or
-ThreadSanitizer it listens to the sanitizer's heap instead, so that their checks all stay.
+ThreadSanitizer it listens to the sanitizer's heap instead, so that their checks all stay. A test that links `engine_measure_refusing`
+can also refuse a request, to see whether the program goes on (`measure/heap_refuse.hpp`).
 
 ```cpp
 heap::Record record;                               // notes who asks, on this thread; leave it out to count only
