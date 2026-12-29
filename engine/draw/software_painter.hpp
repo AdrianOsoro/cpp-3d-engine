@@ -21,6 +21,7 @@ public:
     MeshHandle keep(const Mesh& mesh) override;
     void forget(MeshHandle mesh) override;
     void draw(const Camera& camera, std::span<const DrawItem> items) override;
+    void use_daylight(const Daylight& day) { day_ = day; }  // from now on; before that it is afternoon()
 
     int width() const { return width_; }
     int height() const { return height_; }

@@ -6,6 +6,7 @@
 #include "engine/draw/software_painter.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
+#include "engine/view/daylight.hpp"
 #include "engine/view/levels.hpp"
 
 using namespace engine;
@@ -128,9 +129,22 @@ void test_choice(const Levels& levels) {
     }
 }
 
+// A plain day that stays as it is when the engine's own becomes prettier or later: these tests are about shapes, and their numbers fit
+// this light. The sun lies on both sides of the towers that the eye sees; with one of them in the shade the same small differences in
+// shape would count for twice as much.
+Daylight plain_day() {
+    Daylight day;
+    day.to_sun = unit({-0.55F, 0.85F, 0.62F});
+    day.sun_light = {1.0F, 0.95F, 0.85F};
+    day.sky_light.fill({0.20F, 0.24F, 0.30F});
+    day.sky.assign(Daylight::kAcross * Daylight::kUp, {0.28F, 0.33F, 0.42F, 0});  // pale blue everywhere
+    return day;
+}
+
 std::vector<std::uint8_t> picture(const Levels& levels, const Camera& camera, const ChooseRules& rules, unsigned threads, std::size_t* faces = nullptr) {
     Jobs jobs(threads);
     SoftwarePainter painter(320, 180, jobs);
+    painter.use_daylight(plain_day());
     painter.use_materials(std::vector<Material>{{}, {0.3F, 0.3F, 0.3F}, {0.1F, 0.4F, 0.1F}, {0.2F, 0.3F, 0.5F, 0.4F}, {0.5F, 0.2F, 0.1F}});
     std::vector<Chosen> chosen;
     choose_sections(levels, camera, rules, chosen);
@@ -171,8 +185,10 @@ void test_pictures(const Levels& levels) {
     const Camera down = Camera::looking({250, 180, -250}, {256, 0, -262}, 60, 320, 180);
     const auto sky = picture(levels, Camera::looking({250, 5000, -250}, {250, 9000, -251}, 60, 320, 180), {60, true}, 2);
     const auto ground = picture(levels, down, {60, true}, 2);
+    const auto is_hole = [](const std::vector<std::uint8_t>& in, std::size_t i) { return in[i + 2] > 200 && in[i] > 150; };
     for (std::size_t i = 0; i < ground.size(); i += 3) {
-        CHECK(!(ground[i + 2] > 200 && ground[i] > 150));
+        CHECK(!is_hole(ground, i));
+        CHECK(is_hole(sky, i));  // or a hole would not be noticed
     }
     CHECK(sky[0] > 100 && sky[2] > sky[0]);
 }
