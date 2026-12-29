@@ -124,6 +124,29 @@ struct Drive {
     std::uint64_t mark = 0;  // of where everyone was, to compare two runs
 };
 
+// Wherever a tram may be, it can go on: over a switch, into the next region, or back from a terminus. It cannot turn round
+// anywhere else, and would wait there for ever.
+void trams_go_on(const Network& network) {
+    const auto& lanes = network.lanes();
+    const auto usable = [&](int id) { return !lanes[static_cast<std::size_t>(id)].leads_nowhere; };
+    int looked = 0, dead = 0;
+    for (std::size_t i = 0; i < lanes.size(); ++i) {
+        const Lane& l = lanes[i];
+        if (l.way != Way::tram || l.is_turn() || l.leads_nowhere) {
+            continue;
+        }
+        ++looked;
+        const bool over_a_switch = std::ranges::any_of(l.turns, [&](int t) { return usable(lanes[static_cast<std::size_t>(t)].to); });
+        if (!over_a_switch && !(l.turns.empty() && l.hands_to) && !(l.turns_back >= 0 && usable(l.turns_back))) {
+            ++dead;
+            const Spot end = l.path.points.back();
+            std::println("    a tram cannot go on from lane {}, which ends at {:.0f} {:.0f} {:.0f}{}", i, end.x, end.y, end.z, l.turns_back >= 0 ? " at a terminus" : "");
+        }
+    }
+    std::println("{} tracks for trams, from {} of them there is no way on", looked, dead);
+    CHECK(dead == 0);
+}
+
 Drive drive(const Network& network, const std::vector<RegionKey>& regions, const std::map<RegionKey, std::unique_ptr<World>>& worlds, std::uint64_t seed, int wanted, int trams, int seconds) {
     const Fleet fleet = make_fleet();
     Traffic traffic(network, fleet, seed);
@@ -610,6 +633,7 @@ void check_place(const Place& place) {
         }
         std::println("region {} {}: {:.1f} km to walk on in {} pieces with {} links, {} crossings, {} of them with signals; {} squares", r.first, r.second, paths / 1000, walks.pieces.size(), links, crossings, with_lights, squares);
     }
+    trams_go_on(network);
     coaches_pass_those_who_wait(network);
     trams_pass_each_other(network);
     int turned = 0;

@@ -38,6 +38,7 @@ struct WalkPlan {
         double density = 0;  // people for each block
         bool narrow = false; // no room to keep to one side
         std::vector<Link> from_start, from_end;
+        std::vector<std::pair<double, double>> over_tracks{};  // where it runs over tracks of trams
     };
     struct Square {
         int x0 = 0, z0 = 0, width = 0, depth = 0, y = 0;

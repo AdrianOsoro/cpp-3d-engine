@@ -59,6 +59,7 @@ struct Lane {
     std::vector<double> stops;  // where the front of a tram stands at a stop
     int turns_back = -1;        // at its end a tram drives back over the same track, along this lane
     bool closed = false;        // something stands on it
+    std::vector<std::pair<double, double>> walked;  // of a track: where people walk over it, so no tram waits there
     bool leads_nowhere = false; // it, and all to which it leads, ends where the next region has no road
 
     bool is_turn() const { return from >= 0; }

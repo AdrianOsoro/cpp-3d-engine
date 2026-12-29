@@ -35,6 +35,7 @@ struct Passerby {
     double waited = 0;         // in front of a crossing or a vehicle
     int waits_for = -1;        // the crossing it wants to take
     double arrives_at = 0;
+    Spot waits_at;             // on the real map: where it stands meanwhile
     Pose pose;
     std::vector<Pose> trail;   // where it has been, the latest last
 };
@@ -172,12 +173,17 @@ private:
     void run_walkers();
     Stroller pick_someone(Setting setting, const Spot& at);
     bool road_is_clear(const Walkway& crossing, double seconds) const;
+    bool tram_is_near(const Walkway& way, double from, double to) const;
+    static bool is_on_tracks(const Walkway& way, double along);
+    bool enters_tracks(const Walkway& way, double before, double next) const;
+    bool holds_up_somebody(const Walkway& crossing) const;
     void advance(Passerby& walker);
     int close_walkway(int way, double from, double to);
     bool is_shut(int way, double before, double next) const;
     bool someone_in(int way, double from, double to) const;
     Body walking_body(const Passerby& walker, double along, double size) const;
     bool is_among_vehicles(const Passerby& walker) const;
+    Spot round_vehicles(const Spot& from, const Spot& to) const;
     void order_walker(Passerby& walker, bool is_new);
     void spawn_walkers(const Watcher& watcher);
     void run_commons();
@@ -214,6 +220,7 @@ private:
 
     std::map<ThingId, Spot> last_place_;            // of vehicles, so that standing ones are not sent again
     std::map<int, std::pair<int, ThingId>> signals_;  // by junction: the phase shown, and by which model
+    bool tracks_known_ = false;  // where all tracks near the players lead
     std::vector<CarPark> car_parks_;
     std::set<RegionKey> with_car_parks_;
     std::vector<Passerby> walkers_;
