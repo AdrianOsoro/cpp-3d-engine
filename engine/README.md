@@ -233,6 +233,9 @@ limits are what is true today; whoever saves one lowers them. Per frame, the sam
 | Walking slowly for a minute | 4 | 14 | the same, and now and then `take_arrivals`, `plan`, `ask_column` |
 | With all keys shown on the left | 4 | 4 | as when standing still |
 
+The game itself is counted if it was built with `-DENGINE_COUNT_HEAP=ON`, as in the preset `debug`: F3 shows the last frame's
+number, and a `--test` ends with a list of the places. The test `engine_play_requests` holds it at what is true today.
+
 Races between threads, which AddressSanitizer does not see, are looked for in a build of its own, `build/threads`:
 
 ```bash
