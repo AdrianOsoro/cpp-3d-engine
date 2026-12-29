@@ -26,6 +26,9 @@ inline void* ask(std::size_t bytes) {
     throw std::bad_alloc();
 }
 
+// Not inlined, or GCC sees free() on what came from new, and warns.
+[[gnu::noinline]] inline void give_back(void* what) { std::free(what); }
+
 }  // namespace watched_memory
 
 void* operator new(std::size_t bytes) { return watched_memory::ask(bytes); }
@@ -36,5 +39,5 @@ void* operator new(std::size_t bytes, const std::nothrow_t&) noexcept {
         return nullptr;
     }
 }
-void operator delete(void* what) noexcept { std::free(what); }
-void operator delete(void* what, std::size_t) noexcept { std::free(what); }
+void operator delete(void* what) noexcept { watched_memory::give_back(what); }
+void operator delete(void* what, std::size_t) noexcept { watched_memory::give_back(what); }
