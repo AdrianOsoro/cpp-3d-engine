@@ -58,8 +58,6 @@ unsigned lit_sides(Vec3 to_sun) {
     return out;
 }
 
-std::uint64_t mixed(std::uint64_t sum, std::uint64_t value) { return ((sum ^ value) * 0x9e3779b97f4a7c15U) ^ (sum >> 29); }
-
 }  // namespace
 
 Shadows::Shadows(SDL_GPUDevice* device) : device_(device) {
@@ -136,6 +134,17 @@ void Shadows::throw_moving(std::span<const DrawItem> casters) {
     if (rules_.maps > 0) {
         moving_.assign(casters.begin(), casters.end());
     }
+}
+
+std::uint64_t Shadows::content() const {
+    std::uint64_t sum = static_cast<std::uint64_t>(quality_);
+    for (const DrawItem& item : moving_) {
+        sum = mixed(sum, static_cast<std::uint32_t>(item.mesh));
+        for (const double place : {item.corner.x, item.corner.y, item.corner.z, static_cast<double>(item.cell)}) {
+            sum = mixed(sum, std::bit_cast<std::uint64_t>(place));
+        }
+    }
+    return sum;
 }
 
 std::uint64_t Shadows::find_casters(const CardPainter::Parts& parts, const SunTurn& turn) {

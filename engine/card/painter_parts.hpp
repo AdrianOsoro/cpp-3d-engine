@@ -14,6 +14,7 @@
 #include "engine/card/enlarger.hpp"
 #include "engine/card/named.hpp"
 #include "engine/card/parts.hpp"
+#include "engine/card/time_smoother.hpp"
 #include "engine/view/daylight.hpp"
 
 namespace engine {
@@ -32,6 +33,7 @@ struct Frame {  // see common.glsl
     std::array<float, 4> clouds_see;
 };
 static_assert(sizeof(Frame) == 15 * 16);
+inline std::uint64_t mixed(std::uint64_t sum, std::uint64_t value) { return ((sum ^ value) * 0x9e3779b97f4a7c15U) ^ (sum >> 29); }
 inline std::array<float, 4> four(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
 
 // pipelines.cpp
@@ -39,8 +41,9 @@ struct ShaderReads {
     std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
 };
 CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
-// From one picture to another. `mixes`: with what is there already, by the share that the program gives as its fourth number.
-CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format = kPictureFormat, bool mixes = false);
+// From one picture to another, or to several of the same format. `mixes`: with what is there already, by the share that the program gives as its fourth number.
+CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format = kPictureFormat, bool mixes = false,
+                                   std::size_t pictures = 1);
 CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high,
                          SDL_GPUSampleCount count = SDL_GPU_SAMPLECOUNT_1);
 void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to, bool keeps = false);
@@ -84,7 +87,11 @@ struct CardPainter::Parts {
     Parts& operator=(const Parts&) = delete;
 
     // pipelines.cpp
+    struct WorldPrograms {  // those that draw the scene, all with as many samples
+        CardPipeline solid, cut_out, glass, sky, lines, debug, debug_through;
+    };
     void make_pipelines();
+    WorldPrograms world_programs(SDL_GPUSampleCount with) const;
     void resize(int wide, int high);
 
     // mesh_store.cpp
@@ -105,6 +112,7 @@ struct CardPainter::Parts {
     // card_painter.cpp
     void list_commands(const Camera& camera, std::span<const DrawItem> items);
     void send_lists(SDL_GPUCommandBuffer* buffer);
+    std::uint64_t content_of(const Camera& camera) const;  // one number for all that the scene shows in this picture
     void draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);
     void draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera);
     void send_flat(SDL_GPUCommandBuffer* buffer);
@@ -115,7 +123,9 @@ struct CardPainter::Parts {
 
     SDL_GPUDevice* device;
     CardWatch watch;
-    SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1;
+    SDL_GPUSampleCount wanted_samples = SDL_GPU_SAMPLECOUNT_1, samples = SDL_GPU_SAMPLECOUNT_1;  // the second is 1 while edges are smoothed over time
+    std::unique_ptr<TimeSmoother> smoother;                                                       // only then
+    std::uint64_t changes = 0;  // of what the lists of a picture do not tell: new meshes, other colours, another sun
     int width = 0, height = 0;
     PictureSize scene;  // smaller than the picture, or the same
     double share = 1;
@@ -124,7 +134,8 @@ struct CardPainter::Parts {
     std::unique_ptr<Enlarger> enlarger;  // made when first needed, and used only while there is a `small` picture
     Enlarge made_for = Enlarge::fsr1;
 
-    CardPipeline solid, cut_out, glass, sky, finish, lines, flat_boxes, debug, debug_through;
+    WorldPrograms programs;
+    CardPipeline finish, flat_boxes;
     CardSampler nearest, mixing;  // the first takes one texel, the other mixes four, up to the edge
     Daylight day;
     CardTexture sky_table, cloud_map;

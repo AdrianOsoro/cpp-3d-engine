@@ -52,9 +52,9 @@ Mesh street(CellId wall = brick) {
     const auto cells = std::make_unique<Cells>();
     for (int i = 0; i < static_cast<int>(kSectionCells); ++i) {
         const Int3 p{i % 32, i / 1024, i / 32 % 32};
-        CellId id = p.y == 1 ? stone : nothing;
+        CellId id = p.y == 1 ? CellId{stone} : CellId{nothing};
         if (p.z == 6 && p.y > 1 && p.y < 12) {
-            id = p.x > 20 && p.x < 25 && p.y > 4 && p.y < 9 ? glass : wall;
+            id = p.x > 20 && p.x < 25 && p.y > 4 && p.y < 9 ? CellId{glass} : wall;
         } else if (std::hypot(p.x - 7, p.y - 9, p.z - 13) < 3.5) {
             id = leaves;
         } else if (p.x == 7 && p.z == 13 && p.y > 1 && p.y < 7) {
@@ -265,7 +265,7 @@ void test_settles(Card& card) {
     const auto changes = [&](const char* what, auto&& change) {
         const Picture before = settle(what);
         change();
-        const double seen = apart(draw(what == std::string_view("clouds") ? 60 : 1), before);
+        const double seen = apart(draw(1), before);
         std::println("{}: {:.3f} of 255 has changed", what, seen);
         CHECK(seen > 0.002);
     };
@@ -290,7 +290,13 @@ void test_settles(Card& card) {
         painter.show_lines(lines);
     });
     changes("a frame", [&] { painter.show_edges(BoxEdges{at(15, 2, 14), at(16, 3, 15)}); });
-    changes("clouds", [&] { painter.draw_clouds(true, Clouds::little_by_little); });
+    changes("clouds", [&] {
+        painter.draw_clouds(true, Clouds::little_by_little);
+        while (!painter.sky_ready()) {
+            draw(1);
+        }
+        draw(60);  // they fade in
+    });
     settle("at the end");
 }
 

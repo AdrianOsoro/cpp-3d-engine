@@ -1,6 +1,7 @@
 // The programs on the card and the pictures they draw into.
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "engine/card/glow.hpp"
 #include "engine/card/painter_parts.hpp"
@@ -51,7 +52,7 @@ constexpr std::uint32_t kFinishFrag[] =
 
 enum class Does : std::uint8_t { hides, tints, outlines, fills_rest, finishes, mixes, lies_on_top, connects, connects_through };
 
-CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples, SDL_GPUTextureFormat format) {
+CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples, SDL_GPUTextureFormat format, std::size_t pictures = 1) {
     const bool connects = what == Does::connects || what == Does::connects_through;
     SDL_GPUColorTargetDescription target{};
     target.format = format;
@@ -70,8 +71,9 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
     info.rasterizer_state.cull_mode = what == Does::hides || what == Does::tints ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
     info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
     info.rasterizer_state.enable_depth_clip = true;
-    info.target_info.color_target_descriptions = &target;
-    info.target_info.num_color_targets = 1;
+    const std::vector<SDL_GPUColorTargetDescription> targets(pictures, target);
+    info.target_info.color_target_descriptions = targets.data();
+    info.target_info.num_color_targets = static_cast<Uint32>(targets.size());
     if (what != Does::finishes && what != Does::mixes && what != Does::lies_on_top) {
         info.multisample_state.sample_count = samples;
         info.target_info.has_depth_stencil_target = true;
@@ -99,8 +101,8 @@ CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const 
     return make_shader(device, name, info);
 }
 
-CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format, bool mixes) {
-    return pipeline(device, name, whole, fragment, mixes ? Does::mixes : Does::finishes, SDL_GPU_SAMPLECOUNT_1, format);
+CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format, bool mixes, std::size_t pictures) {
+    return pipeline(device, name, whole, fragment, mixes ? Does::mixes : Does::finishes, SDL_GPU_SAMPLECOUNT_1, format, pictures);
 }
 
 void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to, bool keeps) {
@@ -117,19 +119,26 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
 }
 
-void CardPainter::Parts::make_pipelines() {
+CardPainter::Parts::WorldPrograms CardPainter::Parts::world_programs(SDL_GPUSampleCount with) const {
+    WorldPrograms made;
     const CardShader world = make_shader(device, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1});
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
     const auto lit = [&](const char* name, std::span<const std::uint32_t> code, std::uint32_t buffers) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .buffers = buffers, .uniforms = 2}); };
-    solid = pipeline(device, "solid", world, lit("solid", kSolidFrag, 1), Does::hides, samples, kLightFormat);
-    cut_out = pipeline(device, "cut out", world, lit("cut out", kCutOutFrag, 1), Does::hides, samples, kLightFormat);
-    glass = pipeline(device, "glass", world, lit("glass", kGlassFrag, 0), Does::tints, samples, kLightFormat);
-    sky = pipeline(device, "sky", whole, make_shader(device, "sky", kSkyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 2, .uniforms = 1}), Does::fills_rest, samples, kLightFormat);
-    lines = pipeline(device, "outline", make_shader(device, "outline", kOutlineVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), make_shader(device, "outline", kOutlineFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}), Does::outlines, samples, kLightFormat);
+    made.solid = pipeline(device, "solid", world, lit("solid", kSolidFrag, 1), Does::hides, with, kLightFormat);
+    made.cut_out = pipeline(device, "cut out", world, lit("cut out", kCutOutFrag, 1), Does::hides, with, kLightFormat);
+    made.glass = pipeline(device, "glass", world, lit("glass", kGlassFrag, 0), Does::tints, with, kLightFormat);
+    made.sky = pipeline(device, "sky", whole, make_shader(device, "sky", kSkyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 2, .uniforms = 1}), Does::fills_rest, with, kLightFormat);
+    made.lines = pipeline(device, "outline", make_shader(device, "outline", kOutlineVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), make_shader(device, "outline", kOutlineFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}), Does::outlines, with, kLightFormat);
     const CardShader debug_ends = make_shader(device, "debug lines", kDebugVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1});
     const CardShader debug_colour = make_shader(device, "debug lines", kDebugFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1});
-    debug = pipeline(device, "debug lines", debug_ends, debug_colour, Does::connects, samples, kLightFormat);
-    debug_through = pipeline(device, "debug lines through walls", debug_ends, debug_colour, Does::connects_through, samples, kLightFormat);
+    made.debug = pipeline(device, "debug lines", debug_ends, debug_colour, Does::connects, with, kLightFormat);
+    made.debug_through = pipeline(device, "debug lines through walls", debug_ends, debug_colour, Does::connects_through, with, kLightFormat);
+    return made;
+}
+
+void CardPainter::Parts::make_pipelines() {
+    programs = world_programs(samples);
+    const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
     flat_boxes = pipeline(device, "flat boxes", make_shader(device, "flat boxes", kFlatVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1}), make_shader(device, "flat boxes", kFlatFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}),
                           Does::lies_on_top, SDL_GPU_SAMPLECOUNT_1, kPictureFormat);
     finish = make_picture_pipeline(device, "light to colours", whole, make_shader(device, "light to colours", kFinishFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 2, .uniforms = 1}));
@@ -178,7 +187,10 @@ void CardPainter::Parts::resize(int wide, int high) {
     }
     constexpr SDL_GPUTextureUsageFlags kDrawnAndRead = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
     light = make_texture(device, "light", kLightFormat, kDrawnAndRead, scene.width, scene.height);
-    depth = make_texture(device, "depth", kDepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, scene.width, scene.height, samples);
+    depth = make_texture(device, "depth", kDepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | (smoother ? SDL_GPU_TEXTUREUSAGE_SAMPLER : 0), scene.width, scene.height, samples);
+    if (smoother) {
+        smoother->resize(scene);
+    }
     glow->use(glows, scene);
     picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
     if (share < 1) {
