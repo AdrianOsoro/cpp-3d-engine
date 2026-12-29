@@ -59,7 +59,12 @@ int main() {
     for (double s = 0; s < path->length(); s += 0.1) {
         const Spot p = path->at(s).at;
         const int x = static_cast<int>(std::floor(p.x));
-        CHECK(map.cell_at(p, 1.2) >= 0);
+        // A floor in this very column, half a block above or below at most: so much lies between two steps of a stair.
+        // (cell_at counts heights twice, and would also take the column beside.)
+        const Spot here{x + 0.5, p.y, std::floor(p.z) + 0.5};
+        const int cell = map.cell_at(here, 1.05);
+        CHECK(cell >= 0);
+        CHECK(std::floor(map.place(cell).x) == std::floor(here.x) && std::floor(map.place(cell).z) == std::floor(here.z));
         if (x == 5) {
             gap = true;
             CHECK(p.z >= 2 && p.z <= 3);
