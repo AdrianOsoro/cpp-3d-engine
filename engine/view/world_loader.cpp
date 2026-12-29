@@ -419,6 +419,7 @@ void WorldLoader::take_arrivals() {
         rubbish_.push_back(std::make_shared<const std::vector<std::pair<int, Mesh>>>(std::move(fresh.meshes)));
     }
     arrived_.erase(arrived_.begin(), arrived_.begin() + static_cast<std::ptrdiff_t>(taken));
+    state_.waiting = arrived_.size();
 }
 
 // Hands a column to the painter, in place of its older self if it has one. False if there is no room for it: then the world
