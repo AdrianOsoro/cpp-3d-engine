@@ -78,10 +78,10 @@ if(NOT noticed MATCHES "core/grid.hpp" OR noticed MATCHES "ints.hpp")
   message(FATAL_ERROR "the check does not notice a wrong include")
 endif()
 
-# The libraries say the same: engine links nothing of the generator.
+# The libraries say the same: engine links nothing of the generator. (stdc++exp is GCC's own, for std::stacktrace.)
 file(READ ${ROOT}/engine/CMakeLists.txt engine_lists)
-if(NOT engine_lists MATCHES "target_link_libraries\\(engine PUBLIC Threads::Threads\\)")
-  message(FATAL_ERROR "the library engine links more than threads")
+if(NOT engine_lists MATCHES "target_link_libraries\\(engine PUBLIC Threads::Threads stdc\\+\\+exp\\)")
+  message(FATAL_ERROR "the library engine links more than threads and the standard library")
 endif()
 
 list(REMOVE_ITEM failed "")

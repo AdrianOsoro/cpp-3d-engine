@@ -31,6 +31,8 @@
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
+#include "engine/base/log.hpp"
+#include "engine/base/thread_name.hpp"
 #include "engine/change/world_save.hpp"
 #include "engine/hands/hands.hpp"
 #include "engine/hands/player_state.hpp"
@@ -418,6 +420,11 @@ private:
 int play(const Options& options) {
     const Stopwatch since_start;
     const bool test = !options.test.empty();
+    name_this_thread("frames");
+    std::optional<LogFile> log;  // a test leaves nothing in the player's folder
+    if (const std::filesystem::path data = data_folder("victoria"); !test && !data.empty()) {
+        log.emplace(data / "logs", "victoria");
+    }
     if (!has_regions(options.folder)) {
         std::println(stderr, "No regions in {}. engine_export makes them; see engine/README.md.", options.folder.string());
         return 1;
@@ -437,6 +444,7 @@ int play(const Options& options) {
         return test ? 77 : 1;  // 77: a test that cannot be done here
     }
     std::println("{}", card->name());
+    log_note("card", "{}", card->name());
     if (test) {
         keep_driver_loaded();  // so that a report of lost memory can name the driver
     }
@@ -694,7 +702,7 @@ int play(const Options& options) {
     }
     const LoadState& state = session->loader().state();
     for (const std::string& problem : state.problems) {
-        std::println(stderr, "{}", problem);
+        log_warning("world", "{}", problem);
     }
     if (test) {
         if (!measured.frames.empty()) {
