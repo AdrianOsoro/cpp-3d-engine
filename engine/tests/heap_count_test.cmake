@@ -1,0 +1,1 @@
+engine_test(heap_count_test LINK engine_measure)
