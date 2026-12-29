@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "engine/base/jobs.hpp"
 #include "engine/rigid/world.hpp"
 #include "engine/tests/check.hpp"
 
@@ -284,26 +285,65 @@ void test_heap() {
     }
 }
 
-// How many fit into the 2 ms for physics. Not a check: a busy computer would fail it.
-void bench() {
-    for (const int side : {5, 10, 14, 20}) {
+// The same scene on 1, 4 and 16 threads, to the last bit: 225 towers that are pushed over, and one heap.
+void test_threads() {
+    std::vector<Transform> first;
+    for (const unsigned threads : {1u, 4u, 16u}) {
+        Jobs jobs(threads);
         World world;
-        world.add(ground({0, -0.5, 0}, {200, 0.5f, 200}));
-        for (int x = 0; x < side; ++x) {
-            for (int z = 0; z < side; ++z) {
-                for (int y = 0; y < 5; ++y) {
-                    world.add(crate({x * 1.5 + 0.02 * y, 0.55 + y * 1.02, z * 1.5}));
-                }
+        world.add(ground({0, -0.5, 0}, {300, 0.5f, 300}));
+        std::vector<BodyId> ids;
+        for (int i = 0; i < 1000; ++i) {
+            Setup s = crate({(i / 4 % 16) * 1.6, 0.5 + i % 4, (i / 4 / 16) * 1.6});
+            s.velocity = {static_cast<float>(i % 7) * 0.4f - 1.2f, 0, static_cast<float>(i % 5) * 0.4f - 0.8f};
+            if (i >= 900) {
+                s.where = {{-8 + (i % 3) * 0.9, 1 + (i - 900) * 0.4, (i / 3 % 3) * 0.9}, looking(static_cast<float>(i), 0.3f)};
+                s.solid.shape = i % 5 == 0 ? Shape::ball : Shape::box;
+            }
+            ids.push_back(world.add(s));
+        }
+        std::size_t most = 0;
+        for (int i = 0; i < 180; ++i) {
+            world.step(kStep, threads == 1 ? nullptr : &jobs);
+            most = std::max(most, world.contacts().size());
+        }
+        CHECK(most > 1000);
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            const Transform& w = world.where(ids[i]);
+            if (threads == 1) {
+                first.push_back(w);
+            } else {
+                CHECK(w.at == first[i].at && w.turn == first[i].turn);
             }
         }
-        std::vector<double> times;
-        for (int i = 0; i < 40; ++i) {
-            const auto start = std::chrono::steady_clock::now();
-            world.step(kStep);
-            times.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    }
+    std::println("threads: 1000 bodies end the same on 1, 4 and 16, to the last bit");
+}
+
+// How many fit into the 2 ms for physics. Not a check: a busy computer would fail it.
+void bench() {
+    for (const unsigned threads : {1u, 4u, 8u}) {
+        Jobs jobs(threads);
+        std::println("{} threads", threads);
+        for (const int side : {5, 10, 14, 20}) {
+            World world;
+            world.add(ground({0, -0.5, 0}, {200, 0.5f, 200}));
+            for (int x = 0; x < side; ++x) {
+                for (int z = 0; z < side; ++z) {
+                    for (int y = 0; y < 5; ++y) {
+                        world.add(crate({x * 1.5 + 0.02 * y, 0.55 + y * 1.02, z * 1.5}));
+                    }
+                }
+            }
+            std::vector<double> times;
+            for (int i = 0; i < 40; ++i) {
+                const auto start = std::chrono::steady_clock::now();
+                world.step(kStep, &jobs);
+                times.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+            }
+            std::ranges::sort(times);
+            std::println("{} boxes in towers of 5, all awake ({}): {:.2f} ms a step, longest {:.2f}", side * side * 5, world.awake(), times[20], times.back());
         }
-        std::ranges::sort(times);
-        std::println("{} boxes in towers of 5, all awake ({}): {:.2f} ms a step, longest {:.2f}", side * side * 5, world.awake(), times[20], times.back());
     }
 }
 
@@ -324,5 +364,6 @@ int main(int count, char** words) {
     test_bounce_and_balls();
     test_waking();
     test_heap();
+    test_threads();
     std::println("rigid bodies: all good");
 }

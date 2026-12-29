@@ -7,6 +7,8 @@
 //   3. Speeds: each point asks for the push that stops its two bodies from going into each other, one after another, and again
 //      ("sequential impulses"). It begins with the pushes of the step before ("warm starting"), or a tower would never come to rest.
 //      The step is cut into four short ones, which steadies a tower more than four rounds in one step do.
+//      Bodies that touch, directly or through others, are an island. Islands have nothing to do with each other, so threads share them
+//      out, and within one the order is always the same.
 //   4. What has been still for half a second falls asleep, together with all that it touches, and costs almost nothing.
 //
 // Places are doubles; everything that is reckoned counts from one of the two bodies. So a tower 300 km out stands as well as here.
@@ -17,6 +19,7 @@
 #include <span>
 #include <vector>
 
+#include "engine/base/jobs.hpp"
 #include "engine/base/rotation.hpp"
 #include "engine/rigid/touch.hpp"
 
@@ -51,7 +54,8 @@ public:
     bool remove(BodyId id);    // what lay on it wakes up
     bool alive(BodyId id) const { return id.slot < bodies_.size() && bodies_[id.slot].alive && bodies_[id.slot].round == id.round; }
 
-    void step(float seconds);
+    // With `jobs` it is shared out over their threads. How many there are changes nothing: the result is the same to the last bit.
+    void step(float seconds, Jobs* jobs = nullptr);
 
     // All of these ask for a body that is alive.
     const Transform& where(BodyId id) const { return bodies_[id.slot].where; }
@@ -105,7 +109,15 @@ private:
         bool active;
     };
 
-    void find_contacts(float seconds);
+    // Bodies and contacts that one thread works on: one island, or several small ones.
+    struct Batch {
+        std::uint32_t body, body_end, contact, contact_end;  // in moving_ and in order_
+    };
+
+    void find_contacts(float seconds, Jobs* jobs);
+    void find_islands();
+    void solve_batch(const Batch& batch, float part);
+    void bounce(Contact& c);
     static Vec3 arm(const Body& b, Vec3 point);
     void begin(Contact& c);
     void push_again(Contact& c);
@@ -115,6 +127,8 @@ private:
     void fall_asleep(float seconds);
     void wake_group(std::uint32_t slot);
     static void set_loose(Body& b);
+    std::uint32_t island(std::uint32_t slot);
+    static void change(Body& b, Vec3 push, Vec3 turning);
 
     Rules rules_;
     std::vector<Body> bodies_;
@@ -123,6 +137,9 @@ private:
     std::vector<Bound> bounds_;
     std::vector<std::uint64_t> pairs_;
     std::vector<std::uint8_t> restless_;
+    std::vector<const Contact*> last_;             // for each contact, what it was a step ago
+    std::vector<std::uint32_t> order_, place_;     // contacts, island by island; where the next one of an island goes
+    std::vector<Batch> batches_;
     std::size_t alive_ = 0;
     std::uint32_t next_group_ = 1;
 };

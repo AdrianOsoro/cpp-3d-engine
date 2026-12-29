@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <numeric>
 #include <utility>
 
 namespace engine::rigid {
@@ -15,6 +16,7 @@ constexpr float kPushOut = 3.0f;       // metres a second, at most, with which b
 constexpr float kBounceFrom = 1.0f;    // slower than that nothing bounces, or it would never lie still
 constexpr float kStill = 0.05f;        // metres a second at the farthest corner
 constexpr float kStillFor = 0.5f;      // seconds
+constexpr std::uint32_t kEnough = 64;  // bodies and contacts that are worth asking a thread for
 
 float length(Vec3 v) { return std::sqrt(dot(v, v)); }
 
@@ -29,7 +31,34 @@ Soft soft(float part) {
     return {omega / a1, a2 * a3, a3};
 }
 
+// Calls work(i) for each i below count, `at_once` of them for each time that a thread asks for more.
+template <typename Work>
+void share_out(Jobs* jobs, std::size_t count, std::size_t at_once, const Work& work) {
+    const auto some = [&](std::size_t k) {
+        for (std::size_t i = k * at_once; i < std::min(count, (k + 1) * at_once); ++i) {
+            work(i);
+        }
+    };
+    const std::size_t many = (count + at_once - 1) / at_once;
+    if (jobs != nullptr && many > 1) {
+        jobs->for_each(many, some);
+    } else {
+        for (std::size_t k = 0; k < many; ++k) {
+            some(k);
+        }
+    }
+}
+
 }  // namespace
+
+// Built into its callers by force: as a call of its own it made the whole step a third slower.
+// What never moves is not written at all: bodies of several islands lie on the same ground, and several threads read it.
+[[gnu::always_inline]] inline void World::change(Body& b, Vec3 push, Vec3 turning) {
+    if (b.per_kilo > 0) {
+        b.velocity = b.velocity + push * b.per_kilo;
+        b.spin = b.spin + b.loose * turning;
+    }
+}
 
 void World::set_loose(Body& b) {
     if (b.per_kilo > 0) {
@@ -129,7 +158,7 @@ std::size_t World::awake() const {
     return static_cast<std::size_t>(std::ranges::count_if(bodies_, [](const Body& b) { return b.alive && b.per_kilo > 0 && !b.asleep; }));
 }
 
-void World::find_contacts(float seconds) {
+void World::find_contacts(float seconds, Jobs* jobs) {
     bounds_.clear();
     for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
         const Body& b = bodies_[i];
@@ -163,7 +192,7 @@ void World::find_contacts(float seconds) {
     std::ranges::sort(pairs_);  // in one order, whatever the sorting along x did: the solver's result depends on it
 
     std::swap(contacts_, before_);
-    contacts_.clear();
+    contacts_.clear(), last_.clear();
     const auto key = [](const Contact& c) { return static_cast<std::uint64_t>(c.a) << 32 | c.b; };
     const auto active = [&](std::uint32_t i) { return bodies_[i].per_kilo > 0 && !bodies_[i].asleep; };
     auto old = before_.cbegin();
@@ -172,20 +201,26 @@ void World::find_contacts(float seconds) {
         for (; old != before_.cend() && key(*old) < until; ++old) {
             if (!active(old->a) && !active(old->b)) {
                 contacts_.push_back(*old);
+                last_.push_back(&*old);
             }
         }
     };
     for (const std::uint64_t pair : pairs_) {
         keep_sleeping(pair);
-        const Contact* const last = old != before_.cend() && key(*old) == pair ? &*old++ : nullptr;
-        Contact c;
+        Contact& c = contacts_.emplace_back();
         c.a = static_cast<std::uint32_t>(pair >> 32), c.b = static_cast<std::uint32_t>(pair);
+        last_.push_back(old != before_.cend() && key(*old) == pair ? &*old++ : nullptr);
+    }
+    keep_sleeping(UINT64_MAX);
+    share_out(jobs, contacts_.size(), 32, [&](std::size_t k) {
+        Contact& c = contacts_[k];
+        const Contact* const last = last_[k];
         const Body &a = bodies_[c.a], &b = bodies_[c.b];
+        if (c.count > 0) {
+            return;  // it sleeps
+        }
         const float nearing = length(b.velocity - a.velocity) + length(rules_.gravity) * seconds + length(a.spin) * a.reach + length(b.spin) * b.reach;
         const Touch t = touch(a.solid, a.where.turn, b.solid, b.where.turn, b.where.at - a.where.at, kLook + nearing * seconds);
-        if (t.count == 0) {
-            continue;
-        }
         c.away = t.away;
         c.count = t.count;
         c.friction = std::sqrt(a.friction * b.friction);
@@ -195,21 +230,20 @@ void World::find_contacts(float seconds) {
             const TouchPoint& from = t.point[static_cast<std::size_t>(i)];
             Contact::Point& p = c.point[static_cast<std::size_t>(i)];
             p.on_a = from.on_a, p.on_b = from.on_b, p.gap = from.gap, p.name = from.name;
-            for (int k = 0; last != nullptr && k < last->count; ++k) {
-                if (const Contact::Point& was = last->point[static_cast<std::size_t>(k)]; was.name == p.name) {
+            for (int m = 0; last != nullptr && m < last->count; ++m) {
+                if (const Contact::Point& was = last->point[static_cast<std::size_t>(m)]; was.name == p.name) {
                     p.push = was.push;
                     p.rub = was.rub - c.away * dot(was.rub, c.away);
                 }
             }
         }
-        contacts_.push_back(c);
-    }
-    keep_sleeping(UINT64_MAX);
+    });
+    std::erase_if(contacts_, [](const Contact& c) { return c.count == 0; });
 
     // Who is touched by something awake wakes up, with its whole group.
     for (const Contact& c : contacts_) {
         for (const auto& [one, other] : {std::pair{c.a, c.b}, std::pair{c.b, c.a}}) {
-            if (bodies_[one].asleep && active(other) && std::ranges::any_of(c.point.begin(), c.point.begin() + c.count, [](const Contact::Point& p) { return p.gap < 0; })) {
+            if (bodies_[one].asleep && active(other) && std::ranges::any_of(c.point.begin(), c.point.begin() + c.count, [](const Contact::Point& p) { return p.gap < 0 || p.push > 0; })) {
                 wake_group(one);
             }
         }
@@ -241,8 +275,8 @@ void World::push_again(Contact& c) {
     for (int i = 0; i < c.count; ++i) {
         const Contact::Point& p = c.point[static_cast<std::size_t>(i)];
         const Vec3 push = c.away * p.push + p.rub, ra = arm(a, p.on_a), rb = arm(b, p.on_b);
-        a.velocity = a.velocity - push * a.per_kilo, a.spin = a.spin - a.loose * cross(ra, push);
-        b.velocity = b.velocity + push * b.per_kilo, b.spin = b.spin + b.loose * cross(rb, push);
+        change(a, push * -1, cross(ra, push) * -1);
+        change(b, push, cross(rb, push));
     }
 }
 
@@ -250,8 +284,8 @@ void World::solve(Contact& c, float part, bool is_soft) {
     Body &a = bodies_[c.a], &b = bodies_[c.b];
     const Soft spring = soft(part);
     const auto apply = [&](Vec3 ra, Vec3 rb, Vec3 push) {
-        a.velocity = a.velocity - push * a.per_kilo, a.spin = a.spin - a.loose * cross(ra, push);
-        b.velocity = b.velocity + push * b.per_kilo, b.spin = b.spin + b.loose * cross(rb, push);
+        change(a, push * -1, cross(ra, push) * -1);
+        change(b, push, cross(rb, push));
     };
     // All points of a contact look at the same speeds and push at once. One after another, the first corner always gets the most, and a
     // straight tower creeps 8 mm to the side while it settles; so it stays where it is. Each takes only a share of its push, or
@@ -276,8 +310,8 @@ void World::solve(Contact& c, float part, bool is_soft) {
         const Vec3 push = c.away * by;
         all = all + push, turn_a = turn_a + cross(ra, push), turn_b = turn_b + cross(rb, push);
     }
-    a.velocity = a.velocity - all * a.per_kilo, a.spin = a.spin - a.loose * turn_a;
-    b.velocity = b.velocity + all * b.per_kilo, b.spin = b.spin + b.loose * turn_b;
+    change(a, all * -1, turn_a * -1);
+    change(b, all, turn_b);
     for (int i = 0; i < c.count; ++i) {
         Contact::Point& p = c.point[static_cast<std::size_t>(i)];
         const Vec3 ra = arm(a, p.on_a), rb = arm(b, p.on_b);
@@ -298,7 +332,8 @@ void World::solve(Contact& c, float part, bool is_soft) {
             const Vec3 about = turns * (1 / is);
             const float stops = is / dot(about, a.loose * about + b.loose * about);
             const Vec3 by = about * std::min(most, stops);
-            a.spin = a.spin + a.loose * by, b.spin = b.spin - b.loose * by;
+            change(a, {}, by);
+            change(b, {}, by * -1);
         }
     }
 }
@@ -388,36 +423,72 @@ void World::stop_at_walls() {
     }
 }
 
-void World::fall_asleep(float seconds) {
-    // Bodies that touch, directly or through others, are one group (union-find). What never moves joins nobody.
-    root_.resize(bodies_.size());
-    restless_.assign(bodies_.size(), 0);
-    for (std::uint32_t i = 0; i < root_.size(); ++i) {
-        root_[i] = i;
+std::uint32_t World::island(std::uint32_t slot) {
+    while (root_[slot] != slot) {
+        slot = root_[slot] = root_[root_[slot]];
     }
-    const auto find = [&](std::uint32_t i) {
-        while (root_[i] != i) {
-            i = root_[i] = root_[root_[i]];
-        }
-        return i;
-    };
+    return slot;
+}
+
+// Bodies that touch, directly or through others, are one island (union-find), named after its lowest slot. What never moves joins nobody.
+void World::find_islands() {
+    root_.resize(bodies_.size());
+    std::iota(root_.begin(), root_.end(), 0u);
     for (const Contact& c : contacts_) {
         if (bodies_[c.a].per_kilo > 0 && bodies_[c.b].per_kilo > 0) {
-            const std::uint32_t a = find(c.a), b = find(c.b);
+            const std::uint32_t a = island(c.a), b = island(c.b);
             root_[std::max(a, b)] = std::min(a, b);
         }
     }
+    // The bodies and contacts that are awake, island by island; within one as they were.
+    const auto active = [&](std::uint32_t i) { return bodies_[i].per_kilo > 0 && !bodies_[i].asleep; };
+    const auto of = [&](const Contact& c) { return island(bodies_[c.a].per_kilo > 0 ? c.a : c.b); };
+    const auto sort_in = [&](std::vector<std::uint32_t>& into, std::size_t count, const auto& name, const auto& wanted) {
+        place_.assign(bodies_.size() + 1, 0);
+        for (std::uint32_t i = 0; i < count; ++i) {
+            if (wanted(i)) {
+                ++place_[name(i) + 1];
+            }
+        }
+        std::partial_sum(place_.begin(), place_.end(), place_.begin());
+        into.resize(place_.back());
+        for (std::uint32_t i = 0; i < count; ++i) {
+            if (wanted(i)) {
+                into[place_[name(i)]++] = i;
+            }
+        }
+    };
+    sort_in(moving_, bodies_.size(), [&](std::uint32_t i) { return island(i); }, [&](std::uint32_t i) { return bodies_[i].alive && active(i); });
+    sort_in(order_, contacts_.size(), [&](std::uint32_t i) { return of(contacts_[i]); }, [&](std::uint32_t i) { return active(contacts_[i].a) || active(contacts_[i].b); });
+    batches_.clear();
+    std::uint32_t contact = 0;
+    for (std::uint32_t body = 0; body < moving_.size();) {
+        Batch batch{body, body, contact, contact};
+        while (body < moving_.size() && (body - batch.body) + (contact - batch.contact) < kEnough) {
+            const std::uint32_t name = island(moving_[body]);
+            for (; body < moving_.size() && island(moving_[body]) == name; ++body) {
+            }
+            for (; contact < order_.size() && of(contacts_[order_[contact]]) == name; ++contact) {
+            }
+        }
+        batch.body_end = body, batch.contact_end = contact;
+        batches_.push_back(batch);
+    }
+}
+
+void World::fall_asleep(float seconds) {
+    restless_.assign(bodies_.size(), 0);
     for (const std::uint32_t i : moving_) {
         Body& b = bodies_[i];
         const bool quiet = length(b.velocity) + length(b.spin) * b.reach < kStill;
         b.still = quiet ? b.still + seconds : 0;
         if (b.still < kStillFor) {
-            restless_[find(i)] = 1;
+            restless_[island(i)] = 1;
         }
     }
     const std::uint32_t first = next_group_;
     for (const std::uint32_t i : moving_) {
-        if (const std::uint32_t root = find(i); restless_[root] == 0) {
+        if (const std::uint32_t root = island(i); restless_[root] == 0) {
             Body& b = bodies_[i];
             b.asleep = true;
             b.velocity = {}, b.spin = {};
@@ -427,53 +498,54 @@ void World::fall_asleep(float seconds) {
     }
 }
 
-void World::step(float seconds) {
-    find_contacts(seconds);
-    moving_.clear();
-    for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
-        Body& b = bodies_[i];
-        b.moved = {}, b.turned = {};
-        if (b.alive && b.per_kilo > 0 && !b.asleep) {
-            moving_.push_back(i);
+// What bounces gets back a part of the speed it came with, once all else is settled.
+void World::bounce(Contact& c) {
+    for (int i = 0; c.bounce > 0 && i < c.count; ++i) {
+        Contact::Point& p = c.point[static_cast<std::size_t>(i)];
+        if (p.coming > -kBounceFrom || p.most_push == 0) {
+            continue;
         }
+        Body &a = bodies_[c.a], &b = bodies_[c.b];
+        const Vec3 ra = arm(a, p.on_a), rb = arm(b, p.on_b);
+        const float speed = dot(b.velocity + cross(b.spin, rb) - a.velocity - cross(a.spin, ra), c.away);
+        const float now = std::max(0.0f, p.push - p.per_push * (speed + c.bounce * p.coming)), by = now - p.push;
+        p.push = now;
+        const Vec3 push = c.away * by;
+        change(a, push * -1, cross(ra, push) * -1);
+        change(b, push, cross(rb, push));
     }
-    const float part = seconds / static_cast<float>(rules_.parts);
+}
+
+void World::solve_batch(const Batch& batch, float part) {
+    const std::span bodies = std::span(moving_).subspan(batch.body, batch.body_end - batch.body);
     const auto each = [&](auto&& action) {
-        for (Contact& c : contacts_) {
-            const Body &a = bodies_[c.a], &b = bodies_[c.b];
-            if ((a.per_kilo > 0 && !a.asleep) || (b.per_kilo > 0 && !b.asleep)) {
-                action(c);
-            }
+        for (std::uint32_t k = batch.contact; k < batch.contact_end; ++k) {
+            action(contacts_[order_[k]]);
         }
     };
     each([&](Contact& c) { begin(c); });
     for (int i = 0; i < rules_.parts; ++i) {
-        for (const std::uint32_t k : moving_) {
+        for (const std::uint32_t k : bodies) {
             bodies_[k].velocity = bodies_[k].velocity + rules_.gravity * part;
         }
         each([&](Contact& c) { push_again(c); });
         each([&](Contact& c) { solve(c, part, true); });
-        for (const std::uint32_t k : moving_) {
+        for (const std::uint32_t k : bodies) {
             turn_on(bodies_[k], part);
         }
         each([&](Contact& c) { solve(c, part, false); });  // takes back the speed that only served to move bodies out of each other
     }
-    each([&](Contact& c) {
-        for (int i = 0; c.bounce > 0 && i < c.count; ++i) {
-            Contact::Point& p = c.point[static_cast<std::size_t>(i)];
-            if (p.coming > -kBounceFrom || p.most_push == 0) {
-                continue;
-            }
-            Body &a = bodies_[c.a], &b = bodies_[c.b];
-            const Vec3 ra = arm(a, p.on_a), rb = arm(b, p.on_b);
-            const float speed = dot(b.velocity + cross(b.spin, rb) - a.velocity - cross(a.spin, ra), c.away);
-            const float now = std::max(0.0f, p.push - p.per_push * (speed + c.bounce * p.coming)), by = now - p.push;
-            p.push = now;
-            const Vec3 push = c.away * by;
-            a.velocity = a.velocity - push * a.per_kilo, a.spin = a.spin - a.loose * cross(ra, push);
-            b.velocity = b.velocity + push * b.per_kilo, b.spin = b.spin + b.loose * cross(rb, push);
-        }
-    });
+    each([&](Contact& c) { bounce(c); });
+}
+
+void World::step(float seconds, Jobs* jobs) {
+    find_contacts(seconds, jobs);
+    for (Body& b : bodies_) {
+        b.moved = {}, b.turned = {};
+    }
+    find_islands();
+    const float part = seconds / static_cast<float>(rules_.parts);
+    share_out(jobs, batches_.size(), 1, [&](std::size_t k) { solve_batch(batches_[k], part); });
     stop_at_walls();
     fall_asleep(seconds);
 }
