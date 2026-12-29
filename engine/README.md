@@ -54,7 +54,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), names of threads (`thread_name`), the log (`log`) and checks for our own mistakes (`must`). Knows nothing of cells. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
@@ -175,6 +175,21 @@ const std::string wrong = save.save();
   its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used. A file
   of a newer program is not touched. A second program that opens the same save is refused.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
+
+## The log, and our own mistakes
+
+`log_note("world", "region {}, {}", x, z)` writes a line with the time, the thread and a category; there are also `log_detail`
+(at first only in debug builds), `log_warning` and `log_error`, which are shown in the terminal as well. Saying a line takes about 3 µs
+and never waits for the disk: a thread of its own writes. If more is said than it can write, lines are left out and counted.
+The game keeps its last 5 files in `~/.local/share/victoria/logs`.
+
+`ENGINE_MUST(x)` is for what cannot be false unless the program is wrong: it logs the expression, the place and the call stack, and ends
+the program. `ENGINE_SHOULD(x)` logs the same, but goes on; it is false then, so the caller can leave. Mistakes of players,
+files and disks are no matter for either: those throw exceptions.
+
+When the program ends by one of these, by an exception that nobody caught or by a signal (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT), the
+log is written out first, with the thread and, for a signal, the instruction's place in the file, for `addr2line`. The
+signal then goes on to whoever was there before, so the system can still keep a picture of the memory. Only SIGKILL and a power cut leave no time.
 
 ## Decisions and why
 
