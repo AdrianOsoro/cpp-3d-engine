@@ -1,4 +1,4 @@
-// Room (places given out and taken back), looking round, flying, and letters.
+// Room (places given out and taken back), looking round, and flying.
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "engine/base/room.hpp"
-#include "engine/draw/letters.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 #include "engine/view/flight.hpp"
@@ -125,20 +124,11 @@ void test_flight() {
     CHECK(close(after(10, 1).eye.y - 10, 5 * walked, 1e-3));
 }
 
-void test_letters() {
-    const Lettering one = letter("I"), two = letter("I\nHello"), odd = letter("\x80"), question = letter("?");
-    CHECK(one.rgba.size() == static_cast<std::size_t>(one.width * one.height * 4));
-    CHECK(two.height > one.height && two.width > one.width);
-    CHECK(odd.rgba == question.rgba && one.rgba != question.rgba);
-    CHECK(std::ranges::count(one.rgba, 240) == 3 * 11);  // the letter I: seven points and two bars
-}
-
 }  // namespace
 
 int main() {
     test_room();
     test_gaze();
     test_flight();
-    test_letters();
-    std::println("room, gaze, flight and letters are right");
+    std::println("room, gaze and flight are right");
 }

@@ -15,6 +15,7 @@ namespace engine {
 struct LookRules {
     float mouse = 0.0022F;  // radians for each step of the mouse
     float stick = 2.6F;     // radians a second with the stick pushed right over; arrow keys turn as fast
+    bool mouse_turned = false;  // pushing the mouse away looks down
 };
 
 class SdlWindow : public Window {
@@ -29,8 +30,10 @@ public:
     int height() const override;
     bool visible() const override;
     Actions read_actions(double seconds) override;
+    void look_by(const LookRules& look) { look_ = look; }
     void hold_mouse(bool hold) override;
     bool holds_mouse() const override;
+    void take_text(bool take) override;
     void fill_screen(bool fill) override;
     bool fills_screen() const override;
     double beat() const override;

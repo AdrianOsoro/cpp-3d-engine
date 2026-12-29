@@ -3,10 +3,18 @@
 // The list has one order in each line; what follows a # is a remark:
 //   start X Y Z                 put the walker there; it falls to the ground
 //   look YAW PITCH              degrees; yaw 0 is north, 90 east
-//   hold SECONDS WISH...        forward back left right jump crouch run fly, all for that long
+//   hold SECONDS WISH...        forward back left right jump crouch run fly strike use, all for that long
 //   go X Z [WISH...]            straight on to there, turning as needed
 //   above HEIGHT, below HEIGHT  fails if the feet are not
 //   picture NAME                what the eyes see
+// and for the hands, with names as in "oak_stairs" or "oak_door[facing=east,open=true]", where what is left out does not matter:
+//   row NAME...                 puts these into the row, from its first place on
+//   slot NUMBER                 1 to 9: takes that one of the row
+//   aim X Y Z                   looks at this point
+//   use [SECONDS], strike [SECONDS], pick      presses once, or holds as long as that
+//   holds NAME                  fails if something else is in the hand
+//   cell X Y Z NAME             fails if something else is there
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -16,11 +24,16 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "engine/adapter/replica.hpp"
+#include "engine/adapter/replica_play.hpp"
+#include "engine/adapter/replica_rules.hpp"
+#include "engine/hands/hands.hpp"
 #include "engine/physics/ray.hpp"
 #include "engine/physics/walker.hpp"
+#include "engine/tools/changed_region.hpp"
 #include "engine/tools/pictures.hpp"
 
 using namespace engine;
@@ -51,14 +64,43 @@ void add_wish(Wishes& wishes, const std::string& word) {
         wishes.run = true;
     } else if (word == "fly") {
         wishes.fly = true;
+    } else if (word == "strike") {
+        wishes.strike = true;
+    } else if (word == "use") {
+        wishes.use = true;
     } else {
         throw Failure("no such wish: " + word);
     }
 }
 
+// Whether "oak_door[open=true]" is true of "minecraft:oak_door[facing=east,open=true]".
+bool is_like(std::string_view name, const std::string& wanted) {
+    const auto parts = [](std::string_view text) {
+        std::vector<std::string> out(1);
+        for (const char c : text.substr(text.starts_with("minecraft:") ? 10 : 0)) {
+            if (c == '[' || c == ',') {
+                out.emplace_back();
+            } else if (c != ']') {
+                out.back() += c;
+            }
+        }
+        return out;
+    };
+    const auto have = parts(name), want = parts(wanted);
+    return have[0] == want[0] && std::ranges::all_of(want, [&](const std::string& part) { return std::ranges::find(have, part) != have.end(); });
+}
+
+struct Land {
+    const CellMap& map;
+    const SolidTable& table;
+    const CellMap& cells() const { return map; }
+    const SolidTable& solids() const { return table; }
+};
+
 class Walk {
 public:
-    Walk(const CellMap& map, const SolidTable& solids, std::span<const std::string> names) : map_(map), solids_(solids), names_(names) {}
+    Walk(const CellMap& map, const SolidTable& solids, std::span<const std::string> names, const HandTable& table, tools::ChangedRegion& changes)
+        : map_(map), solids_(solids), names_(names), table_(table), changes_(changes) {}
 
     void obey(const std::string& order, std::istringstream& rest) {
         const auto number = [&] {
@@ -100,6 +142,40 @@ public:
             if (const double height = number(); feet().y > height) {
                 throw Failure("too high");
             }
+        } else if (order == "row") {
+            std::size_t place = 0;
+            for (std::string word; rest >> word && place < kRow; ++place) {
+                hands_.row[place] = held(word);
+            }
+        } else if (order == "slot") {
+            frame({.slot = static_cast<int>(number()) - 1});
+        } else if (order == "aim") {
+            const double x = number(), y = number(), z = number();
+            const Eye eye = player_.eye();
+            const Vec3 way = Place{x, y, z} - eye.at;
+            player_.frame(map_, solids_, 0, {.turn_right = std::atan2(way.x, -way.z) - eye.yaw, .turn_up = std::atan2(way.y, std::hypot(way.x, way.z)) - eye.pitch});
+        } else if (order == "use" || order == "strike" || order == "pick") {
+            Wishes wanted;
+            (order == "use" ? wanted.use : order == "strike" ? wanted.strike : wanted.pick) = true;
+            double seconds = 0;
+            rest >> seconds;
+            do {
+                frame(wanted);
+            } while ((seconds -= kFrame) > 0);
+            frame({});
+        } else if (order == "holds") {
+            std::string wanted;
+            rest >> wanted;
+            if (const CellId id = hands_.row[hands_.slot]; id == kUnknown || !is_like(names_[id], wanted)) {
+                throw Failure("holds " + (id == kUnknown ? std::string("nothing") : names_[id]));
+            }
+        } else if (order == "cell") {
+            const auto x = static_cast<int>(number()), y = static_cast<int>(number()), z = static_cast<int>(number());
+            std::string wanted;
+            rest >> wanted;
+            if (const CellId id = CellReader(map_).at({x, y, z}); id == kUnknown || !is_like(names_[id], wanted)) {
+                throw Failure("there is " + (id == kUnknown ? std::string("nothing loaded") : names_[id]));
+            }
         } else {
             throw Failure("no such order: " + order);
         }
@@ -118,9 +194,24 @@ public:
     }
 
 private:
+    CellId held(const std::string& wanted) const {
+        for (std::size_t id = 0; id < names_.size(); ++id) {
+            if (table_.kinds[id].held == id && is_like(names_[id], wanted)) {
+                return static_cast<CellId>(id);
+            }
+        }
+        throw Failure("nobody can hold " + wanted);
+    }
+
     void frame(const Wishes& wishes) {
         const Place before = feet();
-        player_.frame(map_, solids_, kFrame, wishes);
+        player_.frame(Land{map_, solids_}, kFrame, wishes, [&](const Walker& walker, const Wishes& now) {
+            Ground ground(map_, solids_);
+            step_hands(ground, table_, hands_, walker, {}, now, {}, static_cast<float>(kFrame), deed_);
+            if (!deed_.empty() && !changes_.change(deed_)) {
+                throw Failure("the world refused what the hands did");
+            }
+        });
         seconds_ += kFrame;
         const Place now = feet();
         way_ += std::hypot(now.x - before.x, now.z - before.z);
@@ -156,6 +247,10 @@ private:
     const CellMap& map_;
     const SolidTable& solids_;
     std::span<const std::string> names_;
+    const HandTable& table_;
+    tools::ChangedRegion& changes_;
+    Hands hands_;
+    Deed deed_;
     Player player_{{0, 0, 0}};
     double seconds_ = 0, way_ = 0;
 };
@@ -167,20 +262,33 @@ int walk(char** argv) {
     for (std::string file; std::getline(files, file, ',');) {
         regions.push_back(load_region(file));
     }
-    const Region world = join_regions(regions);
+    Region world = join_regions(regions);
     regions.clear();
+    // What the blocks can become gets its numbers now, as a loader would do it.
+    std::unordered_set<std::string> known(world.names.begin(), world.names.end());
+    for (std::size_t i = 0, count = world.names.size(); i < count; ++i) {
+        for (const std::string& form : replica::forms_of(world.names[i])) {
+            if (known.insert(form).second) {
+                world.names.push_back(form);
+            }
+        }
+    }
     replica::Appearance appearance(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
     const std::vector<Look> looks = appearance.looks_of(world.names);
     const SolidTable solids(looks, replica::feels_of(world.names));
     CellMap map;
     map.add(world);
+    const HandTable table = replica::hands_of(world.names);
+    const auto rules = replica::rules_of(world.names);
+    tools::ChangedRegion changes(world, map, rules.get(), jobs);
+    std::uint64_t photographed = 0;  // how many deeds the pictures know
     std::unique_ptr<tools::Photographer> photographer;  // only made if a picture is asked for: it takes much memory
 
     std::ifstream list(argv[2]);
     if (!list) {
         throw std::runtime_error(std::string("cannot read ") + argv[2]);
     }
-    Walk walker(map, solids, world.names);
+    Walk walker(map, solids, world.names, table, changes);
     int failures = 0, number = 0;
     for (std::string line; std::getline(list, line);) {
         ++number;
@@ -193,8 +301,10 @@ int walk(char** argv) {
             if (order == "picture") {
                 std::string name;
                 words >> name;
-                if (!photographer) {
-                    photographer = std::make_unique<tools::Photographer>(world, looks, appearance.materials(), 1200, 700, jobs);
+                if (!photographer || photographed != changes.steps()) {
+                    photographer.reset();
+                    photographed = changes.steps();
+                    photographer = std::make_unique<tools::Photographer>(changes.now(), looks, appearance.materials(), 1200, 700, jobs);
                 }
                 const Eye eye = walker.player().eye();
                 photographer->take(eye.at, eye.forward(), std::filesystem::path(argv[3]) / (name + ".png"));
