@@ -94,8 +94,10 @@ public:
     // What to draw now, nearest first.
     void choose(const Camera& camera, std::vector<DrawItem>& items);
     // What may throw a shadow: all columns round the eye of the last choose(), seen or not. In `coarser`, those that lie wholly
-    // within `coarse_within` metres of it are taken from a coarser level.
-    void casters(double coarse_within, std::vector<DrawItem>& items, std::vector<DrawItem>& coarser);
+    // within `coarse_within` metres of it are taken from a coarser level. False if both lists are still right as they were made
+    // last time: they are long, and land comes and goes only now and then.
+    bool casters(double coarse_within, std::vector<DrawItem>& items, std::vector<DrawItem>& coarser);
+    void forget_casters() { casters_for_.reset(); }  // the next time they are made anew in any case
     void see(double metres);  // another view distance from now on
     const LoadState& state() const { return state_; }
     // True where the world is known to have no land, not where it is only still to come. To a walker both are walls, and this
@@ -300,6 +302,14 @@ private:
     std::vector<Key> drawn_;  // sorted
     Place drawn_from_;
     std::vector<Key> coarse_casters_;
+    std::uint64_t mesh_changes_ = 0;  // how often a column has got other meshes, or lost them
+    struct CastersFor {               // what the last lists of casters were made for
+        std::vector<Key> drawn;
+        std::uint64_t mesh_changes;
+        double coarse_within;
+        Place eye;
+    };
+    std::optional<CastersFor> casters_for_;
     std::array<Place, 3> eyes_{};  // now, and where the player will be if nothing changes
     std::vector<std::pair<float, DrawItem>> found_;
     std::vector<std::shared_ptr<const void>> rubbish_;  // freeing much memory takes milliseconds, so the next errand does it

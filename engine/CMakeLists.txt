@@ -61,7 +61,7 @@ foreach(test heap_count_test steady_frame_test)
 endforeach()
 
 # The longest tests: their parts run side by side, see tests/parts.hpp.
-foreach(long "loading:drive slow_machine little_memory_standing little_memory_driving cover_and_seams edge_and_damage all_at_once threads slow_looks"
+foreach(long "loading:drive slow_machine little_memory_standing little_memory_driving cover_and_seams casters edge_and_damage all_at_once threads slow_looks"
         "land_changes:one_change all_together like_loaded_anew like_loaded_anew_threads full_painter overfull_painter refused_memory fingerprint leaving")
   string(REGEX REPLACE ":.*" "" name "${long}")
   string(REGEX REPLACE "^[^:]*:" "" parts "${long}")
@@ -177,6 +177,8 @@ foreach(test card_test shadow_test window_test)
   add_test(NAME engine_${test} COMMAND engine_${test})
   set_tests_properties(engine_${test} PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endforeach()
+# It follows a million rays: without this it takes ten minutes in a debug build. The sanitizers stay on.
+target_compile_options(engine_shadow_test PRIVATE $<$<CONFIG:Debug>:-O2>)
 add_library(engine_names_heard MODULE tests/names_heard.cpp)
 add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard> -DCARD=$<TARGET_FILE:engine_card_test>
   "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_shadow_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)

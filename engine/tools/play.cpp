@@ -540,6 +540,7 @@ int play(const Options& options) {
         rules.view = settings.view;
         session->loader().see(settings.view);
         painter.draw_shadows(settings.shadows == "off" ? ShadowQuality::off : settings.shadows == "fine" ? ShadowQuality::fine : ShadowQuality::normal);
+        session->loader().forget_casters();  // a painter that had no shadows knows none
         if (window.fills_screen() != settings.full_screen) {
             window.fill_screen(settings.full_screen);
         }
@@ -708,8 +709,9 @@ int play(const Options& options) {
         const tools::WorkWatch asking;
         loader.choose(camera, items);
         if (settings.shadows != "off") {
-            loader.casters(painter.coarse_casters_within(), casters, coarser_casters);
-            painter.throw_shadows(casters, coarser_casters);
+            if (loader.casters(painter.coarse_casters_within(), casters, coarser_casters)) {
+                painter.throw_shadows(casters, coarser_casters);
+            }
         }
         double asked = asking.seconds();
 
