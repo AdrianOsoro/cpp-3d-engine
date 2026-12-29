@@ -115,7 +115,7 @@ void test_at_random() {
     std::vector<Feel> feels = replica::feels_of(land.names);
     feels[kEmpty] = Feel::passable;
     std::vector<Deed> back;
-    for (int i = 0; i < 6000; ++i) {
+    for (int i = 0; i < 8000; ++i) {  // about one in three can be done; the others lack a floor or room
         const Int3 cell{static_cast<int>(4 + dice.next(6)), static_cast<int>(4 + dice.next(5)), static_cast<int>(4 + dice.next(6))};
         const std::uint32_t what = dice.next(static_cast<std::uint32_t>(land.names.size()) * 2);
         const CellId id = what < land.names.size() ? static_cast<CellId>(what) : CellId{kEmpty};
