@@ -12,7 +12,7 @@ One command, from the folder of the project:
 scripts/fly.sh
 ```
 
-The first time it takes some minutes: it fetches two small packages from Fedora (nothing is installed, no password is
+The first time it takes about five minutes: it fetches two small packages from Fedora (nothing is installed, no password is
 needed; they lie in `build/packages`), builds the program, and makes four regions round the middle of the city from the map.
 After that it starts at once.
 
