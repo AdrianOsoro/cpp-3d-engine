@@ -1,0 +1,15 @@
+# After first_evening.txt, in the same --worlds folder: all is as it was left.
+picture 8_again
+key choose
+land
+cell 57 11 -54 stone_bricks
+cell 58 11 -54 oak_stairs[facing=west,half=bottom,shape=straight]
+cell 59 10 -54 oak_stairs[facing=west]
+cell 57 10 -47 oak_door[half=lower,open=true]
+cell 57 11 -47 oak_door[half=upper,open=true]
+wait 0.5
+picture 9_door_still_open
+go 61.5 -51
+aim 58 10.8 -53.5
+wait 0.5
+picture 10_stair_still_there

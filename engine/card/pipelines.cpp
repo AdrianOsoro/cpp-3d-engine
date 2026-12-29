@@ -26,16 +26,28 @@ constexpr std::uint32_t kWholeVert[] =
 constexpr std::uint32_t kSkyFrag[] =
 #include "sky.frag.inc"
     ;
+constexpr std::uint32_t kFlatVert[] =
+#include "flat.vert.inc"
+    ;
+constexpr std::uint32_t kFlatFrag[] =
+#include "flat.frag.inc"
+    ;
+constexpr std::uint32_t kOutlineVert[] =
+#include "outline.vert.inc"
+    ;
+constexpr std::uint32_t kOutlineFrag[] =
+#include "outline.frag.inc"
+    ;
 constexpr std::uint32_t kFinishFrag[] =
 #include "finish.frag.inc"
     ;
 
-enum class Does : std::uint8_t { hides, tints, fills_rest, finishes };
+enum class Does : std::uint8_t { hides, tints, outlines, fills_rest, finishes, lies_on_top };
 
 CardPipeline pipeline(SDL_GPUDevice* device, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples) {
     SDL_GPUColorTargetDescription target{};
-    target.format = what == Does::finishes ? kPictureFormat : kLightFormat;
-    if (what == Does::tints) {
+    target.format = what == Does::finishes || what == Does::lies_on_top ? kPictureFormat : kLightFormat;
+    if (what == Does::tints || what == Does::outlines || what == Does::lies_on_top) {
         target.blend_state.enable_blend = true;
         target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
         target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
@@ -52,7 +64,7 @@ CardPipeline pipeline(SDL_GPUDevice* device, const CardShader& vertex, const Car
     info.rasterizer_state.enable_depth_clip = true;
     info.target_info.color_target_descriptions = &target;
     info.target_info.num_color_targets = 1;
-    if (what != Does::finishes) {
+    if (what != Does::finishes && what != Does::lies_on_top) {
         info.multisample_state.sample_count = samples;
         info.target_info.has_depth_stencil_target = true;
         info.target_info.depth_stencil_format = kDepthFormat;
@@ -105,6 +117,9 @@ void CardPainter::Parts::make_pipelines() {
     cut_out = pipeline(device, world, lit(kCutOutFrag), Does::hides, samples);
     glass = pipeline(device, world, lit(kGlassFrag), Does::tints, samples);
     sky = pipeline(device, whole, lit(kSkyFrag), Does::fills_rest, samples);
+    lines = pipeline(device, make_shader(device, kOutlineVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), make_shader(device, kOutlineFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}), Does::outlines, samples);
+    flat_boxes = pipeline(device, make_shader(device, kFlatVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1}), make_shader(device, kFlatFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}),
+                          Does::lies_on_top, SDL_GPU_SAMPLECOUNT_1);
     finish = make_picture_pipeline(device, whole, make_shader(device, kFinishFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}));
     const SDL_GPUSamplerCreateInfo info{};
     nearest = {check(SDL_CreateGPUSampler(device, &info), "a sampler of the graphics card"), {device}};

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <exception>
+#include <map>
 #include <mutex>
 #include <stdexcept>
 #include <utility>
@@ -15,7 +16,14 @@ namespace {
 constexpr int kCoarsest = kLevels - 1;
 constexpr double kLeastDetail = 0.1;
 constexpr double kPlanEvery = 2;  // metres
+constexpr std::uint64_t kFirstPause = 30, kLongestPause = 3600;  // frames, see WorldLoader::pause_
+constexpr std::uint64_t kFirstGrowth = 120, kLongestGrowth = 7200;
+constexpr double kOtherPlace = 64;  // metres; from here on the memory may suffice again
+constexpr std::uint64_t kQuiet = 45, kLongestWait = 600;  // frames after a change until the coarser levels follow
+constexpr std::size_t kMeshesInAnErrand = 3;              // of a remake: few, so that many threads can help
 constexpr std::uint64_t kTryAgain = 600;  // frames after a failure: the file may just have been in the hands of another
+
+std::size_t bytes_of(const Mesh& mesh) { return mesh.vertices.size() * sizeof(Vertex) + sizeof(Mesh); }
 
 int width_of(int level) { return kSectionEdge << level; }
 
@@ -32,20 +40,36 @@ struct WorldLoader::Shared {
     std::condition_variable all_done;
     std::vector<NewMeshes> meshes;
     std::vector<NewRegion> regions;
-    std::size_t under_way = 0;
-    bool closing = false;
+    std::vector<RemadePart> remade;
+    std::vector<Settled> settled;
     std::shared_ptr<const Kinds> kinds;
+    std::vector<std::string> problems;
+    std::size_t under_way = 0, urgent_under_way = 0;
+    bool closing = false;
 
-    std::mutex names_mutex;  // for the rest. Held while looks are worked out, which can take seconds: never in a frame
-    std::unordered_map<std::string, CellId> numbers;
-    std::vector<std::string> names;
-    std::size_t names_with_looks = 0;
+    std::mutex kinds_mutex;  // held while new kinds are made, which can take seconds: never in a frame
+    Names* names = nullptr;
+
+    // At the end of an errand. Whoever waits for the last one may go as soon as the mutex is free.
+    void one_done(std::size_t& count) {
+        if (--count == 0) {
+            all_done.notify_all();
+        }
+    }
+    bool is_closing() {
+        const std::scoped_lock lock(mutex);
+        return closing;
+    }
 };
 
-WorldLoader::WorldLoader(WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules)
-    : source_(source), painter_(painter), errands_(errands), rules_(rules), shared_(std::make_unique<Shared>()) {
+WorldLoader::WorldLoader(WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules, WorldSave* save)
+    : source_(source), painter_(painter), errands_(errands), rules_(rules), save_(save), shared_(std::make_unique<Shared>()) {
     if (rules_.errands == 0) {
         rules_.errands = std::max<std::size_t>(2, 2 * std::size_t{errands.threads()});
+    }
+    shared_->names = names_.get();
+    if (const std::string empty = source.name_of_empty(); !empty.empty()) {
+        names_->number(empty);
     }
 }
 
@@ -60,7 +84,7 @@ WorldLoader::~WorldLoader() {
         }
     }
     std::unique_lock lock(shared_->mutex);
-    shared_->all_done.wait(lock, [this] { return shared_->under_way == 0; });
+    shared_->all_done.wait(lock, [this] { return shared_->under_way == 0 && shared_->urgent_under_way == 0; });
     for (const auto& [key, column] : columns_) {
         for (const Piece& piece : column.pieces) {
             painter_.forget(piece.mesh);
@@ -136,6 +160,11 @@ void WorldLoader::each_root(Place middle, double reach, Visit visit) {
     }
 }
 
+void WorldLoader::see(double metres) {
+    changed_ = changed_ || metres != rules_.view;
+    rules_.view = metres;
+}
+
 void WorldLoader::update(Place eye, Vec3 velocity) {
     ++frame_;
     for (std::size_t i = 0; i < eyes_.size(); ++i) {
@@ -158,7 +187,8 @@ void WorldLoader::update(Place eye, Vec3 velocity) {
         let_go();
     }
     ask();
-    if (state_.detail < 1 && state_.memory < rules_.memory / 10 * 7 && frame_ - squeezed_in_ > 120) {
+    settle_all();
+    if (state_.detail < 1 && state_.memory < rules_.memory / 10 * 7 && frame_ - squeezed_in_ > std::max(grow_after_, kFirstGrowth)) {
         state_.detail = std::min(1.0, state_.detail * 1.1);
         squeezed_in_ = frame_;
         changed_ = true;
@@ -226,6 +256,9 @@ void WorldLoader::let_go() {
     });
     std::erase_if(regions_, [&](auto& entry) {
         RegionSlot& slot = entry.second;
+        if (slot.settling || !slot.stale.empty()) {
+            return false;
+        }
         for (int level = 0; level < kept_from(slot.needed); ++level) {
             SharedCells& cells = slot.levels[static_cast<std::size_t>(level)];
             state_.memory -= cells.bytes;
@@ -234,7 +267,7 @@ void WorldLoader::let_go() {
             }
             cells = {};
         }
-        return slot.needed == kLevels && !slot.under_way;
+        return slot.needed == kLevels && !slot.busy();
     });
 }
 
@@ -248,19 +281,44 @@ bool WorldLoader::make_room(std::size_t bytes) {
         state_.detail = std::max(kLeastDetail, state_.detail * 0.9);
         squeezed_in_ = frame_;
         changed_ = true;
+        grow_after_ = std::clamp(grow_after_ * 2, kFirstGrowth, kLongestGrowth);
     }
+    if (frame_ >= wait_until_) {
+        pause_ = std::clamp(pause_ * 2, kFirstPause, kLongestPause);
+        wait_until_ = frame_ + pause_;
+    }
+    memory_at_refusal_ = state_.memory;
+    refused_at_ = eyes_[0];
     return false;
+}
+
+bool WorldLoader::waits_for_room() {
+    if (std::hypot(eyes_[0].x - refused_at_.x, eyes_[0].z - refused_at_.z) > kOtherPlace) {
+        pause_ = grow_after_ = wait_until_ = 0;
+        refused_at_ = eyes_[0];
+    }
+    return frame_ < wait_until_ && state_.memory >= memory_at_refusal_;
 }
 
 void WorldLoader::take_arrivals() {
     std::vector<NewRegion> regions;
-    std::shared_ptr<const Kinds> kinds;
     {
         const std::scoped_lock lock(shared_->mutex);
-        kinds = shared_->kinds;
         std::ranges::move(shared_->meshes, std::back_inserter(arrived_));
         shared_->meshes.clear();
+        for (RemadePart& part : shared_->remade) {
+            Remake& whole = *std::ranges::find(remakes_, part.number, &Remake::number);
+            std::ranges::move(part.meshes, std::back_inserter(whole.meshes));
+            --whole.errands_left;
+        }
+        shared_->remade.clear();
         regions.swap(shared_->regions);
+        for (std::string& problem : shared_->problems) {
+            if (!std::ranges::contains(state_.problems, problem)) {
+                state_.problems.push_back(std::move(problem));
+            }
+        }
+        shared_->problems.clear();
         state_.under_way = shared_->under_way;
     }
     changed_ = changed_ || !regions.empty();
@@ -282,12 +340,9 @@ void WorldLoader::take_arrivals() {
             }
         }
     }
-    if (kinds != kinds_) {
-        kinds_ = kinds;
-        painter_.use_materials(kinds_->materials);
-    }
+    take_kinds();
     // Handing a mesh to the painter takes time that the frame has to wait for, so only so much at once.
-    std::size_t uploaded = 0, taken = 0;
+    std::size_t uploaded = take_remakes(), taken = 0;
     for (; taken < arrived_.size() && (uploaded == 0 || uploaded + arrived_[taken].bytes <= rules_.upload_a_frame); ++taken) {
         NewMeshes& fresh = arrived_[taken];
         changed_ = true;
@@ -297,10 +352,17 @@ void WorldLoader::take_arrivals() {
             continue;  // no longer wanted, or no room; if it is still wanted, plan() asks again
         }
         for (const auto& [y, mesh] : fresh.meshes) {
-            column.pieces.push_back({y, painter_.keep(mesh)});
+            column.pieces.push_back({y, painter_.keep(mesh), bytes_of(mesh)});
         }
         column.bytes = fresh.bytes;
         column.ready = true;
+        if (!column.changed.empty()) {
+            std::vector<std::pair<Key, int>> again;
+            for (const int y : std::exchange(column.changed, {})) {
+                again.emplace_back(fresh.key, y);
+            }
+            send_remake(std::move(again));
+        }
         uploaded += fresh.bytes;
         rubbish_.push_back(std::make_shared<const std::vector<std::pair<int, Mesh>>>(std::move(fresh.meshes)));
     }
@@ -311,9 +373,16 @@ void WorldLoader::ask() {
     std::ranges::sort(wishes_, [](const Wish& a, const Wish& b) { return std::pair(a.urgency, a.key) < std::pair(b.urgency, b.key); });
     // What waits for the painter counts too, or a slow painter would let the memory fill up.
     const auto busy = [&] { return state_.under_way + arrived_.size() >= rules_.errands; };
+    if (!busy()) {
+        ask_kinds();
+    }
+    const bool full = waits_for_room();
     for (const Wish& wish : wishes_) {
         if (busy()) {
             return;
+        }
+        if (full && wish.key.level != kCoarsest) {
+            continue;  // those would leave a hole
         }
         if (const Column& column = columns_.at(wish.key); column.ready || column.under_way) {
             continue;  // since the list was made
@@ -336,7 +405,7 @@ void WorldLoader::ask() {
 }
 
 // Reads a region and works out the levels that are wanted and not there yet. Runs in an errand.
-WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& source, const Key& key, RegionLevels have, int finest) {
+WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& source, WorldSave* save, const Key& key, RegionLevels have, int finest) {
     NewRegion fresh{key, {}, false, {}};
     try {
         std::optional<Region> region = source.load(key.x, key.z);
@@ -344,33 +413,23 @@ WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& sou
             fresh.missing = true;
             return fresh;
         }
+        if (save != nullptr) {
+            save->apply_to(key.x, key.z, *region);
+        }
         const Box3 box = region->box();
         constexpr int kSections = kRegionEdge / kSectionEdge;
         if (box.low.x != key.x * kSections || box.low.z != key.z * kSections || box.count.x != kSections || box.count.z != kSections) {
             throw std::runtime_error("it does not cover its own 512 by 512 metres");
         }
-        std::shared_ptr<const Kinds> kinds;
+        // Every region has numbers of its own for its blocks; in memory one number means the same everywhere.
         std::vector<CellId> new_ids;
+        for (const std::string& name : region->names) {
+            new_ids.push_back(shared.names->number(name));
+        }
+        std::shared_ptr<const Kinds> kinds;
         {
-            // Every region has numbers of its own for its blocks; in memory one number means the same everywhere.
-            const std::scoped_lock lock(shared.names_mutex);
-            for (const std::string& name : region->names) {
-                const auto [entry, added] = shared.numbers.try_emplace(name, static_cast<CellId>(shared.names.size()));
-                if (added) {
-                    shared.names.push_back(name);
-                }
-                new_ids.push_back(entry->second);
-            }
-            if (shared.names.size() != shared.names_with_looks) {
-                const std::vector<Look> looks = source.looks_of(shared.names);
-                auto fresh_kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(),
-                                                                 std::make_shared<const SolidTable>(looks, source.feels_of(shared.names)));
-                shared.names_with_looks = shared.names.size();
-                const std::scoped_lock moment(shared.mutex);
-                shared.kinds = std::move(fresh_kinds);
-            }
-            const std::scoped_lock moment(shared.mutex);
-            kinds = shared.kinds;
+            const std::scoped_lock lock(shared.kinds_mutex);
+            kinds = make_kinds(shared, source);
         }
         for (PackedSection& section : region->sections) {
             section = section.renumbered(new_ids);
@@ -406,23 +465,19 @@ void WorldLoader::ask_region(const Key& key, RegionSlot& slot) {
         const std::scoped_lock lock(shared_->mutex);
         state_.under_way = ++shared_->under_way;
     }
-    errands_.send([shared = shared_.get(), source = &source_, key, have = slot.levels, finest = kept_from(slot.needed), rubbish = std::exchange(rubbish_, {})] {
-        bool closing = false;
-        {
-            const std::scoped_lock lock(shared->mutex);
-            closing = shared->closing;
-        }
-        NewRegion fresh = closing ? NewRegion{key, {}, true, {}} : load_region(*shared, *source, key, have, finest);
+    errands_.send([shared = shared_.get(), source = &source_, save = save_, key, have = slot.levels, finest = kept_from(slot.needed), rubbish = std::exchange(rubbish_, {})] {
+        NewRegion fresh = shared->is_closing() ? NewRegion{key, {}, true, {}} : load_region(*shared, *source, save, key, have, finest);
         const std::scoped_lock lock(shared->mutex);
         shared->regions.push_back(std::move(fresh));
-        if (--shared->under_way == 0) {
-            shared->all_done.notify_all();
-        }
+        shared->one_done(shared->under_way);
     });
 }
 
 void WorldLoader::ask_column(const Key& key) {
-    columns_.at(key).under_way = true;
+    Column& column = columns_.at(key);
+    column.under_way = true;
+    column.remakes_before = remakes_begun_;
+    column.changed.clear();
     {
         const std::scoped_lock lock(shared_->mutex);
         state_.under_way = ++shared_->under_way;
@@ -433,13 +488,10 @@ void WorldLoader::ask_column(const Key& key) {
     for (std::size_t side = 0; side < 6; ++side) {
         beside[side] = cells_at(key.x + kSideSteps[side].x, key.z + kSideSteps[side].z);
     }
-    errands_.send([shared = shared_.get(), kinds = kinds_, key, own = cells_at(key.x, key.z), beside, rubbish = std::exchange(rubbish_, {})] {
+    errands_.send([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, key, own = cells_at(key.x, key.z), beside, rubbish = std::exchange(rubbish_, {})] {
         NewMeshes fresh{key, {}, 0};
-        bool closing = false;
-        {
-            const std::scoped_lock lock(shared->mutex);
-            closing = shared->closing;
-        }
+        const bool closing = shared->is_closing();
+        const auto kinds = closing ? known : kinds_for(*shared, *source, known, names);
         static const PackedSection unknown(kUnknown);
         for (int y = own->box.low.y; !closing && y < own->box.low.y + own->box.count.y; ++y) {
             const Int3 here{key.x, y, key.z};
@@ -449,15 +501,13 @@ void WorldLoader::ask_column(const Key& key) {
             }
             Mesh mesh = mesh_section(key.level == 0 ? kinds->near : kinds->far, own->at(here), around);
             if (!mesh.empty()) {
-                fresh.bytes += mesh.vertices.size() * sizeof(Vertex) + sizeof(Mesh);
+                fresh.bytes += bytes_of(mesh);
                 fresh.meshes.emplace_back(y, std::move(mesh));
             }
         }
         const std::scoped_lock lock(shared->mutex);
         shared->meshes.push_back(std::move(fresh));
-        if (--shared->under_way == 0) {
-            shared->all_done.notify_all();
-        }
+        shared->one_done(shared->under_way);
     });
 }
 
@@ -490,6 +540,338 @@ void WorldLoader::walk(const Key& key, const Camera& camera) {
     }
     if (columns_.contains(key)) {
         drawn_.push_back(key);
+    }
+}
+
+// Looks and all else for the names that have none yet. Holds up whoever calls it; kinds_mutex must be held.
+std::shared_ptr<const WorldLoader::Kinds> WorldLoader::make_kinds(Shared& shared, WorldSource& source) {
+    std::shared_ptr<const Kinds> kinds;
+    {
+        const std::scoped_lock lock(shared.mutex);
+        kinds = shared.kinds;
+    }
+    std::vector<std::string> names = shared.names->all();
+    std::size_t known = kinds ? kinds->names : 0;
+    if (kinds && names.size() == known) {
+        return kinds;
+    }
+    while (known < names.size()) {
+        for (const std::string& name : source.may_become(std::span(names).subspan(known))) {
+            shared.names->number(name);
+        }
+        known = names.size();
+        names = shared.names->all();
+    }
+    const std::vector<Look> looks = source.looks_of(names);
+    kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(), std::make_shared<const SolidTable>(looks, source.feels_of(names)),
+                                          source.rules_of(names), std::make_shared<const HandTable>(source.hands_of(names)), names.size());
+    const std::scoped_lock lock(shared.mutex);
+    shared.kinds = kinds;
+    return kinds;
+}
+
+// In an errand: kinds that know at least so many names. The frame never makes them, because looks can take seconds.
+std::shared_ptr<const WorldLoader::Kinds> WorldLoader::kinds_for(Shared& shared, WorldSource& source, std::shared_ptr<const Kinds> known, std::size_t names) {
+    if (known->names >= names) {
+        return known;
+    }
+    try {
+        const std::scoped_lock lock(shared.kinds_mutex);
+        return make_kinds(shared, source);
+    } catch (const std::exception& error) {
+        const std::scoped_lock lock(shared.mutex);
+        shared.problems.push_back(std::string("no looks for what was changed: ") + error.what());
+        return known;  // a cell whose number it does not know looks like nothing
+    }
+}
+
+// For a name that the game has asked for and nobody has used yet.
+void WorldLoader::ask_kinds() {
+    const std::size_t names = names_->size();
+    if (!kinds_ || kinds_->names >= names || kinds_asked_for_ == names) {
+        return;
+    }
+    kinds_asked_for_ = names;
+    {
+        const std::scoped_lock lock(shared_->mutex);
+        state_.under_way = ++shared_->under_way;
+    }
+    errands_.send([shared = shared_.get(), source = &source_, known = kinds_, names] {
+        if (!shared->is_closing()) {
+            kinds_for(*shared, *source, known, names);
+        }
+        const std::scoped_lock lock(shared->mutex);
+        shared->one_done(shared->under_way);
+    });
+}
+
+void WorldLoader::take_kinds() {
+    std::shared_ptr<const Kinds> kinds;
+    {
+        const std::scoped_lock lock(shared_->mutex);
+        kinds = shared_->kinds;
+    }
+    if (kinds != kinds_) {
+        kinds_ = std::move(kinds);
+        painter_.use_materials(kinds_->materials);
+    }
+}
+
+const PackedSection* WorldLoader::near_section(Int3 place) const {
+    const auto region = regions_.find(region_of({0, place.x, place.z}));
+    if (region == regions_.end() || !region->second.levels[0].cells) {
+        return nullptr;
+    }
+    return &region->second.levels[0].cells->at(place);
+}
+
+// What a mesh sees at a place: unknown where nothing is loaded.
+PackedSection WorldLoader::cells_at(int level, Int3 place) const {
+    const auto region = regions_.find(region_of({level, place.x, place.z}));
+    if (region == regions_.end()) {
+        return PackedSection(kUnknown);
+    }
+    const auto& cells = region->second.levels[static_cast<std::size_t>(level)].cells;
+    return cells ? cells->at(place) : PackedSection(kUnknown);
+}
+
+// The old cells stay as they are, for errands that still read them. All sections but the new ones are shared.
+void WorldLoader::put_cells(SharedCells& cells, std::span<const NewSection> sections) {
+    auto changed = std::make_shared<LevelCells>(*cells.cells);
+    int top = changed->box.low.y + changed->box.count.y;
+    const int old_top = top;
+    for (const NewSection& fresh : sections) {
+        top = std::max(top, fresh.place.y + 1);
+    }
+    if (top > old_top) {
+        LevelCells higher{{changed->box.low, {changed->box.count.x, top - changed->box.low.y, changed->box.count.z}}, {}};
+        higher.sections.reserve(higher.box.size());
+        for (std::size_t i = 0; i < higher.box.size(); ++i) {
+            higher.sections.push_back(changed->at(higher.box.place(i)));
+        }
+        *changed = std::move(higher);
+        cells.bytes += (changed->sections.size() - cells.cells->sections.size()) * sizeof(PackedSection);
+    }
+    std::vector<ReadyColumns::Fresh> fresh_columns;
+    for (const NewSection& fresh : sections) {
+        PackedSection& to = changed->sections.at(changed->box.index(fresh.place));
+        cells.bytes += fresh.cells.bytes().size();
+        cells.bytes -= to.bytes().size();
+        to = fresh.cells;
+        fresh_columns.push_back({fresh.place, &to});
+    }
+    if (cells.columns) {
+        cells.columns = std::make_shared<const ReadyColumns>(cells.columns->with(fresh_columns));
+    }
+    cells.cells = std::move(changed);
+}
+
+void WorldLoader::replace(std::span<const NewSection> sections) {
+    if (sections.empty()) {
+        return;
+    }
+    take_kinds();
+    for (const NewSection& fresh : sections) {
+        for (const CellId id : fresh.cells.kinds()) {
+            names_in_play_ = std::max(names_in_play_, id == kUnknown ? std::size_t{0} : id + std::size_t{1});
+        }
+    }
+    std::map<Key, std::vector<NewSection>> by_region;
+    for (const NewSection& fresh : sections) {
+        by_region[region_of({0, fresh.place.x, fresh.place.z})].push_back(fresh);
+    }
+    for (const auto& [key, fresh] : by_region) {
+        RegionSlot& slot = regions_.at(key);
+        SharedCells& cells = slot.levels[0];
+        rubbish_.push_back(cells.cells);
+        state_.memory -= cells.bytes;
+        put_cells(cells, fresh);
+        state_.memory += cells.bytes;  // even if that is more than allowed: what someone has built must be seen
+        state_.most_memory = std::max(state_.most_memory, state_.memory);
+        slot.stale_since = slot.stale.empty() ? frame_ : slot.stale_since;
+        slot.changed_in = frame_;
+        for (const NewSection& one : fresh) {
+            slot.stale.push_back(one.place);
+        }
+    }
+    remake(0, sections);
+}
+
+// Finds out which meshes the new cells change: their own, and those of the neighbours whose side they touch.
+void WorldLoader::remake(int level, std::span<const NewSection> sections) {
+    std::vector<std::pair<Key, int>> meshes;
+    const auto add = [&](Int3 place) {
+        const Key key{level, place.x, place.z};
+        const auto found = columns_.find(key);
+        if (found == columns_.end()) {
+            return;
+        }
+        if (Column& column = found->second; column.ready) {
+            meshes.emplace_back(key, place.y);
+        } else if (column.under_way && !std::ranges::contains(column.changed, place.y)) {
+            column.changed.push_back(place.y);
+        }
+    };
+    for (const NewSection& fresh : sections) {
+        add(fresh.place);
+        const std::array<bool, 6> touches{fresh.high.x == 31, fresh.low.x == 0, fresh.high.y == 31, fresh.low.y == 0, fresh.high.z == 31, fresh.low.z == 0};  // by Side
+        for (std::size_t side = 0; side < 6; ++side) {
+            if (touches[side]) {
+                add(fresh.place + kSideSteps[side]);
+            }
+        }
+    }
+    std::ranges::sort(meshes);
+    meshes.erase(std::ranges::unique(meshes).begin(), meshes.end());
+    send_remake(std::move(meshes));
+}
+
+void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
+    if (meshes.empty()) {
+        return;
+    }
+    const std::size_t errands = (meshes.size() + kMeshesInAnErrand - 1) / kMeshesInAnErrand;
+    remakes_.push_back({++remakes_begun_, errands, {}});
+    state_.remaking = remakes_.size();
+    {
+        const std::scoped_lock lock(shared_->mutex);
+        shared_->urgent_under_way += errands;
+    }
+    for (std::size_t from = 0; from < meshes.size(); from += kMeshesInAnErrand) {
+        std::vector<MeshWork> work;
+        for (const auto& [key, y] : std::span(meshes).subspan(from, std::min(kMeshesInAnErrand, meshes.size() - from))) {
+            const Int3 place{key.x, y, key.z};
+            MeshWork& one = work.emplace_back(MeshWork{key, y, cells_at(key.level, place), {}});
+            for (std::size_t side = 0; side < 6; ++side) {
+                one.around[side] = cells_at(key.level, place + kSideSteps[side]);
+            }
+        }
+        errands_.send_urgent([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, number = remakes_begun_, work = std::move(work)] {
+            RemadePart part{number, {}};
+            if (!shared->is_closing()) {
+                const auto kinds = kinds_for(*shared, *source, known, names);
+                for (const MeshWork& one : work) {
+                    std::array<const PackedSection*, 6> around{};
+                    std::ranges::transform(one.around, around.begin(), [](const PackedSection& section) { return &section; });
+                    part.meshes.push_back({one.key, one.y, mesh_section(one.key.level == 0 ? kinds->near : kinds->far, one.own, around)});
+                }
+            }
+            const std::scoped_lock lock(shared->mutex);
+            shared->remade.push_back(std::move(part));
+            shared->one_done(shared->urgent_under_way);
+        });
+    }
+}
+
+// Shows the remakes that are complete, in their order. Returns how many bytes went to the painter.
+std::size_t WorldLoader::take_remakes() {
+    std::size_t uploaded = 0;
+    while (!remakes_.empty() && remakes_.front().errands_left == 0) {
+        Remake& done = remakes_.front();
+        for (Remade& fresh : done.meshes) {
+            const auto found = columns_.find(fresh.key);
+            if (found == columns_.end() || !found->second.ready || found->second.remakes_before >= done.number) {
+                continue;  // let go meanwhile, or made from these cells already
+            }
+            Column& column = found->second;
+            if (const auto old = std::ranges::find(column.pieces, fresh.y, &Piece::y); old != column.pieces.end()) {
+                painter_.forget(old->mesh);
+                state_.memory -= old->bytes;
+                column.bytes -= old->bytes;
+                column.pieces.erase(old);
+            }
+            if (!fresh.mesh.empty()) {
+                const std::size_t bytes = bytes_of(fresh.mesh);
+                column.pieces.push_back({fresh.y, painter_.keep(fresh.mesh), bytes});
+                column.bytes += bytes;
+                state_.memory += bytes;
+                uploaded += bytes;
+            }
+        }
+        state_.most_memory = std::max(state_.most_memory, state_.memory);
+        rubbish_.push_back(std::make_shared<const std::vector<Remade>>(std::move(done.meshes)));
+        remakes_.pop_front();
+    }
+    state_.remaking = remakes_.size();
+    return uploaded;
+}
+
+// Works out the coarser levels again where level 0 has changed. Runs in an errand.
+WorldLoader::Settled WorldLoader::settle(const RegionLevels& have, std::span<const Int3> stale, const LookTable& far, const Key& key) {
+    Settled out{key, {}, {}};
+    std::shared_ptr<const LevelCells> finer = have[0].cells;
+    std::vector<Int3> places(stale.begin(), stale.end());
+    for (std::size_t level = 1; level < kLevels; ++level) {
+        for (Int3& place : places) {
+            place = floor_div(place, 2);
+        }
+        std::ranges::sort(places);
+        places.erase(std::ranges::unique(places).begin(), places.end());
+        if (!have[level].cells) {
+            finer = std::make_shared<const LevelCells>(coarser_level(*finer, far));  // there was no room to keep it
+            continue;
+        }
+        std::vector<NewSection> fresh;
+        for (const Int3 place : places) {
+            PackedSection section = coarser_section(*finer, far, place);
+            if (section != have[level].cells->at(place)) {
+                fresh.push_back({place, std::move(section), {0, 0, 0}, {31, 31, 31}});
+            }
+        }
+        if (fresh.empty()) {
+            finer = have[level].cells;
+            continue;
+        }
+        out.levels[level] = have[level];
+        put_cells(out.levels[level], fresh);
+        finer = out.levels[level].cells;
+        for (const NewSection& one : fresh) {
+            out.places[level].push_back(one.place);
+        }
+    }
+    return out;
+}
+
+void WorldLoader::settle_all() {
+    std::vector<Settled> settled;
+    {
+        const std::scoped_lock lock(shared_->mutex);
+        settled.swap(shared_->settled);
+    }
+    for (Settled& fresh : settled) {
+        RegionSlot& slot = regions_.at(fresh.key);
+        slot.settling = false;
+        changed_ = true;
+        for (std::size_t level = 1; level < kLevels; ++level) {
+            if (!fresh.levels[level].cells) {
+                continue;
+            }
+            rubbish_.push_back(slot.levels[level].cells);
+            state_.memory -= slot.levels[level].bytes;
+            slot.levels[level] = std::move(fresh.levels[level]);
+            state_.memory += slot.levels[level].bytes;
+            std::vector<NewSection> places;
+            for (const Int3 place : fresh.places[level]) {
+                places.push_back({place, {}, {0, 0, 0}, {31, 31, 31}});
+            }
+            remake(static_cast<int>(level), places);
+        }
+    }
+    for (auto& [key, slot] : regions_) {
+        if (slot.stale.empty() || slot.settling || slot.under_way || (frame_ - slot.changed_in < kQuiet && frame_ - slot.stale_since < kLongestWait)) {
+            continue;
+        }
+        slot.settling = true;
+        {
+            const std::scoped_lock lock(shared_->mutex);
+            state_.under_way = ++shared_->under_way;
+        }
+        errands_.send([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, key, have = slot.levels, stale = std::exchange(slot.stale, {})] {
+            Settled done = shared->is_closing() ? Settled{key, {}, {}} : settle(have, stale, kinds_for(*shared, *source, known, names)->far, key);
+            const std::scoped_lock lock(shared->mutex);
+            shared->settled.push_back(std::move(done));
+            shared->one_done(shared->under_way);
+        });
     }
 }
 
