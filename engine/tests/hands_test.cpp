@@ -17,7 +17,7 @@ namespace {
 
 constexpr float kStep = 1.0F / 60;
 
-enum Kind : CellId { air, stone, slab_low, slab_high, stair_n, stair_e, stair_s, stair_w, low_shut, up_shut, low_open, up_open, flower, ladder_s, water, rock_bottom, herbs, plank, kNames };
+enum Kind : CellId { air, stone, slab_low, slab_high, stair_n, stair_e, stair_s, stair_w, low_shut, up_shut, low_open, up_open, flower, ladder_s, water, rock_bottom, herbs, plank, slab_both, right_low, right_up, kNames };
 
 SolidTable solids() {
     std::vector<Look> looks(kNames);
@@ -31,6 +31,7 @@ SolidTable solids() {
     looks[stair_w].boxes = {{{0, 0, 0}, {16, 8, 16}}, {{0, 8, 0}, {8, 16, 16}}};
     looks[low_shut].boxes = looks[up_shut].boxes = {{{0, 0, 0}, {16, 16, 3}}};  // on the north side of its cell
     looks[low_open].boxes = looks[up_open].boxes = {{{0, 0, 0}, {3, 16, 16}}};
+    looks[right_low].boxes = looks[right_up].boxes = looks[low_shut].boxes;
     looks[flower].boxes = {{{6, 0, 6}, {10, 10, 10}}};
     looks[ladder_s].boxes = {{{0, 0, 0}, {16, 16, 2}}};
     looks[water].boxes = {{{0, 0, 0}, {16, 14, 16}}};
@@ -57,7 +58,9 @@ HandTable rules() {
         return static_cast<std::uint32_t>(table.forms.size() - 1);
     };
     table.kinds[slab_low].forms = form([](Placing p) { return p.upper ? CellId{slab_high} : CellId{slab_low}; });
-    table.kinds[slab_high].held = slab_low;
+    table.kinds[slab_high].held = table.kinds[slab_both].held = slab_low;
+    table.kinds[slab_low].doubled = table.kinds[slab_high].doubled = slab_both;
+    table.kinds[slab_high].open_side = Side::down;
     table.kinds[stair_n].forms = form([](Placing p) { return static_cast<CellId>(stair_n + p.quarter); });
     for (const CellId id : {stair_e, stair_s, stair_w}) {
         table.kinds[id].held = stair_n;
@@ -66,6 +69,11 @@ HandTable rules() {
         table.kinds[low] = {.held = low_shut, .used = low_used, .other = {0, 1, 0}, .other_id = up, .rests = true};
         table.kinds[up] = {.held = low_shut, .used = up_used, .other = {0, -1, 0}, .other_id = low};
     }
+    // Doors that look north; the open forms of the right one are left out.
+    table.kinds[right_low] = {.held = low_shut, .other = {0, 1, 0}, .other_id = right_up, .rests = true, .rehung = low_shut, .hangs_right = true};
+    table.kinds[right_up] = {.held = low_shut, .other = {0, -1, 0}, .other_id = right_low, .rehung = up_shut, .hangs_right = true};
+    table.kinds[low_shut].rehung = right_low;
+    table.kinds[up_shut].rehung = right_up;
     table.kinds[flower].rests = true;
     table.kinds[ladder_s].rests = true;
     table.kinds[ladder_s].rests_on = Side::north;
@@ -284,6 +292,94 @@ void doors() {
     CHECK(t.click() == 2);
 }
 
+void two_slabs_fill_a_cell() {
+    Test t;
+    t.hands.row[0] = slab_low;
+    t.look_at({0.5, 0, -2.5});
+    CHECK(t.click() == 1 && t.at({0, 0, -3}) == slab_low);
+    t.look_at({0.5, 0.5, -2.5});  // on its open top: into the same cell
+    CHECK(t.click() == 1 && t.at({0, 0, -3}) == slab_both && t.at({0, 1, -3}) == air);
+    t.look_at({0.5, 1, -2.5});  // it is full now, so the next one lies on it
+    CHECK(t.click() == 1 && t.at({0, 1, -3}) == slab_low);
+    // From the side it stands beside the slab, not in it.
+    t.stand({10.5, 0, 0.5});
+    t.set({10, 0, -3}, slab_low);
+    t.look_at({10.5, 0.3, -2});
+    CHECK(t.click() == 1 && t.at({10, 0, -3}) == slab_low && t.at({10, 0, -2}) == slab_low);
+    // Against a wall into a cell that holds half already.
+    t.stand({10.5, 0, 10.5});
+    t.set({10, 1, 7}, stone);
+    t.set({10, 1, 8}, slab_low);
+    t.look_at({10.5, 1.8, 8});
+    CHECK(t.click() == 1 && t.at({10, 1, 8}) == slab_both);
+    // The upper half is open below.
+    t.set({10, 1, 8}, slab_high);
+    t.set({10, 1, 7}, air);
+    t.walker.crouching = true;
+    t.stand({10.5, 0, 9.5});
+    t.walker.body.height = Pace{}.crouched_height;
+    t.walker.eyes = Pace{}.crouched_eyes;
+    CHECK(t.walker.eye().at.y < 1.4);
+    t.look_at({10.5, 1.5, 8.8});
+    CHECK(t.click() == 1 && t.at({10, 1, 8}) == slab_both);
+    t.walker = {};
+    // Other things do not go in, and nobody is walled in who stands on the lower half.
+    t.hands.row[1] = plank;
+    t.stand({0.5, 0, 0.5});
+    t.set({0, 0, 3}, slab_low);
+    t.look_at({0.5, 0.5, 3.5});
+    t.step({.slot = 1});
+    CHECK(t.click() == 1 && t.at({0, 0, 3}) == slab_low && t.at({0, 1, 3}) == plank);
+    t.stand({20.5, 0.5, 0.5});
+    t.set({20, 0, 0}, slab_low);
+    t.step({.slot = 0});
+    t.look_at({20.5, 0.5, 0.4});
+    CHECK(t.click() == 0 && t.at({20, 0, 0}) == slab_low);
+}
+
+void doors_hang_where_they_should() {
+    // Whoever looks north has the west on the left.
+    const auto place = [](Test& t, double x) {
+        t.hands.row[0] = low_shut;
+        t.stand({std::floor(x) + 0.5, 0, 0.5});
+        t.look_at({x, 0, -2.5});
+        CHECK(t.click() >= 2);
+        const Int3 low{static_cast<int>(std::floor(x)), 0, -3};
+        const bool right = t.at(low) == right_low;
+        CHECK(t.at(low) == (right ? right_low : low_shut) && t.at(low + Int3{0, 1, 0}) == (right ? right_up : up_shut));
+        return right;
+    };
+    // Where one aims.
+    Test free;
+    CHECK(!place(free, 0.3) && place(free, 10.7));
+    // A wall on one side calls for it, wherever one aims; walls on both sides leave the choice.
+    Test walls;
+    walls.set({1, 0, -3}, stone);
+    walls.set({9, 1, -3}, stone);
+    CHECK(place(walls, 0.3) && !place(walls, 10.7));
+    walls.set({19, 0, -3}, stone);
+    walls.set({21, 0, -3}, stone);
+    CHECK(!place(walls, 20.3));
+    // A flower is no wall.
+    walls.set({-5, 0, -3}, flower);
+    CHECK(!place(walls, -5.7));
+    // Two beside each other open away from one another, whichever was first and wherever one aimed.
+    for (const double aim : {0.3, 0.7}) {
+        for (const double next : {1.3, 1.7, -0.3, -0.7}) {
+            Test two;
+            place(two, aim);
+            CHECK(place(two, next) == (next > 0));
+            CHECK(two.at({0, 0, -3}) == (next > 0 ? low_shut : right_low) && two.at({0, 1, -3}) == (next > 0 ? up_shut : right_up));
+        }
+    }
+    // The third beside a pair leaves the pair alone.
+    Test three;
+    place(three, 0.3);
+    place(three, 1.3);
+    CHECK(!place(three, 2.3) && place(three, 3.3));
+    CHECK(three.at({0, 0, -3}) == low_shut && three.at({1, 0, -3}) == right_low && three.at({2, 0, -3}) == low_shut);
+}
+
 void lets_people_out_of_a_door() {
     Test t;
     t.set({0, 0, -3}, low_shut);
@@ -419,6 +515,8 @@ int main() {
     chooses_forms();
     picks();
     doors();
+    two_slabs_fill_a_cell();
+    doors_hang_where_they_should();
     lets_people_out_of_a_door();
     short_presses_are_not_lost();
     outlines();

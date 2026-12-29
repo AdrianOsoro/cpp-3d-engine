@@ -13,7 +13,31 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 add_test(NAME engine_named COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/named.cmake)
 
-foreach(test base_test errands_test region_file_test mesh_test view_test flight_test flat_test sun_view_test menu_test auto_share_test cell_map_test physics_test walker_test hands_test player_state_test loaded_land_test change_test world_save_test)
+# One to a line and in order, so that two branches that each add a test do not collide.
+foreach(test
+  auto_share_test
+  base_test
+  cell_map_test
+  change_test
+  disk_order_test
+  errands_test
+  flat_test
+  flight_test
+  frame_pace_test
+  hands_test
+  killed_save_test
+  loaded_land_test
+  menu_test
+  mesh_test
+  physics_test
+  player_state_test
+  region_file_test
+  save_steps_test
+  sun_view_test
+  view_test
+  walker_test
+  world_save_test
+)
   add_executable(engine_${test} tests/${test}.cpp)
   target_link_libraries(engine_${test} PRIVATE engine)
   add_test(NAME engine_${test} COMMAND engine_${test})
@@ -37,8 +61,8 @@ foreach(test heap_count_test steady_frame_test)
 endforeach()
 
 # The longest tests: their parts run side by side, see tests/parts.hpp.
-foreach(long "loading:drive slow_machine little_memory cover_and_seams edge_and_damage all_at_once threads slow_looks"
-        "land_changes:one_change all_together like_loaded_anew like_loaded_anew_threads fingerprint leaving")
+foreach(long "loading:drive slow_machine little_memory_standing little_memory_driving cover_and_seams edge_and_damage all_at_once threads slow_looks"
+        "land_changes:one_change all_together like_loaded_anew like_loaded_anew_threads full_painter overfull_painter refused_memory fingerprint leaving")
   string(REGEX REPLACE ":.*" "" name "${long}")
   string(REGEX REPLACE "^[^:]*:" "" parts "${long}")
   separate_arguments(parts)
@@ -50,10 +74,20 @@ foreach(long "loading:drive slow_machine little_memory cover_and_seams edge_and_
   add_test(NAME engine_${name}_complete COMMAND engine_${name}_test complete ${parts})
 endforeach()
 # These take longest, so they begin first when several run at once. The numbers only say the order.
-set_tests_properties(engine_loading_little_memory PROPERTIES COST 1000)
+set_tests_properties(engine_loading_little_memory_standing engine_loading_little_memory_driving PROPERTIES COST 1000)
 set_tests_properties(engine_loading_drive engine_land_changes_like_loaded_anew engine_land_changes_like_loaded_anew_threads PROPERTIES COST 500)
 
-# Everything so far needs neither the map nor a graphics card nor anything of src/. Continuous integration builds the target
+# Files as the replica reads them, so this one needs src/ too, but no map: it makes its own small regions.
+add_executable(engine_broken_files_test tests/broken_files_test.cpp)
+target_link_libraries(engine_broken_files_test PRIVATE engine_replica)
+target_compile_definitions(engine_broken_files_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+set(broken_files_parts fuzz one_bad_region taken_away changed_region colours exchanged refused_memory full_painter)
+foreach(part ${broken_files_parts})
+  add_test(NAME engine_broken_files_${part} COMMAND engine_broken_files_test ${part})
+endforeach()
+add_test(NAME engine_broken_files_complete COMMAND engine_broken_files_test complete ${broken_files_parts})
+
+# Everything so far needs neither the map nor a graphics card. Continuous integration builds the target
 # engine_tests and runs the tests with this label: ctest -L engine_alone
 add_custom_target(engine_tests)
 get_property(alone DIRECTORY PROPERTY TESTS)
@@ -88,6 +122,9 @@ foreach(tool bench look anatomy drive walk walk_bench)
   target_link_libraries(engine_${tool} PRIVATE engine_replica)
   target_compile_definitions(engine_${tool} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 endforeach()
+
+add_executable(engine_save_bench tools/save_bench.cpp)
+target_link_libraries(engine_save_bench PRIVATE engine)
 
 # The window and the graphics card need SDL3 and the shader compiler glslc: from the system, or unpacked by
 # scripts/get-engine-packages.sh. Without them everything above is still built.
@@ -124,7 +161,7 @@ foreach(test card_test shadow_test window_test)
 endforeach()
 add_library(engine_names_heard MODULE tests/names_heard.cpp)
 add_test(NAME engine_names_arrive COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DHEARD=$<TARGET_FILE:engine_names_heard>
-  "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
+  "-DPROGRAMS=$<TARGET_FILE:engine_card_test>;$<TARGET_FILE:engine_shadow_test>;$<TARGET_FILE:engine_window_test>" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names_arrive.cmake)
 set_tests_properties(engine_names_arrive PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   # What is forgiven must be the driver's alone: a leak of our own has to appear in the report.
@@ -132,6 +169,9 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   set_tests_properties(engine_leaks_are_noticed PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" PASS_REGULAR_EXPRESSION "forget_on_purpose"
     ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endif()
+
+add_executable(engine_save_copy_bench tools/save_copy_bench.cpp)
+target_link_libraries(engine_save_copy_bench PRIVATE engine)
 
 foreach(tool play card_bench change_bench)
   add_executable(engine_${tool} tools/${tool}.cpp)
