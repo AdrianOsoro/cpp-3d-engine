@@ -124,6 +124,7 @@ private:
     std::size_t side_ = 1;                // squares along one side of the grid, a power of two
     std::vector<Entry> unsorted_, by_row_, sorted_;
     std::vector<std::uint32_t> starts_;   // where each square begins in sorted_, and the end
+    std::vector<std::uint32_t> row_starts_;  // and where each row of squares does
     std::vector<std::uint32_t> counts_;   // for each block of things and each row of squares
 };
 
