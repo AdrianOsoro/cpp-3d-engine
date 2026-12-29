@@ -16,6 +16,7 @@ CardWatch::CardWatch(SDL_GPUDevice* device) : device_(device) {
         threads_.emplace_back([this, i] {
             name_this_thread("card " + std::to_string(i));
             watch();
+            SDL_CleanupTLS();  // SDL keeps its errors for each thread, and frees them by itself only in threads that it has started
         });
     }
 }

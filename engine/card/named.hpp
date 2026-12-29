@@ -25,13 +25,19 @@ private:
     SDL_PropertiesID id_;
 };
 
-inline CardBuffer make_buffer(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFlags usage, std::uint32_t bytes) {
+// Empty if the card has no room for it, for those who can do without.
+inline CardBuffer try_buffer(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFlags usage, std::uint32_t bytes) {
     const NameTag tag(SDL_PROP_GPU_BUFFER_CREATE_NAME_STRING, name);
     SDL_GPUBufferCreateInfo info{};
     info.usage = usage;
     info.size = bytes;
     info.props = tag.id();
-    return {check(SDL_CreateGPUBuffer(device, &info), "no memory on the graphics card"), {device}};
+    return {SDL_CreateGPUBuffer(device, &info), {device}};
+}
+inline CardBuffer make_buffer(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFlags usage, std::uint32_t bytes) {
+    CardBuffer buffer = try_buffer(device, name, usage, bytes);
+    check(buffer != nullptr, "no memory on the graphics card");
+    return buffer;
 }
 inline CardTransfer make_transfer(SDL_GPUDevice* device, const char* name, SDL_GPUTransferBufferUsage usage, std::uint32_t bytes) {
     const NameTag tag(SDL_PROP_GPU_TRANSFERBUFFER_CREATE_NAME_STRING, name);
