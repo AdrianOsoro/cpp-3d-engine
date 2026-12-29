@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
         std::size_t triangles = 0;
         for (const Chosen& c : chosen) {
             const Levels::Level& level = levels.level(c.level);
-            const std::size_t at = level.box.index(c.section);
+            const std::size_t at = level.cells.box.index(c.section);
             const double edge = kSectionEdge << c.level;
             items.push_back({handles[static_cast<std::size_t>(c.level)][at], {c.section.x * edge, c.section.y * edge, c.section.z * edge}, static_cast<float>(1 << c.level), c.skirts});
             ++used[static_cast<std::size_t>(c.level)];
