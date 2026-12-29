@@ -4,6 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 regions=build/regions
+if [[ ! -x build/engine/engine_play ]]; then
+    echo "The first time this builds everything, which takes a few minutes. After that it starts within seconds."
+fi
+mkdir -p build
 scripts/get-engine-packages.sh
 cmake --preset release > build/configure.log || { cat build/configure.log; exit 1; }
 if grep -q "engine: no window" build/configure.log; then
@@ -16,9 +20,10 @@ for region in 0,0 0,-1 -1,0 -1,-1; do
     [[ -f $regions/${region/,/_}.vox ]] || missing+=("$region")
 done
 ((${#missing[@]} == 0)) || targets+=(engine_export)
-cmake --build --preset release --target "${targets[@]}"
+cmake --build --preset release --parallel 8 --target "${targets[@]}"  # more at once could fill the memory
 if ((${#missing[@]} > 0)); then
     echo "Making ${#missing[@]} regions of 512 m from the map. This happens only once."
     build/engine/engine_export data/tiles "$regions" "${missing[@]}"
 fi
+echo "Mouse: look round. W A S D: fly. Space: up. Left Ctrl: down. Shift: faster. F3: numbers. F11: full screen. Esc: free the mouse, once more: quit."
 exec build/engine/engine_play "$regions" "$@"
