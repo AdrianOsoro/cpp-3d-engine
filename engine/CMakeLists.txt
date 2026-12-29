@@ -37,8 +37,8 @@ foreach(test heap_count_test steady_frame_test)
 endforeach()
 
 # The longest tests: their parts run side by side, see tests/parts.hpp.
-foreach(long "loading:drive slow_machine little_memory cover_and_seams edge_and_damage all_at_once threads slow_looks"
-        "land_changes:one_change all_together like_loaded_anew like_loaded_anew_threads fingerprint leaving")
+foreach(long "loading:drive slow_machine little_memory_standing little_memory_driving cover_and_seams edge_and_damage all_at_once threads slow_looks"
+        "land_changes:one_change all_together like_loaded_anew like_loaded_anew_threads full_painter overfull_painter refused_memory fingerprint leaving")
   string(REGEX REPLACE ":.*" "" name "${long}")
   string(REGEX REPLACE "^[^:]*:" "" parts "${long}")
   separate_arguments(parts)
@@ -50,10 +50,20 @@ foreach(long "loading:drive slow_machine little_memory cover_and_seams edge_and_
   add_test(NAME engine_${name}_complete COMMAND engine_${name}_test complete ${parts})
 endforeach()
 # These take longest, so they begin first when several run at once. The numbers only say the order.
-set_tests_properties(engine_loading_little_memory PROPERTIES COST 1000)
+set_tests_properties(engine_loading_little_memory_standing engine_loading_little_memory_driving PROPERTIES COST 1000)
 set_tests_properties(engine_loading_drive engine_land_changes_like_loaded_anew engine_land_changes_like_loaded_anew_threads PROPERTIES COST 500)
 
-# Everything so far needs neither the map nor a graphics card nor anything of src/. Continuous integration builds the target
+# Files as the replica reads them, so this one needs src/ too, but no map: it makes its own small regions.
+add_executable(engine_broken_files_test tests/broken_files_test.cpp)
+target_link_libraries(engine_broken_files_test PRIVATE engine_replica)
+target_compile_definitions(engine_broken_files_test PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+set(broken_files_parts fuzz one_bad_region taken_away changed_region colours exchanged refused_memory full_painter)
+foreach(part ${broken_files_parts})
+  add_test(NAME engine_broken_files_${part} COMMAND engine_broken_files_test ${part})
+endforeach()
+add_test(NAME engine_broken_files_complete COMMAND engine_broken_files_test complete ${broken_files_parts})
+
+# Everything so far needs neither the map nor a graphics card. Continuous integration builds the target
 # engine_tests and runs the tests with this label: ctest -L engine_alone
 add_custom_target(engine_tests)
 get_property(alone DIRECTORY PROPERTY TESTS)
