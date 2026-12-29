@@ -385,7 +385,10 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.draw_world(buffer, camera);
     p.finish_picture(buffer);
     const Timed submitting("submit");
-    p.watch.handed_in(work.hand_in_with_fence("the graphics card did not take the picture"));
+    p.shadows->handing_in();
+    SDL_GPUFence* const fence = work.hand_in_with_fence("the graphics card did not take the picture");
+    p.shadows->handed_in();
+    p.watch.handed_in(fence);
     p.drawn = true;
 }
 
@@ -425,6 +428,7 @@ void CardPainter::draw_glow(bool wanted) {
     p.glows = wanted;
 }
 
+ShadowQuality CardPainter::shadows() const { return parts_->shadows->quality(); }
 void CardPainter::draw_shadows(ShadowQuality quality) { parts_->shadows->use(quality); }
 double CardPainter::coarse_casters_within() const { return parts_->shadows->coarse_casters_within(parts_->day.to_sun); }
 void CardPainter::throw_shadows(std::span<const DrawItem> casters, std::span<const DrawItem> coarser) { parts_->shadows->throw_from(casters, coarser); }

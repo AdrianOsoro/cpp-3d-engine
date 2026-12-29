@@ -60,8 +60,9 @@ public:
     // What to draw besides, in all pictures from now on until told otherwise. It is copied.
     void put_on_top(const Flat& flat);
     // Shadows of the sun, from now on. They follow the painter's own sun, and take away only its part of the light. Without this call
-    // there are none, and nothing is kept for them.
+    // there are none, and nothing is kept for them. If the card refuses, everything stays as it was.
     void draw_shadows(ShadowQuality quality);
+    ShadowQuality shadows() const;
     // What may throw a shadow in the next pictures: everything round the eye that has a mesh, seen or not, in the same detail
     // in which it is drawn. `coarser` is the same, but what lies wholly within coarse_casters_within() metres of the eye may
     // be coarser: it serves only for shadows on land further away, and saves the card most of the work.
