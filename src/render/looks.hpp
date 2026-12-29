@@ -3,6 +3,11 @@
 
 #include <array>
 #include <filesystem>
+#include <optional>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "core/palette.hpp"
@@ -29,5 +34,16 @@ struct Look {
     std::vector<Aabb> boxes;
 };
 
-// Colours come from config/block_colours.txt. Blocks missing there are drawn magenta, and reported.
+// config/block_colours.txt: a block and the colours of its top and its sides on each line. A line that says something else is
+// reported and costs only itself. Throws std::runtime_error if there is no such file, or no colour in it.
+struct ColourTable {
+    ColourTable() = default;
+    explicit ColourTable(const std::filesystem::path& path);
+    std::unordered_map<std::string, std::pair<Colour, Colour>> of;  // top and side, in linear light
+    std::set<std::string> missing;                                  // reported already
+    std::optional<Colour> others;                                   // for all blocks that are not in `of`, without a word
+};
+
+// Blocks missing in the table are drawn magenta, and each is reported once.
+std::vector<Look> looks_of(const Palette& palette, ColourTable& colours);
 std::vector<Look> looks_of(const Palette& palette, const std::filesystem::path& colours);
