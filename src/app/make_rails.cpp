@@ -67,7 +67,7 @@ int main(int count, char** words) {
     std::atomic<int> damaged = 0;
     {
         std::vector<std::jthread> readers;
-        constexpr unsigned kReaders = 4;
+        constexpr unsigned kReaders = 8;
         for (unsigned n = 0; n < kReaders; ++n) {
             readers.emplace_back([&] {
                 for (std::size_t i = next++; i < regions.size(); i = next++) {

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "life/network.hpp"
+#include "life/rail_net.hpp"
 #include "life/real_walks.hpp"
 
 namespace real {
@@ -64,6 +65,8 @@ public:
     bool has(RegionKey region) const;
     // Takes some seconds, for it builds the region to see what stands in the way. Can be called from any thread.
     RoadPlan plan(RegionKey region) const;
+    // The railway tracks need only the tile: well under a second.
+    RailPlan rails(RegionKey region) const;
 
 private:
     std::filesystem::path tiles_;

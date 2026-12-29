@@ -5,7 +5,6 @@
 #include <numbers>
 #include <optional>
 #include <queue>
-#include <set>
 #include <tuple>
 
 namespace real {
@@ -387,9 +386,11 @@ void set_levels(Survey& s, const Meetings& meetings) {
     for (const auto& [node, places] : meetings) {
         const auto storey = [&](const Place& p) { return s.courses[static_cast<std::size_t>(p.course)].storey; };
         if (std::ranges::any_of(places, [&](const Place& p) { return storey(p) == 0; })) {
+            // Where only stairs come up, the deck need not come down: they reach it at its full height.
+            const bool stairs = std::ranges::all_of(places, [&](const Place& p) { return storey(p) != 0 || s.courses[static_cast<std::size_t>(p.course)].way->kind == WayKind::steps; });
             for (const Place& p : places) {
                 if (storey(p) != 0) {
-                    from_ground.offer(static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample), kFar);
+                    from_ground.offer(static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample), stairs && storey(p) > 0 ? kFar - kRampReach : kFar);
                 }
             }
         }
@@ -438,6 +439,21 @@ void set_levels(Survey& s, const Meetings& meetings) {
                 need(i, water + kOverWater);
             } else if (!on_foot(*course.way) && inside >= kRampReach) {
                 need(i, land_at(s, here.at) + kClearance);  // a viaduct
+            } else if (inside >= kRampReach) {
+                // A long footbridge that runs over the edge of a road without ever crossing its middle.
+                for (int dz = -1; dz <= 1; ++dz) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const auto found = squares.find({column(here.at.x / kSquare) + dx, column(here.at.z / kSquare) + dz});
+                        for (std::size_t k = 0; found != squares.end() && k < found->second.size(); ++k) {
+                            const Place& p = found->second[k];
+                            const Course& other = s.courses[static_cast<std::size_t>(p.course)];
+                            if (other.storey == 0 && sort_of(*other.way) == Sort::road && distance(here.at, other.samples[static_cast<std::size_t>(p.sample)].at) < other.half + course.half) {
+                                need(i, land_at(s, here.at) + kClearance);
+                                below.push_back(p);
+                            }
+                        }
+                    }
+                }
             }
             if (i + 1 == course.samples.size()) {
                 continue;
@@ -457,7 +473,7 @@ void set_levels(Survey& s, const Meetings& meetings) {
                             continue;
                         }
                         const float level = has_rail_height(other) ? a.base + kClearance : land_at(s, here.at) + kClearance * static_cast<float>(1 + other.storey);
-                        if (other.storey == 0 && sort_of(*other.way) == Sort::road) {
+                        if (other.storey == 0 && (sort_of(*other.way) == Sort::road || other.way->kind == WayKind::tram)) {
                             below.push_back(p);
                             below.push_back({p.course, p.sample + 1});
                         }
@@ -472,14 +488,37 @@ void set_levels(Survey& s, const Meetings& meetings) {
         }
     }
     // A street beside one that climbs to a deck stays low where it passes under that deck: a wall stands between the two. The
-    // stretch without a link is so long that what still comes round its ends has run out below the deck.
-    std::set<std::pair<std::size_t, std::size_t>> low;
+    // stretch without a link is so long that what still comes round its ends has run out below the deck. The map often cuts a road
+    // in pieces right at a bridge, so the stretch goes on through the ways that carry the same road.
+    // A freeway has a slip road on each side that climbs to the bridge from far away; it stays low until those have come down. That
+    // is as far as every region sees beyond its own edge, so that both sides of a border find the same.
+    std::map<std::pair<std::size_t, std::size_t>, float> low;  // and how much of the stretch is left there
+    std::priority_queue<std::tuple<float, std::size_t, std::size_t>> ahead;
     for (const Place& p : below) {
-        const auto c = static_cast<std::size_t>(p.course);
-        const std::vector<Sample>& samples = s.courses[c].samples;
-        for (std::size_t i = 0; i < samples.size(); ++i) {
-            if (std::abs(samples[i].s - samples[static_cast<std::size_t>(p.sample)].s) <= kRampReach / 2) {
-                low.emplace(c, i);
+        // The same for tram tracks of their own beside a path that climbs; those in a street go with its lanes.
+        const Course& course = s.courses[static_cast<std::size_t>(p.course)];
+        const bool apart = is_motorway(*course.way) || (course.way->kind == WayKind::tram && !course.samples[static_cast<std::size_t>(p.sample)].in_road);
+        ahead.emplace(apart ? static_cast<float>(kMargin) : kRampReach / 2, static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample));
+    }
+    while (!ahead.empty()) {
+        const auto [left, c, i] = ahead.top();
+        ahead.pop();
+        if (left < 0 || !low.try_emplace({c, i}, left).second) {
+            continue;
+        }
+        const Course& course = s.courses[c];
+        if (i > 0) {
+            ahead.emplace(left - (course.samples[i].s - course.samples[i - 1].s), c, i - 1);
+        }
+        if (i + 1 < course.samples.size()) {
+            ahead.emplace(left - (course.samples[i + 1].s - course.samples[i].s), c, i + 1);
+        }
+        if (const auto found = meetings.find(course.samples[i].node); found != meetings.end()) {
+            for (const Place& p : found->second) {
+                const Course& other = s.courses[static_cast<std::size_t>(p.course)];
+                if (other.storey == 0 && other.way->kind == course.way->kind && other.way->name == course.way->name) {
+                    ahead.emplace(left, static_cast<std::size_t>(p.course), static_cast<std::size_t>(p.sample));
+                }
             }
         }
     }
@@ -914,7 +953,10 @@ bool is_motorway(const Way& way) { return way.kind == WayKind::motorway || (way.
 
 int storey_of(const Way& way) {
     const int layer = way.layer;
-    return way.kind == WayKind::pier ? 1 : way.bridge ? std::max(1, layer) : way.tunnel && layer < 0 ? layer : 0;
+    // Inside car parks and shops many ways have a layer and are no bridges. A walk as wide as a street that lies above the ground is
+    // one, though the map forgets to say so for the middle of the William Barak Bridge.
+    const bool bridge = way.bridge || (way.kind == WayKind::pedestrian && layer > 0 && !way.tunnel);
+    return way.kind == WayKind::pier ? 1 : bridge ? std::max(1, layer) : way.tunnel && layer < 0 ? layer : 0;
 }
 
 Sort sort_of(const Way& way) {

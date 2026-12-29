@@ -1,0 +1,39 @@
+# From the crossing before Flinders Street Station into a building at Federation Square, and up its three flights of stairs.
+start 24.5 12 -35.5
+hold 1
+go 41 -35.5
+go 41 -39.5
+go 42.5 -39.5
+go 42.5 -40.5
+go 44.5 -40.5
+go 46.5 -41.5
+go 70.5 -55
+go 81.5 -55.5
+go 81.5 -58.5
+look 100 0
+picture entrance
+go 90.5 -58.5
+go 90.5 -56.5
+go 94.5 -55.5
+go 94.5 -48.5
+below 11.5
+go 96.5 -47.5
+look 180 15
+picture foot_of_stairs
+go 96.5 -39.5
+above 16.9
+go 97.5 -39.5
+go 97.5 -46.5
+above 22.9
+go 96.5 -46.5
+go 96.5 -38.5
+above 27.9
+look 0 -10
+picture upstairs
+# and down again
+go 96.5 -46.5
+go 97.5 -46.5
+go 97.5 -39.5
+go 96.5 -39.5
+go 96.5 -47.5
+below 11.5
