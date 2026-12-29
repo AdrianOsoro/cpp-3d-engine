@@ -59,6 +59,7 @@ private:
     CreatureRules rules_;
     Crowd crowd_;
     bool looked_ = false;  // false when somebody has come, gone or been moved since crowd_ was told
+    std::uint64_t steps_ = 0;
     std::uint32_t dice_ = 2463534242;
 };
 

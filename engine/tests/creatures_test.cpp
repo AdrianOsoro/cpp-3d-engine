@@ -135,10 +135,11 @@ void crowd_in_a_yard() {
         Jobs jobs(threads);
         Creatures creatures(things, jobs, kStay);
         std::uint32_t seed = 1;
+        std::vector<Thing> all;
         for (int x = -18; x < 18; ++x) {
             for (int z = -18; z < 18; z += 2) {
                 if (x < -4 || x > 9) {
-                    creatures.make({x + 0.5, 0, z + 0.5}, static_cast<float>(seed % 6), seed);
+                    all.push_back(creatures.make({x + 0.5, 0, z + 0.5}, static_cast<float>(seed % 6), seed));
                     ++seed;
                 }
             }
@@ -156,9 +157,10 @@ void crowd_in_a_yard() {
         }
         std::vector<Spot> ends;
         std::size_t moved = 0;
-        for (const Body& body : bodies_of(things)) {
-            moved += std::hypot(place_of(body.at).x - place_of(start[ends.size()].at).x, place_of(body.at).z - place_of(start[ends.size()].at).z) > 1 ? 1U : 0U;
-            ends.push_back(body.at);
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            const Place from = place_of(start[i].at), to = things.get<Pose>(all[i])->at;
+            moved += std::hypot(to.x - from.x, to.z - from.z) > 1 ? 1U : 0U;
+            ends.push_back(things.get<Walker>(all[i])->body.at);
         }
         CHECK(moved > start.size() / 2);
         first = first.empty() ? ends : first;

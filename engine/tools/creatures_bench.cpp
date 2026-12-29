@@ -1,10 +1,12 @@
-// How long creatures take in a true world: engine_creatures_bench FILE,FILE... [COUNT,COUNT...] [SECONDS]
+// How long creatures take in a true world: engine_creatures_bench FILE,FILE... [COUNT,COUNT...] [SECONDS] [THREADS,THREADS...]
 // They start on the ground or a roof and walk about. Afterwards it looks whether anybody stands in a wall or in somebody else, and whether
 // 1, 4 and 16 threads have come to the same end.
 #include <algorithm>
+#include <ctime>
 #include <filesystem>
 #include <memory>
 #include <print>
+#include <span>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -22,12 +24,12 @@ namespace {
 
 constexpr double kBudget = 2;  // ms a step, of the 16.7 that a frame has
 
-bool run(const Region& world, const CellMap& map, const SolidTable& solids, std::size_t count, double seconds) {
+bool run(const Region& world, const CellMap& map, const SolidTable& solids, std::size_t count, double seconds, std::span<const double> all_threads) {
     const Int3 size = world.high - world.low;
     std::vector<Spot> first;
     bool good = true;
-    for (const unsigned threads : {1U, 4U, 16U}) {
-        Jobs jobs(threads);
+    for (const double threads : all_threads) {
+        Jobs jobs(static_cast<unsigned>(threads));
         Things things;
         Creatures creatures(things, jobs, {.farthest = 1e9});
         Ground ground(map, solids);
@@ -44,11 +46,13 @@ bool run(const Region& world, const CellMap& map, const SolidTable& solids, std:
             creatures.step(map, solids, player);
         }
         std::vector<double> times;
+        const std::clock_t began = std::clock();  // of all threads together: on a busy machine this tells more than the time that passed
         for (int i = 0; i < static_cast<int>(seconds * 60); ++i) {
             const Stopwatch watch;
             creatures.step(map, solids, player);
             times.push_back(watch.milliseconds());
         }
+        const double worked = static_cast<double>(std::clock() - began) / CLOCKS_PER_SEC * 1000 / static_cast<double>(times.size());
         std::ranges::sort(times);
         std::vector<Spot> ends;
         std::size_t walled = 0, touching = 0;
@@ -70,7 +74,7 @@ bool run(const Region& world, const CellMap& map, const SolidTable& solids, std:
         first = first.empty() ? ends : first;
         const double middle = times[times.size() / 2], slow = times[times.size() * 99 / 100];
         good = good && ends == first && walled == 0;
-        std::println("{} creatures, {:2} threads: {:.2f} ms for half of the steps, {:.2f} ms for 99 %, {:.2f} ms at worst; budget {} ms {}; {} in a wall, {} in one another; {}", count, jobs.threads(), middle, slow, times.back(), kBudget,
+        std::println("{} creatures, {:2} threads: {:.2f} ms for half of the steps, {:.2f} ms for 99 %, {:.2f} ms at worst, {:.2f} ms of work on average; budget {} ms {}; {} in a wall, {} in one another; {}", count, jobs.threads(), middle, slow, times.back(), worked, kBudget,
                      slow <= kBudget ? "kept" : "NOT kept", walled, touching / 2, ends == first ? "the same as on one thread" : "NOT the same as on one thread");
     }
     return good;
@@ -80,7 +84,7 @@ bool run(const Region& world, const CellMap& map, const SolidTable& solids, std:
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::println(stderr, "engine_creatures_bench FILE,FILE... [COUNT,COUNT...] [SECONDS]");
+        std::println(stderr, "engine_creatures_bench FILE,FILE... [COUNT,COUNT...] [SECONDS] [THREADS,THREADS...]");
         return 2;
     }
     std::vector<Region> regions;
@@ -96,7 +100,7 @@ int main(int argc, char** argv) {
     map.add(std::make_shared<const ReadyColumns>(world.box(), world.sections));
     bool good = true;
     for (const double count : tools::numbers(argc > 2 ? argv[2] : "1000,10000")) {
-        good = run(world, map, solids, static_cast<std::size_t>(count), argc > 3 ? std::stod(argv[3]) : 20) && good;
+        good = run(world, map, solids, static_cast<std::size_t>(count), argc > 3 ? std::stod(argv[3]) : 20, tools::numbers(argc > 4 ? argv[4] : "1,4,16")) && good;
     }
     return good ? 0 : 1;
 }
