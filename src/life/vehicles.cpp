@@ -11,6 +11,7 @@
 #include "life/level_crossings.hpp"
 #include "life/places.hpp"
 #include "life/real_trains.hpp"
+#include "life/street_models.hpp"
 
 namespace {
 
@@ -547,7 +548,8 @@ Fleet make_fleet() {
     const std::vector<std::string> drivers{"villager|profession=farmer", "villager|profession=leatherworker", "villager|profession=fletcher", "villager|profession=mason"};
     k.push_back({"donkey cart", 5.2, 1.7, 1.9, 2.4, 1.7, 5, only(Way::old_town) | only(Way::dirt), {add(cart("hay_block")), add(cart("melon")), add(cart("oak_log")), add(cart("barrel"))}, kCartSeat, kCartSeatZ,
                  {{Crew::Role::rider, drivers}, {Crew::Role::walks_ahead, {"donkey|", "mule|"}, 2.35, 0}}, {}, 0, 1.3});
-    k.push_back({"wagon", 6.7, 1.9, 2.6, 2.6, 1.6, 2, only(Way::old_town), {add(wagon("white_wool")), add(wagon("light_gray_wool"))}, kWagonSeat, kWagonSeatZ,
+    // The horse belongs to its length: with the points that follow the lane far apart, it keeps to the road in a sharp bend.
+    k.push_back({"wagon", 6.7, 1.9, 2.6, 4.2, 1.6, 2, only(Way::old_town), {add(wagon("white_wool")), add(wagon("light_gray_wool"))}, kWagonSeat, kWagonSeatZ,
                  {{Crew::Role::rider, drivers}, {Crew::Role::walks_ahead, {"horse|variant=brown", "horse|variant=chestnut"}, 3.3, 0}}, {}, 0, 1.25});
     k.push_back({"rider", 2.6, 1.4, 2.4, 1.3, 2.6, 5, only(Way::old_town) | only(Way::dirt), {}, 0, 0,
                  {{Crew::Role::walks_ahead, {"horse|variant=brown", "horse|variant=white", "horse|variant=dark_brown", "horse|variant=gray", "horse|variant=chestnut"}, 0, 0},
@@ -560,6 +562,9 @@ Fleet make_fleet() {
     city_tram.trailer_length = 11.7;
     k.push_back(city_tram);
     k.push_back({"old tram", 12.8, 2.54, 3, 6.5, 9, 1, only(Way::tram), {add(old_tram())}});
+    k.push_back({"rubbish truck", 7, 2.5, 3.1, 4.2, 10, 2, in_town, {add(rubbish_truck())}});
+    k.push_back({"parcel van", 5.2, 2.14, 2.3, 3.4, 14, 3, in_town, {add(parcel_van())}});
+    k.push_back({"street sweeper", 4.6, 2.1, 2.5, 2.6, 5, 1, in_town, {add(street_sweeper())}});
     for (const bool ns : {false, true}) {
         for (const bool ew : {false, true}) {
             for (int phase = 0; phase < kSignalPhases; ++phase) {
@@ -573,5 +578,8 @@ Fleet make_fleet() {
     }
     for (Model& model : train_models()) { fleet.models.push_back(std::move(model)); }
     for (Model& model : gate_models()) { fleet.models.push_back(std::move(model)); }
+    for (Model& model : street_models()) {
+        add(std::move(model));
+    }
     return fleet;
 }
