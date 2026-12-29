@@ -1,9 +1,10 @@
 // Walk and fly through saved regions in a window:
-//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--creatures N] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
 // --through-walls flies freely, without a body that walls could stop.
+// --creatures: so many walk about near the player, 1 without it.
 // --settings: where the player's settings are kept; usually in their folder for such things. A test keeps none without it.
 // --worlds: where the worlds that were played are saved, in the same way.
 // --list: a test begins in the start menu and plays this written list, see play_list.hpp. Its pictures lie beside PICTURE.png.
@@ -29,6 +30,7 @@
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
 #include "engine/change/world_save.hpp"
+#include "engine/creatures/creatures.hpp"
 #include "engine/hands/hands.hpp"
 #include "engine/hands/player_state.hpp"
 #include "engine/menu/game_menu.hpp"
@@ -38,6 +40,7 @@
 #include "engine/tools/arguments.hpp"
 #include "engine/tools/play_list.hpp"
 #include "engine/view/auto_share.hpp"
+#include "engine/view/figures.hpp"
 #include "engine/view/flight.hpp"
 #include "engine/view/land_changes.hpp"
 #include "engine/view/loaded_land.hpp"
@@ -63,6 +66,7 @@ struct Options {
     Enlarge enlarge = Enlarge::fsr1;
     int smooth = 4;
     bool through_walls = false;
+    std::size_t creatures = 1;
     std::vector<double> test;  // seconds, width, height
     std::vector<double> route;
     std::filesystem::path picture, settings;
@@ -101,6 +105,8 @@ Options read_options(int argc, char** argv) {
             out.smooth = static_cast<int>(tools::numbers(next()).at(0));
         } else if (word == "--through-walls") {
             out.through_walls = true;
+        } else if (word == "--creatures") {
+            out.creatures = static_cast<std::size_t>(std::clamp(tools::numbers(next()).at(0), 0.0, 20000.0));
         } else if (word == "--route") {
             out.route = tools::numbers(next());
             if (out.route.empty() || out.route.size() % 2 != 0) {
@@ -269,13 +275,23 @@ private:
     std::unordered_map<std::string, RowThing> known_;
 };
 
+// How long the creatures take in a step.
+struct StepTimes {
+    std::vector<double> all;  // milliseconds
+    void note(double milliseconds) {
+        if (all.size() < 100'000) {
+            all.push_back(milliseconds);
+        }
+    }
+};
+
 // One world being played, from the moment it is chosen. Another world gets another one of these.
 class Session {
 public:
     // Without a folder nothing is saved. Throws std::runtime_error if there is a save that cannot be used.
-    Session(std::string name, const std::filesystem::path& folder, WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules, std::span<const double> from, bool through_walls)
+    Session(std::string name, const std::filesystem::path& folder, WorldSource& source, Painter& painter, Errands& errands, const LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures)
         : name_(std::move(name)), save_(folder.empty() ? nullptr : std::make_unique<WorldSave>(folder, kRegionEdge)), errands_(errands), loader_(source, painter, errands, rules, save_.get()),
-          changes_(loader_, land_, jobs_), through_walls_(through_walls), player_({}) {
+          changes_(loader_, land_, jobs_), painter_(painter), creatures_(things_, jobs_), wanted_creatures_(creatures), through_walls_(through_walls), player_({}) {
         const Gaze gaze = Gaze::towards({from[0], from[1], from[2]}, {from[3], from[4], from[5]});
         PlayerState state{.feet = {from[0], from[1] - static_cast<double>(Pace{}.eyes), from[2]}, .yaw = gaze.yaw, .pitch = gaze.pitch};
         std::ranges::copy(replica::first_row(), state.row.begin());
@@ -307,15 +323,22 @@ public:
         land_.update(loader_);
         if (!paused) {
             flying_ = flying_ != actions.was_pressed(Action::fly);
-            player_.frame(land_, seconds, wishes_of(actions, flying_), [&](const Walker& walker, const Wishes& now) {
+            player_.frame(LandWithCreatures<LoadedLand>{land_, creatures_}, seconds, wishes_of(actions, flying_), [&](const Walker& walker, const Wishes& now) {
                 {
                     Ground ground(land_.cells(), land_.solids());
-                    step_hands(ground, land_.hands(), hands_, walker, {}, now, {}, 1.0F / 60, deed_);
+                    creatures_.near(walker.body, kArm, near_);
+                    step_hands(ground, land_.hands(), hands_, walker, near_, now, {}, 1.0F / 60, deed_);
                 }
                 if (!deed_.empty()) {
                     changes_.change(deed_);
                 }
                 changes_.end_step();
+                const Stopwatch watch;
+                for (int i = 0; i < kNewInAStep && creatures_.size() < wanted_creatures_; ++i) {
+                    creatures_.settle(land_.cells(), land_.solids(), walker.body, 6, wanted_creatures_ > 50 ? 120 : 20);
+                }
+                creatures_.step(land_.cells(), land_.solids(), walker.body);
+                creature_steps_.note(watch.milliseconds());
             });
             look_through_eyes();
         }
@@ -373,6 +396,21 @@ public:
         return id == kUnknown ? "nothing loaded" : loader_.names().name(id);
     }
 
+    // The creatures in view, for the picture that comes now.
+    void show_creatures(const Camera& camera, std::vector<DrawItem>& items) {
+        if (!figures_) {
+            const CellId kind = loader_.names().number(std::string(replica::creature_look()));
+            if (const LookTable* const looks = loader_.looks_of(kind)) {
+                figures_.emplace(painter_, *looks, kind, standing_figure());
+            }
+        }
+        if (figures_) {
+            figures_->add<Head>(things_, camera, static_cast<float>(player_.share()), 200, items);
+        }
+    }
+    std::size_t creatures() const { return creatures_.size(); }
+    const StepTimes& creature_steps() const { return creature_steps_; }
+
     const std::string& name() const { return name_; }
     WorldLoader& loader() { return loader_; }
     Place eye() const { return flight_.eye; }
@@ -381,6 +419,8 @@ public:
 
 private:
     static constexpr std::string_view kPlayer = "player";
+    static constexpr double kArm = 6;  // metres: nothing is built further away
+    static constexpr int kNewInAStep = 8;
 
     void look_through_eyes() {
         const Eye eye = player_.eye();
@@ -404,6 +444,13 @@ private:
     WorldLoader loader_;
     LoadedLand land_;
     LandChanges changes_;
+    Painter& painter_;
+    Things things_;  // all that lives here
+    Creatures creatures_;
+    std::size_t wanted_creatures_;
+    std::vector<Body> near_;
+    std::optional<Figures> figures_;
+    StepTimes creature_steps_;
     bool through_walls_, flying_ = false;
     Flight flight_;  // the eye, also of someone who walks
     Player player_;
@@ -457,11 +504,11 @@ int play(const Options& options) {
     const auto enter = [&](const std::string& name) {
         session.reset();  // first, so that the card and the memory never hold two worlds
         try {
-            session.emplace(name, name.empty() || worlds_folder.empty() ? "" : saved.folder_of(name), world, painter, errands, rules, options.from, options.through_walls);
+            session.emplace(name, name.empty() || worlds_folder.empty() ? "" : saved.folder_of(name), world, painter, errands, rules, options.from, options.through_walls, options.creatures);
             return true;
         } catch (const std::exception& error) {
             trouble = error.what();
-            session.emplace("", "", world, painter, errands, rules, options.from, options.through_walls);
+            session.emplace("", "", world, painter, errands, rules, options.from, options.through_walls, options.creatures);
             return false;
         }
     };
@@ -632,6 +679,9 @@ int play(const Options& options) {
         painter.draw_share(share, options.enlarge);
         const Camera camera = session->gaze().camera(session->eye(), kAngle, painter.width(), painter.height());
         loader.choose(camera, items);
+        if (!items.empty()) {
+            session->show_creatures(camera, items);
+        }
 
         const int width = painter.width(), height = painter.height();
         for (const std::string& problem : session->take_problems()) {
@@ -687,6 +737,10 @@ int play(const Options& options) {
     if (test) {
         if (!measured.frames.empty()) {
             measured.print(painter, state);
+            if (std::vector<double> times = session->creature_steps().all; !times.empty()) {
+                std::ranges::sort(times);
+                std::println("{} creatures: half of the steps took less than {:.2f} ms, 99 % less than {:.2f} ms, the longest {:.2f} ms", session->creatures(), times[times.size() / 2], times[times.size() * 99 / 100], times.back());
+            }
         }
         if (!options.route.empty()) {
             std::println("{} of {} places reached; at {:.0f} {:.0f} {:.0f} after {:.0f} s", runner.reached(), options.route.size() / 2, session->eye().x, session->eye().y, session->eye().z, measured.seconds);
