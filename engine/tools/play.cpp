@@ -4,7 +4,7 @@
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
 // --through-walls flies freely, without a body that walls could stop.
-// --creatures: so many walk about near the player, 1 without it.
+// --creatures: so many walk about near the player. Without it 1, but none in a test, where it could stand in the way.
 // --settings: where the player's settings are kept; usually in their folder for such things. A test keeps none without it.
 // --worlds: where the worlds that were played are saved, in the same way.
 // --list: a test begins in the start menu and plays this written list, see play_list.hpp. Its pictures lie beside PICTURE.png.
@@ -71,7 +71,7 @@ struct Options {
     Enlarge enlarge = Enlarge::fsr1;
     int smooth = 4;
     bool through_walls = false;
-    std::size_t creatures = 1;
+    std::optional<std::size_t> creatures;
     std::vector<double> test;  // seconds, width, height
     std::vector<double> route;
     std::filesystem::path picture, settings;
@@ -465,6 +465,7 @@ private:
 int play(const Options& options) {
     const Stopwatch since_start;
     const bool test = !options.test.empty();
+    const std::size_t creatures = options.creatures.value_or(test ? 0 : 1);
     if (!has_regions(options.folder)) {
         std::println(stderr, "No regions in {}. engine_export makes them; see engine/README.md.", options.folder.string());
         return 1;
@@ -510,11 +511,11 @@ int play(const Options& options) {
     const auto enter = [&](const std::string& name) {
         session.reset();  // first, so that the card and the memory never hold two worlds
         try {
-            session.emplace(name, name.empty() || worlds_folder.empty() ? "" : saved.folder_of(name), world, painter, errands, rules, options.from, options.through_walls, options.creatures);
+            session.emplace(name, name.empty() || worlds_folder.empty() ? "" : saved.folder_of(name), world, painter, errands, rules, options.from, options.through_walls, creatures);
             return true;
         } catch (const std::exception& error) {
             trouble = error.what();
-            session.emplace("", "", world, painter, errands, rules, options.from, options.through_walls, options.creatures);
+            session.emplace("", "", world, painter, errands, rules, options.from, options.through_walls, creatures);
             return false;
         }
     };
