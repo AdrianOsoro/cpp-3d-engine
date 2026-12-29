@@ -5,9 +5,11 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <print>
 #include <thread>
@@ -15,6 +17,8 @@
 
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
+#include "engine/tests/parts.hpp"
+#include "engine/tests/watched_memory.hpp"
 
 using namespace engine;
 namespace fs = std::filesystem;
@@ -82,11 +86,20 @@ public:
         for (const Vertex& v : mesh.vertices) {
             CHECK(v.material() < materials);  // never a material that the painter does not know yet
         }
+        if (corners + mesh.vertices.size() > room) {
+            ++refused;
+            throw NoRoom("the painter is full");
+        }
+        corners += mesh.vertices.size();
         const auto handle = static_cast<MeshHandle>(next_++);
         meshes[handle] = mesh;
         return handle;
     }
-    void forget(MeshHandle mesh) override { CHECK(meshes.erase(mesh) == 1); }
+    void forget(MeshHandle mesh) override {
+        corners -= meshes.at(mesh).vertices.size();
+        meshes.erase(mesh);
+    }
+    std::size_t room = std::numeric_limits<std::size_t>::max(), corners = 0, refused = 0;
     void draw(const Camera&, std::span<const DrawItem>) override {}
 
 private:
@@ -140,8 +153,9 @@ struct Game {
             }
             quiet = worked || loader.state().under_way > 0 || loader.state().remaking > 0 ? 0 : quiet + 1;
         }
-        CHECK(loader.state().problems.empty());
+        CHECK(troubled || loader.state().problems.empty());
     }
+    bool troubled = false;  // something went wrong on purpose
     Picture picture() {
         Picture all;
         std::vector<DrawItem> items;
@@ -299,6 +313,113 @@ void test_like_loaded_anew(int threads) {
     fs::remove_all(folder);
 }
 
+// Someone builds while the painter has no room, and what is built needs more of it than what was there. The game goes on, no
+// place is ever without ground, nothing that was built is lost, and once there is room all of it is seen.
+void test_full_painter(std::size_t share) {
+    const fs::path folder = fresh_folder();
+    Picture changed;
+    std::map<Int3, std::string> expected;
+    {
+        WorldSave save(folder, kRegionEdge);
+        Game game(&save);
+        game.settle();
+        game.troubled = true;
+        const std::size_t whole = game.painter.corners;
+        game.painter.room = whole * share / 100;  // of 100: it is full from now on, even fuller than allowed, or nearly full
+        const CellId glow = game.number("glow");
+        int errands = 0;
+        std::size_t deeds = 0;
+        for (int i = 0; i < 2400; ++i) {
+            if (i < 1200 && i % 20 == 0) {  // single blocks in the air: six sides each
+                Deed deed;
+                for (int n = 0; n < 40; ++n) {
+                    deed.push_back({{470 + (i / 20 * 7 + n * 2) % 80, 10 + n % 3 * 2, -30 + (i / 20 + n * 4) % 70}, glow});
+                }
+                std::ranges::sort(deed, {}, &Change::cell);
+                deed.erase(std::ranges::unique(deed, {}, &Change::cell).begin(), deed.end());
+                std::erase_if(deed, [&](const Change& change) { return game.at(change.cell) != kEmpty; });
+                CHECK(deed.empty() || game.changes.change(deed) > 0);
+                for (const Change& change : deed) {
+                    expected[change.cell] = "glow";
+                }
+                deeds += deed.empty() ? 0 : 1;
+                game.changes.end_step();
+            }
+            game.frame();
+            errands += game.errands.run_one() && i >= 1800 ? 1 : 0;
+            CHECK(game.painter.corners <= std::max(game.painter.room, whole));
+            game.picture();  // looks for gaps
+        }
+        for (const auto& [cell, name] : expected) {
+            CHECK(game.at(cell) == glow);
+        }
+        std::println("room for {} of 100: {} deeds, {} meshes refused, detail {:.2f}, {} errands in the last 600 frames", share, deeds, game.painter.refused, game.loader.state().detail, errands);
+        CHECK(game.loader.state().problems.size() == 1);
+        CHECK(deeds > 30 && expected.size() > 1000 && game.painter.refused > 0 && errands <= 48);
+        game.painter.room = std::numeric_limits<std::size_t>::max();
+        for (int i = 0; i < 18'000 && (i < 1200 || game.loader.state().detail < 1); ++i) {
+            game.frame();
+            game.errands.run_one();
+        }
+        CHECK(game.loader.state().detail >= 1);
+        game.settle();
+        changed = game.picture();
+        CHECK(save.save().empty());
+    }
+    WorldSave save(folder, kRegionEdge);
+    Game anew(&save);
+    anew.settle();
+    const Picture loaded = anew.picture();
+    CHECK(changed.size() == loaded.size() && changed == loaded);
+    fs::remove_all(folder);
+}
+
+// The computer has no memory for a moment, while changed land is being meshed or its coarser levels are worked out.
+void test_refused_memory() {
+    Game game(nullptr);
+    game.settle();
+    const Picture before = game.picture();
+    Picture right;
+    int refused = 0;
+    for (const long after : {-1, 0, 7, 40, 79, 100, 120, 140, 160, 180, 200, 230, 300, 500}) {  // requests until one fails; first without
+        const CellId glow = game.number("glow");
+        Deed tower;
+        for (int y = 10; y < 34; ++y) {
+            tower.push_back({{511, y, 0}, glow});
+            tower.push_back({{512, y, 0}, glow});
+        }
+        std::ranges::sort(tower, {}, &Change::cell);
+        const DeedNumber number = game.changes.change(tower);
+        CHECK(number > 0);
+        game.changes.end_step();
+        long left = after;
+        for (int i = 0; i < 800; ++i) {  // what failed is tried again after ten seconds at the latest
+            game.frame();
+            watched_memory::refuse_after = left;
+            while (game.errands.run_one()) {
+            }
+            left = std::exchange(watched_memory::refuse_after, -1);
+        }
+        refused += after >= 0 && left < 0 ? 1 : 0;
+        game.troubled = refused > 0;
+        game.settle();
+        if (after < 0) {
+            right = game.picture();
+            CHECK(right != before);
+        }
+        CHECK(game.picture() == right);
+        CHECK(game.changes.undo(number) > 0);
+        game.changes.end_step();
+        game.settle();
+        CHECK(game.picture() == before);
+    }
+    std::println("memory was refused {} times", refused);
+    for (const std::string& problem : game.loader.state().problems) {
+        std::println("  {}", problem);
+    }
+    CHECK(refused > 6 && game.loader.state().problems.size() >= 2);
+}
+
 // The same deeds give the same number, whichever region came first and however many threads there were.
 void test_fingerprint() {
     std::vector<std::uint64_t> numbers;
@@ -339,14 +460,10 @@ void test_leaving() {
     }
 }
 
+constexpr std::array kParts{Part{"one_change", test_one_change}, Part{"all_together", test_all_together}, Part{"like_loaded_anew", [] { test_like_loaded_anew(0); }},
+                            Part{"like_loaded_anew_threads", [] { test_like_loaded_anew(4); }}, Part{"full_painter", [] { test_full_painter(100); }},
+                            Part{"overfull_painter", [] { test_full_painter(60); }}, Part{"refused_memory", test_refused_memory}, Part{"fingerprint", test_fingerprint}, Part{"leaving", test_leaving}};
+
 }  // namespace
 
-int main() {
-    test_one_change();
-    test_all_together();
-    test_like_loaded_anew(0);
-    test_like_loaded_anew(4);
-    test_fingerprint();
-    test_leaving();
-    std::println("changing the land: all good");
-}
+int main(int argc, char** argv) { run_parts(kParts, argc, argv); }

@@ -30,7 +30,8 @@ struct Change {
     friend bool operator==(const Change&, const Change&) = default;
 };
 
-// All of it is done, or nothing.
+// All of it is done, or nothing: in memory, and in a save as well. There a deed across a border lies in two files, which could be
+// torn apart in two ways: by an end between the two, and by copying them at different moments. See WorldSave for what stops both.
 using Deed = std::vector<Change>;
 Deed undo_of(std::span<const Change> done);  // undoing is a deed too
 

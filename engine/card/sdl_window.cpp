@@ -4,6 +4,7 @@
 #include <cmath>
 #include <optional>
 
+#include "engine/base/profiler.hpp"
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {
@@ -28,6 +29,7 @@ std::optional<Action> action_of(SDL_Scancode key) {
         case SDL_SCANCODE_F11: return Action::full_screen;
         case SDL_SCANCODE_F3: return Action::numbers;
         case SDL_SCANCODE_F4: return Action::fewer_pixels;
+        case SDL_SCANCODE_F8: return Action::trace;
         default: return std::nullopt;
     }
 }
@@ -318,6 +320,7 @@ void SdlWindow::show() {
     if (!p.drawn) {
         return;
     }
+    const Timed timed("wait for the screen");
     SDL_GPUCommandBuffer* const buffer = check(SDL_AcquireGPUCommandBuffer(p.device), "the graphics card");
     SDL_GPUTexture* screen = nullptr;
     Uint32 wide = 0, high = 0;
@@ -335,7 +338,7 @@ void SdlWindow::show() {
         info.destination.h = high;
         info.load_op = SDL_GPU_LOADOP_DONT_CARE;
         info.filter = info.source.w == wide && info.source.h == high ? SDL_GPU_FILTER_NEAREST : SDL_GPU_FILTER_LINEAR;
-        SDL_BlitGPUTexture(buffer, &info);
+        blit(buffer, "to the screen", info);
     }
     check(SDL_SubmitGPUCommandBuffer(buffer), "the graphics card did not take the picture");
 }

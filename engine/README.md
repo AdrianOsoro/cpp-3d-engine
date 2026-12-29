@@ -4,7 +4,7 @@ The base of our own game engine, in C++23. Its first world is the replica of Vic
 other games can use the rest. It needs nothing but the standard library, except for the window and the graphics card: those
 use SDL3, and everything else is built and tested without it.
 
-What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
+What the engine shall become is in [OBJECTIVES.md](OBJECTIVES.md). What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
 
 ## Walk and fly through Melbourne
 
@@ -30,6 +30,7 @@ After that it starts at once.
 | Middle mouse button | take the same kind in hand |
 | Wheel, or 1 to 9 | choose from the row |
 | F3 | frames a second and how much is drawn |
+| F8 | writes what every thread did in the last ten seconds |
 | F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
 | F11, or Alt and Enter | full screen and back |
 | Esc | the menu, and back to the game |
@@ -54,7 +55,8 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), what every thread did (`profiler`), names of threads (`thread_name`). Knows nothing of cells. |
+| `measure/` | `heap_count`: how often each thread asks the heap for memory. `heap_places`: which functions do. Only in programs that want it. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
@@ -65,7 +67,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -92,6 +94,18 @@ build/engine/engine_export data/tiles build/regions 0,0 0,-1 -1,0 -1,-1        #
 build/engine/engine_bench build/regions/0_-1.vox
 build/engine/engine_look build/regions/0_0.vox,build/regions/0_-1.vox 1200,700,256  -60,40,120,40,20,-60  build/look.png
 ```
+
+## Tested on every pull request
+
+`.github/workflows/engine.yml` builds the target `engine_tests` with warnings as errors, once in release and once in debug with sanitizers, and
+runs the tests that need neither the map nor a graphics card. The same here:
+
+```bash
+cmake --preset debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON && cmake --build --preset debug --target engine_tests
+ctest --preset debug -L engine_alone --parallel 8
+```
+
+Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
 
 ## Loading round the player
 
@@ -128,6 +142,33 @@ same wishes at the same steps give the same walk, whatever the number of frames 
 ```bash
 build/engine/engine_walk build/regions/0_0.vox,build/regions/0_-1.vox,build/regions/-1_0.vox,build/regions/-1_-1.vox engine/tools/walks/city.txt build
 ```
+
+## Why was that frame slow?
+
+```cpp
+const Timed timed("mesh");  // from here to the end of the scope
+```
+
+Every thread writes start and end into a ring of its own, always. When a frame takes over 33 ms, `engine_play` names the part that
+took longest by itself, and writes the last ten seconds of all threads to `build/traces`, as it does on F8 and when the program
+fails. Open such a file in Chrome (`chrome://tracing`) or at `ui.perfetto.dev`. A name of a scope must
+be a text in the program. `cmake -DENGINE_PROFILER=OFF` compiles all scopes away.
+
+Of the graphics card it knows only how long a picture took from handing it in until the card was done, waiting for the picture
+before included: the lines "card 1" to "card 3", and a number on F3. SDL_GPU 3.4.22 has no function for the time of a single
+pass. The previews of SDL 3.6 have one (`SDL_GPUTimestampInfo`).
+
+## Damaged files
+
+No file from outside may stop the engine or fill the memory. A region that is empty, cut short, changed, too large in its own
+words, unreadable or no file at all stays empty and is named once in `LoadState::problems`; the others load as usual, and every
+minute or so it is looked for again. What is in memory already stays when its file goes. A wrong line in
+`config/block_colours.txt` costs only itself. Without that file all blocks are grey, and the engine says so at once. `tests/broken_files_test.cpp` does all of this on purpose, with a fixed seed.
+
+When a painter says that it has no room (`NoRoom`), the world gets by with less detail and tries a little more every ten seconds.
+`CardPainter` does not say so yet: a graphics card that runs out of memory still ends the program with a sentence.
+
+The checksums are against damage, not against forgery: whoever writes a region with a right checksum can put any blocks in it.
 
 ## Hands
 
@@ -172,10 +213,20 @@ const std::string wrong = save.save();
   anew from a better map, a change is put in where the land still has the same; `misfits()` lists the others, and they stay in
   the save. A door may then keep only one half: each cell is judged by itself.
 - **A power cut costs the last few seconds, never more.** Every file is written beside the old one, brought to the disk and then takes
-  its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used. A file
-  of a newer program is not touched. A second program that opens the same save is refused.
+  its name; the one before stays as `.older`. A damaged file is noticed, set aside as `.damaged`, and the older one is used; so is
+  one that the disk cannot read any more. A file of a newer program is not touched. A second program that opens the same save is refused.
+- **A save holds one moment, all of it or nothing.** Two things could break that, and a forced end showed both: 238 of 300 left a mixture.
+  *Between the files:* a deed across a border lies in two of them, the player's hands in a third, and each takes its name by itself. So
+  all are first written beside their places, then a small list of them goes to the disk (`together`), and only then do they take their
+  names. With the list the matter is decided: whoever opens the save next finishes what is on it, and without it nothing has happened.
+  It is finished only if all of it can be: if one of the files is lost, or another program (also one that knows no lists) has opened the
+  world since, which the number in the file `world` tells, nothing is put anywhere, the files are kept as `.damaged` and the player is told.
+  The price: one file that cannot be written holds back the whole save. The player is told that too, and it is tried again.
+  *While copying:* the game goes on while an errand saves, so an errand that reads one region after another gets half of a deed.
+  So `update()` takes everything between two steps, by pointers; what is changed meanwhile is a copy.
 - Names that the game may need while playing belong into `WorldSource::may_become()`. Others work as well, but are seen a little later.
 
+<<<<<<< HEAD
 ## Playing a game again
 
 `engine_play --record walk.game` writes down every step of the player, a second at a time, so that after a crash all but the last
@@ -186,6 +237,41 @@ kind of processor, and for the same regions: their checksums are in the file.
 It works because everything that moves hangs only on the fixed steps. Whatever a step depends on belongs into `hash_of()`
 (`hands/played_game.hpp`): whoever adds something that moves adds it there. A recorded step waits until all land within 16 metres is
 loaded (`view/known_land.hpp`); in a game that is not recorded, land that is still to come is a wall.
+||||||| f803e5c
+=======
+## Measuring
+
+`engine/measure` counts what each thread asks of the general heap. Only a program that links `engine_measure` is counted: its `new`
+and `delete` take the place of the usual ones, and all other programs have nothing of this in them. With AddressSanitizer or
+ThreadSanitizer it listens to the sanitizer's heap instead, so that their checks all stay.
+
+```cpp
+heap::Record record;                               // notes who asks, on this thread; leave it out to count only
+heap::Meter meter;
+...                                                // a frame
+const heap::Count frame = meter.next_frame();      // how often, and how many bytes
+for (const heap::Place& place : record.places()) { tell(place.asked, place.functions); }
+```
+
+`engine_steady_frame_test all` says how often a frame asks when nothing new happens, and where. The goal is never. Until then its
+limits are what is true today; whoever saves one lowers them. Per frame, the same in a release build and with AddressSanitizer:
+
+| | Usual | At most | Where |
+|---|---|---|---|
+| Standing still, or walking against a wall | 4 | 4 | `near_regions` 3 (a list made anew), `choose` 1 (the room in which `stable_sort` works) |
+| Walking slowly for a minute | 4 | 14 | the same, and now and then `take_arrivals`, `plan`, `ask_column` |
+| With all keys shown on the left | 9 | 9 | the first two, and `Hints::draw` 5 |
+
+Races between threads, which AddressSanitizer does not see, are looked for in a build of its own, `build/threads`:
+
+```bash
+cmake --preset threads && cmake --build --preset threads && ctest --preset threads
+```
+
+That runs the tests of `base/jobs`, `base/errands` and those parts of loading and of changing
+the land that have real threads, in a few minutes. One more test
+makes a race on purpose, and fails if nobody notices it.
+>>>>>>> origin/engine-profiler
 
 ## Decisions and why
 
@@ -269,6 +355,18 @@ Of this the processor needs 0.3 to 0.5 ms. The first picture comes 0.5 to 1.1 s 
 of `fly.sh`, someone ran from the station up Swanston Street to RMIT, 1.2 km in 175 s, at 1920 x 1200: 6.8 ms a frame, one in a hundred
 longer than 17.7 ms, the longest 56 ms. No picture had a gap or anything too coarse, with at most 372 MB of world in memory.
 
+### Saving, on the frame's thread
+
+`engine_save_copy_bench FOLDER`, 40 saves each, on a laptop busy with other builds (load 31). "Work" is what the thread itself did; by the clock single
+copies took up to 5 ms, and up to 2 ms even with one section, since others got their turn on the processor in between.
+
+| Sections changed, of those in the save | Taking what is unsaved: usual | Work, at most | Noting a change meanwhile: work, at most | The errand beside it |
+| --- | --- | --- | --- | --- |
+| 1 of 1 | 0.02 ms | 0.04 ms | 0.04 ms | 10 ms |
+| 100 of 100 | 0.02 ms | 0.04 ms | 0.03 ms | 44 ms |
+| 1 of 2,000 | 0.32 ms | 0.64 ms | 0.03 ms | 17 ms |
+| 2,000 of 2,000 | 0.28 ms | 0.53 ms | 0.41 ms | 488 ms |
+
 ### Fewer pixels, enlarged
 
 The street, four samples: milliseconds a frame, and in brackets the mean difference to the picture with all pixels, of 255. Other
@@ -294,6 +392,9 @@ with the 67 % it chose.
 - SDL_GPU has no clock on the card, so the times above include the way there and back.
 
 - Bodies pass through each other. A closed door is a wall until someone clicks on it.
+- No test here cuts the power. SIGKILL ends the program, but the system still brings to the disk whatever it was given, in full. What is
+  tested is that everything is brought to the disk in the order that a power cut asks for; a disk that says "done" too early can still
+  break it. A single file that the disk spoils is replaced by the older one, and is then a save behind the others; the player is told.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 

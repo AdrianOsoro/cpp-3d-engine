@@ -1,9 +1,16 @@
 // Walk and fly through saved regions in a window:
+<<<<<<< HEAD
 //   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--record FILE | --replay FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+||||||| f803e5c
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+=======
+//   engine_play [FOLDER] [--from X,Y,Z,TO_X,Y,Z] [--view METRES] [--memory MB] [--sharp SHARE|auto] [--enlarge linear|fsr1] [--smooth SAMPLES] [--through-walls] [--route X,Z,X,Z...] [--settings FILE] [--worlds FOLDER] [--list FILE] [--traces FOLDER] [--test SECONDS,WIDTH,HEIGHT PICTURE.png]
+>>>>>>> origin/engine-profiler
 // --sharp 0.67 draws the scene with two thirds of the pixels each way, 0.5 at least, and enlarges it. With "auto" the time a
 // frame takes decides. --enlarge says how. --smooth is 1, 2, 4 or 8.
 // --route: in a test, run from place to place instead, until the last one or until something stays in the way.
 // --through-walls flies freely, without a body that walls could stop.
+// --traces: where to write what every thread did, when a frame takes over 33 ms, on F8 and when the program fails (build/traces).
 // --settings: where the player's settings are kept; usually in their folder for such things. A test keeps none without it.
 // --worlds: where the worlds that were played are saved, in the same way.
 // --list: a test begins in the start menu and plays this written list, see play_list.hpp. Its pictures lie beside PICTURE.png.
@@ -11,9 +18,13 @@
 // without a window, on the same regions, and says when something first went another way.
 // --test opens nothing on the desktop: it goes straight ahead for some seconds, saves the last picture and says how fast it was.
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -22,12 +33,13 @@
 #include <string>
 #include <chrono>
 #include <thread>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "engine/adapter/replica.hpp"
 #include "engine/adapter/replica_play.hpp"
+#include "engine/base/profiler.hpp"
+#include "engine/base/thread_name.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/sdl_window.hpp"
@@ -39,8 +51,10 @@
 #include "engine/menu/hud.hpp"
 #include "engine/menu/settings.hpp"
 #include "engine/physics/walker.hpp"
+#include "engine/tests/card_leaks.hpp"
 #include "engine/tools/arguments.hpp"
 #include "engine/tools/play_list.hpp"
+#include "engine/tools/row_pictures.hpp"
 #include "engine/view/auto_share.hpp"
 #include "engine/view/flight.hpp"
 #include "engine/view/known_land.hpp"
@@ -58,10 +72,11 @@ constexpr double kLongestStep = 0.1;  // seconds: after a pause the player must 
 constexpr double kNumbersEvery = 0.5;
 constexpr double kPatience = 8;       // seconds without coming closer before someone on a --route gives up
 constexpr double kEdgeNear = 2;       // metres from the end of the world at which the player is told of it
+constexpr double kTestStarts = 180;   // seconds within which a --test must have loaded everything
 constexpr double kGoal = 1.0 / 60;    // seconds a frame may take before "automatic" draws fewer pixels
 
 struct Options {
-    std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/regions";
+    std::filesystem::path folder = std::filesystem::path(PROJECT_DIR) / "build/regions", traces = std::filesystem::path(PROJECT_DIR) / "build/traces";
     std::vector<double> from{24.5, 13.7, -35.5, -60, 24, 20};  // the crossing before Flinders Street Station
     std::optional<double> view, sharp;  // instead of what the settings say, for this time. A share of 0 is automatic
     double memory = 1000;
@@ -107,6 +122,8 @@ Options read_options(int argc, char** argv) {
             out.smooth = static_cast<int>(tools::numbers(next()).at(0));
         } else if (word == "--through-walls") {
             out.through_walls = true;
+        } else if (word == "--traces") {
+            out.traces = next();
         } else if (word == "--route") {
             out.route = tools::numbers(next());
             if (out.route.empty() || out.route.size() % 2 != 0) {
@@ -204,6 +221,23 @@ private:
     double closest_ = 1e9, waited_ = 0;
 };
 
+// Says what took so long in the frame before this one, and lets an errand write what all threads did.
+void explain(double frame, const std::filesystem::path& folder, Errands& errands) {
+    static int number = 0;
+    const std::filesystem::path file = folder / std::format("frame_{}.json", ++number);
+    const auto found = profiler::slowest_within("frame");
+    std::println("a frame of {:.0f} ms{}: {}", frame * 1000, found ? std::format(", {:.0f} of them in \"{}\"", found->seconds * 1000, found->name) : "", file.string());
+    errands.send([file] {
+        const Timed timed("errand: write a trace");
+        try {
+            std::filesystem::create_directories(file.parent_path());
+            profiler::write_trace(file);
+        } catch (const std::exception& error) {
+            std::println(stderr, "{}", error.what());
+        }
+    });
+}
+
 bool world_ends_near(const WorldLoader& loader, Place at) {
     for (const auto& [x, z] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
         if (loader.ends_at({at.x + x * kEdgeNear, at.y, at.z + z * kEdgeNear})) {
@@ -218,6 +252,7 @@ struct Measured {
     std::vector<double> frames;                     // seconds
     double seconds = 0;
     std::size_t gaps = 0, late = 0, most_late = 0;  // pictures with a gap, with something too coarse, and how much at worst
+    std::uint64_t scopes = 0;                       // of the profiler, before the first of these frames
 
     void note(double passed, const LoadState& state) {
         frames.push_back(passed);
@@ -231,6 +266,11 @@ struct Measured {
         std::println("{} frames of {} x {}, {:.2f} ms each, one in a hundred longer than {:.2f} ms, longest {:.2f} ms; {} triangles, {} commands in {} calls; {:.0f} MB on the card", frames.size(),
                      painter.width(), painter.height(), seconds * 1000 / static_cast<double>(frames.size()), frames[frames.size() * 99 / 100] * 1000, frames.back() * 1000, painter.numbers().triangles,
                      painter.numbers().commands, painter.numbers().calls, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
+        std::println("the card was done {:.2f} ms after the last picture was handed in", painter.seconds_until_done() * 1000);
+        if (ENGINE_PROFILER != 0) {
+            const double each = static_cast<double>(profiler::scopes() - scopes) / static_cast<double>(frames.size()), cost = profiler::seconds_of_a_scope();
+            std::println("the profiler: {:.0f} scopes a frame on all threads, {:.0f} ns each, {:.3f} % of a frame", each, cost * 1e9, each * cost * static_cast<double>(frames.size()) / seconds * 100);
+        }
         std::println("{} pictures with a gap, {} with something too coarse ({} places at worst); {:.0f} MB of world at most", gaps, late, most_late, static_cast<double>(state.most_memory) / 1e6);
     }
 };
@@ -260,37 +300,13 @@ std::string numbers_of(const CardPainter& painter, const LoadState& state, Frame
     std::string out = std::format("{:.0f} frames a second, slow ones {:.1f} ms\n{:.2f} million triangles in {} sections, {} draw calls\n{:.0f} {:.0f} {:.0f}   {:.0f} MB of world, {:.0f} MB on the card",
                                   times.average > 0 ? 1 / times.average : 0, times.slow * 1000, static_cast<double>(drawn.triangles) / 1e6, drawn.sections, drawn.calls, eye.x, eye.y, eye.z,
                                   static_cast<double>(state.memory) / 1e6, static_cast<double>(drawn.reserved_bytes) / 1e6);
+    out += std::format("\nthe card is done {:.1f} ms after a picture is handed in", painter.seconds_until_done() * 1000);
     out += std::format("\n{} x {} pixels, {:.0f} %{}", painter.scene_width(), painter.scene_height(), share * 100, automatic ? ", automatic" : "");
     if (share < 1) {
         out += std::format(", enlarged to {} x {} by {}", painter.width(), painter.height(), options.enlarge == Enlarge::fsr1 ? "FSR 1" : "mixing");
     }
     return out;
 }
-
-// How the things in the row look, small and flat. It has an Appearance of its own, since the world's is busy on other threads.
-class RowPictures {
-public:
-    explicit RowPictures(const std::filesystem::path& colours) : appearance_(colours) {}
-    const RowThing& of(const std::string& name) {
-        const auto [entry, fresh] = known_.try_emplace(name);
-        if (fresh) {
-            const std::array<std::string, 2> names{"minecraft:air", name};  // it wants air first, as in every region
-            const std::vector<Look> looks = appearance_.looks_of(names);
-            const Material material = appearance_.materials()[looks[1].material[static_cast<std::size_t>(Side::north)]];
-            entry->second = {replica::label_of(name), {material.red, material.green, material.blue}, side_view(looks[1].boxes)};
-            if (name.contains("_door[")) {  // both halves, so half as wide as it is high
-                entry->second.shape = {{4, 0, 12, 16}};
-            } else if (name.contains("ladder")) {
-                entry->second.shape = {{2, 0, 4, 16}, {12, 0, 14, 16}, {4, 2, 12, 4}, {4, 7, 12, 9}, {4, 12, 12, 14}};
-            }
-        }
-        return entry->second;
-    }
-
-private:
-    replica::Appearance appearance_;
-    std::unordered_map<std::string, RowThing> known_;
-};
 
 // One world being played, from the moment it is chosen. Another world gets another one of these.
 class Session {
@@ -363,8 +379,9 @@ public:
             look_through_eyes();
         }
         if (save_) {
+            keep_player();  // in every frame, so that a save holds the player and the world of the same moment
             if ((since_kept_ += seconds) > 1) {
-                keep_player();
+                since_kept_ = 0;
                 if (const std::size_t regions = loader_.state().regions; regions != seen_regions_) {  // only new land can bring new ones
                     seen_regions_ = regions;
                     misfits_ = save_->misfits().size();
@@ -384,10 +401,15 @@ public:
     }
     // What the player should be told, each thing once.
     std::vector<std::string> take_problems() {
-        if (!save_) {
-            return {};
+        std::vector<std::string> out;
+        for (const std::vector<std::string>& all = loader_.state().problems; told_ < all.size(); ++told_) {
+            std::println(stderr, "{}", all[told_]);
+            out.push_back(all[told_]);
         }
-        std::vector<std::string> out = save_->take_problems();
+        if (!save_) {
+            return out;
+        }
+        std::ranges::move(save_->take_problems(), std::back_inserter(out));
         if (misfits_ > told_misfits_) {  // the regions were made anew from another map since
             told_misfits_ = misfits_;
             out.push_back(std::format("The land has changed: {} of your changes do not fit there now. They are kept", misfits_));
@@ -396,14 +418,12 @@ public:
     }
     bool is_saved() const { return save_ != nullptr; }
 
-    Hud hud(RowPictures& pictures) {
-        Hud out{.chosen = hands_.slot};
-        for (const CellId id : hands_.row) {
-            const std::string name = id == kUnknown ? std::string() : loader_.names().name(id);
-            out.row.push_back(name.empty() ? RowThing{} : pictures.of(name));
-        }
+    std::array<std::string, kRow> row() {  // the names; empty where nothing lies
+        std::array<std::string, kRow> out;
+        std::ranges::transform(hands_.row, out.begin(), [&](CellId id) { return id == kUnknown ? std::string() : loader_.names().name(id); });
         return out;
     }
+    std::size_t chosen() const { return hands_.slot; }
     std::optional<BoxEdges> looked_at() const {
         if (through_walls_ || !hands_.seen) {
             return std::nullopt;
@@ -441,7 +461,6 @@ private:
         changes_.end_step();
     }
     void keep_player() {
-        since_kept_ = 0;
         PlayerState state{.feet = feet(), .yaw = flight_.gaze.yaw, .pitch = flight_.gaze.pitch, .flying = flying_, .slot = hands_.slot};
         for (std::size_t i = 0; i < kRow; ++i) {
             state.row[i] = hands_.row[i] == kUnknown ? std::string() : loader_.names().name(hands_.row[i]);
@@ -465,7 +484,31 @@ private:
     PlayerState start_;
     std::unique_ptr<GameWriter> writer_;
     double since_kept_ = 0;
-    std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0;
+    std::size_t misfits_ = 0, told_misfits_ = 0, seen_regions_ = 0, told_ = 0;  // told_: problems of the loader
+};
+
+// When something goes wrong in the middle of the game, such as a lost graphics card, the world is all right and can still be saved.
+// What went wrong goes on its way, whatever comes of the saving.
+class SaveInTrouble {
+public:
+    explicit SaveInTrouble(std::optional<Session>& session) : session_(session) {}
+    SaveInTrouble(const SaveInTrouble&) = delete;
+    SaveInTrouble& operator=(const SaveInTrouble&) = delete;
+    ~SaveInTrouble() {
+        if (std::uncaught_exceptions() == before_ || !session_ || !session_->is_saved()) {
+            return;
+        }
+        try {
+            const std::string problem = session_->save();
+            std::println(stderr, "{}", problem.empty() ? "The world is saved." : problem);
+        } catch (const std::exception& error) {
+            std::fputs(error.what(), stderr);
+        }
+    }
+
+private:
+    std::optional<Session>& session_;
+    int before_ = std::uncaught_exceptions();
 };
 
 class NoPainter : public Painter {
@@ -552,6 +595,9 @@ int play(const Options& options) {
         return test ? 77 : 1;  // 77: a test that cannot be done here
     }
     std::println("{}", card->name());
+    if (test) {
+        keep_driver_loaded();  // so that a report of lost memory can name the driver
+    }
     CardPainter painter(*card, 64, 64, options.smooth);
     SdlWindow window(*card, painter, "Victoria", test ? static_cast<int>(options.test[1]) : 1280, test ? static_cast<int>(options.test[2]) : 720);
     replica::RegionFolder world(options.folder, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
@@ -569,6 +615,7 @@ int play(const Options& options) {
         }
     }
     std::optional<Session> session;
+    const SaveInTrouble save_in_trouble(session);
     // False, and a world without a save behind the menu, if the one that was wanted cannot be used.
     std::string trouble;
     const auto enter = [&](const std::string& name) {
@@ -590,7 +637,7 @@ int play(const Options& options) {
     }
 
     GameMenu menu("Victoria", settings, worlds);
-    RowPictures pictures(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
+    tools::RowPictures pictures(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt", errands);
     const Hints hints(usual_hints());
     Messages messages;
     FreshPresses fresh;
@@ -612,6 +659,7 @@ int play(const Options& options) {
         menu.show(settings);
     };
     follow_settings();
+    UnsavedWarning unsaved;
     const auto start_playing = [&](const std::string& name) {
         if (session->name() != name && !enter(name)) {
             messages.say(trouble, 10);
@@ -621,21 +669,22 @@ int play(const Options& options) {
         worlds.insert(worlds.begin(), name);
         menu.know_worlds(worlds);
         menu.close();
+        unsaved.forget();
         fresh.forget_held();
         window.hold_mouse(!test);
     };
-    // True if it may be left now. What cannot be saved is told once; whoever still wants to go may then go.
-    std::string told;
+    // True if it may be left now.
     const auto save_world = [&] {
         const std::string problem = session->save();
+        const bool may_leave = unsaved.may_leave(problem);
         if (problem.empty()) {
             if (session->is_saved() && !session->name().empty()) {
                 messages.say("Saved");
             }
-            return true;
+        } else {
+            messages.say(problem + ". Once more leaves without saving", 10);
         }
-        messages.say(problem + ". Once more leaves without saving", 10);
-        return std::exchange(told, problem) == problem;
+        return may_leave;
     };
     tools::PlayList list = options.list.empty() ? tools::PlayList() : tools::PlayList(options.list);
     const bool listed = !options.list.empty();
@@ -656,9 +705,14 @@ int play(const Options& options) {
     std::string number_lines;
     Measured measured;
     Runner runner(options.route);
+    profiler::SlowFrames slow_frames;
     while (!over) {
+        const Timed frame("frame");
         const double passed = timer.next_frame(), seconds = listed ? tools::PlayList::kFrame : std::min(passed, kLongestStep);
         Actions actions = window.read_actions(seconds);
+        if (slow_frames.is_worth_a_file(window.visible() ? passed : 0) || actions.was_pressed(Action::trace)) {
+            explain(passed, options.traces, errands);
+        }
         std::optional<std::string> picture;
         if (listed) {
             if (list.done()) {
@@ -760,8 +814,14 @@ int play(const Options& options) {
         for (const std::string& problem : session->take_problems()) {
             messages.say(problem, 8);
         }
+        if (test && !listed && !all_there && since_start.seconds() > kTestStarts) {
+            std::println(stderr, "after {:.0f} s the land round the start is still not there", since_start.seconds());
+            return 1;
+        }
         messages.step(seconds);
         flat.clear();
+        const std::array<std::string, kRow> row = session->row();
+        pictures.want(row);
         if (!paused) {
             if (world_ends_near(loader, session->eye())) {
                 messages.say("The world ends here", 0.5);
@@ -769,7 +829,9 @@ int play(const Options& options) {
             if (items.empty()) {
                 messages.say("Loading...", 0.2);
             }
-            session->hud(pictures).draw(flat, width, height);
+            Hud hud{.chosen = session->chosen()};
+            std::ranges::transform(row, std::back_inserter(hud.row), [&](const std::string& name) { return pictures.of(name); });
+            hud.draw(flat, width, height);
             if (teaches) {
                 hints.draw(flat, width, height, settings.known_keys);
             }
@@ -800,13 +862,12 @@ int play(const Options& options) {
         }
         if (!all_there && !items.empty() && loader.state().under_way == 0 && loader.state().late == 0) {
             all_there = true;
+            measured.scopes = profiler::scopes();
             std::println("everything in full detail after {:.0f} ms", since_start.milliseconds());
         }
     }
     const LoadState& state = session->loader().state();
-    for (const std::string& problem : state.problems) {
-        std::println(stderr, "{}", problem);
-    }
+    session->take_problems();  // so that all of them are printed
     if (test) {
         if (!measured.frames.empty()) {
             measured.print(painter, state);
@@ -822,11 +883,26 @@ int play(const Options& options) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    Options options;
     try {
+<<<<<<< HEAD
         const Options options = read_options(argc, argv);
         return options.replay.empty() ? play(options) : replay(options);
+||||||| f803e5c
+        return play(read_options(argc, argv));
+=======
+        name_this_thread("frames");
+        options = read_options(argc, argv);
+        std::filesystem::create_directories(options.traces);
+        profiler::write_when_crashing(options.traces / "crash.json");
+        return play(options);
+>>>>>>> origin/engine-profiler
     } catch (const std::exception& error) {
         std::println(stderr, "{}", error.what());
+        try {
+            profiler::write_trace(options.traces / "crash.json");
+        } catch (const std::exception&) {  // the first trouble is the one to tell of
+        }
         return 1;
     }
 }

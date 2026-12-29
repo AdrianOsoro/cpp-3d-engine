@@ -9,7 +9,9 @@
 
 #include "engine/base/room.hpp"
 #include "engine/card/card_painter.hpp"
+#include "engine/card/card_watch.hpp"
 #include "engine/card/enlarger.hpp"
+#include "engine/card/named.hpp"
 #include "engine/card/parts.hpp"
 
 namespace engine {
@@ -22,11 +24,11 @@ inline constexpr auto kPictureFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 struct ShaderReads {
     std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
 };
-CardShader make_shader(SDL_GPUDevice* device, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
-CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const CardShader& whole, const CardShader& fragment);  // from one picture to another
-CardTexture make_texture(SDL_GPUDevice* device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high,
+CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
+CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment);  // from one picture to another
+CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high,
                          SDL_GPUSampleCount count = SDL_GPU_SAMPLECOUNT_1);
-void draw_picture(SDL_GPUCommandBuffer* buffer, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to);
+void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to);
 
 struct CardPainter::Parts {
     using Command = SDL_GPUIndexedIndirectDrawCommand;
@@ -52,7 +54,7 @@ struct CardPainter::Parts {
         std::uint32_t block, first, count;
     };
 
-    explicit Parts(Card& card) : device(card.device()) {}
+    explicit Parts(Card& card) : device(card.device()), watch(device) {}
     ~Parts();
     Parts(const Parts&) = delete;
     Parts& operator=(const Parts&) = delete;
@@ -66,7 +68,7 @@ struct CardPainter::Parts {
     std::byte* stage(std::uint32_t block, std::uint32_t to, std::uint32_t bytes);
     void flush(SDL_GPUCommandBuffer* with);  // sends off what is staged, with this picture, or by itself if there is none
     void index_up_to(std::uint32_t rectangles);
-    CardBuffer filled(SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes) const;
+    CardBuffer filled(const char* name, SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes) const;
 
     // card_painter.cpp
     void list_commands(const Camera& camera, std::span<const DrawItem> items);
@@ -77,6 +79,7 @@ struct CardPainter::Parts {
     void finish_picture(SDL_GPUCommandBuffer* buffer);
 
     SDL_GPUDevice* device;
+    CardWatch watch;
     SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1;
     int width = 0, height = 0;
     PictureSize scene;  // smaller than the picture, or the same
