@@ -8,6 +8,7 @@ namespace engine {
 bool LoadedLand::update(const WorldLoader& loader) {
     if (std::shared_ptr<const SolidTable> solids = loader.solids()) {
         solids_ = std::move(solids);
+        hands_ = loader.hands();
     }
     std::vector<WorldLoader::NearRegion> now = loader.near_regions();
     const auto within = [](const std::vector<WorldLoader::NearRegion>& regions, const WorldLoader::NearRegion& region) {

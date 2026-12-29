@@ -1,0 +1,5 @@
+# After trouble.txt, in the same --worlds folder: the second block is there too.
+key choose
+land
+cell 57 10 -54 stone_bricks
+cell 57 11 -54 stone_bricks

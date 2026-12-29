@@ -92,7 +92,9 @@ void over_borders() {
 
     const PackedSection seven(7);
     CHECK(map.replace({-1, 0, 0}, seven) && CellReader(map).at({-1, 31, 5}) == 7);
-    CHECK(!map.replace({5, 0, 0}, seven) && !map.replace({-1, 2, 0}, seven) && !map.replace({-1, -2, 0}, seven));
+    CHECK(!map.replace({5, 0, 0}, seven) && !map.replace({-1, -2, 0}, seven));
+    CHECK(map.replace({-1, 4, 0}, seven));  // someone builds high: the column grows, with air in between
+    CHECK(CellReader(map).at({-1, 4 * 32, 5}) == 7 && CellReader(map).at({-1, 3 * 32, 5}) == kEmpty && CellReader(map).at({-1, 5 * 32, 5}) == kEmpty && CellReader(map).at({-1, 5, 5}) == 7);
     map.remove(west);
     CHECK(CellReader(map).at({-1, 0, 0}) == kUnknown && CellReader(map).at({0, 0, 0}) == expected({0, 0, 0}));
     CHECK(throws<std::invalid_argument>([&] { map.add(west, in_east); }));
