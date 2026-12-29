@@ -78,6 +78,18 @@ build/engine/engine_bench build/regions/0_-1.vox
 build/engine/engine_look build/regions/0_0.vox,build/regions/0_-1.vox 1200,700,256  -60,40,120,40,20,-60  build/look.png
 ```
 
+## Tested on every pull request
+
+`.github/workflows/engine.yml` builds the target `engine_tests` with warnings as errors, once in release and once in debug with sanitizers, and
+runs the tests that need neither the map nor a graphics card. The same here:
+
+```bash
+cmake --preset debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON && cmake --build --preset debug --target engine_tests
+ctest --preset debug -L engine_alone --parallel 8
+```
+
+Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
+
 ## Loading round the player
 
 ```cpp
