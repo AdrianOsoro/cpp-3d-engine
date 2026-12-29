@@ -1,0 +1,47 @@
+#include "engine/tools/play/measured.hpp"
+
+#include <algorithm>
+#include <ctime>
+#include <print>
+
+namespace tools {
+
+using namespace engine;
+
+double worked_by_this_thread() {
+    timespec now{};
+    ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+    return static_cast<double>(now.tv_sec) * 1e3 + static_cast<double>(now.tv_nsec) / 1e6;
+}
+
+void Measured::note(const FramePace::Frame& frame, const LoadState& state, const FrameParts& parts) {
+    if (frame.halted) {
+        ++halts;
+        halted += frame.passed;
+    } else {
+        frames.push_back(frame.passed);
+        if (frame.passed > longest) {
+            longest = frame.passed;
+            of_longest = parts;
+        }
+        seconds += frame.passed;
+    }
+    gaps += state.gaps > 0 ? 1 : 0;
+    late += state.late > 0 ? 1 : 0;
+    most_late = std::max(most_late, state.late);
+}
+
+void Measured::print(const CardPainter& painter, const LoadState& state) {
+    std::ranges::sort(frames);
+    std::println("{} frames of {} x {}, {:.2f} ms each, one in a hundred longer than {:.2f} ms, longest {:.2f} ms; {} triangles, {} commands in {} calls; {:.0f} MB on the card", frames.size(),
+                 painter.width(), painter.height(), seconds * 1000 / static_cast<double>(frames.size()), frames[frames.size() * 99 / 100] * 1000, frames.back() * 1000, painter.numbers().triangles,
+                 painter.numbers().commands, painter.numbers().calls, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
+    std::println("in the longest frame: game {:.1f} ms, {:.1f} of it for the creatures; choosing what is seen {:.1f}; painting and showing {:.1f}. In all of it this thread worked {:.1f} ms",
+                 of_longest.game, of_longest.creatures, of_longest.choosing, of_longest.painting, of_longest.worked);
+    std::println("{} pictures with a gap, {} with something too coarse ({} places at worst); {:.0f} MB of world at most", gaps, late, most_late, static_cast<double>(state.most_memory) / 1e6);
+    if (halts > 0) {
+        std::println("left out: {} halts, {:.0f} ms together", halts, halted * 1000);
+    }
+}
+
+}  // namespace tools
