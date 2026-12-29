@@ -258,6 +258,37 @@ void player_among_them() {
     }
 }
 
+// So many that they are arranged by several threads at once, which twenty are not; past step 256, where that is done again.
+void thousands_on_a_plain() {
+    constexpr int kSide = 65;
+    static_assert(kSide * kSide > 2 * things_detail::kRowsInAJob);
+    World world;
+    world.fill({-32, -1, -32}, {31, -1, 31}, stone);
+    for (const int edge : {-32, 31}) {
+        world.fill({edge, 0, -32}, {edge, 3, 31}, stone);
+        world.fill({-32, 0, edge}, {31, 3, edge}, stone);
+    }
+    world.pack();
+    std::vector<std::uint64_t> first;
+    for (const unsigned threads : {1U, 4U, 16U}) {
+        Things things;
+        Jobs jobs(threads);
+        Creatures creatures(things, jobs, {.farthest = 1e9});
+        for (std::uint32_t i = 0; i < kSide * kSide; ++i) {  // mixed, so that there is something to arrange
+            const auto place = static_cast<int>(i * 1009 % (kSide * kSide));
+            creatures.make({(place % kSide - kSide / 2) * 0.9, 0, (place / kSide - kSide / 2) * 0.9}, static_cast<float>(i % 6), i + 1);
+        }
+        std::vector<std::uint64_t> states;
+        for (int i = 0; i < 270; ++i) {
+            creatures.step(world.map, world.table, far_away());
+            states.push_back(creatures.fingerprint());  // in the order of the table
+        }
+        CHECK(creatures.size() == kSide * kSide);
+        first = first.empty() ? states : first;
+        CHECK(states == first);
+    }
+}
+
 void come_and_go() {
     World world = yard();
     std::vector<Spot> first;
@@ -320,6 +351,7 @@ int main() {
     no_streak();
     nobody_passes();
     crowd_in_a_yard();
+    thousands_on_a_plain();
     put_into_each_other();
     player_stands_in_the_way();
     falls_on_a_head();
