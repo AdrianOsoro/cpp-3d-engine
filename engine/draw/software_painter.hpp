@@ -9,6 +9,7 @@
 
 #include "engine/base/jobs.hpp"
 #include "engine/platform/screen.hpp"
+#include "engine/view/daylight.hpp"
 
 namespace engine {
 
@@ -42,9 +43,6 @@ private:
         float inverse_depth = 0;
         std::uint32_t look = 0;
     };
-    struct Colour {
-        float r = 0, g = 0, b = 0;
-    };
 
     void flatten(const DrawItem& item, std::vector<Face>& out) const;
     bool flatten(const Vertex* corners, const DrawItem& item, Layer layer, Face& face) const;
@@ -53,8 +51,7 @@ private:
     void each_row(const Face& face, int top, int bottom, Paint paint) const;
     Vec3 ray(float x, float y) const;  // to a point of the picture, one metre deep
     bool is_hole(Vec3 from_eye, Side side) const;
-    Colour lit(const Material& material, Side side, Vec3 from_eye) const;
-    Colour sky(Vec3 direction) const;
+    Vec3 lit(const Material& material, Side side, Vec3 from_eye) const;
 
     int width_, height_;
     Jobs& jobs_;
@@ -62,9 +59,10 @@ private:
     std::vector<Mesh> meshes_;
     std::vector<std::uint32_t> free_;
     Camera camera_;
+    Daylight day_ = afternoon();
     std::vector<std::vector<Face>> faces_;  // one list for each item, so that threads never share one
     std::vector<Point> points_;
-    std::vector<Colour> colours_;
+    std::vector<Vec3> colours_;
     std::vector<std::uint8_t> rgb_;
 };
 

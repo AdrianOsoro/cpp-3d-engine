@@ -441,6 +441,8 @@ int play(const Options& options) {
         keep_driver_loaded();  // so that a report of lost memory can name the driver
     }
     CardPainter painter(*card, 64, 64, options.smooth);
+    painter.draw_clouds(true);
+    painter.draw_glow(true);
     SdlWindow window(*card, painter, "Victoria", test ? static_cast<int>(options.test[1]) : 1280, test ? static_cast<int>(options.test[2]) : 720);
     replica::RegionFolder world(options.folder, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
     // One thread for the frames and one for the desktop; the rest may load.
