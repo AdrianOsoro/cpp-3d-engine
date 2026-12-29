@@ -1,3 +1,4 @@
+#include "engine/base/must.hpp"
 #include "engine/draw/software_painter.hpp"
 
 #include <algorithm>
@@ -38,22 +39,9 @@ SoftwarePainter::SoftwarePainter(int width, int height, Jobs& jobs) : width_(wid
     rgb_.resize(pixels * 3);
 }
 
-MeshHandle SoftwarePainter::keep(const Mesh& mesh) {
-    if (free_.empty()) {
-        meshes_.push_back(mesh);
-        return static_cast<MeshHandle>(meshes_.size() - 1);
-    }
-    const std::uint32_t place = free_.back();
-    free_.pop_back();
-    meshes_[place] = mesh;
-    return static_cast<MeshHandle>(place);
-}
+MeshHandle SoftwarePainter::keep(const Mesh& mesh) { return meshes_.add(mesh); }
 
-void SoftwarePainter::forget(MeshHandle mesh) {
-    const auto place = static_cast<std::uint32_t>(mesh);
-    meshes_.at(place) = {};
-    free_.push_back(place);
-}
+void SoftwarePainter::forget(MeshHandle mesh) { ENGINE_SHOULD(meshes_.remove(mesh)); }
 
 std::size_t SoftwarePainter::faces_in_picture() const {
     std::size_t sum = 0;
@@ -76,7 +64,11 @@ void SoftwarePainter::draw(const Camera& camera, std::span<const DrawItem> items
 }
 
 void SoftwarePainter::flatten(const DrawItem& item, std::vector<Face>& out) const {
-    const Mesh& mesh = meshes_.at(static_cast<std::uint32_t>(item.mesh));
+    const Mesh* const found = meshes_.find(item.mesh);
+    if (!ENGINE_SHOULD(found != nullptr)) {
+        return;  // it was given back: nothing is better than another mesh
+    }
+    const Mesh& mesh = *found;
     const auto take = [&](std::span<const Vertex> part, Layer layer) {
         for (std::size_t i = 0; i < part.size(); i += 4) {
             if (Face face; flatten(part.data() + i, item, layer, face)) {

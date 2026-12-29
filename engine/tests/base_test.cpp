@@ -1,17 +1,21 @@
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
+#include <map>
 #include <numeric>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "engine/base/bytes.hpp"
 #include "engine/base/files.hpp"
+#include "engine/base/handles.hpp"
 #include "engine/base/ints.hpp"
 #include "engine/base/jobs.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tests/dice.hpp"
 
 using namespace engine;
 
@@ -96,6 +100,30 @@ void test_jobs() {
     }
 }
 
+void test_handles() {
+    enum class Number : std::uint32_t {};
+    Handles<Number, std::string> things;
+    CHECK(things.find(Number{}) == nullptr && !things.remove(Number{}));
+    std::map<Number, std::string> expected;
+    std::set<Number> ever;
+    std::vector<Number> gone;
+    Dice dice;
+    for (int i = 0; i < 20000; ++i) {  // with few at a time each place is used up more than once
+        if (expected.size() < 3 && dice.next(2) == 0) {
+            const Number one = things.add(std::to_string(i));
+            CHECK(one != Number{} && ever.insert(one).second);
+            expected[one] = std::to_string(i);
+        } else if (!expected.empty()) {
+            const auto one = std::next(expected.begin(), dice.next(static_cast<std::uint32_t>(expected.size())));
+            CHECK(*things.find(one->first) == one->second && things.remove(one->first) && !things.remove(one->first));
+            gone.push_back(one->first);
+            expected.erase(one);
+        }
+    }
+    CHECK(gone.size() > 5000 && std::ranges::none_of(gone, [&](Number one) { return things.find(one) != nullptr; }));
+    CHECK(std::ranges::all_of(expected, [&](const auto& one) { return *things.find(one.first) == one.second; }));
+}
+
 void test_timing() {
     FrameTimer timer;
     CHECK(timer.times().frames == 0);
@@ -120,5 +148,6 @@ int main() {
     test_bytes();
     test_files();
     test_jobs();
+    test_handles();
     test_timing();
 }
