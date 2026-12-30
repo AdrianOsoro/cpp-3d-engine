@@ -108,20 +108,21 @@ Compared compare(const Picture& without, const Picture& as_land, const Picture& 
     return out;
 }
 
-// Near, further, at the border between the two maps and beyond, and under the roof.
+// Where the first map ends, further, where the second ends and beyond, and under the roof.
 void test_like_the_land(Card& card) {
     struct Case {
         const char* name;
         Place eye, to;
         std::vector<Place> people;
         float angle;
+        std::size_t maps;  // that somebody may darken
     };
     const std::vector<Case> cases{
-        {"at 5 m", {0, 4, 5}, {0, 2.5, 0}, {{0, 2, 0}, {1.3, 2, 0.4}, {-1.7, 2.3, -0.6}}, 60},
-        {"from above", {0, 12, 0.1}, {0, 2, 0}, {{0, 2, 0}, {2.3, 2, 1}, {-2.2, 3.5, -1}}, 50},
-        {"where one map ends", {0, 9, 18}, {0, 2, 0}, {{0, 2, 0}, {2, 2, -1}, {-3, 2, -2.5}, {5, 2, 0.2}, {4, 2, -4}}, 35},
-        {"at 50 m", {0, 20, 50}, {0, 2, 0}, {{0, 2, 0}, {3, 2, -1}, {-4, 2, -2}}, 12},
-        {"half under a roof", {-40, 8, -9}, {-40, 2, -23}, {{-42, 2, -21.5}, {-39, 2, -23.6}, {-36, 2, -28}}, 50},
+        {"at 5 m", {0, 4, 5}, {0, 2.5, 0}, {{0, 2, 0}, {1.3, 2, 0.4}, {-1.7, 2.3, -0.6}}, 60, 3},
+        {"from above", {0, 12, 0.1}, {0, 2, 0}, {{0, 2, 0}, {2.3, 2, 1}, {-2.2, 3.5, -1}}, 50, 3},
+        {"where one map ends", {0, 9, 18}, {0, 2, 0}, {{0, 2, 0}, {2, 2, -1}, {-3, 2, -2.5}, {5, 2, 0.2}, {4, 2, -4}}, 35, 2},
+        {"at 50 m", {0, 20, 50}, {0, 2, 0}, {{0, 2, 0}, {3, 2, -1}, {-4, 2, -2}}, 12, 1},
+        {"half under a roof", {-40, 8, -9}, {-40, 2, -23}, {{-42, 2, -21.5}, {-39, 2, -23.6}, {-36, 2, -28}}, 50, 2},
     };
     for (const Case& one : cases) {
         Field field(card);
@@ -132,13 +133,13 @@ void test_like_the_land(Card& card) {
         const Picture as_land = other.picture(one.people, camera, As::land), as_moving = field.picture(one.people, camera, As::moving);
         CHECK(field.painter.numbers().shadow_maps == 0);
         const double away = std::hypot(one.eye.x - one.to.x, one.eye.y - one.to.y, one.eye.z - one.to.z);
-        CHECK(field.painter.numbers().moving_shadow_maps == (away > 40 ? 1 : 2));  // at 50 m nobody can darken the near map
+        CHECK(field.painter.numbers().moving_shadow_maps == one.maps);  // at 50 m nobody can darken the nearer maps
         const SunRules rules = moving_sun_rules(ShadowQuality::normal);
         const double pixel = 2 * away * static_cast<double>(camera.half_height) / kHeight;
         // An edge is soft over four texels, so it reaches two to each side. On a wall it is stretched by as much as the sun stands steep.
         const SunAxes axes(kAfternoonSun);
         const double stretched = static_cast<double>(std::max(std::abs(axes.steep_right), std::abs(axes.steep_up)));
-        const int around = static_cast<int>(std::ceil(2 * stretched * rules.texel(away < 17 ? 0 : 1) / pixel)) + 1;
+        const int around = static_cast<int>(std::ceil(2 * stretched * rules.texel(away < 17 ? 1 : 2) / pixel)) + 1;
         const Compared result = compare(without, as_land, as_moving, around);
         std::println("{}: people darken {} pixels; {} differ at an edge, {} elsewhere", one.name, result.shaded, result.rim, result.wrong);
         CHECK(result.shaded > 300 && result.wrong == 0 && result.rim < result.shaded);
@@ -153,7 +154,7 @@ void test_they_walk(Card& card) {
     for (int i = 0; i < 12; ++i) {
         const std::vector<Place> where{{-2 + i * 0.11, 2, 0}, {1.5, 2, -1 + i * 0.07}};
         const Picture now = field.picture(where, camera, As::moving);
-        CHECK(field.painter.numbers().shadow_maps == 0 && field.painter.numbers().moving_shadow_maps == kMovingMaps);
+        CHECK(field.painter.numbers().shadow_maps == 0 && field.painter.numbers().moving_shadow_maps == kMovingMaps - 1);  // the first one ends before them
         Field fresh(card);
         fresh.picture({}, camera, As::nothing);
         CHECK(now == fresh.picture(where, camera, As::moving) && now != last);  // nothing is left of where they were
@@ -244,7 +245,7 @@ void test_no_shimmer(Card& card) {
         roofs.push_back(roof);
     }
     shaded.painter.throw_shadows(roofs, roofs);
-    const double texel = moving_sun_rules(ShadowQuality::normal).texel(0);
+    const double texel = moving_sun_rules(ShadowQuality::normal).texel(1);  // the eye is 7 m above the floor
     for (const bool eye_moves : {false, true}) {
         double least = 1e9, most = 0, furthest = 0;
         OnFloor first;
