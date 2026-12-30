@@ -2,6 +2,7 @@
 #   engine/base                      only itself: it knows no cells, blocks or cities
 #   engine/rigid                     base and itself: bodies for any kind of game
 #   engine/animation                 base and itself: bones and their movements, for any kind of game
+#   engine/sound                     base and itself: what is to be heard, for any kind of game. The loudspeakers are in card, with all of SDL
 #   engine/measure                   only itself: any program can be measured with it
 #   engine/voxel                     base and itself
 #   engine/physics                   base, voxel and itself: it needs no picture and no window
@@ -55,6 +56,7 @@ check("^engine/base/" ${ROOT}/engine/base)
 check("^engine/measure/" ${ROOT}/engine/measure)
 check("^engine/(base|rigid)/" ${ROOT}/engine/rigid)
 check("^engine/(base|animation)/" ${ROOT}/engine/animation)
+check("^engine/(base|sound)/" ${ROOT}/engine/sound)
 check("^engine/(base|voxel)/" ${ROOT}/engine/voxel)
 check("^engine/(base|voxel|physics)/" ${ROOT}/engine/physics)
 check("^engine/(base|voxel|change)/" ${ROOT}/engine/change)
