@@ -62,7 +62,7 @@ void Figures::add(const Pose& pose, const Camera& camera, double farthest, std::
     if (static_cast<double>(dot(middle, middle)) > farthest * farthest) {
         return;
     }
-    const auto quarters = std::lround(pose.turn / (std::numbers::pi_v<float> / 2));
+    const auto quarters = std::lround(compass(pose) / (std::numbers::pi_v<float> / 2));
     const DrawItem item{.mesh = facing_[static_cast<std::size_t>(quarters & 3)], .corner = corner, .cell = kCell};
     if (throwing != nullptr) {
         throwing->push_back(item);
