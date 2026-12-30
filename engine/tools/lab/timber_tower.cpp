@@ -173,7 +173,7 @@ public:
     TimberTower(const TimberTower&) = delete;
     TimberTower& operator=(const TimberTower&) = delete;
 
-    View view() const override { return {{6.2, 3.6, 13.8}, {2.4, 3.2, 0}}; }
+    View view() const override { return {{5.6, 3.3, 11.9}, {2.3, 3.25, 0}}; }
 
     void step() override {
         if (steps_ == kRound) {
@@ -196,7 +196,7 @@ public:
         ++steps_;
         world_->step(kStep, &jobs_);
         tower_->act(*world_), fence_->act(*world_);
-        looks_.after(*world_, *tower_, 0, kStep), looks_.after(*world_, *fence_, 1, kStep);
+        looks_.after(*world_, *tower_, 0), looks_.after(*world_, *fence_, 1);
         looks_.fly(kStep);
     }
 
@@ -242,11 +242,17 @@ public:
         if (steps_ < kCut && (tower_->open_seams() > 0 || tower_->clumps() != 1 || fence_->open_seams() > 0)) {
             return std::format("{} seams of the tower and {} of the fence are open before anything has touched them", tower_->open_seams(), fence_->open_seams());
         }
-        const Place deck = world_->where(tower_->body(on_deck_)).at;
-        if (steps_ == kLies && (deck.x < 2.5 || deck.y > 2.5)) {
-            return std::format("the tower should lie to the east: its platform is at {:.1f}, {:.1f}, {:.1f}", deck.x, deck.y, deck.z);
+        if (steps_ != kLies) {
+            return {};
         }
-        if (steps_ == kLies && (tower_->clumps() < 10 || fence_->open_seams() < 4)) {
+        Vec3 middle;
+        for (const std::size_t part : high_up_) {
+            middle = middle + (world_->where(tower_->body(part)).at - Place{}) * (1 / static_cast<float>(high_up_.size()));
+        }
+        if (middle.x < 1.5F || middle.y > 1) {
+            return std::format("the tower should lie to the east: what was high up is at {:.1f}, {:.1f}, {:.1f} on average", middle.x, middle.y, middle.z);
+        }
+        if (tower_->clumps() < 10 || fence_->open_seams() < 4) {
             return std::format("the fall broke the tower into only {} pieces, and {} seams of the fence", tower_->clumps(), fence_->open_seams());
         }
         return {};
@@ -258,7 +264,7 @@ private:
     // How high it is, and so the notch. The middle of the weight is 5 m up and 1.1 m from the edge over which the tower tips: it has to lean by 12 degrees
     // before it falls on by itself. A notch of a third of a metre only let it down on its stumps, and it fell back.
     static constexpr float kCutHigh = 0.7F;
-    static constexpr float kFence = 5.6F;
+    static constexpr float kFence = 4.6F;
     static constexpr std::uint64_t kCutter = 1000;
     struct Loose {
         BodyId id;
@@ -279,8 +285,12 @@ private:
         s.density = 0, s.ground = ground_;
         world_->add(s);
         BreakPlan tower = make_tower();
-        const auto deck = std::ranges::find_if(tower.parts, [](const rigid::BreakPart& p) { return p.at.at.y > kDeck && std::abs(p.at.at.x) < 0.1F && std::abs(p.at.at.z) < 0.1F; });
-        on_deck_ = static_cast<std::size_t>(deck - tower.parts.begin());
+        high_up_.clear();
+        for (std::size_t i = 0; i < tower.parts.size(); ++i) {
+            if (tower.parts[i].at.at.y > kDeck) {
+                high_up_.push_back(i);
+            }
+        }
         tower_ = std::make_unique<rigid::Breakable>(*world_, std::move(tower));
         fence_ = std::make_unique<rigid::Breakable>(*world_, make_fence(), Transform{{kFence, 0, 0}, {}});
         const auto put = [&](const rigid::Solid& solid, Place at, float density, Colour colour) {
@@ -302,7 +312,7 @@ private:
     std::shared_ptr<const rigid::Ground> ground_;
     std::unique_ptr<rigid::World> world_;
     std::unique_ptr<rigid::Breakable> tower_, fence_;
-    std::size_t on_deck_ = 0;  // the part in the middle of the platform
+    std::vector<std::size_t> high_up_;  // the parts of the platform and of the hut
     std::vector<Loose> loose_;
     std::array<ShapeThing, 2> things_;
     int steps_ = 0, eats_ = 0;

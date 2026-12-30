@@ -23,14 +23,19 @@ constexpr Vec3 kDust{0.62F, 0.5F, 0.36F};
 
 // A torn end: spikes side by side, each as high as it likes. It fills y and z from -1 to 1 and reaches from 0 to 1 along x.
 Shape make_splinters() {
-    constexpr int kAcross = 6;
+    constexpr int kAcross = 8;
     Shape out;
     for (int row = 0; row < kAcross; ++row) {
         for (int column = 0; column < kAcross; ++column) {
-            const auto at = [](int i) { return static_cast<float>(i) * 2 / kAcross - 1; };
-            const float y = at(row), z = at(column), high = 0.15F + 0.85F * chance(row, column, 41) * chance(row, column / 2, 42);  // neighbours hang together in bundles
-            const std::array<Vec3, 4> foot{{{0, y, z}, {0, at(row + 1), z}, {0, at(row + 1), at(column + 1)}, {0, y, at(column + 1)}}};
-            const Vec3 tip{high, y + 2.0F / kAcross * chance(row, column, 43), z + 2.0F / kAcross * chance(row, column, 44)};
+            // The feet stand in crooked rows; only the rim is straight.
+            const auto foot_at = [](int i, int k) {
+                const auto at = [](int n, float aside) { return (static_cast<float>(n) + (n == 0 || n == kAcross ? 0 : 0.8F * (aside - 0.5F))) * 2 / kAcross - 1; };
+                return Vec3{0, at(i, chance(i, k, 47)), at(k, chance(i, k, 48))};
+            };
+            // Most fibres are short, a few are long, and neighbours tear in bundles.
+            const float bundle = chance(row / 3, column / 2, 42), one = chance(row, column, 41), high = 0.06F + 0.3F * one + 0.64F * bundle * bundle * one;
+            const std::array<Vec3, 4> foot{foot_at(row, column), foot_at(row + 1, column), foot_at(row + 1, column + 1), foot_at(row, column + 1)};
+            const Vec3 tip = foot[0] + (foot[2] - foot[0]) * chance(row, column, 43) + Vec3{high, 0, 0};
             for (std::size_t i = 0; i < 4; ++i) {
                 const Vec3 a = foot[i], b = foot[(i + 1) % 4], normal = unit(cross(b - a, tip - a)), along = unit(cross({0, 1, 0.01F}, normal));
                 for (const Vec3 p : {a, b, tip}) {
@@ -86,7 +91,7 @@ void TimberLooks::before(const rigid::World& world, const Breakable& wood, std::
     }
 }
 
-void TimberLooks::after(const rigid::World& world, const Breakable& wood, std::size_t which, float) {
+void TimberLooks::after(const rigid::World& world, const Breakable& wood, std::size_t which) {
     Wood& mine = wood_of(which);
     for (std::size_t i = mine.before.size(); i < wood.parts(); ++i) {  // a saw has made two of one
         mine.before.push_back(world.alive(wood.body(i)) ? world.where(wood.body(i)) : Transform{});
@@ -115,7 +120,7 @@ void TimberLooks::after(const rigid::World& world, const Breakable& wood, std::s
             if (std::abs(dot(across, along)) > 0.9F && p.solid.half.x > 0.02F) {
                 const float end = dot(seam.at - p.at.at, along) > 0 ? 1.0F : -1.0F, thick = std::min(p.solid.half.y, p.solid.half.z);
                 if (std::abs(std::abs(dot(seam.at - p.at.at, along)) - p.solid.half.x) < 0.01F) {
-                    mine.torn.push_back({part, end, std::min(0.03F + thick * (0.9F + 0.8F * dice()), 0.16F)});
+                    mine.torn.push_back({part, end, std::min(0.05F + thick * (1.6F + 1.6F * dice()), 0.3F)});
                 }
             }
         }
@@ -194,18 +199,18 @@ void TimberLooks::begin() {
 void TimberLooks::draw(const rigid::World& world, const Breakable& wood, std::size_t which, const Camera& camera, float share, std::uint64_t who) {
     const Wood& mine = wood_of(which);
     const auto at = [&](std::size_t i) { return between(mine.before[i], world.where(wood.body(i)), share); };
-    const auto colour = [&](std::size_t i) {
+    const auto colour = [&](std::size_t i, int beam) {
         if (strains) {
             return shown_strain(mine.strain[i]);
         }
-        const float bright = 0.72F + 0.28F * chance(static_cast<int>(kind_of(wood.plan().parts[i]).name[4]), static_cast<int>(which), 45);
-        return Surface{.red = bright, .green = bright * 0.97F, .blue = bright * 0.92F, .rough = 0.85F};
+        // Some boards are honey, some have stood in the rain for years and are grey and darker.
+        const float old = chance(beam, static_cast<int>(which), 45), bright = 0.42F + 0.3F * chance(beam, static_cast<int>(which), 46);
+        return Surface{.red = bright * std::lerp(1.05F, 0.8F, old), .green = bright * std::lerp(0.92F, 0.88F, old), .blue = bright * std::lerp(0.75F, 1.05F, old), .rough = 0.9F};
     };
     for (std::size_t i = 0; i < wood.parts() && i < mine.before.size(); ++i) {
         if (world.alive(wood.body(i))) {
-            const Surface surface = colour(i);
             Kind& kind = kind_of(wood.plan().parts[i]);
-            kind.things.push_back({placement(at(i), camera.eye), surface});
+            kind.things.push_back({placement(at(i), camera.eye), colour(i, kind.name[4])});
             kind.who.push_back(who + i);
         }
     }
@@ -217,7 +222,7 @@ void TimberLooks::draw(const rigid::World& world, const Breakable& wood, std::si
         }
         const Vec3 h = wood.plan().parts[t.part].solid.half;
         const Transform end = at(t.part) * Local{{h.x * t.end, 0, 0}, t.end > 0 ? Quat{} : turn_about({0, 1, 0}, std::numbers::pi_v<float>)};
-        splinters_.things.push_back({sized(placement(end, camera.eye), {t.deep, h.y, h.z}), {.red = 1, .green = 0.9F, .blue = 0.72F, .rough = 0.95F}});  // fresh wood is paler
+        splinters_.things.push_back({sized(placement(end, camera.eye), {t.deep, h.y, h.z}), {.red = 0.62F, .green = 0.46F, .blue = 0.29F, .rough = 0.95F}});  // fresh wood is paler
         splinters_.who.push_back(next);
     }
 }
@@ -226,7 +231,7 @@ void TimberLooks::draw_flying(Picture& picture, float share) {
     const float ago = (share - 1) * seconds_;  // below 0: a little before now
     for (const Chip& c : flying_) {
         const float small = std::min(1.0F, (kChipLives - c.age) * 2);
-        chip_.things.push_back({sized(placement({c.at + c.velocity * ago, c.turn}, picture.camera.eye), c.half * std::max(small, 0.01F)), {.red = 0.95F, .green = 0.8F, .blue = 0.58F, .rough = 0.95F}});
+        chip_.things.push_back({sized(placement({c.at + c.velocity * ago, c.turn}, picture.camera.eye), c.half * std::max(small, 0.01F)), {.red = 0.62F, .green = 0.45F, .blue = 0.27F, .rough = 0.95F}});
     }
     for (const Dust& d : dust_) {
         const float t = std::clamp((d.age + ago) / d.lasts, 0.0F, 1.0F);
@@ -244,7 +249,7 @@ std::vector<ShapeGroup> TimberLooks::groups() const {
     }
     for (const Kind* one : {&splinters_, &chip_}) {
         if (!one->things.empty()) {
-            out.push_back({.shape = one->shape, .things = one->things, .textures = textures_, .layer = 0, .who = one->who, .reliefs = reliefs_});
+            out.push_back({.shape = one->shape, .things = one->things, .textures = textures_, .layer = 1, .who = one->who, .reliefs = reliefs_});
         }
     }
     return out;

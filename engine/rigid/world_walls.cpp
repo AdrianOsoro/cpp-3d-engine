@@ -43,7 +43,10 @@ void World::stop_at_walls() {
         const Body &wall = bodies_[whose], &b = bodies_[who];
         const float thin = thinnest(b.solid);
         const Vec3 nearing = b.moved - wall.moved;
-        if (!moves(who) || length(nearing) < thin / 4 || one_family(bodies_[one].lead, bodies_[two].lead)) {  // what hangs together would be torn apart
+        // Only one bone of a person would be put back, by as much as 16 cm at 10 m/s, and that tears its joints open. At a wall that has to be. Two that
+        // move are left to their contacts, which push them apart, and the joints have the last word.
+        const auto held = [&](std::uint32_t slot) { return moves(slot) && bodies_[bodies_[slot].lead].family != UINT32_MAX; };
+        if (!moves(who) || length(nearing) < thin / 4 || (held(who) && moves(whose))) {
             continue;
         }
         const Vec3 start = b.where.at - wall.where.at - nearing;
@@ -52,8 +55,12 @@ void World::stop_at_walls() {
         if (enter == 1) {
             continue;
         }
-        for (const std::uint32_t slot : {who, whose}) {  // both back to where they met; what never moves has moved by nothing
-            shift(slot, bodies_[slot].moved * (enter - 1));
+        if (held(whose)) {
+            shift(who, nearing * (enter - 1));  // a loose ball stops at the person, who stays in one piece
+        } else {
+            for (const std::uint32_t slot : {who, whose}) {  // both back to where they met; what never moves has moved by nothing
+                shift(slot, bodies_[slot].moved * (enter - 1));
+            }
         }
         // The rest of the way goes along the wall, or what scrapes round an edge would hang there. Only once in a step: nobody has looked whether
         // another wall stands beside that way, and the next one that does stops it for good.

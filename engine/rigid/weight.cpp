@@ -42,16 +42,17 @@ Quat axes_of(Rows& m) {
 
 Weight weight_of(const Solid& solid, float density) {
     const Vec3 h = solid.half;
-    const float mass = density * volume(solid);
     if (solid.shape == Shape::ball) {
+        const float mass = density * 4 / 3 * kPi * h.x * h.x * h.x;
         const float heavy = 0.4f * mass * h.x * h.x;
         return {mass, {heavy, heavy, heavy}};
     }
     if (solid.shape == Shape::capsule) {  // a cylinder, and a ball that is cut in half for its ends
-        const float rr = h.x * h.x, middle = density * 2 * kPi * rr * h.y, ends = density * 4 / 3 * kPi * rr * h.x;
+        const float rr = h.x * h.x, middle = density * 2 * kPi * rr * h.y, ends = density * 4 / 3 * kPi * rr * h.x, mass = middle + ends;
         const float tumble = middle * (rr / 4 + h.y * h.y / 3) + ends * (0.4f * rr + h.y * h.y + 0.75f * h.x * h.y), roll = middle * rr / 2 + ends * 0.4f * rr;
         return {mass, {tumble, roll, tumble}};
     }
+    const float mass = density * 8 * h.x * h.y * h.z;
     return {mass, Vec3{h.y * h.y + h.z * h.z, h.x * h.x + h.z * h.z, h.x * h.x + h.y * h.y} * (mass / 3)};
 }
 

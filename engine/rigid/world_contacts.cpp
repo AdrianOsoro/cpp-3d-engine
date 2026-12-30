@@ -94,7 +94,7 @@ void World::find_pairs(float seconds) {
         }
     }
     if (!apart_.empty()) {
-        std::erase_if(pairs_, [&](std::uint64_t pair) { 
+        std::erase_if(pairs_, [&](std::uint64_t pair) {
             const std::uint32_t one = bodies_[pair >> 32].lead, two = bodies_[static_cast<std::uint32_t>(pair)].lead;
             return std::ranges::binary_search(apart_, static_cast<std::uint64_t>(std::min(one, two)) << 32 | std::max(one, two));
         });

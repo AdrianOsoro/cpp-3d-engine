@@ -31,6 +31,7 @@ set(steps_Many_lamps 120)
 set(steps_Material_balls 2)
 set(steps_Pictures_on_surfaces 100)
 set(steps_Slope_and_wall 600)
+set(steps_Timber_tower 565)  # it lies, and the scene has checked where
 set(steps_Tower_and_ball 600)
 set(steps_Walker_on_a_course 2400)
 set(steps_Walkers_without_cells 780)
