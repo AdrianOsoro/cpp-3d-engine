@@ -28,8 +28,9 @@ A short guide for going through the code. You do not need to read all of it, nor
 | 4 | `voxel/` | Worlds made of cells: how they are packed (`section.hpp`) and become triangles (`mesh.hpp`) |
 | 5 | `physics/`, `hands/`, `change/` | Walking in such a world, changing it, and saving it |
 | 6 | `things/`, `creatures/` | Everything that is not a cell, what happens to it, things made as a text says (`prefab.hpp`), and those who walk by themselves |
-| 7 | `view/` | What is to be drawn: camera, light, models, and the land that loads round the player |
-| 8 | `card/` | How it is drawn. The hardest folder, so it comes last. `shaders/` holds the programs that run on the graphics card |
+| 7 | `animation/` | Bones and their movements. Begin with `skeleton.hpp`; it says how the others follow |
+| 8 | `view/` | What is to be drawn: camera, light, models, and the land that loads round the player |
+| 9 | `card/` | How it is drawn. The hardest folder, so it comes last. `shaders/` holds the programs that run on the graphics card |
 
 `draw/` and `menu/` are easy and can be read at any time. `adapter/` and `tools/play/` belong to the test city.
 

@@ -11,7 +11,7 @@ else()
 endif()
 find_package(Threads REQUIRED)
 
-file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp platform/*.cpp menu/*.cpp app/loop.cpp app/explain.cpp app/live_numbers.cpp app/record.cpp)
+file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp animation/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp platform/*.cpp menu/*.cpp app/loop.cpp app/explain.cpp app/live_numbers.cpp app/record.cpp)
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${ENGINE_ROOT})
 target_compile_features(engine PUBLIC cxx_std_23)
