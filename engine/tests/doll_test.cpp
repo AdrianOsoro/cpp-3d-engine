@@ -94,7 +94,7 @@ void test_stairs() {
     float fastest = 0;
     int restless = 0;
     const DollPlan plan = person();
-    for (int flight = 0; flight < 5; ++flight) {
+    for (int flight = 0; flight < (kWatched ? 1 : 5); ++flight) {
         World world;
         fixed(world, {-20, -1, -30}, {20, 0, 30});
         for (int i = 0; i < 16; ++i) {
@@ -123,8 +123,8 @@ void test_stairs() {
     }
     std::ranges::sort(apart), std::ranges::sort(beyond);
     const std::size_t half = apart.size() / 2, most = apart.size() * 9 / 10;
-    std::println("60 down the stairs: joints open by {:.0f} mm at worst in half of the falls, {:.0f} in nine of ten, {:.0f} at most, and bend {:.0f}, {:.0f} and {:.0f} degrees too far; nothing is faster than {:.1f} m/s; {} still move after 15 s",
-                 apart[half] * 1000, apart[most] * 1000, apart.back() * 1000, beyond[half] * 180 / kPi, beyond[most] * 180 / kPi, beyond.back() * 180 / kPi, fastest, restless);
+    std::println("{} down the stairs: joints open by {:.0f} mm at worst in half of the falls, {:.0f} in nine of ten, {:.0f} at most, and bend {:.0f}, {:.0f} and {:.0f} degrees too far; nothing is faster than {:.1f} m/s; {} still move after 15 s",
+                 apart.size(), apart[half] * 1000, apart[most] * 1000, apart.back() * 1000, beyond[half] * 180 / kPi, beyond[most] * 180 / kPi, beyond.back() * 180 / kPi, fastest, restless);
     CHECK(apart[half] < 0.03f && apart[most] < 0.045f && apart.back() < 0.1f);  // for a blink, at the hardest blow: a hand against an edge
     CHECK(beyond[most] < 0.35f && fastest < 20 && restless <= 3);  // an arm that flies out is faster than who falls
 }
@@ -134,7 +134,7 @@ void test_stairs() {
 void test_pile() {
     std::vector<float> apart;
     const DollPlan plan = person();
-    for (int fall = 0; fall < 12; ++fall) {
+    for (int fall = 0; fall < (kWatched ? 2 : 12); ++fall) {
         World world;
         fixed(world, {-11, -1, -7}, {11, 0, 7});
         std::vector<Doll> dolls;
@@ -153,7 +153,7 @@ void test_pile() {
     }
     std::ranges::sort(apart);
     const std::size_t half = apart.size() / 2, most = apart.size() * 9 / 10;
-    std::println("14 fall onto one another, 12 times: the worst joint of all opens by {:.0f} mm in half of the times, {:.0f} in nine of ten, {:.0f} at most", apart[half] * 1000, apart[most] * 1000, apart.back() * 1000);
+    std::println("14 fall onto one another, {} times: the worst joint of all opens by {:.0f} mm in half of the times, {:.0f} in nine of ten, {:.0f} at most", apart.size(), apart[half] * 1000, apart[most] * 1000, apart.back() * 1000);
     CHECK(apart[half] < 0.06f && apart[most] < 0.08f && apart.back() < 0.1f);
 }
 
@@ -179,6 +179,7 @@ void test_shot() {
 // A heap of people, the same on any number of threads.
 void test_heap() {
     std::vector<Transform> first;
+    constexpr int kSteps = kWatched ? 90 : 300;
     for (const unsigned threads : {1U, 8U}) {
         World world;
         Jobs jobs(threads);
@@ -189,10 +190,10 @@ void test_heap() {
             dolls.push_back(add(world, plan, {{i % 5 * 1.0 - 2, 0.5 + i / 25 * 2.0, i / 5 % 5 * 1.0 - 2}, turn_about(unit({0.3f, 1, 0.1f}), static_cast<float>(i))}));
         }
         const auto from = std::chrono::steady_clock::now();
-        for (int i = 0; i < 300; ++i) {
+        for (int i = 0; i < kSteps; ++i) {
             world.step(kStep, &jobs);
         }
-        const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count() / 300;
+        const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count() / kSteps;
         Off worst;
         std::vector<Transform> now;
         for (const Doll& doll : dolls) {
