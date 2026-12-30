@@ -26,6 +26,10 @@ Actions press(std::string_view key) {
         out.slot = key[4] - '1';
         return out;
     }
+    if (key == "no scene") {  // a number after the last scene
+        out.slot = static_cast<int>(lab::scenes().size());
+        return out;
+    }
     const Bindings usual(lab::kKeys);
     bool found = false;
     for (std::size_t i = 0; i < usual.controls(); ++i) {
@@ -101,12 +105,12 @@ void test_again() {
 }
 
 void test_scenes() {
-    const std::vector<Seen> seen = play({"", "key 3", "key 2", "key 1", "key 9", ""});
+    const std::vector<Seen> seen = play({"", "key 3", "key 2", "key 1", "no scene", "", "key 9"});
     const auto name = [](std::size_t i) { return lab::scenes().at(i)->name; };
     CHECK(lab::scenes().size() >= 3 && seen[0].scene == name(0));
     CHECK(seen[1].scene == name(2) && seen[2].scene == name(1) && seen[3].scene == name(0));
-    CHECK(seen[4].scene == name(0) || lab::scenes().size() >= 9);  // there is none, so nothing happens
-    CHECK(seen[4].steps >= seen[3].steps);
+    CHECK(seen[4].scene == name(0) && seen[4].steps >= seen[3].steps && seen[5].steps > seen[3].steps);  // nothing happens
+    CHECK(seen[6].scene == name(lab::scenes().size() >= 9 ? 8 : 0));
 }
 
 void test_words() {

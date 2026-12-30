@@ -1,6 +1,7 @@
 #include "engine/app/run.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <exception>
 #include <optional>
 #include <print>
@@ -147,7 +148,7 @@ int with_loop(Stage& stage, const AppRules& rules, const std::function<int(Loop&
 
 int play(const AppRules& rules, const Start& start) {
     std::string why;
-    const std::unique_ptr<Card> card = Card::open(rules.desktop, why);
+    const std::unique_ptr<Card> card = Card::open(rules.desktop, why, std::getenv("SDL_VULKAN_LIBRARY") != nullptr);  // so that tools/card_clock.cpp can time any game
     if (!card) {
         log_error("card", "{}", why);  // the terminal shows it too
         return rules.desktop == Desktop::none ? kNoCard : kFailed;
