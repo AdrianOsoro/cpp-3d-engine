@@ -107,6 +107,8 @@ public:
     // The same for shapes of triangles. The software painter leaves them out.
     virtual ShapeHandle keep_shape(const Shape&) { return {}; }
     virtual void forget_shape(ShapeHandle) {}
+    // From the next picture on its corners lie elsewhere, as those of a flag in the wind. As many as it was kept with, and the same triangles.
+    virtual void change_shape(ShapeHandle, std::span<const ShapeCorner>) {}
     virtual void place_shapes(std::span<const ShapeGroup>) {}
     // Pictures for shapes, all of one size. They repeat beyond their edges. Throws std::invalid_argument if they do not fit together.
     virtual TextureHandle keep_textures(std::span<const Image>) { return {}; }
