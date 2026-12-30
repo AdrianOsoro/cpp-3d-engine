@@ -61,6 +61,15 @@ struct Passing {  // a body that was near a place in the last step
     Vec3 moved;       // in that step
 };
 
+struct Standing {  // a body that is near a place now
+    BodyId body;
+    Solid solid;
+    Transform where;
+    const Ground* ground = nullptr;  // then it is this, for as long as the body is there
+    float reach = 0;                 // from its middle to its farthest corner
+    bool moves = false;              // it can
+};
+
 class World {
 public:
     explicit World(Rules rules = {}) : rules_(rules) {}
@@ -91,6 +100,7 @@ public:
     Vec3 angular_momentum(BodyId id) const;
     // `push` in newton seconds, at a point `from_middle` of the body. Wakes it.
     void push(BodyId id, Vec3 push, Vec3 from_middle = {});
+    void push_and_turn(BodyId id, Vec3 push, Vec3 turning);  // of many pushes: their sum, and that of each arm x push
     // The same for the weight of what rests on it: that lets it fall asleep, and on what sleeps it does nothing.
     void bear(BodyId id, Vec3 push, Vec3 from_middle);
     void wake(BodyId id);
@@ -101,6 +111,9 @@ public:
     // Adds every body that can move and came nearer to `middle` than `reach` anywhere on its way in the last step, or a little farther, in the
     // order of the bodies.
     void passing(Place middle, float reach, std::vector<Passing>& out) const;
+
+    // Adds every body, also one that never moves, of which something may be nearer to `middle` than `reach`, in the order of the bodies.
+    void around(Place middle, float reach, std::vector<Standing>& out) const;
 
     std::size_t bodies() const { return alive_; }
     std::size_t awake() const;
