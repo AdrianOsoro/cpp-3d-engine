@@ -1,6 +1,6 @@
-# Our 3D engine, and the city that tests it
+# Our 3D engine
 
-**The engine in `engine/` is the main project:** a general 3D engine with an advanced physics simulator and good graphics, in C++23 and GLSL, for games of any kind. Physics and graphics carry equal weight. The Melbourne world and the Minecraft generator are its largest test scene. No new city, traffic or Minecraft features unless the owner asks; fix bugs there only when they lose data or block the engine.
+**The engine in `engine/` is the main project:** a general 3D engine with an advanced physics simulator and good graphics, in C++23 and GLSL, for games of any kind. Physics and graphics carry equal weight. The Melbourne world and the Minecraft generator are its largest test scene. This repository is for the engine alone: games get repositories of their own, so nothing that only one game needs belongs here. No new city, traffic or Minecraft features unless the owner asks; fix bugs there only when they lose data or block the engine.
 
 - Work on the engine: read `engine/README.md`, `engine/ROADMAP.md` (the steps A to H, one after another) and `engine/OBJECTIVES.md` (its wording is the owner's; only tick boxes that a test has shown).
 - Work on the generator: the sections "Start of every session", "Minecraft pitfalls" and "End of every stage" below, and `SPEC.md`.
