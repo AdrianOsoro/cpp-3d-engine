@@ -80,7 +80,8 @@ finished only when the owner has seen it as well.
 - [x] Hinges, sliders, motors, springs and ropes, also welds, ball joints, limits, and joints that break: pendulum, spring and motor follow their formulas, and it all ends the same on 1 and 16 threads (`engine_joint_test`, and the scene "Joints", which has no cells and checks itself)
 - [x] Triggers: zones that notice who comes and goes, at 1000 m/s as well, and the same on 1 and 8 threads (`engine_zones_test`, and the scene "Zones", which has no cells and checks itself)
 - [x] Explosions: as hard as the formula says to 1 in 100 for a crate, nothing behind a wall or a hill, half behind half a wall, and the same on 1 and 8 threads (`engine_explosion_test`, and the scene "Explosions", which has no cells and checks itself)
-- [ ] Floating, ragdolls, a vehicle, soft bodies
+- [x] Floating: each body as deep as its weight says, drag and the first moment by the formulas to 1 in 50, a square log that turns onto its edge, a raft that leans, and the same on 1 and 8 threads (`engine_pool_test`, and the scene "Floating", which has no cells and checks itself)
+- [ ] Ragdolls, a vehicle, soft bodies
 - [ ] Blocks that break loose: a wooden tower is cut through and falls, at a steady 60 frames a second
 
 ## Rules

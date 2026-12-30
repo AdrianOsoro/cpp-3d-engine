@@ -103,6 +103,9 @@ public:
     void push_and_turn(BodyId id, Vec3 push, Vec3 turning);  // of many pushes: their sum, and that of each arm x push
     // The same for the weight of what rests on it: that lets it fall asleep, and on what sleeps it does nothing.
     void bear(BodyId id, Vec3 push, Vec3 from_middle);
+    // A force and a turning (newtons, newton metres) that act evenly through the next step, as gravity does, and then no more; several add up.
+    // `along`: kilos that the body has to drag with it and that weigh nothing, such as the water round a ball. What sleeps is not asked.
+    void carry(BodyId id, Vec3 force, Vec3 turning, float along = 0);
     void wake(BodyId id);
 
     // Adds all that `solid` would touch there, or comes nearer to than `reach`, in the order of the bodies.
@@ -148,8 +151,16 @@ private:
         std::shared_ptr<const Ground> ground;
         float friction = 0, bounce = 0, rolling = 0, reach = 0;  // reach: from the middle to the farthest corner
         float still = 0;             // seconds
+        Vec3 force, turning;         // see carry(): for this step,
+        float along = 0;
+        Vec3 lift, twist;            // and what they do to its speed and spin each second
         std::uint32_t round = 0, group = 0;  // group: who fell asleep together
         bool alive = false, asleep = false;
+    };
+    struct Alone {  // what a body weighs without what it drags along
+        std::uint32_t body;
+        float per_kilo;
+        Vec3 heavy;
     };
     struct Bound {
         double x0, x1, y0, y1, z0, z1;
@@ -213,6 +224,8 @@ private:
     void solve(Contact& c, float part, bool soft);
     void turn_on(Body& b, float part);
     void stop_at_walls();
+    void take_up();              // what they carry in this step
+    void put_down();
     void fall_asleep(float seconds);
     void wake_group(std::uint32_t slot);
     static void set_loose(Body& b);
@@ -231,6 +244,7 @@ private:
     std::vector<std::vector<Touch>> on_ground_touches_;  // and where they touch
     std::vector<std::uint32_t> order_, place_;     // contacts, island by island; where the next one of an island goes
     std::vector<Batch> batches_;
+    std::vector<Alone> alone_;                     // of those of moving_ that carry something
     std::vector<Joint> joints_;
     std::vector<std::uint32_t> free_joints_, joint_order_;
     std::vector<std::uint64_t> apart_;             // pairs that do not touch, since a joint holds them; in order
