@@ -73,11 +73,20 @@ public:
     float revolutions() const { return gears_.revolutions(); }
 
 private:
+    struct Hold;
+    struct Moving;
     void find_loads(float mass);
     void steer_wheels(float wanted, float seconds);
     void find_road(const World& world, std::size_t wheel, const Transform& body);
+    void find_roads(const World& world);
+    void run_motor(const World& world, const Controls& controls, float seconds);
     void share_turning(const World& world, float turning, float seconds);
     float inertia(std::size_t wheel) const;
+    Hold hold_of(const World& world, std::size_t wheel, float seconds) const;
+    float brakes_with(std::size_t wheel, const Controls& controls, float load, float grip, float careful) const;
+    float push_up(Moving& car, Hold& hold) const;
+    float push_along(Moving& car, Hold& hold, const Controls& controls, float seconds);
+    void press_on_road(World& world, const Moving& car, const Hold& hold, float seconds);
 
     BodyId body_;
     CarPlan plan_;
@@ -86,7 +95,7 @@ private:
     std::vector<std::size_t> beside_;  // the other wheel of its axle, or itself
     std::vector<Standing> near_;
     Gearbox gears_;
-    float steer_ = 0;
+    float steer_ = 0, goes_ = 0;  // -1 to 1; metres a second at the beginning of this step
 };
 
 }  // namespace engine::rigid
