@@ -1,0 +1,61 @@
+// Models of things that move, on the graphics card: people, creatures, loose boxes. All that have the same model go in one call.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "engine/base/handles.hpp"
+#include "engine/card/named.hpp"
+#include "engine/platform/screen.hpp"
+#include "engine/view/camera.hpp"
+#include "engine/view/model.hpp"
+
+namespace engine {
+
+class Models {
+public:
+    Models(SDL_GPUDevice* device, SDL_GPUSampleCount samples);  // makes its pipelines at once, so that no frame has to wait for them
+
+    ModelHandle keep(const BoxModel& model);
+    void forget(ModelHandle model);
+    void place(std::span<const ModelGroup> groups);  // the spans in them must stay until send()
+
+    // For each picture, in this order. The world's Frame is the first uniform of both stages, and what light.glsl reads is bound.
+    void send(SDL_GPUCommandBuffer* buffer);
+    void draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);
+    void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // glass, from far to near
+
+    std::size_t triangles() const { return triangles_; }  // of the last picture
+    std::size_t calls() const { return calls_; }
+
+private:
+    struct Kept {
+        CardBuffer buffer;  // see model.vert
+        std::uint32_t boxes = 0, parts = 0, colours = 0, variants = 0;
+        bool any_clear = false;
+    };
+    struct Shown {  // a group of this picture
+        const Kept* model;
+        std::uint32_t first_placement, first_thing, things;
+    };
+    struct Pane {  // a thing with something clear on it
+        float distance;
+        std::uint32_t shown, thing;
+    };
+    void draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t first, std::uint32_t count, bool clear);
+
+    SDL_GPUDevice* device_;
+    CardPipeline solid_, clear_;
+    Handles<ModelHandle, Kept> kept_;
+    std::vector<ModelGroup> groups_;
+    std::vector<Shown> shown_;
+    std::vector<Pane> panes_;
+    CardBuffer placements_, variants_;
+    CardTransfer way_;
+    std::size_t placement_room_ = 0, thing_room_ = 0;
+    std::size_t triangles_ = 0, calls_ = 0;
+};
+
+}  // namespace engine

@@ -41,6 +41,15 @@ finished only when the owner has seen it as well.
 - [x] Parents and children, parents first, the same on 1 and 7 threads (`things/family.hpp`, `engine_family_test`)
 - [x] The existing walk tests end in the same places: `engine_walker_test`, `engine_creatures_test` and the lab's pictures pass unchanged
 
+**D. Any model, with real materials**
+- [x] Models of boxes with joints on the graphics card, turned any way, in many colours, with glass and lamps: the same picture as the software painter's (`engine_card_test`). They stand in shadows but throw none yet
+- [ ] Meshes of triangles beside the rectangles of the blocks
+- [ ] A converter from glTF 2.0 to a packed file of our own
+- [ ] Textures in arrays, with mipmaps made in linear light, and anisotropic filtering
+- [ ] One surface function for blocks and models: GGX, Smith, Schlick, Lambert
+- [ ] A panel in the lab for materials and lights
+- [ ] The lab shows a grid of spheres from rough to smooth and from plastic to metal, and a model from Blender stands there and in a street under the same light
+
 **F. Rigid bodies** (`rigid/`, all measured by `engine_rigid_test`; begun before D and E at the owner's wish of 30 December)
 - [x] A falling body follows the formula: 19.66 m in 2 s, the formula says 19.62
 - [x] A stack of 10 boxes stays still for a minute and sleeps: not a hair to the side, 5 mm lower at each joint, asleep after 1.05 s
@@ -49,7 +58,7 @@ finished only when the owner has seen it as well.
 - [x] The same scene ends in the same state on 1, 4 and 16 threads: 1000 bodies, to the last bit. Threads share out groups that do not touch, so one single big heap still runs on one thread
 - [x] A stack 300 km from the middle behaves as at the middle
 - [x] How many moving bodies fit into 2 ms: in towers of 5, all awake, about 900 boxes on one thread; 2000 take 1.6 ms on four and 1.1 ms on eight
-- [x] All of this can be seen in `engine_lab`, in the scenes "Tower and ball" and "Slope and wall", which also check it; as outlines until step D can draw turned boxes
+- [x] All of this can be seen in `engine_lab`, in the scenes "Tower and ball" and "Slope and wall", which also check it
 
 ## Rules
 

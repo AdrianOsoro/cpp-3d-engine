@@ -14,16 +14,28 @@ vec3 with_light_thrown_back(float open, vec3 colour) {
     return clamp(((open * a + b) * open + c) * open, open, 1.0);  // their numbers are rounded: for white they reach 1.0001
 }
 
+// The sky's light on a face that looks anywhere: the light on the three sides nearest to it, by how far it turns to each. The squares
+// add up to 1, so a face that looks straight to one side gets exactly that side's.
+vec3 sky_light_on(vec3 normal) {
+    const vec3 share = normal * normal;
+    return frame.sky_light[normal.x >= 0.0 ? 0 : 1].rgb * share.x + frame.sky_light[normal.y >= 0.0 ? 2 : 3].rgb * share.y + frame.sky_light[normal.z >= 0.0 ? 4 : 5].rgb * share.z;
+}
+
 // `corners`: how much of the light from around (the sky, and what stands before it) reaches this point, 1 in the open. The sun's light
 // does not care about corners.
-vec3 lit(vec3 colour, uint side, vec3 from_eye, float corners) {
-    vec3 outward = vec3(0.0);
-    outward[side >> 1] = (side & 1u) == 0u ? 1.0 : -1.0;
-    float sun = max(0.0, dot(frame.to_sun.xyz, outward));
+vec3 light_on(vec3 colour, vec3 normal, vec3 from_eye, float corners) {
+    float sun = max(0.0, dot(frame.to_sun.xyz, normal));
     if (sun > 0.0) {  // a face turned away from the sun has none of its light to lose
         sun *= sun_arrives(from_eye);
     }
-    vec3 light = frame.sun_light.rgb * sun + frame.sky_light[side].rgb * with_light_thrown_back(corners, colour);
+    return frame.sun_light.rgb * sun + sky_light_on(normal) * with_light_thrown_back(corners, colour);
+}
+
+// A face of a block.
+vec3 lit(vec3 colour, uint side, vec3 from_eye, float corners) {
+    vec3 outward = vec3(0.0);
+    outward[side >> 1] = (side & 1u) == 0u ? 1.0 : -1.0;
+    vec3 light = light_on(colour, outward, from_eye, corners);
     const float far = length(from_eye);
     if (far < 200.0) {
         // Each block a little lighter or darker, so that near ones can be told apart.

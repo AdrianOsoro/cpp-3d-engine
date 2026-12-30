@@ -17,14 +17,7 @@ constexpr std::array<std::array<std::uint8_t, 4>, 6> kCorners{{{1, 3, 7, 5}, {0,
 }  // namespace
 
 ModelHandle SoftwarePainter::keep_model(const BoxModel& model) {
-    for (const ModelBox& box : model.boxes) {
-        if (box.part >= model.parts.size() || std::ranges::any_of(box.colour, [&](std::size_t c) { return c >= model.colours; })) {
-            throw std::invalid_argument("the model " + model.name + " has a box without its part or colour");
-        }
-    }
-    if (model.palette.size() != model.colours * model.variants || model.variants == 0) {
-        throw std::invalid_argument("the palette of the model " + model.name + " has the wrong size");
-    }
+    must_fit(model);
     const auto free = std::ranges::find(models_, false, &KeptModel::used);
     const auto place = static_cast<std::uint32_t>(free - models_.begin());
     if (free == models_.end()) {

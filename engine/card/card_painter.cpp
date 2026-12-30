@@ -8,6 +8,7 @@
 #include "engine/base/must.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/card/glow.hpp"
+#include "engine/card/models.hpp"
 #include "engine/card/painter_parts.hpp"
 #include "engine/card/shadows.hpp"
 
@@ -33,6 +34,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
     p.glow = std::make_unique<Glow>(p.device);
     p.use_daylight(day);
     p.shadows = std::make_unique<Shadows>(p.device);
+    p.models = std::make_unique<Models>(p.device, p.samples);
     p.index_up_to(1);
     p.resize(width, height);
 }
@@ -218,6 +220,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, cut_out_commands[i].size());
     }
+    models->draw_solid(buffer, pass);
     {
         const NamedWork work(buffer, "the sky");
         SDL_BindGPUGraphicsPipeline(pass, sky.get());
@@ -231,16 +234,20 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     if (!line_ends.empty()) {
         draw_debug(pass);
     }
+    shadows->bind(pass);  // the clouds lay there
     if (!glass_runs.empty()) {
         // Panes side by side must not reach over each other, or their common edge would be tinted twice.
         frame.eye_rest[3] = 0;
         SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
         SDL_BindGPUGraphicsPipeline(pass, glass.get());
-        shadows->bind(pass);  // the clouds lay there
         for (const Run& one : glass_runs) {
             run(one.block, one.count);
         }
     }
+    // After the panes of the land: right for whoever sits in a tram, wrong only where its window is seen through one of a house.
+    models->draw_clear(buffer, pass);
+    numbers.triangles += models->triangles();
+    numbers.calls += models->calls();
 }
 
 void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
@@ -381,6 +388,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         const Timed uploading("upload");
         p.flush(buffer);
         p.send_lists(buffer);
+        p.models->send(buffer);
         p.send_flat(buffer);
         p.fill_debug(camera);
         p.send_debug(buffer);
@@ -395,6 +403,10 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.watch.handed_in(fence);
     p.drawn = true;
 }
+
+ModelHandle CardPainter::keep_model(const BoxModel& model) { return parts_->models->keep(model); }
+void CardPainter::forget_model(ModelHandle model) { parts_->models->forget(model); }
+void CardPainter::place_models(std::span<const ModelGroup> groups) { parts_->models->place(groups); }
 
 void CardPainter::resize(int width, int height) { parts_->resize(width, height); }
 int CardPainter::width() const { return parts_->width; }
