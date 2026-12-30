@@ -346,7 +346,7 @@ void Waters::draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& p
     target.store_op = SDL_GPU_STOREOP_STORE;
     target.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     target.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-    target.cycle = true;
+    target.cycle = false;  // see draw_picture()
     const RenderPass pass(buffer, "beds of the waters", target);
     const SDL_GPUBufferBinding corners{parts.indices.get(), 0};
     SDL_BindGPUIndexBuffer(pass.get(), &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);
