@@ -10,6 +10,7 @@
 
 #include "engine/measure/heap_count.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tests/fake_stage.hpp"
 
 using namespace engine;
 
@@ -18,65 +19,6 @@ namespace {
 enum class Act : std::uint8_t { jump, count };
 
 std::vector<std::string> told;  // what happened, in its order
-
-struct FakePainter final : Painter {
-    void use_materials(std::span<const Material>) override {}
-    MeshHandle keep(const Mesh&) override { return {}; }
-    void forget(MeshHandle) override {}
-    void draw(const Camera&, std::span<const DrawItem>) override {}
-};
-
-struct FakeWindow final : Window {
-    bool shows = true;
-    Actions next;
-    int width() const override { return 320; }
-    int height() const override { return 200; }
-    bool visible() const override { return shows; }
-    Actions read_actions(double) override { return std::exchange(next, {}); }
-    std::vector<std::string> use_bindings(const Bindings&) override { return {}; }
-    std::string label_of(std::string_view input) const override { return std::string(input); }
-    void look_by(const LookRules&) override {}
-    void hold_mouse(bool) override {}
-    bool holds_mouse() const override { return false; }
-    void take_text(bool) override {}
-    void fill_screen(bool) override {}
-    bool fills_screen() const override { return false; }
-    bool follow_beat(bool) override { return true; }
-    double beat() const override { return 1.0 / 60; }
-    void show() override {}
-};
-
-struct FakeStage final : Stage {
-    FakePainter paints;
-    FakeWindow opened;
-    int pictures = 0;
-    std::size_t boxes = 0;
-    double shared = 0;
-    Painter& painter() override { return paints; }
-    Window& window() override { return opened; }
-    void show(const Picture& picture, double share, Enlarge) override {
-        ++pictures;
-        boxes = picture.flat.boxes().size();
-        shared = share;
-        CHECK(picture.width == 320 && picture.height == 200);
-    }
-    PictureNumbers numbers() const override { return {.width = 320, .height = 200}; }
-    void read(const Host::Take& take) override { take(1, 1, std::vector<std::uint8_t>{1, 2, 3}); }
-};
-
-struct FakeClock final : Clock {
-    double time = 0, frame = 1.0 / 60, waited = 0;
-    bool nap = false;
-    double now() override { return time; }
-    void wait(double seconds) override {
-        waited += seconds;
-        time += seconds;
-    }
-    bool slept() override {
-        time += frame;  // asked once in each frame
-        return std::exchange(nap, false);
-    }
-};
 
 struct Machine {
     ~Machine() { told.emplace_back("machine"); }

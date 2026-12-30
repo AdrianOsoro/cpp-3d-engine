@@ -11,6 +11,7 @@
 #   engine/menu                      base, voxel, platform, view, draw and itself: it decides nothing about blocks
 #   engine/card                      the parts above and SDL, which nobody else may know
 #   engine/app                       base, voxel, platform, view, draw and itself; run.hpp and run.cpp, which open everything, also card
+#   engine/tools/lab                 nothing of the city: the engine's parts and itself
 #   engine/adapter, tests, tools     everything
 #   src, tests, plugin               nothing of engine/
 function(find_strangers files allowed result)
@@ -75,6 +76,14 @@ foreach(file ${app_files})
   find_strangers("${file}" "${allowed}" found)
   list(APPEND failed ${found})
 endforeach()
+# The lab shows the engine alone. Its main file also keeps the driver loaded, as the tests do.
+check("^engine/(base|voxel|physics|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
+find_strangers(${ROOT}/engine/tools/lab.cpp "^engine/(app/run|tools/lab/lab|tests/card_leaks)\\.hpp$" found)
+list(APPEND failed ${found})
+file(READ ${ROOT}/engine/tools/lab.cmake lab_links)
+if(NOT lab_links MATCHES "engine_tool\\(lab LINK engine_app\\)")
+  message(FATAL_ERROR "the lab links more than engine_app")
+endif()
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
 
 # Only the card's folder and its tests know SDL: one plays a keyboard, the others let SDL fail.
