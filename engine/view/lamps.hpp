@@ -2,10 +2,11 @@
 // pixel; so the view is cut into boxes, and each has a list of the lamps that reach into it (Olsson, Billeter and Assarsson, "Clustered
 // Deferred and Forward Shading", 2012). shaders/lamps.glsl finds the box of a pixel in the same way.
 //
-// Their light goes through walls: they have no shadows yet.
+// Their light goes through walls, but for the few that ask for shadows (Lamp::shadows).
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -20,7 +21,13 @@ struct Lamp {
     Place at;
     Vec3 light;       // on a white, dull face that looks straight at it from one metre away, in the measure of Daylight::sun_light
     float reach = 8;  // metres: it fades towards there and ends. The shorter, the less it costs
+    // Its light stops at what stands in the way. The card draws all that is near from the lamp's place, in six directions, whenever something
+    // there changes; so it is for the few lamps that matter. The nearest kShadowedLamps to the eye get it, if the sun has shadows as well.
+    bool shadows = false;
+    float body = 0.1F;  // metres to each side: what lies nearer is the lamp itself, and throws no shadow
 };
+
+constexpr std::size_t kShadowedLamps = 8;
 
 // How much of its light is left after so many metres. As the square of the way, as in nature, but gently down to nothing at `reach`.
 float lamp_left(float metres, float reach);

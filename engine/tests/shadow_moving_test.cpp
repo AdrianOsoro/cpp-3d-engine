@@ -12,6 +12,7 @@
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/waves.hpp"
+#include "engine/view/lamps.hpp"
 #include "engine/view/figures.hpp"
 #include "engine/view/sun_view.hpp"
 #include "engine/voxel/mesh.hpp"
@@ -166,6 +167,32 @@ void test_they_walk(Card& card) {
     CHECK(field.painter.numbers().shadow_triangles == 0 && field.painter.numbers().moving_shadow_maps == 0);
 }
 
+// The sheet of a lamp is drawn anew when somebody in its light moves, and only then; and it never shows how they stood before.
+void test_lamp(Card& card) {
+    const Camera camera = Camera::looking({0, 6, 9}, {0, 2, 0}, 60, kWidth, kHeight);
+    const std::array<Lamp, 1> lamp{{{.at = {0.4, 5.3, 2.2}, .light = {30, 30, 30}, .reach = 12, .shadows = true}}};
+    Field field(card);
+    field.painter.place_lamps(lamp);
+    const auto sheets = [&] { return field.painter.numbers().lamp_shadow_maps; };
+    const Picture empty = field.picture({}, camera, As::moving);
+    CHECK(sheets() == 1);
+    CHECK(field.picture({}, camera, As::moving) == empty && sheets() == 0);
+    Picture last = empty;
+    for (int i = 0; i < 6; ++i) {
+        const std::vector<Place> where{{-2 + i * 0.3, 2, 0}, {1.5, 2, -1 + i * 0.2}};
+        const Picture now = field.picture(where, camera, As::moving);
+        CHECK(sheets() == 1 && now != last);
+        CHECK(field.picture(where, camera, As::moving) == now && sheets() == 0);
+        Field fresh(card);
+        fresh.painter.place_lamps(lamp);
+        CHECK(now == fresh.picture(where, camera, As::moving));
+        last = now;
+    }
+    CHECK(field.picture({}, camera, As::moving) == empty && sheets() == 1);
+    field.picture({{40, 2, 0}}, camera, As::moving);  // out of its reach
+    CHECK(sheets() == 0);
+}
+
 // Where the shadows of the people lie on the floor and how large they are, in metres. The people themselves are left out of the picture.
 struct OnFloor {
     double area = 0, x = 0, z = 0;
@@ -267,6 +294,7 @@ int main() {
     keep_driver_loaded();
     test_like_the_land(*card);
     test_they_walk(*card);
+    test_lamp(*card);
     test_no_shimmer(*card);
     test_behind_the_eye(*card);
 }
