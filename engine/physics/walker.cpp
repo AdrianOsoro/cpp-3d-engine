@@ -1,6 +1,7 @@
 #include "engine/physics/walker.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numbers>
 
@@ -118,6 +119,23 @@ void step_walkers(Jobs& jobs, const CellMap& map, const SolidTable& solids, std:
             step_walker(ground, walkers[i], wishes[i], pace, nature, seconds);
         }
     });
+}
+
+// Not Body::around: it only saves time.
+void put(ByteWriter& out, const Walker& walker) {
+    const Body& body = walker.body;
+    for (const auto part : body.at) {
+        out.number(static_cast<std::uint64_t>(part));
+    }
+    for (const float part : {body.velocity.x, body.velocity.y, body.velocity.z, body.weight, walker.yaw, walker.pitch, walker.eyes, walker.eyes_behind}) {
+        out.number(std::bit_cast<std::uint32_t>(part));
+    }
+    for (const std::int32_t part : {body.half_width, body.height, body.step, body.stepped}) {
+        out.signed_number(part);
+    }
+    for (const bool part : {body.on_ground, body.blocked, body.in_a_wall, body.steered, body.keeps_to_edges, walker.crouching}) {
+        out.number(static_cast<std::uint8_t>(part));
+    }
 }
 
 Player::Player(Place feet, const Pace& pace, const Nature& nature) : pace_(pace), nature_(nature) {

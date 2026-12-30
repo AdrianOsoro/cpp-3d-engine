@@ -138,12 +138,16 @@ int play(const AppRules& rules, const Start& start) {
 }  // namespace
 
 int run(const AppRules& rules, const Start& start) {
+    return run_without_window(rules, [&] { return play(rules, start); });
+}
+
+int run_without_window(const AppRules& rules, const std::function<int()>& work) {
     name_this_thread("frames");
     std::optional<LogFile> log;  // out here, so that it hears of what ends the game
     // Without a catch somewhere the system may end the program without calling a single destructor, and nothing would be saved.
     try {
         open_records(rules, log);
-        return play(rules, start);
+        return work();
     } catch (const std::exception& error) {
         log_error("program", "{}", error.what());
     } catch (...) {

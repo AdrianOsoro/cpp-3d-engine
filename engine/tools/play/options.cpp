@@ -68,6 +68,10 @@ Options read_options(int argc, char** argv) {
             out.worlds = next();
         } else if (word == "--list") {
             out.list = next();
+        } else if (word == "--record") {
+            out.record = next();
+        } else if (word == "--replay") {
+            out.replay = next();
         } else if (word == "--test") {
             out.test = numbers(next());
             out.picture = next();
@@ -81,6 +85,15 @@ Options read_options(int argc, char** argv) {
         } else {
             out.folder = word;
         }
+    }
+    if (!out.record.empty() && !out.replay.empty()) {
+        throw std::invalid_argument("--record and --replay do not go together");
+    }
+    if (!out.record.empty() && out.through_walls) {
+        throw std::invalid_argument("--through-walls cannot be recorded: nobody makes steps then");
+    }
+    if (!out.record.empty() && !out.worlds.empty()) {
+        throw std::invalid_argument("--record plays in a new world that is not kept, so it does not go with --worlds");
     }
     if (out.most_requests && (!FrameHeap::kCounts || !out.is_test() || !out.list.empty())) {
         throw std::invalid_argument("--most-requests needs --test without a list, and a program built with ENGINE_COUNT_HEAP");
