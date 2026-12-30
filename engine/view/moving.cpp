@@ -57,26 +57,32 @@ void MovingModels::show(Things& things, const Camera& camera, float part, const 
             const float squared = dot(middle, middle), depth = std::max(dot(middle, camera.forward), camera.nearest);
             if (static_cast<double>(squared) <= rules.farthest * rules.farthest && reach >= rules.smallest * depth * camera.half_width && camera.sees(middle - around, middle + around)) {
                 places_[first + i] = shown[i].model;
+            } else if (static_cast<double>(squared) <= rules.shadows * rules.shadows) {
+                places_[first + i] = static_cast<std::uint32_t>(models_.size()) + shown[i].model;
             }
         }
     });
 
     // Where the parts of each model begin, and which thing is the how-manieth of its model.
-    std::vector<std::uint32_t> counts(models_.size());
-    for (std::uint32_t& place : places_) {
-        if (place != kNotSeen) {
+    const std::size_t kinds = 2 * models_.size();
+    std::vector<std::uint32_t> counts(kinds);
+    only_shadow_.assign(places_.size(), 0);
+    for (std::size_t i = 0; i < places_.size(); ++i) {
+        if (std::uint32_t& place = places_[i]; place != kNotSeen) {
+            only_shadow_[i] = place >= models_.size() ? 1 : 0;
             place = counts[place]++;
         }
     }
     struct Start {
         std::size_t thing = 0, placement = 0;
     };
-    std::vector<Start> starts(models_.size());
+    std::vector<Start> starts(kinds);
     Start sum;
-    for (std::size_t m = 0; m < models_.size(); ++m) {
+    for (std::size_t m = 0; m < kinds; ++m) {
+        in_view_ = m == models_.size() ? sum.thing : in_view_;
         starts[m] = sum;
         sum.thing += counts[m];
-        sum.placement += counts[m] * models_[m].parts.size();
+        sum.placement += counts[m] * models_[m % models_.size()].parts.size();
     }
     placements_.resize(sum.placement);
     variants_.resize(sum.thing);
@@ -88,15 +94,16 @@ void MovingModels::show(Things& things, const Camera& camera, float part, const 
                 continue;
             }
             const BoxModel& model = models_[shown[i].model];
-            const Start& start = starts[shown[i].model];
+            const Start& start = starts[shown[i].model + (only_shadow_[first + i] != 0 ? models_.size() : 0)];
             variants_[start.thing + place] = static_cast<std::uint16_t>(shown[i].variant % model.variants);
             place_parts(model, data.pose(i, part), data.drive(i, part), camera.eye, std::span(placements_).subspan(start.placement + place * model.parts.size(), model.parts.size()));
         }
     });
     groups_.clear();
-    for (std::size_t m = 0; m < models_.size(); ++m) {
+    for (std::size_t m = 0; m < kinds; ++m) {
         if (counts[m] > 0) {
-            groups_.push_back({handles_[m], std::span(placements_).subspan(starts[m].placement, counts[m] * models_[m].parts.size()), std::span(variants_).subspan(starts[m].thing, counts[m])});
+            const std::size_t model = m % models_.size();
+            groups_.push_back({handles_[model], std::span(placements_).subspan(starts[m].placement, counts[m] * models_[model].parts.size()), std::span(variants_).subspan(starts[m].thing, counts[m]), m >= models_.size()});
         }
     }
     painter_.place_models(groups_);
