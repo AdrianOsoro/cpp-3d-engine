@@ -22,4 +22,7 @@ std::vector<Image> with_smaller_ones(const Image& image);
 float light_of(std::uint8_t screen);   // 0 to 1
 std::uint8_t screen_of(float light);
 
+// What Painter::use_patterns() takes covers so many metres of a surface, and then begins again.
+inline constexpr float kPatternMetres = 4;
+
 }  // namespace engine

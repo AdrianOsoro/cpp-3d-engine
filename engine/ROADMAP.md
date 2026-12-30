@@ -29,6 +29,11 @@ as at the middle; and it is measured how many moving bodies fit into the 2 ms fo
 Agreed with the owner on 30 December, because the roads of the city look rough in every picture: blocks get textures, asphalt first, soon after
 step E; and smooth surfaces for roads and hills, laid over the blocks as meshes, come before the vehicle of step G, which would jolt over each step.
 
+The owner's reminder of the same day: **the engine is for other games than those of blocks as well.** Drawing can do that already: meshes, models,
+textures, lamps, shadows and water need no block. Rigid bodies need none either, but know only boxes and balls, at any slant: no hills and no
+other shapes. A walker still needs blocks under the feet. So the smooth ground of step G is no layer over blocks alone, but ground of its own:
+drawn, walked on and hit by bodies in a scene without a single block.
+Whatever is built from here on is tried in a scene of the lab without blocks too, if it can be.
 Bonuses are worthwhile extras that no step has to wait for. Each comes once the step that it needs has built its parts, and is tested like all else.
 
 - After G: a pendulum on a cart, as a scene of the lab. The cart runs on a slider, the pole hangs on a hinge, a motor pushes. It shows that the three work

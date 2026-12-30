@@ -110,6 +110,7 @@ public:
     // What the materials call water, and surfaces of it, look like water from now on. Without this call nothing is kept for it. If the
     // card refuses, everything stays as it was.
     void use_waters(std::span<const Water> waters) override;
+    void use_patterns(std::span<const Image> patterns) override;
     // Water that is no cells, and how long the waves have run. Both stay until told otherwise.
     void lay_waters(std::span<const WaterSurface> surfaces, double seconds);
     void show_edges(const std::optional<BoxEdges>& edges);
