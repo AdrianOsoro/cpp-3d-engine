@@ -1,0 +1,93 @@
+// How each kind of cell looks and what it is to a body, for all names known so far.
+#include <exception>
+#include <mutex>
+#include <span>
+#include <utility>
+
+#include "engine/base/profiler.hpp"
+#include "engine/view/world_loader_parts.hpp"
+
+namespace engine {
+
+// Looks and all else for the names that have none yet. Holds up whoever calls it; kinds_mutex must be held.
+std::shared_ptr<const WorldLoader::Kinds> WorldLoader::make_kinds(Shared& shared, WorldSource& source) {
+    std::shared_ptr<const Kinds> kinds;
+    {
+        const std::scoped_lock lock(shared.mutex);
+        kinds = shared.kinds;
+    }
+    std::vector<std::string> names = shared.names->all();
+    std::size_t known = kinds ? kinds->names : 0;
+    if (kinds && names.size() == known) {
+        return kinds;
+    }
+    while (known < names.size()) {
+        for (const std::string& name : source.may_become(std::span(names).subspan(known))) {
+            shared.names->number(name);
+        }
+        known = names.size();
+        names = shared.names->all();
+    }
+    const Timed timed("how blocks look");
+    const std::vector<Look> looks = source.looks_of(names);
+    auto patterns = kinds ? kinds->patterns : std::make_shared<const Patterns>(source.patterns());
+    kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(), source.waters(), std::move(patterns), std::make_shared<const SolidTable>(looks, source.feels_of(names)),
+                                          source.rules_of(names), std::make_shared<const HandTable>(source.hands_of(names)), names.size());
+    const std::scoped_lock lock(shared.mutex);
+    shared.kinds = kinds;
+    return kinds;
+}
+
+// In an errand: kinds that know at least so many names. The frame never makes them, because looks can take seconds.
+std::shared_ptr<const WorldLoader::Kinds> WorldLoader::kinds_for(Shared& shared, WorldSource& source, std::shared_ptr<const Kinds> known, std::size_t names) {
+    if (known->names >= names) {
+        return known;
+    }
+    try {
+        const std::scoped_lock lock(shared.kinds_mutex);
+        return make_kinds(shared, source);
+    } catch (const std::exception& error) {
+        const std::scoped_lock lock(shared.mutex);
+        shared.problems.push_back(std::string("no looks for what was changed: ") + error.what());
+        return known;  // a cell whose number it does not know looks like nothing
+    }
+}
+
+// For a name that the game has asked for and nobody has used yet.
+void WorldLoader::ask_kinds() {
+    const std::size_t names = names_->size();
+    if (!kinds_ || kinds_->names >= names || kinds_asked_for_ == names) {
+        return;
+    }
+    kinds_asked_for_ = names;
+    {
+        const std::scoped_lock lock(shared_->mutex);
+        state_.under_way = ++shared_->under_way;
+    }
+    errands_.send([shared = shared_.get(), source = &source_, known = kinds_, names] {
+        if (!shared->is_closing()) {
+            kinds_for(*shared, *source, known, names);
+        }
+        const std::scoped_lock lock(shared->mutex);
+        shared->one_done(shared->under_way);
+    });
+}
+
+void WorldLoader::take_kinds() {
+    std::shared_ptr<const Kinds> kinds;
+    {
+        const std::scoped_lock lock(shared_->mutex);
+        kinds = shared_->kinds;
+    }
+    if (kinds != kinds_) {
+        const bool new_patterns = !kinds_ || kinds_->patterns != kinds->patterns;
+        kinds_ = std::move(kinds);
+        if (new_patterns) {
+            painter_.use_patterns(*kinds_->patterns);
+        }
+        painter_.use_materials(kinds_->materials);
+        painter_.use_waters(kinds_->waters);
+    }
+}
+
+}  // namespace engine

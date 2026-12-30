@@ -12,6 +12,14 @@
         }                                                                             \
     } while (false)
 
+// Whether a sanitizer watches every step. All takes ten times as long then, so tests that do the same many times over do it less often: it
+// is the kinds of steps that the sanitizers look at, and the numbers are measured in the release build.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+inline constexpr bool kWatched = true;
+#else
+inline constexpr bool kWatched = false;
+#endif
+
 template <typename Error, typename Action>
 bool throws(Action action) {
     try {

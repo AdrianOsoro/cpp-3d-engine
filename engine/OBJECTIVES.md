@@ -44,7 +44,7 @@ The loop, platform layer, file loading and jobs already work. What remains is me
 - [x] Interpolate every moving object and the camera between the last two simulation states
 - [x] Skip interpolation after a teleport, so objects do not streak across the screen
 - [ ] Handle minimise, focus loss, resize, monitor change and sleep without a crash or time jump
-- [ ] Support vsync on, vsync off and a frame limiter
+- [x] Support vsync on, vsync off and a frame limiter
 
 ### Profiling and logging
 
@@ -69,11 +69,11 @@ The loop, platform layer, file loading and jobs already work. What remains is me
 
 - [ ] Dependencies through atomic counters: a job starts when its counter reaches zero
 - [ ] A thread waiting on a counter runs other jobs, so the pool cannot deadlock
-- [ ] At least two priorities: needed this frame, and background
+- [x] At least two priorities: needed this frame, and background
 - [ ] A queue per worker with work stealing, once the profiler shows contention
-- [ ] Blocking file reads kept off the job workers
-- [ ] Cancellation, so chunks the player has left behind are not built
-- [ ] ThreadSanitizer passes on the job tests
+- [x] Blocking file reads kept off the job workers
+- [x] Cancellation, so chunks the player has left behind are not built
+- [x] ThreadSanitizer passes on the job tests
 
 ```cpp
 JobCounter generated, lit;
@@ -96,7 +96,7 @@ The game should never load a PNG or a model source file. An offline tool convert
 ### Runtime resources
 
 - [ ] One handle type per resource (mesh, texture, material, sound, animation), each with index and generation
-- [ ] Handles are distinct C++ types, so a mesh handle cannot be passed as a texture
+- [x] Handles are distinct C++ types, so a mesh handle cannot be passed as a texture
 - [ ] Load states: queued, loading, ready, failed
 - [ ] A visible placeholder for anything missing or still loading
 - [ ] Deferred destruction: GPU memory is freed only after the GPU finishes every frame that used it
@@ -119,7 +119,7 @@ The game should never load a PNG or a model source file. An offline tool convert
 ### Packaging and hot reload
 
 - [ ] Archive format with a table of contents, alignment and per-block compression (LZ4 or Zstandard)
-- [ ] Loader validates every size and offset, so a damaged file cannot crash the game
+- [x] Loader validates every size and offset, so a damaged file cannot crash the game
 - [ ] Shaders, textures and tuning data reload in under 1 s while the game runs
 - [ ] A failed reload keeps the old version and shows the error
 
@@ -138,9 +138,9 @@ The draw list and sorted passes exist. The path from here is debug lines, then c
 
 - [x] Lighting computed in linear space; colour textures sampled as sRGB
 - [x] HDR colour target (16-bit float), exposure, then tone mapping
-- [ ] Reversed depth with a 32-bit float buffer, which greatly reduces distant flicker
-- [ ] Mipmaps and anisotropic filtering on block textures, without bleeding between tiles (use a texture array)
-- [ ] Physically based materials: GGX distribution, Smith visibility, Schlick Fresnel
+- [x] Reversed depth with a 32-bit float buffer, which greatly reduces distant flicker
+- [x] Mipmaps and anisotropic filtering on block textures, without bleeding between tiles (use a texture array)
+- [x] Physically based materials: GGX distribution, Smith visibility, Schlick Fresnel
 - [x] Image-based ambient light from the sky
 - [x] Cascaded shadow maps for the sun, 3 to 4 cascades, snapped to texels so edges do not shimmer
 - [x] Ambient occlusion: baked per block corner first, screen-space after
@@ -180,8 +180,8 @@ graph.add_pass("solid", [&](PassBuilder& pass) {
 
 - [ ] Frustum culling, then occlusion culling against a depth pyramid
 - [ ] Indirect drawing: a compute shader culls and writes the draw arguments
-- [ ] Level of detail for distant chunks, with no cracks at the borders
-- [ ] Large shared vertex buffer with sub-allocation, instead of one buffer per chunk
+- [x] Level of detail for distant chunks, with no cracks at the borders
+- [x] Large shared vertex buffer with sub-allocation, instead of one buffer per chunk
 - [ ] Command recording on several threads, if the API allows it and the profiler shows a need
 - [ ] Pipelines compiled before play, so a new material never causes a stutter
 - [ ] Dynamic resolution that holds the GPU inside its budget
@@ -225,7 +225,7 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 
 ### Physics
 
-- [ ] Swept character collision against blocks, with no tunnelling at maximum speed
+- [x] Swept character collision against blocks, with no tunnelling at maximum speed
 - [ ] Step-up, slopes, ladders, swimming, crouching and moving platforms
 - [x] Ray, box and sphere queries with layer filters
 - [x] Trigger volumes with enter and leave events
@@ -375,8 +375,8 @@ This section separates a commercial engine from an impressive demo more than any
 ### Release
 
 - [ ] Installs and runs on a clean machine with no developer tools
-- [ ] Settings and saves stored in the correct per-user folders
-- [ ] Works from paths with spaces and non-English characters
+- [x] Settings and saves stored in the correct per-user folders
+- [x] Works from paths with spaces and non-English characters
 - [ ] Signed builds where the platform expects them
 - [ ] Store integration behind an interface, so the game also runs without it
 - [ ] Patches that download only what changed
@@ -387,7 +387,7 @@ Consoles need an approved developer account, special hardware and certification.
 
 - [ ] One page per system: purpose, threading rules, ownership and limits
 - [ ] A short record of each major design decision and its reason
-- [ ] A sample game that uses only the public engine interface
+- [x] A sample game that uses only the public engine interface
 
 ## Milestones
 

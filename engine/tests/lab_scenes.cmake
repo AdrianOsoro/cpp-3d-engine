@@ -29,6 +29,7 @@ set(steps_Joints 600)
 set(steps_Lake_without_cells 600)
 set(steps_Many_lamps 120)
 set(steps_Material_balls 2)
+set(steps_Pendulum_on_a_cart 455)  # a ball has struck it and the cart catches it
 set(steps_Pictures_on_surfaces 100)
 set(steps_Slope_and_wall 600)
 set(steps_Timber_tower 565)  # it lies, and the scene has checked where
