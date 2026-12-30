@@ -1,4 +1,4 @@
-// Turning in any direction. A Pose knows only "which way" and "how far up", as a walker does; a crate that tumbles needs more.
+// Turning in any direction. "Which way" and "how far up" are enough for a walker; a crate that tumbles needs more.
 //
 // A turn is kept as a quaternion: four numbers, x y z = the axis it turns about, times sin(half the angle), and w = cos(half the
 // angle). Compared with three angles it has no direction in which it gets stuck, two turns are joined with 16 multiplications,
@@ -41,7 +41,7 @@ constexpr Vec3 turned(Quat q, Vec3 v) {
     const Vec3 twice = cross(axis, v) * 2;
     return v + twice * q.w + cross(axis, twice);
 }
-// As a Pose has it: with turn 0 it looks north (-z), with a quarter turn east (+x), and tilt lifts the front.
+// For what stands or walks: with turn 0 it looks north (-z), with a quarter turn east (+x), and tilt lifts the front.
 inline Quat looking(float turn, float tilt) { return turn_about({0, 1, 0}, -turn) * turn_about({1, 0, 0}, tilt); }
 
 // `part` is 0 at a and 1 at b: at an even speed, about one axis, the shorter way round ("slerp").

@@ -37,9 +37,9 @@ finished only when the owner has seen it as well.
 **C. Rotation and transforms**
 - [x] Quaternion, 3 x 3 matrix, and a transform with a double-precision place, in `base/rotation.hpp`; `Placement` moved down to `base/` (`engine_rotation_test`)
 - [x] Tests cover inverse, composition, the shorter way round, and drift over a million steps: 0.0001 radians (`engine_rotation_test`)
-- [ ] `Pose` holds a quaternion, and walkers and creatures go on as they are
-- [ ] Parents and children, parents first
-- [ ] The existing walk tests end in the same places
+- [x] `Pose` holds a quaternion, and walkers and creatures go on as they are: they steer by a compass angle of their own (`engine_things_test`, `engine_figures_test`)
+- [x] Parents and children, parents first, the same on 1 and 7 threads (`things/family.hpp`, `engine_family_test`)
+- [x] The existing walk tests end in the same places: `engine_walker_test`, `engine_creatures_test` and the lab's pictures pass unchanged
 
 **F. Rigid bodies** (`rigid/`, all measured by `engine_rigid_test`; begun before D and E at the owner's wish of 30 December)
 - [x] A falling body follows the formula: 19.66 m in 2 s, the formula says 19.62
