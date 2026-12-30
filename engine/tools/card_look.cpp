@@ -3,12 +3,15 @@
 // WALK=600 walks towards the second place while it measures, for so many pictures, as fast as someone runs: then shadow maps have to be
 // drawn anew now and then, as in a game. PLAIN=clouds,glow,shadows,moving leaves out what it names, to see what that costs (moving: the
 // shadows of people); FINE=1 draws the finer shadows. PEOPLE=300 puts so many round the eye, who walk along with it.
+// MODEL=chair.shape MODEL_AT=X,Y,Z,DEGREES stands a model from a file on the ground below that place, as large as it is; several
+// places follow one another.
 // The same land for all of them, loaded once round each eye, so that the look of the same place can be compared from day to day.
 // Nothing appears on the desktop.
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <numbers>
 #include <optional>
 #include <print>
 #include <thread>
@@ -17,7 +20,10 @@
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/tools/arguments.hpp"
+#include "engine/physics/ray.hpp"
 #include "engine/view/figures.hpp"
+#include "engine/view/loaded_land.hpp"
+#include "engine/view/shown_model.hpp"
 #include "engine/view/world_loader.hpp"
 #include "render/png.hpp"
 
@@ -55,6 +61,18 @@ int main(int argc, char** argv) {
     const char* const people = std::getenv("PEOPLE");
     const int many = people == nullptr ? 0 : std::atoi(people);
     std::optional<Figures> figures;
+    std::optional<ShownModel> model;
+    std::vector<Transform> stands, wanted;
+    LoadedLand land;
+    std::vector<Placement> placed;
+    std::vector<ShapeGroup> shapes;
+    if (const char *const file = std::getenv("MODEL"), *const where = std::getenv("MODEL_AT"); file != nullptr && where != nullptr) {
+        model.emplace(painter, load_shape_model(file));
+        const std::vector<double> n = tools::numbers(where);
+        for (std::size_t i = 0; i + 4 <= n.size(); i += 4) {
+            wanted.push_back({{n[i], n[i + 1], n[i + 2]}, turn_about({0, 1, 0}, static_cast<float>(n[i + 3] / 180 * std::numbers::pi))});
+        }
+    }
     int drawn = 0;
     const auto draw = [&](const Camera& camera) {
         loader.casters(painter.coarse_casters_within(), casters, coarser);
@@ -70,6 +88,15 @@ int main(int argc, char** argv) {
             const Place at{camera.eye.x + (i % 20 - 9.5) * 2 + on, camera.eye.y - 1.7, camera.eye.z + (i / 20 - many / 40.0) * 2 + 0.7};
             figures->add({at, static_cast<float>(i), 0}, camera, 200, all_items, &moving);
         }
+        if (model) {
+            placed.clear();
+            for (const Transform& at : stands) {
+                placed.push_back(placement(at, camera.eye));
+            }
+            shapes.clear();
+            model->show(placed, shapes);
+            painter.place_shapes(shapes);
+        }
         painter.throw_moving_shadows(without.contains("moving") ? std::span<const DrawItem>() : moving);
         painter.draw(camera, all_items);
         ++drawn;
@@ -83,6 +110,17 @@ int main(int argc, char** argv) {
             loader.choose(camera, items);
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         } while (items.empty() || loader.state().under_way > 0 || loader.state().late > 0);
+        land.update(loader);
+        stands = wanted;
+        for (Transform& at : stands) {
+            Ground ground(land.cells(), land.solids());
+            constexpr double kDown = 64;
+            if (const std::optional<Seen> below = look_along(ground, at.at, {0, -1, 0}, kDown); below && below->id != kUnknown) {
+                at.at.y = below->at.y;
+            } else {
+                std::println(stderr, "no ground below {}, {}, {}: the model hangs in the air there", at.at.x, at.at.y, at.at.z);
+            }
+        }
         std::vector<double> times, asking;  // the whole, and the processor's part of it
         std::size_t maps = 0;
         const engine::Vec3 ahead = unit(engine::Vec3{camera.forward.x, 0, camera.forward.z}) * (7.0F / 60);
