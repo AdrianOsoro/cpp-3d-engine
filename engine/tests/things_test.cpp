@@ -2,6 +2,7 @@
 // number of threads, and who is near against asking everybody.
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstdint>
 #include <limits>
@@ -9,9 +10,11 @@
 #include <optional>
 #include <print>
 #include <set>
+#include <thread>
 #include <utility>
 #include <vector>
 
+#include "engine/measure/heap_count.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 #include "engine/things/motion.hpp"
@@ -295,6 +298,81 @@ void test_arrange() {
     CHECK(throws<std::logic_error>([&] { things.each<const Name>([&](const Name&) { things.arrange<Name>(tens); }); }));
 }
 
+// The same order on any number of threads, and the one that a plain sort finds: with many equals, with none, and around the sizes
+// where one block or one run ends.
+void test_arrange_threads() {
+    constexpr std::uint32_t kBlock = things_detail::kRowsInAJob;
+    for (const std::uint32_t count : {0U, 1U, 2U, kBlock - 1, kBlock, kBlock + 1, 2 * kBlock, 2 * kBlock + 1, 3 * kBlock, 4 * kBlock + 7, 5 * kBlock - 1, 9 * kBlock + 1, 50'000U}) {
+        for (const std::uint32_t different : {1U, 7U, 1000U, 0xffffffffU}) {
+            for (const unsigned threads : {0U, 1U, 4U, 16U}) {  // 0: without Jobs
+                Jobs jobs(std::max(1U, threads));
+                Dice dice;
+                Things things;
+                std::vector<std::pair<std::uint32_t, std::uint32_t>> right;  // key and age
+                for (std::uint32_t i = 0; i < count; ++i) {
+                    const std::uint32_t key = dice.next(different);
+                    things.make(Name{key}, Speed{static_cast<float>(i), 1});
+                    right.emplace_back(key, i);
+                }
+                for (int again = 0; again < 2; ++again) {  // the second time backwards, with the memory of the first
+                    const auto key = [&](const Name& name) { return again == 0 ? name.number : 0xffffffff - name.number; };
+                    if (threads == 0) {
+                        things.arrange<Name>(key);
+                    } else {
+                        things.arrange<Name>(jobs, key);
+                    }
+                    if (again == 0) {
+                        std::ranges::sort(right);
+                    } else {
+                        std::ranges::stable_sort(right, std::greater(), [](const auto& entry) { return entry.first; });
+                    }
+                    std::size_t row = 0;
+                    things.each<const Name, const Speed>([&](Thing thing, const Name& name, const Speed& speed) {
+                        CHECK(row < right.size() && name.number == right[row].first && speed.x == static_cast<float>(right[row].second));
+                        CHECK(thing.slot == right[row].second && things.get<const Name>(thing) == &name);
+                        ++row;
+                    });
+                    CHECK(row == count);
+                }
+            }
+        }
+    }
+}
+
+// It comes again and again in a game. The first time may ask for memory; after that nobody does, neither this thread nor the others.
+void test_arrange_without_the_heap() {
+    constexpr std::uint32_t kCount = 4 * things_detail::kRowsInAJob + 7;  // so many that sorted blocks are merged
+    for (const unsigned threads : {1U, 4U, 16U}) {
+        Jobs jobs(threads);
+        // Each thread works once before anything is counted: the profiler gives it a ring the first time.
+        std::atomic<unsigned> here = 0;
+        jobs.for_each(threads, [&](std::size_t) {
+            ++here;
+            while (here < threads) {
+                std::this_thread::yield();
+            }
+        });
+        Dice dice;
+        Things things;
+        for (std::uint32_t i = 0; i < kCount; ++i) {
+            things.make(Name{dice.next(1000)}, Speed{});
+        }
+        for (int turn = 0; turn < 4; ++turn) {
+            things.each<Name>([&](Name& name) { name.number = dice.next(1000); });
+            const std::vector<heap::Count> before = heap::of_all_threads();
+            heap::Meter meter;
+            things.arrange<Name>(jobs, [](const Name& name) { return name.number; });
+            const std::uint64_t asked = meter.next_frame().asked;
+            const std::vector<heap::Count> after = heap::of_all_threads();
+            std::size_t askers = after.size() - before.size();
+            for (std::size_t i = 0; i < before.size(); ++i) {
+                askers += after[i].asked != before[i].asked ? 1 : 0;
+            }
+            CHECK(turn == 0 ? asked > 0 : asked == 0 && askers <= 1);  // the one is this thread, for the list of counts itself
+        }
+    }
+}
+
 void test_threads() {
     const std::vector<std::uint64_t> one = play(1);
     CHECK(one.size() > 1000);
@@ -395,6 +473,8 @@ int main() {
     test_against_plain();
     test_changes_in_loops();
     test_arrange();
+    test_arrange_threads();
+    test_arrange_without_the_heap();
     test_threads();
     test_near();
     test_motion();

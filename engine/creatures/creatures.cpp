@@ -138,7 +138,7 @@ std::uint64_t Creatures::fingerprint() {
 void Creatures::step(const CellMap& map, const SolidTable& solids, const Body& player) {
     const Timed timed("creatures");
     if (steps_++ % kArrangeEvery == 0) {
-        things_.arrange<Walker>(neighbourhood);
+        things_.arrange<Walker>(jobs_, neighbourhood);
     }
     look();
     const Place middle = place_of(player.at);
