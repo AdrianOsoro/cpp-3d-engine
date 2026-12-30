@@ -4,7 +4,7 @@
 #include "common.glsl"
 
 layout(set = 3, binding = 0) uniform Frames { Frame frame; };
-#define LAMPS_AT 9
+#define LAMPS_AT 10
 #include "light.glsl"
 #include "corners.glsl"
 #include "pattern.glsl"
@@ -22,8 +22,8 @@ layout(location = 0) out vec4 colour;
 void main() {
     // It goes along with the thing.
     const vec3 at = in_cells, right = dFdx(at), down = dFdy(at);
-    const vec3 own = pattern > 0.0 ? with_pattern(material.rgb, pattern, side, at, right, down) : material.rgb;
-    colour = vec4(material.a >= 2.0 ? hazy(material.rgb * frame.sun_light.w, from_eye) : lit(own, look, side, from_eye, open_to_sky(cells, side, in_cells), pattern == 0.0), 0.0);
+    const Patterned own = with_pattern(material.rgb, look.x, pattern, side, at, right, down);
+    colour = vec4(material.a >= 2.0 ? hazy(material.rgb * frame.sun_light.w, from_eye) : lit(own.colour, vec2(own.rough, look.y), own.normal, side, from_eye, open_to_sky(cells, side, in_cells), pattern == 0.0), 0.0);
     colour.a = note;
     moved = way_back(from_eye);
 }

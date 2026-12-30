@@ -45,9 +45,9 @@ float largest(const Placement& at) {
 
 Shapes::Programs Shapes::programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time) {
     return {make_scene_pipeline(device, "shapes", make_shader(device, "shapes", kShapeVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2}),
-                                make_shader(device, "shapes", kShapeFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 9, .buffers = 2, .uniforms = 2}), false, samples, over_time),
+                                make_shader(device, "shapes", kShapeFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 10, .buffers = 2, .uniforms = 2}), false, samples, over_time),
             over_time ? make_moving_pipeline(device, "shapes that move", make_shader(device, "shapes that move", kMovesVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2}),
-                                             make_shader(device, "shapes that move", kMovesFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 9, .buffers = 2, .uniforms = 3}), samples)
+                                             make_shader(device, "shapes that move", kMovesFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 10, .buffers = 2, .uniforms = 3}), samples)
                       : CardPipeline{}};
 }
 
@@ -81,7 +81,7 @@ std::uint64_t Shapes::content() const {
     std::uint64_t sum = groups_.size();
     for (const ShapeGroup& group : groups_) {
         sum = mixed(mixed(sum, static_cast<std::uint32_t>(group.shape)), group.only_shadow ? 1 : 0);
-        sum = mixed_bytes(mixed(mixed(sum, static_cast<std::uint32_t>(group.textures)), group.layer), std::as_bytes(group.things));
+        sum = mixed_bytes(mixed(mixed(sum, static_cast<std::uint32_t>(group.textures)), mixed(static_cast<std::uint32_t>(group.reliefs), group.layer)), std::as_bytes(group.things));
         sum = mixed_bytes(sum, std::as_bytes(group.who));
     }
     return sum;
@@ -98,7 +98,7 @@ void Shapes::send(SDL_GPUCommandBuffer* buffer, bool before) {
         if (!ENGINE_SHOULD(shape != nullptr) || shape->count == 0 || group.things.empty()) {
             continue;  // one that was given back: nothing is better than another shape
         }
-        shown_.push_back({shape, static_cast<std::uint32_t>(sum), static_cast<std::uint32_t>(group.things.size()), group.only_shadow, group.textures, ENGINE_SHOULD(group.layer < textures_.layers(group.textures)) ? group.layer : 0,
+        shown_.push_back({shape, static_cast<std::uint32_t>(sum), static_cast<std::uint32_t>(group.things.size()), group.only_shadow, group.textures, group.reliefs, ENGINE_SHOULD(group.layer < std::max(textures_.layers(group.textures), textures_.layers(group.reliefs))) ? group.layer : 0,
                           programs_.moving && ENGINE_SHOULD(group.who.empty() || group.who.size() == group.things.size()) && !group.who.empty()});
         sum += group.things.size();
         for (const ShapeThing& thing : group.things) {
@@ -157,6 +157,7 @@ void Shapes::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, boo
     for (const Shown& shown : shown_) {
         if (wanted(shown)) {
             textures_.bind(pass, 8, shown.textures);
+            textures_.bind_relief(pass, 9, shown.reliefs);
             triangles_ += draw(buffer, pass, shown, {});
             ++calls_;
         }

@@ -1,0 +1,195 @@
+#include "engine/tools/convert/gltf_materials.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <string_view>
+#include <tuple>
+#include <unordered_map>
+#include <utility>
+
+#include "engine/base/files.hpp"
+#include "engine/tools/convert/bumps.hpp"
+#include "engine/tools/convert/picture.hpp"
+
+namespace convert {
+
+using namespace engine;
+
+void refuse(const std::string& why) { throw std::runtime_error(why); }
+
+void tell(std::vector<std::string>& left_out, bool there, std::string what) {
+    if (there && std::ranges::find(left_out, what) == left_out.end()) {
+        left_out.push_back(std::move(what));
+    }
+}
+
+std::string must_be_near(const char* uri) {
+    std::string name(uri);
+    if (name.starts_with("data:")) {
+        return {};
+    }
+    name.resize(cgltf_decode_uri(name.data()));
+    const std::filesystem::path path(name);
+    if (name.empty() || name.find_first_of(std::string_view(":\\\0", 3)) != std::string::npos || path.has_root_path() || std::ranges::find(path, std::filesystem::path("..")) != path.end()) {
+        refuse("it wants to read the file '" + name + "', which does not lie beside it");
+    }
+    return name;
+}
+
+namespace {
+
+constexpr std::int64_t kMostPoints = std::int64_t{1} << 28;  // of all pictures together: a gigabyte
+
+class Materials {
+public:
+    Materials(Read& out, const std::filesystem::path& folder) : out_(out), folder_(folder) {}
+
+    void add(const cgltf_material& from) {
+        ShapeMaterial to{.name = from.name != nullptr ? from.name : ""};
+        to.name.resize(std::min<std::size_t>(to.name.size(), 200));
+        const cgltf_pbr_metallic_roughness& look = from.pbr_metallic_roughness;
+        if (from.has_pbr_metallic_roughness) {
+            to.colour = {look.base_color_factor[0], look.base_color_factor[1], look.base_color_factor[2]};  // linear already, unlike the pictures
+            to.metal = look.metallic_factor;
+            to.rough = look.roughness_factor;
+        } else {
+            tell(from.has_pbr_specular_glossiness != 0, "the older kind of material (specular and glossiness)");
+            to.metal = 1;  // as glTF prescribes
+        }
+        const float strength = from.has_emissive_strength ? from.emissive_strength.emissive_strength : 1;
+        to.glows = {from.emissive_factor[0] * strength, from.emissive_factor[1] * strength, from.emissive_factor[2] * strength};
+        if (from.has_pbr_metallic_roughness && look.base_color_texture.texture != nullptr) {
+            to.picture = picture_of(look.base_color_texture);
+        }
+        add_relief(from, to);
+        tell(from.occlusion_texture.texture != nullptr || from.emissive_texture.texture != nullptr, "its pictures of shade and of light of its own");
+        tell(from.alpha_mode != cgltf_alpha_mode_opaque, "what lets light through: it will be solid");
+        tell(from.double_sided != 0, "the back of its surfaces, which matters only for thin sheets such as leaves (if it has none, tick 'Backface Culling' in Blender's material, and this line goes)");
+        out_.model.materials.push_back(std::move(to));
+    }
+
+private:
+    void tell(bool there, std::string what) { convert::tell(out_.left_out, there, std::move(what)); }
+
+    void add_relief(const cgltf_material& from, ShapeMaterial& to) {
+        const cgltf_image* const bumps = image_of(from.normal_texture);
+        const cgltf_image* const rough = from.has_pbr_metallic_roughness ? image_of(from.pbr_metallic_roughness.metallic_roughness_texture) : nullptr;
+        if (bumps == nullptr && rough == nullptr) {
+            return;
+        }
+        const float strength = bumps != nullptr ? from.normal_texture.scale : 1;
+        if (!std::isfinite(strength)) {
+            refuse("the strength of its bumps is no number");
+        }
+        const auto [at, is_new] = reliefs_.try_emplace({bumps, rough, strength});
+        if (is_new) {
+            const std::optional<Image> of_bumps = bumps != nullptr ? std::optional(picture_in(*bumps)) : std::nullopt, of_rough = rough != nullptr ? std::optional(picture_in(*rough)) : std::nullopt;
+            at->second = {static_cast<std::uint32_t>(out_.model.reliefs.size()), of_rough ? metal_of(*of_rough) : Metal{}};
+            out_.model.reliefs.push_back(relief_of(of_bumps ? &*of_bumps : nullptr, strength, of_rough ? &*of_rough : nullptr));
+        }
+        to.relief = at->second.first;
+        tell(at->second.second.mixed && to.metal > 0, "which spots of a surface are metal: all of it is as much metal as it is on average");
+        to.metal *= at->second.second.mean;
+    }
+
+    // Nothing if there is none that we can take.
+    const cgltf_image* image_of(const cgltf_texture_view& from) {
+        if (from.texture == nullptr) {
+            return nullptr;
+        }
+        const cgltf_image* const image = from.texture->image;
+        if (image == nullptr) {
+            tell(true, "pictures that are neither PNG nor JPEG");
+            return nullptr;
+        }
+        if (from.texcoord != 0 || (from.has_transform && from.transform.has_texcoord && from.transform.texcoord != 0)) {
+            tell(true, "pictures that lie on a second set of places (UV map)");
+            return nullptr;
+        }
+        tell(from.has_transform != 0, "that a picture is moved, turned or scaled on its surface");
+        const cgltf_sampler* const how = from.texture->sampler;
+        tell(how != nullptr && (how->wrap_s != cgltf_wrap_mode_repeat || how->wrap_t != cgltf_wrap_mode_repeat), "that a picture ends, or is mirrored, at its edge: it repeats");
+        return image;
+    }
+    Image picture_in(const cgltf_image& image) {
+        const Bytes file = file_of(image);
+        const Size size = size_of_picture(file);
+        if ((points_ += std::int64_t{size.width} * size.height) > kMostPoints) {
+            refuse("its pictures are too large");
+        }
+        return read_picture(file);
+    }
+    std::uint32_t picture_of(const cgltf_texture_view& from) {
+        const cgltf_image* const image = image_of(from);
+        if (image == nullptr) {
+            return kNoPicture;
+        }
+        const auto [at, is_new] = pictures_.try_emplace(image, static_cast<std::uint32_t>(out_.model.pictures.size()));
+        if (is_new) {
+            out_.model.pictures.push_back(picture_in(*image));
+        }
+        return at->second;
+    }
+
+    // A picture lies in the data of the model, in its text, or in a file beside it.
+    Bytes file_of(const cgltf_image& image) const {
+        if (image.buffer_view != nullptr) {
+            const auto* const data = static_cast<const std::uint8_t*>(image.buffer_view->buffer->data);
+            if (data == nullptr) {
+                refuse("a picture has no data");
+            }
+            const auto* const start = data + image.buffer_view->offset;
+            return {start, start + image.buffer_view->size};
+        }
+        if (image.uri == nullptr) {
+            refuse("a picture has no data");
+        }
+        if (const std::string name = must_be_near(image.uri); !name.empty()) {
+            const InputFile file(folder_ / name);
+            if (file.size() > kLargestFile) {
+                refuse("a picture is larger than a gigabyte");
+            }
+            return file.read(0, file.size());
+        }
+        const std::string_view text(image.uri);
+        constexpr std::string_view kMark = ";base64,";
+        const std::size_t mark = text.find(kMark);
+        if (mark == std::string_view::npos) {
+            refuse("a picture in its text is not in base64");
+        }
+        std::string_view letters = text.substr(mark + kMark.size());
+        while (letters.ends_with('=')) {
+            letters.remove_suffix(1);
+        }
+        const std::size_t bytes = letters.size() * 3 / 4;
+        const cgltf_options options{};
+        void* raw = nullptr;
+        if (bytes == 0 || cgltf_load_buffer_base64(&options, bytes, letters.data(), &raw) != cgltf_result_success) {
+            refuse("a picture in its text is damaged");
+        }
+        const std::unique_ptr<void, decltype(&std::free)> hold(raw, &std::free);
+        const auto* const start = static_cast<const std::uint8_t*>(raw);
+        return {start, start + bytes};
+    }
+
+    Read& out_;
+    const std::filesystem::path& folder_;
+    std::unordered_map<const cgltf_image*, std::uint32_t> pictures_;  // only looked up in, never walked through
+    std::map<std::tuple<const cgltf_image*, const cgltf_image*, float>, std::pair<std::uint32_t, Metal>> reliefs_;  // by bumps, roughness and strength
+    std::int64_t points_ = 0;
+};
+
+}  // namespace
+
+void add_materials(Read& out, std::span<const cgltf_material> materials, const std::filesystem::path& folder) {
+    Materials reader(out, folder);
+    for (const cgltf_material& material : materials) {
+        reader.add(material);
+    }
+}
+
+}  // namespace convert

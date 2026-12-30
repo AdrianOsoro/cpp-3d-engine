@@ -250,7 +250,34 @@ void test_pictures() {
     tells(with(text, R"("baseColorTexture":{"index":0})", R"("baseColorTexture":{"index":0,"texCoord":1})"), "second set", false);
     tells(with(text, R"({"source":0})", R"({})"), "neither PNG nor JPEG", false);
     tells(with(text, R"({"source":0}])", R"({"source":0,"sampler":0}],"samplers":[{"wrapS":33071}])"), "at its edge", true);
-    tells(with(text, R"("emissiveFactor")", R"("normalTexture":{"index":0},"emissiveFactor")"), "anything but colour", true);
+    tells(with(text, R"("emissiveFactor")", R"("emissiveTexture":{"index":0},"emissiveFactor")"), "light of its own", true);
+}
+
+// Pictures of bumps and of roughness and metal become one relief. The first point of the picture is red, 255 0 0; the last one 100 110 120.
+void test_reliefs() {
+    const std::string bumpy = with(in_text(kSmallPngText), R"("emissiveFactor")", R"("normalTexture":{"index":0,"scale":0.5},"emissiveFactor")");
+    const convert::Read got = read(glb(bumpy, square_data()));
+    CHECK(got.left_out.empty() && got.model.pictures.size() == 1 && got.model.reliefs.size() == 1 && got.model.materials[0].relief == 0);
+    CHECK(got.model.reliefs[0].width == 4 && got.model.reliefs[0].height == 2 && got.model.reliefs[0].points[0] == 1 && got.model.reliefs[0].points[3] == 255);
+    const std::string all = with(bumpy, R"("metallicFactor":1)", R"("metallicRoughnessTexture":{"index":0},"metallicFactor":1)");
+    const convert::Read rough = read(glb(all, square_data()));
+    CHECK(rough.left_out.size() == 1 && rough.left_out[0].contains("spots") && rough.model.reliefs.size() == 1);
+    CHECK(rough.model.reliefs[0].points[3] == 0 && rough.model.reliefs[0].points.back() == 110);
+    CHECK(rough.model.materials[0].metal < 0.9F && rough.model.materials[0].metal > 0.1F && rough.model.materials[0].rough == 0.25F);
+    // Our own file keeps it, and refuses a material that wants another one.
+    const Bytes bytes = packed(rough.model);
+    const ShapeModel again = unpacked(bytes);
+    CHECK(packed(again) == bytes && again.reliefs[0].points == rough.model.reliefs[0].points && again.materials == rough.model.materials);
+    ShapeModel wrong = rough.model;
+    wrong.materials[0].relief = 1;
+    CHECK(throws<std::invalid_argument>([&] { packed(wrong); }));
+    refused("no number", with(bumpy, R"("scale":0.5)", R"("scale":1e99)"));
+    // Without tangents the directions come out the same, also for what is flat because it has no normals, and for what is mirrored.
+    for (const std::string_view scale : {"[1,3,1]", "[-1,3,1]"}) {
+        for (const std::string_view gone : {R"("TANGENT":2,)", R"("NORMAL":1,"TANGENT":2,)"}) {
+            check_sides(read(glb(with(with(bumpy, "[1,3,1]", scale), gone, ""), square_data())).model.parts[0].shape);
+        }
+    }
 }
 
 // Bytes changed at random and files cut off. The build with sanitizers sees every step outside of the memory.
@@ -318,6 +345,7 @@ int main() {
     test_other_ways();
     test_traps();
     test_pictures();
+    test_reliefs();
     test_damage();
     std::filesystem::remove_all(kFolder);
 }

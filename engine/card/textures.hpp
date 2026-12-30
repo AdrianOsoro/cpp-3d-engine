@@ -7,30 +7,35 @@
 #include "engine/base/handles.hpp"
 #include "engine/card/parts.hpp"
 #include "engine/platform/screen.hpp"
+#include "engine/view/relief.hpp"
 #include "engine/view/texture.hpp"
 
 namespace engine {
+
+struct KeptTextures {
+    CardTexture texture;
+    std::uint32_t layers = 0;
+};
 
 class Textures {
 public:
     explicit Textures(SDL_GPUDevice* device);
 
     TextureHandle keep(std::span<const Image> layers);
+    TextureHandle keep(std::span<const Relief> layers);
     void forget(TextureHandle textures);
-    // For the next draw. TextureHandle{} and one that was given back are plain white.
+    // For the next draw. TextureHandle{} and one that was given back are plain white, and as a relief level.
     void bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle textures) const;
+    void bind_relief(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle reliefs) const;
     std::uint32_t layers(TextureHandle textures) const;  // how many it has; 1 for the plain white
 
 private:
-    struct Kept {
-        CardTexture texture;
-        std::uint32_t layers = 0;
-    };
-    Kept sent(std::span<const Image> layers) const;
+    using Kept = KeptTextures;
+    void bind(SDL_GPURenderPass* pass, std::uint32_t slot, TextureHandle textures, const Kept& otherwise) const;
 
     SDL_GPUDevice* device_;
     CardSampler sampler_;
-    Kept white_;
+    Kept white_, level_;
     Handles<TextureHandle, Kept> kept_;
 };
 
