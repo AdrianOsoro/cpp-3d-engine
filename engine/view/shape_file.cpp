@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "engine/animation/clip_file.hpp"
 #include "engine/base/files.hpp"
 
 namespace engine {
@@ -13,7 +14,7 @@ namespace engine {
 namespace {
 
 constexpr std::string_view kWhat = "SHPE";
-constexpr std::uint32_t kVersion = 3;
+constexpr std::uint32_t kVersion = 4;
 constexpr std::size_t kNumbersOfCorner = 12;
 static_assert(sizeof(ShapeCorner) == kNumbersOfCorner * sizeof(float));
 
@@ -66,6 +67,20 @@ void must_fit(const ShapeModel& model) {
             throw std::invalid_argument("a part of a model has no material");
         }
         must_fit(part.shape);
+        if (part.shape.skin.empty() == !model.skeleton.bones.empty() && !part.shape.corners.empty()) {
+            throw std::invalid_argument("a part of a model has a skin and no bones, or bones and no skin");
+        }
+        for (const SkinCorner& corner : part.shape.skin) {
+            if (std::ranges::any_of(corner.bones, [&](std::uint8_t bone) { return bone >= model.skeleton.bones.size(); })) {
+                throw std::invalid_argument("a skin follows a bone that is not there");
+            }
+        }
+    }
+    must_fit(model.skeleton);
+    for (const Clip& clip : model.clips) {
+        if (clip.bones() != model.skeleton.bones.size()) {
+            throw std::invalid_argument("the movement '" + clip.name() + "' does not fit the skeleton");
+        }
     }
 }
 
@@ -89,6 +104,7 @@ Bytes packed(const ShapeModel& model) {
         rest.number(m.picture);
         rest.number(m.relief);
     }
+    rest.number(static_cast<std::uint8_t>(model.skeleton.bones.empty() ? 0 : 1));
     rest.number(static_cast<std::uint32_t>(model.parts.size()));
     for (const ShapePart& part : model.parts) {
         rest.number(part.material);
@@ -102,6 +118,14 @@ Bytes packed(const ShapeModel& model) {
         for (const std::uint32_t corner : part.shape.triangles) {
             rest.number(corner);
         }
+        for (const SkinCorner& corner : part.shape.skin) {  // one for each corner if the model has bones
+            rest.bytes(corner.bones), rest.bytes(corner.shares);
+        }
+    }
+    put(rest, model.skeleton);
+    rest.number(static_cast<std::uint32_t>(model.clips.size()));
+    for (const Clip& clip : model.clips) {
+        ClipFile::put(rest, clip);
     }
     ByteWriter out;
     out.bytes({reinterpret_cast<const std::uint8_t*>(kWhat.data()), kWhat.size()});
@@ -149,11 +173,12 @@ ShapeModel unpacked(ByteView bytes) {
         m.picture = from.number<std::uint32_t>();
         m.relief = from.number<std::uint32_t>();
     }
+    const bool bends = from.number<std::uint8_t>() != 0;
     model.parts.resize(count(3 * sizeof(std::uint32_t)));
     for (ShapePart& part : model.parts) {
         part.material = from.number<std::uint32_t>();
         const std::uint32_t corners = count(sizeof(ShapeCorner)), triangles = count(sizeof(std::uint32_t));
-        if (std::uint64_t{corners} * sizeof(ShapeCorner) + std::uint64_t{triangles} * sizeof(std::uint32_t) > from.left()) {
+        if (std::uint64_t{corners} * sizeof(ShapeCorner) + std::uint64_t{triangles} * sizeof(std::uint32_t) + (bends ? std::uint64_t{corners} * sizeof(SkinCorner) : 0) > from.left()) {
             throw std::runtime_error("the data is cut short");
         }
         part.shape.corners.resize(corners);
@@ -168,6 +193,15 @@ ShapeModel unpacked(ByteView bytes) {
         for (std::uint32_t& corner : part.shape.triangles) {
             corner = from.number<std::uint32_t>();
         }
+        part.shape.skin.resize(bends ? corners : 0);
+        for (SkinCorner& corner : part.shape.skin) {
+            std::ranges::copy(from.bytes(4), corner.bones.begin()), std::ranges::copy(from.bytes(4), corner.shares.begin());
+        }
+    }
+    model.skeleton = take_skeleton(from);
+    const std::uint32_t clips = count(8 * sizeof(std::uint32_t));
+    for (std::uint32_t i = 0; i < clips; ++i) {
+        model.clips.push_back(ClipFile::take(from));
     }
     if (from.left() != 0) {
         throw std::runtime_error("the model has more behind its end");

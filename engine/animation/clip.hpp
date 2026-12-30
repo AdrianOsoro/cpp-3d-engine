@@ -44,7 +44,7 @@ public:
     std::span<const Mark> marks() const { return marks_; }  // by time
 
 private:
-    friend class ClipFile;  // view/shape_file.hpp keeps it as it is
+    friend class ClipFile;  // clip_file.hpp
     static constexpr std::size_t kKinds = 3;  // place, turn and size of each bone, each with moments of its own
     using Three = std::array<std::uint16_t, 3>;
     struct Track {
