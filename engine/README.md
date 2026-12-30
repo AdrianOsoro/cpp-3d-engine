@@ -67,14 +67,15 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk; inside it `difference` (what differs, and how it goes back into the land) and `changes_file` (the format of the file). `saved_worlds`: the list of saves. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
+| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `doll`: people who fall, made of sixteen bones. `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). `soft_body`: cloth, nets and jelly, with ready `soft_plans`. `breakable`: things of many parts that tear where they bear too much, with `break_plans` for beams and joints, `stress` (what every seam bears) and `block_solver` (its equations). `weight` and `world_whole`: several solids that move as one body. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
-| `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games; nine files, and `world_loader_parts.hpp` says what each does), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
+| `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `puff` (smoke, fire and sparks), `blast` (how an explosion looks), `soft_look` (a fine surface over what bends), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games; nine files, and `world_loader_parts.hpp` says what each does), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
-| `card/` | `card_painter`: draws with the graphics card, in this order: `draw_lists` (what is to be drawn), `draw_world` (land, models, sky, water, glass; `debug_lines` among them) and `finish_picture` (from light to colours, and the menu on top). `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `shadows`: draws the shadow maps of the sun. `water`: rivers and lakes. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: the window. `sdl_input`: keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. Beside `panel/` the only folder that knows SDL. |
+| `card/` | `card_painter`: draws with the graphics card, in this order: `draw_lists` (what is to be drawn), `draw_world` (land, models, sky, water, glass; `debug_lines` among them) and `finish_picture` (from light to colours, and the menu on top). `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `shadows`: draws the shadow maps of the sun. `water`: rivers and lakes. `puffs`: smoke, fire and sparks. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: the window. `sdl_input`: keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. Beside `panel/` the only folder that knows SDL. |
 | `panel/` | Knobs for developers' tools, over the picture: sliders, ticks, colours. Made with Dear ImGui 1.93.1 (`imgui/`, MIT, unchanged), which no other folder knows. A tool asks for it with `AppRules::panel` and says through `platform/knobs.hpp` what can be turned; a finished game has nothing of it. |
 | `app/` | What every game would otherwise write again: `game` (what a game is to the engine), `loop` (the order of a frame), `run` (opens card and window, catches errors, closes all). The only part that nothing else in the engine may use. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
@@ -139,8 +140,8 @@ scripts/lab.sh
 ```
 
 builds and starts a program with small worlds that each show one thing the engine can do. It needs no map and no city. On the screen stands
-what to look at and which key does what: 1 to 9 choose the scene, N goes to the next, P stands still, O makes one step, R begins again, Tab shows knobs for the sun and
-for what the scene offers, F1 shows all keys. A new scene is one
+what to look at and which key does what: a number chooses the scene (1 and then 2 is the twelfth), N or the wheel goes to the next, P stands still, O makes one step, R begins again, Tab shows knobs for the sun and
+for what the scene offers, C takes part where there is something to drive, F1 shows all keys. A new scene is one
 file in `tools/lab`; `scene.hpp` says how. A test (`engine_lab_scenes`) plays each of them three times, once with one thread. In every step it asks
 the scene whether its promise holds, and in the end state and picture have to be the same, and like the picture in
 `tests/pictures` that a person once found right; `ENGINE_APPROVE=yes cmake --build build --target engine_lab_approve` makes these anew, and without the first word it does nothing. Those were made on one computer; another graphics card may need more tolerance.
@@ -152,8 +153,9 @@ scripts/lab.sh --model chair.glb
 ```
 
 The script converts it with `engine_convert`, which says what it leaves out, and the lab shows it as large as it is, turning slowly, beside a post as high as
-a person. Colours with their pictures (PNG or JPEG), metal, roughness and light of its own are there; pictures of roughness, metal and bumps are not yet.
-`tests/models/lamp.gltf`, `crate.gltf` and `chair.glb`, which Blender made, are three to try. A `.shape` from before 30 December 2026 has to be converted anew.
+a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and light of its own are there. A surface is as much metal
+as its picture says on average; pictures of light and shade are not there yet.
+`tests/models/lamp.gltf`, `crate.gltf`, `chair.glb` and `chest.glb` are four to try; Blender made the last two. A `.shape` from before 30 December 2026 has to be converted anew.
 
 ## From a cell to a pixel
 
@@ -562,6 +564,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   directions are enough, and all lies in the sky's own small picture on the card. It takes 5 ms for each new place of the sun.
   `engine_daylight_test` compares it with the exact sums: 1 to 3 % off on average, 15 % at most, close to a high sun. The simple
   mixture before it was off by up to 34 % at noon, and with a low sun some things were nearly four times too bright.
+- **Smooth things mirror the clouds too, not water alone.** With the map of the clouds a small copy of it is made, in ever smaller sizes; the
+  rougher a surface, the smaller the size it reads (`mirrored_from` in `shaders/surface.glsl`). Dull ones leave the clouds out: they are lit from
+  half the sky at once, and that light knows no clouds. `engine_card_mirrored_clouds_test` holds a picture of a polished floor, upside down,
+  against one of the sky above it: at most 5 of 255 steps apart in any tile, as many as without clouds. Try `engine_lab`, "Material balls".
 - **Smooth things and water mirror what stands around them.** `CardPainter::draw_mirrors` follows each look through the depths of the picture
   before (`shaders/mirror.glsl`) and takes the light it finds there; where that picture does not show it, the sky is mirrored as before. Rough
   things send each look a little astray, four pixels share theirs, and the smoothing over time does the rest. `engine_card_mirrors_test` works
@@ -607,12 +613,127 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   mix at their edges as they would side by side in one large picture. The smaller versions for far away are mixed as light, not as screen
   colours, or everything would get darker with distance. The card may take up to 16 points along a slanted surface, which keeps a floor sharp
   into the distance. The scene "Pictures on surfaces" in the lab shows it. Memory: a third more than the pictures themselves.
+- **A relief makes flat things look laid and carved** (`view/relief.hpp`). A second picture beside the colours says how each point leans and how rough it is.
+  `shape_colour.glsl` leans the normal by it, before `light_from()` works out the light, which does not know of it. Only the light changes: the outline
+  stays straight, and joints throw no shadows. Smaller pictures keep the slopes that they lose as roughness (Toksvig, 2005), or walls would glitter
+  from afar. `engine_card_relief_test`: a flat floor whose relief leans is at most 1 of 255 beside a floor that leans itself. The scene "House without
+  cells" is made of beams with reliefs. Shapes, models from files and the faces of cells have them.
+- **Bricks, stones, planks, concrete and plaster are worked out, not photographed** (`view/coverings.hpp`): a picture and its relief, for shapes as they are and
+  for cells through `add_as_pattern()`. A pattern only makes lighter and darker, half the light on average, so a wall keeps the colour that the game gave
+  it (`engine_coverings_test`). Only `adapter/` knows which blocks wear which. Cost: a street full of walls at 1920 x 1080 took 5.2 ms and now takes 5.8,
+  on the Radeon 780M.
 - **A wide shadow map is drawn in portions.** It holds millions of triangles, which would take 5 to 8 ms of one picture. So each picture
   draws at most 400 000 of them on a spare sheet, and the map moves there when it is ready. Only when the eye has left a map's reach
   (at the start, or after a jump) it is drawn whole and at once.
-- **What moves has shadow maps of its own.** Two small ones, drawn anew for each picture, so the land's maps stay as they are when
+- **What moves has shadow maps of its own.** Three small ones, drawn anew for each picture, so the land's maps stay as they are when
   someone walks. A point looks there only where something moving could darken it. The other way, to copy the land's maps and draw the
-  people on top, took 1.06 ms for the copy alone.
+  people on top, took 1.06 ms for the copy alone. The first of the three reaches only 6 m from its middle and is four times as fine as the
+  next (1/128 m): things stand at any angle, and an edge aslant of the map's rows shows its texels as teeth. It costs 0.14 ms of 3.1 in the
+  lab's "House without cells", 0.02 ms in the city, and 4.5 MB. `engine_shadow_models_test` follows the edge of a board at 24 angles.
+- **Ground of triangles pushes only where it sticks out.** Else a crate that slides over flat land would trip over every seam, because one
+  triangle's edge looks like a step. So an edge or a corner may push only if the surface does not rise beyond it, as in Box2D and Jolt. Such
+  ground has one side: what comes from below passes. Of many points of contact four stay, those far out and deep.
+- **A game can ask the world what is where.** `World::first_on()` tells what a line meets first, or with a radius what a ball meets that flies
+  along it; `meet()` what a box, a ball or a capsule would touch at a place. Both take the layers that count (`Setup::layers`, 32 kinds as the game
+  likes) and a body to leave out. The ways are calculated, not tried in small steps: 2601 lines and balls end within 0.01 mm of the surface, also 300 km from
+  the middle (`engine_ask_test`). Among 2000 bodies a line takes 11 us, because it looks at each of them once.
+- **Joints give a little, on purpose.** A joint (`rigid/joint.hpp`) is solved with the contacts, in the same rounds, and pulls back what is off like a
+  damped spring. Joints that do not give at all were tried: a chain of thirty links, struck once, flew to pieces. The price: with twice a link's
+  weight at its end such a chain gets 2 % longer when it swings, with twenty times 7 %. A rope joint beside it, from the first link to the weight, brings
+  that below 0.1 %. Three welded boxes hang 1.5 cm lower at their end, six 22 cm: what should be stiff is better one body. A pendulum
+  swings as the formula says, to 0.0001 s, and after a minute as wide as at first (`engine_joint_test`).
+- **A person who falls is sixteen bones, and no joint of theirs bends further than ours.** `person()` (`rigid/doll.hpp`) makes the plan from the
+  tables that engineers of movement use, for any height and weight, and `add()` puts it into the world. A shoulder, a hip or a neck is a ball joint
+  with a cone in which the bone may lean and a limit to how far it twists about itself; elbows and knees are hinges that do not go back. Each joint
+  brakes a little, or a body would fall like a cloth. In 60 falls down stairs the worst joint opens by 20 mm for a blink in half of them, 34 mm in
+  nine of ten and 72 mm at most, a hand against an edge; all lie still at the end. Fourteen who fall onto one another open none by more than 57 mm
+  in twelve tries, and a small steel ball of 150 m/s neither flies through a chest nor tears it off (`engine_doll_test`, `engine_ball_joint_test`). Three
+  things made that possible. What has joints is cut into eight parts a step and not four: that helps more than going over all joints more often,
+  and costs less. The joints have the last word over the limbs of the same person. And what is stopped at a wall slides on along it: a
+  hand that hung on the edge of a step was held in the air while its owner fell on. The price: a hundred people in one heap take about 25 ms a
+  step while they move, on any number of threads, because all that touches is solved in one row; heaps apart from each other share the threads.
+  Try it: `scripts/lab.sh --scene "Falling people"`.
+- **A car is one body, and its wheels feel for the road.** Wheels as bodies of their own would have to be tiny and stiff beside a heavy car, which is
+  what solvers are worst at. So each wheel (`rigid/car.hpp`) sends five small balls down along its lower half, which finds a kerb before the hub is
+  over it, holds the car up with a spring, and pushes along the road as hard as its tyre holds: Pacejka's "magic formula", which grips best at 12 %
+  slip and less when it slides. The formula is solved for the end of the step, not its beginning, or a light wheel would spin and stand by turns.
+  `engine_car_test` holds it against the textbooks: the weight on each axle by the lever's law, from 105 km/h to a stand in 44.5 m where all grip
+  would need 43.1, a circle of 10.23 m where the steering's geometry says 10.22, the motor's power found again in air, tyres and speed to 1.4 %. A
+  car whose middle is low slides in a bend, one whose middle is high tips over. Brakes and motor keep their grip (ABS and traction control) unless
+  the plan says no. What a car drives over feels its weight, and falls asleep and wakes with it (`World::lean`). A hundred driving cars take about
+  2 ms a step; at first it was 8, until the search for the tyre's push got a better method and the wheels stopped as soon as they agree. Not yet: tyres
+  know no rain and no wear, and a wheel is stopped by what is below it, not by a wall beside it: the body meets that first.
+  Try it: `scripts/lab.sh --scene "Cars"`, then C to sit in and W A S D.
+- **Cloth, nets and jelly are points held together by the stiffness of a true material.** `SoftBody` (`rigid/soft_body.hpp`) takes a plan of points, ties
+  and tetrahedra; `cloth()`, `soft_box()` and `soft_ball()` (`rigid/soft_plans.hpp`) make one from numbers that a table gives: kilos a square metre, newtons a
+  metre, pascals. Each step is cut into 16 small ones that look once at every tie (Macklin et al., "Small Steps in Physics Simulation", 2019), and jelly keeps its
+  volume (Macklin and Mueller, 2021). Against the formulas (`engine_soft_body_test`): a hanging cloth and a hanging bar of rubber get as much longer as they
+  should to 1 in 20, and a level sheet falls through the air at 1.66 m/s where the formula says 1.65. Bodies feel it too: a net sags under a crate, holds it,
+  and all of it falls asleep. A small step hands a pull on only from one point to the next, so a light strip under 1 kg was torn
+  apart; now a third of the stiffness lies in ties over 4 cells and a third in ties over 16. What inner friction there is acts on the speeds
+  alone: mixed into the ties, as the books have it, cloth hung down by up to half too much. Still weak: 20 kg on a strip that weighs a
+  quarter of a kilo stretch it four times too far with 16 parts and a quarter too far with 64. It feels neither itself nor another soft body, and
+  a ball smaller than its cells slips through. Twelve bodies of 3000 points together cost 15 ms a step on one thread and 2.8 on eight.
+  Try it: `scripts/lab.sh --scene "Cloth and jelly"`.
+- **What breaks, breaks where the forces say.** `Breakable` (`rigid/breakable.hpp`) takes a plan of solids and seams, each seam with the strength of its
+  material in newtons a square metre. While it holds it is one body and costs no more than one. After each step every seam is asked what it bears of the
+  weight, of what lies on it, of blows and of its own swing (`rigid/stress.hpp`): each joint gives a little as a short beam would, the parts move until all
+  forces cancel out, and the answer is that of the beam formulas (`engine_break_test`: a beam that sticks out to 1 in 100, one held at both ends to 3 in 100;
+  a plank that may be 3 m long holds at 2.8 and snaps at 3.2). The seam that bears too much opens, the others take over or tear in turn, and what hangs together
+  no longer goes on as bodies of its own, which can break again. The equations are solved exactly, once (a sparse Cholesky of 6 x 6 blocks, fewest neighbours
+  first); after that a new load costs 0.1 ms for 356 parts, and a seam that opened a few rounds of conjugate gradients. The rounds alone, without it, needed 250
+  for forty thin boards.
+  A seam that bears a third of a blow passes on a third of it. So when something breaks, only that part of the step counts, for it and for all
+  that touch each other there (`World::undo`). The first version took back single pushes, but the ground kept its answer to them: a scaffold that fell got 7900 of
+  its 21,000 J back from nowhere and threw boards higher than it had ever been. Now it is never more than before. `cut()` is a saw, `take_out()` somebody
+  who mines a block, `broke()` tells sounds and splinters where. A watchtower of 459 parts takes 0.16 ms a step on average and 5.3 in the
+  worst, when both legs are gone. Not yet: beams break only at their seams and do not bend before; a blow is as long as the plan says and not as the two
+  materials would have it; the strengths in `breakable.hpp` are round numbers of what is usual and were not measured on true joints.
+  Try it: `scripts/lab.sh --scene "Timber tower"`, and Tab to see in colours what each part bears.
+- **Slider, hinge and motor are true enough to steer by.** A cart on a rail keeps a pole upright (`tools/lab/cart_and_pole.hpp`). The pole swings in
+  1.943 s and by the formula in 1.942. Its keeper knows only weights and lengths, as someone would measure them, and works out from them how to answer
+  (LQR); ten seconds later the pole is less than a ten-thousandth of a degree off. It stands a blow of 1.5 N s on its end, and after a harder one it swings
+  itself up again in 4 s (`engine_cart_and_pole_test`). The keeper sees four numbers and answers with one, so something outside the program can take its
+  place; how that is connected is not built. Try it: `scripts/lab.sh --scene "Pendulum on a cart"`.
+- **What bends is drawn finer than it is reckoned.** `SoftLook` (`view/soft_look.hpp`) lays a smooth surface over the points (Loop's subdivision: each time finer,
+  four times nearer to round), gives cloth a back and a rim, and works out where each corner looks. `Painter::change_shape()` then moves the corners of
+  a shape that the card has already. The card keeps those of the picture before, so edges smoothed over time leave no trail.
+- **Something fast must not be stopped by what it only passes.** A contact looks ahead by as much as a body will move, and pushes as if there
+  were an endless flat wall. That keeps a shot from passing through walls, but it also threw 38 of 84 shots off their way beside a post that they
+  would have missed. So for what is still far away `World::flies_past` looks first whether the two meet at all (`engine_rigid_test`). With
+  ground of triangles this is not looked at yet: a shot close past the edge of a cliff may still be pushed.
+- **A zone pushes nothing and only tells.** `Zones::look` gives after each step who came and who went (`rigid/zones.hpp`). Whoever is so fast
+  that they fly in and out within one step does both. Who is inside goes only when they are a centimetre out, or a crate that trembles on the edge
+  would come and go all the time. Try it: `scripts/lab.sh --scene "Zones"`.
+- **An explosion pushes what it can see.** `explode` (`rigid/explosion.hpp`) cuts each body near it into patches of up to 25 cm (a large box
+  into at most 8 by 8 on a side), and pushes in each that faces the blast with nothing between. So a wall shelters, what is hit low tips over, and
+  light things fly farther, without a rule for any of it. The push on a square metre falls as 1 / distance, as in open air. What it does not do:
+  a real blast also bends round corners and is thrown back by walls. It says how much of each body was seen, which a game can use for harm.
+  Among a thousand crates it takes 6.8 ms on one thread and 1.5 ms on eight, once. Try it: `scripts/lab.sh --scene "Explosions"`.
+- **Smoke, fire, dust and sparks** are puffs: soft balls without an edge, which a game puts into `picture.puffs` each frame (`view/puff.hpp`).
+  Noise pushes their surface in and out, so each looks like a heap of lumps; the seams between these are thinner and, in a fire, hotter. The
+  sun lights them from its side and throws the shadows of solid things on them. How hot soot of a given heat glows is Planck's law. With smoothing over
+  time they are drawn after the scene and end softly where they meet something; without it they are part of the scene and end there with an edge.
+  `show_blast` (`view/blast.hpp`) makes a whole explosion of up to 600 of them: flash, fire that turns to smoke, dust, burning pieces and
+  sparks. More explosive makes a cloud that is wider, thicker, and hangs in the air for longer. That costs an AMD Radeon 780M 1.5 ms of each picture at 1920x1080 (median over a whole
+  explosion that fills a third of it; at most 2.2; it was 4.7 while each pixel asked for the sun's shadow, now only the corners do).
+  Try it: `scripts/lab.sh --scene "Explosions"`. Not yet: lamps do not light smoke, smoke throws no shadow, and it is not in mirrors.
+- **What weighs less than water floats, and as deep as its weight says.** `Pool` (`rigid/pool.hpp`) cuts out the part of each body that is under
+  water, exactly for boxes and balls and to about 1 in 100 of its length for capsules, and pushes up in its middle as hard as that much water weighs. All
+  the rest follows without a rule of its own: a raft leans under its load, and a square log half as heavy as water turns until an edge points down
+  (Archimedes' limits are 0.21 and 0.79). A body drags half as much water along as it takes the place of, so what falls in is slowed at once
+  by the slap, and a cork let go starts slowly. A sinking ball reaches the speed that the formula of drag gives to 1 in 50. Very light things
+  would hop for ever at 60 steps a second, so their lift is taken at the end of the step. The surface stays flat: no wave comes from a
+  body, and none lifts one. A thousand bodies cost 0.3 ms a step. Try it: `scripts/lab.sh --scene "Floating"`.
+- **Water shows what lies in it, whatever that is made of.** The depth behind the water comes from a small pass before the picture, into which land,
+  models and shapes are drawn. (Until the pool there was only the land in it, and a game without cells had water without a ground.)
+- **Who walks is no body.** A body gets where pushes send it, and one that walks would slip, tip over and bounce. So `rigid/walker` asks
+  what is near, takes each thing as a plane that it may not pass, and slides along those. That is how Jolt's CharacterVirtual does it. A step
+  is up, ahead and down again, and counts only if there is a higher floor at the end. The edge of a step is no steep slope: a small ball
+  feels for the floor under the foot.
+- **Land may bend into its own light.** A triangle in a hollow rises above the plane of the next one, and in the shadow map it looked like
+  something that stands in the light: dark stripes on every slope. The flat side of a triangle and its smooth normal tell together how the
+  surface bends on, and so much of it is forgiven. On what is flat that is nothing. `engine_card_shape_test` draws rolling land with and without.
 - **A shadow map is a floor plan.** The land is slid along the sun's rays down to the ground. So the edges of blocks run along the
   map's rows, and the edges of their shadows are straight lines without teeth. It also makes the test for a wall's own shadow exact.
 - **Maps move by whole texels, and are drawn only when they must be.** An edge stays where it is while you walk, and most
@@ -749,8 +870,8 @@ with the 67 % it chose.
 - Debug lines do not follow the eye: with it they are as much too bright or too dark as the picture is changed.
 - Lamps (`Picture::lamps`) throw shadows only if they ask (`Lamp::shadows`), and only the eight nearest; the light of all others goes through walls. The lamps of the city are not among them yet: they shine but
   light nothing around them. A deep room gets as much light from around as an open street.
-- People and loose boxes throw shadows only up to about 80 m from the eye. On someone nearer than about 2 m the edge of a shadow has
-  small teeth, because their cells do not lie on the texels as blocks do.
+- People and loose boxes throw shadows only up to about 80 m from the eye. At very close range the edge of a shadow has
+  small teeth of 8 mm, because things do not lie on the texels as blocks do.
 - Water and smooth things mirror only what the picture shows: not what lies outside it, behind something, or behind the eye. There they show the
   sky, or an even ground. How thick things are is a guess, 0.7 m. Without `--smooth time` nothing but the sky is mirrored.
 - Waves are only slopes, painted on flat water: the shore has the steps of the cells, there is no foam, and what lies in the water is not

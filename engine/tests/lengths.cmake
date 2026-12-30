@@ -3,7 +3,6 @@
 # line below with its reason and a limit of its own. Tests may be long, and files that others wrote stay as they came.
 set(limit 500)  # lines. Most files have fewer than 300
 set(longer
-  "engine/rigid/world.cpp|700|one step of the physics, whose parts World::step() names in order. As separate files its innermost loops could be slower"
   "engine/tools/convert/gltf.cpp|600|one file format, read from its beginning to its end")
 
 # The lines of `path` go to `result`. Counted by their ends: CMake's own lists stumble over ; and [ in the code.

@@ -51,10 +51,13 @@ public:
     void place_models(std::span<const ModelGroup> groups) override;
     ShapeHandle keep_shape(const Shape& shape) override;
     void forget_shape(ShapeHandle shape) override;
+    void change_shape(ShapeHandle shape, std::span<const ShapeCorner> corners) override;
     TextureHandle keep_textures(std::span<const Image> layers) override;
     void forget_textures(TextureHandle textures) override;
+    TextureHandle keep_reliefs(std::span<const Relief> layers) override;
     void place_shapes(std::span<const ShapeGroup> groups) override;
     void place_lamps(std::span<const Lamp> lamps) override;
+    void place_puffs(std::span<const Puff> puffs) override;
     void light_cells(const LitCellsNews& news) override;
     void adapt_eye(const std::optional<EyeRules>& eye) override;
     void let_pass(double seconds) override;
@@ -110,7 +113,7 @@ public:
     // What the materials call water, and surfaces of it, look like water from now on. Without this call nothing is kept for it. If the
     // card refuses, everything stays as it was.
     void use_waters(std::span<const Water> waters) override;
-    void use_patterns(std::span<const Image> patterns) override;
+    void use_patterns(const Patterns& patterns) override;
     // Water that is no cells, and how long the waves have run. Both stay until told otherwise.
     void lay_waters(std::span<const WaterSurface> surfaces, double seconds);
     void show_edges(const std::optional<BoxEdges>& edges);
@@ -124,6 +127,7 @@ public:
 
 private:
     friend class SdlWindow;  // puts the picture on the screen
+    friend class Puffs;
     friend class Shadows;
     friend class Waters;
     struct Parts;

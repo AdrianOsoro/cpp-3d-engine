@@ -16,7 +16,7 @@
 
 namespace lab {
 
-enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, next_scene, count };
+enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, next_scene, zero, seat, count };
 inline constexpr std::array kKeyRows{
     engine::row(Action::again, "again", "From the start", {"key R", "pad y"}),
     engine::row(Action::pause, "pause", "Stand still, go on", {"key P", "pad x"}),
@@ -28,6 +28,8 @@ inline constexpr std::array kKeyRows{
     engine::row(Action::help, "help", "Show the keys", {"key F1", "pad back"}),
     engine::row(Action::knobs, "knobs", "Knobs", {"key Tab"}),
     engine::row(Action::next_scene, "next_scene", "Next scene", {"key N"}),
+    engine::row(Action::zero, "zero", "The 0 of scene 10", {"key 0"}),
+    engine::row(Action::seat, "seat", "Take part, look on", {"key C", "pad a"}),
 };
 // Every scene is first seen from the south and from above, most of them a little from the east. The sun stands high behind the eye there, so
 // that the sides one looks at are in its light, one more than the other.
@@ -41,6 +43,7 @@ struct Options {
     unsigned threads = 0;  // all
     int larger = 1;
     bool smooth_over_time = false;  // edges, see AppRules
+    bool clouds = false;
     bool panel = false;  // in a test: with the knobs in the picture
     bool words = false;  // in a test: a changed word would make every approved picture wrong
     std::filesystem::path picture, like, approve;
@@ -69,6 +72,7 @@ public:
     std::uint64_t state() const { return scene_->state(); }
 
 private:
+    void choose_by_number(const engine::Actions& actions);
     void open(std::size_t scene);  // made anew, so it is as at the first time
     void finish_test();
     void show_knobs();
@@ -88,7 +92,10 @@ private:
     void light_as_usual();  // for this scene
     bool light_changed_ = false;
     Light light_ = usual_light();
+    bool takes_part_ = false;  // sits in what the scene lets one drive
     int steps_ = 0, steps_wanted_ = 0;
+    int first_digit_ = 0;  // 0: none was typed just now
+    double since_digit_ = 0;  // seconds
 };
 
 }  // namespace lab

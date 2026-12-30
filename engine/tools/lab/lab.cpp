@@ -77,6 +77,11 @@ Options read_options(int argc, char** argv) {
             } else {
                 out.threads = static_cast<unsigned>(number);
             }
+        } else if (word == "--sky") {
+            if (value != "clouds") {
+                throw std::invalid_argument("--sky can only be clouds");
+            }
+            out.clouds = true;
         } else if (word == "--smooth") {
             if (value != "time") {
                 throw std::invalid_argument("--smooth can only be time");
@@ -125,10 +130,25 @@ void Lab::open(std::size_t scene) {
     chosen_ = scene;
     light_as_usual();
     steps_ = steps_wanted_ = 0;
+    takes_part_ = false;
     const View view = scene_->view();
     flight_.eye = view.from;
     flight_.gaze = Gaze::towards(view.from, view.to);
     flight_.velocity = {};
+}
+
+// The first digit opens its scene at once. A second one soon after it makes a number of two digits, if there is such a scene: 1, then 2, is 12.
+void Lab::choose_by_number(const Actions& actions) {
+    constexpr double kSoon = 1;  // seconds
+    const int digit = actions.slot + 1;  // the zero has no slot, which is -1
+    const int both = since_digit_ < kSoon && digit < 10 ? 10 * first_digit_ + digit : digit;
+    const auto many = static_cast<int>(scenes().size());
+    const int number = both <= many ? both : digit;
+    first_digit_ = number == digit ? digit : 0;
+    since_digit_ = 0;
+    if (number > 0 && number <= many) {
+        open(static_cast<std::size_t>(number - 1));
+    }
 }
 
 void Lab::frame(Actions& actions, const Frame& frame) {
@@ -153,12 +173,13 @@ void Lab::frame(Actions& actions, const Frame& frame) {
     if (actions.was_pressed(Action::look)) {
         window.hold_mouse(true);
     }
+    since_digit_ += frame.seconds;
     if (actions.was_pressed(Control::next) || actions.was_pressed(Action::next_scene) || actions.scroll > 0) {
         open((chosen_ + 1) % many);
     } else if (actions.was_pressed(Control::previous) || actions.scroll < 0) {
         open((chosen_ + many - 1) % many);
-    } else if (actions.slot >= 0 && static_cast<std::size_t>(actions.slot) < many) {
-        open(static_cast<std::size_t>(actions.slot));
+    } else if (actions.slot >= 0 || actions.was_pressed(Action::zero)) {
+        choose_by_number(actions);
     } else if (actions.was_pressed(Action::again)) {
         open(chosen_);
     }
@@ -188,7 +209,9 @@ void Lab::frame(Actions& actions, const Frame& frame) {
         host_.follow({.full_screen = !window.fills_screen()});
     }
     const float rise = (actions.is_held(Action::rise) ? 1.0F : 0.0F) - (actions.is_held(Action::sink) ? 1.0F : 0.0F);
-    flight_.step(actions, rise, actions.is_held(Action::fast), frame.seconds);
+    if (!takes_part_) {
+        flight_.step(actions, rise, actions.is_held(Action::fast), frame.seconds);
+    }
 }
 
 Lab::Light Lab::usual_light() {
@@ -233,7 +256,14 @@ void Lab::show_knobs() {
     });
 }
 
-void Lab::step(const Actions&) {
+void Lab::step(const Actions& actions) {
+    // Here and not in frame(), so that a recording of the steps knows it.
+    if (actions.was_pressed(Action::seat) && scene_->seat(1)) {
+        takes_part_ = !takes_part_;
+    }
+    if (takes_part_) {
+        scene_->steer(actions, actions.is_held(Action::rise));
+    }
     scene_->step();
     ++steps_;
     steps_wanted_ = std::max(steps_wanted_ - 1, 0);
@@ -245,6 +275,9 @@ void Lab::step(const Actions&) {
 }
 
 void Lab::draw(Picture& picture, double share) {
+    if (const std::optional<View> seat = takes_part_ ? scene_->seat(share) : std::nullopt) {  // it stays there when one gets out
+        flight_.eye = seat->from, flight_.gaze = Gaze::towards(seat->from, seat->to), flight_.velocity = {};
+    }
     picture.camera = flight_.gaze.camera(flight_.eye, kAngle, picture.width, picture.height);
     picture.casters.items.clear();  // a scene is so small that all of it can be listed anew for each picture
     scene_->draw(picture, share);
@@ -267,7 +300,7 @@ void Lab::write(Flat& flat, int width, int height) const {
         y += line;
     }
     std::string words(scenes()[chosen_]->look_at);
-    words += shows_keys_ ? "\n1 to 9 or wheel: scene   R: from the start   P: stand still   O: one step   F3: no words   Tab: knobs\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   " : "\nF1: keys   Tab: knobs   ";
+    words += shows_keys_ ? "\nNumber, N or wheel: scene   R: from the start   P: stand still   O: one step   F3: no words   Tab: knobs\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   " : "\nF1: keys   Tab: knobs   ";
     words = wrapped(words + std::format("{} steps{}", steps_, paused_ ? ", standing still" : ""), size, width - 2 * edge);
     const int top = height - edge - text_height(words, size);
     flat.box(0, top - edge, text_width(words, size) + 2 * edge, height - top + edge, kPanel);

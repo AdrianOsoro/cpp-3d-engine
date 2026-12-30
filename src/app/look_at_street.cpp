@@ -243,8 +243,8 @@ int main(int argc, char** argv) {
             continue;
         }
         const auto add = [&](std::string_view what, const Stand& s) {
-            if (const double away = std::hypot(s.at.x - eye.x, s.at.z - eye.z); away < 90) {
-                sights.emplace_back(away, std::format("  {} at {:.1f} {:.1f} {:.1f}, turned {:.0f}", what, s.at.x, s.at.y, s.at.z, s.yaw));
+            if (const double apart = std::hypot(s.at.x - eye.x, s.at.z - eye.z); apart < 90) {
+                sights.emplace_back(apart, std::format("  {} at {:.1f} {:.1f} {:.1f}, turned {:.0f}", what, s.at.x, s.at.y, s.at.z, s.yaw));
             }
         };
         for (const WorkPlan::Shop& s : work->shops) {

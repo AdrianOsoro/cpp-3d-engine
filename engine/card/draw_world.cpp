@@ -5,6 +5,7 @@
 #include "engine/card/models.hpp"
 #include "engine/card/occlusion.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/puffs.hpp"
 #include "engine/card/shadows.hpp"
 #include "engine/card/shapes.hpp"
 #include "engine/card/water.hpp"
@@ -32,6 +33,7 @@ struct CardPainter::Parts::WorldPass {
 // The picture of the world, still as light: colours are made of it by finish_picture(). The order matters; each step says why it comes where it does.
 void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
     Frames frames = frames_of(camera);
+    puffs->remember(frames.leaning, frames.frame);
     SDL_PushGPUVertexUniformData(buffer, 0, &frames.leaning, sizeof(frames.leaning));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frames.frame, sizeof(frames.frame));
     shadows->tell_where(buffer, camera.eye);
@@ -45,7 +47,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     bind_corners(to.pass);
     bind_light(to.pass);
     lamps->bind(to.pass);
-    shapes->textures().bind(to.pass, 7, patterns);
+    bind_patterns(to.pass);
     draw_land(to);
     draw_models_and_shapes(to, camera);
     draw_things(to);
@@ -61,6 +63,9 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     draw_glass(to, frames);
     // After the panes of the land: right for whoever sits in a tram, wrong only where its window is seen through one of a house.
     models->draw_clear(buffer, to.pass);
+    if (!smoother) {
+        puffs->draw_in_scene(buffer, to.pass, *this, camera.eye);
+    }
     numbers.triangles += models->triangles() + shapes->triangles();
     numbers.calls += models->calls() + shapes->calls();
 }
@@ -144,6 +149,7 @@ void CardPainter::Parts::bind_light(SDL_GPURenderPass* pass) const {
     shadows->bind(pass);
     lit_cells->bind(pass);
     bind_mirror(pass, 4);
+    bind_mirrored_clouds(pass, 7);
 }
 
 bool CardPainter::Parts::can_mirror() const { return mirrors && smoother && smoother->old_camera() != nullptr && occlusion && occlusion->half_wide() != nullptr; }
@@ -152,6 +158,17 @@ void CardPainter::Parts::bind_mirror(SDL_GPURenderPass* pass, std::uint32_t slot
     const bool can = can_mirror();  // something has to lie there in any case
     const std::array<SDL_GPUTextureSamplerBinding, 3> read{{{can ? smoother->smooth_before() : sky_table.get(), mixing.get()}, {can ? occlusion->half_wide() : sky_table.get(), nearest.get()}, {can ? occlusion->eighth_wide() : sky_table.get(), nearest.get()}}};
     SDL_BindGPUFragmentSamplers(pass, slot, read.data(), static_cast<Uint32>(read.size()));
+}
+
+void CardPainter::Parts::bind_mirrored_clouds(SDL_GPURenderPass* pass, std::uint32_t slot) const {
+    const SDL_GPUTextureSamplerBinding read{mirrored_clouds.get(), mixing_sizes.get()};
+    SDL_BindGPUFragmentSamplers(pass, slot, &read, 1);
+}
+
+// What lies on the faces of the land: the pictures, and what stands out of them.
+void CardPainter::Parts::bind_patterns(SDL_GPURenderPass* pass) const {
+    shapes->textures().bind(pass, 8, patterns);
+    shapes->textures().bind_relief(pass, 9, pattern_reliefs);
 }
 
 // Runs the next commands, which all use this block.
@@ -202,7 +219,7 @@ void CardPainter::Parts::draw_things(WorldPass& to) {
     const NamedWork work(to.buffer, "things");
     const std::array<std::uint32_t, 4> first{static_cast<std::uint32_t>(section_places.size() - old_places.size()), 0, 0, 0};
     SDL_PushGPUVertexUniformData(to.buffer, 1, first.data(), sizeof(first));
-    shapes->textures().bind(to.pass, 7, patterns);  // those of the shapes lay there
+    bind_patterns(to.pass);  // those of the shapes lay there
     SDL_BindGPUGraphicsPipeline(to.pass, programs.thing_solid.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run_commands(to, i, thing_solid_commands[i].size());

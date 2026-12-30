@@ -7,6 +7,7 @@
 #include "engine/card/glow.hpp"
 #include "engine/card/occlusion.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/puffs.hpp"
 
 namespace engine {
 
@@ -22,6 +23,9 @@ void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer, const Came
     if (smoother) {
         if (occlusion && !smoother->rests()) {
             lit = occlusion->run(buffer, camera, smoother->shift(), lit, depth.get(), nearest);
+        }
+        if (!smoother->rests()) {
+            puffs->draw_after(buffer, *this, camera.eye, lit);  // after the soft shade, which has nothing to do with smoke
         }
         lit = smoother->run(buffer, lit, depth.get(), moved.get());
     }

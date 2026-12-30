@@ -41,6 +41,8 @@ Bonuses are worthwhile extras that no step has to wait for. Each comes once the 
   together, and that they repeat exactly. First a controller inside the scene keeps the pole upright: idle, balancing, fallen, put back, idle again. Then the
   scene lets a program outside the engine do that: it gives out where cart and pole are and takes in a push, and without an answer the motor stops. What
   that program is, and how it is connected, does not belong in this repository.
+  **The first part is built** (`engine_cart_and_pole_test`, and the scene "Pendulum on a cart"): it is swung up, balances, is struck, falls and is put back. The
+  door for a program outside is not.
 
 Built before these steps, on the way to the first small game: world storage, region files, detail levels and loading; the window and drawing on the graphics
 card; walking; placing and removing blocks, a menu and saving; creatures.
@@ -75,6 +77,16 @@ finished only when the owner has seen it as well.
 - [x] A stack 300 km from the middle behaves as at the middle
 - [x] How many moving bodies fit into 2 ms: in towers of 5, all awake, about 900 boxes on one thread; 2000 take 1.6 ms on four and 1.1 ms on eight
 - [x] All of this can be seen in `engine_lab`, in the scenes "Tower and ball" and "Slope and wall", which also check it
+
+**G. Advanced physics** (all built; the owner has still to see it)
+- [x] Hinges, sliders, motors, springs and ropes, also welds, ball joints, limits, and joints that break: pendulum, spring and motor follow their formulas, and it all ends the same on 1 and 16 threads (`engine_joint_test`, and the scene "Joints", which has no cells and checks itself)
+- [x] Triggers: zones that notice who comes and goes, at 1000 m/s as well, and the same on 1 and 8 threads (`engine_zones_test`, and the scene "Zones", which has no cells and checks itself)
+- [x] Explosions: as hard as the formula says to 1 in 100 for a crate, nothing behind a wall or a hill, half behind half a wall, and the same on 1 and 8 threads (`engine_explosion_test`, and the scene "Explosions", which has no cells and checks itself)
+- [x] Floating: each body as deep as its weight says, drag and the first moment by the formulas to 1 in 50, a square log that turns onto its edge, a raft that leans, and the same on 1 and 8 threads (`engine_pool_test`, and the scene "Floating", which has no cells and checks itself)
+- [x] Ragdolls: people of sixteen bones whose joints lean and twist only as far as ours, 60 falls down stairs with 72 mm at the worst joint for a blink, 14 people onto one another with 57 mm, all still in the end, and the same on 1 and 8 threads (`engine_ball_joint_test`, `engine_doll_test`, and the scene "Falling people", which has no cells and checks itself)
+- [x] A vehicle: springs, tyres that slip, gears and brakes that keep their grip; stopping, turning, climbing and tipping over by the formulas, over kerbs and a gap, and the same on any number of threads (`engine_car_test`, and the scene "Cars", which has no cells and checks itself)
+- [x] Soft bodies: cloth, nets and jelly that stretch, sag, bend and fall as the formulas say, carry crates, sleep, and end the same on 1 and 8 threads (`engine_soft_body_test`, `engine_soft_look_test`, `engine_card_shape_test`, and the scene "Cloth and jelly", which has no cells and checks itself)
+- [x] Blocks that break loose: a wooden tower of 459 parts is cut through and falls, at a steady 60 frames a second (worst step 5.3 ms, picture 3.5 ms at 1920 x 1080). Its seams bear what the beam formulas say, nothing gains energy when it breaks, and it all ends the same on 1 and 8 threads (`engine_whole_test`, `engine_break_test`, and the scene "Timber tower", which has no cells and checks itself)
 
 ## Rules
 

@@ -80,6 +80,7 @@ class CardEye;  // card_eye.hpp
 class Glow;     // glow.hpp
 class Models;   // models.hpp
 class Occlusion;  // occlusion.hpp
+class Puffs;    // puffs.hpp
 class Shapes;   // shapes.hpp
 
 struct Caster {  // a ball round something that may throw a shadow, from the eye
@@ -172,6 +173,8 @@ struct CardPainter::Parts {
     void bind_light(SDL_GPURenderPass* pass) const;
     bool can_mirror() const;     // there is a picture before this one, with its depths
     void bind_mirror(SDL_GPURenderPass* pass, std::uint32_t slot) const;  // see mirror.glsl
+    void bind_mirrored_clouds(SDL_GPURenderPass* pass, std::uint32_t slot) const;
+    void bind_patterns(SDL_GPURenderPass* pass) const;
     void run_commands(WorldPass& to, std::uint32_t block, std::size_t count);
     void draw_land(WorldPass& to);
     void draw_models_and_shapes(WorldPass& to, const Camera& camera);
@@ -205,15 +208,15 @@ struct CardPainter::Parts {
 
     WorldPrograms programs;
     CardPipeline finish, flat_boxes;
-    CardSampler nearest, mixing;  // the first takes one texel, the other mixes four, up to the edge
+    CardSampler nearest, mixing, mixing_sizes;  // the first takes one texel, the others mix four, up to the edge; the last also mixes two sizes of a picture
     Daylight day;
     Overlay* overlay = nullptr;
     CardTexture sky_table, cloud_map;
-    std::uint64_t cloud_maps = 0;  // how many there were so far, so that whoever copies it knows that it has changed
+    CardTexture mirrored_clouds;  // a small copy of the map, in ever smaller sizes, for what mirrors them
     bool cloudy = false;  // wanted, that is
     struct CloudWork {    // the map in the making. Until it is finished the sky keeps the one it has
-        CardPipeline clouds, soften;
-        CardTexture grainy, soft;
+        CardPipeline clouds, soften, shrink;
+        CardTexture grainy, soft, small;
         int next = 0;  // tile
     };
     std::unique_ptr<CloudWork> cloud_work;
@@ -226,8 +229,9 @@ struct CardPainter::Parts {
     std::unique_ptr<Waters> waters;
     std::unique_ptr<Models> models;
     std::unique_ptr<Shapes> shapes;
-    TextureHandle patterns{};  // see Painter::use_patterns()
+    TextureHandle patterns{}, pattern_reliefs{};  // see Painter::use_patterns()
     std::unique_ptr<Lamps> lamps;
+    std::unique_ptr<Puffs> puffs;
     std::unique_ptr<CardLitCells> lit_cells;
     bool mirrors = false;        // wanted
     std::size_t mirrored = 0;    // pictures

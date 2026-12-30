@@ -1,5 +1,6 @@
 // Water as the graphics card draws it: as cells of a world, and as a plain surface without any cells. Nothing appears on the desktop.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <print>
 #include <ranges>
@@ -184,6 +185,48 @@ void test_depth(Card& card) {
     }
 }
 
+// What lies in the water and is not made of cells, as in a game that has none: the deeper it lies, the less of it is seen.
+void test_things_in_it(Card& card) {
+    WideLake lake(card, kClear, false);
+    lake.items.clear();
+    const Camera camera = Camera::looking({0, 10, 0}, {0, 0, -0.01}, 40, kWidth, kHeight);
+    const ShapeHandle solid = lake.painter.keep_shape(ball(32));
+    const auto with_shape = [&](float bright, float deep) {
+        const std::array<ShapeThing, 1> thing{{{.at = sized(placement(Transform{{0, static_cast<double>(-deep) - 0.2, 0}, {}}, camera.eye), {30, 0.2F, 30}), .surface = {.red = bright, .green = bright, .blue = bright, .rough = 1}}}};
+        const std::array<ShapeGroup, 1> groups{{{.shape = solid, .things = thing}}};
+        lake.painter.place_shapes(groups);
+        const Picture picture = lake.through(camera);
+        lake.painter.place_shapes({});
+        return light_of(mean(picture));
+    };
+    const auto with_model = [&](float bright, float deep) {
+        BoxModel box;
+        box.parts.resize(1);
+        box.boxes.push_back({.low = {-30, -0.4F, -30}, .high = {30, 0, 30}});
+        box.palette.push_back({.red = bright, .green = bright, .blue = bright});
+        box.colours = 1;
+        const ModelHandle model = lake.painter.keep_model(box);
+        const std::array<Placement, 1> at{placement(Transform{{0, static_cast<double>(-deep), 0}, {}}, camera.eye)};
+        const std::array<std::uint16_t, 1> variant{};
+        const std::array<ModelGroup, 1> groups{{{.model = model, .placements = at, .variants = variant}}};
+        lake.painter.place_models(groups);
+        const Picture picture = lake.through(camera);
+        lake.painter.place_models({});
+        lake.painter.forget_model(model);
+        return light_of(mean(picture));
+    };
+    const auto shows = [](const auto& with, float deep) { return with(0.9F, deep) - with(0.05F, deep); };
+    for (const bool model : {false, true}) {
+        float before = 1000;
+        for (const float deep : {0.5F, 2.0F, 6.0F, 24.0F}) {
+            const float now = model ? shows(with_model, deep) : shows(with_shape, deep);
+            std::println("a white {} {} m deep is brighter than a black one by {:.0f}", model ? "model" : "shape", deep, now);
+            CHECK(now < before && (deep > 20 ? now < 3 : now > 15));
+            before = now;
+        }
+    }
+}
+
 // The sun glitters on the side where it stands, and not where something stands before it.
 void test_glitter(Card& card) {
     WideLake lake(card, kMuddy, false);
@@ -316,6 +359,7 @@ int main() {
     test_flat_angles_mirror(*card);
     test_same_near_and_far(*card);
     test_depth(*card);
+    test_things_in_it(*card);
     test_no_line_at_the_border(*card);
     test_glitter(*card);
     test_wider_glint(*card);

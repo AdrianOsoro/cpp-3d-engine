@@ -2,16 +2,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <cstddef>
 #include <limits>
 #include <utility>
 
+#include "engine/rigid/capsule.hpp"
+#include "engine/rigid/outline.hpp"
+
 namespace engine::rigid {
 
 namespace {
-
-float& part(Vec3& v, std::size_t i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; }
-float part(const Vec3& v, std::size_t i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; }
 
 struct Box {
     Vec3 middle;  // counted from a's middle
@@ -21,46 +22,6 @@ struct Box {
 };
 
 Box box_of(const Solid& s, Quat turn, Vec3 middle) { return {middle, flipped(matrix(turn)).row, s.half, s.covered}; }
-
-// Would `out`, which leads out of the box, lead through a covered face?
-bool through_covered(const Box& box, Vec3 out) {
-    constexpr float kLevel = 0.01f;
-    for (std::size_t i = 0; box.covered != 0 && i < 3; ++i) {
-        const float along = dot(box.axis[i], out);
-        const int face = (along > 0 ? 1 : 2) << (2 * i);
-        if (std::abs(along) > kLevel && (box.covered & face) != 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
-struct Corner {
-    Vec3 at;
-    std::uint8_t in = 0, out = 0;  // the two lines that meet in it: 0..3 edges of its own face, 4..7 sides of the other box
-};
-struct Outline {
-    std::array<Corner, 8> corner;
-    int count = 0;
-};
-
-// Keeps what lies behind the plane dot(normal, p) = limit (Sutherland and Hodgman, 1974).
-Outline cut(const Outline& from, Vec3 normal, float limit, std::uint8_t line) {
-    Outline to;
-    for (int i = 0; i < from.count; ++i) {
-        const Corner& a = from.corner[static_cast<std::size_t>(i)];
-        const Corner& b = from.corner[static_cast<std::size_t>((i + 1) % from.count)];
-        const float over_a = dot(normal, a.at) - limit, over_b = dot(normal, b.at) - limit;
-        if (over_a <= 0 && to.count < 8) {
-            to.corner[static_cast<std::size_t>(to.count++)] = a;
-        }
-        if ((over_a <= 0) != (over_b <= 0) && to.count < 8) {
-            const Vec3 at = a.at + (b.at - a.at) * (over_a / (over_a - over_b));
-            to.corner[static_cast<std::size_t>(to.count++)] = over_a <= 0 ? Corner{at, a.out, line} : Corner{at, line, a.out};
-        }
-    }
-    return to;
-}
 
 // Four points carry as well as eight: the deepest, the one farthest from it, and the farthest to each side of the line between.
 void keep_four(std::array<TouchPoint, 8>& p, int& count, Vec3 away) {
@@ -145,7 +106,7 @@ Touch box_box(const Solid& sa, Quat turn_a, const Solid& sb, Quat turn_b, Vec3 o
     std::size_t face = 0, edge_a = 0, edge_b = 0;
     Vec3 face_out, edge_out;
     bool apart = false;
-    const auto allowed = [&](Vec3 away) { return !through_covered(a, away) && !through_covered(b, Vec3{} - away); };
+    const auto allowed = [&](Vec3 away) { return !through_covered(a.axis, a.covered, away) && !through_covered(b.axis, b.covered, Vec3{} - away); };
     const auto try_face = [&](std::size_t number, Vec3 axis, float gap) {
         const Vec3 away = dot(axis, offset) < 0 ? Vec3{} - axis : axis;
         const bool may = allowed(away);
@@ -254,7 +215,7 @@ Touch box_ball(const Solid& box, Quat turn, const Solid& ball, Vec3 offset, floa
     }
     const float gap = far - ball.half.x;
     const Vec3 away = turned(turn, out);
-    if (gap > reach || through_covered(box_of(box, turn, {}), away)) {
+    if (gap > reach || through_covered(box_of(box, turn, {}).axis, box.covered, away)) {
         return result;
     }
     result.away = away;
@@ -266,20 +227,43 @@ Touch box_ball(const Solid& box, Quat turn, const Solid& ball, Vec3 offset, floa
 
 }  // namespace
 
-Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach) {
-    if (a.shape == Shape::box && b.shape == Shape::box) {
-        return box_box(a, turn_a, b, turn_b, offset, reach);
+float volume(const Solid& s) {
+    constexpr float kPi = std::numbers::pi_v<float>;
+    switch (s.shape) {
+        case Shape::ball: return 4 * kPi / 3 * s.half.x * s.half.x * s.half.x;
+        case Shape::capsule: return kPi * s.half.x * s.half.x * (2 * s.half.y + 4 * s.half.x / 3);
+        case Shape::box: break;
     }
-    if (a.shape == Shape::ball && b.shape == Shape::ball) {
+    return 8 * s.half.x * s.half.y * s.half.z;
+}
+
+Vec3 outside(const Solid& solid) {
+    const Vec3 h = solid.half;
+    switch (solid.shape) {
+        case Shape::ball: return {h.x, h.x, h.x};
+        case Shape::capsule: return {h.x, h.y + h.x, h.x};
+        case Shape::box: break;
+    }
+    return h;
+}
+
+Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach) {
+    // Each pair is worked out one way round only: a box comes first, then a ball.
+    if (a.shape > b.shape) {
+        Touch t = touch(b, turn_b, a, turn_a, Vec3{} - offset, reach);
+        t.away = Vec3{} - t.away;
+        for (TouchPoint& p : t.point) {
+            std::swap(p.on_a, p.on_b);
+        }
+        return t;
+    }
+    if (b.shape == Shape::capsule) {
+        return touch_capsule(a, turn_a, b, turn_b, offset, reach);
+    }
+    if (a.shape == Shape::ball) {
         return ball_ball(a, b, offset, reach);
     }
-    if (a.shape == Shape::box) {
-        return box_ball(a, turn_a, b, offset, reach);
-    }
-    Touch t = box_ball(b, turn_b, a, Vec3{} - offset, reach);
-    t.away = Vec3{} - t.away;
-    std::swap(t.point[0].on_a, t.point[0].on_b);
-    return t;
+    return b.shape == Shape::box ? box_box(a, turn_a, b, turn_b, offset, reach) : box_ball(a, turn_a, b, offset, reach);
 }
 
 }  // namespace engine::rigid

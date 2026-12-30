@@ -10,6 +10,7 @@
 #include "engine/card/occlusion.hpp"
 #include "engine/card/models.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/puffs.hpp"
 #include "engine/card/shadows.hpp"
 #include "engine/card/shapes.hpp"
 #include "engine/card/water.hpp"
@@ -36,6 +37,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
     p.shapes = std::make_unique<Shapes>(p.device, p.samples);
     use_patterns({});
     p.lamps = std::make_unique<Lamps>(p.device);
+    p.puffs = std::make_unique<Puffs>(p.device);
     p.lit_cells = std::make_unique<CardLitCells>(p.device);
     p.index_up_to(1);
     p.resize(width, height);
@@ -68,6 +70,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         p.shapes->send(buffer, before);
         p.lamps->send(buffer, camera, p.shadows->light_lamps(p.lamps->all(), camera.eye));
         p.lit_cells->send(buffer);
+        p.puffs->send(buffer, camera, p.samples, p.smoother != nullptr);
         p.numbers.things_seen_before += p.models->old().known() + p.shapes->old().known();
         p.numbers.things_begun_anew += p.models->old().begun() + p.shapes->old().begun();
         p.send_flat(buffer);
@@ -85,7 +88,6 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.shadows->handing_in();
     SDL_GPUFence* const fence = work.hand_in_with_fence("the graphics card did not take the picture");
     p.shadows->handed_in();
-    p.waters->handed_in();
     p.eye->handed_in();
     if (p.smoother) {
         p.smoother->handed_in();
@@ -106,10 +108,13 @@ void CardPainter::place_models(std::span<const ModelGroup> groups) { parts_->mod
 
 ShapeHandle CardPainter::keep_shape(const Shape& shape) { return parts_->shapes->keep(shape); }
 void CardPainter::forget_shape(ShapeHandle shape) { parts_->shapes->forget(shape); }
+void CardPainter::change_shape(ShapeHandle shape, std::span<const ShapeCorner> corners) { parts_->shapes->change(shape, corners); }
 TextureHandle CardPainter::keep_textures(std::span<const Image> layers) { return parts_->shapes->textures().keep(layers); }
+TextureHandle CardPainter::keep_reliefs(std::span<const Relief> layers) { return parts_->shapes->textures().keep(layers); }
 void CardPainter::forget_textures(TextureHandle textures) { parts_->shapes->textures().forget(textures); }
 void CardPainter::place_shapes(std::span<const ShapeGroup> groups) { parts_->shapes->place(groups); }
 void CardPainter::place_lamps(std::span<const Lamp> lamps) { parts_->lamps->place(lamps); }
+void CardPainter::place_puffs(std::span<const Puff> puffs) { parts_->puffs->place(puffs); }
 void CardPainter::light_cells(const LitCellsNews& news) {
     ++parts_->changes;
     parts_->lit_cells->take(news);
@@ -204,14 +209,28 @@ void CardPainter::put_on_top(const Flat& flat) {
     }
 }
 
-void CardPainter::use_patterns(std::span<const Image> patterns) {
+void CardPainter::use_patterns(const Patterns& patterns) {
     Parts& p = *parts_;
-    const Image none{1, 1, {188, 188, 188, 255}};  // half the light: it changes nothing
-    const TextureHandle fresh = p.shapes->textures().keep(patterns.empty() ? std::span(&none, 1) : patterns);
-    if (p.patterns != TextureHandle{}) {
-        p.shapes->textures().forget(p.patterns);
+    Textures& kept = p.shapes->textures();
+    if (!patterns.reliefs.empty() && patterns.reliefs.size() != patterns.images.size()) {
+        throw std::invalid_argument("patterns need a relief each, or none at all");
     }
-    p.patterns = fresh;
+    const Image none{1, 1, {188, 188, 188, 255}};  // half the light: it changes nothing
+    const TextureHandle fresh = kept.keep(patterns.images.empty() ? std::span(&none, 1) : std::span(patterns.images));
+    TextureHandle reliefs{};
+    if (!patterns.reliefs.empty()) {
+        try {
+            reliefs = kept.keep(patterns.reliefs);
+        } catch (...) {
+            kept.forget(fresh);
+            throw;
+        }
+    }
+    for (const TextureHandle old : {std::exchange(p.patterns, fresh), std::exchange(p.pattern_reliefs, reliefs)}) {
+        if (old != TextureHandle{}) {
+            kept.forget(old);
+        }
+    }
     ++p.changes;
 }
 
