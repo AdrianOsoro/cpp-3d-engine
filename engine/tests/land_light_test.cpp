@@ -98,13 +98,13 @@ struct Play {
         }
         return -1;
     }
-    // All the land round a place at once, in a box twice as wide.
+    // All the land round a place at once. What is compared lies within 60 m, and light comes from 15 m away at most.
     LitCells truth(Place middle) const {
-        CellLight all(loader.looks(), {16, 2, 16});
-        const Int3 low{static_cast<int>(std::floor(middle.x / 32)) - 8, -1, static_cast<int>(std::floor(middle.z / 32)) - 8};
+        CellLight all(loader.looks(), {8, 2, 8});
+        const Int3 low{static_cast<int>(std::floor(middle.x / 32 + 0.5)) - 4, -1, static_cast<int>(std::floor(middle.z / 32 + 0.5)) - 4};
         all.move(low);
-        for (int i = 0; i < 512; ++i) {
-            const Int3 at = low + Int3{i % 16, i / 256, i / 16 % 16};
+        for (int i = 0; i < 128; ++i) {
+            const Int3 at = low + Int3{i % 8, i / 64, i / 8 % 8};
             all.put(at, loader.near_section(at));
         }
         all.spread();
