@@ -72,6 +72,11 @@ Options read_options(int argc, char** argv) {
             } else {
                 out.threads = static_cast<unsigned>(number);
             }
+        } else if (word == "--smooth") {
+            if (value != "time") {
+                throw std::invalid_argument("--smooth can only be time");
+            }
+            out.smooth_over_time = true;
         } else if (word == "--picture") {
             out.picture = value;
         } else if (word == "--record") {

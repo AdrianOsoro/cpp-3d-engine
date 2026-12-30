@@ -3,6 +3,7 @@
 // WALK=600 walks towards the second place while it measures, for so many pictures, as fast as someone runs: then shadow maps have to be
 // drawn anew now and then, as in a game. PLAIN=clouds,glow,shadows,moving leaves out what it names, to see what that costs (moving: the
 // shadows of people); FINE=1 draws the finer shadows. PEOPLE=300 puts so many round the eye, who walk along with it.
+// SMOOTH=1 smooths edges over time, whatever SAMPLES says.
 // The same land for all of them, loaded once round each eye, so that the look of the same place can be compared from day to day.
 // Nothing appears on the desktop.
 #include <algorithm>
@@ -41,6 +42,7 @@ int main(int argc, char** argv) {
     const std::string_view without = plain == nullptr ? "" : plain;
     const int walked = walk == nullptr ? 0 : std::atoi(walk);
     const Stopwatch cloud_watch;
+    painter.smooth_over_time(std::getenv("SMOOTH") != nullptr);
     painter.draw_clouds(!without.contains("clouds"));
     painter.draw_glow(!without.contains("glow"));
     painter.draw_shadows(without.contains("shadows") ? ShadowQuality::off : std::getenv("FINE") != nullptr ? ShadowQuality::fine : ShadowQuality::normal);
@@ -68,7 +70,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < many; ++i) {  // in rows of 20, two metres apart; every second one goes the other way
             const double on = std::fmod(drawn * 0.02, 2.0) * (i % 2 == 0 ? 1 : -1);
             const Place at{camera.eye.x + (i % 20 - 9.5) * 2 + on, camera.eye.y - 1.7, camera.eye.z + (i / 20 - many / 40.0) * 2 + 0.7};
-            figures->add({at, static_cast<float>(i), 0}, camera, 200, all_items, &moving);
+            figures->add({at, static_cast<float>(i), 0}, camera, 200, all_items, &moving, static_cast<std::uint64_t>(i) + 1);
         }
         painter.throw_moving_shadows(without.contains("moving") ? std::span<const DrawItem>() : moving);
         painter.draw(camera, all_items);

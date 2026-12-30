@@ -287,6 +287,28 @@ void test_halts_and_limits() {
     });
 }
 
+// The first picture after a game began anew has nothing to do with those before. A game may say so itself as well.
+void test_cuts() {
+    Machine machine;
+    std::vector<bool> cuts;
+    machine.stage.on_show = [&] { cuts.push_back(machine.stage.cut); };
+    play(machine, [&](Played& game) {
+        game.host.began_anew();  // the constructor opened something
+        game.on_frame = [](Played& self, Actions&, const Frame&) {
+            if (self.frames == 3) {
+                self.host.began_anew();
+            } else if (self.frames == 7) {
+                self.host.leave();
+            }
+        };
+        game.on_draw = [](Played& self, Picture& picture, double) {
+            CHECK(picture.cut == (self.frames == 1 || self.frames == 3));
+            picture.cut = picture.cut || self.frames == 5;
+        };
+    });
+    CHECK((cuts == std::vector<bool>{true, false, true, false, true, false, false}));
+}
+
 void test_leaving() {
     // The window's cross: at once, if the game agrees.
     Machine machine;
@@ -443,6 +465,7 @@ int main() {
     test_standing_still();
     test_hidden();
     test_halts_and_limits();
+    test_cuts();
     test_leaving();
     test_pictures();
     test_casters();

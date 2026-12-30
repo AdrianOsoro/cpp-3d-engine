@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "engine/base/ints.hpp"
@@ -17,8 +18,14 @@ class Waters {
 public:
     explicit Waters(SDL_GPUDevice* device) : device_(device) {}
 
-    // Without any water nothing is kept on the card. If the card refuses, all stays as it was.
-    void use(std::span<const Water> waters, SDL_GPUSampleCount samples, PictureSize scene);
+    // Without any water nothing is kept on the card. If the card refuses, all stays as it was. `over_time`: see make_scene_pipeline().
+    void use(std::span<const Water> waters, SDL_GPUSampleCount samples, bool over_time, PictureSize scene);
+    struct Programs {
+        CardPipeline cells, surfaces;
+    };
+    Programs programs(SDL_GPUSampleCount samples, bool over_time) const;  // none without any water
+    void change(Programs& programs) { std::swap(programs_, programs); }
+    std::uint64_t content() const;  // one number for the water that is in view and its waves. Right after list()
     bool any() const { return !waters_.empty(); }
     void resize(PictureSize scene);
     void lay(std::span<const WaterSurface> surfaces, double seconds);
@@ -42,7 +49,8 @@ private:
 
     SDL_GPUDevice* device_;
     std::vector<Water> waters_;
-    CardPipeline cells_, surfaces_, bed_, shrink_;
+    Programs programs_;
+    CardPipeline bed_, shrink_;
     CardSampler nearest_, smaller_, repeating_;
     CardTexture wave_map_, clouds_, beds_;
     std::uint64_t copied_ = 0, copying_ = 0;  // which cloud map lies in clouds_, see Parts::cloud_maps

@@ -118,8 +118,8 @@ Block::Block(Painter& painter, const Yard& yard, Int3 centimetres, Yard::Kind ki
 
 Block::~Block() { painter_.forget(mesh_); }
 
-void Block::draw(Picture& picture, Place at) const {
-    const DrawItem item{.mesh = mesh_, .corner = {at.x + static_cast<double>(to_corner_.x), at.y + static_cast<double>(to_corner_.y), at.z + static_cast<double>(to_corner_.z)}, .cell = kFineCell};
+void Block::draw(Picture& picture, Place at, std::uint64_t thing) const {
+    const DrawItem item{.mesh = mesh_, .corner = {at.x + static_cast<double>(to_corner_.x), at.y + static_cast<double>(to_corner_.y), at.z + static_cast<double>(to_corner_.z)}, .cell = kFineCell, .thing = thing};
     picture.items.push_back(item);
     picture.casters.moving.push_back(item);
 }

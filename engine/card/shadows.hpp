@@ -22,6 +22,7 @@ public:
     double coarse_casters_within(Vec3 to_sun) const;
     void throw_from(std::span<const DrawItem> casters, std::span<const DrawItem> coarser);
     void throw_moving(std::span<const DrawItem> casters);
+    std::uint64_t content() const;  // one number for what moves. The maps of the land are not in it: draw() counts when one changes
 
     // What moves is drawn on sheets of its own for every picture, so the maps of the land need not be drawn anew because someone walks.
     //

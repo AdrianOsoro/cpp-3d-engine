@@ -35,11 +35,10 @@ Word word(Vec3 v, std::uint32_t last) { return {std::bit_cast<std::uint32_t>(v.x
 
 }  // namespace
 
-Models::Models(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device) {
+Models::Programs Models::programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time) {
     const CardShader corners = make_shader(device, "models", kModelVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2});
     const CardShader sides = make_shader(device, "models", kModelFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 2});
-    solid_ = make_scene_pipeline(device, "models", corners, sides, false, samples);
-    clear_ = make_scene_pipeline(device, "models of glass", corners, sides, true, samples);
+    return {make_scene_pipeline(device, "models", corners, sides, false, samples, over_time), make_scene_pipeline(device, "models of glass", corners, sides, true, samples, over_time)};
 }
 
 ModelHandle Models::keep(const BoxModel& model) {
@@ -79,6 +78,15 @@ ModelHandle Models::keep(const BoxModel& model) {
 void Models::forget(ModelHandle model) { ENGINE_SHOULD(kept_.remove(model)); }
 
 void Models::place(std::span<const ModelGroup> groups) { groups_.assign(groups.begin(), groups.end()); }
+
+std::uint64_t Models::content() const {
+    std::uint64_t sum = groups_.size();
+    for (const ModelGroup& group : groups_) {
+        sum = mixed(mixed(sum, static_cast<std::uint32_t>(group.model)), group.only_shadow ? 1 : 0);
+        sum = mixed_bytes(mixed_bytes(sum, std::as_bytes(group.placements)), std::as_bytes(group.variants));
+    }
+    return sum;
+}
 
 void Models::send(SDL_GPUCommandBuffer* buffer) {
     shown_.clear();
@@ -165,7 +173,7 @@ void Models::draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
         return;
     }
     const NamedWork work(buffer, "models");
-    SDL_BindGPUGraphicsPipeline(pass, solid_.get());
+    SDL_BindGPUGraphicsPipeline(pass, programs_.solid.get());
     for (const Shown& shown : shown_) {
         if (!shown.only_shadow) {
             triangles_ += draw(buffer, pass, shown, 0, shown.things, false);
@@ -179,7 +187,7 @@ void Models::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
         return;
     }
     const NamedWork work(buffer, "models of glass");
-    SDL_BindGPUGraphicsPipeline(pass, clear_.get());
+    SDL_BindGPUGraphicsPipeline(pass, programs_.clear.get());
     for (const Pane& pane : panes_) {
         triangles_ += draw(buffer, pass, shown_[pane.shown], pane.thing, 1, true);
         ++calls_;

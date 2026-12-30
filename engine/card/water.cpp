@@ -69,7 +69,7 @@ SDL_GPUGraphicsPipelineCreateInfo as_the_land(const CardShader& vertex, const Ca
     return info;
 }
 
-CardPipeline water_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, SDL_GPUSampleCount samples) {
+CardPipeline water_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, SDL_GPUSampleCount samples, bool over_time) {
     SDL_GPUGraphicsPipelineCreateInfo info = as_the_land(vertex, fragment);
     SDL_GPUColorTargetDescription target{};
     target.format = kLightFormat;
@@ -80,8 +80,9 @@ CardPipeline water_pipeline(SDL_GPUDevice* device, const char* name, const CardS
     target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
     target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     target.blend_state.color_blend_op = target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
-    info.target_info.color_target_descriptions = &target;
-    info.target_info.num_color_targets = 1;
+    const std::array<SDL_GPUColorTargetDescription, 2> targets{target, left_alone()};
+    info.target_info.color_target_descriptions = targets.data();
+    info.target_info.num_color_targets = over_time ? 2 : 1;
     info.multisample_state.sample_count = samples;
     return make_pipeline(device, name, info);
 }
@@ -132,7 +133,34 @@ double gap(double low, double high) { return std::max({low, -high, 0.0}); }  // 
 
 }  // namespace
 
-void Waters::use(std::span<const Water> waters, SDL_GPUSampleCount samples, PictureSize scene) {
+Waters::Programs Waters::programs(SDL_GPUSampleCount samples, bool over_time) const {
+    if (!any()) {
+        return {};
+    }
+    const CardShader fragment = make_shader(device_, "water", kWaterFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 6, .uniforms = 3});
+    return {water_pipeline(device_, "water", make_shader(device_, "water", kWaterVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1}), fragment, samples, over_time),
+            water_pipeline(device_, "water surface", make_shader(device_, "water surface", kSurfaceVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), fragment, samples, over_time)};
+}
+
+std::uint64_t Waters::content() const {
+    if (water_runs_.empty() && seen_.empty()) {
+        return 0;
+    }
+    std::uint64_t sum = mixed(1, std::bit_cast<std::uint64_t>(seconds_));
+    sum = mixed_bytes(sum, std::as_bytes(std::span(commands_)));
+    for (const WaterSurface& one : seen_) {
+        for (const double place : {one.corner.x, one.corner.y, one.corner.z}) {
+            sum = mixed(sum, std::bit_cast<std::uint64_t>(place));
+        }
+        for (const Vec3 way : {one.along, one.across}) {
+            sum = mixed(mixed(mixed(sum, std::bit_cast<std::uint32_t>(way.x)), std::bit_cast<std::uint32_t>(way.y)), std::bit_cast<std::uint32_t>(way.z));
+        }
+        sum = mixed(sum, static_cast<std::uint64_t>(one.water));
+    }
+    return sum;
+}
+
+void Waters::use(std::span<const Water> waters, SDL_GPUSampleCount samples, bool over_time, PictureSize scene) {
     if (waters.size() > kMostWaters) {
         throw std::invalid_argument("a painter can keep eight sorts of water");
     }
@@ -142,9 +170,8 @@ void Waters::use(std::span<const Water> waters, SDL_GPUSampleCount samples, Pict
     }
     if (waters_.empty()) {
         Waters made(device_);
-        const CardShader fragment = make_shader(device_, "water", kWaterFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 6, .uniforms = 3});
-        made.cells_ = water_pipeline(device_, "water", make_shader(device_, "water", kWaterVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1}), fragment, samples);
-        made.surfaces_ = water_pipeline(device_, "water surface", make_shader(device_, "water surface", kSurfaceVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), fragment, samples);
+        made.waters_.assign(waters.begin(), waters.end());
+        made.programs_ = made.programs(samples, over_time);
         made.bed_ = make_pipeline(device_, "beds of the waters", as_the_land(make_shader(device_, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1}), make_shader(device_, "only depths", kNothingFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {})));
         made.shrink_ = make_picture_pipeline(device_, "clouds to mirror", make_shader(device_, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {}), make_shader(device_, "clouds to mirror", kShrinkFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kLightFormat);
         SDL_GPUSamplerCreateInfo info{};
@@ -365,11 +392,11 @@ std::size_t Waters::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, 
         tell(buffer, eye, ends_at);
     };
     if (!water_runs_.empty()) {
-        begin(cells_, beds_end_);
+        begin(programs_.cells, beds_end_);
         run(pass, parts, water_runs_);
     }
     if (!seen_.empty()) {
-        begin(surfaces_, kNever);
+        begin(programs_.surfaces, kNever);
         for (const WaterSurface& one : seen_) {
             const SurfacePlace place{four(one.corner - eye, static_cast<float>(std::clamp<int>(one.water, 1, kMostWaters) - 1)), four(one.along, 0), four(one.across, 0)};
             SDL_PushGPUVertexUniformData(buffer, 1, &place, sizeof(place));

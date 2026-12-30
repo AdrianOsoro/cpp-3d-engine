@@ -29,6 +29,13 @@ public:
         window_.use_bindings(Bindings(rules.actions));
         painter_.draw_clouds(rules.clouds, Clouds::little_by_little);
         painter_.draw_glow(rules.glow);
+        if (rules.smooth_over_time) {
+            try {
+                painter_.smooth_over_time(true);
+            } catch (const std::runtime_error& error) {
+                log_warning("card", "edges are not smoothed over time but with samples: {}", error.what());
+            }
+        }
     }
 
     Painter& painter() override { return painter_; }
@@ -61,6 +68,9 @@ public:
             painter_.throw_moving_shadows(casters.moving);
         }
         painter_.lay_waters(picture.waters, picture.seconds);
+        if (picture.cut) {
+            painter_.forget_pictures();
+        }
         painter_.draw(picture.camera, picture.items);
         window_.show();
     }
