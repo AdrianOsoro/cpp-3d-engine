@@ -4,11 +4,14 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "engine/app/game.hpp"
+#include "engine/app/record.hpp"
 #include "engine/base/fixed_steps.hpp"
 #include "engine/base/frame_pace.hpp"
 #include "engine/base/profiler.hpp"
@@ -41,6 +44,9 @@ public:
 struct LoopRules {
     double step = 1.0 / 60;          // seconds that the world moves on by
     bool step_each_picture = false;  // for tests: every frame is exactly one step, whatever the clock says
+    std::string title{};             // of the game, and its actions: only for recordings
+    ActionTable actions{};
+    std::filesystem::path record{};  // write the game down in this file, see Recordable. Empty: do not
     std::filesystem::path traces{};  // a folder for what all threads did in a frame that was too slow, or on the key for it. Empty: none
 };
 
@@ -52,6 +58,10 @@ public:
     // Plays one game from its start to its end, and returns what the program should return. The game ends before this returns, also
     // when something throws: the error goes on to the caller, who has to catch it.
     int run(const Start& start);
+    // Plays a recording again as fast as it goes, and says on the terminal how it went. Returns 0 if every whole second ends as it did
+    // then, or else 1. The file says how many steps there are, whatever the game says about leaving. What a step throws goes on to the
+    // caller, as in run().
+    int replay(const Start& start, const std::filesystem::path& file);
 
     Painter& painter() override { return stage_.painter(); }
     Window& window() override { return stage_.window(); }
@@ -63,9 +73,11 @@ public:
     bool follow(const ScreenRules& rules) override;
     void halt() override { halted_ = true; }
     void take_picture(Take take) override { takes_.push_back(std::move(take)); }
+    void began_anew() override { began_anew_ = true; }
     void leave(int code, Leave when) override;
 
 private:
+    static constexpr double kLongestWait = 60;  // seconds for one step of a recording
     static constexpr double kGoal = 1.0 / 60;  // seconds a frame may take before fewer pixels are drawn
 
     void wait_for_limit();
@@ -75,6 +87,10 @@ private:
     void hand_out_pictures();
     void choose_share(const Frame& frame);
     void make_steps(Game& game, const Actions& actions, double seconds);
+    void make_step(Game& game, const Actions& actions);
+    void begin_recording();
+    void wait_until_ready(Game& game);
+    void record(const std::function<void()>& deed);
     void draw(Game& game);
 
     Stage& stage_;
@@ -91,6 +107,10 @@ private:
     double share_ = 1, painting_ = 0, waited_ = 0;  // waited_: for the player's limit, before this frame
     bool halted_ = false;  // since the last frame began, by the game or because the window was hidden
     bool shown_ = false;   // some desktops call a window covered until it has shown something
+    const Recordable* recorded_ = nullptr;  // the game, if it is written down
+    std::unique_ptr<GameRecorder> recorder_;
+    int recordings_ = 0;
+    bool began_anew_ = false;
     Actions waiting_;      // what was pressed in frames too short for a step
     Picture picture_;
     std::vector<Take> takes_;

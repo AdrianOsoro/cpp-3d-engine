@@ -12,6 +12,7 @@
 #include <thread>
 
 #include "engine/adapter/replica.hpp"
+#include "engine/app/blind_stage.hpp"
 #include "engine/base/bytes.hpp"
 #include "engine/base/errands.hpp"
 #include "engine/base/files.hpp"
@@ -26,14 +27,6 @@ using namespace engine;
 namespace {
 
 constexpr double kLongestWait = 60;  // seconds for the land of one step; then it will never come
-
-class NoPainter : public Painter {
-public:
-    void use_materials(std::span<const Material>) override {}
-    MeshHandle keep(const Mesh&) override { return {}; }
-    void forget(MeshHandle) override {}
-    void draw(const Camera&, std::span<const DrawItem>) override {}
-};
 
 }  // namespace
 
@@ -82,7 +75,7 @@ int replay(const Options& options) {
     }
     const ThrownAway save;
     replica::RegionFolder world(options.folder, std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
-    NoPainter painter;
+    BlindPainter painter;
     Jobs jobs;
     Errands errands(std::max(3U, std::thread::hardware_concurrency()) - 2);
     LoadRules rules;
