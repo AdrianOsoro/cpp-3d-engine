@@ -9,6 +9,7 @@ namespace engine {
 
 struct Vec3 {
     float x = 0, y = 0, z = 0;
+    friend bool operator==(const Vec3&, const Vec3&) = default;
     friend constexpr Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
     friend constexpr Vec3 operator-(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
     friend constexpr Vec3 operator*(Vec3 a, float by) { return {a.x * by, a.y * by, a.z * by}; }
@@ -23,6 +24,7 @@ struct Place {
     friend constexpr Vec3 operator-(Place a, Place b) {
         return {static_cast<float>(a.x - b.x), static_cast<float>(a.y - b.y), static_cast<float>(a.z - b.z)};
     }
+    friend constexpr Place operator+(Place a, Vec3 b) { return {a.x + static_cast<double>(b.x), a.y + static_cast<double>(b.y), a.z + static_cast<double>(b.z)}; }
 };
 
 }  // namespace engine

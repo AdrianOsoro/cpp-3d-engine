@@ -68,8 +68,8 @@ public:
     void draw_body(engine::DebugLines& lines);
     std::string name_of_cell(engine::Int3 cell);
 
-    // The creatures in view, for the picture that comes now.
-    void show_creatures(const engine::Camera& camera, std::vector<engine::DrawItem>& items);
+    // The creatures in view, for the picture that comes now. `throwing`: all of them near by, for their shadows.
+    void show_creatures(const engine::Camera& camera, std::vector<engine::DrawItem>& items, std::vector<engine::DrawItem>& throwing);
     std::size_t creatures() const { return creatures_.size(); }
     StepTimes& creature_steps() { return creature_steps_; }
 

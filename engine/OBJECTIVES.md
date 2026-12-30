@@ -142,7 +142,7 @@ The draw list and sorted passes exist. The path from here is debug lines, then c
 - [ ] Mipmaps and anisotropic filtering on block textures, without bleeding between tiles (use a texture array)
 - [ ] Physically based materials: GGX distribution, Smith visibility, Schlick Fresnel
 - [ ] Image-based ambient light from the sky
-- [ ] Cascaded shadow maps for the sun, 3 to 4 cascades, snapped to texels so edges do not shimmer
+- [x] Cascaded shadow maps for the sun, 3 to 4 cascades, snapped to texels so edges do not shimmer
 - [ ] Ambient occlusion: baked per block corner first, screen-space after
 - [ ] Glass and water sorted within a chunk, or order-independent transparency
 
@@ -230,9 +230,9 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 - [ ] Ray, box and sphere queries with layer filters
 - [ ] Trigger volumes with enter and leave events
 - [x] Broad phase for entities: a spatial hash grid or dynamic bounding-volume tree
-- [ ] Rigid bodies: contact manifolds, sequential impulses, warm starting, friction, sleeping
+- [x] Rigid bodies: contact manifolds, sequential impulses, warm starting, friction, sleeping
 - [ ] Continuous collision for fast objects
-- [ ] A stack of 10 boxes stays still and goes to sleep
+- [x] A stack of 10 boxes stays still and goes to sleep
 
 For full rigid bodies, integrate Jolt Physics unless writing a solver is a learning goal. A stable solver is a project of its own.
 

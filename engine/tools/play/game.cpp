@@ -36,8 +36,11 @@ Settings usual_settings() { return {.bindings = Bindings(kKeys)}; }
 Settings settings_now(Settings kept, const Options& options) {
     kept.view = options.view.value_or(kept.view);
     kept.share = options.sharp.value_or(kept.share);
+    kept.shadows = options.shadows.value_or(kept.shadows);
     return kept;
 }
+
+ShadowQuality quality_of(const std::string& shadows) { return shadows == "off" ? ShadowQuality::off : shadows == "fine" ? ShadowQuality::fine : ShadowQuality::normal; }
 
 LoadRules load_rules(const Settings& settings, const Options& options) {
     LoadRules rules;
@@ -153,7 +156,7 @@ void CityGame::follow_settings() {
     host_.window().look_by({.mouse = usual.mouse * static_cast<float>(settings_.mouse), .stick = usual.stick, .mouse_turned = settings_.mouse_turned});
     rules_.view = settings_.view;
     session_->loader().see(settings_.view);
-    if (!host_.follow({.share = settings_.share, .enlarge = options_.enlarge, .full_screen = settings_.full_screen, .follow_beat = settings_.follow_beat, .most_frames = settings_.most_frames})) {
+    if (!host_.follow({.share = settings_.share, .enlarge = options_.enlarge, .shadows = quality_of(settings_.shadows), .full_screen = settings_.full_screen, .follow_beat = settings_.follow_beat, .most_frames = settings_.most_frames})) {
         messages_.say("This screen always waits for whole pictures", 5);
         kept_.follow_beat = settings_.follow_beat = !settings_.follow_beat;
     }
@@ -278,16 +281,32 @@ void CityGame::note_loading() {
         saw_land_ = true;
         std::println("first picture after {:.0f} ms", since_start_.milliseconds());
     }
-    if (!all_there_ && sees_land_ && session_->loader().state().all_there()) {
+    if (!all_there_ && sees_land_ && session_->loader().state().all_there() && host_.numbers().sky_ready) {
         all_there_ = true;
         test_run_.begin_measuring();
         std::println("everything in full detail after {:.0f} ms", since_start_.milliseconds());
     }
 }
 
+// The first two seconds, in which everything is made for the first time.
+void CityGame::note_start(const Frame& frame) {
+    if (!options_.is_test() || start_told_) {
+        return;
+    }
+    if (since_start_.seconds() < 2) {
+        ++start_frames_;
+        longest_at_start_ = std::max(longest_at_start_, frame.passed);
+        longest_on_card_ = std::max(longest_on_card_, host_.numbers().seconds_until_done);
+        return;
+    }
+    start_told_ = true;
+    std::println("{} frames in the first two seconds, the longest {:.1f} ms; no picture was done later than {:.1f} ms after it was handed in", start_frames_, longest_at_start_ * 1000, longest_on_card_ * 1000);
+}
+
 void CityGame::frame(Actions& actions, const Frame& frame) {
     heap_.next_frame(test_run_.is_measured() && all_there_);
     frame_ = frame;
+    note_start(frame);
     FrameParts last = std::exchange(parts_, {});
     last.painting = frame.painting;
     const double worked_now = worked_by_this_thread();
@@ -338,9 +357,12 @@ void CityGame::draw(Picture& picture, double share) {
     picture.camera = session_->gaze().camera(session_->eye(), kAngle, picture.width, picture.height);
     const Stopwatch choosing_watch;
     session_->loader().choose(picture.camera, picture.items);
+    if (Casters& casters = picture.casters; casters.wanted) {
+        session_->loader().casters(casters.coarse_within, casters.items, casters.coarser);  // fills them anew only if they have changed
+    }
     sees_land_ = !picture.items.empty();
     if (sees_land_) {
-        session_->show_creatures(picture.camera, picture.items);
+        session_->show_creatures(picture.camera, picture.items, picture.casters.moving);
     }
     parts_.choosing = choosing_watch.milliseconds();
     for (const std::string& problem : session_->take_problems()) {
