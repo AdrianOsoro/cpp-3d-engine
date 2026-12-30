@@ -15,9 +15,9 @@
 #include <vector>
 
 #include "engine/card/card_painter.hpp"
-#include "engine/measure/heap_count.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tests/own_requests.hpp"
 #include "engine/things/motion.hpp"
 #include "engine/view/figures.hpp"
 #include "engine/view/model.hpp"
@@ -609,18 +609,22 @@ void test_heap(Card& card) {
     Walk walk(card, kWidth, kHeight, 1);
     walk.scene.painter.smooth_over_time(true);
     std::vector<DrawItem> items;
-    std::uint64_t asked = 0;
+    heap::Record record;
+    record.pause();
     for (int i = 0; i < 60; ++i) {
         const Camera camera = looking(at(14 + i * 0.01, 4, 13), at(14, 3, 7));
         items = walk.scene.items;
         for (int person = 0; person < 40 - i % 3; ++person) {
             walk.figures.add(posed(at(8 + 0.3 * person + i * 0.02, 2, 8.2), 0), camera, 200, items, nullptr, static_cast<std::uint64_t>(person) + 1);
         }
-        heap::Meter meter;
+        if (i >= 20) {
+            record.go_on();
+        }
         walk.scene.painter.draw(camera, items);
-        asked += i >= 20 ? meter.next_frame().asked : 0;
+        record.pause();
         walk.scene.painter.rgb();  // waits for the card, as a game does: otherwise more and more pictures are under way, and their list grows
     }
+    const std::uint64_t asked = own_requests(record);
     std::println("{} requests to the heap in 40 pictures", asked);
     CHECK(asked == 0);
 }
