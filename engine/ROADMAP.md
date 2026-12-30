@@ -29,6 +29,28 @@ as at the middle; and it is measured how many moving bodies fit into the 2 ms fo
 Built before these steps, on the way to the first small game: world storage, region files, detail levels and loading; the window and drawing on the graphics
 card; walking; placing and removing blocks, a menu and saving; creatures.
 
+## How far each step is
+
+Marked against "done when" in the owner's message of 29 December. A box is ticked only when a named test or a measurement has shown it; a step is
+finished only when the owner has seen it as well.
+
+**C. Rotation and transforms**
+- [x] Quaternion, 3 x 3 matrix, and a transform with a double-precision place, in `base/rotation.hpp`; `Placement` moved down to `base/` (`engine_rotation_test`)
+- [x] Tests cover inverse, composition, the shorter way round, and drift over a million steps: 0.0001 radians (`engine_rotation_test`)
+- [x] `Pose` holds a quaternion, and walkers and creatures go on as they are: they steer by a compass angle of their own (`engine_things_test`, `engine_figures_test`)
+- [x] Parents and children, parents first, the same on 1 and 7 threads (`things/family.hpp`, `engine_family_test`)
+- [x] The existing walk tests end in the same places: `engine_walker_test`, `engine_creatures_test` and the lab's pictures pass unchanged
+
+**F. Rigid bodies** (`rigid/`, all measured by `engine_rigid_test`; begun before D and E at the owner's wish of 30 December)
+- [x] A falling body follows the formula: 19.66 m in 2 s, the formula says 19.62
+- [x] A stack of 10 boxes stays still for a minute and sleeps: not a hair to the side, 5 mm lower at each joint, asleep after 1.05 s
+- [x] A box slides 20 m over flat blocks without hopping: 24.44 m, the formula says 24.46
+- [x] A body at 100 m/s does not pass a wall one block thick: 126 throws, straight and at a slant. Nor do two that fly at each other at 100 m/s each: 432 meetings
+- [x] The same scene ends in the same state on 1, 4 and 16 threads: 1000 bodies, to the last bit. Threads share out groups that do not touch, so one single big heap still runs on one thread
+- [x] A stack 300 km from the middle behaves as at the middle
+- [x] How many moving bodies fit into 2 ms: in towers of 5, all awake, about 900 boxes on one thread; 2000 take 1.6 ms on four and 1.1 ms on eight
+- [x] All of this can be seen in `engine_lab`, in the scenes "Tower and ball" and "Slope and wall", which also check it; as outlines until step D can draw turned boxes
+
 ## Rules
 
 - There is always a version that runs. Work comes in small pull requests.
