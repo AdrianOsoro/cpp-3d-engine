@@ -45,7 +45,7 @@ finished only when the owner has seen it as well.
 - [x] Models of boxes with joints on the graphics card, turned any way, in many colours, with glass and lamps: the same picture as the software painter's (`engine_card_test`). They throw shadows on the land, on each other and on themselves, right to the pixel but for soft edges (`engine_shadow_models_test`)
 - [x] Meshes of triangles beside the rectangles of the blocks, turned, tilted and stretched: a cube of triangles gives the same picture as the same box, with its shadows, and they hide each other rightly (`engine_card_shape_test`); balls and rings are made in code (`engine_shape_test`)
 - [x] A converter from glTF 2.0 to a packed file of our own (`engine_convert`): it puts everything in its place, with colours, metal, roughness and light of its own, and tells what it leaves out. 4000 files damaged at random are read or refused, never more (`engine_gltf_test`, also with the sanitizers)
-- [x] Textures in arrays, with mipmaps made in linear light, and anisotropic filtering: black and white points far away are as bright as plain grey, stripes on a floor stay sharp at 25 m, and layers never mix (`engine_card_texture_test`, `engine_texture_test`). Models from files do not carry theirs yet: the converter leaves them out
+- [x] Textures in arrays, with mipmaps made in linear light, and anisotropic filtering: black and white points far away are as bright as plain grey, stripes on a floor stay sharp at 25 m, and layers never mix (`engine_card_texture_test`, `engine_texture_test`). A model from a file brings its picture of colour, PNG or JPEG, the right way up (`engine_gltf_test`, `engine_lab_model`); those of roughness, metal and bumps are still left out
 - [x] One surface function for blocks and models: GGX, Smith, Schlick, Lambert. No surface gives back more light than it gets, and white ones lose none, to 3 in 100 against the exact sums (`engine_surface_test`); card and software painter agree (`engine_card_test`)
 - [ ] A panel in the lab for materials and lights
 - [ ] The lab shows a grid of spheres from rough to smooth and from plastic to metal, and a model from Blender stands there and in a street under the same light
@@ -94,7 +94,7 @@ Not planned: inheritance trees of game objects, and a system of plugins loaded a
 
 - **Language:** C++23 everywhere. C only where another library or program must talk to us: SDL3 is a C library, and scripting, if it comes, may get a small
   interface of C functions. Shaders are GLSL, compiled by glslc.
-- **Packages:** SDL3 and glslc, and for upscaling AMD's FSR 1 (see below), nothing else yet. cgltf (MIT) has the owner's yes
+- **Packages:** SDL3 and glslc, and for upscaling AMD's FSR 1 (see below), nothing else yet. cgltf (MIT) and stb_image (public domain) have the owner's yes
   for step D, in the converter only. Every other package needs their yes when its step comes.
 - **Upscaling** (drawing fewer pixels and working out the rest), wanted by the owner on 29 December 2026. Behind an interface of our own, so that methods
   can be exchanged and no game depends on one. In this order:
