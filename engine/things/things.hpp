@@ -36,6 +36,9 @@ struct Thing {
     friend bool operator==(const Thing&, const Thing&) = default;
 };
 
+// One number for it, never 0: see DrawItem::thing.
+constexpr std::uint64_t number_of(Thing thing) { return (std::uint64_t{thing.round} << 32 | thing.slot) + 1; }
+
 // Plain data only: it is moved about as bytes. A reference to another thing is a Thing, not a pointer.
 template <typename T>
 concept ThingData = std::is_trivially_copyable_v<T> && std::is_object_v<T> && alignof(T) <= 64;

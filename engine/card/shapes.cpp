@@ -36,9 +36,9 @@ float largest(const Placement& at) {
 
 }  // namespace
 
-Shapes::Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), textures_(device) {
-    pipeline_ = make_scene_pipeline(device, "shapes", make_shader(device, "shapes", kShapeVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2}),
-                                    make_shader(device, "shapes", kShapeFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 4, .uniforms = 2}), false, samples);
+CardPipeline Shapes::program(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time) {
+    return make_scene_pipeline(device, "shapes", make_shader(device, "shapes", kShapeVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2}),
+                               make_shader(device, "shapes", kShapeFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 4, .uniforms = 2}), false, samples, over_time);
 }
 
 ShapeHandle Shapes::keep(const Shape& shape) {
@@ -66,6 +66,15 @@ ShapeHandle Shapes::keep(const Shape& shape) {
 void Shapes::forget(ShapeHandle shape) { ENGINE_SHOULD(kept_.remove(shape)); }
 
 void Shapes::place(std::span<const ShapeGroup> groups) { groups_.assign(groups.begin(), groups.end()); }
+
+std::uint64_t Shapes::content() const {
+    std::uint64_t sum = groups_.size();
+    for (const ShapeGroup& group : groups_) {
+        sum = mixed(mixed(sum, static_cast<std::uint32_t>(group.shape)), group.only_shadow ? 1 : 0);
+        sum = mixed_bytes(mixed(mixed(sum, static_cast<std::uint32_t>(group.textures)), group.layer), std::as_bytes(group.things));
+    }
+    return sum;
+}
 
 void Shapes::send(SDL_GPUCommandBuffer* buffer) {
     shown_.clear();

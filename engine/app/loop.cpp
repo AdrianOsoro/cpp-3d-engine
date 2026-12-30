@@ -241,6 +241,7 @@ void Loop::wait_until_ready(Game& game) {
 
 void Loop::draw(Game& game) {
     picture_.clear();
+    picture_.cut = std::exchange(cut_, false);
     picture_.width = window().width();
     picture_.height = window().height();
     picture_.seconds = std::max(0.0, static_cast<double>(steps_taken_) - 1 + steps_.share()) * rules_.step;

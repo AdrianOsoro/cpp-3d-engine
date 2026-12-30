@@ -4,7 +4,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "engine/base/handles.hpp"
@@ -14,7 +16,9 @@
 #include "engine/card/enlarger.hpp"
 #include "engine/card/named.hpp"
 #include "engine/card/parts.hpp"
+#include "engine/card/time_smoother.hpp"
 #include "engine/view/daylight.hpp"
+#include "engine/view/model.hpp"
 
 namespace engine {
 
@@ -32,6 +36,18 @@ struct Frame {  // see common.glsl
     std::array<float, 4> clouds_see;
 };
 static_assert(sizeof(Frame) == 15 * 16);
+inline std::uint64_t mixed(std::uint64_t sum, std::uint64_t value) { return ((sum ^ value) * 0x9e3779b97f4a7c15U) ^ (sum >> 29); }
+inline std::uint64_t mixed_bytes(std::uint64_t sum, std::span<const std::byte> bytes) {
+    std::size_t done = 0;
+    for (std::uint64_t word = 0; done + sizeof(word) <= bytes.size(); done += sizeof(word)) {
+        std::memcpy(&word, bytes.data() + done, sizeof(word));
+        sum = mixed(sum, word);
+    }
+    for (; done < bytes.size(); ++done) {
+        sum = mixed(sum, static_cast<std::uint64_t>(bytes[done]));
+    }
+    return mixed(sum, bytes.size());
+}
 inline std::array<float, 4> four(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
 
 // pipelines.cpp
@@ -39,10 +55,13 @@ struct ShaderReads {
     std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
 };
 CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
-// For what stands in the world, hidden by whatever is nearer. `clear`: tints what lies behind it and hides nothing.
-CardPipeline make_scene_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, bool clear, SDL_GPUSampleCount samples);
-// From one picture to another. `mixes`: with what is there already, by the share that the program gives as its fourth number.
-CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format = kPictureFormat, bool mixes = false);
+// For what stands in the world, hidden by whatever is nearer. `clear`: tints what lies behind it and hides nothing. `over_time`: edges are
+// smoothed over time, so the scene has a second picture, see moved.glsl. These leave it alone, as the land does.
+CardPipeline make_scene_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, bool clear, SDL_GPUSampleCount samples, bool over_time);
+SDL_GPUColorTargetDescription left_alone();  // that second picture, for a pipeline that is made elsewhere
+// From one picture to another, or to several of the same format. `mixes`: with what is there already, by the share that the program gives as its fourth number.
+CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format = kPictureFormat, bool mixes = false,
+                                   std::size_t pictures = 1);
 CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high,
                          SDL_GPUSampleCount count = SDL_GPU_SAMPLECOUNT_1);
 void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to, bool keeps = false);
@@ -87,6 +106,14 @@ struct CardPainter::Parts {
         Colour colour;
     };
     static_assert(sizeof(LineEnd) == 16);
+    // Where a thing was in a picture. What turns freely needs its rotation here as well; the card is ready for it, see thing.vert.
+    struct SeenThing {
+        std::uint64_t thing = 0;
+        MeshHandle mesh{};
+        Place corner;
+        float cell = 0;
+        auto key() const { return std::pair(thing, static_cast<std::uint32_t>(mesh)); }
+    };
     struct Run {  // commands one after another that use the same block
         std::uint32_t block, first, count;
     };
@@ -97,7 +124,12 @@ struct CardPainter::Parts {
     Parts& operator=(const Parts&) = delete;
 
     // pipelines.cpp
+    struct WorldPrograms {  // those that draw the scene, all with as many samples
+        CardPipeline solid, cut_out, glass, sky, lines, debug, debug_through;
+        CardPipeline thing_solid, thing_cut_out;  // only for smoothing over time
+    };
     void make_pipelines();
+    WorldPrograms world_programs(SDL_GPUSampleCount with, bool over_time) const;
     void resize(int wide, int high);
 
     // mesh_store.cpp
@@ -116,7 +148,9 @@ struct CardPainter::Parts {
 
     // card_painter.cpp
     void list_commands(const Camera& camera, std::span<const DrawItem> items);
+    void find_old_place(const DrawItem& item, const Camera& camera);  // to old_places
     void send_lists(SDL_GPUCommandBuffer* buffer);
+    std::uint64_t content_of(const Camera& camera) const;  // one number for all that the scene shows in this picture
     void draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);
     void draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera);
     void send_flat(SDL_GPUCommandBuffer* buffer);
@@ -127,15 +161,19 @@ struct CardPainter::Parts {
 
     SDL_GPUDevice* device;
     CardWatch watch;
-    SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1;
+    SDL_GPUSampleCount wanted_samples = SDL_GPU_SAMPLECOUNT_1, samples = SDL_GPU_SAMPLECOUNT_1;  // the second is 1 while edges are smoothed over time
+    std::unique_ptr<TimeSmoother> smoother;                                                       // only then
+    std::uint64_t changes = 0;  // of what the lists of a picture do not tell: new meshes, other colours, another sun
     int width = 0, height = 0;
     PictureSize scene;  // smaller than the picture, or the same
     double share = 1;
+    std::array<float, 2> shift{};  // of the scene, in its pixels: to the right and down
     Enlarge how = Enlarge::fsr1;
     std::unique_ptr<Enlarger> enlarger;  // made when first needed, and used only while there is a `small` picture
     Enlarge made_for = Enlarge::fsr1;
 
-    CardPipeline solid, cut_out, glass, sky, finish, lines, flat_boxes, debug, debug_through;
+    WorldPrograms programs;
+    CardPipeline finish, flat_boxes;
     CardSampler nearest, mixing;  // the first takes one texel, the other mixes four, up to the edge
     Daylight day;
     CardTexture sky_table, cloud_map;
@@ -155,6 +193,7 @@ struct CardPainter::Parts {
     std::unique_ptr<Models> models;
     std::unique_ptr<Shapes> shapes;
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
+    CardTexture moved;                                // see moved.glsl. Only for smoothing over time
     bool drawn = false;
 
     Handles<MeshHandle, Kept> kept;
@@ -165,10 +204,10 @@ struct CardPainter::Parts {
     std::uint32_t staged_bytes = 0;
     std::vector<Copy> copies;
 
-    CardBuffer materials, indices, places, commands;
+    CardBuffer materials, indices, places, commands, thens;
     std::uint32_t index_rectangles = 0;
-    std::size_t place_room = 0, command_room = 0;
-    CardTransfer lists;  // places and commands on their way
+    std::size_t place_room = 0, command_room = 0, then_room = 0;
+    CardTransfer lists;  // places, commands and thens on their way
     std::uint32_t lists_room = 0;
 
     std::vector<FlatBox> flat;
@@ -186,9 +225,13 @@ struct CardPainter::Parts {
 
     // Kept from picture to picture, so that no memory is asked for in each.
     std::vector<std::vector<Command>> solid_commands, cut_out_commands;  // for each block
+    std::vector<std::vector<Command>> thing_solid_commands, thing_cut_out_commands;  // the same for what moves, while edges are smoothed over time
     std::vector<Command> glass_commands;
     std::vector<Run> glass_runs;
-    std::vector<PlaceOfSection> section_places;
+    std::vector<PlaceOfSection> section_places;  // one for each item, and then one more for each thing that moves
+    std::vector<PlaceOfSection> thing_places;    // the latter
+    std::vector<Placement> old_places;           // for each of the latter, see thing.vert
+    std::vector<SeenThing> seen_now, seen_before;  // the second by key(), of the last picture that was drawn
     CardNumbers numbers;
 };
 
