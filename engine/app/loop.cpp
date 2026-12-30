@@ -1,9 +1,13 @@
 #include "engine/app/loop.hpp"
 
 #include <algorithm>
+#include <format>
+#include <print>
+#include <stdexcept>
 #include <utility>
 
 #include "engine/app/explain.hpp"
+#include "engine/base/log.hpp"
 
 namespace engine {
 
@@ -18,6 +22,13 @@ void add_presses(Actions& to, const Actions& from) {
     to.turn_up += from.turn_up;
     to.slot = from.slot >= 0 ? from.slot : to.slot;
     to.scroll += from.scroll;
+}
+
+Recordable& recordable(Game& game) {
+    if (auto* const out = dynamic_cast<Recordable*>(&game)) {
+        return *out;
+    }
+    throw std::runtime_error("this game cannot be written down or played again: it is no engine::Recordable");
 }
 
 }  // namespace
@@ -49,10 +60,20 @@ void Loop::leave(int code, Leave when) {
 
 int Loop::run(const Start& start) {
     const std::unique_ptr<Game> game = start(*this);
-    while (!leaves_) {
-        wait_for_limit();
-        make_frame(*game);
+    if (!rules_.record.empty()) {
+        recorded_ = &recordable(*game);
+        begin_recording();
     }
+    try {
+        while (!leaves_) {
+            wait_for_limit();
+            make_frame(*game);
+        }
+    } catch (...) {
+        recorder_.reset();  // with the step that threw
+        throw;
+    }
+    recorder_.reset();
     hand_out_pictures();
     return code_;
 }
@@ -129,7 +150,91 @@ void Loop::make_steps(Game& game, const Actions& actions, double seconds) {
         for (std::size_t i = 0; i < kMostControls; ++i) {
             now.held[i] = now.held[i] || now.pressed[i];  // a button that went down and up in between is down for one step
         }
-        game.step(now);
+        make_step(game, now);
+    }
+}
+
+void Loop::make_step(Game& game, const Actions& actions) {
+    if (began_anew_ && recorded_ != nullptr) {
+        record([&] { begin_recording(); });
+    }
+    record([&] { recorder_->before_step(actions); });
+    game.step(actions);
+    record([&] { recorder_->after_step(); });
+}
+
+// The first goes into the file that was asked for, walk.game, and the next into walk_2.game.
+void Loop::begin_recording() {
+    recorder_.reset();
+    began_anew_ = false;
+    std::filesystem::path path = rules_.record;
+    if (++recordings_ > 1) {
+        path.replace_filename(std::format("{}_{}{}", path.stem().string(), recordings_, path.extension().string()));
+    }
+    recorder_ = std::make_unique<GameRecorder>(path, RecordRules{rules_.title, rules_.actions, rules_.step}, *recorded_);
+}
+
+// A full disk, say, is no reason to end the game.
+void Loop::record(const std::function<void()>& deed) {
+    if (!recorder_) {
+        return;
+    }
+    try {
+        deed();
+    } catch (const std::exception& error) {
+        log_warning("recording", "it has ended: {}", error.what());
+        recorder_.reset();
+    }
+}
+
+int Loop::replay(const Start& start, const std::filesystem::path& file) {
+    const RecordedGame recorded = read_recorded_game(file, {rules_.title, rules_.actions, rules_.step});
+    const std::vector<Bytes>& seconds = recorded.recording.pieces;
+    if (const std::string& problem = recorded.recording.problem; !problem.empty()) {
+        std::println("{}: {}. What is before that is played", file.string(), problem);
+    }
+    const std::unique_ptr<Game> game = start(*this);
+    Recordable& again = recordable(*game);
+    ByteReader beginning(recorded.start);
+    again.begin_as(beginning);
+    const double began = clock_.now();
+    std::size_t steps = 0, compared = 0;
+    for (const Bytes& second : seconds) {
+        ByteReader in(second);
+        const auto many = in.number<std::uint32_t>();
+        for (std::uint32_t i = 0; i < many; ++i) {
+            wait_until_ready(*game);
+            const Actions actions = read_actions(in);
+            again.read_step(in);
+            game->step(actions);
+            ++steps;
+        }
+        if (many == kStepsOfASecond) {
+            if (in.number<std::uint64_t>() != again.fingerprint()) {
+                std::println("differs: it began within the last {} steps before step {}", kStepsOfASecond, steps);
+                return 1;
+            }
+            ++compared;
+        }
+        if (in.left() != 0) {
+            throw std::runtime_error(std::format("{}: this version of the game reads its steps in another way than it was written", file.string()));
+        }
+    }
+    std::println("the same after each of {} seconds, {} steps in all, played in {:.1f} s", compared, steps, clock_.now() - began);
+    return 0;
+}
+
+// Frames without a key, one before each step at least, since that is where games load.
+void Loop::wait_until_ready(Game& game) {
+    for (const double since = clock_.now();; clock_.wait(0.001)) {
+        Actions none;
+        game.frame(none, {.seconds = rules_.step, .passed = rules_.step});
+        if (game.ready()) {
+            return;
+        }
+        if (clock_.now() - since > kLongestWait) {
+            throw std::runtime_error(std::format("the game has not been ready for its next step for {} seconds", kLongestWait));
+        }
     }
 }
 

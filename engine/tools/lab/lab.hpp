@@ -36,11 +36,12 @@ struct Options {
     int larger = 1;
     bool words = false;  // in a test: a changed word would make every approved picture wrong
     std::filesystem::path picture, like, approve;
+    std::filesystem::path record, replay;
     bool is_test() const { return !picture.empty(); }
 };
 Options read_options(int argc, char** argv);  // throws std::invalid_argument
 
-class Lab final : public engine::Game {
+class Lab : public engine::Game, public engine::Recordable {
 public:
     Lab(engine::Host& host, const Options& options);  // `options` must outlive it. Throws std::invalid_argument if there is no such scene
 
@@ -48,6 +49,11 @@ public:
     bool ready() const override { return !paused_ || steps_wanted_ > 0; }
     void step(const engine::Actions& actions) override;
     void draw(engine::Picture& picture, double share) override;
+
+    // The scenes hang on no key, so their names and their states are all that a recording needs.
+    void write_start(engine::ByteWriter& out) const override { out.text(scene()); }
+    void begin_as(engine::ByteReader& in) override;
+    std::uint64_t fingerprint() const override { return state(); }
 
     std::string_view scene() const { return scenes()[chosen_]->name; }
     int steps() const { return steps_; }

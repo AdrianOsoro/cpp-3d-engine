@@ -31,6 +31,8 @@ struct AppRules {
     std::filesystem::path traces{};  // see LoopRules. It also gets crash.json, what all threads did before an error
     unsigned threads = 0;            // for Host::jobs(); 0 is one for each of the processor's. A world must come out the same on any number
     std::filesystem::path logs{};    // a folder: each start writes a file there, named after the title (base/log.hpp). Empty: only the terminal is told
+    // Files for a game that is Recordable (game.hpp): one to write it down in, and one to play again without a card and a window.
+    std::filesystem::path record{}, replay{};
     // For tests: nothing appears on the desktop, and each picture is exactly one step.
     Desktop desktop = Desktop::yes;
     bool step_each_picture = false;
@@ -39,7 +41,7 @@ struct AppRules {
 inline constexpr int kFailed = 1, kNoCard = 77;  // a test that cannot be done on this computer returns 77
 
 // Returns what main() should return: what the game said when it left, or kFailed after an error, or kNoCard if there is no card
-// for a test. The error is written to the log and the terminal once the game has ended, so its destructor may still save something.
+// for a test. A replay returns 0 if every whole second ends as it did then, or else 1. The error is written to the log and the terminal once the game has ended, so its destructor may still save something.
 // An error on a thread that is not the engine's own, or a second one while the game ends, ends the program at once.
 int run(const AppRules& rules, const Start& start);
 
