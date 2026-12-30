@@ -76,6 +76,7 @@ CardBuffer filled(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFla
 class CardEye;  // card_eye.hpp
 class Glow;     // glow.hpp
 class Models;   // models.hpp
+class Occlusion;  // occlusion.hpp
 class Shapes;   // shapes.hpp
 
 struct Caster {  // a ball round something that may throw a shadow, from the eye
@@ -162,7 +163,7 @@ struct CardPainter::Parts {
     void fill_debug(const Camera& camera);             // debug_list to line_ends
     void send_debug(SDL_GPUCommandBuffer* buffer);     // line_ends to the card
     void draw_debug(SDL_GPURenderPass* pass);          // and onto the picture
-    void finish_picture(SDL_GPUCommandBuffer* buffer);
+    void finish_picture(SDL_GPUCommandBuffer* buffer, const Camera& camera);
     void draw_flat(SDL_GPUCommandBuffer* buffer, const SDL_GPUColorTargetInfo& target);
 
     SDL_GPUDevice* device;
@@ -195,6 +196,7 @@ struct CardPainter::Parts {
     float cloud_share = 1;  // how much of them is to be seen, while they fade in
     std::unique_ptr<Glow> glow;
     std::unique_ptr<CardEye> eye;
+    std::unique_ptr<Occlusion> occlusion;  // only if wanted
     bool glows = false;  // wanted, that is; without its pictures there is none
     std::unique_ptr<Shadows> shadows;
     std::unique_ptr<Waters> waters;

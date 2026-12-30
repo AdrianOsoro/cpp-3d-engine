@@ -34,6 +34,7 @@ public:
         if (rules.smooth_over_time) {
             try {
                 painter_.smooth_over_time(true);
+                painter_.draw_occlusion(rules.occlusion);
             } catch (const std::runtime_error& error) {
                 log_warning("card", "edges are not smoothed over time but with samples: {}", error.what());
             }

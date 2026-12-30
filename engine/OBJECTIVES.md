@@ -143,7 +143,7 @@ The draw list and sorted passes exist. The path from here is debug lines, then c
 - [ ] Physically based materials: GGX distribution, Smith visibility, Schlick Fresnel
 - [ ] Image-based ambient light from the sky
 - [x] Cascaded shadow maps for the sun, 3 to 4 cascades, snapped to texels so edges do not shimmer
-- [ ] Ambient occlusion: baked per block corner first, screen-space after
+- [x] Ambient occlusion: baked per block corner first, screen-space after
 - [ ] Glass and water sorted within a chunk, or order-independent transparency
 
 ### Stage 3: Frame graph

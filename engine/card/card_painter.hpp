@@ -82,6 +82,9 @@ public:
     // While nothing changes the picture settles in about a second, and then stands still. If the card refuses, all stays as it was.
     void smooth_over_time(bool wanted);
     bool smooths_over_time() const;
+    // Soft shade where things stand close together, 2.5 m around. It is worked out from the depths of the picture, which can be read only while
+    // edges are smoothed over time: otherwise this does nothing.
+    void draw_occlusion(bool wanted);
     // The next picture has nothing to do with the last ones. For another size, and an eye that is suddenly far away, this happens by itself.
     void forget_pictures();
     int scene_width() const;  // how many pixels the scene is drawn with
