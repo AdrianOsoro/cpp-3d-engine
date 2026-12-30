@@ -40,13 +40,13 @@ void ShownModel::forget() {
     }
 }
 
-void ShownModel::show(std::span<const Placement> places, std::vector<ShapeGroup>& out) {
+void ShownModel::show(std::span<const Placement> places, std::vector<ShapeGroup>& out, std::span<const std::uint64_t> who) {
     for (Part& part : parts_) {
         part.things.clear();
         for (const Placement& at : places) {
             part.things.push_back({.at = at, .surface = part.surface});
         }
-        out.push_back({.shape = part.shape, .things = part.things, .textures = part.picture});
+        out.push_back({.shape = part.shape, .things = part.things, .textures = part.picture, .who = who});
     }
 }
 
