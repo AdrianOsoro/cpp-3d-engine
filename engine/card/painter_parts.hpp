@@ -15,6 +15,7 @@
 #include "engine/card/card_watch.hpp"
 #include "engine/card/enlarger.hpp"
 #include "engine/card/lamps.hpp"
+#include "engine/card/lit_cells.hpp"
 #include "engine/card/named.hpp"
 #include "engine/card/overlay.hpp"
 #include "engine/card/parts.hpp"
@@ -36,8 +37,9 @@ struct Frame {  // see common.glsl
     std::array<std::array<float, 4>, 6> sky_light;
     std::array<float, 4> shown;
     std::array<float, 4> clouds_see;
+    std::array<std::array<float, 4>, 3> cells;  // cells_low, cells_turn, cells_glow
 };
-static_assert(sizeof(Frame) == 15 * 16);
+static_assert(sizeof(Frame) == 18 * 16);
 inline std::uint64_t mixed(std::uint64_t sum, std::uint64_t value) { return ((sum ^ value) * 0x9e3779b97f4a7c15U) ^ (sum >> 29); }
 inline std::uint64_t mixed_bytes(std::uint64_t sum, std::span<const std::byte> bytes) {
     std::size_t done = 0;
@@ -203,6 +205,7 @@ struct CardPainter::Parts {
     std::unique_ptr<Models> models;
     std::unique_ptr<Shapes> shapes;
     std::unique_ptr<Lamps> lamps;
+    std::unique_ptr<CardLitCells> lit_cells;
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     CardTexture moved;                                // see moved.glsl. Only for smoothing over time
     bool drawn = false;

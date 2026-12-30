@@ -12,7 +12,7 @@ using namespace engine;
 namespace {
 
 std::vector<Material> materials() {  // in the order of Kind, in linear light
-    return {{}, {0.17F, 0.19F, 0.2F}, {0.05F, 0.055F, 0.065F}, {0.42F, 0.3F, 0.16F}, {0.42F, 0.3F, 0.16F}, {0.45F, 0.2F, 0.05F}, {0.6F, 0.07F, 0.05F}, {0.75F, 0.5F, 0.05F}, {0.05F, 0.2F, 0.6F}};
+    return {{}, {0.17F, 0.19F, 0.2F}, {0.05F, 0.055F, 0.065F}, {0.42F, 0.3F, 0.16F}, {0.42F, 0.3F, 0.16F}, {0.45F, 0.2F, 0.05F}, {0.6F, 0.07F, 0.05F}, {0.75F, 0.5F, 0.05F}, {0.05F, 0.2F, 0.6F}, {.red = 1, .green = 0.75F, .blue = 0.45F, .glows = true}};
 }
 
 std::vector<Look> all_looks() {
@@ -24,6 +24,7 @@ std::vector<Look> all_looks() {
     looks[Yard::slab].boxes = {{{0, 0, 0}, {16, 8, 16}}};
     looks[Yard::stairs].boxes = {{{0, 0, 0}, {16, 8, 16}}, {{8, 8, 0}, {16, 16, 16}}};
     looks[Yard::ladder].boxes = {{{14, 0, 0}, {16, 16, 16}}};
+    looks[Yard::lamp].light = 14;
     return looks;
 }
 
@@ -50,7 +51,12 @@ Yard::Yard(Host& host) : painter_(host.painter()), looks_(looks_to_see()), solid
 
 Yard::~Yard() {
     for (const Piece& piece : pieces_) {
-        painter_.forget(piece.mesh);
+        if (piece.mesh != MeshHandle{}) {
+            painter_.forget(piece.mesh);
+        }
+    }
+    if (light_) {
+        painter_.light_cells({});
     }
 }
 
@@ -65,32 +71,87 @@ void Yard::fill(Int3 low, Int3 high, Kind kind) {
     }
 }
 
+void Yard::pack(std::size_t i) {
+    packed_[i] = PackedSection::pack(sections_[i]);
+    borders_[i] = Borders::of(packed_[i], sections_[i]);
+}
+
+void Yard::make_mesh(std::size_t i) {
+    const Int3 at = box_.place(i);
+    std::array<const Borders*, 6> neighbours{};
+    for (const Side side : kSides) {
+        Int3 beside = at;
+        const int by = is_positive(side) ? 1 : -1;
+        (axis_of(side) == 0 ? beside.x : axis_of(side) == 1 ? beside.y : beside.z) += by;
+        neighbours[index_of(side)] = box_.contains(beside) ? &borders_[box_.index(beside)] : nullptr;
+    }
+    Piece& piece = pieces_[i];
+    if (piece.mesh != MeshHandle{}) {
+        painter_.forget(piece.mesh);
+    }
+    const Mesh mesh = mesher_->build(looks_, sections_[i], neighbours);
+    piece = {{at.x * double{kSectionEdge}, at.y * double{kSectionEdge}, at.z * double{kSectionEdge}}, mesh.empty() ? MeshHandle{} : painter_.keep(mesh)};
+}
+
 void Yard::finish() {
-    packed_.clear();
-    std::vector<Borders> borders;
-    for (const Cells& cells : sections_) {
-        packed_.push_back(PackedSection::pack(cells));
-        borders.push_back(Borders::of(packed_.back(), cells));
+    mesher_ = std::make_unique<Mesher>();
+    packed_.resize(sections_.size());
+    borders_.resize(sections_.size());
+    pieces_.resize(sections_.size());
+    for (std::size_t i = 0; i < sections_.size(); ++i) {
+        pack(i);
     }
     map_.add(box_, packed_);
-    const auto mesher = std::make_unique<Mesher>();
     for (std::size_t i = 0; i < sections_.size(); ++i) {
-        const Int3 at = box_.place(i);
-        std::array<const Borders*, 6> neighbours{};
-        for (const Side side : kSides) {
-            Int3 beside = at;
-            const int by = is_positive(side) ? 1 : -1;
-            (axis_of(side) == 0 ? beside.x : axis_of(side) == 1 ? beside.y : beside.z) += by;
-            neighbours[index_of(side)] = box_.contains(beside) ? &borders[box_.index(beside)] : nullptr;
-        }
-        if (const Mesh mesh = mesher->build(looks_, sections_[i], neighbours); !mesh.empty()) {
-            pieces_.push_back({{at.x * double{kSectionEdge}, at.y * double{kSectionEdge}, at.z * double{kSectionEdge}}, painter_.keep(mesh)});
+        make_mesh(i);
+    }
+}
+
+void Yard::change(Int3 cell, Kind kind) {
+    fill(cell, cell, kind);
+    if (!mesher_) {
+        return;  // finish() comes later
+    }
+    const Int3 changed = floor_div(cell, kSectionEdge);
+    const std::size_t i = box_.index(changed);
+    pack(i);
+    map_.replace(changed, packed_[i]);
+    for (std::size_t k = 0; k < sections_.size(); ++k) {  // the cell can be seen from the next section
+        const Int3 corner = box_.place(k) * kSectionEdge, in = cell - corner;
+        if (in.x >= -1 && in.y >= -1 && in.z >= -1 && in.x <= kSectionEdge && in.y <= kSectionEdge && in.z <= kSectionEdge) {
+            make_mesh(k);
         }
     }
+    if (light_) {
+        light_->change(cell, kind);
+        light_->spread();
+        painter_.light_cells(news_of(*light_, lamps_, texels_, lit_));
+    }
+}
+
+void Yard::light_cells(Vec3 lamps) {
+    lamps_ = lamps;
+    // Twice as wide as the yard, with air round it: near its edges the box does not know what light comes from beyond.
+    light_ = std::make_unique<CellLight>(looks_, Int3{4, 2, 4});
+    light_->move({-2, -1, -2});
+    const PackedSection nothing;
+    for (int y = -1; y <= 0; ++y) {
+        for (int z = -2; z < 2; ++z) {
+            for (int x = -2; x < 2; ++x) {
+                const Int3 at{x, y, z};
+                light_->put(at, box_.contains(at) ? &packed_[box_.index(at)] : &nothing);
+            }
+        }
+    }
+    light_->spread();
+    painter_.light_cells(news_of(*light_, lamps_, texels_, lit_));
 }
 
 void Yard::draw(Picture& picture) const {
     for (const Piece& piece : pieces_) {
+        if (piece.mesh == MeshHandle{}) {
+            continue;
+        }
         picture.items.push_back({.mesh = piece.mesh, .corner = piece.corner});
         picture.casters.items.push_back(picture.items.back());
     }
