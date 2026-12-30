@@ -145,7 +145,7 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
     target.load_op = keeps ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_DONT_CARE;
     target.store_op = SDL_GPU_STOREOP_STORE;
     // Asked to cycle, SDL makes a second picture if the card still reads the first, and prepares it in this very work. If that is then
-    // cancelled, because the card refused something, the second one stays unprepared and is used all the same later.
+    // cancelled, because the card refused something, the second one stays unprepared and is used all the same later. So no picture of ours cycles.
     target.cycle = false;
     const RenderPass whole(buffer, name, target);
     SDL_GPURenderPass* const pass = whole.get();
