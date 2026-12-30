@@ -733,6 +733,25 @@ void test_heap(Card& card) {
     CHECK(asked == 0);
 }
 
+// Without a window nobody makes a program wait for the card. Pictures that are asked for faster than it can draw them must not pile up.
+void test_no_pile(Card& card) {
+    Walk walk(card, 2560, 1440, 1);
+    walk.scene.painter.smooth_over_time(true);
+    const auto draw = [&](int i) { walk.scene.painter.draw(looking(at(14 + i * 0.01, 4, 13), at(14, 3, 7)), walk.scene.items); };
+    for (int i = 0; i < 10; ++i) {
+        draw(i);
+        walk.scene.painter.rgb();
+    }
+    heap::Record record;
+    for (int i = 10; i < 150; ++i) {
+        draw(i);
+    }
+    record.pause();
+    const std::uint64_t asked = own_requests(record);
+    std::println("{} requests to the heap in 140 pictures at once", asked);
+    CHECK(asked == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -757,4 +776,5 @@ int main() {
     test_models_shapes_and_water(*card);
     test_moving_models(*card, folder);
     test_heap(*card);
+    test_no_pile(*card);
 }
