@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "engine/platform/screen.hpp"
@@ -19,6 +20,7 @@ struct Options {
     std::optional<double> view, sharp;  // instead of what the settings say, for this time. A share of 0 is automatic
     double memory = 1000;
     engine::Enlarge enlarge = engine::Enlarge::fsr1;
+    std::optional<std::string> shadows;  // as view and sharp; a word as in Settings::shadows
     int smooth = 4;
     bool through_walls = false, borders = false;
     std::optional<std::size_t> creatures;

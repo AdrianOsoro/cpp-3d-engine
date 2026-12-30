@@ -165,6 +165,7 @@ void Lab::step(const Actions&) {
 
 void Lab::draw(Picture& picture, double share) {
     picture.camera = flight_.gaze.camera(flight_.eye, kAngle, picture.width, picture.height);
+    picture.casters.items.clear();  // a scene is so small that all of it can be listed anew for each picture
     scene_->draw(picture, share);
     if (options_.is_test() ? options_.words : shows_words_) {
         write(picture.flat, picture.width, picture.height);

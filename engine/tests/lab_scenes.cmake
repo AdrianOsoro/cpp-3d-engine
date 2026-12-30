@@ -1,7 +1,12 @@
 # Plays every scene of the lab from an empty folder: twice with all threads and once with one. A scene that breaks its promise ends
 # the program with an error, and the three have to end in the same state and picture. The first is compared with the approved picture.
-# To approve all of them anew, after looking at them (with -DAPPROVE=ON this file does that):
-#   cmake --build build --target engine_lab_approve
+# With -DAPPROVE=ON, which is the target engine_lab_approve, it makes the approved pictures anew: only after looking at them, and only
+# with the word in front, so that nobody approves by building every target. lab_approve.cmake tests that.
+set(approve_by "ENGINE_APPROVE=yes cmake --build build --target engine_lab_approve")
+if(APPROVE AND NOT "$ENV{ENGINE_APPROVE}" STREQUAL "yes")
+  message("Nothing approved. If you have looked at the pictures and they are right:\n  ${approve_by}")
+  return()
+endif()
 include(${CMAKE_CURRENT_LIST_DIR}/find_card.cmake)
 if(NO_CARD)
   message("skipped: no graphics card")
@@ -11,13 +16,15 @@ endif()
 # A scene without a line here fails below: the program lists what it knows.
 set(steps_Crowd_between_pillars 1800)
 set(steps_Falling_boxes 600)
+set(steps_Slope_and_wall 600)
+set(steps_Tower_and_ball 600)
 set(steps_Walker_on_a_course 2400)
 
 function(play result)
   execute_process(COMMAND ${LAB} ${ARGN} WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE errors)
   if(NOT code EQUAL 0)
     if(errors MATCHES "is not like|cannot be read")
-      set(advice "Look at the pictures in ${FOLDER}. If they are right: cmake --build build --target engine_lab_approve\n")
+      set(advice "Look at the pictures in ${FOLDER}. If they are right: ${approve_by}\n")
     endif()
     message(FATAL_ERROR "engine_lab ${ARGN}: ${code}\n${told}${errors}${advice}")
   endif()

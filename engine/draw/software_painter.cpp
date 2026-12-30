@@ -12,8 +12,6 @@ namespace engine {
 namespace {
 
 constexpr int kStrip = 16;  // rows of the picture that one job paints
-const Vec3 kSun = unit({-0.55F, 0.85F, 0.62F});  // south-west, afternoon
-constexpr float kHazeDistance = 6000;
 
 std::uint32_t mix_up(int x, int y, int z) {
     auto h = static_cast<std::uint32_t>(x) * 0x8da6b343U ^ static_cast<std::uint32_t>(y) * 0xd8163841U ^ static_cast<std::uint32_t>(z) * 0xcb1ab31fU;
@@ -27,9 +25,11 @@ Vec3 normal_of(Side side) {
     return {axis_of(side) == 0 ? direction : 0, axis_of(side) == 1 ? direction : 0, axis_of(side) == 2 ? direction : 0};
 }
 
-std::uint8_t to_screen(float light) {
-    light = light / (1 + light * 0.35F) * 1.12F;  // bright places keep some difference
-    return static_cast<std::uint8_t>(std::clamp(std::pow(light, 1 / 2.2F), 0.0F, 1.0F) * 255);
+// The sky's light on a face that looks anywhere: the light on the three sides nearest to it, by how far it turns to each. The squares
+// add up to 1, so a face that looks straight to one side gets exactly that side's.
+Vec3 sky_light_on(const Daylight& day, Vec3 normal) {
+    const auto from = [&](Side positive, Side negative, float n) { return day.sky_light[index_of(n >= 0 ? positive : negative)] * (n * n); };
+    return from(Side::east, Side::west, normal.x) + from(Side::up, Side::down, normal.y) + from(Side::south, Side::north, normal.z);
 }
 
 }  // namespace
@@ -226,8 +226,7 @@ void SoftwarePainter::paint_strip(int strip) {
             const std::size_t at = row_start(y) + static_cast<std::size_t>(x);
             const Vec3 direction = ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F);
             const Point& point = points_[at];
-            colours_[at] = point.inverse_depth > 0 ? colour_of(point.look, direction * (1 / point.inverse_depth))
-                                                   : sky(unit(direction));
+            colours_[at] = point.inverse_depth > 0 ? colour_of(point.look, direction * (1 / point.inverse_depth)) : sky_towards(day_, unit(direction));
         }
     }
     std::ranges::stable_sort(clear, std::ranges::greater{}, &Face::distance);
@@ -238,17 +237,18 @@ void SoftwarePainter::paint_strip(int strip) {
                 const std::size_t at = row_start(y) + static_cast<std::size_t>(x);
                 const float inverse = depth_at(*face, x, y);
                 if (inverse > points_[at].inverse_depth) {
-                    const Colour over = colour_of(face->look, ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse));
-                    Colour& under = colours_[at];
-                    under = {under.r * (1 - a) + over.r * a, under.g * (1 - a) + over.g * a, under.b * (1 - a) + over.b * a};
+                    const Vec3 over = colour_of(face->look, ray(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) * (1 / inverse));
+                    Vec3& under = colours_[at];
+                    under = under * (1 - a) + over * a;
                 }
             }
         });
     }
     for (std::size_t at = row_start(top); at < row_start(bottom); ++at) {
-        rgb_[3 * at] = to_screen(colours_[at].r);
-        rgb_[3 * at + 1] = to_screen(colours_[at].g);
-        rgb_[3 * at + 2] = to_screen(colours_[at].b);
+        const Vec3 shown = to_screen(colours_[at], day_.exposure);
+        rgb_[3 * at] = static_cast<std::uint8_t>(shown.x * 255 + 0.5F);
+        rgb_[3 * at + 1] = static_cast<std::uint8_t>(shown.y * 255 + 0.5F);
+        rgb_[3 * at + 2] = static_cast<std::uint8_t>(shown.z * 255 + 0.5F);
     }
 }
 
@@ -266,38 +266,28 @@ const Material& SoftwarePainter::material_of(std::uint32_t look) const {
     return (look >> 16 & 7) == kModelSide ? model_materials_.at(look & 0xffff) : materials_.at(look & 0xffff);
 }
 
-SoftwarePainter::Colour SoftwarePainter::colour_of(std::uint32_t look, Vec3 from_eye) const {
+Vec3 SoftwarePainter::colour_of(std::uint32_t look, Vec3 from_eye) const {
     const std::uint32_t side = look >> 16 & 7;
     return side == kModelSide ? lit(material_of(look), unpack_direction(look >> 19), from_eye, false) : lit(material_of(look), normal_of(static_cast<Side>(side)), from_eye, true);
 }
 
-SoftwarePainter::Colour SoftwarePainter::lit(const Material& material, Vec3 normal, Vec3 from_eye, bool in_cells) const {
-    const float distance = std::sqrt(dot(from_eye, from_eye));
-    float light_r = 1, light_g = 1, light_b = 1;
-    if (!material.glows) {
-        const float sun = std::max(0.0F, dot(kSun, normal));
-        const float open = 0.62F + 0.38F * normal.y;
-        light_r = 2.1F * sun + 0.52F * open + 0.10F;
-        light_g = 1.9F * sun + 0.62F * open + 0.09F;
-        light_b = 1.55F * sun + 0.80F * open + 0.08F;
+// The sums of shaders/light.glsl.
+Vec3 SoftwarePainter::lit(const Material& material, Vec3 normal, Vec3 from_eye, bool in_cells) const {
+    Vec3 colour{material.red, material.green, material.blue};
+    if (material.glows) {
+        colour = colour * day_.glowing;
+    } else {
+        Vec3 light = day_.sun_light * std::max(0.0F, dot(day_.to_sun, normal)) + sky_light_on(day_, normal);
+        const float distance = std::sqrt(dot(from_eye, from_eye));
         if (in_cells && distance < 200) {
             // Each block a little lighter or darker, so that near ones can be told apart.
             const auto cell = [&](double eye, float v, float outward) { return static_cast<int>(std::floor(eye + static_cast<double>(v) - 0.01 * static_cast<double>(outward))); };
             const std::uint32_t chance = mix_up(cell(camera_.eye.x, from_eye.x, normal.x), cell(camera_.eye.y, from_eye.y, normal.y), cell(camera_.eye.z, from_eye.z, normal.z)) & 0xff;
-            const float shade = 1 + (static_cast<float>(chance) / 255 - 0.5F) * 0.16F * (1 - distance / 200);
-            light_r *= shade;
-            light_g *= shade;
-            light_b *= shade;
+            light = light * (1 + (static_cast<float>(chance) / 255 - 0.5F) * 0.16F * (1 - distance / 200));
         }
+        colour = {colour.x * light.x, colour.y * light.y, colour.z * light.z};
     }
-    const float haze = 0.75F * (1 - std::exp(-distance / kHazeDistance));
-    const Colour air = sky(Vec3{0, 0, 0});
-    return {material.red * light_r * (1 - haze) + air.r * haze, material.green * light_g * (1 - haze) + air.g * haze, material.blue * light_b * (1 - haze) + air.b * haze};
-}
-
-SoftwarePainter::Colour SoftwarePainter::sky(Vec3 direction) const {
-    const float high = std::clamp(direction.y * 1.6F, 0.0F, 1.0F);
-    return {0.72F - 0.48F * high, 0.82F - 0.37F * high, 0.93F - 0.11F * high};
+    return through_haze(day_, colour, from_eye);
 }
 
 }  // namespace engine
