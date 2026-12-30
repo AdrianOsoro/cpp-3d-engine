@@ -724,7 +724,7 @@ std::shared_ptr<const WorldLoader::Kinds> WorldLoader::make_kinds(Shared& shared
     }
     const Timed timed("how blocks look");
     const std::vector<Look> looks = source.looks_of(names);
-    auto patterns = kinds ? kinds->patterns : std::make_shared<const std::vector<Image>>(source.patterns());
+    auto patterns = kinds ? kinds->patterns : std::make_shared<const Patterns>(source.patterns());
     kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(), source.waters(), std::move(patterns), std::make_shared<const SolidTable>(looks, source.feels_of(names)),
                                           source.rules_of(names), std::make_shared<const HandTable>(source.hands_of(names)), names.size());
     const std::scoped_lock lock(shared.mutex);

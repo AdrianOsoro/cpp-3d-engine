@@ -205,7 +205,7 @@ struct CardPainter::Parts {
     std::unique_ptr<Waters> waters;
     std::unique_ptr<Models> models;
     std::unique_ptr<Shapes> shapes;
-    TextureHandle patterns{};  // see Painter::use_patterns()
+    TextureHandle patterns{}, pattern_reliefs{};  // see Painter::use_patterns()
     std::unique_ptr<Lamps> lamps;
     std::unique_ptr<CardLitCells> lit_cells;
     bool mirrors = false;        // wanted

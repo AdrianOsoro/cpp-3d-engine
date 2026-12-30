@@ -91,8 +91,10 @@ public:
     virtual void use_waters(std::span<const Water>) {}
     // What the numbers in Material::pattern mean, from now on: pictures of one size, kPatternMetres wide, which make a colour lighter where
     // they are lighter than half the light (188 on the screen) and darker where they are darker. On average they should be that, or the
-    // material looks another colour from near than from far. A painter that cannot draw them shows the plain colour.
-    virtual void use_patterns(std::span<const Image>) {}
+    // material looks another colour from near than from far. The same picture lies there once more, larger and soft, so that nobody sees it come
+    // again; the fourth number says how much that counts: 255 for grains, little for bricks, which would look like stains. Their reliefs make the faces look uneven: their right is x, or z on what looks east or west,
+    // and their down is y, or z on floors. A painter that cannot draw them shows the plain colour.
+    virtual void use_patterns(const Patterns&) {}
     virtual MeshHandle keep(const Mesh& mesh) = 0;
     // From now on the handle shows nothing, whatever is kept later. To use it still is a mistake, which the log tells.
     virtual void forget(MeshHandle mesh) = 0;

@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include "engine/tools/lab/made_looks.hpp"
 #include "engine/tools/lab/scene.hpp"
+#include "engine/view/coverings.hpp"
 
 namespace lab {
 
@@ -36,7 +36,7 @@ Shape box(Vec3 size) {
         for (const auto& [u, v] : {std::pair{0.0F, 0.0F}, {0.0F, 1.0F}, {1.0F, 1.0F}, {1.0F, 0.0F}}) {
             out.corners.push_back({.at = middle + right * ((u - 0.5F) * wide) + down * ((v - 0.5F) * high),
                                    .normal = normal,
-                                   .texture = {u * wide / kLookMetres, v * high / kLookMetres},
+                                   .texture = {u * wide / kCoveringMetres, v * high / kCoveringMetres},
                                    .along = {right.x, right.y, right.z, -1}});
         }
         for (const std::uint32_t corner : {0U, 1U, 2U, 0U, 2U, 3U}) {
@@ -49,7 +49,7 @@ Shape box(Vec3 size) {
 class PicturesOnSurfaces final : public Scene {
 public:
     explicit PicturesOnSurfaces(Host& host) : painter_(host.painter()) {
-        const std::array<Look, 3> all{tiles(), bricks(), planks()};
+        const std::array<Covering, 3> all{make_tiles(), make_bricks(), make_planks()};
         textures_ = painter_.keep_textures(std::array{all[0].image, all[1].image, all[2].image});
         reliefs_ = painter_.keep_reliefs(std::array{all[0].relief, all[1].relief, all[2].relief});
         floor_.shape = painter_.keep_shape(box({static_cast<float>(kPiece), 0.2F, static_cast<float>(kPiece)}));

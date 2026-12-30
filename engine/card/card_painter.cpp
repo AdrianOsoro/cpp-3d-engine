@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <stdexcept>
 #include <utility>
 
 #include "engine/base/must.hpp"
@@ -370,6 +371,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     bind_mirrored_clouds(pass, 7);
     lamps->bind(pass);
     shapes->textures().bind(pass, 8, patterns);
+    shapes->textures().bind_relief(pass, 9, pattern_reliefs);
     SDL_BindGPUGraphicsPipeline(pass, programs.solid.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, solid_commands[i].size());
@@ -396,6 +398,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         const std::array<std::uint32_t, 4> first{static_cast<std::uint32_t>(section_places.size() - old_places.size()), 0, 0, 0};
         SDL_PushGPUVertexUniformData(buffer, 1, first.data(), sizeof(first));
         shapes->textures().bind(pass, 8, patterns);  // those of the shapes lay there
+        shapes->textures().bind_relief(pass, 9, pattern_reliefs);
         SDL_BindGPUGraphicsPipeline(pass, programs.thing_solid.get());
         for (std::uint32_t i = 0; i < blocks.size(); ++i) {
             run(i, thing_solid_commands[i].size());
@@ -743,14 +746,28 @@ void CardPainter::put_on_top(const Flat& flat) {
     }
 }
 
-void CardPainter::use_patterns(std::span<const Image> patterns) {
+void CardPainter::use_patterns(const Patterns& patterns) {
     Parts& p = *parts_;
-    const Image none{1, 1, {188, 188, 188, 255}};  // half the light: it changes nothing
-    const TextureHandle fresh = p.shapes->textures().keep(patterns.empty() ? std::span(&none, 1) : patterns);
-    if (p.patterns != TextureHandle{}) {
-        p.shapes->textures().forget(p.patterns);
+    Textures& kept = p.shapes->textures();
+    if (!patterns.reliefs.empty() && patterns.reliefs.size() != patterns.images.size()) {
+        throw std::invalid_argument("patterns need a relief each, or none at all");
     }
-    p.patterns = fresh;
+    const Image none{1, 1, {188, 188, 188, 255}};  // half the light: it changes nothing
+    const TextureHandle fresh = kept.keep(patterns.images.empty() ? std::span(&none, 1) : std::span(patterns.images));
+    TextureHandle reliefs{};
+    if (!patterns.reliefs.empty()) {
+        try {
+            reliefs = kept.keep(patterns.reliefs);
+        } catch (...) {
+            kept.forget(fresh);
+            throw;
+        }
+    }
+    for (const TextureHandle old : {std::exchange(p.patterns, fresh), std::exchange(p.pattern_reliefs, reliefs)}) {
+        if (old != TextureHandle{}) {
+            kept.forget(old);
+        }
+    }
     ++p.changes;
 }
 

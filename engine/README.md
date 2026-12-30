@@ -607,7 +607,11 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   `shape_colour.glsl` leans the normal by it, before `light_from()` works out the light, which does not know of it. Only the light changes: the outline
   stays straight, and joints throw no shadows. Smaller pictures keep the slopes that they lose as roughness (Toksvig, 2005), or walls would glitter
   from afar. `engine_card_relief_test`: a flat floor whose relief leans is at most 1 of 255 beside a floor that leans itself. The scene "House without
-  cells" is made of beams with reliefs. Shapes have them so far; the blocks of the land and models from files do not yet.
+  cells" is made of beams with reliefs. Shapes and the faces of cells have them; models from files do not yet.
+- **Bricks, stones, planks, concrete and plaster are worked out, not photographed** (`view/coverings.hpp`): a picture and its relief, for shapes as they are and
+  for cells through `add_as_pattern()`. A pattern only makes lighter and darker, half the light on average, so a wall keeps the colour that the game gave
+  it (`engine_coverings_test`). Only `adapter/` knows which blocks wear which. Cost: a street full of walls at 1920 x 1080 took 5.2 ms and now takes 5.8,
+  on the Radeon 780M.
 - **A wide shadow map is drawn in portions.** It holds millions of triangles, which would take 5 to 8 ms of one picture. So each picture
   draws at most 400 000 of them on a spare sheet, and the map moves there when it is ready. Only when the eye has left a map's reach
   (at the start, or after a jump) it is drawn whole and at once.
