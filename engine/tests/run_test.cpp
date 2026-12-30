@@ -17,9 +17,9 @@
 
 #include "engine/base/quietly.hpp"
 #include "engine/change/world_save.hpp"
-#include "engine/measure/heap_places.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tests/own_requests.hpp"
 
 using namespace engine;
 
@@ -117,15 +117,7 @@ public:
         if (frames_ == kWarm) {
             record_.emplace();
         } else if (frames_ == kLast) {
-            for (const heap::Place& place : record_->places()) {
-                // With a sanitizer malloc() is counted as well, and with it what the driver and its checks do for themselves. No one
-                // here can change that. Whatever a function of ours asks for has that function's name in front.
-                const bool others = !place.functions.empty() && std::ranges::any_of(kOthers, [&](std::string_view library) { return place.functions.front().starts_with(library); });
-                if (!others) {
-                    asked_ += place.asked;
-                    std::println("the heap was asked {} times by {}", place.asked, place.functions);
-                }
-            }
+            asked_ = own_requests(*record_);
             record_.reset();
         }
         if (frames_ == kLast) {
@@ -152,7 +144,6 @@ public:
 
 private:
     static constexpr int kWarm = 60, kLast = 300;
-    static constexpr std::array<std::string_view, 5> kOthers{"[libvulkan_", "[libdrm_amdgpu.", "[libVkLayer_", "[libVulkanSafeStruct.", "[libSDL3."};
     Host& host_;
     bool& seen_;
     std::uint64_t& asked_;
