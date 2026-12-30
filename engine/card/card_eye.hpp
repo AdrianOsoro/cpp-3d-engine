@@ -12,7 +12,7 @@ namespace engine {
 class CardEye {
 public:
     explicit CardEye(SDL_GPUDevice* device);
-    void use(const std::optional<Eye>& eye);  // nothing: the exposure stays what the day says
+    void use(const std::optional<EyeRules>& eye);  // nothing: the exposure stays what the day says
     bool used() const { return eye_.has_value(); }
     void forget() { first_ = true; }  // the next picture is seen as by one who has been there for long
     void let_pass(double seconds) { seconds_ += seconds; }
@@ -22,7 +22,7 @@ public:
 
 private:
     SDL_GPUDevice* device_;
-    std::optional<Eye> eye_;
+    std::optional<EyeRules> eye_;
     CardPipeline pipeline_;
     std::array<CardTexture, 2> kept_;  // in turns
     std::size_t now_ = 0;

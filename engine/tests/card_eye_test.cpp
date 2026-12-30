@@ -123,7 +123,7 @@ float middle_of(Scene& scene, const Daylight& day) {
 }
 
 void test_as_far_as_it_should(Card& card) {
-    const Eye eye;
+    const EyeRules eye;
     Scene scene(card);
     for (const float times : {1.0F, 0.3F, 0.1F, 4.0F}) {
         const Daylight day = brighter(times);
@@ -145,7 +145,7 @@ void test_as_far_as_it_should(Card& card) {
 
 void test_way_there(Card& card) {
     Scene scene(card);
-    scene.painter.adapt_eye(Eye{});
+    scene.painter.adapt_eye(EyeRules{});
     scene.painter.use_daylight(brighter(1));
     const Picture day = scene.look();
     CHECK(scene.look(0.5) == day);  // nothing changes, nothing moves
@@ -189,7 +189,7 @@ void test_nothing_blinds_it(Card& card) {
     Scene scene(card);
     scene.painter.use_daylight(brighter(1));
     const Picture bare = scene.look();
-    scene.painter.adapt_eye(Eye{});
+    scene.painter.adapt_eye(EyeRules{});
     const Picture good = scene.look();
     scene.painter.draw_glow(true);
     const Picture glowing = scene.look();

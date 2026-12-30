@@ -76,7 +76,7 @@ Reaches LitCells::at(Place point, Vec3 outward) const {
     float glow = level * level;
     if (glow > 0) {
         const auto then = level_at({in.x + outward.x, std::clamp(in.y + outward.y, 0.5F, size.y - 0.5F), in.z + outward.z});
-        glow *= 1 + 0.5F * then[2] * std::clamp((then[1] - level) * 15, -1.0F, 1.0F);
+        glow *= 1 + 0.5F * then[2] * std::clamp((then[1] - level) * 15, 0.0F, 1.0F);
     }
     return {1 - known + known * sky * sky, glow_ * (known * glow)};
 }

@@ -29,7 +29,10 @@ public:
     void place_lamps(std::span<const Lamp> lamps) override { lamps_ = lamps; }  // it asks every one of them for each pixel
     void light_cells(const LitCellsNews& news) override { lit_cells_.take(news); }
     void draw(const Camera& camera, std::span<const DrawItem> items) override;
-    void use_daylight(const Daylight& day) override { day_ = day; }  // from now on; before that it is afternoon()
+    void use_daylight(const Daylight& day) override {
+        day_ = day;
+        soften(day_);
+    }  // from now on; before that it is afternoon()
 
     int width() const { return width_; }
     int height() const { return height_; }

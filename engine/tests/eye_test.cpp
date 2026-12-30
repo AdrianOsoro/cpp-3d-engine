@@ -8,7 +8,7 @@
 using namespace engine;
 
 int main() {
-    const Eye eye;
+    const EyeRules eye;
     CHECK(std::abs(eye_wants(eye, eye.usual) - 1) < 1e-5F);  // an ordinary day stays as it is
     CHECK(eye_wants(eye, 0) == eye.widest && eye_wants(eye, 1e9F) == eye.narrowest);
     float last = 1e9F;

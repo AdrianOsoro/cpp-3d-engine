@@ -4,7 +4,7 @@
 
 namespace engine {
 
-struct Eye {
+struct EyeRules {
     // The middle brightness of a picture for which the exposure of the day (Daylight::exposure) is right as it is. Measured as light times that
     // exposure; middle: of the logarithms, for one small lamp in a dark room must not count for more than the room.
     float usual = 0.45F;
@@ -13,8 +13,8 @@ struct Eye {
     float opens_in = 1.2F, closes_in = 0.4F;  // seconds after which about two thirds of the way are done. Dazzled eyes are quicker, as real ones
 };
 
-float eye_wants(const Eye& eye, float middle);  // what the exposure should be multiplied by
+float eye_wants(const EyeRules& eye, float middle);  // what the exposure should be multiplied by
 // How far it gets on the way in so many seconds. The same whether those are one long picture or many short ones.
-float eye_after(const Eye& eye, float now, float wanted, float seconds);
+float eye_after(const EyeRules& eye, float now, float wanted, float seconds);
 
 }  // namespace engine

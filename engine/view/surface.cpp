@@ -47,15 +47,6 @@ AtOnce mirrored_at_once(float rough, float across) {
 // is given back with the same shape: E. Turquin, "Practical multiple scattering compensation for microfacet models" (2019).
 Vec3 again(Vec3 straight, const AtOnce& at_once) { return Vec3{1, 1, 1} + straight * (1 / at_once.whole - 1); }
 
-Vec3 mirrored_from(const Daylight& day, Vec3 direction, float rough) {
-    const Vec3 wide = sky_light_on(day, direction);
-    if (rough >= 1) {
-        return wide;
-    }
-    const float soft = 0.02F + 0.5F * rough, t = std::clamp((direction.y + soft) / (2 * soft), 0.0F, 1.0F);
-    return mixed(mixed(day.sky_light[index_of(Side::down)], sky_towards(day, direction), t * t * (3 - 2 * t)), wide, rough * rough);
-}
-
 }  // namespace
 
 Vec3 back_from_sun(const Material& m, Vec3 normal, Vec3 to_eye, Vec3 to_sun) {
@@ -83,18 +74,11 @@ FromAround back_from_around(const Material& m, float across) {
     return {times(straight * (at_once.whole - at_once.flat) + flat, again(straight, at_once)), Vec3{m.red, m.green, m.blue} * ((1 - m.metal) * (1 - at_once.by_varnish()))};
 }
 
-// The light on the three sides nearest to it, by how far it turns to each. The squares add up to 1, so a face that looks straight to
-// one side gets exactly that side's.
-Vec3 sky_light_on(const Daylight& day, Vec3 normal) {
-    const auto from = [&](Side positive, Side negative, float n) { return day.sky_light[index_of(n >= 0 ? positive : negative)] * (n * n); };
-    return from(Side::east, Side::west, normal.x) + from(Side::up, Side::down, normal.y) + from(Side::south, Side::north, normal.z);
-}
-
 Vec3 thrown_back(const Daylight& day, const Material& m, Vec3 normal, Vec3 from_eye, float open, const Reaches& reaches) {
     const Vec3 colour{m.red, m.green, m.blue}, to_eye = unit(from_eye) * -1;
     const float across = std::max(dot(normal, to_eye), 1e-4F);
     const auto [mirrored, inside] = back_from_around(m, across);
-    const Vec3 around = (times(sky_light_on(day, normal), inside) + times(mirrored_from(day, normal * (2 * across) - to_eye, m.rough), mirrored)) * reaches.sky + times(reaches.glow, inside + mirrored);
+    const Vec3 around = (times(sky_light_on(day, normal), inside) + times(soft_sky_towards(day, normal * (2 * across) - to_eye, m.rough), mirrored)) * reaches.sky + times(reaches.glow, inside + mirrored);
     return times(day.sun_light, back_from_sun(m, normal, to_eye, day.to_sun)) + times(around, with_light_thrown_back(open, colour));
 }
 
