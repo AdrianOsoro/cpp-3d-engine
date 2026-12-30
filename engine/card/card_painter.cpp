@@ -434,6 +434,8 @@ void CardPainter::draw_shadows(ShadowQuality quality) { parts_->shadows->use(qua
 double CardPainter::coarse_casters_within() const { return parts_->shadows->coarse_casters_within(parts_->day.to_sun); }
 void CardPainter::throw_shadows(std::span<const DrawItem> casters, std::span<const DrawItem> coarser) { parts_->shadows->throw_from(casters, coarser); }
 
+void CardPainter::throw_moving_shadows(std::span<const DrawItem> casters) { parts_->shadows->throw_moving(casters); }
+
 void CardPainter::show_edges(const std::optional<BoxEdges>& edges) { parts_->framed = edges; }
 
 void CardPainter::show_lines(const DebugLines& lines) { parts_->debug_list.assign(lines.lines().begin(), lines.lines().end()); }
