@@ -105,7 +105,7 @@ int play(const AppRules& rules, const Start& start) {
     // They end in the reverse order: the game, which lives in loop.run(), then errands and jobs, then the window and the card.
     CardStage stage(*card, rules);
     RealClock clock;
-    Jobs jobs;
+    Jobs jobs(rules.threads);
     Errands errands(std::max(3U, std::thread::hardware_concurrency()) - 2);  // one thread for the frames and one for the desktop; the rest may load
     Loop loop(stage, clock, jobs, errands, {.step = rules.step, .step_each_picture = rules.step_each_picture, .traces = rules.traces});
     return loop.run(start);

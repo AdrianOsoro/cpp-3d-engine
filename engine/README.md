@@ -75,7 +75,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `app/` | What every game would otherwise write again: `game` (what a game is to the engine), `loop` (the order of a frame), `run` (opens card and window, catches errors, closes all). The only part that nothing else in the engine may use. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_lab` (small worlds that each show one thing, see below), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -105,15 +105,40 @@ Full screen, sharpness, frame limits, F8 (`traces`) and a log (`logs`, a folder)
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(engine GIT_REPOSITORY https://github.com/AdrianOsoro/mc-world GIT_TAG a-tag GIT_SHALLOW ON SOURCE_SUBDIR engine)
+FetchContent_Declare(engine GIT_REPOSITORY https://github.com/AdrianOsoro/cpp-3d-engine GIT_TAG a-tag GIT_SHALLOW ON SOURCE_SUBDIR engine)
 FetchContent_MakeAvailable(engine)
 target_link_libraries(my_game PRIVATE engine_app)
 ```
 
 `GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
-disk goes too: `add_subdirectory(../mc-world/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
+disk goes too: `add_subdirectory(../cpp-3d-engine/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
 where `scripts/get-engine-packages.sh` has unpacked them. Build with `-DCMAKE_BUILD_TYPE=Release`, or all will be slow. Compiler and switches must
 be the same for the engine and the game, which this way they are.
+
+**Who owns the cells.** A `CellMap` copies no cells. It only points into the bytes of the `PackedSection`s it was given, so whoever fills the
+map keeps these for as long as the map is asked, for instance as a member beside it:
+
+```cpp
+class MyWorld {
+    std::vector<engine::PackedSection> sections_;  // the bytes. Before the map, so that they go after it
+    engine::CellMap cells_;                        // points into them
+};
+```
+
+If they are gone, the map still answers, with rubbish: now and then a wall in empty air. A debug build ends at once and says where
+(AddressSanitizer). `tools/lab/yard.hpp` is a whole small world of this kind; in the city the `WorldLoader` owns them.
+
+## The lab
+
+```bash
+scripts/lab.sh
+```
+
+builds and starts a program with small worlds that each show one thing the engine can do. It needs no map and no city. On the screen stands
+what to look at and which key does what: 1 to 9 choose the scene, P stands still, O makes one step, R begins again, F1 shows all keys. A new scene is one
+file in `tools/lab`; `scene.hpp` says how. A test (`engine_lab_scenes`) plays each of them three times, once with one thread. In every step it asks
+the scene whether its promise holds, and in the end state and picture have to be the same, and like the picture in
+`tests/pictures` that a person once found right; `ENGINE_APPROVE=yes cmake --build build --target engine_lab_approve` makes these anew, and without the first word it does nothing. Those were made on one computer; another graphics card may need more tolerance.
 
 ## From a cell to a pixel
 
