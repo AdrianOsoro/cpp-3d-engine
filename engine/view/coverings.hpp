@@ -21,6 +21,8 @@ Covering make_cut_stone();   // the same stone in one piece, without joints
 Covering make_roof_tiles();  // rows that lie over each other
 Covering make_concrete();    // as it comes out of its boards: a joint every metre, holes of the ties, small bubbles
 Covering make_plaster();     // rubbed on by hand, never quite even
+Covering make_weave();       // pale cloth: threads over and under each other. For a true size it lies as four pictures on two metres
+Covering make_checked();     // the same with checks in red
 Covering make_plain();       // almost smooth: paint, metal
 Covering make_level();       // white and quite level: glass
 
