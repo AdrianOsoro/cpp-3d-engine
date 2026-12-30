@@ -35,6 +35,7 @@ struct Touch {
 
 // Half as wide as the shape is along its own axes.
 Vec3 outside(const Solid& solid);
+float volume(const Solid& solid);
 
 // Points whose gap is below `reach`. `b` lies at `offset` from a.
 Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach);
