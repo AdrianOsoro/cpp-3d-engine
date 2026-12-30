@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "engine/app/game.hpp"
+#include "engine/app/live_numbers.hpp"
 #include "engine/platform/action_table.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/view/flight.hpp"
@@ -93,6 +94,8 @@ private:
     struct Light {
         float height = 0, round = 0, sun = 1, eye = 1;
     };
+    engine::LiveNumbers live_;
+    bool shows_live_ = false;
     static Light usual_light();
     void light_as_usual();  // for this scene
     bool light_changed_ = false;

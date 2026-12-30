@@ -90,6 +90,16 @@ void test_knobs(Card& card) {
         covered += plain[i] != with[i] ? 1 : 0;
     }
     CHECK(covered > 5000 && covered < plain.size() / 4);
+    // What is only to be looked at is seen as well: a line of words, and a curve of which the higher one covers more.
+    const auto bright = [&](float value) {
+        const std::array<float, 3> values{value, value, value};
+        const auto fill = [&](Knobs& knobs) { knobs.say("frames", "60 a second"), knobs.graph("a frame", values, 1); };
+        panel->show("Seen", fill), table.picture();  // the first time it does not know its size yet
+        panel->show("Seen", fill);
+        const Rgb seen = table.picture();
+        return std::ranges::count_if(seen, [](std::uint8_t light) { return light > 170; });
+    };
+    CHECK(bright(0.9F) > bright(0.1F) + 3000);
 
     // Somewhere down there lies the knob; its left end is 0 and its right end 1.
     const float left = kWidth - 170;

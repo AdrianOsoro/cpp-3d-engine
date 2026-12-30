@@ -52,6 +52,9 @@ public:
     Jobs(const Jobs&) = delete;
     Jobs& operator=(const Jobs&) = delete;
 
+    // How long all threads together have had jobs since the start. Of two readings the difference says how busy they are.
+    double busy_seconds() const { return static_cast<double>(busy_time_.load(std::memory_order_relaxed)) * 1e-9; }
+
     unsigned threads() const { return static_cast<unsigned>(workers_.size()) + 1; }
 
     // Calls work(index) once for each index below count and returns when all are done. Which thread takes which index is
@@ -141,6 +144,7 @@ private:
     std::vector<Link> links_;
     std::uint32_t free_job_ = kNone, free_link_ = kNone, first_ready_ = kNone, last_ready_ = kNone;
     std::uint64_t sent_ = 0;
+    std::atomic<std::int64_t> busy_time_ = 0;  // nanoseconds
 
     alignas(64) std::atomic<std::size_t> next_ = 0;  // on a cache line of its own: every thread writes it
     std::vector<std::thread> workers_;

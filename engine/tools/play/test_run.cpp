@@ -7,7 +7,6 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <iterator>
 #include <optional>
 #include <print>
@@ -15,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "engine/base/memory_now.hpp"
 #include "render/png.hpp"
 
 namespace tools {
@@ -23,13 +23,10 @@ using namespace engine;
 
 namespace {
 
-std::string memory_now(const LoadState& state, const PictureNumbers& picture) {
-    std::ifstream numbers("/proc/self/statm");
-    std::size_t all = 0, resident = 0;
-    numbers >> all >> resident;
+std::string memory_in_words(const LoadState& state, const PictureNumbers& picture) {
     const auto files = std::distance(std::filesystem::directory_iterator("/proc/self/fd"), std::filesystem::directory_iterator()) - 1;  // without the one that looks
     const struct mallinfo2 heap = mallinfo2();
-    return std::format("{} MB in all, {} MB in use, {} MB of world, {} MB on the card, {} files open", resident * static_cast<std::size_t>(sysconf(_SC_PAGESIZE)) / 1'000'000,
+    return std::format("{} MB in all, {} MB in use, {} MB of world, {} MB on the card, {} files open", memory_now() / 1'000'000,
                        (heap.uordblks + heap.hblkhd) / 1'000'000, state.memory / 1'000'000,
                        picture.reserved_bytes / 1'000'000, files);
 }
@@ -49,7 +46,7 @@ bool TestRun::step(Session& session, const Now& now, Actions& actions, Host& hos
         const std::optional<std::string> picture = list_.step({.eye = session.eye(), .feet = session.feet(), .yaw = session.gaze().yaw, .pitch = session.gaze().pitch,
                                .all_loaded = now.land_seen && session.loader().state().all_there() && host.numbers().sky_ready, .menu_open = now.menu_open, .trouble = now.trouble,
                                .name_of_cell = [&](Int3 cell) { return session.name_of_cell(cell); },
-                               .memory = [&] { return memory_now(session.loader().state(), host.numbers()); }},
+                               .memory = [&] { return memory_in_words(session.loader().state(), host.numbers()); }},
                               actions);
         if (picture) {
             host.take_picture(to_file(options_.picture.parent_path() / (*picture + ".png")));

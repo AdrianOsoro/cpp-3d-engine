@@ -69,6 +69,7 @@ public:
     Jobs& jobs() override { return jobs_; }
     Errands& errands() override { return errands_; }
     FrameTimes times() const override { return timer_.times(); }
+    std::size_t recent_frames(std::span<float> seconds) const override { return timer_.recent(seconds); }
     PictureNumbers numbers() const override { return stage_.numbers(); }
     Panel* panel() override { return stage_.panel(); }
     double share() const override { return share_; }
