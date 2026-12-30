@@ -8,6 +8,12 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_EXPORT_COMPILE_COMMANDS": "ON" }
     },
     {
+      "name": "ship",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/ship",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_EXPORT_COMPILE_COMMANDS": "ON", "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON", "FOR_ANY_PC": "ON" }
+    },
+    {
       "name": "debug",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-debug",
@@ -22,11 +28,13 @@
   ],
   "buildPresets": [
     { "name": "release", "configurePreset": "release" },
+    { "name": "ship", "configurePreset": "ship" },
     { "name": "debug", "configurePreset": "debug" },
     { "name": "threads", "configurePreset": "threads", "targets": ["engine_base_test", "engine_errands_test", "engine_loading_test", "engine_land_changes_test", "engine_rigid_test"] }
   ],
   "testPresets": [
     { "name": "release", "configurePreset": "release" },
+    { "name": "ship", "configurePreset": "ship" },
     { "name": "debug", "configurePreset": "debug" },
     {
       "name": "threads",
