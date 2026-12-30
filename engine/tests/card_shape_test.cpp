@@ -1,0 +1,149 @@
+// Shapes of triangles on the graphics card, against what is proved already: a cube of triangles must look like the same box as a model
+// (card_test compares those with the software painter), with its shadows. And a stretched ball like one that was made long from the start.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <memory>
+#include <print>
+#include <vector>
+
+#include "engine/card/card_painter.hpp"
+#include "engine/tests/card_leaks.hpp"
+#include "engine/tests/check.hpp"
+#include "engine/tests/dice.hpp"
+
+using namespace engine;
+
+namespace {
+
+constexpr int kSkipped = 77;  // tells ctest that nothing was tested
+constexpr int kWidth = 480, kHeight = 300;
+constexpr Place kFar{204'800, 30, -102'400};  // where floats alone would shake
+using Picture = std::vector<std::uint8_t>;
+
+Shape cube() {
+    Shape out;
+    for (int axis = 0; axis < 3; ++axis) {
+        for (const float side : {-1.0F, 1.0F}) {
+            const auto way = [](int k, float length) { return Vec3{k == 0 ? length : 0, k == 1 ? length : 0, k == 2 ? length : 0}; };
+            const Vec3 normal = way(axis, side), u = way((axis + 1) % 3, 1), v = way((axis + 2) % 3, side);
+            const auto first = static_cast<std::uint32_t>(out.corners.size());
+            for (const Vec3 at : {normal - u - v, normal + u - v, normal + u + v, normal - u + v}) {
+                out.corners.push_back({.at = at, .normal = normal, .along = {u.x, u.y, u.z, 1}});
+            }
+            for (const std::uint32_t corner : {0U, 1U, 2U, 0U, 2U, 3U}) {
+                out.triangles.push_back(first + corner);
+            }
+        }
+    }
+    return out;
+}
+
+struct Difference {
+    int pixels = 0, most = 0;
+};
+Difference difference(const Picture& a, const Picture& b) {
+    Difference out;
+    for (std::size_t i = 0; i < a.size(); i += 3) {
+        const int gap = std::max({std::abs(a[i] - b[i]), std::abs(a[i + 1] - b[i + 1]), std::abs(a[i + 2] - b[i + 2])});
+        out.pixels += gap > 2 ? 1 : 0;
+        out.most = std::max(out.most, gap);
+    }
+    return out;
+}
+
+const Camera kCamera = Camera::looking(kFar + Vec3{7, 6, 9}, kFar, 55, kWidth, kHeight);
+
+void test_like_boxes(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    painter.draw_shadows(ShadowQuality::normal);
+    Dice dice;
+    std::vector<ShapeThing> things;
+    std::vector<Placement> placements;
+    std::vector<ModelHandle> models;
+    const std::vector<std::uint16_t> variants{0};
+    for (int i = 0; i < 40; ++i) {
+        const auto some = [&](int most) { return static_cast<float>(dice.next(static_cast<std::uint32_t>(most))) * 0.01F; };
+        const Vec3 half{0.2F + some(90), 0.2F + some(90), 0.2F + some(90)};
+        const Transform where{kFar + Vec3{some(900) - 4.5F, some(600) - 3, some(900) - 4.5F}, turn_about({0, 1, 0}, some(628)) * turn_about({1, 0, 0}, some(628))};
+        const Material colour{0.1F + some(80), 0.1F + some(80), 0.1F + some(80), 1, i % 9 == 0};
+        placements.push_back(placement(where, kCamera.eye));
+        things.push_back({sized(placements.back(), half), {colour.red, colour.green, colour.blue, colour.glows ? 1.0F : 0.0F}});
+        models.push_back(painter.keep_model({.name = "box", .drives = {}, .parts = {{.name = "all", .on = -1, .pivot = {}, .motions = {}}}, .boxes = {{.low = half * -1, .high = half}}, .palette = {colour}, .colours = 1}));
+    }
+    std::vector<ModelGroup> as_models;
+    for (std::size_t i = 0; i < models.size(); ++i) {
+        as_models.push_back({models[i], {&placements[i], 1}, variants});
+    }
+    const ShapeHandle gone = painter.keep_shape(cube()), shape = painter.keep_shape(cube());
+    painter.forget_shape(gone);
+    const std::vector<ShapeGroup> as_shapes{{shape, std::span(things).first(17)}, {shape, std::span(things).subspan(17)}};
+    const auto picture = [&](std::span<const ModelGroup> m, std::span<const ShapeGroup> s, ShadowQuality quality) {
+        painter.draw_shadows(quality);
+        painter.place_models(m);
+        painter.place_shapes(s);
+        painter.draw(kCamera, {});
+        return painter.rgb();
+    };
+    const Picture nothing = picture({}, {}, ShadowQuality::normal), expected = picture(as_models, {}, ShadowQuality::normal);
+    const std::size_t shadow_triangles = painter.numbers().shadow_triangles;
+    const Picture got = picture({}, as_shapes, ShadowQuality::normal);
+    CHECK(painter.numbers().triangles == 40 * 12 && painter.numbers().calls == 2 && painter.numbers().shadow_triangles == shadow_triangles && shadow_triangles > 0);
+    const Difference d = difference(got, expected), covered = difference(expected, nothing), shaded = difference(expected, picture(as_models, {}, ShadowQuality::off));
+    std::println("a cube of triangles and a box differ in {} pixels, by {} at most; they cover {}, and {} of these lie in shadows", d.pixels, d.most, covered.pixels, shaded.pixels);
+    CHECK(covered.pixels > 30'000 && shaded.pixels > 3'000 && d.pixels <= covered.pixels / 1000);  // rounding along edges
+    // Half as shapes and half as models: they hide and shade each other as before.
+    const Difference mixed = difference(picture(std::span(as_models).subspan(17), std::span(as_shapes).first(1), ShadowQuality::normal), expected);
+    std::println("half of each: {} pixels", mixed.pixels);
+    CHECK(mixed.pixels <= covered.pixels / 1000);
+    // One that was given back shows nothing, and brings nothing down.
+    const std::vector<ShapeGroup> stale{{gone, things}};
+    CHECK(picture({}, stale, ShadowQuality::normal) == nothing);
+}
+
+void test_balls(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    const Vec3 size{2.4F, 0.9F, 1.5F};
+    Shape round = ball(64), stretched = round;
+    for (ShapeCorner& c : stretched.corners) {
+        c.at = {c.at.x * size.x, c.at.y * size.y, c.at.z * size.z};
+        c.normal = unit({c.normal.x / size.x, c.normal.y / size.y, c.normal.z / size.z});
+    }
+    const ShapeHandle one = painter.keep_shape(round), other = painter.keep_shape(stretched);
+    const Placement at = placement(Transform{kFar, turn_about({1, 0, 0}, 0.7F) * turn_about({0, 1, 0}, 0.4F)}, kCamera.eye);
+    const std::vector<ShapeThing> by_placement{{sized(at, size), {0.6F, 0.6F, 0.6F}}}, as_made{{at, {0.6F, 0.6F, 0.6F}}};
+    const auto picture = [&](ShapeHandle shape, std::span<const ShapeThing> things, ShadowQuality quality) {
+        const std::vector<ShapeGroup> groups{{shape, things}};
+        painter.draw_shadows(quality);
+        painter.place_shapes(groups);
+        painter.draw(kCamera, {});
+        return painter.rgb();
+    };
+    const Picture plain = picture(one, by_placement, ShadowQuality::off);
+    const Difference d = difference(plain, picture(other, as_made, ShadowQuality::off));
+    const Picture nothing = picture(one, {}, ShadowQuality::off);
+    const int covered = difference(plain, nothing).pixels;
+    // Alone in the open: whatever its shadow takes away, it takes from itself. Only where the sun's light just ends may the flat triangles show.
+    const Picture shaded = picture(one, by_placement, ShadowQuality::normal);
+    int darker = 0, most = 0;
+    for (std::size_t i = 1; i < plain.size(); i += 3) {
+        darker += plain[i] - shaded[i] > 2 ? 1 : 0;
+        most = std::max(most, plain[i] - shaded[i]);
+    }
+    std::println("a stretched ball differs in {} of {} pixels, by {} at most; it darkens itself in {}, by {} at most", d.pixels, covered, d.most, darker, most);
+    CHECK(covered > 5'000 && d.pixels <= covered / 1000 && darker <= covered / 50 && most <= 12);
+}
+
+}  // namespace
+
+int main() {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why, true);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return kSkipped;
+    }
+    keep_driver_loaded();
+    test_like_boxes(*card);
+    test_balls(*card);
+}

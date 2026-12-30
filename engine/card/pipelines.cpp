@@ -4,6 +4,7 @@
 
 #include "engine/card/glow.hpp"
 #include "engine/card/models.hpp"
+#include "engine/card/shapes.hpp"
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {

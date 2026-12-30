@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "engine/card/models.hpp"
+#include "engine/card/shapes.hpp"
 
 namespace engine {
 
@@ -17,6 +18,9 @@ constexpr std::uint32_t kShadowVert[] =
     ;
 constexpr std::uint32_t kModelShadowVert[] =
 #include "model_shadow.vert.inc"
+    ;
+constexpr std::uint32_t kShapeShadowVert[] =
+#include "shape_shadow.vert.inc"
     ;
 constexpr std::uint32_t kShadowFrag[] =
 #include "shadow.frag.inc"
@@ -72,6 +76,7 @@ Shadows::Shadows(SDL_GPUDevice* device) : device_(device) {
     const CardShader nothing = make_shader(device, "shadow of solids", kShadowFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {});
     solid_ = map_pipeline(device, "shadow of solids", vertex, nothing);
     models_ = map_pipeline(device, "shadow of models", make_shader(device, "shadow of models", kModelShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2}), nothing);
+    shapes_ = map_pipeline(device, "shadow of shapes", make_shader(device, "shadow of shapes", kShapeShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2}), nothing);
     cut_out_ = map_pipeline(device, "shadow with holes", vertex, make_shader(device, "shadow with holes", kShadowCutOutFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1}));
     SDL_GPUSamplerCreateInfo info{};
     info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
@@ -252,8 +257,8 @@ void Shadows::draw(SDL_GPUCommandBuffer* buffer, CardPainter::Parts& parts, Plac
 
 void Shadows::draw_moving(const CardPainter::Parts& parts, Place eye) {
     moving_now_ = {};
-    const std::span<const Models::Caster> models = parts.models->casters();
-    if (moving_.empty() && models.empty()) {
+    const std::array<std::span<const Caster>, 2> models{parts.models->casters(), parts.shapes->casters()};
+    if (moving_.empty() && models[0].empty() && models[1].empty()) {
         return;
     }
     moving_axes_ = SunAxes(parts.day.to_sun);
@@ -271,12 +276,14 @@ void Shadows::draw_moving(const CardPainter::Parts& parts, Place eye) {
             }
         }
         bool any_model = false;
-        for (const Models::Caster& ball : models) {
-            const Place low = eye + (ball.middle - Vec3{ball.radius, ball.radius, ball.radius});
-            const double edge = 2 * static_cast<double>(ball.radius);
-            if (sun_map_sees(axes, moving_rules_, map, now.middle, low, edge)) {
-                any_model = true;
-                add_to_area(now.area, axes, eye, low, edge, 3 * moving_rules_.texel(map));
+        for (const std::span<const Caster> balls : models) {
+            for (const Caster& ball : balls) {
+                const Place low = eye + (ball.middle - Vec3{ball.radius, ball.radius, ball.radius});
+                const double edge = 2 * static_cast<double>(ball.radius);
+                if (sun_map_sees(axes, moving_rules_, map, now.middle, low, edge)) {
+                    any_model = true;
+                    add_to_area(now.area, axes, eye, low, edge, 3 * moving_rules_.texel(map));
+                }
             }
         }
         if (!found_.empty() || any_model) {
@@ -389,7 +396,9 @@ std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::P
         return 0;
     }
     SDL_BindGPUGraphicsPipeline(pass, models_.get());
-    return parts.models->draw_shadows(buffer, pass, eye - middle);
+    const std::size_t of_models = parts.models->draw_shadows(buffer, pass, eye - middle);
+    SDL_BindGPUGraphicsPipeline(pass, shapes_.get());
+    return of_models + parts.shapes->draw_shadows(buffer, pass, eye - middle);
 }
 
 void Shadows::handing_in() {
