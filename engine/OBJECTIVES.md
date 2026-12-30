@@ -188,7 +188,7 @@ graph.add_pass("solid", [&](PassBuilder& pass) {
 
 ### Robustness
 
-- [ ] Lost graphics device: recover, or exit with a clear message and the save intact
+- [x] Lost graphics device: recover, or exit with a clear message and the save intact
 - [ ] Out of GPU memory: drop texture quality instead of crashing
 - [ ] Quality presets, with a sensible one picked on first run
 - [ ] Tested on NVIDIA, AMD and Intel GPUs
@@ -206,9 +206,9 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 - [x] Palette compression: each chunk stores a short list of block types and small indices into it
 - [x] Greedy meshing, merging equal neighbouring faces
 - [ ] Sun and block light by flood fill, with a correct removal pass when a light goes out
-- [ ] A block edit appears on screen within 2 frames, borders included
-- [ ] Chunks load nearest first, weighted towards the view direction
-- [ ] Separate load and unload distances, so chunks do not flicker at the edge
+- [x] A block edit appears on screen within 2 frames, borders included
+- [x] Chunks load nearest first, weighted towards the view direction
+- [x] Separate load and unload distances, so chunks do not flicker at the edge
 - [ ] Same seed gives the same world on every machine and thread count
 - [x] Camera-relative rendering: 32-bit floats step by about 2 mm at 16 km and 6 cm at 1,000 km from the origin
 
