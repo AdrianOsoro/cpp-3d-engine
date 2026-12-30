@@ -283,4 +283,14 @@ void World::passing(Place middle, float reach, std::vector<Passing>& out) const 
     }
 }
 
+void World::around(Place middle, float reach, std::vector<Standing>& out) const {
+    for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
+        const Body& b = bodies_[i];
+        const Vec3 offset = b.where.at - middle;
+        if (b.alive && (b.ground || dot(offset, offset) <= (reach + b.reach) * (reach + b.reach))) {  // ground may lie far from its own middle
+            out.push_back({{i, b.round}, b.solid, b.where, b.ground.get(), b.reach, b.per_kilo > 0});
+        }
+    }
+}
+
 }  // namespace engine::rigid
