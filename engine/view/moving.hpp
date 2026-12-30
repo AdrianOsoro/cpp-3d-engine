@@ -47,6 +47,7 @@ private:
     std::vector<std::uint8_t> only_shadow_;  // of each thing
     std::vector<Placement> placements_;
     std::vector<std::uint16_t> variants_;
+    std::vector<std::uint64_t> who_;  // for a painter that smooths edges over time
     std::vector<ModelGroup> groups_;
     std::size_t in_view_ = 0;
 };

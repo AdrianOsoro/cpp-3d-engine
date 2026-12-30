@@ -1,6 +1,8 @@
 // A model from a file, kept by a painter and shown where one wants it: all its parts, with their materials and pictures.
 #pragma once
 
+#include <cstdint>
+#include <span>
 #include <vector>
 
 #include "engine/platform/screen.hpp"
@@ -16,8 +18,8 @@ public:
     ShownModel& operator=(const ShownModel&) = delete;
 
     // Adds it to what goes to Painter::place_shapes(), once for each place, all in as many calls as it has parts. `out` points into this, so it has
-    // to be used before the next show() and while this lives.
-    void show(std::span<const Placement> places, std::vector<ShapeGroup>& out);
+    // to be used before the next show() and while this lives. `who`: whose each place is, see ShapeGroup::who, or nothing.
+    void show(std::span<const Placement> places, std::vector<ShapeGroup>& out, std::span<const std::uint64_t> who = {});
 
     Vec3 low() const { return low_; }  // the box round all of it, in metres; it is empty if low().x > high().x
     Vec3 high() const { return high_; }

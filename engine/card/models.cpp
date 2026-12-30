@@ -21,6 +21,13 @@ constexpr std::uint32_t kModelFrag[] =
 #include "model.frag.inc"
     ;
 
+constexpr std::uint32_t kMovesVert[] =
+#include "model_moves.vert.inc"
+    ;
+constexpr std::uint32_t kMovesFrag[] =
+#include "model_moves.frag.inc"
+    ;
+
 constexpr std::uint32_t kCornersOfBox = 36;
 
 using Word = std::array<std::uint32_t, 4>;  // see model.vert
@@ -38,7 +45,10 @@ Word word(Vec3 v, std::uint32_t last) { return {std::bit_cast<std::uint32_t>(v.x
 Models::Programs Models::programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time) {
     const CardShader corners = make_shader(device, "models", kModelVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2});
     const CardShader sides = make_shader(device, "models", kModelFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 2});
-    return {make_scene_pipeline(device, "models", corners, sides, false, samples, over_time), make_scene_pipeline(device, "models of glass", corners, sides, true, samples, over_time)};
+    return {make_scene_pipeline(device, "models", corners, sides, false, samples, over_time), make_scene_pipeline(device, "models of glass", corners, sides, true, samples, over_time),
+            over_time ? make_moving_pipeline(device, "models that move", make_shader(device, "models that move", kMovesVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 4, .uniforms = 2}),
+                                             make_shader(device, "models that move", kMovesFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 3}), samples)
+                      : CardPipeline{}};
 }
 
 ModelHandle Models::keep(const BoxModel& model) {
@@ -83,12 +93,13 @@ std::uint64_t Models::content() const {
     std::uint64_t sum = groups_.size();
     for (const ModelGroup& group : groups_) {
         sum = mixed(mixed(sum, static_cast<std::uint32_t>(group.model)), group.only_shadow ? 1 : 0);
-        sum = mixed_bytes(mixed_bytes(sum, std::as_bytes(group.placements)), std::as_bytes(group.variants));
+        sum = mixed_bytes(mixed_bytes(mixed_bytes(sum, std::as_bytes(group.placements)), std::as_bytes(group.variants)), std::as_bytes(group.who));
     }
     return sum;
 }
 
-void Models::send(SDL_GPUCommandBuffer* buffer) {
+void Models::send(SDL_GPUCommandBuffer* buffer, bool before) {
+    old_.begin(before);
     shown_.clear();
     panes_.clear();
     casters_.clear();
@@ -96,10 +107,10 @@ void Models::send(SDL_GPUCommandBuffer* buffer) {
     std::size_t placements = 0, things = 0;
     for (const ModelGroup& group : groups_) {
         const Kept* const model = kept_.find(group.model);
-        if (model == nullptr || group.placements.size() != group.variants.size() * model->parts) {
+        if (model == nullptr || group.placements.size() != group.variants.size() * model->parts || (!group.who.empty() && group.who.size() != group.variants.size())) {
             throw std::invalid_argument("a group of models does not fit its model");
         }
-        shown_.push_back({model, static_cast<std::uint32_t>(placements), static_cast<std::uint32_t>(things), static_cast<std::uint32_t>(group.variants.size()), group.only_shadow});
+        shown_.push_back({model, static_cast<std::uint32_t>(placements), static_cast<std::uint32_t>(things), static_cast<std::uint32_t>(group.variants.size()), group.only_shadow, programs_.moving && !group.who.empty()});
         placements += group.placements.size();
         things += group.variants.size();
     }
@@ -148,6 +159,15 @@ void Models::send(SDL_GPUCommandBuffer* buffer) {
         }
     }
     std::ranges::stable_sort(panes_, std::ranges::greater{}, &Pane::distance);
+    if (programs_.moving) {
+        for (const ModelGroup& group : groups_) {
+            const std::size_t parts = group.variants.empty() ? 0 : group.placements.size() / group.variants.size();
+            for (std::size_t i = 0; i < group.variants.size(); ++i) {
+                old_.add(group.who.empty() ? 0 : group.who[i], static_cast<std::uint32_t>(group.model), group.placements.subspan(i * parts, parts));
+            }
+        }
+        old_.send(buffer);
+    }
     const CopyPass pass(buffer, "send models");
     const SDL_GPUTransferBufferLocation from_placements{way_.get(), 0}, from_variants{way_.get(), variants_from};
     const SDL_GPUBufferRegion to_placements{placements_.get(), 0, static_cast<std::uint32_t>(placements * sizeof(Placement))}, to_variants{variants_.get(), 0, static_cast<std::uint32_t>(things * 4)};
@@ -162,8 +182,8 @@ std::size_t Models::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, 
     }
     const Group group{shown.first_placement + first * model.parts, shown.first_thing + first, model.parts, model.colours, model.boxes * 3, clear ? 1U : 0U, 0, 0, four(shift, 0)};
     SDL_PushGPUVertexUniformData(buffer, 1, &group, sizeof(group));
-    const std::array<SDL_GPUBuffer*, 3> read{model.buffer.get(), placements_.get(), variants_.get()};
-    SDL_BindGPUVertexStorageBuffers(pass, 0, read.data(), 3);
+    const std::array<SDL_GPUBuffer*, 4> read{model.buffer.get(), placements_.get(), variants_.get(), old_.buffer()};
+    SDL_BindGPUVertexStorageBuffers(pass, 0, read.data(), old_.buffer() == nullptr ? 3 : 4);
     SDL_DrawGPUPrimitives(pass, model.boxes * kCornersOfBox, count, 0, 0);
     return std::size_t{model.boxes} * (kCornersOfBox / 3) * count;
 }
@@ -175,7 +195,22 @@ void Models::draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
     const NamedWork work(buffer, "models");
     SDL_BindGPUGraphicsPipeline(pass, programs_.solid.get());
     for (const Shown& shown : shown_) {
-        if (!shown.only_shadow) {
+        if (!shown.only_shadow && !shown.moves) {
+            triangles_ += draw(buffer, pass, shown, 0, shown.things, false);
+            ++calls_;
+        }
+    }
+}
+
+void Models::draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
+    const auto wanted = [](const Shown& shown) { return shown.moves && !shown.only_shadow; };
+    if (std::ranges::none_of(shown_, wanted)) {
+        return;
+    }
+    const NamedWork work(buffer, "models that move");
+    SDL_BindGPUGraphicsPipeline(pass, programs_.moving.get());
+    for (const Shown& shown : shown_) {
+        if (wanted(shown)) {
             triangles_ += draw(buffer, pass, shown, 0, shown.things, false);
             ++calls_;
         }
