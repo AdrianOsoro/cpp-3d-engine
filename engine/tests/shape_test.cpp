@@ -57,6 +57,7 @@ void test_shape(const Shape& shape, float area, float volume) {
 int main() {
     constexpr float kPi = 3.14159265F;
     test_shape(ball(64), 4 * kPi, 4 * kPi / 3);
+    test_shape(capsule(0.5F, 0.75F, 64), kPi + 1.5F * kPi, kPi / 6 + 1.5F * kPi / 4);
     test_shape(ring(2, 0.5F, 96, 48), 4 * kPi * kPi, kPi * kPi);
     Shape bad = ball(8);
     bad.triangles[5] = static_cast<std::uint32_t>(bad.corners.size());
@@ -67,6 +68,6 @@ int main() {
     bad = ball(8);
     bad.corners[3].normal.y = std::numeric_limits<float>::quiet_NaN();
     CHECK(throws<std::invalid_argument>([&] { must_fit(bad); }));
-    CHECK(throws<std::invalid_argument>([] { ball(3); }) && throws<std::invalid_argument>([] { ring(1, 1, 8, 8); }));
+    CHECK(throws<std::invalid_argument>([] { capsule(1, 1, 6); }) && throws<std::invalid_argument>([] { ball(3); }) && throws<std::invalid_argument>([] { ring(1, 1, 8, 8); }));
     std::println("shapes: all good");
 }

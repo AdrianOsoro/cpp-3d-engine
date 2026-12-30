@@ -13,7 +13,7 @@ namespace engine {
 namespace {
 
 constexpr std::string_view kWhat = "SHPE";
-constexpr std::uint32_t kVersion = 1;
+constexpr std::uint32_t kVersion = 2;
 constexpr std::size_t kNumbersOfCorner = 12;
 static_assert(sizeof(ShapeCorner) == kNumbersOfCorner * sizeof(float));
 
@@ -25,11 +25,17 @@ float take(ByteReader& from) { return std::bit_cast<float>(from.number<std::uint
 }  // namespace
 
 void must_fit(const ShapeModel& model) {
+    for (const Image& picture : model.pictures) {
+        must_fit(picture);
+    }
     for (const ShapeMaterial& m : model.materials) {
         const auto good = [](float value, float most) { return value >= 0 && value <= most; };  // false for what is no number
         const auto light = [&](float value) { return good(value, 1e6F); };
         if (!std::ranges::all_of(m.colour, light) || !std::ranges::all_of(m.glows, light) || !good(m.metal, 1) || !good(m.rough, 1)) {
             throw std::invalid_argument("the material '" + m.name + "' has a number out of its bounds");
+        }
+        if (m.picture != kNoPicture && m.picture >= model.pictures.size()) {
+            throw std::invalid_argument("the material '" + m.name + "' wants a picture that is not there");
         }
     }
     for (const ShapePart& part : model.parts) {
@@ -43,12 +49,19 @@ void must_fit(const ShapeModel& model) {
 Bytes packed(const ShapeModel& model) {
     must_fit(model);
     ByteWriter rest;
+    rest.number(static_cast<std::uint32_t>(model.pictures.size()));
+    for (const Image& picture : model.pictures) {
+        rest.number(static_cast<std::uint32_t>(picture.width));
+        rest.number(static_cast<std::uint32_t>(picture.height));
+        rest.bytes(picture.rgba);
+    }
     rest.number(static_cast<std::uint32_t>(model.materials.size()));
     for (const ShapeMaterial& m : model.materials) {
         rest.text(m.name);
         for (const float value : {m.colour[0], m.colour[1], m.colour[2], m.metal, m.rough, m.glows[0], m.glows[1], m.glows[2]}) {
             put(rest, value);
         }
+        rest.number(m.picture);
     }
     rest.number(static_cast<std::uint32_t>(model.parts.size()));
     for (const ShapePart& part : model.parts) {
@@ -93,12 +106,23 @@ ShapeModel unpacked(ByteView bytes) {
         }
         return many;
     };
-    model.materials.resize(count(2 + 8 * sizeof(float)));
+    model.pictures.resize(count(2 * sizeof(std::uint32_t) + 4));
+    for (Image& picture : model.pictures) {
+        const auto width = from.number<std::uint32_t>(), height = from.number<std::uint32_t>();
+        const std::uint64_t bytes_of_it = std::uint64_t{4} * width * height;
+        if (width > kMostTextureEdge || height > kMostTextureEdge || bytes_of_it > from.left()) {
+            throw std::runtime_error("the data is cut short");
+        }
+        const ByteView points = from.bytes(static_cast<std::size_t>(bytes_of_it));
+        picture = {static_cast<int>(width), static_cast<int>(height), {points.begin(), points.end()}};
+    }
+    model.materials.resize(count(2 + 8 * sizeof(float) + sizeof(std::uint32_t)));
     for (ShapeMaterial& m : model.materials) {
         m.name = from.text();
         for (float* const value : {&m.colour[0], &m.colour[1], &m.colour[2], &m.metal, &m.rough, &m.glows[0], &m.glows[1], &m.glows[2]}) {
             *value = take(from);
         }
+        m.picture = from.number<std::uint32_t>();
     }
     model.parts.resize(count(3 * sizeof(std::uint32_t)));
     for (ShapePart& part : model.parts) {
