@@ -38,6 +38,7 @@ public:
         const bool valid = place < slots_.size() && slots_[place].used && slots_[place].turn == number >> kPlaceBits;
         return valid ? &slots_[place].thing : nullptr;
     }
+    Thing* find(Handle handle) { return const_cast<Thing*>(std::as_const(*this).find(handle)); }
     bool remove(Handle handle) {  // false if there was no such thing
         if (find(handle) == nullptr) {
             return false;

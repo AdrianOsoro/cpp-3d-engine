@@ -83,7 +83,7 @@ finished only when the owner has seen it as well.
 - [x] Floating: each body as deep as its weight says, drag and the first moment by the formulas to 1 in 50, a square log that turns onto its edge, a raft that leans, and the same on 1 and 8 threads (`engine_pool_test`, and the scene "Floating", which has no cells and checks itself)
 - [x] Ragdolls: people of sixteen bones whose joints lean and twist only as far as ours, 60 falls down stairs with 72 mm at the worst joint for a blink, all still in the end, and the same on 1 and 8 threads (`engine_ball_joint_test`, `engine_doll_test`, and the scene "Falling people", which has no cells and checks itself)
 - [x] A vehicle: springs, tyres that slip, gears and brakes that keep their grip; stopping, turning, climbing and tipping over by the formulas, over kerbs and a gap, and the same on any number of threads (`engine_car_test`, and the scene "Cars", which has no cells and checks itself)
-- [ ] Soft bodies
+- [x] Soft bodies: cloth, nets and jelly that stretch, sag, bend and fall as the formulas say, carry crates, sleep, and end the same on 1 and 8 threads (`engine_soft_body_test`, `engine_soft_look_test`, `engine_card_shape_test`, and the scene "Cloth and jelly", which has no cells and checks itself)
 - [ ] Blocks that break loose: a wooden tower is cut through and falls, at a steady 60 frames a second
 
 ## Rules
