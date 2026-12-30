@@ -17,7 +17,7 @@ int main(int argc, char** argv) {
         for (const engine::ShapePart& part : read.model.parts) {
             triangles += part.shape.triangles.size() / 3;
         }
-        std::println("{}: {} triangles in {} parts", argv[2], triangles, read.model.parts.size());
+        std::println("{}: {} triangles in {} parts, {} pictures", argv[2], triangles, read.model.parts.size(), read.model.pictures.size());
         for (const std::string& what : read.left_out) {
             std::println("left out: {}", what);
         }
