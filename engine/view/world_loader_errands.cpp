@@ -46,7 +46,7 @@ void WorldLoader::ask() {
 // Reads a region and works out the levels that are wanted and not there yet. Runs in an errand.
 WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& source, WorldSave* save, const Key& key, RegionLevels have, int finest) {
     const Timed timed("errand: read a region");
-    NewRegion fresh{key, {}, false, {}, false};
+    NewRegion fresh{.key = key, .levels = {}, .problem = {}};
     try {
         std::optional<Region> region;
         {
@@ -109,13 +109,15 @@ WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& sou
 
 void WorldLoader::ask_region(const Key& key, RegionSlot& slot) {
     slot.under_way = true;
+    slot.given_up = false;
     {
         const std::scoped_lock lock(shared_->mutex);
         state_.under_way = ++shared_->under_way;
         shared_->regions.reserve(shared_->under_way + shared_->regions.size());  // so that an errand can always hand over its result
     }
-    errands_.send([shared = shared_.get(), source = &source_, save = save_, key, have = slot.levels, finest = kept_from(slot.needed), rubbish = std::exchange(rubbish_, {})] {
-        NewRegion fresh = shared->is_closing() ? NewRegion{key, {}, true, {}, false} : load_region(*shared, *source, save, key, have, finest);
+    errands_.send([shared = shared_.get(), source = &source_, save = save_, key, have = slot.levels, finest = kept_from(slot.needed), given_up = &slot.given_up, rubbish = std::exchange(rubbish_, {})] {
+        const bool useless = *given_up || shared->is_closing();
+        NewRegion fresh = useless ? NewRegion{.key = key, .levels = {}, .problem = {}, .given_up = true} : load_region(*shared, *source, save, key, have, finest);
         const std::scoped_lock lock(shared->mutex);
         shared->regions.push_back(std::move(fresh));
         shared->one_done(shared->under_way);
@@ -125,13 +127,12 @@ void WorldLoader::ask_region(const Key& key, RegionSlot& slot) {
 // Makes the meshes of a column. Runs in an errand.
 WorldLoader::NewMeshes WorldLoader::mesh_column(Shared& shared, WorldSource& source, const std::shared_ptr<const Kinds>& known, std::size_t names, const Key& key, const LevelCells& own,
                                                 const CellsBeside& beside) {
-    NewMeshes fresh{key, {}, 0, {}, true};
-    const bool closing = shared.is_closing();
+    NewMeshes fresh{.key = key, .meshes = {}, .problem = {}};
     static const PackedSection unknown(kUnknown);
     try {
-        const auto kinds = closing ? known : kinds_for(shared, source, known, names);
+        const auto kinds = kinds_for(shared, source, known, names);
         fresh.all_known = kinds->names >= names;
-        for (int y = own.box.low.y; !closing && y < own.box.low.y + own.box.count.y; ++y) {
+        for (int y = own.box.low.y; y < own.box.low.y + own.box.count.y; ++y) {
             const Int3 here{key.x, y, key.z};
             SectionBlock block{};
             for (std::size_t i = 0; i < kBlock; ++i) {
@@ -156,6 +157,7 @@ WorldLoader::NewMeshes WorldLoader::mesh_column(Shared& shared, WorldSource& sou
 void WorldLoader::ask_column(const Key& key) {
     Column& column = columns_.at(key);
     column.under_way = true;
+    column.given_up = false;
     column.outdated = false;
     column.refused = 0;
     column.remakes_asked = remakes_begun_;
@@ -171,9 +173,10 @@ void WorldLoader::ask_column(const Key& key) {
     for (int i = 0; i < 9; ++i) {
         beside[static_cast<std::size_t>(i)] = cells_at(key.x + i % 3 - 1, key.z + i / 3 - 1);
     }
-    errands_.send([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, key, own = cells_at(key.x, key.z), beside, rubbish = std::exchange(rubbish_, {})] {
+    errands_.send([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, key, own = cells_at(key.x, key.z), beside, given_up = &column.given_up, rubbish = std::exchange(rubbish_, {})] {
         const Timed timed("errand: mesh");
-        NewMeshes fresh = mesh_column(*shared, *source, known, names, key, *own, beside);
+        const bool useless = *given_up || shared->is_closing();
+        NewMeshes fresh = useless ? NewMeshes{.key = key, .meshes = {}, .problem = {}, .given_up = true} : mesh_column(*shared, *source, known, names, key, *own, beside);
         const std::scoped_lock lock(shared->mutex);
         shared->meshes.push_back(std::move(fresh));
         shared->one_done(shared->under_way);

@@ -90,6 +90,16 @@ void WorldLoader::plan(const Key& key) {
 }
 
 void WorldLoader::let_go() {
+    for (auto& [key, column] : columns_) {
+        if (column.under_way) {
+            column.given_up = column.wanted_in != planned_in_;
+        }
+    }
+    for (auto& [key, slot] : regions_) {
+        if (slot.under_way) {
+            slot.given_up = slot.needed == kLevels;
+        }
+    }
     std::erase_if(columns_, [&](auto& entry) {
         Column& column = entry.second;
         if (column.wanted_in == planned_in_) {

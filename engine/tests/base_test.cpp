@@ -10,6 +10,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "engine/base/fixed_steps.hpp"
@@ -20,10 +21,23 @@
 #include "engine/base/ints.hpp"
 #include "engine/base/jobs.hpp"
 #include "engine/base/timing.hpp"
+#include "engine/platform/screen.hpp"
+#include "engine/rigid/joint.hpp"
+#include "engine/rigid/zones.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 
 using namespace engine;
+
+// Who mixes up two kinds of handle must hear it from the compiler, and no plain number may pass for one.
+template <typename... Each>
+constexpr bool all_unlike() {
+    const auto apart = []<typename One>(std::type_identity<One>) {
+        return ((std::is_same_v<One, Each> || !std::is_convertible_v<Each, One>) && ...) && !std::is_convertible_v<std::uint32_t, One> && !std::is_convertible_v<One, std::uint32_t>;
+    };
+    return (apart(std::type_identity<Each>{}) && ...);
+}
+static_assert(all_unlike<MeshHandle, ModelHandle, ShapeHandle, TextureHandle, rigid::BodyId, rigid::JointId, rigid::ZoneId>());
 
 namespace {
 
