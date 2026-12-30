@@ -59,13 +59,14 @@ struct Caster {  // a ball round something that may throw a shadow, from the eye
     float radius = 0;
 };
 class Shadows;  // shadows.hpp
+class Waters;   // water.hpp
 
 struct CardPainter::Parts {
     using Command = SDL_GPUIndexedIndirectDrawCommand;
 
     // The parts of a mesh as they lie on the card. Solid and cut-out rectangles are sorted by side: from most places three
     // of a section's six sides are seen from behind, and then the card need not look at them at all.
-    static constexpr std::size_t kSolid = 0, kCutOut = 6, kGlass = 12, kSkirts = 13, kMeshParts = 19;
+    static constexpr std::size_t kSolid = 0, kCutOut = 6, kGlass = 12, kWater = 13, kSkirts = 14, kMeshParts = 20;
     struct Kept {
         std::uint32_t block = 0, first = 0;  // which large buffer, and which rectangle in it
         std::array<std::uint32_t, kMeshParts + 1> starts{};
@@ -138,6 +139,7 @@ struct CardPainter::Parts {
     CardSampler nearest, mixing;  // the first takes one texel, the other mixes four, up to the edge
     Daylight day;
     CardTexture sky_table, cloud_map;
+    std::uint64_t cloud_maps = 0;  // how many there were so far, so that whoever copies it knows that it has changed
     bool cloudy = false;  // wanted, that is
     struct CloudWork {    // the map in the making. Until it is finished the sky keeps the one it has
         CardPipeline clouds, soften;
@@ -149,6 +151,7 @@ struct CardPainter::Parts {
     std::unique_ptr<Glow> glow;
     bool glows = false;  // wanted, that is; without its pictures there is none
     std::unique_ptr<Shadows> shadows;
+    std::unique_ptr<Waters> waters;
     std::unique_ptr<Models> models;
     std::unique_ptr<Shapes> shapes;
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once

@@ -86,6 +86,7 @@ void SoftwarePainter::flatten(const DrawItem& item, std::vector<Face>& out) cons
     for (const Layer layer : {Layer::solid, Layer::cut_out, Layer::see_through}) {
         take(mesh.layer(layer), layer);
     }
+    take(mesh.layer(Layer::water), Layer::solid);
     for (const Side side : kSides) {
         if ((item.skirts >> index_of(side) & 1) != 0) {
             take(mesh.skirt(side), Layer::solid);

@@ -18,6 +18,7 @@
 #include "engine/view/model.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/texture.hpp"
+#include "engine/view/water.hpp"
 #include "engine/voxel/looks.hpp"
 #include "engine/voxel/mesh.hpp"
 
@@ -71,6 +72,9 @@ class Painter {
 public:
     virtual ~Painter() = default;
     virtual void use_materials(std::span<const Material> materials) = 0;
+    // What the numbers in Material::water and WaterSurface::water mean, from now on. A painter that cannot draw water shows cells of it
+    // in their plain colour, and surfaces not at all.
+    virtual void use_waters(std::span<const Water>) {}
     virtual MeshHandle keep(const Mesh& mesh) = 0;
     // From now on the handle shows nothing, whatever is kept later. To use it still is a mistake, which the log tells.
     virtual void forget(MeshHandle mesh) = 0;

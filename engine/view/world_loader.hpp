@@ -49,6 +49,7 @@ public:
     // material was told to be must not change. Never called twice at once.
     virtual std::vector<Look> looks_of(std::span<const std::string> names) = 0;
     virtual std::vector<Material> materials() = 0;
+    virtual std::vector<Water> waters() { return {}; }  // what Material::water means
     // What each name is to a body that walks into it. Everything is an obstacle if the game does not say otherwise.
     virtual std::vector<Feel> feels_of(std::span<const std::string> names) { return std::vector<Feel>(names.size(), Feel::solid); }
     // Names that cells with these names may get in play, such as the open door for a closed one. They get their numbers and
@@ -164,6 +165,7 @@ private:
     struct Kinds {
         LookTable near, far;
         std::vector<Material> materials;
+        std::vector<Water> waters;
         std::shared_ptr<const SolidTable> solids;
         std::shared_ptr<const CellRules> rules;
         std::shared_ptr<const HandTable> hands;
@@ -231,6 +233,7 @@ private:
         Key key;
         int y = 0;
         std::array<PackedSection, kBlock> block;  // see level_cells.hpp
+        std::shared_ptr<const WaterTops> waters;
     };
     struct Remade {
         Key key;

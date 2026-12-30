@@ -6,6 +6,7 @@
 #include "engine/card/models.hpp"
 #include "engine/card/shapes.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/water.hpp"
 
 namespace engine {
 
@@ -114,7 +115,9 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
     target.texture = to;
     target.load_op = keeps ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_DONT_CARE;
     target.store_op = SDL_GPU_STOREOP_STORE;
-    target.cycle = !keeps;
+    // Asked to cycle, SDL makes a second picture if the card still reads the first, and prepares it in this very work. If that is then
+    // cancelled, because the card refused something, the second one stays unprepared and is used all the same later.
+    target.cycle = false;
     const RenderPass whole(buffer, name, target);
     SDL_GPURenderPass* const pass = whole.get();
     SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
@@ -186,6 +189,7 @@ void CardPainter::Parts::resize(int wide, int high) {
     light = make_texture(device, "light", kLightFormat, kDrawnAndRead, scene.width, scene.height);
     depth = make_texture(device, "depth", kDepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, scene.width, scene.height, samples);
     glow->use(glows, scene);
+    waters->resize(scene);
     picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
     if (share < 1) {
         small = make_texture(device, "picture, not yet enlarged", kPictureFormat, kDrawnAndRead, scene.width, scene.height);

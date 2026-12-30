@@ -27,8 +27,10 @@ constexpr int v_axis_of(Side side) { return axis_of(side) == 1 ? 2 : 1; }
 enum class Layer : std::uint8_t {
     solid,        // drawn first; hides what lies behind it
     cut_out,      // has holes, such as leaves and bars: each point is there or not
-    see_through,  // tints what lies behind it, such as glass and water: drawn last, from far to near
+    see_through,  // tints what lies behind it, such as glass: drawn last, from far to near
+    water,        // see view/water.hpp. A painter that was told of no water shows it as solid
 };
+inline constexpr std::size_t kLayers = 4;
 
 // In sixteenths of a cell, as fine as the shapes of a block game need. 0..16 is the whole width.
 inline constexpr int kFine = 16;
@@ -43,6 +45,7 @@ struct Material {
     bool glows = false;
     float rough = 1;  // 0: a mirror, 1: dull. See view/surface.hpp
     float metal = 0;  // 1: metal
+    std::uint8_t water = 0;  // for Layer::water: which of the painter's waters, counted from 1
     friend bool operator==(const Material&, const Material&) = default;
 };
 
@@ -55,9 +58,12 @@ struct Look {
     std::vector<Box> boxes;                   // none means that it fills its cell
     // Water reaches a little below the top of its cell, but fills it if there is more water above.
     bool fills_under_itself = false;
+    // It hides the upper side of what lies under it, although its layer is not solid: far water, whose bed nobody sees. The banks beside
+    // it stay, for its surface is not always as high as its cells (see WaterTops in view/level_cells.hpp).
+    bool hides_ground = false;
 };
 
-// Coarse cells stand for many small ones, so for them everything is a plain solid cube, or nothing if it is thin.
+// Coarse cells stand for many small ones, so for them everything is a plain solid cube, or water, or nothing if it is thin.
 std::vector<Look> far_looks(std::span<const Look> looks);
 
 // A rectangle on the surface of a shape, in sixteenths from the cell's corner.
@@ -74,8 +80,9 @@ public:
     explicit LookTable(std::span<const Look> looks);
 
     // One small number tells the mesher what to do with a cell; most cells need nothing else.
-    static constexpr std::uint16_t kSolidCube = 1, kOtherCube = 2, kShape = 4, kClosed = 8, kFillsUnderItself = 16, kShades = 32;
-    // kShades: a whole cube that keeps light of the sky from the faces round it. Leaves do, glass does not. See corners.hpp.
+    static constexpr std::uint16_t kSolidCube = 1, kOtherCube = 2, kShape = 4, kClosed = 8, kFillsUnderItself = 16, kShades = 32, kFillsFarCells = 64;
+    // `hides(side)`: that side of it covers what lies beyond. kClosed: all six do. kFillsFarCells: it counts where cells are put together.
+    // kShades: a whole cube that keeps light of the sky from the faces round it. Leaves do, glass and water do not. See corners.hpp.
     static constexpr std::uint16_t hides(Side side) { return static_cast<std::uint16_t>(0x100U << index_of(side)); }
     std::uint16_t traits(CellId id) const { return traits_[id]; }
 

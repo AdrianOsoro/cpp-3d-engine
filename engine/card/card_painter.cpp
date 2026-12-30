@@ -12,12 +12,13 @@
 #include "engine/card/painter_parts.hpp"
 #include "engine/card/shadows.hpp"
 #include "engine/card/shapes.hpp"
+#include "engine/card/water.hpp"
 
 namespace engine {
 
 namespace {
 
-constexpr float kGrow = 0.04F;  // of a pixel, see world.vert. The card places corners to 1/256 of one, so this is plenty
+constexpr float kGrow = 0.04F;  // of a pixel, see rectangles.glsl. The card places corners to 1/256 of one, so this is plenty
 constexpr float kGlow = 0.05F;  // how much of the light goes astray, see glow.hpp
 
 }  // namespace
@@ -35,6 +36,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
     p.glow = std::make_unique<Glow>(p.device);
     p.use_daylight(day);
     p.shadows = std::make_unique<Shadows>(p.device);
+    p.waters = std::make_unique<Waters>(p.device);
     p.models = std::make_unique<Models>(p.device, p.samples);
     p.shapes = std::make_unique<Shapes>(p.device, p.samples);
     p.index_up_to(1);
@@ -95,6 +97,9 @@ void CardPainter::Parts::list_commands(const Camera& camera, std::span<const Dra
         };
         constexpr std::uint8_t kAll = 0x3f;
         add_sides(solid_commands[mesh.block], kSolid, kAll);
+        if (!waters->any()) {
+            add(solid_commands[mesh.block], kWater);
+        }
         add_sides(solid_commands[mesh.block], kSkirts, item.skirts);
         end_command(solid_commands[mesh.block]);
         add_sides(cut_out_commands[mesh.block], kCutOut, kAll);
@@ -110,7 +115,8 @@ void CardPainter::Parts::list_commands(const Camera& camera, std::span<const Dra
         }
         ++glass_runs.back().count;
     }
-    numbers.commands = glass_commands.size();
+    waters->list(*this, camera, items);
+    numbers.commands = glass_commands.size() + waters->commands().size();
     for (std::size_t i = 0; i < blocks.size(); ++i) {
         numbers.commands += solid_commands[i].size() + cut_out_commands[i].size();
     }
@@ -148,6 +154,7 @@ void CardPainter::Parts::send_lists(SDL_GPUCommandBuffer* buffer) {
     std::ranges::for_each(solid_commands, put);
     std::ranges::for_each(cut_out_commands, put);
     put(glass_commands);
+    put(waters->commands());
     SDL_UnmapGPUTransferBuffer(device, lists.get());
     const CopyPass pass(buffer, "send places and commands");
     const SDL_GPUTransferBufferLocation from_places{lists.get(), 0}, from_commands{lists.get(), place_bytes};
@@ -173,6 +180,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
     shadows->tell_where(buffer, camera.eye);
+    waters->draw_beds(buffer, *this, static_cast<std::uint32_t>(numbers.commands - waters->commands().size()));
 
     SDL_GPUColorTargetInfo target{};
     target.load_op = SDL_GPU_LOADOP_DONT_CARE;  // the sky fills what nothing else does
@@ -232,12 +240,14 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         SDL_BindGPUFragmentSamplers(pass, 1, &of_clouds, 1);
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     }
+    numbers.calls += waters->draw(buffer, pass, *this, camera.eye);
     if (framed) {
         draw_outline(buffer, pass, camera);
     }
     if (!line_ends.empty()) {
         draw_debug(pass);
     }
+    SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
     shadows->bind(pass);  // the clouds lay there
     if (!glass_runs.empty()) {
         // Panes side by side must not reach over each other, or their common edge would be tinted twice.
@@ -405,6 +415,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.shadows->handing_in();
     SDL_GPUFence* const fence = work.hand_in_with_fence("the graphics card did not take the picture");
     p.shadows->handed_in();
+    p.waters->handed_in();
     p.watch.handed_in(fence);
     p.drawn = true;
 }
@@ -448,6 +459,9 @@ void CardPainter::put_on_top(const Flat& flat) {
         p.flat_changed = true;
     }
 }
+
+void CardPainter::use_waters(std::span<const Water> waters) { parts_->waters->use(waters, parts_->samples, parts_->scene); }
+void CardPainter::lay_waters(std::span<const WaterSurface> surfaces, double seconds) { parts_->waters->lay(surfaces, seconds); }
 
 void CardPainter::draw_glow(bool wanted) {
     Parts& p = *parts_;

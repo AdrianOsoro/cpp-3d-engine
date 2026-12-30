@@ -121,6 +121,29 @@ void test_steps() {
     CHECK(out.steps >= 50 && out.steps <= 80);
 }
 
+// Waves run with the steps and not with the computer's clock: a world that waits, or is played again, has the same waves. In between two
+// steps they are as far as everything else, and they never run backwards.
+void test_age_of_the_world() {
+    for (const double rate : {30.0, 60.0, 144.0}) {
+        Machine machine;
+        machine.clock.frame = 1 / rate;
+        double before = 0;
+        play(machine, [&](Played& game) {
+            game.on_draw = [&](Played& self, Picture& picture, double share) {
+                CHECK(picture.seconds >= before && picture.waters.empty());
+                CHECK(self.steps == 0 ? picture.seconds == 0 : std::abs(picture.seconds - (self.steps - 1 + share) / 60) < 1e-9);
+                before = picture.seconds;
+                picture.seconds = 1e6;  // a game may say another, but only for this picture
+                picture.waters.resize(3);
+                if (self.steps > 100) {
+                    self.host.leave(0, Leave::now);
+                }
+            };
+        });
+        CHECK(before > 1.5);
+    }
+}
+
 // In a test every picture is one step, however long it took to make.
 void test_step_each_picture() {
     Machine machine;
@@ -415,6 +438,7 @@ void test_heap() {
 
 int main() {
     test_steps();
+    test_age_of_the_world();
     test_step_each_picture();
     test_standing_still();
     test_hidden();

@@ -29,9 +29,9 @@ static_assert(sizeof(Vertex) == 8);
 
 // All of a section's rectangles in one array, part after part, so that it is one upload and one piece of memory.
 struct Mesh {
-    // The first three parts are the layers. Then for each side a skirt: faces that the neighbour hides, but only as long as
+    // The first parts are the layers. Then for each side a skirt: faces that the neighbour hides, but only as long as
     // it is drawn as finely as this section. Where it is coarser or finer, the skirt closes the crack between them.
-    static constexpr std::size_t kParts = 3 + 6;
+    static constexpr std::size_t kParts = kLayers + 6;
     std::vector<Vertex> vertices;
     std::array<std::uint32_t, kParts + 1> starts{};
     // Not in the corners of the rectangles, although graphics cards have often been given it so: then only faces with equal
@@ -40,8 +40,8 @@ struct Mesh {
 
     std::span<const Vertex> part(std::size_t i) const { return std::span(vertices).subspan(starts[i], starts[i + 1] - starts[i]); }
     std::span<const Vertex> layer(Layer layer) const { return part(static_cast<std::size_t>(layer)); }
-    std::span<const Vertex> skirt(Side side) const { return part(3 + index_of(side)); }
-    std::size_t rectangles() const { return starts[3] / 4; }  // without skirts
+    std::span<const Vertex> skirt(Side side) const { return part(kLayers + index_of(side)); }
+    std::size_t rectangles() const { return starts[kLayers] / 4; }  // without skirts
     bool empty() const { return vertices.empty(); }
     friend bool operator==(const Mesh&, const Mesh&) = default;
 };

@@ -1,7 +1,11 @@
 #include "engine/view/level_cells.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <map>
+#include <ranges>
+#include <utility>
 
 #include "engine/voxel/cell_map.hpp"
 
@@ -37,6 +41,78 @@ std::size_t LevelCells::bytes() const {
     return sum;
 }
 
+WaterTops::WaterTops(const LevelCells& finest, const LookTable& near) {
+    thread_local Cells cells, over;
+    const auto is_water = [&](CellId id) { return near.traits(id) != 0 && id != kUnknown && near.face_key(id, Side::up) >> 16 == static_cast<std::uint32_t>(Layer::water); };
+    for (std::size_t i = 0; i < finest.sections.size(); ++i) {
+        const PackedSection& section = finest.sections[i];
+        if (section.same_everywhere() ? !is_water(section.everywhere()) : std::ranges::none_of(section.kinds(), is_water)) {
+            continue;
+        }
+        const Int3 place = finest.box.place(i);
+        section.unpack(cells);
+        finest.at(place + Int3{0, 1, 0}).unpack(over);
+        std::map<int, int> areas;
+        for (int at = 0; at < static_cast<int>(kSectionCells); ++at) {
+            const int x = at & 31, z = at >> 5 & 31, y = at >> 10;
+            const CellId id = cells[static_cast<std::size_t>(at)];
+            const CellId above = y + 1 < kSectionEdge ? cells[cell_index(x, y + 1, z)] : over[cell_index(x, 0, z)];
+            if (is_water(id) && !(is_water(above) && near.body(above) == near.body(id))) {
+                int top = near.faces(id).empty() ? kFine : 0;  // a whole cube has no faces of its own
+                for (const ShapeFace& face : near.faces(id)) {
+                    top = face.side == Side::up ? std::max(top, static_cast<int>(face.plane)) : top;
+                }
+                ++areas[(place.y * kSectionEdge + y) * kFine + top];
+            }
+        }
+        for (const auto [top, area] : areas) {
+            tops_.push_back({place.x, place.z, top, area});
+        }
+    }
+    std::ranges::sort(tops_, {}, [](const Top& one) { return std::pair(one.x, one.z); });
+}
+
+std::optional<int> WaterTops::near(double x, double z, int top, int reach) const {
+    const std::pair tile{static_cast<int>(std::floor(x / kSectionEdge)), static_cast<int>(std::floor(z / kSectionEdge))};
+    std::optional<int> found;
+    int largest = 0;
+    for (const Top& one : std::ranges::equal_range(tops_, tile, {}, [](const Top& a) { return std::pair(a.x, a.z); })) {
+        if (std::abs(one.top - top) <= reach && one.area > largest) {
+            found = one.top;
+            largest = one.area;
+        }
+    }
+    return found;
+}
+
+void WaterTops::lay(Mesh& mesh, Int3 section, int level) const {
+    if (level == 0 || tops_.empty()) {
+        return;
+    }
+    const int cell = 1 << level;  // metres; a vertex counts in sixteenths of it, a top in sixteenths of a metre
+    const std::size_t first = mesh.starts[static_cast<std::size_t>(Layer::water)], end = mesh.starts[static_cast<std::size_t>(Layer::water) + 1];
+    for (std::size_t i = first; i < end; i += 4) {
+        const std::span<Vertex> corners = std::span(mesh.vertices).subspan(i, 4);
+        const auto [low, high] = std::ranges::minmax(corners | std::views::transform(&Vertex::y));
+        if (corners[0].side() == Side::down) {
+            continue;
+        }
+        const auto middle = [&](int a, int b, int corner) { return ((a + b) / 2.0 / kFine + corner * kSectionEdge) * cell; };
+        const int bottom = section.y * kSectionEdge * kFine * cell;
+        const std::optional<int> top = near(middle(corners[0].x(), corners[2].x(), section.x), middle(corners[0].z(), corners[2].z(), section.z), high * cell + bottom, kFine * cell);
+        if (!top) {
+            continue;
+        }
+        // Not down to its bed, or the two would lie in the same plane.
+        const int y = std::clamp(static_cast<int>(std::lround(static_cast<double>(*top - bottom) / cell)), std::max(high - kFine, corners[0].side() == Side::up ? 0 : low) + 1, 0x3ff);
+        for (Vertex& corner : corners) {
+            if (corner.y() == high) {
+                corner.place = (corner.place & ~(0x3ffU << 10)) | static_cast<std::uint32_t>(y) << 10;
+            }
+        }
+    }
+}
+
 LevelCells finest_level(const Region& region) {
     LevelCells level{region.box(), region.sections};
     // What the lowest sections hold below the region is unknown, not empty, or the world's underside would be drawn.
@@ -64,13 +140,13 @@ void halve(const LookTable& far, CellsView fine, Int3 corner, CellsSpan coarse) 
                     ids[i] = rows[i >> 1][static_cast<std::size_t>(2 * x) + (i & 1)];
                 }
                 if (std::ranges::all_of(ids, [&](CellId id) { return id == ids[0]; })) {
-                    to[x] = (far.traits(ids[0]) & LookTable::kClosed) != 0 ? ids[0] : kEmpty;
+                    to[x] = (far.traits(ids[0]) & LookTable::kFillsFarCells) != 0 ? ids[0] : kEmpty;
                     continue;
                 }
                 int filled = 0, best_votes = 0;
                 CellId best = kEmpty;
                 for (std::size_t i = 0; i < 8; ++i) {
-                    if ((far.traits(ids[i]) & LookTable::kClosed) == 0) {
+                    if ((far.traits(ids[i]) & LookTable::kFillsFarCells) == 0) {
                         continue;
                     }
                     ++filled;
@@ -102,7 +178,7 @@ PackedSection coarser_section(const LevelCells& fine, const LookTable& far, Int3
     }
     const PackedSection& first = *parts[0];
     if (std::ranges::all_of(parts, [&](const PackedSection* part) { return part->same_everywhere() && part->everywhere() == first.everywhere(); })) {
-        return PackedSection((far.traits(first.everywhere()) & LookTable::kClosed) != 0 ? first.everywhere() : kEmpty);
+        return PackedSection((far.traits(first.everywhere()) & LookTable::kFillsFarCells) != 0 ? first.everywhere() : kEmpty);
     }
     for (int i = 0; i < 8; ++i) {
         parts[static_cast<std::size_t>(i)]->unpack(small);
@@ -112,7 +188,7 @@ PackedSection coarser_section(const LevelCells& fine, const LookTable& far, Int3
 }
 
 LevelCells coarser_level(const LevelCells& fine, const LookTable& far) {
-    LevelCells coarse{coarser_box(fine.box), {}};
+    LevelCells coarse{coarser_box(fine.box), {}, fine.waters};
     coarse.sections.reserve(coarse.box.size());
     for (std::size_t i = 0; i < coarse.box.size(); ++i) {
         coarse.sections.push_back(coarser_section(fine, far, coarse.box.place(i)));

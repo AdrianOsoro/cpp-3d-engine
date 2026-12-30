@@ -13,10 +13,10 @@ using namespace engine;
 
 namespace {
 
-enum : CellId { nothing, stone, grass, glass, post };
+enum : CellId { nothing, stone, grass, glass, post, water, kKinds };
 
 std::vector<Look> sample_looks() {
-    std::vector<Look> looks(5);
+    std::vector<Look> looks(kKinds);
     for (std::size_t id = 0; id < looks.size(); ++id) {
         looks[id].body = static_cast<std::uint16_t>(id);
         looks[id].material.fill(static_cast<std::uint16_t>(id));
@@ -24,6 +24,9 @@ std::vector<Look> sample_looks() {
     looks[nothing].empty = true;
     looks[glass].layer = Layer::see_through;
     looks[post].boxes = {{{6, 0, 6}, {10, 16, 10}}};
+    looks[water].layer = Layer::water;
+    looks[water].boxes = {{{0, 0, 0}, {16, 14, 16}}};
+    looks[water].fills_under_itself = true;
     return looks;
 }
 
@@ -78,6 +81,58 @@ void test_halving(const LookTable& far) {
 }
 
 // Every metre with something to draw is covered by exactly one chosen section.
+// Two lakes, the eastern one 40 m higher, between banks of stone. Whatever the height: near or far, the surface stands where it stands, no
+// wall of water reaches down or up where two levels meet, and beside water that lies lower than its cells the bank has no hole.
+void test_water_is_level(const LookTable& near, const LookTable& far, Jobs& jobs) {
+    constexpr int kWest = 64, kMiddle = 256, kEast = 448;
+    for (int height = 0; height < 17; height += 3) {
+        Region region;
+        region.low = {0, -64, -512};  // as wide as a section of the coarsest level, which would show an edge otherwise
+        region.high = {512, 128, 0};
+        region.names = {"nothing", "stone", "grass", "glass", "post", "water"};
+        const Box3 box = region.box();
+        static Cells cells;
+        for (std::size_t i = 0; i < box.size(); ++i) {
+            for (int at = 0; at < static_cast<int>(kSectionCells); ++at) {
+                const Int3 p = box.place(i) * kSectionEdge + Int3{at & 31, at >> 10, at >> 5 & 31};
+                const bool bank = p.x < kWest || p.x >= kEast || (p.x >= kMiddle - 32 && p.x < kMiddle + 32);
+                const int top = p.x < kMiddle ? height : height + 40;
+                cells[static_cast<std::size_t>(at)] = p.y > (bank ? 80 : top) ? nothing : bank || p.y <= top - 20 ? stone : water;
+            }
+            region.sections.push_back(PackedSection::pack(cells));
+        }
+        const Levels levels(region, near, far, jobs);
+        for (int level = 0; level < kLevels; ++level) {
+            const Levels::Level& here = levels.level(level);
+            const double cell = 1 << level;
+            double lowest_bank = 1000, area = 0;
+            for (std::size_t i = 0; i < here.meshes.size(); ++i) {
+                const Mesh& mesh = here.meshes[i];
+                const Int3 corner = here.cells.box.place(i) * kSectionEdge;
+                const auto metres = [&](int sixteenths, int from) { return (sixteenths / 16.0 + from) * cell; };
+                const auto of_water = mesh.layer(Layer::water);
+                for (std::size_t k = 0; k < of_water.size(); k += 4) {
+                    const Vertex &a = of_water[k], &b = of_water[k + 2];
+                    CHECK(a.side() == Side::up);  // nothing but the surface
+                    const double truth = (metres(a.x(), corner.x) < kMiddle ? height : height + 40) + 14 / 16.0;
+                    CHECK(a.y() == b.y() && std::abs(metres(a.y(), corner.y) - truth) <= cell / 32);
+                    area += std::abs((a.x() - b.x()) * (a.z() - b.z())) / 256.0 * cell * cell;
+                }
+                for (const Side side : kSides) {
+                    CHECK(std::ranges::none_of(mesh.skirt(side), [](const Vertex& v) { return v.material() == water; }));
+                }
+                for (const Vertex& v : mesh.layer(Layer::solid)) {
+                    if (v.side() == Side::east && metres(v.x(), corner.x) == kWest) {
+                        lowest_bank = std::min(lowest_bank, metres(v.y(), corner.y));
+                    }
+                }
+            }
+            CHECK(area == 2.0 * (kMiddle - 32 - kWest) * 512);
+            CHECK(lowest_bank < height);
+        }
+    }
+}
+
 void test_choice(const Levels& levels) {
     std::vector<Chosen> chosen;
     const Camera camera = Camera::looking({100, 20, -100}, {400, 10, -400}, 60, 160, 90);
@@ -242,6 +297,7 @@ int main() {
         }
         CHECK(i == 0 || rectangles[i] < rectangles[i - 1]);
     }
+    test_water_is_level(near, far, jobs);
     test_choice(levels);
     test_pictures(levels);
     test_meshes_can_go(jobs);
