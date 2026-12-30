@@ -111,7 +111,7 @@ struct Reader {
             refuse("the colour `" + colour.name + "` needs at least one value such as #c89070");
         }
         while (more()) {
-            const std::string_view how = word("`glows` or `clear`");
+            const std::string_view how = word("`glows`, `clear`, `rough` or `metal`");
             if (how == "glows") {
                 std::ranges::for_each(colour.choices, [](Material& m) { m.glows = true; });
             } else if (how == "clear") {
@@ -120,8 +120,16 @@ struct Reader {
                     refuse("how solid a clear colour is lies between 0 and 1");
                 }
                 std::ranges::for_each(colour.choices, [&](Material& m) { m.opacity = opacity; });
+            } else if (how == "rough") {
+                const float rough = number("how rough it is");
+                if (rough < 0 || rough > 1) {
+                    refuse("how rough a colour is lies between 0 and 1");
+                }
+                std::ranges::for_each(colour.choices, [&](Material& m) { m.rough = rough; });
+            } else if (how == "metal") {
+                std::ranges::for_each(colour.choices, [](Material& m) { m.metal = 1; });
             } else {
-                refuse("`" + std::string(how) + "` says nothing about a colour; `glows` and `clear` do");
+                refuse("`" + std::string(how) + "` says nothing about a colour; `glows`, `clear`, `rough` and `metal` do");
             }
         }
         colours.push_back(std::move(colour));
@@ -328,6 +336,17 @@ BoxModel read_model(std::string_view text, const std::string& file) {
     return std::move(model);
 }
 
+void must_fit(const BoxModel& model) {
+    for (const ModelBox& box : model.boxes) {
+        if (box.part >= model.parts.size() || std::ranges::any_of(box.colour, [&](std::size_t c) { return c >= model.colours; })) {
+            throw std::invalid_argument("the model " + model.name + " has a box without its part or colour");
+        }
+    }
+    if (model.palette.size() != model.colours * model.variants || model.variants == 0) {
+        throw std::invalid_argument("the palette of the model " + model.name + " has the wrong size");
+    }
+}
+
 BoxModel load_model(const std::filesystem::path& path) {
     const InputFile file(path);
     const Bytes bytes = file.read(0, file.size());
@@ -335,8 +354,7 @@ BoxModel load_model(const std::filesystem::path& path) {
 }
 
 void place_parts(const BoxModel& model, const Pose& pose, const Drives& drives, Place eye, std::span<Placement> parts) {
-    // Minus, because a compass goes round the other way than the right hand about y.
-    const Placement whole = shift_by(pose.at - eye) * turn_about(1, -pose.turn) * (pose.tilt == 0 ? Placement{} : turn_about(0, pose.tilt));
+    const Placement whole = placement(pose, eye);
     for (std::size_t i = 0; i < model.parts.size(); ++i) {
         const ModelPart& part = model.parts[i];
         Placement& out = parts[i];

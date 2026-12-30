@@ -1,12 +1,12 @@
 # The engine
 
-The base of our own game engine, in C++23. Its first world is the replica of Victoria, but only one small part knows that:
-other games can use the rest. It needs nothing but the standard library, except for the window and the graphics card: those
+Our own 3D game engine, in C++23 and GLSL, and the reason for this repository. Games made with it get repositories of their own. The replica of
+Melbourne is only its largest test world, and one small part alone knows of it (`adapter/`). It needs nothing but the standard library, except for the window and the graphics card: those
 use SDL3, and everything else is built and tested without it.
 
 What the engine shall become is in [OBJECTIVES.md](OBJECTIVES.md). What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
 
-## Walk and fly through Melbourne
+## Try it in the test world: walk and fly through Melbourne
 
 One command, from the folder of the project:
 
@@ -66,16 +66,16 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
-| `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are and where they were a step ago, `near` who is near whom. It knows no cells. |
+| `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
-| `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
+| `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card. `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `shadows`: draws the shadow maps of the sun. `water`: rivers and lakes. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `app/` | What every game would otherwise write again: `game` (what a game is to the engine), `loop` (the order of a frame), `run` (opens card and window, catches errors, closes all). The only part that nothing else in the engine may use. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_lab` (small worlds that each show one thing, see below), `engine_card_bench` (times of the graphics card), `engine_card_look` (pictures from the graphics card, from any place; with `card_clock` also what each part of a picture costs it), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
+| `tools/` | `engine_export` (map to region files), `engine_convert` (a glTF model to the engine's own `.shape` file), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_lab` (small worlds that each show one thing, see below), `engine_card_bench` (times of the graphics card), `engine_card_look` (pictures from the graphics card, from any place; with `card_clock` also what each part of a picture costs it), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -105,14 +105,15 @@ Full screen, sharpness, frame limits, F8 (`traces`) and a log (`logs`, a folder)
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(engine GIT_REPOSITORY https://github.com/AdrianOsoro/mc-world GIT_TAG a-tag GIT_SHALLOW ON SOURCE_SUBDIR engine)
+FetchContent_Declare(engine GIT_REPOSITORY https://github.com/AdrianOsoro/cpp-3d-engine GIT_TAG a-tag GIT_SHALLOW ON SOURCE_SUBDIR engine)
 FetchContent_MakeAvailable(engine)
 target_link_libraries(my_game PRIVATE engine_app)
 ```
 
 `GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
-disk goes too: `add_subdirectory(../mc-world/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
-where `scripts/get-engine-packages.sh` has unpacked them. Build with `-DCMAKE_BUILD_TYPE=Release`, or all will be slow. Compiler and switches must
+disk goes too: `add_subdirectory(../cpp-3d-engine/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
+where `scripts/get-engine-packages.sh` has unpacked them. Build with `-DCMAKE_BUILD_TYPE=Release`, or all will be slow. For what you give to others add
+`-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON`, and do not use `-march=native`; here the preset `ship` does both. Compiler and switches must
 be the same for the engine and the game, which this way they are.
 
 **Who owns the cells.** A `CellMap` copies no cells. It only points into the bytes of the `PackedSection`s it was given, so whoever fills the
@@ -139,6 +140,15 @@ what to look at and which key does what: 1 to 9 choose the scene, P stands still
 file in `tools/lab`; `scene.hpp` says how. A test (`engine_lab_scenes`) plays each of them three times, once with one thread. In every step it asks
 the scene whether its promise holds, and in the end state and picture have to be the same, and like the picture in
 `tests/pictures` that a person once found right; `ENGINE_APPROVE=yes cmake --build build --target engine_lab_approve` makes these anew, and without the first word it does nothing. Those were made on one computer; another graphics card may need more tolerance.
+
+**A model of your own.** Export it from Blender (File, Export, glTF 2.0) and show it:
+
+```bash
+scripts/lab.sh --model chair.glb
+```
+
+The script converts it with `engine_convert`, which says what it leaves out, and the lab shows it as large as it is, turning slowly, beside a post as high as
+a person. Colours, metal, roughness and light of its own are there; pictures on the surface are not yet. `tests/models/lamp.gltf` is one to try.
 
 ## From a cell to a pixel
 
@@ -534,6 +544,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   tints as it should, and lamps can be added.
 - **Four shadow maps round the eye, each four times as wide as the one before.** Near ones are fine, far ones reach 1.5 km. They lie
   round the eye and not only before it, so turning the head needs no new map, and what stands behind you still throws its shadow.
+- **Pictures on shapes** (`view/texture.hpp`, `card/textures.hpp`) lie in arrays: all of one size, each in a layer of its own, so that they never
+  mix at their edges as they would side by side in one large picture. The smaller versions for far away are mixed as light, not as screen
+  colours, or everything would get darker with distance. The card may take up to 16 points along a slanted surface, which keeps a floor sharp
+  into the distance. The scene "Pictures on surfaces" in the lab shows it. Memory: a third more than the pictures themselves.
 - **A wide shadow map is drawn in portions.** It holds millions of triangles, which would take 5 to 8 ms of one picture. So each picture
   draws at most 400 000 of them on a spare sheet, and the map moves there when it is ready. Only when the eye has left a map's reach
   (at the start, or after a jump) it is drawn whole and at once.
@@ -661,7 +675,7 @@ with the 67 % it chose.
 - SDL_GPU has no clock on the card, so the times above include the way there and back.
 
 - Creatures have no aim and find no way: they go straight on until something stops them. A closed door is a wall until someone clicks on it.
-- A figure turns in quarters and has no joints. `view/moving` can do both, but the painter of the graphics card does not draw its models yet.
+- A figure turns in quarters and has no joints. `view/moving` can do both, and the graphics card draws its models, but the creatures do not use them yet.
 - No test here cuts the power. SIGKILL ends the program, but the system still brings to the disk whatever it was given, in full. What is
   tested is that everything is brought to the disk in the order that a power cut asks for; a disk that says "done" too early can still
   break it. A single file that the disk spoils is replaced by the older one, and is then a save behind the others; the player is told.

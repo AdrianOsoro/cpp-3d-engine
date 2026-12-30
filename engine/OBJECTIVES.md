@@ -110,7 +110,7 @@ The game should never load a PNG or a model source file. An offline tool convert
 - [ ] Content hash and dependency graph, so only changed assets are rebuilt
 - [ ] Same input always produces byte-identical output
 - [ ] glTF 2.0 import for models, skeletons and animations
-- [ ] Mipmaps generated in linear space for colour textures
+- [x] Mipmaps generated in linear space for colour textures
 - [ ] Block compression: BC7 for colour, BC5 for normals, BC4 for single channel, BC6H for HDR
 - [ ] Mesh optimisation for vertex cache and overdraw
 - [ ] Shaders compiled offline, with reflection used to check bindings at build time
@@ -136,7 +136,7 @@ The draw list and sorted passes exist. The path from here is debug lines, then c
 
 ### Stage 2: Correct image
 
-- [ ] Lighting computed in linear space; colour textures sampled as sRGB
+- [x] Lighting computed in linear space; colour textures sampled as sRGB
 - [ ] HDR colour target (16-bit float), exposure, then tone mapping
 - [ ] Reversed depth with a 32-bit float buffer, which greatly reduces distant flicker
 - [ ] Mipmaps and anisotropic filtering on block textures, without bleeding between tiles (use a texture array)
@@ -230,9 +230,9 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 - [ ] Ray, box and sphere queries with layer filters
 - [ ] Trigger volumes with enter and leave events
 - [x] Broad phase for entities: a spatial hash grid or dynamic bounding-volume tree
-- [ ] Rigid bodies: contact manifolds, sequential impulses, warm starting, friction, sleeping
+- [x] Rigid bodies: contact manifolds, sequential impulses, warm starting, friction, sleeping
 - [ ] Continuous collision for fast objects
-- [ ] A stack of 10 boxes stays still and goes to sleep
+- [x] A stack of 10 boxes stays still and goes to sleep
 
 For full rigid bodies, integrate Jolt Physics unless writing a solver is a learning goal. A stable solver is a project of its own.
 

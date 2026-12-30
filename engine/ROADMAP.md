@@ -29,6 +29,37 @@ as at the middle; and it is measured how many moving bodies fit into the 2 ms fo
 Built before these steps, on the way to the first small game: world storage, region files, detail levels and loading; the window and drawing on the graphics
 card; walking; placing and removing blocks, a menu and saving; creatures.
 
+## How far each step is
+
+Marked against "done when" in the owner's message of 29 December. A box is ticked only when a named test or a measurement has shown it; a step is
+finished only when the owner has seen it as well.
+
+**C. Rotation and transforms**
+- [x] Quaternion, 3 x 3 matrix, and a transform with a double-precision place, in `base/rotation.hpp`; `Placement` moved down to `base/` (`engine_rotation_test`)
+- [x] Tests cover inverse, composition, the shorter way round, and drift over a million steps: 0.0001 radians (`engine_rotation_test`)
+- [x] `Pose` holds a quaternion, and walkers and creatures go on as they are: they steer by a compass angle of their own (`engine_things_test`, `engine_figures_test`)
+- [x] Parents and children, parents first, the same on 1 and 7 threads (`things/family.hpp`, `engine_family_test`)
+- [x] The existing walk tests end in the same places: `engine_walker_test`, `engine_creatures_test` and the lab's pictures pass unchanged
+
+**D. Any model, with real materials**
+- [x] Models of boxes with joints on the graphics card, turned any way, in many colours, with glass and lamps: the same picture as the software painter's (`engine_card_test`). They throw shadows on the land, on each other and on themselves, right to the pixel but for soft edges (`engine_shadow_models_test`)
+- [x] Meshes of triangles beside the rectangles of the blocks, turned, tilted and stretched: a cube of triangles gives the same picture as the same box, with its shadows, and they hide each other rightly (`engine_card_shape_test`); balls and rings are made in code (`engine_shape_test`)
+- [x] A converter from glTF 2.0 to a packed file of our own (`engine_convert`): it puts everything in its place, with colours, metal, roughness and light of its own, and tells what it leaves out. 4000 files damaged at random are read or refused, never more (`engine_gltf_test`, also with the sanitizers)
+- [x] Textures in arrays, with mipmaps made in linear light, and anisotropic filtering: black and white points far away are as bright as plain grey, stripes on a floor stay sharp at 25 m, and layers never mix (`engine_card_texture_test`, `engine_texture_test`). Models from files do not carry theirs yet: the converter leaves them out
+- [x] One surface function for blocks and models: GGX, Smith, Schlick, Lambert. No surface gives back more light than it gets, and white ones lose none, to 3 in 100 against the exact sums (`engine_surface_test`); card and software painter agree (`engine_card_test`)
+- [ ] A panel in the lab for materials and lights
+- [ ] The lab shows a grid of spheres from rough to smooth and from plastic to metal, and a model from Blender stands there and in a street under the same light
+
+**F. Rigid bodies** (`rigid/`, all measured by `engine_rigid_test`; begun before D and E at the owner's wish of 30 December)
+- [x] A falling body follows the formula: 19.66 m in 2 s, the formula says 19.62
+- [x] A stack of 10 boxes stays still for a minute and sleeps: not a hair to the side, 5 mm lower at each joint, asleep after 1.05 s
+- [x] A box slides 20 m over flat blocks without hopping: 24.44 m, the formula says 24.46
+- [x] A body at 100 m/s does not pass a wall one block thick: 126 throws, straight and at a slant. Nor do two that fly at each other at 100 m/s each: 432 meetings
+- [x] The same scene ends in the same state on 1, 4 and 16 threads: 1000 bodies, to the last bit. Threads share out groups that do not touch, so one single big heap still runs on one thread
+- [x] A stack 300 km from the middle behaves as at the middle
+- [x] How many moving bodies fit into 2 ms: in towers of 5, all awake, about 900 boxes on one thread; 2000 take 1.6 ms on four and 1.1 ms on eight
+- [x] All of this can be seen in `engine_lab`, in the scenes "Tower and ball" and "Slope and wall", which also check it
+
 ## Rules
 
 - There is always a version that runs. Work comes in small pull requests.

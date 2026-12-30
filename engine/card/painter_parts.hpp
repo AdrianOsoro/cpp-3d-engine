@@ -39,13 +39,25 @@ struct ShaderReads {
     std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
 };
 CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
+// For what stands in the world, hidden by whatever is nearer. `clear`: tints what lies behind it and hides nothing.
+CardPipeline make_scene_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, bool clear, SDL_GPUSampleCount samples);
 // From one picture to another. `mixes`: with what is there already, by the share that the program gives as its fourth number.
 CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format = kPictureFormat, bool mixes = false);
 CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high,
                          SDL_GPUSampleCount count = SDL_GPU_SAMPLECOUNT_1);
 void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to, bool keeps = false);
 
+// mesh_store.cpp: a new buffer with this content, for what seldom changes
+CardBuffer filled(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes);
+
 class Glow;     // glow.hpp
+class Models;   // models.hpp
+class Shapes;   // shapes.hpp
+
+struct Caster {  // a ball round something that may throw a shadow, from the eye
+    Vec3 middle;
+    float radius = 0;
+};
 class Shadows;  // shadows.hpp
 class Waters;   // water.hpp
 
@@ -94,7 +106,6 @@ struct CardPainter::Parts {
     std::byte* stage(std::uint32_t block, std::uint32_t to, std::uint32_t bytes);
     void flush(SDL_GPUCommandBuffer* with);  // sends off what is staged, with this picture, or by itself if there is none
     void index_up_to(std::uint32_t rectangles);
-    CardBuffer filled(const char* name, SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes) const;
 
     // clouds.cpp
     void use_daylight(const Daylight& now);
@@ -141,6 +152,8 @@ struct CardPainter::Parts {
     bool glows = false;  // wanted, that is; without its pictures there is none
     std::unique_ptr<Shadows> shadows;
     std::unique_ptr<Waters> waters;
+    std::unique_ptr<Models> models;
+    std::unique_ptr<Shapes> shapes;
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     bool drawn = false;
 

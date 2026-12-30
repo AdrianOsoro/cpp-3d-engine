@@ -1,0 +1,31 @@
+// How a surface throws light back, from what it is made of: its colour, how rough it is, and whether it is metal. Blocks, models and
+// shapes all use this one way, so that they fit together under the same light. shaders/surface.glsl does the same sums on the card;
+// card_test compares the two, and surface_test compares both with the exact sums.
+//
+// What is not metal sends part of the light back at its surface, like varnish, 4 in 100 straight on and more the flatter one looks.
+// The rest goes in and comes out in all directions with the material's colour. Metal has only the first, and that has the metal's colour.
+// The surface is thought of as many tiny mirrors: how they are spread is called GGX, how they hide each other Smith (Heitz, "Understanding
+// the Masking-Shadowing Function", 2014), how much each mirrors Schlick. glTF describes
+// materials for just these sums.
+#pragma once
+
+#include "engine/base/maths.hpp"
+#include "engine/view/daylight.hpp"
+#include "engine/voxel/looks.hpp"
+
+namespace engine {
+
+// The part of the sun's light that goes on to the eye, for each colour; it includes how slantwise the light arrives. 1 is what a white,
+// dull face straight before the sun shows, as in Daylight::sun_light. All directions have length 1 and point away from the surface.
+Vec3 back_from_sun(const Material& material, Vec3 normal, Vec3 to_eye, Vec3 to_sun);
+// What it does with light that comes evenly from everywhere. `across`: the cosine between the normal and the eye.
+struct FromAround {
+    Vec3 mirrored, inside;  // to the eye: from the surface itself, and from what is under it
+};
+FromAround back_from_around(const Material& material, float across);
+
+Vec3 sky_light_on(const Daylight& day, Vec3 normal);
+// All light that a point in the sun sends to the eye. `open`: how much of the light from around reaches it, 1 in the open.
+Vec3 thrown_back(const Daylight& day, const Material& material, Vec3 normal, Vec3 from_eye, float open);
+
+}  // namespace engine
