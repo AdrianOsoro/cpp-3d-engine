@@ -1,6 +1,6 @@
 # A 3D game engine in C++23
 
-Our own 3D game engine, written from the ground up in C++23 and GLSL. It is to become a general engine for games of any kind, with an advanced
+A 3D game engine, written from the ground up in C++23 and GLSL. It is to become a general engine for games of any kind, with an advanced
 physics simulator and good graphics; physics and graphics carry equal weight. It is in development and not finished.
 
 This repository holds the engine alone. Games made with it get repositories of their own.
