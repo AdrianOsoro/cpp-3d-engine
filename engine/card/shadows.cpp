@@ -33,13 +33,6 @@ constexpr auto kMapFormat = SDL_GPU_TEXTUREFORMAT_D16_UNORM;  // every card can 
 constexpr double kHole = 1.0 / 8;                             // metres, see cut_out.frag
 constexpr float kGrow = 0.04F;                                // of a texel, as in card_painter.cpp
 
-struct Suns {  // see shadow.glsl
-    std::array<float, 4> reach;
-    std::array<std::array<float, 4>, kMostSunMaps + kMovingMaps> right, up, away, shift;  // first those of the land
-    std::array<std::array<float, 4>, kMovingMaps> area;
-};
-static_assert(sizeof(Suns) == 16 * (1 + 4 * (kMostSunMaps + kMovingMaps) + kMovingMaps));
-
 Vec3 small(Place p) { return {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)}; }
 
 CardPipeline map_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, bool of_lamp) {
@@ -68,6 +61,12 @@ unsigned lit_sides(Vec3 to_sun) {
 }
 
 }  // namespace
+
+struct Shadows::Suns {  // see shadow.glsl
+    std::array<float, 4> reach;
+    std::array<std::array<float, 4>, kMostSunMaps + kMovingMaps> right, up, away, shift;  // first those of the land
+    std::array<std::array<float, 4>, kMovingMaps> area;
+};
 
 Shadows::Shadows(SDL_GPUDevice* device) : device_(device) {
     const CardShader vertex = make_shader(device, "shadow", kShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 1});
@@ -455,7 +454,8 @@ void Shadows::handed_in() {
     open_ = false;
 }
 
-void Shadows::tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const {
+Shadows::Suns Shadows::suns_from(Place eye) const {
+    static_assert(sizeof(Suns) == 16 * (1 + 4 * (kMostSunMaps + kMovingMaps) + kMovingMaps));
     Suns suns{{static_cast<float>(kWhole), static_cast<float>(kGone), static_cast<float>(kDeep), static_cast<float>(rules_.maps)}, {}, {}, {}, {}, {}};
     for (std::size_t i = 0; i < rules_.maps; ++i) {
         const Shown& map = coming_.shown[i];
@@ -474,12 +474,27 @@ void Shadows::tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const {
         suns.shift[i] = four(small(axes.seen(now.middle, eye)), static_cast<float>(moving_rules_.radius[map]));
         suns.area[map] = {now.area.low[0], now.area.low[1], now.area.high[0], now.area.high[1]};
     }
+    return suns;
+}
+
+void Shadows::tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const {
+    const Suns suns = suns_from(eye);
     SDL_PushGPUFragmentUniformData(buffer, 1, &suns, sizeof(suns));
+}
+
+void Shadows::tell_corners_where(SDL_GPUCommandBuffer* buffer, Place eye) const {
+    const Suns suns = suns_from(eye);
+    SDL_PushGPUVertexUniformData(buffer, 1, &suns, sizeof(suns));
 }
 
 void Shadows::bind(SDL_GPURenderPass* pass) const {
     const std::array<SDL_GPUTextureSamplerBinding, 2> read{{{maps_.get(), sampler_.get()}, {moving_maps_.get(), sampler_.get()}}};
     SDL_BindGPUFragmentSamplers(pass, 1, read.data(), 2);
+}
+
+void Shadows::bind_for_corners(SDL_GPURenderPass* pass) const {
+    const std::array<SDL_GPUTextureSamplerBinding, 2> read{{{maps_.get(), sampler_.get()}, {moving_maps_.get(), sampler_.get()}}};
+    SDL_BindGPUVertexSamplers(pass, 0, read.data(), 2);
 }
 
 }  // namespace engine

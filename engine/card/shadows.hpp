@@ -37,10 +37,14 @@ public:
     void draw(SDL_GPUCommandBuffer* buffer, CardPainter::Parts& parts, Place eye);
     void tell_where(SDL_GPUCommandBuffer* buffer, Place eye) const;                 // to the programs that light the land
     void bind(SDL_GPURenderPass* pass) const;                                       // as their second and third picture
+    void tell_corners_where(SDL_GPUCommandBuffer* buffer, Place eye) const;         // to a program that asks at corners only: SHADOWS_FOR_CORNERS
+    void bind_for_corners(SDL_GPURenderPass* pass) const;                           // as its first two pictures
     void handing_in();
     void handed_in();
 
 private:
+    struct Suns;
+    Suns suns_from(Place eye) const;
     using Command = CardPainter::Parts::Command;
     using PlaceOfSection = CardPainter::Parts::PlaceOfSection;
     struct Run {
