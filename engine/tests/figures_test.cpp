@@ -52,7 +52,7 @@ void places() {
         const Figures figures(painter, table, stone, standing_figure());
         CHECK(painter.meshes.size() == 4);
         Things things;
-        const auto stand = [](double x, double z, float turn) { return Pose{{x, 5, z}, turn, 0}; };
+        const auto stand = [](double x, double z, float turn) { return posed({x, 5, z}, turn, 0); };
         things.make(stand(0.5, -10, 0), Before{stand(-0.5, -10, 0), {}}, Seen{});
         things.make(stand(0, 10, 0), Before{stand(0, 10, 0), {}}, Seen{});       // behind the eye
         things.make(stand(0, -300, 0), Before{stand(0, -300, 0), {}}, Seen{});   // too far away
