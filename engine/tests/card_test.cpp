@@ -412,10 +412,10 @@ void test_corners(Card& card, const std::filesystem::path& folder) {
 // Models that are turned every way, with joints, glass and lamps, between the towers and partly behind them.
 void test_models(Card& card, const Levels& levels, const std::filesystem::path& folder) {
     Jobs jobs;
-    const BoxModel walker = read_model("model walker\ndrives metres\ncolour coat #c03020 #2040c0 #30a040\ncolour skin #c89070 #7a4a2a #f0c8a8\ncolour lamp #ffffd0 glows\n"
+    const BoxModel walker = read_model("model walker\ndrives metres\ncolour coat #c03020 #2040c0 #30a040 rough 0.2\ncolour skin #c89070 #7a4a2a #f0c8a8\ncolour lamp #ffffd0 glows\n"
                                        "part body\nbox coat -0.6 1.6 -0.3 0.6 3.4 0.3 front skin\nbox skin -0.3 3.4 -0.3 0.3 4 0.3 top lamp\n"
                                        "part leg on body\npivot 0.3 1.6 0\nswing x 40 by metres every 1.4\nbox skin 0.05 0 -0.2 0.55 1.6 0.2\n", "walker");
-    const BoxModel tank = read_model("model tank\ncolour frame #808890\ncolour pane #4080c0 clear 0.4\npart all\nbox frame -1.5 0 -1.5 1.5 0.4 1.5\nbox pane -1.4 0.4 -1.4 1.4 2.4 1.4\n", "tank");
+    const BoxModel tank = read_model("model tank\ncolour frame #808890 rough 0.3 metal\ncolour pane #4080c0 clear 0.4\npart all\nbox frame -1.5 0 -1.5 1.5 0.4 1.5\nbox pane -1.4 0.4 -1.4 1.4 2.4 1.4\n", "tank");
     Dice dice;
     const Camera camera = Camera::looking(at(4, 24, 4), at(70, 0, 74), 75, kWidth, kHeight);
     std::vector<Placement> walkers, tanks;

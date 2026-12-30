@@ -27,7 +27,7 @@ model walker
 drives metres doors
 colour skin #ffffff #000000 #ff0000
 colour coat #00ff00   # a remark at the end
-colour lamp #808080 glows clear 0.5
+colour lamp #808080 glows clear 0.5 rough 0.25 metal
 
 part body
   box coat -0.2 0.8 -0.1  0.2 1.4 0.1 front lamp top skin
@@ -49,7 +49,7 @@ void test_reading() {
     CHECK(model.parts[0].on == -1 && model.parts[1].on == 0 && model.parts[2].on == 1 && model.parts[1].motions.size() == 1 && model.parts[2].motions.size() == 2);
     CHECK(model.boxes[0].colour[index_of(Side::north)] == 2 && model.boxes[0].colour[index_of(Side::up)] == 0 && model.boxes[0].colour[index_of(Side::south)] == 1);
     CHECK(model.palette[0].red == 1 && model.palette[0].blue == 1 && model.palette[1].green == 1 && model.palette[1].red == 0);
-    CHECK(model.palette[2].glows && model.palette[2].opacity == 0.5F && model.palette[2].red < 0.25F);
+    CHECK(model.palette[2].glows && model.palette[2].opacity == 0.5F && model.palette[2].rough == 0.25F && model.palette[2].metal == 1 && model.palette[0].rough == 1 && model.palette[0].metal == 0 && model.palette[2].red < 0.25F);
     std::array<int, 3> seen{};
     for (std::size_t v = 0; v < model.variants; ++v) {
         const Material& skin = model.palette[v * 3];
@@ -100,7 +100,8 @@ void test_errors() {
         {start + "colour blue", "f:4: the colour `blue` needs at least one value such as #c89070"},
         {start + "colour blue #12345", "f:4: `#12345` is not a colour such as #c89070"},
         {start + "colour blue #12345g", "f:4: `#12345g` is not a colour such as #c89070"},
-        {start + "colour blue #123456 shiny", "f:4: `shiny` says nothing about a colour; `glows` and `clear` do"},
+        {start + "colour blue #123456 shiny", "f:4: `shiny` says nothing about a colour; `glows`, `clear`, `rough` and `metal` do"},
+        {start + "colour blue #123456 rough -1", "f:4: how rough a colour is lies between 0 and 1"},
         {start + "colour blue #123456 clear 2", "f:4: how solid a clear colour is lies between 0 and 1"},
         {start + "colour red #123456", "f:4: there are two of the colour `red`"},
         {start + "drives a b c d", "f:4: `drives` names one to four numbers"},
