@@ -15,9 +15,10 @@ layout(location = 5) flat in uint layer;
 vec4 colour_of_shape() {
     const vec3 shines = own.rgb * frame.sun_light.w;
     if (surface.rgb == vec3(0.0) && shines != vec3(0.0)) {  // a lamp
-        return vec4(hazy(shines, from_eye), 1.0);
+        return vec4(hazy(shines, from_eye), 0.0);
     }
     vec3 flat_side = normalize(cross(dFdx(from_eye), dFdy(from_eye)));
     flat_side *= dot(flat_side, from_eye) > 0.0 ? -1.0 : 1.0;  // it looks towards the eye, or it would not be seen
-    return vec4(hazy(light_from(surface.rgb * texture(pictures, vec3(on_image, layer)).rgb, vec2(surface.w, own.w), normalize(normal), flat_side, from_eye, 1.0, true) + shines, from_eye), 1.0);
+    const vec3 light = hazy(light_from(surface.rgb * texture(pictures, vec3(on_image, layer)).rgb, vec2(surface.w, own.w), normalize(normal), flat_side, from_eye, 1.0, true, shines), from_eye);
+    return vec4(light, note);
 }

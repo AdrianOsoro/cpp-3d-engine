@@ -6,7 +6,7 @@
 // --larger 3 times as many each way. It fails if a scene breaks its promise. --approve also saves it small, as the picture that is
 // right; --like compares it with such a one, and fails if they are not alike. --words 1 writes on it what the window would show.
 // --record also writes the steps down; every scene that is begun after the first gets a file of its own, FILE_2 and so on.
-// --smooth time smooths edges by mixing each picture with those before, and not with samples.
+// --smooth time smooths edges by mixing each picture with those before, and not with samples, and draws occlusion. The first always does.
 // --panel 1 shows the knobs in the picture, as Tab does in the window.
 // How to add a scene: tools/lab/scene.hpp.
 #include <cstdio>
@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
     using namespace engine;
     try {
         const lab::Options options = lab::read_options(argc, argv);
-        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .to_sun = lab::kSun, .glow = true, .smooth_over_time = options.smooth_over_time, .shadows = true, .threads = options.threads, .record = options.record, .replay = options.replay};
+        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .to_sun = lab::kSun, .glow = true, .smooth_over_time = options.smooth_over_time || !options.is_test(), .occlusion = true, .shadows = true, .threads = options.threads, .record = options.record, .replay = options.replay};
         if (!options.is_test() || options.panel) {
             rules.panel = open_panel;
         }
