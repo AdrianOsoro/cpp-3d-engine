@@ -27,6 +27,8 @@ struct Notes final : Knobs {  // what a panel would show
     float last = 0;
     void heading(const char*) override {}
     bool slide(const char*, float&, float, float) override { return false; }
+    bool drag(const char*, double&, double) override { return false; }
+    bool choose(const char*, std::size_t&, std::span<const std::string>) override { return false; }
     bool colour(const char*, float&, float&, float&) override { return false; }
     bool tick(const char*, bool&) override { return false; }
     bool press(const char*) override { return false; }

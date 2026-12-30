@@ -23,6 +23,20 @@ class ImGuiKnobs final : public Knobs {
 public:
     void heading(const char* words) override { ImGui::SeparatorText(words); }
     bool slide(const char* name, float& value, float least, float most) override { return ImGui::SliderFloat(name, &value, least, most, "%.2f", ImGuiSliderFlags_AlwaysClamp); }
+    bool drag(const char* name, double& value, double step) override { return ImGui::DragScalar(name, ImGuiDataType_Double, &value, static_cast<float>(step), nullptr, nullptr, "%.3f"); }
+    bool choose(const char* name, std::size_t& which, std::span<const std::string> words) override {
+        bool changed = false;
+        if (ImGui::BeginCombo(name, which < words.size() ? words[which].c_str() : "?")) {
+            for (std::size_t i = 0; i < words.size(); ++i) {
+                if (ImGui::Selectable(words[i].c_str(), i == which)) {
+                    changed = i != which;
+                    which = i;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        return changed;
+    }
     bool colour(const char* name, float& red, float& green, float& blue) override {
         // People choose what they see on the screen; what a surface throws back is darker in numbers.
         const auto to_screen = [](float light) { return light <= 0.0031308F ? light * 12.92F : 1.055F * SDL_powf(light, 1 / 2.4F) - 0.055F; };
