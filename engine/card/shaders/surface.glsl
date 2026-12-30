@@ -1,6 +1,7 @@
 // How a surface throws light back: blocks, models and shapes all ask here. view/surface.cpp does the same sums, says why, and is tested
 // against the exact ones. `look`: x how rough it is, y how much of it is metal. All directions have the length 1 and point away from the surface.
-// Needs sky.glsl.
+// Needs sky.glsl and clouds.glsl.
+layout(set = 2, binding = 7) uniform sampler2D mirrored_clouds;  // the cloud map, smaller, and in ever smaller sizes
 
 float flatter(float cosine) {
     const float x = 1.0 - cosine, x2 = x * x;
@@ -55,5 +56,13 @@ vec3 mirrored_from(vec3 direction, float rough) {
     const float at = min(rough, 1.0) * float(kSoftSkies + 1);
     const int low = min(int(at), kSoftSkies);
     const vec3 before = low == 0 ? mix(frame.sky_light[3].rgb, sky_towards(direction), smoothstep(-0.02, 0.02, direction.y)) : soft_sky(direction, low);
-    return mix(before, low == kSoftSkies ? sky_light_on(direction) : soft_sky(direction, low + 1), at - float(low));
+    const vec3 clear = mix(before, low == kSoftSkies ? sky_light_on(direction) : soft_sky(direction, low + 1), at - float(low));
+    // Dull surfaces take light from half the sky at once. That light knows no clouds, so they leave the mirrored part as well.
+    const float share = 1.0 - smoothstep(0.55, 0.85, rough);
+    if (share == 0.0) {
+        return clear;
+    }
+    // The map is 180 degrees wide. Where a blurred look reaches over the horizon, some clouds are left.
+    const float spread = rough * rough, blur = log2(1.0 + 2.0 * spread / 3.14159 * float(textureSize(mirrored_clouds, 0).x));
+    return behind_cloud(cloud_at(mirrored_clouds, direction, blur) * (smoothstep(-spread, 0.02 + spread, direction.y) * share), clear);
 }

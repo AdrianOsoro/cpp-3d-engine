@@ -30,15 +30,7 @@ constexpr std::uint32_t kNothingFrag[] =
 #include "shadow.frag.inc"
     ;
 
-constexpr std::uint32_t kWholeVert[] =
-#include "whole.vert.inc"
-    ;
-constexpr std::uint32_t kShrinkFrag[] =
-#include "glow_down.frag.inc"
-    ;
-
-constexpr Uint32 kCloudEdge = 512, kCloudSizes = 9;  // of the small copy, 3 MB. Clouds are soft, and waves blur them more
-constexpr float kNever = 1e9F;                       // metres
+constexpr float kNever = 1e9F;  // metres
 
 struct WaterNumbers {  // as in water.glsl
     std::array<float, 4> colour, rough;
@@ -173,27 +165,17 @@ void Waters::use(std::span<const Water> waters, SDL_GPUSampleCount samples, bool
         made.waters_.assign(waters.begin(), waters.end());
         made.programs_ = made.programs(samples, over_time);
         made.bed_ = make_pipeline(device_, "beds of the waters", as_the_land(make_shader(device_, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1}), make_shader(device_, "only depths", kNothingFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {})));
-        made.shrink_ = make_picture_pipeline(device_, "clouds to mirror", make_shader(device_, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {}), make_shader(device_, "clouds to mirror", kShrinkFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kLightFormat);
         SDL_GPUSamplerCreateInfo info{};
         info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
         made.nearest_ = make_sampler(device_, "beds of the waters", info);
         info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
         info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
         info.max_lod = 16;
-        made.smaller_ = make_sampler(device_, "mirrored clouds", info);
         info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
         info.enable_anisotropy = true;  // water is mostly seen from the side, where a pixel covers a long strip of it
         info.max_anisotropy = 4;
         made.repeating_ = make_sampler(device_, "waves", info);
         made.wave_map_ = send_waves(device_);
-        SDL_GPUTextureCreateInfo clouds{};
-        clouds.type = SDL_GPU_TEXTURETYPE_2D;
-        clouds.format = kLightFormat;
-        clouds.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-        clouds.width = clouds.height = kCloudEdge;
-        clouds.layer_count_or_depth = 1;
-        clouds.num_levels = kCloudSizes;
-        made.clouds_ = make_texture(device_, "mirrored clouds", clouds);
         made.beds_ = bed_picture(device_, scene);
         made.laid_ = std::move(laid_);
         made.seconds_ = seconds_;
@@ -221,7 +203,6 @@ void Waters::list(const CardPainter::Parts& parts, const Camera& camera, std::sp
     with_bed_.clear();
     seen_.clear();
     beds_end_ = kNever;
-    copying_ = copied_;
     if (!any()) {
         return;
     }
@@ -332,10 +313,6 @@ void Waters::run(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, std::
 
 void Waters::draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, std::uint32_t first_command) {
     first_command_ = first_command;
-    if (water_runs_.empty() && seen_.empty()) {
-        return;
-    }
-    copy_clouds(buffer, parts);
     if (bed_runs_.empty()) {
         return;
     }
@@ -352,16 +329,6 @@ void Waters::draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& p
     SDL_BindGPUIndexBuffer(pass.get(), &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);
     SDL_BindGPUGraphicsPipeline(pass.get(), bed_.get());
     run(pass.get(), parts, bed_runs_);
-}
-
-// The clouds change seldom, and the copy only follows them.
-void Waters::copy_clouds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts) {
-    if (parts.cloud_maps == copied_) {
-        return;
-    }
-    copying_ = parts.cloud_maps;
-    draw_picture(buffer, "clouds to mirror", shrink_, parts.cloud_map.get(), parts.mixing, clouds_.get());
-    SDL_GenerateMipmapsForGPUTexture(buffer, clouds_.get());
 }
 
 void Waters::tell(SDL_GPUCommandBuffer* buffer, Place eye, float ends_at) const {
@@ -383,12 +350,13 @@ std::size_t Waters::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, 
     }
     const NamedWork work(buffer, "water");
     const SDL_GPUTextureSamplerBinding of_sky{parts.sky_table.get(), parts.mixing.get()};
-    const std::array<SDL_GPUTextureSamplerBinding, 3> pictures{{{clouds_.get(), smaller_.get()}, {wave_map_.get(), repeating_.get()}, {beds_.get(), nearest_.get()}}};
+    const std::array<SDL_GPUTextureSamplerBinding, 2> pictures{{{wave_map_.get(), repeating_.get()}, {beds_.get(), nearest_.get()}}};
     const auto begin = [&](const CardPipeline& pipeline, float ends_at) {
         SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
         SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
         parts.shadows->bind(pass);
-        SDL_BindGPUFragmentSamplers(pass, 3, pictures.data(), pictures.size());
+        parts.bind_mirrored_clouds(pass, 3);
+        SDL_BindGPUFragmentSamplers(pass, 4, pictures.data(), pictures.size());
         parts.bind_mirror(pass, 6);
         tell(buffer, eye, ends_at);
     };

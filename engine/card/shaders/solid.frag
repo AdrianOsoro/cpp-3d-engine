@@ -4,7 +4,7 @@
 #include "common.glsl"
 
 layout(set = 3, binding = 0) uniform Frames { Frame frame; };
-#define LAMPS_AT 8
+#define LAMPS_AT 9
 #include "light.glsl"
 #include "corners.glsl"
 #include "pattern.glsl"

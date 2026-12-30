@@ -184,15 +184,15 @@ struct CardPainter::Parts {
 
     WorldPrograms programs;
     CardPipeline finish, flat_boxes;
-    CardSampler nearest, mixing;  // the first takes one texel, the other mixes four, up to the edge
+    CardSampler nearest, mixing, mixing_sizes;  // the first takes one texel, the others mix four, up to the edge; the last also mixes two sizes of a picture
     Daylight day;
     Overlay* overlay = nullptr;
     CardTexture sky_table, cloud_map;
-    std::uint64_t cloud_maps = 0;  // how many there were so far, so that whoever copies it knows that it has changed
+    CardTexture mirrored_clouds;  // a small copy of the map, in ever smaller sizes, for what mirrors them
     bool cloudy = false;  // wanted, that is
     struct CloudWork {    // the map in the making. Until it is finished the sky keeps the one it has
-        CardPipeline clouds, soften;
-        CardTexture grainy, soft;
+        CardPipeline clouds, soften, shrink;
+        CardTexture grainy, soft, small;
         int next = 0;  // tile
     };
     std::unique_ptr<CloudWork> cloud_work;
@@ -212,6 +212,7 @@ struct CardPainter::Parts {
     std::size_t mirrored = 0;    // pictures
     bool can_mirror() const;     // there is a picture before this one, with its depths
     void bind_mirror(SDL_GPURenderPass* pass, std::uint32_t slot) const;  // see mirror.glsl
+    void bind_mirrored_clouds(SDL_GPURenderPass* pass, std::uint32_t slot) const;
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     CardTexture moved;                                // see moved.glsl. Only for smoothing over time
     bool drawn = false;
