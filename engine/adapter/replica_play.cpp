@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "core/block_state.hpp"
@@ -263,11 +264,15 @@ private:
 
 }  // namespace
 
-std::vector<std::string> forms_of(const std::string& name) {
-    std::vector<std::string> all{name};
-    // Each new form is asked again, until nothing new comes.
+std::vector<std::string> forms_of(const std::string& name) { return forms_of(std::span(&name, 1)); }
+
+std::vector<std::string> forms_of(std::span<const std::string> names) {
+    std::vector<std::string> all(names.begin(), names.end());
+    std::unordered_set<std::string> known(names.begin(), names.end());
+    // Each new form is asked again, until nothing new comes. All names in one list: a world holds a hundred forms of the same
+    // wall, and each of them leads to all the others.
     const auto add = [&](const BlockState& state) {
-        if (std::string text = text_of(state); std::ranges::find(all, text) == all.end()) {
+        if (std::string text = text_of(state); known.insert(text).second) {
             all.push_back(std::move(text));
         }
     };
