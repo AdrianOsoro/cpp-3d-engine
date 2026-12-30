@@ -179,7 +179,7 @@ public:
 
 private:
     static constexpr float kStep = 1.0F / 60;
-    static constexpr int kRound = 2400;  // steps, until everybody has been round
+    static constexpr int kRound = 2700;  // steps, until everybody has been round
     static constexpr std::size_t kRunners = 3, kWalkers = 10, kOnlookers = 7;
     Painter& painter_;
     Jobs& jobs_;
