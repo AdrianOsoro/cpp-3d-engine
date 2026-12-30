@@ -38,8 +38,7 @@ SoundHandle Noises::one_of(Matter matter) {
 }
 
 void Noises::knocks(const rigid::World& world, const std::function<Matter(rigid::BodyId)>& is) {
-    found_.clear();
-    rigid::find_knocks(world, kSlowest, found_);
+    found_ = knocks_.find(world, kSlowest);
     const std::size_t many = std::min(found_.size(), kMostInAStep);
     std::ranges::partial_sort(found_, found_.begin() + static_cast<std::ptrdiff_t>(many), [](const rigid::Knock& a, const rigid::Knock& b) { return a.joules() > b.joules(); });
     for (const rigid::Knock& one : std::span(found_).first(many)) {

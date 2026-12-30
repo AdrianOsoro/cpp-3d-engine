@@ -18,7 +18,16 @@ struct Knock {
     float heavy() const { return push / speed; }       // kilos: how much weight was behind it. A crate on the ground: its own, or less if it struck with a corner
 };
 
-// Adds those that came together faster than `from`, in the order of the contacts: at most one for each two bodies.
-void find_knocks(const World& world, float from, std::vector<Knock>& out);
+// A fast body is braked in the step before it arrives, so that it ends at the surface and not in it. So a blow can be spread over two steps, and this
+// remembers its first half: ask it after every step.
+class Knocks {
+public:
+    // Those that came together faster than `from` and have now stopped or turned back, in the order of the contacts: at most one for each two bodies.
+    // Valid until the next call.
+    const std::vector<Knock>& find(const World& world, float from);
+
+private:
+    std::vector<Knock> done_, braked_, before_;
+};
 
 }  // namespace engine::rigid
