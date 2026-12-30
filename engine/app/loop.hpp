@@ -74,6 +74,7 @@ public:
     double share() const override { return share_; }
     bool follow(const ScreenRules& rules) override;
     void halt() override { halted_ = true; }
+    void go_at(double pace) override;
     void take_picture(Take take) override { takes_.push_back(std::move(take)); }
     void began_anew() override { began_anew_ = cut_ = true; }
     void leave(int code, Leave when) override;
@@ -103,6 +104,7 @@ private:
     ScreenRules screen_;
     FramePace pace_;
     FixedSteps steps_;
+    double world_pace_ = 1;  // see go_at()
     std::uint64_t steps_taken_ = 0;
     FrameTimer timer_;
     profiler::SlowFrames slow_frames_;
