@@ -15,7 +15,7 @@ using namespace engine;
 namespace {
 
 constexpr float kStep = 1.0F / 60;
-constexpr float kWalk = 1.21F, kRun = 3.29F;  // metres a second: at which the feet of these movements do not slide, as make_person.py has told
+constexpr float kWalk = 1.291F, kRun = 3.388F;  // metres a second: at which the feet of these movements do not slide, as make_person.py has told
 
 const Clip& clip_of(const ShapeModel& model, std::string_view name) {
     const auto found = std::ranges::find(model.clips, name, &Clip::name);
@@ -28,7 +28,7 @@ Role make_role(const ShapeModel& model) {
     Role role{.skeleton = &model.skeleton, .inputs = {"speed", "leaps", "lands", "greets"}, .layers = {}};
     enum : std::uint32_t { goes, flies, bends };
     const Asked in_a_hurry{.input = 0, .is = Is::above, .value = 1};
-    role.layers.push_back({.states = {{.name = "goes", .clips = {{clip("idle"), 0}, {clip("walk"), kWalk}, {clip("run"), kRun}}, .input = 0},
+    role.layers.push_back({.states = {{.name = "goes", .clips = {{clip("idle"), 0}, {clip("walk"), kWalk}, {clip("run"), kRun}}, .input = 0, .paced = true},
                                       {.name = "flies", .clips = {{clip("jump")}}, .loops = false},
                                       {.name = "bends", .clips = {{clip("land")}}, .loops = false}},
                            .ways = {{.from = goes, .to = flies, .seconds = 0.12F, .when = {{.input = 1, .is = Is::told}}},
@@ -59,6 +59,7 @@ People::People(Painter& painter) : model_(load_shape_model(LAB_PERSON)), shown_(
     for (std::size_t i = 0; i < 2; ++i) {
         const std::string side = i == 0 ? "left " : "right ";
         legs_[i] = {model_.skeleton.bone(side + "thigh"), model_.skeleton.bone(side + "shin"), model_.skeleton.bone(side + "foot")};
+        toes_[i] = model_.skeleton.bone(side + "toes");
     }
     stance_.resize(model_.skeleton.bones.size()), stood_.resize(stance_.size());
 }
@@ -102,7 +103,7 @@ void People::step(std::size_t i, rigid::World& world, const rigid::WalkerWish& w
     std::ranges::copy(p.acting.stance(), stance_.begin());
     stand(model_.skeleton, stance_, stood_);
     put_feet(p, world, kStep);
-    watch_soles(p, even_pace && p.fast > 0.5F, kStep);
+    watch_soles(p, even_pace && p.fast > 0.5F && p.fast < 1.6F, kStep);
     skin(model_.skeleton, stood_, p.now);
 }
 
@@ -119,18 +120,18 @@ void People::put_feet(Person& p, const rigid::World& world, float seconds) {
     p.feet.stand_on(grounds, p.in_air ? 0.0F : 1.0F, seconds, stance_, stood_);
 }
 
-// Of the two feet the one that moves less should not move at all, while somebody walks.
+// While somebody walks, one point of one foot should stand still: the ankle, or the ball of the foot once they roll over it.
 void People::watch_soles(Person& p, bool even_pace, float seconds) {
     const Quat turn = looking(p.turn, 0);
     float least = 1e9F;
-    for (std::size_t i = 0; i < 2; ++i) {
-        const Vec3 now = turned(turn, stood_[legs_[i].end].at);
+    for (std::size_t i = 0; i < p.soles.size(); ++i) {
+        const Vec3 now = turned(turn, stood_[i < 2 ? legs_[i].end : toes_[i - 2]].at);
         const Vec3 went = (now - p.soles[i]) + (p.at - p.was);
         least = std::min(least, std::hypot(went.x, went.z) / seconds);
         p.soles[i] = now;
     }
     if (even_pace && std::abs(p.turn - p.turned_from) < 1e-3F) {
-        slides_ = std::max(slides_, least);
+        slid_ += static_cast<double>(least), ++looked_;
     }
 }
 

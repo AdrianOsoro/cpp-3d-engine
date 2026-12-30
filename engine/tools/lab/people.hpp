@@ -2,7 +2,9 @@
 // bones do about it, Feet put the soles on whatever ground is there, and the graphics card bends the skin.
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -34,7 +36,7 @@ public:
     void show(const engine::Picture& picture, float share, std::vector<engine::ShapeGroup>& out, std::uint64_t who);
 
     void seen_from(engine::Place eye) { eye_ = eye; }  // whoever is far from there is reckoned less often
-    float slides() const { return slides_; }           // metres a second at most, of a foot that stands on the ground while somebody walks at an even pace
+    double slides() const { return slid_ / static_cast<double>(std::max(looked_, std::size_t{1})); }  // metres a second on average, of the foot on which somebody walks
     // Without the bones: how often those are reckoned depends on who looks.
     std::uint64_t state(std::uint64_t so_far) const;
 
@@ -49,7 +51,7 @@ private:
         float fast = 0;
         bool in_air = false;
         std::vector<engine::Placement> now, before;  // of each bone, for the skin
-        std::array<engine::Vec3, 2> soles{};         // in the world's ways, from `at`
+        std::array<engine::Vec3, 4> soles{};         // ankles and toes, in the world's ways, from `at`
     };
     void put_feet(Person& person, const engine::rigid::World& world, float seconds);
     void watch_soles(Person& person, bool even_pace, float seconds);
@@ -58,10 +60,12 @@ private:
     engine::ShownModel shown_;
     engine::Role role_;
     std::array<engine::Limb, 2> legs_{};
+    std::array<std::uint32_t, 2> toes_{};
     std::uint32_t hips_ = 0;
     std::vector<Person> people_;
     engine::Place eye_{};
-    float slides_ = 0;
+    double slid_ = 0;  // over all
+    std::size_t looked_ = 0;
     std::vector<engine::Heard> heard_;
     std::vector<engine::BonePose> stance_, stood_;
     std::vector<engine::Placement> places_, bones_;

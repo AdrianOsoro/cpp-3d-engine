@@ -243,6 +243,21 @@ void test_acting(const Skeleton& skeleton, const Clips& clips) {
             CHECK(heard[i].what == 1 + i % 2 && heard[i].layer == 0);
         }
     }
+    {  // paced: a round takes as long as its stride needs, so that no foot slides
+        Role paced = make_role(skeleton, clips);
+        paced.layers[0].states[0].paced = true;
+        must_fit(paced);
+        for (const auto& [fast, stride] : {std::pair{0.35F, 0.42F}, {0.7F, 0.84F}, {1.4F, 1.68F}, {2.7F, 2.24F}, {4.0F, 2.8F}, {6.0F, 2.8F}}) {  // metres in a round, of so much of each clip
+            Acting acting(paced);
+            acting.set(speed, fast), heard.clear();
+            for (int i = 0; i < 60 * 60; ++i) {
+                acting.step(1 / 60.0F, heard);
+            }
+            CHECK(std::abs(static_cast<float>(heard.size()) / 2 - fast * 60 / stride) < 1.1F);
+        }
+        paced.layers[0].states[0].clips.front().at = -1;
+        CHECK(throws<std::invalid_argument>([&] { must_fit(paced); }));
+    }
     {  // a jump begins at once, comes to its end, tells it once and goes back by itself
         Acting acting(role);
         heard.clear(), acting.tell(jumps), acting.step(1 / 60.0F, heard);
