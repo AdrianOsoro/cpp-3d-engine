@@ -1,0 +1,72 @@
+// People with bones, for scenes in which somebody is to be seen and not only a capsule: a rigid::Walker says where each is and how fast, an Acting what the
+// bones do about it, Feet put the soles on whatever ground is there, and the graphics card bends the skin.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "engine/animation/acting.hpp"
+#include "engine/animation/limb.hpp"
+#include "engine/app/game.hpp"
+#include "engine/rigid/walker.hpp"
+#include "engine/view/shape_file.hpp"
+#include "engine/view/shown_model.hpp"
+
+namespace lab {
+
+class People {
+public:
+    explicit People(engine::Painter& painter);
+    ~People() = default;
+    People(const People&) = delete;
+    People& operator=(const People&) = delete;
+
+    std::size_t add(engine::Place feet, engine::Vec3 ahead);
+    std::size_t size() const { return people_.size(); }
+
+    // One step of one of them; the walker comes from here. `looks`: where they turn to if they do not walk, or nothing.
+    void step(std::size_t i, engine::rigid::World& world, const engine::rigid::WalkerWish& wish, engine::Vec3 looks, bool waves);
+    const engine::rigid::Walker& walker(std::size_t i) const { return people_[i].walker; }
+    // Adds all of them. `out` points into this until the next call. They take the numbers from `who` on.
+    void show(const engine::Picture& picture, float share, std::vector<engine::ShapeGroup>& out, std::uint64_t who);
+
+    void seen_from(engine::Place eye) { eye_ = eye; }  // whoever is far from there is reckoned less often
+    float slides() const { return slides_; }           // metres a second at most, of a foot that stands on the ground while somebody walks at an even pace
+    // Without the bones: how often those are reckoned depends on who looks.
+    std::uint64_t state(std::uint64_t so_far) const;
+
+private:
+    enum Input : std::uint32_t { speed, leaps, lands, greets, kInputs };
+    struct Person {
+        engine::rigid::Walker walker;
+        engine::Acting acting;
+        engine::Feet feet;
+        engine::Place at, was;
+        float turn = 0, turned_from = 0;  // radians, as looking() takes them
+        float fast = 0;
+        bool in_air = false;
+        std::vector<engine::Placement> now, before;  // of each bone, for the skin
+        std::array<engine::Vec3, 2> soles{};         // in the world's ways, from `at`
+    };
+    void put_feet(Person& person, const engine::rigid::World& world, float seconds);
+    void watch_soles(Person& person, bool even_pace, float seconds);
+
+    engine::ShapeModel model_;  // its skeleton and its movements; the painter has the rest
+    engine::ShownModel shown_;
+    engine::Role role_;
+    std::array<engine::Limb, 2> legs_{};
+    std::uint32_t hips_ = 0;
+    std::vector<Person> people_;
+    engine::Place eye_{};
+    float slides_ = 0;
+    std::vector<engine::Heard> heard_;
+    std::vector<engine::BonePose> stance_, stood_;
+    std::vector<engine::Placement> places_, bones_;
+    std::vector<std::uint64_t> who_;
+    std::array<std::vector<engine::Surface>, 4> dressed_;
+};
+
+}  // namespace lab

@@ -41,6 +41,19 @@ constexpr Vec3 turned(Quat q, Vec3 v) {
     const Vec3 twice = cross(axis, v) * 2;
     return v + twice * q.w + cross(axis, twice);
 }
+// The shortest turn that takes the direction of a to that of b, however long both are.
+inline Quat turn_from_to(Vec3 a, Vec3 b) {
+    const float both = std::sqrt(dot(a, a) * dot(b, b)), along = dot(a, b);
+    if (!(both > 1e-12F)) {
+        return {};
+    }
+    if (along < both * -0.99999F) {  // right round: about any axis across
+        const Vec3 other = std::abs(a.x) < std::abs(a.y) ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
+        return turn_about(unit(cross(a, other)), 3.14159265F);
+    }
+    const Vec3 axis = cross(a, b);
+    return evened({axis.x, axis.y, axis.z, both + along});
+}
 // For what stands or walks: with turn 0 it looks north (-z), with a quarter turn east (+x), and tilt lifts the front.
 inline Quat looking(float turn, float tilt) { return turn_about({0, 1, 0}, -turn) * turn_about({1, 0, 0}, tilt); }
 
