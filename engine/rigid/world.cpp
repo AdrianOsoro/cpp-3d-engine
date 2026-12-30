@@ -110,6 +110,10 @@ void World::push(BodyId id, Vec3 push, Vec3 from_middle) {
     wake(id);
     bear(id, push, from_middle);
 }
+void World::push_and_turn(BodyId id, Vec3 push, Vec3 turning) {
+    wake(id);
+    change(bodies_[id.slot], push, turning);
+}
 void World::bear(BodyId id, Vec3 push, Vec3 from_middle) {
     Body& b = bodies_[id.slot];
     if (!b.asleep) {
