@@ -653,7 +653,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   sun lights them from its side and throws the shadows of solid things on them. How hot soot of a given heat glows is Planck's law. With smoothing over
   time they are drawn after the scene and end softly where they meet something; without it they are part of the scene and end there with an edge.
   `show_blast` (`view/blast.hpp`) makes a whole explosion of up to 600 of them: flash, fire that turns to smoke, dust, burning pieces and
-  sparks. That costs an AMD Radeon 780M 1.5 ms of each picture at 1920x1080 (median over a whole
+  sparks. More explosive makes a cloud that is wider, thicker, and hangs in the air for longer. That costs an AMD Radeon 780M 1.5 ms of each picture at 1920x1080 (median over a whole
   explosion that fills a third of it; at most 2.2; it was 4.7 while each pixel asked for the sun's shadow, now only the corners do).
   Try it: `scripts/lab.sh --scene "Explosions"`. Not yet: lamps do not light smoke, smoke throws no shadow, and it is not in mirrors.
 - **Who walks is no body.** A body gets where pushes send it, and one that walks would slip, tip over and bounce. So `rigid/walker` asks

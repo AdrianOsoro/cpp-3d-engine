@@ -34,10 +34,11 @@ float hottest(const Seen& seen) {
 void test_blast() {
     const Blast blast{.at = {3000, 40, -9000}, .size = 2, .seed = 5};
     CHECK(at(blast, -0.01F).puffs.empty() && at(blast, -0.01F).lamps.empty());
-    CHECK(at(blast, kBlastLasts).puffs.empty() && at(blast, kBlastLasts).lamps.empty());
+    CHECK(at(blast, blast_lasts(blast)).puffs.empty() && at(blast, blast_lasts(blast)).lamps.empty());
     std::size_t most = 0;
     float thickest_at_end = 0;
-    for (int i = 0; i < 700; ++i) {
+    const int last = static_cast<int>(blast_lasts(blast) * 100) - 1;
+    for (int i = 0; i <= last; ++i) {
         const float seconds = static_cast<float>(i) * 0.01F;
         const Seen seen = at(blast, seconds);
         most = std::max(most, seen.puffs.size());
@@ -45,18 +46,36 @@ void test_blast() {
             const Vec3 off = puff.at - blast.at;
             CHECK(std::isfinite(off.x) && std::isfinite(off.y) && std::isfinite(off.z) && std::isfinite(puff.kelvin));
             CHECK(off.y >= 0 && puff.size > 0 && puff.thick >= 0 && puff.kelvin < 4000);
-            thickest_at_end = i == 699 ? std::max(thickest_at_end, puff.thick) : thickest_at_end;
+            thickest_at_end = i == last ? std::max(thickest_at_end, puff.thick) : thickest_at_end;
         }
     }
     std::println("at most {} puffs; just before the end the thickest is {:.4f}", most, thickest_at_end);
     CHECK(most < 700 && thickest_at_end < 0.01F);  // it does not vanish with a jerk
-    CHECK(hottest(at(blast, 0.05F)) > 2500 && hottest(at(blast, 3)) < 900);
+    CHECK(hottest(at(blast, 0.05F)) > 2500 && hottest(at(blast, 4)) < 900);
     CHECK(at(blast, 0.05F).lamps.size() == 1 && at(blast, 2).lamps.empty());
 
     const Seen once = at(blast, 0.4F), again = at(blast, 0.4F), other = at({.at = blast.at, .size = 2, .seed = 6}, 0.4F);
     CHECK(std::ranges::equal(once.puffs, again.puffs, [](const Puff& a, const Puff& b) { return a.at == b.at && a.size == b.size && a.kelvin == b.kelvin; }));
     CHECK(!std::ranges::equal(once.puffs, other.puffs, [](const Puff& a, const Puff& b) { return a.at == b.at; }));
     CHECK(at({.at = blast.at, .dust = {}}, 0.4F).puffs.size() < at({.at = blast.at}, 0.4F).puffs.size());
+}
+
+// How much smoke there is: over all puffs, how much each hides times how large it looks.
+float smoke_of(float size, float seconds) {
+    float sum = 0;
+    for (const Puff& puff : at({.at = {}, .size = size}, seconds).puffs) {
+        sum += puff.kelvin < 900 ? (1 - std::exp(-puff.thick)) * puff.size * puff.size : 0;
+    }
+    return sum;
+}
+
+void test_more_explosive_more_smoke() {
+    for (const float seconds : {1.0F, 2.0F, 3.0F}) {
+        const float small = smoke_of(0.6F, seconds), usual = smoke_of(1, seconds), large = smoke_of(2, seconds);
+        std::println("after {} s the smoke covers {:.2f}, {:.2f} and {:.2f} for sizes 0.6, 1 and 2", seconds, small, usual, large);
+        CHECK(small * 2 < usual && usual * 4 < large);  // more than the area alone, which is 2.8 and 4 times as large
+    }
+    CHECK(smoke_of(0.6F, 5) == 0 && smoke_of(1, 5) > 0 && smoke_of(2, 7) > 0);
 }
 
 void test_glow() {
@@ -97,6 +116,7 @@ void test_noise() {
 
 int main() {
     test_blast();
+    test_more_explosive_more_smoke();
     test_glow();
     test_noise();
     std::println("blast_test: all good");

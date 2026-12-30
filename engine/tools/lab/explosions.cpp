@@ -54,7 +54,8 @@ public:
             bodies_.draw(picture, s.solid, between(s.before, world_.where(s.id), static_cast<float>(share)), s.colour, false, ++who);
         }
         const float since = static_cast<float>(static_cast<double>(steps_ % kRound - kBang - 1) + share) * kStep;
-        show_blast({.at = kAt + Vec3{0, -0.35F, 0}, .size = std::cbrt(strength_ / kUsual), .seed = static_cast<std::uint32_t>(steps_ / kRound + 1)}, since, picture.puffs, picture.lamps);
+        // The push at one place grows with the explosive to the power of 2/3, the fire's width with that of 1/3.
+        show_blast({.at = kAt + Vec3{0, -0.35F, 0}, .size = std::sqrt(strength_ / kUsual), .seed = static_cast<std::uint32_t>(steps_ / kRound + 1)}, since, picture.puffs, picture.lamps);
         charge_.clear();
         if (steps_ % kRound <= kBang) {
             charge_.push_back({.at = sized(placement(Transform{kAt, {}}, picture.camera.eye), {0.2F, 0.2F, 0.2F}), .surface = {.red = 0.5F, .green = 0.02F, .blue = 0.02F}});
