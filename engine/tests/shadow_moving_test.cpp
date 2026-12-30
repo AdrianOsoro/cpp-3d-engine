@@ -80,6 +80,9 @@ using As = Field::As;
 
 int at(const Picture& picture, int x, int y) { return picture[static_cast<std::size_t>(3 * (y * kWidth + x) + 1)]; }
 
+// So much of 255 lies between the light and the dark side of an edge, at least. The faintest one here, seen from above, has 18.
+constexpr int kEdge = 15;
+
 struct Compared {
     int shaded = 0;   // pixels that the people darken, as land
     int rim = 0;      // of the others: as near to an edge of a shadow as the coarser map may be wrong
@@ -101,7 +104,7 @@ Compared compare(const Picture& without, const Picture& as_land, const Picture& 
                     high = std::max(high, at(as_land, i, j));
                 }
             }
-            ++(high - low > 20 ? out.rim : out.wrong);
+            ++(high - low > kEdge ? out.rim : out.wrong);
         }
     }
     return out;
