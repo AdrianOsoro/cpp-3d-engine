@@ -18,13 +18,18 @@ constexpr int kRounds = 10;            // how often the wheels take turns within
 constexpr float kSettled = 1e-3f;      // when no push changes by more than this part of the car's weight
 constexpr float kWheelWeighs = 260;    // kg a cubic metre: tyre, rim and brake of a car's wheel come to 17
 constexpr float kStop = 10;            // times as stiff as the spring is what a wheel meets at the end of its travel
+constexpr float kReachesOn = 0.3f;      // metres farther than its wheels a car looks for what lies on the road
 constexpr float kFlattest = 0.2f;      // how much of its push a road has to turn upwards to carry a wheel. What is steeper is a wall
 constexpr float kBestSlip = 0.12f;     // where a tyre holds hardest, see tyre.hpp
+constexpr float kHandBrake = 2;         // times as strong as the foot's, on the wheels that it holds
+constexpr float kCreeps = 0.5f;         // metres a second: of a slower wheel the slip is reckoned as if it rolled so fast
 constexpr float kSlow = 2;             // metres a second: slower than that brakes may hold a wheel fast
 constexpr std::array<float, 5> kFeels{0, -0.45f, 0.45f, -0.9f, 0.9f};  // radians round the wheel's lower half: where it feels for the road
 
+}  // namespace
+
 // One wheel within one step. The pushes are newton seconds, on the car.
-struct Hold {
+struct Car::Hold {
     std::size_t wheel = 0;
     Vec3 arm{}, out{}, forward{}, side{};  // to where it touches, from the car's middle; along the road and across; and out of the road
     Vec3 road{};                        // how fast the road itself moves there
@@ -35,6 +40,22 @@ struct Hold {
     float careful = 1;
     float up = 0, along = 0, across = 0;
 };
+
+// The car within one step: how fast it would be at its end, with all pushes so far.
+struct Car::Moving {
+    const World& world;
+    BodyId body;
+    Vec3 velocity, spin, force{}, turning{};  // force and turning: newton seconds, newton metre seconds
+
+    void push(Vec3 arm, Vec3 by) {
+        const Vec3 turns = cross(arm, by);
+        velocity = velocity + by * (1 / world.mass(body)), spin = spin + world.spun_by(body, turns);
+        force = force + by, turning = turning + turns;
+    }
+    Vec3 over_road(const Hold& h) const { return velocity + cross(spin, h.arm) - h.road; }
+};
+
+namespace {
 
 // How much of what the tyre can hold a careful driver asks for: almost all, and less once it slips more than is good.
 float careful(float slips) { return std::clamp(0.97f - 5 * (slips - kBestSlip), 0.2f, 0.97f); }
@@ -171,11 +192,6 @@ void Car::share_turning(const World& world, float turning, float seconds) {
 }
 
 void Car::drive(World& world, const Controls& controls, float seconds) {
-    const Transform body = world.where(body_);
-    float farthest = 0;
-    for (const WheelPlan& w : plan_.wheels) {
-        farthest = std::max(farthest, length(w.at) + 2 * w.radius + plan_.travel + 0.3f);
-    }
     if (world.asleep(body_)) {
         const bool gone = std::ranges::any_of(wheels_, [&](const Wheel& w) { return w.stands && !world.alive(w.on); });  // the bridge below it, say
         if (controls.gas == 0 && !gone) {
@@ -184,128 +200,150 @@ void Car::drive(World& world, const Controls& controls, float seconds) {
         world.wake(body_);
     }
     steer_wheels(controls.steer, seconds);
-    near_.clear();
-    world.around(body.at, farthest, near_, {.but = body_});
-    for (std::size_t i = 0; i < wheels_.size(); ++i) {
-        find_road(world, i, body);
-    }
-
-    float turns = 0, rolls = 0, driven = 0;
-    const float goes = speed(world);
-    for (std::size_t i = 0; i < wheels_.size(); ++i) {
-        if (plan_.wheels[i].driven) {
-            turns += wheels_[i].turns, rolls += goes / plan_.wheels[i].radius, driven += 1;
-        }
-    }
-    if (driven > 0) {
-        share_turning(world, gears_.drive(turns / driven, rolls / driven, std::clamp(controls.gas, 0.0f, 1.0f), controls.backwards, seconds), seconds);
-    }
+    find_roads(world);
+    run_motor(world, controls, seconds);
 
     // The step as it would end if no wheel touched anything. The wheels then push until what they want is so.
-    const float per_kilo = 1 / world.mass(body_);
     const Vec3 was = world.velocity(body_), air = was * (-plan_.drag * length(was));
-    Vec3 velocity = was + (world.rules().gravity + air * per_kilo) * seconds, spin = world.spin(body_), force, turning;
+    Moving car{.world = world, .body = body_, .velocity = was + (world.rules().gravity + air * (1 / world.mass(body_))) * seconds, .spin = world.spin(body_)};
     std::vector<Hold> holds;
     for (std::size_t i = 0; i < wheels_.size(); ++i) {
-        Wheel& w = wheels_[i];
-        const float slipped = w.slips;
-        w.load = 0, w.slides = 0, w.slips = 0;
-        if (!w.stands) {
-            continue;
+        if (wheels_[i].stands) {
+            holds.push_back(hold_of(world, i, seconds));
         }
-        const WheelPlan& plan = plan_.wheels[i];
-        Hold h{.wheel = i, .arm = w.at - body.at, .out = w.out};
-        const Vec3 ahead = turned(body.turn, {std::sin(w.steers), 0, -std::cos(w.steers)});
-        h.side = unit(cross(ahead, h.out));  // to the right
-        h.forward = cross(h.out, h.side);
-        const Vec3 on_road = w.at - world.where(w.on).at;
-        h.road = world.velocity(w.on) + cross(world.spin(w.on), on_road);
-        h.up_gives = world.gives(body_, h.arm, h.out) + world.gives(w.on, on_road, h.out);
-        h.along_gives = world.gives(body_, h.arm, h.forward) + world.gives(w.on, on_road, h.forward);
-        h.side_gives = world.gives(body_, h.arm, h.side) + world.gives(w.on, on_road, h.side);
-        // The spring pushes by how far it will be pressed together at the end of the step, as a joint's does (soft() in world_parts.hpp).
-        const float omega = 2 * std::numbers::pi_v<float> * plan_.hertz, sinks = length(world.rules().gravity) / (omega * omega);
-        float stiff = carries_[i] * omega * omega, pushes = stiff * (w.up + sinks);
-        if (const std::size_t k = beside_[i]; k != i) {
-            pushes += stiff * plan_.anti_roll * (w.up - wheels_[k].up);
-        }
-        if (w.up > plan_.travel) {
-            stiff *= kStop, pushes += stiff * (w.up - plan_.travel);
-        }
-        const float brakes = 2 * plan_.damping * carries_[i] * omega + seconds * stiff;
-        h.slack = 1 / (seconds * brakes);
-        h.wanted = pushes * seconds * h.slack;
-        h.grip = std::sqrt(plan.grip * world.friction(w.on));
-        h.rolls = std::max(std::abs(dot(was + cross(world.spin(body_), h.arm) - h.road, h.forward)), std::abs(w.turns * plan.radius));
-        h.careful = careful(-slipped), h.free = w.turns;
-        holds.push_back(h);
     }
-    const auto push = [&](const Hold& h, Vec3 by) {
-        velocity = velocity + by * per_kilo;
-        spin = spin + world.spun_by(body_, cross(h.arm, by));
-        force = force + by, turning = turning + cross(h.arm, by);
-    };
-    // Newton metre seconds with which the brake and the tyre's own stiffness can hold a wheel, at most.
-    const auto brake = [&](std::size_t i, float load, float grip, float careful) {
-        const WheelPlan& plan = plan_.wheels[i];
-        float most = std::clamp(controls.brake, 0.0f, 1.0f) * plan.brakes;
-        if (plan_.keeps_grip && std::abs(goes) > kSlow) {
-            most = std::min(most, careful * grip * load * plan.radius);
-        }
-        return (std::max(most, controls.hand_brake && plan.parks ? 2 * plan.brakes : 0.0f) + plan_.rolls_hard * load * plan.radius) * seconds;
-    };
     const float settled = kSettled * world.mass(body_) * length(world.rules().gravity) * seconds;
     float changes = settled + 1;
     for (int round = 0; round < kRounds && changes > settled; ++round) {
         changes = 0;
         for (std::size_t k = 0; k < holds.size(); ++k) {
             Hold& h = holds[round % 2 == 0 ? k : holds.size() - 1 - k];  // there and back, so that no side of the car always comes first
-            Wheel& w = wheels_[h.wheel];
-            const auto there = [&] { return velocity + cross(spin, h.arm) - h.road; };
-            const float now = std::max(h.up + (h.wanted - dot(there(), h.out) - h.slack * h.up) / (h.up_gives + h.slack), 0.0f);
-            push(h, h.out * (now - h.up));
-            changes = std::max(changes, std::abs(now - h.up));
-            h.up = now;
-
-            // Either the brake can hold the wheel still while the road pulls at it, or it brakes with all it has. To let the two take turns
-            // instead would need hundreds of rounds, because the wheel is so much lighter than the car.
-            const Vec3 moves = there();
-            const float radius = plan_.wheels[h.wheel].radius, heavy = inertia(h.wheel), most = brake(h.wheel, h.up / seconds, h.grip, h.careful);
-            const float along = dot(moves, h.forward) + h.along * h.along_gives, across = dot(moves, h.side) + h.across * h.side_gives;
-            Pull pull = tyre_pull({along, across, h.along_gives, h.side_gives}, h.grip * h.up, h.rolls);
-            const float holds_still = -(h.free * heavy + pull.along * radius);
-            w.turns = 0;
-            if (std::abs(holds_still) > most) {
-                const float braked = h.free + std::copysign(most, holds_still) / heavy;
-                pull = tyre_pull({along - braked * radius, across, h.along_gives + radius * radius / heavy, h.side_gives}, h.grip * h.up, h.rolls);
-                w.turns = braked + pull.along * radius / heavy;
-            }
-            push(h, h.forward * (h.along - pull.along) + h.side * (h.across - pull.across));
-            changes = std::max({changes, std::abs(h.along - pull.along), std::abs(h.across - pull.across)});
-            h.along = pull.along, h.across = pull.across;
+            changes = std::max({changes, push_up(car, h), push_along(car, h, controls, seconds)});
         }
     }
+    world.carry(body_, car.force * (1 / seconds) + air, car.turning * (1 / seconds));
     for (const Hold& h : holds) {
-        Wheel& w = wheels_[h.wheel];
-        const Vec3 moves = velocity + cross(spin, h.arm) - h.road, by = h.out * h.up - h.forward * h.along - h.side * h.across;
-        w.load = h.up / seconds;
-        const float along = w.turns * plan_.wheels[h.wheel].radius - dot(moves, h.forward);
-        w.slides = std::hypot(along, dot(moves, h.side));
-        w.slips = along / std::max(h.rolls, 0.5f) * (w.turns < 0 ? -1.0f : 1.0f);
-        if (world.mass(w.on) > 0) {
-            world.lean(body_, w.on);
-            world.carry(w.on, by * (-1 / seconds), cross(w.at - world.where(w.on).at, by) * (-1 / seconds));
-        }
+        press_on_road(world, car, h, seconds);
     }
     for (std::size_t i = 0; i < wheels_.size(); ++i) {
         Wheel& w = wheels_[i];
         if (!w.stands) {
-            const float most = brake(i, 0, 0, 0) / inertia(i);
+            w.load = 0, w.slides = 0, w.slips = 0;
+            const float most = brakes_with(i, controls, 0, 0, 0) * seconds / inertia(i);
             w.turns -= std::clamp(w.turns, -most, most);
         }
         w.angle = std::remainder(w.angle + w.turns * seconds, 2 * std::numbers::pi_v<float>);
     }
-    world.carry(body_, force * (1 / seconds) + air, turning * (1 / seconds));
+}
+
+void Car::find_roads(const World& world) {
+    const Transform body = world.where(body_);
+    float farthest = 0;
+    for (const WheelPlan& w : plan_.wheels) {
+        farthest = std::max(farthest, length(w.at) + 2 * w.radius + plan_.travel + kReachesOn);
+    }
+    near_.clear();
+    world.around(body.at, farthest, near_, {.but = body_});
+    for (std::size_t i = 0; i < wheels_.size(); ++i) {
+        find_road(world, i, body);
+    }
+}
+
+void Car::run_motor(const World& world, const Controls& controls, float seconds) {
+    goes_ = speed(world);
+    float turns = 0, rolls = 0, driven = 0;
+    for (std::size_t i = 0; i < wheels_.size(); ++i) {
+        if (plan_.wheels[i].driven) {
+            turns += wheels_[i].turns, rolls += goes_ / plan_.wheels[i].radius, driven += 1;
+        }
+    }
+    if (driven > 0) {
+        share_turning(world, gears_.drive(turns / driven, rolls / driven, std::clamp(controls.gas, 0.0f, 1.0f), controls.backwards, seconds), seconds);
+    }
+}
+
+Car::Hold Car::hold_of(const World& world, std::size_t wheel, float seconds) const {
+    const Wheel& w = wheels_[wheel];
+    const WheelPlan& plan = plan_.wheels[wheel];
+    const Transform& body = world.where(body_);
+    Hold h{.wheel = wheel, .arm = w.at - body.at, .out = w.out};
+    const Vec3 ahead = turned(body.turn, {std::sin(w.steers), 0, -std::cos(w.steers)});
+    h.side = unit(cross(ahead, h.out));  // to the right
+    h.forward = cross(h.out, h.side);
+    const Vec3 on_road = w.at - world.where(w.on).at;
+    h.road = world.velocity(w.on) + cross(world.spin(w.on), on_road);
+    const auto gives = [&](Vec3 way) { return world.gives(body_, h.arm, way) + world.gives(w.on, on_road, way); };
+    h.up_gives = gives(h.out), h.along_gives = gives(h.forward), h.side_gives = gives(h.side);
+    // The spring pushes by how far it will be pressed together at the end of the step, as a joint's does (soft() in world_parts.hpp).
+    const float omega = 2 * std::numbers::pi_v<float> * plan_.hertz, sinks = length(world.rules().gravity) / (omega * omega);
+    float stiff = carries_[wheel] * omega * omega, pushes = stiff * (w.up + sinks);
+    if (const std::size_t other = beside_[wheel]; other != wheel) {
+        pushes += stiff * plan_.anti_roll * (w.up - wheels_[other].up);
+    }
+    if (w.up > plan_.travel) {
+        stiff *= kStop, pushes += stiff * (w.up - plan_.travel);
+    }
+    h.slack = 1 / (seconds * (2 * plan_.damping * carries_[wheel] * omega + seconds * stiff));
+    h.wanted = pushes * seconds * h.slack;
+    h.grip = std::sqrt(plan.grip * world.friction(w.on));
+    const Vec3 moves = world.velocity(body_) + cross(world.spin(body_), h.arm) - h.road;
+    h.rolls = std::max(std::abs(dot(moves, h.forward)), std::abs(w.turns * plan.radius));
+    h.careful = careful(-w.slips), h.free = w.turns;
+    return h;
+}
+
+// Newton metres with which the brake, and the tyre's own stiffness, can hold a wheel at most.
+float Car::brakes_with(std::size_t wheel, const Controls& controls, float load, float grip, float careful) const {
+    const WheelPlan& plan = plan_.wheels[wheel];
+    float most = std::clamp(controls.brake, 0.0f, 1.0f) * plan.brakes;
+    if (plan_.keeps_grip && std::abs(goes_) > kSlow) {
+        most = std::min(most, careful * grip * load * plan.radius);
+    }
+    return std::max(most, controls.hand_brake && plan.parks ? kHandBrake * plan.brakes : 0.0f) + plan_.rolls_hard * load * plan.radius;
+}
+
+// Both of these give back by how much a push has changed.
+float Car::push_up(Moving& car, Hold& h) const {
+    const float now = std::max(h.up + (h.wanted - dot(car.over_road(h), h.out) - h.slack * h.up) / (h.up_gives + h.slack), 0.0f), by = now - h.up;
+    car.push(h.arm, h.out * by);
+    h.up = now;
+    return std::abs(by);
+}
+
+// Either the brake can hold the wheel still while the road pulls at it, or it brakes with all it has. To let the two take turns instead would need
+// hundreds of rounds, because the wheel is so much lighter than the car.
+float Car::push_along(Moving& car, Hold& h, const Controls& controls, float seconds) {
+    const float radius = plan_.wheels[h.wheel].radius, heavy = inertia(h.wheel);
+    const float most = brakes_with(h.wheel, controls, h.up / seconds, h.grip, h.careful) * seconds;
+    const Vec3 moves = car.over_road(h);
+    const float along = dot(moves, h.forward) + h.along * h.along_gives, across = dot(moves, h.side) + h.across * h.side_gives;
+    Pull pull = tyre_pull({along, across, h.along_gives, h.side_gives}, h.grip * h.up, h.rolls);
+    const float holds_still = -(h.free * heavy + pull.along * radius);
+    float turns = 0;
+    if (std::abs(holds_still) > most) {
+        const float braked = h.free + std::copysign(most, holds_still) / heavy;
+        pull = tyre_pull({along - braked * radius, across, h.along_gives + radius * radius / heavy, h.side_gives}, h.grip * h.up, h.rolls);
+        turns = braked + pull.along * radius / heavy;
+    }
+    wheels_[h.wheel].turns = turns;
+    const float ahead = h.along - pull.along, aside = h.across - pull.across;
+    car.push(h.arm, h.forward * ahead + h.side * aside);
+    h.along = pull.along, h.across = pull.across;
+    return std::max(std::abs(ahead), std::abs(aside));
+}
+
+void Car::press_on_road(World& world, const Moving& car, const Hold& h, float seconds) {
+    Wheel& w = wheels_[h.wheel];
+    const Vec3 moves = car.over_road(h);
+    const float along = w.turns * plan_.wheels[h.wheel].radius - dot(moves, h.forward);
+    w.load = h.up / seconds;
+    w.slides = std::hypot(along, dot(moves, h.side));
+    w.slips = along / std::max(h.rolls, kCreeps) * (w.turns < 0 ? -1.0f : 1.0f);
+    if (world.mass(w.on) > 0) {
+        const Vec3 back = (h.forward * h.along + h.side * h.across - h.out * h.up) * (1 / seconds);
+        world.lean(body_, w.on);
+        world.carry(w.on, back, cross(w.at - world.where(w.on).at, back));
+    }
 }
 
 }  // namespace engine::rigid
