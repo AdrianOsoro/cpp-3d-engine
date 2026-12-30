@@ -3,12 +3,18 @@
 // threads share is protected by the test itself more than its comment says, or the test would hide what it looks for.
 #include "engine/base/errands.hpp"
 
+#include <sys/resource.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <memory>
 #include <mutex>
 #include <numeric>
+#include <print>
+#include <stdexcept>
+#include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -125,6 +131,40 @@ void test_leaving() {
     }
 }
 
+// The system gives no more threads: too many programs, or a limit. Jobs are done by those that are there. Errands would wait for ever,
+// so there it is said, and the program can end in good order.
+void test_no_threads() {
+    rlimit usual{};
+    CHECK(getrlimit(RLIMIT_NPROC, &usual) == 0);
+    const rlimit none{1, usual.rlim_max};
+    CHECK(setrlimit(RLIMIT_NPROC, &none) == 0);
+    bool limited = false;
+    try {
+        std::thread([] {}).join();
+    } catch (const std::system_error&) {
+        limited = true;
+    }
+    if (limited) {
+        Jobs jobs(4);
+        std::vector<int> done(100);
+        jobs.for_each(done.size(), [&](std::size_t i) { ++done[i]; });
+        CHECK(jobs.threads() == 1 && std::ranges::count(done, 1) == 100);
+        std::string said;
+        try {
+            const Errands errands(3);
+        } catch (const std::runtime_error& error) {
+            said = error.what();
+        }
+        CHECK(said.contains("no more threads"));
+        CHECK(!throws<std::exception>([] { const Errands errands(0); }));
+    } else {
+        std::println("not tried: this user may start as many threads as they like");  // root
+    }
+    CHECK(setrlimit(RLIMIT_NPROC, &usual) == 0);
+    Jobs jobs(4);
+    CHECK(jobs.threads() == 4);
+}
+
 // Jobs and errands side by side, as in a game: a frame's jobs, then errands that go on with what those made.
 void test_jobs_and_errands() {
     std::atomic<int> done = 0;
@@ -169,4 +209,5 @@ int main(int argc, char**) {
     test_errands_send_errands();
     test_leaving();
     test_jobs_and_errands();
+    test_no_threads();
 }

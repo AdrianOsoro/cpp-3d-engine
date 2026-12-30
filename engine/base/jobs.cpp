@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <string>
+#include <system_error>
 #include <utility>
 
+#include "engine/base/log.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/base/thread_name.hpp"
 
@@ -18,11 +20,15 @@ Jobs::Jobs(unsigned threads) {
         threads = std::max(1U, std::thread::hardware_concurrency());
     }
     workers_.reserve(threads - 1);
-    for (unsigned i = 1; i < threads; ++i) {
-        workers_.emplace_back([this, i] {
-            name_this_thread("jobs " + std::to_string(i));
-            work_loop();
-        });
+    try {
+        for (unsigned i = 1; i < threads; ++i) {
+            workers_.emplace_back([this, i] {
+                name_this_thread("jobs " + std::to_string(i));
+                work_loop();
+            });
+        }
+    } catch (const std::system_error&) {  // those that are there do all the work
+        log_warning("jobs", "the system gives no more threads: {} instead of {}, so everything takes longer", workers_.size() + 1, threads);
     }
 }
 
