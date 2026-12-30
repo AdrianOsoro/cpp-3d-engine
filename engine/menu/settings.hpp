@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include "engine/platform/bindings.hpp"
+
 namespace engine {
 
 struct Settings {
@@ -16,6 +18,7 @@ struct Settings {
     bool full_screen = false;
     bool follow_beat = true;    // see Window::follow_beat
     double most_frames = 0;     // a second; 0 is no limit
+    Bindings bindings = {};     // what each key does
     std::set<std::string> known_keys = {};  // hints that are not needed any more, see hud.hpp
     friend bool operator==(const Settings&, const Settings&) = default;
 };

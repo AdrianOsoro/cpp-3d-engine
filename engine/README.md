@@ -36,6 +36,9 @@ After that it starts at once.
 | F11, or Alt and Enter | full screen and back |
 | Esc | the menu, and back to the game |
 
+What the keys and buttons do can be changed in the menu: Settings, Keys. The wheel, the sticks and 1 to 9 stay as they are, and
+Esc always leads to the menu.
+
 It begins with a menu: arrows, Enter and Esc, or the mouse, or a gamepad (cross, A, B). There are the settings too: how far one
 sees, sharpness (as F4), the mouse, full screen, whether pictures wait for the screen's beat ("No tearing") and how many there
 may be in a second. They are kept in `~/.config/victoria/settings.txt`, or where
@@ -66,7 +69,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are and where they were a step ago, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
-| `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. |
+| `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. `bindings`: which key does what, as plain data and as text for a file. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
@@ -345,6 +348,8 @@ makes a race on purpose, and fails if nobody notices it.
 - **A slow frame is no halt.** Only when the window was hidden, the computer slept or a world was opened, or for a single frame of
   over a second, is the time left out of the numbers and of the automatic sharpness, and `--test` says how much that was. All
   other long frames count: a row of them is a slow computer, which needs fewer pixels most of all.
+- **The game knows actions, never keys.** `platform/bindings` says which key does what; only `card/` knows SDL, and
+  `tests/layers.cmake` keeps it so. If a key already does something else, the two swap, so nothing is lost by accident.
 - **The wait for a frame limit comes before the keys are read**, so a limit makes no answer late.
 - **Land that is not loaded is solid.** Someone put there waits until it comes, and nobody falls out of the world.
 

@@ -84,8 +84,8 @@ jobs.run_after(lit, build_mesh, &meshed);
 
 ### Input
 
-- [ ] Game code reads named actions (“jump”), never keys
-- [ ] Rebinding for keyboard, mouse and gamepad, saved per player
+- [x] Game code reads named actions (“jump”), never keys
+- [x] Rebinding for keyboard, mouse and gamepad, saved per player
 - [ ] Dead zones, response curves and hot-plugging for gamepads
 - [ ] Input recording and playback, which also powers the automated tests
 

@@ -2,7 +2,7 @@
 # generator. tests/layers.cmake makes sure that it stays so in both directions.
 find_package(Threads REQUIRED)
 
-file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp menu/*.cpp)
+file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp platform/*.cpp menu/*.cpp)
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR})  # so that every path begins with engine/
 target_link_libraries(engine PUBLIC Threads::Threads stdc++exp)  # the latter is part of GCC and holds std::stacktrace
