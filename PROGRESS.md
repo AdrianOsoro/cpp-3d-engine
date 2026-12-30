@@ -1,5 +1,7 @@
 # Progress
 
+> This belongs to the test world, not to the engine, which is what this repository is about: see [README.md](README.md).
+
 Current stage: the endless world (in progress): roads that never end, then Melbourne. The owner asked for work to go on without stopping
 between stages, and for each working part to be pushed to GitHub.
 Pinned versions: Minecraft 26.3 / Paper 26.3 build 278 / Java 25. Plugins: config/plugins.txt.
