@@ -17,6 +17,7 @@
 #include "engine/base/profiler.hpp"
 #include "engine/base/thread_name.hpp"
 #include "engine/card/card_painter.hpp"
+#include "engine/card/card_panel.hpp"
 #include "engine/card/sdl_window.hpp"
 
 namespace engine {
@@ -36,9 +37,13 @@ public:
                 log_warning("card", "edges are not smoothed over time but with samples: {}", error.what());
             }
         }
+        if (rules.panel) {
+            panel_ = rules.panel(card, painter_, window_);
+        }
     }
 
     Painter& painter() override { return painter_; }
+    Panel* panel() override { return panel_.get(); }
     Window& window() override { return window_; }
     void prepare(ShadowQuality wanted, Casters& casters) override {
         if (!has_shadows_) {
@@ -88,6 +93,7 @@ public:
 private:
     CardPainter painter_;
     SdlWindow window_;
+    std::unique_ptr<CardPanel> panel_;  // ends before the two above
     bool has_shadows_;
     ShadowQuality shadows_asked_for_ = ShadowQuality::off;
 };

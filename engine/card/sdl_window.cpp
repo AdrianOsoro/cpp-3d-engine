@@ -1,3 +1,4 @@
+#include "engine/card/overlay.hpp"
 #include "engine/card/sdl_window.hpp"
 
 #include <algorithm>
@@ -271,6 +272,9 @@ Actions SdlWindow::read_actions(double seconds) {
         SDL_WaitEventTimeout(nullptr, kHiddenWait);  // the event stays in the queue
     }
     for (SDL_Event event; SDL_PollEvent(&event);) {
+        if (overlay_ != nullptr && overlay_->takes(event)) {
+            continue;
+        }
         switch (event.type) {
             case SDL_EVENT_QUIT:
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED: out.wants_to_close = true; break;

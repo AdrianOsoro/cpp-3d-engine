@@ -36,11 +36,15 @@ public:
     double beat() const override;
     void show() override;
 
+    SDL_Window* handle() const { return window_; }
+    void ask_first(Overlay* overlay) { overlay_ = overlay; }  // whether an event is meant for it; nullptr: nobody
+
 private:
     struct Events;
     void open_gamepad(unsigned id);
 
     CardPainter& painter_;
+    Overlay* overlay_ = nullptr;
     LookRules look_;
     SDL_Window* window_ = nullptr;
     SDL_Gamepad* gamepad_ = nullptr;
