@@ -111,7 +111,7 @@ struct Reader {
             refuse("the colour `" + colour.name + "` needs at least one value such as #c89070");
         }
         while (more()) {
-            const std::string_view how = word("`glows` or `clear`");
+            const std::string_view how = word("`glows`, `clear`, `rough` or `metal`");
             if (how == "glows") {
                 std::ranges::for_each(colour.choices, [](Material& m) { m.glows = true; });
             } else if (how == "clear") {
@@ -120,8 +120,16 @@ struct Reader {
                     refuse("how solid a clear colour is lies between 0 and 1");
                 }
                 std::ranges::for_each(colour.choices, [&](Material& m) { m.opacity = opacity; });
+            } else if (how == "rough") {
+                const float rough = number("how rough it is");
+                if (rough < 0 || rough > 1) {
+                    refuse("how rough a colour is lies between 0 and 1");
+                }
+                std::ranges::for_each(colour.choices, [&](Material& m) { m.rough = rough; });
+            } else if (how == "metal") {
+                std::ranges::for_each(colour.choices, [](Material& m) { m.metal = 1; });
             } else {
-                refuse("`" + std::string(how) + "` says nothing about a colour; `glows` and `clear` do");
+                refuse("`" + std::string(how) + "` says nothing about a colour; `glows`, `clear`, `rough` and `metal` do");
             }
         }
         colours.push_back(std::move(colour));
