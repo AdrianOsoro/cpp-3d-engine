@@ -84,6 +84,8 @@ private:
         float height = 0, round = 0, sun = 1, eye = 1;
     };
     static Light usual_light();
+    void light_as_usual();  // for this scene
+    bool light_changed_ = false;
     Light light_ = usual_light();
     int steps_ = 0, steps_wanted_ = 0;
 };

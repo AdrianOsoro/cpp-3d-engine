@@ -25,6 +25,7 @@
 namespace engine {
 
 struct Daylight;
+struct Lamp;
 
 enum class MeshHandle : std::uint32_t {};  // a mesh that the painter keeps in its own memory; never MeshHandle{}
 
@@ -99,6 +100,8 @@ public:
     // Pictures for shapes, all of one size. They repeat beyond their edges. Throws std::invalid_argument if they do not fit together.
     virtual TextureHandle keep_textures(std::span<const Image>) { return {}; }
     virtual void forget_textures(TextureHandle) {}
+    // Lamps that light what is near them, in all pictures from now on until told otherwise. The span stays the caller's, as with models.
+    virtual void place_lamps(std::span<const Lamp>) {}
     // The light of the day, from now on.
     virtual void use_daylight(const Daylight&) {}
     // One whole picture. Items come nearest first, so that a graphics card can skip what is hidden.

@@ -169,8 +169,8 @@ graph.add_pass("solid", [&](PassBuilder& pass) {
 
 ### Stage 4: Many lights and effects
 
-- [ ] Clustered lighting: split the view into a 3D grid and store a light list per cell
-- [ ] 1,000 small lights in view within the lighting budget
+- [x] Clustered lighting: split the view into a 3D grid and store a light list per cell
+- [x] 1,000 small lights in view within the lighting budget
 - [ ] GPU particles updated in a compute shader
 - [ ] Sky, fog, volumetric light, water, bloom
 - [ ] Motion vectors for everything that moves
