@@ -14,7 +14,7 @@ layout(std430, set = 0, binding = 1) readonly buffer Things { ShapeThing things[
 layout(set = 1, binding = 0) uniform Frames { Frame frame; };
 layout(set = 1, binding = 1) uniform Groups {
     vec4 shift;  // for shadows: from the middle of the map to the eye
-    uvec4 first;  // the group's first thing
+    uvec4 first;  // the group's first thing, and which picture it wears
 };
 
 vec3 place_in(ShapeThing thing, vec3 at) { return vec3(dot(thing.rows[0], vec4(at, 1.0)), dot(thing.rows[1], vec4(at, 1.0)), dot(thing.rows[2], vec4(at, 1.0))); }
