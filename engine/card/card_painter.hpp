@@ -54,6 +54,8 @@ public:
     void forget_textures(TextureHandle textures) override;
     void place_shapes(std::span<const ShapeGroup> groups) override;
     void place_lamps(std::span<const Lamp> lamps) override;
+    void adapt_eye(const std::optional<Eye>& eye) override;
+    void let_pass(double seconds) override;
     void use_daylight(const Daylight& day) override;  // sky and shadows follow; the clouds keep their shape
     void lay_over(Overlay* overlay) const;  // in all pictures from now on, until told nullptr
     void draw(const Camera& camera, std::span<const DrawItem> items) override;  // does not wait for the card

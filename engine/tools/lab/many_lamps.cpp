@@ -4,6 +4,7 @@
 #include <optional>
 #include <vector>
 
+#include "engine/tools/lab/dusk.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/yard.hpp"
 #include "engine/view/daylight.hpp"
@@ -43,19 +44,9 @@ public:
     }
 
     std::optional<Daylight> daylight() const override {
-        // Dusk: else the sun would drown them.
-        Daylight dusk = daylight_at(unit({-0.8F, 0.06F, 0.5F}));
-        dusk.sun_light = dusk.sun_light * 0.05F;
-        for (Vec3& sky : dusk.sky_light) {
-            sky = sky * 0.12F;
-        }
-        for (std::array<float, 4>& sky : dusk.sky) {
-            for (float& part : sky) {
-                part *= 0.12F;
-            }
-        }
-        dusk.glowing = 3;
-        return dusk;
+        Daylight day = dusk(0.12F);  // else the sun would drown them
+        day.glowing = 3;
+        return day;
     }
     View view() const override { return {{5, 9, 25}, {4, 0, 4}}; }
     void step() override { ++steps_; }
