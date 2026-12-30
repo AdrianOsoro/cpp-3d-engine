@@ -86,7 +86,11 @@ LookTable::LookTable(std::span<const Look> looks) : traits_(0x10000) {
 }
 
 void LookTable::add(const Look& look, CellId id) {
+    if (look.light > 15) {
+        throw std::invalid_argument("a look gives more light than 15");
+    }
     bodies_.push_back(look.body);
+    lights_.push_back(look.light);
     filled_.push_back(id);
     for (const std::uint16_t material : look.material) {
         keys_.push_back(material | static_cast<std::uint32_t>(look.layer) << 16);

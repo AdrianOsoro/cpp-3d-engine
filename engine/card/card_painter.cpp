@@ -45,6 +45,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
     p.models = std::make_unique<Models>(p.device, p.samples);
     p.shapes = std::make_unique<Shapes>(p.device, p.samples);
     p.lamps = std::make_unique<Lamps>(p.device);
+    p.lit_cells = std::make_unique<CardLitCells>(p.device);
     p.index_up_to(1);
     p.resize(width, height);
 }
@@ -281,7 +282,8 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
                 four(day.sun_light, day.glowing),
                 {},
                 {day.exposure, cloud_share, static_cast<float>(lamps->count()), 0},
-                four(day.clouds_see, 0)};
+                four(day.clouds_see, 0),
+                lit_cells->frame(camera.eye)};
     std::ranges::transform(day.sky_light, frame.sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
     // A shifted scene is seen by a camera whose right and up lean a little forward: what is twice as deep then moves twice as many metres,
     // which is as many pixels. So the programs that place corners need not know of it. Those that colour pixels get the true camera,
@@ -342,6 +344,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     const SDL_GPUTextureSamplerBinding of_sky{sky_table.get(), mixing.get()};
     SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
     shadows->bind(pass);
+    lit_cells->bind(pass);
     lamps->bind(pass);
     SDL_BindGPUGraphicsPipeline(pass, programs.solid.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
@@ -395,6 +398,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     }
     SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
     shadows->bind(pass);  // the clouds lay there
+    lit_cells->bind(pass);
     if (!glass_runs.empty()) {
         // Panes side by side must not reach over each other, or their common edge would be tinted twice.
         leaning.eye_rest[3] = 0;
@@ -575,6 +579,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         p.models->send(buffer, before);
         p.shapes->send(buffer, before);
         p.lamps->send(buffer, camera);
+        p.lit_cells->send(buffer);
         p.numbers.things_seen_before += p.models->old().known() + p.shapes->old().known();
         p.numbers.things_begun_anew += p.models->old().begun() + p.shapes->old().begun();
         p.send_flat(buffer);
@@ -617,6 +622,10 @@ TextureHandle CardPainter::keep_textures(std::span<const Image> layers) { return
 void CardPainter::forget_textures(TextureHandle textures) { parts_->shapes->textures().forget(textures); }
 void CardPainter::place_shapes(std::span<const ShapeGroup> groups) { parts_->shapes->place(groups); }
 void CardPainter::place_lamps(std::span<const Lamp> lamps) { parts_->lamps->place(lamps); }
+void CardPainter::light_cells(const LitCellsNews& news) {
+    ++parts_->changes;
+    parts_->lit_cells->take(news);
+}
 void CardPainter::use_daylight(const Daylight& day) {
     ++parts_->changes;
     parts_->use_daylight(day);

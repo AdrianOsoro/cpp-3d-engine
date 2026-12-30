@@ -280,7 +280,7 @@ Vec3 SoftwarePainter::lit(const Material& material, Vec3 normal, Vec3 from_eye, 
     if (material.glows) {
         colour = colour * day_.glowing;
     } else {
-        colour = thrown_back(day_, material, normal, from_eye, corners);
+        colour = thrown_back(day_, material, normal, from_eye, corners, lit_cells_.at(camera_.eye + from_eye, normal));
         for (const Lamp& lamp : lamps_) {
             colour = colour + lit_by(lamp, lamp.at - camera_.eye, material, normal, from_eye);
         }

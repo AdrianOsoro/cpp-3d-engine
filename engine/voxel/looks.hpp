@@ -61,6 +61,7 @@ struct Look {
     // It hides the upper side of what lies under it, although its layer is not solid: far water, whose bed nobody sees. The banks beside
     // it stay, for its surface is not always as high as its cells (see WaterTops in view/level_cells.hpp).
     bool hides_ground = false;
+    std::uint8_t light = 0;  // how brightly it lights the cells round it, up to 15. See cell_light.hpp
 };
 
 // Coarse cells stand for many small ones, so for them everything is a plain solid cube, or water, or nothing if it is thin.
@@ -89,6 +90,7 @@ public:
     std::uint16_t body(CellId id) const { return bodies_[id]; }
     // Material in the lower 16 bits, layer above: faces with equal keys can be joined.
     std::uint32_t face_key(CellId id, Side side) const { return keys_[id * std::size_t{6} + index_of(side)]; }
+    int light(CellId id) const { return lights_[id]; }
     CellId filled(CellId id) const { return filled_[id]; }
     std::span<const ShapeFace> faces(CellId id) const {
         return std::span(faces_).subspan(first_face_[id], first_face_[id + std::size_t{1}] - first_face_[id]);
@@ -102,6 +104,7 @@ private:
 
     std::vector<std::uint16_t> traits_;  // for all 65536 numbers, so that no look-up needs a check
     std::vector<std::uint16_t> bodies_;
+    std::vector<std::uint8_t> lights_;
     std::vector<std::uint32_t> keys_;
     std::vector<CellId> filled_;
     std::vector<std::uint32_t> first_face_;

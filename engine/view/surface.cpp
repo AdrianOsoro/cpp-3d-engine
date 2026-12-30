@@ -90,11 +90,11 @@ Vec3 sky_light_on(const Daylight& day, Vec3 normal) {
     return from(Side::east, Side::west, normal.x) + from(Side::up, Side::down, normal.y) + from(Side::south, Side::north, normal.z);
 }
 
-Vec3 thrown_back(const Daylight& day, const Material& m, Vec3 normal, Vec3 from_eye, float open) {
+Vec3 thrown_back(const Daylight& day, const Material& m, Vec3 normal, Vec3 from_eye, float open, const Reaches& reaches) {
     const Vec3 colour{m.red, m.green, m.blue}, to_eye = unit(from_eye) * -1;
     const float across = std::max(dot(normal, to_eye), 1e-4F);
     const auto [mirrored, inside] = back_from_around(m, across);
-    const Vec3 around = times(sky_light_on(day, normal), inside) + times(mirrored_from(day, normal * (2 * across) - to_eye, m.rough), mirrored);
+    const Vec3 around = (times(sky_light_on(day, normal), inside) + times(mirrored_from(day, normal * (2 * across) - to_eye, m.rough), mirrored)) * reaches.sky + times(reaches.glow, inside + mirrored);
     return times(day.sun_light, back_from_sun(m, normal, to_eye, day.to_sun)) + times(around, with_light_thrown_back(open, colour));
 }
 
