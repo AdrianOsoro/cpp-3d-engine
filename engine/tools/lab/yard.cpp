@@ -92,6 +92,7 @@ void Yard::finish() {
 void Yard::draw(Picture& picture) const {
     for (const Piece& piece : pieces_) {
         picture.items.push_back({.mesh = piece.mesh, .corner = piece.corner});
+        picture.casters.items.push_back(picture.items.back());
     }
 }
 
@@ -118,7 +119,9 @@ Block::Block(Painter& painter, const Yard& yard, Int3 centimetres, Yard::Kind ki
 Block::~Block() { painter_.forget(mesh_); }
 
 void Block::draw(Picture& picture, Place at) const {
-    picture.items.push_back({.mesh = mesh_, .corner = {at.x + static_cast<double>(to_corner_.x), at.y + static_cast<double>(to_corner_.y), at.z + static_cast<double>(to_corner_.z)}, .cell = kFineCell});
+    const DrawItem item{.mesh = mesh_, .corner = {at.x + static_cast<double>(to_corner_.x), at.y + static_cast<double>(to_corner_.y), at.z + static_cast<double>(to_corner_.z)}, .cell = kFineCell};
+    picture.items.push_back(item);
+    picture.casters.moving.push_back(item);
 }
 
 }  // namespace lab

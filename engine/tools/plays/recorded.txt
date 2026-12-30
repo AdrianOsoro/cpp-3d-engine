@@ -1,0 +1,25 @@
+# For --record: begins in the world, not in the menu. Builds, digs, opens a door and runs away over land that has to load. Start with
+#   --from 61.5,12.62,-53.5,57.5,11,-53.5
+land
+slot 1
+aim 57.5 10 -53.5
+use
+slot 4
+aim 58.5 10 -53.5
+use
+cell 57 10 -54 stone_bricks
+wait 0.5 jump
+aim 57.5 10.5 -53.5
+attack 0.5
+go 57.5 -48.5
+aim 57.5 10.8 -47
+use
+cell 57 10 -47 oak_door[half=lower,open=true]
+key menu                 # a pause: no steps are made
+wait 1
+key menu
+look 90 0
+wait 6 forward sprint
+wait 2 forward jump
+wait 1 fly
+wait 1 forward

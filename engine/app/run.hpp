@@ -8,11 +8,13 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <string>
 
 #include "engine/app/game.hpp"
 #include "engine/card/card.hpp"
 #include "engine/platform/action_table.hpp"
+#include "engine/view/daylight.hpp"
 
 namespace engine {
 
@@ -21,6 +23,10 @@ struct AppRules {
     ActionTable actions{};           // the usual keys; a game with settings tells the window of others by itself
     int width = 1280, height = 720;  // of the window at the start, in the desktop's units
     int samples = 4;                 // 1, 2, 4 or 8: how many points of each pixel are looked at along edges
+    Vec3 to_sun = kAfternoonSun;     // from where the light comes: the sky, its colours and the shade follow from it (view/daylight.hpp)
+    bool clouds = false;             // in the sky. They come a few seconds after the start, see CardPainter::draw_clouds() and PictureNumbers::sky_ready
+    bool glow = false;               // a faint one round what is very bright, such as the sun
+    bool shadows = false;            // of the sun, thrown by what the game puts into Picture::casters. ScreenRules::shadows says how fine
     double step = 1.0 / 60;          // seconds that the world moves on by
     std::filesystem::path traces{};  // see LoopRules. It also gets crash.json, what all threads did before an error
     unsigned threads = 0;            // for Host::jobs(); 0 is one for each of the processor's. A world must come out the same on any number
@@ -36,5 +42,9 @@ inline constexpr int kFailed = 1, kNoCard = 77;  // a test that cannot be done o
 // for a test. The error is written to the log and the terminal once the game has ended, so its destructor may still save something.
 // An error on a thread that is not the engine's own, or a second one while the game ends, ends the program at once.
 int run(const AppRules& rules, const Start& start);
+
+// The same without a card, a window and a loop, for a tool that works with a game: its log, its traces and what becomes of an error
+// are those of a game, and it returns what `work` returned. Of the rules it needs only the title, the traces and the logs.
+int run_without_window(const AppRules& rules, const std::function<int()>& work);
 
 }  // namespace engine
