@@ -235,6 +235,11 @@ let go only when all four within it are ready, so a slow machine costs detail an
 suffice, fine detail reaches less far. The memory limit counts cells and meshes that are kept, not what errands hold while
 they work.
 
+What is near comes first, and what lies behind the eye counts as twice as far: on a slow machine all that one looks at is there 14 to 29 in 100
+sooner, and everything together no later. Land stays 48 m longer than it is asked for, at every edge, so walking to and fro loads nothing again
+(`engine_loading_ahead_first`, `engine_loading_to_and_fro`). A changed block is seen in the next picture, a thousand at once too
+(`engine_change_bench`; at the border of two regions `engine_land_changes_one_change`).
+
 ## Walking
 
 ```cpp
