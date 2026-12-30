@@ -47,6 +47,13 @@ public:
         groups_[0] = {ball_, things_};
         painter_.place_shapes(groups_);
     }
+    void knobs(Knobs& knobs) override {
+        knobs.heading("The red ball in the middle");
+        Surface& one = things_[kAcross / 2].surface;
+        knobs.colour("colour", one.red, one.green, one.blue);
+        knobs.slide("rough", one.rough, 0, 1);
+        knobs.slide("metal", one.metal, 0, 1);
+    }
     std::uint64_t state() const override { return mix(kNothingYet, where_.size()); }
 
 private:

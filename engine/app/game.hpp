@@ -22,6 +22,7 @@
 #include "engine/draw/debug_lines.hpp"
 #include "engine/draw/flat.hpp"
 #include "engine/platform/action_table.hpp"
+#include "engine/platform/knobs.hpp"
 #include "engine/platform/screen.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/sun_view.hpp"
@@ -97,6 +98,7 @@ public:
     virtual Errands& errands() = 0;  // whoever sends one waits for it, or shares with it what it needs
     virtual FrameTimes times() const = 0;
     virtual PictureNumbers numbers() const = 0;
+    virtual Panel* panel() { return nullptr; }  // only in a tool that asked for one, see AppRules::panel
     virtual double share() const = 0;  // of the pixels each way, in the picture that comes next
 
     // False if this screen always waits for whole pictures; then only that stays as it was.
