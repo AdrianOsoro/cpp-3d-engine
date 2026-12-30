@@ -16,6 +16,7 @@ endif()
 # A scene without a line here fails below: the program lists what it knows.
 set(steps_Crowd_between_pillars 1800)
 set(steps_Falling_boxes 600)
+set(steps_Hills_and_a_bridge 900)
 set(steps_Lake_without_cells 600)
 set(steps_Material_balls 2)
 set(steps_Pictures_on_surfaces 100)

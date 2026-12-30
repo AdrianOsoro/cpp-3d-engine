@@ -105,8 +105,11 @@ void test_scenes() {
     const auto name = [](std::size_t i) { return lab::scenes().at(i)->name; };
     CHECK(lab::scenes().size() >= 3 && seen[0].scene == name(0));
     CHECK(seen[1].scene == name(2) && seen[2].scene == name(1) && seen[3].scene == name(0));
-    CHECK(seen[4].scene == name(0) || lab::scenes().size() >= 9);  // there is none, so nothing happens
-    CHECK(seen[4].steps >= seen[3].steps);
+    if (lab::scenes().size() >= 9) {
+        CHECK(seen[4].scene == name(8) && seen[4].steps <= seen[3].steps && seen[5].scene == name(8));  // the ninth, from its beginning, and it stays
+    } else {
+        CHECK(seen[4].scene == name(0) && seen[4].steps >= seen[3].steps);  // there is none, so nothing happens
+    }
 }
 
 void test_words() {

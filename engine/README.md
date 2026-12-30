@@ -65,6 +65,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
+| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes and balls that fall, slide, roll, tumble and rest. `touch`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
@@ -562,6 +563,12 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **What moves has shadow maps of its own.** Two small ones, drawn anew for each picture, so the land's maps stay as they are when
   someone walks. A point looks there only where something moving could darken it. The other way, to copy the land's maps and draw the
   people on top, took 1.06 ms for the copy alone.
+- **Ground of triangles pushes only where it sticks out.** Else a crate that slides over flat land would trip over every seam, because one
+  triangle's edge looks like a step. So an edge or a corner may push only if the surface does not rise beyond it, as in Box2D and Jolt. Such
+  ground has one side: what comes from below passes. Of many points of contact four stay, those far out and deep.
+- **Land may bend into its own light.** A triangle in a hollow rises above the plane of the next one, and in the shadow map it looked like
+  something that stands in the light: dark stripes on every slope. The flat side of a triangle and its smooth normal tell together how the
+  surface bends on, and so much of it is forgiven. On what is flat that is nothing. `engine_card_shape_test` draws rolling land with and without.
 - **A shadow map is a floor plan.** The land is slid along the sun's rays down to the ground. So the edges of blocks run along the
   map's rows, and the edges of their shadows are straight lines without teeth. It also makes the test for a wall's own shadow exact.
 - **Maps move by whole texels, and are drawn only when they must be.** An edge stays where it is while you walk, and most
