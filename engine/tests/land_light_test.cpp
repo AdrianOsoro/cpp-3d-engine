@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "engine/base/jobs.hpp"
+#include "engine/base/timing.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 #include "engine/view/land_changes.hpp"
@@ -190,7 +191,8 @@ void test_changes(Play& play) {
 void test_threads() {
     Play play(3);
     const auto wait = [&] {
-        for (int i = 0; i < 20000; ++i) {
+        // A busy computer with a sanitizer needs half a minute now and then. This is only so that nobody waits for ever.
+        for (const Stopwatch since; since.seconds() < 300;) {
             play.frame(0);
             if (play.light.settled() && play.loader.state().all_there()) {
                 return true;
