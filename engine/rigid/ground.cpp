@@ -8,6 +8,7 @@
 
 #include "engine/rigid/ground_search.hpp"
 #include "engine/rigid/outline.hpp"
+#include "engine/rigid/ray.hpp"
 
 namespace engine::rigid {
 
@@ -120,6 +121,44 @@ float Ground::stops(Vec3 from, Vec3 way, float core, Vec3* out) const {
             first = at_core;
             if (out != nullptr) {
                 *out = t.out;
+            }
+        }
+    });
+    return first;
+}
+
+float Ground::stops_ball(Vec3 from, Vec3 way, float radius, Vec3* out) const {
+    float first = 1;
+    const Vec3 to = from + way, more{radius + kNoSeam, radius + kNoSeam, radius + kNoSeam};
+    near(lowest(from, to) - more, highest(from, to) + more, [&](std::uint32_t number) {
+        const Triangle& t = triangles_[number];
+        const std::array at{corners_[t.corner[0]], corners_[t.corner[1]], corners_[t.corner[2]]};
+        const float towards = -dot(way, t.out), over = dot(from - at[0], t.out);
+        if (towards <= 0 || over < 0) {
+            return;
+        }
+        if (const float face = (over - radius) / towards; face >= 0 && face < first) {
+            const Vec3 touches = from + way * face - t.out * radius;
+            bool within = true;
+            for (std::size_t i = 0; i < 3; ++i) {
+                within = within && dot(touches - at[i], cross(at[(i + 1) % 3] - at[i], t.out)) <= 0;
+            }
+            if (within) {  // then its edges are met later, if at all
+                first = face;
+                if (out != nullptr) {
+                    *out = t.out;
+                }
+                return;
+            }
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            const Vec3 half = (at[(i + 1) % 3] - at[i]) * 0.5f, middle = at[i] + half;
+            if (const float edge = enters_rod(half, radius, from - middle, way); edge < first) {
+                first = edge;
+                if (out != nullptr) {
+                    const Vec3 ball = from + way * edge - middle;
+                    *out = unit(ball - half * std::clamp(dot(ball, half) / dot(half, half), -1.0f, 1.0f));
+                }
             }
         }
     });
