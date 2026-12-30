@@ -20,7 +20,7 @@ namespace engine {
 struct LandLightRules {
     int wide = 8;      // sections, a power of two
     int highest = 16;  // the same. The box is as high as the land, but no higher than this; what lies deeper then is lit as its lowest cells are
-    Vec3 glow{1.05F, 0.86F, 0.62F};     // the light of a cell right beside the brightest lamp: between that of a white and of a yellow one
+    Vec3 glow{0.38F, 0.31F, 0.22F};     // the light of a cell right beside the brightest lamp: between that of a white and of a yellow one. Little beside the sun, so rooms need an eye that adapts
     std::size_t sections_a_frame = 8;   // for the painter; each has 128 KB
 };
 
