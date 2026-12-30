@@ -156,9 +156,8 @@ void test_errors() {
             CHECK(begun == 21);
             // Also what is sent when the error is known already; and once it was told, the counter is as new.
             jobs.run([] { throw std::runtime_error("again"); }, &first);
-            while (!first.done()) {
-                threads == 1 ? static_cast<void>(count_leaves(jobs, 1)) : std::this_thread::yield();
-            }
+            jobs.run_after(first, [&begun] { ++begun; }, &other);
+            CHECK(said(other) == "again" && first.done());
             jobs.run_after(first, [&begun] { ++begun; }, &after);
             CHECK(said(after) == "again" && said(first) == "again" && begun == 21);
             jobs.run([&begun] { ++begun; }, &first);

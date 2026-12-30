@@ -67,7 +67,7 @@ Jobs::~Jobs() {
 }
 
 void Jobs::split(std::size_t count, Call call, void* what) {
-    if (inside == Inside::a_share || count < 2 || workers_.empty()) {
+    if (inside == Inside::a_share || count < 2) {
         // All threads have work already. Or there is nothing to share.
         for (std::size_t i = 0; i < count; ++i) {
             call(what, i);
