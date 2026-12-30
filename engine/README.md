@@ -65,7 +65,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
-| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `doll`: people who fall, made of sixteen bones. |
+| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `doll`: people who fall, made of sixteen bones. `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
@@ -139,7 +139,7 @@ scripts/lab.sh
 
 builds and starts a program with small worlds that each show one thing the engine can do. It needs no map and no city. On the screen stands
 what to look at and which key does what: a number chooses the scene (1 and then 2 is the twelfth), N or the wheel goes to the next, P stands still, O makes one step, R begins again, Tab shows knobs for the sun and
-for what the scene offers, F1 shows all keys. A new scene is one
+for what the scene offers, C takes part where there is something to drive, F1 shows all keys. A new scene is one
 file in `tools/lab`; `scene.hpp` says how. A test (`engine_lab_scenes`) plays each of them three times, once with one thread. In every step it asks
 the scene whether its promise holds, and in the end state and picture have to be the same, and like the picture in
 `tests/pictures` that a person once found right; `ENGINE_APPROVE=yes cmake --build build --target engine_lab_approve` makes these anew, and without the first word it does nothing. Those were made on one computer; another graphics card may need more tolerance.
@@ -631,6 +631,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **Ground of triangles pushes only where it sticks out.** Else a crate that slides over flat land would trip over every seam, because one
   triangle's edge looks like a step. So an edge or a corner may push only if the surface does not rise beyond it, as in Box2D and Jolt. Such
   ground has one side: what comes from below passes. Of many points of contact four stay, those far out and deep.
+- **A game can ask the world what is where.** `World::first_on()` tells what a line meets first, or with a radius what a ball meets that flies
+  along it; `meet()` what a box, a ball or a capsule would touch at a place. Both take the layers that count (`Setup::layers`, 32 kinds as the game
+  likes) and a body to leave out. The ways are calculated, not tried in small steps: 2601 lines and balls end within 0.01 mm of the surface, also 300 km from
+  the middle (`engine_ask_test`). Among 2000 bodies a line takes 11 us, because it looks at each of them once.
 - **Joints give a little, on purpose.** A joint (`rigid/joint.hpp`) is solved with the contacts, in the same rounds, and pulls back what is off like a
   damped spring. Joints that do not give at all were tried: a chain of thirty links, struck once, flew to pieces. The price: with twice a link's
   weight at its end such a chain gets 2 % longer when it swings, with twenty times 7 %. A rope joint beside it, from the first link to the weight, brings
@@ -646,6 +650,17 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   hand that hung on the edge of a step was held in the air while its owner fell on. The price: a hundred people in one heap take about 25 ms a
   step while they move, on any number of threads, because all that touches is solved in one row; heaps apart from each other share the threads.
   Try it: `scripts/lab.sh --scene "Falling people"`.
+- **A car is one body, and its wheels feel for the road.** Wheels as bodies of their own would have to be tiny and stiff beside a heavy car, which is
+  what solvers are worst at. So each wheel (`rigid/car.hpp`) sends five small balls down along its lower half, which finds a kerb before the hub is
+  over it, holds the car up with a spring, and pushes along the road as hard as its tyre holds: Pacejka's "magic formula", which grips best at 12 %
+  slip and less when it slides. The formula is solved for the end of the step, not its beginning, or a light wheel would spin and stand by turns.
+  `engine_car_test` holds it against the textbooks: the weight on each axle by the lever's law, from 105 km/h to a stand in 44.5 m where all grip
+  would need 43.1, a circle of 10.23 m where the steering's geometry says 10.22, the motor's power found again in air, tyres and speed to 1.4 %. A
+  car whose middle is low slides in a bend, one whose middle is high tips over. Brakes and motor keep their grip (ABS and traction control) unless
+  the plan says no. What a car drives over feels its weight, and falls asleep and wakes with it (`World::lean`). A hundred driving cars take about
+  2 ms a step; at first it was 8, until the search for the tyre's push got a better method and the wheels stopped as soon as they agree. Not yet: tyres
+  know no rain and no wear, and a wheel is stopped by what is below it, not by a wall beside it: the body meets that first.
+  Try it: `scripts/lab.sh --scene "Cars"`, then C to sit in and W A S D.
 - **Something fast must not be stopped by what it only passes.** A contact looks ahead by as much as a body will move, and pushes as if there
   were an endless flat wall. That keeps a shot from passing through walls, but it also threw 38 of 84 shots off their way beside a post that they
   would have missed. So for what is still far away `World::flies_past` looks first whether the two meet at all (`engine_rigid_test`). With

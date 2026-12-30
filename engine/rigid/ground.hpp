@@ -31,6 +31,8 @@ public:
     // Something thin goes from `from` by `way`. The part of the way after which it is `core` metres before a face: 0 if it is nearer from the
     // start, 1 if it never is. What comes from behind passes.
     float stops(Vec3 from, Vec3 way, float core, Vec3* out = nullptr) const;  // `out`: gets the way that the triangle faces, if one stops it
+    // A ball whose middle flies that way: the part of it after which it touches a face, an edge or a corner. `out` points from there to its middle.
+    float stops_ball(Vec3 from, Vec3 way, float radius, Vec3* out = nullptr) const;
 
 private:
     struct Triangle {

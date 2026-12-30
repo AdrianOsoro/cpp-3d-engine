@@ -11,6 +11,7 @@
 #include "engine/rigid/world.hpp"
 #include "engine/tools/lab/bodies.hpp"
 #include "engine/tools/lab/scene.hpp"
+#include "engine/tools/lab/triangles.hpp"
 
 namespace lab {
 
@@ -19,7 +20,7 @@ using namespace engine;
 namespace {
 
 constexpr float kCell = 0.25F;            // metres
-constexpr int kLong = 80, kWide = 64;     // metres, along the road (x) and across it (z)
+constexpr float kLong = 80, kWide = 64;    // metres, along the road (x) and across it (z)
 constexpr float kRoad = 2.5F;             // half its width
 constexpr float kGully = 7;               // half its width at the top, where the bridge begins
 constexpr float kDeck = 0.4F, kKerb = 0.3F;  // how thick the bridge is, and how high and wide its kerbs
@@ -35,92 +36,47 @@ float land(float x, float z) {
     const float floor = -3.6F - 0.11F * z + 0.06F * x * x;  // it falls towards the south, and what rolls in it stays in its middle
     return over + (floor - over) * (1 - smooth(2.5F, kGully, std::abs(x)));
 }
-Vec3 at_land(float x, float z) { return {x, land(x, z), z}; }
+enum Kind : std::size_t { kGrass, kRock, kAsphalt, kConcrete, kKinds };
 
-class Land {  // what is drawn, by colour, and all of it once more for the bodies
-public:
-    enum Kind { grass, rock, asphalt, concrete, kinds };
-
-    Land() {
-        for (int cell_x = 0; cell_x < static_cast<int>(kLong / kCell); ++cell_x) {
-            for (int cell_z = 0; cell_z < static_cast<int>(kWide / kCell); ++cell_z) {
-                const float x = static_cast<float>(cell_x) * kCell - kLong / 2.0F, z = static_cast<float>(cell_z) * kCell - kWide / 2.0F;
-                const Vec3 a = at_land(x, z), b = at_land(x, z + kCell), c = at_land(x + kCell, z + kCell), d = at_land(x + kCell, z);
-                const float middle_x = x + kCell / 2, middle_z = z + kCell / 2;
-                const bool paved = std::abs(middle_z) < kRoad && std::abs(middle_x) > kGully;
-                const Kind kind = paved ? asphalt : up(middle_x, middle_z).y < 0.8F ? rock : grass;
-                triangle(kind, {a, b, c}, true);
-                triangle(kind, {a, c, d}, true);
-            }
-        }
-        // The bridge begins with the same corners as the road ends, so there is no gap and no step.
-        for (float x = -kGully; x < kGully; x += kCell) {
-            for (float z = -kRoad; z < kRoad; z += kCell) {
-                quad({x, road(x), z}, {x, road(x), z + kCell}, {x + kCell, road(x + kCell), z + kCell}, {x + kCell, road(x + kCell), z});
-            }
-        }
-        const float top = road(0), under = top - kDeck, high = top + kKerb;
-        box({-kGully, under - 0.01F, -kRoad - kKerb}, {kGully, under, kRoad + kKerb});
-        for (const float side : {-1.0F, 1.0F}) {
-            const float in = side * kRoad, out = side * (kRoad + kKerb);
-            box({-kGully, under, std::min(in, out)}, {kGully, high, std::max(in, out)});
-        }
-        for (const float x : {-3.5F, 3.5F}) {
-            box({x - 0.3F, land(x, 0) - 1, -1.8F}, {x + 0.3F, under, 1.8F});
+Triangles make_land() {
+    Triangles all(kKinds);
+    all.land(kLong, kWide, kCell, land, [](float x, float z) {
+        const bool paved = std::abs(z) < kRoad && std::abs(x) > kGully;
+        return paved ? kAsphalt : Triangles::up_at(land, x, z).y < 0.8F ? kRock : kGrass;
+    });
+    // The bridge begins with the same corners as the road ends, so there is no gap and no step.
+    for (float x = -kGully; x < kGully; x += kCell) {
+        for (float z = -kRoad; z < kRoad; z += kCell) {
+            all.quad(kConcrete, {x, road(x), z}, {x, road(x), z + kCell}, {x + kCell, road(x + kCell), z + kCell}, {x + kCell, road(x + kCell), z});
         }
     }
-
-    const Shape& shape(Kind kind) const { return shapes_[kind]; }
-    std::shared_ptr<const rigid::Ground> ground() const { return std::make_shared<const rigid::Ground>(corners_, triangles_); }
-
-private:
-    static Vec3 up(float x, float z) {
-        constexpr float kStep = 0.05F;
-        return unit({land(x - kStep, z) - land(x + kStep, z), 2 * kStep, land(x, z - kStep) - land(x, z + kStep)});
+    const float top = road(0), under = top - kDeck, high = top + kKerb;
+    all.box(kConcrete, {-kGully, under - 0.01F, -kRoad - kKerb}, {kGully, under, kRoad + kKerb});
+    for (const float side : {-1.0F, 1.0F}) {
+        const float in = side * kRoad, out = side * (kRoad + kKerb);
+        all.box(kConcrete, {-kGully, under, std::min(in, out)}, {kGully, high, std::max(in, out)});
     }
-    void triangle(Kind kind, std::array<Vec3, 3> corner, bool round) {
-        const Vec3 flat = unit(cross(corner[1] - corner[0], corner[2] - corner[0]));
-        for (const Vec3 at : corner) {
-            shapes_[kind].triangles.push_back(static_cast<std::uint32_t>(shapes_[kind].corners.size()));
-            shapes_[kind].corners.push_back({.at = at, .normal = round ? up(at.x, at.z) : flat});
-            triangles_.push_back(static_cast<std::uint32_t>(corners_.size()));
-            corners_.push_back(at);
-        }
+    for (const float x : {-3.5F, 3.5F}) {
+        all.box(kConcrete, {x - 0.3F, land(x, 0) - 1, -1.8F}, {x + 0.3F, under, 1.8F});
     }
-    void quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
-        triangle(concrete, {a, b, c}, false);
-        triangle(concrete, {a, c, d}, false);
-    }
-    void box(Vec3 low, Vec3 high) {
-        const auto at = [&](int x, int y, int z) { return Vec3{x != 0 ? high.x : low.x, y != 0 ? high.y : low.y, z != 0 ? high.z : low.z}; };
-        quad(at(0, 1, 0), at(0, 1, 1), at(1, 1, 1), at(1, 1, 0));
-        quad(at(0, 0, 0), at(1, 0, 0), at(1, 0, 1), at(0, 0, 1));
-        quad(at(0, 0, 0), at(0, 0, 1), at(0, 1, 1), at(0, 1, 0));
-        quad(at(1, 0, 0), at(1, 1, 0), at(1, 1, 1), at(1, 0, 1));
-        quad(at(0, 0, 1), at(1, 0, 1), at(1, 1, 1), at(0, 1, 1));
-        quad(at(0, 0, 0), at(0, 1, 0), at(1, 1, 0), at(1, 0, 0));
-    }
-
-    std::array<Shape, kinds> shapes_;
-    std::vector<Vec3> corners_;
-    std::vector<std::uint32_t> triangles_;
-};
+    return all;
+}
 
 class HillsAndABridge final : public Scene {
 public:
     explicit HillsAndABridge(Host& host) : jobs_(host.jobs()), painter_(host.painter()), bodies_(host.painter()) {
-        const Land land;
-        for (std::size_t kind = 0; kind < Land::kinds; ++kind) {
-            shapes_[kind] = painter_.keep_shape(land.shape(static_cast<Land::Kind>(kind)));
+        const Triangles all = make_land();
+        for (std::size_t kind = 0; kind < kKinds; ++kind) {
+            shapes_[kind] = painter_.keep_shape(all.shape(kind));
         }
         rigid::Setup ground;
-        ground.ground = land.ground();
+        ground.ground = all.ground();
         world_.add(ground);
         over_ = ball({-31, road(-31) + 0.8, 0.3}, 0.8F, {255, 110, 90});
-        under_ = ball({0.4, lab::land(0.4F, -13) + 0.6, -13}, 0.6F, {255, 220, 90});
+        under_ = ball({0.4, land(0.4F, -13) + 0.6, -13}, 0.6F, {255, 220, 90});
         for (int i = 0; i < 60; ++i) {  // over the slope of the high hill
             const float x = 17 + static_cast<float>(i % 4) * 1.5F, z = -21 + static_cast<float>(i / 4 % 5) * 1.5F;
-            const Place at{x, lab::land(x, z) + 1.5 + (i / 20) * 1.4, z};
+            const Place at{x, land(x, z) + 1.5 + (i / 20) * 1.4, z};
             if (i % 3 == 0) {
                 ball(at, 0.45F, {130, 200, 255});
             } else {
@@ -152,9 +108,9 @@ public:
     }
 
     void draw(Picture& picture, double share) override {
-        const std::array<Surface, Land::kinds> looks{{
+        const std::array<Surface, kKinds> looks{{
             {.red = 0.13F, .green = 0.24F, .blue = 0.06F}, {.red = 0.24F, .green = 0.21F, .blue = 0.18F}, {.red = 0.05F, .green = 0.05F, .blue = 0.055F, .rough = 0.8F}, {.red = 0.42F, .green = 0.4F, .blue = 0.37F}}};
-        for (std::size_t kind = 0; kind < Land::kinds; ++kind) {
+        for (std::size_t kind = 0; kind < kKinds; ++kind) {
             land_[kind] = {placement(Transform{}, picture.camera.eye), looks[kind]};
             land_groups_[kind] = {.shape = shapes_[kind], .things = {&land_[kind], 1}, .who = {}};
         }
@@ -179,7 +135,7 @@ public:
     std::string wrong() const override {
         for (std::size_t i = 0; i < shown_.size(); ++i) {
             const Place at = world_.where(shown_[i].id).at;
-            const bool over_land = std::abs(at.x) < kLong / 2.0 - 1 && std::abs(at.z) < kWide / 2.0 - 1;
+            const bool over_land = std::abs(at.x) < kLong / 2 - 1 && std::abs(at.z) < kWide / 2 - 1;
             if (over_land && at.y < land(static_cast<float>(at.x), static_cast<float>(at.z)) + 0.1) {
                 return std::format("body {} is in the ground", i);
             }
@@ -213,9 +169,9 @@ private:
     Painter& painter_;
     Bodies bodies_;
     rigid::World world_;
-    std::array<ShapeHandle, Land::kinds> shapes_{};
-    std::array<ShapeThing, Land::kinds> land_;
-    std::array<ShapeGroup, Land::kinds> land_groups_;
+    std::array<ShapeHandle, kKinds> shapes_{};
+    std::array<ShapeThing, kKinds> land_;
+    std::array<ShapeGroup, kKinds> land_groups_;
     std::vector<Shown> shown_;
     rigid::BodyId over_, under_;
     int steps_ = 0;

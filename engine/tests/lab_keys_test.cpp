@@ -43,6 +43,7 @@ Actions press(std::string_view key) {
         }
     }
     CHECK(found);
+    out.forward = out.is_held(Control::forward) ? 1.0F : 0.0F;
     return out;
 }
 
@@ -136,6 +137,21 @@ void test_scenes() {
     }
 }
 
+// C sits in the red car, and then W drives it. Where there is nothing to drive, C does nothing.
+void test_take_part() {
+    const auto after = [](std::string_view scene, const std::string& first, const std::string& then) {
+        const auto found = std::ranges::find(lab::scenes(), scene, [](const lab::SceneEntry* entry) { return entry->name; });
+        CHECK(found != lab::scenes().end());
+        std::vector<std::string> keys{std::format("scene {}", found - lab::scenes().begin() + 1), first};
+        keys.insert(keys.end(), 60, then);
+        return play(keys).back();
+    };
+    const Seen alone = after("Cars", "", ""), looks_on = after("Cars", "", "key W"), rolls = after("Cars", "key C", ""), drives = after("Cars", "key C", "key W");
+    CHECK(alone.steps > 50 && alone.steps == drives.steps);
+    CHECK(alone.state == looks_on.state && alone.state != rolls.state && rolls.state != drives.state && alone.state != drives.state);
+    CHECK(after("Falling boxes", "key C", "key W").state == after("Falling boxes", "", "").state);
+}
+
 void test_words() {
     const std::vector<Seen> seen = play({"key P", "key F1", "", "key F1", "key F3", "key F3"});
     CHECK(seen[1].boxes > seen[0].boxes + 50 && seen[2].boxes == seen[1].boxes);  // the letters of the keys
@@ -181,6 +197,7 @@ int main() {
     test_stand_still();
     test_again();
     test_scenes();
+    test_take_part();
     test_words();
     std::println("the lab's keys: all good");
 }
