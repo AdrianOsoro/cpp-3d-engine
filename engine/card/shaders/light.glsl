@@ -21,7 +21,7 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     const vec3 to_eye = -normalize(from_eye);
     vec3 sun = back_from_sun(colour, look, normal, to_eye, frame.to_sun.xyz);
     if (dot(frame.to_sun.xyz, normal) > 0.0) {  // a face turned away from the sun has none of its light to lose
-        sun *= sun_arrives(from_eye, side, of_model);
+        sun *= sun_arrives(from_eye, side, normal, of_model);
     }
     const float across = max(dot(normal, to_eye), 1e-4);
     vec3 mirrored, inside;
