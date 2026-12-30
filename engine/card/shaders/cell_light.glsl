@@ -1,9 +1,12 @@
 // How much of the light from around reaches a point, by the levels that spread from cell to cell: view/lit_cells.cpp has the same. Needs `frame`.
-layout(set = 2, binding = 3) uniform sampler3D lit_cells;  // the sky's level, that of what glows, and whether the cell is open; see LitTexels
+layout(set = 2, binding = 3) uniform sampler2DArray lit_cells;  // a layer for each step along z; the sky's level, that of what glows, and whether the cell is open; see LitTexels
 
 // xy: the mean of the open cells round a point, 0 if none is. z: how much of what is round it is open.
 vec3 level_at(vec3 in_box, vec3 size) {
-    const vec3 texel = textureLod(lit_cells, (in_box + frame.cells_turn.xyz) / size, 0.0).rgb;
+    const vec3 at = in_box + frame.cells_turn.xyz;
+    const float before = floor(at.z - 0.5);
+    const vec2 layers = mod(vec2(before, before + 1.0), size.z);
+    const vec3 texel = mix(textureLod(lit_cells, vec3(at.xy / size.xy, layers.x), 0.0).rgb, textureLod(lit_cells, vec3(at.xy / size.xy, layers.y), 0.0).rgb, at.z - 0.5 - before);
     return vec3(texel.z < 1.0 / 255.0 ? vec2(0.0) : min(texel.xy / texel.z, vec2(1.0)), texel.z);
 }
 

@@ -18,7 +18,7 @@ CardLitCells::CardLitCells(SDL_GPUDevice* device) : device_(device) {
 
 void CardLitCells::make_picture(Int3 cells) {
     SDL_GPUTextureCreateInfo info{};
-    info.type = SDL_GPU_TEXTURETYPE_3D;
+    info.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;  // not 3D: SDL describes changes of those in a way that Vulkan's checks warn of
     info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     info.width = static_cast<Uint32>(cells.x);
@@ -66,14 +66,17 @@ void CardLitCells::send(SDL_GPUCommandBuffer* buffer) {
     for (std::size_t i = 0; i < waiting_.size(); ++i) {
         SDL_GPUTextureTransferInfo from{};
         from.transfer_buffer = way_.get();
-        from.offset = static_cast<Uint32>(i * sizeof(LitTexels));
         SDL_GPUTextureRegion to{};
         to.texture = picture_.get();
         to.x = static_cast<Uint32>(waiting_[i].x);
         to.y = static_cast<Uint32>(waiting_[i].y);
-        to.z = static_cast<Uint32>(waiting_[i].z);
-        to.w = to.h = to.d = kSectionEdge;
-        SDL_UploadToGPUTexture(pass.get(), &from, &to, false);
+        to.w = to.h = kSectionEdge;
+        to.d = 1;
+        for (Uint32 z = 0; z < kSectionEdge; ++z) {
+            from.offset = static_cast<Uint32>(i * sizeof(LitTexels) + z * sizeof(LitTexels) / kSectionEdge);
+            to.layer = static_cast<Uint32>(waiting_[i].z) + z;
+            SDL_UploadToGPUTexture(pass.get(), &from, &to, false);
+        }
     }
     waiting_.clear();
     to_send_.clear();
