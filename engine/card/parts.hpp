@@ -25,6 +25,7 @@ using CardTransfer = std::unique_ptr<SDL_GPUTransferBuffer, GiveBack<SDL_Release
 using CardShader = std::unique_ptr<SDL_GPUShader, GiveBack<SDL_ReleaseGPUShader>>;
 using CardSampler = std::unique_ptr<SDL_GPUSampler, GiveBack<SDL_ReleaseGPUSampler>>;
 using CardPipeline = std::unique_ptr<SDL_GPUGraphicsPipeline, GiveBack<SDL_ReleaseGPUGraphicsPipeline>>;
+using CardComputer = std::unique_ptr<SDL_GPUComputePipeline, GiveBack<SDL_ReleaseGPUComputePipeline>>;
 
 [[noreturn]] inline void fail(const char* what) { throw std::runtime_error(std::string(what) + ": " + SDL_GetError()); }
 inline void check(bool done, const char* what) {

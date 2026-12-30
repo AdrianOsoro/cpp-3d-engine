@@ -18,6 +18,12 @@ int main(int argc, char** argv) {
             triangles += part.shape.triangles.size() / 3;
         }
         std::println("{}: {} triangles in {} parts, {} pictures, {} reliefs", argv[2], triangles, read.model.parts.size(), read.model.pictures.size(), read.model.reliefs.size());
+        if (!read.model.skeleton.bones.empty()) {
+            std::println("{} bones", read.model.skeleton.bones.size());
+        }
+        for (const engine::Clip& clip : read.model.clips) {
+            std::println("movement '{}': {:.2f} s, {} KB, at most {:.2f} mm off", clip.name(), clip.seconds(), clip.bytes() / 1024 + 1, clip.off() * 1000);
+        }
         for (const std::string& what : read.left_out) {
             std::println("left out: {}", what);
         }

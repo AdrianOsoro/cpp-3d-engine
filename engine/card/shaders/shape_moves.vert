@@ -12,6 +12,6 @@ layout(location = 6) out vec3 from_old_eye;
 void main() {
     put_corner();
     const uint row = 3u * (first.x + gl_InstanceIndex);
-    const vec4 own = vec4(befores[gl_VertexIndex].at.xyz, 1.0);
+    const vec4 own = vec4(befores[uint(gl_VertexIndex) + first.z].at.xyz, 1.0);
     from_old_eye = vec3(dot(thens[row], own), dot(thens[row + 1u], own), dot(thens[row + 2u], own));
 }

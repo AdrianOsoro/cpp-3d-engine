@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -17,7 +18,9 @@
 
 #include "engine/base/files.hpp"
 #include "engine/tools/convert/bumps.hpp"
+#include "engine/tools/convert/gltf_bones.hpp"
 #include "engine/tools/convert/gltf_materials.hpp"
+#include "engine/tools/convert/gltf_numbers.hpp"
 
 namespace convert {
 
@@ -35,30 +38,6 @@ using Data = std::unique_ptr<cgltf_data, Free>;
 
 std::string named(const char* name) { return name != nullptr ? "'" + std::string(name) + "'" : "without a name"; }
 
-struct Matrix {  // three rows of four; doubles, because a chain of nodes is multiplied
-    std::array<double, 12> m{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-    Vec3 put(Vec3 at) const { return row([&](std::size_t r) { return m[r] * at.x + m[r + 1] * at.y + m[r + 2] * at.z + m[r + 3]; }); }
-    Vec3 turned(Vec3 way) const { return row([&](std::size_t r) { return m[r] * way.x + m[r + 1] * way.y + m[r + 2] * way.z; }); }
-    template <typename Of>
-    static Vec3 row(Of of) { return {static_cast<float>(of(0)), static_cast<float>(of(4)), static_cast<float>(of(8))}; }
-    double size() const {  // what it does to a volume; below 0 if it mirrors
-        return m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8]);
-    }
-    Matrix for_normals() const {  // cofactors: right also for what is stretched
-        return {{m[5] * m[10] - m[6] * m[9], m[6] * m[8] - m[4] * m[10], m[4] * m[9] - m[5] * m[8], 0, m[2] * m[9] - m[1] * m[10], m[0] * m[10] - m[2] * m[8],
-                 m[1] * m[8] - m[0] * m[9], 0, m[1] * m[6] - m[2] * m[5], m[2] * m[4] - m[0] * m[6], m[0] * m[5] - m[1] * m[4], 0}};
-    }
-};
-Matrix operator*(const Matrix& a, const Matrix& b) {
-    Matrix out;
-    for (std::size_t r = 0; r < 12; r += 4) {
-        for (std::size_t c = 0; c < 4; ++c) {
-            out.m[r + c] = a.m[r] * b.m[c] + a.m[r + 1] * b.m[4 + c] + a.m[r + 2] * b.m[8 + c] + (c == 3 ? a.m[r + 3] : 0);
-        }
-    }
-    return out;
-}
-
 std::optional<Vec3> unit_of(Vec3 a) {
     const float length = std::sqrt(dot(a, a));
     if (!(length > 1e-20F) || !std::isfinite(length)) {
@@ -71,56 +50,53 @@ Vec3 any_across(Vec3 normal) {  // of length 1
     return unit(cross(other, normal));
 }
 
-// cgltf_validate() adds and multiplies numbers of the file without asking whether they fit, and then reads. So this comes first.
-void must_lie_within(const cgltf_data& data) {
-    for (const cgltf_buffer_view& view : std::span(data.buffer_views, data.buffer_views_count)) {
-        if (view.has_meshopt_compression) {
-            refuse("it is packed with meshopt, which we do not read: export it without compression");
-        }
-        if (view.buffer == nullptr || view.offset > view.buffer->size || view.size > view.buffer->size - view.offset) {
-            refuse("a part of its data lies outside of its data");
-        }
-    }
-    for (const cgltf_accessor& numbers : std::span(data.accessors, data.accessors_count)) {
-        if (numbers.is_sparse) {
-            refuse("it has sparse data, which we do not read");
-        }
-        if (numbers.buffer_view == nullptr) {
-            continue;  // whoever wants to read it is refused below
-        }
-        const std::size_t each = cgltf_calc_size(numbers.type, numbers.component_type), size = numbers.buffer_view->size;
-        if (each == 0 || numbers.stride < each || numbers.offset > size || (numbers.count > 0 && (each > size - numbers.offset || (numbers.count - 1) > (size - numbers.offset - each) / numbers.stride))) {
-            refuse("a list of numbers reaches beyond its data");
-        }
-        // glTF demands it, and cgltf reads as if it were so.
-        const std::size_t wide = cgltf_component_size(numbers.component_type);
-        const auto* const start = static_cast<const std::uint8_t*>(numbers.buffer_view->buffer->data);
-        if (start == nullptr || numbers.stride % wide != 0 || reinterpret_cast<std::uintptr_t>(start + numbers.buffer_view->offset + numbers.offset) % wide != 0) {
-            refuse("a list of numbers begins between two numbers");
-        }
-    }
-}
-
-const cgltf_accessor* find(const cgltf_primitive& piece, cgltf_attribute_type what) {
+const cgltf_accessor* find(const cgltf_primitive& piece, cgltf_attribute_type what, int set = 0) {
     for (const cgltf_attribute& attribute : std::span(piece.attributes, piece.attributes_count)) {
-        if (attribute.type == what && attribute.index == 0) {
+        if (attribute.type == what && attribute.index == set) {
             return attribute.data;
         }
     }
     return nullptr;
 }
 
-// All of them as floats. `count`: how many there have to be.
-template <std::size_t kNumbers>
-std::vector<std::array<float, kNumbers>> floats(const cgltf_accessor& from, cgltf_type type, std::size_t count) {
-    if (from.type != type || from.count != count || from.buffer_view == nullptr || from.buffer_view->buffer->data == nullptr) {
-        refuse("a list of numbers does not fit its mesh");
-    }
-    std::vector<std::array<float, kNumbers>> out(count);
-    for (std::size_t i = 0; i < count; ++i) {
-        if (!cgltf_accessor_read_float(&from, i, out[i].data(), kNumbers)) {
-            refuse("a list of numbers cannot be read");
+// Which bones each corner follows, and how much. The four that count most, also where the file has a second set of four.
+std::vector<SkinCorner> skin_of(const cgltf_primitive& piece, std::span<const std::uint8_t> bones, std::size_t count) {
+    struct Share {
+        float share;
+        std::uint8_t bone;
+    };
+    std::vector<std::array<Share, 8>> all(count);
+    int found = 0;
+    for (const int set : {0, 1}) {
+        const cgltf_accessor *const joints = find(piece, cgltf_attribute_type_joints, set), *const shares = find(piece, cgltf_attribute_type_weights, set);
+        if (joints == nullptr || shares == nullptr) {
+            continue;
         }
+        const auto which = floats<4>(*joints, cgltf_type_vec4, count), much = floats<4>(*shares, cgltf_type_vec4, count);
+        for (std::size_t i = 0; i < count; ++i) {
+            for (std::size_t k = 0; k < 4; ++k) {
+                const float share = much[i][k];
+                if (!(share >= 0) || !std::isfinite(share) || !(which[i][k] >= 0 && which[i][k] < static_cast<float>(bones.size()))) {
+                    refuse("a corner follows a bone that is not there, or less than not at all");
+                }
+                all[i][static_cast<std::size_t>(4 * set) + k] = {share, bones[static_cast<std::size_t>(which[i][k])]};
+            }
+        }
+        ++found;
+    }
+    if (found == 0) {
+        refuse("a skin does not say which bones its corners follow");
+    }
+    std::vector<SkinCorner> out(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        std::ranges::stable_sort(all[i], std::greater{}, &Share::share);
+        const float sum = all[i][0].share + all[i][1].share + all[i][2].share + all[i][3].share;
+        int left = 255;
+        for (std::size_t k = 0; k < 4; ++k) {
+            const int share = sum > 0 && std::isfinite(sum) ? std::min(static_cast<int>(std::lround(all[i][k].share / sum * 255)), left) : 0;
+            out[i].bones[k] = all[i][k].bone, out[i].shares[k] = static_cast<std::uint8_t>(share), left -= share;
+        }
+        out[i].shares[0] = static_cast<std::uint8_t>(out[i].shares[0] + left);  // what rounding has left over
     }
     return out;
 }
@@ -162,6 +138,21 @@ std::vector<std::uint32_t> triangles_of(const cgltf_primitive& piece, std::size_
     return out;
 }
 
+// How far a corner is from a bone that it follows, at most.
+float farthest(const ShapeModel& model) {
+    float most = 0;
+    for (const ShapePart& part : model.parts) {
+        for (std::size_t i = 0; i < part.shape.skin.size(); ++i) {
+            for (std::size_t k = 0; k < 4; ++k) {
+                if (part.shape.skin[i].shares[k] > 0) {
+                    most = std::max(most, length(model.skeleton.bones[part.shape.skin[i].bones[k]].unbind.put(part.shape.corners[i].at)));
+                }
+            }
+        }
+    }
+    return most;
+}
+
 class Reader {
 public:
     Reader(const cgltf_data& data, std::filesystem::path folder) : data_(data), folder_(std::move(folder)) {}
@@ -180,7 +171,10 @@ public:
         if (out_.model.parts.empty()) {
             refuse("it shows no triangles");
         }
-        tell(data_.animations_count > 0, "its movements");
+        if (bones_ && bones_->any()) {
+            out_.model.skeleton = bones_->take();
+            out_.model.clips = bones_->clips(out_.model.skeleton, farthest(out_.model));
+        }
         tell(data_.lights_count > 0, "its lamps");
         return std::move(out_);
     }
@@ -190,52 +184,59 @@ private:
 
     // Everything that the scene shows, each with where it stands. No recursion, and no node twice: the file may be a trap.
     void walk() {
-        std::vector<std::pair<const cgltf_node*, Matrix>> open;
+        struct Hangs {
+            const cgltf_node* node;
+            Matrix above;
+            std::uint8_t bone;  // the nearest above it
+        };
+        std::vector<Hangs> open;
         // Its front looks to +z and ours to -z: half a turn about the axis that points up.
         const Matrix half_turn{{-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0}};
         const cgltf_scene* const scene = data_.scene != nullptr ? data_.scene : data_.scenes_count > 0 ? data_.scenes : nullptr;
+        std::vector<cgltf_node*> tops;
         if (scene != nullptr) {
-            for (cgltf_node* const node : std::span(scene->nodes, scene->nodes_count)) {
-                open.emplace_back(node, half_turn);
-            }
+            tops.assign(scene->nodes, scene->nodes + scene->nodes_count);
         } else {
-            for (const cgltf_node& node : std::span(data_.nodes, data_.nodes_count)) {
+            for (cgltf_node& node : std::span(data_.nodes, data_.nodes_count)) {
                 if (node.parent == nullptr) {
-                    open.emplace_back(&node, half_turn);
+                    tops.push_back(&node);
                 }
             }
+        }
+        bones_.emplace(data_, tops, half_turn, out_.left_out);
+        for (const cgltf_node* const node : tops) {
+            open.push_back({node, half_turn, 0});
         }
         tell(data_.scenes_count > 1, "all scenes but one");
         std::unordered_set<const cgltf_node*> seen;
         while (!open.empty()) {
-            const auto [node, above] = open.back();
+            const auto [node, above, bone_above] = open.back();
             open.pop_back();
             if (!seen.insert(node).second || seen.size() > kMostNodes) {
                 refuse("its things hang in a loop, or there are too many");
             }
-            std::array<float, 16> own{};  // columns first
-            cgltf_node_transform_local(node, own.data());
-            Matrix here;
-            for (std::size_t r = 0; r < 3; ++r) {
-                for (std::size_t c = 0; c < 4; ++c) {
-                    here.m[4 * r + c] = own[4 * c + r];
-                }
-            }
-            here = above * here;
-            tell(node->skin != nullptr, "its bones: it stays as it was modelled");
+            const Matrix here = above * local(*node);
+            const std::uint8_t bone = bones_->of(*node, bone_above);
             tell(node->has_mesh_gpu_instancing != 0, "copies made by an extension");
             if (node->mesh != nullptr) {
+                Bones::Skin skin{here, {}};
+                if (node->skin != nullptr) {
+                    skin = bones_->skin(*node->skin);
+                } else if (bones_->any()) {
+                    skin.bones = {bones_->stiff(bone)};
+                }
                 for (const cgltf_primitive& piece : std::span(node->mesh->primitives, node->mesh->primitives_count)) {
-                    add(piece, here, node->mesh->name);
+                    add(piece, skin.where, node->mesh->name, skin.bones, node->skin != nullptr);
                 }
             }
             for (cgltf_node* const child : std::span(node->children, node->children_count)) {
-                open.emplace_back(child, here);
+                open.push_back({child, here, bone});
             }
         }
     }
 
-    void add(const cgltf_primitive& piece, const Matrix& where, const char* name) {
+    // `bones`: of its joints, or the only one if it is `soft` no more; none: nothing of the model moves.
+    void add(const cgltf_primitive& piece, const Matrix& where, const char* name, std::span<const std::uint8_t> bones, bool soft) {
         if (piece.has_draco_mesh_compression) {
             refuse("it is packed with Draco, which we do not read: export it without compression");
         }
@@ -273,6 +274,13 @@ private:
         }
         tell(find(piece, cgltf_attribute_type_color) != nullptr, "colours painted on corners");
 
+        std::vector<SkinCorner> skin;
+        if (soft) {
+            skin = skin_of(piece, bones, count);
+        } else if (!bones.empty()) {
+            skin.assign(count, {.bones = {bones[0], bones[0], bones[0], bones[0]}});
+        }
+
         const Matrix of_normals = where.for_normals();
         const float mirrored = size < 0 ? -1.0F : 1.0F;
         std::vector<ShapeCorner> corners(count);
@@ -308,7 +316,7 @@ private:
             }
         }
         if (!all_normals) {
-            flatten(corners, triangles);
+            flatten(corners, triangles, skin);
         }
         if (!textures.empty() && (tangents.empty() || !all_normals)) {
             lay_pictures(corners, triangles);
@@ -317,17 +325,19 @@ private:
         Shape& shape = out_.model.parts[material].shape;
         const auto first = static_cast<std::uint32_t>(shape.corners.size());
         shape.corners.insert(shape.corners.end(), corners.begin(), corners.end());
+        shape.skin.insert(shape.skin.end(), skin.begin(), skin.end());
         for (const std::uint32_t corner : triangles) {
             shape.triangles.push_back(first + corner);
         }
     }
 
     // Without normals every triangle is flat, says glTF. So none may share a corner with another.
-    void flatten(std::vector<ShapeCorner>& corners, std::vector<std::uint32_t>& triangles) {
+    void flatten(std::vector<ShapeCorner>& corners, std::vector<std::uint32_t>& triangles, std::vector<SkinCorner>& skin) {
         if ((corners_ += triangles.size()) > kMostCorners) {
             refuse("it has too many corners");
         }
         std::vector<ShapeCorner> own;
+        std::vector<SkinCorner> own_skin;
         for (std::size_t i = 0; i < triangles.size(); i += 3) {
             const std::array three{corners[triangles[i]], corners[triangles[i + 1]], corners[triangles[i + 2]]};
             const auto normal = unit_of(cross(three[1].at - three[0].at, three[2].at - three[0].at));
@@ -340,8 +350,11 @@ private:
                 corner.along = {right.x, right.y, right.z, -1};
                 own.push_back(corner);
             }
+            for (std::size_t k = i; !skin.empty() && k < i + 3; ++k) {
+                own_skin.push_back(skin[triangles[k]]);
+            }
         }
-        corners = std::move(own);
+        corners = std::move(own), skin = std::move(own_skin);
         triangles.resize(corners.size());
         for (std::size_t i = 0; i < triangles.size(); ++i) {
             triangles[i] = static_cast<std::uint32_t>(i);
@@ -352,6 +365,7 @@ private:
     std::filesystem::path folder_;
     Read out_;
     std::size_t corners_ = 0;
+    std::optional<Bones> bones_;
 };
 
 const char* words_for(cgltf_result result) {

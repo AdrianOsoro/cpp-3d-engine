@@ -7,24 +7,6 @@
 
 namespace engine {
 
-namespace {
-
-// The shortest turn that takes the direction of a to that of b.
-Quat turn_from_to(Vec3 a, Vec3 b) {
-    const float both = std::sqrt(dot(a, a) * dot(b, b)), along = dot(a, b);
-    if (!(both > 1e-12F)) {
-        return {};
-    }
-    if (along < both * -0.99999F) {  // right round: about any axis across
-        const Vec3 other = std::abs(a.x) < std::abs(a.y) ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
-        return turn_about(unit(cross(a, other)), 3.14159265F);
-    }
-    const Vec3 axis = cross(a, b);
-    return evened({axis.x, axis.y, axis.z, both + along});
-}
-
-}  // namespace
-
 void reach(const Skeleton& skeleton, Limb limb, Vec3 goal, Vec3 bends, float share, std::span<BonePose> stance, std::span<BonePose> stood) {
     ENGINE_MUST(limb.end < stance.size() && stance.size() == stood.size() && skeleton.bones[limb.lower].parent == limb.upper && skeleton.bones[limb.end].parent == limb.lower);
     const Vec3 hip = stood[limb.upper].at, knee = stood[limb.lower].at, foot = stood[limb.end].at;
@@ -55,6 +37,51 @@ void reach(const Skeleton& skeleton, Limb limb, Vec3 goal, Vec3 bends, float sha
     stance[limb.lower].turn = evened(back(thigh) * shin);
     stance[limb.end].turn = evened(back(shin) * as_before);
     stand(skeleton, stance, stood, limb.upper);
+}
+
+Feet::Feet(const Skeleton& skeleton, std::uint32_t hips, std::span<const Limb> legs) : skeleton_(&skeleton), hips_(hips) {
+    std::vector<BonePose> stood = skeleton.rest();
+    stand(skeleton, stood, stood);
+    ENGINE_MUST(hips < stood.size());
+    for (const Limb& leg : legs) {
+        ENGINE_MUST(leg.end < stood.size());
+        feet_.push_back({.leg = leg, .sole = stood[leg.end].at.y});
+    }
+}
+
+void Feet::stand_on(std::span<const Ground> grounds, float share, float seconds, std::span<BonePose> stance, std::span<BonePose> stood) {
+    ENGINE_MUST(grounds.size() == feet_.size());
+    constexpr float kFast = 14, kHipsFast = 9;  // by 1/e in 1/kFast seconds. The hips are heavy
+    const float goes = 1 - std::exp(-kFast * seconds), hips_go = 1 - std::exp(-kHipsFast * seconds);
+    share_ += (std::clamp(share, 0.0F, 1.0F) - share_) * goes;
+    float lowest = grounds.empty() ? 0.0F : kFarthest;
+    for (std::size_t i = 0; i < feet_.size(); ++i) {
+        Foot& foot = feet_[i];
+        const bool there = std::abs(grounds[i].high) <= kFarthest;
+        foot.high += ((there ? grounds[i].high : 0) - foot.high) * goes;
+        foot.side = unit(foot.side + ((there ? grounds[i].side : Vec3{0, 1, 0}) - foot.side) * goes);
+        lowest = std::min(lowest, foot.high);
+    }
+    lower_ += (std::min(lowest, 0.0F) - lower_) * hips_go;  // never up: the knees do that
+    if (share_ < 1e-3F) {
+        return;
+    }
+    const std::uint32_t above = skeleton_->bones[hips_].parent;
+    const Vec3 at = stood[hips_].at + Vec3{0, lower_ * share_, 0};
+    for (Foot& foot : feet_) {
+        foot.goal = stood[foot.leg.end].at + Vec3{0, foot.high, 0};
+    }
+    stance[hips_].at = above == kNoBone ? at : inverse(stood[above]).put(at);
+    stand(*skeleton_, stance, stood, hips_);
+    for (const Foot& foot : feet_) {
+        const std::uint32_t end = foot.leg.end, shin = foot.leg.lower;
+        reach(*skeleton_, foot.leg, foot.goal, {0, 0, -1}, share_, stance, stood);
+        // The higher it is lifted in the step, the less it cares how the ground lies.
+        const float lifted = std::clamp((stood[end].at.y - foot.high - foot.sole) / 0.15F, 0.0F, 1.0F);
+        const Quat lies = mixed(Quat{}, turn_from_to({0, 1, 0}, foot.side), share_ * (1 - lifted));
+        stance[end].turn = evened(back(stood[shin].turn) * lies * stood[end].turn);
+        stand(*skeleton_, stance, stood, end);
+    }
 }
 
 }  // namespace engine

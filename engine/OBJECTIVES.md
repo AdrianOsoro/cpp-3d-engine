@@ -105,11 +105,11 @@ The game should never load a PNG or a model source file. An offline tool convert
 
 ### Asset converter
 
-- [ ] Command-line tool that turns sources into packed runtime files
+- [x] Command-line tool that turns sources into packed runtime files
 - [ ] Stable asset ids, so moving a file does not break references
 - [ ] Content hash and dependency graph, so only changed assets are rebuilt
-- [ ] Same input always produces byte-identical output
-- [ ] glTF 2.0 import for models, skeletons and animations
+- [x] Same input always produces byte-identical output
+- [x] glTF 2.0 import for models, skeletons and animations
 - [x] Mipmaps generated in linear space for colour textures
 - [ ] Block compression: BC7 for colour, BC5 for normals, BC4 for single channel, BC6H for HDR
 - [ ] Mesh optimisation for vertex cache and overdraw
@@ -251,8 +251,8 @@ Sound and basic animation are required to ship. Networking is optional, but deci
 
 ### Animation
 
-- [ ] Skeletons and clips imported from glTF
-- [ ] GPU skinning with 4 bone weights per vertex
+- [x] Skeletons and clips imported from glTF
+- [x] GPU skinning with 4 bone weights per vertex
 - [x] Rotation blending with normalised quaternions, always along the shorter path
 - [x] State machine with timed cross-fades
 - [x] Blend spaces, for example idle to walk to run by speed
@@ -359,7 +359,7 @@ This section separates a commercial engine from an impressive demo more than any
 
 - [ ] Every push builds debug and release on each supported platform and compiler
 - [x] Warnings treated as errors in your own code
-- [ ] AddressSanitizer with UndefinedBehaviorSanitizer in one build, ThreadSanitizer in a separate one
+- [x] AddressSanitizer with UndefinedBehaviorSanitizer in one build, ThreadSanitizer in a separate one
 - [ ] Static analysis with clang-tidy
 - [ ] Dependencies pinned to exact versions, with licences recorded
 - [x] A check that lower layers never include headers from higher ones
