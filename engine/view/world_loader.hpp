@@ -265,6 +265,7 @@ private:
 
     double distance(const Key& key, Place from) const;
     double distance_soon(const Key& key) const;
+    double turned_away(const Key& key) const;
     template <typename Visit>
     void each_root(Place middle, double reach, Visit visit);
     bool ready(const Key& key) const;
@@ -354,6 +355,7 @@ private:
     std::uint64_t grow_after_ = 0;  // frames
     bool grew_ = false;             // more detail is being tried
     Place squeezed_at_;
+    Vec3 looks_{};  // where the last choose() looked, as seen from above; 0 before that
     std::size_t names_in_play_ = 0;     // the kinds have to know so many names to show all that was changed
     std::size_t kinds_asked_for_ = 0;   // names
     std::shared_ptr<const Kinds> kinds_;
