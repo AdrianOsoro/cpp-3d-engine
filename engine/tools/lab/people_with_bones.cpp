@@ -87,7 +87,7 @@ public:
         constexpr std::array<float, kRunners> kAhead{-9, -11.4F, -7};
         for (std::size_t i = 0; i < kRunners; ++i) {  // the first is the one that one can take over
             people_.add({static_cast<double>(kAhead[i]), 0.02, static_cast<double>(kLaneFront)}, {1, 0, 0});
-            goings_.push_back({.next = 0, .aside = 0.55F * (static_cast<float>(i) - 1), .pace = 3.29F - 0.12F * static_cast<float>(i)});
+            goings_.push_back({.next = 0, .aside = 0.55F * (static_cast<float>(i) - 1), .pace = 3.388F - 0.12F * static_cast<float>(i)});
         }
         constexpr std::array<Place, kWalkers> kFrom{{{-7.9, 0.02, -2.4}, {-5.2, 0.92, -3.1}, {-2, 1.22, -2.6}, {1.2, 1.22, -3.1}, {6.5, 0.75, -2.5}, {9.5, 0.12, -3}, {6, 0.02, 0.9}, {1.5, 0.02, 0.6}, {-3.4, 0.02, 1.1}, {-7, 0.02, 0.7}}};
         constexpr std::array<std::size_t, kWalkers> kNext{0, 0, 1, 1, 2, 2, 4, 4, 4, 4};
@@ -119,7 +119,7 @@ public:
     void steer(const Actions& actions, bool up, bool) override {
         looks_ = turned(turn_about({0, 1, 0}, -actions.turn_right - actions.right * 0.02F), looks_);
         const Vec3 right{-looks_.z, 0, looks_.x};
-        by_hand_ = rigid::WalkerWish{.velocity = (looks_ * actions.forward + right * actions.right) * 3.29F, .jump = up ? 0.8F : 0};
+        by_hand_ = rigid::WalkerWish{.velocity = (looks_ * actions.forward + right * actions.right) * 3.388F, .jump = up ? 0.8F : 0};
     }
 
     void step() override {
@@ -174,12 +174,16 @@ public:
         if (steps_ == kRound && jumped_ < kBeamHigh) {
             return std::format("nobody has jumped over a beam: {:.2f} m high at most", jumped_);
         }
+        if (steps_ == kRound && people_.slides() > kSlides) {
+            return std::format("a foot slides at {:.2f} m/s while it stands", people_.slides());
+        }
         return {};
     }
 
 private:
     static constexpr float kStep = 1.0F / 60;
     static constexpr int kRound = 2700;  // steps, until everybody has been round
+    static constexpr double kSlides = 0.1;   // metres a second
     static constexpr std::size_t kRunners = 3, kWalkers = 10, kOnlookers = 7;
     Painter& painter_;
     Jobs& jobs_;

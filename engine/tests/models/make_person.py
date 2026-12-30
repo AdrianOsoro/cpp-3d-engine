@@ -88,6 +88,8 @@ def melted(name, of, balls, fine, triangles):
     fewer = solid.modifiers.new("fewer", "DECIMATE")
     fewer.ratio = min(1.0, triangles / (2 * len(mesh.polygons)))
     fewer.use_symmetry, fewer.symmetry_axis = True, "X"
+    again = solid.modifiers.new("without folds", "SMOOTH")
+    again.factor, again.iterations = 0.3, 2
     finished = bpy.data.meshes.new_from_object(solid.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     solid.modifiers.clear()
     solid.data = finished
@@ -419,25 +421,55 @@ def record(name, seconds, of, goes_round):
     return action
 
 
-def speed(of, seconds, stands):
-    """How fast the ground has to go by, so that the foot which stands does not slide."""
-    at = []
-    for i in range(21):
-        of(stands[0] + (stands[1] - stands[0]) * i / 20).put()
-        at.append((BONES["left foot"].matrix @ BONES["left foot"].bone.matrix_local.inverted() @ Vector((0.105, -0.12, 0))).y)
-    return (at[-1] - at[0]) / ((stands[1] - stands[0]) * seconds)
+def steadied(of, seconds, stands):
+    """The movement with hips that hurry and wait within each step, as those of people do, so that whatever stands on the ground does not slide. `stands`: from
+    when to when the left foot carries, in shares of a round; the right one does half a round later. Also returns how fast the ground goes by, in m/s."""
+    parts = 240  # of half a round
+    points = [("left foot", (0.1, 0.07, 0)), ("left foot", (0.105, -0.12, 0)), ("left toes", (0.107, -0.19, 0))]
+    where = []
+    for i in range(parts + 1):
+        of(i / parts / 2).put()
+        where.append([BONES[name].matrix @ BONES[name].bone.matrix_local.inverted() @ Vector(at) for name, at in points])
+    went = []  # to the back, of the lowest point, or None in the air
+    for before, after in zip(where, where[1:]):
+        t = len(went) / parts / 2
+        lowest = min(range(len(points)), key=lambda k: before[k].z + after[k].z)
+        went.append(after[lowest].y - before[lowest].y if stands[0] <= t < stands[1] else None)
+    even = sum(w for w in went if w is not None) / sum(w is not None for w in went)
+    shift = [0.0]
+    for w in went:
+        shift.append(shift[-1] + (even - w if w is not None else 0.0))
+    middle = sum(shift[:-1]) / parts
+
+    def steady(t):
+        stance = of(t)
+        at = (t % 0.5) * 2 * parts
+        i = min(int(at), parts - 1)
+        stance.hips.y += shift[i] + (shift[i + 1] - shift[i]) * (at - i) - middle
+        return stance
+
+    print(f"{of.__name__}: {even * parts * 2 / seconds:.3f} m/s, the hips go {max(shift) - min(shift):.3f} m to and fro")
+    return steady
 
 
 bpy.context.scene.frame_start = 0
-walk = lambda t: gait(WALK, t, False)
-run = lambda t: gait(RUN, t, True)
+
+
+def walk(t):
+    return gait(WALK, t, False)
+
+
+def run(t):
+    return gait(RUN, t, True)
+
+
+WALK_TAKES, RUN_TAKES = 32 / A_SECOND, 21 / A_SECOND
 record("idle", 4.0, idle, True)
-record("walk", 32 / A_SECOND, walk, True)
-record("run", 21 / A_SECOND, run, True)
+record("walk", WALK_TAKES, steadied(walk, WALK_TAKES, (0.0, 0.5)), True)
+record("run", RUN_TAKES, steadied(run, RUN_TAKES, (0.0, 0.38)), True)
 record("wave", 4.0, wave, True)
 record("jump", 0.7, jump, False)
 record("land", 0.5, land, False)
-print(f"SPEED walk {speed(walk, 32 / A_SECOND, (0.1, 0.45)):.3f} run {speed(run, 21 / A_SECOND, (0.05, 0.33)):.3f} metres a second")
 Stance().put()
 print("TRIANGLES", sum(len(face.vertices) - 2 for face in body.data.polygons), "BONES", len(BONES))
 bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_animation_mode="ACTIONS", export_yup=True, export_force_sampling=True, export_optimize_animation_size=True, export_all_influences=False, export_texcoords=False)

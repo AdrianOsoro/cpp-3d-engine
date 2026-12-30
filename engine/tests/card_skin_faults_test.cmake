@@ -1,0 +1,6 @@
+if(NOT TARGET engine_card)
+  return()
+endif()
+engine_test(card_skin_faults_test ON_CARD)
+include(${CMAKE_CURRENT_LIST_DIR}/refusing_card.cmake)
+engine_refuse_card(engine_card_skin_faults_test)
