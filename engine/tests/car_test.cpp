@@ -20,7 +20,6 @@ namespace {
 
 constexpr float kStep = 1.0f / 60, kPi = std::numbers::pi_v<float>, kG = 9.81f;
 constexpr float kFront = 1.2f, kRear = 1.3f, kHigh = 0.57f, kTrack = 1.5f;  // of small_car(): the axles from its middle, that above the road, and across
-float length(Vec3 v) { return std::sqrt(dot(v, v)); }
 Vec3 seen(const Transform& t, Vec3 v) { return turned(back(t.turn), v); }
 
 struct Drive {

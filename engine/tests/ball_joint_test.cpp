@@ -14,7 +14,6 @@ using namespace engine::rigid;
 namespace {
 
 constexpr float kStep = 1.0f / 60, kPi = std::numbers::pi_v<float>;
-float length(Vec3 v) { return std::sqrt(dot(v, v)); }
 float angle(Vec3 a, Vec3 b) { return std::atan2(length(cross(a, b)), dot(a, b)); }
 
 // An arm that hangs from a post, its joint at the top.

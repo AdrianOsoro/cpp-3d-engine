@@ -15,8 +15,6 @@ constexpr float kPi = std::numbers::pi_v<float>;
 constexpr float kDragged = 0.5f;  // of the water that a body takes the place of, so much goes along with it. Exact for a ball far below the surface
 constexpr float kCalms = 1.5f;    // a second, of the water that goes along: what waves carry off. Drag alone hardly slows what moves slowly, and things would bob for minutes
 
-float length(Vec3 v) { return std::sqrt(dot(v, v)); }
-
 // Each face is cut at the surface, and makes a pyramid with a point that lies in the surface. The lid needs none: its pyramid would be flat.
 Under under_box(Vec3 half, Quat turn, float level) {
     const std::array<Vec3, 3> axis{turned(turn, {half.x, 0, 0}), turned(turn, {0, half.y, 0}), turned(turn, {0, 0, half.z})};

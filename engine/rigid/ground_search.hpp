@@ -12,7 +12,6 @@
 
 namespace engine::rigid {
 
-inline float length(Vec3 v) { return std::sqrt(dot(v, v)); }
 inline Vec3 lowest(Vec3 a, Vec3 b) { return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)}; }
 inline Vec3 highest(Vec3 a, Vec3 b) { return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)}; }
 inline bool meet(Vec3 low_a, Vec3 high_a, Vec3 low_b, Vec3 high_b) {

@@ -19,7 +19,6 @@ namespace {
 constexpr float kStep = 1.0f / 60;
 const Place kFar{300'000, 60, -200'000};
 
-float size(Vec3 v) { return std::sqrt(dot(v, v)); }
 Setup box(Place at, Vec3 half, float density = 500, Quat turn = {}) { return {.solid = {.half = half}, .where = {at, turn}, .density = density}; }
 void floor_under(World& world, Place at, float friction = 0.6f) { world.add({.solid = {.half = {50, 1, 50}}, .where = {at + Vec3{0, -1, 0}, {}}, .density = 0, .friction = friction}); }
 
@@ -43,11 +42,11 @@ void test_weight() {
     }
     const Together all = together(parts);
     const Weight one = weight_of({.half = half}, 700);
-    CHECK(std::abs(all.weight.mass / one.mass - 1) < 1e-5f && size(all.at.at - Vec3{4, -1, 2}) < 1e-5f);
+    CHECK(std::abs(all.weight.mass / one.mass - 1) < 1e-5f && length(all.at.at - Vec3{4, -1, 2}) < 1e-5f);
     const auto table_of = [](const Weight& w, Quat turn) { return matrix(turn) * scaling(w.heavy) * flipped(matrix(turn)); };
     const Mat3 got = table_of(all.weight, all.at.turn), wanted = table_of(one, lies);
     for (std::size_t i = 0; i < 3; ++i) {
-        CHECK(size(got.row[i] - wanted.row[i]) < 1e-4f * one.heavy.x);
+        CHECK(length(got.row[i] - wanted.row[i]) < 1e-4f * one.heavy.x);
     }
     CHECK(throws<std::invalid_argument>([] { together({}); }));
 }
@@ -68,11 +67,11 @@ void test_flight() {
     float most = 0;
     for (int i = 0; i < 120; ++i) {
         world.step(kStep);
-        most = std::max(most, size((world.where(world.limb(two, 1)).at + Vec3{0, 0, -20}) - world.where(one).put({0.4f, 0, 0})));
+        most = std::max(most, length((world.where(world.limb(two, 1)).at + Vec3{0, 0, -20}) - world.where(one).put({0.4f, 0, 0})));
     }
-    std::println("two halves fly {:.2f} mm beside the block that they make, after 2 s and {:.1f} m", most * 1000, size(world.where(two).at - beside));
-    CHECK(most < 0.02f && size(world.angular_momentum(two) - before) < 1e-3f * size(before));
-    CHECK(size(world.velocity(world.limb(two, 0)) - (world.velocity(two) + cross(world.spin(two), world.where(world.limb(two, 0)).at - world.where(two).at))) < 1e-4f);
+    std::println("two halves fly {:.2f} mm beside the block that they make, after 2 s and {:.1f} m", most * 1000, length(world.where(two).at - beside));
+    CHECK(most < 0.02f && length(world.angular_momentum(two) - before) < 1e-3f * length(before));
+    CHECK(length(world.velocity(world.limb(two, 0)) - (world.velocity(two) + cross(world.spin(two), world.where(world.limb(two, 0)).at - world.where(two).at))) < 1e-4f);
 }
 
 // A shelf that sticks out of its foot stands until its middle is beyond the foot's edge.
@@ -106,7 +105,7 @@ void test_table() {
     for (int i = 0; i < 240; ++i) {
         world.step(kStep);
     }
-    CHECK(world.asleep(it) && world.asleep(top) && world.asleep(crate) && size(world.where(top).at - (kFar + Vec3{0, 0.72f, 0})) < 0.01f);
+    CHECK(world.asleep(it) && world.asleep(top) && world.asleep(crate) && length(world.where(top).at - (kFar + Vec3{0, 0.72f, 0})) < 0.01f);
     CHECK(world.where(ball).at.z < kFar.z - 1 && std::abs(world.where(crate).at.y - kFar.y - 0.94) < 0.01);
     // Whoever asks finds the part, and from there the whole.
     const auto met = world.first_on(kFar + Vec3{0.55f, 0.3f, 3}, {0, 0, -4});
@@ -133,7 +132,7 @@ void test_table() {
     for (int i = 0; i < 240; ++i) {
         world.step(kStep);
     }
-    CHECK(world.mass(floats) == 0 && size(world.where(floats).at - was) == 0 && world.where(hangs).at.y > kFar.y + 5);
+    CHECK(world.mass(floats) == 0 && length(world.where(floats).at - was) == 0 && world.where(hangs).at.y > kFar.y + 5);
     CHECK(throws<std::invalid_argument>([&] { world.add_whole({}); }));
 }
 
@@ -153,7 +152,7 @@ void test_fast() {
         }
     }
     std::println("a table that hits the floor with 540 km/h: no part's middle came lower than {:.3f} m", low);
-    CHECK(low > 0 && size(world.where(it).at - kFar) < 5);
+    CHECK(low > 0 && length(world.where(it).at - kFar) < 5);
 }
 
 // A heap of tables comes to rest, and does the same on any number of threads.

@@ -22,7 +22,6 @@ namespace {
 
 constexpr float kStep = 1.0f / 60, kGravity = 9.81f, kHalfPi = std::numbers::pi_v<float> / 2;
 
-float size(Vec3 v) { return std::sqrt(dot(v, v)); }
 bool near(double got, double wanted, double part) { return std::abs(got - wanted) <= part * std::abs(wanted); }
 BodyId put(World& world, const Solid& solid, Place at, float density, Quat turn = {}) {
     Setup s;
@@ -168,11 +167,11 @@ void test_carries() {
     CHECK(rests.y > 0.6 && rests.y < 1.6 && deepest < 0.05f && slept > 0);
     // Whoever sleeps holds on: nothing moves any more.
     run(world, net, 10);
-    CHECK(size(world.where(crate).at - rests) < 0.001f);
+    CHECK(length(world.where(crate).at - rests) < 0.001f);
     // Something falls in: all wakes.
     put(world, {.shape = Shape::ball, .half = {0.2f, 0, 0}}, {-0.2, 2.5, 0}, 400);
     run(world, net, 1);
-    CHECK(!net.asleep() && size(world.where(crate).at - rests) > 0.001f);
+    CHECK(!net.asleep() && length(world.where(crate).at - rests) > 0.001f);
     // Cut off the frame it falls, and the crate with it.
     for (std::uint32_t i = 0; i < 21 * 21; ++i) {
         net.let_go(i);
@@ -197,7 +196,7 @@ void test_holds_on() {
     run(world, strip, 8);
     const double longer = 4.4 - world.where(crate).at.y, wanted = static_cast<double>(5 * kGravity) / (4000 * 0.4);
     std::println("5 kg on a strip of cloth: {:.1f} mm longer, by the formula {:.1f}", longer * 1000, wanted * 1000);
-    CHECK(near(longer, wanted, 0.35) && size(world.velocity(crate)) < 0.02f);
+    CHECK(near(longer, wanted, 0.35) && length(world.velocity(crate)) < 0.02f);
     for (std::uint32_t i = 0; i <= 8; ++i) {
         strip.let_go(i);
     }

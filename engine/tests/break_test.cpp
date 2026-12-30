@@ -18,7 +18,6 @@ namespace {
 constexpr float kStep = 1.0f / 60, kGravity = 9.81f;
 const Place kFar{300'000, 60, -200'000};
 
-float size(Vec3 v) { return std::sqrt(dot(v, v)); }
 void floor_under(World& world, Place at) { world.add({.solid = {.half = {50, 1, 50}}, .where = {at + Vec3{0, -1, 0}, {}}, .density = 0}); }
 void run(World& world, Breakable& it, float seconds) {
     for (int i = 0; i < static_cast<int>(seconds * 60 + 0.5f); ++i) {
@@ -113,7 +112,7 @@ void test_pillar() {
             plan.parts.push_back({.solid = {.half = {0.25f, 0.25f, 0.25f}}, .at = {{0, static_cast<float>(i) * 0.5f, 0}, {}}, .density = 2000, .held = i == 0});
         }
         join_flush(plan, {1e5f, 10 * 0.5f * 2000 * kGravity, 1e5f});
-        CHECK(plan.seams.size() == static_cast<std::size_t>(bricks) - 1 && std::abs(size(plan.seams[0].seam.wide) - 0.25f) < 1e-5f);
+        CHECK(plan.seams.size() == static_cast<std::size_t>(bricks) - 1 && std::abs(length(plan.seams[0].seam.wide) - 0.25f) < 1e-5f);
         World world;
         Breakable pillar(world, plan, {kFar, {}});
         run(world, pillar, 0.5f);
@@ -196,10 +195,10 @@ void test_momentum() {
     for (const std::size_t part : {std::size_t{0}, std::size_t{7}}) {
         const BodyId half = world.whole(flying.body(part));
         const Vec3 v = world.velocity(half);
-        CHECK(size(world.spin(half) - spin) < 1e-3f * size(spin));
+        CHECK(length(world.spin(half) - spin) < 1e-3f * length(spin));
         all = all + v * world.mass(half), turning = turning + cross(world.where(half).at - (middle + velocity * kStep), v * world.mass(half)) + world.angular_momentum(half);
     }
-    CHECK(size(all - Vec3{40, 0, 0}) < 0.1f && size(turning - Vec3{0, 0, 80}) < 0.5f);
+    CHECK(length(all - Vec3{40, 0, 0}) < 0.1f && length(turning - Vec3{0, 0, 80}) < 0.5f);
 }
 
 // All that moves and all that could still fall, in joules.

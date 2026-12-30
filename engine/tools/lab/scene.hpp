@@ -37,8 +37,8 @@ public:
     virtual std::optional<engine::Daylight> daylight() const { return {}; }
     // Where the eye is for someone who takes part, and does not only look on. Nothing: here one can only look on.
     virtual std::optional<View> seat(double) const { return {}; }
-    // What that one does in the next step. `holds`: the key for going up when one flies.
-    virtual void steer(const engine::Actions&, bool /*holds*/) {}
+    // What that one does in the next step. `up`, `down`: the keys for going up and down when one flies.
+    virtual void steer(const engine::Actions&, bool /*up*/, bool /*down*/) {}
     virtual void step() = 0;  // 1/60 second
     // Fills in what is to be seen; the camera is there already. `share`: where the picture lies between the last two steps.
     virtual void draw(engine::Picture& picture, double share) = 0;
