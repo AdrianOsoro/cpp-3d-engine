@@ -7,19 +7,23 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "engine/app/game.hpp"
 #include "engine/base/ints.hpp"
 #include "engine/physics/solids.hpp"
+#include "engine/view/lit_cells.hpp"
+#include "engine/voxel/cell_light.hpp"
 #include "engine/voxel/cell_map.hpp"
 #include "engine/voxel/looks.hpp"
+#include "engine/voxel/mesh.hpp"
 
 namespace lab {
 
 class Yard {
 public:
-    enum Kind : engine::CellId { air, stone, dark, slab, stairs, ladder, red, yellow, blue, kKinds };  // stairs go up towards the east; a ladder hangs on what is east of it
+    enum Kind : engine::CellId { air, stone, dark, slab, stairs, ladder, red, yellow, blue, lamp, kKinds };  // stairs go up towards the east; a ladder hangs on what is east of it
 
     // From -32 to 31 each way. The outermost cells should stay empty, or their outer sides are not drawn.
     explicit Yard(engine::Host& host);
@@ -29,6 +33,9 @@ public:
 
     void fill(engine::Int3 low, engine::Int3 high, Kind kind);  // both included
     void finish();  // after all fill(): from now on it is seen and felt
+    void change(engine::Int3 cell, Kind kind);  // at any time
+    // After finish(): the sky lights only what its light can get to, and lamps light what is round them. `lamps`: how brightly, right beside one.
+    void light_cells(engine::Vec3 lamps);
 
     void draw(engine::Picture& picture) const;
     const engine::CellMap& cells() const { return map_; }
@@ -38,8 +45,10 @@ public:
 private:
     struct Piece {
         engine::Place corner;
-        engine::MeshHandle mesh{};
+        engine::MeshHandle mesh{};  // none: nothing to see
     };
+    void pack(std::size_t section);
+    void make_mesh(std::size_t section);
     engine::Painter& painter_;
     engine::LookTable looks_;
     engine::SolidTable solids_;
@@ -47,7 +56,13 @@ private:
     std::vector<engine::Cells> sections_;
     std::vector<engine::PackedSection> packed_;  // the map only points to these, so they stay
     engine::CellMap map_;
-    std::vector<Piece> pieces_;
+    std::vector<engine::Borders> borders_;
+    std::vector<Piece> pieces_;  // one for each section
+    std::unique_ptr<engine::Mesher> mesher_;
+    std::unique_ptr<engine::CellLight> light_;
+    engine::Vec3 lamps_{};
+    std::vector<engine::LitTexels> texels_;
+    std::vector<engine::LitSection> lit_;
 };
 
 // A box in one colour that can be drawn anywhere: for things that fall and fly.

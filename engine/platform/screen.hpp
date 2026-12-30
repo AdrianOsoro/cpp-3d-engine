@@ -27,6 +27,7 @@ namespace engine {
 struct Daylight;
 struct Lamp;
 struct Eye;
+struct LitCellsNews;
 
 enum class MeshHandle : std::uint32_t {};  // a mesh that the painter keeps in its own memory; never MeshHandle{}
 
@@ -103,6 +104,9 @@ public:
     virtual void forget_textures(TextureHandle) {}
     // Lamps that light what is near them, in all pictures from now on until told otherwise. The span stays the caller's, as with models.
     virtual void place_lamps(std::span<const Lamp>) {}
+    // The light that spreads from cell to cell, from now on: without it the sky lights the inside of a house as if it had no roof. Only for
+    // what is one metre to a cell. The painter keeps what it needs of the news.
+    virtual void light_cells(const LitCellsNews&) {}
     // From now on the picture gets darker before what is bright and brighter in the dark, as when an eye gets used to it. Nothing: it stays as it is.
     virtual void adapt_eye(const std::optional<Eye>&) {}
     virtual void let_pass(double) {}  // so many seconds, of the world, between the last picture and the next

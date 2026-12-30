@@ -549,6 +549,12 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   notes how much of its light that was. Beside a ball on a floor it comes within 0.04 of the exact share (`engine_card_occlusion_test`). It takes
   0.95 ms at 1920 x 1080 where near things fill the picture, for it is worked out for each second pixel and far looks take smaller depth
   pictures; the budget is 1.5. It needs edges that are smoothed over time (`AppRules::smooth_over_time`), as the lab has them.
+- **A room without a window is dark.** `CellLight` (voxel/cell_light.hpp) lets the light of the sky, and of cells whose `Look::light` is not 0,
+  spread from cell to cell through what is open, up to 15 cells far. When a door shuts or a lamp goes out, all light that may have come from
+  there is taken away first, then what is left flows back in: `engine_cell_light_test` compares that with sums that try every cell again and
+  again. A change costs 0.04 ms, a box of 256 x 128 x 256 cells 0.3 s from nothing. `Painter::light_cells` takes the levels; on the card they
+  are a picture with depth, so blocks, models and shapes all find their light by where they are, for one or two looks each. The lab's "Dark
+  house" shows it.
 - **The eye gets used to the light.** `Painter::adapt_eye` (`view/eye.hpp`): a small copy of each picture says how bright it is, by the
   logarithm, and one pixel on the card remembers how far the eye is open and moves there: about a second into the dark, less before what is
   bright. Not all the way, so that night still looks like night. It costs 0.07 ms at 1920 x 1080, and the processor never waits for the number.
@@ -697,8 +703,10 @@ with the 67 % it chose.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
-- Occlusion knows only what the picture shows and what is within 2.5 m. So a room is still as bright as if it had no roof, and water over a dark
+- Occlusion knows only what the picture shows and what is within 2.5 m. So water over a dark
   corner of its bed gets a little darker with it.
+- The world loader does not work out the light of the cells yet: only the lab has it, and rooms of the city are as bright as if they had no
+  roof. The light of cells that glow has one colour for all of them. Water in a dark room still mirrors the sky.
 - Debug lines do not follow the eye: with it they are as much too bright or too dark as the picture is changed.
 - Lamps (`Picture::lamps`) throw no shadows, so their light goes through walls. The lamps of the city are not among them yet: they shine but
   light nothing around them. A deep room gets as much light from around as an open street.

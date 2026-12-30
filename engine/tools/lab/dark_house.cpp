@@ -1,0 +1,87 @@
+// A house of stone with two rooms. Daylight comes in only through its door, and a lamp hangs in the back room. Door and lamp change every few
+// seconds, so that light comes and goes from cell to cell.
+#include <array>
+#include <vector>
+
+#include "engine/tools/lab/scene.hpp"
+#include "engine/tools/lab/yard.hpp"
+#include "engine/view/eye.hpp"
+
+namespace lab {
+
+using namespace engine;
+
+namespace {
+
+class DarkHouse final : public Scene {
+public:
+    explicit DarkHouse(Host& host) : painter_(host.painter()), yard_(host), ball_(painter_.keep_shape(ball(48))) {
+        yard_.fill({-16, -1, -14}, {20, -1, 14}, Yard::stone);
+        yard_.fill({-9, 0, -7}, {9, 5, 7}, Yard::stone);
+        yard_.fill({-8, 0, -6}, {-1, 4, 6}, Yard::air);
+        yard_.fill({1, 0, -6}, {8, 4, 6}, Yard::air);
+        yard_.fill({0, 0, 1}, {0, 2, 3}, Yard::air);  // from room to room
+        yard_.fill({-8, 0, 5}, {-7, 0, 6}, Yard::yellow);
+        yard_.fill({2, 0, 6}, {3, 1, 6}, Yard::red);
+        set_door(true);
+        yard_.finish();
+        yard_.light_cells({1.2F, 0.85F, 0.47F});
+        painter_.adapt_eye(Eye{});  // or whoever comes in from the sun sees too little
+        for (int i = 0; i < 4; ++i) {
+            balls_.push_back({.at = {}, .surface = {.red = 0.75F, .green = 0.75F, .blue = 0.75F, .rough = i % 2 == 0 ? 0.8F : 0.2F}});
+        }
+    }
+    ~DarkHouse() override {
+        painter_.adapt_eye({});
+        painter_.place_shapes({});
+        painter_.forget_shape(ball_);
+    }
+
+    View view() const override { return {{-7.3, 2.6, -5.2}, {1.5, 1.0, 3.2}}; }
+    void step() override {
+        ++steps_;
+        const int phase = steps_ / kPhase % 4;
+        if (const bool open = phase < 2; open != open_) {
+            set_door(open);
+        }
+        if (const bool lit = phase == 1 || phase == 2; lit != lit_) {
+            lit_ = lit;
+            yard_.change({-4, 4, -2}, lit ? Yard::lamp : Yard::air);
+        }
+    }
+    void draw(Picture& picture, double) override {
+        yard_.draw(picture);
+        constexpr std::array<Place, 4> kWhere{{{-3.5, 0.6, 0.5}, {-5.2, 0.6, 3.6}, {4.5, 0.6, 2.4}, {12.5, 0.6, 5.5}}};  // two behind, one in front, one outside
+        for (std::size_t i = 0; i < balls_.size(); ++i) {
+            balls_[i].at = sized(placement(Transform{kWhere[i], {}}, picture.camera.eye), {0.6F, 0.6F, 0.6F});
+        }
+        group_ = {{{.shape = ball_, .things = balls_}}};
+        painter_.place_shapes(group_);
+    }
+    std::uint64_t state() const override { return mix(mix(mix(kNothingYet, steps_), open_ ? 1 : 0), lit_ ? 1 : 0); }
+
+private:
+    static constexpr int kPhase = 180;  // steps
+    void set_door(bool open) {
+        open_ = open;
+        for (int y = 0; y < 3; ++y) {
+            for (int z = 1; z < 4; ++z) {
+                yard_.change({9, y, z}, open ? Yard::air : Yard::blue);
+            }
+        }
+    }
+    Painter& painter_;
+    Yard yard_;
+    ShapeHandle ball_;
+    std::vector<ShapeThing> balls_;
+    std::array<ShapeGroup, 1> group_;
+    bool open_ = false, lit_ = false;
+    int steps_ = 0;
+};
+
+const SceneEntry kEntry{"Dark house", "Daylight comes in only through the door, and gets weaker from room to room. Every three seconds the door or the lamp changes: with both shut the back room is dark.",
+                        [](Host& host) { return std::make_unique<DarkHouse>(host); }};
+
+}  // namespace
+
+}  // namespace lab

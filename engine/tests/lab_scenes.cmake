@@ -15,6 +15,7 @@ endif()
 
 # A scene without a line here fails below: the program lists what it knows.
 set(steps_Crowd_between_pillars 1800)
+set(steps_Dark_house 350)  # the door is open and the lamp is lit
 set(steps_Eye_and_lamp 300)
 set(steps_Falling_boxes 600)
 set(steps_Lake_without_cells 600)

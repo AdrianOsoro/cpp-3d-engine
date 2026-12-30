@@ -1,9 +1,9 @@
 // The surface of shapes. Their light follows the smooth normal; their shadow the flat triangle itself, because that is what the shadow map
 // holds, and a round thing would else darken itself in stripes.
 // Used by shape.frag and shape_moves.frag. Needs `frame`.
-#define LAMPS_AT 4
+#define LAMPS_AT 5
 #include "light.glsl"
-layout(set = 2, binding = 3) uniform sampler2DArray pictures;  // the card has turned them into light already
+layout(set = 2, binding = 4) uniform sampler2DArray pictures;  // the card has turned them into light already
 
 layout(location = 0) in vec3 from_eye;
 layout(location = 1) flat in vec4 surface;

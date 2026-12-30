@@ -499,6 +499,46 @@ void test_lamps(Card& card, const Levels& levels, const std::filesystem::path& f
     CHECK(d.mean < 1.0 && d.far_off < 0.015 && lit.mean > 5 * d.mean);
 }
 
+// Levels by chance, which fit nothing that stands there: both painters have to make the same of them.
+void test_lit_cells(Card& card, const Levels& levels, const std::filesystem::path& folder) {
+    Jobs jobs;
+    Dice dice;
+    const Camera camera = Camera::looking(at(4, 24, 4), at(70, 0, 74), 75, kWidth, kHeight);
+    const Int3 low = floor_div(Int3{static_cast<int>(std::floor(at(0, 0, 0).x)), static_cast<int>(std::floor(at(0, 0, 0).y)), static_cast<int>(std::floor(at(0, 0, 0).z))}, kSectionEdge) - Int3{1, 0, 1}, sections{8, 2, 4};
+    std::vector<LitTexels> texels(64);
+    std::vector<LitSection> changed;
+    for (std::size_t i = 0; i < texels.size(); ++i) {
+        for (std::size_t k = 0; k < kSectionCells; ++k) {
+            const bool open = dice.next(5) != 0;
+            texels[i][4 * k] = static_cast<std::uint8_t>(open ? 17 * dice.next(16) : 0);
+            texels[i][4 * k + 1] = static_cast<std::uint8_t>(open ? 17 * dice.next(16) : 0);
+            texels[i][4 * k + 2] = open ? 255 : 0;
+        }
+        changed.push_back({low + Int3{static_cast<int>(i) % 8, static_cast<int>(i) / 32, static_cast<int>(i) / 8 % 4}, &texels[i]});
+    }
+    const auto draw = [&](Painter& painter, bool with) {
+        painter.use_materials(kMaterials);
+        if (with) {
+            painter.light_cells({low, sections, {3, 2, 1}, changed});
+        }
+        painter.draw(camera, scene(levels, camera, 1e9, painter));
+    };
+    SoftwarePainter software(kWidth, kHeight, jobs);
+    CardPainter fast(card, kWidth, kHeight, 1), without(card, kWidth, kHeight, 1);
+    draw(software, true);
+    draw(fast, true);
+    draw(without, false);
+    const std::vector<std::uint8_t> picture = fast.rgb();
+    write_png(folder / "card_test_lit_cells.png", kWidth, kHeight, picture);
+    write_png(folder / "card_test_lit_cells_software.png", kWidth, kHeight, software.rgb());
+    const Difference d = difference(picture, software.rgb()), lit = difference(picture, without.rgb());
+    std::println("{:14} mean difference {:.2f} of 255, {:.2f} % of the pixels far off; without them {:.2f} and {:.2f} %", "light of cells", d.mean, d.far_off * 100, lit.mean, lit.far_off * 100);
+    CHECK(d.mean < 1.0 && d.far_off < 0.015 && lit.mean > 5 * d.mean);
+    fast.light_cells({});  // and all is as it was
+    fast.draw(camera, scene(levels, camera, 1e9, fast));
+    CHECK(fast.rgb() == without.rgb());
+}
+
 void test_small_things(Card& card) {
     CardPainter painter(card, 33, 17, 4);
     CHECK(throws<std::logic_error>([&] { painter.rgb(); }));
@@ -591,6 +631,7 @@ int main(int argc, char** argv) {
     test_corners(*card, std::filesystem::current_path());
     test_models(*card, levels, std::filesystem::current_path());
     test_lamps(*card, levels, std::filesystem::current_path());
+    test_lit_cells(*card, levels, std::filesystem::current_path());
     test_small_things(*card);
     test_no_more_handles(*card, levels);
 }
