@@ -17,7 +17,8 @@ public:
 
 private:
     SDL_GPUDevice* device_;
-    CardPipeline looks_, darkens_;
+    CardPipeline shrinks_, looks_, darkens_;
+    std::array<CardTexture, 4> smaller_;  // depths, each half as wide as the one before
     CardTexture open_, light_;
     PictureSize size_;
     std::size_t pictures_ = 0;
