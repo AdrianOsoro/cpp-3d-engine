@@ -626,6 +626,23 @@ int test_smooth() {
     }
     std::println("a first picture with things asks {} times, {} of them can be refused", asked, refused);
     CHECK(refused > all);
+
+    // Refused while the card is still at work on the picture before: only then would SDL give a painter a second set of pictures to draw
+    // into, and one that is not ready if the work is cancelled. Nothing is wrong to see then, but Vulkan's checks tell.
+    for (int at = 0; at < all; ++at) {
+        CardPainter busy(*card, 1600, 1000, 1);
+        fill(busy);
+        busy.smooth_over_time(true);
+        draw(busy, 3);
+        calls = 0;
+        fail_at = at;
+        throws<std::runtime_error>([&] { draw(busy, 3); });
+        fail_at = -1;
+        for (int i = 0; i < 3; ++i) {
+            draw(busy, 3);
+        }
+        busy.rgb();
+    }
     return 0;
 }
 
