@@ -1,5 +1,7 @@
 # Wire protocol v2
 
+> This belongs to the test world, not to the engine, which is what this repository is about: see [README.md](README.md).
+
 TCP on `127.0.0.1:4711`. One client is served at a time; a second connection waits until the first closes.
 There is no authentication: any program on this machine can connect.
 
