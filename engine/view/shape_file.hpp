@@ -26,6 +26,7 @@ struct ShapeMaterial {
     float metal = 0;                       // 1: metal, 0: anything else
     float rough = 1;                       // 0: a mirror
     std::array<float, 3> glows{};          // light of its own, linear; may be above 1
+    float clear = 0, varnish = 0, varnish_rough = 0.05F;  // as in Surface
     std::uint32_t picture = kNoPicture;    // which of the model's: the colour is multiplied by it
     std::uint32_t relief = kNoPicture;     // which of its reliefs
     friend bool operator==(const ShapeMaterial&, const ShapeMaterial&) = default;
