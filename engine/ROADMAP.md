@@ -26,6 +26,13 @@ The checks of step F: a falling body follows the formula; a stack of 10 boxes st
 hopping; a body at 100 m/s does not pass a wall one block thick; a scene ends in the same state on 1, 4 and 16 threads; a stack 300 km from the middle behaves
 as at the middle; and it is measured how many moving bodies fit into the 2 ms for physics.
 
+Bonuses are worthwhile extras that no step has to wait for. Each comes once the step that it needs has built its parts, and is tested like all else.
+
+- After G: a pendulum on a cart, as a scene of the lab. The cart runs on a slider, the pole hangs on a hinge, a motor pushes. It shows that the three work
+  together, and that they repeat exactly. First a controller inside the scene keeps the pole upright: idle, balancing, fallen, put back, idle again. Then the
+  scene lets a program outside the engine do that: it gives out where cart and pole are and takes in a push, and without an answer the motor stops. What
+  that program is, and how it is connected, does not belong in this repository.
+
 Built before these steps, on the way to the first small game: world storage, region files, detail levels and loading; the window and drawing on the graphics
 card; walking; placing and removing blocks, a menu and saving; creatures.
 
