@@ -175,4 +175,16 @@ std::size_t Shapes::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass
     return triangles;
 }
 
+void Shapes::draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const {
+    for (const Shown& shown : shown_) {
+        if (!shown.only_shadow) {
+            draw(buffer, pass, shown, {});
+        }
+    }
+}
+
+bool Shapes::any_in_view() const {
+    return std::ranges::any_of(shown_, [](const Shown& shown) { return !shown.only_shadow; });
+}
+
 }  // namespace engine

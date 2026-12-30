@@ -8,7 +8,9 @@
 #include <tuple>
 #include <utility>
 
+#include "engine/card/models.hpp"
 #include "engine/card/shadows.hpp"
+#include "engine/card/shapes.hpp"
 
 namespace engine {
 
@@ -16,6 +18,12 @@ namespace {
 
 constexpr std::uint32_t kWorldVert[] =
 #include "world.vert.inc"
+    ;
+constexpr std::uint32_t kShapeVert[] =
+#include "shape.vert.inc"
+    ;
+constexpr std::uint32_t kModelVert[] =
+#include "model.vert.inc"
     ;
 constexpr std::uint32_t kWaterVert[] =
 #include "water.vert.inc"
@@ -164,7 +172,11 @@ void Waters::use(std::span<const Water> waters, SDL_GPUSampleCount samples, bool
         Waters made(device_);
         made.waters_.assign(waters.begin(), waters.end());
         made.programs_ = made.programs(samples, over_time);
-        made.bed_ = make_pipeline(device_, "beds of the waters", as_the_land(make_shader(device_, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1}), make_shader(device_, "only depths", kNothingFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {})));
+        const CardShader only_depths = make_shader(device_, "only depths", kNothingFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {});
+        const auto bed = [&](const char* name, std::span<const std::uint32_t> vertex, const ShaderReads& reads) { return make_pipeline(device_, name, as_the_land(make_shader(device_, name, vertex, SDL_GPU_SHADERSTAGE_VERTEX, reads), only_depths)); };
+        made.bed_ = bed("beds of the waters", kWorldVert, {.buffers = 3, .uniforms = 1});
+        made.bed_of_shapes_ = bed("shapes in the waters", kShapeVert, {.buffers = 2, .uniforms = 2});
+        made.bed_of_models_ = bed("models in the waters", kModelVert, {.buffers = 3, .uniforms = 2});
         SDL_GPUSamplerCreateInfo info{};
         info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
         made.nearest_ = make_sampler(device_, "beds of the waters", info);
@@ -313,7 +325,9 @@ void Waters::run(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, std::
 
 void Waters::draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, std::uint32_t first_command) {
     first_command_ = first_command;
-    if (bed_runs_.empty()) {
+    const bool shapes = parts.shapes->any_in_view(), models = parts.models->any_in_view(), water = !water_runs_.empty() || !seen_.empty();
+    bed_seen_ = water && (!bed_runs_.empty() || shapes || models);
+    if (!bed_seen_) {
         return;
     }
     SDL_GPUDepthStencilTargetInfo target{};
@@ -329,6 +343,14 @@ void Waters::draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& p
     SDL_BindGPUIndexBuffer(pass.get(), &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);
     SDL_BindGPUGraphicsPipeline(pass.get(), bed_.get());
     run(pass.get(), parts, bed_runs_);
+    if (shapes) {
+        SDL_BindGPUGraphicsPipeline(pass.get(), bed_of_shapes_.get());
+        parts.shapes->draw_depths(buffer, pass.get());
+    }
+    if (models) {
+        SDL_BindGPUGraphicsPipeline(pass.get(), bed_of_models_.get());
+        parts.models->draw_depths(buffer, pass.get());
+    }
 }
 
 void Waters::tell(SDL_GPUCommandBuffer* buffer, Place eye, float ends_at) const {
@@ -340,7 +362,7 @@ void Waters::tell(SDL_GPUCommandBuffer* buffer, Place eye, float ends_at) const 
         to.rough = {water.rough, 0, 0, 0};
         std::ranges::transform(places_of_waves(water, eye, seconds_), to.waves.begin(), [](const WavePlace& at) { return std::bit_cast<std::array<float, 4>>(at); });
     }
-    frame.more = {ends_at, bed_runs_.empty() ? 0.0F : 1.0F, 0, 0};
+    frame.more = {ends_at, bed_seen_ ? 1.0F : 0.0F, 0, 0};
     SDL_PushGPUFragmentUniformData(buffer, 2, &frame, sizeof(frame));
 }
 

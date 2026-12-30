@@ -19,6 +19,7 @@ set(steps_Dark_house 350)  # the door is open and the lamp is lit
 set(steps_Explosions 547)  # one whole round, and then the flash of the second
 set(steps_Eye_and_lamp 300)
 set(steps_Falling_boxes 600)
+set(steps_Floating 905)  # all lies still, and the scene has checked how deep
 set(steps_Hills_and_a_bridge 900)
 set(steps_House_without_cells 60)
 set(steps_Joints 600)

@@ -458,7 +458,9 @@ void World::solve_batch(const Batch& batch, float part) {
     each([&](Contact& c) { begin(c); });
     for (int i = 0; i < rules_.parts; ++i) {
         for (const std::uint32_t k : bodies) {
-            bodies_[k].velocity = bodies_[k].velocity + rules_.gravity * part;
+            Body& b = bodies_[k];
+            b.velocity = b.velocity + (rules_.gravity + b.lift) * part;
+            b.spin = b.spin + b.twist * part;
         }
         // Joints first, so that contacts have the last word: better a joint that gives a little than a body in the wall.
         each_joint([&](Joint& j) { push_again(j); });
@@ -481,8 +483,10 @@ void World::step(float seconds, Jobs* jobs) {
         b.moved = {}, b.turned = {};
     }
     find_islands();
+    take_up();
     const float part = seconds / static_cast<float>(rules_.parts);
     share_out(jobs, batches_.size(), 1, [&](std::size_t k) { solve_batch(batches_[k], part); });
+    put_down();
     break_joints(seconds);
     stop_at_walls();
     fall_asleep(seconds);
