@@ -5,18 +5,18 @@
 // thing is. Is our point further along than that? Then something stands between it and the sun.
 layout(set = 2, binding = 1) uniform sampler2DArray sun_maps;
 layout(set = 2, binding = 2) uniform sampler2DArray moving_maps;  // the same with only what moves: people, loose boxes. Behind those come the sheets of lamps
-const int kLandMaps = 4, kMovingMaps = 2;
+const int kLandMaps = 4, kMovingMaps = 3;
 layout(set = 3, binding = 1) uniform Suns {
     // Shares of a map's radius: only this map up to x, none of it from y on. z: how many radii it is deep. w: how many maps there are,
     // 0 for no shadows.
     vec4 sun_reach;
     // The rest is told for each map, because each keeps to the sun as it stood when that map was drawn. First those of the land, then
     // those of what moves.
-    vec4 sun_right[6];  // dot(place, this) says how far right on the plan a place lies. w: which sheet the map is on
-    vec4 sun_up[6];     // how far up. w: how steep faces are that rise to the right, see lit_in_map
-    vec4 sun_away[6];   // how far along the rays. w: how steep those are that rise upwards
-    vec4 sun_shift[6];  // from the map's middle to the eye, on the plan; w: its radius in metres
-    vec4 moving_area[2];  // the part of the plan that moving things can darken, counted from the eye: left, below, right, above
+    vec4 sun_right[7];  // dot(place, this) says how far right on the plan a place lies. w: which sheet the map is on
+    vec4 sun_up[7];     // how far up. w: how steep faces are that rise to the right, see lit_in_map
+    vec4 sun_away[7];   // how far along the rays. w: how steep those are that rise upwards
+    vec4 sun_shift[7];  // from the map's middle to the eye, on the plan; w: its radius in metres
+    vec4 moving_area[3];  // the part of the plan that moving things can darken, counted from the eye: left, below, right, above
 };
 
 // How much each of four texels in a row counts, for a point `part` of the way from the second to the third. They glide smoothly
@@ -36,8 +36,10 @@ float lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, vec2 next, boo
     const vec2 place = (at.xy / radius * 0.5 + 0.5) * texels - 0.5;  // whole numbers are the middles of texels
     const vec2 first = floor(place), part = place - first;
     const vec4 across = weights(part.x), down = weights(part.y);
-    // Only the rounding of the numbers in the map (16 bits) has to be allowed for.
-    const float here = at.z - 2.0 * deep / 65535.0 - 0.02 * metres;
+    // The rounding of the numbers in the map (16 bits) has to be allowed for. And each rectangle of a block is drawn a hair larger (kGrow in
+    // shadows.cpp), so at an edge the next side stands out before this one by that hair, and is nearer to the sun by as much as it is steep.
+    const float hair = one_face ? 0.0 : 0.04 * max(abs(steep.x), abs(steep.y));
+    const float here = at.z - 2.0 * deep / 65535.0 - (0.02 + hair) * metres;
     // Sixteen depths, four at once: blocks[0] is lower left, [1] lower right, [2] upper left, [3] upper right. The card gives the
     // four going round; `wzxy` puts them row by row.
     vec4 blocks[4];
@@ -97,37 +99,63 @@ vec2 steepness(int i, vec3 normal, bool of_model) {
     return vec2(dot(normal, cross(up, away)), dot(normal, cross(away, right))) / whole / towards;
 }
 
-float lit_on(int i, vec3 from_eye, vec3 here, vec3 normal, vec3 next, bool of_model) {
-    const float land = lit_in_map(sun_maps, i, here + sun_shift[i].xyz, steepness(i, normal, of_model), steepness(i, next, of_model), of_model);
-    if (land == 0.0 || i >= kMovingMaps) {
-        return land;
+// How far out a point lies on map `i`, as a share of its radius.
+float out_on(int i, vec3 here) { return max(max(abs(here.x), abs(here.y)), abs(here.z) / sun_reach.z) / sun_shift[i].w; }
+
+float lit_by_land(int i, vec3 here, vec3 normal, vec3 next, bool of_model) {
+    return lit_in_map(sun_maps, i, here + sun_shift[i].xyz, steepness(i, normal, of_model), steepness(i, next, of_model), of_model);
+}
+
+// `m`: which of the moving maps. Nearly everywhere nothing that moves is near, and nothing has to be looked up.
+float lit_by_moving(int m, vec3 here, vec3 normal, vec3 next, bool of_model) {
+    const vec4 area = moving_area[m];
+    if (any(lessThan(here.xy, area.xy)) || any(greaterThan(here.xy, area.zw))) {
+        return 1.0;
     }
-    const int m = kLandMaps + i;
-    const vec3 there = on_plan(m, from_eye);
-    const vec4 area = moving_area[i];
-    if (any(lessThan(there.xy, area.xy)) || any(greaterThan(there.xy, area.zw))) {
-        return land;  // nothing that moves is near, which is so nearly everywhere
+    const int i = kLandMaps + m;
+    return lit_in_map(moving_maps, i, here + sun_shift[i].xyz, steepness(i, normal, of_model), steepness(i, next, of_model), of_model);
+}
+
+// Both go from the finest map to the widest, take the first one that reaches the point, and let it fade into the next one near its rim.
+// Further away than all maps reach nothing lies in a shadow.
+float land_lets_through(vec3 from_eye, vec3 normal, vec3 next, bool of_model) {
+    const int maps = int(sun_reach.w);
+    for (int i = 0; i < maps; ++i) {
+        const vec3 here = on_plan(i, from_eye);
+        const float out_there = out_on(i, here);
+        if (out_there < sun_reach.y) {
+            const float lit = lit_by_land(i, here, normal, next, of_model), to_next = smoothstep(sun_reach.x, sun_reach.y, out_there);
+            if (to_next == 0.0) {
+                return lit;
+            }
+            return mix(lit, i + 1 < maps ? lit_by_land(i + 1, on_plan(i + 1, from_eye), normal, next, of_model) : 1.0, to_next);
+        }
     }
-    return min(land, lit_in_map(moving_maps, m, there + sun_shift[m].xyz, steepness(m, normal, of_model), steepness(m, next, of_model), of_model));
+    return 1.0;
+}
+float moving_lets_through(vec3 from_eye, vec3 normal, vec3 next, bool of_model) {
+    const vec3 here = on_plan(kLandMaps, from_eye);  // all of them keep to the sun as it stands now
+    for (int m = 0; m < kMovingMaps; ++m) {
+        const float out_there = out_on(kLandMaps + m, here);
+        if (out_there < sun_reach.y) {
+            const float lit = lit_by_moving(m, here, normal, next, of_model), to_next = smoothstep(sun_reach.x, sun_reach.y, out_there);
+            if (to_next == 0.0) {
+                return lit;
+            }
+            return mix(lit, m + 1 < kMovingMaps ? lit_by_moving(m + 1, here, normal, next, of_model) : 1.0, to_next);
+        }
+    }
+    return 1.0;
 }
 
 // `normal`: of the flat face itself. `round`: of what it only is a part of. The face bends to `round` here, and so about as far again to the next one.
 float sun_arrives(vec3 from_eye, vec3 normal, vec3 round, bool of_model) {
-    const vec3 next = normalize(2.0 * round - normal);
-    const int maps = int(sun_reach.w);
-    for (int i = 0; i < maps; ++i) {
-        const vec3 here = on_plan(i, from_eye);
-        const float out_there = max(max(abs(here.x), abs(here.y)), abs(here.z) / sun_reach.z) / sun_shift[i].w;
-        if (out_there < sun_reach.y) {
-            const float lit = lit_on(i, from_eye, here, normal, next, of_model);
-            const float to_next = smoothstep(sun_reach.x, sun_reach.y, out_there);
-            if (to_next == 0.0) {
-                return lit;
-            }
-            return mix(lit, i + 1 < maps ? lit_on(i + 1, from_eye, on_plan(i + 1, from_eye), normal, next, of_model) : 1.0, to_next);
-        }
+    if (sun_reach.w == 0.0) {
+        return 1.0;
     }
-    return 1.0;  // further away than all maps reach
+    const vec3 next = normalize(2.0 * round - normal);
+    const float land = land_lets_through(from_eye, normal, next, of_model);
+    return land == 0.0 ? 0.0 : min(land, moving_lets_through(from_eye, normal, next, of_model));
 }
 
 // How much of a lamp's light arrives. `way`: from the lamp to the point; `side`: where the flat face looks. `mark`: the lamp's sheet + 1, and
