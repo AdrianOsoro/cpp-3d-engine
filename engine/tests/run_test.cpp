@@ -168,10 +168,23 @@ void test_picture() {
     CHECK(seen && asked == 0);
 }
 
+// A tool without a window leaves the same behind as a game, and needs no card.
+void test_without_window() {
+    const std::filesystem::path folder = kFolder / "tool";
+    const AppRules rules{.title = "tool", .traces = folder / "traces", .logs = folder / "logs"};
+    CHECK(run_without_window(rules, [] { return 5; }) == 5 && !std::filesystem::exists(rules.traces / "crash.json"));
+    std::filesystem::remove_all(rules.logs);
+    CHECK(run_without_window(rules, []() -> int { throw std::runtime_error("lost in the tool"); }) == kFailed && std::filesystem::exists(rules.traces / "crash.json"));
+    std::ifstream file(std::filesystem::directory_iterator(rules.logs)->path());
+    CHECK(std::string(std::istreambuf_iterator<char>(file), {}).contains("lost in the tool"));
+}
+
 }  // namespace
 
 int main() {
+    test_without_window();
     if (!test_trouble()) {
+        std::filesystem::remove_all(kFolder);
         return kNoCard;
     }
     test_picture();

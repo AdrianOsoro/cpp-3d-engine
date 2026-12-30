@@ -8,6 +8,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <string>
 
 #include "engine/app/game.hpp"
@@ -41,5 +42,9 @@ inline constexpr int kFailed = 1, kNoCard = 77;  // a test that cannot be done o
 // for a test. The error is written to the log and the terminal once the game has ended, so its destructor may still save something.
 // An error on a thread that is not the engine's own, or a second one while the game ends, ends the program at once.
 int run(const AppRules& rules, const Start& start);
+
+// The same without a card, a window and a loop, for a tool that works with a game: its log, its traces and what becomes of an error
+// are those of a game, and it returns what `work` returned. Of the rules it needs only the title, the traces and the logs.
+int run_without_window(const AppRules& rules, const std::function<int()>& work);
 
 }  // namespace engine
