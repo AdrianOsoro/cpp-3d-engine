@@ -1,10 +1,10 @@
 // The light of lamps near a point. view/lamps.cpp has the same sums, and fills in which lamps reach which part of the view. Needs `frame` and
-// surface.glsl. A program with more pictures than the four of sky, shadows and cells says before where the two lists stand.
+// surface.glsl and shadow.glsl. A program with more pictures than the four of sky, shadows and cells says before where the two lists stand.
 #ifndef LAMPS_AT
 #define LAMPS_AT 7
 #endif
 layout(std430, set = 2, binding = LAMPS_AT) readonly buffer LampLists { uvec2 lamp_boxes[16 * 9 * 24]; uint lamp_lists[]; };  // a box: from where in the lists, how many
-layout(std430, set = 2, binding = LAMPS_AT + 1) readonly buffer Lamps { vec4 lamps[]; };  // two each: from the eye, and how far it reaches; its light
+layout(std430, set = 2, binding = LAMPS_AT + 1) readonly buffer Lamps { vec4 lamps[]; };  // two each: from the eye, and how far it reaches; its light, and 0 or what lamp_arrives() wants to know
 
 vec3 light_of_lamps(vec3 colour, vec2 look, vec3 normal, vec3 from_eye) {
     vec3 sum = vec3(0.0);
@@ -25,6 +25,32 @@ vec3 light_of_lamps(vec3 colour, vec2 look, vec3 normal, vec3 from_eye) {
         if (metres < where.w && metres >= 1e-4) {
             const float close = metres / where.w, window = max(1.0 - close * close * close * close, 0.0);
             sum += lamps[lamp + 1u].rgb * back_from_sun(colour, look, normal, to_eye, way / metres) * (window * window / max(metres * metres, 0.01));
+        }
+    }
+    return sum;
+}
+
+// The same of the few lamps with shadows, which come last in the buffer and are in no list. It is a function of its own to be called last of
+// all, when next to nothing has to be kept: called in the midst of the rest it took 96 registers instead of 80, and as those decide how many
+// pixels the card works on at once, a thousand lamps without shadows became 19 % dearer; so it is 5 %.
+vec3 light_of_shadowed_lamps(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye) {
+    vec3 sum = vec3(0.0);
+    if (frame.clouds_see.w == 0.0) {
+        return sum;
+    }
+    const vec3 to_eye = -normalize(from_eye);
+    for (uint left = uint(frame.clouds_see.w); left > 0u; --left) {
+        const uint lamp = 2u * (uint(frame.shown.z) - left);
+        const vec4 where = lamps[lamp];
+        const vec3 way = where.xyz - from_eye;
+        const float metres = length(way);
+        if (metres < where.w && metres >= 1e-4) {
+            const vec4 light = lamps[lamp + 1u];
+            const float close = metres / where.w, window = max(1.0 - close * close * close * close, 0.0);
+            const vec3 back = light.rgb * back_from_sun(colour, look, normal, to_eye, way / metres) * (window * window / max(metres * metres, 0.01));
+            if (back != vec3(0.0)) {
+                sum += back * lamp_arrives(-way, side, light.w, where.w);
+            }
         }
     }
     return sum;

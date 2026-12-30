@@ -587,6 +587,12 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   (`view/lamps`). A thousand lamps of 3 m, about ten of them at every point of the floor, make the solid things and their light take 4.65 ms
   instead of 2.1 at 1920 x 1080 with 4 samples on a Radeon 780M, and 4.15 ms with edges smoothed over time; the budget is 5. The lists take
   the processor 0.16 ms. Try it: `scripts/lab.sh --scene "Many lamps"`; time it with `tools/card_clock.cpp`, which works with every game.
+- **A lamp can throw shadows.** `Lamp::shadows` gives it a sheet with six fields: what it sees to the east, west, up, down, south and north
+  (`card/lamp_shadows.cpp`). It is drawn anew only if something in the lamp's reach has changed, which costs 0.08 ms in the lab's small yard. What
+  asking the sheet costs each pixel is lost in the noise there: 1.8 to 1.9 ms for the world without shadows, 1.8 to 2.0 with, at three times the
+  lab's size. A thousand lamps without shadows became 5 % dearer by it (6.4 to 6.8 ms, "Many lamps", the same
+  size). `engine_card_lamp_shadows_test` calculates for each pixel whether a ball stands before the lamp, in 11 directions: none is wrong but
+  for the soft edge. Eight sheets take 38 MB, once a lamp has asked. Try it: `scripts/lab.sh --scene "Eye and lamp"`.
 - **Four shadow maps round the eye, each four times as wide as the one before.** Near ones are fine, far ones reach 1.5 km. They lie
   round the eye and not only before it, so turning the head needs no new map, and what stands behind you still throws its shadow.
 - **Pictures on shapes** (`view/texture.hpp`, `card/textures.hpp`) lie in arrays: all of one size, each in a layer of its own, so that they never
@@ -748,7 +754,7 @@ with the 67 % it chose.
   no roof. All cells that glow give light of one colour. The light of a change waits while the box moves on, up to 0.15 s in the city. Water in a dark room mirrors the sky
   wherever its look finds nothing in the picture.
 - Debug lines do not follow the eye: with it they are as much too bright or too dark as the picture is changed.
-- Lamps (`Picture::lamps`) throw no shadows, so their light goes through walls. The lamps of the city are not among them yet: they shine but
+- Lamps (`Picture::lamps`) throw shadows only if they ask (`Lamp::shadows`), and only the eight nearest; the light of all others goes through walls. The lamps of the city are not among them yet: they shine but
   light nothing around them. A deep room gets as much light from around as an open street.
 - People and loose boxes throw shadows only up to about 80 m from the eye. On someone nearer than about 2 m the edge of a shadow has
   small teeth, because their cells do not lie on the texels as blocks do.
