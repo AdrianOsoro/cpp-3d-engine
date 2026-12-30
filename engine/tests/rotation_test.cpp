@@ -63,7 +63,7 @@ void test_turning() {
 void test_looks_as_a_pose() {
     for (float turn = -4; turn < 4; turn += 0.37f) {
         for (float tilt = -1.5f; tilt < 1.5f; tilt += 0.21f) {
-            CHECK(near(turned(looking(turn, tilt), {0, 0, -1}), ahead(Pose{{}, turn, tilt})));
+            CHECK(near(turned(looking(turn, tilt), {0, 0, -1}), Vec3{std::sin(turn) * std::cos(tilt), std::sin(tilt), -std::cos(turn) * std::cos(tilt)}));
             CHECK(std::abs(turned(looking(turn, tilt), {1, 0, 0}).y) < 1e-6f);  // the right hand stays level
         }
     }
