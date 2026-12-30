@@ -56,7 +56,7 @@ struct Field {
     std::vector<DrawItem> people(const std::vector<Place>& where, const Camera& camera, std::vector<DrawItem>& seen) const {
         std::vector<DrawItem> all;
         for (const Place& at : where) {
-            figures.add(Pose{at, static_cast<float>(at.x), 0}, camera, 200, seen, &all);
+            figures.add(posed(at, static_cast<float>(at.x)), camera, 200, seen, &all);
         }
         return all;
     }
@@ -80,9 +80,6 @@ using As = Field::As;
 
 int at(const Picture& picture, int x, int y) { return picture[static_cast<std::size_t>(3 * (y * kWidth + x) + 1)]; }
 
-// So much of 255 lies between the light and the dark side of an edge, at least. The faintest one here, seen from above, has 18.
-constexpr int kEdge = 15;
-
 struct Compared {
     int shaded = 0;   // pixels that the people darken, as land
     int rim = 0;      // of the others: as near to an edge of a shadow as the coarser map may be wrong
@@ -104,7 +101,7 @@ Compared compare(const Picture& without, const Picture& as_land, const Picture& 
                     high = std::max(high, at(as_land, i, j));
                 }
             }
-            ++(high - low > kEdge ? out.rim : out.wrong);
+            ++(high - low > 20 ? out.rim : out.wrong);
         }
     }
     return out;
