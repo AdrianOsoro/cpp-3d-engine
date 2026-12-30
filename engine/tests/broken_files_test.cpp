@@ -419,12 +419,20 @@ void test_exchanged(const fs::path& place) {
     for (const auto& [at, bytes] : folder.good) {
         folder.repair(at.first, at.second);
     }
-    int quiet = 0;
-    for (int i = 0; i < 40'000 && (i < 4500 || quiet < 700); ++i) {  // also what was missing for a moment comes back
-        loader.update(kEye, {});
-        quiet = loader.state().under_way == 0 ? quiet + 1 : 0;
-        std::this_thread::sleep_for(std::chrono::microseconds(500));
-    }
+    const auto stay = [&](Place eye, int at_least) {
+        int quiet = 0;
+        for (int i = 0; i < 40'000 && (i < at_least || quiet < 700); ++i) {
+            loader.update(eye, {});
+            quiet = loader.state().under_way == 0 ? quiet + 1 : 0;
+            std::this_thread::sleep_for(std::chrono::microseconds(500));
+        }
+    };
+    stay(kEye, 4500);  // also what was missing for a moment comes back
+    // What is near stays in fine detail a little longer than it is needed, so how much is there depends on where the walk ended. Far away
+    // and back again, only what this place needs is there, as in the world that nobody has walked in.
+    stay({kEye.x + 9000, kEye.y, kEye.z}, 0);
+    CHECK(painter.corners() < whole);
+    stay(kEye, 0);
     std::println("{} corners when all files are good again, {} on their way, {} columns, detail {}", painter.corners(), loader.state().under_way, loader.state().columns, loader.state().detail);
     CHECK(loader.state().under_way == 0 && painter.corners() == whole);
 }

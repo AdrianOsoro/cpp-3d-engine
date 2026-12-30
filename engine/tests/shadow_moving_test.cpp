@@ -56,7 +56,7 @@ struct Field {
     std::vector<DrawItem> people(const std::vector<Place>& where, const Camera& camera, std::vector<DrawItem>& seen) const {
         std::vector<DrawItem> all;
         for (const Place& at : where) {
-            figures.add(Pose{at, static_cast<float>(at.x), 0}, camera, 200, seen, &all);
+            figures.add(posed(at, static_cast<float>(at.x)), camera, 200, seen, &all);
         }
         return all;
     }
