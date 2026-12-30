@@ -48,6 +48,7 @@ struct LoopRules {
     std::string title{};             // of the game, and its actions: only for recordings
     ActionTable actions{};
     std::filesystem::path record{};  // write the game down in this file, see Recordable. Empty: do not
+    std::filesystem::path sound{};   // for tests: writes all that was to be heard in this WAV file, instead of the loudspeakers
     std::filesystem::path traces{};  // a folder for what all threads did in a frame that was too slow, or on the key for it. Empty: none
 };
 
@@ -68,6 +69,7 @@ public:
     Window& window() override { return stage_.window(); }
     Jobs& jobs() override { return jobs_; }
     Errands& errands() override { return errands_; }
+    Mixer& mixer() override { return mixer_; }  // nobody listens to it until the caller says so
     FrameTimes times() const override { return timer_.times(); }
     std::size_t recent_frames(std::span<float> seconds) const override { return timer_.recent(seconds); }
     PictureNumbers numbers() const override { return stage_.numbers(); }
@@ -96,12 +98,17 @@ private:
     void wait_until_ready(Game& game);
     void record(const std::function<void()>& deed);
     void draw(Game& game);
+    void let_sound_pass(double seconds);
+    void write_sound() const;
 
     Stage& stage_;
     Clock& clock_;
     Jobs& jobs_;
     Errands& errands_;
     LoopRules rules_;
+    Mixer mixer_;
+    Sound heard_;             // for LoopRules::sound
+    double still_to_hear_ = 0;  // numbers
     ScreenRules screen_;
     FramePace pace_;
     FixedSteps steps_;

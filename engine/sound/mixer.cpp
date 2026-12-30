@@ -63,6 +63,9 @@ PlayingId Mixer::play(SoundHandle sound, const Play& how) {
 PlayingId Mixer::play(std::shared_ptr<Stream> stream, const Play& how) { return ENGINE_SHOULD(stream != nullptr) ? begin(nullptr, {}, std::move(stream), how) : PlayingId{}; }
 
 PlayingId Mixer::begin(const Sound* sound, SoundHandle handle, std::shared_ptr<Stream> stream, const Play& how) {
+    if (!listened_) {
+        return {};
+    }
     if (free_.empty()) {
         collect();
     }
@@ -142,9 +145,17 @@ void Mixer::set_volume(float volume) {
 
 // In order: nobody is told to stop before they were told to begin.
 void Mixer::send(const Out& order) {
+    if (!listened_) {
+        return;
+    }
     if (!waiting_.empty() || !voices_->orders.push(order)) {
         waiting_.push_back(order);
     }
+}
+
+void Mixer::somebody_listens(bool yes) {
+    ENGINE_MUST(numbers().playing == 0);  // or they would never end
+    listened_ = yes;
 }
 
 void Mixer::tick() {

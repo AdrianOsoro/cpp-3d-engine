@@ -67,6 +67,8 @@ public:
     Mixer& operator=(const Mixer&) = delete;
 
     // For one thread, the game's.
+    // False: there are no loudspeakers, so nobody will call fill(). Then play() plays nothing, and orders do not pile up.
+    void somebody_listens(bool yes);
     SoundHandle keep(Sound sound);    // throws std::invalid_argument, see must_fit()
     void forget(SoundHandle handle);  // whatever still plays it fades within 5 ms, and only then is its memory free
     // Nothing if the sound was given back, or if kMostPlaying play already.
@@ -110,6 +112,7 @@ private:
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> free_;
     std::vector<Out> waiting_;
+    bool listened_ = true;
     std::unique_ptr<Voices> voices_;
 };
 

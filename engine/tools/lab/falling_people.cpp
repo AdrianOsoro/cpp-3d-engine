@@ -11,6 +11,7 @@
 
 #include "engine/rigid/doll.hpp"
 #include "engine/tools/lab/bodies.hpp"
+#include "engine/tools/lab/noises.hpp"
 #include "engine/tools/lab/scene.hpp"
 
 namespace lab {
@@ -88,7 +89,7 @@ private:
 
 class FallingPeople final : public Scene {
 public:
-    explicit FallingPeople(Host& host) : jobs_(host.jobs()), bodies_(host.painter()), figures_(host.painter(), plan_) { begin(); }
+    explicit FallingPeople(Host& host) : jobs_(host.jobs()), bodies_(host.painter()), figures_(host.painter(), plan_), noises_(host) { begin(); }
     View view() const override { return {{0.9, 3.8, 10.8}, {-0.7, 1.45, 0}}; }
 
     void step() override {
@@ -109,6 +110,7 @@ public:
             let_fall({4.2 + 0.35 * (i % 3), 5.5, -2.6 + 0.3 * (i % 4)}, turn_about(unit({0.8F, 0.3F * static_cast<float>(i % 5), 1}), 1.1F * static_cast<float>(i)), {});
         }
         world_.step(kStep, &jobs_);
+        noises_.knocks(world_, [this](rigid::BodyId id) { return world_.mass(id) == 0 ? Matter::stone : Matter::wood; });
         for (const Figure& figure : people_) {
             opened_ = std::max(opened_, opens(figure.doll));
         }
@@ -238,6 +240,7 @@ private:
     Jobs& jobs_;
     Bodies bodies_;
     Figures figures_;
+    Noises noises_;
     rigid::World world_;
     std::vector<Shown> shown_;
     std::vector<Figure> people_;

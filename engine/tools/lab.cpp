@@ -8,6 +8,7 @@
 // --record also writes the steps down; every scene that is begun after the first gets a file of its own, FILE_2 and so on.
 // --smooth time smooths edges by mixing each picture with those before, and not with samples, and draws occlusion. The first always does.
 // --sky clouds puts clouds into the sky, which take some 200 steps to come. In the first they are always there.
+// --sound FILE.wav writes down what was to be heard.
 // --panel 1 shows the knobs in the picture, as Tab does in the window.
 // How to add a scene: tools/lab/scene.hpp.
 #include <cstdio>
@@ -24,7 +25,7 @@ int main(int argc, char** argv) {
     using namespace engine;
     try {
         const lab::Options options = lab::read_options(argc, argv);
-        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .to_sun = lab::kSun, .clouds = options.clouds || !options.is_test(), .glow = true, .smooth_over_time = options.smooth_over_time || !options.is_test(), .occlusion = true, .mirrors = true, .shadows = true, .threads = options.threads, .record = options.record, .replay = options.replay};
+        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .to_sun = lab::kSun, .clouds = options.clouds || !options.is_test(), .glow = true, .smooth_over_time = options.smooth_over_time || !options.is_test(), .occlusion = true, .mirrors = true, .shadows = true, .threads = options.threads, .record = options.record, .replay = options.replay, .sound = options.sound};
         if (!options.is_test() || options.panel) {
             rules.panel = open_panel;
         }
