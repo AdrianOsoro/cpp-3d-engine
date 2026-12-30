@@ -1,0 +1,38 @@
+// Where two shapes touch. Only geometry: no speeds, no forces.
+#pragma once
+
+#include <array>
+#include <cstdint>
+
+#include "engine/base/rotation.hpp"
+
+namespace engine::rigid {
+
+enum class Shape : std::uint8_t { box, ball };
+
+// The faces of a box: the side it looks to, along x, y, z.
+enum Face : std::uint8_t { kEast = 1, kWest = 2, kUp = 4, kDown = 8, kSouth = 16, kNorth = 32 };
+
+struct Solid {
+    Shape shape = Shape::box;
+    // Faces against which something else lies flush, as between neighbouring blocks. Nothing can come from there, so nothing is ever
+    // pushed that way. Without this a crate that slides over a floor of blocks catches on seams that nobody can see.
+    std::uint8_t covered = 0;
+    Vec3 half{0.5f, 0.5f, 0.5f};  // half of each edge; of a ball x is the radius
+};
+
+struct TouchPoint {
+    Vec3 on_a, on_b;   // from the middle of each body
+    float gap = 0;     // below 0: that deep inside each other
+    std::uint32_t name = 0;  // the same corner has the same name in the next step, so that its force can be remembered
+};
+struct Touch {
+    Vec3 away;  // from a to b, length 1
+    int count = 0;
+    std::array<TouchPoint, 4> point;
+};
+
+// Points whose gap is below `reach`. `b` lies at `offset` from a.
+Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach);
+
+}  // namespace engine::rigid
