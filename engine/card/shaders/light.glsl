@@ -4,6 +4,7 @@
 #include "sky.glsl"
 #include "shadow.glsl"
 #include "surface.glsl"
+#include "lamps.glsl"
 
 // A wall that hides the sky from a point sends it some light instead, the more the paler it is: so a white corner is hardly darker
 // than a white floor, and a black one is much darker. `open` is how much is not hidden, `colour` how much of the light the material
@@ -29,7 +30,7 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     vec3 mirrored, inside;
     back_from_around(colour, look, across, mirrored, inside);
     const vec3 around = sky_light_on(normal) * inside + mirrored_from(normal * (2.0 * across) - to_eye, look.x) * mirrored;
-    return frame.sun_light.rgb * sun + around * with_light_thrown_back(corners, colour);
+    return frame.sun_light.rgb * sun + around * with_light_thrown_back(corners, colour) + light_of_lamps(colour, look, normal, from_eye);
 }
 
 // A face of a block.

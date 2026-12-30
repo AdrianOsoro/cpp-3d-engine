@@ -14,6 +14,7 @@
 #include "engine/card/card_painter.hpp"
 #include "engine/card/card_watch.hpp"
 #include "engine/card/enlarger.hpp"
+#include "engine/card/lamps.hpp"
 #include "engine/card/named.hpp"
 #include "engine/card/overlay.hpp"
 #include "engine/card/parts.hpp"
@@ -197,6 +198,7 @@ struct CardPainter::Parts {
     std::unique_ptr<Waters> waters;
     std::unique_ptr<Models> models;
     std::unique_ptr<Shapes> shapes;
+    std::unique_ptr<Lamps> lamps;
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     CardTexture moved;                                // see moved.glsl. Only for smoothing over time
     bool drawn = false;
