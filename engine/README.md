@@ -69,7 +69,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls, crouches, climbs ladders, swims, and rides on lifts and turntables. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `doll`: people who fall, made of sixteen bones. `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). `soft_body`: cloth, nets and jelly, with ready `soft_plans`. `breakable`: things of many parts that tear where they bear too much, with `break_plans` for beams and joints, `stress` (what every seam bears) and `block_solver` (its equations). `weight` and `world_whole`: several solids that move as one body. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
-| `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom, `systems` what a game does to them in each step, side by side where that is safe. It knows no cells. |
+| `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom, `systems` what a game does to them in each step, side by side where that is safe, `events` what has happened, `description` what a struct consists of, `prefab` things made as a text says. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `puff` (smoke, fire and sparks), `blast` (how an explosion looks), `soft_look` (a fine surface over what bends), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games; nine files, and `world_loader_parts.hpp` says what each does), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. `stick`: what a push of a gamepad's stick means. |
@@ -340,6 +340,32 @@ systems.run(things, jobs, seconds);
   on which it would have gone wrong. The check is made once for a loop, not for each thing.
 - **Making and removing** goes through `Later`, and is done after the last system. A system that needs it at once is added with
   `add_alone()`: nothing else runs meanwhile.
+
+What happens is told and heard. Nobody has to know who listens:
+
+```cpp
+struct Landed { engine::Thing who; float hard; };
+later.tell(Landed{thing, 3});                                      // in a loop or a system
+things.next_step();                                                // once in each step
+for (const Landed& landed : things.told<Landed>()) { ... }         // any number of listeners
+```
+
+- **An event lives for exactly one step:** the one after that in which it was told. So nobody misses it because they run too early, and nobody hears
+  it twice. The order is that of one thread, on any number of threads. Telling one takes about 7 ns.
+
+A game says once which fields its structs have (`description.hpp`; C++23 cannot ask a struct), and gets three things for it:
+
+```cpp
+kinds.add<Glow>("glow", engine::field("colour", &Glow::colour).as_colour(), engine::field("reach", &Glow::reach).within(0, 50));
+```
+
+- **Prefabs**: a text says what a lamp is, that a tall lamp is a lamp but higher, and of which parts a carousel consists (`prefab.hpp` shows how it is
+  written). Each lamp can be made a little different. When the text changes, `renew()` gives all of them the new values, but for what somebody has
+  changed on one of them: that is found by comparing it with what the old text said. A mistake in the text is reported with its line.
+- **A window onto any thing**, with a knob for each field, that nobody had to write: `view/thing_knobs`.
+- **Whoever forgets a field is told**, for then there is a gap between the others.
+
+Try it: `scripts/lab.sh --scene "Square from a text"`, then Tab.
 
 `Creatures` are the first to live there. All of them move at once, so none can know where the others will be. But two boxes that do not
 touch have a gap between them, and if each goes no further than to the middle of the widest one, they cannot meet. So before every step

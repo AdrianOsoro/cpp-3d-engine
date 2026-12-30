@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "engine/base/jobs.hpp"
+#include "engine/things/events.hpp"
 
 namespace engine {
 
@@ -161,12 +162,19 @@ public:
         add(things_detail::kind_of<Data>(), nullptr, 0);
     }
 
+    // See events.hpp.
+    template <EventData Event>
+    void tell(const Event& event) {
+        begin(What::tell, {}, 1);
+        add(things_detail::event_kind_of<Event>(), &event, sizeof(Event));
+    }
+
     void add(const Later& after) { bytes_.insert(bytes_.end(), after.bytes_.begin(), after.bytes_.end()); }
     void clear() { bytes_.clear(); }
 
 private:
     friend class Things;
-    enum class What : std::uint32_t { make, remove, set, take_away };
+    enum class What : std::uint32_t { make, remove, set, take_away, tell };
     struct Order {
         What what;
         Thing thing;
@@ -194,6 +202,12 @@ private:
     std::vector<std::byte> bytes_;
 };
 
+// Data of a kind that is known only while the program runs, such as from a file: see description.hpp.
+struct AnyData {
+    unsigned kind = 0;  // things_detail::kind_of
+    const void* data = nullptr;
+};
+
 class Things {
 public:
     // How many things one job handles. Enough to be worth a job, few enough that the threads finish together.
@@ -218,7 +232,7 @@ public:
         return thing;
     }
     bool remove(Thing thing);  // false if it was gone already
-    void clear();              // all handles become old ones
+    void clear();              // all handles become old ones, and what was told is forgotten
 
     bool alive(Thing thing) const { return thing.slot < slots_.size() && slots_[thing.slot].round == thing.round && slots_[thing.slot].table != kNoTable; }
     std::size_t size() const { return slots_.size() - free_.size(); }
@@ -277,6 +291,26 @@ public:
     }
 
     void carry_out(const Later& later);
+
+    // See events.hpp. Not inside a loop, nor in a system that runs beside others: there, use Later.
+    template <EventData Event>
+    void tell(const Event& event) {
+        must_not_loop();
+        events_.tell(event);
+    }
+    template <EventData Event>
+    std::span<const Event> told() const { return events_.told<Event>(); }
+    void next_step() {
+        must_not_loop();
+        events_.next_step();
+    }
+
+    // The same as make, get and set, for kinds that are not known where the code is written. Not in a system that runs beside others.
+    Thing make_any(std::span<const AnyData> data);
+    const void* get_any(Thing thing, unsigned kind) const;  // nullptr if it has none
+    bool set_any(Thing thing, AnyData data);
+    std::uint64_t kinds_any(Thing thing) const { return alive(thing) ? tables_[slots_[thing.slot].table]->kinds : 0; }  // a bit for each kind that it has
+    bool take_away_any(Thing thing, unsigned kind) { return take_away(thing, kind); }
 
     // Lays the things that have this kind of data in order of key(const Data&), a whole number; equals stay as they are. Loops go
     // in that order from then on. If the key says where in the world they are, a loop that looks at the world round each of
@@ -405,10 +439,13 @@ private:
 
     void must_not_loop() const {
         if (looping_ != 0) {
-            throw std::logic_error("things cannot be made, removed or given other data inside a loop: use Later");
+            throw std::logic_error("things cannot be made, removed or given other data inside a loop, and nothing can be told: use Later");
         }
+        must_not_run_beside();
+    }
+    void must_not_run_beside() const {
         if (const things_detail::Access* const system = things_detail::access(); system != nullptr && !system->alone) {
-            throw std::logic_error(std::string("the system \"") + system->name + "\" runs beside others, so it cannot make, remove or arrange things: use Later, or add_alone()");
+            throw std::logic_error(std::string("the system \"") + system->name + "\" runs beside others, so it cannot make, remove or arrange things, or tell anything: use Later, or add_alone()");
         }
     }
     void lay(Jobs* jobs, things_detail::Table& table);  // the rows as order_ has them
@@ -420,6 +457,7 @@ private:
     bool set(Thing thing, unsigned kind, const void* data, std::size_t bytes);
     bool take_away(Thing thing, unsigned kind);
 
+    Events events_;
     std::vector<std::unique_ptr<things_detail::Table>> tables_;  // in order of first use
     std::unordered_map<std::uint64_t, std::uint32_t> table_of_;  // only looked up, never looped over
     std::vector<Slot> slots_;
