@@ -83,6 +83,9 @@ class RenderPass {
 public:
     RenderPass(SDL_GPUCommandBuffer* buffer, const char* name, const SDL_GPUColorTargetInfo& target, const SDL_GPUDepthStencilTargetInfo* depth = nullptr)
         : work_(buffer, name), pass_(check(SDL_BeginGPURenderPass(buffer, &target, 1, depth), "drawing on the graphics card")) {}
+    // Only depths and no colours, for shadows.
+    RenderPass(SDL_GPUCommandBuffer* buffer, const char* name, const SDL_GPUDepthStencilTargetInfo& depth)
+        : work_(buffer, name), pass_(check(SDL_BeginGPURenderPass(buffer, nullptr, 0, &depth), "drawing on the graphics card")) {}
     ~RenderPass() { SDL_EndGPURenderPass(pass_); }
     RenderPass(const RenderPass&) = delete;
     RenderPass& operator=(const RenderPass&) = delete;

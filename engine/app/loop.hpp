@@ -25,6 +25,8 @@ public:
     virtual ~Stage() = default;
     virtual Painter& painter() = 0;
     virtual Window& window() = 0;
+    // Before the game fills in a picture: how fine its shadows should be, and what `casters` should know of that.
+    virtual void prepare(ShadowQuality, Casters&) {}
     // Draws it with this share of the pixels each way, and puts it on the screen.
     virtual void show(const Picture& picture, double share, Enlarge enlarge) = 0;
     virtual PictureNumbers numbers() const = 0;

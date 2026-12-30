@@ -1,5 +1,7 @@
 # Procedural Fantasy Capital: Build Specification
 
+> This belongs to the test world, not to the engine, which is what this repository is about: see [README.md](README.md).
+
 A C++20 program that generates a highly detailed 500x500 city and builds it inside Minecraft Java Edition.
 
 Read this whole file before writing code. Work through the stages in section 10 in order, and stop for review after each one.
