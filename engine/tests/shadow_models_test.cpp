@@ -183,6 +183,96 @@ void test_against_rays(Card& card) {
     CHECK(sum.wrongly_dark == 0 && sum.wrongly_lit == 0 && sum.floor_differs == 0);
 }
 
+// Near the eye the edge of a shadow is straight, at whatever angle it runs over the rows of the map. A board floats above the floor; a
+// centimetre and a half from where its shadow must end, the floor is wholly lit or wholly dark. Teeth would reach further.
+void test_straight_edges(Card& card) {
+    constexpr float kNear = 0.018F;
+    const Vec3 sun = kAfternoonSun * (1 / std::sqrt(dot(kAfternoonSun, kAfternoonSun)));
+    CardPainter painter(card, kWidth, kHeight, 1);
+    painter.use_materials(kMaterials);
+    const std::array<DrawItem, 1> land{{{painter.keep(flat_ground()), {-16, 0, -16}}}};
+    const Vec3 half{0.5F, 0.02F, 0.3F};
+    const ModelHandle model = painter.keep_model({.name = "board", .drives = {}, .parts = {{.name = "all", .on = -1, .pivot = {}, .motions = {}}}, .boxes = {{.low = half * -1, .high = half}}, .palette = {{0.4F, 0.4F, 0.4F}}, .colours = 1});
+    const std::vector<std::uint16_t> variants{0};
+    int lit = 0, dark = 0, wrong = 0;
+    for (int i = 0; i < 24; ++i) {
+        const Box board{{{0, kFloor + 0.5, 0}, turn_about({0, 1, 0}, static_cast<float>(i) * 0.137F)}, half};
+        const Place shadow{-static_cast<double>(sun.x / sun.y) * 0.5, kFloor, -static_cast<double>(sun.z / sun.y) * 0.5};
+        const Camera camera = Camera::looking({shadow.x, kFloor + 1.6, shadow.z + 0.01}, shadow, 50, kWidth, kHeight);
+        const Placement placed = placement(board.at, camera.eye);
+        const std::vector<ModelGroup> groups{{model, {&placed, 1}, variants, true}};
+        const auto draw = [&](ShadowQuality quality) {
+            painter.draw_shadows(quality);
+            painter.throw_shadows(land, land);
+            painter.place_models(groups);
+            painter.draw(camera, land);
+            return painter.rgb();
+        };
+        const Picture without = draw(ShadowQuality::off), with = draw(ShadowQuality::normal);
+        for (int y = 0; y < kHeight; ++y) {
+            for (int x = 0; x < kWidth; ++x) {
+                const float right = ((static_cast<float>(x) + 0.5F) * 2 / kWidth - 1) * camera.half_width, up = (1 - (static_cast<float>(y) + 0.5F) * 2 / kHeight) * camera.half_height;
+                const Vec3 way = camera.forward + camera.right * right + camera.up * up;
+                const Place point = camera.eye + way * (static_cast<float>(kFloor - camera.eye.y) / way.y);
+                const double left = static_cast<double>(at(with, x, y)) / at(without, x, y);
+                if (!meets(board, point, sun, kNear)) {
+                    ++lit;
+                    wrong += left < 0.98 ? 1 : 0;
+                } else if (meets(board, point, sun, -kNear)) {
+                    ++dark;
+                    wrong += left > 0.6 ? 1 : 0;
+                }
+            }
+        }
+    }
+    std::println("a board at 24 angles: {} pixels must be lit, {} dark, {} of all are not", lit, dark, wrong);
+    CHECK(lit > 100'000 && dark > 100'000 && wrong == 0);
+}
+
+// A post of small cells that lies nowhere on the texels of the map. Nothing stands between it and the sun, so its lit sides stay as they
+// are without shadows, up to their very edges.
+void test_post_stays_lit(Card& card) {
+    constexpr float kCell = 0.05F;
+    CardPainter painter(card, kWidth, kHeight, 1);
+    painter.use_materials(kMaterials);
+    std::vector<Look> looks(2);
+    looks[0].empty = true;
+    looks[1].material.fill(1);
+    const auto cells = std::make_unique<Cells>();
+    for (int y = 1; y < 25; ++y) {
+        for (const int x : {1, 2, 3, 4}) {
+            for (const int z : {1, 2, 3, 4}) {
+                (*cells)[cell_index(x, y, z)] = 1;
+            }
+        }
+    }
+    const MeshHandle post = painter.keep(std::make_unique<Mesher>()->build(LookTable(looks), *cells, {}));
+    int seen = 0, darker = 0;
+    for (int i = 0; i < 40; ++i) {
+        const std::array<DrawItem, 1> items{{{.mesh = post, .corner = {i * 0.00137, kFloor + i * 0.00071, i * 0.00193}, .cell = kCell, .thing = 1}}};
+        const Camera camera = Camera::looking({i % 2 == 0 ? 1.4 : -1.1, kFloor + 1.4, i % 4 < 2 ? 1.5 : -1.2}, {0.12, kFloor + 0.7, 0.12}, 45, kWidth, kHeight);
+        const auto draw = [&](ShadowQuality quality) {
+            painter.draw_shadows(quality);
+            painter.throw_moving_shadows(items);
+            painter.draw(camera, items);
+            return painter.rgb();
+        };
+        const Picture without = draw(ShadowQuality::off), with = draw(ShadowQuality::normal);
+        painter.draw(camera, {});
+        const Picture empty = painter.rgb();
+        for (int y = 0; y < kHeight; ++y) {
+            for (int x = 0; x < kWidth; ++x) {
+                if (at(without, x, y) != at(empty, x, y)) {
+                    ++seen;
+                    darker += at(with, x, y) < at(without, x, y) - 1 ? 1 : 0;
+                }
+            }
+        }
+    }
+    std::println("a post at 40 places: {} of its {} pixels lie in a shadow of its own", darker, seen);
+    CHECK(seen > 300'000 && darker == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -194,4 +284,6 @@ int main() {
     }
     keep_driver_loaded();
     test_against_rays(*card);
+    test_straight_edges(*card);
+    test_post_stays_lit(*card);
 }

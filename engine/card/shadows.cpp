@@ -417,7 +417,7 @@ std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::P
     target.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     target.cycle = false;  // the other maps in it are still needed
     constexpr std::array<const char*, kMostSunMaps> kNames{"shadow map 1", "shadow map 2", "shadow map 3", "shadow map 4"};
-    constexpr std::array<const char*, kMovingMaps> kMovingNames{"moving shadows 1", "moving shadows 2"};
+    constexpr std::array<const char*, kMovingMaps> kMovingNames{"moving shadows 1", "moving shadows 2", "moving shadows 3"};
     const RenderPass map(buffer, job.moving ? kMovingNames[job.turn.map] : kNames[job.turn.map], target);
     SDL_GPURenderPass* const pass = map.get();
     draw_runs(pass, parts, job.runs_from, job.runs_to, false);
