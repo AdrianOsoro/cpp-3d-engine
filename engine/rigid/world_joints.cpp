@@ -44,7 +44,12 @@ bool has_cone(float lean) { return std::isfinite(lean); }
 
 }  // namespace
 
-JointId World::connect(const JointSetup& s) {
+JointId World::connect(const JointSetup& setup) {
+    if (!alive(setup.a) || !alive(setup.b)) {
+        throw std::invalid_argument("a joint needs two bodies that are there");
+    }
+    JointSetup s = setup;
+    s.a = whole(s.a), s.b = whole(s.b);  // it holds a limb by its whole
     if (!alive(s.a) || !alive(s.b) || s.a == s.b || (mass(s.a) == 0 && mass(s.b) == 0)) {
         throw std::invalid_argument("a joint needs two bodies, of which one can move");
     }

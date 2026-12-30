@@ -6,6 +6,7 @@
 #include <numeric>
 #include <utility>
 
+#include "engine/rigid/weight.hpp"
 #include "engine/rigid/world_parts.hpp"
 
 namespace engine::rigid {
@@ -31,7 +32,7 @@ void World::set_loose(Body& b) {
     }
 }
 
-BodyId World::add(const Setup& s) {
+std::uint32_t World::take_slot() {
     std::uint32_t slot = static_cast<std::uint32_t>(bodies_.size());
     if (free_.empty()) {
         bodies_.emplace_back();
@@ -39,48 +40,41 @@ BodyId World::add(const Setup& s) {
         slot = free_.back();
         free_.pop_back();
     }
-    Body& b = bodies_[slot];
-    const std::uint32_t round = b.round;
-    b = Body{};
-    b.round = round;
-    b.alive = true;
+    const std::uint32_t round = bodies_[slot].round;
+    bodies_[slot] = Body{};
+    bodies_[slot].round = round, bodies_[slot].lead = slot, bodies_[slot].alive = true;
+    return slot;
+}
+
+// All but its weight and its speed.
+void World::dress(Body& b, const Setup& s) {
     b.where = {s.where.at, evened(s.where.turn)};
-    b.velocity = s.velocity, b.spin = s.spin;
     b.solid = s.solid;
     b.layers = s.layers;
     b.friction = s.friction, b.bounce = s.bounce, b.rolling = s.solid.shape == Shape::box ? 0 : s.rolling * s.solid.half.x;
-    const Vec3 h = s.solid.half;
+    b.reach = s.solid.shape == Shape::ball ? s.solid.half.x : s.solid.shape == Shape::capsule ? s.solid.half.x + s.solid.half.y : length(s.solid.half);
     if (s.ground) {
         b.ground = s.ground;
         b.solid = {.half = (s.ground->high() - s.ground->low()) * 0.5f};
         b.rolling = 0;
-    } else if (s.solid.shape == Shape::ball) {
-        b.reach = h.x;
-        const float mass = s.density * 4 / 3 * std::numbers::pi_v<float> * h.x * h.x * h.x, heavy = 0.4f * mass * h.x * h.x;
-        b.heavy = {heavy, heavy, heavy};
-        b.per_kilo = mass > 0 ? 1 / mass : 0;
-    } else if (s.solid.shape == Shape::capsule) {  // a cylinder, and a ball that is cut in half for its ends
-        b.reach = h.x + h.y;
-        const float rr = h.x * h.x, middle = s.density * 2 * std::numbers::pi_v<float> * rr * h.y, ends = s.density * 4 / 3 * std::numbers::pi_v<float> * rr * h.x, mass = middle + ends;
-        const float tumble = middle * (rr / 4 + h.y * h.y / 3) + ends * (0.4f * rr + h.y * h.y + 0.75f * h.x * h.y), roll = middle * rr / 2 + ends * 0.4f * rr;
-        b.heavy = {tumble, roll, tumble};
-        b.per_kilo = mass > 0 ? 1 / mass : 0;
-    } else {
-        b.reach = length(h);
-        const float mass = s.density * 8 * h.x * h.y * h.z;
-        b.heavy = Vec3{h.y * h.y + h.z * h.z, h.x * h.x + h.z * h.z, h.x * h.x + h.y * h.y} * (mass / 3);
-        b.per_kilo = mass > 0 ? 1 / mass : 0;
     }
-    if (b.per_kilo == 0) {
-        b.velocity = {}, b.spin = {};
+}
+
+BodyId World::add(const Setup& s) {
+    const std::uint32_t slot = take_slot();
+    Body& b = bodies_[slot];
+    dress(b, s);
+    if (const Weight weight = weight_of(s.solid, s.density); weight.mass > 0 && !s.ground) {
+        b.per_kilo = 1 / weight.mass, b.heavy = weight.heavy;
+        b.velocity = s.velocity, b.spin = s.spin;
     }
     set_loose(b);
     ++alive_;
-    return {slot, round};
+    return {slot, b.round};
 }
 
 bool World::remove(BodyId id) {
-    if (!alive(id)) {
+    if (!alive(id) || bodies_[id.slot].lead != id.slot) {
         return false;
     }
     for (const Contact& c : contacts_) {
@@ -94,16 +88,20 @@ bool World::remove(BodyId id) {
             disconnect({i, joints_[i].round});
         }
     }
-    bodies_[id.slot].alive = false;
-    ++bodies_[id.slot].round;
-    bodies_[id.slot].ground.reset();
-    free_.push_back(id.slot);
+    std::vector<std::uint32_t> all = std::move(bodies_[id.slot].limbs);
+    all.push_back(id.slot);
+    for (const std::uint32_t slot : all) {
+        bodies_[slot].alive = false;
+        ++bodies_[slot].round;
+        bodies_[slot].ground.reset();
+        free_.push_back(slot);
+    }
     --alive_;
     return true;
 }
 
 Vec3 World::angular_momentum(BodyId id) const {
-    const Body& b = bodies_[id.slot];
+    const Body& b = lead(id);
     const Vec3 own = engine::turned(back(b.where.turn), b.spin);
     return engine::turned(b.where.turn, {own.x * b.heavy.x, own.y * b.heavy.y, own.z * b.heavy.z});
 }
@@ -114,19 +112,20 @@ void World::push(BodyId id, Vec3 push, Vec3 from_middle) {
 }
 void World::push_and_turn(BodyId id, Vec3 push, Vec3 turning) {
     wake(id);
-    change(bodies_[id.slot], push, turning);
+    change(bodies_[bodies_[id.slot].lead], push, turning + cross(from_lead(id), push));
 }
 void World::bear(BodyId id, Vec3 push, Vec3 from_middle) {
-    Body& b = bodies_[id.slot];
+    Body& b = bodies_[bodies_[id.slot].lead];
     if (!b.asleep) {
         b.velocity = b.velocity + push * b.per_kilo;
-        b.spin = b.spin + b.loose * cross(from_middle, push);
+        b.spin = b.spin + b.loose * cross(from_middle + from_lead(id), push);
     }
 }
 
 void World::wake(BodyId id) {
-    wake_group(id.slot);
-    bodies_[id.slot].still = 0;
+    const std::uint32_t slot = bodies_[id.slot].lead;
+    wake_group(slot);
+    bodies_[slot].still = 0;
 }
 
 void World::wake_group(std::uint32_t slot) {
@@ -308,12 +307,11 @@ void World::find_islands() {
     }
     for (const auto& [one, two] : leaning_) {
         if (alive(one) && alive(two)) {
-            join(one.slot, two.slot);
+            join(bodies_[one.slot].lead, bodies_[two.slot].lead);
         }
     }
     leaning_.clear();
     // The bodies and contacts that are awake, island by island; within one as they were.
-    const auto active = [&](std::uint32_t i) { return bodies_[i].per_kilo > 0 && !bodies_[i].asleep; };
     const auto of = [&](const auto& c) { return island(bodies_[c.a].per_kilo > 0 ? c.a : c.b); };
     const auto sort_in = [&](std::vector<std::uint32_t>& into, std::size_t count, const auto& name, const auto& wanted) {
         place_.assign(bodies_.size() + 1, 0);
@@ -330,7 +328,7 @@ void World::find_islands() {
             }
         }
     };
-    sort_in(moving_, bodies_.size(), [&](std::uint32_t i) { return island(i); }, [&](std::uint32_t i) { return bodies_[i].alive && active(i); });
+    sort_in(moving_, bodies_.size(), [&](std::uint32_t i) { return island(i); }, [&](std::uint32_t i) { return bodies_[i].alive && bodies_[i].lead == i && active(i); });
     sort_in(order_, contacts_.size(), [&](std::uint32_t i) { return of(contacts_[i]); }, [&](std::uint32_t i) { return active(contacts_[i].a) || active(contacts_[i].b); });
     sort_in(joint_order_, joints_.size(), [&](std::uint32_t i) { return of(joints_[i]); }, [&](std::uint32_t i) { return joints_[i].alive && (active(joints_[i].a) || active(joints_[i].b)); });
     batches_.clear();
@@ -445,6 +443,11 @@ void World::solve_batch(const Batch& batch, float seconds) {
 
 void World::step(float seconds, Jobs* jobs) {
     wake_joined();
+    for (const Body& b : bodies_) {  // somebody may have pushed them since the last step
+        if (b.alive && !b.limbs.empty() && b.per_kilo > 0 && !b.asleep) {
+            follow(b);
+        }
+    }
     find_contacts(seconds, jobs);
     for (Body& b : bodies_) {
         b.moved = {}, b.turned = {};
@@ -454,6 +457,9 @@ void World::step(float seconds, Jobs* jobs) {
     share_out(jobs, batches_.size(), 1, [&](std::size_t k) { solve_batch(batches_[k], seconds); });
     put_down();
     break_joints(seconds);
+    for (const std::uint32_t i : moving_) {
+        follow(bodies_[i]);
+    }
     stop_at_walls();
     fall_asleep(seconds);
 }
