@@ -1,0 +1,61 @@
+// Shapes of triangles on the graphics card. All things of the same shape go in one call.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "engine/base/handles.hpp"
+#include "engine/card/named.hpp"
+#include "engine/card/painter_parts.hpp"
+#include "engine/platform/screen.hpp"
+#include "engine/view/shape.hpp"
+
+namespace engine {
+
+class Shapes {
+public:
+    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples);  // makes its pipeline at once, so that no frame has to wait for it
+
+    ShapeHandle keep(const Shape& shape);
+    void forget(ShapeHandle shape);
+    void place(std::span<const ShapeGroup> groups);  // the spans in them must stay until send()
+
+    // For each picture, in this order. The world's Frame is the first uniform of both stages, and what light.glsl reads is bound.
+    // These use an index buffer of their own.
+    void send(SDL_GPUCommandBuffer* buffer);
+    void draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);
+    // Into a shadow map, whose own pipeline is bound. `shift`: from the map's middle to the eye. Returns how many triangles that were.
+    std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
+    std::span<const Caster> casters() const { return casters_; }  // of this picture
+
+    std::size_t triangles() const { return triangles_; }  // of the last picture
+    std::size_t calls() const { return calls_; }
+
+private:
+    struct Kept {
+        CardBuffer corners, indices;
+        std::uint32_t count = 0;  // of indices
+        Caster around{};
+    };
+    struct Shown {  // a group of this picture
+        const Kept* shape;
+        std::uint32_t first, things;
+        bool only_shadow;
+    };
+    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift) const;  // returns how many triangles
+
+    SDL_GPUDevice* device_;
+    CardPipeline pipeline_;
+    Handles<ShapeHandle, Kept> kept_;
+    std::vector<ShapeGroup> groups_;
+    std::vector<Shown> shown_;
+    std::vector<Caster> casters_;
+    CardBuffer things_;
+    CardTransfer way_;
+    std::size_t room_ = 0;  // things
+    std::size_t triangles_ = 0, calls_ = 0;
+};
+
+}  // namespace engine

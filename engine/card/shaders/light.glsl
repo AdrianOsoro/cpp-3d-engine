@@ -23,10 +23,11 @@ vec3 sky_light_on(vec3 normal) {
 
 // `corners`: how much of the light from around (the sky, and what stands before it) reaches this point, 1 in the open. The sun's light
 // does not care about corners.
-vec3 light_on(vec3 colour, vec3 normal, vec3 from_eye, float corners, bool of_model) {
+// `side`: where the flat face itself looks, which is not `normal` on something that only seems round.
+vec3 light_on(vec3 colour, vec3 normal, vec3 side, vec3 from_eye, float corners, bool of_model) {
     float sun = max(0.0, dot(frame.to_sun.xyz, normal));
     if (sun > 0.0) {  // a face turned away from the sun has none of its light to lose
-        sun *= sun_arrives(from_eye, normal, of_model);
+        sun *= sun_arrives(from_eye, side, of_model);
     }
     return frame.sun_light.rgb * sun + sky_light_on(normal) * with_light_thrown_back(corners, colour);
 }
@@ -35,7 +36,7 @@ vec3 light_on(vec3 colour, vec3 normal, vec3 from_eye, float corners, bool of_mo
 vec3 lit(vec3 colour, uint side, vec3 from_eye, float corners) {
     vec3 outward = vec3(0.0);
     outward[side >> 1] = (side & 1u) == 0u ? 1.0 : -1.0;
-    vec3 light = light_on(colour, outward, from_eye, corners, false);
+    vec3 light = light_on(colour, outward, outward, from_eye, corners, false);
     const float far = length(from_eye);
     if (far < 200.0) {
         // Each block a little lighter or darker, so that near ones can be told apart.

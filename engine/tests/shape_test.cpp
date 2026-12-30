@@ -1,0 +1,72 @@
+// Shapes of triangles as numbers: closed, every triangle seen from outside, and with normals and directions that fit.
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <print>
+#include <stdexcept>
+
+#include "engine/tests/check.hpp"
+#include "engine/view/shape.hpp"
+
+using namespace engine;
+
+namespace {
+
+void test_shape(const Shape& shape, float area, float volume) {
+    must_fit(shape);
+    std::map<std::array<std::int64_t, 6>, int> edges;  // by place, because corners on the seam are there twice
+    const auto key = [](Vec3 a, Vec3 b) {
+        const auto whole = [](float v) { return static_cast<std::int64_t>(std::lround(v * 1e4F)); };
+        return std::array{whole(a.x), whole(a.y), whole(a.z), whole(b.x), whole(b.y), whole(b.z)};
+    };
+    float surface = 0, inside = 0;
+    for (std::size_t i = 0; i < shape.triangles.size(); i += 3) {
+        const std::array corners{shape.corners[shape.triangles[i]], shape.corners[shape.triangles[i + 1]], shape.corners[shape.triangles[i + 2]]};
+        const Vec3 across = cross(corners[1].at - corners[0].at, corners[2].at - corners[0].at);
+        surface += std::sqrt(dot(across, across)) / 2;
+        inside += dot(corners[0].at, across) / 6;
+        for (std::size_t k = 0; k < 3; ++k) {
+            CHECK(dot(unit(across), corners[k].normal) > 0.8F);
+            ++edges[key(corners[k].at, corners[(k + 1) % 3].at)];
+        }
+    }
+    for (const auto& [edge, count] : edges) {  // the triangle beside it goes along the same edge the other way
+        const auto back = edges.find({edge[3], edge[4], edge[5], edge[0], edge[1], edge[2]});
+        CHECK(count == 1 && back != edges.end() && back->second == 1);
+    }
+    CHECK(std::abs(surface / area - 1) < 0.02F && std::abs(inside / volume - 1) < 0.02F);
+    for (const ShapeCorner& c : shape.corners) {
+        const Vec3 along{c.along[0], c.along[1], c.along[2]};
+        CHECK(std::abs(dot(c.normal, c.normal) - 1) < 1e-5F && std::abs(dot(along, along) - 1) < 1e-5F && std::abs(dot(along, c.normal)) < 1e-5F);
+    }
+    // `along` is where the picture's first number grows, and cross(normal, along) times its last where the second does.
+    for (std::size_t i = 0; i < shape.triangles.size(); i += 3) {
+        const std::array corners{shape.corners[shape.triangles[i]], shape.corners[shape.triangles[i + 1]], shape.corners[shape.triangles[i + 2]]};
+        const Vec3 one = corners[1].at - corners[0].at, two = corners[2].at - corners[0].at;
+        const float u1 = corners[1].texture[0] - corners[0].texture[0], v1 = corners[1].texture[1] - corners[0].texture[1];
+        const float u2 = corners[2].texture[0] - corners[0].texture[0], v2 = corners[2].texture[1] - corners[0].texture[1], whole = u1 * v2 - u2 * v1;
+        const Vec3 right = (one * v2 - two * v1) * (1 / whole), down = (two * u1 - one * u2) * (1 / whole), along{corners[0].along[0], corners[0].along[1], corners[0].along[2]};
+        CHECK(dot(unit(right), along) > 0.7F && dot(unit(down), cross(corners[0].normal, along) * corners[0].along[3]) > 0.7F);
+    }
+}
+
+}  // namespace
+
+int main() {
+    constexpr float kPi = 3.14159265F;
+    test_shape(ball(64), 4 * kPi, 4 * kPi / 3);
+    test_shape(ring(2, 0.5F, 96, 48), 4 * kPi * kPi, kPi * kPi);
+    Shape bad = ball(8);
+    bad.triangles[5] = static_cast<std::uint32_t>(bad.corners.size());
+    CHECK(throws<std::invalid_argument>([&] { must_fit(bad); }));
+    bad = ball(8);
+    bad.triangles.pop_back();
+    CHECK(throws<std::invalid_argument>([&] { must_fit(bad); }));
+    bad = ball(8);
+    bad.corners[3].normal.y = std::numeric_limits<float>::quiet_NaN();
+    CHECK(throws<std::invalid_argument>([&] { must_fit(bad); }));
+    CHECK(throws<std::invalid_argument>([] { ball(3); }) && throws<std::invalid_argument>([] { ring(1, 1, 8, 8); }));
+    std::println("shapes: all good");
+}

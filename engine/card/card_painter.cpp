@@ -11,6 +11,7 @@
 #include "engine/card/models.hpp"
 #include "engine/card/painter_parts.hpp"
 #include "engine/card/shadows.hpp"
+#include "engine/card/shapes.hpp"
 
 namespace engine {
 
@@ -35,6 +36,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
     p.use_daylight(day);
     p.shadows = std::make_unique<Shadows>(p.device);
     p.models = std::make_unique<Models>(p.device, p.samples);
+    p.shapes = std::make_unique<Shapes>(p.device, p.samples);
     p.index_up_to(1);
     p.resize(width, height);
 }
@@ -221,6 +223,8 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         run(i, cut_out_commands[i].size());
     }
     models->draw_solid(buffer, pass);
+    shapes->draw(buffer, pass);
+    SDL_BindGPUIndexBuffer(pass, &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);  // the glass needs it again
     {
         const NamedWork work(buffer, "the sky");
         SDL_BindGPUGraphicsPipeline(pass, sky.get());
@@ -246,8 +250,8 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     }
     // After the panes of the land: right for whoever sits in a tram, wrong only where its window is seen through one of a house.
     models->draw_clear(buffer, pass);
-    numbers.triangles += models->triangles();
-    numbers.calls += models->calls();
+    numbers.triangles += models->triangles() + shapes->triangles();
+    numbers.calls += models->calls() + shapes->calls();
 }
 
 void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
@@ -389,6 +393,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         p.flush(buffer);
         p.send_lists(buffer);
         p.models->send(buffer);
+        p.shapes->send(buffer);
         p.send_flat(buffer);
         p.fill_debug(camera);
         p.send_debug(buffer);
@@ -407,6 +412,10 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
 ModelHandle CardPainter::keep_model(const BoxModel& model) { return parts_->models->keep(model); }
 void CardPainter::forget_model(ModelHandle model) { parts_->models->forget(model); }
 void CardPainter::place_models(std::span<const ModelGroup> groups) { parts_->models->place(groups); }
+
+ShapeHandle CardPainter::keep_shape(const Shape& shape) { return parts_->shapes->keep(shape); }
+void CardPainter::forget_shape(ShapeHandle shape) { parts_->shapes->forget(shape); }
+void CardPainter::place_shapes(std::span<const ShapeGroup> groups) { parts_->shapes->place(groups); }
 
 void CardPainter::resize(int width, int height) { parts_->resize(width, height); }
 int CardPainter::width() const { return parts_->width; }

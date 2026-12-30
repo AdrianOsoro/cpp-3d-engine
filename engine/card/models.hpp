@@ -8,6 +8,7 @@
 
 #include "engine/base/handles.hpp"
 #include "engine/card/named.hpp"
+#include "engine/card/painter_parts.hpp"
 #include "engine/platform/screen.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/model.hpp"
@@ -29,11 +30,7 @@ public:
 
     // Into a shadow map, whose own pipeline is bound. `shift`: from the map's middle to the eye. Returns how many triangles that were.
     std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
-    struct Caster {  // a ball round one part of a thing, from the eye
-        Vec3 middle;
-        float radius;
-    };
-    std::span<const Caster> casters() const { return casters_; }  // of this picture
+    std::span<const Caster> casters() const { return casters_; }  // of this picture, one for each part of a thing
 
     std::size_t triangles() const { return triangles_; }  // of the last picture
     std::size_t calls() const { return calls_; }
