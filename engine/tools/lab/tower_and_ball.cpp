@@ -1,11 +1,10 @@
-// Rigid bodies: a tower of ten and a wall of crates stand still, then a heavy ball rolls into them. Bodies are seen as outlines: the
-// graphics card cannot draw a turned box yet, that comes with the models of step D. Only edges that the eye could see are drawn.
+// Rigid bodies: a tower of ten and a wall of crates stand still, then a heavy ball rolls into them. Bodies are seen as outlines.
 #include <cmath>
 #include <format>
-#include <numbers>
 #include <vector>
 
 #include "engine/rigid/world.hpp"
+#include "engine/tools/lab/outlines.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/yard.hpp"
 
@@ -54,8 +53,7 @@ public:
         yard_.draw(picture);
         for (const Shown& s : shown_) {
             const Transform at = between(s.before, world_.where(s.id), static_cast<float>(share));
-            const Colour colour = world_.asleep(s.id) ? Colour{static_cast<std::uint8_t>(s.colour.red / 2), static_cast<std::uint8_t>(s.colour.green / 2), static_cast<std::uint8_t>(s.colour.blue / 2)} : s.colour;
-            s.solid.shape == rigid::Shape::ball ? draw_ball(picture, at, s.solid.half.x, colour) : draw_box(picture, at, s.solid.half, colour);
+            draw_body(picture, s.solid, at, s.colour, world_.asleep(s.id));
         }
     }
 
@@ -106,40 +104,6 @@ private:
     void crate(Place middle, Vec3 half, Colour colour) {
         const rigid::Setup s{.solid = {.half = half}, .where = {middle, {}}};
         shown_.push_back({world_.add(s), s.solid, colour, s.where});
-    }
-
-    static void draw_box(Picture& picture, const Transform& at, Vec3 half, Colour colour) {
-        const Vec3 eye = turned(back(at.turn), picture.camera.eye - at.at);  // as the box sees it
-        const auto seen = [&](int axis, float side) { return (axis == 0 ? eye.x * side - half.x : axis == 1 ? eye.y * side - half.y : eye.z * side - half.z) > 0; };
-        for (int axis = 0; axis < 3; ++axis) {
-            const int u = (axis + 1) % 3, v = (axis + 2) % 3;
-            for (const float su : {-1.0F, 1.0F}) {
-                for (const float sv : {-1.0F, 1.0F}) {
-                    if (seen(u, su) || seen(v, sv)) {  // an edge belongs to two faces
-                        const auto corner = [&](float along) {
-                            const auto side = [&](int k) { return k == axis ? along : k == u ? su : sv; };
-                            return at.put({half.x * side(0), half.y * side(1), half.z * side(2)});
-                        };
-                        picture.lines.line(corner(-1), corner(1), colour);
-                    }
-                }
-            }
-        }
-    }
-    static void draw_ball(Picture& picture, const Transform& at, float radius, Colour colour) {
-        constexpr int kParts = 32;
-        for (int circle = 0; circle < 6; ++circle) {  // six circles through its poles, so that one sees it roll
-            const Quat turn = turn_about({0, 1, 0}, static_cast<float>(circle) * std::numbers::pi_v<float> / 6);
-            Place last;
-            for (int i = 0; i <= kParts; ++i) {
-                const float angle = 2 * std::numbers::pi_v<float> * static_cast<float>(i) / kParts;
-                const Place next = at.put(turned(turn, {radius * std::cos(angle), radius * std::sin(angle), 0}));
-                if (i > 0) {
-                    picture.lines.line(last, next, colour);
-                }
-                last = next;
-            }
-        }
     }
 
     Jobs& jobs_;
