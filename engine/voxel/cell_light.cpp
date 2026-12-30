@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <stdexcept>
+#include <utility>
 
 namespace engine {
 
@@ -16,8 +17,8 @@ bool is_power_of_two(int n) { return n > 0 && std::has_single_bit(static_cast<un
 
 }  // namespace
 
-CellLight::CellLight(const LookTable& looks, Int3 sections)
-    : looks_(std::make_shared<const LookTable>(looks)), size_(sections), cells_(sections * kSectionEdge), z_shift_(std::countr_zero(static_cast<unsigned>(cells_.x))),
+CellLight::CellLight(std::shared_ptr<const LookTable> looks, Int3 sections)
+    : looks_(std::move(looks)), size_(sections), cells_(sections * kSectionEdge), z_shift_(std::countr_zero(static_cast<unsigned>(cells_.x))),
       y_shift_(z_shift_ + std::countr_zero(static_cast<unsigned>(cells_.z))), work_(std::make_unique<Cells>()) {
     if (!is_power_of_two(sections.x) || !is_power_of_two(sections.y) || !is_power_of_two(sections.z)) {
         throw std::invalid_argument("the box for the light of cells needs a power of two on each side");
