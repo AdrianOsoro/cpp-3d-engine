@@ -1,12 +1,12 @@
 # The engine
 
-The base of our own game engine, in C++23. Its first world is the replica of Victoria, but only one small part knows that:
-other games can use the rest. It needs nothing but the standard library, except for the window and the graphics card: those
+Our own 3D game engine, in C++23 and GLSL, and the reason for this repository. Games made with it get repositories of their own. The replica of
+Melbourne is only its largest test world, and one small part alone knows of it (`adapter/`). It needs nothing but the standard library, except for the window and the graphics card: those
 use SDL3, and everything else is built and tested without it.
 
 What the engine shall become is in [OBJECTIVES.md](OBJECTIVES.md). What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
 
-## Walk and fly through Melbourne
+## Try it in the test world: walk and fly through Melbourne
 
 One command, from the folder of the project:
 
@@ -105,13 +105,13 @@ Full screen, sharpness, frame limits, F8 (`traces`) and a log (`logs`, a folder)
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(engine GIT_REPOSITORY https://github.com/AdrianOsoro/mc-world GIT_TAG a-tag GIT_SHALLOW ON SOURCE_SUBDIR engine)
+FetchContent_Declare(engine GIT_REPOSITORY https://github.com/AdrianOsoro/cpp-3d-engine GIT_TAG a-tag GIT_SHALLOW ON SOURCE_SUBDIR engine)
 FetchContent_MakeAvailable(engine)
 target_link_libraries(my_game PRIVATE engine_app)
 ```
 
 `GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
-disk goes too: `add_subdirectory(../mc-world/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
+disk goes too: `add_subdirectory(../cpp-3d-engine/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
 where `scripts/get-engine-packages.sh` has unpacked them. Build with `-DCMAKE_BUILD_TYPE=Release`, or all will be slow. Compiler and switches must
 be the same for the engine and the game, which this way they are.
 
