@@ -54,6 +54,13 @@ struct Meeting {  // of something that is no body itself, but asks what it would
     Vec3 velocity;    // of the body there
 };
 
+struct Passing {  // a body that was near a place in the last step
+    BodyId body;
+    Solid solid;
+    Transform where;  // now
+    Vec3 moved;       // in that step
+};
+
 class World {
 public:
     explicit World(Rules rules = {}) : rules_(rules) {}
@@ -90,6 +97,10 @@ public:
 
     // Adds all that `solid` would touch there, or comes nearer to than `reach`, in the order of the bodies.
     void meet(const Solid& solid, const Transform& where, float reach, std::vector<Meeting>& out) const;
+
+    // Adds every body that can move and came nearer to `middle` than `reach` anywhere on its way in the last step, or a little farther, in the
+    // order of the bodies.
+    void passing(Place middle, float reach, std::vector<Passing>& out) const;
 
     std::size_t bodies() const { return alive_; }
     std::size_t awake() const;
@@ -171,6 +182,7 @@ private:
     void touch_grounds(float seconds, Jobs* jobs);
     void find_contacts(float seconds, Jobs* jobs);
     float look_ahead(const Body& a, const Body& b, float seconds) const;
+    bool flies_past(const Body& a, const Body& b, const Touch& t, float seconds) const;
     void find_islands();
     void solve_batch(const Batch& batch, float part);
     void bounce(Contact& c);

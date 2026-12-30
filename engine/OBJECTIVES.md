@@ -228,7 +228,7 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 - [ ] Swept character collision against blocks, with no tunnelling at maximum speed
 - [ ] Step-up, slopes, ladders, swimming, crouching and moving platforms
 - [ ] Ray, box and sphere queries with layer filters
-- [ ] Trigger volumes with enter and leave events
+- [x] Trigger volumes with enter and leave events
 - [x] Broad phase for entities: a spatial hash grid or dynamic bounding-volume tree
 - [x] Rigid bodies: contact manifolds, sequential impulses, warm starting, friction, sleeping
 - [x] Continuous collision for fast objects
