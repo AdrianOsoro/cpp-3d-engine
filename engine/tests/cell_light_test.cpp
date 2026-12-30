@@ -64,21 +64,31 @@ struct World {
                 for (int z = 0; z < count.z; ++z) {
                     for (int x = 0; x < count.x; ++x) {
                         const std::size_t here = at(x, y, z);
-                        int most_sky = y == count.y - 1 && !closed(ids[here], 2) ? 15 : 0, most_glow = ids[here] == lamp ? 14 : ids[here] == weak_lamp ? 5 : 0;
-                        for (int side = 0; side < 6; ++side) {
-                            const Int3 n = Int3{x, y, z} + kSteps[static_cast<std::size_t>(side)];
-                            if (n.x < 0 || n.y < 0 || n.z < 0 || n.x >= count.x || n.y >= count.y || n.z >= count.z) {
-                                continue;
+                        int most_sky = y == count.y - 1 && !closed(ids[here], 2) ? 45 : 0, most_glow = ids[here] == lamp ? 14 * 3 : ids[here] == weak_lamp ? 5 * 3 : 0;
+                        const auto id = [&](Int3 n) { return n.x < 0 || n.y < 0 || n.z < 0 || n.x >= count.x || n.y >= count.y || n.z >= count.z ? kUnknown : ids[at(n.x, n.y, n.z)]; };
+                        const Int3 me{x, y, z};
+                        // Whether light gets from the cell on that side of `to` into it. What glows lets its own out everywhere.
+                        const auto enters = [&](Int3 to, int side, bool glows) { return !closed(id(to), side) && (glows || !closed(id(to + kSteps[static_cast<std::size_t>(side)]), side ^ 1)); };
+                        for (int a = 0; a < 6; ++a) {
+                            const Int3 n = me + kSteps[static_cast<std::size_t>(a)];
+                            if (enters(me, a, false)) {
+                                const std::size_t there = at(n.x, n.y, n.z);
+                                most_sky = std::max(most_sky, a == 2 && sky[there] == 45 ? 45 : sky[there] - 3);
                             }
-                            const std::size_t there = at(n.x, n.y, n.z);
-                            if (closed(ids[here], side)) {
-                                continue;
+                            if (id(n) != kUnknown && enters(me, a, id(n) == lamp)) {
+                                most_glow = std::max(most_glow, glow[at(n.x, n.y, n.z)] - 3);
                             }
-                            if (!closed(ids[there], side ^ 1)) {
-                                most_sky = std::max(most_sky, side == 2 && sky[there] == 15 ? 15 : sky[there] - 1);
-                            }
-                            if (!closed(ids[there], side ^ 1) || ids[there] == lamp) {
-                                most_glow = std::max(most_glow, glow[there] - 1);
+                            for (int b = 0; b < 6; ++b) {
+                                const Int3 far = n + kSteps[static_cast<std::size_t>(b)];
+                                if (b / 2 == a / 2 || id(far) == kUnknown || !enters(me, a, false)) {
+                                    continue;
+                                }
+                                if (enters(n, b, false)) {
+                                    most_sky = std::max(most_sky, sky[at(far.x, far.y, far.z)] - 4);
+                                }
+                                if (enters(n, b, id(far) == lamp)) {
+                                    most_glow = std::max(most_glow, glow[at(far.x, far.y, far.z)] - 4);
+                                }
                             }
                         }
                         again |= most_sky != sky[here] || most_glow != glow[here];
@@ -119,19 +129,20 @@ void test_house() {
     }
     world.put({0, 0, 0}, *cells);
     world.light.spread();
-    CHECK(world.light.sky({3, 1, 3}) == 15 && world.light.sky({15, 1, 15}) == 0 && world.light.sky({15, 7, 15}) == 0);
+    CHECK(world.light.sky({3, 1, 3}) == 45 && world.light.sky({15, 1, 15}) == 0 && world.light.sky({15, 7, 15}) == 0);
     world.change({8, 1, 15}, air);
     world.change({8, 2, 15}, air);
     world.light.spread();
-    // One less with each step in through the door, and round the corner.
-    CHECK(world.light.sky({8, 1, 15}) == 14 && world.light.sky({9, 1, 15}) == 13 && world.light.sky({20, 1, 15}) == 2 && world.light.sky({9, 1, 20}) == 8);
+    // 3 less with each step in through the door, and 4 for each slantwise.
+    CHECK(world.light.sky({8, 1, 15}) == 42 && world.light.sky({9, 1, 15}) == 39 && world.light.sky({20, 1, 15}) == 6 && world.light.sky({11, 1, 17}) == 31);
     CHECK(world.wrong() == 0);
     world.change({15, 6, 15}, lamp);
     world.light.spread();
-    CHECK(world.light.glow({15, 6, 15}) == 14 && world.light.glow({15, 5, 15}) == 13 && world.light.glow({15, 7, 15}) == 0);  // solid itself, but it glows; the roof lets nothing through
+    CHECK(world.light.glow({15, 6, 15}) == 42 && world.light.glow({15, 5, 15}) == 39 && world.light.glow({15, 7, 15}) == 0);  // solid itself, but it glows; the roof lets nothing through
+    CHECK(world.wrong() == 0);
     world.change({15, 6, 15}, weak_lamp);
     world.light.spread();
-    CHECK(world.light.glow({15, 5, 15}) == 4 && world.light.glow({13, 4, 15}) == 1 && world.light.glow({13, 3, 15}) == 0);
+    CHECK(world.light.glow({15, 5, 15}) == 12 && world.light.glow({13, 4, 15}) == 7 && world.light.glow({15, 1, 15}) == 0);
     world.change({15, 6, 15}, air);
     world.change({8, 1, 15}, rock);
     world.change({8, 2, 15}, rock);

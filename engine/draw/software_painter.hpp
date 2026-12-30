@@ -12,6 +12,7 @@
 #include "engine/platform/screen.hpp"
 #include "engine/view/daylight.hpp"
 #include "engine/view/lamps.hpp"
+#include "engine/view/lit_cells.hpp"
 
 namespace engine {
 
@@ -26,6 +27,7 @@ public:
     void forget_model(ModelHandle model) override;
     void place_models(std::span<const ModelGroup> groups) override { groups_ = groups; }
     void place_lamps(std::span<const Lamp> lamps) override { lamps_ = lamps; }  // it asks every one of them for each pixel
+    void light_cells(const LitCellsNews& news) override { lit_cells_.take(news); }
     void draw(const Camera& camera, std::span<const DrawItem> items) override;
     void use_daylight(const Daylight& day) override { day_ = day; }  // from now on; before that it is afternoon()
 
@@ -88,6 +90,7 @@ private:
     std::vector<Material> model_materials_;
     std::span<const ModelGroup> groups_;
     std::span<const Lamp> lamps_;
+    LitCells lit_cells_;
     std::vector<Batch> batches_;
     Camera camera_;
     Daylight day_ = afternoon();

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "engine/base/maths.hpp"
+#include "engine/view/lit_cells.hpp"
 #include "engine/view/daylight.hpp"
 #include "engine/voxel/looks.hpp"
 
@@ -26,6 +27,6 @@ FromAround back_from_around(const Material& material, float across);
 
 Vec3 sky_light_on(const Daylight& day, Vec3 normal);
 // All light that a point in the sun sends to the eye. `open`: how much of the light from around reaches it, 1 in the open.
-Vec3 thrown_back(const Daylight& day, const Material& material, Vec3 normal, Vec3 from_eye, float open);
+Vec3 thrown_back(const Daylight& day, const Material& material, Vec3 normal, Vec3 from_eye, float open, const Reaches& reaches = {});
 
 }  // namespace engine

@@ -6,6 +6,7 @@
 #include "surface.glsl"
 #include "lamps.glsl"
 #include "around.glsl"
+#include "cell_light.glsl"
 #include "thrown_back.glsl"
 
 float note = 0.0;  // what light_from() leaves for the fourth number of the light, see around.glsl
@@ -23,7 +24,8 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     const float across = max(dot(normal, to_eye), 1e-4);
     vec3 mirrored, inside;
     back_from_around(colour, look, across, mirrored, inside);
-    const vec3 around = sky_light_on(normal) * inside + mirrored_from(normal * (2.0 * across) - to_eye, look.x) * mirrored;
+    const vec2 arrives = reaches(from_eye, side, normal);
+    const vec3 around = (sky_light_on(normal) * inside + mirrored_from(normal * (2.0 * across) - to_eye, look.x) * mirrored) * arrives.x + frame.cells_glow.rgb * arrives.y * (inside + mirrored);
     const vec3 of_around = around * with_light_thrown_back(corners, colour), all = frame.sun_light.rgb * sun + of_around + light_of_lamps(colour, look, normal, from_eye) + shines;
     note = note_of(dot(of_around, vec3(0.2126, 0.7152, 0.0722)) / max(dot(all, vec3(0.2126, 0.7152, 0.0722)), 1e-6), corners);
     return all;
