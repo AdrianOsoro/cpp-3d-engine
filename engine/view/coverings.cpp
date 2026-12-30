@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
@@ -117,6 +118,22 @@ Covering make_cut_stone() { return pale_stone(false); }
 Covering make_level() {
     return covering([](int, int) { return Point{{1, 1, 1}}; });
 }
+// Plain weave: each thread goes over one and under the next. `checked`: every other band of threads is dyed, both ways.
+Covering woven(bool checked) {
+    constexpr int kThread = 4, kBand = kEdge / 8;  // points
+    return covering([checked](int x, int y) {
+        const int i = x / kThread, j = y / kThread;
+        const bool upright = (i + j) % 2 == 0;  // the one that runs down lies on top here
+        const auto bent = [](int at) { return std::sin((static_cast<float>(at % kThread) + 0.5F) * std::numbers::pi_v<float> / kThread); };
+        const float over = 0.65F * (upright ? bent(x) : bent(y)) + 0.35F * (upright ? bent(y) : bent(x));
+        const float thread = chance(upright ? i : j, upright ? 0 : 1, 21), uneven = spots(x, y, 16, 16, 22) - 0.5F;
+        const bool dyed = checked && (upright ? x : y) / kBand % 2 == 0;
+        const float bright = 0.80F + 0.14F * over + 0.06F * thread + 0.05F * uneven;
+        return Point{times(dyed ? Colour{0.80F, 0.13F, 0.12F} : Colour{0.98F, 0.96F, 0.92F}, bright), 0.005F * over + 0.002F * thread, 1};
+    });
+}
+Covering make_weave() { return woven(false); }
+Covering make_checked() { return woven(true); }
 Covering make_roof_tiles() {
     constexpr int kWide = kEdge / 8, kHigh = kEdge / 8;
     return covering([](int x, int y) {
