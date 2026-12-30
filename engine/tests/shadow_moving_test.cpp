@@ -56,7 +56,7 @@ struct Field {
     std::vector<DrawItem> people(const std::vector<Place>& where, const Camera& camera, std::vector<DrawItem>& seen) const {
         std::vector<DrawItem> all;
         for (const Place& at : where) {
-            figures.add(Pose{at, static_cast<float>(at.x), 0}, camera, 200, seen, &all);
+            figures.add(posed(at, static_cast<float>(at.x)), camera, 200, seen, &all);
         }
         return all;
     }
@@ -170,7 +170,8 @@ void test_they_walk(Card& card) {
 struct OnFloor {
     double area = 0, x = 0, z = 0;
 };
-OnFloor on_floor(Field& field, const std::vector<Place>& where, const Camera& camera) {
+// `shaded`: the same floor, all of it in the shade.
+OnFloor on_floor(Field& field, Field& shaded, const std::vector<Place>& where, const Camera& camera) {
     field.painter.throw_shadows(field.land, field.land);
     const auto picture = [&](std::span<const DrawItem> moving) {
         field.painter.throw_moving_shadows(moving);
@@ -180,6 +181,8 @@ OnFloor on_floor(Field& field, const std::vector<Place>& where, const Camera& ca
     std::vector<DrawItem> seen;
     const std::vector<DrawItem> all = field.people(where, camera, seen);
     const Picture without = picture({}), with = picture(all);
+    shaded.painter.draw(camera, shaded.land);
+    const Picture shade = shaded.painter.rgb();
     OnFloor out;
     for (int y = 0; y < kHeight; ++y) {
         for (int x = 0; x < kWidth; ++x) {
@@ -188,8 +191,11 @@ OnFloor on_floor(Field& field, const std::vector<Place>& where, const Camera& ca
             const double far = (2 - camera.eye.y) / static_cast<double>(way.y);
             // The camera looks straight down, so each pixel shows as much of the floor as any other.
             const double size = far * far * 4 * static_cast<double>(camera.half_width * camera.half_height) / (kWidth * kHeight);
-            // The share of its brightness that it has lost: the floor's cells are not equally bright, but lose the same share.
-            const double dark = std::max(0.0, 1 - static_cast<double>(at(with, x, y)) / at(without, x, y)) * size;
+            // How far it is on the way from the sun to full shade. Not the share of its brightness that it has lost: that depends on where
+            // one looks from, as each surface mirrors a little of the sun, and so the shadow would seem to move with the eye.
+            const int most = at(without, x, y) - at(shade, x, y);
+            CHECK(most > 20);
+            const double dark = std::max(0.0, static_cast<double>(at(without, x, y) - at(with, x, y)) / most) * size;
             out.area += dark;
             out.x += dark * (camera.eye.x + static_cast<double>(way.x) * far);
             out.z += dark * (camera.eye.z + static_cast<double>(way.z) * far);
@@ -204,7 +210,13 @@ OnFloor on_floor(Field& field, const std::vector<Place>& where, const Camera& ca
 // be off. If it stayed one picture behind it would be off by a whole step, which is three times as much. While they stand and only the
 // eye moves, the shadow may not move or change its size at all: that is the shimmer one would see.
 void test_no_shimmer(Card& card) {
-    Field field(card);
+    Field field(card), shaded(card);
+    std::vector<DrawItem> roofs = shaded.land;
+    for (DrawItem roof : shaded.land) {
+        roof.corner.y += 12;  // above the eye, so that only its shadow is in the picture
+        roofs.push_back(roof);
+    }
+    shaded.painter.throw_shadows(roofs, roofs);
     const double texel = moving_sun_rules(ShadowQuality::normal).texel(0);
     for (const bool eye_moves : {false, true}) {
         double least = 1e9, most = 0, furthest = 0;
@@ -213,7 +225,7 @@ void test_no_shimmer(Card& card) {
             const double by = (i - 12) * texel * 1.27;
             const Place person{eye_moves ? 0 : by, 2, eye_moves ? 0 : by * 0.6};
             const Place eye{0.5 + (eye_moves ? by : 0), 9, 0.6 + (eye_moves ? by * 0.6 : 0)};
-            const OnFloor now = on_floor(field, {person}, Camera::looking(eye, {eye.x, 2, eye.z - 0.01}, 40, kWidth, kHeight));
+            const OnFloor now = on_floor(field, shaded, {person}, Camera::looking(eye, {eye.x, 2, eye.z - 0.01}, 40, kWidth, kHeight));
             if (i == 0) {
                 first = {now.area, now.x - person.x, now.z - person.z};
             }

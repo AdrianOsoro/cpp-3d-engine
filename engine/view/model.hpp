@@ -6,6 +6,7 @@
 //   colour skin #c89070 #7a4a2a #f0c8a8              # several: each thing has one of them, by its variant
 //   colour lamp #ffffd0 glows
 //   colour window #203040 clear 0.4                  # 0 cannot be seen, 1 is solid
+//   colour bumper #c0c4c8 rough 0.2 metal            # 0 is a mirror, 1 is dull, as everything is that says nothing
 //   part body
 //     box skin  -0.2 0.8 -0.1  0.2 1.4 0.1           # colour, lowest corner, highest corner
 //     box skin  -0.1 1.4 -0.1  0.1 1.7 0.1  front lamp top hair    # some sides in other colours
@@ -32,20 +33,12 @@
 #include <vector>
 
 #include "engine/base/maths.hpp"
+#include "engine/base/rotation.hpp"
 #include "engine/things/motion.hpp"
 #include "engine/voxel/looks.hpp"
 
 namespace engine {
 
-// Turns and shifts: x' = row[0] * x + row[1] * y + row[2] * z + row[3], then y' and z' with the next rows. So a graphics
-// card wants it too. Shifts count from the eye.
-struct Placement {
-    std::array<float, 12> m{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-    Vec3 turned(Vec3 v) const { return {m[0] * v.x + m[1] * v.y + m[2] * v.z, m[4] * v.x + m[5] * v.y + m[6] * v.z, m[8] * v.x + m[9] * v.y + m[10] * v.z}; }
-    Vec3 put(Vec3 v) const { return turned(v) + Vec3{m[3], m[7], m[11]}; }
-    friend bool operator==(const Placement&, const Placement&) = default;
-};
-static_assert(sizeof(Placement) == 48);
 Placement operator*(const Placement& outer, const Placement& inner);  // first the inner one
 
 struct ModelBox {
@@ -80,9 +73,11 @@ struct BoxModel {
     float reach = 0;  // nothing of it is ever farther from the thing's place, as long as slides are driven from -1 to 1
 };
 
-// Both throw std::runtime_error with file, line and what is wrong: "tram.model:12: there is no colour `gren`".
+// read_model() and load_model() throw std::runtime_error with file, line and what is wrong: "tram.model:12: there is no colour `gren`".
 BoxModel read_model(std::string_view text, const std::string& file);
 BoxModel load_model(const std::filesystem::path& path);
+// For painters: throws std::invalid_argument if a box lacks its part or colour, or if the palette has the wrong size.
+void must_fit(const BoxModel& model);
 
 // Where all parts are, one for each of model.parts, counted from the eye.
 void place_parts(const BoxModel& model, const Pose& pose, const Drives& drives, Place eye, std::span<Placement> parts);

@@ -6,6 +6,8 @@
 
 #include "engine/base/must.hpp"
 #include "engine/card/glow.hpp"
+#include "engine/card/models.hpp"
+#include "engine/card/shapes.hpp"
 #include "engine/card/painter_parts.hpp"
 #include "engine/card/shadows.hpp"
 #include "engine/card/water.hpp"
@@ -147,12 +149,12 @@ void CardPainter::Parts::index_up_to(std::uint32_t rectangles) {
             list.push_back(4 * i + corner);
         }
     }
-    indices = filled("corners of rectangles", SDL_GPU_BUFFERUSAGE_INDEX, std::as_bytes(std::span(list)));
+    indices = filled(device, "corners of rectangles", SDL_GPU_BUFFERUSAGE_INDEX, std::as_bytes(std::span(list)));
     index_rectangles = longer;  // only now: if there was no memory, the old list is still the one in use
 }
 
 // A new buffer with this content, for what seldom changes.
-CardBuffer CardPainter::Parts::filled(const char* name, SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes) const {
+CardBuffer filled(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes) {
     const auto size = static_cast<std::uint32_t>(bytes.size());
     CardBuffer buffer = make_buffer(device, name, usage, size);
     const CardTransfer way = make_transfer(device, name, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size);
@@ -168,12 +170,13 @@ CardBuffer CardPainter::Parts::filled(const char* name, SDL_GPUBufferUsageFlags 
 
 void CardPainter::use_materials(std::span<const Material> materials) {
     std::vector<std::array<float, 4>> list;
-    list.reserve(materials.size());
+    list.reserve(2 * materials.size());
     for (const Material& m : materials) {
         list.push_back({m.red, m.green, m.blue, m.water > 0 ? -static_cast<float>(m.water) : m.opacity + (m.glows ? 2.0F : 0.0F)});
+        list.push_back({m.rough, m.metal, 0, 0});
     }
     if (!list.empty()) {
-        parts_->materials = parts_->filled("materials", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(list)));
+        parts_->materials = filled(parts_->device, "materials", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(list)));
     }
 }
 

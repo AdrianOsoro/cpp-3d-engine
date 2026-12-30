@@ -16,6 +16,8 @@
 #include "engine/platform/bindings.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/model.hpp"
+#include "engine/view/shape.hpp"
+#include "engine/view/texture.hpp"
 #include "engine/view/water.hpp"
 #include "engine/voxel/looks.hpp"
 #include "engine/voxel/mesh.hpp"
@@ -38,6 +40,19 @@ struct ModelGroup {
     ModelHandle model{};
     std::span<const Placement> placements;    // the first thing's parts, then the second's, and so on, counted from the eye
     std::span<const std::uint16_t> variants;  // one for each thing: which row of the model's palette it has
+    bool only_shadow = false;                 // not in the picture, but near enough that its shadow may be
+};
+
+enum class ShapeHandle : std::uint32_t {};
+enum class TextureHandle : std::uint32_t {};  // pictures of one size, each with a number from 0
+
+// All things in view that have the same shape of triangles: one call to the graphics card.
+struct ShapeGroup {
+    ShapeHandle shape{};
+    std::span<const ShapeThing> things;
+    bool only_shadow = false;  // as in ModelGroup
+    TextureHandle textures{};  // the colour of each thing is multiplied by a picture; none: plain
+    std::uint32_t layer = 0;   // which of them
 };
 
 // The free value of a Side. In a word that says how a surface looks it means: this belongs to a model, and faces anywhere.
@@ -68,6 +83,13 @@ public:
     virtual void forget_model(ModelHandle) {}
     // What the next picture shows of them. It must stay where it is until that picture is drawn.
     virtual void place_models(std::span<const ModelGroup>) {}
+    // The same for shapes of triangles. The software painter leaves them out.
+    virtual ShapeHandle keep_shape(const Shape&) { return {}; }
+    virtual void forget_shape(ShapeHandle) {}
+    virtual void place_shapes(std::span<const ShapeGroup>) {}
+    // Pictures for shapes, all of one size. They repeat beyond their edges. Throws std::invalid_argument if they do not fit together.
+    virtual TextureHandle keep_textures(std::span<const Image>) { return {}; }
+    virtual void forget_textures(TextureHandle) {}
     // One whole picture. Items come nearest first, so that a graphics card can skip what is hidden.
     virtual void draw(const Camera& camera, std::span<const DrawItem> items) = 0;
 };

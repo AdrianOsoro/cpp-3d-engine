@@ -20,6 +20,11 @@ target_link_libraries(engine PUBLIC Threads::Threads stdc++exp)  # the latter is
 option(ENGINE_PROFILER "Note what every thread does (engine/base/profiler.hpp). It costs far less than one frame in a hundred" ON)
 target_compile_definitions(engine PUBLIC ENGINE_PROFILER=$<BOOL:${ENGINE_PROFILER}>)
 
+# Rigid bodies, a library of its own, so that a game without them does not carry them. Of the engine it uses only base/.
+file(GLOB rigid_sources CONFIGURE_DEPENDS rigid/*.cpp)
+add_library(engine_rigid ${rigid_sources})
+target_link_libraries(engine_rigid PUBLIC engine)
+
 if(NOT ENGINE_AT_HOME)
   include(card/card.cmake)
   return()
@@ -166,7 +171,9 @@ if(TARGET engine_lab)
   add_custom_target(engine_lab_approve COMMAND ${CMAKE_COMMAND} -DAPPROVE=ON ${play_scenes} DEPENDS engine_lab engine_card_test VERBATIM)  # only with ENGINE_APPROVE=yes
   add_test(NAME engine_lab_approves COMMAND ${CMAKE_COMMAND} -DLAB=$<TARGET_FILE:engine_lab> -DCARD=$<TARGET_FILE:engine_card_test> -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/lab_approves
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/lab_approve.cmake)
-  set_tests_properties(engine_lab_scenes engine_lab_approves PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
+  add_test(NAME engine_lab_model COMMAND ${CMAKE_COMMAND} -DLAB=$<TARGET_FILE:engine_lab> -DCONVERT=$<TARGET_FILE:engine_convert> -DCARD=$<TARGET_FILE:engine_card_test>
+    -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/lab_model -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/lab_model.cmake)
+  set_tests_properties(engine_lab_scenes engine_lab_approves engine_lab_model PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:" FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 endif()
 
 # A game in a repository of its own, which gets the engine in each of the two ways. It lies in the system's folder for such things,

@@ -1,0 +1,20 @@
+// How shapes of triangles lie on the card. Used by the programs that draw them, and their shadows.
+struct ShapeCorner {  // see view/shape.hpp
+    vec4 at;       // w: normal.x
+    vec4 normal;   // its y and z, then the place on a picture
+    vec4 along;
+};
+struct ShapeThing {
+    vec4 rows[3];  // from the eye
+    vec4 surface;  // colour; w: how rough
+    vec4 own;      // light of its own; w: how much metal
+};
+layout(std430, set = 0, binding = 0) readonly buffer Corners { ShapeCorner corners[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Things { ShapeThing things[]; };
+layout(set = 1, binding = 0) uniform Frames { Frame frame; };
+layout(set = 1, binding = 1) uniform Groups {
+    vec4 shift;  // for shadows: from the middle of the map to the eye
+    uvec4 first;  // the group's first thing, and which picture it wears
+};
+
+vec3 place_in(ShapeThing thing, vec3 at) { return vec3(dot(thing.rows[0], vec4(at, 1.0)), dot(thing.rows[1], vec4(at, 1.0)), dot(thing.rows[2], vec4(at, 1.0))); }

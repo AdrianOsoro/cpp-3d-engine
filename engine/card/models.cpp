@@ -1,0 +1,197 @@
+#include "engine/card/models.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
+
+#include "engine/base/must.hpp"
+#include "engine/card/painter_parts.hpp"
+
+namespace engine {
+
+namespace {
+
+constexpr std::uint32_t kModelVert[] =
+#include "model.vert.inc"
+    ;
+constexpr std::uint32_t kModelFrag[] =
+#include "model.frag.inc"
+    ;
+
+constexpr std::uint32_t kCornersOfBox = 36;
+
+using Word = std::array<std::uint32_t, 4>;  // see model.vert
+struct Group {                              // the second uniform there
+    std::uint32_t first_placement, first_thing, parts, colours;
+    std::uint32_t palette, clear, unused1 = 0, unused2 = 0;
+    std::array<float, 4> shift;
+};
+static_assert(sizeof(Group) == 3 * sizeof(Word));
+
+Word word(Vec3 v, std::uint32_t last) { return {std::bit_cast<std::uint32_t>(v.x), std::bit_cast<std::uint32_t>(v.y), std::bit_cast<std::uint32_t>(v.z), last}; }
+
+}  // namespace
+
+Models::Models(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device) {
+    const CardShader corners = make_shader(device, "models", kModelVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2});
+    const CardShader sides = make_shader(device, "models", kModelFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 2});
+    solid_ = make_scene_pipeline(device, "models", corners, sides, false, samples);
+    clear_ = make_scene_pipeline(device, "models of glass", corners, sides, true, samples);
+}
+
+ModelHandle Models::keep(const BoxModel& model) {
+    must_fit(model);
+    std::vector<Word> words;
+    words.reserve(model.boxes.size() * 3 + 2 * model.palette.size());
+    for (const ModelBox& box : model.boxes) {
+        words.push_back(word(box.low, box.part));
+        words.push_back(word(box.high, 0));
+        const auto two = [&](std::size_t side) { return std::uint32_t{box.colour[side]} | std::uint32_t{box.colour[side + 1]} << 16; };
+        words.push_back({two(0), two(2), two(4), 0});
+    }
+    for (const Material& m : model.palette) {
+        words.push_back(word({m.red, m.green, m.blue}, std::bit_cast<std::uint32_t>(m.opacity + (m.glows ? 2.0F : 0.0F))));
+        words.push_back(word({m.rough, m.metal, 0}, 0));
+    }
+    Kept kept{.buffer = {}, .boxes = static_cast<std::uint32_t>(model.boxes.size()), .parts = static_cast<std::uint32_t>(model.parts.size()), .colours = static_cast<std::uint32_t>(model.colours),
+              .variants = static_cast<std::uint32_t>(model.variants), .any_clear = std::ranges::any_of(model.palette, [](const Material& m) { return m.opacity < 1; }), .around = {}};
+    for (std::size_t part = 0; part < model.parts.size(); ++part) {
+        Vec3 low{1e30F, 1e30F, 1e30F}, high = low * -1;
+        for (const ModelBox& box : model.boxes) {
+            if (box.part == part) {
+                low = {std::min(low.x, box.low.x), std::min(low.y, box.low.y), std::min(low.z, box.low.z)};
+                high = {std::max(high.x, box.high.x), std::max(high.y, box.high.y), std::max(high.z, box.high.z)};
+            }
+        }
+        const Vec3 half = (high - low) * 0.5F;
+        kept.around.push_back(low.x > high.x ? Caster{{}, -1} : Caster{(low + high) * 0.5F, std::sqrt(dot(half, half))});  // -1: it has no boxes
+    }
+    if (kept.boxes > 0) {
+        kept.buffer = filled(device_, "model", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(words)));
+    }
+    return kept_.add(std::move(kept));
+}
+
+// The card may still be drawing with it: SDL keeps its memory until the last picture that uses it is finished.
+void Models::forget(ModelHandle model) { ENGINE_SHOULD(kept_.remove(model)); }
+
+void Models::place(std::span<const ModelGroup> groups) { groups_.assign(groups.begin(), groups.end()); }
+
+void Models::send(SDL_GPUCommandBuffer* buffer) {
+    shown_.clear();
+    panes_.clear();
+    casters_.clear();
+    triangles_ = calls_ = 0;
+    std::size_t placements = 0, things = 0;
+    for (const ModelGroup& group : groups_) {
+        const Kept* const model = kept_.find(group.model);
+        if (model == nullptr || group.placements.size() != group.variants.size() * model->parts) {
+            throw std::invalid_argument("a group of models does not fit its model");
+        }
+        shown_.push_back({model, static_cast<std::uint32_t>(placements), static_cast<std::uint32_t>(things), static_cast<std::uint32_t>(group.variants.size()), group.only_shadow});
+        placements += group.placements.size();
+        things += group.variants.size();
+    }
+    if (placements == 0) {
+        shown_.clear();
+        return;
+    }
+    if (placements > placement_room_ || things > thing_room_) {
+        const std::size_t more_placements = std::bit_ceil(std::max<std::size_t>(placements, 256)), more_things = std::bit_ceil(std::max<std::size_t>(things, 256));
+        placement_room_ = thing_room_ = 0;  // until there is all of it: the card may refuse one, and the next picture must not count on it
+        const auto placement_bytes = static_cast<std::uint32_t>(more_placements * sizeof(Placement)), thing_bytes = static_cast<std::uint32_t>(more_things * 4);
+        placements_ = make_buffer(device_, "placements of models", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, placement_bytes);
+        variants_ = make_buffer(device_, "variants of models", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, thing_bytes);
+        way_ = make_transfer(device_, "models on their way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, placement_bytes + thing_bytes);
+        placement_room_ = more_placements;
+        thing_room_ = more_things;
+    }
+    const auto variants_from = static_cast<std::uint32_t>(placement_room_ * sizeof(Placement));
+    // `true`: other memory, should the card still be fetching those of the last picture.
+    auto* const to = static_cast<std::byte*>(check(SDL_MapGPUTransferBuffer(device_, way_.get(), true), "the way to the graphics card"));
+    for (std::size_t g = 0; g < groups_.size(); ++g) {
+        const ModelGroup& group = groups_[g];
+        const Shown& shown = shown_[g];
+        if (group.variants.empty()) {
+            continue;
+        }
+        if (shown.model->parts > 0) {
+            std::memcpy(to + shown.first_placement * sizeof(Placement), group.placements.data(), group.placements.size_bytes());
+        }
+        for (std::uint32_t i = 0; i < shown.things; ++i) {
+            const std::uint32_t variant = group.variants[i] % shown.model->variants;
+            std::memcpy(to + variants_from + (shown.first_thing + i) * sizeof(variant), &variant, sizeof(variant));
+        }
+        for (std::uint32_t i = 0; shown.model->any_clear && !shown.only_shadow && i < shown.things; ++i) {
+            const auto& m = group.placements[std::size_t{i} * shown.model->parts].m;
+            panes_.push_back({m[3] * m[3] + m[7] * m[7] + m[11] * m[11], static_cast<std::uint32_t>(g), i});
+        }
+    }
+    SDL_UnmapGPUTransferBuffer(device_, way_.get());
+    for (std::size_t g = 0; g < groups_.size(); ++g) {
+        const std::vector<Caster>& around = shown_[g].model->around;
+        for (std::size_t i = 0; i < groups_[g].placements.size(); ++i) {
+            if (const Caster& part = around[i % around.size()]; part.radius >= 0) {
+                casters_.push_back({groups_[g].placements[i].put(part.middle), part.radius});
+            }
+        }
+    }
+    std::ranges::stable_sort(panes_, std::ranges::greater{}, &Pane::distance);
+    const CopyPass pass(buffer, "send models");
+    const SDL_GPUTransferBufferLocation from_placements{way_.get(), 0}, from_variants{way_.get(), variants_from};
+    const SDL_GPUBufferRegion to_placements{placements_.get(), 0, static_cast<std::uint32_t>(placements * sizeof(Placement))}, to_variants{variants_.get(), 0, static_cast<std::uint32_t>(things * 4)};
+    SDL_UploadToGPUBuffer(pass.get(), &from_placements, &to_placements, true);
+    SDL_UploadToGPUBuffer(pass.get(), &from_variants, &to_variants, true);
+}
+
+std::size_t Models::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t first, std::uint32_t count, bool clear, Vec3 shift) const {
+    const Kept& model = *shown.model;
+    if (model.boxes == 0 || count == 0) {
+        return 0;
+    }
+    const Group group{shown.first_placement + first * model.parts, shown.first_thing + first, model.parts, model.colours, model.boxes * 3, clear ? 1U : 0U, 0, 0, four(shift, 0)};
+    SDL_PushGPUVertexUniformData(buffer, 1, &group, sizeof(group));
+    const std::array<SDL_GPUBuffer*, 3> read{model.buffer.get(), placements_.get(), variants_.get()};
+    SDL_BindGPUVertexStorageBuffers(pass, 0, read.data(), 3);
+    SDL_DrawGPUPrimitives(pass, model.boxes * kCornersOfBox, count, 0, 0);
+    return std::size_t{model.boxes} * (kCornersOfBox / 3) * count;
+}
+
+void Models::draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
+    if (shown_.empty()) {
+        return;
+    }
+    const NamedWork work(buffer, "models");
+    SDL_BindGPUGraphicsPipeline(pass, solid_.get());
+    for (const Shown& shown : shown_) {
+        if (!shown.only_shadow) {
+            triangles_ += draw(buffer, pass, shown, 0, shown.things, false);
+            ++calls_;
+        }
+    }
+}
+
+void Models::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
+    if (panes_.empty()) {
+        return;
+    }
+    const NamedWork work(buffer, "models of glass");
+    SDL_BindGPUGraphicsPipeline(pass, clear_.get());
+    for (const Pane& pane : panes_) {
+        triangles_ += draw(buffer, pass, shown_[pane.shown], pane.thing, 1, true);
+        ++calls_;
+    }
+}
+
+std::size_t Models::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const {
+    std::size_t triangles = 0;
+    for (const Shown& shown : shown_) {
+        triangles += draw(buffer, pass, shown, 0, shown.things, false, shift);
+    }
+    return triangles;
+}
+
+}  // namespace engine

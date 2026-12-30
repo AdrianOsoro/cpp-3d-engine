@@ -1,0 +1,119 @@
+// Rigid bodies as a scene shows them: boxes as models, and balls as shapes of triangles, in two shades so that one sees them roll. What
+// sleeps is darker.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "engine/app/game.hpp"
+#include "engine/base/rotation.hpp"
+#include "engine/rigid/world.hpp"
+#include "engine/view/model.hpp"
+
+namespace lab {
+
+// Collects the bodies of one picture. All boxes of one size and colour are one model, made when the first of them is seen.
+class Bodies {
+public:
+    explicit Bodies(engine::Painter& painter) : painter_(painter) {
+        constexpr int kParts = 48, kStripe = 6;  // so many of them round the ball have one shade
+        const engine::Shape whole = engine::ball(kParts);
+        for (std::size_t half = 0; half < 2; ++half) {
+            engine::Shape part{.corners = whole.corners, .triangles = {}};
+            for (std::size_t i = 0; i < whole.triangles.size(); i += 3) {
+                const auto column = [&](std::size_t k) { return whole.triangles[i + k] % (kParts + 1); };
+                if (std::min({column(0), column(1), column(2)}) / kStripe % 2 == half) {
+                    part.triangles.insert(part.triangles.end(), whole.triangles.begin() + static_cast<std::ptrdiff_t>(i), whole.triangles.begin() + static_cast<std::ptrdiff_t>(i) + 3);
+                }
+            }
+            halves_[half] = painter_.keep_shape(part);
+        }
+    }
+    ~Bodies() {
+        painter_.place_models({});
+        painter_.place_shapes({});
+        for (const engine::ShapeHandle half : halves_) {
+            painter_.forget_shape(half);
+        }
+        for (const Kind& kind : kinds_) {
+            painter_.forget_model(kind.model);
+        }
+    }
+    Bodies(const Bodies&) = delete;
+    Bodies& operator=(const Bodies&) = delete;
+
+    void begin() {
+        balls_[0].clear();
+        balls_[1].clear();
+        for (Kind& kind : kinds_) {
+            kind.placements.clear();
+            kind.variants.clear();
+        }
+    }
+    void draw(engine::Picture& picture, const engine::rigid::Solid& solid, const engine::Transform& at, engine::Colour colour, bool asleep) {
+        if (solid.shape == engine::rigid::Shape::ball) {
+            const float size = solid.half.x;
+            for (std::size_t half = 0; half < 2; ++half) {
+                const engine::Material now = seen(colour, half == 0 ? 1 : 0.45F, asleep);
+                balls_[half].push_back({sized(placement(at, picture.camera.eye), {size, size, size}), {now.red, now.green, now.blue}});
+            }
+            return;
+        }
+        Kind& kind = kind_of(solid.half, colour);
+        kind.placements.push_back(placement(at, picture.camera.eye));
+        const std::size_t shade = kind.variants.size() % kShades.size();  // neighbours in a stack can be told apart
+        kind.variants.push_back(static_cast<std::uint16_t>(2 * shade + (asleep ? 1 : 0)));
+    }
+    void end() {  // the painter looks at the lists when it draws, so they stay until the next begin()
+        groups_.clear();
+        for (const Kind& kind : kinds_) {
+            groups_.push_back({kind.model, kind.placements, kind.variants});
+        }
+        painter_.place_models(groups_);
+        shapes_ = {{{halves_[0], balls_[0]}, {halves_[1], balls_[1]}}};
+        painter_.place_shapes(shapes_);
+    }
+
+private:
+    struct Kind {
+        engine::Vec3 half;
+        engine::Colour colour;
+        engine::ModelHandle model{};
+        std::vector<engine::Placement> placements;
+        std::vector<std::uint16_t> variants;
+    };
+
+    static engine::Material seen(engine::Colour colour, float shade, bool asleep) {
+        const float light = asleep ? shade * kAsleep : shade;
+        const auto linear = [&](std::uint8_t c) { return std::pow(static_cast<float>(c) / 255, 2.2F) * light; };
+        return {linear(colour.red), linear(colour.green), linear(colour.blue)};
+    }
+    Kind& kind_of(engine::Vec3 half, engine::Colour colour) {
+        for (Kind& kind : kinds_) {
+            if (kind.half == half && kind.colour == colour) {
+                return kind;
+            }
+        }
+        engine::BoxModel box{.name = "body", .drives = {}, .parts = {{.name = "all", .on = -1, .pivot = {}, .motions = {}}}, .boxes = {{.low = half * -1, .high = half}}, .palette = {}, .colours = 1, .variants = 2 * kShades.size()};
+        for (const float shade : kShades) {
+            box.palette.push_back(seen(colour, shade, false));
+            box.palette.push_back(seen(colour, shade, true));
+        }
+        return kinds_.emplace_back(Kind{half, colour, painter_.keep_model(box), {}, {}});
+    }
+
+    static constexpr std::array<float, 3> kShades{1, 0.72F, 0.86F};
+    static constexpr float kAsleep = 0.35F;  // of the light that it throws back awake
+    engine::Painter& painter_;
+    std::vector<Kind> kinds_;
+    std::vector<engine::ModelGroup> groups_;
+    std::array<engine::ShapeHandle, 2> halves_{};
+    std::array<std::vector<engine::ShapeThing>, 2> balls_;
+    std::array<engine::ShapeGroup, 2> shapes_;
+};
+
+}  // namespace lab

@@ -27,7 +27,7 @@ model walker
 drives metres doors
 colour skin #ffffff #000000 #ff0000
 colour coat #00ff00   # a remark at the end
-colour lamp #808080 glows clear 0.5
+colour lamp #808080 glows clear 0.5 rough 0.25 metal
 
 part body
   box coat -0.2 0.8 -0.1  0.2 1.4 0.1 front lamp top skin
@@ -49,7 +49,7 @@ void test_reading() {
     CHECK(model.parts[0].on == -1 && model.parts[1].on == 0 && model.parts[2].on == 1 && model.parts[1].motions.size() == 1 && model.parts[2].motions.size() == 2);
     CHECK(model.boxes[0].colour[index_of(Side::north)] == 2 && model.boxes[0].colour[index_of(Side::up)] == 0 && model.boxes[0].colour[index_of(Side::south)] == 1);
     CHECK(model.palette[0].red == 1 && model.palette[0].blue == 1 && model.palette[1].green == 1 && model.palette[1].red == 0);
-    CHECK(model.palette[2].glows && model.palette[2].opacity == 0.5F && model.palette[2].red < 0.25F);
+    CHECK(model.palette[2].glows && model.palette[2].opacity == 0.5F && model.palette[2].rough == 0.25F && model.palette[2].metal == 1 && model.palette[0].rough == 1 && model.palette[0].metal == 0 && model.palette[2].red < 0.25F);
     std::array<int, 3> seen{};
     for (std::size_t v = 0; v < model.variants; ++v) {
         const Material& skin = model.palette[v * 3];
@@ -100,7 +100,8 @@ void test_errors() {
         {start + "colour blue", "f:4: the colour `blue` needs at least one value such as #c89070"},
         {start + "colour blue #12345", "f:4: `#12345` is not a colour such as #c89070"},
         {start + "colour blue #12345g", "f:4: `#12345g` is not a colour such as #c89070"},
-        {start + "colour blue #123456 shiny", "f:4: `shiny` says nothing about a colour; `glows` and `clear` do"},
+        {start + "colour blue #123456 shiny", "f:4: `shiny` says nothing about a colour; `glows`, `clear`, `rough` and `metal` do"},
+        {start + "colour blue #123456 rough -1", "f:4: how rough a colour is lies between 0 and 1"},
         {start + "colour blue #123456 clear 2", "f:4: how solid a clear colour is lies between 0 and 1"},
         {start + "colour red #123456", "f:4: there are two of the colour `red`"},
         {start + "drives a b c d", "f:4: `drives` names one to four numbers"},
@@ -128,15 +129,15 @@ void test_moving_parts() {
     const BoxModel model = read_model(kWalker, "walker.model");
     std::array<Placement, 3> parts;
     // Without a turn and without movement every part is where the file says.
-    place_parts(model, Pose{{10, 0, -5}, 0, 0}, {}, {4, 1, 0}, parts);
+    place_parts(model, posed({10, 0, -5}, 0, 0), {}, {4, 1, 0}, parts);
     for (const Placement& part : parts) {
         CHECK(close(part.put({0.1F, 0.5F, 0.2F}), {6.1F, -0.5F, -4.8F}));
     }
     // Facing east, front (-z) points to +x and the right hand (+x) to the south (+z).
-    place_parts(model, Pose{{0, 0, 0}, kPi / 2, 0}, {}, {}, parts);
+    place_parts(model, posed({0, 0, 0}, kPi / 2, 0), {}, {}, parts);
     CHECK(close(parts[0].put({0, 0, -1}), {1, 0, 0}) && close(parts[0].put({1, 0, 0}), {0, 0, 1}));
     // Uphill the front rises, whichever way it looks, and ahead() agrees.
-    const Pose uphill{{0, 0, 0}, kPi / 2, 0.3F};
+    const Pose uphill = posed({0, 0, 0}, kPi / 2, 0.3F);
     place_parts(model, uphill, {}, {}, parts);
     CHECK(close(parts[0].put({0, 0, -1}), {std::cos(0.3F), std::sin(0.3F), 0}) && close(parts[0].put({0, 0, -1}), ahead(uphill)));
     // A quarter of the way through a step of 2 metres the leg has swung 30 degrees to the front, about the hip.
@@ -155,7 +156,7 @@ void test_moving_parts() {
     float farthest = 0;
     for (int i = 0; i < 3000; ++i) {
         const Drives drives{{static_cast<float>(dice.next(1000)) * 0.01F, static_cast<float>(dice.next(201)) * 0.01F - 1}};
-        place_parts(model, Pose{{}, static_cast<float>(i), 0.2F}, drives, {}, parts);
+        place_parts(model, posed({}, static_cast<float>(i), 0.2F), drives, {}, parts);
         for (const ModelBox& box : model.boxes) {
             for (const Vec3 corner : {box.low, box.high, Vec3{box.low.x, box.low.y, box.high.z}}) {
                 const Vec3 p = parts[box.part].put(corner);
@@ -210,7 +211,7 @@ void test_pictures() {
                                "part all\nbox r -0.5 0 -0.5 0.5 1 0.5 right r left g top b bottom y back p front c", "cube");
     std::ranges::copy(materials, cube.palette.begin());
     const ModelHandle handle = painter.keep_model(cube);
-    const Pose pose{{1005.5, 6, -292.5}, 0, 0};
+    const Pose pose = posed({1005.5, 6, -292.5}, 0, 0);
     const std::vector<std::uint16_t> variants{0};
     std::size_t covered = 0;
     for (int view = 0; view < 40; ++view) {
@@ -237,7 +238,7 @@ void test_pictures() {
     const Camera camera = Camera::looking({0, 0.5, 5}, {0, 0.5, 0}, 40, kWidth, kHeight);
     const auto middle = [&](float turn) {
         std::vector<Placement> placements(1);
-        place_parts(cube, Pose{{}, turn, 0}, {}, camera.eye, placements);
+        place_parts(cube, posed({}, turn, 0), {}, camera.eye, placements);
         const std::vector<ModelGroup> groups{{handle, placements, variants}};
         painter.place_models(groups);
         const auto rgb = picture(painter, camera, {});
@@ -262,7 +263,7 @@ void test_showing() {
     const std::uint16_t cube = models.add(read_model("model cube\ncolour r #ff0000\npart all\nbox r -1 0 -1 1 2 1", "cube"));
     Things things;
     Dice dice;
-    const auto somewhere = [&] { return Pose{{dice.next(4000) * 0.1 - 200, dice.next(100) * 0.1, dice.next(4000) * 0.1 - 200}, static_cast<float>(dice.next(7)), 0}; };
+    const auto somewhere = [&] { return posed({dice.next(4000) * 0.1 - 200, dice.next(100) * 0.1, dice.next(4000) * 0.1 - 200}, static_cast<float>(dice.next(7)), 0); };
     for (int i = 0; i < 9000; ++i) {
         const Pose pose = somewhere();
         if (i % 3 == 0) {
@@ -321,6 +322,30 @@ void test_showing() {
         ++number;
     });
     CHECK(walkers > 100 && cubes > 100 && walkers == models.groups()[0].variants.size() && cubes == models.groups()[1].variants.size());
+
+    // What is near and not in the picture is told apart, for its shadow. The rest stays as it was.
+    const std::size_t seen = models.in_view();
+    std::size_t near = 0;
+    things.each<const Pose, const Shown>([&](Thing, const Pose& pose, const Shown& shown) {
+        if (shown.model <= cube) {
+            const Vec3 way = Place{pose.at.x - (shown.model == walker ? 0.75 : 0), pose.at.y, pose.at.z} - camera.eye;
+            near += dot(way, way) <= 80 * 80 ? 1 : 0;
+        }
+    });
+    models.show(things, camera, 0.25F, {150, 0.003F, 80}, many);
+    CHECK(models.in_view() == seen && models.groups().size() == 4);
+    CHECK(!models.groups()[0].only_shadow && !models.groups()[1].only_shadow && models.groups()[2].only_shadow && models.groups()[3].only_shadow);
+    std::size_t near_and_seen = 0;
+    for (std::size_t g = 0; g < 2; ++g) {
+        CHECK(models.groups()[g].variants.size() == (g == 0 ? walkers : cubes) && models.groups()[g].model == models.groups()[g + 2].model);
+        const std::size_t count = g == 0 ? 3 : 1;
+        for (std::size_t i = 0; i < models.groups()[g].placements.size(); i += count) {
+            const auto& m = models.groups()[g].placements[i].m;
+            near_and_seen += m[3] * m[3] + m[7] * m[7] + m[11] * m[11] <= 80 * 80 ? 1 : 0;
+        }
+    }
+    const std::size_t shadows = models.groups()[2].variants.size() + models.groups()[3].variants.size();
+    CHECK(shadows > 100 && std::max(shadows + near_and_seen, near) - std::min(shadows + near_and_seen, near) <= 3);  // rounding at the 80 m
 }
 
 }  // namespace
