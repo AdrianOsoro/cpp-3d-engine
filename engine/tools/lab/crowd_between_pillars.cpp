@@ -57,8 +57,8 @@ public:
 
     void draw(Picture& picture, double share) override {
         yard_.draw(picture);
-        yellow_.add<InYellow>(things_, picture.camera, static_cast<float>(share), 200, picture.items);
-        blue_.add<InBlue>(things_, picture.camera, static_cast<float>(share), 200, picture.items);
+        yellow_.add<InYellow>(things_, picture.camera, static_cast<float>(share), 200, picture.items, &picture.casters.moving);
+        blue_.add<InBlue>(things_, picture.camera, static_cast<float>(share), 200, picture.items, &picture.casters.moving);
     }
 
     std::uint64_t state() const override {
@@ -117,7 +117,7 @@ private:
     static constexpr double kFurther = 1;         // metres
     static constexpr int kPatience = 20 * 60;     // steps
     static constexpr int kHalf = 17;
-    static constexpr std::size_t kMany = 240;
+    static constexpr std::size_t kMany = 300;
     Yard yard_;
     Figures yellow_, blue_;
     mutable Things things_;  // looking at them counts as a use
