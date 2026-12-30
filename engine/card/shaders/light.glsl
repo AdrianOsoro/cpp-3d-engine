@@ -38,8 +38,11 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     found = shared_by_four(found, look.x * look.x * smoothstep(0.15, 0.45, across));  // at the rim of a ball the four lie partly beside it
     const vec3 not_found = mirrored * (1.0 - found.a);
     const vec3 around = (sky_light_on(normal) * inside + mirrored_from(bounced, look.x) * not_found) * arrives.x + frame.cells_glow.rgb * arrives.y * (inside + not_found);
-    const vec3 of_around = around * with_light_thrown_back(corners, colour), all = frame.sun_light.rgb * sun + of_around + light_of_lamps(colour, look, normal, from_eye) + shines + found.rgb * mirrored;
-    note = note_of(dot(of_around, vec3(0.2126, 0.7152, 0.0722)) / max(dot(all, vec3(0.2126, 0.7152, 0.0722)), 1e-6), corners);
+    const vec3 of_around = around * with_light_thrown_back(corners, colour);
+    vec3 all = frame.sun_light.rgb * sun + of_around + light_of_lamps(colour, look, normal, from_eye) + shines + found.rgb * mirrored;
+    const float bright_around = dot(of_around, vec3(0.2126, 0.7152, 0.0722));
+    all += light_of_shadowed_lamps(colour, look, normal, side, from_eye);  // last: see there
+    note = note_of(bright_around / max(dot(all, vec3(0.2126, 0.7152, 0.0722)), 1e-6), corners);
     return all;
 }
 

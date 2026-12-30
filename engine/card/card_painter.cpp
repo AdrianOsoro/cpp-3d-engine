@@ -290,7 +290,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
                 four(day.sun_light, day.glowing),
                 {},
                 {day.exposure, cloud_share, static_cast<float>(lamps->count()), 0},
-                four(day.clouds_see, 0),
+                four(day.clouds_see, static_cast<float>(lamps->shadowed())),
                 lit_cells->frame(camera.eye),
                 {}};
     if (can_mirror()) {
@@ -595,7 +595,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         const bool before = p.smoother && p.smoother->old_camera() != nullptr;
         p.models->send(buffer, before);
         p.shapes->send(buffer, before);
-        p.lamps->send(buffer, camera);
+        p.lamps->send(buffer, camera, p.shadows->light_lamps(p.lamps->all(), camera.eye));
         p.lit_cells->send(buffer);
         p.numbers.things_seen_before += p.models->old().known() + p.shapes->old().known();
         p.numbers.things_begun_anew += p.models->old().begun() + p.shapes->old().begun();
@@ -605,7 +605,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     }
     p.shadows->draw(buffer, p, camera.eye);
     if (p.smoother) {
-        p.changes += p.numbers.shadow_maps;  // of the land, that are drawn anew for this picture
+        p.changes += p.numbers.shadow_maps + p.numbers.lamp_shadow_maps;  // of the land, that are drawn anew for this picture
         p.smoother->begin(camera, p.content_of(camera));
     }
     p.draw_world(buffer, camera);

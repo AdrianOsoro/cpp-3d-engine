@@ -4,7 +4,7 @@
 // all that lies on one ray comes to lie on one point of the plan (a texel). There it says how far along the ray the first
 // thing is. Is our point further along than that? Then something stands between it and the sun.
 layout(set = 2, binding = 1) uniform sampler2DArray sun_maps;
-layout(set = 2, binding = 2) uniform sampler2DArray moving_maps;  // the same with only what moves: people, loose boxes
+layout(set = 2, binding = 2) uniform sampler2DArray moving_maps;  // the same with only what moves: people, loose boxes. Behind those come the sheets of lamps
 const int kLandMaps = 4, kMovingMaps = 2;
 layout(set = 3, binding = 1) uniform Suns {
     // Shares of a map's radius: only this map up to x, none of it from y on. z: how many radii it is deep. w: how many maps there are,
@@ -128,4 +128,35 @@ float sun_arrives(vec3 from_eye, vec3 normal, vec3 round, bool of_model) {
         }
     }
     return 1.0;  // further away than all maps reach
+}
+
+// How much of a lamp's light arrives. `way`: from the lamp to the point; `side`: where the flat face looks. `mark`: the lamp's sheet + 1, and
+// after the point how near it begins, as a share of `reach`.
+// A sheet has six fields, three in a row: what the lamp sees to the east, west, up, down, south and north. shadows.cpp draws them.
+const float kFieldRim = 3.0;  // texels round each field that belong to its neighbours, so that a soft edge never has to look across
+
+float lamp_arrives(vec3 way, vec3 side, float mark, float reach) {
+    const float sheet = floor(mark) - 1.0, near = fract(mark) * reach, field = floor(float(textureSize(moving_maps, 0).x) / 3.0), wide = field / (field - 2.0 * kFieldRim);
+    // A lit face must not throw a shadow onto itself. So the point is moved off it, by as much as a soft edge is wide there.
+    const vec3 before = abs(way);
+    const float texel = 2.0 * wide / field * max(max(before.x, before.y), before.z);
+    const vec3 at = way - side * (sign(dot(way, side)) * 2.5 * texel), far = abs(at);
+    const int axis = far.x >= far.y && far.x >= far.z ? 0 : far.y >= far.z ? 1 : 2;
+    const float deep = far[axis];
+    if (deep <= near) {
+        return 1.0;
+    }
+    const vec2 on_field = vec2(axis == 0 ? at.z : at.x, axis == 1 ? at.z : at.y) / (deep * wide);
+    const int number = 2 * axis + (at[axis] < 0.0 ? 1 : 0);
+    const vec2 place = vec2(number % 3, number / 3) * field + (on_field * 0.5 + 0.5) * field - 0.5, first = floor(place), part = place - first;
+    const vec4 across = weights(part.x), down = weights(part.y);
+    const float here = reach / (reach - near) * (1.0 - near / deep) - 2.0 / 65535.0;  // but for the rounding of the numbers in the map
+    float lit = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        const ivec2 block = 2 * ivec2(k & 1, k >> 1);
+        const vec4 found = textureGather(moving_maps, vec3((first + vec2(block)) / vec2(textureSize(moving_maps, 0).xy), sheet)).wzxy;
+        const vec4 count = vec4(across[block.x], across[block.x + 1], across[block.x], across[block.x + 1]) * vec4(down[block.y], down[block.y], down[block.y + 1], down[block.y + 1]);
+        lit += dot(count, vec4(lessThan(vec4(here), found)));
+    }
+    return lit;
 }

@@ -42,7 +42,7 @@ public:
         const Place at{0, 2.2, 0};
         const bool on = steps_ / kHalf % 2 == 1;
         if (on) {
-            picture.lamps.push_back({at, Vec3{1, 0.8F, 0.55F} * bright_, 25});
+            picture.lamps.push_back({at, Vec3{1, 0.8F, 0.55F} * bright_, 25, true, 0.55F});
         }
         const float shines = on ? 4.0F : 0.0F;
         things_ = {{{.at = sized(placement(Transform{at, {}}, picture.camera.eye), {0.5F, 0.5F, 0.5F}),

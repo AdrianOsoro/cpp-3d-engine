@@ -1,4 +1,4 @@
-// The shadows of the sun on the graphics card. Where the maps lie and when each is drawn anew is said in view/sun_view.hpp;
+// The shadows of the sun, and of a few lamps (lamp_shadows.cpp), on the graphics card. Where the maps lie and when each is drawn anew is said in view/sun_view.hpp;
 // here they are drawn, and handed to the programs that light the land (shaders/shadow.glsl).
 #pragma once
 
@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "engine/card/painter_parts.hpp"
+#include "engine/view/lamps.hpp"
 #include "engine/view/sun_view.hpp"
 
 namespace engine {
@@ -22,6 +23,8 @@ public:
     double coarse_casters_within(Vec3 to_sun) const;
     void throw_from(std::span<const DrawItem> casters, std::span<const DrawItem> coarser);
     void throw_moving(std::span<const DrawItem> casters);
+    // Before draw(): which of these lamps get a sheet. For each what lamps.glsl has to be told, 0 for no shadows.
+    std::span<const float> light_lamps(std::span<const Lamp> lamps, Place eye);
     std::uint64_t content() const;  // one number for what moves. The maps of the land are not in it: draw() counts when one changes
 
     // What moves is drawn on sheets of its own for every picture, so the maps of the land need not be drawn anew because someone walks.
@@ -76,6 +79,13 @@ private:
     std::size_t list(const CardPainter::Parts& parts, const SunTurn& turn, std::span<const DrawItem> casters, std::size_t next, std::size_t triangles);
     void draw_moving(const CardPainter::Parts& parts, Place eye);
     bool draw_portion(const CardPainter::Parts& parts, Place eye);  // of the map that is being made, if any. Whether it is ready now
+    // One mesh into sorted_: its faces to these sides. How many triangles.
+    std::size_t sort_in(const CardPainter::Parts& parts, const DrawItem& item, Place middle, unsigned sides, bool holes);
+    void list_sorted(std::size_t blocks);  // from there into runs_
+    void draw_runs(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, std::size_t from, std::size_t to, bool of_lamp) const;
+    CardTexture make_moving_maps(const SunRules& moving_rules, bool for_lamps) const;
+    void list_lamps(const CardPainter::Parts& parts, Place eye);
+    std::size_t draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, std::size_t sheet, Place eye) const;  // returns as draw_map does
     void send_lists(SDL_GPUCommandBuffer* buffer);
     std::size_t draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const Job& job, Place eye) const;  // returns how many triangles of models and shapes
 
@@ -84,7 +94,10 @@ private:
     SunRules rules_, moving_rules_;
     State now_, coming_;  // the maps as they are, and as they will be with the picture that is being made
     bool open_ = false;   // a picture was begun and not handed in
-    CardPipeline solid_, cut_out_, models_, shapes_;
+    struct Programs {
+        CardPipeline solid, cut_out, models, shapes;
+    };
+    Programs of_sun_, of_lamps_;
     CardSampler sampler_;
     CardTexture maps_, moving_maps_;
 
@@ -94,6 +107,21 @@ private:
         SunArea area;
     };
     std::array<Moving, kMovingMaps> moving_now_;
+    struct Field {  // one of the six
+        std::size_t runs_from = 0, runs_to = 0;
+        bool models = false;
+    };
+    struct LampSheet {
+        Place at;
+        float reach = 0, body = 0;
+        bool used = false, draws = false;
+        std::uint64_t casters = 0;  // one number for all that is drawn on it; 0: it has to be drawn anew
+        std::array<Field, 6> fields;
+    };
+    std::array<LampSheet, kShadowedLamps> lamp_sheets_;
+    bool room_for_lamps_ = false;  // only once a lamp has asked
+    std::vector<float> marks_;
+    std::vector<std::uint32_t> asking_;
     SunAxes moving_axes_{Vec3{0, 1, 0}};
     // For the maps of this frame, and kept so that no memory is asked for in each.
     std::vector<DrawItem> found_;
