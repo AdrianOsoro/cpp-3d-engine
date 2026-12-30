@@ -32,20 +32,12 @@
 #include <vector>
 
 #include "engine/base/maths.hpp"
+#include "engine/base/rotation.hpp"
 #include "engine/things/motion.hpp"
 #include "engine/voxel/looks.hpp"
 
 namespace engine {
 
-// Turns and shifts: x' = row[0] * x + row[1] * y + row[2] * z + row[3], then y' and z' with the next rows. So a graphics
-// card wants it too. Shifts count from the eye.
-struct Placement {
-    std::array<float, 12> m{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-    Vec3 turned(Vec3 v) const { return {m[0] * v.x + m[1] * v.y + m[2] * v.z, m[4] * v.x + m[5] * v.y + m[6] * v.z, m[8] * v.x + m[9] * v.y + m[10] * v.z}; }
-    Vec3 put(Vec3 v) const { return turned(v) + Vec3{m[3], m[7], m[11]}; }
-    friend bool operator==(const Placement&, const Placement&) = default;
-};
-static_assert(sizeof(Placement) == 48);
 Placement operator*(const Placement& outer, const Placement& inner);  // first the inner one
 
 struct ModelBox {
