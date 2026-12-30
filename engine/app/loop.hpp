@@ -113,6 +113,7 @@ private:
     const Recordable* recorded_ = nullptr;  // the game, if it is written down
     std::unique_ptr<GameRecorder> recorder_;
     int recordings_ = 0;
+    double since_picture_ = 0;  // seconds
     bool began_anew_ = false;
     bool cut_ = false;  // the next picture has nothing to do with the last
     Actions waiting_;      // what was pressed in frames too short for a step

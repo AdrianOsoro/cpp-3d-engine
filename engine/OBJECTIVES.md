@@ -137,7 +137,7 @@ The draw list and sorted passes exist. The path from here is debug lines, then c
 ### Stage 2: Correct image
 
 - [x] Lighting computed in linear space; colour textures sampled as sRGB
-- [ ] HDR colour target (16-bit float), exposure, then tone mapping
+- [x] HDR colour target (16-bit float), exposure, then tone mapping
 - [ ] Reversed depth with a 32-bit float buffer, which greatly reduces distant flicker
 - [ ] Mipmaps and anisotropic filtering on block textures, without bleeding between tiles (use a texture array)
 - [ ] Physically based materials: GGX distribution, Smith visibility, Schlick Fresnel

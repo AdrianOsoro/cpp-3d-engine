@@ -153,7 +153,7 @@ void Lab::frame(Actions& actions, const Frame& frame) {
     if (actions.was_pressed(Action::look)) {
         window.hold_mouse(true);
     }
-    if (actions.was_pressed(Control::next) || actions.scroll > 0) {
+    if (actions.was_pressed(Control::next) || actions.was_pressed(Action::next_scene) || actions.scroll > 0) {
         open((chosen_ + 1) % many);
     } else if (actions.was_pressed(Control::previous) || actions.scroll < 0) {
         open((chosen_ + many - 1) % many);

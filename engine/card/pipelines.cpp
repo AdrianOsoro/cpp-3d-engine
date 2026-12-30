@@ -3,6 +3,7 @@
 #include <cmath>
 #include <vector>
 
+#include "engine/card/card_eye.hpp"
 #include "engine/card/glow.hpp"
 #include "engine/card/models.hpp"
 #include "engine/card/shapes.hpp"
@@ -188,7 +189,7 @@ void CardPainter::Parts::make_pipelines() {
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
     flat_boxes = pipeline(device, "flat boxes", make_shader(device, "flat boxes", kFlatVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1}), make_shader(device, "flat boxes", kFlatFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}),
                           Does::lies_on_top, SDL_GPU_SAMPLECOUNT_1, kPictureFormat);
-    finish = make_picture_pipeline(device, "light to colours", whole, make_shader(device, "light to colours", kFinishFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 2, .uniforms = 1}));
+    finish = make_picture_pipeline(device, "light to colours", whole, make_shader(device, "light to colours", kFinishFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 1}));
     SDL_GPUSamplerCreateInfo info{};
     nearest = make_sampler(device, "nearest", info);
     info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
@@ -240,7 +241,7 @@ void CardPainter::Parts::resize(int wide, int high) {
         moved = make_texture(device, "where things were", kLightFormat, kDrawnAndRead, scene.width, scene.height);
         smoother->resize(scene);
     }
-    glow->use(glows, scene);
+    glow->use(glows, eye->used(), scene);
     waters->resize(scene);
     picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
     if (share < 1) {

@@ -64,6 +64,7 @@ struct Picture {
     // How old the world is: so long do its waves run. The engine puts in what the steps so far have taken; a game that keeps the age of
     // its world, or is played again from a record, may say another.
     double seconds = 0;
+    double passed = 0;  // seconds since the last picture, for whoever looks on: also while the world stands still
     bool cut = false;  // nothing goes on from the last picture, as in a film: another place, another level. After began_anew() it is set already
 
     void clear() {

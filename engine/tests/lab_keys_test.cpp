@@ -26,8 +26,8 @@ Actions press(std::string_view key) {
         out.slot = key[4] - '1';
         return out;
     }
-    if (key == "no scene") {  // a number after the last scene
-        out.slot = static_cast<int>(lab::scenes().size());
+    if (key.starts_with("scene ")) {  // by its number, for there are more than keys
+        out.slot = std::stoi(std::string(key.substr(6))) - 1;
         return out;
     }
     if (key == "wheel") {
@@ -109,7 +109,7 @@ void test_again() {
 }
 
 void test_scenes() {
-    const std::vector<Seen> seen = play({"", "key 3", "key 2", "key 1", "no scene", "", "key 9", ""});
+    const std::vector<Seen> seen = play({"", "key 3", "key 2", "key 1", std::format("scene {}", lab::scenes().size() + 1), "", "key 9", ""});
     const auto name = [](std::size_t i) { return lab::scenes().at(i)->name; };
     CHECK(lab::scenes().size() >= 3 && seen[0].scene == name(0));
     CHECK(seen[1].scene == name(2) && seen[2].scene == name(1) && seen[3].scene == name(0));
@@ -118,6 +118,11 @@ void test_scenes() {
         CHECK(seen[6].scene == name(8) && seen[6].steps <= seen[5].steps && seen[7].scene == name(8));  // the ninth, from its beginning, and it stays
     } else {
         CHECK(seen[6].scene == name(0) && seen[6].steps >= seen[5].steps);
+    }
+    // N reaches all of them, one after another, and then the first again.
+    const std::vector<Seen> round = play(std::vector<std::string>(lab::scenes().size(), "key N"));
+    for (std::size_t i = 0; i < round.size(); ++i) {
+        CHECK(round[i].scene == name((i + 1) % round.size()));
     }
 }
 
@@ -134,7 +139,7 @@ void test_recording() {
     LoopRules rules{.title = "Lab", .actions = lab::kKeys, .record = folder / "lab.game"};
     std::vector<std::string> keys;
     for (std::size_t scene = 0; scene < lab::scenes().size(); ++scene) {
-        keys.push_back(scene == 0 ? "" : scene < 9 ? std::format("key {}", scene + 1) : "wheel");  // no key has the number ten
+        keys.push_back(scene == 0 ? "" : scene < 9 ? std::format("key {}", scene + 1) : "wheel");  // the wheel goes to the next one, as N does
         keys.insert(keys.end(), 150, "");
     }
     const std::vector<Seen> seen = play(keys, 1.0 / 60, rules);
