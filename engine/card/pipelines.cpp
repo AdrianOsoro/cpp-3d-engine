@@ -128,6 +128,10 @@ CardPipeline make_scene_pipeline(SDL_GPUDevice* device, const char* name, const 
     return pipeline(device, name, vertex, fragment, clear ? Does::tints : Does::hides, samples, kLightFormat, {.pictures = over_time ? 2U : 1U, .only_first = true});
 }
 
+CardPipeline make_moving_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, SDL_GPUSampleCount samples) {
+    return pipeline(device, name, vertex, fragment, Does::hides, samples, kLightFormat, {.pictures = 2});
+}
+
 SDL_GPUColorTargetDescription left_alone() {
     SDL_GPUColorTargetDescription target{};
     target.format = kLightFormat;

@@ -54,7 +54,7 @@ public:
         const Vec3 moved = turned(turn, to_middle_);
         const Placement at = placement({Place{} + moved, turn}, picture.camera.eye);
         groups_.clear();
-        model_.show({&at, 1}, groups_);
+        model_.show({&at, 1}, groups_, {&kWho, 1});
         painter_.place_shapes(groups_);
     }
     std::uint64_t state() const override { return mix(kNothingYet, turned_); }
@@ -66,6 +66,7 @@ private:
     ShownModel model_;
     Vec3 to_middle_;
     float height_ = 0, reach_ = 0;
+    static constexpr std::uint64_t kWho = 1;  // all parts are of one thing, and each has a shape of its own
     std::vector<ShapeGroup> groups_;
     int turned_ = 0;
 };

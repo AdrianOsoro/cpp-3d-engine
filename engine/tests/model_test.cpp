@@ -318,6 +318,7 @@ void test_showing() {
                 CHECK(std::abs(group.placements[number * count + p].m[i] - parts[p].m[i]) < 1e-4F);
             }
         }
+        CHECK(group.who.size() == group.variants.size() && group.who[number] == number_of(thing));
         CHECK(group.variants[number] == shown.variant % models.model(shown.model).variants && things.alive(thing));
         ++number;
     });

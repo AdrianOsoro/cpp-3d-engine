@@ -604,6 +604,110 @@ void test_models_shapes_and_water(Card& card) {
     CHECK(draw(painter, model, shape, now, 1) == after);
 }
 
+// How far `a` is from `b` along the outline of what `with` shows and `without` does not, and inside of it.
+std::pair<double, double> by_place(const Picture& a, const Picture& b, const Picture& with, const Picture& without) {
+    std::array<double, 2> sum{}, count{};
+    const auto there = [&](int x, int y) {
+        const std::size_t i = static_cast<std::size_t>(3 * (y * kWidth + x));
+        return with[i] != without[i] || with[i + 1] != without[i + 1] || with[i + 2] != without[i + 2];
+    };
+    for (int y = 1; y < kHeight - 1; ++y) {
+        for (int x = 1; x < kWidth - 1; ++x) {
+            int near = 0;
+            for (int k = 0; k < 9; ++k) {
+                near += there(x + k % 3 - 1, y + k / 3 - 1) ? 1 : 0;
+            }
+            if (near == 0) {
+                continue;
+            }
+            for (std::size_t c = 0; c < 3; ++c) {
+                const std::size_t i = static_cast<std::size_t>(3 * (y * kWidth + x)) + c;
+                sum[near == 9 ? 1 : 0] += std::abs(a[i] - b[i]);
+                ++count[near == 9 ? 1 : 0];
+            }
+        }
+    }
+    return {sum[0] / count[0], sum[1] / count[1]};
+}
+
+// A model with an arm that swings and a ring that turns, both while they cross the picture. The same as for people, but these turn as well: it
+// does not do to know only how far they have come.
+struct Machines {
+    Machines(Card& card, int wide, int high, int samples) : scene(card, wide, high, samples) {
+        BoxModel machine;
+        machine.parts.resize(2);
+        machine.boxes = {{{-0.4F, 0, -0.3F}, {0.4F, 0.9F, 0.3F}, 0, {0, 0, 1, 1, 0, 0}}, {{-0.08F, 0, -0.08F}, {0.08F, 1.3F, 0.08F}, 1, {1, 1, 1, 1, 1, 1}}};
+        machine.palette = {{0.8F, 0.6F, 0.05F}, {0.05F, 0.1F, 0.5F}};
+        machine.colours = 2;
+        model = scene.painter.keep_model(machine);
+        shape = scene.painter.keep_shape(ring(0.6F, 0.12F, 32, 12));
+    }
+    // `who`: 0 if they do not say. `i`: the picture, a sixtieth of a second each.
+    Picture picture(const Camera& camera, double i, std::uint64_t who, bool there = true) {
+        const Place middle = at(12.5 + 0.05 * i, 2, 9.2);
+        const Quat turn = turn_about({0, 1, 0}, static_cast<float>(0.03 * i)), swing = turn_about({0, 0, 1}, static_cast<float>(0.04 * i));
+        const Place shoulder{middle.x, middle.y + 0.8, middle.z};
+        const std::array<Placement, 2> parts{placement(Transform{middle, turn}, camera.eye), placement(Transform{shoulder, turn * swing}, camera.eye)};
+        const std::array<std::uint16_t, 1> variants{0};
+        const std::array<ShapeThing, 1> rings{{{placement(Transform{{middle.x + 1.6, middle.y + 0.8, middle.z}, turn * swing}, camera.eye), {0.7F, 0.1F, 0.08F, 0.6F}}}};
+        const std::span<const std::uint64_t> names = who == 0 ? std::span<const std::uint64_t>{} : std::span<const std::uint64_t>{&who, 1};
+        const std::array<ModelGroup, 1> models{{{.model = model, .placements = parts, .variants = variants, .who = names}}};
+        const std::array<ShapeGroup, 1> shapes{{{.shape = shape, .things = rings, .who = names}}};
+        scene.painter.place_models(there ? std::span<const ModelGroup>(models) : std::span<const ModelGroup>{});
+        scene.painter.place_shapes(there ? std::span<const ShapeGroup>(shapes) : std::span<const ShapeGroup>{});
+        scene.painter.draw(camera, scene.items);
+        return scene.painter.rgb();
+    }
+    Scene scene;
+    ModelHandle model{};
+    ShapeHandle shape{};
+};
+void test_moving_models(Card& card, const std::filesystem::path& folder) {
+    Machines large(card, kWidth * kTimes, kHeight * kTimes, 1), rough(card, kWidth, kHeight, 1), four(card, kWidth, kHeight, 4);
+    constexpr int kSteps = 30;
+    for (const bool follows : {false, true}) {
+        const auto seen = [&](int i) {
+            const double x = follows ? 13.5 + 0.05 * i : 14.5;
+            return looking(at(x, 4, 13), at(x, 3, 7));
+        };
+        const auto moved = [&](std::uint64_t who) {
+            Machines one(card, kWidth, kHeight, 1);
+            one.scene.painter.smooth_over_time(true);
+            Picture last;
+            for (int i = 0; i <= kSteps; ++i) {
+                last = one.picture(seen(i), i, who);
+                const CardNumbers& numbers = one.scene.painter.numbers();
+                CHECK(numbers.things_seen_before == (who != 0 && i > 0 ? 2U : 0U) && numbers.things_begun_anew == (who != 0 && i == 0 ? 2U : 0U));
+            }
+            return last;
+        };
+        const Picture wanted = made_small(large.picture(seen(kSteps), kSteps, 0)), bare_land = made_small(large.picture(seen(kSteps), kSteps, 0, false)), nothing_there = rough.picture(seen(kSteps), kSteps, 0, false), with = rough.picture(seen(kSteps), kSteps, 0);
+        const Picture known = moved(7), unknown = moved(0), with_four = four.picture(seen(kSteps), kSteps, 0);
+        write_png(folder / (follows ? "smooth_test_machines_beside.png" : "smooth_test_machines.png"), kWidth, kHeight, known);
+        const auto off = [&](const Picture& picture) { return apart_near(picture, wanted, with, nothing_there, &bare_land); };
+        std::println("machines, {}: their edges are {:.2f} of 255 off with 1 sample, {:.2f} with 4, {:.2f} over time, and {:.2f} if they are taken for land", follows ? "followed" : "crossing", off(with), off(with_four), off(known), off(unknown));
+        const auto [edge_one, inside_one] = by_place(with, wanted, with, nothing_there);
+        const auto [edge_four, inside_four] = by_place(with_four, wanted, with, nothing_there);
+        const auto [edge_known, inside_known] = by_place(known, wanted, with, nothing_there);
+        const auto [edge_unknown, inside_unknown] = by_place(unknown, wanted, with, nothing_there);
+        std::println("   outlines {:.2f}, {:.2f}, {:.2f}, {:.2f}; inside {:.2f}, {:.2f}, {:.2f}, {:.2f}", edge_one, edge_four, edge_known, edge_unknown, inside_one, inside_four, inside_known, inside_unknown);
+        // Inside, a thing that turns is lit anew in each picture, and the old colours must not drag the old light along.
+        CHECK(edge_known < 0.97 * edge_one && edge_known < 0.7 * edge_unknown && inside_known < 1.4 * inside_one);
+        CHECK(off(known) < 0.8 * off(unknown));
+        const Picture before = rough.picture(seen(kSteps), kSteps - 18, 0);
+        double ghost = 0, bare = 0;
+        for (std::size_t i = 0; i < known.size(); i += 3) {
+            const auto between = [&](const Picture& a, const Picture& b) { return std::abs(a[i] - b[i]) + std::abs(a[i + 1] - b[i + 1]) + std::abs(a[i + 2] - b[i + 2]); };
+            if (between(before, nothing_there) > 60 && between(with, nothing_there) == 0) {
+                ++bare;
+                ghost += between(known, before) < between(known, nothing_there) ? 1 : 0;
+            }
+        }
+        std::println("{} of {} pixels where they were still show them", ghost, bare);
+        CHECK(bare > 500 && ghost < 0.01 * bare);
+    }
+}
+
 // While someone walks and people move, nothing asks the heap for memory once the lists have grown.
 void test_heap(Card& card) {
     Walk walk(card, kWidth, kHeight, 1);
@@ -651,5 +755,6 @@ int main() {
     test_moving_shadow(*card, folder);
     test_what_is_remembered(*card);
     test_models_shapes_and_water(*card);
+    test_moving_models(*card, folder);
     test_heap(*card);
 }

@@ -86,6 +86,7 @@ void MovingModels::show(Things& things, const Camera& camera, float part, const 
     }
     placements_.resize(sum.placement);
     variants_.resize(sum.thing);
+    who_.resize(sum.thing);
     things.each_block<const Pose, const Shown>(jobs, [&](std::size_t first, std::span<const Thing> who, std::span<const Pose> poses, std::span<const Shown> shown) {
         const BlockData data(things, who, poses);
         for (std::size_t i = 0; i < who.size(); ++i) {
@@ -96,6 +97,7 @@ void MovingModels::show(Things& things, const Camera& camera, float part, const 
             const BoxModel& model = models_[shown[i].model];
             const Start& start = starts[shown[i].model + (only_shadow_[first + i] != 0 ? models_.size() : 0)];
             variants_[start.thing + place] = static_cast<std::uint16_t>(shown[i].variant % model.variants);
+            who_[start.thing + place] = number_of(who[i]);
             place_parts(model, data.pose(i, part), data.drive(i, part), camera.eye, std::span(placements_).subspan(start.placement + place * model.parts.size(), model.parts.size()));
         }
     });
@@ -103,7 +105,7 @@ void MovingModels::show(Things& things, const Camera& camera, float part, const 
     for (std::size_t m = 0; m < kinds; ++m) {
         if (counts[m] > 0) {
             const std::size_t model = m % models_.size();
-            groups_.push_back({handles_[model], std::span(placements_).subspan(starts[m].placement, counts[m] * models_[model].parts.size()), std::span(variants_).subspan(starts[m].thing, counts[m]), m >= models_.size()});
+            groups_.push_back({handles_[model], std::span(placements_).subspan(starts[m].placement, counts[m] * models_[model].parts.size()), std::span(variants_).subspan(starts[m].thing, counts[m]), m >= models_.size(), std::span<const std::uint64_t>(who_).subspan(starts[m].thing, counts[m])});
         }
     }
     painter_.place_models(groups_);
