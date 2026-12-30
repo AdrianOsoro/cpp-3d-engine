@@ -36,9 +36,9 @@ float largest(const Placement& at) {
 
 }  // namespace
 
-Shapes::Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device) {
+Shapes::Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), textures_(device) {
     pipeline_ = make_scene_pipeline(device, "shapes", make_shader(device, "shapes", kShapeVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2}),
-                                    make_shader(device, "shapes", kShapeFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 2}), false, samples);
+                                    make_shader(device, "shapes", kShapeFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 4, .uniforms = 2}), false, samples);
 }
 
 ShapeHandle Shapes::keep(const Shape& shape) {
@@ -77,7 +77,7 @@ void Shapes::send(SDL_GPUCommandBuffer* buffer) {
         if (!ENGINE_SHOULD(shape != nullptr) || shape->count == 0 || group.things.empty()) {
             continue;  // one that was given back: nothing is better than another shape
         }
-        shown_.push_back({shape, static_cast<std::uint32_t>(sum), static_cast<std::uint32_t>(group.things.size()), group.only_shadow});
+        shown_.push_back({shape, static_cast<std::uint32_t>(sum), static_cast<std::uint32_t>(group.things.size()), group.only_shadow, group.textures, ENGINE_SHOULD(group.layer < textures_.layers(group.textures)) ? group.layer : 0});
         sum += group.things.size();
         for (const ShapeThing& thing : group.things) {
             casters_.push_back({thing.at.put(shape->around.middle), shape->around.radius * largest(thing.at)});
@@ -110,7 +110,7 @@ void Shapes::send(SDL_GPUCommandBuffer* buffer) {
 }
 
 std::size_t Shapes::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift) const {
-    const Group group{four(shift, 0), {shown.first, 0, 0, 0}};
+    const Group group{four(shift, 0), {shown.first, shown.layer, 0, 0}};
     SDL_PushGPUVertexUniformData(buffer, 1, &group, sizeof(group));
     const std::array<SDL_GPUBuffer*, 2> read{shown.shape->corners.get(), things_.get()};
     SDL_BindGPUVertexStorageBuffers(pass, 0, read.data(), 2);
@@ -128,6 +128,7 @@ void Shapes::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
     SDL_BindGPUGraphicsPipeline(pass, pipeline_.get());
     for (const Shown& shown : shown_) {
         if (!shown.only_shadow) {
+            textures_.bind(pass, 3, shown.textures);
             triangles_ += draw(buffer, pass, shown, {});
             ++calls_;
         }
