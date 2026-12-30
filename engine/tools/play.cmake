@@ -1,7 +1,7 @@
 if(NOT TARGET engine_card)
   return()
 endif()
-engine_tool(play PROJECT_DIR LINK engine_card engine_replica)
+engine_tool(play PROJECT_DIR LINK engine_app engine_replica)
 
 # The number stands on the screen with F3, and a --test says at its end where the memory was asked for.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -20,7 +20,7 @@ if(ENGINE_COUNT_HEAP)
     if(name MATCHES "borders")
       set(borders --borders)
     endif()
-    add_test(NAME engine_${name} COMMAND engine_play ${CMAKE_SOURCE_DIR}/build/city-regions --view 256 --settings ${files}.txt --logs ${files}_logs ${borders}
+    add_test(NAME engine_${name} COMMAND engine_play ${ENGINE_ROOT}/build/city-regions --view 256 --settings ${files}.txt --logs ${files}_logs ${borders}
       --test 5,960,600 ${files}.png --most-requests 0.3)
     set_tests_properties(engine_${name} PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}"
       ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")

@@ -16,7 +16,7 @@ double worked_by_this_thread() {
     return static_cast<double>(now.tv_sec) * 1e3 + static_cast<double>(now.tv_nsec) / 1e6;
 }
 
-void Measured::note(const FramePace::Frame& frame, const LoadState& state, const FrameParts& parts) {
+void Measured::note(const Frame& frame, const LoadState& state, const FrameParts& parts) {
     if (frame.halted) {
         ++halts;
         halted += frame.passed;
@@ -33,12 +33,12 @@ void Measured::note(const FramePace::Frame& frame, const LoadState& state, const
     most_late = std::max(most_late, state.late);
 }
 
-void Measured::print(const CardPainter& painter, const LoadState& state) {
+void Measured::print(const PictureNumbers& drawn, const LoadState& state) {
     std::ranges::sort(frames);
     std::println("{} frames of {} x {}, {:.2f} ms each, one in a hundred longer than {:.2f} ms, longest {:.2f} ms; {} triangles, {} commands in {} calls; {:.0f} MB on the card", frames.size(),
-                 painter.width(), painter.height(), seconds * 1000 / static_cast<double>(frames.size()), frames[frames.size() * 99 / 100] * 1000, frames.back() * 1000, painter.numbers().triangles,
-                 painter.numbers().commands, painter.numbers().calls, static_cast<double>(painter.numbers().reserved_bytes) / 1e6);
-    std::println("the card was done {:.2f} ms after the last picture was handed in", painter.seconds_until_done() * 1000);
+                 drawn.width, drawn.height, seconds * 1000 / static_cast<double>(frames.size()), frames[frames.size() * 99 / 100] * 1000, frames.back() * 1000, drawn.triangles,
+                 drawn.commands, drawn.calls, static_cast<double>(drawn.reserved_bytes) / 1e6);
+    std::println("the card was done {:.2f} ms after the last picture was handed in", drawn.seconds_until_done * 1000);
     if (ENGINE_PROFILER != 0) {
         const double each = static_cast<double>(profiler::scopes() - scopes) / static_cast<double>(frames.size()), cost = profiler::seconds_of_a_scope();
         std::println("the profiler: {:.0f} scopes a frame on all threads, {:.0f} ns each, {:.3f} % of a frame", each, cost * 1e9, each * cost * static_cast<double>(frames.size()) / seconds * 100);
