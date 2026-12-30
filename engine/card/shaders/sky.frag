@@ -19,5 +19,5 @@ void main() {
     // The angle comes from the distance between the two directions: near the sun a cosine changes too little to tell them apart.
     const float angle = length(direction - frame.to_sun.xyz);
     light += frame.sun_light.rgb * 150.0 * (1.0 - smoothstep(0.0070, 0.0085, angle));
-    colour = vec4(behind_clouds(cloud_map, light, direction, 0.0), 1.0);
+    colour = vec4(behind_clouds(cloud_map, light, direction, 0.0), 0.0);
 }

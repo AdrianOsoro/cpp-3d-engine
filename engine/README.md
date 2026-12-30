@@ -551,6 +551,11 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   draws all sections in a buffer, and sides that face away from the eye are not even listed.
 - **Light first, screen colours last.** The card adds up light without an upper end and only then makes a picture of it, so glass
   tints as it should, and the light of lamps is simply added.
+- **Things that stand close together shade each other softly.** `CardPainter::draw_occlusion` looks along a few lines through each pixel how
+  high its neighbours stand before the sky (`shaders/occlusion.frag`, GTAO). Only light from around gets less, never the sun's: each surface
+  notes how much of its light that was. Beside a ball on a floor it comes within 0.04 of the exact share (`engine_card_occlusion_test`). It takes
+  0.95 ms at 1920 x 1080 where near things fill the picture, for it is worked out for each second pixel and far looks take smaller depth
+  pictures; the budget is 1.5. It needs edges that are smoothed over time (`AppRules::smooth_over_time`), as the lab has them.
 - **The eye gets used to the light.** `Painter::adapt_eye` (`view/eye.hpp`): a small copy of each picture says how bright it is, by the
   logarithm, and one pixel on the card remembers how far the eye is open and moves there: about a second into the dark, less before what is
   bright. Not all the way, so that night still looks like night. It costs 0.07 ms at 1920 x 1080, and the processor never waits for the number.
@@ -714,6 +719,8 @@ with the 67 % it chose.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
+- Occlusion knows only what the picture shows and what is within 2.5 m. So a room is still as bright as if it had no roof, and water over a dark
+  corner of its bed gets a little darker with it.
 - Debug lines do not follow the eye: with it they are as much too bright or too dark as the picture is changed.
 - Lamps (`Picture::lamps`) throw no shadows, so their light goes through walls. The lamps of the city are not among them yet: they shine but
   light nothing around them. A deep room gets as much light from around as an open street.

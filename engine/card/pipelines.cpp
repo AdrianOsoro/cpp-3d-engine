@@ -5,6 +5,7 @@
 
 #include "engine/card/card_eye.hpp"
 #include "engine/card/glow.hpp"
+#include "engine/card/occlusion.hpp"
 #include "engine/card/models.hpp"
 #include "engine/card/shapes.hpp"
 #include "engine/card/painter_parts.hpp"
@@ -242,6 +243,9 @@ void CardPainter::Parts::resize(int wide, int high) {
         smoother->resize(scene);
     }
     glow->use(glows, eye->used(), scene);
+    if (occlusion) {
+        occlusion->resize(scene);
+    }
     waters->resize(scene);
     picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
     if (share < 1) {

@@ -22,7 +22,7 @@ public:
     CardWatch(const CardWatch&) = delete;
     CardWatch& operator=(const CardWatch&) = delete;
 
-    void handed_in(SDL_GPUFence* fence);  // takes it over
+    void handed_in(SDL_GPUFence* fence);  // takes it over. Waits if the card is many pictures behind
     double seconds() const { return seconds_.load(std::memory_order_relaxed); }  // for the last picture that is done; 0 before the first
 
 private:
@@ -35,7 +35,7 @@ private:
     SDL_GPUDevice* device_;
     std::atomic<double> seconds_ = 0;
     std::mutex mutex_;
-    std::condition_variable news_;
+    std::condition_variable news_, room_;
     std::vector<Picture> under_way_;  // in turn, few at a time; a deque would ask the heap again and again
     bool stop_ = false;
     std::vector<std::jthread> threads_;  // as many as pictures can be under way, each with its own line in a trace
