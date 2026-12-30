@@ -10,7 +10,7 @@
 
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/yard.hpp"
-#include "engine/view/shape_file.hpp"
+#include "engine/view/shown_model.hpp"
 
 namespace lab {
 
@@ -20,21 +20,11 @@ namespace {
 
 constexpr int kRound = 20 * 60;  // steps for one turn: slow enough to look at, and every side comes by
 
-Surface surface_of(const ShapeMaterial& m) {
-    return {.red = m.colour[0], .green = m.colour[1], .blue = m.colour[2], .rough = m.rough, .shines = m.glows, .metal = m.metal};
-}
-
 class OwnModel final : public Scene {
 public:
-    OwnModel(Host& host, const std::filesystem::path& file) : painter_(host.painter()), yard_(host), post_(painter_, yard_, {20, 90, 20}, Yard::yellow) {
-        const ShapeModel model = load_shape_model(file);
-        Vec3 low{1e9F, 1e9F, 1e9F}, high = low * -1;
-        for (const ShapePart& part : model.parts) {
-            for (const ShapeCorner& corner : part.shape.corners) {
-                low = {std::min(low.x, corner.at.x), std::min(low.y, corner.at.y), std::min(low.z, corner.at.z)};
-                high = {std::max(high.x, corner.at.x), std::max(high.y, corner.at.y), std::max(high.z, corner.at.z)};
-            }
-        }
+    OwnModel(Host& host, const std::filesystem::path& file)
+        : painter_(host.painter()), yard_(host), post_(painter_, yard_, {20, 90, 20}, Yard::yellow), model_(painter_, load_shape_model(file)) {
+        const Vec3 low = model_.low(), high = model_.high();
         if (low.x > high.x) {
             throw std::runtime_error(file.string() + " has nothing in it to show");
         }
@@ -44,22 +34,8 @@ public:
         const int edge = std::clamp(static_cast<int>(std::ceil(reach_ * 2)) + 3, 5, 30);
         yard_.fill({-edge, -1, -edge}, {edge - 1, -1, edge - 1}, Yard::stone);
         yard_.finish();
-        try {
-            for (const Image& picture : model.pictures) {
-                pictures_.push_back(painter_.keep_textures({&picture, 1}));
-            }
-            for (const ShapePart& part : model.parts) {
-                parts_.push_back(painter_.keep_shape(part.shape));
-                const ShapeMaterial& material = model.materials.at(part.material);
-                things_.push_back({.at = {}, .surface = surface_of(material)});
-                worn_.push_back(material.picture != kNoPicture ? pictures_.at(material.picture) : TextureHandle{});
-            }
-        } catch (...) {
-            forget();
-            throw;
-        }
     }
-    ~OwnModel() override { forget(); }
+    ~OwnModel() override { painter_.place_shapes({}); }
 
     View view() const override {
         const double size = std::max({static_cast<double>(reach_), static_cast<double>(height_) / 2, 0.15});
@@ -76,33 +52,20 @@ public:
         const float angle = std::numbers::pi_v<float> * (1 + 2 * (static_cast<float>(turned_) + static_cast<float>(share)) / kRound);
         const Quat turn = turn_about({0, 1, 0}, angle);
         const Vec3 moved = turned(turn, to_middle_);
+        const Placement at = placement({Place{} + moved, turn}, picture.camera.eye);
         groups_.clear();
-        for (std::size_t i = 0; i < parts_.size(); ++i) {
-            things_[i].at = placement({Place{} + moved, turn}, picture.camera.eye);
-            groups_.push_back({.shape = parts_[i], .things = {&things_[i], 1}, .textures = worn_[i]});
-        }
+        model_.show({&at, 1}, groups_);
         painter_.place_shapes(groups_);
     }
     std::uint64_t state() const override { return mix(kNothingYet, turned_); }
 
 private:
-    void forget() {
-        painter_.place_shapes({});
-        for (const ShapeHandle part : parts_) {
-            painter_.forget_shape(part);
-        }
-        for (const TextureHandle picture : pictures_) {
-            painter_.forget_textures(picture);
-        }
-    }
     Painter& painter_;
     Yard yard_;
     Block post_;
+    ShownModel model_;
     Vec3 to_middle_;
     float height_ = 0, reach_ = 0;
-    std::vector<ShapeHandle> parts_;
-    std::vector<TextureHandle> pictures_, worn_;  // the second: one for each part
-    std::vector<ShapeThing> things_;
     std::vector<ShapeGroup> groups_;
     int turned_ = 0;
 };
