@@ -27,6 +27,14 @@ public:
     void draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);
     void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // glass, from far to near
 
+    // Into a shadow map, whose own pipeline is bound. `shift`: from the map's middle to the eye. Returns how many triangles that were.
+    std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
+    struct Caster {  // a ball round one part of a thing, from the eye
+        Vec3 middle;
+        float radius;
+    };
+    std::span<const Caster> casters() const { return casters_; }  // of this picture
+
     std::size_t triangles() const { return triangles_; }  // of the last picture
     std::size_t calls() const { return calls_; }
 
@@ -35,16 +43,19 @@ private:
         CardBuffer buffer;  // see model.vert
         std::uint32_t boxes = 0, parts = 0, colours = 0, variants = 0;
         bool any_clear = false;
+        std::vector<Caster> around;  // each part, as the model has it
     };
     struct Shown {  // a group of this picture
         const Kept* model;
         std::uint32_t first_placement, first_thing, things;
+        bool only_shadow;
     };
     struct Pane {  // a thing with something clear on it
         float distance;
         std::uint32_t shown, thing;
     };
-    void draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t first, std::uint32_t count, bool clear);
+    // Returns how many triangles
+    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t first, std::uint32_t count, bool clear, Vec3 shift = {}) const;
 
     SDL_GPUDevice* device_;
     CardPipeline solid_, clear_;
@@ -52,6 +63,7 @@ private:
     std::vector<ModelGroup> groups_;
     std::vector<Shown> shown_;
     std::vector<Pane> panes_;
+    std::vector<Caster> casters_;
     CardBuffer placements_, variants_;
     CardTransfer way_;
     std::size_t placement_room_ = 0, thing_room_ = 0;

@@ -44,7 +44,7 @@ void SoftwarePainter::prepare_models() {
         if (!kept.used || groups_[g].placements.size() != groups_[g].variants.size() * kept.model.parts.size()) {
             throw std::invalid_argument("a group of models does not fit its model");
         }
-        for (std::size_t from = 0; from < groups_[g].variants.size(); from += kBatch) {
+        for (std::size_t from = 0; !groups_[g].only_shadow && from < groups_[g].variants.size(); from += kBatch) {
             batches_.push_back({g, from, std::min(kBatch, groups_[g].variants.size() - from)});
         }
     }
