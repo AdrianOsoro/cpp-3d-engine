@@ -328,6 +328,17 @@ BoxModel read_model(std::string_view text, const std::string& file) {
     return std::move(model);
 }
 
+void must_fit(const BoxModel& model) {
+    for (const ModelBox& box : model.boxes) {
+        if (box.part >= model.parts.size() || std::ranges::any_of(box.colour, [&](std::size_t c) { return c >= model.colours; })) {
+            throw std::invalid_argument("the model " + model.name + " has a box without its part or colour");
+        }
+    }
+    if (model.palette.size() != model.colours * model.variants || model.variants == 0) {
+        throw std::invalid_argument("the palette of the model " + model.name + " has the wrong size");
+    }
+}
+
 BoxModel load_model(const std::filesystem::path& path) {
     const InputFile file(path);
     const Bytes bytes = file.read(0, file.size());
