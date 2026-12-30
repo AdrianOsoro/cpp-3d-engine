@@ -382,6 +382,35 @@ void bench() {
     }
 }
 
+// A shot between two posts touches neither: it must fly on as if they were not there.
+void test_fast_past_posts() {
+    int shots = 0, pushed = 0;
+    float most = 0;
+    for (const Shape shape : {Shape::box, Shape::ball, Shape::capsule}) {
+        for (const float speed : {20.0f, 60.0f, 300.0f, 900.0f}) {
+            for (int from = 0; from < 7; ++from) {
+                World world(Rules{.gravity = {}});
+                for (const double z : {-0.9, 0.9}) {
+                    Setup post;
+                    post.solid.half = {0.08f, 0.9f, 0.08f}, post.where = {{0, 0, z}, turn_about({0, 1, 0}, 0.3f * static_cast<float>(from))}, post.density = 0;
+                    world.add(post);
+                }
+                Setup shot;
+                shot.solid = {.shape = shape, .half = {0.15f, 0.15f, 0.15f}}, shot.where = {{-8.1 - from * 0.71, 0.1, from * 0.07}, {}}, shot.velocity = {speed, 0, 0};
+                const BodyId id = world.add(shot);
+                for (int i = 0; i < 60; ++i) {
+                    world.step(1.0f / 60);
+                }
+                const Vec3 off = world.velocity(id) - shot.velocity;
+                most = std::max(most, std::sqrt(dot(off, off)));
+                ++shots, pushed += dot(off, off) > 0 ? 1 : 0;
+            }
+        }
+    }
+    std::println("fast past posts: {} of {} shots at up to 900 m/s were pushed, by {:.2f} m/s at most", pushed, shots, most);
+    CHECK(pushed == 0);
+}
+
 }  // namespace
 
 int main(int count, char** words) {
@@ -395,6 +424,7 @@ int main(int count, char** words) {
     test_slide_over_blocks();
     test_fast();
     test_fast_pair();
+    test_fast_past_posts();
     test_slope();
     test_tip_over();
     test_bounce_and_balls();
