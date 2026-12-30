@@ -44,6 +44,9 @@ public:
     ModelHandle keep_model(const BoxModel& model) override;
     void forget_model(ModelHandle model) override;
     void place_models(std::span<const ModelGroup> groups) override;
+    ShapeHandle keep_shape(const Shape& shape) override;
+    void forget_shape(ShapeHandle shape) override;
+    void place_shapes(std::span<const ShapeGroup> groups) override;
     void draw(const Camera& camera, std::span<const DrawItem> items) override;  // does not wait for the card
 
     void resize(int width, int height);
