@@ -87,6 +87,7 @@ struct Caster {  // a ball round something that may throw a shadow, from the eye
     Vec3 middle;
     float radius = 0;
 };
+float largest(const Placement& at);  // by how much it makes things larger, the way in which it does so most
 class Shadows;  // shadows.hpp
 class Waters;   // water.hpp
 
