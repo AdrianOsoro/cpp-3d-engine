@@ -47,6 +47,7 @@ BodyId World::add(const Setup& s) {
     b.where = {s.where.at, evened(s.where.turn)};
     b.velocity = s.velocity, b.spin = s.spin;
     b.solid = s.solid;
+    b.layers = s.layers;
     b.friction = s.friction, b.bounce = s.bounce, b.rolling = s.solid.shape == Shape::box ? 0 : s.rolling * s.solid.half.x;
     const Vec3 h = s.solid.half;
     if (s.ground) {

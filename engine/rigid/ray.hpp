@@ -1,4 +1,5 @@
-// Where a straight line first meets a solid. Only geometry, like touch.hpp; for ground of triangles there is Ground::stops().
+// Where a straight line, or a ball that flies along one, first meets a solid. Only geometry, like touch.hpp; for ground of triangles there is
+// Ground::stops().
 #pragma once
 
 #include "engine/rigid/touch.hpp"
@@ -9,5 +10,14 @@ namespace engine::rigid {
 // does. A line that begins inside does not see the solid, so one can look out of whatever one is in. `out`: gets the direction in which the surface
 // faces there, of length 1, if the line meets it.
 float enters(const Solid& solid, Quat turn, Vec3 from, Vec3 way, Vec3* out = nullptr);
+
+// The same for a ball whose middle flies that way: after which part does it touch? `out` points from there to the ball's middle.
+float ball_enters(const Solid& solid, Quat turn, Vec3 from, Vec3 way, float radius, Vec3* out = nullptr);
+
+// The same for a rod with round ends, `skin` thick all round a line that goes from the middle to `half_line` and as far the other way.
+float enters_rod(Vec3 half_line, float skin, Vec3 from, Vec3 way);
+
+// The point of the solid, from its middle, that is nearest to `at`; `at` itself if that is inside.
+Vec3 nearest_in(const Solid& solid, Quat turn, Vec3 at);
 
 }  // namespace engine::rigid
