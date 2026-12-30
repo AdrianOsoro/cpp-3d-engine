@@ -64,6 +64,47 @@ void test_sky_light_is_the_sky() {
     CHECK(std::abs(brightness(up) - brightness(day.clear_sky_light)) < 0.03F * brightness(up));
 }
 
+// The blurred sky in a mirror against the exact sum: twenty thousand looks, as many each way as the tiny mirrors of such a surface throw there.
+void test_soft_sky() {
+    for (const Vec3 sun : {kAfternoonSun, unit({-0.8F, 0.12F, -0.4F}), unit({-0.8F, 0.02F, -0.4F})}) {
+        const Daylight day = daylight_at(sun);
+        const Vec3 land = day.sky_light[3];
+        const auto part_of = [](Vec3 a, Vec3 b, float part) { return a * (1 - part) + b * part; };
+        for (const float rough : {0.2F, 0.35F, 0.5F, 0.7F, 0.93F}) {
+            const float a = rough * rough;
+            float sum = 0, worst = 0;
+            int count = 0;
+            for (const float turn : {0.0F, 0.4F, 1.57F, 3.14F}) {
+                for (const float rise : {-0.5F, -0.1F, 0.02F, 0.1F, 0.3F, 0.6F, 0.95F}) {
+                    const float round = std::atan2(sun.z, sun.x) + turn, flat = std::sqrt(1 - rise * rise);
+                    const Vec3 to{flat * std::cos(round), rise, flat * std::sin(round)}, right = unit(cross(to, {0, 1, 0})), up = cross(right, to);
+                    Vec3 light;
+                    float whole = 0;
+                    constexpr int kLooks = 20000;
+                    for (int i = 0; i < kLooks; ++i) {
+                        const float part = (static_cast<float>(i) + 0.5F) / kLooks, angle = static_cast<float>(std::fmod(i * 0.6180339887, 1.0) * 6.283185307);
+                        const float c = std::sqrt((1 - part) / (1 + (a * a - 1) * part)), s = std::sqrt(1 - c * c);
+                        const Vec3 way = (right * (s * std::cos(angle)) + up * (s * std::sin(angle)) + to * c) * (2 * c) - to;
+                        const float counts = dot(way, to);
+                        if (counts > 0) {
+                            const Vec3 seen = way.y > 0 ? part_of(sky_towards(day, way), part_of(land, cloudy_sky_towards(day, way), way.y), a) : land;
+                            light = light + seen * counts;
+                            whole += counts;
+                        }
+                    }
+                    const float off = std::abs(brightness(soft_sky_towards(day, to, rough)) * whole / brightness(light) - 1);
+                    sum += off;
+                    worst = std::max(worst, off);
+                    ++count;
+                }
+            }
+            std::println("sun {:.2f} high, {:.2f} rough: the mirrored sky is {:.1f} % off on average, {:.0f} % at most", day.to_sun.y, rough, sum / static_cast<float>(count) * 100, worst * 100);
+            CHECK(sum / static_cast<float>(count) < 0.04F && worst < 0.18F);
+        }
+        CHECK(soft_sky_towards(day, {0, 1, 0}, 1) == day.sky_light[2]);  // a dull thing gets what a face gets
+    }
+}
+
 void test_any_hour() {
     float redder = 0, darker = 1e9F;
     for (const float degrees : {80.0F, 40.0F, 20.0F, 8.0F, 2.0F}) {
@@ -118,6 +159,7 @@ int main() {
     test_afternoon();
     test_white_in_the_shade();
     test_sky_light_is_the_sky();
+    test_soft_sky();
     test_any_hour();
     test_haze();
     test_tone();

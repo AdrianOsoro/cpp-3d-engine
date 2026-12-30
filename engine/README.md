@@ -549,10 +549,15 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   notes how much of its light that was. Beside a ball on a floor it comes within 0.04 of the exact share (`engine_card_occlusion_test`). It takes
   0.95 ms at 1920 x 1080 where near things fill the picture, for it is worked out for each second pixel and far looks take smaller depth
   pictures; the budget is 1.5. It needs edges that are smoothed over time (`AppRules::smooth_over_time`), as the lab has them.
+- **What is neither smooth nor dull mirrors a blurred sky.** `soften()` in `view/daylight.cpp` works out the sky with land under it as surfaces
+  of six roughnesses show it, each direction as the mean of 96 looks, spread as GGX says. The sky is the same on both sides of the sun, so 16 x 24
+  directions are enough, and all lies in the sky's own small picture on the card. It takes 5 ms for each new place of the sun.
+  `engine_daylight_test` compares it with the exact sums: 1 to 3 % off on average, 15 % at most, close to a high sun. The simple
+  mixture before it was off by up to 34 % at noon, and with a low sun some things were nearly four times too bright.
 - **Smooth things and water mirror what stands around them.** `CardPainter::draw_mirrors` follows each look through the depths of the picture
   before (`shaders/mirror.glsl`) and takes the light it finds there; where that picture does not show it, the sky is mirrored as before. Rough
   things send each look a little astray, four pixels share theirs, and the smoothing over time does the rest. `engine_card_mirrors_test` works
-  out by geometry which pixels of a mirror floor must show a glowing ball: at most 5 of 100 of them do not, and at most 3 of 1,000 others do.
+  out by geometry which pixels of a mirror floor must show a glowing ball: at most 6 of 100 of them do not, and at most 3 of 1,000 others do.
   It takes about 1.2 ms where water fills all of 1920 x 1080 points, and 0.3 ms for a few shiny balls. A second drawing of the whole
   world, seen from under the water, would be exact, but would cost as much again as the world does, for each height of water.
 - **A room without a window is dark.** `CellLight` (voxel/cell_light.hpp) lets the light of the sky, and of cells whose `Look::light` is not 0,

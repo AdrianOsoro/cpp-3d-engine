@@ -1,8 +1,11 @@
 #include "engine/view/daylight.hpp"
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+
+#include "engine/voxel/looks.hpp"
 
 namespace engine {
 
@@ -197,7 +200,101 @@ Daylight daylight_at(Vec3 to_sun) {
     for (std::size_t side = 0; side < 6; ++side) {
         day.sky_light[side] = above[side] + under[side];
     }
+    soften(day);
     return day;
+}
+
+namespace {
+
+constexpr float kSharpEdge = 0.02F;  // of the horizon in a mirror, as a sine
+
+float smooth(float from, float to, float x) {
+    const float t = std::clamp((x - from) / (to - from), 0.0F, 1.0F);
+    return t * t * (3 - 2 * t);
+}
+Vec3 mixed(Vec3 a, Vec3 b, float part) { return a * (1 - part) + b * part; }
+Vec3 sharp_sky(const Daylight& day, Vec3 direction) {
+    return mixed(day.sky_light[index_of(Side::down)], sky_towards(day, direction), smooth(-kSharpEdge, kSharpEdge, direction.y));
+}
+
+}  // namespace
+
+// Each direction gets the mean of what the tiny mirrors of such a surface show, as many of them as lie each way (GGX), seen from straight above:
+// B. Karis, "Real Shading in Unreal Engine 4" (2013). The rougher the surface, the more of the houses that daylight_at() puts before the sky
+// is in it, until it is as sky_light_on() for a dull one.
+void soften(Daylight& day) {
+    constexpr int kLooks = 96;
+    struct Mirrored {
+        Vec3 way;  // z is the direction itself
+        float counts;
+    };
+    const Vec3 around = day.sky_light[index_of(Side::down)];
+    const float flat_sun = std::sqrt(std::max(day.to_sun.x * day.to_sun.x + day.to_sun.z * day.to_sun.z, 1e-12F));
+    const Vec3 along{day.to_sun.x / flat_sun, 0, day.to_sun.z / flat_sun}, aside{-along.z, 0, along.x};
+    day.soft.clear();
+    day.soft.reserve(Daylight::kSoft * Daylight::kSoftUp * Daylight::kSoftAcross);
+    for (std::size_t layer = 1; layer <= Daylight::kSoft; ++layer) {
+        const float rough = static_cast<float>(layer) / (Daylight::kSoft + 1), a = rough * rough;
+        std::array<Mirrored, kLooks> looks;
+        float whole = 0;
+        for (int i = 0; i < kLooks; ++i) {
+            const float part = (static_cast<float>(i) + 0.5F) / kLooks, angle = static_cast<float>(i) * 2.3999632F;  // the golden angle
+            const float up = std::sqrt((1 - part) / (1 + (a * a - 1) * part)), flat = std::sqrt(1 - up * up);
+            const Vec3 way{2 * up * flat * std::cos(angle), 2 * up * flat * std::sin(angle), 2 * up * up - 1};
+            looks[static_cast<std::size_t>(i)] = {way, std::max(way.z, 0.0F)};
+            whole += std::max(way.z, 0.0F);
+        }
+        for (std::size_t j = 0; j < Daylight::kSoftUp; ++j) {
+            const float root = 2 * static_cast<float>(j) / (Daylight::kSoftUp - 1) - 1, rise = root * std::abs(root), flat = std::sqrt(std::max(1 - rise * rise, 0.0F));
+            for (std::size_t i = 0; i < Daylight::kSoftAcross; ++i) {
+                const float half = static_cast<float>(i) / (Daylight::kSoftAcross - 1);  // the sine of half the angle to the sun: more room near the sun
+                const float round = 1 - 2 * half * half, turned = std::sqrt(std::max(1 - round * round, 0.0F));
+                const Vec3 level = along * round + aside * turned, direction = level * flat + Vec3{0, rise, 0};
+                const Vec3 right{-level.z, 0, level.x}, up = cross(direction, right);
+                Vec3 sum;
+                for (const Mirrored& look : looks) {
+                    if (look.counts > 0) {
+                        const Vec3 way = right * look.way.x + up * look.way.y + direction * look.way.z;
+                        if (way.y > 0) {
+                            const Vec3 clear = sky_towards(day, way), cloudy = clear * (1 - kCloudsHide) + day.sun_light * kCloudsSend;
+                            sum = sum + mixed(clear, mixed(around, cloudy, way.y), a) * look.counts;
+                        } else {
+                            sum = sum + around * look.counts;
+                        }
+                    }
+                }
+                day.soft.push_back(sum * (1 / whole));
+            }
+        }
+    }
+}
+
+Vec3 soft_sky_towards(const Daylight& day, Vec3 direction, float rough) {
+    const float x = std::min(rough, 1.0F) * (Daylight::kSoft + 1);
+    const auto low = std::min(static_cast<std::size_t>(x), Daylight::kSoft);
+    const auto layer = [&](std::size_t number) {
+        if (number == 0) {
+            return sharp_sky(day, direction);
+        }
+        if (number > Daylight::kSoft) {
+            return sky_light_on(day, direction);
+        }
+        const float flat = std::sqrt((direction.x * direction.x + direction.z * direction.z) * (day.to_sun.x * day.to_sun.x + day.to_sun.z * day.to_sun.z));
+        const float round = (direction.x * day.to_sun.x + direction.z * day.to_sun.z) / std::max(flat, 1e-6F), root = std::copysign(std::sqrt(std::min(std::abs(direction.y), 1.0F)), direction.y);
+        const float across = std::sqrt(std::clamp(0.5F - round * 0.5F, 0.0F, 1.0F)) * (Daylight::kSoftAcross - 1), up = (root * 0.5F + 0.5F) * (Daylight::kSoftUp - 1);
+        const auto i = std::min(static_cast<std::size_t>(across), Daylight::kSoftAcross - 2), j = std::min(static_cast<std::size_t>(up), Daylight::kSoftUp - 2);
+        const auto at = [&](std::size_t m, std::size_t n) { return day.soft[((number - 1) * Daylight::kSoftUp + j + n) * Daylight::kSoftAcross + i + m]; };
+        const float right = across - static_cast<float>(i), above = up - static_cast<float>(j);
+        return mixed(mixed(at(0, 0), at(1, 0), right), mixed(at(0, 1), at(1, 1), right), above);
+    };
+    return mixed(layer(low), layer(low + 1), x - static_cast<float>(low));
+}
+
+// The light on the three sides nearest to it, by how far it turns to each. The squares add up to 1, so a face that looks straight to
+// one side gets exactly that side's.
+Vec3 sky_light_on(const Daylight& day, Vec3 normal) {
+    const auto from = [&](Side positive, Side negative, float n) { return day.sky_light[index_of(n >= 0 ? positive : negative)] * (n * n); };
+    return from(Side::east, Side::west, normal.x) + from(Side::up, Side::down, normal.y) + from(Side::south, Side::north, normal.z);
 }
 
 const Daylight& afternoon() {

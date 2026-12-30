@@ -46,16 +46,27 @@ float work_in(int tile) {
 }  // namespace
 
 void CardPainter::Parts::use_daylight(const Daylight& now) {
-    constexpr int kAcross = static_cast<int>(Daylight::kAcross), kUp = static_cast<int>(Daylight::kUp);
+    // Under the sky itself lie the blurred ones, two side by side.
+    static_assert(Daylight::kAcross == 2 * Daylight::kSoftAcross && Daylight::kSoft % 2 == 0);
+    constexpr int kAcross = static_cast<int>(Daylight::kAcross), kUp = static_cast<int>(Daylight::kUp + Daylight::kSoft / 2 * Daylight::kSoftUp);
+    Daylight today = now;
+    soften(today);
     CardTexture first;
     if (!sky_table) {
         first = make_texture(device, "sky table", SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, SDL_GPU_TEXTUREUSAGE_SAMPLER, kAcross, kUp);
     }
-    const auto bytes = static_cast<std::uint32_t>(now.sky.size() * 4 * sizeof(std::float16_t));  // not every card can mix 32-bit numbers
+    const auto bytes = static_cast<std::uint32_t>(static_cast<std::size_t>(kAcross * kUp) * 4 * sizeof(std::float16_t));  // not every card can mix 32-bit numbers
     const CardTransfer way = make_transfer(device, "sky table on its way", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes);
     auto* to = static_cast<std::float16_t*>(check(SDL_MapGPUTransferBuffer(device, way.get(), false), "the way to the graphics card"));
-    for (const std::array<float, 4>& one : now.sky) {
-        to = std::ranges::transform(one, to, [](float number) { return static_cast<std::float16_t>(number); }).out;
+    const auto put = [&](const std::array<float, 4>& one) { to = std::ranges::transform(one, to, [](float number) { return static_cast<std::float16_t>(number); }).out; };
+    std::ranges::for_each(today.sky, put);
+    for (std::size_t row = 0; row < Daylight::kSoft / 2 * Daylight::kSoftUp; ++row) {
+        const std::size_t pair = row / Daylight::kSoftUp * 2, up = row % Daylight::kSoftUp;
+        for (std::size_t across = 0; across < Daylight::kAcross; ++across) {
+            const std::size_t layer = pair + across / Daylight::kSoftAcross;
+            const Vec3 seen = today.soft[(layer * Daylight::kSoftUp + up) * Daylight::kSoftAcross + across % Daylight::kSoftAcross];
+            put({seen.x, seen.y, seen.z, 0});
+        }
     }
     SDL_UnmapGPUTransferBuffer(device, way.get());
     Commands work(device);
@@ -73,7 +84,7 @@ void CardPainter::Parts::use_daylight(const Daylight& now) {
     if (first) {
         sky_table = std::move(first);
     }
-    day = now;
+    day = std::move(today);
     ++changes;
     make_clouds(cloudy, Clouds::at_once);
 }
