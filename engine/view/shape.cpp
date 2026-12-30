@@ -51,6 +51,14 @@ void must_fit(const Shape& shape) {
             }
         }
     }
+    if (!shape.skin.empty() && shape.skin.size() != shape.corners.size()) {
+        throw std::invalid_argument("a shape has a skin for other corners than its own");
+    }
+    for (const SkinCorner& c : shape.skin) {
+        if (c.shares[0] + c.shares[1] + c.shares[2] + c.shares[3] != 255) {
+            throw std::invalid_argument("a corner of a shape follows its bones more or less than wholly");
+        }
+    }
 }
 
 Placement sized(const Placement& at, Vec3 size) {

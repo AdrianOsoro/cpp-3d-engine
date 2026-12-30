@@ -147,6 +147,12 @@ void test_clip(const Skeleton& skeleton) {
     }
     const Clip quiet(skeleton, still);
     CHECK(quiet.bytes() == kBones * 3 * (32 + 8));  // one moment for all
+    RawClip none{.name = "nothing turns", .moments = std::vector<BonePose>(std::size_t{2} * kBones)};
+    std::vector<BonePose> all(kBones);
+    Clip(skeleton, none).sample(0, all);
+    for (const BonePose& pose : all) {
+        CHECK(pose == BonePose{});  // to the last bit: a hair in each bone would add up along the chain
+    }
     const auto refused = [&](RawClip wrong, float most) { return throws<std::invalid_argument>([&] { const Clip c(skeleton, wrong, most); }); };
     CHECK(refused(raw, 1e-7F) && !refused(raw, 0.001F) && refused(raw, 0));
     RawClip wrong = raw;
