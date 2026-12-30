@@ -1,7 +1,7 @@
 # A model from a file, the whole way: engine_convert makes a .shape from the glTF of a lamp, and of a crate that wears a
-# picture, and the lab shows them, the same twice and as approved.
+# picture, and of a chair that Blender made, and the lab shows them, the same twice and as approved.
 # A file that is missing, damaged or something else ends the lab in words. To approve a new picture, after looking at it
-# (the same for the crate):
+# (the same for the others):
 #   build/engine/engine_convert engine/tests/models/lamp.gltf build/lamp.shape
 #   build/engine/engine_lab --model build/lamp.shape --steps 200 --picture build/lamp.ppm --approve engine/tests/models/lamp.ppm
 include(${CMAKE_CURRENT_LIST_DIR}/find_card.cmake)
@@ -13,8 +13,9 @@ file(REMOVE_RECURSE ${FOLDER})
 file(MAKE_DIRECTORY ${FOLDER})
 set(models ${CMAKE_CURRENT_LIST_DIR}/models)
 
-foreach(model lamp crate)
-  execute_process(COMMAND ${CONVERT} ${models}/${model}.gltf ${model}.shape WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE told)
+foreach(file lamp.gltf crate.gltf chair.glb)
+  get_filename_component(model ${file} NAME_WE)
+  execute_process(COMMAND ${CONVERT} ${models}/${file} ${model}.shape WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE told)
   if(NOT code EQUAL 0 OR told MATCHES "left out")
     message(FATAL_ERROR "engine_convert ${model}: ${code}\n${told}")
   endif()
@@ -38,4 +39,4 @@ foreach(wrong missing words half)
     message(FATAL_ERROR "${wrong}.shape should be refused by name: ${code}\n${told}")
   endif()
 endforeach()
-message("the lamp and the crate: twice the same, as approved; three wrong files refused")
+message("the lamp, the crate and the chair: twice the same, as approved; three wrong files refused")

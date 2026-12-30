@@ -48,7 +48,7 @@ finished only when the owner has seen it as well.
 - [x] Textures in arrays, with mipmaps made in linear light, and anisotropic filtering: black and white points far away are as bright as plain grey, stripes on a floor stay sharp at 25 m, and layers never mix (`engine_card_texture_test`, `engine_texture_test`). A model from a file brings its picture of colour, PNG or JPEG, the right way up (`engine_gltf_test`, `engine_lab_model`); those of roughness, metal and bumps are still left out
 - [x] One surface function for blocks and models: GGX, Smith, Schlick, Lambert. No surface gives back more light than it gets, and white ones lose none, to 3 in 100 against the exact sums (`engine_surface_test`); card and software painter agree (`engine_card_test`)
 - [ ] A panel in the lab for materials and lights
-- [ ] The lab shows a grid of spheres from rough to smooth and from plastic to metal, and a model from Blender stands there and in a street under the same light
+- [ ] The lab shows a grid of spheres from rough to smooth and from plastic to metal, and a model from Blender stands there and in a street under the same light (the spheres and a chair from Blender stand in the lab: `engine_lab_scenes`, `engine_lab_model`; the street is still to come)
 
 **F. Rigid bodies** (`rigid/`, all measured by `engine_rigid_test`; begun before D and E at the owner's wish of 30 December)
 - [x] A falling body follows the formula: 19.66 m in 2 s, the formula says 19.62
