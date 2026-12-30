@@ -13,7 +13,7 @@ namespace engine {
 namespace {
 
 constexpr std::string_view kWhat = "SHPE";
-constexpr std::uint32_t kVersion = 2;
+constexpr std::uint32_t kVersion = 3;
 constexpr std::size_t kNumbersOfCorner = 12;
 static_assert(sizeof(ShapeCorner) == kNumbersOfCorner * sizeof(float));
 
@@ -22,11 +22,31 @@ using CornerNumbers = std::array<float, kNumbersOfCorner>;  // in the order in w
 void put(ByteWriter& to, float value) { to.number(std::bit_cast<std::uint32_t>(value)); }
 float take(ByteReader& from) { return std::bit_cast<float>(from.number<std::uint32_t>()); }
 
+// Four bytes for each point, of a picture as of a relief.
+void put(ByteWriter& to, int width, int height, ByteView points) {
+    to.number(static_cast<std::uint32_t>(width));
+    to.number(static_cast<std::uint32_t>(height));
+    to.bytes(points);
+}
+void take(ByteReader& from, int& width, int& height, std::vector<std::uint8_t>& points) {
+    const auto wide = from.number<std::uint32_t>(), high = from.number<std::uint32_t>();
+    const std::uint64_t bytes = std::uint64_t{4} * wide * high;
+    if (wide > kMostTextureEdge || high > kMostTextureEdge || bytes > from.left()) {
+        throw std::runtime_error("the data is cut short");
+    }
+    const ByteView all = from.bytes(static_cast<std::size_t>(bytes));
+    width = static_cast<int>(wide), height = static_cast<int>(high);
+    points.assign(all.begin(), all.end());
+}
+
 }  // namespace
 
 void must_fit(const ShapeModel& model) {
     for (const Image& picture : model.pictures) {
         must_fit(picture);
+    }
+    for (const Relief& relief : model.reliefs) {
+        must_fit(relief);
     }
     for (const ShapeMaterial& m : model.materials) {
         const auto good = [](float value, float most) { return value >= 0 && value <= most; };  // false for what is no number
@@ -36,6 +56,9 @@ void must_fit(const ShapeModel& model) {
         }
         if (m.picture != kNoPicture && m.picture >= model.pictures.size()) {
             throw std::invalid_argument("the material '" + m.name + "' wants a picture that is not there");
+        }
+        if (m.relief != kNoPicture && m.relief >= model.reliefs.size()) {
+            throw std::invalid_argument("the material '" + m.name + "' wants a relief that is not there");
         }
     }
     for (const ShapePart& part : model.parts) {
@@ -51,9 +74,11 @@ Bytes packed(const ShapeModel& model) {
     ByteWriter rest;
     rest.number(static_cast<std::uint32_t>(model.pictures.size()));
     for (const Image& picture : model.pictures) {
-        rest.number(static_cast<std::uint32_t>(picture.width));
-        rest.number(static_cast<std::uint32_t>(picture.height));
-        rest.bytes(picture.rgba);
+        put(rest, picture.width, picture.height, picture.rgba);
+    }
+    rest.number(static_cast<std::uint32_t>(model.reliefs.size()));
+    for (const Relief& relief : model.reliefs) {
+        put(rest, relief.width, relief.height, relief.points);
     }
     rest.number(static_cast<std::uint32_t>(model.materials.size()));
     for (const ShapeMaterial& m : model.materials) {
@@ -62,6 +87,7 @@ Bytes packed(const ShapeModel& model) {
             put(rest, value);
         }
         rest.number(m.picture);
+        rest.number(m.relief);
     }
     rest.number(static_cast<std::uint32_t>(model.parts.size()));
     for (const ShapePart& part : model.parts) {
@@ -108,21 +134,20 @@ ShapeModel unpacked(ByteView bytes) {
     };
     model.pictures.resize(count(2 * sizeof(std::uint32_t) + 4));
     for (Image& picture : model.pictures) {
-        const auto width = from.number<std::uint32_t>(), height = from.number<std::uint32_t>();
-        const std::uint64_t bytes_of_it = std::uint64_t{4} * width * height;
-        if (width > kMostTextureEdge || height > kMostTextureEdge || bytes_of_it > from.left()) {
-            throw std::runtime_error("the data is cut short");
-        }
-        const ByteView points = from.bytes(static_cast<std::size_t>(bytes_of_it));
-        picture = {static_cast<int>(width), static_cast<int>(height), {points.begin(), points.end()}};
+        take(from, picture.width, picture.height, picture.rgba);
     }
-    model.materials.resize(count(2 + 8 * sizeof(float) + sizeof(std::uint32_t)));
+    model.reliefs.resize(count(2 * sizeof(std::uint32_t) + 4));
+    for (Relief& relief : model.reliefs) {
+        take(from, relief.width, relief.height, relief.points);
+    }
+    model.materials.resize(count(2 + 8 * sizeof(float) + 2 * sizeof(std::uint32_t)));
     for (ShapeMaterial& m : model.materials) {
         m.name = from.text();
         for (float* const value : {&m.colour[0], &m.colour[1], &m.colour[2], &m.metal, &m.rough, &m.glows[0], &m.glows[1], &m.glows[2]}) {
             *value = take(from);
         }
         m.picture = from.number<std::uint32_t>();
+        m.relief = from.number<std::uint32_t>();
     }
     model.parts.resize(count(3 * sizeof(std::uint32_t)));
     for (ShapePart& part : model.parts) {

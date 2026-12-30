@@ -2,6 +2,7 @@
 // without a smaller picture that has already mixed them, it would flicker.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -12,7 +13,9 @@ struct Image {
     std::vector<std::uint8_t> rgba;  // from the upper left, row by row, in the colours of a screen (sRGB). The fourth says how solid
 };
 inline constexpr int kMostTextureEdge = 8192;  // every graphics card that Vulkan knows takes as much, or nearly
-void must_fit(const Image& image);  // throws std::invalid_argument if it is empty, too large, or has not as many bytes as its size says
+// Both throw std::invalid_argument if it is empty, too large, or has not as many bytes as its size says.
+void must_fit(const Image& image);
+void must_fit(int width, int height, std::size_t bytes);
 
 // The image itself, then half as wide and high each time (rounded down, never less than 1), down to a single point. They are mixed as light,
 // not as screen colours: black and white side by side are 188 from far away, as for the eye, and not 128, which would be far too dark.

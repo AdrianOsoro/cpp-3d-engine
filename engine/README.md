@@ -151,8 +151,9 @@ scripts/lab.sh --model chair.glb
 ```
 
 The script converts it with `engine_convert`, which says what it leaves out, and the lab shows it as large as it is, turning slowly, beside a post as high as
-a person. Colours with their pictures (PNG or JPEG), metal, roughness and light of its own are there; pictures of roughness, metal and bumps are not yet.
-`tests/models/lamp.gltf`, `crate.gltf` and `chair.glb`, which Blender made, are three to try. A `.shape` from before 30 December 2026 has to be converted anew.
+a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and light of its own are there. A surface is as much metal
+as its picture says on average; pictures of light and shade are not there yet.
+`tests/models/lamp.gltf`, `crate.gltf`, `chair.glb` and `chest.glb` are four to try; Blender made the last two. A `.shape` from before 30 December 2026 has to be converted anew.
 
 ## From a cell to a pixel
 
@@ -614,7 +615,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   `shape_colour.glsl` leans the normal by it, before `light_from()` works out the light, which does not know of it. Only the light changes: the outline
   stays straight, and joints throw no shadows. Smaller pictures keep the slopes that they lose as roughness (Toksvig, 2005), or walls would glitter
   from afar. `engine_card_relief_test`: a flat floor whose relief leans is at most 1 of 255 beside a floor that leans itself. The scene "House without
-  cells" is made of beams with reliefs. Shapes and the faces of cells have them; models from files do not yet.
+  cells" is made of beams with reliefs. Shapes, models from files and the faces of cells have them.
 - **Bricks, stones, planks, concrete and plaster are worked out, not photographed** (`view/coverings.hpp`): a picture and its relief, for shapes as they are and
   for cells through `add_as_pattern()`. A pattern only makes lighter and darker, half the light on average, so a wall keeps the colour that the game gave
   it (`engine_coverings_test`). Only `adapter/` knows which blocks wear which. Cost: a street full of walls at 1920 x 1080 took 5.2 ms and now takes 5.8,

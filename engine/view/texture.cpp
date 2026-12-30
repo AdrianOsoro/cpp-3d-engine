@@ -11,14 +11,15 @@
 
 namespace engine {
 
-void must_fit(const Image& image) {
-    if (image.width < 1 || image.height < 1 || image.width > kMostTextureEdge || image.height > kMostTextureEdge) {
-        throw std::invalid_argument("a picture of " + std::to_string(image.width) + " x " + std::to_string(image.height) + " points; it can have 1 to " + std::to_string(kMostTextureEdge) + " each way");
+void must_fit(int width, int height, std::size_t bytes) {
+    if (width < 1 || height < 1 || width > kMostTextureEdge || height > kMostTextureEdge) {
+        throw std::invalid_argument("a picture of " + std::to_string(width) + " x " + std::to_string(height) + " points; it can have 1 to " + std::to_string(kMostTextureEdge) + " each way");
     }
-    if (image.rgba.size() != kNumbersEach * static_cast<std::size_t>(image.width) * static_cast<std::size_t>(image.height)) {
+    if (bytes != kNumbersEach * static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) {
         throw std::invalid_argument("a picture has not as many bytes as its size says");
     }
 }
+void must_fit(const Image& image) { must_fit(image.width, image.height, image.rgba.size()); }
 
 // The two curves of the sRGB standard, IEC 61966-2-1.
 float light_of(std::uint8_t screen) {
