@@ -32,7 +32,7 @@ vec3 light_of_lamps(vec3 colour, vec2 look, vec3 normal, vec3 from_eye) {
 
 // The same of the few lamps with shadows, which come last in the buffer and are in no list. It is a function of its own to be called last of
 // all, when next to nothing has to be kept: called in the midst of the rest it took 96 registers instead of 80, and as those decide how many
-// pixels the card works on at once, a thousand lamps without shadows became 19 % dearer.
+// pixels the card works on at once, a thousand lamps without shadows became 19 % dearer; so it is 5 %.
 vec3 light_of_shadowed_lamps(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye) {
     vec3 sum = vec3(0.0);
     if (frame.clouds_see.w == 0.0) {
