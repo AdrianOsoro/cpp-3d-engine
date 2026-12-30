@@ -64,6 +64,14 @@ int main() {
     const float flat = 8 * ((x - r) * (y - r) + (y - r) * (z - r) + (z - r) * (x - r)), core = 8 * (x - r) * (y - r) * (z - r);
     test_shape(rounded_box({x, y, z}, r, 64), flat + edges / 4 * 2 * kPi * r + 4 * kPi * r * r, core + flat * r + edges / 4 * kPi * r * r + 4 * kPi / 3 * r * r * r);
     CHECK(throws<std::invalid_argument>([] { rounded_box({1, 1, 0.05F}, 0.1F, 8); }));
+    // A formula of a ball is that ball, and where it closes there is no seam in the light.
+    const auto formula = [](float round, float down) { return Vec3{std::sin(down * kPi) * std::cos(2 * kPi * round), std::cos(down * kPi), -std::sin(down * kPi) * std::sin(2 * kPi * round)}; };
+    const Shape bent_ball = bent(64, 32, formula);
+    test_shape(bent_ball, 4 * kPi, 4 * kPi / 3);
+    for (const ShapeCorner& c : bent_ball.corners) {
+        CHECK(std::abs(c.at.y) > 0.99F || dot(c.normal, c.at) > 0.9999F);
+    }
+    CHECK(throws<std::invalid_argument>([&] { bent(2, 8, formula); }) && throws<std::invalid_argument>([] { bent(8, 8, [](float, float) { return Vec3{1 / 0.0F, 0, 0}; }); }));
     Shape bad = ball(8);
     bad.triangles[5] = static_cast<std::uint32_t>(bad.corners.size());
     CHECK(throws<std::invalid_argument>([&] { must_fit(bad); }));

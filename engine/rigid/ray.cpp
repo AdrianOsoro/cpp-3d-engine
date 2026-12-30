@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/rigid/world_parts.hpp"
+
 namespace engine::rigid {
 
 namespace {
@@ -32,23 +34,6 @@ float enters_box(Vec3 from, Vec3 way, Vec3 half) {
     return outside && in <= out ? in : 1;
 }
 
-// Its two ends are balls, and between them is a cylinder.
-float enters_capsule(Vec3 from, Vec3 way, float skin, float line) {
-    const Vec3 nearest{0, std::clamp(from.y, -line, line), 0};
-    if (dot(from - nearest, from - nearest) <= skin * skin) {
-        return 1;
-    }
-    float first = std::min(enters_ball(from - Vec3{0, line, 0}, way, skin), enters_ball(from + Vec3{0, line, 0}, way, skin));
-    const float a = way.x * way.x + way.z * way.z, b = from.x * way.x + from.z * way.z, c = from.x * from.x + from.z * from.z - skin * skin, under = b * b - a * c;
-    if (a > 0 && b < 0 && c > 0 && under >= 0) {
-        const float at = (-b - std::sqrt(under)) / a;
-        if (at < first && std::abs(from.y + way.y * at) <= line) {
-            first = at;
-        }
-    }
-    return first;
-}
-
 // Which way the surface faces at a point on it.
 Vec3 faces(const Solid& solid, Vec3 at) {
     if (solid.shape != Shape::box) {
@@ -62,13 +47,77 @@ Vec3 faces(const Solid& solid, Vec3 at) {
     return under.y <= under.z ? Vec3{0, std::copysign(1.0f, at.y), 0} : Vec3{0, 0, std::copysign(1.0f, at.z)};
 }
 
+// The box made thicker by `radius` all round, with round edges: three boxes, each longer one way, and a rod along each of the twelve edges.
+float enters_thick_box(Vec3 from, Vec3 way, Vec3 half, float radius) {
+    float first = std::min({enters_box(from, way, half + Vec3{radius, 0, 0}), enters_box(from, way, half + Vec3{0, radius, 0}), enters_box(from, way, half + Vec3{0, 0, radius})});
+    for (const float one : {-1.0f, 1.0f}) {
+        for (const float two : {-1.0f, 1.0f}) {
+            first = std::min({first, enters_rod({half.x, 0, 0}, radius, from - Vec3{0, half.y * one, half.z * two}, way), enters_rod({0, half.y, 0}, radius, from - Vec3{half.x * one, 0, half.z * two}, way),
+                              enters_rod({0, 0, half.z}, radius, from - Vec3{half.x * one, half.y * two, 0}, way)});
+        }
+    }
+    return first;
+}
+
+Vec3 nearest_in(const Solid& solid, Vec3 at) {
+    const Vec3 h = solid.half;
+    if (solid.shape == Shape::box) {
+        return {std::clamp(at.x, -h.x, h.x), std::clamp(at.y, -h.y, h.y), std::clamp(at.z, -h.z, h.z)};
+    }
+    const float half = solid.shape == Shape::capsule ? h.y : 0;
+    const Vec3 line{0, std::clamp(at.y, -half, half), 0}, off = at - line;
+    const float far = length(off);
+    return far <= h.x ? at : line + off * (h.x / far);
+}
+
 }  // namespace
+
+// Its two ends are balls, and between them is a cylinder.
+float enters_rod(Vec3 half_line, float skin, Vec3 from, Vec3 way) {
+    const float half = length(half_line);
+    const Vec3 along = half > 0 ? half_line * (1 / half) : Vec3{0, 1, 0};
+    const float up = dot(from, along), climbs = dot(way, along);
+    const Vec3 nearest = from - along * std::clamp(up, -half, half);
+    if (dot(nearest, nearest) <= skin * skin) {
+        return 1;
+    }
+    float first = std::min(enters_ball(from - half_line, way, skin), enters_ball(from + half_line, way, skin));
+    const Vec3 beside = from - along * up, across = way - along * climbs;
+    const float a = dot(across, across), b = dot(beside, across), c = dot(beside, beside) - skin * skin, under = b * b - a * c;
+    if (a > 0 && b < 0 && c > 0 && under >= 0) {
+        const float at = (-b - std::sqrt(under)) / a;
+        if (at < first && std::abs(up + climbs * at) <= half) {
+            first = at;
+        }
+    }
+    return first;
+}
+
+Vec3 nearest_in(const Solid& solid, Quat turn, Vec3 at) { return turned(turn, nearest_in(solid, turned(back(turn), at))); }
 
 float enters(const Solid& solid, Quat turn, Vec3 from, Vec3 way, Vec3* out) {
     from = turned(back(turn), from), way = turned(back(turn), way);
-    const float at = solid.shape == Shape::ball ? enters_ball(from, way, solid.half.x) : solid.shape == Shape::capsule ? enters_capsule(from, way, solid.half.x, solid.half.y) : enters_box(from, way, solid.half);
+    const float at = solid.shape == Shape::ball ? enters_ball(from, way, solid.half.x) : solid.shape == Shape::capsule ? enters_rod({0, solid.half.y, 0}, solid.half.x, from, way) : enters_box(from, way, solid.half);
     if (out != nullptr && at < 1) {
         *out = turned(turn, faces(solid, from + way * at));
+    }
+    return at;
+}
+
+float ball_enters(const Solid& solid, Quat turn, Vec3 from, Vec3 way, float radius, Vec3* out) {
+    if (solid.shape != Shape::box) {
+        Solid grown = solid;
+        grown.half.x += radius;
+        return enters(grown, turn, from, way, out);
+    }
+    from = turned(back(turn), from), way = turned(back(turn), way);
+    if (const Vec3 off = from - nearest_in(solid, from); dot(off, off) <= radius * radius) {
+        return 1;
+    }
+    const float at = enters_thick_box(from, way, solid.half, radius);
+    if (out != nullptr && at < 1) {
+        const Vec3 middle = from + way * at;
+        *out = turned(turn, unit(middle - nearest_in(solid, middle)));
     }
     return at;
 }

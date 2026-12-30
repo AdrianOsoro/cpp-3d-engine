@@ -14,9 +14,11 @@
 // Places are doubles; everything that is reckoned counts from one of the two bodies. So a tower 300 km out stands as well as here.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -36,6 +38,7 @@ struct Setup {
     float density = 500;       // kg a cubic metre, as wood; 0: it never moves, like ground
     float friction = 0.6f;     // of two bodies that touch, the geometric mean counts
     float bounce = 0;          // 0 to 1; of two, the greater
+    std::uint32_t layers = 1;  // which kinds of thing it is, one bit each, as the game likes: for who asks only for some of them
     float rolling = 0.05f;     // what slows a rolling ball: like friction, but far less. As a football on grass; steel on steel has 0.001
     std::shared_ptr<const Ground> ground{};  // then it is this, not `solid`, and never moves, whatever its density. Many may share one
 };
@@ -43,6 +46,18 @@ struct Setup {
 struct Rules {
     Vec3 gravity{0, -9.81f, 0};
     int parts = 4;             // each step is cut into so many; for what hangs together by joints into twice as many
+};
+
+struct Asking {  // whom a question to the world is about
+    std::uint32_t layers = UINT32_MAX;  // only bodies that are in one of these
+    BodyId but{};                       // and not this one
+};
+
+struct Met {
+    BodyId body;
+    float part = 1;  // of the way
+    Place at;        // where they touch
+    Vec3 out;        // the way that the body's surface faces there, of length 1
 };
 
 struct Meeting {  // of something that is no body itself, but asks what it would touch
@@ -96,6 +111,11 @@ public:
     Vec3 velocity(BodyId id) const { return bodies_[id.slot].velocity; }
     Vec3 spin(BodyId id) const { return bodies_[id.slot].spin; }
     float mass(BodyId id) const { return bodies_[id.slot].per_kilo > 0 ? 1 / bodies_[id.slot].per_kilo : 0; }
+    float friction(BodyId id) const { return bodies_[id.slot].friction; }
+    // What a push of 1 newton second at `from_middle` does at once to the speed of that point, in the direction of `push`, which has length 1.
+    float gives(BodyId id, Vec3 from_middle, Vec3 push) const;
+    // The spin that a turning of so many newton metre seconds gives it.
+    Vec3 spun_by(BodyId id, Vec3 turning) const { return bodies_[id.slot].loose * turning; }
     bool asleep(BodyId id) const { return bodies_[id.slot].asleep; }
     Vec3 angular_momentum(BodyId id) const;
     // `push` in newton seconds, at a point `from_middle` of the body. Wakes it.
@@ -107,17 +127,24 @@ public:
     // `along`: kilos that the body has to drag with it and that weigh nothing, such as the water round a ball. What sleeps is not asked.
     void carry(BodyId id, Vec3 force, Vec3 turning, float along = 0);
     void wake(BodyId id);
+    // Two bodies that push each other through something that is no body, as a car does through its wheels what it drives over. In the next step they
+    // belong together as if they touched: if one is awake the other wakes, and they fall asleep together.
+    void lean(BodyId one, BodyId two);
+
+    // The first body on a straight way: that of a line, or with a `radius` that of a ball. What it begins in it does not see.
+    std::optional<Met> first_on(Place from, Vec3 way, float radius = 0, const Asking& asking = {}) const;
 
     // Adds all that `solid` would touch there, or comes nearer to than `reach`, in the order of the bodies.
-    void meet(const Solid& solid, const Transform& where, float reach, std::vector<Meeting>& out) const;
+    void meet(const Solid& solid, const Transform& where, float reach, std::vector<Meeting>& out, const Asking& asking = {}) const;
 
     // Adds every body that can move and came nearer to `middle` than `reach` anywhere on its way in the last step, or a little farther, in the
     // order of the bodies.
     void passing(Place middle, float reach, std::vector<Passing>& out) const;
 
     // Adds every body, also one that never moves, of which something may be nearer to `middle` than `reach`, in the order of the bodies.
-    void around(Place middle, float reach, std::vector<Standing>& out) const;
+    void around(Place middle, float reach, std::vector<Standing>& out, const Asking& asking = {}) const;
 
+    const Rules& rules() const { return rules_; }
     std::size_t bodies() const { return alive_; }
     std::size_t awake() const;
 
@@ -150,6 +177,7 @@ private:
         Solid solid;
         std::shared_ptr<const Ground> ground;
         float friction = 0, bounce = 0, rolling = 0, reach = 0;  // reach: from the middle to the farthest corner
+        std::uint32_t layers = 1;
         float still = 0;             // seconds
         Transform rests{};           // where it was when that began
         Vec3 force, turning;         // see carry(): for this step,
@@ -214,6 +242,7 @@ private:
     void find_pairs(float seconds);
     void touch_grounds(float seconds, Jobs* jobs);
     void find_contacts(float seconds, Jobs* jobs);
+    bool is_asked(std::uint32_t slot, const Asking& asking) const;
     float look_ahead(const Body& a, const Body& b, float seconds) const;
     bool one_family(std::uint32_t a, std::uint32_t b) const { return bodies_[a].family == bodies_[b].family && bodies_[a].family != UINT32_MAX; }
     bool flies_past(const Body& a, const Body& b, const Touch& t, float seconds) const;
@@ -262,6 +291,7 @@ private:
     std::vector<std::vector<Touch>> on_ground_touches_;  // and where they touch
     std::vector<std::uint32_t> order_, place_;     // contacts, island by island; where the next one of an island goes
     std::vector<Batch> batches_;
+    std::vector<std::array<BodyId, 2>> leaning_;  // for the next step
     std::vector<Alone> alone_;                     // of those of moving_ that carry something
     std::vector<Joint> joints_;
     std::vector<std::uint32_t> free_joints_, joint_order_;
