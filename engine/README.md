@@ -68,6 +68,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk; inside it `difference` (what differs, and how it goes back into the land) and `changes_file` (the format of the file). `saved_worlds`: the list of saves. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls, crouches, climbs ladders, swims, and rides on lifts and turntables. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `doll`: people who fall, made of sixteen bones. `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). `soft_body`: cloth, nets and jelly, with ready `soft_plans`. `breakable`: things of many parts that tear where they bear too much, with `break_plans` for beams and joints, `stress` (what every seam bears) and `block_solver` (its equations). `weight` and `world_whole`: several solids that move as one body. |
+| `animation/` | Bones and how they move, for people, animals and machines. `skeleton`: which bone hangs on which. `clip`: a recorded movement, packed. `blend`: several made into one. `acting`: what a character does now and what next, by states and ways between them. `limb`: a foot onto a step, a hand to a handle. It draws nothing. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom, `systems` what a game does to them in each step, side by side where that is safe, `events` what has happened, `description` what a struct consists of, `prefab` things made as a text says. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
@@ -374,6 +375,25 @@ player is one of them (`LandWithCreatures`), and builds nothing where somebody s
 
 `engine_play --creatures 1000` shows them, as plain figures of one colour (`view/figures`). Without it one walks about near the player, and none in a test.
 They are not saved with the world: whoever leaves it and comes back meets others.
+
+## Movements
+
+```cpp
+engine::Acting acting(role);                          // one for each character; `role` says what all of its kind can do
+acting.set(kSpeed, metres_a_second), acting.tell(kJump);
+acting.step(1 / 60.0F, heard);                        // `heard`: feet that touched the ground in this step
+engine::stand(skeleton, acting.stance(), stood);      // where each bone is
+```
+
+- **A clip is packed when it is made.** Only those moments stay from which the others can be reckoned, and a turn takes 6 bytes instead of 16. How far a
+  bone may lie off is given, and how far one does is measured at every moment: 1 mm if nobody says otherwise. A walk becomes about a seventh as large.
+- **Walk and run are one state**: by the speed both are mixed, and go round in the same time, so that the left foot meets the left foot.
+- **Nobody jumps.** One state fades into the next. Whoever changes his mind in the middle goes on from exactly how he stands. The test does that sixty
+  times a second and looks whether steps an eighth as long also move every bone an eighth as far.
+- **A second layer** does something with a part of the bones only: someone waves while they walk, and the legs know nothing of it.
+- **Marks** in a clip are heard exactly once, however long the steps are: a foot, a fist, the end of a jump.
+- **Who is far away is reckoned less often**, down to every eighth step, and moved evenly between. Measured with 65 bones, half walking and half running:
+  5.6 us in a step near by, 1.3 us far away, and nothing from the heap.
 
 ## Damaged files
 
