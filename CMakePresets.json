@@ -30,7 +30,7 @@
     { "name": "release", "configurePreset": "release" },
     { "name": "ship", "configurePreset": "ship" },
     { "name": "debug", "configurePreset": "debug" },
-    { "name": "threads", "configurePreset": "threads", "targets": ["engine_base_test", "engine_errands_test", "engine_loading_test", "engine_land_changes_test", "engine_things_test", "engine_creatures_test", "engine_world_save_test", "engine_rigid_test"] }
+    { "name": "threads", "configurePreset": "threads", "targets": ["engine_base_test", "engine_errands_test", "engine_jobs_test", "engine_loading_test", "engine_land_changes_test", "engine_things_test", "engine_systems_test", "engine_creatures_test", "engine_world_save_test", "engine_rigid_test"] }
   ],
   "testPresets": [
     { "name": "release", "configurePreset": "release", "filter": { "exclude": { "label": "^long$" } } },
@@ -40,7 +40,7 @@
     {
       "name": "threads",
       "configurePreset": "threads",
-      "filter": { "include": { "name": "^engine_(base_test|errands_test|things_test|creatures_test|world_save_test|races_are_noticed|rigid_test|loading_threads|loading_slow_looks|land_changes_like_loaded_anew_threads)$" } }
+      "filter": { "include": { "name": "^engine_(base_test|errands_test|jobs_test|things_test|systems_test|creatures_test|world_save_test|races_are_noticed|rigid_test|loading_threads|loading_slow_looks|land_changes_like_loaded_anew_threads)$" } }
     }
   ]
 }
