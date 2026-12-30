@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <tuple>
 
+#include "engine/rigid/capsule.hpp"
 #include "engine/rigid/outline.hpp"
 
 namespace engine::rigid {
@@ -31,10 +32,10 @@ bool meet(Vec3 low_a, Vec3 high_a, Vec3 low_b, Vec3 high_b) {
     return low_a.x <= high_b.x && low_b.x <= high_a.x && low_a.y <= high_b.y && low_b.y <= high_a.y && low_a.z <= high_b.z && low_b.z <= high_a.z;
 }
 
-// Adds a touch to those found so far. Triangles that lie side by side push the same way; of all their points four carry the body: those far
-// out along its diagonals, and deep. Without the second a crate on a ridge kept its four corners, which hung in the air, and lost the point that it
+// Adds a touch to those found so far. Triangles that lie side by side push the same way; of all their points a few carry the body: for
+// each of `ways` the one that is farthest out that way, and deep. Of a box these are its diagonals, of a capsule both ends of its line. Without the second a crate on a ridge kept its four corners, which hung in the air, and lost the point that it
 // lay on. Without the first it would wobble.
-void add(std::vector<Touch>& out, std::size_t from, const Touch& t, Vec3 along, Vec3 across) {
+void add(std::vector<Touch>& out, std::size_t from, const Touch& t, std::span<const Vec3> ways) {
     Touch* same = nullptr;
     for (std::size_t i = from; i < out.size() && same == nullptr; ++i) {
         same = dot(out[i].away, t.away) > kSameWay ? &out[i] : nullptr;
@@ -55,9 +56,8 @@ void add(std::vector<Touch>& out, std::size_t from, const Touch& t, Vec3 along, 
             there->gap = p.gap;
         }
     }
-    if (count > 4) {
-        const std::array<Vec3, 4> ways{along + across, across - along, Vec3{} - along - across, along - across};
-        for (std::size_t k = 0; k < 4; ++k) {
+    if (static_cast<std::size_t>(count) > ways.size()) {
+        for (std::size_t k = 0; k < ways.size(); ++k) {
             const float deeper = dot(ways[k], ways[k]) / kDeeper;
             const auto worth = [&](const TouchPoint& p) { return dot(p.on_b, ways[k]) - p.gap * deeper; };
             std::size_t best = k;
@@ -66,11 +66,43 @@ void add(std::vector<Touch>& out, std::size_t from, const Touch& t, Vec3 along, 
             }
             std::swap(all[k], all[best]);
         }
-        count = 4;
+        count = static_cast<int>(ways.size());
     }
     same->count = count;
     std::copy_n(all.begin(), count, same->point.begin());
 }
+
+// The point of a triangle that is nearest to `p` (Ericson, "Real-Time Collision Detection", 5.1.5), and between which of its corners it lies: `two` is -1 on
+// a corner, and both are within the triangle.
+struct OnTriangle {
+    Vec3 at;
+    int one = -1, two = -1;
+};
+OnTriangle nearest_on_triangle(Vec3 a, Vec3 b, Vec3 c, Vec3 out, Vec3 p) {
+    const Vec3 ab = b - a, ac = c - a, ap = p - a, bp = p - b, cp = p - c;
+    const float d1 = dot(ab, ap), d2 = dot(ac, ap), d3 = dot(ab, bp), d4 = dot(ac, bp), d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d1 <= 0 && d2 <= 0) {
+        return {a, 0};
+    }
+    if (d3 >= 0 && d4 <= d3) {
+        return {b, 1};
+    }
+    if (d6 >= 0 && d5 <= d6) {
+        return {c, 2};
+    }
+    if (d1 * d4 - d3 * d2 <= 0 && d1 >= 0 && d3 <= 0) {
+        return {a + ab * (d1 / (d1 - d3)), 0, 1};
+    }
+    if (d5 * d2 - d1 * d6 <= 0 && d2 >= 0 && d6 <= 0) {
+        return {a + ac * (d2 / (d2 - d6)), 0, 2};
+    }
+    if (d3 * d6 - d5 * d4 <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+        return {b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6))), 1, 2};
+    }
+    return {p - out * dot(out, ap)};
+}
+
+std::array<Vec3, 4> diagonals(Vec3 along, Vec3 across) { return {along + across, across - along, Vec3{} - along - across, along - across}; }
 
 }  // namespace
 
@@ -207,52 +239,109 @@ bool Ground::sticks_out(std::uint32_t one, std::uint32_t two, Vec3 away, float l
     return true;
 }
 
-// The point of the triangle that is nearest to the ball's middle (Ericson, "Real-Time Collision Detection", 5.1.5).
+bool Ground::may_push(const Triangle& t, int one, int two, Vec3 away) const {
+    const auto name = [&](int i) { return t.corner[static_cast<std::size_t>(i)]; };
+    return two < 0 ? sticks_out(name(one), away, kLevelToBall) : sticks_out(name(one), name(two), away, kLevelToBall);
+}
+
 Touch Ground::touch_ball(std::uint32_t number, float radius, Vec3 at, float reach) const {
     const Triangle& t = triangles_[number];
-    const Vec3 a = corners_[t.corner[0]], ab = corners_[t.corner[1]] - a, ac = corners_[t.corner[2]] - a, ap = at - a;
-    const float over = dot(t.out, ap);
+    const Vec3 a = corners_[t.corner[0]];
+    const float over = dot(t.out, at - a);
     Touch result;
     if (over - radius > reach || over < -radius) {
         return result;  // too far, or under it
     }
-    const Vec3 bp = ap - ab, cp = ap - ac;
-    const float d1 = dot(ab, ap), d2 = dot(ac, ap), d3 = dot(ab, bp), d4 = dot(ac, bp), d5 = dot(ab, cp), d6 = dot(ac, cp);
-    const float va = d3 * d6 - d5 * d4, vb = d5 * d2 - d1 * d6, vc = d1 * d4 - d3 * d2;
-    Vec3 near = a;
-    int one = -1, two = -1;  // the corners between which it lies, or the one; neither if it lies within
-    if (d1 <= 0 && d2 <= 0) {
-        one = 0;
-    } else if (d3 >= 0 && d4 <= d3) {
-        one = 1, near = a + ab;
-    } else if (d6 >= 0 && d5 <= d6) {
-        one = 2, near = a + ac;
-    } else if (vc <= 0 && d1 >= 0 && d3 <= 0) {
-        one = 0, two = 1, near = a + ab * (d1 / (d1 - d3));
-    } else if (vb <= 0 && d2 >= 0 && d6 <= 0) {
-        one = 0, two = 2, near = a + ac * (d2 / (d2 - d6));
-    } else if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
-        one = 1, two = 2, near = a + ab + (ac - ab) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
-    } else {
-        near = at - t.out * over;
-    }
+    const OnTriangle near = nearest_on_triangle(a, corners_[t.corner[1]], corners_[t.corner[2]], t.out, at);
     float gap = over - radius;
     result.away = t.out;
-    if (one >= 0) {
-        const float far = length(at - near);
+    if (near.one >= 0) {
+        const float far = length(at - near.at);
         gap = far - radius;
         if (gap > reach || over <= 0 || far < 1e-6f) {
             return result;
         }
-        result.away = (at - near) * (1 / far);
-        const std::uint32_t first = t.corner[static_cast<std::size_t>(one)];
-        if (two < 0 ? !sticks_out(first, result.away, kLevelToBall) : !sticks_out(first, t.corner[static_cast<std::size_t>(two)], result.away, kLevelToBall)) {
+        result.away = (at - near.at) * (1 / far);
+        if (!may_push(t, near.one, near.two, result.away)) {
             return result;  // the surface goes on there, and its next triangle is responsible
         }
     }
     result.count = 1;
     const Vec3 point = at - result.away * (radius + gap / 2);
     result.point[0] = {point, point - at, gap, 0};
+    return result;
+}
+
+// A capsule is asked by its line. Over the triangle both ends of the part that lies over it carry; else the two points that are nearest to each other.
+Touch Ground::touch_capsule(std::uint32_t number, Vec3 line, float skin, Vec3 at, float reach) const {
+    const Triangle& t = triangles_[number];
+    const std::array<Vec3, 3> corner{corners_[t.corner[0]] - at, corners_[t.corner[1]] - at, corners_[t.corner[2]] - at};  // from the capsule's middle
+    const float over = -dot(t.out, corner[0]), slant = dot(t.out, line);
+    Touch result;
+    if (over - std::abs(slant) - skin > reach || over < -skin) {
+        return result;  // too far, or more than half of it is under it
+    }
+    // Which part of the line lies over the triangle?
+    float from = -1, to = 1;
+    for (std::size_t i = 0; i < 3; ++i) {
+        const Vec3 side = cross(corner[(i + 1) % 3] - corner[i], t.out);
+        const float by = dot(side, line), room = dot(side, corner[i]);
+        if (std::abs(by) < 1e-9f) {
+            to = room < 0 ? -2 : to;
+        } else if (by > 0) {
+            to = std::min(to, room / by);
+        } else {
+            from = std::max(from, room / by);
+        }
+    }
+    const auto put = [&](Vec3 on_line, float gap, std::uint32_t name) {
+        if (gap <= reach) {
+            const Vec3 point = on_line - result.away * (skin + gap / 2);
+            result.point[static_cast<std::size_t>(result.count++)] = {at + point, point, gap, number << 2 | name};
+        }
+    };
+    const float first = over + slant * from, last = over + slant * to;
+    const bool lies_over = from <= to, pierced = lies_over && std::min(first, last) < 0;
+    float least = lies_over && !pierced ? std::min(first, last) : std::numeric_limits<float>::infinity();
+    Vec3 between, on_line;
+    int one = -1, two = -1;
+    if (!pierced) {  // is one of its edges or corners nearer than its face?
+        for (int i = 0; i < 3; ++i) {
+            const Vec3 a = corner[static_cast<std::size_t>(i)], half = (corner[static_cast<std::size_t>((i + 1) % 3)] - a) * 0.5f;
+            const Nearest n = nearest_of_lines(half, line, Vec3{} - (a + half));
+            // Right beside a corner the edge and the corner are as near as each other. Then it is the edge: from the corner's side the edge seems to rise.
+            const float far = length(n.between);
+            const bool on_corner = std::abs(n.on_first) > 0.9999f, was_corner = one >= 0 && two < 0;
+            if (far < least - 1e-5f || (was_corner && !on_corner && far < least + 1e-5f)) {
+                least = far, between = n.between, on_line = line * n.on_second;
+                one = n.on_first > 0.9999f ? (i + 1) % 3 : i;
+                two = on_corner ? -1 : (i + 1) % 3;
+            }
+        }
+        if (least - skin > reach) {
+            return result;
+        }
+    }
+    if (one < 0 || dot(between, t.out) > kSameWay * least) {
+        result.away = t.out;
+        if (lies_over) {
+            put(line * from, first - skin, 1);
+            if (to - from > 0.001f) {
+                put(line * to, last - skin, 2);
+            }
+            if (one >= 0 && least < std::min(first, last) - 5e-4f) {  // just beside it
+                put(on_line, least - skin, 0);
+            }
+            return result;
+        }
+    }
+    if (least < 1e-6f || dot(between, t.out) <= 0) {
+        return result;
+    }
+    result.away = between * (1 / least);
+    if (may_push(t, one, two, result.away)) {
+        put(on_line, least - skin, 0);
+    }
     return result;
 }
 
@@ -410,7 +499,7 @@ Touch Ground::touch_box(std::uint32_t number, const std::array<Vec3, 3>& axis, V
         one.push_back(result);
         Touch rest{.away = away, .count = count - 4, .point = {}};
         std::copy_n(found.begin() + 4, count - 4, rest.point.begin());
-        add(one, 0, rest, axis[u], axis[v]);
+        add(one, 0, rest, diagonals(axis[u], axis[v]));
         return one.front();
     }
     return result;
@@ -422,13 +511,25 @@ void Ground::touch(const Solid& body, Quat turn, Vec3 at, float reach, std::vect
         const float r = body.half.x + reach;
         near(at - Vec3{r, r, r}, at + Vec3{r, r, r}, [&](std::uint32_t i) {
             if (const Touch t = touch_ball(i, body.half.x, at, reach); t.count > 0) {
-                add(out, from, t, {1, 0, 0}, {0, 0, 1});
+                add(out, from, t, diagonals({1, 0, 0}, {0, 0, 1}));
             }
         });
         return;
     }
     const Mat3 m = matrix(turn);
     const std::array<Vec3, 3> axis = flipped(m).row;
+    if (body.shape == Shape::capsule) {
+        const Vec3 line = axis[1] * body.half.y;
+        const float more = body.half.x + reach;
+        const Vec3 wide{std::abs(line.x) + more, std::abs(line.y) + more, std::abs(line.z) + more};
+        const std::array<Vec3, 2> ends{axis[1] * more, axis[1] * -more};
+        near(at - wide, at + wide, [&](std::uint32_t i) {
+            if (const Touch t = touch_capsule(i, line, body.half.x, at, reach); t.count > 0) {
+                add(out, from, t, ends);
+            }
+        });
+        return;
+    }
     const auto across = [&](Vec3 row) { return std::abs(row.x) * body.half.x + std::abs(row.y) * body.half.y + std::abs(row.z) * body.half.z + reach; };
     const Vec3 wide{across(m.row[0]), across(m.row[1]), across(m.row[2])};
     near(at - wide, at + wide, [&](std::uint32_t i) {
@@ -438,7 +539,7 @@ void Ground::touch(const Solid& body, Quat turn, Vec3 at, float reach, std::vect
             for (std::size_t j = 1; j < 3; ++j) {
                 k = std::abs(dot(axis[j], t.away)) > std::abs(dot(axis[k], t.away)) ? j : k;
             }
-            add(out, from, t, axis[(k + 1) % 3] * part(body.half, (k + 1) % 3), axis[(k + 2) % 3] * part(body.half, (k + 2) % 3));
+            add(out, from, t, diagonals(axis[(k + 1) % 3] * part(body.half, (k + 1) % 3), axis[(k + 2) % 3] * part(body.half, (k + 2) % 3)));
         }
     });
 }

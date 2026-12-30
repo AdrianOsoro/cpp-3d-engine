@@ -49,6 +49,8 @@ private:
     // Does the surface nowhere rise beyond this corner, along `away`? Only then can it push that way there. `level`: the sine of what is no rise yet.
     bool sticks_out(std::uint32_t corner, Vec3 away, float level) const;
     bool sticks_out(std::uint32_t one, std::uint32_t two, Vec3 away, float level) const;  // the same for the edge between two
+    bool may_push(const Triangle& t, int one, int two, Vec3 away) const;  // from its corner `one`, or if there is a `two` from the edge between them
+    Touch touch_capsule(std::uint32_t triangle, Vec3 line, float skin, Vec3 at, float reach) const;
     Touch touch_ball(std::uint32_t triangle, float radius, Vec3 at, float reach) const;
     Touch touch_box(std::uint32_t triangle, const std::array<Vec3, 3>& axis, Vec3 half, Vec3 at, float reach) const;
 
