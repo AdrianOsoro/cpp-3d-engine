@@ -3,6 +3,7 @@
 #pragma once
 
 #include <functional>
+#include <span>
 
 namespace engine {
 
@@ -15,6 +16,9 @@ public:
     virtual bool colour(const char* name, float& red, float& green, float& blue) = 0;  // of light, not of the screen: 0.5 throws back half
     virtual bool tick(const char* name, bool& value) = 0;
     virtual bool press(const char* name) = 0;
+    // Only to look at. A graph goes from 0 to `most`, the oldest value on the left; what is higher touches its upper edge.
+    virtual void say(const char* name, const char* words) = 0;
+    virtual void graph(const char* name, std::span<const float> values, float most) = 0;
 };
 
 class Panel {

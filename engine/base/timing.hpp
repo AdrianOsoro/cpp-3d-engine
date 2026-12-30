@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <span>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -54,6 +55,15 @@ public:
         out.slow = sorted[(used_ - 1) * 99 / 100];
         out.worst = sorted[used_ - 1];
         return out;
+    }
+
+    // The last ones in seconds, the oldest first, as many as there are and fit. Returns how many.
+    std::size_t recent(std::span<float> to) const {
+        const std::size_t many = std::min(to.size(), used_);
+        for (std::size_t i = 0; i < many; ++i) {
+            to[i] = static_cast<float>(kept_[(next_ + kFrames - many + i) % kFrames]);
+        }
+        return many;
     }
 
 private:

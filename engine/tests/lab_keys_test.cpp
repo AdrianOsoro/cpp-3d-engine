@@ -101,6 +101,20 @@ void test_stand_still() {
     CHECK(moving[2].steps == moving[1].steps + 1 && moving[4].steps == moving[2].steps);
 }
 
+// Two presses of the comma: a quarter as fast. The world is the same after as many steps, and the full stop leads back.
+void test_slow_motion() {
+    std::vector<std::string> keys{"key ,", "key ,"};
+    keys.insert(keys.end(), 40, "");
+    const std::vector<Seen> slow = play(keys), usual = play(std::vector<std::string>(42, ""));
+    const int steps = slow.back().steps;
+    CHECK(steps >= 9 && steps <= 12 && usual.back().steps >= 40);
+    const auto same = std::ranges::find(usual, steps, &Seen::steps);
+    CHECK(same != usual.end() && same->state == slow.back().state);
+    keys.insert(keys.end(), {"key .", "key ."});
+    keys.insert(keys.end(), 40, "");
+    CHECK(play(keys).back().steps >= steps + 39);
+}
+
 void test_again() {
     // Standing still, so that the steps can be counted: from the start and three steps, twice. After each O comes a frame without a key,
     // because no step may be due yet in the one with the key; it is then made in the next.
@@ -198,6 +212,7 @@ void test_recording() {
 int main() {
     test_recording();
     test_stand_still();
+    test_slow_motion();
     test_again();
     test_scenes();
     test_take_part();

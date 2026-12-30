@@ -3,6 +3,7 @@
 #include "engine/app/loop.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <print>
 #include <stdexcept>
 #include <string>
@@ -142,6 +143,34 @@ void test_age_of_the_world() {
         });
         CHECK(before > 1.5);
     }
+}
+
+// Slow motion and the opposite: the steps come later or sooner, and between them the pictures go on evenly.
+void test_pace() {
+    for (const double pace : {0.05, 0.25, 1.0, 3.0}) {
+        Machine machine;
+        double before = -1;
+        const Result out = play(machine, [&](Played& game) {
+            game.host.go_at(pace);
+            game.on_draw = [&](Played& self, Picture& picture, double) {
+                if (self.steps > 1 && before > 0) {
+                    CHECK(std::abs(picture.seconds - before - pace / 60) < 1e-9);
+                }
+                before = self.steps > 1 ? picture.seconds : -1;
+                if (self.frames == 1201) {
+                    self.host.leave(0, Leave::now);
+                }
+            };
+        });
+        CHECK(std::abs(out.steps - 1200 * pace) <= 1);
+    }
+    Machine machine;
+    play(machine, [](Played& game) {
+        for (const double wrong : {0.0, -1.0, 9.0, std::numeric_limits<double>::quiet_NaN()}) {
+            CHECK(throws<std::invalid_argument>([&] { game.host.go_at(wrong); }));
+        }
+        game.host.leave(0, Leave::now);
+    });
 }
 
 // In a test every picture is one step, however long it took to make.
@@ -461,6 +490,7 @@ void test_heap() {
 int main() {
     test_steps();
     test_age_of_the_world();
+    test_pace();
     test_step_each_picture();
     test_standing_still();
     test_hidden();

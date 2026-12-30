@@ -174,6 +174,7 @@ void Lab::frame(Actions& actions, const Frame& frame) {
         window.hold_mouse(true);
     }
     since_digit_ += frame.seconds;
+    live_.step(host_, frame.passed);
     if (actions.was_pressed(Control::next) || actions.was_pressed(Action::next_scene) || actions.scroll > 0) {
         open((chosen_ + 1) % many);
     } else if (actions.was_pressed(Control::previous) || actions.scroll < 0) {
@@ -189,6 +190,10 @@ void Lab::frame(Actions& actions, const Frame& frame) {
     if (actions.was_pressed(Action::one_step)) {
         paused_ = true;
         ++steps_wanted_;
+    }
+    if (actions.was_pressed(Action::slower) || actions.was_pressed(Action::faster)) {
+        pace_ = actions.was_pressed(Action::slower) ? std::max<std::size_t>(pace_, 1) - 1 : std::min(pace_ + 1, kPaces.size() - 1);
+        host_.go_at(pace());
     }
     if (actions.was_pressed(Control::numbers)) {
         shows_words_ = !shows_words_;
@@ -253,6 +258,13 @@ void Lab::show_knobs() {
             light_changed_ = true;
         }
         scene_->knobs(knobs);
+        if (!options_.is_test()) {  // they are never the same twice
+            knobs.heading("This computer");
+            knobs.tick("show its numbers", shows_live_);
+            if (shows_live_) {
+                live_.fill(knobs, host_);
+            }
+        }
     });
 }
 
@@ -300,8 +312,8 @@ void Lab::write(Flat& flat, int width, int height) const {
         y += line;
     }
     std::string words(scenes()[chosen_]->look_at);
-    words += shows_keys_ ? "\nNumber, N or wheel: scene   R: from the start   P: stand still   O: one step   F3: no words   Tab: knobs\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   " : "\nF1: keys   Tab: knobs   ";
-    words = wrapped(words + std::format("{} steps{}", steps_, paused_ ? ", standing still" : ""), size, width - 2 * edge);
+    words += shows_keys_ ? "\nNumber, N or wheel: scene   R: from the start   P: stand still   O: one step   , and .: slower, faster   F3: no words   Tab: knobs\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   " : "\nF1: keys   Tab: knobs   ";
+    words = wrapped(words + std::format("{} steps{}{}", steps_, pace_ == kUsualPace ? "" : std::format(", {} times as fast as usual", pace()), paused_ ? ", standing still" : ""), size, width - 2 * edge);
     const int top = height - edge - text_height(words, size);
     flat.box(0, top - edge, text_width(words, size) + 2 * edge, height - top + edge, kPanel);
     flat.text(edge, top, size, words, kPlain);

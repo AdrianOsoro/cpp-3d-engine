@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <cfloat>
 #include <stdexcept>
 
 #include "engine/card/card.hpp"
@@ -18,6 +19,7 @@ namespace engine {
 namespace {
 
 class ImGuiKnobs final : public Knobs {
+    static constexpr float kNames = 120;  // pixels for the names of what is only to be read
 public:
     void heading(const char* words) override { ImGui::SeparatorText(words); }
     bool slide(const char* name, float& value, float least, float most) override { return ImGui::SliderFloat(name, &value, least, most, "%.2f", ImGuiSliderFlags_AlwaysClamp); }
@@ -36,6 +38,16 @@ public:
     }
     bool tick(const char* name, bool& value) override { return ImGui::Checkbox(name, &value); }
     bool press(const char* name) override { return ImGui::Button(name); }
+    void say(const char* name, const char* words) override {
+        ImGui::TextDisabled("%s", name);
+        ImGui::SameLine(kNames);
+        ImGui::TextUnformatted(words);
+    }
+    void graph(const char* name, std::span<const float> values, float most) override {
+        ImGui::PushID(name);
+        ImGui::PlotHistogram("##graph", values.data(), static_cast<int>(values.size()), 0, name, 0, most, {-FLT_MIN, 60});  // as wide as the panel
+        ImGui::PopID();
+    }
 };
 
 class ImGuiPanel final : public CardPanel {

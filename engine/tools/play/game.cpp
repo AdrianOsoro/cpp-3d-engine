@@ -378,13 +378,15 @@ void CityGame::draw(Picture& picture, double share) {
     messages_.step(frame_.seconds);
     draw_hud(picture);
     since_numbers_ += frame_.passed;
+    live_.step(host_, frame_.passed);
     if (numbers_ && since_numbers_ >= kNumbersEvery) {
         since_numbers_ = 0;
-        write_numbers(number_lines_, host_.numbers(), session_->loader().state(), host_.times(), session_->eye(), options_.enlarge, host_.share(), settings_.share <= 0);
+        write_numbers(number_lines_, host_.numbers(), session_->loader().state(), host_.times(), live_, session_->eye(), options_.enlarge, host_.share(), settings_.share <= 0);
         heap_.add_line(number_lines_);
     }
     if (numbers_) {
         const int size = letter_size(picture.height);
+        picture.flat.box(0, 0, text_width(number_lines_, size) + 8 * size, text_height(number_lines_, size) + 8 * size, {20, 26, 32, 170});  // or a bright sky swallows them
         picture.flat.text(4 * size, 4 * size, size, number_lines_, {240, 240, 240});
     }
     if (menu_.is_open()) {

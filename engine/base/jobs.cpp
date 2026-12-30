@@ -1,6 +1,7 @@
 #include "engine/base/jobs.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -17,10 +18,20 @@ enum class Inside { nothing, a_job, a_share };  // of a job of run(), or of one 
 thread_local Inside inside = Inside::nothing;
 
 struct Now {  // for as long as this lives
+    using Clock = std::chrono::steady_clock;
     Inside before;
     const void* context_before;
-    Now(Inside now, const void* context) : before(std::exchange(inside, now)), context_before(std::exchange(job_context, context)) {}
+    std::atomic<std::int64_t>& busy;
+    Clock::time_point since;
+    Now(Inside now, const void* context, std::atomic<std::int64_t>& busy_time) : before(std::exchange(inside, now)), context_before(std::exchange(job_context, context)), busy(busy_time) {
+        if (before == Inside::nothing) {  // a job inside of another is part of its time
+            since = Clock::now();
+        }
+    }
     ~Now() {
+        if (before == Inside::nothing) {
+            busy.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - since).count(), std::memory_order_relaxed);
+        }
         inside = before;
         job_context = context_before;
     }
@@ -123,7 +134,7 @@ void Jobs::split_in_a_job(const Batch& batch) {
 
 void Jobs::take_part(const Batch& batch, std::atomic<std::size_t>& next, FirstError& failed) {
     const Timed timed("jobs");
-    const Now now(Inside::a_share, batch.context);
+    const Now now(Inside::a_share, batch.context, busy_time_);
     for (std::size_t i = next++; i < batch.count; i = next++) {
         try {
             batch.call(batch.what, i);
@@ -207,7 +218,7 @@ bool Jobs::do_one(std::unique_lock<std::mutex>& lock, std::uint32_t place) {
     lock.unlock();
     if (!job.error) {
         const Timed timed("job");
-        const Now now(Inside::a_job, job.context);
+        const Now now(Inside::a_job, job.context, busy_time_);
         job.error_of = job.number;
         try {
             job.call(job.work);

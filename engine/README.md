@@ -31,7 +31,7 @@ After that it starts at once.
 | Right mouse button, or E | put down what you hold; open and shut a door |
 | Middle mouse button | take the same kind in hand |
 | Wheel, or 1 to 9 | choose from the row |
-| F3 | frames a second and how much is drawn |
+| F3 | live numbers: frames a second, draw calls, memory, how busy the threads are, and what land is on its way |
 | F8 | writes what every thread did in the last ten seconds |
 | F4 | fewer pixels, then enlarged: 100, 77, 67, 59, 50 %, automatic (see F3) |
 | F6 | the borders of regions (blue) and sections (green), what is still loading (orange), and your body (white) with what it touches (red) |
@@ -72,7 +72,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom, `systems` what a game does to them in each step, side by side where that is safe. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `puff` (smoke, fire and sparks), `blast` (how an explosion looks), `soft_look` (a fine surface over what bends), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games; nine files, and `world_loader_parts.hpp` says what each does), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
-| `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. |
+| `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. `stick`: what a push of a gamepad's stick means. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
 | `card/` | `card_painter`: draws with the graphics card, in this order: `draw_lists` (what is to be drawn), `draw_world` (land, models, sky, water, glass; `debug_lines` among them) and `finish_picture` (from light to colours, and the menu on top). `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `shadows`: draws the shadow maps of the sun. `water`: rivers and lakes. `puffs`: smoke, fire and sparks. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: the window. `sdl_input`: keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. Beside `panel/` the only folder that knows SDL. |
@@ -93,7 +93,7 @@ one for the game. It writes a class with these functions, and calls `engine::run
 | constructor | once, when card and window are there | opens what the game needs. It gets the `Host`: painter, window, threads |
 | `frame` | once for each picture | menus, turning the head, loading, saving |
 | `ready` | before each step | false while the world stands still. What is pressed meanwhile is dropped |
-| `step` | every 1/60 s of the world, 0 to 8 times for a picture | moves the world on |
+| `step` | every 1/60 s of the world, 0 to 8 times for a picture | moves the world on. `Host::go_at(0.1)` is slow motion: the same steps, only later |
 | `draw` | once for each picture | puts into a `Picture` what is to be seen. The engine draws it |
 | `close` | when someone closes the window | false: not yet |
 | destructor | in the end, also after an error | saves |
@@ -140,8 +140,8 @@ scripts/lab.sh
 ```
 
 builds and starts a program with small worlds that each show one thing the engine can do. It needs no map and no city. On the screen stands
-what to look at and which key does what: a number chooses the scene (1 and then 2 is the twelfth), N or the wheel goes to the next, P stands still, O makes one step, R begins again, Tab shows knobs for the sun and
-for what the scene offers, C takes part where there is something to drive, F1 shows all keys. A new scene is one
+what to look at and which key does what: a number chooses the scene (1 and then 2 is the twelfth), N or the wheel goes to the next, P stands still, O makes one step, comma and full stop make time go slower and faster, R begins again, Tab shows knobs
+for the sun and for what the scene offers, and with a tick a curve of the last frames and how threads, card and memory are doing (`app/live_numbers`, for any tool with a panel), C takes part where there is something to drive, F1 shows all keys. A new scene is one
 file in `tools/lab`; `scene.hpp` says how. A test (`engine_lab_scenes`) plays each of them three times, once with one thread. In every step it asks
 the scene whether its promise holds, and in the end state and picture have to be the same, and like the picture in
 `tests/pictures` that a person once found right; `ENGINE_APPROVE=yes cmake --build build --target engine_lab_approve` makes these anew, and without the first word it does nothing. Those were made on one computer; another graphics card may need more tolerance.
