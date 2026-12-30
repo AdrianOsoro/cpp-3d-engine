@@ -16,7 +16,7 @@
 
 namespace lab {
 
-enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, count };
+enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, count };
 inline constexpr std::array kKeyRows{
     engine::row(Action::again, "again", "From the start", {"key R", "pad y"}),
     engine::row(Action::pause, "pause", "Stand still, go on", {"key P", "pad x"}),
@@ -26,7 +26,12 @@ inline constexpr std::array kKeyRows{
     engine::row(Action::fast, "fast", "Fast", {"key Left Shift", "pad leftstick"}),
     engine::row(Action::look, "look", "Look round", {"mouse left"}),
     engine::row(Action::help, "help", "Show the keys", {"key F1", "pad back"}),
+    engine::row(Action::knobs, "knobs", "Knobs", {"key Tab"}),
 };
+// Every scene is first seen from the south and from above, most of them a little from the east. The sun stands high behind the eye there, so
+// that the sides one looks at are in its light, one more than the other.
+inline const engine::Vec3 kSun = engine::unit({0.2F, 1, 0.8F});
+
 inline constexpr engine::ActionTable kKeys(kKeyRows, Action::count);
 
 struct Options {
@@ -35,6 +40,7 @@ struct Options {
     unsigned threads = 0;  // all
     int larger = 1;
     bool smooth_over_time = false;  // edges, see AppRules
+    bool panel = false;  // in a test: with the knobs in the picture
     bool words = false;  // in a test: a changed word would make every approved picture wrong
     std::filesystem::path picture, like, approve;
     std::filesystem::path record, replay;
@@ -64,6 +70,7 @@ public:
 private:
     void open(std::size_t scene);  // made anew, so it is as at the first time
     void finish_test();
+    void show_knobs();
     void write(engine::Flat& flat, int width, int height) const;
 
     engine::Host& host_;
@@ -71,7 +78,13 @@ private:
     std::size_t chosen_ = 0;
     std::unique_ptr<Scene> scene_;
     engine::Flight flight_;
-    bool paused_ = false, shows_words_ = true, shows_keys_ = false;
+    bool paused_ = false, shows_words_ = true, shows_keys_ = false, shows_knobs_ = false;
+    // The sun, in degrees and as many times as bright as usual.
+    struct Light {
+        float height = 0, round = 0, sun = 1, eye = 1;
+    };
+    static Light usual_light();
+    Light light_ = usual_light();
     int steps_ = 0, steps_wanted_ = 0;
 };
 

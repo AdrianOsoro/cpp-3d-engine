@@ -11,6 +11,7 @@
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
 #   engine/menu                      base, voxel, platform, view, draw and itself: it decides nothing about blocks
 #   engine/card                      the parts above and SDL, which nobody else may know
+#   engine/panel                     card, platform and itself, SDL, and ImGui, which nobody else may know; only tools may have a panel
 #   engine/app                       base, voxel, platform, view, draw and itself; run.hpp and run.cpp, which open everything, also card
 #   engine/tools/lab                 nothing of the city: the engine's parts and itself
 #   engine/tools/convert             base, view and itself, and cgltf, which nobody else may know
@@ -67,6 +68,8 @@ check("^engine/(base|voxel|platform|view|draw|menu)/" ${ROOT}/engine/menu)
 if(EXISTS ${ROOT}/engine/card)
   check("^engine/(base|voxel|view|platform|draw|card)/|^[a-z0-9_]+\\.(vert|frag)\\.inc$" ${ROOT}/engine/card)
 endif()
+find_strangers("${ROOT}/engine/panel/panel.cpp;${ROOT}/engine/panel/panel.hpp" "^engine/(card|platform|panel)/|^imgui(_impl_sdl3|_impl_sdlgpu3)?\\.h$" found)
+list(APPEND failed ${found})
 files_in(app_files ${ROOT}/engine/app)
 if(NOT app_files)
   message(FATAL_ERROR "no files in engine/app: the check would prove nothing")
@@ -81,19 +84,30 @@ foreach(file ${app_files})
 endforeach()
 # The lab shows the engine alone. Its main file also keeps the driver loaded, as the tests do.
 check("^engine/(base|voxel|physics|rigid|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
-find_strangers(${ROOT}/engine/tools/lab.cpp "^engine/(app/run|tools/lab/lab|tests/card_leaks)\\.hpp$" found)
+find_strangers(${ROOT}/engine/tools/lab.cpp "^engine/(app/run|panel/panel|tools/lab/lab|tests/card_leaks)\\.hpp$" found)
 list(APPEND failed ${found})
 file(READ ${ROOT}/engine/tools/lab.cmake lab_links)
-if(NOT lab_links MATCHES "engine_tool\\(lab LINK engine_app engine_rigid\\)")
-  message(FATAL_ERROR "the lab links more than engine_app and engine_rigid")
+if(NOT lab_links MATCHES "engine_tool\\(lab LINK engine_app engine_rigid engine_panel\\)")
+  message(FATAL_ERROR "the lab links more than engine_app, engine_rigid and engine_panel")
 endif()
 check("^engine/(base|view|tools/convert)/" ${ROOT}/engine/tools/convert)
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
 
-# Only the card's folder and its tests know SDL: one plays a keyboard, the others let SDL fail.
+# Only the panel knows ImGui, and only tools have a panel: never what a finished game is made of.
 files_in(files ${ROOT}/engine)
 foreach(file ${files})
-  if(NOT file MATCHES "/engine/card/|/engine/tests/((window|card_faults)_test.cpp|refusing_card.hpp)$")
+  if(NOT file MATCHES "/engine/panel/")
+    file(STRINGS ${file} lines REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"](.*/)?imgui|^[ \t]*#[ \t]*include[ \t]*\"engine/panel/")
+    if(lines AND NOT file MATCHES "/engine/tools/lab\\.cpp$|/engine/tests/panel_test\\.cpp$")
+      list(APPEND failed "${file} includes ImGui or the panel")
+    endif()
+  endif()
+endforeach()
+
+# Only the card's folder, the panel and their tests know SDL: one plays a keyboard, the others let SDL fail.
+files_in(files ${ROOT}/engine)
+foreach(file ${files})
+  if(NOT file MATCHES "/engine/(card|panel)/|/engine/tests/((window|panel|card_faults)_test.cpp|refusing_card.hpp)$")
     file(STRINGS ${file} lines REGEX "^[ \t]*#[ \t]*include[ \t]*<SDL")
     if(lines)
       list(APPEND failed "${file} includes SDL")

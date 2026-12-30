@@ -25,7 +25,7 @@ public:
     void forget_model(ModelHandle model) override;
     void place_models(std::span<const ModelGroup> groups) override { groups_ = groups; }
     void draw(const Camera& camera, std::span<const DrawItem> items) override;
-    void use_daylight(const Daylight& day) { day_ = day; }  // from now on; before that it is afternoon()
+    void use_daylight(const Daylight& day) override { day_ = day; }  // from now on; before that it is afternoon()
 
     int width() const { return width_; }
     int height() const { return height_; }

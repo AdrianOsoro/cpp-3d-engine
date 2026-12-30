@@ -7,6 +7,7 @@
 // right; --like compares it with such a one, and fails if they are not alike. --words 1 writes on it what the window would show.
 // --record also writes the steps down; every scene that is begun after the first gets a file of its own, FILE_2 and so on.
 // --smooth time smooths edges by mixing each picture with those before, and not with samples.
+// --panel 1 shows the knobs in the picture, as Tab does in the window.
 // How to add a scene: tools/lab/scene.hpp.
 #include <cstdio>
 #include <exception>
@@ -14,6 +15,7 @@
 #include <print>
 
 #include "engine/app/run.hpp"
+#include "engine/panel/panel.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tools/lab/lab.hpp"
 
@@ -21,10 +23,10 @@ int main(int argc, char** argv) {
     using namespace engine;
     try {
         const lab::Options options = lab::read_options(argc, argv);
-        // Every scene is first seen from the south and from above, most of them a little from the east. The sun stands high behind the
-        // eye there, so that the sides one looks at are in its light, one more than the other.
-        const Vec3 to_sun = unit({0.2F, 1, 0.8F});
-        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .to_sun = to_sun, .glow = true, .smooth_over_time = options.smooth_over_time, .shadows = true, .threads = options.threads, .record = options.record, .replay = options.replay};
+        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .to_sun = lab::kSun, .glow = true, .smooth_over_time = options.smooth_over_time, .shadows = true, .threads = options.threads, .record = options.record, .replay = options.replay};
+        if (!options.is_test() || options.panel) {
+            rules.panel = open_panel;
+        }
         if (options.is_test()) {
             rules.width = 640 * options.larger;
             rules.height = 360 * options.larger;

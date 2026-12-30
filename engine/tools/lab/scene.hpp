@@ -34,6 +34,8 @@ public:
     virtual void step() = 0;  // 1/60 second
     // Fills in what is to be seen; the camera is there already. `share`: where the picture lies between the last two steps.
     virtual void draw(engine::Picture& picture, double share) = 0;
+    // What someone may turn while they look on. It changes how the scene looks, never what happens in it.
+    virtual void knobs(engine::Knobs&) {}
     // A number made of all that moves. The same steps have to give the same number, on every run.
     virtual std::uint64_t state() const = 0;
     // What is not as the scene promises, or nothing. Tests ask after every step.

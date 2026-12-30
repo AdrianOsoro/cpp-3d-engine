@@ -425,13 +425,21 @@ void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
     if (small) {
         enlarger->run(buffer, small.get(), picture.get());
     }
-    if (flat.empty()) {
-        return;
-    }
     SDL_GPUColorTargetInfo target{};
     target.texture = picture.get();
     target.load_op = SDL_GPU_LOADOP_LOAD;
     target.store_op = SDL_GPU_STOREOP_STORE;
+    if (!flat.empty()) {
+        draw_flat(buffer, target);
+    }
+    if (overlay != nullptr && overlay->wanted()) {
+        overlay->send(buffer);
+        const RenderPass tools(buffer, "developers' tools", target);
+        overlay->draw(buffer, tools.get());
+    }
+}
+
+void CardPainter::Parts::draw_flat(SDL_GPUCommandBuffer* buffer, const SDL_GPUColorTargetInfo& target) {
     const RenderPass on_top(buffer, "menu and letters", target);
     SDL_GPURenderPass* const pass = on_top.get();
     SDL_BindGPUGraphicsPipeline(pass, flat_boxes.get());
@@ -575,6 +583,9 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     }
     p.watch.handed_in(fence);
     p.drawn = true;
+    if (p.overlay != nullptr) {
+        p.overlay->handed_in();
+    }
 }
 
 ModelHandle CardPainter::keep_model(const BoxModel& model) { return parts_->models->keep(model); }
@@ -586,6 +597,11 @@ void CardPainter::forget_shape(ShapeHandle shape) { parts_->shapes->forget(shape
 TextureHandle CardPainter::keep_textures(std::span<const Image> layers) { return parts_->shapes->textures().keep(layers); }
 void CardPainter::forget_textures(TextureHandle textures) { parts_->shapes->textures().forget(textures); }
 void CardPainter::place_shapes(std::span<const ShapeGroup> groups) { parts_->shapes->place(groups); }
+void CardPainter::use_daylight(const Daylight& day) {
+    ++parts_->changes;
+    parts_->use_daylight(day);
+}
+void CardPainter::lay_over(Overlay* overlay) const { parts_->overlay = overlay; }
 
 void CardPainter::resize(int width, int height) { parts_->resize(width, height); }
 int CardPainter::width() const { return parts_->width; }

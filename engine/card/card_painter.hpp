@@ -19,6 +19,8 @@
 
 namespace engine {
 
+class Overlay;
+
 struct CardNumbers {
     std::size_t triangles = 0, sections = 0, commands = 0, calls = 0;  // of the last picture
     std::size_t things_seen_before = 0, things_begun_anew = 0;         // of the last picture's, while edges are smoothed over time
@@ -51,6 +53,8 @@ public:
     TextureHandle keep_textures(std::span<const Image> layers) override;
     void forget_textures(TextureHandle textures) override;
     void place_shapes(std::span<const ShapeGroup> groups) override;
+    void use_daylight(const Daylight& day) override;  // sky and shadows follow; the clouds keep their shape
+    void lay_over(Overlay* overlay) const;  // in all pictures from now on, until told nullptr
     void draw(const Camera& camera, std::span<const DrawItem> items) override;  // does not wait for the card
 
     void resize(int width, int height);
