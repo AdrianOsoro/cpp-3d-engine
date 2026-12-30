@@ -120,6 +120,15 @@ void test_scenes() {
         CHECK(seen[6].scene == name(0) && seen[6].steps >= seen[5].steps);
     }
     CHECK(play({"wheel"})[0].scene == name(1));
+    // Two digits soon after one another are one number; later the second one stands alone, and so does one that would lead to no scene.
+    if (lab::scenes().size() >= 12) {
+        const std::vector<Seen> typed = play({"key 1", "", "key 2", "key 2", "key 1", "key 0", "", "key 0"});
+        CHECK(typed[0].scene == name(0) && typed[2].scene == name(11) && typed[3].scene == name(1) && typed[4].scene == name(lab::scenes().size() >= 21 ? 20 : 0));
+        CHECK(lab::scenes().size() >= 21 || (typed[5].scene == name(9) && typed[7].scene == name(9) && typed[7].steps > typed[5].steps));
+        std::vector<std::string> slowly(70);
+        slowly.front() = "key 1", slowly.back() = "key 2";
+        CHECK(play(slowly).back().scene == name(1));
+    }
     // N reaches all of them, one after another, and then the first again.
     const std::vector<Seen> round = play(std::vector<std::string>(lab::scenes().size(), "key N"));
     for (std::size_t i = 0; i < round.size(); ++i) {

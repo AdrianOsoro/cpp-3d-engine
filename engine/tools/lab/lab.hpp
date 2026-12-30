@@ -16,7 +16,7 @@
 
 namespace lab {
 
-enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, next_scene, count };
+enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, next_scene, zero, count };
 inline constexpr std::array kKeyRows{
     engine::row(Action::again, "again", "From the start", {"key R", "pad y"}),
     engine::row(Action::pause, "pause", "Stand still, go on", {"key P", "pad x"}),
@@ -28,6 +28,7 @@ inline constexpr std::array kKeyRows{
     engine::row(Action::help, "help", "Show the keys", {"key F1", "pad back"}),
     engine::row(Action::knobs, "knobs", "Knobs", {"key Tab"}),
     engine::row(Action::next_scene, "next_scene", "Next scene", {"key N"}),
+    engine::row(Action::zero, "zero", "The 0 of scene 10", {"key 0"}),
 };
 // Every scene is first seen from the south and from above, most of them a little from the east. The sun stands high behind the eye there, so
 // that the sides one looks at are in its light, one more than the other.
@@ -70,6 +71,7 @@ public:
     std::uint64_t state() const { return scene_->state(); }
 
 private:
+    void choose_by_number(const engine::Actions& actions);
     void open(std::size_t scene);  // made anew, so it is as at the first time
     void finish_test();
     void show_knobs();
@@ -90,6 +92,8 @@ private:
     bool light_changed_ = false;
     Light light_ = usual_light();
     int steps_ = 0, steps_wanted_ = 0;
+    int first_digit_ = 0;  // 0: none was typed just now
+    double since_digit_ = 0;  // seconds
 };
 
 }  // namespace lab
