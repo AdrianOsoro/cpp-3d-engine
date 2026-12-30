@@ -113,7 +113,7 @@ int play(int refused, bool ever, std::set<std::string>& sentences) {
     calls = 0;
     watch_refused = false;
     Seen seen;
-    const AppRules rules{.title = "lost", .width = 200, .height = 120, .logs = kFolder / "logs", .desktop = Desktop::none, .step_each_picture = true};
+    const AppRules rules{.title = "lost", .width = 200, .height = 120, .glow = true, .logs = kFolder / "logs", .desktop = Desktop::none, .step_each_picture = true};
     const int code = run(rules, [&](Host& host) { return std::make_unique<Saving>(host, seen); });
     fail_at = -1;
     watch_refused = false;

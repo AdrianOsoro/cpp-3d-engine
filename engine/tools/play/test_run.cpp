@@ -29,7 +29,7 @@ bool TestRun::step(Session& session, const Now& now, Actions& actions, Host& hos
             return false;
         }
         const std::optional<std::string> picture = list_.step({.eye = session.eye(), .feet = session.feet(), .yaw = session.gaze().yaw, .pitch = session.gaze().pitch,
-                               .all_loaded = now.land_seen && session.loader().state().all_there(), .menu_open = now.menu_open, .trouble = now.trouble,
+                               .all_loaded = now.land_seen && session.loader().state().all_there() && host.numbers().sky_ready, .menu_open = now.menu_open, .trouble = now.trouble,
                                .name_of_cell = [&](Int3 cell) { return session.name_of_cell(cell); }},
                               actions);
         if (picture) {

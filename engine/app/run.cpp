@@ -23,8 +23,10 @@ namespace {
 
 class CardStage final : public Stage {
 public:
-    CardStage(Card& card, const AppRules& rules) : painter_(card, 64, 64, rules.samples), window_(card, painter_, rules.title.c_str(), rules.width, rules.height) {
+    CardStage(Card& card, const AppRules& rules) : painter_(card, 64, 64, rules.samples, rules.to_sun), window_(card, painter_, rules.title.c_str(), rules.width, rules.height) {
         window_.use_bindings(Bindings(rules.actions));
+        painter_.draw_clouds(rules.clouds, Clouds::little_by_little);
+        painter_.draw_glow(rules.glow);
     }
 
     Painter& painter() override { return painter_; }
@@ -44,7 +46,7 @@ public:
         const CardNumbers& drawn = painter_.numbers();
         return {.width = painter_.width(), .height = painter_.height(), .scene_width = painter_.scene_width(), .scene_height = painter_.scene_height(),
                 .triangles = drawn.triangles, .sections = drawn.sections, .commands = drawn.commands, .calls = drawn.calls,
-                .reserved_bytes = drawn.reserved_bytes, .seconds_until_done = painter_.seconds_until_done()};
+                .reserved_bytes = drawn.reserved_bytes, .seconds_until_done = painter_.seconds_until_done(), .sky_ready = painter_.sky_ready()};
     }
     void read(const Host::Take& take) override {
         const std::vector<std::uint8_t> rgb = painter_.rgb();
