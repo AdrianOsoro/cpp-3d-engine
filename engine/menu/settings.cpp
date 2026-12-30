@@ -36,8 +36,8 @@ std::string to_text(const Settings& s) {
     return out;
 }
 
-Settings settings_from(std::string_view text) {
-    Settings out;
+Settings settings_from(std::string_view text, const Settings& usual) {
+    Settings out = usual;
     Bindings::Reader bindings(out.bindings);
     while (!text.empty()) {
         const std::size_t end = text.find('\n');
@@ -86,7 +86,7 @@ std::filesystem::path settings_folder(std::string_view game) {
     return home.empty() ? home : home / ".config" / game;
 }
 
-Settings load_settings(const std::filesystem::path& file) {
+Settings load_settings(const std::filesystem::path& file, const Settings& usual) {
     std::ifstream in(file, std::ios::binary);
     std::string text;
     if (in) {
@@ -94,7 +94,7 @@ Settings load_settings(const std::filesystem::path& file) {
         in.read(text.data(), static_cast<std::streamsize>(text.size()));
         text.resize(static_cast<std::size_t>(std::max<std::streamsize>(0, in.gcount())));
     }
-    return settings_from(text);
+    return settings_from(text, usual);
 }
 
 bool save_settings(const std::filesystem::path& file, const Settings& settings) {

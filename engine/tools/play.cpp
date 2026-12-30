@@ -114,7 +114,7 @@ int play(const tools::Options& options) {
         hidden = !window.visible();  // reading waits then
         Actions actions = window.read_actions(seconds);
         hidden = hidden || !window.visible();
-        if (slow_frames.is_worth_a_file(frame.halted ? 0 : frame.passed - wait, game.follows_beat() ? window.beat() : 0) || actions.was_pressed(Action::trace)) {
+        if (slow_frames.is_worth_a_file(frame.halted ? 0 : frame.passed - wait, game.follows_beat() ? window.beat() : 0) || actions.was_pressed(Control::trace)) {
             tools::explain(frame.passed, options.traces, errands);
         }
         if (!test_run.step(game.session(), {.frame = frame, .last = last, .land_seen = game.sees_land(), .all_there = all_there, .menu_open = game.menu_is_open(), .trouble = game.trouble()}, actions)) {

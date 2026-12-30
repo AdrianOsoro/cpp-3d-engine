@@ -5,6 +5,7 @@
 #include <exception>
 #include <iterator>
 
+#include "engine/tools/play/keys.hpp"
 #include "engine/tools/play/numbers.hpp"
 
 namespace tools {
@@ -25,6 +26,8 @@ std::filesystem::path settings_file(const Options& options) {
 std::filesystem::path worlds_folder(const Options& options) {
     return !options.worlds.empty() ? options.worlds : options.is_test() || data_folder("victoria").empty() ? "" : data_folder("victoria") / "worlds";
 }
+
+Settings usual_settings() { return {.bindings = Bindings(kKeys)}; }
 
 Settings settings_now(Settings kept, const Options& options) {
     kept.view = options.view.value_or(kept.view);
@@ -63,7 +66,7 @@ bool world_ends_near(const WorldLoader& loader, Place at) {
 // START
 
 Game::Game(const Host& host, WorldSource& source, const Options& options)
-    : host_(host), source_(source), options_(options), settings_file_(settings_file(options)), kept_(settings_file_.empty() ? Settings{} : load_settings(settings_file_)),
+    : host_(host), source_(source), options_(options), settings_file_(settings_file(options)), kept_(settings_file_.empty() ? usual_settings() : load_settings(settings_file_, usual_settings())),
       settings_(settings_now(kept_, options)), teaches_(!options.is_test() || !settings_file_.empty()), rules_(load_rules(settings_, options)), worlds_folder_(worlds_folder(options)), saved_(worlds_folder_),
       worlds_(names_of(saved_, !worlds_folder_.empty())), menu_("Victoria", settings_, worlds_), pictures_(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt", host.errands),
       shows_borders_(options.borders), numbers_(options.is_test() && options.list.empty()), since_numbers_(kNumbersEvery) {
@@ -173,19 +176,19 @@ void Game::save_settings_now() {
 // STEP
 
 void Game::press_keys(const Actions& actions) {
-    if (actions.was_pressed(Action::full_screen)) {
+    if (actions.was_pressed(Control::full_screen)) {
         kept_.full_screen = settings_.full_screen = !host_.window.fills_screen();
         follow_settings();
         save_settings_now();
     }
-    if (actions.was_pressed(Action::numbers)) {
+    if (actions.was_pressed(Control::numbers)) {
         numbers_ = !numbers_;
         since_numbers_ = kNumbersEvery;
     }
     if (actions.was_pressed(Action::borders)) {
         shows_borders_ = !shows_borders_;
     }
-    if (actions.was_pressed(Action::fewer_pixels)) {
+    if (actions.was_pressed(Control::fewer_pixels)) {
         sharpness_.next_step(settings_);
         kept_.share = settings_.share;
         menu_.show(settings_);
@@ -214,8 +217,8 @@ void Game::answer(const MenuWish& wish) {
         case MenuWish::What::bind:
         case MenuWish::What::usual_keys:
             if (wish.what == MenuWish::What::usual_keys) {
-                settings_.bindings = {};
-            } else if (const std::optional<Control> control = control_named(wish.name)) {
+                settings_.bindings = settings_.bindings.usual();
+            } else if (const std::optional<Control> control = settings_.bindings.control_named(wish.name)) {
                 settings_.bindings.bind(*control, wish.input);
             }
             kept_.bindings = settings_.bindings;
@@ -250,7 +253,7 @@ bool Game::step(Actions actions, const FramePace::Frame& frame, double seconds) 
             kept_.known_keys = settings_.known_keys;
             save_settings_now();
         }
-        if (actions.was_pressed(Action::menu)) {
+        if (actions.was_pressed(Control::menu)) {
             window.hold_mouse(false);
             menu_.open_pause();
             actions = {};

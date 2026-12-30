@@ -2,46 +2,38 @@
 
 #include <algorithm>
 #include <ranges>
+#include <stdexcept>
+#include <utility>
 
 namespace engine {
 
-namespace {
-
-// In the order of Control. What is missing at the end would be empty.
-constexpr std::array<std::string_view, kControls> kNames{"forward", "back", "left", "right", "jump", "crouch", "sprint", "use", "attack", "fly", "menu", "full_screen", "numbers", "fewer_pixels", "pick", "borders", "trace", "next", "previous"};
-static_assert(all_named(kNames), "a control without a name, or two with the same");
-
-std::string_view device_of(std::string_view input) { return input.substr(0, input.find(' ')); }
-bool makes_sense(std::string_view input) {
-    const std::string_view device = device_of(input);
-    return (device == "key" || device == "mouse" || device == "pad") && input.size() > device.size() + 1;
+Bindings::Bindings(const ActionTable& game) : game_(game), inputs_(kOwnControls + game.rows().size()) {
+    for (std::size_t i = 0; i < inputs_.size(); ++i) {
+        for (const std::string_view input : row_of(static_cast<Control>(i)).usual) {
+            if (!input.empty()) {
+                take_away(input);  // the game's come last, so it is the engine's own that lose
+                inputs_[i].emplace_back(input);
+            }
+        }
+    }
 }
 
-}  // namespace
-
-std::string_view name_of(Control control) { return kNames[static_cast<std::size_t>(control)]; }
-std::optional<Control> control_named(std::string_view name) {
-    const auto found = std::ranges::find(kNames, name);
-    return found == kNames.end() ? std::nullopt : std::optional(static_cast<Control>(found - kNames.begin()));
+const ActionRow& Bindings::row_of(Control control) const {
+    const std::size_t i = index_of(control);
+    if (i >= controls()) {
+        throw std::out_of_range("this game has no such action");
+    }
+    return i < kOwnControls ? kOwnRows[i] : game_.rows()[i - kOwnControls];
 }
 
-Bindings::Bindings()
-    : inputs_{{{"key W"}, {"key S"}, {"key A"}, {"key D"},
-               {"key Space", "pad a"},                            // jump
-               {"key Left Ctrl", "key C", "pad b"},               // crouch
-               {"key Left Shift", "key Right Shift", "pad leftstick"},  // sprint
-               {"mouse right", "key E", "pad x", "pad lefttrigger"},    // use
-               {"mouse left", "pad righttrigger"},                // attack
-               {"key F", "pad y"},                                // fly
-               {"key Escape", "pad start"},                       // menu
-               {"key F11"},                                       // full screen
-               {"key F3", "pad back"},                            // numbers
-               {"key F4"},                                        // fewer pixels
-               {"mouse middle", "pad rightstick"},                // pick
-               {"key F6"},                                        // borders
-               {"key F8"},                                        // trace
-               {"pad rightshoulder"},                             // next
-               {"pad leftshoulder"}}} {}                          // previous
+std::optional<Control> Bindings::control_named(std::string_view name) const {
+    for (std::size_t i = 0; i < controls(); ++i) {
+        if (name_of(static_cast<Control>(i)) == name) {
+            return static_cast<Control>(i);
+        }
+    }
+    return std::nullopt;
+}
 
 void Bindings::take_away(std::string_view input) {
     for (std::vector<std::string>& inputs : inputs_) {
@@ -53,7 +45,7 @@ bool Bindings::bind(Control control, std::string_view input) {
     if (input == kAlwaysMenu || !makes_sense(input)) {
         return false;
     }
-    std::vector<std::string>& mine = inputs_[static_cast<std::size_t>(control)];
+    std::vector<std::string>& mine = inputs_.at(index_of(control));
     const auto had = std::ranges::find_if(inputs_, [&](const std::vector<std::string>& one) { return std::ranges::contains(one, input); });
     const auto goes = [&](const std::string& one) { return device_of(one) == device_of(input) && one != kAlwaysMenu; };
     std::string old;
@@ -73,13 +65,13 @@ bool Bindings::bind(Control control, std::string_view input) {
 }
 
 std::string Bindings::to_text() const {
-    const Bindings usual;
+    const Bindings usual = this->usual();
     std::string out;
-    for (std::size_t i = 0; i < kControls; ++i) {
+    for (std::size_t i = 0; i < controls(); ++i) {
         if (inputs_[i] == usual.inputs_[i]) {
             continue;
         }
-        const std::string start = "control " + std::string(kNames[i]) + " =";
+        const std::string start = "control " + std::string(name_of(static_cast<Control>(i))) + " =";
         if (inputs_[i].empty()) {
             out += start + "\n";
         }
@@ -91,14 +83,14 @@ std::string Bindings::to_text() const {
 }
 
 void Bindings::Reader::line(std::string_view control, std::string_view input) {
-    const std::optional<Control> which = control_named(control);
+    const std::optional<Control> which = to_.control_named(control);
     if (!which || (!input.empty() && !makes_sense(input))) {
         return;
     }
-    std::vector<std::string>& mine = to_.inputs_[static_cast<std::size_t>(*which)];
-    if (!std::exchange(read_[static_cast<std::size_t>(*which)], true)) {
+    std::vector<std::string>& mine = to_.inputs_[index_of(*which)];
+    if (!std::exchange(read_[index_of(*which)], true)) {
         mine.clear();
-        if (*which == control_of(Action::menu)) {
+        if (*which == Control::menu) {
             mine.emplace_back(kAlwaysMenu);
         }
     }

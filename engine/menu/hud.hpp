@@ -4,7 +4,6 @@
 
 #include <array>
 #include <cstddef>
-#include <functional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -49,14 +48,12 @@ private:
 
 // The keys, on the left, until each was used once. Which ones the player knows is kept with the settings.
 struct Hint {
-    enum class Of { turning, going, choosing, action };
-    Of of = Of::action;
-    Action action{};
+    enum class Of { turning, going, choosing, control };
+    Of of = Of::control;
+    Control control{};
     std::string name;  // for the settings
     std::string keys, does;
 };
-// `label`: the key of a control in the player's words.
-std::vector<Hint> usual_hints(const std::function<std::string(Control)>& label);
 
 class Hints {
 public:
