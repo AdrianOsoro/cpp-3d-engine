@@ -70,7 +70,7 @@ private:
     ShapeHandle ball_;
     std::array<ShapeThing, 1> things_;
     std::array<ShapeGroup, 1> groups_;
-    Eye eye_;
+    EyeRules eye_;
     bool used_ = true;
     float bright_ = 25;
     int steps_ = 0;

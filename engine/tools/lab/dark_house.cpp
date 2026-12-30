@@ -26,7 +26,7 @@ public:
         set_door(true);
         yard_.finish();
         yard_.light_cells({1.2F, 0.85F, 0.47F});
-        painter_.adapt_eye(Eye{});  // or whoever comes in from the sun sees too little
+        painter_.adapt_eye(EyeRules{});  // or whoever comes in from the sun sees too little
         for (int i = 0; i < 4; ++i) {
             balls_.push_back({.at = {}, .surface = {.red = 0.75F, .green = 0.75F, .blue = 0.75F, .rough = i % 2 == 0 ? 0.8F : 0.2F}});
         }

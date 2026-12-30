@@ -111,7 +111,7 @@ struct Play {
         std::vector<LitTexels> texels;
         std::vector<LitSection> changed;
         LitCells out;
-        out.take(news_of(all, {1.05F, 0.86F, 0.62F}, texels, changed));
+        out.take(news_of(all, LandLightRules{}.glow, texels, changed));
         return out;
     }
     // Of so many places near the eye, how many are lit in another way.
@@ -147,7 +147,7 @@ void test_goes_with_the_eye(Play& play) {
     const LitCells right = play.truth(play.eye);
     CHECK(play.wrong(right, 20000, 60) == 0);
     // In the closed house it is dark, in the cave there is light.
-    CHECK(play.painter.cells.at({264, 2, 264}, {0, 1, 0}).sky < 1 && right.at({256 + 8, 2, 256 + 8}, {0, 1, 0}).sky == 0 && right.at({256 + 12, -18, 256 + 9}, {0, 1, 0}).glow.x > 0.2F);
+    CHECK(play.painter.cells.at({264, 2, 264}, {0, 1, 0}).sky < 1 && right.at({256 + 8, 2, 256 + 8}, {0, 1, 0}).sky == 0 && right.at({256 + 12, -18, 256 + 9}, {0, 1, 0}).glow.x > 0.19F * LandLightRules{}.glow.x);
     int bad = 0, unsettled = 0;
     for (int i = 0; i < 260; ++i) {  // faster than anyone runs, and the machine is slow: one errand in three frames
         play.eye.x += 0.8;
@@ -212,7 +212,44 @@ void test_threads() {
 
 }  // namespace
 
+// A lamp that hangs on the ceiling lights the ceiling beside it as its level says: that there is less light further down does not mean that the
+// lamp is behind the face. A floor that looks towards it still gets more than its level.
+void test_ceiling_with_lamp() {
+    constexpr int kWide = 2 * kSectionEdge, kCeiling = 40;
+    constexpr Int3 kLamp{32, kCeiling - 1, 32};
+    const auto level = [&](Int3 p) { return std::max(0, 255 - 17 * (std::abs(p.x - kLamp.x) + std::abs(p.y - kLamp.y) + std::abs(p.z - kLamp.z))); };
+    std::vector<LitTexels> texels(8);
+    std::vector<LitSection> changed;
+    for (int i = 0; i < 8; ++i) {
+        const Int3 at{i & 1, i >> 1 & 1, i >> 2};
+        LitTexels& to = texels[static_cast<std::size_t>(i)];
+        std::size_t next = 0;
+        for (int z = 0; z < kSectionEdge; ++z) {
+            for (int y = 0; y < kSectionEdge; ++y) {
+                for (int x = 0; x < kSectionEdge; ++x, next += 4) {
+                    const Int3 p{at.x * kSectionEdge + x, at.y * kSectionEdge + y, at.z * kSectionEdge + z};
+                    const bool open = p.y < kCeiling;
+                    to[next] = 0;
+                    to[next + 1] = static_cast<std::uint8_t>(open ? level(p) : 0);
+                    to[next + 2] = open ? 255 : 0;
+                    to[next + 3] = 0;
+                }
+            }
+        }
+        changed.push_back({.at = at, .texels = &to});
+    }
+    LitCells cells;
+    cells.take({.low = {}, .sections = {kWide / kSectionEdge, kWide / kSectionEdge, kWide / kSectionEdge}, .glow = {1, 1, 1}, .changed = changed});
+    for (int away = 1; away < 6; ++away) {
+        const float says = static_cast<float>(level({kLamp.x + away, kLamp.y, kLamp.z})) / 255;
+        CHECK(std::abs(cells.at({kLamp.x + away + 0.5, kCeiling, kLamp.z + 0.5}, {0, -1, 0}).glow.x - says * says) < 0.01F);
+    }
+    const float below = static_cast<float>(level({kLamp.x, kLamp.y - 5, kLamp.z})) / 255;
+    CHECK(cells.at({kLamp.x + 0.5, kLamp.y - 5.0, kLamp.z + 0.5}, {0, 1, 0}).glow.x > 1.3F * below * below);
+}
+
 int main() {
+    test_ceiling_with_lamp();
     test_threads();
     auto play = std::make_unique<Play>();
     test_goes_with_the_eye(*play);

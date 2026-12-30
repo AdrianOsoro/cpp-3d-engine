@@ -83,7 +83,7 @@ public:
     // One small number tells the mesher what to do with a cell; most cells need nothing else.
     static constexpr std::uint16_t kSolidCube = 1, kOtherCube = 2, kShape = 4, kClosed = 8, kFillsUnderItself = 16, kShades = 32, kFillsFarCells = 64;
     // `hides(side)`: that side of it covers what lies beyond. kClosed: all six do. kFillsFarCells: it counts where cells are put together.
-    // kShades: a whole cube that keeps light of the sky from the faces round it. Leaves do, glass and water do not. See corners.hpp.
+    // kShades: a whole cube that keeps light of the sky from the faces round it. Leaves do; glass, water and what glows do not. See corners.hpp.
     static constexpr std::uint16_t hides(Side side) { return static_cast<std::uint16_t>(0x100U << index_of(side)); }
     std::uint16_t traits(CellId id) const { return traits_[id]; }
 

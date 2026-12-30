@@ -279,6 +279,17 @@ void test_shades(const std::vector<Look>& looks, const LookTable& table) {
         CHECK(open_to_sky(mesh.shading, Side::up, {5.99F, 5.5F, 5.5F}) < 0.81F && open_to_sky(mesh.shading, Side::up, {5.01F, 5.5F, 5.5F}) > 0.99F);
         CHECK(open_to_sky(mesh.shading, Side::west, {6, 5.9F, 5.5F}) == 1);
     }
+    {
+        // A block that glows takes no light away from what lies beside it.
+        std::vector<Look> lit = looks;
+        lit[stone].light = 15;
+        const auto with_lamp = std::make_unique<LookTable>(lit);
+        Scene scene;
+        scene.at(5, 5, 5) = grass;
+        scene.at(6, 6, 5) = stone;
+        CHECK(open_to_sky(fast(scene, table).shading, Side::up, {5.99F, 6, 5.5F}) < 0.81F);
+        CHECK(open_to_sky(fast(scene, *with_lamp).shading, Side::up, {5.99F, 6, 5.5F}) == 1);
+    }
     CHECK(looks[leaves].layer == Layer::cut_out);
 }
 

@@ -5,6 +5,7 @@
 // shadows of people); FINE=1 draws the finer shadows. PEOPLE=300 puts so many round the eye, who walk along with it.
 // SMOOTH=1 smooths edges over time, whatever SAMPLES says. NEAR=1 also draws what the picture itself knows of things near each other: soft shade
 // between them, and their images in water and in smooth things.
+// SUN=X,Y,Z says from where the sun shines, Y being up, and EYE=1 lets the eye get used to how bright it is there.
 // MODEL=chair.shape MODEL_AT=X,Y,Z,DEGREES stands a model from a file on the ground below that place, as large as it is; several
 // places follow one another.
 // The same land for all of them, loaded once round each eye, so that the look of the same place can be compared from day to day.
@@ -22,6 +23,7 @@
 #include "engine/base/timing.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/tools/arguments.hpp"
+#include "engine/view/eye.hpp"
 #include "engine/physics/ray.hpp"
 #include "engine/view/figures.hpp"
 #include "engine/view/land_light.hpp"
@@ -53,6 +55,13 @@ int main(int argc, char** argv) {
     painter.smooth_over_time(std::getenv("SMOOTH") != nullptr);
     painter.draw_occlusion(std::getenv("NEAR") != nullptr);
     painter.draw_mirrors(std::getenv("NEAR") != nullptr);
+    if (const char* const sun = std::getenv("SUN")) {
+        const std::vector<double> to = tools::numbers(sun);
+        painter.use_daylight(daylight_at(unit({static_cast<float>(to.at(0)), static_cast<float>(to.at(1)), static_cast<float>(to.at(2))})));
+    }
+    if (std::getenv("EYE") != nullptr) {
+        painter.adapt_eye(EyeRules{});
+    }
     painter.draw_clouds(!without.contains("clouds"));
     painter.draw_glow(!without.contains("glow"));
     painter.draw_shadows(without.contains("shadows") ? ShadowQuality::off : std::getenv("FINE") != nullptr ? ShadowQuality::fine : ShadowQuality::normal);
