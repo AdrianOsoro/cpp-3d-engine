@@ -4,15 +4,16 @@
 namespace engine::rigid {
 
 void World::carry(BodyId id, Vec3 force, Vec3 turning, float along) {
-    Body& b = bodies_[id.slot];
+    Body& b = bodies_[bodies_[id.slot].lead];
     if (!b.asleep && b.per_kilo > 0) {
         b.force = b.force + force;
-        b.turning = b.turning + turning;
+        b.turning = b.turning + turning + cross(from_lead(id), force);
         b.along += along;
     }
 }
 
-void World::lean(BodyId one, BodyId two) {
+void World::lean(BodyId one_of, BodyId two_of) {
+    const BodyId one = whole(one_of), two = whole(two_of);
     if (bodies_[one.slot].per_kilo > 0 && bodies_[two.slot].per_kilo > 0) {
         leaning_.push_back({one, two});
         if (bodies_[one.slot].asleep != bodies_[two.slot].asleep) {

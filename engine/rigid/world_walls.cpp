@@ -37,12 +37,13 @@ void World::stop_at_walls() {
     for (const std::uint64_t pair : pairs_) {
         const auto one = static_cast<std::uint32_t>(pair >> 32), two = static_cast<std::uint32_t>(pair);
         // The wall is what does not move, or of two that fly at each other the larger one.
-        const bool first_is_wall = bodies_[one].per_kilo == 0 || (bodies_[two].per_kilo > 0 && thinnest(bodies_[one].solid) > thinnest(bodies_[two].solid));
-        Body& wall = bodies_[first_is_wall ? one : two];
-        Body& b = bodies_[first_is_wall ? two : one];
+        const auto moves = [&](std::uint32_t slot) { return bodies_[bodies_[slot].lead].per_kilo > 0; };
+        const bool first_is_wall = !moves(one) || (moves(two) && thinnest(bodies_[one].solid) > thinnest(bodies_[two].solid));
+        const std::uint32_t whose = first_is_wall ? one : two, who = first_is_wall ? two : one;
+        const Body &wall = bodies_[whose], &b = bodies_[who];
         const float thin = thinnest(b.solid);
         const Vec3 nearing = b.moved - wall.moved;
-        if (b.per_kilo == 0 || length(nearing) < thin / 4 || one_family(one, two)) {  // what hangs together would be torn apart
+        if (!moves(who) || length(nearing) < thin / 4 || one_family(bodies_[one].lead, bodies_[two].lead)) {  // what hangs together would be torn apart
             continue;
         }
         const Vec3 start = b.where.at - wall.where.at - nearing;
@@ -51,21 +52,16 @@ void World::stop_at_walls() {
         if (enter == 1) {
             continue;
         }
-        for (Body* const body : {&b, &wall}) {  // both back to where they met; what never moves has moved by nothing
-            const Vec3 too_far = body->moved * (1 - enter);
-            body->where.at = body->where.at + (Vec3{} - too_far);
-            body->moved = body->moved - too_far;
+        for (const std::uint32_t slot : {who, whose}) {  // both back to where they met; what never moves has moved by nothing
+            shift(slot, bodies_[slot].moved * (enter - 1));
         }
         // The rest of the way goes along the wall, or what scrapes round an edge would hang there. Only once in a step: nobody has looked whether
         // another wall stands beside that way, and the next one that does stops it for good.
-        const auto who = first_is_wall ? two : one;
-        if (wall.per_kilo > 0 || std::ranges::find(slid_, who) != slid_.end()) {
+        if (moves(whose) || std::ranges::find(slid_, who) != slid_.end()) {
             continue;
         }
         const Vec3 rest = nearing * (1 - enter), along = rest - out * std::min(dot(rest, out), 0.0f);
-        const Vec3 slides = along * free_part(wall.solid, wall.ground.get(), wall.where.turn, start + nearing * enter, along, thin / 4, out);
-        b.where.at = b.where.at + slides;
-        b.moved = b.moved + slides;
+        shift(who, along * free_part(wall.solid, wall.ground.get(), wall.where.turn, start + nearing * enter, along, thin / 4, out));
         slid_.push_back(who);
     }
 }
