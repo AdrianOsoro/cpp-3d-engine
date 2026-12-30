@@ -67,8 +67,8 @@ The loop, platform layer, file loading and jobs already work. What remains is me
 
 ### Jobs
 
-- [ ] Dependencies through atomic counters: a job starts when its counter reaches zero
-- [ ] A thread waiting on a counter runs other jobs, so the pool cannot deadlock
+- [x] Dependencies through atomic counters: a job starts when its counter reaches zero
+- [x] A thread waiting on a counter runs other jobs, so the pool cannot deadlock
 - [x] At least two priorities: needed this frame, and background
 - [ ] A queue per worker with work stealing, once the profiler shows contention
 - [x] Blocking file reads kept off the job workers
@@ -216,7 +216,7 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 
 - [x] Entity ids with generation counters, used in the running game
 - [x] Structural changes (create, destroy, add, remove) queued during iteration and applied at a fixed point
-- [ ] Each system declares what it reads and writes; systems that do not conflict run in parallel
+- [x] Each system declares what it reads and writes; systems that do not conflict run in parallel
 - [x] Parent and child transforms, updated in depth order
 - [ ] Component reflection: one description drives saving, the editor and networking
 - [ ] Prefabs with per-instance overrides

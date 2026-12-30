@@ -19,6 +19,7 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
@@ -110,6 +111,32 @@ void sort(Jobs* jobs, Rows& rows, Rows& beside);
 }  // namespace things_detail
 
 class Things;
+class Later;
+
+namespace things_detail {
+
+// What the system that runs here has said it touches, see systems.hpp. Outside of systems there is none, and everything is allowed.
+struct Access {
+    std::uint64_t reads = 0, writes = 0;
+    bool alone = false;      // nothing else runs meanwhile: it may do anything
+    const char* name = "";
+    Later* later = nullptr;  // for what is to be made and removed once all systems are done
+};
+inline const Access* access() { return static_cast<const Access*>(job_context); }
+[[noreturn]] void not_declared(const Access& by, bool to_write);  // throws std::logic_error
+template <typename... Data>
+void must_be_declared() {
+    const Access* const by = access();
+    if (by == nullptr || by->alone) {
+        return;
+    }
+    const std::uint64_t written = (std::uint64_t{0} | ... | (std::is_const_v<Data> ? 0 : bit_of<Data>())), read = (std::uint64_t{0} | ... | bit_of<Data>());
+    if ((written & ~by->writes) != 0 || (read & ~(by->reads | by->writes)) != 0) {
+        not_declared(*by, (read & ~(by->reads | by->writes)) == 0);
+    }
+}
+
+}  // namespace things_detail
 
 // Changes that wait until a loop is over, because making and removing would move the data under the loop's feet. They are
 // carried out in the order in which the loop, on one thread, would have met them.
@@ -133,6 +160,9 @@ public:
         begin(What::take_away, thing, 1);
         add(things_detail::kind_of<Data>(), nullptr, 0);
     }
+
+    void add(const Later& after) { bytes_.insert(bytes_.end(), after.bytes_.begin(), after.bytes_.end()); }
+    void clear() { bytes_.clear(); }
 
 private:
     friend class Things;
@@ -195,9 +225,10 @@ public:
     std::size_t slots() const { return slots_.size(); }  // Thing::slot is below this, for lists that are asked by it
 
     // The data of one thing, or nullptr if it is gone or has none of that kind. The pointer holds until things are made,
-    // removed or given other kinds of data.
+    // removed or given other kinds of data. In a system write get<const Pose> for what it only reads.
     template <ThingData Data>
     Data* get(Thing thing) {
+        things_detail::must_be_declared<Data>();
         if (!alive(thing)) {
             return nullptr;
         }
@@ -306,6 +337,7 @@ private:
     template <typename... Data, typename Run>
     std::size_t run_blocks(Jobs* jobs, std::size_t most, Run&& run) {
         static_assert(sizeof...(Data) > 0);
+        things_detail::must_be_declared<Data...>();
         const std::uint64_t wanted = (things_detail::bit_of<Data>() | ...);
         const auto blocks_of = [&](const things_detail::Table& table) { return (table.kinds & wanted) == wanted ? (table.owners.size() + most - 1) / most : 0; };
         std::size_t blocks = 0;
@@ -361,14 +393,22 @@ private:
                 }
             }, data);
         });
+        const things_detail::Access* const system = things_detail::access();
         for (const Later& changes_of_block : later) {
-            carry_out(changes_of_block);
+            if (system != nullptr && !system->alone) {
+                system->later->add(changes_of_block);  // others are reading now
+            } else {
+                carry_out(changes_of_block);
+            }
         }
     }
 
     void must_not_loop() const {
         if (looping_ != 0) {
             throw std::logic_error("things cannot be made, removed or given other data inside a loop: use Later");
+        }
+        if (const things_detail::Access* const system = things_detail::access(); system != nullptr && !system->alone) {
+            throw std::logic_error(std::string("the system \"") + system->name + "\" runs beside others, so it cannot make, remove or arrange things: use Later, or add_alone()");
         }
     }
     void lay(Jobs* jobs, things_detail::Table& table);  // the rows as order_ has them

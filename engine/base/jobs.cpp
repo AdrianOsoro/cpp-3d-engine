@@ -18,8 +18,12 @@ thread_local Inside inside = Inside::nothing;
 
 struct Now {  // for as long as this lives
     Inside before;
-    explicit Now(Inside now) : before(std::exchange(inside, now)) {}
-    ~Now() { inside = before; }
+    const void* context_before;
+    Now(Inside now, const void* context) : before(std::exchange(inside, now)), context_before(std::exchange(job_context, context)) {}
+    ~Now() {
+        inside = before;
+        job_context = context_before;
+    }
     Now(const Now&) = delete;
     Now& operator=(const Now&) = delete;
 };
@@ -75,12 +79,12 @@ void Jobs::split(std::size_t count, Call call, void* what) {
         return;
     }
     if (inside == Inside::a_job) {
-        split_in_a_job({call, what, count});
+        split_in_a_job({call, what, count, job_context});
         return;
     }
     {
         const std::scoped_lock lock(mutex_);
-        batch_ = {call, what, count};
+        batch_ = {call, what, count, job_context};
         failed_ = {};
         next_ = 0;
         open_ = true;
@@ -115,7 +119,7 @@ void Jobs::split_in_a_job(const Batch& batch) {
 
 void Jobs::take_part(const Batch& batch, std::atomic<std::size_t>& next, FirstError& failed) {
     const Timed timed("jobs");
-    const Now now(Inside::a_share);
+    const Now now(Inside::a_share, batch.context);
     for (std::size_t i = next++; i < batch.count; i = next++) {
         try {
             batch.call(batch.what, i);
@@ -157,6 +161,7 @@ void Jobs::send(std::span<JobCounter* const> first, CallJob call, const void* wo
         std::memcpy(job.work, work, bytes);
         job.call = call;
         job.counts = counts;
+        job.context = job_context;
         job.number = ++sent_;
         job.missing = 0;
         job.error = nullptr;
@@ -198,7 +203,7 @@ bool Jobs::do_one(std::unique_lock<std::mutex>& lock, std::uint32_t place) {
     lock.unlock();
     if (!job.error) {
         const Timed timed("job");
-        const Now now(Inside::a_job);
+        const Now now(Inside::a_job, job.context);
         job.error_of = job.number;
         try {
             job.call(job.work);

@@ -39,6 +39,10 @@ private:
     std::exception_ptr error_;
 };
 
+// Goes along with each job to whatever thread does it: a job sees here what whoever sent it saw. So what is true for a piece of work is known
+// to all its parts, such as what a system may touch (things/systems.hpp). Whoever sets it sets it back.
+inline thread_local const void* job_context = nullptr;
+
 class Jobs {
 public:
     // How many threads work together, the caller included. 0 means as many as the processor runs at once.
@@ -90,6 +94,7 @@ private:
         Call call = nullptr;
         void* what = nullptr;
         std::size_t count = 0;
+        const void* context = nullptr;
     };
     struct FirstError {  // of the lowest index
         std::exception_ptr error;
@@ -107,6 +112,7 @@ private:
         alignas(std::max_align_t) std::byte work[kWorkBytes];
         CallJob call = nullptr;
         JobCounter* counts = nullptr;
+        const void* context = nullptr;
         std::uint64_t number = 0;      // in the order in which they were sent
         std::uint32_t missing = 0;     // so many counters are not done yet
         std::uint32_t before = kNone, next = kNone;  // in the row of those that are ready; `next` also in that of the free places

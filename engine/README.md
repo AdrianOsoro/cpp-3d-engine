@@ -62,14 +62,14 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 
 | Folder | What it does |
 |---|---|
-| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), numbers that are never valid again once given back (`handles`), work on all threads (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`), the log (`log`; inside it `log_ring`, where lines wait, and `log_end`, the last words after a crash) and checks for our own mistakes (`must`). Knows nothing of cells. |
+| `base/` | For any program: whole-number places (`ints`), vectors (`maths`), bytes and checksums (`bytes`), files (`files`), numbers that are never valid again once given back (`handles`), work on all threads, and jobs that wait for others (`jobs`), work beside the frames (`errands`), files that survive a power cut (`sealed_file`), timing (`timing`), when the next frame begins and how far the world moves in it (`frame_pace`), what every thread did (`profiler`), names of threads (`thread_name`), the log (`log`; inside it `log_ring`, where lines wait, and `log_end`, the last words after a crash) and checks for our own mistakes (`must`). Knows nothing of cells. |
 | `measure/` | `heap_count`: how often each thread asks the heap for memory. `heap_places`: which functions do. Only in programs that want it. |
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk; inside it `difference` (what differs, and how it goes back into the land) and `changes_file` (the format of the file). `saved_worlds`: the list of saves. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `doll`: people who fall, made of sixteen bones. `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). `soft_body`: cloth, nets and jelly, with ready `soft_plans`. `breakable`: things of many parts that tear where they bear too much, with `break_plans` for beams and joints, `stress` (what every seam bears) and `block_solver` (its equations). `weight` and `world_whole`: several solids that move as one body. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
-| `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom. It knows no cells. |
+| `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom, `systems` what a game does to them in each step, side by side where that is safe. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
 | `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `puff` (smoke, fire and sparks), `blast` (how an explosion looks), `soft_look` (a fine surface over what bends), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games; nine files, and `world_loader_parts.hpp` says what each does), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. |
@@ -324,6 +324,23 @@ things.each<const Wheels>([](engine::Later& later, engine::Thing thing, const Wh
 - **Pictures lie between two steps**, so everything has a `Before`. Whoever puts a thing elsewhere sets that too, or it is seen
   flying there. `Creatures::put` and `Player::put` do.
 
+What a game does to its things in each step can be a list of systems. Each names what it reads (`const`) and what it writes:
+
+```cpp
+engine::Systems systems;
+systems.add<const Wind, Motion>("wind", [](engine::Things& things, engine::Jobs& jobs, float seconds) { ... });
+systems.add<const Motion, engine::Pose>("move", ...);  // waits for "wind", which writes what this one reads
+systems.add<Hunger>("hunger", ...);                    // beside both of them
+systems.run(things, jobs, seconds);
+```
+
+- **The result is that of one after another**, in the order in which they were added, on any number of threads. `systems.order()` says
+  who waits for whom.
+- **Whoever touches what they have not named is stopped** with an error that gives the system's name, every time, not only on the day
+  on which it would have gone wrong. The check is made once for a loop, not for each thing.
+- **Making and removing** goes through `Later`, and is done after the last system. A system that needs it at once is added with
+  `add_alone()`: nothing else runs meanwhile.
+
 `Creatures` are the first to live there. All of them move at once, so none can know where the others will be. But two boxes that do not
 touch have a gap between them, and if each goes no further than to the middle of the widest one, they cannot meet. So before every step
 each body gets a room of its own (`Crowd::elbow`), and no way out of it at any speed; the threads need no order and no second round. The
@@ -473,7 +490,7 @@ Races between threads, which AddressSanitizer does not see, are looked for in a 
 cmake --preset threads && cmake --build --preset threads && ctest --preset threads
 ```
 
-That runs the tests of `base/jobs`, `base/errands`, things, creatures and saving, and those parts of loading and of changing
+That runs the tests of `base/jobs`, `base/errands`, things, systems, creatures and saving, and those parts of loading and of changing
 the land that have real threads, in a few minutes. One more test
 makes a race on purpose, and fails if nobody notices it.
 
