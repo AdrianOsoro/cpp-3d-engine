@@ -53,7 +53,7 @@ finished only when the owner has seen it as well.
 - [x] Meshes of triangles beside the rectangles of the blocks, turned, tilted and stretched: a cube of triangles gives the same picture as the same box, with its shadows, and they hide each other rightly (`engine_card_shape_test`); balls and rings are made in code (`engine_shape_test`)
 - [x] A converter from glTF 2.0 to a packed file of our own (`engine_convert`): it puts everything in its place, with colours, metal, roughness and light of its own, and tells what it leaves out. 4000 files damaged at random are read or refused, never more (`engine_gltf_test`, also with the sanitizers)
 - [ ] Textures in arrays, with mipmaps made in linear light, and anisotropic filtering
-- [ ] One surface function for blocks and models: GGX, Smith, Schlick, Lambert
+- [x] One surface function for blocks and models: GGX, Smith, Schlick, Lambert. No surface gives back more light than it gets, and white ones lose none, to 3 in 100 against the exact sums (`engine_surface_test`); card and software painter agree (`engine_card_test`)
 - [ ] A panel in the lab for materials and lights
 - [ ] The lab shows a grid of spheres from rough to smooth and from plastic to metal, and a model from Blender stands there and in a street under the same light
 

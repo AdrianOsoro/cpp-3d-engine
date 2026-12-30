@@ -254,7 +254,7 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
     for (const ::Look& from : ::looks_of(palette, *colours_)) {
         const std::string& state = names[out.size()];
         const std::string name = state.substr(0, state.find('['));
-        const auto same_but = [&](Colour colour) { return engine::Material{colour.r, colour.g, colour.b, from.opacity, from.glows}; };
+        const auto same_but = [&](Colour colour) { return engine::Material{.red = colour.r, .green = colour.g, .blue = colour.b, .opacity = from.opacity, .glows = from.glows}; };
         engine::Look& to = out.emplace_back();
         to.empty = from.empty;
         to.body = bodies.try_emplace(name, static_cast<std::uint16_t>(bodies.size())).first->second;

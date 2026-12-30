@@ -6,6 +6,7 @@
 //   colour skin #c89070 #7a4a2a #f0c8a8              # several: each thing has one of them, by its variant
 //   colour lamp #ffffd0 glows
 //   colour window #203040 clear 0.4                  # 0 cannot be seen, 1 is solid
+//   colour bumper #c0c4c8 rough 0.2 metal            # 0 is a mirror, 1 is dull, as everything is that says nothing
 //   part body
 //     box skin  -0.2 0.8 -0.1  0.2 1.4 0.1           # colour, lowest corner, highest corner
 //     box skin  -0.1 1.4 -0.1  0.1 1.7 0.1  front lamp top hair    # some sides in other colours
