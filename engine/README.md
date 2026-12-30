@@ -688,6 +688,11 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   worst, when both legs are gone. Not yet: beams break only at their seams and do not bend before; a blow is as long as the plan says and not as the two
   materials would have it; the strengths in `breakable.hpp` are round numbers of what is usual and were not measured on true joints.
   Try it: `scripts/lab.sh --scene "Timber tower"`, and Tab to see in colours what each part bears.
+- **Slider, hinge and motor are true enough to steer by.** A cart on a rail keeps a pole upright (`tools/lab/cart_and_pole.hpp`). The pole swings in
+  1.943 s and by the formula in 1.942. Its keeper knows only weights and lengths, as someone would measure them, and works out from them how to answer
+  (LQR); ten seconds later the pole is less than a ten-thousandth of a degree off. It stands a blow of 1.5 N s on its end, and after a harder one it swings
+  itself up again in 4 s (`engine_cart_and_pole_test`). The keeper sees four numbers and answers with one, so something outside the program can take its
+  place; how that is connected is not built. Try it: `scripts/lab.sh --scene "Pendulum on a cart"`.
 - **What bends is drawn finer than it is reckoned.** `SoftLook` (`view/soft_look.hpp`) lays a smooth surface over the points (Loop's subdivision: each time finer,
   four times nearer to round), gives cloth a back and a rim, and works out where each corner looks. `Painter::change_shape()` then moves the corners of
   a shape that the card has already. The card keeps those of the picture before, so edges smoothed over time leave no trail.

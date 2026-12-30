@@ -41,6 +41,8 @@ Bonuses are worthwhile extras that no step has to wait for. Each comes once the 
   together, and that they repeat exactly. First a controller inside the scene keeps the pole upright: idle, balancing, fallen, put back, idle again. Then the
   scene lets a program outside the engine do that: it gives out where cart and pole are and takes in a push, and without an answer the motor stops. What
   that program is, and how it is connected, does not belong in this repository.
+  **The first part is built** (`engine_cart_and_pole_test`, and the scene "Pendulum on a cart"): it is swung up, balances, is struck, falls and is put back. The
+  door for a program outside is not.
 
 Built before these steps, on the way to the first small game: world storage, region files, detail levels and loading; the window and drawing on the graphics
 card; walking; placing and removing blocks, a menu and saving; creatures.
