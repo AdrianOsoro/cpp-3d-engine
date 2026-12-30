@@ -61,6 +61,11 @@ World::Bound World::bound_of(std::uint32_t slot, float seconds) const {
         wide = {across(r.row[0]), across(r.row[1]), across(r.row[2])};
         middle = b.ground ? r * ((b.ground->low() + b.ground->high()) * 0.5f) : Vec3{};
     }
+    if (b.solid.shape == Shape::capsule) {
+        const Vec3 line = engine::turned(b.where.turn, {0, b.solid.half.y, 0});
+        const float skin = b.solid.half.x;
+        wide = {std::abs(line.x) + skin, std::abs(line.y) + skin, std::abs(line.z) + skin};
+    }
     // Also what it will reach within this step: a fast body must not be on the other side of a wall before anybody looks.
     const float ahead = active ? kLook + (length(b.velocity) + length(rules_.gravity) * seconds + length(b.spin) * b.reach) * seconds : 0;
     const Vec3 all = wide + Vec3{ahead, ahead, ahead};
@@ -214,5 +219,32 @@ void World::find_contacts(float seconds, Jobs* jobs) {
 }
 
 // From the middle of a body to a point where it touches, after it has turned within the step. A ball turns under its point.
+
+void World::meet(const Solid& solid, const Transform& where, float reach, std::vector<Meeting>& out) const {
+    std::vector<Touch> found;
+    const float around = length(outside(solid)) + reach;
+    for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
+        const Body& b = bodies_[i];
+        const Vec3 offset = where.at - b.where.at;
+        if (!b.alive || (!b.ground && dot(offset, offset) > (around + b.reach) * (around + b.reach))) {
+            continue;
+        }
+        found.clear();
+        if (b.ground) {
+            const Quat in = back(b.where.turn);
+            b.ground->touch(solid, in * where.turn, engine::turned(in, offset), reach, found);
+        } else {
+            found.push_back(rigid::touch(b.solid, b.where.turn, solid, where.turn, offset, reach));
+        }
+        for (const Touch& t : found) {
+            const auto to_world = [&](Vec3 v) { return b.ground ? engine::turned(b.where.turn, v) : v; };
+            for (int k = 0; k < t.count; ++k) {
+                const TouchPoint& p = t.point[static_cast<std::size_t>(k)];
+                const Vec3 on_body = to_world(p.on_a);
+                out.push_back({{i, b.round}, to_world(t.away), p.gap, to_world(p.on_b), on_body, b.velocity + cross(b.spin, on_body)});
+            }
+        }
+    }
+}
 
 }  // namespace engine::rigid

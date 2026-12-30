@@ -1,7 +1,8 @@
-// The outline of a face, and what is left of it behind a plane. Only for touch.cpp and ground.cpp.
+// The outline of a face, and what is left of it behind a plane; and the covered faces of a box. Only for the files of rigid/ that find touches.
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -37,6 +38,19 @@ inline Outline cut(const Outline& from, Vec3 normal, float limit, std::uint8_t l
         }
     }
     return to;
+}
+
+// Would `out`, which leads out of the box, lead through a covered face?
+inline bool through_covered(const std::array<Vec3, 3>& axis, std::uint8_t covered, Vec3 out) {
+    constexpr float kLevel = 0.01f;
+    for (std::size_t i = 0; covered != 0 && i < 3; ++i) {
+        const float along = dot(axis[i], out);
+        const int face = (along > 0 ? 1 : 2) << (2 * i);
+        if (std::abs(along) > kLevel && (covered & face) != 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace engine::rigid

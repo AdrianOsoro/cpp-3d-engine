@@ -23,6 +23,7 @@ set(steps_Pictures_on_surfaces 100)
 set(steps_Slope_and_wall 600)
 set(steps_Tower_and_ball 600)
 set(steps_Walker_on_a_course 2400)
+set(steps_Walkers_without_cells 780)
 
 function(play result)
   execute_process(COMMAND ${LAB} ${ARGN} WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE errors)

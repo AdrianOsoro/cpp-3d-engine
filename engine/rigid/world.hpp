@@ -49,6 +49,15 @@ struct Rules {
     int parts = 4;             // each step is cut into so many
 };
 
+struct Meeting {  // of something that is no body itself, but asks what it would touch
+    BodyId body;
+    Vec3 away;        // from that body to the one who asks, length 1
+    float gap = 0;    // below 0: that deep in each other
+    Vec3 from_middle; // where: from the middle of the one who asks,
+    Vec3 on_body;     // and from the body's
+    Vec3 velocity;    // of the body there
+};
+
 class World {
 public:
     explicit World(Rules rules = {}) : rules_(rules) {}
@@ -69,7 +78,12 @@ public:
     Vec3 angular_momentum(BodyId id) const;
     // `push` in newton seconds, at a point `from_middle` of the body. Wakes it.
     void push(BodyId id, Vec3 push, Vec3 from_middle = {});
+    // The same for the weight of what rests on it: that lets it fall asleep, and on what sleeps it does nothing.
+    void bear(BodyId id, Vec3 push, Vec3 from_middle);
     void wake(BodyId id);
+
+    // Adds all that `solid` would touch there, or comes nearer to than `reach`, in the order of the bodies.
+    void meet(const Solid& solid, const Transform& where, float reach, std::vector<Meeting>& out) const;
 
     std::size_t bodies() const { return alive_; }
     std::size_t awake() const;
