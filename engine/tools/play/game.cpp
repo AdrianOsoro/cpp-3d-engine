@@ -7,6 +7,7 @@
 #include <print>
 #include <utility>
 
+#include "engine/base/log.hpp"
 #include "engine/tools/play/keys.hpp"
 #include "engine/tools/play/numbers.hpp"
 #include "engine/view/auto_share.hpp"
@@ -27,7 +28,7 @@ std::filesystem::path settings_file(const Options& options) {
 }
 
 std::filesystem::path worlds_folder(const Options& options) {
-    return !options.worlds.empty() ? options.worlds : options.is_test() || data_folder("victoria").empty() ? "" : data_folder("victoria") / "worlds";
+    return !options.worlds.empty() ? options.worlds : options.is_test() || !options.record.empty() || data_folder("victoria").empty() ? "" : data_folder("victoria") / "worlds";
 }
 
 Settings usual_settings() { return {.bindings = Bindings(kKeys)}; }
@@ -35,8 +36,11 @@ Settings usual_settings() { return {.bindings = Bindings(kKeys)}; }
 Settings settings_now(Settings kept, const Options& options) {
     kept.view = options.view.value_or(kept.view);
     kept.share = options.sharp.value_or(kept.share);
+    kept.shadows = options.shadows.value_or(kept.shadows);
     return kept;
 }
+
+ShadowQuality quality_of(const std::string& shadows) { return shadows == "off" ? ShadowQuality::off : shadows == "fine" ? ShadowQuality::fine : ShadowQuality::normal; }
 
 LoadRules load_rules(const Settings& settings, const Options& options) {
     LoadRules rules;
@@ -74,10 +78,21 @@ CityGame::CityGame(Host& host, WorldSource& source, const Options& options, cons
       worlds_(names_of(saved_, !worlds_folder_.empty())), menu_("Victoria", settings_, worlds_), pictures_(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt", host.errands()),
       shows_borders_(options.borders), numbers_(options.is_test() && options.list.empty()), since_numbers_(kNumbersEvery) {
     // Behind the start menu lies the world that was played last, so that going on with it takes no time.
+    const bool recording = !options.record.empty();
+    if (recording) {
+        thrown_away_.emplace();
+    }
     enter(worlds_.empty() ? "" : worlds_.front());
     follow_settings();
     follow_bindings();
-    if (!options.is_test() || !options.list.empty()) {
+    if (recording) {
+        if (!trouble_.empty()) {
+            log_warning("recording", "{}", trouble_);  // why there is no save, before the recording is refused
+        }
+        session_->record(options.record, land_in(options.folder));
+        std::println("written down in {}; the world itself is not kept", options.record.string());
+        host_.window().hold_mouse(!options.is_test());
+    } else if (!options.is_test() || !options.list.empty()) {
         menu_.open_start();
     }
     if (!trouble_.empty()) {
@@ -91,9 +106,11 @@ bool CityGame::enter(const std::string& name) {
     host_.halt();
     trouble_.clear();
     session_.reset();  // first, so that the card and the memory never hold two worlds
+    const bool first = name.empty() && thrown_away_;  // another world, chosen in the menu, is not recorded
+    const std::filesystem::path folder = first ? thrown_away_->folder() : name.empty() || worlds_folder_.empty() ? "" : saved_.folder_of(name);
     const std::size_t creatures = options_.creatures.value_or(options_.is_test() ? 0 : 1);
     try {
-        session_.emplace(name, name.empty() || worlds_folder_.empty() ? "" : saved_.folder_of(name), source_, host_.painter(), host_.errands(), host_.jobs(), rules_, options_.from, options_.through_walls, creatures);
+        session_.emplace(name, folder, source_, host_.painter(), host_.errands(), host_.jobs(), rules_, options_.from, options_.through_walls, creatures);
         return true;
     } catch (const std::exception& error) {
         trouble_ = error.what();
@@ -110,6 +127,9 @@ void CityGame::start_playing(const std::string& name) {
     std::erase(worlds_, name);
     worlds_.insert(worlds_.begin(), name);
     menu_.know_worlds(worlds_);
+    if (thrown_away_ && !name.empty()) {
+        messages_.say("This world is not written down");
+    }
     menu_.close();
     unsaved_.forget();
     fresh_.forget_held();
@@ -136,7 +156,7 @@ void CityGame::follow_settings() {
     host_.window().look_by({.mouse = usual.mouse * static_cast<float>(settings_.mouse), .stick = usual.stick, .mouse_turned = settings_.mouse_turned});
     rules_.view = settings_.view;
     session_->loader().see(settings_.view);
-    if (!host_.follow({.share = settings_.share, .enlarge = options_.enlarge, .full_screen = settings_.full_screen, .follow_beat = settings_.follow_beat, .most_frames = settings_.most_frames})) {
+    if (!host_.follow({.share = settings_.share, .enlarge = options_.enlarge, .shadows = quality_of(settings_.shadows), .full_screen = settings_.full_screen, .follow_beat = settings_.follow_beat, .most_frames = settings_.most_frames})) {
         messages_.say("This screen always waits for whole pictures", 5);
         kept_.follow_beat = settings_.follow_beat = !settings_.follow_beat;
     }
@@ -261,16 +281,32 @@ void CityGame::note_loading() {
         saw_land_ = true;
         std::println("first picture after {:.0f} ms", since_start_.milliseconds());
     }
-    if (!all_there_ && sees_land_ && session_->loader().state().all_there()) {
+    if (!all_there_ && sees_land_ && session_->loader().state().all_there() && host_.numbers().sky_ready) {
         all_there_ = true;
         test_run_.begin_measuring();
         std::println("everything in full detail after {:.0f} ms", since_start_.milliseconds());
     }
 }
 
+// The first two seconds, in which everything is made for the first time.
+void CityGame::note_start(const Frame& frame) {
+    if (!options_.is_test() || start_told_) {
+        return;
+    }
+    if (since_start_.seconds() < 2) {
+        ++start_frames_;
+        longest_at_start_ = std::max(longest_at_start_, frame.passed);
+        longest_on_card_ = std::max(longest_on_card_, host_.numbers().seconds_until_done);
+        return;
+    }
+    start_told_ = true;
+    std::println("{} frames in the first two seconds, the longest {:.1f} ms; no picture was done later than {:.1f} ms after it was handed in", start_frames_, longest_at_start_ * 1000, longest_on_card_ * 1000);
+}
+
 void CityGame::frame(Actions& actions, const Frame& frame) {
     heap_.next_frame(test_run_.is_measured() && all_there_);
     frame_ = frame;
+    note_start(frame);
     FrameParts last = std::exchange(parts_, {});
     last.painting = frame.painting;
     const double worked_now = worked_by_this_thread();
@@ -321,9 +357,12 @@ void CityGame::draw(Picture& picture, double share) {
     picture.camera = session_->gaze().camera(session_->eye(), kAngle, picture.width, picture.height);
     const Stopwatch choosing_watch;
     session_->loader().choose(picture.camera, picture.items);
+    if (Casters& casters = picture.casters; casters.wanted) {
+        session_->loader().casters(casters.coarse_within, casters.items, casters.coarser);  // fills them anew only if they have changed
+    }
     sees_land_ = !picture.items.empty();
     if (sees_land_) {
-        session_->show_creatures(picture.camera, picture.items);
+        session_->show_creatures(picture.camera, picture.items, picture.casters.moving);
     }
     parts_.choosing = choosing_watch.milliseconds();
     for (const std::string& problem : session_->take_problems()) {

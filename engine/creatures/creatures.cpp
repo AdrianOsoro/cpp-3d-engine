@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <numbers>
 #include <span>
 
+#include "engine/base/bytes.hpp"
 #include "engine/base/profiler.hpp"
 #include "engine/physics/ray.hpp"
 
@@ -32,7 +34,7 @@ std::uint64_t neighbourhood(const Walker& walker) {
     return along(2, 5) << 34 | along(0, 5) << 10 | (along(2, 3) & 3) << 2 | (along(0, 3) & 3);
 }
 
-Pose pose_of(const Walker& walker) { return {place_of(walker.body.at), walker.yaw, 0}; }
+Pose pose_of(const Walker& walker) { return posed(place_of(walker.body.at), walker.yaw); }
 
 }  // namespace
 
@@ -119,6 +121,18 @@ void Creatures::near(const Body& body, double metres, std::vector<Body>& out) {
     look();
     out.clear();
     crowd_.each_near(body, grains_of(metres), [&](Thing thing, const Span3&) { out.push_back(things_.get<Walker>(thing)->body); });
+}
+
+std::uint64_t Creatures::fingerprint() {
+    ByteWriter all;
+    all.number(steps_);
+    all.number(dice_);
+    things_.each<const Head, const Walker>([&](const Head& head, const Walker& walker) {
+        all.number(head.dice);
+        all.number(std::bit_cast<std::uint32_t>(head.turning));
+        engine::put(all, walker);
+    });
+    return checksum(all.view());
 }
 
 void Creatures::step(const CellMap& map, const SolidTable& solids, const Body& player) {

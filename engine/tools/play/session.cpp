@@ -5,14 +5,15 @@
 #include <format>
 #include <iterator>
 #include <print>
+#include <stdexcept>
 #include <utility>
 
 #include "engine/adapter/replica_play.hpp"
 #include "engine/base/log.hpp"
 #include "engine/base/quietly.hpp"
 #include "engine/base/timing.hpp"
-#include "engine/hands/player_state.hpp"
 #include "engine/tools/play/keys.hpp"
+#include "engine/view/known_land.hpp"
 
 namespace tools {
 
@@ -29,7 +30,8 @@ Wishes wishes_of(const Actions& a, bool fly) {
 
 }  // namespace
 
-Session::Session(std::string name, const std::filesystem::path& folder, WorldSource& source, Painter& painter, Errands& errands, Jobs& jobs, const LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures)
+Session::Session(std::string name, const std::filesystem::path& folder, WorldSource& source, Painter& painter, Errands& errands, Jobs& jobs, const LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures,
+                 const PlayerState* begin)
     : name_(std::move(name)), save_(folder.empty() ? nullptr : std::make_unique<WorldSave>(folder, kRegionEdge)), errands_(errands), jobs_(jobs), loader_(source, painter, errands, rules, save_.get()),
       changes_(loader_, land_, jobs_), painter_(painter), creatures_(things_, jobs_), wanted_creatures_(creatures), through_walls_(through_walls), player_({}) {
     const Gaze start = Gaze::towards({from[0], from[1], from[2]}, {from[3], from[4], from[5]});
@@ -40,6 +42,10 @@ Session::Session(std::string name, const std::filesystem::path& folder, WorldSou
             state = player_state_from(*kept).value_or(state);
         }
     }
+    if (begin != nullptr) {
+        state = *begin;
+    }
+    start_ = state;
     player_.put(state.feet);
     player_.turn({.turn_right = static_cast<float>(state.yaw), .turn_up = static_cast<float>(state.pitch)});
     flying_ = state.flying;
@@ -64,6 +70,11 @@ void Session::frame(const Actions& actions, double seconds, bool paused) {
     save_now_and_then(seconds);
     loader_.update(eye(), paused ? Vec3{} : player_.walker().body.velocity);
     land_.update(loader_);
+    if (paused || ready()) {
+        since_step_.restart();
+    } else if (since_step_.seconds() > kLongestWait) {
+        end_recording("the land here does not come; is the memory too small?");
+    }
     if (!paused) {
         player_.turn(wishes_of(actions, flying_));
     }
@@ -77,24 +88,15 @@ void Session::step(const Actions& actions) {
     Wishes wishes = wishes_of(actions, flying_);
     wishes.turn_right = wishes.turn_up = 0;  // done already
     player_.step(LandWithCreatures<LoadedLand>{land_, creatures_}, wishes);
-    const Walker& walker = player_.walker();
-    {
-        Ground ground(land_.cells(), land_.solids());
-        creatures_.near(walker.body, kArm, near_);
-        step_hands(ground, land_.hands(), hands_, walker, near_, wishes, {}, 1.0F / 60, deed_);
-    }
-    if (!deed_.empty()) {
-        changes_.change(deed_);
-    }
-    changes_.end_step();
-    const bool all_here = creatures_.size() >= wanted_creatures_;
-    const Stopwatch watch;
-    for (int i = 0; i < kNewInAStep && creatures_.size() < wanted_creatures_; ++i) {
-        creatures_.settle(land_.cells(), land_.solids(), walker.body, 6, wanted_creatures_ > 50 ? 120 : 20);
-    }
-    creatures_.step(land_.cells(), land_.solids(), walker.body);
-    if (all_here) {
-        creature_steps_.note(watch.milliseconds());
+    after_step(wishes);
+    if (writer_) {
+        // The wishes, not the keys: whoever has bound other keys since can still play it again.
+        const Walker& walker = player_.walker();
+        try {
+            writer_->step({wishes, walker.yaw, walker.pitch}, [this] { return hash(); });
+        } catch (const std::runtime_error& error) {
+            end_recording(error.what());  // a full disk, say: no reason to end the game
+        }
     }
 }
 
@@ -113,6 +115,57 @@ void Session::save_now_and_then(double seconds) {
     save_->update(seconds, errands_);
 }
 
+void Session::after_step(const Wishes& now) {
+    const Walker& walker = player_.walker();
+    {
+        Ground ground(land_.cells(), land_.solids());
+        creatures_.near(walker.body, kArm, near_);
+        step_hands(ground, land_.hands(), hands_, walker, near_, now, {}, 1.0F / 60, deed_);
+    }
+    if (!deed_.empty()) {
+        changes_.change(deed_);
+    }
+    changes_.end_step();
+    const bool all_here = creatures_.size() >= wanted_creatures_;
+    const Stopwatch watch;
+    for (int i = 0; i < kNewInAStep && creatures_.size() < wanted_creatures_; ++i) {
+        creatures_.settle(land_.cells(), land_.solids(), walker.body, 6, wanted_creatures_ > 50 ? 120 : 20);
+    }
+    creatures_.step(land_.cells(), land_.solids(), walker.body);
+    if (all_here) {
+        creature_steps_.note(watch.milliseconds());
+    }
+}
+
+void Session::record(const std::filesystem::path& file, std::vector<LandFile> land) {
+    check_repeatable(loader_);
+    writer_ = std::make_unique<GameWriter>(file, GameStart{start_, std::move(land), static_cast<std::uint32_t>(wanted_creatures_)});
+    thrown_away_ = true;
+}
+
+bool Session::repeat(const PlayedStep& step) {
+    loader_.update(player_.eye().at, player_.walker().body.velocity);
+    land_.update(loader_);
+    if (!knows_land()) {
+        return false;
+    }
+    player_.repeat(LandWithCreatures<LoadedLand>{land_, creatures_}, step.wishes, step.yaw, step.pitch);
+    after_step(step.wishes);
+    return true;
+}
+
+std::uint64_t Session::hash() {
+    return hash_of(player_.walker(), hands_, changes_.fingerprint(), creatures_.fingerprint(), [this](CellId id) { return loader_.names().name(id); });
+}
+
+bool Session::knows_land() const { return is_known(loader_, player_.walker().eye().at, (wanted_creatures_ > 0 ? creatures_.farthest() : 0) + kSurelyKnown); }
+
+void Session::end_recording(const std::string& why) {
+    writer_.reset();
+    problems_.push_back("The recording has ended: " + why);
+    log_warning("recording", "{}", problems_.back());
+}
+
 std::string Session::save() {
     if (!save_) {
         return {};
@@ -122,7 +175,7 @@ std::string Session::save() {
 }
 
 std::vector<std::string> Session::take_problems() {
-    std::vector<std::string> out;
+    std::vector<std::string> out = std::exchange(problems_, {});
     for (const std::vector<std::string>& all = loader_.state().problems; told_ < all.size(); ++told_) {
         log_warning("world", "{}", all[told_]);
         out.push_back(all[told_]);
@@ -179,7 +232,7 @@ std::string Session::name_of_cell(Int3 cell) {
     return id == kUnknown ? "nothing loaded" : loader_.names().name(id);
 }
 
-void Session::show_creatures(const Camera& camera, std::vector<DrawItem>& items) {
+void Session::show_creatures(const Camera& camera, std::vector<DrawItem>& items, std::vector<DrawItem>& throwing) {
     if (!figures_) {
         const CellId kind = loader_.names().number(std::string(replica::creature_look()));
         if (const LookTable* const looks = loader_.looks_of(kind)) {
@@ -187,7 +240,7 @@ void Session::show_creatures(const Camera& camera, std::vector<DrawItem>& items)
         }
     }
     if (figures_) {
-        figures_->add<Head>(things_, camera, static_cast<float>(share_), 200, items);
+        figures_->add<Head>(things_, camera, static_cast<float>(share_), 200, items, &throwing);
     }
 }
 

@@ -1,12 +1,12 @@
 # The engine
 
-The base of our own game engine, in C++23. Its first world is the replica of Victoria, but only one small part knows that:
-other games can use the rest. It needs nothing but the standard library, except for the window and the graphics card: those
+Our own 3D game engine, in C++23 and GLSL, and the reason for this repository. Games made with it get repositories of their own. The replica of
+Melbourne is only its largest test world, and one small part alone knows of it (`adapter/`). It needs nothing but the standard library, except for the window and the graphics card: those
 use SDL3, and everything else is built and tested without it.
 
 What the engine shall become is in [OBJECTIVES.md](OBJECTIVES.md). What is built when, and why the core looks as it does, is in [ROADMAP.md](ROADMAP.md).
 
-## Walk and fly through Melbourne
+## Try it in the test world: walk and fly through Melbourne
 
 One command, from the folder of the project:
 
@@ -66,16 +66,16 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
-| `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are and where they were a step ago, `near` who is near whom. It knows no cells. |
+| `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
-| `view/` | What to draw: `camera`, `flight` (looking round and flying), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
+| `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
-| `card/` | `card_painter`: draws with the graphics card. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
+| `card/` | `card_painter`: draws with the graphics card. `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `shadows`: draws the shadow maps of the sun. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `app/` | What every game would otherwise write again: `game` (what a game is to the engine), `loop` (the order of a frame), `run` (opens card and window, catches errors, closes all). The only part that nothing else in the engine may use. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
-| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_lab` (small worlds that each show one thing, see below), `engine_card_bench` (times of the graphics card), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
+| `tools/` | `engine_export` (map to region files), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_lab` (small worlds that each show one thing, see below), `engine_card_bench` (times of the graphics card), `engine_card_look` (pictures from the graphics card, from any place; with `card_clock` also what each part of a picture costs it), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
 
 The way of a picture: region file -> `PackedSection` -> `Mesher` -> `Mesh` at five levels -> `choose_sections` -> `Painter`.
 
@@ -105,14 +105,15 @@ Full screen, sharpness, frame limits, F8 (`traces`) and a log (`logs`, a folder)
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(engine GIT_REPOSITORY https://github.com/AdrianOsoro/mc-world GIT_TAG a-tag GIT_SHALLOW ON SOURCE_SUBDIR engine)
+FetchContent_Declare(engine GIT_REPOSITORY https://github.com/AdrianOsoro/cpp-3d-engine GIT_TAG a-tag GIT_SHALLOW ON SOURCE_SUBDIR engine)
 FetchContent_MakeAvailable(engine)
 target_link_libraries(my_game PRIVATE engine_app)
 ```
 
 `GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
-disk goes too: `add_subdirectory(../mc-world/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
-where `scripts/get-engine-packages.sh` has unpacked them. Build with `-DCMAKE_BUILD_TYPE=Release`, or all will be slow. Compiler and switches must
+disk goes too: `add_subdirectory(../cpp-3d-engine/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
+where `scripts/get-engine-packages.sh` has unpacked them. Build with `-DCMAKE_BUILD_TYPE=Release`, or all will be slow. For what you give to others add
+`-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON`, and do not use `-march=native`; here the preset `ship` does both. Compiler and switches must
 be the same for the engine and the game, which this way they are.
 
 **Who owns the cells.** A `CellMap` copies no cells. It only points into the bytes of the `PackedSection`s it was given, so whoever fills the
@@ -138,7 +139,7 @@ builds and starts a program with small worlds that each show one thing the engin
 what to look at and which key does what: 1 to 9 choose the scene, P stands still, O makes one step, R begins again, F1 shows all keys. A new scene is one
 file in `tools/lab`; `scene.hpp` says how. A test (`engine_lab_scenes`) plays each of them three times, once with one thread. In every step it asks
 the scene whether its promise holds, and in the end state and picture have to be the same, and like the picture in
-`tests/pictures` that a person once found right; `cmake --build build --target engine_lab_approve` makes these anew. Those were made on one computer; another graphics card may need more tolerance.
+`tests/pictures` that a person once found right; `ENGINE_APPROVE=yes cmake --build build --target engine_lab_approve` makes these anew, and without the first word it does nothing. Those were made on one computer; another graphics card may need more tolerance.
 
 ## From a cell to a pixel
 
@@ -151,9 +152,19 @@ Where to begin if you want to change how the world looks. Five places, in this o
 4. `card/shaders/world.vert`: runs once for each corner. It unpacks the rectangle, finds where the corner lies on the screen, and
    hands over (`out`) what the next step needs. Marked `flat`, a value is the same on the whole rectangle; without it, the card blends
    it from corner to corner.
-5. `card/shaders/solid.frag`: runs once for each pixel, and says its colour. The sums are in `light.glsl`.
+5. `card/shaders/solid.frag`: runs once for each pixel, and says its colour. The sums are in `light.glsl`, which only puts
+   together what `sky.glsl` (sky, haze) and its neighbours work out. `shadow.glsl` says how much of the sun arrives there, by
+   looking into maps that `shadow.vert` has drawn before.
+6. `card/shaders/finish.frag`: runs last, once for each pixel of the finished picture: from light, which has no upper end, to
+   screen colours (`tone.glsl`).
 
-`draw/software_painter.cpp` does steps 3 to 5 without a card. `card_test` compares the two, so a change of the light belongs in both.
+The numbers for sun, sky and shade all come from one place, `view/daylight.cpp`. It works them out from the air of the earth and the
+sun's place in the sky, so a change there changes everything together, and nothing can disagree.
+
+Light in the shade comes from the sky with its clouds and from what stands before the sky. The lower one looks, the more houses and
+trees there are, and they throw back warmer light. This one rule holds for floors and walls alike, so white stays white in the shade.
+
+`draw/software_painter.cpp` does steps 3 to 6 without a card. `card_test` compares the two, so a change of the light belongs in both.
 
 ## Try it
 
@@ -415,6 +426,32 @@ That runs the tests of `base/jobs`, `base/errands`, things, creatures and saving
 the land that have real threads, in a few minutes. One more test
 makes a race on purpose, and fails if nobody notices it.
 
+## Playing a game again
+
+`engine_play --record walk.game` writes down every step of the player, a second at a time, so that after a crash all but the last
+second is there. `engine_play --replay walk.game` plays it again without a window, as fast as it goes, and compares the state after
+every second: the player, what their hands do, the creatures, and all that was changed in the land. So a fault that someone met once
+can be met again, and a change that should change nothing can prove it. It holds for one build on one kind of processor, and for the
+same regions: their checksums are in the file.
+
+What is written down is what each step got: the player's wishes, once the window has turned keys into actions and the menu has taken
+its share, and where they looked. No key is in the file, so it plays the same after someone has bound others.
+
+It works because everything that moves hangs only on the fixed steps, never on the frames, the threads or the disk. Three rules:
+
+- Whatever a step depends on belongs into `hash_of()` (`hands/played_game.hpp`); the creatures give it `Creatures::fingerprint()`.
+  Whoever adds something that moves adds it there, or a difference is not noticed.
+- A recorded step waits until all land that it could need is loaded (`view/known_land.hpp`): 16 metres round the player, and with
+  creatures as much more as they may be away. The game's `ready()` says so before every step. In a game that is not recorded, land that is still to come is a wall.
+- A recorded game has a save, in a folder that is thrown away afterwards. Without one, land forgets what was changed when it is let go,
+  and when that happens depends on the threads. `check_repeatable()` refuses such a game.
+
+If a recorded game crashes, the last second is missing in the recording, and the save stays behind: a folder `engine_play_world_N` in
+the computer's folder for temporary files. It may be deleted.
+
+Still to do: a recorded step knows only the wishes of someone who walks. Every game should be able to write down its own bytes for each
+step and give its own fingerprint; bodies that fall and roll will need that too.
+
 ## Decisions and why
 
 - **Bodies stand on whole numbers**, 65536 to a metre. So a body touches a wall exactly, is never a hair inside it, and 300 km
@@ -452,7 +489,21 @@ makes a race on purpose, and fails if nobody notices it.
 - **The card reads rectangles, not corners.** 16 bytes for each, straight from a few buffers of 64 MB. One list of commands
   draws all sections in a buffer, and sides that face away from the eye are not even listed.
 - **Light first, screen colours last.** The card adds up light without an upper end and only then makes a picture of it, so glass
-  tints as it should, and shadows and lamps can be added.
+  tints as it should, and lamps can be added.
+- **Four shadow maps round the eye, each four times as wide as the one before.** Near ones are fine, far ones reach 1.5 km. They lie
+  round the eye and not only before it, so turning the head needs no new map, and what stands behind you still throws its shadow.
+- **A wide shadow map is drawn in portions.** It holds millions of triangles, which would take 5 to 8 ms of one picture. So each picture
+  draws at most 400 000 of them on a spare sheet, and the map moves there when it is ready. Only when the eye has left a map's reach
+  (at the start, or after a jump) it is drawn whole and at once.
+- **What moves has shadow maps of its own.** Two small ones, drawn anew for each picture, so the land's maps stay as they are when
+  someone walks. A point looks there only where something moving could darken it. The other way, to copy the land's maps and draw the
+  people on top, took 1.06 ms for the copy alone.
+- **A shadow map is a floor plan.** The land is slid along the sun's rays down to the ground. So the edges of blocks run along the
+  map's rows, and the edges of their shadows are straight lines without teeth. It also makes the test for a wall's own shadow exact.
+- **Maps move by whole texels, and are drawn only when they must be.** An edge stays where it is while you walk, and most
+  frames draw no map at all. At most one is drawn in a frame, unless one is missing.
+- **Shadows can be switched off for a comparison.** `card_test` compares with the software painter, which has none. `shadow_test`
+  compares shadows with rays, for every pixel.
 - **Skirts between levels.** Where a fine section meets a coarse one, two rows of otherwise hidden faces close the crack.
 - **The eye's place in doubles, the rest in floats** counted from the eye. Victoria is so wide that floats alone would shake.
 - **Same result on any number of threads.** Each job writes only its own place. Tests compare one thread with many.
@@ -466,7 +517,7 @@ makes a race on purpose, and fails if nobody notices it.
 3. **Camera and walking.** Done: `physics/walker`, and `view/flight` for flying through walls.
 4. **Loading round the player.** Done: `view/world_loader`.
 5. **Physics.** Done for upright boxes: `physics/`.
-6. **Light and textures.** Shadows from the sun, corners, lamps at night. Thirteen bits in each vertex are kept for this.
+6. **Light and textures.** Begun: `view/daylight`, and the land's shadows from the sun, `view/sun_view` and `card/shadows`. Then shadows of what moves, corners, textures, lamps at night. Thirteen bits in each vertex are kept for this.
 7. **Things that move.** Begun: `things/`, `creatures/`. Then **sound**.
 8. **Changing the world.** Done: `change/`, `view/land_changes`.
 
@@ -572,7 +623,13 @@ with the 67 % it chose.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
-- The sun shines through roofs: there are no shadows yet, so the station's hall is as bright as the street. That is step 6.
+- Lamps shine but light nothing around them, and a deep room gets as much light from around as an open street.
+- People and loose boxes throw shadows only up to about 80 m from the eye. On someone nearer than about 2 m the edge of a shadow has
+  small teeth, because their cells do not lie on the texels as blocks do.
+- While much land is loading, a shadow far away may have a hole for part of a second.
+- Glass throws no shadow at all, not even a tinted one. Leaves have holes in their shadow only near the eye, further off it is whole.
+- Beyond the last shadow map nothing lies in shadow. It fades out before, so there is no line.
+- The software painter draws no shadows.
 
 - Plants are boxes with holes, not crossed pictures. Shapes come from `src/render`, which simplifies some of them.
 - A shape that a neighbour covers only partly is drawn whole. That costs a little time, but is never wrong.

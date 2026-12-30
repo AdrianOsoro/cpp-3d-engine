@@ -34,12 +34,12 @@ public:
     Figures& operator=(const Figures&) = delete;
 
     // Adds all things in view that have a Pose, a Before and this other kind of data. They are drawn on their way: `share` says how
-    // far the picture lies between the last two steps.
+    // far the picture lies between the last two steps. `throwing` gets those out of view as well, for their shadows may be in it.
     template <typename Kind>
-    void add(Things& things, const Camera& camera, float share, double farthest, std::vector<DrawItem>& items) const {
-        things.each<const Pose, const Before, const Kind>([&](const Pose& now, const Before& before, const Kind&) { add(between(before.pose, now, share), camera, farthest, items); });
+    void add(Things& things, const Camera& camera, float share, double farthest, std::vector<DrawItem>& items, std::vector<DrawItem>* throwing = nullptr) const {
+        things.each<const Pose, const Before, const Kind>([&](const Pose& now, const Before& before, const Kind&) { add(between(before.pose, now, share), camera, farthest, items, throwing); });
     }
-    void add(const Pose& pose, const Camera& camera, double farthest, std::vector<DrawItem>& items) const;
+    void add(const Pose& pose, const Camera& camera, double farthest, std::vector<DrawItem>& items, std::vector<DrawItem>* throwing = nullptr) const;
 
 private:
     Painter& painter_;

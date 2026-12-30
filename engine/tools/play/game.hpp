@@ -17,6 +17,7 @@
 #include "engine/tools/play/frame_heap.hpp"
 #include "engine/tools/play/measured.hpp"
 #include "engine/tools/play/options.hpp"
+#include "engine/tools/play/recorded.hpp"
 #include "engine/tools/play/row_pictures.hpp"
 #include "engine/tools/play/session.hpp"
 #include "engine/tools/play/test_run.hpp"
@@ -32,7 +33,7 @@ public:
     CityGame(engine::Host& host, engine::WorldSource& source, const Options& options, const engine::Stopwatch& since_start);
 
     void frame(engine::Actions& actions, const engine::Frame& frame) override;
-    bool ready() const override { return !menu_.is_open(); }
+    bool ready() const override { return !menu_.is_open() && session_->ready(); }
     void step(const engine::Actions& actions) override;
     void draw(engine::Picture& picture, double share) override;
     bool close() override;
@@ -47,7 +48,8 @@ private:
     void save_settings_now();
     void press_keys(const engine::Actions& actions);  // those that work in the menu too
     void use_menu(engine::Actions& actions);  // takes out of the actions what is not meant for the game
-    void note_loading();  // says when the land is there
+    void note_loading();
+    void note_start(const engine::Frame& frame);  // says when the land is there
     void leave(int code, engine::Leave when);
     void answer(const engine::MenuWish& wish);
     void draw_hud(engine::Picture& picture);
@@ -64,6 +66,7 @@ private:
     std::filesystem::path worlds_folder_;
     engine::SavedWorlds saved_;
     std::vector<std::string> worlds_;  // the one played last comes first
+    std::optional<ThrownAway> thrown_away_;  // with --record, the world that is written down
     std::optional<Session> session_;
     const SaveInTrouble save_in_trouble_{session_};
     std::string trouble_;  // why a world could not be entered
@@ -86,6 +89,9 @@ private:
     FrameHeap heap_;
     FrameParts parts_;  // of the frame before, until the next begins
     double worked_before_ = 0;
+    bool start_told_ = false;
+    int start_frames_ = 0;
+    double longest_at_start_ = 0, longest_on_card_ = 0;  // seconds
 };
 
 }  // namespace tools

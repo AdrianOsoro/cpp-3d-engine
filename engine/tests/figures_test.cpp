@@ -52,16 +52,17 @@ void places() {
         const Figures figures(painter, table, stone, standing_figure());
         CHECK(painter.meshes.size() == 4);
         Things things;
-        const auto stand = [](double x, double z, float turn) { return Pose{{x, 5, z}, turn, 0}; };
+        const auto stand = [](double x, double z, float turn) { return posed({x, 5, z}, turn, 0); };
         things.make(stand(0.5, -10, 0), Before{stand(-0.5, -10, 0), {}}, Seen{});
         things.make(stand(0, 10, 0), Before{stand(0, 10, 0), {}}, Seen{});       // behind the eye
         things.make(stand(0, -300, 0), Before{stand(0, -300, 0), {}}, Seen{});   // too far away
         things.make(stand(0, -10, 0), Before{stand(0, -10, 0), {}});             // nobody wants to see it
         const Camera camera = Camera::looking({0, 6, 0}, {0, 6, -1}, 90, 160, 90);
         for (const float share : {0.0F, 0.25F, 1.0F}) {
-            std::vector<DrawItem> items;
-            figures.add<Seen>(things, camera, share, 200, items);
+            std::vector<DrawItem> items, throwing;
+            figures.add<Seen>(things, camera, share, 200, items, &throwing);
             CHECK(items.size() == 1);
+            CHECK(throwing.size() == 2 && std::ranges::count(throwing, items[0].corner.x, [](const DrawItem& item) { return item.corner.x; }) == 1);  // the one behind the eye too
             // Its soles stand where it is, and its middle is over that place.
             const Bounds b = bounds_of(painter.meshes[static_cast<std::size_t>(items[0].mesh)]);
             const double cell = static_cast<double>(items[0].cell);

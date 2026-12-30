@@ -1,5 +1,6 @@
 # Who may include what. Run as a test: cmake -DROOT=... -P layers.cmake
 #   engine/base                      only itself: it knows no cells, blocks or cities
+#   engine/rigid                     base and itself: bodies for any kind of game
 #   engine/measure                   only itself: any program can be measured with it
 #   engine/voxel                     base and itself
 #   engine/physics                   base, voxel and itself: it needs no picture and no window
@@ -49,6 +50,7 @@ endfunction()
 
 check("^engine/base/" ${ROOT}/engine/base)
 check("^engine/measure/" ${ROOT}/engine/measure)
+check("^engine/(base|rigid)/" ${ROOT}/engine/rigid)
 check("^engine/(base|voxel)/" ${ROOT}/engine/voxel)
 check("^engine/(base|voxel|physics)/" ${ROOT}/engine/physics)
 check("^engine/(base|voxel|change)/" ${ROOT}/engine/change)
@@ -77,12 +79,12 @@ foreach(file ${app_files})
   list(APPEND failed ${found})
 endforeach()
 # The lab shows the engine alone. Its main file also keeps the driver loaded, as the tests do.
-check("^engine/(base|voxel|physics|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
+check("^engine/(base|voxel|physics|rigid|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
 find_strangers(${ROOT}/engine/tools/lab.cpp "^engine/(app/run|tools/lab/lab|tests/card_leaks)\\.hpp$" found)
 list(APPEND failed ${found})
 file(READ ${ROOT}/engine/tools/lab.cmake lab_links)
-if(NOT lab_links MATCHES "engine_tool\\(lab LINK engine_app\\)")
-  message(FATAL_ERROR "the lab links more than engine_app")
+if(NOT lab_links MATCHES "engine_tool\\(lab LINK engine_app engine_rigid\\)")
+  message(FATAL_ERROR "the lab links more than engine_app and engine_rigid")
 endif()
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
 
