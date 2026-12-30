@@ -254,20 +254,24 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
     for (const ::Look& from : ::looks_of(palette, *colours_)) {
         const std::string& state = names[out.size()];
         const std::string name = state.substr(0, state.find('['));
-        const auto same_but = [&](Colour colour) { return engine::Material{.red = colour.r, .green = colour.g, .blue = colour.b, .opacity = from.opacity, .glows = from.glows}; };
+        const bool water = name == "minecraft:water";
+        const auto same_but = [&](Colour colour) { return engine::Material{.red = colour.r, .green = colour.g, .blue = colour.b, .opacity = from.opacity, .glows = from.glows, .water = static_cast<std::uint8_t>(water ? 1 : 0)}; };
         engine::Look& to = out.emplace_back();
         to.empty = from.empty;
         to.body = bodies.try_emplace(name, static_cast<std::uint16_t>(bodies.size())).first->second;
         to.material.fill(material(same_but(from.side)));
         to.material[engine::index_of(engine::Side::up)] = material(same_but(from.top));
-        to.layer = from.opacity < 1 ? engine::Layer::see_through : has_holes(name) ? engine::Layer::cut_out : engine::Layer::solid;
-        to.fills_under_itself = name == "minecraft:water";
+        to.layer = water ? engine::Layer::water : from.opacity < 1 ? engine::Layer::see_through : has_holes(name) ? engine::Layer::cut_out : engine::Layer::solid;
+        to.fills_under_itself = water;
         if (!from.full) {
             std::ranges::transform(from.boxes, std::back_inserter(to.boxes), in_sixteenths);
         }
     }
     return out;
 }
+
+// The Yarra: brown with clay, so that one sees no further than about a metre into it, and calm. The map knows only one sort of water.
+std::vector<engine::Water> RegionFolder::waters() { return {{.red = 0.055F, .green = 0.075F, .blue = 0.06F, .sees = 1.2F, .rough = 0.09F, .wind_east = 2.5F, .wind_south = 1.2F}}; }
 
 std::optional<engine::Region> RegionFolder::load(int x, int z) {
     const std::filesystem::path file = folder_ / (std::to_string(x) + "_" + std::to_string(z) + ".vox");

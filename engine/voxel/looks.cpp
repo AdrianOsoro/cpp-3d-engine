@@ -51,7 +51,8 @@ std::vector<Look> far_looks(std::span<const Look> looks) {
     std::vector<Look> far(looks.begin(), looks.end());
     for (Look& look : far) {
         look.empty = look.empty || (!look.boxes.empty() && FineCells(look.boxes).count() < kLeast);
-        look.layer = Layer::solid;
+        look.layer = look.layer == Layer::water ? Layer::water : Layer::solid;
+        look.hides_ground = look.layer == Layer::water;
         look.boxes.clear();
         look.fills_under_itself = false;
     }
@@ -78,7 +79,7 @@ LookTable::LookTable(std::span<const Look> looks) : traits_(0x10000) {
     for (const Look& look : filled) {
         add(look, static_cast<CellId>(bodies_.size()));
     }
-    traits_[kUnknown] = kClosed;
+    traits_[kUnknown] = kClosed | kFillsFarCells;
     for (const Side side : kSides) {
         traits_[kUnknown] |= hides(side);
     }
@@ -96,8 +97,8 @@ void LookTable::add(const Look& look, CellId id) {
     if (look.empty) {
         traits = 0;
     } else if (look.boxes.empty()) {
-        traits = solid ? kSolidCube | kClosed : kOtherCube;
-        traits |= look.layer != Layer::see_through ? kShades : std::uint16_t{0};
+        traits = solid ? kSolidCube | kClosed | kFillsFarCells : look.hides_ground ? kOtherCube | kFillsFarCells | hides(Side::down) : kOtherCube;
+        traits |= look.layer != Layer::see_through && look.layer != Layer::water ? kShades : std::uint16_t{0};
         for (const Side side : kSides) {
             covers_.back()[index_of(side)].fill(0xffff);
             traits |= solid ? hides(side) : std::uint16_t{0};

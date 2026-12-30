@@ -569,7 +569,9 @@ WorldLoader::NewRegion WorldLoader::load_region(Shared& shared, WorldSource& sou
         for (PackedSection& section : region->sections) {
             section = section.renumbered(new_ids);
         }
-        auto level = std::make_shared<const LevelCells>(finest_level(*region));
+        auto finest_cells = std::make_shared<LevelCells>(finest_level(*region));
+        finest_cells->waters = std::make_shared<const WaterTops>(*finest_cells, kinds->near);
+        std::shared_ptr<const LevelCells> level = std::move(finest_cells);
         region.reset();
         for (int i = 0; i < kLevels; ++i) {
             const auto at = static_cast<std::size_t>(i);
@@ -642,6 +644,9 @@ void WorldLoader::ask_column(const Key& key) {
                     block[i] = beside[i % 9] ? &beside[i % 9]->at(here + kBlockSteps[i]) : &unknown;
                 }
                 Mesh mesh = mesh_section(key.level == 0 ? kinds->near : kinds->far, block);
+                if (own->waters) {
+                    own->waters->lay(mesh, here, key.level);
+                }
                 if (!mesh.empty()) {
                     fresh.bytes += bytes_of(mesh);
                     fresh.meshes.emplace_back(y, std::move(mesh));
@@ -737,7 +742,7 @@ std::shared_ptr<const WorldLoader::Kinds> WorldLoader::make_kinds(Shared& shared
     }
     const Timed timed("how blocks look");
     const std::vector<Look> looks = source.looks_of(names);
-    kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(), std::make_shared<const SolidTable>(looks, source.feels_of(names)),
+    kinds = std::make_shared<const Kinds>(LookTable(looks), LookTable(far_looks(looks)), source.materials(), source.waters(), std::make_shared<const SolidTable>(looks, source.feels_of(names)),
                                           source.rules_of(names), std::make_shared<const HandTable>(source.hands_of(names)), names.size());
     const std::scoped_lock lock(shared.mutex);
     shared.kinds = kinds;
@@ -788,6 +793,7 @@ void WorldLoader::take_kinds() {
     if (kinds != kinds_) {
         kinds_ = std::move(kinds);
         painter_.use_materials(kinds_->materials);
+        painter_.use_waters(kinds_->waters);
     }
 }
 
@@ -818,7 +824,7 @@ void WorldLoader::put_cells(SharedCells& cells, std::span<const NewSection> sect
         top = std::max(top, fresh.place.y + 1);
     }
     if (top > old_top) {
-        LevelCells higher{{changed->box.low, {changed->box.count.x, top - changed->box.low.y, changed->box.count.z}}, {}};
+        LevelCells higher{{changed->box.low, {changed->box.count.x, top - changed->box.low.y, changed->box.count.z}}, {}, changed->waters};
         higher.sections.reserve(higher.box.size());
         for (std::size_t i = 0; i < higher.box.size(); ++i) {
             higher.sections.push_back(changed->at(higher.box.place(i)));
@@ -919,8 +925,11 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
         std::vector<MeshWork> work;
         for (const auto& [key, y] : std::span(meshes).subspan(from, std::min(kMeshesInAnErrand, meshes.size() - from))) {
             const Int3 place{key.x, y, key.z};
-            MeshWork& one = work.emplace_back(MeshWork{key, y, {}});
+            MeshWork& one = work.emplace_back(MeshWork{key, y, {}, nullptr});
             std::ranges::transform(kBlockSteps, one.block.begin(), [&](Int3 step) { return cells_at(key.level, place + step); });
+            if (const auto region = regions_.find(region_of({key.level, key.x, key.z})); region != regions_.end() && region->second.levels[static_cast<std::size_t>(key.level)].cells) {
+                one.waters = region->second.levels[static_cast<std::size_t>(key.level)].cells->waters;
+            }
         }
         together.push_back([shared = shared_.get(), source = &source_, known = kinds_, names = names_in_play_, number = remakes_begun_, work = std::move(work)] {
             const Timed timed("errand: mesh changed land");
@@ -932,7 +941,11 @@ void WorldLoader::send_remake(std::vector<std::pair<Key, int>> meshes) {
                     for (const MeshWork& one : work) {
                         SectionBlock block{};
                         std::ranges::transform(one.block, block.begin(), [](const PackedSection& section) { return &section; });
-                        part.meshes.push_back({one.key, one.y, mesh_section(one.key.level == 0 ? kinds->near : kinds->far, block)});
+                        Mesh mesh = mesh_section(one.key.level == 0 ? kinds->near : kinds->far, block);
+                        if (one.waters) {
+                            one.waters->lay(mesh, {one.key.x, one.y, one.key.z}, one.key.level);
+                        }
+                        part.meshes.push_back({one.key, one.y, std::move(mesh)});
                     }
                 }
             } catch (const std::exception& error) {

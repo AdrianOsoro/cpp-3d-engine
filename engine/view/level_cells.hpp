@@ -3,6 +3,8 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
+#include <optional>
 #include <vector>
 
 #include "engine/voxel/looks.hpp"
@@ -16,9 +18,31 @@ namespace engine {
 inline constexpr int kLevels = 5;
 inline constexpr std::array<Int3, 6> kSideSteps{{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}};  // by Side
 
+struct LevelCells;
+
+// How high the water of a region really stands, for each square of 32 metres. A coarse cell is full or empty, so its top may be metres
+// above or below the surface that it stands for, and where near and far water meet one would see a step. So the surface of far water is
+// laid where the finest cells have it. What a player changes later is not in it: such water stands as high as its coarse cells.
+class WaterTops {
+public:
+    WaterTops(const LevelCells& finest, const LookTable& near);
+    // In sixteenths of a metre: the top nearby that belongs to most water, if one lies no further than `reach` from `top`.
+    std::optional<int> near(double x, double z, int top, int reach) const;
+    void lay(Mesh& mesh, Int3 section, int level) const;  // moves the water of a section's mesh there. Level 0 stays as it is
+    std::size_t bytes() const { return tops_.capacity() * sizeof(Top); }
+
+private:
+    struct Top {
+        int x, z;  // of the square
+        int top, area;
+    };
+    std::vector<Top> tops_;
+};
+
 struct LevelCells {
     Box3 box;  // in sections of this level
     std::vector<PackedSection> sections;
+    std::shared_ptr<const WaterTops> waters = nullptr;  // the same for all levels of a region
 
     // Outside the region too: over it is only sky, and nothing is known beside and under it.
     const PackedSection& at(Int3 place) const;

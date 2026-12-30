@@ -160,6 +160,7 @@ void Loop::make_step(Game& game, const Actions& actions) {
     }
     record([&] { recorder_->before_step(actions); });
     game.step(actions);
+    ++steps_taken_;
     record([&] { recorder_->after_step(); });
 }
 
@@ -242,6 +243,7 @@ void Loop::draw(Game& game) {
     picture_.clear();
     picture_.width = window().width();
     picture_.height = window().height();
+    picture_.seconds = std::max(0.0, static_cast<double>(steps_taken_) - 1 + steps_.share()) * rules_.step;
     stage_.prepare(screen_.shadows, picture_.casters);
     game.draw(picture_, steps_.share());
     const double before = clock_.now();

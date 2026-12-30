@@ -68,11 +68,11 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
-| `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
+| `view/` | What to draw: `camera`, `flight` (looking round and flying), `daylight` (sun, sky, haze and the colours of light, all from one reckoning), `surface` (how much light a rough, smooth or metal surface throws back), `sun_view` (what the sun sees: where its shadow maps lie and when each is drawn anew), `water` (what a game says of its waters, and their waves), `auto_share` (how many pixels the card can manage), and `levels` (five levels of detail, all in memory at once, for tools), `world_loader` (the same round a moving player, for games), `loaded_land` (that same land to walk on), `land_changes` (changing it while someone looks). |
 | `platform/` | `screen`: the line behind which the window and the graphics card sit, only an interface. `actions`: what the player wants, in the game and in a menu, without a word about keys. `action_table`: how a game names its own actions, checked when compiling. `bindings`: which key does what, as plain data and as text for a file. |
 | `draw/` | `software_painter`: draws without a graphics card, for pictures and tests. `flat`: boxes and text on top of a picture. `letters`: how each letter looks. |
 | `menu/` | `menu`: pages with entries, as plain data; keys go in, wishes come out. `game_menu`: the pages of the game. `settings`: what the player has set, and its file. `hud`: the cross, the row, messages and keys while playing. |
-| `card/` | `card_painter`: draws with the graphics card. `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `shadows`: draws the shadow maps of the sun. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
+| `card/` | `card_painter`: draws with the graphics card. `clouds`: the map of the clouds, drawn once in small pieces between the first pictures. `glow`: round what is very bright. `shadows`: draws the shadow maps of the sun. `water`: rivers and lakes. `enlarger`: makes a picture with fewer pixels larger. `fsr1/`: AMD's two files for that, unchanged. `sdl_window`: window, keyboard, mouse, gamepad. `shaders/`: the programs that run on the card. The only folder that knows SDL. |
 | `app/` | What every game would otherwise write again: `game` (what a game is to the engine), `loop` (the order of a frame), `run` (opens card and window, catches errors, closes all). The only part that nothing else in the engine may use. |
 | `adapter/replica` | The only file that knows `src/`: regions of Victoria in and out, colours and shapes of Minecraft's blocks, and what follows when one of them changes (`replica_rules`). |
 | `tools/` | `engine_export` (map to region files), `engine_convert` (a glTF model to the engine's own `.shape` file), `engine_bench` (times), `engine_look` (pictures), `engine_anatomy` (where the triangles come from), `engine_walk` (plays a written walk and checks it), `engine_walk_bench` (cells, rays, crowds), `engine_play` (the game in its window; `--list` plays a written list, see `plays/`), `engine_lab` (small worlds that each show one thing, see below), `engine_card_bench` (times of the graphics card), `engine_card_look` (pictures from the graphics card, from any place; with `card_clock` also what each part of a picture costs it), `engine_change_bench` (how soon a change is seen), `engine_save_bench` and `engine_save_copy_bench` (what saving costs the frames). |
@@ -159,7 +159,7 @@ Where to begin if you want to change how the world looks. Five places, in this o
    (`join_squares`, which asks a `key` whether two faces are equal), and writes four corners for each (`add`).
 2. `voxel/mesh.hpp`, `Vertex`: what a corner knows. 8 bytes: its place, its material, its side.
 3. `card/mesh_store.cpp`, `to_rectangle`: packs the four corners into one rectangle of 16 bytes and sends it to the card.
-4. `card/shaders/world.vert`: runs once for each corner. It unpacks the rectangle, finds where the corner lies on the screen, and
+4. `card/shaders/world.vert`: runs once for each corner. It unpacks the rectangle (`rectangles.glsl`), finds where the corner lies on the screen, and
    hands over (`out`) what the next step needs. Marked `flat`, a value is the same on the whole rectangle; without it, the card blends
    it from corner to corner.
 5. `card/shaders/solid.frag`: runs once for each pixel, and says its colour. The sums are in `light.glsl`, which only puts
@@ -186,7 +186,25 @@ after one block, because no cell further away is looked at. `mesh_test` counts r
 that hides the sky throws light back itself, and the paler it is the more, so `with_light_thrown_back` in `light.glsl` returns that part. Its
 curve is from Jimenez, Wu, Pesce and Jarabo, "Practical Realtime Strategies for Accurate Indirect Occlusion" (2016).
 
-`draw/software_painter.cpp` does steps 3 to 6 without a card. `card_test` compares the two, so a change of the light belongs in both.
+**Water** has a program of its own, `water.glsl`. Four things come from it to the eye:
+
+1. What it mirrors: the sky with its clouds. Seen from above, water mirrors 2 % of the light, at a flat angle nearly all of it.
+2. The sun, which glitters on the waves. Each wave is a small mirror, and the glint is as bright as the sun and the roughness say.
+3. Its own colour. In a shadow only the sky lights it, and there is no glint.
+4. What lies in it, the darker the longer the way through the water. For that the depths behind the water are drawn first, as a picture of
+   their own (`Waters::draw_beds`), and only from land near water. Where no water is in view, nothing is drawn or asked for.
+
+A game says what its waters are like, and the engine knows no river by itself:
+
+```cpp
+painter.use_waters(std::array{engine::Water{.red = 0.006F, .green = 0.04F, .blue = 0.045F, .sees = 6, .rough = 0.1F, .wind_east = 2}});
+```
+
+`sees` is how many metres one sees into it. Water can be cells (`Layer::water`, and `Material::water` says which one) or a plain surface
+in `Picture::waters`, for a game without cells: `tools/lab/lake.cpp` shows that. The waves run with the steps of the game, so a halted world
+has still water, and a game that is played again has the same waves.
+
+`draw/software_painter.cpp` does steps 3 to 6 without a card. Water it shows in its plain colour. `card_test` compares the two, so a change of the light belongs in both.
 
 ## Try it
 
@@ -549,6 +567,9 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **Shadows can be switched off for a comparison.** `card_test` compares with the software painter, which has none. `shadow_test`
   compares shadows with rays, for every pixel.
 - **Skirts between levels.** Where a fine section meets a coarse one, two rows of otherwise hidden faces close the crack.
+- **Water has no skirts, but the same height in all levels.** A coarse cell is full or empty, so its top was up to metres beside the real
+  surface, and its skirt was a line across the river. Now each region remembers how high its water stands in every square of 32 m
+  (`WaterTops`), and the coarse levels lay their surface there. They hide the bed, so near water lets one see less and less of it before they begin.
 - **The eye's place in doubles, the rest in floats** counted from the eye. Victoria is so wide that floats alone would shake.
 - **Same result on any number of threads.** Each job writes only its own place. Tests compare one thread with many.
 - **Plain structs and functions.** Only what has more than one maker has virtual functions: `Painter`, `Window`, `WorldSource`, `CellRules`, `Game`, and what
@@ -670,6 +691,10 @@ with the 67 % it chose.
 - Lamps shine but light nothing around them, and a deep room gets as much light from around as an open street.
 - People and loose boxes throw shadows only up to about 80 m from the eye. On someone nearer than about 2 m the edge of a shadow has
   small teeth, because their cells do not lie on the texels as blocks do.
+- Water mirrors only the sky and its clouds, no houses, trees or bridges. So it is too bright under a bridge and along a bank.
+- Waves are only slopes, painted on flat water: the shore has the steps of the cells, there is no foam, and what lies in the water is not
+  bent. From a bank the far waves look like long streaks. An eye under water sees no water.
+- When a player digs a new lake, far away it stands as high as its coarse cells, until its region is loaded again.
 - While much land is loading, a shadow far away may have a hole for part of a second.
 - Glass throws no shadow at all, not even a tinted one. Leaves have holes in their shadow only near the eye, further off it is whole.
 - Beyond the last shadow map nothing lies in shadow. It fades out before, so there is no line.
