@@ -10,15 +10,16 @@ layout(set = 3, binding = 0) uniform Frames { Frame frame; };
 layout(location = 0) in vec3 from_eye;
 layout(location = 1) flat in vec4 surface;
 layout(location = 2) in vec3 normal;
-layout(location = 3) flat in vec2 look;
+layout(location = 3) flat in vec4 own;
 layout(location = 0) out vec4 colour;
 
 void main() {
-    if (surface.w > 0.0) {
-        colour = vec4(hazy(surface.rgb * frame.sun_light.w, from_eye), 1.0);
+    const vec3 shines = own.rgb * frame.sun_light.w;
+    if (surface.rgb == vec3(0.0) && shines != vec3(0.0)) {  // a lamp
+        colour = vec4(hazy(shines, from_eye), 1.0);
         return;
     }
     vec3 flat_side = normalize(cross(dFdx(from_eye), dFdy(from_eye)));
     flat_side *= dot(flat_side, from_eye) > 0.0 ? -1.0 : 1.0;  // it looks towards the eye, or it would not be seen
-    colour = vec4(hazy(light_from(surface.rgb, look, normalize(normal), flat_side, from_eye, 1.0, true), from_eye), 1.0);
+    colour = vec4(hazy(light_from(surface.rgb, vec2(surface.w, own.w), normalize(normal), flat_side, from_eye, 1.0, true) + shines, from_eye), 1.0);
 }

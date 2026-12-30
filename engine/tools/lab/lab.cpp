@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "engine/tools/lab/own_model.hpp"
 #include "engine/tools/lab/small_picture.hpp"
 
 namespace lab {
@@ -77,6 +78,8 @@ Options read_options(int argc, char** argv) {
             out.record = value;
         } else if (word == "--replay") {
             out.replay = value;
+        } else if (word == "--model") {
+            out.model = value;
         } else if (word == "--like") {
             out.like = value;
         } else if (word == "--approve") {
@@ -85,6 +88,9 @@ Options read_options(int argc, char** argv) {
             throw std::invalid_argument("unknown: " + std::string(word));
         }
     }
+    if (!out.model.empty() && out.scene.empty()) {
+        out.scene = kOwnModel;
+    }
     if (out.is_test() != (out.steps > 0)) {
         throw std::invalid_argument("--steps and --picture go together");
     }
@@ -92,6 +98,9 @@ Options read_options(int argc, char** argv) {
 }
 
 Lab::Lab(Host& host, const Options& options) : host_(host), options_(options) {
+    if (!options.model.empty()) {
+        offer_model(options.model);
+    }
     flight_.speed = kSpeed;
     open(options.scene.empty() ? 0 : number_of(options.scene));
 }
