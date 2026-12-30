@@ -23,7 +23,7 @@ A short guide for going through the code. You do not need to read all of it, nor
 | | Folder | Why now |
 |---|---|---|
 | 1 | `base/` | Small tools that all others use. Look at `maths.hpp` and `ints.hpp`, and come back for the rest when you meet it |
-| 2 | `rigid/` | The physics of boxes and balls. `world.cpp`: begin at the bottom with `World::step()`, which names the steps in order |
+| 2 | `rigid/` | The physics; see the table below. `world.cpp`: begin at the bottom with `World::step()`, which names the steps in order |
 | 3 | `platform/`, `app/` | What a window is, what a player can want, and the main loop |
 | 4 | `voxel/` | Worlds made of cells: how they are packed (`section.hpp`) and become triangles (`mesh.hpp`) |
 | 5 | `physics/`, `hands/`, `change/` | Walking in such a world, changing it, and saving it |
@@ -32,6 +32,24 @@ A short guide for going through the code. You do not need to read all of it, nor
 | 8 | `card/` | How it is drawn. The hardest folder, so it comes last. `shaders/` holds the programs that run on the graphics card |
 
 `draw/` and `menu/` are easy and can be read at any time. `adapter/` and `tools/play/` belong to the test city.
+
+## Inside `rigid/`, the physics
+
+It has many files, but only two kinds: the world of bodies, and what is made with it. Whoever knows the first can read each of the second by itself.
+
+| | Files | What for |
+|---|---|---|
+| The world | `world.hpp` | All that a game can ask of it. Its `.cpp` is split: `world` (one step), `world_contacts` (who touches whom), `world_joints`, `world_carry` (pushes), `world_walls` (nothing fast flies through), `world_whole` (several solids as one body), `world_ask` (questions such as "what is here?") |
+| | `touch`, `capsule`, `ground`, `ground_touch`, `outline` | Where two solids touch, or one touches the land |
+| | `joint`, `weight`, `ray`, `on_way` | Hinges and ropes; how heavy something is; what a line or something fast meets |
+| Made with it | `walker`, `zones` | Someone who walks; places that notice who comes |
+| | `car`, `tyre`, `gearbox` | Vehicles |
+| | `doll` | People who fall |
+| | `pool`, `explosion` | Water that carries, blasts that push |
+| | `soft_body`, `soft_plans` | Cloth and jelly |
+| | `breakable`, `break_plans`, `stress`, `block_solver` | What breaks where it bears too much |
+
+`tools/lab/pendulum_on_a_cart.cpp` is a good first scene to read beside it: one slider, one hinge and one motor.
 
 ## One frame, from the key to the picture
 
