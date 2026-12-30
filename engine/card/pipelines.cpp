@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "engine/card/glow.hpp"
+#include "engine/card/models.hpp"
 #include "engine/card/painter_parts.hpp"
 
 namespace engine {
@@ -97,6 +98,10 @@ CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const 
     info.num_storage_buffers = reads.buffers;
     info.num_uniform_buffers = reads.uniforms;
     return make_shader(device, name, info);
+}
+
+CardPipeline make_scene_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, bool clear, SDL_GPUSampleCount samples) {
+    return pipeline(device, name, vertex, fragment, clear ? Does::tints : Does::hides, samples, kLightFormat);
 }
 
 CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format, bool mixes) {

@@ -1,10 +1,10 @@
-// Rigid bodies: a tower of ten and a wall of crates stand still, then a heavy ball rolls into them. Bodies are seen as outlines.
+// Rigid bodies: a tower of ten and a wall of crates stand still, then a heavy ball rolls into them.
 #include <cmath>
 #include <format>
 #include <vector>
 
 #include "engine/rigid/world.hpp"
-#include "engine/tools/lab/outlines.hpp"
+#include "engine/tools/lab/bodies.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/yard.hpp"
 
@@ -16,7 +16,7 @@ namespace {
 
 class TowerAndBall final : public Scene {
 public:
-    explicit TowerAndBall(Host& host) : jobs_(host.jobs()), yard_(host) {
+    explicit TowerAndBall(Host& host) : jobs_(host.jobs()), yard_(host), bodies_(host.painter()) {
         yard_.fill({-20, -1, -20}, {19, -1, 19}, Yard::stone);
         yard_.fill({6, 0, -6}, {8, 0, -4}, Yard::dark);
         yard_.finish();
@@ -51,10 +51,12 @@ public:
 
     void draw(Picture& picture, double share) override {
         yard_.draw(picture);
+        bodies_.begin();
         for (const Shown& s : shown_) {
             const Transform at = between(s.before, world_.where(s.id), static_cast<float>(share));
-            draw_body(picture, s.solid, at, s.colour, world_.asleep(s.id));
+            bodies_.draw(picture, s.solid, at, s.colour, world_.asleep(s.id));
         }
+        bodies_.end();
     }
 
     std::uint64_t state() const override {
@@ -108,6 +110,7 @@ private:
 
     Jobs& jobs_;
     Yard yard_;
+    Bodies bodies_;
     rigid::World world_;
     std::vector<Shown> shown_;
     rigid::BodyId ball_;

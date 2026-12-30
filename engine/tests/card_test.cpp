@@ -15,6 +15,7 @@
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 #include "engine/view/levels.hpp"
+#include "engine/view/model.hpp"
 #include "render/png.hpp"
 
 using namespace engine;
@@ -405,6 +406,59 @@ void test_corners(Card& card, const std::filesystem::path& folder) {
     }
 }
 
+// Models that are turned every way, with joints, glass and lamps, between the towers and partly behind them.
+void test_models(Card& card, const Levels& levels, const std::filesystem::path& folder) {
+    Jobs jobs;
+    const BoxModel walker = read_model("model walker\ndrives metres\ncolour coat #c03020 #2040c0 #30a040\ncolour skin #c89070 #7a4a2a #f0c8a8\ncolour lamp #ffffd0 glows\n"
+                                       "part body\nbox coat -0.6 1.6 -0.3 0.6 3.4 0.3 front skin\nbox skin -0.3 3.4 -0.3 0.3 4 0.3 top lamp\n"
+                                       "part leg on body\npivot 0.3 1.6 0\nswing x 40 by metres every 1.4\nbox skin 0.05 0 -0.2 0.55 1.6 0.2\n", "walker");
+    const BoxModel tank = read_model("model tank\ncolour frame #808890\ncolour pane #4080c0 clear 0.4\npart all\nbox frame -1.5 0 -1.5 1.5 0.4 1.5\nbox pane -1.4 0.4 -1.4 1.4 2.4 1.4\n", "tank");
+    Dice dice;
+    const Camera camera = Camera::looking(at(4, 24, 4), at(70, 0, 74), 75, kWidth, kHeight);
+    std::vector<Placement> walkers, tanks;
+    std::vector<std::uint16_t> variants, plain;
+    std::vector<Placement> parts(2);
+    for (int i = 0; i < 400; ++i) {
+        const Transform where{at(dice.next(1200) * 0.1, 6 + dice.next(200) * 0.1, dice.next(1200) * 0.1),
+                              turn_about({0, 1, 0}, static_cast<float>(dice.next(628)) * 0.01F) * turn_about({1, 0, 0}, static_cast<float>(dice.next(628)) * 0.01F)};
+        place_parts(walker, where, {{static_cast<float>(i) * 0.1F}}, camera.eye, parts);
+        walkers.insert(walkers.end(), parts.begin(), parts.end());
+        variants.push_back(static_cast<std::uint16_t>(i));  // more than the model has
+    }
+    for (int i = 0; i < 12; ++i) {
+        tanks.push_back(placement(Transform{at(16 + i * 7, 14, 22 + i * 5), turn_about({0, 1, 0}, static_cast<float>(i))}, camera.eye));
+        plain.push_back(0);
+    }
+    const auto draw = [&](Painter& painter, bool with) {
+        painter.use_materials(kMaterials);
+        const ModelHandle gone = painter.keep_model(tank), first = painter.keep_model(walker), second = painter.keep_model(tank);
+        painter.forget_model(gone);
+        const std::vector<ModelGroup> groups{{first, walkers, variants}, {second, tanks, plain}};
+        painter.place_models(with ? std::span(groups) : std::span<const ModelGroup>());
+        painter.draw(camera, scene(levels, camera, 1e9, painter));
+    };
+    SoftwarePainter software(kWidth, kHeight, jobs);
+    CardPainter fast(card, kWidth, kHeight, 1), without(card, kWidth, kHeight, 1);
+    draw(software, true);
+    draw(fast, true);
+    draw(without, false);
+    const std::vector<std::uint8_t> picture = fast.rgb();
+    write_png(folder / "card_test_models.png", kWidth, kHeight, picture);
+    write_png(folder / "card_test_models_software.png", kWidth, kHeight, software.rgb());
+    const Difference d = difference(picture, software.rgb()), seen = difference(picture, without.rgb());
+    std::println("{:14} mean difference {:.2f} of 255, {:.2f} % of the pixels far off; without the models {:.2f} %", "models", d.mean, d.far_off * 100, seen.far_off * 100);
+    CHECK(d.mean < 1.0 && d.far_off < 0.015 && seen.far_off > 0.05);
+    CHECK(fast.numbers().triangles == without.numbers().triangles + 400 * 3 * 12 + 12 * 2 * 12 * 2);  // what may be clear is drawn in both passes
+
+    const ModelHandle once = fast.keep_model(tank);
+    fast.forget_model(once);
+    const std::vector<ModelGroup> stale{{once, tanks, plain}};
+    fast.place_models(stale);
+    CHECK(throws<std::invalid_argument>([&] { fast.draw(camera, {}); }));
+    fast.place_models({});
+    fast.draw(camera, {});
+}
+
 void test_small_things(Card& card) {
     CardPainter painter(card, 33, 17, 4);
     CHECK(throws<std::logic_error>([&] { painter.rgb(); }));
@@ -495,6 +549,7 @@ int main(int argc, char** argv) {
     test_flat(*card);
     test_outline(*card, levels, std::filesystem::current_path());
     test_corners(*card, std::filesystem::current_path());
+    test_models(*card, levels, std::filesystem::current_path());
     test_small_things(*card);
     test_no_more_handles(*card, levels);
 }
