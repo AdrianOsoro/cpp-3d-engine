@@ -61,6 +61,11 @@ World::Bound World::bound_of(std::uint32_t slot, float seconds) const {
         wide = {across(r.row[0]), across(r.row[1]), across(r.row[2])};
         middle = b.ground ? r * ((b.ground->low() + b.ground->high()) * 0.5f) : Vec3{};
     }
+    if (b.solid.shape == Shape::capsule) {
+        const Vec3 line = engine::turned(b.where.turn, {0, b.solid.half.y, 0});
+        const float skin = b.solid.half.x;
+        wide = {std::abs(line.x) + skin, std::abs(line.y) + skin, std::abs(line.z) + skin};
+    }
     // Also what it will reach within this step: a fast body must not be on the other side of a wall before anybody looks.
     const float ahead = active ? kLook + (length(b.velocity) + length(rules_.gravity) * seconds + length(b.spin) * b.reach) * seconds : 0;
     const Vec3 all = wide + Vec3{ahead, ahead, ahead};

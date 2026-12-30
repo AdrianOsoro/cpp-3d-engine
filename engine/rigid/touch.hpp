@@ -8,7 +8,7 @@
 
 namespace engine::rigid {
 
-enum class Shape : std::uint8_t { box, ball };
+enum class Shape : std::uint8_t { box, ball, capsule };
 
 // The faces of a box: the side it looks to, along x, y, z.
 enum Face : std::uint8_t { kEast = 1, kWest = 2, kUp = 4, kDown = 8, kSouth = 16, kNorth = 32 };
@@ -18,7 +18,8 @@ struct Solid {
     // Faces against which something else lies flush, as between neighbouring blocks. Nothing can come from there, so nothing is ever
     // pushed that way. Without this a crate that slides over a floor of blocks catches on seams that nobody can see.
     std::uint8_t covered = 0;
-    Vec3 half{0.5f, 0.5f, 0.5f};  // half of each edge; of a ball x is the radius
+    Vec3 half{0.5f, 0.5f, 0.5f};  // half of each edge; of a ball x is the radius. A capsule is a line along its y with a skin all
+                                 // round: y is half the line, and x how thick the skin is
 };
 
 struct TouchPoint {
@@ -31,6 +32,9 @@ struct Touch {
     int count = 0;
     std::array<TouchPoint, 4> point;
 };
+
+// Half as wide as the shape is along its own axes.
+Vec3 outside(const Solid& solid);
 
 // Points whose gap is below `reach`. `b` lies at `offset` from a.
 Touch touch(const Solid& a, Quat turn_a, const Solid& b, Quat turn_b, Vec3 offset, float reach);

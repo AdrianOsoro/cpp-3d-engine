@@ -66,7 +66,7 @@ BodyId World::add(const Setup& s) {
     b.where = {s.where.at, evened(s.where.turn)};
     b.velocity = s.velocity, b.spin = s.spin;
     b.solid = s.solid;
-    b.friction = s.friction, b.bounce = s.bounce, b.rolling = s.solid.shape == Shape::ball ? s.rolling * s.solid.half.x : 0;
+    b.friction = s.friction, b.bounce = s.bounce, b.rolling = s.solid.shape == Shape::box ? 0 : s.rolling * s.solid.half.x;
     const Vec3 h = s.solid.half;
     if (s.ground) {
         b.ground = s.ground;
@@ -76,6 +76,12 @@ BodyId World::add(const Setup& s) {
         b.reach = h.x;
         const float mass = s.density * 4 / 3 * std::numbers::pi_v<float> * h.x * h.x * h.x, heavy = 0.4f * mass * h.x * h.x;
         b.heavy = {heavy, heavy, heavy};
+        b.per_kilo = mass > 0 ? 1 / mass : 0;
+    } else if (s.solid.shape == Shape::capsule) {  // a cylinder, and a ball that is cut in half for its ends
+        b.reach = h.x + h.y;
+        const float rr = h.x * h.x, middle = s.density * 2 * std::numbers::pi_v<float> * rr * h.y, ends = s.density * 4 / 3 * std::numbers::pi_v<float> * rr * h.x, mass = middle + ends;
+        const float tumble = middle * (rr / 4 + h.y * h.y / 3) + ends * (0.4f * rr + h.y * h.y + 0.75f * h.x * h.y), roll = middle * rr / 2 + ends * 0.4f * rr;
+        b.heavy = {tumble, roll, tumble};
         b.per_kilo = mass > 0 ? 1 / mass : 0;
     } else {
         b.reach = length(h);
@@ -144,7 +150,19 @@ std::size_t World::awake() const {
     return static_cast<std::size_t>(std::ranges::count_if(bodies_, [](const Body& b) { return b.alive && b.per_kilo > 0 && !b.asleep; }));
 }
 
-Vec3 World::arm(const Body& b, Vec3 point) { return b.solid.shape == Shape::ball ? point : engine::turned(b.turned, point); }
+// Where a point of contact has got to since it was found. On a corner it turns with the body; under something round it stays where it is, and of a capsule
+// only the place along its line turns.
+Vec3 World::arm(const Body& b, Vec3 point) {
+    if (b.solid.shape == Shape::ball) {
+        return point;
+    }
+    if (b.solid.shape == Shape::capsule) {
+        const Vec3 now = engine::turned(b.where.turn, {0, 1, 0}), then = engine::turned(back(b.turned), now);
+        const float along = std::clamp(dot(point, then), -b.solid.half.y, b.solid.half.y);
+        return point + (now - then) * along;
+    }
+    return engine::turned(b.turned, point);
+}
 
 void World::begin(Contact& c) {
     const Body &a = bodies_[c.a], &b = bodies_[c.b];
@@ -273,8 +291,8 @@ void World::stop_at_walls() {
     for (const std::uint64_t pair : pairs_) {
         const auto one = static_cast<std::uint32_t>(pair >> 32), two = static_cast<std::uint32_t>(pair);
         const auto thinnest = [](const Body& body) {
-            const Vec3 h = body.solid.half;
-            return body.solid.shape == Shape::ball ? h.x : std::min({h.x, h.y, h.z});
+            const Vec3 h = outside(body.solid);
+            return std::min({h.x, h.y, h.z});
         };
         // The wall is what does not move, or of two that fly at each other the larger one.
         const bool first_is_wall = bodies_[one].per_kilo == 0 || (bodies_[two].per_kilo > 0 && thinnest(bodies_[one]) > thinnest(bodies_[two]));
@@ -308,7 +326,8 @@ void World::stop_at_walls() {
                 const float t0 = (-half - from) / by, t1 = (half - from) / by;
                 enter = std::max(enter, std::min(t0, t1)), leave = std::min(leave, std::max(t0, t1));
             };
-            slab(start.x, way.x, wall.solid.half.x), slab(start.y, way.y, wall.solid.half.y), slab(start.z, way.z, wall.solid.half.z);
+            const Vec3 size = outside(wall.solid);
+            slab(start.x, way.x, size.x), slab(start.y, way.y, size.y), slab(start.z, way.z, size.z);
             return enter < leave ? enter : 1.0f;
         };
         float enter = enters(thin / 4);
