@@ -267,51 +267,80 @@ private:
     };
     struct Shared;  // what errands and frames both touch
 
+    // world_loader_parts.hpp says which file does what.
     double distance(const Key& key, Place from) const;
-    double distance_soon(const Key& key) const;
-    double turned_away(const Key& key) const;
-    template <typename Visit>
-    void each_root(Place middle, double reach, Visit visit);
-    bool ready(const Key& key) const;
-    bool in_view(const Key& key, const Camera& camera) const;
-    bool splits(const Key& key, double distance, double spare) const;
-    static std::array<Key, 4> children(const Key& key);
     static Key region_of(const Key& key);
+    static std::array<Key, 4> children(const Key& key);
+    bool splits(const Key& key, double distance, double spare) const;
     template <typename Visit>
     void each_region_of(const Key& key, Visit visit);
-    void take_arrivals();
+    template <typename Visit>
+    void each_root(Place middle, double reach, Visit visit);
+
+    // world_loader.cpp
+    void tell(const Key& region, const std::string& problem);
+    void tell_once(const std::string& problem);
+    PackedSection cells_at(int level, Int3 place) const;
+
+    // world_loader_plan.cpp
+    double distance_soon(const Key& key) const;
+    double turned_away(const Key& key) const;
+    void plan_all(Place eye, Vec3 velocity);
     void plan(const Key& key);
     void let_go();
+
+    // world_loader_errands.cpp
+    using CellsBeside = std::array<std::shared_ptr<const LevelCells>, 9>;  // x fastest, then z, each from -1 to 1
     bool busy() const;
     void ask();
     void ask_region(const Key& key, RegionSlot& slot);
     static NewRegion load_region(Shared& shared, WorldSource& source, WorldSave* save, const Key& key, RegionLevels have, int finest);
     void ask_column(const Key& key);
-    bool make_room(std::size_t bytes);
-    void squeeze();
-    bool may_fit(std::size_t bytes);
-    std::size_t limit() const { return std::min(rules_.memory, full_at_); }
-    void drop(Column& column);
-    void tell(const Key& region, const std::string& problem);
-    void tell_once(const std::string& problem);
-    void renew_beside(const Key& region);
+    static NewMeshes mesh_column(Shared& shared, WorldSource& source, const std::shared_ptr<const Kinds>& known, std::size_t names, const Key& key, const LevelCells& own, const CellsBeside& beside);
+
+    // world_loader_arrivals.cpp
+    void take_arrivals();
+    std::vector<NewRegion> collect();
+    void take_region(NewRegion& fresh);
+    void take_meshes();
     bool keep_meshes(Column& column, const NewMeshes& fresh);
-    void walk(const Key& key, const Camera& camera);
-    std::uint8_t skirts_of(const Key& key) const;  // a bit for each side where the last picture has no column of the same level
+    void renew_beside(const Key& region);
+
+    // world_loader_memory.cpp
+    std::size_t limit() const { return std::min(rules_.memory, full_at_); }
+    bool make_room(std::size_t bytes);
+    bool may_fit(std::size_t bytes);
+    void squeeze();
+    void painter_is_full(const NoRoom& full);
+    void try_for_more(Place eye);
+    void drop(Column& column);
+
+    // world_loader_kinds.cpp
     static std::shared_ptr<const Kinds> make_kinds(Shared& shared, WorldSource& source);
     static std::shared_ptr<const Kinds> kinds_for(Shared& shared, WorldSource& source, std::shared_ptr<const Kinds> known, std::size_t names);
     void ask_kinds();
     void take_kinds();
-    PackedSection cells_at(int level, Int3 place) const;
+
+    // world_loader_changes.cpp
     static void put_cells(SharedCells& cells, std::span<const NewSection> sections);
     void remake(int level, std::span<const NewSection> sections);
     void send_remake(std::vector<std::pair<Key, int>> meshes);
+    static RemadePart mesh_again(Shared& shared, WorldSource& source, const std::shared_ptr<const Kinds>& known, std::size_t names, std::uint64_t number, std::span<const MeshWork> work);
+    std::size_t take_remakes();
     void show_remade(Remade& fresh);
     void renew_later(Column& column, std::uint64_t frames);
-    void painter_is_full(const NoRoom& full);
-    std::size_t take_remakes();
+
+    // world_loader_settle.cpp
     void settle_all();
+    void take_settled(Settled& fresh);
+    void ask_settled(const Key& key, RegionSlot& slot);
     static Settled settle(const RegionLevels& have, std::span<const Int3> stale, const LookTable& far, const Key& key);
+
+    // world_loader_choose.cpp
+    void walk(const Key& key, const Camera& camera);
+    bool ready(const Key& key) const;
+    bool in_view(const Key& key, const Camera& camera) const;
+    std::uint8_t skirts_of(const Key& key) const;  // a bit for each side where the last picture has no column of the same level
 
     WorldSource& source_;
     Painter& painter_;
