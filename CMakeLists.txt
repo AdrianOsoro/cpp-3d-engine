@@ -9,8 +9,11 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
-# Tuned for this CPU. Fused multiply-add stays off so a seed gives the same city on every machine.
-add_compile_options("$<$<CONFIG:Release>:-O3;-march=native;-ffp-contract=off>")
+# Tuned for this CPU, or for any PC of about the last ten years, which is for programs that are given to others (preset "ship").
+# Fused multiply-add stays off so a seed gives the same city on every machine.
+option(FOR_ANY_PC "Build for PCs since about 2013 (x86-64-v3) and not only for this one" OFF)
+set(release_cpu $<IF:$<BOOL:${FOR_ANY_PC}>,x86-64-v3,native>)
+add_compile_options("$<$<CONFIG:Release>:-O3;-march=${release_cpu};-ffp-contract=off>")
 add_compile_options("$<$<CONFIG:Debug>:-O1;-ffp-contract=off;-fno-omit-frame-pointer;-fsanitize=address,undefined;-fno-sanitize-recover=all>")
 add_link_options("$<$<CONFIG:Debug>:-fsanitize=address,undefined>")
 # ThreadSanitizer, which cannot be had together with AddressSanitizer: races between threads (preset "threads").
