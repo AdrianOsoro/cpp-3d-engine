@@ -3,8 +3,11 @@
 #include "engine/view/land_light.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <memory>
 #include <print>
+#include <thread>
 
 #include "engine/base/jobs.hpp"
 #include "engine/tests/check.hpp"
@@ -72,7 +75,7 @@ public:
 };
 
 struct Play {
-    Play() : loader(source, painter, errands, rules()), light(loader, painter, errands), changes(loader, land, jobs) {}
+    explicit Play(unsigned threads = 0) : errands(threads), loader(source, painter, errands, rules()), light(loader, painter, errands), changes(loader, land, jobs) {}
     static LoadRules rules() {
         LoadRules rules;
         rules.full_detail = 250;
@@ -108,7 +111,7 @@ struct Play {
         std::vector<LitTexels> texels;
         std::vector<LitSection> changed;
         LitCells out;
-        out.take(news_of(all, {1.2F, 0.85F, 0.47F}, texels, changed));
+        out.take(news_of(all, {1.05F, 0.86F, 0.62F}, texels, changed));
         return out;
     }
     // Of so many places near the eye, how many are lit in another way.
@@ -127,7 +130,7 @@ struct Play {
 
     Village source;
     Seer painter;
-    Errands errands{0};
+    Errands errands;
     Jobs jobs{1};
     Place eye{250, 2, 250};
     WorldLoader loader;
@@ -151,8 +154,8 @@ void test_goes_with_the_eye(Play& play) {
         play.eye.z += 0.3;
         play.frame(i % 3 == 0 ? 1 : 0);
         unsettled += !play.light.settled();
-        if (i % 4 == 0) {
-            bad += play.wrong(play.truth(play.eye), 300, 45);
+        if (i % 20 == 0) {
+            bad += play.wrong(play.truth(play.eye), 1500, 45);
         }
     }
     std::println("while the eye goes: {} of 260 frames had something under way, {} of 19500 places were wrong", unsettled, bad);
@@ -183,9 +186,34 @@ void test_changes(Play& play) {
     CHECK(play.until_settled() > 0 && sky() == 0 && play.wrong(play.truth(play.eye), 5000, 45) == 0);
 }
 
+// The same with threads of its own, for the checks of races.
+void test_threads() {
+    Play play(3);
+    const auto wait = [&] {
+        for (int i = 0; i < 20000; ++i) {
+            play.frame(0);
+            if (play.light.settled() && play.loader.state().all_there()) {
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return false;
+    };
+    CHECK(wait());
+    for (int i = 0; i < 60; ++i) {
+        play.eye.x += 1.5;
+        const Int3 ground{static_cast<int>(play.eye.x), -1, 250};
+        play.changes.change({{Change{.cell = ground, .after = kEmpty}}});
+        play.changes.end_step();
+        play.frame(0);
+    }
+    CHECK(wait() && play.wrong(play.truth(play.eye), 3000, 45) == 0);
+}
+
 }  // namespace
 
 int main() {
+    test_threads();
     auto play = std::make_unique<Play>();
     test_goes_with_the_eye(*play);
     test_changes(*play);

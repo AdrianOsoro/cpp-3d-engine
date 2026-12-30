@@ -555,6 +555,9 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   again. A change costs 0.04 ms, a box of 256 x 128 x 256 cells 0.3 s from nothing. `Painter::light_cells` takes the levels; on the card they
   are a stack of pictures, so blocks, models and shapes all find their light by where they are, for two or four looks each. The lab's "Dark
   house" shows it.
+- **The same for the land that comes and goes.** `LandLight` (view/land_light.hpp) keeps a box of 8 x 8 sections, as high as the land, round the
+  eye. Errands work it out, 1.0 to 1.7 s from nothing in the city, later a few columns at a time and changes first, and the painter gets 8 sections a picture, so no picture waits for it.
+  `engine_land_light_test` walks on while all that is under way and compares what is near with the light of all the land worked out at once.
 - **The eye gets used to the light.** `Painter::adapt_eye` (`view/eye.hpp`): a small copy of each picture says how bright it is, by the
   logarithm, and one pixel on the card remembers how far the eye is open and moves there: about a second into the dark, less before what is
   bright. Not all the way, so that night still looks like night. It costs 0.07 ms at 1920 x 1080, and the processor never waits for the number.
@@ -705,8 +708,8 @@ with the 67 % it chose.
 
 - Occlusion knows only what the picture shows and what is within 2.5 m. So water over a dark
   corner of its bed gets a little darker with it.
-- The world loader does not work out the light of the cells yet: only the lab has it, and rooms of the city are as bright as if they had no
-  roof. The light of cells that glow has one colour for all of them. Water in a dark room still mirrors the sky.
+- The light of cells reaches 4 sections from the eye; beyond that, and where land is loaded only coarsely, rooms are as bright as if they had
+  no roof. All cells that glow give light of one colour. The light of a change waits while the box moves on, up to 0.15 s in the city. Water in a dark room still mirrors the sky.
 - Debug lines do not follow the eye: with it they are as much too bright or too dark as the picture is changed.
 - Lamps (`Picture::lamps`) throw no shadows, so their light goes through walls. The lamps of the city are not among them yet: they shine but
   light nothing around them. A deep room gets as much light from around as an open street.

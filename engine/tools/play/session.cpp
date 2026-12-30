@@ -32,7 +32,7 @@ Wishes wishes_of(const Actions& a, bool fly) {
 
 Session::Session(std::string name, const std::filesystem::path& folder, WorldSource& source, Painter& painter, Errands& errands, Jobs& jobs, const LoadRules& rules, std::span<const double> from, bool through_walls, std::size_t creatures,
                  const PlayerState* begin)
-    : name_(std::move(name)), save_(folder.empty() ? nullptr : std::make_unique<WorldSave>(folder, kRegionEdge)), errands_(errands), jobs_(jobs), loader_(source, painter, errands, rules, save_.get()),
+    : name_(std::move(name)), save_(folder.empty() ? nullptr : std::make_unique<WorldSave>(folder, kRegionEdge)), errands_(errands), jobs_(jobs), loader_(source, painter, errands, rules, save_.get()), light_(loader_, painter, errands),
       changes_(loader_, land_, jobs_), painter_(painter), creatures_(things_, jobs_), wanted_creatures_(creatures), through_walls_(through_walls), player_({}) {
     const Gaze start = Gaze::towards({from[0], from[1], from[2]}, {from[3], from[4], from[5]});
     PlayerState state{.feet = {from[0], from[1] - static_cast<double>(Pace{}.eyes), from[2]}, .yaw = start.yaw, .pitch = start.pitch};
@@ -65,10 +65,12 @@ void Session::frame(const Actions& actions, double seconds, bool paused) {
             flight_.step(actions, rise, actions.is_held(Action::sprint), seconds);
         }
         loader_.update(flight_.eye, paused ? Vec3{} : flight_.velocity);
+        light_.update(flight_.eye);
         return;
     }
     save_now_and_then(seconds);
     loader_.update(eye(), paused ? Vec3{} : player_.walker().body.velocity);
+    light_.update(eye());
     land_.update(loader_);
     if (paused || ready()) {
         since_step_.restart();

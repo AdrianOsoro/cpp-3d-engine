@@ -19,6 +19,7 @@
 #include "engine/card/card_painter.hpp"
 #include "engine/tools/arguments.hpp"
 #include "engine/view/figures.hpp"
+#include "engine/view/land_light.hpp"
 #include "engine/view/world_loader.hpp"
 #include "render/png.hpp"
 
@@ -53,6 +54,7 @@ int main(int argc, char** argv) {
     LoadRules rules;
     rules.view = how.at(3);
     WorldLoader loader(world, painter, errands, rules);
+    LandLight light(loader, painter, errands);
     std::vector<DrawItem> items, casters, coarser, all_items, moving;
     const char* const people = std::getenv("PEOPLE");
     const int many = people == nullptr ? 0 : std::atoi(people);
@@ -82,9 +84,12 @@ int main(int argc, char** argv) {
         Camera camera = Camera::looking(eye, {n.at(3), n.at(4), n.at(5)}, 80, width, height);
         do {
             loader.update(eye, {});
+            if (!without.contains("rooms")) {
+                light.update(eye);
+            }
             loader.choose(camera, items);
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        } while (items.empty() || loader.state().under_way > 0 || loader.state().late > 0);
+        } while (items.empty() || loader.state().under_way > 0 || loader.state().late > 0 || (!without.contains("rooms") && !light.settled()));
         std::vector<double> times, asking;  // the whole, and the processor's part of it
         std::size_t maps = 0;
         const engine::Vec3 ahead = unit(engine::Vec3{camera.forward.x, 0, camera.forward.z}) * (7.0F / 60);
@@ -92,6 +97,9 @@ int main(int argc, char** argv) {
             if (walked > 0) {
                 camera.eye = {eye.x + static_cast<double>(ahead.x) * frame, eye.y, eye.z + static_cast<double>(ahead.z) * frame};
                 loader.update(camera.eye, ahead * 60);
+                if (!without.contains("rooms")) {
+                    light.update(camera.eye);
+                }
                 loader.choose(camera, items);
             }
             const Stopwatch watch;
