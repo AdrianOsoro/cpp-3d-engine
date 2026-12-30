@@ -34,6 +34,8 @@ cmake --preset release && cmake --build --preset release
 ctest --preset release -L engine_alone --parallel 8        # needs neither a window nor a graphics card
 ```
 
+`scripts/lab.sh` builds and starts the lab: small worlds that each show one thing the engine can do. It needs no map and no city.
+
 `scripts/fly.sh` builds the engine and starts it in the test world. That needs the map data in `data/`, which is too large for this repository.
 
 ## Where things are
