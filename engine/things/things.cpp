@@ -77,6 +77,10 @@ void sort(Jobs* jobs, Rows& rows, Rows& beside) {
     }
 }
 
+void not_declared(const Access& by, bool to_write) {
+    throw std::logic_error(std::string("the system \"") + by.name + (to_write ? "\" writes a kind of data that it has only said it reads; get<const ...> and each<const ...> only read" : "\" touches a kind of data that it has not named in Systems::add()"));
+}
+
 }  // namespace things_detail
 
 using things_detail::Column;
