@@ -70,6 +70,7 @@ Game::Game(const Host& host, WorldSource& source, const Options& options)
     // Behind the start menu lies the world that was played last, so that going on with it takes no time.
     enter(worlds_.empty() ? "" : worlds_.front());
     follow_settings();
+    follow_bindings();
     if (!options.is_test() || !options.list.empty()) {
         menu_.open_start();
     }
@@ -145,6 +146,24 @@ void Game::follow_settings() {
     menu_.show(settings_);
 }
 
+std::string Game::keys_of(Control control, bool all) const {
+    std::string out;
+    for (const std::string& input : settings_.bindings.of(control)) {
+        if (all || (out.empty() && !input.starts_with("pad "))) {
+            out += (out.empty() ? "" : ", ") + host_.window.label_of(input);
+        }
+    }
+    return out;
+}
+
+void Game::follow_bindings() {
+    for (const std::string& unknown : host_.window.use_bindings(settings_.bindings)) {
+        messages_.say("There is no \"" + unknown + "\" here, see the settings", 10);
+    }
+    menu_.show_keys([&](Control control) { return keys_of(control, true); });
+    hints_ = Hints(usual_hints([&](Control control) { return keys_of(control, false); }));
+}
+
 void Game::save_settings_now() {
     if (!settings_file_.empty() && !save_settings(settings_file_, kept_)) {
         messages_.say("The settings could not be saved");
@@ -192,6 +211,17 @@ void Game::answer(const MenuWish& wish) {
             follow_settings();
             save_settings_now();
             break;
+        case MenuWish::What::bind:
+        case MenuWish::What::usual_keys:
+            if (wish.what == MenuWish::What::usual_keys) {
+                settings_.bindings = {};
+            } else if (const std::optional<Control> control = control_named(wish.name)) {
+                settings_.bindings.bind(*control, wish.input);
+            }
+            kept_.bindings = settings_.bindings;
+            follow_bindings();
+            save_settings_now();
+            break;
         case MenuWish::What::show_keys:
             kept_.known_keys.clear();
             settings_.known_keys.clear();
@@ -204,6 +234,9 @@ bool Game::step(Actions actions, const FramePace::Frame& frame, double seconds) 
     SdlWindow& window = host_.window;
     if (actions.wants_to_close && save_world()) {
         return false;
+    }
+    if (menu_.asks_for_key()) {
+        actions.pressed.fill(false);  // the key is meant for the menu
     }
     press_keys(actions);
     if (menu_.is_open()) {

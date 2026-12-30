@@ -202,7 +202,7 @@ void Menu::draw(Flat& flat, int width, int height) const {
         const bool chosen = i == selected_;
         flat.box(at.left, y, at.width, at.row, chosen ? kChosen : kRow);
         const int text_y = y + pad;
-        if (entry.kind == Entry::Kind::button) {
+        if (entry.kind == Entry::Kind::button && entry.value.empty()) {
             const std::string label = fitting(entry.label, size, at.width - 2 * pad);
             flat.text(at.left + (at.width - text_width(label, size)) / 2, text_y, size, label, kWords);
             continue;
@@ -218,6 +218,11 @@ void Menu::draw(Flat& flat, int width, int height) const {
                 } while (!shown.empty() && is_continuation(shown.front()));
             }
             flat.text(from + 2 * size, text_y, size, shown, kWords);
+            continue;
+        }
+        if (entry.kind == Entry::Kind::button) {
+            const std::string value = fitting(entry.value, size, wide);
+            flat.text(from + (wide - text_width(value, size)) / 2, text_y, size, value, kWords);
             continue;
         }
         const std::string value = entry.options.empty() ? "" : fitting(entry.options[entry.chosen], size, wide - 20 * size);

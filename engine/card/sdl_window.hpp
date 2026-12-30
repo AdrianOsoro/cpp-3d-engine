@@ -30,6 +30,8 @@ public:
     int height() const override;
     bool visible() const override;
     Actions read_actions(double seconds) override;
+    std::vector<std::string> use_bindings(const Bindings& bindings) override;
+    std::string label_of(std::string_view input) const override;
     void look_by(const LookRules& look) { look_ = look; }
     void hold_mouse(bool hold) override;
     bool holds_mouse() const override;

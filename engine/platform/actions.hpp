@@ -9,8 +9,8 @@
 
 namespace engine {
 
-enum class Action : std::uint8_t { jump, crouch, sprint, use, attack, fly, menu, full_screen, numbers, fewer_pixels, pick, borders, trace };
-inline constexpr std::size_t kActions = 13;
+enum class Action : std::uint8_t { jump, crouch, sprint, use, attack, fly, menu, full_screen, numbers, fewer_pixels, pick, borders, trace, count };
+inline constexpr std::size_t kActions = static_cast<std::size_t>(Action::count);  // never a number: two branches that add one would each count wrong
 
 // The same keys and buttons once more, as a menu understands them. Held keys repeat themselves, as in every program.
 struct MenuInput {
@@ -19,6 +19,7 @@ struct MenuInput {
     int pointer_x = 0, pointer_y = 0;  // pixels of the window
     bool pointer_moved = false, clicked = false;
     int scroll = 0;  // notches of the wheel, down is positive
+    std::string pressed = {};  // the key or button that went down last, as bindings.hpp writes it: for "press a key"
 };
 
 struct Actions {

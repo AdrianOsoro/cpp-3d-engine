@@ -67,6 +67,8 @@ private:
     void start_playing(const std::string& name);
     bool save_world();  // true if it may be left now
     void follow_settings();  // makes everything follow the settings, after a change and at the start
+    void follow_bindings();  // the same for the keys
+    std::string keys_of(engine::Control control, bool all) const;  // as the player reads them; not all: the first of keyboard and mouse
     void save_settings_now();
     void press_keys(const engine::Actions& actions);  // those that work in the menu too
     void answer(const engine::MenuWish& wish);
@@ -90,7 +92,7 @@ private:
     engine::GameMenu menu_;
     RowPictures pictures_;
     engine::Hud hud_;
-    const engine::Hints hints_{engine::usual_hints()};
+    engine::Hints hints_{{}};
     engine::Messages messages_;
     engine::FreshPresses fresh_;
     engine::Flat flat_;

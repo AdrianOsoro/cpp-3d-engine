@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <print>
+#include <string>
+#include <vector>
 
 #include "engine/base/frame_pace.hpp"
 #include "engine/base/timing.hpp"
@@ -142,6 +144,115 @@ void test_row(SdlWindow& window) {
         scrolled += window.read_actions(0.01).scroll;
     }
     CHECK(scrolled == 2);
+}
+
+const std::string& pressed_of(const Actions& actions) { return actions.menu.pressed; }
+
+// The player gives keys other work. What they do is told by the actions alone.
+void test_bindings(SdlWindow& window) {
+    CHECK(window.use_bindings({}).empty());  // every usual name is known here
+    Bindings bindings;
+    CHECK(bindings.bind(control_of(Action::jump), "key J") && bindings.bind(Control::forward, "key Up") && bindings.bind(control_of(Action::attack), "mouse 5"));
+    CHECK(bindings.bind(control_of(Action::crouch), "key 1") && bindings.bind(Control::next, "key Tab"));
+    key(SDL_SCANCODE_W, true);
+    CHECK(window.read_actions(0.01).forward == 1);
+    CHECK(window.use_bindings(bindings).empty());
+    Actions a = window.read_actions(0.01);
+    CHECK(a.forward == 0);  // it was let go by the change
+    key(SDL_SCANCODE_W, false);
+    key(SDL_SCANCODE_J, true);
+    key(SDL_SCANCODE_UP, true);
+    key(SDL_SCANCODE_1, true);
+    a = window.read_actions(0.01);
+    CHECK(a.is_held(Action::jump) && a.was_pressed(Action::jump) && a.forward == 1 && a.turn_up == 0 && a.is_held(Action::crouch) && a.slot == -1 && pressed_of(a) == "key 1");
+    for (const auto code : {SDL_SCANCODE_J, SDL_SCANCODE_UP, SDL_SCANCODE_1}) {
+        key(code, false);
+    }
+    key(SDL_SCANCODE_SPACE, true);
+    key(SDL_SCANCODE_TAB, true);
+    click(SDL_BUTTON_LEFT, true);
+    a = window.read_actions(0.01);
+    CHECK(!a.is_held(Action::jump) && !a.was_pressed(Action::jump) && a.scroll == 1 && !a.is_held(Action::attack) && pressed_of(a) == "mouse left");
+    CHECK(pressed_of(window.read_actions(0.01)).empty());
+    key(SDL_SCANCODE_SPACE, false);
+    key(SDL_SCANCODE_TAB, false);
+    click(SDL_BUTTON_LEFT, false);
+    click(SDL_BUTTON_X2, true);
+    CHECK(window.read_actions(0.01).is_held(Action::attack));
+    click(SDL_BUTTON_X2, false);
+
+    // Whatever can be pressed can be bound, and does then what it should, but for the key that is always the menu.
+    int keys = 0;
+    for (int i = 1; i < SDL_SCANCODE_COUNT; ++i) {
+        const auto code = static_cast<SDL_Scancode>(i);
+        key(code, true);
+        const std::string name = pressed_of(window.read_actions(0.01));
+        key(code, false);
+        window.read_actions(0.01);
+        Bindings one;
+        if (name.empty() || !one.bind(control_of(Action::fly), name)) {
+            CHECK(name.empty() || code == SDL_SCANCODE_ESCAPE);
+            continue;
+        }
+        CHECK(window.use_bindings(one).empty() && !window.label_of(name).empty());
+        key(code, true);
+        CHECK(window.read_actions(0.01).is_held(Action::fly));
+        key(code, false);
+        window.read_actions(0.01);
+        ++keys;
+    }
+    CHECK(keys > 200);
+    Bindings wrong;
+    CHECK(wrong.bind(control_of(Action::fly), "key Spcae"));
+    CHECK(window.use_bindings(wrong) == std::vector<std::string>{"key Spcae"});
+    key(SDL_SCANCODE_ESCAPE, true);
+    CHECK(window.read_actions(0.01).was_pressed(Action::menu));
+    key(SDL_SCANCODE_ESCAPE, false);
+    CHECK(window.label_of("mouse left") == "Left button" && window.label_of("pad a") == "A" && window.label_of("key Space") == "Space" && window.label_of("key Spcae") == "key Spcae");
+    window.use_bindings({});
+    window.read_actions(0);
+}
+
+// A gamepad that SDL itself invents.
+void test_gamepad(SdlWindow& window) {
+    SDL_VirtualJoystickDesc about;
+    SDL_INIT_INTERFACE(&about);
+    about.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    about.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    about.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    about.name = "a gamepad of the test";
+    const SDL_JoystickID id = SDL_AttachVirtualJoystick(&about);
+    CHECK(id != 0);
+    window.read_actions(0.01);
+    SDL_Joystick* const pad = SDL_GetJoystickFromID(id);
+    CHECK(pad != nullptr);  // the window has opened it
+    const auto rest = [&] {
+        CHECK(SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN) && SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MIN));
+    };
+    rest();
+    window.read_actions(0.01);
+    CHECK(SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_SOUTH, true));
+    Actions a = window.read_actions(0.01);
+    CHECK(a.is_held(Action::jump) && a.was_pressed(Action::jump) && pressed_of(a) == "pad a" && a.menu.choose);
+    CHECK(SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MAX) && SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFTY, SDL_JOYSTICK_AXIS_MIN));
+    a = window.read_actions(0.01);
+    CHECK(a.is_held(Action::attack) && a.was_pressed(Action::attack) && pressed_of(a) == "pad righttrigger" && a.forward > 0.99F);
+    a = window.read_actions(0.01);
+    CHECK(a.is_held(Action::attack) && !a.was_pressed(Action::attack));
+    Bindings bindings;
+    CHECK(bindings.bind(control_of(Action::jump), "pad righttrigger") && bindings.bind(Control::next, "pad a"));
+    CHECK(SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_SOUTH, false));
+    rest();
+    window.read_actions(0.01);
+    CHECK(window.use_bindings(bindings).empty());
+    CHECK(SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_SOUTH, true) && SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MAX));
+    a = window.read_actions(0.01);
+    CHECK(a.is_held(Action::jump) && !a.is_held(Action::attack) && a.scroll == 1);
+    CHECK(SDL_DetachVirtualJoystick(id));  // pulled out in the middle of the game
+    window.read_actions(0.01);
+    a = window.read_actions(0.01);
+    CHECK(!a.is_held(Action::jump) && a.forward == 0);
+    window.use_bindings({});
 }
 
 // The same keys as a menu reads them, and typed letters.
@@ -351,6 +462,8 @@ int main() {
     test_row(window);
     test_menu(window);
     test_showing(window, painter);
+    test_bindings(window);
+    test_gamepad(window);
     test_beat(window, painter);
     int count = 0;
     SDL_Window** const all = SDL_GetWindows(&count);
