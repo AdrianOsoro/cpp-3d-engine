@@ -455,6 +455,9 @@ makes a race on purpose, and fails if nobody notices it.
 - **A wide shadow map is drawn in portions.** It holds millions of triangles, which would take 5 to 8 ms of one picture. So each picture
   draws at most 400 000 of them on a spare sheet, and the map moves there when it is ready. Only when the eye has left a map's reach
   (at the start, or after a jump) it is drawn whole and at once.
+- **What moves has shadow maps of its own.** Two small ones, drawn anew for each picture, so the land's maps stay as they are when
+  someone walks. A point looks there only where something moving could darken it. The other way, to copy the land's maps and draw the
+  people on top, took 1.06 ms for the copy alone.
 - **A shadow map is a floor plan.** The land is slid along the sun's rays down to the ground. So the edges of blocks run along the
   map's rows, and the edges of their shadows are straight lines without teeth. It also makes the test for a wall's own shadow exact.
 - **Maps move by whole texels, and are drawn only when they must be.** An edge stays where it is while you walk, and most
@@ -581,7 +584,8 @@ with the 67 % it chose.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
 - Lamps shine but light nothing around them, and a deep room gets as much light from around as an open street.
-- Only the land throws shadows. People and loose boxes lie in them but throw none yet.
+- People and loose boxes throw shadows only up to about 80 m from the eye. On someone nearer than about 2 m the edge of a shadow has
+  small teeth, because their cells do not lie on the texels as blocks do.
 - While much land is loading, a shadow far away may have a hole for part of a second.
 - Glass throws no shadow at all, not even a tinted one. Leaves have holes in their shadow only near the eye, further off it is whole.
 - Beyond the last shadow map nothing lies in shadow. It fades out before, so there is no line.
