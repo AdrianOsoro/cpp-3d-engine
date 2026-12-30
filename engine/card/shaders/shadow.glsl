@@ -3,10 +3,17 @@
 // A shadow map is a floor plan of the land, see view/sun_view.hpp. Everything is slid along the sun's rays down to the ground, so
 // all that lies on one ray comes to lie on one point of the plan (a texel). There it says how far along the ray the first
 // thing is. Is our point further along than that? Then something stands between it and the sun.
+#ifdef SHADOWS_FOR_CORNERS  // SDL numbers what a program for corners reads in another way
+layout(set = 0, binding = 0) uniform sampler2DArray sun_maps;
+layout(set = 0, binding = 1) uniform sampler2DArray moving_maps;
+#define SUNS_SET 1
+#else
+#define SUNS_SET 3
 layout(set = 2, binding = 1) uniform sampler2DArray sun_maps;
 layout(set = 2, binding = 2) uniform sampler2DArray moving_maps;  // the same with only what moves: people, loose boxes. Behind those come the sheets of lamps
+#endif
 const int kLandMaps = 4, kMovingMaps = 3;
-layout(set = 3, binding = 1) uniform Suns {
+layout(set = SUNS_SET, binding = 1) uniform Suns {
     // Shares of a map's radius: only this map up to x, none of it from y on. z: how many radii it is deep. w: how many maps there are,
     // 0 for no shadows.
     vec4 sun_reach;
