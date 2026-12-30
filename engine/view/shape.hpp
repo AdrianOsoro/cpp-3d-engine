@@ -28,9 +28,9 @@ void must_fit(const Shape& shape);
 
 struct Surface {
     float red = 1, green = 1, blue = 1;  // of linear light
-    float glows = 0;                     // 1: it shines by itself, and needs no light
-    float rough = 1, metal = 0;          // as in Material
-    std::array<float, 2> unused{};       // the card reads four numbers at a time
+    float rough = 1;                     // as in Material
+    std::array<float, 3> shines{};       // light of its own, on top of what it throws back; 1 is as bright as a Material that glows
+    float metal = 0;                     // as in Material. If the colour is black and it shines, it is a lamp and mirrors nothing
 };
 struct ShapeThing {
     Placement at;  // from the eye. It may make the shape larger or smaller, each way by another number, but not mirror it
