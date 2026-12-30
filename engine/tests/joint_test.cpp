@@ -17,7 +17,6 @@ namespace {
 
 constexpr float kStep = 1.0f / 60;
 constexpr double kPi = std::numbers::pi, kGravity = 9.81;
-float length(Vec3 v) { return std::sqrt(dot(v, v)); }
 
 BodyId box(World& world, Place at, Vec3 half, float density = 500, Quat turn = {}) {
     Setup s;

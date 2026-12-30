@@ -16,7 +16,6 @@ using namespace engine::rigid;
 namespace {
 
 constexpr float kStep = 1.0f / 60;
-float length(Vec3 v) { return std::sqrt(dot(v, v)); }
 
 Setup crate(Place at, Vec3 half = {0.5f, 0.5f, 0.5f}) { return {.solid = {.half = half}, .where = {at, {}}}; }
 Setup ground(Place middle = {}, Vec3 half = {50, 0.5f, 50}) {  // its top lies half.y above the middle

@@ -13,7 +13,6 @@ constexpr double kSideways = 0.4;        // how stiff a material is against shea
 constexpr std::size_t kOpened = 6;       // seams that may open until the equations are split again: until then the old ones still help. More, and the rounds that correct them cost more than that
 constexpr std::uint32_t kNone = UINT32_MAX;
 
-float size(Vec3 v) { return std::sqrt(dot(v, v)); }
 struct Double3 {
     double x, y, z;
 };
@@ -42,7 +41,7 @@ double dot(const std::vector<std::array<double, 6>>& a, const std::vector<std::a
 Stress::Stress(std::vector<Vec3> pieces, std::vector<std::uint8_t> held, std::vector<Seam> seams) : pieces_(std::move(pieces)), held_(std::move(held)), moves_(pieces_.size()) {
     held_.resize(pieces_.size());
     for (const Seam& s : seams) {
-        const float wide = size(s.wide), high = size(s.high);
+        const float wide = length(s.wide), high = length(s.high);
         if (s.one >= pieces_.size() || s.two >= pieces_.size() || s.one == s.two || !(wide > 0) || !(high > 0)) {
             throw std::invalid_argument("a seam needs two pieces and an area");
         }

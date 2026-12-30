@@ -20,7 +20,6 @@ constexpr float kNextWorst = 0.7f;    // under a blow, what is strained nearly a
 constexpr float kBlow = 0.3f;         // metres a second: what comes faster strikes, and all that it pushes counts; else only what it settles to
 constexpr float kSliver = 0.02f;      // metres: thinner than that no slice stays
 
-float size(Vec3 v) { return std::sqrt(dot(v, v)); }
 Mat3 sum(const Mat3& a, const Mat3& b) { return {{a.row[0] + b.row[0], a.row[1] + b.row[1], a.row[2] + b.row[2]}}; }
 
 }  // namespace
@@ -384,7 +383,7 @@ bool Breakable::saw_box(std::uint32_t part, Vec3 middle, Vec3 across, float radi
     const Vec3 axis = *most;
     std::array<float, 3> half{was.solid.half.x, was.solid.half.y, was.solid.half.z};
     const float at = dot(middle - was.at.at, across) / dot(axis, across), end = half[k], low = at - thick / 2, high = at + thick / 2;
-    if (low > end - kSliver || high < kSliver - end || size(was.at.at + axis * at - middle) > radius) {
+    if (low > end - kSliver || high < kSliver - end || length(was.at.at + axis * at - middle) > radius) {
         return false;
     }
     const auto piece = [&](float from, float to) {
@@ -445,7 +444,7 @@ int Breakable::cut(World& world, Place middle, Vec3 across, float radius, float 
         for (const std::uint32_t s : std::vector(clumps_[i].seams)) {
             const Seam& seam = plan_.seams[s].seam;
             const float before = dot(plan_.parts[seam.one].at.at - at, way), behind = dot(plan_.parts[seam.two].at.at - at, way);
-            if (is_open_[s] == 0 && (before < 0) != (behind < 0) && size(seam.at - at) < radius) {
+            if (is_open_[s] == 0 && (before < 0) != (behind < 0) && length(seam.at - at) < radius) {
                 open(s, plan.put(seam.at), true);
                 ++many;
             }

@@ -15,7 +15,6 @@ using namespace engine::rigid;
 namespace {
 
 constexpr float kStep = 1.0f / 60;
-float length(Vec3 v) { return std::sqrt(dot(v, v)); }
 
 std::shared_ptr<const Ground> land(int cells, float edge, const std::function<float(float, float)>& high) {
     std::vector<Vec3> corners;

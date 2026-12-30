@@ -69,13 +69,11 @@ struct Scene {
     std::array<ShapeGroup, 2> groups;
 };
 
-float size_of(Vec3 v) { return std::sqrt(dot(v, v)); }
-
 // How far the line from `from` passes by the ball's middle, in radii; far away if that lies behind.
 double passes(Place from, Vec3 way) {
     const Vec3 to = Place{0, static_cast<double>(kHigh), 0} - from;
     const float along = dot(to, way);
-    return along < 0 ? 100 : static_cast<double>(size_of(to - way * along) / kRadius);
+    return along < 0 ? 100 : static_cast<double>(length(to - way * along) / kRadius);
 }
 
 struct Counted {
@@ -87,7 +85,7 @@ Counted count(const Picture& picture, const Camera& camera, double edge) {
     for (int y = 0; y < kHeight; ++y) {
         for (int x = 0; x < kWidth; ++x) {
             const float right = ((static_cast<float>(x) + 0.5F) / kWidth * 2 - 1) * camera.half_width, up = (1 - (static_cast<float>(y) + 0.5F) / kHeight * 2) * camera.half_height;
-            const Vec3 there = camera.forward + camera.right * right + camera.up * up, way = there * (1 / size_of(there));
+            const Vec3 there = camera.forward + camera.right * right + camera.up * up, way = there * (1 / length(there));
             if (way.y > -0.01F || passes(camera.eye, way) < 1 + edge) {
                 continue;  // not the floor
             }

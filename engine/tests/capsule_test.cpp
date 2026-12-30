@@ -16,7 +16,6 @@ using namespace engine::rigid;
 namespace {
 
 constexpr float kStep = 1.0f / 60;
-float length(Vec3 v) { return std::sqrt(dot(v, v)); }
 Solid pill(float radius, float half_line) { return {.shape = Shape::capsule, .half = {radius, half_line, 0}}; }
 
 // How far a point is from the surface of a solid that lies in the middle, not turned; below 0 inside.
