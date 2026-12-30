@@ -14,6 +14,7 @@
 // Places are doubles; everything that is reckoned counts from one of the two bodies. So a tower 300 km out stands as well as here.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -110,6 +111,11 @@ public:
     Vec3 velocity(BodyId id) const { return bodies_[id.slot].velocity; }
     Vec3 spin(BodyId id) const { return bodies_[id.slot].spin; }
     float mass(BodyId id) const { return bodies_[id.slot].per_kilo > 0 ? 1 / bodies_[id.slot].per_kilo : 0; }
+    float friction(BodyId id) const { return bodies_[id.slot].friction; }
+    // What a push of 1 newton second at `from_middle` does at once to the speed of that point, in the direction of `push`, which has length 1.
+    float gives(BodyId id, Vec3 from_middle, Vec3 push) const;
+    // The spin that a turning of so many newton metre seconds gives it.
+    Vec3 spun_by(BodyId id, Vec3 turning) const { return bodies_[id.slot].loose * turning; }
     bool asleep(BodyId id) const { return bodies_[id.slot].asleep; }
     Vec3 angular_momentum(BodyId id) const;
     // `push` in newton seconds, at a point `from_middle` of the body. Wakes it.
@@ -121,6 +127,9 @@ public:
     // `along`: kilos that the body has to drag with it and that weigh nothing, such as the water round a ball. What sleeps is not asked.
     void carry(BodyId id, Vec3 force, Vec3 turning, float along = 0);
     void wake(BodyId id);
+    // Two bodies that push each other through something that is no body, as a car does through its wheels what it drives over. In the next step they
+    // belong together as if they touched: if one is awake the other wakes, and they fall asleep together.
+    void lean(BodyId one, BodyId two);
 
     // The first body on a straight way: that of a line, or with a `radius` that of a ball. What it begins in it does not see.
     std::optional<Met> first_on(Place from, Vec3 way, float radius = 0, const Asking& asking = {}) const;
@@ -133,8 +142,9 @@ public:
     void passing(Place middle, float reach, std::vector<Passing>& out) const;
 
     // Adds every body, also one that never moves, of which something may be nearer to `middle` than `reach`, in the order of the bodies.
-    void around(Place middle, float reach, std::vector<Standing>& out) const;
+    void around(Place middle, float reach, std::vector<Standing>& out, const Asking& asking = {}) const;
 
+    const Rules& rules() const { return rules_; }
     std::size_t bodies() const { return alive_; }
     std::size_t awake() const;
 
@@ -281,6 +291,7 @@ private:
     std::vector<std::vector<Touch>> on_ground_touches_;  // and where they touch
     std::vector<std::uint32_t> order_, place_;     // contacts, island by island; where the next one of an island goes
     std::vector<Batch> batches_;
+    std::vector<std::array<BodyId, 2>> leaning_;  // for the next step
     std::vector<Alone> alone_;                     // of those of moving_ that carry something
     std::vector<Joint> joints_;
     std::vector<std::uint32_t> free_joints_, joint_order_;

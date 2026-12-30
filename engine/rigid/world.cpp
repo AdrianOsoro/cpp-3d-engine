@@ -288,7 +288,7 @@ std::uint32_t World::island(std::uint32_t slot) {
     return slot;
 }
 
-// Bodies that touch or are joined, directly or through others, are one island (union-find), named after its lowest slot. What never moves joins nobody.
+// Bodies that touch, lean on each other or are joined, directly or through others, are one island (union-find), named after its lowest slot. What never moves joins nobody.
 void World::find_islands() {
     root_.resize(bodies_.size());
     std::iota(root_.begin(), root_.end(), 0u);
@@ -306,6 +306,12 @@ void World::find_islands() {
             join(j.a, j.b);
         }
     }
+    for (const auto& [one, two] : leaning_) {
+        if (alive(one) && alive(two)) {
+            join(one.slot, two.slot);
+        }
+    }
+    leaning_.clear();
     // The bodies and contacts that are awake, island by island; within one as they were.
     const auto active = [&](std::uint32_t i) { return bodies_[i].per_kilo > 0 && !bodies_[i].asleep; };
     const auto of = [&](const auto& c) { return island(bodies_[c.a].per_kilo > 0 ? c.a : c.b); };
