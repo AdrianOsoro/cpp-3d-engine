@@ -49,7 +49,7 @@ finished only when the owner has seen it as well.
 - [x] The same scene ends in the same state on 1, 4 and 16 threads: 1000 bodies, to the last bit. Threads share out groups that do not touch, so one single big heap still runs on one thread
 - [x] A stack 300 km from the middle behaves as at the middle
 - [x] How many moving bodies fit into 2 ms: in towers of 5, all awake, about 900 boxes on one thread; 2000 take 1.6 ms on four and 1.1 ms on eight
-- [ ] All of this can be seen in `engine_lab`: the scene "Tower and ball" is there, as outlines until step D can draw turned boxes; slope, bounce and the thin wall are missing
+- [x] All of this can be seen in `engine_lab`, in the scenes "Tower and ball" and "Slope and wall", which also check it; as outlines until step D can draw turned boxes
 
 ## Rules
 
