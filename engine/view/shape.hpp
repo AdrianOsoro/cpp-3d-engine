@@ -29,12 +29,14 @@ void must_fit(const Shape& shape);
 struct Surface {
     float red = 1, green = 1, blue = 1;  // of linear light
     float glows = 0;                     // 1: it shines by itself, and needs no light
+    float rough = 1, metal = 0;          // as in Material
+    std::array<float, 2> unused{};       // the card reads four numbers at a time
 };
 struct ShapeThing {
     Placement at;  // from the eye. It may make the shape larger or smaller, each way by another number, but not mirror it
     Surface surface;
 };
-static_assert(sizeof(ShapeThing) == 64);
+static_assert(sizeof(ShapeThing) == 80);
 Placement sized(const Placement& at, Vec3 size);  // first makes it so many times as large, then puts it there
 
 // Of radius 1, round the middle. `parts` go round it, and half as many from pole to pole.

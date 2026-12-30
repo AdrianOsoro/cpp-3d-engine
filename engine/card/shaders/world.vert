@@ -9,7 +9,7 @@
 
 layout(std430, set = 0, binding = 0) readonly buffer Rectangles { uvec4 rectangles[]; };
 layout(std430, set = 0, binding = 1) readonly buffer Places { vec4 places[]; };        // of sections: corner, and metres in a sixteenth
-layout(std430, set = 0, binding = 2) readonly buffer Materials { vec4 materials[]; };  // colour, and opacity + 2 if it glows
+layout(std430, set = 0, binding = 2) readonly buffer Materials { vec4 materials[]; };  // two each: colour, and opacity + 2 if it glows; how rough, how much metal
 layout(set = 1, binding = 0) uniform Frames { Frame frame; };
 
 layout(location = 0) out vec3 from_eye;
@@ -17,12 +17,15 @@ layout(location = 1) flat out vec4 material;
 layout(location = 2) flat out uint side;
 layout(location = 2, component = 1) flat out uint cells;
 layout(location = 3) centroid out vec3 in_cells;  // the place in the section, counted in cells; never beyond the face
+layout(location = 4) flat out vec2 look;  // how rough, how much metal
 
 void main() {
     const uvec4 rectangle = rectangles[gl_VertexIndex >> 2];
     const uint corner = gl_VertexIndex & 3;
     side = rectangle.y >> 16 & 7u;
-    material = materials[rectangle.y & 0xffffu];
+    const uint number = (rectangle.y & 0xffffu) * 2u;
+    material = materials[number];
+    look = materials[number + 1u].xy;
     // Corners go round anticlockwise as seen from outside. Which way that is along u and v depends on the side.
     const uint axis = side >> 1;
     const bool forward = (axis == 2u) == ((side & 1u) == 0u);

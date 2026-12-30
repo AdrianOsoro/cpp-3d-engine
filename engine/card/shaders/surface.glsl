@@ -1,0 +1,61 @@
+// How a surface throws light back: blocks, models and shapes all ask here. view/surface.cpp does the same sums, says why, and is tested
+// against the exact ones. `look`: x how rough it is, y how much of it is metal. All directions have the length 1 and point away from the surface.
+// Needs sky.glsl.
+
+float flatter(float cosine) {
+    const float x = 1.0 - cosine, x2 = x * x;
+    return x2 * x2 * x;
+}
+
+// x: of light that comes evenly from everywhere, how much white metal mirrors to the eye at once. y: how much of that is there only because
+// it is seen at a flat angle. `across`: the cosine between the normal and the eye.
+const mat4 kWhole = mat4(1.0154, 0.3398, -0.9329, 0.5002,  -1.0969, 2.4084, 0.6143, -0.9277,  2.6224, -11.7796, 9.6130, -3.0182,  -1.6427, 7.5484, -7.8906, 2.9254);
+const mat4 kFlat = mat4(1.1612, -5.5075, 8.4124, -4.0897,  -2.9664, 21.0692, -41.7911, 24.1210,  2.3025, -28.2860, 68.8705, -44.0395,  -0.4341, 12.6181, -35.7285, 24.3113);
+vec2 mirrored_at_once(float rough, float across) {
+    const vec4 r = vec4(1.0, rough, rough * rough, rough * rough * rough), c = vec4(1.0, across, across * across, across * across * across);
+    const float whole = clamp(dot(kWhole * r, c), 0.2, 1.0);
+    return vec2(whole, clamp(dot(kFlat * r, c), 0.0, whole));
+}
+float by_varnish(vec2 at_once) { return 0.04 * (at_once.x - at_once.y) + at_once.y; }
+
+// The part of the sun's light that goes on to the eye, for each colour. `sun_light` is what a white, dull face straight before the sun shows.
+vec3 back_from_sun(vec3 colour, vec2 look, vec3 normal, vec3 to_eye, vec3 to_sun) {
+    const float along = dot(normal, to_sun), across = max(dot(normal, to_eye), 1e-4);
+    if (along <= 0.0) {
+        return vec3(0.0);
+    }
+    const float even = max(look.x, 0.06), a = even * even;
+    const vec3 half_way = normalize(to_eye + to_sun), side = cross(normal, half_way);
+    const float h = a * dot(normal, half_way), spread = a / (dot(side, side) + h * h);
+    const float hidden = 0.5 / (along * sqrt(across * across * (1.0 - a * a) + a * a) + across * sqrt(along * along * (1.0 - a * a) + a * a));
+    const vec2 to_eye_at_once = mirrored_at_once(even, across);
+    const vec3 straight = mix(vec3(0.04), colour, look.y), again = 1.0 + straight * (1.0 / to_eye_at_once.x - 1.0);
+    const vec3 mirrored = (straight + (1.0 - straight) * flatter(max(dot(half_way, to_sun), 0.0))) * again * (spread * spread * hidden);
+    const float passes = (1.0 - by_varnish(to_eye_at_once)) * (1.0 - by_varnish(mirrored_at_once(even, along))) / (0.91 + 0.072 * even);
+    return along * ((1.0 - look.y) * passes * colour + mirrored);
+}
+
+// What a surface does with light that comes evenly from everywhere: the part that is mirrored to the eye, and the part that comes from inside.
+void back_from_around(vec3 colour, vec2 look, float across, out vec3 mirrored, out vec3 inside) {
+    const vec2 at_once = mirrored_at_once(max(look.x, 0.06), across);
+    const vec3 straight = mix(vec3(0.04), colour, look.y);
+    mirrored = (straight * (at_once.x - at_once.y) + at_once.y) * (1.0 + straight * (1.0 / at_once.x - 1.0));
+    inside = colour * ((1.0 - look.y) * (1.0 - by_varnish(at_once)));
+}
+
+// The sky's light on a face that looks anywhere: the light on the three sides nearest to it, by how far it turns to each. The squares
+// add up to 1, so a face that looks straight to one side gets exactly that side's.
+vec3 sky_light_on(vec3 normal) {
+    const vec3 share = normal * normal;
+    return frame.sky_light[normal.x >= 0.0 ? 0 : 1].rgb * share.x + frame.sky_light[normal.y >= 0.0 ? 2 : 3].rgb * share.y + frame.sky_light[normal.z >= 0.0 ? 4 : 5].rgb * share.z;
+}
+
+// What a surface sees in the direction in which it mirrors: the sky above, land below, the more blurred the rougher it is.
+vec3 mirrored_from(vec3 direction, float rough) {
+    const vec3 wide = sky_light_on(direction);
+    if (rough >= 1.0) {
+        return wide;
+    }
+    const float soft = 0.02 + 0.5 * rough;
+    return mix(mix(frame.sky_light[3].rgb, sky_towards(direction), smoothstep(-soft, soft, direction.y)), wide, rough * rough);
+}

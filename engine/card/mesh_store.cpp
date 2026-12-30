@@ -169,9 +169,10 @@ CardBuffer filled(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFla
 
 void CardPainter::use_materials(std::span<const Material> materials) {
     std::vector<std::array<float, 4>> list;
-    list.reserve(materials.size());
+    list.reserve(2 * materials.size());
     for (const Material& m : materials) {
         list.push_back({m.red, m.green, m.blue, m.opacity + (m.glows ? 2.0F : 0.0F)});
+        list.push_back({m.rough, m.metal, 0, 0});
     }
     if (!list.empty()) {
         parts_->materials = filled(parts_->device, "materials", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(list)));
