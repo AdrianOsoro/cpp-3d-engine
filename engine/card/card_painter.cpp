@@ -279,6 +279,11 @@ void CardPainter::Parts::bind_mirror(SDL_GPURenderPass* pass, std::uint32_t slot
     SDL_BindGPUFragmentSamplers(pass, slot, read.data(), static_cast<Uint32>(read.size()));
 }
 
+void CardPainter::Parts::bind_mirrored_clouds(SDL_GPURenderPass* pass, std::uint32_t slot) const {
+    const SDL_GPUTextureSamplerBinding read{mirrored_clouds.get(), mixing_sizes.get()};
+    SDL_BindGPUFragmentSamplers(pass, slot, &read, 1);
+}
+
 void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
     const Place metres{std::floor(camera.eye.x), std::floor(camera.eye.y), std::floor(camera.eye.z)};
     const float grow = kGrow * 2 * camera.half_width / static_cast<float>(scene.width);
@@ -362,8 +367,9 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     shadows->bind(pass);
     lit_cells->bind(pass);
     bind_mirror(pass, 4);
+    bind_mirrored_clouds(pass, 7);
     lamps->bind(pass);
-    shapes->textures().bind(pass, 7, patterns);
+    shapes->textures().bind(pass, 8, patterns);
     SDL_BindGPUGraphicsPipeline(pass, programs.solid.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, solid_commands[i].size());
@@ -389,7 +395,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         const NamedWork work(buffer, "things");
         const std::array<std::uint32_t, 4> first{static_cast<std::uint32_t>(section_places.size() - old_places.size()), 0, 0, 0};
         SDL_PushGPUVertexUniformData(buffer, 1, first.data(), sizeof(first));
-        shapes->textures().bind(pass, 7, patterns);  // those of the shapes lay there
+        shapes->textures().bind(pass, 8, patterns);  // those of the shapes lay there
         SDL_BindGPUGraphicsPipeline(pass, programs.thing_solid.get());
         for (std::uint32_t i = 0; i < blocks.size(); ++i) {
             run(i, thing_solid_commands[i].size());
@@ -419,6 +425,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     shadows->bind(pass);  // the clouds lay there
     lit_cells->bind(pass);
     bind_mirror(pass, 4);
+    bind_mirrored_clouds(pass, 7);
     if (!glass_runs.empty()) {
         // Panes side by side must not reach over each other, or their common edge would be tinted twice.
         leaning.eye_rest[3] = 0;
@@ -617,7 +624,6 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.shadows->handing_in();
     SDL_GPUFence* const fence = work.hand_in_with_fence("the graphics card did not take the picture");
     p.shadows->handed_in();
-    p.waters->handed_in();
     p.eye->handed_in();
     if (p.smoother) {
         p.smoother->handed_in();

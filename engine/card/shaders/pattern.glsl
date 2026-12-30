@@ -1,6 +1,6 @@
 // The fine pattern of a material, such as the grain of asphalt: see Painter::use_patterns(). It makes the colour lighter and darker, and
 // from far away, where the card reads the smaller pictures, it leaves it as it is. Needs `frame`.
-layout(set = 2, binding = 7) uniform sampler2DArray patterns;  // half the light on average; the card has turned them into light already
+layout(set = 2, binding = 8) uniform sampler2DArray patterns;  // half the light on average; the card has turned them into light already
 
 const float kPatternMetres = 4.0;  // as in view/texture.hpp
 // The same picture once more, so many times larger and very soft. Or one would see that it comes again every four metres.
