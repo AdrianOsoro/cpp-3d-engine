@@ -253,14 +253,14 @@ Sound and basic animation are required to ship. Networking is optional, but deci
 
 - [ ] Skeletons and clips imported from glTF
 - [ ] GPU skinning with 4 bone weights per vertex
-- [ ] Rotation blending with normalised quaternions, always along the shorter path
-- [ ] State machine with timed cross-fades
-- [ ] Blend spaces, for example idle to walk to run by speed
-- [ ] Layers and masks, so the upper body can act while the legs walk
-- [ ] Animation events for footsteps and hits
-- [ ] Two-bone inverse kinematics for feet and hands
-- [ ] Clip compression with a measured maximum error
-- [ ] Lower update rates for distant characters
+- [x] Rotation blending with normalised quaternions, always along the shorter path
+- [x] State machine with timed cross-fades
+- [x] Blend spaces, for example idle to walk to run by speed
+- [x] Layers and masks, so the upper body can act while the legs walk
+- [x] Animation events for footsteps and hits
+- [x] Two-bone inverse kinematics for feet and hands
+- [x] Clip compression with a measured maximum error
+- [x] Lower update rates for distant characters
 
 ### Audio
 

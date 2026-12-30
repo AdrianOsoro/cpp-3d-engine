@@ -1,6 +1,7 @@
 # Who may include what. Run as a test: cmake -DROOT=... -P layers.cmake
 #   engine/base                      only itself: it knows no cells, blocks or cities
 #   engine/rigid                     base and itself: bodies for any kind of game
+#   engine/animation                 base and itself: bones and their movements, for any kind of game
 #   engine/measure                   only itself: any program can be measured with it
 #   engine/voxel                     base and itself
 #   engine/physics                   base, voxel and itself: it needs no picture and no window
@@ -14,7 +15,7 @@
 #   engine/panel                     card, platform and itself, SDL, and ImGui, which nobody else may know; only tools may have a panel
 #   engine/app                       base, voxel, platform, view, draw and itself; run.hpp and run.cpp, which open everything, also card
 #   engine/tools/lab                 nothing of the city: the engine's parts and itself
-#   engine/tools/convert             base, view and itself, and cgltf and stb_image, which nobody else may know
+#   engine/tools/convert             base, animation, view and itself, and cgltf and stb_image, which nobody else may know
 #   engine/adapter, tests, tools     everything
 #   src, tests, plugin               nothing of engine/
 function(find_strangers files allowed result)
@@ -53,6 +54,7 @@ endfunction()
 check("^engine/base/" ${ROOT}/engine/base)
 check("^engine/measure/" ${ROOT}/engine/measure)
 check("^engine/(base|rigid)/" ${ROOT}/engine/rigid)
+check("^engine/(base|animation)/" ${ROOT}/engine/animation)
 check("^engine/(base|voxel)/" ${ROOT}/engine/voxel)
 check("^engine/(base|voxel|physics)/" ${ROOT}/engine/physics)
 check("^engine/(base|voxel|change)/" ${ROOT}/engine/change)
@@ -61,7 +63,7 @@ check("^engine/(base|things)/" ${ROOT}/engine/things)
 check("^engine/(base|voxel|physics|things|creatures)/" ${ROOT}/engine/creatures)
 foreach(part view platform draw)
   if(EXISTS ${ROOT}/engine/${part})
-    check("^engine/(base|voxel|physics|change|hands|things|creatures|view|platform|draw)/" ${ROOT}/engine/${part})
+    check("^engine/(base|animation|voxel|physics|change|hands|things|creatures|view|platform|draw)/" ${ROOT}/engine/${part})
   endif()
 endforeach()
 check("^engine/(base|voxel|platform|view|draw|menu)/" ${ROOT}/engine/menu)
@@ -83,14 +85,14 @@ foreach(file ${app_files})
   list(APPEND failed ${found})
 endforeach()
 # The lab shows the engine alone. Its main file also keeps the driver loaded, as the tests do.
-check("^engine/(base|voxel|physics|rigid|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
+check("^engine/(base|animation|voxel|physics|rigid|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
 find_strangers(${ROOT}/engine/tools/lab.cpp "^engine/(app/run|panel/panel|tools/lab/lab|tests/card_leaks)\\.hpp$" found)
 list(APPEND failed ${found})
 file(READ ${ROOT}/engine/tools/lab.cmake lab_links)
 if(NOT lab_links MATCHES "engine_tool\\(lab LINK engine_app engine_rigid engine_panel\\)")
   message(FATAL_ERROR "the lab links more than engine_app, engine_rigid and engine_panel")
 endif()
-check("^engine/(base|view|tools/convert)/" ${ROOT}/engine/tools/convert)
+check("^engine/(base|animation|view|tools/convert)/" ${ROOT}/engine/tools/convert)
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
 
 # Only the panel knows ImGui, and only tools have a panel: never what a finished game is made of.
