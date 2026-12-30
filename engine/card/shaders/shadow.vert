@@ -8,6 +8,7 @@
 layout(std430, set = 0, binding = 0) readonly buffer Rectangles { uvec4 rectangles[]; };  // see world.vert
 layout(std430, set = 0, binding = 1) readonly buffer Places { vec4 places[]; };           // of sections, from the map's middle
 layout(set = 1, binding = 0) uniform Frames { Frame frame; };                             // forward is away from the sun
+#include "onto_map.glsl"
 
 layout(location = 0) out vec3 from_middle;
 layout(location = 1) flat out uint side;
@@ -26,8 +27,7 @@ void main() {
     at[u] += (far.x * 2.0 - 1.0) * frame.eye_rest.w;  // a hair more on each side, or light falls through between two rectangles
     at[v] += (far.y * 2.0 - 1.0) * frame.eye_rest.w;
     from_middle = at;
-    // -1 to 1 across the map, and 0 to 1 from the sun's side to the far one. What is nearer to the sun than 0 is not cut
-    // off but counts as 0 (see enable_depth_clip in shadows.cpp): a tall tower far outside still throws its shadow.
-    gl_Position = vec4(dot(at, frame.right.xyz) / frame.right.w, -dot(at, frame.up.xyz) / frame.up.w,
-                       dot(at, frame.forward.xyz) / frame.forward.w * 0.5 + 0.5, 1.0);
+    // What is nearer to the sun than 0 is not cut off but counts as 0 (see enable_depth_clip in shadows.cpp): a tall tower far outside still
+    // throws its shadow.
+    gl_Position = onto_map(at);
 }

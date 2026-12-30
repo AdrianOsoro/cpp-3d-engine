@@ -16,9 +16,12 @@ public:
     explicit Lamps(SDL_GPUDevice* device);
 
     void place(std::span<const Lamp> lamps) { lamps_ = lamps; }  // looked at when a picture is drawn
-    void send(SDL_GPUCommandBuffer* buffer, const Camera& camera);
+    // `marks`: for each lamp what Shadows::light_lamps() said.
+    void send(SDL_GPUCommandBuffer* buffer, const Camera& camera, std::span<const float> marks);
+    std::span<const Lamp> all() const { return lamps_; }
     void bind(SDL_GPURenderPass* pass) const;  // to the first two places for buffers of the fragment programs
     std::size_t count() const { return lamps_.size(); }
+    std::size_t shadowed() const { return shadowed_; }  // of those that were sent
     std::uint64_t content() const;
 
 private:
@@ -34,6 +37,8 @@ private:
     SDL_GPUDevice* device_;
     std::span<const Lamp> lamps_;
     LampGrid grid_;
+    std::vector<Lamp> plain_;  // those without shadows
+    std::size_t shadowed_ = 0;
     std::vector<std::array<float, 4>> seen_;
     OnCard lists_{"lists of lamps", {}, {}}, places_{"lamps", {}, {}};
 };

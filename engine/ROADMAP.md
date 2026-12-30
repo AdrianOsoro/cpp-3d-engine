@@ -26,6 +26,9 @@ The checks of step F: a falling body follows the formula; a stack of 10 boxes st
 hopping; a body at 100 m/s does not pass a wall one block thick; a scene ends in the same state on 1, 4 and 16 threads; a stack 300 km from the middle behaves
 as at the middle; and it is measured how many moving bodies fit into the 2 ms for physics.
 
+Agreed with the owner on 30 December, because the roads of the city look rough in every picture: blocks get textures, asphalt first, soon after
+step E; and smooth surfaces for roads and hills, laid over the blocks as meshes, come before the vehicle of step G, which would jolt over each step.
+
 Built before these steps, on the way to the first small game: world storage, region files, detail levels and loading; the window and drawing on the graphics
 card; walking; placing and removing blocks, a menu and saving; creatures.
 

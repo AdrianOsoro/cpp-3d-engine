@@ -35,17 +35,31 @@ void Lamps::put(SDL_GPUCopyPass* pass, OnCard& one, std::span<const std::byte> f
     SDL_UploadToGPUBuffer(pass, &from, &region, true);
 }
 
-void Lamps::send(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
+void Lamps::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, std::span<const float> marks) {
+    shadowed_ = 0;
     if (lamps_.empty()) {
         return;  // Frame::shown says so, and nobody looks
     }
     const Timed timed("lamps");
-    grid_.fill(camera, lamps_);
-    seen_.clear();
-    for (const Lamp& lamp : lamps_) {
+    plain_.clear();
+    const auto tell = [&](const Lamp& lamp, float mark) {
         seen_.push_back(four(lamp.at - camera.eye, lamp.reach));
-        seen_.push_back(four(lamp.light, 0));
+        seen_.push_back(four(lamp.light, mark));
+    };
+    seen_.clear();
+    for (std::size_t i = 0; i < lamps_.size(); ++i) {
+        if (marks[i] == 0) {
+            plain_.push_back(lamps_[i]);
+            tell(lamps_[i], 0);
+        }
     }
+    for (std::size_t i = 0; i < lamps_.size(); ++i) {
+        if (marks[i] != 0) {
+            tell(lamps_[i], marks[i]);
+            ++shadowed_;
+        }
+    }
+    grid_.fill(camera, plain_);
     const std::span<const std::byte> boxes = std::as_bytes(std::span(grid_.boxes())), numbers = std::as_bytes(grid_.lists()), places = std::as_bytes(std::span(seen_));
     make_room(lists_, boxes.size() + numbers.size());
     make_room(places_, places.size());
@@ -62,7 +76,8 @@ void Lamps::bind(SDL_GPURenderPass* pass) const {
 std::uint64_t Lamps::content() const {
     std::uint64_t sum = lamps_.size();
     for (const Lamp& lamp : lamps_) {
-        const std::array<double, 7> all{lamp.at.x, lamp.at.y, lamp.at.z, static_cast<double>(lamp.light.x), static_cast<double>(lamp.light.y), static_cast<double>(lamp.light.z), static_cast<double>(lamp.reach)};
+        const std::array<double, 8> all{lamp.at.x, lamp.at.y, lamp.at.z, static_cast<double>(lamp.light.x), static_cast<double>(lamp.light.y), static_cast<double>(lamp.light.z), static_cast<double>(lamp.reach),
+                                       lamp.shadows ? static_cast<double>(lamp.body) : -1.0};
         sum = mixed_bytes(sum, std::as_bytes(std::span(all)));
     }
     return sum;
