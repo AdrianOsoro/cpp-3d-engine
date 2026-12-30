@@ -9,6 +9,7 @@ namespace engine {
 namespace {
 
 constexpr float kFalls = 9.81F;
+constexpr float kLasts = 6;  // seconds, for one of size 1
 
 // A number from 0 to 1 for each part of an explosion and each thing that is asked about it.
 struct Chances {
@@ -31,19 +32,19 @@ struct Chances {
 float gone(float seconds, float slows) { return 1 - std::exp(-slows * seconds); }
 
 // Fire first, and smoke once it has cooled. It is no round ball: it breaks out in some directions more than in others, and each of these arms
-// rises and rolls by itself.
+// rises and rolls by itself. `t` here and for the dust: seconds for an explosion of size 1. One four times as large takes twice as long for the same.
 void add_fire(const Blast& b, const Chances& chance, float t, std::vector<Puff>& out) {
     constexpr int kArms = 13, kInEach = 7, kArm = 500;
     for (int i = 0; i < kArms * kInEach; ++i) {
         const int arm = kArm + i / kInEach;
         const float along = (static_cast<float>(i % kInEach) + chance(i, 2)) / kInEach;  // 0: in the middle of it all, 1: at the arm's end
         const Vec3 way = chance.upwards(arm, 0, 1.15F), aside = Vec3{chance(i, 8), chance(i, 9), chance(i, 10)} - Vec3{0.5F, 0.5F, 0.5F};
-        const float reach = chance.between(arm, 2, 0.8F, 1.75F), went = gone(t, chance.between(arm, 3, 5, 8)), lives = chance.between(i, 3, 3, kBlastLasts), left = std::max(1 - t / lives, 0.0F);
+        const float reach = chance.between(arm, 2, 0.8F, 1.75F), went = gone(t, chance.between(arm, 3, 5, 8)), lives = chance.between(i, 3, 2.5F, kLasts), left = std::max(1 - t / lives, 0.0F);
         const float rises = chance.between(arm, 4, 0.55F, 1.15F) * (t - 0.45F * gone(t, 1.6F));  // hot gas is light; it needs a moment to get going
         const Vec3 off = way * (reach * along * went) + aside * (0.55F * went + 0.3F * t) + Vec3{0.12F * t, 0.3F + rises, 0};
-        const float cools = chance.between(i, 4, 0.3F, 0.62F) * (1.2F - 0.5F * along) * std::sqrt(b.size), soot = chance.between(i, 5, 0.05F, 0.13F) + 0.045F * std::min(t, 3.0F);
-        out.push_back({.at = b.at + off * b.size, .size = b.size * (0.24F + (0.58F - 0.3F * along) * went * chance.between(i, 6, 0.6F, 1.35F) + 0.17F * t), .colour = Vec3{1, 0.96F, 0.92F} * soot,
-                       .thick = 5 * left * left / (1 + 0.6F * t), .kelvin = 300 + 2600 * std::exp(-t / cools), .ragged = 0.85F, .seed = chance(i, 7) * 50, .changed = 0.22F * t});
+        const float cools = chance.between(i, 4, 0.3F, 0.62F) * (1.2F - 0.5F * along), soot = chance.between(i, 5, 0.05F, 0.13F) + 0.045F * std::min(t, 3.0F);
+        out.push_back({.at = b.at + off * b.size, .size = b.size * (0.24F + (0.58F - 0.3F * along) * went * chance.between(i, 6, 0.6F, 1.35F) + 0.14F * t), .colour = Vec3{1, 0.96F, 0.92F} * soot,
+                       .thick = 5 * b.size * left * left / (1 + 1.2F * t), .kelvin = 300 + 2600 * std::exp(-t / cools), .ragged = 0.85F, .seed = chance(i, 7) * 50, .changed = 0.22F * t});
     }
 }
 
@@ -53,10 +54,10 @@ void add_dust(const Blast& b, const Chances& chance, float t, std::vector<Puff>&
         return;
     }
     for (int i = kFirst; i < kFirst + kMany; ++i) {
-        const float round = 2 * std::numbers::pi_v<float> * (static_cast<float>(i - kFirst) + chance(i, 0)) / kMany, lives = chance.between(i, 1, 1.6F, 4), left = std::max(1 - t / lives, 0.0F);
+        const float round = 2 * std::numbers::pi_v<float> * (static_cast<float>(i - kFirst) + chance(i, 0)) / kMany, lives = chance.between(i, 1, 1.4F, 3.4F), left = std::max(1 - t / lives, 0.0F);
         const float out_there = (0.4F + chance.between(i, 2, 0.9F, 3.4F) * gone(t, 3.2F)), high = 0.12F + chance.between(i, 3, 0, 0.35F) * gone(t, 2) + 0.12F * t;
         out.push_back({.at = b.at + Vec3{std::cos(round) * out_there, high, std::sin(round) * out_there} * b.size, .size = b.size * (0.2F + chance.between(i, 5, 0.3F, 0.65F) * gone(t, 2.2F) + 0.1F * t), .colour = b.dust,
-                       .thick = 0.9F * left * left * std::min(t * 25, 1.0F), .ragged = 0.85F, .seed = chance(i, 4) * 50, .changed = 0.15F * t});
+                       .thick = 0.68F * b.size * left * left * std::min(t * 25, 1.0F), .ragged = 0.85F, .seed = chance(i, 4) * 50, .changed = 0.15F * t});
     }
 }
 
@@ -101,13 +102,16 @@ void add_sparks(const Blast& b, const Chances& chance, float t, std::vector<Puff
 
 }  // namespace
 
+float blast_lasts(const Blast& blast) { return kLasts * std::sqrt(blast.size); }
+
 void show_blast(const Blast& b, float seconds, std::vector<Puff>& puffs, std::vector<Lamp>& lamps) {
-    if (seconds < 0 || seconds >= kBlastLasts) {
+    if (seconds < 0 || seconds >= blast_lasts(b)) {
         return;
     }
     const Chances chance{b.seed};
-    add_dust(b, chance, seconds, puffs);
-    add_fire(b, chance, seconds, puffs);
+    const float slower = seconds / std::sqrt(b.size);
+    add_dust(b, chance, slower, puffs);
+    add_fire(b, chance, slower, puffs);
     add_burning_pieces(b, chance, seconds, puffs);
     add_sparks(b, chance, seconds, puffs);
     constexpr float kFlash = 0.07F, kLight = 1.2F;  // seconds
