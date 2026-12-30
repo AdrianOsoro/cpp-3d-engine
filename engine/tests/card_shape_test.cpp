@@ -66,9 +66,9 @@ void test_like_boxes(Card& card) {
         const auto some = [&](int most) { return static_cast<float>(dice.next(static_cast<std::uint32_t>(most))) * 0.01F; };
         const Vec3 half{0.2F + some(90), 0.2F + some(90), 0.2F + some(90)};
         const Transform where{kFar + Vec3{some(900) - 4.5F, some(600) - 3, some(900) - 4.5F}, turn_about({0, 1, 0}, some(628)) * turn_about({1, 0, 0}, some(628))};
-        const Material colour{0.1F + some(80), 0.1F + some(80), 0.1F + some(80), 1, i % 9 == 0};
+        const Material colour{0.1F + some(80), 0.1F + some(80), 0.1F + some(80), 1, i % 9 == 0, some(100), i % 3 == 0 ? 1.0F : 0.0F};
         placements.push_back(placement(where, kCamera.eye));
-        things.push_back({sized(placements.back(), half), {colour.red, colour.green, colour.blue, colour.glows ? 1.0F : 0.0F}});
+        things.push_back({sized(placements.back(), half), {colour.red, colour.green, colour.blue, colour.glows ? 1.0F : 0.0F, colour.rough, colour.metal}});
         models.push_back(painter.keep_model({.name = "box", .drives = {}, .parts = {{.name = "all", .on = -1, .pivot = {}, .motions = {}}}, .boxes = {{.low = half * -1, .high = half}}, .palette = {colour}, .colours = 1}));
     }
     std::vector<ModelGroup> as_models;
