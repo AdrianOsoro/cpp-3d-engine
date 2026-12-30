@@ -27,6 +27,7 @@ namespace engine {
 
 struct Daylight;
 struct Lamp;
+struct Puff;
 struct EyeRules;
 struct LitCellsNews;
 
@@ -114,6 +115,8 @@ public:
     virtual TextureHandle keep_reliefs(std::span<const Relief>) { return {}; }
     // Lamps that light what is near them, in all pictures from now on until told otherwise. The span stays the caller's, as with models.
     virtual void place_lamps(std::span<const Lamp>) {}
+    // Smoke, fire and sparks, in the same way. The software painter leaves them out.
+    virtual void place_puffs(std::span<const Puff>) {}
     // The light that spreads from cell to cell, from now on: without it the sky lights the inside of a house as if it had no roof. Only for
     // what is one metre to a cell. The painter keeps what it needs of the news.
     virtual void light_cells(const LitCellsNews&) {}

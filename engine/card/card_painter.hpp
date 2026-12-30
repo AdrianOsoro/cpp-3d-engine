@@ -56,6 +56,7 @@ public:
     TextureHandle keep_reliefs(std::span<const Relief> layers) override;
     void place_shapes(std::span<const ShapeGroup> groups) override;
     void place_lamps(std::span<const Lamp> lamps) override;
+    void place_puffs(std::span<const Puff> puffs) override;
     void light_cells(const LitCellsNews& news) override;
     void adapt_eye(const std::optional<EyeRules>& eye) override;
     void let_pass(double seconds) override;
@@ -125,6 +126,7 @@ public:
 
 private:
     friend class SdlWindow;  // puts the picture on the screen
+    friend class Puffs;
     friend class Shadows;
     friend class Waters;
     struct Parts;

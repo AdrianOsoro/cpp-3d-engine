@@ -9,6 +9,7 @@
 #include "engine/card/models.hpp"
 #include "engine/card/shapes.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/puffs.hpp"
 #include "engine/card/water.hpp"
 
 namespace engine {

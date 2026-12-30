@@ -80,6 +80,7 @@ class CardEye;  // card_eye.hpp
 class Glow;     // glow.hpp
 class Models;   // models.hpp
 class Occlusion;  // occlusion.hpp
+class Puffs;    // puffs.hpp
 class Shapes;   // shapes.hpp
 
 struct Caster {  // a ball round something that may throw a shadow, from the eye
@@ -207,6 +208,7 @@ struct CardPainter::Parts {
     std::unique_ptr<Shapes> shapes;
     TextureHandle patterns{}, pattern_reliefs{};  // see Painter::use_patterns()
     std::unique_ptr<Lamps> lamps;
+    std::unique_ptr<Puffs> puffs;
     std::unique_ptr<CardLitCells> lit_cells;
     bool mirrors = false;        // wanted
     std::size_t mirrored = 0;    // pictures
