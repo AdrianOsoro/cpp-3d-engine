@@ -304,14 +304,14 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     targets[1].texture = moved.get();
     targets[1].load_op = SDL_GPU_LOADOP_CLEAR;  // to 0: the land
     targets[1].store_op = SDL_GPU_STOREOP_STORE;
-    targets[1].cycle = true;
+    targets[1].cycle = false;  // see draw_picture(); as all others here
     target.load_op = SDL_GPU_LOADOP_DONT_CARE;  // the sky fills what nothing else does
-    target.cycle = true;
+    target.cycle = false;
     if (edges) {
         target.texture = edges.get();
         target.store_op = SDL_GPU_STOREOP_RESOLVE;
         target.resolve_texture = light.get();
-        target.cycle_resolve_texture = true;
+        target.cycle_resolve_texture = false;
     } else {
         target.texture = light.get();
         target.store_op = SDL_GPU_STOREOP_STORE;
@@ -323,7 +323,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     deep.store_op = smoother ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
     deep.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     deep.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-    deep.cycle = true;
+    deep.cycle = false;
     const RenderPass world(buffer, "world", std::span(targets).first(moved ? 2 : 1), &deep);
     SDL_GPURenderPass* const pass = world.get();
     numbers.calls = 0;
@@ -436,7 +436,7 @@ void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer, const Came
         target.texture = small ? small.get() : picture.get();
         target.load_op = SDL_GPU_LOADOP_DONT_CARE;
         target.store_op = SDL_GPU_STOREOP_STORE;
-        target.cycle = true;
+        target.cycle = false;
         const RenderPass colours(buffer, "light to colours", target);
         SDL_BindGPUGraphicsPipeline(colours.get(), finish.get());
         const std::array<SDL_GPUTextureSamplerBinding, 3> read{{{lit, nearest.get()}, {glow->picture() != nullptr ? glow->picture() : cloud_map.get(), mixing.get()}, {adapts ? eye->picture() : cloud_map.get(), nearest.get()}}};

@@ -75,7 +75,7 @@ vec4 water_at(Water water, vec3 from_eye, vec3 outward) {
     const float blur = log2(1.0 + 2.0 * spread / 3.14159 * float(textureSize(mirrored_clouds, 0).x));
     const vec3 sky = behind_clouds(mirrored_clouds, sky_towards(bounced), bounced, blur);
 
-    const float sun = dot(outward, frame.to_sun.xyz) > 0.0 ? sun_arrives(from_eye, outward, false) : 0.0;
+    const float sun = dot(outward, frame.to_sun.xyz) > 0.0 ? sun_arrives(from_eye, outward, outward, false) : 0.0;
     const vec3 glint = sun > 0.0 ? frame.sun_light.rgb * (sun * glitter(normal, to_eye, wave.z)) : vec3(0.0);
     // What goes in, is turned round in the water, and comes out again. In a shadow only the sky's light goes in.
     const float goes_in = max(dot(outward, frame.to_sun.xyz), 0.0);

@@ -18,6 +18,7 @@ namespace {
 constexpr int kCoarsest = kLevels - 1;
 constexpr int kCasterLevel = 2;  // cells of 4 m, for shadows that are only seen from far away. See WorldLoader::casters
 constexpr double kPlanEvery = 2;  // metres
+constexpr double kBehind = 2;     // see WorldLoader::turned_away
 constexpr std::uint64_t kLookAgain = 3600;  // frames until one looks again whether there is land where there was none
 constexpr std::uint64_t kFirstGrowth = 120, kLongestGrowth = 7200;  // frames, see WorldLoader::grow_after_
 constexpr double kOtherPlace = 64;                                  // metres; from here on the memory may suffice again
@@ -103,6 +104,17 @@ double WorldLoader::distance(const Key& key, Place from) const {
 
 double WorldLoader::distance_soon(const Key& key) const {
     return std::min({distance(key, eyes_[0]), distance(key, eyes_[1]), distance(key, eyes_[2])});
+}
+
+// 1 for what lies straight ahead, kBehind for what lies behind: so many times farther away it counts when it is chosen what to load first.
+// Never infinite, for one turns round quicker than land loads.
+double WorldLoader::turned_away(const Key& key) const {
+    const double half = width_of(key.level) / 2.0, x = key.x * 2 * half + half - eyes_[0].x, z = key.z * 2 * half + half - eyes_[0].z, far = std::hypot(x, z);
+    if (far <= 2 * half) {
+        return 1;  // one stands in it, or right beside it
+    }
+    const double ahead = looks_.x == 0 && looks_.z == 0 ? 1 : (x * static_cast<double>(looks_.x) + z * static_cast<double>(looks_.z)) / far;
+    return 1 + (kBehind - 1) * (1 - ahead) / 2;
 }
 
 WorldLoader::Key WorldLoader::region_of(const Key& key) {
@@ -191,7 +203,13 @@ void WorldLoader::update(Place eye, Vec3 velocity) {
         }
         wishes_.clear();
         const double speed = std::hypot(static_cast<double>(velocity.x), static_cast<double>(velocity.z));
-        each_root(eye, rules_.view + rules_.spare + speed * rules_.ahead + kRegionEdge / 2.0, [&](const Key& key) { plan(key); });
+        const double reach = rules_.view + rules_.spare + speed * rules_.ahead + kRegionEdge / 2.0;
+        // As in plan(): what is there stays a little longer than it is asked for, or walking to and fro would load the edge again and again.
+        each_root(eye, reach + rules_.spare, [&](const Key& key) {
+            if (distance(key, eye) < reach || columns_.contains(key)) {
+                plan(key);
+            }
+        });
         let_go();
     }
     ask();
@@ -236,7 +254,7 @@ void WorldLoader::plan(const Key& key) {
             // Finer columns by how far within their range they are: 1 is where one begins to be drawn. A whole region that is
             // missing would be a hole, so those go before all others.
             const double begins = rules_.full_detail * state_.detail * (1 << key.level);
-            const double urgency = key.level == kCoarsest ? distance / rules_.view - 1000 : distance / begins;
+            const double away = turned_away(key), urgency = key.level == kCoarsest ? distance * away / rules_.view - 1000 : distance * away / begins;
             wishes_.push_back({urgency, key});
         }
         return;
@@ -1129,6 +1147,8 @@ void WorldLoader::choose(const Camera& camera, std::vector<DrawItem>& items) {
     state_.gaps = state_.late = 0;
     drawn_.clear();
     each_root(camera.eye, rules_.view, [&](const Key& key) { walk(key, camera); });
+    const float level = std::hypot(camera.forward.x, camera.forward.z);
+    looks_ = level > 0.01F ? Vec3{camera.forward.x / level, 0, camera.forward.z / level} : Vec3{};
     std::ranges::sort(drawn_);
     found_.clear();
     for (const Key& key : drawn_) {
