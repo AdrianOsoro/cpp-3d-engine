@@ -1,0 +1,27 @@
+// Knobs for whoever builds something with the engine: a scene or a tool says what can be turned, and a panel shows it. Neither knows how the
+// panel is made. A finished game has none, see Host::panel().
+#pragma once
+
+#include <functional>
+
+namespace engine {
+
+class Knobs {
+public:
+    virtual ~Knobs() = default;
+    virtual void heading(const char* words) = 0;
+    // All of these are true if someone has just changed the value. A name may stand only once under each heading.
+    virtual bool slide(const char* name, float& value, float least, float most) = 0;
+    virtual bool colour(const char* name, float& red, float& green, float& blue) = 0;  // of light, not of the screen: 0.5 throws back half
+    virtual bool tick(const char* name, bool& value) = 0;
+    virtual bool press(const char* name) = 0;
+};
+
+class Panel {
+public:
+    virtual ~Panel() = default;
+    // For the picture that comes next: whoever wants it to stay calls this for each. `fill` is called once, before this returns.
+    virtual void show(const char* title, const std::function<void(Knobs&)>& fill) = 0;
+};
+
+}  // namespace engine
