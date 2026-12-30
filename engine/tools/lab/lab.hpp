@@ -37,6 +37,7 @@ struct Options {
     bool words = false;  // in a test: a changed word would make every approved picture wrong
     std::filesystem::path picture, like, approve;
     std::filesystem::path record, replay;
+    std::filesystem::path model;  // a file from engine_convert, shown as a scene of its own
     bool is_test() const { return !picture.empty(); }
 };
 Options read_options(int argc, char** argv);  // throws std::invalid_argument
