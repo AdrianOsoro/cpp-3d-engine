@@ -3,7 +3,8 @@
 // WALK=600 walks towards the second place while it measures, for so many pictures, as fast as someone runs: then shadow maps have to be
 // drawn anew now and then, as in a game. PLAIN=clouds,glow,shadows,moving leaves out what it names, to see what that costs (moving: the
 // shadows of people); FINE=1 draws the finer shadows. PEOPLE=300 puts so many round the eye, who walk along with it.
-// SMOOTH=1 smooths edges over time, whatever SAMPLES says.
+// SMOOTH=1 smooths edges over time, whatever SAMPLES says. NEAR=1 also draws what the picture itself knows of things near each other: soft shade
+// between them, and their images in water and in smooth things.
 // MODEL=chair.shape MODEL_AT=X,Y,Z,DEGREES stands a model from a file on the ground below that place, as large as it is; several
 // places follow one another.
 // The same land for all of them, loaded once round each eye, so that the look of the same place can be compared from day to day.
@@ -50,6 +51,8 @@ int main(int argc, char** argv) {
     const int walked = walk == nullptr ? 0 : std::atoi(walk);
     const Stopwatch cloud_watch;
     painter.smooth_over_time(std::getenv("SMOOTH") != nullptr);
+    painter.draw_occlusion(std::getenv("NEAR") != nullptr);
+    painter.draw_mirrors(std::getenv("NEAR") != nullptr);
     painter.draw_clouds(!without.contains("clouds"));
     painter.draw_glow(!without.contains("glow"));
     painter.draw_shadows(without.contains("shadows") ? ShadowQuality::off : std::getenv("FINE") != nullptr ? ShadowQuality::fine : ShadowQuality::normal);

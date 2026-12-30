@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
     using namespace engine;
     try {
         const lab::Options options = lab::read_options(argc, argv);
-        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .to_sun = lab::kSun, .glow = true, .smooth_over_time = options.smooth_over_time || !options.is_test(), .occlusion = true, .shadows = true, .threads = options.threads, .record = options.record, .replay = options.replay};
+        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .to_sun = lab::kSun, .glow = true, .smooth_over_time = options.smooth_over_time || !options.is_test(), .occlusion = true, .mirrors = true, .shadows = true, .threads = options.threads, .record = options.record, .replay = options.replay};
         if (!options.is_test() || options.panel) {
             rules.panel = open_panel;
         }

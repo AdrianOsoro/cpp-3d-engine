@@ -1,0 +1,168 @@
+// What a smooth floor mirrors, against what is known exactly: for each pixel of the floor the way of the look is followed by calculation, and it
+// either meets the glowing ball above the floor or it does not.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <memory>
+#include <print>
+#include <vector>
+
+#include "engine/card/card_painter.hpp"
+#include "engine/tests/card_leaks.hpp"
+#include "engine/tests/check.hpp"
+
+using namespace engine;
+
+namespace {
+
+constexpr int kSkipped = 77;  // tells ctest that nothing was tested
+constexpr int kWidth = 640, kHeight = 400;
+constexpr float kRadius = 0.5F, kHigh = 1;  // of the ball's middle
+using Picture = std::vector<std::uint8_t>;
+
+Shape floor_of(float wide) {
+    Shape out;
+    for (const Vec3 at : {Vec3{-wide, 0, wide}, Vec3{wide, 0, wide}, Vec3{wide, 0, -wide}, Vec3{-wide, 0, -wide}}) {
+        out.corners.push_back({.at = at, .normal = {0, 1, 0}, .along = {1, 0, 0, 1}});
+    }
+    out.triangles = {0, 1, 2, 0, 2, 3};
+    return out;
+}
+
+Daylight dim() {  // only an even, weak light from everywhere
+    Daylight day = afternoon();
+    day.sun_light = {};
+    std::ranges::fill(day.sky_light, Vec3{0.1F, 0.1F, 0.1F});
+    std::ranges::fill(day.sky, std::array<float, 4>{0.1F, 0.1F, 0.1F, 0});
+    day.haze_metres = 1e9F;
+    day.exposure = 1;
+    return day;
+}
+
+struct Scene {
+    explicit Scene(Card& card) : painter(card, kWidth, kHeight, 1), flat(painter.keep_shape(floor_of(30))), round(painter.keep_shape(ball(64))) {
+        painter.smooth_over_time(true);
+        painter.draw_occlusion(true);
+        painter.draw_shadows(ShadowQuality::off);
+        painter.use_daylight(dim());
+    }
+    void draw(const Camera& camera) {
+        floor_thing = {{{.at = placement(Transform{{}, {}}, camera.eye), .surface = {.red = 0.9F, .green = 0.9F, .blue = 0.9F, .rough = rough, .metal = 1}}}};
+        ball_thing = {{{.at = sized(placement(Transform{{0, static_cast<double>(kHigh), 0}, {}}, camera.eye), {kRadius, kRadius, kRadius}), .surface = {.red = 0, .green = 0, .blue = 0, .shines = {0, 0.8F, 0}}}}};
+        groups = {{{.shape = flat, .things = floor_thing}, {.shape = round, .things = ball_thing}}};
+        painter.place_shapes(groups);
+        painter.draw(camera, {});
+    }
+    Picture look(const Camera& camera, bool mirrors, int pictures = 60) {
+        painter.draw_mirrors(mirrors);
+        painter.forget_pictures();
+        for (int i = 0; i < pictures; ++i) {
+            draw(camera);
+        }
+        return painter.rgb();
+    }
+    CardPainter painter;
+    ShapeHandle flat, round;
+    float rough = 0;
+    std::array<ShapeThing, 1> floor_thing, ball_thing;
+    std::array<ShapeGroup, 2> groups;
+};
+
+float size_of(Vec3 v) { return std::sqrt(dot(v, v)); }
+
+// How far the line from `from` passes by the ball's middle, in radii; far away if that lies behind.
+double passes(Place from, Vec3 way) {
+    const Vec3 to = Place{0, static_cast<double>(kHigh), 0} - from;
+    const float along = dot(to, way);
+    return along < 0 ? 100 : static_cast<double>(size_of(to - way * along) / kRadius);
+}
+
+struct Counted {
+    int inside = 0, missed = 0, outside = 0, wrong = 0;
+};
+// The ball glows green, all else is grey. `edge`: what passes the ball's rim so closely, in radii, is left out.
+Counted count(const Picture& picture, const Camera& camera, double edge) {
+    Counted out;
+    for (int y = 0; y < kHeight; ++y) {
+        for (int x = 0; x < kWidth; ++x) {
+            const float right = ((static_cast<float>(x) + 0.5F) / kWidth * 2 - 1) * camera.half_width, up = (1 - (static_cast<float>(y) + 0.5F) / kHeight * 2) * camera.half_height;
+            const Vec3 there = camera.forward + camera.right * right + camera.up * up, way = there * (1 / size_of(there));
+            if (way.y > -0.01F || passes(camera.eye, way) < 1 + edge) {
+                continue;  // not the floor
+            }
+            const Place at = camera.eye + way * (static_cast<float>(-camera.eye.y) / way.y);
+            const double by = passes(at, {way.x, -way.y, way.z});
+            const std::size_t i = 3 * static_cast<std::size_t>(y * kWidth + x);
+            const bool green = picture[i + 1] > picture[i] + 40;
+            if (by < 1 - edge) {
+                ++out.inside;
+                out.missed += green ? 0 : 1;
+            } else if (by > 1 + edge) {
+                ++out.outside;
+                out.wrong += green ? 1 : 0;
+            }
+        }
+    }
+    return out;
+}
+
+void test_place(Card& card) {
+    Scene scene(card);
+    for (const Place eye : {Place{0, 1.2, 5}, {3, 2, 4}, {-1, 0.6, 6}}) {
+        const Camera camera = Camera::looking(eye, {0, 0.4, 0}, 60, kWidth, kHeight);
+        const Counted found = count(scene.look(camera, true), camera, 0.08), without = count(scene.look(camera, false), camera, 0.08);
+        std::println("from {}, {}, {}: {} pixels mirror the ball, {} of them do not show it; {} do not mirror it, {} of them show it", eye.x, eye.y, eye.z, found.inside, found.missed, found.outside, found.wrong);
+        CHECK(found.inside > 1000);
+        CHECK(found.missed * 16 < found.inside && found.wrong * 300 < found.outside);
+        CHECK(without.missed == without.inside && without.wrong == 0);
+    }
+}
+
+// The light comes from the picture before, which another camera has seen. If that were forgotten the image would trail behind.
+void test_moving_eye(Card& card) {
+    Scene scene(card);
+    const auto at = [](int step) { return Camera::looking({-1 + 0.05 * step, 1.2 + 0.01 * step, 5}, {0.02 * step, 0.4, 0}, 60, kWidth, kHeight); };
+    scene.look(at(0), true);
+    for (int step = 1; step <= 30; ++step) {
+        scene.draw(at(step));
+    }
+    const Counted found = count(scene.painter.rgb(), at(30), 0.12);
+    std::println("while the eye moves 3 m in a second: {} of {} do not show it, {} of {} show it wrongly", found.missed, found.inside, found.wrong, found.outside);
+    CHECK(found.missed * 50 < found.inside && found.wrong * 300 < found.outside);
+}
+
+void test_rest(Card& card) {
+    Scene scene(card);
+    const Camera camera = Camera::looking({0, 1.2, 5}, {0, 0.4, 0}, 60, kWidth, kHeight);
+    const Picture still = scene.look(camera, true, 100);
+    scene.draw(camera);
+    CHECK(scene.painter.rgb() == still);  // no tremble
+    const Counted first = count(scene.look(camera, true, 1), camera, 0.08);  // it has none before it
+    CHECK(first.missed == first.inside);
+    scene.rough = 0.8F;
+    const Counted dull = count(scene.look(camera, true), camera, 0.08);  // so rough a floor shows no images
+    CHECK(dull.missed == dull.inside);
+    scene.rough = 0;
+    scene.painter.resize(200, 120);
+    scene.look(camera, true, 3);
+    scene.painter.resize(kWidth, kHeight);
+    CHECK(count(scene.look(camera, true), camera, 0.08).missed * 50 < count(still, camera, 0.08).inside);
+    scene.painter.draw_occlusion(false);  // no depths to read: then it does nothing, and does not mind
+    CHECK(scene.look(camera, true) == scene.look(camera, false));
+}
+
+}  // namespace
+
+int main() {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why, true);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return kSkipped;
+    }
+    keep_driver_loaded();
+    test_place(*card);
+    test_moving_eye(*card);
+    test_rest(*card);
+}

@@ -191,7 +191,7 @@ curve is from Jimenez, Wu, Pesce and Jarabo, "Practical Realtime Strategies for 
 
 **Water** has a program of its own, `water.glsl`. Four things come from it to the eye:
 
-1. What it mirrors: the sky with its clouds. Seen from above, water mirrors 2 % of the light, at a flat angle nearly all of it.
+1. What it mirrors: what stands around it, as far as the picture shows that (`mirror.glsl`), else the sky with its clouds. Seen from above, water mirrors 2 % of the light, at a flat angle nearly all of it.
 2. The sun, which glitters on the waves. Each wave is a small mirror, and the glint is as bright as the sun and the roughness say.
 3. Its own colour. In a shadow only the sky lights it, and there is no glint.
 4. What lies in it, the darker the longer the way through the water. For that the depths behind the water are drawn first, as a picture of
@@ -556,6 +556,12 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   notes how much of its light that was. Beside a ball on a floor it comes within 0.04 of the exact share (`engine_card_occlusion_test`). It takes
   0.95 ms at 1920 x 1080 where near things fill the picture, for it is worked out for each second pixel and far looks take smaller depth
   pictures; the budget is 1.5. It needs edges that are smoothed over time (`AppRules::smooth_over_time`), as the lab has them.
+- **Smooth things and water mirror what stands around them.** `CardPainter::draw_mirrors` follows each look through the depths of the picture
+  before (`shaders/mirror.glsl`) and takes the light it finds there; where that picture does not show it, the sky is mirrored as before. Rough
+  things send each look a little astray, four pixels share theirs, and the smoothing over time does the rest. `engine_card_mirrors_test` works
+  out by geometry which pixels of a mirror floor must show a glowing ball: at most 5 of 100 of them do not, and at most 3 of 1,000 others do.
+  It takes about 1.2 ms where water fills all of 1920 x 1080 points, and 0.3 ms for a few shiny balls. A second drawing of the whole
+  world, seen from under the water, would be exact, but would cost as much again as the world does, for each height of water.
 - **A room without a window is dark.** `CellLight` (voxel/cell_light.hpp) lets the light of the sky, and of cells whose `Look::light` is not 0,
   spread from cell to cell through what is open, up to 15 cells far. When a door shuts or a lamp goes out, all light that may have come from
   there is taken away first, then what is left flows back in: `engine_cell_light_test` compares that with sums that try every cell again and
@@ -731,13 +737,15 @@ with the 67 % it chose.
 - Occlusion knows only what the picture shows and what is within 2.5 m. So water over a dark
   corner of its bed gets a little darker with it.
 - The light of cells reaches 4 sections from the eye; beyond that, and where land is loaded only coarsely, rooms are as bright as if they had
-  no roof. All cells that glow give light of one colour. The light of a change waits while the box moves on, up to 0.15 s in the city. Water in a dark room still mirrors the sky.
+  no roof. All cells that glow give light of one colour. The light of a change waits while the box moves on, up to 0.15 s in the city. Water in a dark room mirrors the sky
+  wherever its look finds nothing in the picture.
 - Debug lines do not follow the eye: with it they are as much too bright or too dark as the picture is changed.
 - Lamps (`Picture::lamps`) throw no shadows, so their light goes through walls. The lamps of the city are not among them yet: they shine but
   light nothing around them. A deep room gets as much light from around as an open street.
 - People and loose boxes throw shadows only up to about 80 m from the eye. On someone nearer than about 2 m the edge of a shadow has
   small teeth, because their cells do not lie on the texels as blocks do.
-- Water mirrors only the sky and its clouds, no houses, trees or bridges. So it is too bright under a bridge and along a bank.
+- Water and smooth things mirror only what the picture shows: not what lies outside it, behind something, or behind the eye. There they show the
+  sky, or an even ground. How thick things are is a guess, 0.7 m. Without `--smooth time` nothing but the sky is mirrored.
 - Waves are only slopes, painted on flat water: the shore has the steps of the cells, there is no foam, and what lies in the water is not
   bent. From a bank the far waves look like long streaks. An eye under water sees no water.
 - When a player digs a new lake, far away it stands as high as its coarse cells, until its region is loaded again.

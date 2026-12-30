@@ -137,7 +137,7 @@ Waters::Programs Waters::programs(SDL_GPUSampleCount samples, bool over_time) co
     if (!any()) {
         return {};
     }
-    const CardShader fragment = make_shader(device_, "water", kWaterFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 6, .uniforms = 3});
+    const CardShader fragment = make_shader(device_, "water", kWaterFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 9, .uniforms = 3});
     return {water_pipeline(device_, "water", make_shader(device_, "water", kWaterVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1}), fragment, samples, over_time),
             water_pipeline(device_, "water surface", make_shader(device_, "water surface", kSurfaceVert, SDL_GPU_SHADERSTAGE_VERTEX, {.uniforms = 2}), fragment, samples, over_time)};
 }
@@ -389,6 +389,7 @@ std::size_t Waters::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, 
         SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
         parts.shadows->bind(pass);
         SDL_BindGPUFragmentSamplers(pass, 3, pictures.data(), pictures.size());
+        parts.bind_mirror(pass, 6);
         tell(buffer, eye, ends_at);
     };
     if (!water_runs_.empty()) {
