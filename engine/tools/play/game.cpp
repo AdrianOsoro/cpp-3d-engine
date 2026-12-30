@@ -11,6 +11,7 @@
 #include "engine/tools/play/keys.hpp"
 #include "engine/tools/play/numbers.hpp"
 #include "engine/view/auto_share.hpp"
+#include "engine/view/eye.hpp"
 
 namespace tools {
 
@@ -77,6 +78,7 @@ CityGame::CityGame(Host& host, WorldSource& source, const Options& options, cons
       settings_(settings_now(kept_, options)), teaches_(!options.is_test() || !settings_file_.empty()), rules_(load_rules(settings_, options)), worlds_folder_(worlds_folder(options)), saved_(worlds_folder_),
       worlds_(names_of(saved_, !worlds_folder_.empty())), menu_("Victoria", settings_, worlds_), pictures_(std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt", host.errands()),
       shows_borders_(options.borders), numbers_(options.is_test() && options.list.empty()), since_numbers_(kNumbersEvery) {
+    host_.painter().adapt_eye(EyeRules{});  // rooms are lit by lamps that are weak beside the sun
     // Behind the start menu lies the world that was played last, so that going on with it takes no time.
     const bool recording = !options.record.empty();
     if (recording) {

@@ -28,10 +28,10 @@ vec2 reaches(vec3 from_eye, vec3 side, vec3 normal) {
     float glow = level.y * level.y;
     if (glow > 0.0) {
         // Where the level rises, there the light comes from. It rises by 1/15 for each cell at most: a face that looks that way gets more.
-        // Where the way ahead is closed, nobody can tell.
+        // Where the way ahead is closed, nobody can tell. Where it falls, nothing is taken away: a lamp on the ceiling lies beside it, not behind.
         const vec3 ahead = vec3(in_box.x + normal.x, clamp(in_box.y + normal.y, 0.5, size.y - 0.5), in_box.z + normal.z);
         const vec3 then = level_at(ahead, size);
-        glow *= 1.0 + 0.5 * then.z * clamp((then.y - level.y) * 15.0, -1.0, 1.0);
+        glow *= 1.0 + 0.5 * then.z * clamp((then.y - level.y) * 15.0, 0.0, 1.0);
     }
     return mix(vec2(1.0, 0.0), vec2(level.x * level.x, glow), known);
 }

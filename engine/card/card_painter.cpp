@@ -745,7 +745,7 @@ void CardPainter::draw_glow(bool wanted) {
     p.glows = wanted;
 }
 
-void CardPainter::adapt_eye(const std::optional<Eye>& eye) {
+void CardPainter::adapt_eye(const std::optional<EyeRules>& eye) {
     Parts& p = *parts_;
     const bool before = p.eye->used();
     p.eye->use(eye);

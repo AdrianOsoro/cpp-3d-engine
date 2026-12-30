@@ -19,7 +19,7 @@ constexpr auto kEyeFormat = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;  // with fewer digi
 
 CardEye::CardEye(SDL_GPUDevice* device) : device_(device) {}
 
-void CardEye::use(const std::optional<Eye>& eye) {
+void CardEye::use(const std::optional<EyeRules>& eye) {
     if (eye && !pipeline_) {
         CardPipeline made = make_picture_pipeline(device_, "eye", make_shader(device_, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {}),
                                                   make_shader(device_, "eye", kEyeFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 2, .uniforms = 1}), kEyeFormat);
