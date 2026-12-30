@@ -557,7 +557,72 @@ void test_says_so_without_room() {
     }
 }
 
-constexpr std::array kParts{Part{"drive", test_drive}, Part{"slow_machine", test_slow_machine}, Part{"little_memory_standing", test_little_memory_standing},
+// On a slow machine, what one looks at is there long before the rest, and sooner than if the loader did not know where one looks.
+void test_ahead_first() {
+    struct Frames {
+        int in_view = 0, all = 0;  // until everything is there that one sees, and everything at all
+    };
+    const auto frames_until = [](bool tells, double x, double z) {
+        LoadRules rules = small_rules();
+        rules.errands = 2;
+        Hills world;
+        Counter painter;
+        Errands errands(0);
+        WorldLoader loader(world, painter, errands, rules);
+        const Place eye{100, 30, 100};
+        std::vector<DrawItem> items;
+        Frames out;
+        for (int i = 1; i < 20'000 && out.all == 0; ++i) {
+            loader.update(eye, {});
+            errands.run_one();
+            loader.choose(look_from(eye, x, z), items);
+            if (const LoadState& now = loader.state(); !items.empty() && now.gaps == 0 && now.late == 0) {
+                out.in_view = out.in_view == 0 ? i : out.in_view;
+                out.all = now.all_there() ? i : 0;
+            }
+            if (!tells) {
+                loader.choose(Camera::looking(eye, {eye.x, 0, eye.z}, 80, 160, 90), items);  // straight down: no direction
+            }
+        }
+        return out;
+    };
+    for (const auto& [x, z] : {std::pair{80, 0}, {-60, -60}}) {
+        const Frames knows = frames_until(true, x, z), does_not = frames_until(false, x, z);
+        std::println("looking to {}, {}: all in view after {} frames, {} without telling where one looks; everything after {} and {}", x, z, knows.in_view, does_not.in_view, knows.all, does_not.all);
+        CHECK(knows.in_view > 0 && knows.in_view < knows.all && knows.in_view <= does_not.in_view * 9 / 10);
+        CHECK(knows.all <= does_not.all * 11 / 10);  // and the whole does not take longer for it
+    }
+}
+
+// Walking to and fro over the edge where land gets finer loads nothing again, and what is drawn stays the same.
+void test_to_and_fro() {
+    LoadRules rules = small_rules();
+    Hills world;
+    Counter painter;
+    Errands errands(0);
+    WorldLoader loader(world, painter, errands, rules);
+    settle(loader, errands, {100, 30, 100});
+    std::vector<DrawItem> items;
+    const auto walk = [&](int rounds) {
+        std::size_t done = 0;
+        for (int i = 0; i < rounds * 80; ++i) {
+            const double way = 20 * std::sin(i * 2 * 3.14159265 / 80);  // 40 metres, more than a column is wide
+            const Place eye{100 + way, 30, 100 + way / 2};
+            loader.update(eye, {});
+            loader.choose(look_from(eye, 80, 10), items);
+            CHECK(loader.state().gaps == 0);
+            while (errands.run_one()) {
+                ++done;
+            }
+        }
+        return done;
+    };
+    const std::size_t first = walk(2), again = walk(20);
+    std::println("to and fro: {} errands in the first 2 rounds, {} in 20 more", first, again);
+    CHECK(first > 0 && again == 0);
+}
+
+constexpr std::array kParts{Part{"ahead_first", test_ahead_first}, Part{"to_and_fro", test_to_and_fro}, Part{"drive", test_drive}, Part{"slow_machine", test_slow_machine}, Part{"little_memory_standing", test_little_memory_standing},
                             Part{"little_memory_driving", test_little_memory_driving}, Part{"cover_and_seams", test_cover_and_seams},
                             Part{"edge_and_damage", test_edge_and_damage}, Part{"casters", test_casters}, Part{"all_at_once", test_all_at_once}, Part{"threads", test_threads}, Part{"slow_looks", test_slow_looks},
                             Part{"says_when_all_is_there", test_says_when_all_is_there},

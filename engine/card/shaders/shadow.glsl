@@ -29,8 +29,8 @@ vec4 weights(float part) {
 
 // `at` is a point on the plan, from the middle of map `i`: right, up, along the rays. `maps` has the map on one of its sheets. `steep`:
 // how much further along the rays the faces round the point get for each metre to the right, and up. `one_face`: that is
-// one slanting face and not two upright ones.
-float lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, bool one_face) {
+// one slanting face and not two upright ones, and `next` is the same for the face that it bends into.
+float lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, vec2 next, bool one_face) {
     const float radius = sun_shift[i].w, texels = float(textureSize(maps, 0).x), deep = radius * sun_reach.z;
     const float metres = 2.0 * radius / texels;  // the width of one texel
     const vec2 place = (at.xy / radius * 0.5 + 0.5) * texels - 0.5;  // whole numbers are the middles of texels
@@ -49,18 +49,29 @@ float lit_in_map(sampler2DArray maps, int i, vec3 at, vec2 steep, bool one_face)
     // Every lit face is of one of three sorts: flat on the plan, rising to the right, or rising upwards. If all three began right
     // here, this is how near to the sun they could come at each texel. Only what is nearer still stands in the light.
     //
-    // A model has one sort of its own, see steepness(). Whatever is convex lies behind the plane of each of its faces, so this is enough.
+    // A model has one sort of its own, see steepness(). Whatever is convex lies behind the plane of each of its faces, so this is enough. Land is
+    // not convex: in a hollow its next triangle rises above the plane of this one. So that plane counts as well. At a corner
+    // several meet and bend other ways too, by about as much: `sideways`. On what is flat all this is nothing.
     //
     // But when the sun shines almost along one sort, that sort rises many metres in one texel, and whole walls would be forgiven. So
     // first the one texel is asked that lies where neither sort can rise. If it is dark the point is in a shadow, and nothing is forgiven.
     const ivec2 safe = ivec2(steep.x > 0.0 ? 2 : 1, steep.y > 0.0 ? 2 : 1);  // its column and row
-    const float forgives = here < blocks[(safe.x >> 1) + 2 * (safe.y >> 1)][(safe.x & 1) + 2 * (safe.y & 1)] ? 1.0 : 0.0;
+    // Only what this face bends into may still rise there, by a little.
+    const vec2 to_safe = (vec2(safe) - 1.0 - part) * metres;
+    const float sideways = one_face ? length(next - steep) : 0.0;
+    const float bends = one_face ? clamp(dot(next, to_safe) - sideways * length(to_safe), -metres, 0.0) : 0.0;
+    const float forgives = here + bends < blocks[(safe.x >> 1) + 2 * (safe.y >> 1)][(safe.x & 1) + 2 * (safe.y & 1)] ? 1.0 : 0.0;
     float lit = 0.0;
     for (int k = 0; k < 4; ++k) {
         const ivec2 block = 2 * ivec2(k & 1, k >> 1);
         const vec2 low = (vec2(block) - 1.0 - part) * metres, high = low + metres;  // from the point to those texels
         const vec4 by_x = steep.x * vec4(low.x, high.x, low.x, high.x), by_y = steep.y * vec4(low.y, low.y, high.y, high.y);
-        const vec4 corner = min(vec4(0.0), one_face ? by_x + by_y : min(by_x, by_y));
+        vec4 corner = min(vec4(0.0), one_face ? by_x + by_y : min(by_x, by_y));
+        if (sideways > 0.0) {
+            const vec4 next_x = next.x * vec4(low.x, high.x, low.x, high.x), next_y = next.y * vec4(low.y, low.y, high.y, high.y);
+            const vec4 far = sqrt(vec4(low.x * low.x, high.x * high.x, low.x * low.x, high.x * high.x) + vec4(low.y * low.y, low.y * low.y, high.y * high.y, high.y * high.y));
+            corner = min(corner, min(by_x + by_y, next_x + next_y) - sideways * far);
+        }
         const vec4 count = vec4(across[block.x], across[block.x + 1], across[block.x], across[block.x + 1]) *
                            vec4(down[block.y], down[block.y], down[block.y + 1], down[block.y + 1]);
         lit += dot(count, vec4(lessThan(here + forgives * corner, blocks[k])));
@@ -86,8 +97,8 @@ vec2 steepness(int i, vec3 normal, bool of_model) {
     return vec2(dot(normal, cross(up, away)), dot(normal, cross(away, right))) / whole / towards;
 }
 
-float lit_on(int i, vec3 from_eye, vec3 here, vec3 normal, bool of_model) {
-    const float land = lit_in_map(sun_maps, i, here + sun_shift[i].xyz, steepness(i, normal, of_model), of_model);
+float lit_on(int i, vec3 from_eye, vec3 here, vec3 normal, vec3 next, bool of_model) {
+    const float land = lit_in_map(sun_maps, i, here + sun_shift[i].xyz, steepness(i, normal, of_model), steepness(i, next, of_model), of_model);
     if (land == 0.0 || i >= kMovingMaps) {
         return land;
     }
@@ -97,21 +108,23 @@ float lit_on(int i, vec3 from_eye, vec3 here, vec3 normal, bool of_model) {
     if (any(lessThan(there.xy, area.xy)) || any(greaterThan(there.xy, area.zw))) {
         return land;  // nothing that moves is near, which is so nearly everywhere
     }
-    return min(land, lit_in_map(moving_maps, m, there + sun_shift[m].xyz, steepness(m, normal, of_model), of_model));
+    return min(land, lit_in_map(moving_maps, m, there + sun_shift[m].xyz, steepness(m, normal, of_model), steepness(m, next, of_model), of_model));
 }
 
-float sun_arrives(vec3 from_eye, vec3 normal, bool of_model) {
+// `normal`: of the flat face itself. `round`: of what it only is a part of. The face bends to `round` here, and so about as far again to the next one.
+float sun_arrives(vec3 from_eye, vec3 normal, vec3 round, bool of_model) {
+    const vec3 next = normalize(2.0 * round - normal);
     const int maps = int(sun_reach.w);
     for (int i = 0; i < maps; ++i) {
         const vec3 here = on_plan(i, from_eye);
         const float out_there = max(max(abs(here.x), abs(here.y)), abs(here.z) / sun_reach.z) / sun_shift[i].w;
         if (out_there < sun_reach.y) {
-            const float lit = lit_on(i, from_eye, here, normal, of_model);
-            const float next = smoothstep(sun_reach.x, sun_reach.y, out_there);
-            if (next == 0.0) {
+            const float lit = lit_on(i, from_eye, here, normal, next, of_model);
+            const float to_next = smoothstep(sun_reach.x, sun_reach.y, out_there);
+            if (to_next == 0.0) {
                 return lit;
             }
-            return mix(lit, i + 1 < maps ? lit_on(i + 1, from_eye, on_plan(i + 1, from_eye), normal, of_model) : 1.0, next);
+            return mix(lit, i + 1 < maps ? lit_on(i + 1, from_eye, on_plan(i + 1, from_eye), normal, next, of_model) : 1.0, to_next);
         }
     }
     return 1.0;  // further away than all maps reach

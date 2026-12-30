@@ -1,0 +1,53 @@
+#include "engine/view/shown_model.hpp"
+
+#include <algorithm>
+
+namespace engine {
+
+ShownModel::ShownModel(Painter& painter, const ShapeModel& model) : painter_(painter) {
+    must_fit(model);
+    pictures_.reserve(model.pictures.size());
+    parts_.reserve(model.parts.size());  // so that nothing can fail between keeping a thing and writing down that we did
+    try {
+        for (const Image& picture : model.pictures) {
+            pictures_.push_back(painter.keep_textures({&picture, 1}));
+        }
+        for (const ShapePart& part : model.parts) {
+            const ShapeMaterial& m = model.materials[part.material];
+            parts_.push_back({.shape = painter.keep_shape(part.shape),
+                              .picture = m.picture != kNoPicture ? pictures_[m.picture] : TextureHandle{},
+                              .surface = {.red = m.colour[0], .green = m.colour[1], .blue = m.colour[2], .rough = m.rough, .shines = m.glows, .metal = m.metal},
+                              .things = {}});
+            for (const ShapeCorner& corner : part.shape.corners) {
+                low_ = {std::min(low_.x, corner.at.x), std::min(low_.y, corner.at.y), std::min(low_.z, corner.at.z)};
+                high_ = {std::max(high_.x, corner.at.x), std::max(high_.y, corner.at.y), std::max(high_.z, corner.at.z)};
+            }
+        }
+    } catch (...) {
+        forget();
+        throw;
+    }
+}
+
+ShownModel::~ShownModel() { forget(); }
+
+void ShownModel::forget() {
+    for (const Part& part : parts_) {
+        painter_.forget_shape(part.shape);
+    }
+    for (const TextureHandle picture : pictures_) {
+        painter_.forget_textures(picture);
+    }
+}
+
+void ShownModel::show(std::span<const Placement> places, std::vector<ShapeGroup>& out, std::span<const std::uint64_t> who) {
+    for (Part& part : parts_) {
+        part.things.clear();
+        for (const Placement& at : places) {
+            part.things.push_back({.at = at, .surface = part.surface});
+        }
+        out.push_back({.shape = part.shape, .things = part.things, .textures = part.picture, .who = who});
+    }
+}
+
+}  // namespace engine
