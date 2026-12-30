@@ -31,6 +31,10 @@ struct DrawItem {
     Place corner;             // of the section, in metres
     float cell = 1;           // width of a cell in metres: 1, 2, 4, 8 or 16
     std::uint8_t skirts = 0;  // a bit for each Side whose skirt is wanted
+    // Whose picture this is, for what moves: any number but 0 that stays the same from picture to picture and that nothing else has with
+    // the same mesh, such as number_of(Thing). 0 is the land, which stands still. A painter that smooths edges over time asks for it: it
+    // remembers where the thing was when it was last drawn.
+    std::uint64_t thing = 0;
 };
 
 enum class ModelHandle : std::uint32_t {};

@@ -43,8 +43,8 @@ public:
         yard_.draw(picture);
         const double now = (static_cast<double>(steps_) - 1 + share) / 60;
         const Place raft = raft_at(now);
-        raft_.draw(picture, raft);
-        mast_.draw(picture, {raft.x, raft.y + 0.4, raft.z});
+        raft_.draw(picture, raft, 1);
+        mast_.draw(picture, {raft.x, raft.y + 0.4, raft.z}, 2);
         picture.waters.push_back({{-19, kSurface, -19}, {0, 0, 38}, {38, 0, 0}, 1});
         picture.seconds = now;  // this lake's own age, so it looks the same whenever the scene is opened anew
     }

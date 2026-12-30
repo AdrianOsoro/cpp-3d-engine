@@ -27,6 +27,7 @@ struct FakeStage final : Stage {
     int pictures = 0;
     std::size_t boxes = 0;
     double shared = 0;
+    bool cut = false;
     ShadowQuality shadows = ShadowQuality::off;  // as last asked for
     std::size_t casters = 0;
     std::vector<DrawItem> moving;  // what throws moving shadows in the last picture
@@ -43,6 +44,7 @@ struct FakeStage final : Stage {
         moving = picture.casters.moving;
         boxes = picture.flat.boxes().size();
         shared = share;
+        cut = picture.cut;
         CHECK(picture.width == 320 && picture.height == 200);
         on_show();
     }

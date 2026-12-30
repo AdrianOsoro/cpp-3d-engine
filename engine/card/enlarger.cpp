@@ -35,7 +35,7 @@ public:
         info.destination.h = static_cast<Uint32>(to_.height);
         info.load_op = SDL_GPU_LOADOP_DONT_CARE;
         info.filter = SDL_GPU_FILTER_LINEAR;
-        info.cycle = true;
+        info.cycle = false;  // see draw_picture()
         blit(buffer, "enlarge by mixing", info);
     }
 

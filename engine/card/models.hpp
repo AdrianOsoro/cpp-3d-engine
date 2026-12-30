@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "engine/base/handles.hpp"
@@ -17,7 +18,13 @@ namespace engine {
 
 class Models {
 public:
-    Models(SDL_GPUDevice* device, SDL_GPUSampleCount samples);  // makes its pipelines at once, so that no frame has to wait for them
+    struct Programs {
+        CardPipeline solid, clear;
+    };
+    // Its pipelines are made at once, so that no frame has to wait for them. `over_time`: see make_scene_pipeline().
+    static Programs programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time);
+    Models(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false)) {}
+    void change(Programs& programs) { std::swap(programs_, programs); }
 
     ModelHandle keep(const BoxModel& model);
     void forget(ModelHandle model);
@@ -31,6 +38,7 @@ public:
     // Into a shadow map, whose own pipeline is bound. `shift`: from the map's middle to the eye. Returns how many triangles that were.
     std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
     std::span<const Caster> casters() const { return casters_; }  // of this picture, one for each part of a thing
+    std::uint64_t content() const;                                // one number for all that was placed
 
     std::size_t triangles() const { return triangles_; }  // of the last picture
     std::size_t calls() const { return calls_; }
@@ -55,7 +63,7 @@ private:
     std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t first, std::uint32_t count, bool clear, Vec3 shift = {}) const;
 
     SDL_GPUDevice* device_;
-    CardPipeline solid_, clear_;
+    Programs programs_;
     Handles<ModelHandle, Kept> kept_;
     std::vector<ModelGroup> groups_;
     std::vector<Shown> shown_;

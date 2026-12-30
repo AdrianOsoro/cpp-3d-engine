@@ -74,6 +74,7 @@ void CardPainter::Parts::use_daylight(const Daylight& now) {
         sky_table = std::move(first);
     }
     day = now;
+    ++changes;
     make_clouds(cloudy, Clouds::at_once);
 }
 
