@@ -35,7 +35,8 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 add_test(NAME engine_named COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/named.cmake)
-set_tests_properties(engine_layers engine_named PROPERTIES LABELS engine_alone)
+add_test(NAME engine_lengths COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/lengths.cmake)
+set_tests_properties(engine_layers engine_named engine_lengths PROPERTIES LABELS engine_alone)
 
 # Counts what each thread asks of the heap, in those programs alone that link it: its new and delete take the place of the
 # usual ones. An object library, or the linker would leave out what nobody calls by name. std::stacktrace is in stdc++exp, a part
@@ -138,6 +139,18 @@ function(engine_tool name)
   endif()
 endfunction()
 engine_find(tools/* engine_tool PROJECT_DIR LINK engine_replica)
+
+# The same tests of files once more, from a folder whose name has spaces and foreign letters.
+set(read_and_write "")
+foreach(name base region_file world_save log profiler menu gltf record)
+  list(APPEND read_and_write $<TARGET_FILE:engine_${name}_test>)
+endforeach()
+set(also_draw "")
+if(TARGET engine_lab)
+  set(also_draw -DLAB=$<TARGET_FILE:engine_lab> -DCONVERT=$<TARGET_FILE:engine_convert> -DCARD=$<TARGET_FILE:engine_card_test>)
+endif()
+add_test(NAME engine_odd_paths COMMAND ${CMAKE_COMMAND} "-DPROGRAMS=${read_and_write}" ${also_draw} -DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/odd_paths -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/odd_paths.cmake)
+set_tests_properties(engine_odd_paths PROPERTIES LABELS engine_alone FAIL_REGULAR_EXPRESSION "${ENGINE_CHECKS_SPEAK}" ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/leaks.supp")
 
 if(NOT TARGET engine_card)
   return()

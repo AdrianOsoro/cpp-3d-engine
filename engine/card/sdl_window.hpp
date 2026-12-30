@@ -9,6 +9,8 @@
 
 struct SDL_Window;
 struct SDL_Gamepad;
+struct SDL_KeyboardEvent;
+union SDL_Event;
 
 namespace engine {
 
@@ -40,8 +42,15 @@ public:
     void ask_first(Overlay* overlay) { overlay_ = overlay; }  // whether an event is meant for it; nullptr: nobody
 
 private:
+    // sdl_input.cpp
     struct Events;
     void open_gamepad(unsigned id);
+    void take_event(const SDL_Event& event, Actions& out);
+    void put(std::size_t input, bool down, Actions& out);
+    void point(float x, float y, Actions& out) const;
+    void press_key(const SDL_KeyboardEvent& key, Actions& out);
+    void read_triggers(Actions& out);
+    void read_held(double seconds, Actions& out);
 
     CardPainter& painter_;
     Overlay* overlay_ = nullptr;

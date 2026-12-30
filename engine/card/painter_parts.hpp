@@ -156,18 +156,41 @@ struct CardPainter::Parts {
     void step_clouds();
     void make_clouds(bool wanted, Clouds when);
 
-    // card_painter.cpp
+    // draw_lists.cpp
     void list_commands(const Camera& camera, std::span<const DrawItem> items);
     void find_old_place(const DrawItem& item, const Camera& camera);  // to old_places
     void send_lists(SDL_GPUCommandBuffer* buffer);
     std::uint64_t content_of(const Camera& camera) const;  // one number for all that the scene shows in this picture
+
+    // draw_world.cpp
+    struct Frames;
+    struct WorldPass;
     void draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);
+    Frames frames_of(const Camera& camera);
+    std::array<SDL_GPUColorTargetInfo, 2> world_targets() const;
+    SDL_GPUDepthStencilTargetInfo world_depth() const;
+    void bind_corners(SDL_GPURenderPass* pass) const;
+    void bind_light(SDL_GPURenderPass* pass) const;
+    bool can_mirror() const;     // there is a picture before this one, with its depths
+    void bind_mirror(SDL_GPURenderPass* pass, std::uint32_t slot) const;  // see mirror.glsl
+    void bind_mirrored_clouds(SDL_GPURenderPass* pass, std::uint32_t slot) const;
+    void bind_patterns(SDL_GPURenderPass* pass) const;
+    void run_commands(WorldPass& to, std::uint32_t block, std::size_t count);
+    void draw_land(WorldPass& to);
+    void draw_models_and_shapes(WorldPass& to, const Camera& camera);
+    void draw_things(WorldPass& to);
+    void draw_sky(const WorldPass& to, const Frames& frames) const;
+    void draw_glass(WorldPass& to, Frames& frames);
+
+    // debug_lines.cpp
     void draw_outline(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Camera& camera);
-    void send_flat(SDL_GPUCommandBuffer* buffer);
     void fill_debug(const Camera& camera);             // debug_list to line_ends
     void send_debug(SDL_GPUCommandBuffer* buffer);     // line_ends to the card
     void draw_debug(SDL_GPURenderPass* pass);          // and onto the picture
+
+    // finish_picture.cpp
     void finish_picture(SDL_GPUCommandBuffer* buffer, const Camera& camera);
+    void send_flat(SDL_GPUCommandBuffer* buffer);
     void draw_flat(SDL_GPUCommandBuffer* buffer, const SDL_GPUColorTargetInfo& target);
 
     SDL_GPUDevice* device;
@@ -212,9 +235,6 @@ struct CardPainter::Parts {
     std::unique_ptr<CardLitCells> lit_cells;
     bool mirrors = false;        // wanted
     std::size_t mirrored = 0;    // pictures
-    bool can_mirror() const;     // there is a picture before this one, with its depths
-    void bind_mirror(SDL_GPURenderPass* pass, std::uint32_t slot) const;  // see mirror.glsl
-    void bind_mirrored_clouds(SDL_GPURenderPass* pass, std::uint32_t slot) const;
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     CardTexture moved;                                // see moved.glsl. Only for smoothing over time
     bool drawn = false;

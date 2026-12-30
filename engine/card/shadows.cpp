@@ -31,7 +31,7 @@ constexpr std::uint32_t kShadowCutOutFrag[] =
 
 constexpr auto kMapFormat = SDL_GPU_TEXTUREFORMAT_D16_UNORM;  // every card can draw and read it, and it is half as large as D32
 constexpr double kHole = 1.0 / 8;                             // metres, see cut_out.frag
-constexpr float kGrow = 0.04F;                                // of a texel, as in card_painter.cpp
+constexpr float kGrow = 0.04F;                                // of a texel, as in draw_world.cpp
 
 Vec3 small(Place p) { return {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)}; }
 

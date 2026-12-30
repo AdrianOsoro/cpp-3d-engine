@@ -162,13 +162,14 @@ void test_words() {
 
 // Every scene, two seconds and a half of each, in a file of its own, played again with more threads.
 void test_recording() {
+    constexpr int kFrames = kWatched ? 40 : 150;
     const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("lab_keys_test_" + std::to_string(getpid()));
     std::filesystem::create_directories(folder);
     LoopRules rules{.title = "Lab", .actions = lab::kKeys, .record = folder / "lab.game"};
     std::vector<std::string> keys;
     for (std::size_t scene = 0; scene < lab::scenes().size(); ++scene) {
         keys.push_back(scene == 0 ? "" : std::format("scene {}", scene + 1));
-        keys.insert(keys.end(), 150, "");
+        keys.insert(keys.end(), kFrames, "");
     }
     const std::vector<Seen> seen = play(keys, 1.0 / 60, rules);
     rules.record.clear();
@@ -186,8 +187,8 @@ void test_recording() {
             std::unique_ptr<Seen>& last;
         };
         CHECK(loop.replay([&](Host& host) { return std::make_unique<Watched>(host, options, last); }, folder / (scene == 0 ? "lab.game" : std::format("lab_{}.game", scene + 1))) == 0);
-        const Seen& then = seen[scene * 151 + 150];
-        CHECK(last->scene == then.scene && last->steps == then.steps && last->steps > 120 && last->state == then.state);
+        const Seen& then = seen[scene * (kFrames + 1) + kFrames];
+        CHECK(last->scene == then.scene && last->steps == then.steps && last->steps > kFrames * 4 / 5 && last->state == then.state);
     }
     std::filesystem::remove_all(folder);
 }
