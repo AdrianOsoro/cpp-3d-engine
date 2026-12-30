@@ -426,8 +426,9 @@ void test_killed() {
     const fs::path path = fresh_folder("killed");
     Names names;
     names.number("air");
+    constexpr int kMostSaves = 20'000;  // more than a fast computer makes in all the rounds together
     std::vector<CellId> numbers;
-    for (int i = 0; i < 1000; ++i) {
+    for (int i = 0; i < kMostSaves; ++i) {
         numbers.push_back(names.number("number " + std::to_string(i)));
     }
     Dice dice;
@@ -441,7 +442,7 @@ void test_killed() {
             WorldSave save(path, kEdge);
             Region region = sample_region(0, 0);
             save.apply_to(0, 0, region);
-            for (int i = at_least + 1; i < 1000; ++i) {
+            for (int i = at_least + 1; i < kMostSaves; ++i) {
                 std::vector<Change> done;
                 for (int x = 0; x < 40; ++x) {
                     done.push_back({{x, 3, 3}, numbers[static_cast<std::size_t>(i)]});
