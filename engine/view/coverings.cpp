@@ -1,29 +1,24 @@
-#include "engine/tools/lab/made_looks.hpp"
+#include "engine/view/coverings.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numeric>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
-namespace lab {
+#include "engine/view/noise.hpp"
 
-using namespace engine;
+namespace engine {
 
 namespace {
 
 constexpr int kEdge = 512;  // points of a picture each way
 
-// From 0 to 1, always the same for the same three numbers.
-float chance(int x, int y, int kind) {
-    std::uint32_t n = static_cast<std::uint32_t>(x) * 0x9e3779b1U ^ static_cast<std::uint32_t>(y) * 0x85ebca77U ^ static_cast<std::uint32_t>(kind) * 0xc2b2ae3dU;
-    n = (n ^ n >> 15) * 0x2c1b3c6dU;
-    n = (n ^ n >> 12) * 0x297a2d39U;
-    return static_cast<float>((n ^ n >> 15) >> 8) / 0x1p24F;
-}
 // Soft spots, `cells` across the picture, which go on without a seam where it begins again.
-float spots(int x, int y, int across, int down, int kind) {
+float spots(int x, int y, int across, int down, std::uint32_t kind) {
     const float u = static_cast<float>(x) * static_cast<float>(across) / kEdge, v = static_cast<float>(y) * static_cast<float>(down) / kEdge;
     const int i = static_cast<int>(u), j = static_cast<int>(v);
     const auto soft = [](float t) { return t * t * (3 - 2 * t); };
@@ -41,7 +36,7 @@ struct Point {
     float rough = 1;  // as a part of the thing's own
 };
 template <typename PointAt>
-Look look(PointAt point_at) {
+Covering covering(PointAt point_at) {
     Image out{kEdge, kEdge, {}};
     out.rgba.reserve(std::size_t{4} * kEdge * kEdge);
     std::vector<float> heights, rough;
@@ -56,7 +51,7 @@ Look look(PointAt point_at) {
             out.rgba.push_back(255);
         }
     }
-    return {std::move(out), make_relief(kEdge, kEdge, heights, rough, kLookMetres)};
+    return {std::move(out), make_relief(kEdge, kEdge, heights, rough, kCoveringMetres)};
 }
 // How far a point is from the nearest edge of its field, in points.
 int to_edge(int x, int y, int wide, int high) { return std::min({x % wide, wide - 1 - x % wide, y % high, high - 1 - y % high}); }
@@ -68,9 +63,9 @@ float raised(int from_edge, int joint, int round, float deep) {
 
 }  // namespace
 
-Look tiles() {
+Covering make_tiles() {
     constexpr int kTile = kEdge / 4;
-    return look([](int x, int y) {
+    return covering([](int x, int y) {
         const int i = x / kTile, j = y / kTile;
         if (to_edge(x, y, kTile, kTile) < 2) {
             return Point{{0.33F, 0.32F, 0.31F}, 0, 1};
@@ -80,9 +75,9 @@ Look tiles() {
         return Point{times((i + j) % 2 == 0 ? Colour{0.80F, 0.77F, 0.71F} : Colour{0.40F, 0.44F, 0.47F}, bright), raised(to_edge(x, y, kTile, kTile), 2, 3, 0.003F), 0.35F + 0.45F * worn * worn};
     });
 }
-Look bricks() {
+Covering make_bricks() {
     constexpr int kWide = kEdge / 8, kHigh = kEdge / 16;  // 25 by 12.5 cm
-    return look([](int x, int y) {
+    return covering([](int x, int y) {
         const int row = y / kHigh, moved = (x + (row % 2) * kWide / 2) % kEdge;
         const float grain = spots(x, y, 128, 128, 4) - 0.5F;
         if (to_edge(moved, y, kWide, kHigh) < 2) {
@@ -93,9 +88,9 @@ Look bricks() {
         return Point{times({0.64F, 0.31F + 0.05F * chance(moved / kWide, row, 6), 0.23F}, bright), raised(to_edge(moved, y, kWide, kHigh), 2, 3, 0.007F) + dents, 0.9F};
     });
 }
-Look planks() {
+Covering make_planks() {
     constexpr int kHigh = kEdge / 8;
-    return look([](int x, int y) {
+    return covering([](int x, int y) {
         const int plank = y / kHigh;
         if (y % kHigh < 2) {
             return Point{{0.20F, 0.13F, 0.07F}, 0};
@@ -107,9 +102,9 @@ Look planks() {
 }
 
 // `joints`: whether it is laid in blocks.
-Look pale_stone(bool joints) {
+Covering pale_stone(bool joints) {
     constexpr int kWide = kEdge / 2, kHigh = kEdge / 4;
-    return look([joints](int x, int y) {
+    return covering([joints](int x, int y) {
         const int row = joints ? y / kHigh : 0, moved = joints ? (x + (row % 2) * kWide / 2) % kEdge : 0;
         const float soft = spots(x, y, 8, 8, 12) - 0.5F, grain = spots(x, y, 128, 128, 13) - 0.5F;
         const float bright = 0.9F + 0.08F * chance(moved / kWide, row, 14) + 0.12F * soft + 0.08F * grain;
@@ -117,14 +112,14 @@ Look pale_stone(bool joints) {
         return Point{times({0.80F, 0.75F, 0.66F}, edge < 2 ? 0.7F : bright), raised(edge, 2, 4, 0.008F) + 0.002F * soft + 0.0012F * grain, 0.9F};
     });
 }
-Look stones() { return pale_stone(true); }
-Look cut_stone() { return pale_stone(false); }
-Look sheet() {
-    return look([](int, int) { return Point{{1, 1, 1}}; });
+Covering make_stones() { return pale_stone(true); }
+Covering make_cut_stone() { return pale_stone(false); }
+Covering make_level() {
+    return covering([](int, int) { return Point{{1, 1, 1}}; });
 }
-Look roof_tiles() {
+Covering make_roof_tiles() {
     constexpr int kWide = kEdge / 8, kHigh = kEdge / 8;
-    return look([](int x, int y) {
+    return covering([](int x, int y) {
         const int row = y / kHigh, moved = (x + (row % 2) * kWide / 2) % kEdge;
         const float down = static_cast<float>(y % kHigh) / kHigh, side = 2 * static_cast<float>(moved % kWide) / kWide - 1;
         const float bright = 0.75F + 0.3F * chance(moved / kWide, row, 15) + 0.15F * (spots(x, y, 64, 64, 16) - 0.5F);
@@ -132,12 +127,82 @@ Look roof_tiles() {
         return Point{times({0.36F, 0.33F, 0.35F}, gap ? 0.45F : bright), 0.018F * down + 0.006F * (1 - side * side) + 0.0008F * spots(x, y, 128, 128, 17), 0.75F};
     });
 }
-Look plain() {
-    return look([](int x, int y) {
+Covering make_plain() {
+    return covering([](int x, int y) {
         const float soft = spots(x, y, 16, 16, 18) - 0.5F, grain = spots(x, y, 256, 256, 19) - 0.5F;
         const float bright = 0.97F + 0.04F * soft;
         return Point{{bright, bright, bright}, 0.0006F * grain + 0.0015F * soft, 0.92F + 0.16F * soft};
     });
 }
 
-}  // namespace lab
+Covering make_concrete() {
+    constexpr int kPanel = kEdge / 2, kFromEdge = kEdge / 8, kHole = kEdge / 100;
+    return covering([](int x, int y) {
+        const float soft = spots(x, y, 6, 6, 20) - 0.5F, streaks = spots(x, y, 48, 3, 21) - 0.5F, grain = spots(x, y, 256, 256, 22) - 0.5F;
+        const int edge = to_edge(x, y, kPanel, kPanel), across = std::min(x % kPanel, kPanel - 1 - x % kPanel) - kFromEdge, up = std::min(y % kPanel, kPanel - 1 - y % kPanel) - kFromEdge;
+        const float from_hole = std::sqrt(static_cast<float>(across * across + up * up)) / kHole;
+        const float bubble = std::max(spots(x, y, 128, 128, 23) - 0.86F, 0.0F) / 0.14F;
+        const float bright = 0.72F + 0.05F * chance(x / kPanel, y / kPanel, 24) + 0.04F * soft + 0.04F * streaks + 0.04F * grain - 0.12F * bubble;
+        const float shade = edge < 2 ? 0.75F : from_hole < 1 ? 0.6F : 1.0F, high = raised(edge, 2, 3, 0.005F) - (from_hole < 1 ? 0.006F : 0.0F);
+        return Point{times({1, 1, 1}, bright * shade), high + 0.0015F * soft + 0.0006F * grain - 0.002F * bubble, 0.9F};
+    });
+}
+Covering make_plaster() {
+    return covering([](int x, int y) {
+        const float soft = spots(x, y, 5, 5, 25) - 0.5F, strokes = spots(x, y, 14, 30, 26) - 0.5F, grain = spots(x, y, 200, 200, 27) - 0.5F;
+        const float bright = 0.8F + 0.035F * soft + 0.03F * strokes + 0.05F * grain;
+        return Point{times({1, 1, 1}, bright), 0.003F * soft + 0.0035F * strokes + 0.0016F * grain, 1};
+    });
+}
+
+void add_as_pattern(Patterns& to, const Covering& covering) {
+    const Image& from = covering.image;
+    must_fit(from);
+    if (covering.relief.width != from.width || covering.relief.height != from.height) {
+        throw std::invalid_argument("a covering whose relief is not as large as its picture");
+    }
+    constexpr int kTimes = static_cast<int>(kPatternMetres / kCoveringMetres);
+    static_assert(static_cast<float>(kTimes) * kCoveringMetres == kPatternMetres);
+    // Only light and dark, not the colours: a wall keeps its own. Where a point is more than twice as bright as the average, as mortar is between
+    // bricks, there is no room for it: then all of them come so much nearer to the average, or that would shift.
+    std::vector<double> bright;
+    bright.reserve(from.rgba.size() / 4);
+    for (std::size_t i = 0; i < from.rgba.size(); i += 4) {
+        bright.push_back(static_cast<double>(0.2126F * light_of(from.rgba[i]) + 0.7152F * light_of(from.rgba[i + 1]) + 0.0722F * light_of(from.rgba[i + 2])));
+    }
+    const double average = std::max(std::accumulate(bright.begin(), bright.end(), 0.0) / static_cast<double>(bright.size()), 1e-9);
+    const double contrast = std::min(1.0, average / std::max(std::ranges::max(bright) - average, 1e-9));
+    constexpr std::uint8_t kOfLarger = 50;  // see Painter::use_patterns()
+    std::vector<std::uint8_t> shades;
+    shades.reserve(from.rgba.size());
+    for (const double one : bright) {
+        const std::uint8_t shade = screen_of(static_cast<float>(std::clamp(0.5 + 0.5 * contrast * (one / average - 1), 0.0, 1.0)));
+        shades.insert(shades.end(), {shade, shade, shade, kOfLarger});
+    }
+    const auto repeated = [&](const std::vector<std::uint8_t>& points) {
+        std::vector<std::uint8_t> out;
+        out.reserve(points.size() * kTimes * kTimes);
+        const std::size_t row = std::size_t{4} * static_cast<std::size_t>(from.width);
+        for (int y = 0; y < from.height * kTimes; ++y) {
+            const auto begin = points.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y % from.height) * row);
+            for (int i = 0; i < kTimes; ++i) {
+                out.insert(out.end(), begin, begin + static_cast<std::ptrdiff_t>(row));
+            }
+        }
+        return out;
+    };
+    to.images.push_back({from.width * kTimes, from.height * kTimes, repeated(shades)});
+    to.reliefs.push_back({from.width * kTimes, from.height * kTimes, repeated(covering.relief.points)});
+}
+void add_level(Patterns& to, Image image) {
+    must_fit(image);
+    Relief level{image.width, image.height, {}};
+    level.points.reserve(image.rgba.size());
+    for (std::size_t i = 0; i < image.rgba.size() / 4; ++i) {
+        level.points.insert(level.points.end(), {128, 128, 0, 255});
+    }
+    to.images.push_back(std::move(image));
+    to.reliefs.push_back(std::move(level));
+}
+
+}  // namespace engine

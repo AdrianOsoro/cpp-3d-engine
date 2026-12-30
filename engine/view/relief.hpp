@@ -26,4 +26,10 @@ Relief make_relief(int width, int height, std::span<const float> heights, std::s
 // afar: what gets lost of them is kept as unevenness, and makes it rougher. Else a brick wall would glitter. (Toksvig, "Mipmapping Normal Maps", 2005.)
 std::vector<Relief> with_smaller_ones(const Relief& relief);
 
+// What Painter::use_patterns() takes: pictures of one size, and as many reliefs, or none if all are level.
+struct Patterns {
+    std::vector<Image> images;
+    std::vector<Relief> reliefs;
+};
+
 }  // namespace engine

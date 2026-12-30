@@ -7,8 +7,8 @@
 #include <span>
 #include <vector>
 
-#include "engine/tools/lab/made_looks.hpp"
 #include "engine/tools/lab/scene.hpp"
+#include "engine/view/coverings.hpp"
 
 namespace lab {
 
@@ -41,7 +41,7 @@ void beam(Shape& to, Vec3 low, Vec3 high, Quat turn = {}, Vec3 about = {}, Vec3 
         const Vec3 way = turned(turn, right);
         for (const auto& [u, v] : {std::pair{-1.0F, -1.0F}, {-1.0F, 1.0F}, {1.0F, 1.0F}, {1.0F, -1.0F}}) {
             const Vec3 at = middle + normal * reach(normal) + right * (u * reach(right)) + down * (v * reach(down));
-            to.corners.push_back({.at = about + turned(turn, at - about), .normal = turned(turn, normal), .texture = {dot(at + moved, right) / kLookMetres, dot(at + moved, down) / kLookMetres}, .along = {way.x, way.y, way.z, -1}});
+            to.corners.push_back({.at = about + turned(turn, at - about), .normal = turned(turn, normal), .texture = {dot(at + moved, right) / kCoveringMetres, dot(at + moved, down) / kCoveringMetres}, .along = {way.x, way.y, way.z, -1}});
         }
         for (const std::uint32_t corner : {0U, 1U, 2U, 0U, 2U, 3U}) {
             to.triangles.push_back(first + corner);
@@ -52,10 +52,10 @@ void beam(Shape& to, Vec3 low, Vec3 high, Quat turn = {}, Vec3 about = {}, Vec3 
 class HouseWithoutCells final : public Scene {
 public:
     explicit HouseWithoutCells(Host& host) : painter_(host.painter()) {
-        const std::array<Look, 8> looks{tiles(), bricks(), planks(), stones(), roof_tiles(), plain(), cut_stone(), sheet()};
+        const std::array<Covering, 8> looks{make_tiles(), make_bricks(), make_planks(), make_stones(), make_roof_tiles(), make_plain(), make_cut_stone(), make_level()};
         std::vector<Image> images;
         std::vector<Relief> reliefs;
-        for (const Look& look : looks) {
+        for (const Covering& look : looks) {
             images.push_back(look.image), reliefs.push_back(look.relief);
         }
         textures_ = painter_.keep_textures(images), reliefs_ = painter_.keep_reliefs(reliefs);

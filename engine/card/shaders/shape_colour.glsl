@@ -3,6 +3,7 @@
 // Used by shape.frag and shape_moves.frag. Needs `frame`.
 #define LAMPS_AT 10
 #include "light.glsl"
+#include "relief.glsl"
 layout(set = 2, binding = 8) uniform sampler2DArray pictures;  // the card has turned them into light already
 
 layout(set = 2, binding = 9) uniform sampler2DArray reliefs;   // see view/relief.hpp
@@ -15,14 +16,9 @@ layout(location = 4) in vec2 on_image;
 layout(location = 5) flat in uint layer;
 layout(location = 7) in vec4 along;
 
-// Leans the normal as the relief says, and gives back how rough the surface is there. Slopes that are too small to be seen spread the light as roughness does.
 float with_relief(inout vec3 upright, float rough) {
-    const vec4 found = texture(reliefs, vec3(on_image, layer));
-    const vec2 slope = (found.xy * 255.0 - 128.0) / 127.0;
     const vec3 right = normalize(along.xyz - upright * dot(upright, along.xyz)), down = cross(upright, right) * along.w;
-    upright = normalize(upright - right * slope.x - down * slope.y);
-    const float even = rough * found.w, spread = even * even;
-    return found.z > 0.0 ? min(sqrt(sqrt(spread * spread + found.z * found.z)), 1.0) : even;
+    return lean(upright, right, down, texture(reliefs, vec3(on_image, layer)), rough);
 }
 
 vec4 colour_of_shape() {
