@@ -1,6 +1,9 @@
 #include "engine/tools/lab/lab.hpp"
+#include "engine/view/daylight.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 #include <charconv>
 #include <format>
 #include <print>
@@ -58,7 +61,7 @@ Options read_options(int argc, char** argv) {
         const std::string_view value = argv[++i];
         if (word == "--scene") {
             out.scene = value;
-        } else if (word == "--steps" || word == "--threads" || word == "--larger" || word == "--words") {
+        } else if (word == "--steps" || word == "--threads" || word == "--larger" || word == "--words" || word == "--panel") {
             int number = 0;
             if (std::from_chars(value.data(), value.data() + value.size(), number).ptr != value.data() + value.size() || number < 1) {
                 throw std::invalid_argument(std::string(word) + " needs a number");
@@ -67,6 +70,8 @@ Options read_options(int argc, char** argv) {
                 out.steps = number;
             } else if (word == "--larger") {
                 out.larger = std::min(number, 6);
+            } else if (word == "--panel") {
+                out.panel = true;
             } else if (word == "--words") {
                 out.words = true;
             } else {
@@ -129,6 +134,9 @@ void Lab::frame(Actions& actions, const Frame& frame) {
     Window& window = host_.window();
     const std::size_t many = scenes().size();
     if (options_.is_test()) {
+        if (options_.panel) {
+            show_knobs();
+        }
         if (steps_ == options_.steps) {
             finish_test();
         }
@@ -163,6 +171,15 @@ void Lab::frame(Actions& actions, const Frame& frame) {
     if (actions.was_pressed(Control::numbers)) {
         shows_words_ = !shows_words_;
     }
+    if (actions.was_pressed(Action::knobs)) {
+        shows_knobs_ = !shows_knobs_;
+        if (shows_knobs_) {
+            window.hold_mouse(false);
+        }
+    }
+    if (shows_knobs_) {
+        show_knobs();
+    }
     if (actions.was_pressed(Action::help)) {
         shows_keys_ = !shows_keys_;
     }
@@ -171,6 +188,38 @@ void Lab::frame(Actions& actions, const Frame& frame) {
     }
     const float rise = (actions.is_held(Action::rise) ? 1.0F : 0.0F) - (actions.is_held(Action::sink) ? 1.0F : 0.0F);
     flight_.step(actions, rise, actions.is_held(Action::fast), frame.seconds);
+}
+
+Lab::Light Lab::usual_light() {
+    constexpr float kDegrees = 180 / std::numbers::pi_v<float>;
+    return {.height = std::asin(kSun.y) * kDegrees, .round = std::atan2(kSun.x, kSun.z) * kDegrees};
+}
+
+void Lab::show_knobs() {
+    Panel* const panel = host_.panel();
+    if (panel == nullptr) {
+        return;
+    }
+    panel->show("Knobs", [&](Knobs& knobs) {
+        knobs.heading("Light");
+        bool changed = knobs.slide("sun: height", light_.height, 2, 90);
+        changed |= knobs.slide("sun: from", light_.round, -180, 180);
+        changed |= knobs.slide("sun: strength", light_.sun, 0, 3);
+        changed |= knobs.slide("eye lets in", light_.eye, 0.1F, 5);
+        if (knobs.press("usual light")) {
+            light_ = usual_light();
+            changed = true;
+        }
+        if (changed) {
+            constexpr float kRadians = std::numbers::pi_v<float> / 180;
+            const float flat = std::cos(light_.height * kRadians);
+            Daylight day = daylight_at(unit({flat * std::sin(light_.round * kRadians), std::sin(light_.height * kRadians), flat * std::cos(light_.round * kRadians)}));
+            day.sun_light = day.sun_light * light_.sun;
+            day.exposure *= light_.eye;
+            host_.painter().use_daylight(day);
+        }
+        scene_->knobs(knobs);
+    });
 }
 
 void Lab::step(const Actions&) {
@@ -207,7 +256,7 @@ void Lab::write(Flat& flat, int width, int height) const {
         y += line;
     }
     std::string words(scenes()[chosen_]->look_at);
-    words += shows_keys_ ? "\n1 to 9 or wheel: scene   R: from the start   P: stand still   O: one step   F3: no words\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   " : "\nF1: keys   ";
+    words += shows_keys_ ? "\n1 to 9 or wheel: scene   R: from the start   P: stand still   O: one step   F3: no words   Tab: knobs\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   " : "\nF1: keys   Tab: knobs   ";
     words = wrapped(words + std::format("{} steps{}", steps_, paused_ ? ", standing still" : ""), size, width - 2 * edge);
     const int top = height - edge - text_height(words, size);
     flat.box(0, top - edge, text_width(words, size) + 2 * edge, height - top + edge, kPanel);

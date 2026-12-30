@@ -12,11 +12,16 @@
 #include <string>
 
 #include "engine/app/game.hpp"
+#include "engine/card/card_panel.hpp"
 #include "engine/card/card.hpp"
 #include "engine/platform/action_table.hpp"
 #include "engine/view/daylight.hpp"
 
 namespace engine {
+
+class Card;
+class CardPainter;
+class SdlWindow;
 
 struct AppRules {
     std::string title = "Game";
@@ -37,6 +42,8 @@ struct AppRules {
     // For tests: nothing appears on the desktop, and each picture is exactly one step.
     Desktop desktop = Desktop::yes;
     bool step_each_picture = false;
+    // Knobs for a developers' tool: open_panel from engine/panel/panel.hpp. A finished game leaves it empty.
+    std::function<std::unique_ptr<CardPanel>(Card&, CardPainter&, SdlWindow&)> panel{};
 };
 
 inline constexpr int kFailed = 1, kNoCard = 77;  // a test that cannot be done on this computer returns 77
