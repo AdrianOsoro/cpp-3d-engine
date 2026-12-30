@@ -27,9 +27,10 @@ Glow::Glow(SDL_GPUDevice* device) : device_(device) {
     up_ = make_picture_pipeline(device, "glow, larger", whole, make_shader(device, "glow, larger", kUpFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kGlowFormat, true);
 }
 
-void Glow::use(bool wanted, PictureSize scene) {
+void Glow::use(bool wanted, bool measured, PictureSize scene) {
     steps_ = {};  // first, as in resize(): two sets need not fit beside each other
-    if (!wanted) {
+    glows_ = wanted;
+    if (!wanted && !measured) {
         return;
     }
     std::array<CardTexture, kSteps> made;  // if the card refuses one there are none at all, and nobody draws into half a set
@@ -40,12 +41,18 @@ void Glow::use(bool wanted, PictureSize scene) {
     steps_ = std::move(made);
 }
 
-void Glow::run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* light, const CardSampler& mixing) {
+void Glow::shrink(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* light, const CardSampler& mixing) {
     if (!steps_[0]) {
         return;
     }
     for (std::size_t i = 0; i < kSteps; ++i) {
         draw_picture(buffer, "glow, smaller", down_, i == 0 ? light : steps_[i - 1].get(), mixing, steps_[i].get());
+    }
+}
+
+void Glow::spread(SDL_GPUCommandBuffer* buffer, const CardSampler& mixing) {
+    if (picture() == nullptr) {
+        return;
     }
     for (std::size_t i = kSteps - 1; i > 0; --i) {
         draw_picture(buffer, "glow, larger", up_, steps_[i].get(), mixing, steps_[i - 1].get(), true);

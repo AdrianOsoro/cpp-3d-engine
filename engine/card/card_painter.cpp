@@ -8,6 +8,7 @@
 
 #include "engine/base/must.hpp"
 #include "engine/base/profiler.hpp"
+#include "engine/card/card_eye.hpp"
 #include "engine/card/glow.hpp"
 #include "engine/card/models.hpp"
 #include "engine/card/painter_parts.hpp"
@@ -36,6 +37,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
     p.samples = p.wanted_samples;
     p.make_pipelines();
     p.glow = std::make_unique<Glow>(p.device);
+    p.eye = std::make_unique<CardEye>(p.device);
     p.use_daylight(day);
     p.shadows = std::make_unique<Shadows>(p.device);
     p.waters = std::make_unique<Waters>(p.device);
@@ -410,8 +412,13 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
 void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
     // Enlarging comes after the light has become screen colours, which is what its methods are made for, and before the letters.
     SDL_GPUTexture* const lit = smoother ? smoother->run(buffer, light.get(), depth.get(), moved.get()) : light.get();
-    glow->run(buffer, lit, mixing);
-    const std::array<float, 4> brightness{day.exposure, glow->picture() != nullptr ? kGlow : 0, 0, 0};
+    glow->shrink(buffer, lit, mixing);
+    const bool adapts = eye->used() && glow->small() != nullptr;
+    if (adapts) {
+        eye->run(buffer, glow->small(), day.exposure, nearest, mixing);
+    }
+    glow->spread(buffer, mixing);
+    const std::array<float, 4> brightness{day.exposure, glow->picture() != nullptr ? kGlow : 0, adapts ? 1.0F : 0.0F, 0};
     SDL_PushGPUFragmentUniformData(buffer, 0, brightness.data(), sizeof(brightness));
     {
         SDL_GPUColorTargetInfo target{};
@@ -421,8 +428,8 @@ void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
         target.cycle = false;
         const RenderPass colours(buffer, "light to colours", target);
         SDL_BindGPUGraphicsPipeline(colours.get(), finish.get());
-        const std::array<SDL_GPUTextureSamplerBinding, 2> read{{{lit, nearest.get()}, {glow->picture() != nullptr ? glow->picture() : cloud_map.get(), mixing.get()}}};
-        SDL_BindGPUFragmentSamplers(colours.get(), 0, read.data(), 2);
+        const std::array<SDL_GPUTextureSamplerBinding, 3> read{{{lit, nearest.get()}, {glow->picture() != nullptr ? glow->picture() : cloud_map.get(), mixing.get()}, {adapts ? eye->picture() : cloud_map.get(), nearest.get()}}};
+        SDL_BindGPUFragmentSamplers(colours.get(), 0, read.data(), 3);
         SDL_DrawGPUPrimitives(colours.get(), 3, 1, 0, 0);
     }
     if (small) {
@@ -579,6 +586,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     SDL_GPUFence* const fence = work.hand_in_with_fence("the graphics card did not take the picture");
     p.shadows->handed_in();
     p.waters->handed_in();
+    p.eye->handed_in();
     if (p.smoother) {
         p.smoother->handed_in();
         p.models->handed_in();
@@ -658,6 +666,7 @@ void CardPainter::smooth_over_time(bool wanted) {
 }
 bool CardPainter::smooths_over_time() const { return parts_->smoother != nullptr; }
 void CardPainter::forget_pictures() {
+    parts_->eye->forget();
     if (parts_->smoother) {
         parts_->smoother->forget();
     }
@@ -682,9 +691,19 @@ void CardPainter::lay_waters(std::span<const WaterSurface> surfaces, double seco
 
 void CardPainter::draw_glow(bool wanted) {
     Parts& p = *parts_;
-    p.glow->use(wanted, p.scene);
+    p.glow->use(wanted, p.eye->used(), p.scene);
     p.glows = wanted;
 }
+
+void CardPainter::adapt_eye(const std::optional<Eye>& eye) {
+    Parts& p = *parts_;
+    const bool before = p.eye->used();
+    p.eye->use(eye);
+    if (before != p.eye->used()) {
+        p.glow->use(p.glows, p.eye->used(), p.scene);
+    }
+}
+void CardPainter::let_pass(double seconds) { parts_->eye->let_pass(seconds); }
 
 ShadowQuality CardPainter::shadows() const { return parts_->shadows->quality(); }
 void CardPainter::draw_shadows(ShadowQuality quality) { parts_->shadows->use(quality); }

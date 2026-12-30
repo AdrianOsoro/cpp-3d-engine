@@ -73,6 +73,7 @@ void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipe
 // mesh_store.cpp: a new buffer with this content, for what seldom changes
 CardBuffer filled(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFlags usage, std::span<const std::byte> bytes);
 
+class CardEye;  // card_eye.hpp
 class Glow;     // glow.hpp
 class Models;   // models.hpp
 class Shapes;   // shapes.hpp
@@ -193,6 +194,7 @@ struct CardPainter::Parts {
     std::unique_ptr<CloudWork> cloud_work;
     float cloud_share = 1;  // how much of them is to be seen, while they fade in
     std::unique_ptr<Glow> glow;
+    std::unique_ptr<CardEye> eye;
     bool glows = false;  // wanted, that is; without its pictures there is none
     std::unique_ptr<Shadows> shadows;
     std::unique_ptr<Waters> waters;

@@ -138,7 +138,7 @@ scripts/lab.sh
 ```
 
 builds and starts a program with small worlds that each show one thing the engine can do. It needs no map and no city. On the screen stands
-what to look at and which key does what: 1 to 9 choose the scene, P stands still, O makes one step, R begins again, Tab shows knobs for the sun and
+what to look at and which key does what: 1 to 9 choose the scene, N goes to the next, P stands still, O makes one step, R begins again, Tab shows knobs for the sun and
 for what the scene offers, F1 shows all keys. A new scene is one
 file in `tools/lab`; `scene.hpp` says how. A test (`engine_lab_scenes`) plays each of them three times, once with one thread. In every step it asks
 the scene whether its promise holds, and in the end state and picture have to be the same, and like the picture in
@@ -551,6 +551,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   draws all sections in a buffer, and sides that face away from the eye are not even listed.
 - **Light first, screen colours last.** The card adds up light without an upper end and only then makes a picture of it, so glass
   tints as it should, and the light of lamps is simply added.
+- **The eye gets used to the light.** `Painter::adapt_eye` (`view/eye.hpp`): a small copy of each picture says how bright it is, by the
+  logarithm, and one pixel on the card remembers how far the eye is open and moves there: about a second into the dark, less before what is
+  bright. Not all the way, so that night still looks like night. It costs 0.07 ms at 1920 x 1080, and the processor never waits for the number.
+  Whoever wants none keeps the exposure of the day. Try it: `scripts/lab.sh --scene "Eye and lamp"`.
 - **Each part of the view knows its lamps.** It is cut into 16 x 9 x 24 boxes, and a pixel asks only the lamps that reach into its box
   (`view/lamps`). A thousand lamps of 3 m, about ten of them at every point of the floor, make the solid things and their light take 4.65 ms
   instead of 2.1 at 1920 x 1080 with 4 samples on a Radeon 780M, and 4.15 ms with edges smoothed over time; the budget is 5. The lists take
@@ -710,6 +714,7 @@ with the 67 % it chose.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
+- Debug lines do not follow the eye: with it they are as much too bright or too dark as the picture is changed.
 - Lamps (`Picture::lamps`) throw no shadows, so their light goes through walls. The lamps of the city are not among them yet: they shine but
   light nothing around them. A deep room gets as much light from around as an open street.
 - People and loose boxes throw shadows only up to about 80 m from the eye. On someone nearer than about 2 m the edge of a shadow has
