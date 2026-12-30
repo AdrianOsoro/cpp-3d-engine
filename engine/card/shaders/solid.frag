@@ -12,5 +12,5 @@ layout(location = 2) flat in uint side;
 layout(location = 0) out vec4 colour;
 
 void main() {
-    colour = vec4(lit(material.rgb, material.a >= 2.0, side, from_eye), 1.0);
+    colour = vec4(material.a >= 2.0 ? hazy(material.rgb * frame.sun_light.w, from_eye) : lit(material.rgb, side, from_eye, 1.0), 1.0);
 }

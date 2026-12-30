@@ -261,16 +261,32 @@ void CityGame::note_loading() {
         saw_land_ = true;
         std::println("first picture after {:.0f} ms", since_start_.milliseconds());
     }
-    if (!all_there_ && sees_land_ && session_->loader().state().all_there()) {
+    if (!all_there_ && sees_land_ && session_->loader().state().all_there() && host_.numbers().sky_ready) {
         all_there_ = true;
         test_run_.begin_measuring();
         std::println("everything in full detail after {:.0f} ms", since_start_.milliseconds());
     }
 }
 
+// The first two seconds, in which everything is made for the first time.
+void CityGame::note_start(const Frame& frame) {
+    if (!options_.is_test() || start_told_) {
+        return;
+    }
+    if (since_start_.seconds() < 2) {
+        ++start_frames_;
+        longest_at_start_ = std::max(longest_at_start_, frame.passed);
+        longest_on_card_ = std::max(longest_on_card_, host_.numbers().seconds_until_done);
+        return;
+    }
+    start_told_ = true;
+    std::println("{} frames in the first two seconds, the longest {:.1f} ms; no picture was done later than {:.1f} ms after it was handed in", start_frames_, longest_at_start_ * 1000, longest_on_card_ * 1000);
+}
+
 void CityGame::frame(Actions& actions, const Frame& frame) {
     heap_.next_frame(test_run_.is_measured() && all_there_);
     frame_ = frame;
+    note_start(frame);
     FrameParts last = std::exchange(parts_, {});
     last.painting = frame.painting;
     const double worked_now = worked_by_this_thread();
