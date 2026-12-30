@@ -561,6 +561,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   directions are enough, and all lies in the sky's own small picture on the card. It takes 5 ms for each new place of the sun.
   `engine_daylight_test` compares it with the exact sums: 1 to 3 % off on average, 15 % at most, close to a high sun. The simple
   mixture before it was off by up to 34 % at noon, and with a low sun some things were nearly four times too bright.
+- **Smooth things mirror the clouds too, not water alone.** With the map of the clouds a small copy of it is made, in ever smaller sizes; the
+  rougher a surface, the smaller the size it reads (`mirrored_from` in `shaders/surface.glsl`). Dull ones leave the clouds out: they are lit from
+  half the sky at once, and that light knows no clouds. `engine_card_mirrored_clouds_test` holds a picture of a polished floor, upside down,
+  against one of the sky above it: at most 5 of 255 steps apart in any tile, as many as without clouds. Try `engine_lab`, "Material balls".
 - **Smooth things and water mirror what stands around them.** `CardPainter::draw_mirrors` follows each look through the depths of the picture
   before (`shaders/mirror.glsl`) and takes the light it finds there; where that picture does not show it, the sky is mirrored as before. Rough
   things send each look a little astray, four pixels share theirs, and the smoothing over time does the rest. `engine_card_mirrors_test` works

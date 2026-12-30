@@ -41,6 +41,7 @@ struct Options {
     unsigned threads = 0;  // all
     int larger = 1;
     bool smooth_over_time = false;  // edges, see AppRules
+    bool clouds = false;
     bool panel = false;  // in a test: with the knobs in the picture
     bool words = false;  // in a test: a changed word would make every approved picture wrong
     std::filesystem::path picture, like, approve;

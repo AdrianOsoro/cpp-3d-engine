@@ -1,5 +1,5 @@
 // Water on the graphics card: what a game says of it is in view/water.hpp, how it looks in shaders/water.glsl. Here is what that needs: the
-// map of the waves, a small copy of the clouds to mirror, and for each picture the depth of what lies behind the water.
+// map of the waves, and for each picture the depth of what lies behind the water.
 #pragma once
 
 #include <array>
@@ -37,12 +37,10 @@ public:
     void draw_beds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, std::uint32_t first_command);
     // Within the picture, after everything that hides something. Returns how many calls it took.
     std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, Place eye);
-    void handed_in() { copied_ = copying_; }
 
 private:
     using Command = CardPainter::Parts::Command;
     using Run = CardPainter::Parts::Run;
-    void copy_clouds(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts);
     void find_beds(const CardPainter::Parts& parts, std::span<const DrawItem> items, double whole);
     void tell(SDL_GPUCommandBuffer* buffer, Place eye, float ends_at) const;
     void run(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, std::span<const Run> runs) const;
@@ -50,10 +48,9 @@ private:
     SDL_GPUDevice* device_;
     std::vector<Water> waters_;
     Programs programs_;
-    CardPipeline bed_, shrink_;
-    CardSampler nearest_, smaller_, repeating_;
-    CardTexture wave_map_, clouds_, beds_;
-    std::uint64_t copied_ = 0, copying_ = 0;  // which cloud map lies in clouds_, see Parts::cloud_maps
+    CardPipeline bed_;
+    CardSampler nearest_, repeating_;
+    CardTexture wave_map_, beds_;
 
     std::vector<WaterSurface> laid_, seen_;
     double seconds_ = 0;

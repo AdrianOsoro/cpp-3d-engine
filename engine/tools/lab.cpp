@@ -1,5 +1,5 @@
 // The lab: small worlds that each show one thing the engine can do, without the city.
-//   engine_lab [--scene NAME] [--model FILE.shape] [--record FILE] [--smooth time]      --model shows a model of your own, see engine_convert
+//   engine_lab [--scene NAME] [--model FILE.shape] [--record FILE] [--smooth time] [--sky clouds]      --model shows a model of your own, see engine_convert
 //   engine_lab --replay FILE     plays it again without a window, and says whether every second ends as it did then
 //   engine_lab --scene NAME --steps N --picture FILE.ppm [--threads N] [--like FILE.ppm | --approve FILE.ppm]     opens nothing on the desktop
 // The second plays N steps, one for each picture, prints the state of the scene and saves the last picture, of 640 x 360 points or
@@ -7,6 +7,7 @@
 // right; --like compares it with such a one, and fails if they are not alike. --words 1 writes on it what the window would show.
 // --record also writes the steps down; every scene that is begun after the first gets a file of its own, FILE_2 and so on.
 // --smooth time smooths edges by mixing each picture with those before, and not with samples, and draws occlusion. The first always does.
+// --sky clouds puts clouds into the sky, which take some 200 steps to come. In the first they are always there.
 // --panel 1 shows the knobs in the picture, as Tab does in the window.
 // How to add a scene: tools/lab/scene.hpp.
 #include <cstdio>
@@ -23,7 +24,7 @@ int main(int argc, char** argv) {
     using namespace engine;
     try {
         const lab::Options options = lab::read_options(argc, argv);
-        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .to_sun = lab::kSun, .glow = true, .smooth_over_time = options.smooth_over_time || !options.is_test(), .occlusion = true, .mirrors = true, .shadows = true, .threads = options.threads, .record = options.record, .replay = options.replay};
+        AppRules rules{.title = "Engine lab", .actions = lab::kKeys, .to_sun = lab::kSun, .clouds = options.clouds || !options.is_test(), .glow = true, .smooth_over_time = options.smooth_over_time || !options.is_test(), .occlusion = true, .mirrors = true, .shadows = true, .threads = options.threads, .record = options.record, .replay = options.replay};
         if (!options.is_test() || options.panel) {
             rules.panel = open_panel;
         }
