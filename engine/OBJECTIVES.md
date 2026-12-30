@@ -219,8 +219,8 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 - [x] Each system declares what it reads and writes; systems that do not conflict run in parallel
 - [x] Parent and child transforms, updated in depth order
 - [ ] Component reflection: one description drives saving, the editor and networking
-- [ ] Prefabs with per-instance overrides
-- [ ] Events with a defined lifetime and order
+- [x] Prefabs with per-instance overrides
+- [x] Events with a defined lifetime and order
 - [x] 10,000 moving entities within the 2 ms entity budget
 
 ### Physics
@@ -315,7 +315,7 @@ Tools decide how fast content gets made. Start with in-game panels and grow them
 ### Developer tools
 
 - [ ] Console with commands and typed variables that can be changed while running
-- [ ] Entity inspector generated from component reflection
+- [x] Entity inspector generated from component reflection
 - [x] Free camera, pause, single step and slow motion
 - [x] Live panels for memory, jobs, chunks, draw calls and streaming
 - [ ] Developer tools removed or locked in the release build

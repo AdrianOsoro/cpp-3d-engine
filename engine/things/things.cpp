@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <mutex>
 #include <span>
 #include <utility>
@@ -184,6 +185,7 @@ void Things::clear() {
     for (const auto& table : tables_) {
         table->owners.clear();
     }
+    events_.clear();
 }
 
 void Things::move_to(Thing thing, std::uint64_t kinds) {
@@ -236,6 +238,36 @@ bool Things::take_away(Thing thing, unsigned kind) {
     return true;
 }
 
+Thing Things::make_any(std::span<const AnyData> data) {
+    std::uint64_t kinds = 0;
+    for (const AnyData& one : data) {
+        kinds |= std::uint64_t{1} << one.kind;
+    }
+    if (data.empty() || std::popcount(kinds) != static_cast<int>(data.size())) {
+        throw std::logic_error(data.empty() ? "a thing without data could never be found again" : "a thing cannot have the same kind of data twice");
+    }
+    must_not_loop();
+    const Thing thing = new_thing(kinds);
+    for (const AnyData& one : data) {
+        write(thing, one.kind, one.data, things_detail::kind(one.kind).bytes);
+    }
+    return thing;
+}
+
+const void* Things::get_any(Thing thing, unsigned kind) const {
+    must_not_run_beside();
+    if (!alive(thing)) {
+        return nullptr;
+    }
+    Table& table = *tables_[slots_[thing.slot].table];
+    return (table.kinds >> kind & 1) != 0 ? table.column(kind).at(slots_[thing.slot].row) : nullptr;
+}
+
+bool Things::set_any(Thing thing, AnyData data) {
+    must_not_run_beside();
+    return set(thing, data.kind, data.data, things_detail::kind(data.kind).bytes);
+}
+
 void Things::carry_out(const Later& later) {
     must_not_loop();
     const std::vector<std::byte>& bytes = later.bytes_;
@@ -247,6 +279,13 @@ void Things::carry_out(const Later& later) {
     while (at < bytes.size()) {
         Later::Order order{};
         read(order);
+        if (order.what == Later::What::tell) {
+            Later::Part part{};
+            read(part);
+            events_.tell(part.kind, bytes.data() + at, part.bytes);
+            at += part.bytes;
+            continue;
+        }
         const std::size_t parts_from = at;
         std::uint64_t kinds = 0;
         for (std::uint32_t i = 0; i < order.parts; ++i) {
