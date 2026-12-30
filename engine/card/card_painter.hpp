@@ -46,6 +46,8 @@ public:
     void place_models(std::span<const ModelGroup> groups) override;
     ShapeHandle keep_shape(const Shape& shape) override;
     void forget_shape(ShapeHandle shape) override;
+    TextureHandle keep_textures(std::span<const Image> layers) override;
+    void forget_textures(TextureHandle textures) override;
     void place_shapes(std::span<const ShapeGroup> groups) override;
     void draw(const Camera& camera, std::span<const DrawItem> items) override;  // does not wait for the card
 

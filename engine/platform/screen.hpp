@@ -17,6 +17,7 @@
 #include "engine/view/camera.hpp"
 #include "engine/view/model.hpp"
 #include "engine/view/shape.hpp"
+#include "engine/view/texture.hpp"
 #include "engine/voxel/looks.hpp"
 #include "engine/voxel/mesh.hpp"
 
@@ -42,12 +43,15 @@ struct ModelGroup {
 };
 
 enum class ShapeHandle : std::uint32_t {};
+enum class TextureHandle : std::uint32_t {};  // pictures of one size, each with a number from 0
 
 // All things in view that have the same shape of triangles: one call to the graphics card.
 struct ShapeGroup {
     ShapeHandle shape{};
     std::span<const ShapeThing> things;
     bool only_shadow = false;  // as in ModelGroup
+    TextureHandle textures{};  // the colour of each thing is multiplied by a picture; none: plain
+    std::uint32_t layer = 0;   // which of them
 };
 
 // The free value of a Side. In a word that says how a surface looks it means: this belongs to a model, and faces anywhere.
@@ -79,6 +83,9 @@ public:
     virtual ShapeHandle keep_shape(const Shape&) { return {}; }
     virtual void forget_shape(ShapeHandle) {}
     virtual void place_shapes(std::span<const ShapeGroup>) {}
+    // Pictures for shapes, all of one size. They repeat beyond their edges. Throws std::invalid_argument if they do not fit together.
+    virtual TextureHandle keep_textures(std::span<const Image>) { return {}; }
+    virtual void forget_textures(TextureHandle) {}
     // One whole picture. Items come nearest first, so that a graphics card can skip what is hidden.
     virtual void draw(const Camera& camera, std::span<const DrawItem> items) = 0;
 };

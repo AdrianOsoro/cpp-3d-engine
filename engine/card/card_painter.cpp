@@ -415,6 +415,8 @@ void CardPainter::place_models(std::span<const ModelGroup> groups) { parts_->mod
 
 ShapeHandle CardPainter::keep_shape(const Shape& shape) { return parts_->shapes->keep(shape); }
 void CardPainter::forget_shape(ShapeHandle shape) { parts_->shapes->forget(shape); }
+TextureHandle CardPainter::keep_textures(std::span<const Image> layers) { return parts_->shapes->textures().keep(layers); }
+void CardPainter::forget_textures(TextureHandle textures) { parts_->shapes->textures().forget(textures); }
 void CardPainter::place_shapes(std::span<const ShapeGroup> groups) { parts_->shapes->place(groups); }
 
 void CardPainter::resize(int width, int height) { parts_->resize(width, height); }

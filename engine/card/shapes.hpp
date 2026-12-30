@@ -9,6 +9,7 @@
 #include "engine/base/handles.hpp"
 #include "engine/card/named.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/textures.hpp"
 #include "engine/platform/screen.hpp"
 #include "engine/view/shape.hpp"
 
@@ -20,6 +21,7 @@ public:
 
     ShapeHandle keep(const Shape& shape);
     void forget(ShapeHandle shape);
+    Textures& textures() { return textures_; }
     void place(std::span<const ShapeGroup> groups);  // the spans in them must stay until send()
 
     // For each picture, in this order. The world's Frame is the first uniform of both stages, and what light.glsl reads is bound.
@@ -43,11 +45,14 @@ private:
         const Kept* shape;
         std::uint32_t first, things;
         bool only_shadow;
+        TextureHandle textures;
+        std::uint32_t layer;
     };
     std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift) const;  // returns how many triangles
 
     SDL_GPUDevice* device_;
     CardPipeline pipeline_;
+    Textures textures_;
     Handles<ShapeHandle, Kept> kept_;
     std::vector<ShapeGroup> groups_;
     std::vector<Shown> shown_;
