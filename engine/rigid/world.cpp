@@ -6,6 +6,8 @@
 #include <numeric>
 #include <utility>
 
+#include "engine/rigid/on_way.hpp"
+#include "engine/rigid/ray.hpp"
 #include "engine/rigid/world_parts.hpp"
 
 namespace engine::rigid {
@@ -284,49 +286,30 @@ void World::turn_on(Body& b, float part) {
 void World::stop_at_walls() {
     for (const std::uint64_t pair : pairs_) {
         const auto one = static_cast<std::uint32_t>(pair >> 32), two = static_cast<std::uint32_t>(pair);
-        const auto thinnest = [](const Body& body) {
-            const Vec3 h = outside(body.solid);
-            return std::min({h.x, h.y, h.z});
-        };
         // The wall is what does not move, or of two that fly at each other the larger one.
-        const bool first_is_wall = bodies_[one].per_kilo == 0 || (bodies_[two].per_kilo > 0 && thinnest(bodies_[one]) > thinnest(bodies_[two]));
+        const bool first_is_wall = bodies_[one].per_kilo == 0 || (bodies_[two].per_kilo > 0 && thinnest(bodies_[one].solid) > thinnest(bodies_[two].solid));
         Body& wall = bodies_[first_is_wall ? one : two];
         Body& b = bodies_[first_is_wall ? two : one];
-        const float thin = thinnest(b);
+        const float thin = thinnest(b.solid);
         const Vec3 nearing = b.moved - wall.moved;
         if (b.per_kilo == 0 || length(nearing) < thin / 4) {
             continue;
         }
-        // The way of its middle, as the wall sees it, against the wall made a little thicker.
-        const Quat in = back(wall.where.turn);
-        const Vec3 end = engine::turned(in, b.where.at - wall.where.at), way = engine::turned(in, nearing), start = end - way;
-        // When and whether it enters the wall made thicker by `core`: 0 if it is inside already, 1 if it does not.
-        const auto enters = [&](float core) {
+        // The way of its middle against the wall made a little thicker: how much of it is left until it enters. 1 if it never does, or is inside already.
+        const Vec3 start = b.where.at - wall.where.at - nearing;
+        const auto free_until = [&](float thicker) {
             if (wall.ground) {
-                return wall.ground->stops(start, way, core);
+                const Quat in = back(wall.where.turn);
+                const float enter = wall.ground->stops(engine::turned(in, start), engine::turned(in, nearing), thicker);
+                return enter == 0 ? 1.0f : enter;
             }
-            float enter = 0, leave = 1;
-            if (wall.solid.shape == Shape::ball) {
-                const float far = wall.solid.half.x + core, aa = dot(way, way), half_b = dot(start, way), cc = dot(start, start) - far * far;
-                const float under = half_b * half_b - aa * cc;
-                return cc <= 0 ? 0.0f : under < 0 || half_b > 0 ? 1.0f : std::min(1.0f, (-half_b - std::sqrt(under)) / aa);
-            }
-            const auto slab = [&](float from, float by, float half) {
-                half += core;
-                if (std::abs(by) < 1e-9f) {
-                    leave = std::abs(from) > half ? -1 : leave;
-                    return;
-                }
-                const float t0 = (-half - from) / by, t1 = (half - from) / by;
-                enter = std::max(enter, std::min(t0, t1)), leave = std::min(leave, std::max(t0, t1));
-            };
-            const Vec3 size = outside(wall.solid);
-            slab(start.x, way.x, size.x), slab(start.y, way.y, size.y), slab(start.z, way.z, size.z);
-            return enter < leave ? enter : 1.0f;
+            Solid grown = wall.solid;
+            grown.half = grown.half + (grown.shape == Shape::box ? Vec3{thicker, thicker, thicker} : Vec3{thicker, 0, 0});
+            return enters(grown, wall.where.turn, start, nearing);
         };
-        float enter = enters(thin / 4);
-        if (enter == 0) {
-            const float at_wall = enters(0);  // so close already: half of what is left, so that it never gets there
+        float enter = free_until(thin / 4);
+        if (enter == 1) {
+            const float at_wall = free_until(0);  // so close already: half of what is left, so that it never gets there
             enter = at_wall < 1 ? at_wall / 2 : 1;
         }
         if (enter > 0 && enter < 1) {

@@ -222,6 +222,31 @@ void test_heap() {
     }
 }
 
+// A capsule is round: what flies close past it, where the corner of the box round it would be, flies on undisturbed.
+void test_close_past() {
+    World world({.gravity = {}});
+    Setup s;
+    s.solid = {.shape = Shape::capsule, .half = {0.1f, 0.5f, 0}}, s.where = {{0, 0, 0}, {}};
+    world.add(s);
+    std::vector<BodyId> pellets;
+    const Vec3 way = unit({1, 0, 1}), aside = unit({1, 0, -1});
+    s.solid = {.shape = Shape::ball, .half = {0.01f, 0, 0}};
+    for (int i = 0; i < 20; ++i) {  // none begins where another did, so that each is somewhere else when its step ends
+        s.velocity = way * (3 + static_cast<float>(i)), s.where = {Place{} + way * -2 + aside * 0.135f + Vec3{0, 0.05f * static_cast<float>(i) - 0.5f, 0}, {}};
+        pellets.push_back(world.add(s));
+    }
+    float worst = 0;
+    for (int k = 1; k <= 60; ++k) {
+        world.step(1.0f / 60);
+        for (std::size_t i = 0; i < pellets.size(); ++i) {
+            const float gone = dot(world.where(pellets[i]).at - Place{}, way) + 2, wanted = (3 + static_cast<float>(i)) * static_cast<float>(k) / 60;
+            worst = std::max(worst, std::abs(gone - wanted));
+        }
+    }
+    std::println("pellets that fly 2.5 cm past a capsule are {:.2f} mm from their way at most", worst * 1000);
+    CHECK(worst < 1e-3f);
+}
+
 }  // namespace
 
 int main() {
@@ -229,5 +254,6 @@ int main() {
     test_triangle();
     test_roll();
     test_rest();
+    test_close_past();
     test_heap();
 }
