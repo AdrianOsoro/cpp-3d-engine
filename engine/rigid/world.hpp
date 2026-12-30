@@ -3,7 +3,7 @@
 //
 // How a step works, in the manner of "Soft Step" (Erin Catto, box2d.org, 2024):
 //   1. Who could touch whom: the bodies' bounds, sorted along x.
-//   2. Where they touch: touch.hpp, up to four points for each pair.
+//   2. Where they touch: touch.hpp, up to four points for each pair. On ground of triangles (ground.hpp) a pair can touch in several directions.
 //   3. Speeds: each point asks for the push that stops its two bodies from going into each other, one after another, and again
 //      ("sequential impulses"). It begins with the pushes of the step before ("warm starting"), or a tower would never come to rest.
 //      The step is cut into four short ones, which steadies a tower more than four rounds in one step do.
@@ -16,11 +16,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
 #include "engine/base/jobs.hpp"
 #include "engine/base/rotation.hpp"
+#include "engine/rigid/ground.hpp"
+#include "engine/rigid/joint.hpp"
 #include "engine/rigid/touch.hpp"
 
 namespace engine::rigid {
@@ -34,11 +37,7 @@ struct Setup {
     float friction = 0.6f;     // of two bodies that touch, the geometric mean counts
     float bounce = 0;          // 0 to 1; of two, the greater
     float rolling = 0.05f;     // what slows a rolling ball: like friction, but far less. As a football on grass; steel on steel has 0.001
-};
-
-struct BodyId {
-    std::uint32_t slot = UINT32_MAX, round = 0;
-    friend bool operator==(BodyId, BodyId) = default;
+    std::shared_ptr<const Ground> ground{};  // then it is this, not `solid`, and never moves, whatever its density. Many may share one
 };
 
 struct Rules {
@@ -46,13 +45,32 @@ struct Rules {
     int parts = 4;             // each step is cut into so many
 };
 
+struct Meeting {  // of something that is no body itself, but asks what it would touch
+    BodyId body;
+    Vec3 away;        // from that body to the one who asks, length 1
+    float gap = 0;    // below 0: that deep in each other
+    Vec3 from_middle; // where: from the middle of the one who asks,
+    Vec3 on_body;     // and from the body's
+    Vec3 velocity;    // of the body there
+};
+
 class World {
 public:
     explicit World(Rules rules = {}) : rules_(rules) {}
 
     BodyId add(const Setup& setup);
-    bool remove(BodyId id);    // what lay on it wakes up
+    bool remove(BodyId id);    // what lay on it wakes up, and its joints are gone
     bool alive(BodyId id) const { return id.slot < bodies_.size() && bodies_[id.slot].alive && bodies_[id.slot].round == id.round; }
+
+    // Holds two bodies together as they are now. Throws std::invalid_argument if they are not two, or if neither can move.
+    JointId connect(const JointSetup& setup);
+    bool disconnect(JointId id);
+    bool alive(JointId id) const { return id.slot < joints_.size() && joints_[id.slot].alive && joints_[id.slot].round == id.round; }  // it may have broken
+    // These ask for a joint that is alive.
+    float measure(JointId id) const { return joints_[id.slot].measure; }  // of a hinge: also beyond a full turn
+    float pull(JointId id) const { return joints_[id.slot].pull; }        // newtons, in the last step
+    void set_motor(JointId id, Motor motor);                              // wakes both
+    void set_spring(JointId id, Spring spring);
 
     // With `jobs` it is shared out over their threads. How many there are changes nothing: the result is the same to the last bit.
     void step(float seconds, Jobs* jobs = nullptr);
@@ -66,13 +84,18 @@ public:
     Vec3 angular_momentum(BodyId id) const;
     // `push` in newton seconds, at a point `from_middle` of the body. Wakes it.
     void push(BodyId id, Vec3 push, Vec3 from_middle = {});
+    // The same for the weight of what rests on it: that lets it fall asleep, and on what sleeps it does nothing.
+    void bear(BodyId id, Vec3 push, Vec3 from_middle);
     void wake(BodyId id);
+
+    // Adds all that `solid` would touch there, or comes nearer to than `reach`, in the order of the bodies.
+    void meet(const Solid& solid, const Transform& where, float reach, std::vector<Meeting>& out) const;
 
     std::size_t bodies() const { return alive_; }
     std::size_t awake() const;
 
     struct Contact {
-        std::uint32_t a = 0, b = 0;  // slots, a < b
+        std::uint32_t a = 0, b = 0;  // slots, a < b. With ground there is one contact for each direction
         Vec3 away;
         int count = 0;
         struct Point {
@@ -98,6 +121,7 @@ private:
         Vec3 heavy;                  // inertia about its own three axes
         Mat3 loose;                  // 1 / inertia, as the world's axes see it
         Solid solid;
+        std::shared_ptr<const Ground> ground;
         float friction = 0, bounce = 0, rolling = 0, reach = 0;  // reach: from the middle to the farthest corner
         float still = 0;             // seconds
         std::uint32_t round = 0, group = 0;  // group: who fell asleep together
@@ -109,15 +133,55 @@ private:
         bool active;
     };
 
-    // Bodies and contacts that one thread works on: one island, or several small ones.
-    struct Batch {
-        std::uint32_t body, body_end, contact, contact_end;  // in moving_ and in order_
+    struct Joint {
+        JointKind kind = JointKind::ball;
+        std::uint32_t a = 0, b = 0, round = 0;
+        bool alive = false, touch = false;
+        Vec3 on_a, on_b, axis;       // each as its own body sees it, the axis as `a` does
+        Quat lies;                   // how `b` lay as seen from `a`
+        float low = 0, high = 0, breaks = 0;
+        Motor motor;
+        Spring spring;
+        float measure = 0, pull = 0;
+        // The pushes so far in this step: they are kept for the next.
+        Vec3 hold, twist;            // on the shared point, and against turning
+        float below = 0, above = 0, drive = 0, swing = 0;  // of the limits, the motor and the spring
+    };
+    // How the two of a joint lie at this moment.
+    struct Pose {
+        Vec3 ra, rb, apart, axis;    // from each middle to its point, from the one point to the other, and the free way
+        Vec3 wrong;                  // by what turn they are off, as a vector
     };
 
+    // Bodies, contacts and joints that one thread works on: one island, or several small ones.
+    struct Batch {
+        std::uint32_t body, body_end, contact, contact_end, joint, joint_end;  // in moving_, in order_ and in joint_order_
+    };
+
+    // What a contact was a step ago: nothing, one contact, or with ground several one after another.
+    struct Last {
+        const Contact* first = nullptr;
+        std::uint32_t count = 0;
+        bool sleeps = false;  // it stays as it was
+    };
+
+    static void remember(Contact& c, const Contact& was);
+    Bound bound_of(std::uint32_t slot, float seconds) const;
+    void find_pairs(float seconds);
+    void touch_grounds(float seconds, Jobs* jobs);
     void find_contacts(float seconds, Jobs* jobs);
+    float look_ahead(const Body& a, const Body& b, float seconds) const;
     void find_islands();
     void solve_batch(const Batch& batch, float part);
     void bounce(Contact& c);
+    void wake_joined();
+    Pose pose_of(Joint& j) const;
+    void push_again(Joint& j);
+    void solve_joint(Joint& j, float part, bool soft);
+    void hold_together(Joint& j, const Pose& pose, float part, bool soft);
+    void solve_free_way(Joint& j, const Pose& pose, float part, bool soft);
+    void break_joints(float seconds);
+    void list_apart();
     static Vec3 arm(const Body& b, Vec3 point);
     void begin(Contact& c);
     void push_again(Contact& c);
@@ -137,9 +201,14 @@ private:
     std::vector<Bound> bounds_;
     std::vector<std::uint64_t> pairs_;
     std::vector<std::uint8_t> restless_;
-    std::vector<const Contact*> last_;             // for each contact, what it was a step ago
+    std::vector<Last> last_;                       // for each contact
+    std::vector<std::size_t> on_ground_;           // those of pairs_ of which one is ground
+    std::vector<std::vector<Touch>> on_ground_touches_;  // and where they touch
     std::vector<std::uint32_t> order_, place_;     // contacts, island by island; where the next one of an island goes
     std::vector<Batch> batches_;
+    std::vector<Joint> joints_;
+    std::vector<std::uint32_t> free_joints_, joint_order_;
+    std::vector<std::uint64_t> apart_;             // pairs that do not touch, since a joint holds them; in order
     std::size_t alive_ = 0;
     std::uint32_t next_group_ = 1;
 };
