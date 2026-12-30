@@ -6,6 +6,7 @@
 #include <span>
 #include <utility>
 
+#include "engine/rigid/on_way.hpp"
 #include "engine/rigid/world.hpp"
 #include "engine/rigid/world_parts.hpp"
 
@@ -104,6 +105,19 @@ float World::look_ahead(const Body& a, const Body& b, float seconds) const {
     return kLook + nearing * seconds;
 }
 
+// A contact pushes as if both were endless flat walls there. That is right for two that will meet, but one that is fast is stopped by the nearest
+// edge of what it would only have passed. So where they are still far apart it is looked at whether they meet at all. How they turn and fall
+// within the step is not known yet, and so by that much they may miss each other and count as meeting.
+bool World::flies_past(const Body& a, const Body& b, const Touch& t, float seconds) const {
+    const Vec3 way = (b.velocity - a.velocity) * seconds;
+    const float thin = std::min(thinnest(a.solid), thinnest(b.solid));
+    if (dot(way, way) <= thin * thin || std::ranges::any_of(t.point.begin(), t.point.begin() + t.count, [&](const TouchPoint& p) { return p.gap < thin; })) {
+        return false;
+    }
+    const float unsure = kLook + (length(rules_.gravity) * seconds + length(a.spin) * a.reach + length(b.spin) * b.reach) * seconds;
+    return !touches_on_way(a.solid, a.where, b.solid, {b.where.at + way, b.where.turn}, way, unsure);
+}
+
 // Before the contacts are written down, since only this says how many a pair has.
 void World::touch_grounds(float seconds, Jobs* jobs) {
     on_ground_.clear();
@@ -198,7 +212,12 @@ void World::find_contacts(float seconds, Jobs* jobs) {
             return;
         }
         if (!a.ground && !b.ground) {
-            write_down(c, touch(a.solid, a.where.turn, b.solid, b.where.turn, b.where.at - a.where.at, look_ahead(a, b, seconds)));
+            const Touch t = touch(a.solid, a.where.turn, b.solid, b.where.turn, b.where.at - a.where.at, look_ahead(a, b, seconds));
+            write_down(c, t);
+            if (t.count > 0 && flies_past(a, b, t, seconds)) {
+                c.count = 0;
+                return;
+            }
         }
         c.friction = std::sqrt(a.friction * b.friction);
         c.bounce = std::max(a.bounce, b.bounce);
@@ -246,6 +265,20 @@ void World::meet(const Solid& solid, const Transform& where, float reach, std::v
                 const Vec3 on_body = to_world(p.on_a);
                 out.push_back({{i, b.round}, to_world(t.away), p.gap, to_world(p.on_b), on_body, b.velocity + cross(b.spin, on_body)});
             }
+        }
+    }
+}
+
+void World::passing(Place middle, float reach, std::vector<Passing>& out) const {
+    for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
+        const Body& b = bodies_[i];
+        if (!b.alive || b.per_kilo <= 0) {
+            continue;
+        }
+        const Vec3 half_way = b.moved * 0.5f, offset = b.where.at - middle - half_way;  // from the middle of its way
+        const float all = reach + b.reach + length(half_way);
+        if (dot(offset, offset) <= all * all) {
+            out.push_back({{i, b.round}, b.solid, b.where, b.moved});
         }
     }
 }

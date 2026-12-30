@@ -78,7 +78,8 @@ finished only when the owner has seen it as well.
 
 **G. Advanced physics** (begun)
 - [x] Hinges, sliders, motors, springs and ropes, also welds, ball joints, limits, and joints that break: pendulum, spring and motor follow their formulas, and it all ends the same on 1 and 16 threads (`engine_joint_test`, and the scene "Joints", which has no cells and checks itself)
-- [ ] Triggers, explosions, floating, ragdolls, a vehicle, soft bodies
+- [x] Triggers: zones that notice who comes and goes, at 1000 m/s as well, and the same on 1 and 8 threads (`engine_zones_test`, and the scene "Zones", which has no cells and checks itself)
+- [ ] Explosions, floating, ragdolls, a vehicle, soft bodies
 - [ ] Blocks that break loose: a wooden tower is cut through and falls, at a steady 60 frames a second
 
 ## Rules
