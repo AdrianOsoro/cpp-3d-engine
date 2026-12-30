@@ -148,7 +148,8 @@ scripts/lab.sh --model chair.glb
 ```
 
 The script converts it with `engine_convert`, which says what it leaves out, and the lab shows it as large as it is, turning slowly, beside a post as high as
-a person. Colours, metal, roughness and light of its own are there; pictures on the surface are not yet. `tests/models/lamp.gltf` is one to try.
+a person. Colours with their pictures (PNG or JPEG), metal, roughness and light of its own are there; pictures of roughness, metal and bumps are not yet.
+`tests/models/lamp.gltf`, `crate.gltf` and `chair.glb`, which Blender made, are three to try. A `.shape` from before 30 December 2026 has to be converted anew.
 
 ## From a cell to a pixel
 

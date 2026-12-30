@@ -45,9 +45,14 @@ public:
         yard_.fill({-edge, -1, -edge}, {edge - 1, -1, edge - 1}, Yard::stone);
         yard_.finish();
         try {
+            for (const Image& picture : model.pictures) {
+                pictures_.push_back(painter_.keep_textures({&picture, 1}));
+            }
             for (const ShapePart& part : model.parts) {
                 parts_.push_back(painter_.keep_shape(part.shape));
-                things_.push_back({.at = {}, .surface = surface_of(model.materials.at(part.material))});
+                const ShapeMaterial& material = model.materials.at(part.material);
+                things_.push_back({.at = {}, .surface = surface_of(material)});
+                worn_.push_back(material.picture != kNoPicture ? pictures_.at(material.picture) : TextureHandle{});
             }
         } catch (...) {
             forget();
@@ -74,7 +79,7 @@ public:
         groups_.clear();
         for (std::size_t i = 0; i < parts_.size(); ++i) {
             things_[i].at = placement({Place{} + moved, turn}, picture.camera.eye);
-            groups_.push_back({parts_[i], {&things_[i], 1}});
+            groups_.push_back({.shape = parts_[i], .things = {&things_[i], 1}, .textures = worn_[i]});
         }
         painter_.place_shapes(groups_);
     }
@@ -86,6 +91,9 @@ private:
         for (const ShapeHandle part : parts_) {
             painter_.forget_shape(part);
         }
+        for (const TextureHandle picture : pictures_) {
+            painter_.forget_textures(picture);
+        }
     }
     Painter& painter_;
     Yard yard_;
@@ -93,6 +101,7 @@ private:
     Vec3 to_middle_;
     float height_ = 0, reach_ = 0;
     std::vector<ShapeHandle> parts_;
+    std::vector<TextureHandle> pictures_, worn_;  // the second: one for each part
     std::vector<ShapeThing> things_;
     std::vector<ShapeGroup> groups_;
     int turned_ = 0;
