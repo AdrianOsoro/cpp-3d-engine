@@ -47,7 +47,7 @@ finished only when the owner has seen it as well.
 - [x] A converter from glTF 2.0 to a packed file of our own (`engine_convert`): it puts everything in its place, with colours, metal, roughness and light of its own, and tells what it leaves out. 4000 files damaged at random are read or refused, never more (`engine_gltf_test`, also with the sanitizers)
 - [x] Textures in arrays, with mipmaps made in linear light, and anisotropic filtering: black and white points far away are as bright as plain grey, stripes on a floor stay sharp at 25 m, and layers never mix (`engine_card_texture_test`, `engine_texture_test`). Models from files do not carry theirs yet: the converter leaves them out
 - [x] One surface function for blocks and models: GGX, Smith, Schlick, Lambert. No surface gives back more light than it gets, and white ones lose none, to 3 in 100 against the exact sums (`engine_surface_test`); card and software painter agree (`engine_card_test`)
-- [ ] A panel in the lab for materials and lights
+- [x] A panel in the lab for materials and lights: Tab shows knobs for the sun and for a ball. A mouse played by the test turns them, clicks on the panel never reach the game, and another sun gives the same picture as if it had always been there (`engine_panel_test`). Made with Dear ImGui, which the owner allowed on 30 December for developers' tools; no game has it (`engine_layers`)
 - [ ] The lab shows a grid of spheres from rough to smooth and from plastic to metal, and a model from Blender stands there and in a street under the same light
 
 **F. Rigid bodies** (`rigid/`, all measured by `engine_rigid_test`; begun before D and E at the owner's wish of 30 December)
@@ -94,7 +94,7 @@ Not planned: inheritance trees of game objects, and a system of plugins loaded a
 
 - **Language:** C++23 everywhere. C only where another library or program must talk to us: SDL3 is a C library, and scripting, if it comes, may get a small
   interface of C functions. Shaders are GLSL, compiled by glslc.
-- **Packages:** SDL3 and glslc, and for upscaling AMD's FSR 1 (see below), nothing else yet. cgltf (MIT) has the owner's yes
+- **Packages:** SDL3 and glslc, and for upscaling AMD's FSR 1 (see below), nothing else in what a game is made of. Dear ImGui (MIT), only in developers' tools (`panel/`), since 30 December. cgltf (MIT) has the owner's yes
   for step D, in the converter only. Every other package needs their yes when its step comes.
 - **Upscaling** (drawing fewer pixels and working out the rest), wanted by the owner on 29 December 2026. Behind an interface of our own, so that methods
   can be exchanged and no game depends on one. In this order:

@@ -30,6 +30,7 @@ public:
     // Draws it with this share of the pixels each way, and puts it on the screen.
     virtual void show(const Picture& picture, double share, Enlarge enlarge) = 0;
     virtual PictureNumbers numbers() const = 0;
+    virtual Panel* panel() { return nullptr; }
     virtual void read(const Host::Take& take) = 0;  // the picture shown last
 };
 
@@ -69,6 +70,7 @@ public:
     Errands& errands() override { return errands_; }
     FrameTimes times() const override { return timer_.times(); }
     PictureNumbers numbers() const override { return stage_.numbers(); }
+    Panel* panel() override { return stage_.panel(); }
     double share() const override { return share_; }
     bool follow(const ScreenRules& rules) override;
     void halt() override { halted_ = true; }
