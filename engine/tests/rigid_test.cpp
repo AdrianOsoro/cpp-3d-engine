@@ -150,6 +150,41 @@ void test_fast() {
     std::println("fast: {} bodies at 100 m/s, none passed a wall one block thick", thrown);
 }
 
+// Two that fly at each other at 100 m/s each: the middle of neither may ever get into the other, not even between two steps.
+void test_fast_pair() {
+    int count = 0, through = 0;
+    for (const float small : {0.05f, 0.1f, 0.25f, 0.5f}) {
+        for (const float large : {0.1f, 0.25f, 0.5f}) {
+            for (int shapes = 0; shapes < 4; ++shapes) {
+                for (int start = 0; start < 9; ++start) {
+                    World world({.gravity = {}});
+                    Setup a = crate({-9 + start * 0.37, 0.03 * start * static_cast<double>(large), 0}, {small, small, small}), b = crate({9, 0, 0}, {large, large, large});
+                    a.solid.shape = shapes % 2 == 0 ? Shape::box : Shape::ball, b.solid.shape = shapes < 2 ? Shape::box : Shape::ball;
+                    a.velocity = {100, 0, 0}, b.velocity = {-100, 0, 0};
+                    a.spin = {1, 2, static_cast<float>(start)};
+                    const BodyId one = world.add(a), two = world.add(b);
+                    const float core = std::max(small, large);
+                    Vec3 before = world.where(two).at - world.where(one).at;
+                    float nearest = 100;
+                    for (int i = 0; i < 20; ++i) {
+                        world.step(kStep);
+                        const Vec3 now = world.where(two).at - world.where(one).at, way = now - before;
+                        const float along = std::clamp(-dot(before, way) / std::max(1e-9f, dot(way, way)), 0.0f, 1.0f);
+                        const Vec3 near = before + way * along;
+                        nearest = std::min(nearest, std::sqrt(dot(near, near)));
+                        before = now;
+                    }
+                    ++count;
+                    // A tenth less than the larger one's half: one that glances off goes round a corner within a step, and this line cuts it.
+                    through += nearest < core * 0.9f ? 1 : 0;
+                }
+            }
+        }
+    }
+    std::println("fast pair: {} of {} meetings at 200 m/s went into each other", through, count);
+    CHECK(through == 0);
+}
+
 // On a slope a body stays if the slope is less than the friction, and otherwise slides as the formula says.
 void test_slope() {
     for (const float friction : {0.3f, 0.7f}) {
@@ -359,6 +394,7 @@ int main(int count, char** words) {
     test_stack();
     test_slide_over_blocks();
     test_fast();
+    test_fast_pair();
     test_slope();
     test_tip_over();
     test_bounce_and_balls();

@@ -374,22 +374,27 @@ void World::turn_on(Body& b, float part) {
     set_loose(b);
 }
 
-// The last safeguard for what is fast: no middle ever gets into something that does not move. The contacts look ahead as well, but
+// The last safeguard for what is fast: no middle ever gets into another body. The contacts look ahead as well, but
 // they think of flat surfaces and of bodies that hardly turn; a small one that hits a wall at a slant spins like a drill.
 void World::stop_at_walls() {
     for (const std::uint64_t pair : pairs_) {
         const auto one = static_cast<std::uint32_t>(pair >> 32), two = static_cast<std::uint32_t>(pair);
-        const bool first_moves = bodies_[one].per_kilo > 0;
-        Body& b = bodies_[first_moves ? one : two];
-        const Body& wall = bodies_[first_moves ? two : one];
-        const Vec3 h = b.solid.half;
-        const float thin = b.solid.shape == Shape::ball ? h.x : std::min({h.x, h.y, h.z});
-        if (wall.per_kilo > 0 || b.per_kilo == 0 || b.asleep || length(b.moved) < thin / 2) {
+        const auto thinnest = [](const Body& body) {
+            const Vec3 h = body.solid.half;
+            return body.solid.shape == Shape::ball ? h.x : std::min({h.x, h.y, h.z});
+        };
+        // The wall is what does not move, or of two that fly at each other the larger one.
+        const bool first_is_wall = bodies_[one].per_kilo == 0 || (bodies_[two].per_kilo > 0 && thinnest(bodies_[one]) > thinnest(bodies_[two]));
+        Body& wall = bodies_[first_is_wall ? one : two];
+        Body& b = bodies_[first_is_wall ? two : one];
+        const float thin = thinnest(b);
+        const Vec3 nearing = b.moved - wall.moved;
+        if (b.per_kilo == 0 || length(nearing) < thin / 4) {
             continue;
         }
         // The way of its middle, as the wall sees it, against the wall made a little thicker.
         const Quat in = back(wall.where.turn);
-        const Vec3 end = engine::turned(in, b.where.at - wall.where.at), way = engine::turned(in, b.moved), start = end - way;
+        const Vec3 end = engine::turned(in, b.where.at - wall.where.at), way = engine::turned(in, nearing), start = end - way;
         // When and whether it enters the wall made thicker by `core`: 0 if it is inside already, 1 if it does not.
         const auto enters = [&](float core) {
             float enter = 0, leave = 1;
@@ -416,9 +421,11 @@ void World::stop_at_walls() {
             enter = at_wall < 1 ? at_wall / 2 : 1;
         }
         if (enter > 0 && enter < 1) {
-            const Vec3 too_far = b.moved * (1 - enter);
-            b.where.at = b.where.at + (Vec3{} - too_far);
-            b.moved = b.moved - too_far;
+            for (Body* const body : {&b, &wall}) {  // both back to where they met; what never moves has moved by nothing
+                const Vec3 too_far = body->moved * (1 - enter);
+                body->where.at = body->where.at + (Vec3{} - too_far);
+                body->moved = body->moved - too_far;
+            }
         }
     }
 }

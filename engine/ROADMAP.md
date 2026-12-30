@@ -45,7 +45,7 @@ finished only when the owner has seen it as well.
 - [x] A falling body follows the formula: 19.66 m in 2 s, the formula says 19.62
 - [x] A stack of 10 boxes stays still for a minute and sleeps: not a hair to the side, 5 mm lower at each joint, asleep after 1.05 s
 - [x] A box slides 20 m over flat blocks without hopping: 24.44 m, the formula says 24.46
-- [x] A body at 100 m/s does not pass a wall one block thick: 126 throws, straight and at a slant. Not yet safe: two fast bodies that meet each other
+- [x] A body at 100 m/s does not pass a wall one block thick: 126 throws, straight and at a slant. Nor do two that fly at each other at 100 m/s each: 432 meetings
 - [x] The same scene ends in the same state on 1, 4 and 16 threads: 1000 bodies, to the last bit. Threads share out groups that do not touch, so one single big heap still runs on one thread
 - [x] A stack 300 km from the middle behaves as at the middle
 - [x] How many moving bodies fit into 2 ms: in towers of 5, all awake, about 900 boxes on one thread; 2000 take 1.6 ms on four and 1.1 ms on eight
