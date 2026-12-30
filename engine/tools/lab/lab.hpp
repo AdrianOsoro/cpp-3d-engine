@@ -16,7 +16,7 @@
 
 namespace lab {
 
-enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, count };
+enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, next_scene, count };
 inline constexpr std::array kKeyRows{
     engine::row(Action::again, "again", "From the start", {"key R", "pad y"}),
     engine::row(Action::pause, "pause", "Stand still, go on", {"key P", "pad x"}),
@@ -27,6 +27,7 @@ inline constexpr std::array kKeyRows{
     engine::row(Action::look, "look", "Look round", {"mouse left"}),
     engine::row(Action::help, "help", "Show the keys", {"key F1", "pad back"}),
     engine::row(Action::knobs, "knobs", "Knobs", {"key Tab"}),
+    engine::row(Action::next_scene, "next_scene", "Next scene", {"key N"}),
 };
 // Every scene is first seen from the south and from above, most of them a little from the east. The sun stands high behind the eye there, so
 // that the sides one looks at are in its light, one more than the other.

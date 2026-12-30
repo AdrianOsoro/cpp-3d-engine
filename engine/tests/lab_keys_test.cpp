@@ -26,8 +26,8 @@ Actions press(std::string_view key) {
         out.slot = key[4] - '1';
         return out;
     }
-    if (key == "no scene") {  // a number after the last scene
-        out.slot = static_cast<int>(lab::scenes().size());
+    if (key.starts_with("scene ")) {  // by its number, for there are more than keys
+        out.slot = std::stoi(std::string(key.substr(6))) - 1;
         return out;
     }
     const Bindings usual(lab::kKeys);
@@ -105,12 +105,17 @@ void test_again() {
 }
 
 void test_scenes() {
-    const std::vector<Seen> seen = play({"", "key 3", "key 2", "key 1", "no scene", "", "key 9"});
+    const std::vector<Seen> seen = play({"", "key 3", "key 2", "key 1", std::format("scene {}", lab::scenes().size() + 1), "", "key 9"});
     const auto name = [](std::size_t i) { return lab::scenes().at(i)->name; };
     CHECK(lab::scenes().size() >= 3 && seen[0].scene == name(0));
     CHECK(seen[1].scene == name(2) && seen[2].scene == name(1) && seen[3].scene == name(0));
     CHECK(seen[4].scene == name(0) && seen[4].steps >= seen[3].steps && seen[5].steps > seen[3].steps);  // nothing happens
     CHECK(seen[6].scene == name(lab::scenes().size() >= 9 ? 8 : 0));
+    // N reaches all of them, one after another, and then the first again.
+    const std::vector<Seen> round = play(std::vector<std::string>(lab::scenes().size(), "key N"));
+    for (std::size_t i = 0; i < round.size(); ++i) {
+        CHECK(round[i].scene == name((i + 1) % round.size()));
+    }
 }
 
 void test_words() {
@@ -126,7 +131,7 @@ void test_recording() {
     LoopRules rules{.title = "Lab", .actions = lab::kKeys, .record = folder / "lab.game"};
     std::vector<std::string> keys;
     for (std::size_t scene = 0; scene < lab::scenes().size(); ++scene) {
-        keys.push_back(scene == 0 ? "" : std::format("key {}", scene + 1));
+        keys.push_back(scene == 0 ? "" : std::format("scene {}", scene + 1));
         keys.insert(keys.end(), 150, "");
     }
     const std::vector<Seen> seen = play(keys, 1.0 / 60, rules);
