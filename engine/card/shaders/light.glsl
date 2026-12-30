@@ -48,10 +48,15 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
 }
 
 // A face of a block. `apart`: near ones are to be told apart.
-vec3 lit(vec3 colour, vec2 look, uint side, vec3 from_eye, float corners, bool apart) {
+// `normal`: which way it leans there, see relief.glsl.
+vec3 outward_of(uint side) {
     vec3 outward = vec3(0.0);
     outward[side >> 1] = (side & 1u) == 0u ? 1.0 : -1.0;
-    vec3 light = light_from(colour, look, outward, outward, from_eye, corners, false, vec3(0.0));
+    return outward;
+}
+vec3 lit(vec3 colour, vec2 look, vec3 normal, uint side, vec3 from_eye, float corners, bool apart) {
+    const vec3 outward = outward_of(side);
+    vec3 light = light_from(colour, look, normal, outward, from_eye, corners, false, vec3(0.0));
     const float far = length(from_eye);
     if (apart && far < 200.0) {
         // Each block a little lighter or darker. Not where a pattern makes one surface of them.
@@ -60,4 +65,4 @@ vec3 lit(vec3 colour, vec2 look, uint side, vec3 from_eye, float corners, bool a
     }
     return hazy(light, from_eye);
 }
-vec3 lit(vec3 colour, vec2 look, uint side, vec3 from_eye, float corners) { return lit(colour, look, side, from_eye, corners, true); }
+vec3 lit(vec3 colour, vec2 look, uint side, vec3 from_eye, float corners) { return lit(colour, look, outward_of(side), side, from_eye, corners, true); }

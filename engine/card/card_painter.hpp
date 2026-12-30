@@ -53,6 +53,7 @@ public:
     void forget_shape(ShapeHandle shape) override;
     TextureHandle keep_textures(std::span<const Image> layers) override;
     void forget_textures(TextureHandle textures) override;
+    TextureHandle keep_reliefs(std::span<const Relief> layers) override;
     void place_shapes(std::span<const ShapeGroup> groups) override;
     void place_lamps(std::span<const Lamp> lamps) override;
     void light_cells(const LitCellsNews& news) override;
@@ -110,7 +111,7 @@ public:
     // What the materials call water, and surfaces of it, look like water from now on. Without this call nothing is kept for it. If the
     // card refuses, everything stays as it was.
     void use_waters(std::span<const Water> waters) override;
-    void use_patterns(std::span<const Image> patterns) override;
+    void use_patterns(const Patterns& patterns) override;
     // Water that is no cells, and how long the waves have run. Both stay until told otherwise.
     void lay_waters(std::span<const WaterSurface> surfaces, double seconds);
     void show_edges(const std::optional<BoxEdges>& edges);

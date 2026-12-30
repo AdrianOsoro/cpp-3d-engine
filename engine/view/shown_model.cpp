@@ -7,15 +7,20 @@ namespace engine {
 ShownModel::ShownModel(Painter& painter, const ShapeModel& model) : painter_(painter) {
     must_fit(model);
     pictures_.reserve(model.pictures.size());
+    reliefs_.reserve(model.reliefs.size());
     parts_.reserve(model.parts.size());  // so that nothing can fail between keeping a thing and writing down that we did
     try {
         for (const Image& picture : model.pictures) {
             pictures_.push_back(painter.keep_textures({&picture, 1}));
         }
+        for (const Relief& relief : model.reliefs) {
+            reliefs_.push_back(painter.keep_reliefs({&relief, 1}));
+        }
         for (const ShapePart& part : model.parts) {
             const ShapeMaterial& m = model.materials[part.material];
             parts_.push_back({.shape = painter.keep_shape(part.shape),
                               .picture = m.picture != kNoPicture ? pictures_[m.picture] : TextureHandle{},
+                              .relief = m.relief != kNoPicture ? reliefs_[m.relief] : TextureHandle{},
                               .surface = {.red = m.colour[0], .green = m.colour[1], .blue = m.colour[2], .rough = m.rough, .shines = m.glows, .metal = m.metal},
                               .things = {}});
             for (const ShapeCorner& corner : part.shape.corners) {
@@ -35,8 +40,10 @@ void ShownModel::forget() {
     for (const Part& part : parts_) {
         painter_.forget_shape(part.shape);
     }
-    for (const TextureHandle picture : pictures_) {
-        painter_.forget_textures(picture);
+    for (const std::vector<TextureHandle>* const all : {&pictures_, &reliefs_}) {
+        for (const TextureHandle one : *all) {
+            painter_.forget_textures(one);
+        }
     }
 }
 
@@ -46,7 +53,7 @@ void ShownModel::show(std::span<const Placement> places, std::vector<ShapeGroup>
         for (const Placement& at : places) {
             part.things.push_back({.at = at, .surface = part.surface});
         }
-        out.push_back({.shape = part.shape, .things = part.things, .textures = part.picture, .who = who});
+        out.push_back({.shape = part.shape, .things = part.things, .textures = part.picture, .who = who, .reliefs = part.relief});
     }
 }
 

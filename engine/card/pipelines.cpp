@@ -170,10 +170,10 @@ CardPainter::Parts::WorldPrograms CardPainter::Parts::world_programs(SDL_GPUSamp
     if (over_time) {
         const auto moves = [&](const char* name, std::span<const std::uint32_t> code, std::uint32_t samplers) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = samplers, .buffers = 3, .uniforms = 3}); };
         const CardShader thing = make_shader(device, "things", kThingVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 4, .uniforms = 2});
-        made.thing_solid = pipeline(device, "things, solid", thing, moves("things, solid", kThingSolidFrag, 9), Does::hides, with, kLightFormat, {.pictures = 2});
+        made.thing_solid = pipeline(device, "things, solid", thing, moves("things, solid", kThingSolidFrag, 10), Does::hides, with, kLightFormat, {.pictures = 2});
         made.thing_cut_out = pipeline(device, "things, cut out", thing, moves("things, cut out", kThingCutOutFrag, 8), Does::hides, with, kLightFormat, {.pictures = 2});
     }
-    made.solid = pipeline(device, "solid", world, lit("solid", kSolidFrag, 3, 9), Does::hides, with, kLightFormat, into);
+    made.solid = pipeline(device, "solid", world, lit("solid", kSolidFrag, 3, 10), Does::hides, with, kLightFormat, into);
     made.cut_out = pipeline(device, "cut out", world, lit("cut out", kCutOutFrag, 3), Does::hides, with, kLightFormat, into);
     made.glass = pipeline(device, "glass", world, lit("glass", kGlassFrag, 2), Does::tints, with, kLightFormat, into);
     made.sky = pipeline(device, "sky", whole, make_shader(device, "sky", kSkyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 2, .uniforms = 1}), Does::fills_rest, with, kLightFormat, into);

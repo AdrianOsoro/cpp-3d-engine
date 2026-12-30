@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include "engine/base/log.hpp"
+#include "engine/view/coverings.hpp"
 #include "engine/view/grain.hpp"
 #include "render/looks.hpp"
 
@@ -223,9 +224,29 @@ Restored restore(const Region& region) {
 // What the map paves its roads with, and what it lays its tram tracks in. Half of a road lies half a block higher or lower.
 constexpr std::array<std::string_view, 4> kRoad{"minecraft:gray_concrete", "minecraft:gray_concrete_slab", "minecraft:tuff", "minecraft:tuff_slab"};
 constexpr std::array<std::string_view, 2> kPaint{"minecraft:white_concrete", "minecraft:white_concrete_slab"};  // the lines on them
-enum Pattern : std::uint8_t { kPlain, kAsphalt, kWorn };  // counted as RegionFolder::patterns() lists them
-Pattern pattern_on_top(std::string_view name) {  // only there: walls are made of the same
-    return std::ranges::contains(kRoad, name) ? kAsphalt : std::ranges::contains(kPaint, name) ? kWorn : kPlain;
+enum Pattern : std::uint8_t { kPlain, kAsphalt, kWorn, kBricks, kStones, kPlanks, kConcrete, kPlaster };  // counted as RegionFolder::patterns() lists them
+// The names say what a block is made of, whatever its shape and colour: "minecraft:red_sandstone_stairs".
+Pattern pattern_of(std::string_view name) {
+    const auto has = [&](std::string_view part) { return name.contains(part); };
+    if (has("powder") || has("glazed") || has("ore") || has("button") || has("plate") || has("grindstone") || has("glowstone") || has("redstone") || has("dripstone") || has("lodestone")) {
+        return kPlain;
+    }
+    if (has("concrete")) {
+        return kConcrete;
+    }
+    if (has("terracotta")) {
+        return kPlaster;
+    }
+    if (has("brick")) {
+        return has("stone") || has("slate") || has("tuff") ? kStones : kBricks;
+    }
+    if (has("stone") || has("andesite") || has("diorite") || has("granite") || has("quartz") || has("polished_tuff") || has("polished_deepslate")) {
+        return kStones;
+    }
+    return has("planks") || ((has("_slab") || has("_stairs")) && (has("oak") || has("spruce") || has("birch") || has("acacia") || has("jungle") || has("mangrove") || has("cherry"))) ? kPlanks : kPlain;
+}
+Pattern pattern_on_top(std::string_view name) {  // roads: walls are made of the same
+    return std::ranges::contains(kRoad, name) ? kAsphalt : std::ranges::contains(kPaint, name) ? kWorn : pattern_of(name);
 }
 
 std::uint16_t Appearance::material(const engine::Material& wanted) {
@@ -270,7 +291,9 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
         to.empty = from.empty;
         to.light = from.glows ? 14 : 0;
         to.body = bodies.try_emplace(name, static_cast<std::uint16_t>(bodies.size())).first->second;
-        to.material.fill(material(same_but(from.side)));
+        engine::Material side = same_but(from.side);
+        side.pattern = pattern_of(name);
+        to.material.fill(material(side));
         engine::Material top = same_but(from.top);
         top.pattern = pattern_on_top(name);
         to.material[engine::index_of(engine::Side::up)] = material(top);
@@ -284,8 +307,14 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
 }
 
 // Stones of a centimetre and a half, as in the roads of Melbourne; and the same ones under a coat of paint.
-std::vector<engine::Image> RegionFolder::patterns() {
-    return {engine::make_grain({.stones = 270, .uneven = 0.35F, .gaps = 0.4F, .spots = 0.12F}), engine::make_grain({.stones = 270, .uneven = 0.12F, .gaps = 0.3F, .spots = 0.15F})};
+engine::Patterns RegionFolder::patterns() {
+    engine::Patterns out;
+    engine::add_level(out, engine::make_grain({.stones = 270, .uneven = 0.35F, .gaps = 0.4F, .spots = 0.12F}));
+    engine::add_level(out, engine::make_grain({.stones = 270, .uneven = 0.12F, .gaps = 0.3F, .spots = 0.15F}));
+    for (const engine::Covering& covering : {engine::make_bricks(), engine::make_stones(), engine::make_planks(), engine::make_concrete(), engine::make_plaster()}) {
+        engine::add_as_pattern(out, covering);
+    }
+    return out;
 }
 
 // The Yarra: brown with clay, so that one sees no further than about a metre into it, and calm. The map knows only one sort of water.

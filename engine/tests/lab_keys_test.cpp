@@ -113,12 +113,13 @@ void test_scenes() {
     const auto name = [](std::size_t i) { return lab::scenes().at(i)->name; };
     CHECK(lab::scenes().size() >= 3 && seen[0].scene == name(0));
     CHECK(seen[1].scene == name(2) && seen[2].scene == name(1) && seen[3].scene == name(0));
-    CHECK(seen[4].scene == name(0) && seen[4].steps >= seen[3].steps && seen[5].steps > seen[3].steps);  // there is none, so nothing happens
+    CHECK(seen[4].scene == name(0) && seen[4].steps >= seen[3].steps && seen[5].steps > seen[3].steps);  // nothing happens
     if (lab::scenes().size() >= 9) {
         CHECK(seen[6].scene == name(8) && seen[6].steps <= seen[5].steps && seen[7].scene == name(8));  // the ninth, from its beginning, and it stays
     } else {
         CHECK(seen[6].scene == name(0) && seen[6].steps >= seen[5].steps);
     }
+    CHECK(play({"wheel"})[0].scene == name(1));
     // N reaches all of them, one after another, and then the first again.
     const std::vector<Seen> round = play(std::vector<std::string>(lab::scenes().size(), "key N"));
     for (std::size_t i = 0; i < round.size(); ++i) {
@@ -139,7 +140,7 @@ void test_recording() {
     LoopRules rules{.title = "Lab", .actions = lab::kKeys, .record = folder / "lab.game"};
     std::vector<std::string> keys;
     for (std::size_t scene = 0; scene < lab::scenes().size(); ++scene) {
-        keys.push_back(scene == 0 ? "" : scene < 9 ? std::format("key {}", scene + 1) : "wheel");  // the wheel goes to the next one, as N does
+        keys.push_back(scene == 0 ? "" : std::format("scene {}", scene + 1));
         keys.insert(keys.end(), 150, "");
     }
     const std::vector<Seen> seen = play(keys, 1.0 / 60, rules);

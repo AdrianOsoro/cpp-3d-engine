@@ -27,14 +27,14 @@ public:
 private:
     struct Part {
         ShapeHandle shape{};
-        TextureHandle picture{};
+        TextureHandle picture{}, relief{};
         Surface surface;
         std::vector<ShapeThing> things;
     };
     void forget();
     Painter& painter_;
     std::vector<Part> parts_;
-    std::vector<TextureHandle> pictures_;
+    std::vector<TextureHandle> pictures_, reliefs_;
     Vec3 low_{1e9F, 1e9F, 1e9F}, high_{-1e9F, -1e9F, -1e9F};
 };
 
