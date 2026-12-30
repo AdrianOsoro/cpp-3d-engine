@@ -233,7 +233,7 @@ private:
         tell(look.metallic_roughness_texture.texture != nullptr || from.normal_texture.texture != nullptr || from.occlusion_texture.texture != nullptr || from.emissive_texture.texture != nullptr,
              "its pictures of anything but colour (metal, roughness, bumps, shade, light)");
         tell(from.alpha_mode != cgltf_alpha_mode_opaque, "what lets light through: it will be solid");
-        tell(from.double_sided != 0, "the back of thin sheets, which will not be seen");
+        tell(from.double_sided != 0, "the back of its surfaces, which matters only for thin sheets such as leaves (if it has none, tick 'Backface Culling' in Blender's material, and this line goes)");
         out_.model.materials.push_back(std::move(to));
     }
 
