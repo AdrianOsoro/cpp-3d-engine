@@ -585,7 +585,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   concrete: nothing is taken from a photograph or another game. It repeats every four metres; the same picture seven times larger and softly laid
   over it hides that. Blocks with a pattern are not made lighter or darker one by one: a road is one surface. On what is solid only, not on
   leaves, glass or water, and only as colour: the grain does not catch the light. The software painter shows the plain colour.
-  `engine_grain_test`, `engine_card_pattern_test` (it lies still in the world, also 300 km out).
+  `engine_grain_test`, `engine_card_pattern_test` (it lies still in the world, also 300 km out). Cost at 1920 by 1080 where a road fills half
+  of the picture: 4.5 ms before, 5.0 with it.
 - **A lamp can throw shadows.** `Lamp::shadows` gives it a sheet with six fields: what it sees to the east, west, up, down, south and north
   (`card/lamp_shadows.cpp`). It is drawn anew only if something in the lamp's reach has changed, which costs 0.08 ms in the lab's small yard. What
   asking the sheet costs each pixel is lost in the noise there: 1.8 to 1.9 ms for the world without shadows, 1.8 to 2.0 with, at three times the
