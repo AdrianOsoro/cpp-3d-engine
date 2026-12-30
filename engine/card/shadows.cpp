@@ -31,7 +31,7 @@ constexpr std::uint32_t kShadowCutOutFrag[] =
 
 constexpr auto kMapFormat = SDL_GPU_TEXTUREFORMAT_D16_UNORM;  // every card can draw and read it, and it is half as large as D32
 constexpr double kHole = 1.0 / 8;                             // metres, see cut_out.frag
-constexpr float kGrow = 0.04F;                                // of a texel, as in card_painter.cpp
+constexpr float kGrow = 0.04F;                                // of a texel, as in draw_world.cpp
 
 struct Suns {  // see shadow.glsl
     std::array<float, 4> reach;
