@@ -16,6 +16,7 @@
 #include "engine/platform/bindings.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/model.hpp"
+#include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/texture.hpp"
 #include "engine/view/water.hpp"
@@ -26,6 +27,7 @@ namespace engine {
 
 struct Daylight;
 struct Lamp;
+struct Puff;
 struct EyeRules;
 struct LitCellsNews;
 
@@ -65,6 +67,7 @@ struct ShapeGroup {
     TextureHandle textures{};  // the colour of each thing is multiplied by a picture; none: plain
     std::uint32_t layer = 0;   // which of them
     std::span<const std::uint64_t> who{};  // as in ModelGroup
+    TextureHandle reliefs{};   // from keep_reliefs(), the same layer; none: smooth
 };
 
 // The free value of a Side. In a word that says how a surface looks it means: this belongs to a model, and faces anywhere.
@@ -89,8 +92,10 @@ public:
     virtual void use_waters(std::span<const Water>) {}
     // What the numbers in Material::pattern mean, from now on: pictures of one size, kPatternMetres wide, which make a colour lighter where
     // they are lighter than half the light (188 on the screen) and darker where they are darker. On average they should be that, or the
-    // material looks another colour from near than from far. A painter that cannot draw them shows the plain colour.
-    virtual void use_patterns(std::span<const Image>) {}
+    // material looks another colour from near than from far. The same picture lies there once more, larger and soft, so that nobody sees it come
+    // again; the fourth number says how much that counts: 255 for grains, little for bricks, which would look like stains. Their reliefs make the faces look uneven: their right is x, or z on what looks east or west,
+    // and their down is y, or z on floors. A painter that cannot draw them shows the plain colour.
+    virtual void use_patterns(const Patterns&) {}
     virtual MeshHandle keep(const Mesh& mesh) = 0;
     // From now on the handle shows nothing, whatever is kept later. To use it still is a mistake, which the log tells.
     virtual void forget(MeshHandle mesh) = 0;
@@ -102,12 +107,18 @@ public:
     // The same for shapes of triangles. The software painter leaves them out.
     virtual ShapeHandle keep_shape(const Shape&) { return {}; }
     virtual void forget_shape(ShapeHandle) {}
+    // From the next picture on its corners lie elsewhere, as those of a flag in the wind. As many as it was kept with, and the same triangles.
+    virtual void change_shape(ShapeHandle, std::span<const ShapeCorner>) {}
     virtual void place_shapes(std::span<const ShapeGroup>) {}
     // Pictures for shapes, all of one size. They repeat beyond their edges. Throws std::invalid_argument if they do not fit together.
     virtual TextureHandle keep_textures(std::span<const Image>) { return {}; }
     virtual void forget_textures(TextureHandle) {}
+    // The same for reliefs, see view/relief.hpp. They are given back with forget_textures() too.
+    virtual TextureHandle keep_reliefs(std::span<const Relief>) { return {}; }
     // Lamps that light what is near them, in all pictures from now on until told otherwise. The span stays the caller's, as with models.
     virtual void place_lamps(std::span<const Lamp>) {}
+    // Smoke, fire and sparks, in the same way. The software painter leaves them out.
+    virtual void place_puffs(std::span<const Puff>) {}
     // The light that spreads from cell to cell, from now on: without it the sky lights the inside of a house as if it had no roof. Only for
     // what is one metre to a cell. The painter keeps what it needs of the news.
     virtual void light_cells(const LitCellsNews&) {}

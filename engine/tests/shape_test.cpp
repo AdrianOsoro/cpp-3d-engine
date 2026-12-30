@@ -57,7 +57,25 @@ void test_shape(const Shape& shape, float area, float volume) {
 int main() {
     constexpr float kPi = 3.14159265F;
     test_shape(ball(64), 4 * kPi, 4 * kPi / 3);
+    test_shape(capsule(0.5F, 0.75F, 64), kPi + 1.5F * kPi, kPi / 6 + 1.5F * kPi / 4);
     test_shape(ring(2, 0.5F, 96, 48), 4 * kPi * kPi, kPi * kPi);
+    // The faces, the four quarters of a cylinder along each edge, and a ball at the corners.
+    const float x = 0.9F, y = 0.4F, z = 0.2F, r = 0.1F, edges = 8 * (x + y + z) - 24 * r;
+    const float flat = 8 * ((x - r) * (y - r) + (y - r) * (z - r) + (z - r) * (x - r)), core = 8 * (x - r) * (y - r) * (z - r);
+    test_shape(rounded_box({x, y, z}, r, 64), flat + edges / 4 * 2 * kPi * r + 4 * kPi * r * r, core + flat * r + edges / 4 * kPi * r * r + 4 * kPi / 3 * r * r * r);
+    CHECK(throws<std::invalid_argument>([] { rounded_box({1, 1, 0.05F}, 0.1F, 8); }));
+    // A beam: two ends, and between them the four sides and four quarters of a cylinder.
+    const float end = 4 * y * z - (4 - kPi) * r * r, round_it = 4 * (y + z) - 8 * r + 2 * kPi * r;
+    test_shape(timber({x, y, z}, r, 2, {0.3F, 0.7F}), 2 * end + 2 * x * round_it, 2 * x * end);
+    CHECK(throws<std::invalid_argument>([] { timber({1, 1, 0.05F}, 0.1F, 2, {}); }));
+    // A formula of a ball is that ball, and where it closes there is no seam in the light.
+    const auto formula = [](float round, float down) { return Vec3{std::sin(down * kPi) * std::cos(2 * kPi * round), std::cos(down * kPi), -std::sin(down * kPi) * std::sin(2 * kPi * round)}; };
+    const Shape bent_ball = bent(64, 32, formula);
+    test_shape(bent_ball, 4 * kPi, 4 * kPi / 3);
+    for (const ShapeCorner& c : bent_ball.corners) {
+        CHECK(std::abs(c.at.y) > 0.99F || dot(c.normal, c.at) > 0.9999F);
+    }
+    CHECK(throws<std::invalid_argument>([&] { bent(2, 8, formula); }) && throws<std::invalid_argument>([] { bent(8, 8, [](float, float) { return Vec3{1 / 0.0F, 0, 0}; }); }));
     Shape bad = ball(8);
     bad.triangles[5] = static_cast<std::uint32_t>(bad.corners.size());
     CHECK(throws<std::invalid_argument>([&] { must_fit(bad); }));
@@ -67,6 +85,6 @@ int main() {
     bad = ball(8);
     bad.corners[3].normal.y = std::numeric_limits<float>::quiet_NaN();
     CHECK(throws<std::invalid_argument>([&] { must_fit(bad); }));
-    CHECK(throws<std::invalid_argument>([] { ball(3); }) && throws<std::invalid_argument>([] { ring(1, 1, 8, 8); }));
+    CHECK(throws<std::invalid_argument>([] { capsule(1, 1, 6); }) && throws<std::invalid_argument>([] { ball(3); }) && throws<std::invalid_argument>([] { ring(1, 1, 8, 8); }));
     std::println("shapes: all good");
 }

@@ -9,6 +9,7 @@
 #include "engine/card/models.hpp"
 #include "engine/card/shapes.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/puffs.hpp"
 #include "engine/card/water.hpp"
 
 namespace engine {
@@ -166,14 +167,14 @@ CardPainter::Parts::WorldPrograms CardPainter::Parts::world_programs(SDL_GPUSamp
     const Into into{.pictures = over_time ? 2U : 1U, .only_first = true};  // only what moves says how
     const CardShader world = make_shader(device, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1});
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    const auto lit = [&](const char* name, std::span<const std::uint32_t> code, std::uint32_t buffers, std::uint32_t samplers = 7) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = samplers, .buffers = buffers, .uniforms = 2}); };
+    const auto lit = [&](const char* name, std::span<const std::uint32_t> code, std::uint32_t buffers, std::uint32_t samplers = 8) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = samplers, .buffers = buffers, .uniforms = 2}); };
     if (over_time) {
         const auto moves = [&](const char* name, std::span<const std::uint32_t> code, std::uint32_t samplers) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = samplers, .buffers = 3, .uniforms = 3}); };
         const CardShader thing = make_shader(device, "things", kThingVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 4, .uniforms = 2});
-        made.thing_solid = pipeline(device, "things, solid", thing, moves("things, solid", kThingSolidFrag, 8), Does::hides, with, kLightFormat, {.pictures = 2});
-        made.thing_cut_out = pipeline(device, "things, cut out", thing, moves("things, cut out", kThingCutOutFrag, 7), Does::hides, with, kLightFormat, {.pictures = 2});
+        made.thing_solid = pipeline(device, "things, solid", thing, moves("things, solid", kThingSolidFrag, 10), Does::hides, with, kLightFormat, {.pictures = 2});
+        made.thing_cut_out = pipeline(device, "things, cut out", thing, moves("things, cut out", kThingCutOutFrag, 8), Does::hides, with, kLightFormat, {.pictures = 2});
     }
-    made.solid = pipeline(device, "solid", world, lit("solid", kSolidFrag, 3, 8), Does::hides, with, kLightFormat, into);
+    made.solid = pipeline(device, "solid", world, lit("solid", kSolidFrag, 3, 10), Does::hides, with, kLightFormat, into);
     made.cut_out = pipeline(device, "cut out", world, lit("cut out", kCutOutFrag, 3), Does::hides, with, kLightFormat, into);
     made.glass = pipeline(device, "glass", world, lit("glass", kGlassFrag, 2), Does::tints, with, kLightFormat, into);
     made.sky = pipeline(device, "sky", whole, make_shader(device, "sky", kSkyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 2, .uniforms = 1}), Does::fills_rest, with, kLightFormat, into);
@@ -196,6 +197,9 @@ void CardPainter::Parts::make_pipelines() {
     info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
     info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     mixing = make_sampler(device, "mixing four", info);
+    info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+    info.max_lod = 16;
+    mixing_sizes = make_sampler(device, "mixing four of two sizes", info);
 }
 
 CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, int wide, int high, SDL_GPUSampleCount count) {

@@ -7,6 +7,7 @@ layout(location = 2) out vec3 normal;
 layout(location = 3) flat out vec4 own;
 layout(location = 4) out vec2 on_image;
 layout(location = 5) flat out uint layer;
+layout(location = 7) out vec4 along;  // where the picture's right is; w: see ShapeCorner
 
 void put_corner() {
     const ShapeCorner corner = corners[gl_VertexIndex];
@@ -20,5 +21,6 @@ void put_corner() {
     // right for both, but for the length, which the next program makes 1.
     const vec3 upright = vec3(corner.at.w, corner.normal.xy), a = thing.rows[0].xyz, b = thing.rows[1].xyz, c = thing.rows[2].xyz;
     normal = normalize(vec3(dot(cross(b, c), upright), dot(cross(c, a), upright), dot(cross(a, b), upright)));
+    along = vec4(dot(a, corner.along.xyz), dot(b, corner.along.xyz), dot(c, corner.along.xyz), corner.along.w);
     gl_Position = on_picture(from_eye);
 }

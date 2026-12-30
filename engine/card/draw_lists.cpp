@@ -6,6 +6,7 @@
 #include "engine/base/must.hpp"
 #include "engine/card/models.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/puffs.hpp"
 #include "engine/card/shadows.hpp"
 #include "engine/card/shapes.hpp"
 #include "engine/card/water.hpp"
@@ -226,6 +227,7 @@ std::uint64_t CardPainter::Parts::content_of(const Camera& camera) const {
     add(models->content());
     add(shapes->content());
     add(lamps->content());
+    add(puffs->content());
     add(waters->content());
     return sum;
 }

@@ -30,6 +30,7 @@ public:
 
     ShapeHandle keep(const Shape& shape);
     void forget(ShapeHandle shape);
+    void change(ShapeHandle shape, std::span<const ShapeCorner> corners);  // see Painter::change_shape()
     Textures& textures() { return textures_; }
     void place(std::span<const ShapeGroup> groups);  // the spans in them must stay until send()
 
@@ -41,6 +42,9 @@ public:
     void draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // and here the others. The third uniform is that of moved.glsl
     // Into a shadow map, whose own pipeline is bound. `shift`: from the map's middle to the eye. Returns how many triangles that were.
     std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
+    // The same for a picture of depths as the eye sees them. Without what only throws a shadow.
+    void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
+    bool any_in_view() const;
     std::span<const Caster> casters() const { return casters_; }  // of this picture
     std::uint64_t content() const;                                // one number for all that was placed
 
@@ -55,15 +59,24 @@ private:
         CardBuffer corners, indices;
         std::uint32_t count = 0;  // of indices
         Caster around{};
+        // Only of a shape that changes:
+        CardBuffer corners_before;  // as they lay in the picture before
+        CardTransfer way;
+        std::vector<ShapeCorner> next;  // that the card does not have yet
+        std::size_t many = 0;           // corners
+        std::uint64_t changes = 0;
+        bool changed = false;  // since the picture before: only then those from before count
     };
     struct Shown {  // a group of this picture
         const Kept* shape;
+        ShapeHandle handle;
         std::uint32_t first, things;
         bool only_shadow;
-        TextureHandle textures;
+        TextureHandle textures, reliefs;
         std::uint32_t layer;
         bool moves;  // they say who they are, and somebody wants to know
     };
+    void send_changes(SDL_GPUCommandBuffer* buffer);
     std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift) const;  // returns how many triangles
 
     SDL_GPUDevice* device_;

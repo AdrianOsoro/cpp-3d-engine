@@ -4,6 +4,7 @@
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
+#include <utility>
 
 namespace engine {
 
@@ -73,6 +74,89 @@ Shape ball(int parts) {
     });
 }
 
+Shape capsule(float radius, float half_line, int parts) {
+    if (parts < 4 || parts % 4 != 0 || !(radius > 0) || !(half_line >= 0)) {
+        throw std::invalid_argument("a capsule needs a multiple of four parts, a radius and a line");
+    }
+    const int rows = parts / 2 + 1, to_middle = parts / 4;  // a ball's rows, of which the middle one is drawn apart into two
+    return net(parts, rows, [&](float right, float down) {
+        const int row = static_cast<int>(std::lround(down * static_cast<float>(rows)));
+        const bool above = row <= to_middle;
+        const float round = right * kRound, tilt = static_cast<float>(above ? row : row - 1) / static_cast<float>(parts / 2) * kRound / 2;
+        const Vec3 out{std::sin(tilt) * std::cos(round), std::cos(tilt), -std::sin(tilt) * std::sin(round)};
+        return ShapeCorner{.at = out * radius + Vec3{0, above ? half_line : -half_line, 0}, .normal = out, .texture = {right, down}, .along = {-std::sin(round), 0, -std::cos(round), -1}};
+    });
+}
+
+// A ball cut into eight, drawn apart to the corners of a smaller box: between the pieces lie the flat faces.
+Shape rounded_box(Vec3 half, float round, int parts) {
+    if (parts < 4 || parts % 4 != 0 || !(round > 0) || !(std::min({half.x, half.y, half.z}) >= round)) {
+        throw std::invalid_argument("a rounded box needs a multiple of four parts, and edges at least twice as long as the round is wide");
+    }
+    const Vec3 in = half - Vec3{round, round, round};
+    const int quarter = parts / 4, columns = parts + 4, rows = parts / 2 + 1;  // each quarter has columns of its own, and then comes the first once more
+    Shape out = net(columns, rows, [&](float right, float down) {
+        const int column = static_cast<int>(std::lround(right * static_cast<float>(columns))), row = static_cast<int>(std::lround(down * static_cast<float>(rows)));
+        const int side = column / (quarter + 1), below = row > quarter ? 1 : 0;
+        const float turn = static_cast<float>(column - side) / static_cast<float>(parts) * kRound, tilt = static_cast<float>(row - below) / static_cast<float>(parts / 2) * kRound / 2;
+        const Vec3 away{std::sin(tilt) * std::cos(turn), std::cos(tilt), -std::sin(tilt) * std::sin(turn)};
+        const Vec3 corner{side == 1 || side == 2 ? -in.x : in.x, below == 0 ? in.y : -in.y, side == 2 || side == 3 ? in.z : -in.z};
+        return ShapeCorner{.at = corner + away * round, .normal = away, .texture = {right, down}, .along = {-std::sin(turn), 0, -std::cos(turn), -1}};
+    });
+    for (const float up : {1.0F, -1.0F}) {
+        const auto first = static_cast<std::uint32_t>(out.corners.size());
+        for (const auto& [x, z] : {std::pair{-1.0F, up}, {1.0F, up}, {1.0F, -up}, {-1.0F, -up}}) {
+            out.corners.push_back({.at = {in.x * x, half.y * up, in.z * z}, .normal = {0, up, 0}, .texture = {(1 + x) / 2, (1 + z * up) / 2}, .along = {1, 0, 0, -1}});
+        }
+        for (const std::uint32_t k : {0U, 1U, 2U, 0U, 2U, 3U}) {
+            out.triangles.push_back(first + k);
+        }
+    }
+    return out;
+}
+
+Shape timber(Vec3 half, float round, float picture, std::array<float, 2> from) {
+    if (!(round > 0) || !(std::min(half.y, half.z) >= round) || !(half.x > 0) || !(picture > 0)) {
+        throw std::invalid_argument("a beam has a length, and edges at least twice as long as the round is wide");
+    }
+    constexpr int kQuarter = 3;  // parts of each round edge
+    struct Point {
+        Vec3 at, out;
+        float way;  // metres round the beam from the first one
+    };
+    std::vector<Point> rim;  // anticlockwise as seen from where x grows
+    for (int side = 0; side < 4; ++side) {
+        const Vec3 corner{0, side == 0 || side == 3 ? half.y - round : round - half.y, side < 2 ? half.z - round : round - half.z};
+        for (int i = 0; i <= kQuarter; ++i) {
+            const float turn = (static_cast<float>(side) + static_cast<float>(i) / kQuarter) * kRound / 4;
+            const Vec3 out{0, std::cos(turn), std::sin(turn)}, at = corner + out * round, before = rim.empty() ? at : rim.back().at;
+            rim.push_back({at, out, rim.empty() ? 0 : rim.back().way + std::sqrt(dot(at - before, at - before))});
+        }
+    }
+    const Vec3 last = rim.front().at - rim.back().at;
+    rim.push_back({rim.front().at, rim.front().out, rim.back().way + std::sqrt(dot(last, last))});
+    Shape out;
+    for (const Point& p : rim) {
+        for (const float x : {-half.x, half.x}) {
+            out.corners.push_back({.at = {x, p.at.y, p.at.z}, .normal = p.out, .texture = {from[0] + x / picture, from[1] + p.way / picture}, .along = {1, 0, 0, -1}});
+        }
+    }
+    for (std::uint32_t i = 0; i + 3 < out.corners.size(); i += 2) {
+        out.triangles.insert(out.triangles.end(), {i, i + 3, i + 1, i, i + 2, i + 3});
+    }
+    for (const float end : {-1.0F, 1.0F}) {
+        const auto first = static_cast<std::uint32_t>(out.corners.size()), many = static_cast<std::uint32_t>(rim.size() - 1);
+        for (std::uint32_t i = 0; i < many; ++i) {
+            const Vec3 at = rim[i].at;
+            out.corners.push_back({.at = {half.x * end, at.y, at.z}, .normal = {end, 0, 0}, .texture = {from[0] + at.y / picture, from[1] - at.z * end / picture}, .along = {0, 1, 0, -1}});
+        }
+        for (std::uint32_t i = 1; i + 1 < many; ++i) {
+            out.triangles.insert(out.triangles.end(), {first, first + (end > 0 ? i : i + 1), first + (end > 0 ? i + 1 : i)});
+        }
+    }
+    return out;
+}
+
 Shape ring(float radius, float thick, int parts, int parts_across) {
     if (parts < 3 || parts_across < 3 || !(thick > 0) || !(radius > thick)) {
         throw std::invalid_argument("such a ring cannot be made");
@@ -82,6 +166,25 @@ Shape ring(float radius, float thick, int parts, int parts_across) {
         const Vec3 away{std::cos(round), 0, -std::sin(round)}, out = away * std::sin(tilt) + Vec3{0, std::cos(tilt), 0};
         return ShapeCorner{.at = away * radius + out * thick, .normal = out, .texture = {right, down}, .along = {-std::sin(round), 0, -std::cos(round), -1}};
     });
+}
+
+Shape bent(int parts_round, int parts_down, const std::function<Vec3(float, float)>& at) {
+    if (parts_round < 3 || parts_down < 1) {
+        throw std::invalid_argument("a bent surface needs three parts round and one down");
+    }
+    constexpr float kNear = 1e-3F;  // how far to look to each side for the way the surface runs
+    const Vec3 seam = at(0, 0.5F) - at(1, 0.5F);
+    const bool closed = dot(seam, seam) < 1e-8F;
+    const auto apart = [&](float a) { return closed ? a - std::floor(a) : std::clamp(a, 0.0F, 1.0F); };
+    Shape out = net(parts_round, parts_down, [&](float round, float down) {
+        // At a pole all ways round are one point, so there it looks a little beside it.
+        const float level = std::clamp(down, 2 * kNear, 1 - 2 * kNear);
+        const Vec3 right = at(apart(round + kNear), level) - at(apart(round - kNear), level), below = at(round, level + kNear) - at(round, level - kNear), away = cross(below, right);
+        const Vec3 normal = dot(away, away) > 0 ? unit(away) : Vec3{0, 1, 0}, along = dot(right, right) > 0 ? unit(right) : Vec3{1, 0, 0};
+        return ShapeCorner{.at = at(round, down), .normal = normal, .texture = {round, down}, .along = {along.x, along.y, along.z, -1}};
+    });
+    must_fit(out);
+    return out;
 }
 
 }  // namespace engine

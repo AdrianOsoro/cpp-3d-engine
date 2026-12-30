@@ -14,17 +14,29 @@ if(NO_CARD)
 endif()
 
 # A scene without a line here fails below: the program lists what it knows.
+set(steps_Cars 560)  # the red one has jumped and stands among the crates
+set(steps_Cloth_and_jelly 420)  # what fell in lies in the net, and the scene has checked it
 set(steps_Crowd_between_pillars 1800)
 set(steps_Dark_house 350)  # the door is open and the lamp is lit
+set(steps_Explosions 547)  # one whole round, and then the flash of the second
 set(steps_Eye_and_lamp 300)
 set(steps_Falling_boxes 600)
+set(steps_Falling_people 420)  # all lie but the one on the rope
+set(steps_Floating 905)  # all lies still, and the scene has checked how deep
+set(steps_Hills_and_a_bridge 900)
+set(steps_House_without_cells 60)
+set(steps_Joints 600)
 set(steps_Lake_without_cells 600)
 set(steps_Many_lamps 120)
 set(steps_Material_balls 2)
+set(steps_Pendulum_on_a_cart 455)  # a ball has struck it and the cart catches it
 set(steps_Pictures_on_surfaces 100)
 set(steps_Slope_and_wall 600)
+set(steps_Timber_tower 565)  # it lies, and the scene has checked where
 set(steps_Tower_and_ball 600)
 set(steps_Walker_on_a_course 2400)
+set(steps_Walkers_without_cells 780)
+set(steps_Zones 900)
 
 function(play result)
   execute_process(COMMAND ${LAB} ${ARGN} WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE errors)

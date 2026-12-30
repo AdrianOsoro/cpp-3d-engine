@@ -44,10 +44,10 @@ Word word(Vec3 v, std::uint32_t last) { return {std::bit_cast<std::uint32_t>(v.x
 
 Models::Programs Models::programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time) {
     const CardShader corners = make_shader(device, "models", kModelVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2});
-    const CardShader sides = make_shader(device, "models", kModelFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 7, .buffers = 2, .uniforms = 2});
+    const CardShader sides = make_shader(device, "models", kModelFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 8, .buffers = 2, .uniforms = 2});
     return {make_scene_pipeline(device, "models", corners, sides, false, samples, over_time), make_scene_pipeline(device, "models of glass", corners, sides, true, samples, over_time),
             over_time ? make_moving_pipeline(device, "models that move", make_shader(device, "models that move", kMovesVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 4, .uniforms = 2}),
-                                             make_shader(device, "models that move", kMovesFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 7, .buffers = 2, .uniforms = 3}), samples)
+                                             make_shader(device, "models that move", kMovesFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 8, .buffers = 2, .uniforms = 3}), samples)
                       : CardPipeline{}};
 }
 
@@ -235,6 +235,18 @@ std::size_t Models::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass
         triangles += draw(buffer, pass, shown, 0, shown.things, false, shift);
     }
     return triangles;
+}
+
+void Models::draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const {
+    for (const Shown& shown : shown_) {
+        if (!shown.only_shadow) {
+            draw(buffer, pass, shown, 0, shown.things, false);
+        }
+    }
+}
+
+bool Models::any_in_view() const {
+    return std::ranges::any_of(shown_, [](const Shown& shown) { return !shown.only_shadow; });
 }
 
 }  // namespace engine

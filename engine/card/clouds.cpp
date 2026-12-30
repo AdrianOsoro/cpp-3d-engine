@@ -21,7 +21,12 @@ constexpr std::uint32_t kSoftenFrag[] =
 #include "soften.frag.inc"
     ;
 
+constexpr std::uint32_t kShrinkFrag[] =
+#include "glow_down.frag.inc"
+    ;
+
 constexpr int kMapEdge = 2048;  // about 14 texels to a degree, half as many as a screen of 1920 has pixels: clouds are soft
+constexpr Uint32 kSmallEdge = 512, kSmallSizes = 9;  // of the copy to mirror, 3 MB. Waves and rough surfaces blur it more
 
 // The map is made in tiles, and a few of them are one piece of work. Nothing else gets a turn on the card while it is busy with one, so
 // that no piece may take long: about 4 ms on a Radeon 780M. Tiles near the horizon take up to twenty times as long as those above,
@@ -96,9 +101,18 @@ void CardPainter::Parts::begin_clouds(bool wanted) {
     auto work = std::make_unique<CloudWork>();
     work->soft = map("cloud map");
     work->grainy = map("cloud map, still grainy");
+    SDL_GPUTextureCreateInfo copy{};
+    copy.type = SDL_GPU_TEXTURETYPE_2D;
+    copy.format = kLightFormat;
+    copy.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    copy.width = copy.height = wanted ? kSmallEdge : 1;
+    copy.layer_count_or_depth = 1;
+    copy.num_levels = wanted ? kSmallSizes : 1;
+    work->small = make_texture(device, "mirrored clouds", copy);
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
     work->soften = make_picture_pipeline(device, "soften", whole, make_shader(device, "soften", kSoftenFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kLightFormat);
     work->clouds = make_picture_pipeline(device, "clouds", whole, make_shader(device, "clouds", kCloudsFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1}), kLightFormat);
+    work->shrink = make_picture_pipeline(device, "clouds to mirror", whole, make_shader(device, "clouds to mirror", kShrinkFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 1}), kLightFormat);
     work->next = wanted ? 0 : kAllTiles;
     cloud_work = std::move(work);
     cloudy = wanted;
@@ -113,13 +127,17 @@ void CardPainter::Parts::go_on_with_clouds() {
     int next = now.next;
     const bool last = next == kAllTiles;
     if (last && !cloudy) {
-        SDL_GPUColorTargetInfo target{};
-        target.texture = now.soft.get();
-        target.load_op = SDL_GPU_LOADOP_CLEAR;
-        target.store_op = SDL_GPU_STOREOP_STORE;
-        const RenderPass pass(buffer, "no clouds", target);
+        for (SDL_GPUTexture* const empty : {now.soft.get(), now.small.get()}) {
+            SDL_GPUColorTargetInfo target{};
+            target.texture = empty;
+            target.load_op = SDL_GPU_LOADOP_CLEAR;
+            target.store_op = SDL_GPU_STOREOP_STORE;
+            const RenderPass pass(buffer, "no clouds", target);
+        }
     } else if (last) {
         draw_picture(buffer, "soften the clouds", now.soften, now.grainy.get(), mixing, now.soft.get());
+        draw_picture(buffer, "clouds to mirror", now.shrink, now.soft.get(), mixing, now.small.get());
+        SDL_GenerateMipmapsForGPUTexture(buffer, now.small.get());
     } else {
         Frame frame{};
         frame.to_sun = four(day.to_sun, day.haze_metres);
@@ -149,7 +167,7 @@ void CardPainter::Parts::go_on_with_clouds() {
     now.next = next;
     if (last) {
         cloud_map = std::move(now.soft);
-        ++cloud_maps;
+        mirrored_clouds = std::move(now.small);
         cloud_share = 0;
         cloud_work.reset();
     }

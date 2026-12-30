@@ -141,6 +141,104 @@ void test_balls(Card& card) {
     CHECK(covered > 5'000 && d.pixels <= covered / 1000 && darker <= covered / 50 && most <= 12);
 }
 
+// Rolling land, so flat that none of it stands in the light of another part. In its hollows each triangle rises above the plane of the next: that may
+// not be taken for something that throws a shadow. Near, where triangles are larger than the shadow maps' texels, and far, where they are smaller.
+void test_land(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    constexpr int kCells = 160;
+    for (const float cell : {0.25F, 0.5F, 2.0F}) {
+        Shape land;
+        const float half = cell * kCells / 2, wave = 0.9F / std::max(1.0F, cell);
+        const auto high = [&](float x, float z) { return 0.3F / wave * std::sin(x * wave) * std::cos(z * wave * 0.8F); };
+        for (int z = 0; z <= kCells; ++z) {
+            for (int x = 0; x <= kCells; ++x) {
+                const float at_x = static_cast<float>(x) * cell - half, at_z = static_cast<float>(z) * cell - half, step = 0.01F;
+                const Vec3 up = unit({high(at_x - step, at_z) - high(at_x + step, at_z), 2 * step, high(at_x, at_z - step) - high(at_x, at_z + step)});
+                land.corners.push_back({.at = {at_x, high(at_x, at_z), at_z}, .normal = up});
+                if (x < kCells && z < kCells) {
+                    const auto a = static_cast<std::uint32_t>(z * (kCells + 1) + x), b = a + kCells + 1;
+                    land.triangles.insert(land.triangles.end(), {a, b, b + 1, a, b + 1, a + 1});
+                }
+            }
+        }
+        const Camera camera = Camera::looking(kFar + Vec3{0, 5, half * 0.6F}, kFar + Vec3{0, 0, half * 0.1F}, 55, kWidth, kHeight);
+        const ShapeHandle shape = painter.keep_shape(land);
+        const std::vector<ShapeThing> things{{placement(Transform{kFar, {}}, camera.eye), {0.6F, 0.6F, 0.6F}}};
+        const std::vector<ShapeGroup> groups{{.shape = shape, .things = things}};
+        const auto picture = [&](std::span<const ShapeGroup> shown, ShadowQuality quality) {
+            painter.draw_shadows(quality);
+            painter.place_shapes(shown);
+            painter.draw(camera, {});
+            return painter.rgb();
+        };
+        const Picture plain = picture(groups, ShadowQuality::off), shaded = picture(groups, ShadowQuality::normal);
+        const int covered = difference(plain, picture({}, ShadowQuality::off)).pixels;
+        const Difference d = difference(plain, shaded);
+        std::println("land of triangles {} m wide darkens itself in {} of {} pixels, by {} at most", cell, d.pixels, covered, d.most);
+        CHECK(covered > 60'000 && d.pixels <= covered / 1000);
+        painter.place_shapes({});
+        painter.forget_shape(shape);
+    }
+}
+
+// A shape whose corners change looks like one that was made so from the start, shadow and all, picture after picture, and also while edges are smoothed over
+// time: there it has to know where each corner was.
+void test_changes(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    painter.draw_shadows(ShadowQuality::normal);
+    const auto pressed = [](float high, float aside) {
+        Shape out = ball(48);
+        for (ShapeCorner& c : out.corners) {
+            c.normal = unit({c.normal.x, c.normal.y / high, c.normal.z});
+            c.at = {c.at.x + aside, c.at.y * high, c.at.z};
+        }
+        return out;
+    };
+    const Placement at = placement(Transform{kFar, {}}, kCamera.eye);
+    const std::vector<ShapeThing> things{{at, {0.6F, 0.6F, 0.6F}}};
+    const Shape flat = cube();
+    const ShapeHandle floor = painter.keep_shape(flat), changes = painter.keep_shape(pressed(1, 0));
+    const std::vector<ShapeThing> below{{sized(placement(Transform{kFar + Vec3{0, -2, 0}, {}}, kCamera.eye), {4, 0.5F, 4}), {0.6F, 0.6F, 0.6F}}};
+    const std::vector<std::uint64_t> who{7};
+    const auto picture = [&](ShapeHandle shape) {
+        const std::vector<ShapeGroup> groups{{.shape = floor, .things = below}, {.shape = shape, .things = things, .who = who}};
+        painter.place_shapes(groups);
+        painter.draw(kCamera, {});
+        return painter.rgb();
+    };
+    Picture last = picture(changes);
+    for (const auto& [high, aside] : {std::pair{0.5F, 0.3F}, {1.4F, -0.4F}, {1.4F, -0.4F}, {0.8F, 0.0F}}) {
+        const Shape now = pressed(high, aside);
+        painter.change_shape(changes, now.corners);
+        const Picture got = picture(changes), fresh = picture(painter.keep_shape(now));
+        CHECK(got == fresh);
+        CHECK(got == picture(changes));  // and it stays so without being told again
+        CHECK(got != last || high == 1.4F);
+        last = got;
+    }
+    // Over time: a shape that goes aside by its corners leaves the same picture as one that is put aside, and no trail.
+    std::array<Picture, 2> both;
+    for (const bool by_corners : {false, true}) {
+        CardPainter over_time(card, kWidth, kHeight, 1);
+        over_time.smooth_over_time(true);
+        const ShapeHandle shape = over_time.keep_shape(pressed(1, 0));
+        for (int i = 0; i < 24; ++i) {
+            const float aside = 0.03F * static_cast<float>(i);
+            if (by_corners) {
+                over_time.change_shape(shape, pressed(1, aside).corners);
+            }
+            const std::vector<ShapeThing> one{{placement(Transform{kFar + Vec3{by_corners ? 0 : aside, 0, 0}, {}}, kCamera.eye), {0.6F, 0.6F, 0.6F}}};
+            const std::vector<ShapeGroup> groups{{.shape = shape, .things = one, .who = who}};
+            over_time.place_shapes(groups);
+            over_time.draw(kCamera, {});
+        }
+        both[by_corners ? 1 : 0] = over_time.rgb();
+    }
+    const Difference d = difference(both[0], both[1]);
+    std::println("a shape that goes aside by its corners or as a whole: {} pixels differ, by {} at most", d.pixels, d.most);
+    CHECK(d.pixels < 60);
+}
+
 }  // namespace
 
 int main() {
@@ -153,4 +251,6 @@ int main() {
     keep_driver_loaded();
     test_like_boxes(*card);
     test_balls(*card);
+    test_changes(*card);
+    test_land(*card);
 }
