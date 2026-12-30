@@ -37,6 +37,7 @@ struct ModelGroup {
     ModelHandle model{};
     std::span<const Placement> placements;    // the first thing's parts, then the second's, and so on, counted from the eye
     std::span<const std::uint16_t> variants;  // one for each thing: which row of the model's palette it has
+    bool only_shadow = false;                 // not in the picture, but near enough that its shadow may be
 };
 
 // The free value of a Side. In a word that says how a surface looks it means: this belongs to a model, and faces anywhere.
