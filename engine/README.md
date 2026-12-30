@@ -65,7 +65,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
-| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. |
+| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `doll`: people who fall, made of sixteen bones. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
@@ -633,9 +633,19 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   ground has one side: what comes from below passes. Of many points of contact four stay, those far out and deep.
 - **Joints give a little, on purpose.** A joint (`rigid/joint.hpp`) is solved with the contacts, in the same rounds, and pulls back what is off like a
   damped spring. Joints that do not give at all were tried: a chain of thirty links, struck once, flew to pieces. The price: with twice a link's
-  weight at its end such a chain gets 3 % longer when it swings, with twenty times 8 %. A rope joint beside it, from the first link to the weight, brings
+  weight at its end such a chain gets 2 % longer when it swings, with twenty times 7 %. A rope joint beside it, from the first link to the weight, brings
   that below 0.1 %. Three welded boxes hang 1.5 cm lower at their end, six 22 cm: what should be stiff is better one body. A pendulum
   swings as the formula says, to 0.0001 s, and after a minute as wide as at first (`engine_joint_test`).
+- **A person who falls is sixteen bones, and no joint of theirs bends further than ours.** `person()` (`rigid/doll.hpp`) makes the plan from the
+  tables that engineers of movement use, for any height and weight, and `add()` puts it into the world. A shoulder, a hip or a neck is a ball joint
+  with a cone in which the bone may lean and a limit to how far it twists about itself; elbows and knees are hinges that do not go back. Each joint
+  brakes a little, or a body would fall like a cloth. In 60 falls down stairs the worst joint opens by 20 mm for a blink in half of them, 34 mm in
+  nine of ten and 72 mm at most, a hand against an edge; all lie still at the end (`engine_doll_test`, `engine_ball_joint_test`). Three
+  things made that possible. What has joints is cut into eight parts a step and not four: that helps more than going over all joints more often,
+  and costs less. The joints have the last word over the limbs of the same person. And what is stopped at a wall slides on along it: a
+  hand that hung on the edge of a step was held in the air while its owner fell on. The price: a hundred people in one heap take about 25 ms a
+  step while they move, on any number of threads, because all that touches is solved in one row; heaps apart from each other share the threads.
+  Try it: `scripts/lab.sh --scene "Falling people"`.
 - **Something fast must not be stopped by what it only passes.** A contact looks ahead by as much as a body will move, and pushes as if there
   were an endless flat wall. That keeps a shot from passing through walls, but it also threw 38 of 84 shots off their way beside a post that they
   would have missed. So for what is still far away `World::flies_past` looks first whether the two meet at all (`engine_rigid_test`). With
