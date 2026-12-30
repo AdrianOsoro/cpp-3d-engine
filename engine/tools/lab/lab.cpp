@@ -77,6 +77,11 @@ Options read_options(int argc, char** argv) {
             } else {
                 out.threads = static_cast<unsigned>(number);
             }
+        } else if (word == "--sky") {
+            if (value != "clouds") {
+                throw std::invalid_argument("--sky can only be clouds");
+            }
+            out.clouds = true;
         } else if (word == "--smooth") {
             if (value != "time") {
                 throw std::invalid_argument("--smooth can only be time");

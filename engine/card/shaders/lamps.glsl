@@ -1,7 +1,7 @@
 // The light of lamps near a point. view/lamps.cpp has the same sums, and fills in which lamps reach which part of the view. Needs `frame` and
-// surface.glsl and shadow.glsl. A program with more pictures than the four of sky, shadows and cells says before where the two lists stand.
+// surface.glsl and shadow.glsl. A program with more pictures than the eight of sky, shadows, cells and what mirrors says before where the two lists stand.
 #ifndef LAMPS_AT
-#define LAMPS_AT 7
+#define LAMPS_AT 8
 #endif
 layout(std430, set = 2, binding = LAMPS_AT) readonly buffer LampLists { uvec2 lamp_boxes[16 * 9 * 24]; uint lamp_lists[]; };  // a box: from where in the lists, how many
 layout(std430, set = 2, binding = LAMPS_AT + 1) readonly buffer Lamps { vec4 lamps[]; };  // two each: from the eye, and how far it reaches; its light, and 0 or what lamp_arrives() wants to know

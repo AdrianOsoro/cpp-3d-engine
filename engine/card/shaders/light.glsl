@@ -2,6 +2,7 @@
 // compares the two.
 #include "cubes.glsl"
 #include "sky.glsl"
+#include "clouds.glsl"
 #include "shadow.glsl"
 #include "surface.glsl"
 #include "lamps.glsl"
