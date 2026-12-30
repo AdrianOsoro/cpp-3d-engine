@@ -2,7 +2,8 @@
 // the keys. What follows a # is a remark. Nothing here is told to the game but what a player could press.
 //   key WORD...               up, down, left, right, choose, back or erase in a menu; menu for Esc
 //   type TEXT                 letters, in a menu
-//   land                      waits until everything round here is loaded
+//   land                      waits until everything round here is loaded and drawn; fails if the menu is open then, and so does
+//                             whatever only the world itself understands
 //   wait SECONDS [ACTION...]  forward, back, left, right, jump, crouch, sprint, fly, use, attack, borders: held as long as that
 //   aim X Y Z, look YAW PITCH turns the head to a point, or by degrees; yaw 0 is north, 90 east
 //   go X Z                    walks straight on to there
@@ -16,6 +17,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "engine/base/ints.hpp"
@@ -32,6 +34,8 @@ public:
         engine::Place eye, feet;
         double yaw = 0, pitch = 0;
         bool all_loaded = false;
+        bool menu_open = false;       // then every key and button is the menu's
+        std::string_view trouble = {};  // why the last world could not be entered, if that is so
         std::function<std::string(engine::Int3)> name_of_cell;
     };
 

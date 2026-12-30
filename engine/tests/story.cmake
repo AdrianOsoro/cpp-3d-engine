@@ -1,4 +1,9 @@
 # Plays two lists, one start of the program after the other, with settings and worlds in a folder of their own.
+# If its last run was not ended as a whole, the game may still be playing in there. Both would delete each other's world.
+file(LOCK ${FOLDER}.lock GUARD PROCESS TIMEOUT 0 RESULT_VARIABLE locked)
+if(NOT locked EQUAL 0)
+  message(FATAL_ERROR "${FOLDER} is in use: this test runs a second time in the same build folder")
+endif()
 include(${CMAKE_CURRENT_LIST_DIR}/find_card.cmake)
 if(NO_CARD)
   message("skipped: no graphics card")
