@@ -43,7 +43,7 @@ The loop, platform layer, file loading and jobs already work. What remains is me
 - [x] After the 8-step catch-up limit is hit, discard the leftover time
 - [x] Interpolate every moving object and the camera between the last two simulation states
 - [x] Skip interpolation after a teleport, so objects do not streak across the screen
-- [ ] Handle minimise, focus loss, resize, monitor change and sleep without a crash or time jump
+- [x] Handle minimise, focus loss, resize, monitor change and sleep without a crash or time jump
 - [x] Support vsync on, vsync off and a frame limiter
 
 ### Profiling and logging
@@ -86,7 +86,7 @@ jobs.run_after(lit, build_mesh, &meshed);
 
 - [x] Game code reads named actions (“jump”), never keys
 - [x] Rebinding for keyboard, mouse and gamepad, saved per player
-- [ ] Dead zones, response curves and hot-plugging for gamepads
+- [x] Dead zones, response curves and hot-plugging for gamepads
 - [x] Input recording and playback, which also powers the automated tests
 
 ## Resources and asset pipeline
@@ -316,8 +316,8 @@ Tools decide how fast content gets made. Start with in-game panels and grow them
 
 - [ ] Console with commands and typed variables that can be changed while running
 - [ ] Entity inspector generated from component reflection
-- [ ] Free camera, pause, single step and slow motion
-- [ ] Live panels for memory, jobs, chunks, draw calls and streaming
+- [x] Free camera, pause, single step and slow motion
+- [x] Live panels for memory, jobs, chunks, draw calls and streaming
 - [ ] Developer tools removed or locked in the release build
 
 Dear ImGui suits these panels well and keeps your own UI work for the player.

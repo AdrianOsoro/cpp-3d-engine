@@ -197,6 +197,14 @@ void test_timing() {
         timer.add(0.02);
     }
     CHECK(timer.times().worst == 0.02 && timer.times().frames == 512);
+    for (int i = 1; i <= 5; ++i) {
+        timer.add(i);
+    }
+    std::array<float, 4> last{};
+    CHECK(timer.recent(last) == 4 && last == (std::array{2.0F, 3.0F, 4.0F, 5.0F}));
+    FrameTimer young;
+    young.add(7);
+    CHECK(young.recent(last) == 1 && last[0] == 7);
     CHECK(timer.next_frame() >= 0);
 }
 

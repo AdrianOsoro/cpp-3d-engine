@@ -10,13 +10,14 @@
 #include <string_view>
 
 #include "engine/app/game.hpp"
+#include "engine/app/live_numbers.hpp"
 #include "engine/platform/action_table.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/view/flight.hpp"
 
 namespace lab {
 
-enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, next_scene, zero, seat, count };
+enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, next_scene, zero, seat, slower, faster, count };
 inline constexpr std::array kKeyRows{
     engine::row(Action::again, "again", "From the start", {"key R", "pad y"}),
     engine::row(Action::pause, "pause", "Stand still, go on", {"key P", "pad x"}),
@@ -30,6 +31,8 @@ inline constexpr std::array kKeyRows{
     engine::row(Action::next_scene, "next_scene", "Next scene", {"key N"}),
     engine::row(Action::zero, "zero", "The 0 of scene 10", {"key 0"}),
     engine::row(Action::seat, "seat", "Take part, look on", {"key C", "pad a"}),
+    engine::row(Action::slower, "slower", "Slow motion", {"key ,"}),
+    engine::row(Action::faster, "faster", "Faster again", {"key ."}),
 };
 // Every scene is first seen from the south and from above, most of them a little from the east. The sun stands high behind the eye there, so
 // that the sides one looks at are in its light, one more than the other.
@@ -69,9 +72,12 @@ public:
 
     std::string_view scene() const { return scenes()[chosen_]->name; }
     int steps() const { return steps_; }
+    double pace() const { return kPaces[pace_]; }
     std::uint64_t state() const { return scene_->state(); }
 
 private:
+    static constexpr std::array kPaces{0.05, 0.1, 0.25, 0.5, 1.0, 2.0};  // how fast the world goes, see Host::go_at()
+    static constexpr std::size_t kUsualPace = 4;
     void choose_by_number(const engine::Actions& actions);
     void open(std::size_t scene);  // made anew, so it is as at the first time
     void finish_test();
@@ -88,12 +94,15 @@ private:
     struct Light {
         float height = 0, round = 0, sun = 1, eye = 1;
     };
+    engine::LiveNumbers live_;
+    bool shows_live_ = false;
     static Light usual_light();
     void light_as_usual();  // for this scene
     bool light_changed_ = false;
     Light light_ = usual_light();
     bool takes_part_ = false;  // sits in what the scene lets one drive
     int steps_ = 0, steps_wanted_ = 0;
+    std::size_t pace_ = kUsualPace;
     int first_digit_ = 0;  // 0: none was typed just now
     double since_digit_ = 0;  // seconds
 };
