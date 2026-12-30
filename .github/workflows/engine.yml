@@ -22,7 +22,7 @@ jobs:
   test:
     name: ${{ matrix.preset }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35  # the debug tests alone take 10 to 13 minutes, the build 7, and some machines there are a quarter slower
     strategy:
       fail-fast: false
       matrix:
