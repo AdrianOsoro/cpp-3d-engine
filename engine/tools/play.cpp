@@ -58,7 +58,7 @@ int play(const tools::Options& options) {
         std::println(stderr, "No regions in {}. engine_export makes them; see engine/README.md.", options.folder.string());
         return kFailed;
     }
-    AppRules rules{.title = "Victoria", .actions = tools::kKeys, .samples = options.smooth, .clouds = true, .glow = true, .smooth_over_time = options.smooth_over_time, .shadows = true, .traces = options.traces, .logs = options.logs, .desktop = test ? Desktop::none : Desktop::yes, .step_each_picture = !options.list.empty()};
+    AppRules rules{.title = "Victoria", .actions = tools::kKeys, .samples = options.smooth, .clouds = true, .glow = true, .smooth_over_time = options.smooth_over_time, .occlusion = true, .mirrors = true, .shadows = true, .traces = options.traces, .logs = options.logs, .desktop = test ? Desktop::none : Desktop::yes, .step_each_picture = !options.list.empty()};
     if (const std::filesystem::path data = data_folder("victoria"); rules.logs.empty() && !test && !data.empty()) {
         rules.logs = data / "logs";
     }

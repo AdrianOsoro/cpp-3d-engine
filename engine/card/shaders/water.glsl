@@ -73,7 +73,9 @@ vec4 water_at(Water water, vec3 from_eye, vec3 outward) {
     bounced = normalize(vec3(bounced.x, abs(bounced.y), bounced.z));  // what bounces downwards meets another wave, and then goes up
     // A slope turns the mirrored look by twice its angle. The map's width is 180 degrees.
     const float blur = log2(1.0 + 2.0 * spread / 3.14159 * float(textureSize(mirrored_clouds, 0).x));
-    const vec3 sky = behind_clouds(mirrored_clouds, sky_towards(bounced), bounced, blur);
+    vec4 found = mirrored_in_picture(from_eye, outward, bounced, 2.0 * spread);
+    found = shared_by_four(vec4(found.rgb * found.a, found.a), spread);
+    const vec3 sky = behind_clouds(mirrored_clouds, sky_towards(bounced), bounced, blur) * (1.0 - found.a) + found.rgb;
 
     const float sun = dot(outward, frame.to_sun.xyz) > 0.0 ? sun_arrives(from_eye, outward, false) : 0.0;
     const vec3 glint = sun > 0.0 ? frame.sun_light.rgb * (sun * glitter(normal, to_eye, wave.z)) : vec3(0.0);

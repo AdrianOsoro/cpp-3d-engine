@@ -3,7 +3,7 @@
 // 34 by 34 for each y, rounded up to 10 times the size of a rectangle.
 // Binding 6: buffers of a pixel's step are counted on after its samplers, and there are four, the sky, the shadows of the land and of
 // what moves, and the light of the cells; then come the two of lamps.glsl.
-layout(std430, set = 2, binding = 6) readonly buffer Rectangles { uvec4 rectangles[]; };
+layout(std430, set = 2, binding = 9) readonly buffer Rectangles { uvec4 rectangles[]; };
 
 // Seen from the foot of a corner each of the four cells round it fills a quarter of what is around. So a wall there keeps half of the
 // light away, and two walls that meet three quarters.

@@ -8,7 +8,9 @@
 #include "around.glsl"
 #include "cell_light.glsl"
 #include "thrown_back.glsl"
+#include "mirror.glsl"
 
+const float kTooRough = 0.55;
 float note = 0.0;  // what light_from() leaves for the fourth number of the light, see around.glsl
 
 // `corners`: how much of the light from around (the sky, and what stands before it) reaches this point, 1 in the open. The sun's light
@@ -25,8 +27,18 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     vec3 mirrored, inside;
     back_from_around(colour, look, across, mirrored, inside);
     const vec2 arrives = reaches(from_eye, side, normal);
-    const vec3 around = (sky_light_on(normal) * inside + mirrored_from(normal * (2.0 * across) - to_eye, look.x) * mirrored) * arrives.x + frame.cells_glow.rgb * arrives.y * (inside + mirrored);
-    const vec3 of_around = around * with_light_thrown_back(corners, colour), all = frame.sun_light.rgb * sun + of_around + light_of_lamps(colour, look, normal, from_eye) + shines;
+    const vec3 bounced = normal * (2.0 * across) - to_eye;
+    // Rough things mirror so softly that the sky's light from that side does as well.
+    vec4 found = vec4(0.0);
+    if (look.x < kTooRough) {
+        found = mirrored_in_picture(from_eye, side, bounced, look.x * look.x);
+        found.a *= clamp((kTooRough - look.x) / 0.15, 0.0, 1.0);
+        found.rgb *= found.a;
+    }
+    found = shared_by_four(found, look.x * look.x * smoothstep(0.15, 0.45, across));  // at the rim of a ball the four lie partly beside it
+    const vec3 not_found = mirrored * (1.0 - found.a);
+    const vec3 around = (sky_light_on(normal) * inside + mirrored_from(bounced, look.x) * not_found) * arrives.x + frame.cells_glow.rgb * arrives.y * (inside + not_found);
+    const vec3 of_around = around * with_light_thrown_back(corners, colour), all = frame.sun_light.rgb * sun + of_around + light_of_lamps(colour, look, normal, from_eye) + shines + found.rgb * mirrored;
     note = note_of(dot(of_around, vec3(0.2126, 0.7152, 0.0722)) / max(dot(all, vec3(0.2126, 0.7152, 0.0722)), 1e-6), corners);
     return all;
 }
