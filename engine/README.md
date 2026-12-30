@@ -68,7 +68,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk; inside it `difference` (what differs, and how it goes back into the land) and `changes_file` (the format of the file). `saved_worlds`: the list of saves. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls, crouches, climbs ladders, swims, and rides on lifts and turntables. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `doll`: people who fall, made of sixteen bones. `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). `soft_body`: cloth, nets and jelly, with ready `soft_plans`. `breakable`: things of many parts that tear where they bear too much, with `break_plans` for beams and joints, `stress` (what every seam bears) and `block_solver` (its equations). `weight` and `world_whole`: several solids that move as one body. |
-| `animation/` | Bones and how they move, for people, animals and machines. `skeleton`: which bone hangs on which. `clip`: a recorded movement, packed. `blend`: several made into one. `acting`: what a character does now and what next, by states and ways between them. `limb`: a foot onto a step, a hand to a handle. It draws nothing. |
+| `animation/` | Bones and how they move, for people, animals and machines. `skeleton`: which bone hangs on which. `clip`: a recorded movement, packed. `blend`: several made into one. `acting`: what a character does now and what next, by states and ways between them. `limb`: a foot onto a step, a hand to a handle, and all feet onto whatever ground is there. `clip_file`: bones and clips in a file. It draws nothing. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom, `systems` what a game does to them in each step, side by side where that is safe, `events` what has happened, `description` what a struct consists of, `prefab` things made as a text says. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
@@ -154,9 +154,9 @@ scripts/lab.sh --model chair.glb
 ```
 
 The script converts it with `engine_convert`, which says what it leaves out, and the lab shows it as large as it is, turning slowly, beside a post as high as
-a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and light of its own are there. A surface is as much metal
+a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and light of its own are there, and so are bones and movements: the lab plays them one after another. A surface is as much metal
 as its picture says on average; pictures of light and shade are not there yet.
-`tests/models/lamp.gltf`, `crate.gltf`, `chair.glb` and `chest.glb` are four to try; Blender made the last two. A `.shape` from before 30 December 2026 has to be converted anew.
+`tests/models/lamp.gltf`, `crate.gltf`, `chair.glb`, `chest.glb` and `person.glb` are five to try; Blender made the last three, by the scripts beside them. A `.shape` from before 1 January 2027 has to be converted anew.
 
 ## From a cell to a pixel
 
@@ -394,6 +394,17 @@ engine::stand(skeleton, acting.stance(), stood);      // where each bone is
 - **Marks** in a clip are heard exactly once, however long the steps are: a foot, a fist, the end of a jump.
 - **Who is far away is reckoned less often**, down to every eighth step, and moved evenly between. Measured with 65 bones, half walking and half running:
   5.6 us in a step near by, 1.3 us far away, and nothing from the heap.
+- **Paced: no foot slides.** If the input is a speed, a round takes as long as the mixed stride needs at that speed. Before, someone a little slower than
+  the walk was made for took steps that were too short and too slow at once, and slid at 0.22 m/s; now 0.08, measured in the scene "People with bones".
+- **Feet find the ground.** `Feet` puts each sole as much higher or lower as the ground under it is, turns it with a slope, and lets the hips down as far as
+  the lowest foot asks. The game says where the ground is, with a ray or however it knows.
+- **The skin is bent on the graphics card**, before anything is drawn (`card/skins`, `shaders/skin.comp`): a small program puts every corner where its up to
+  four bones have it, once for each picture, and shadows, depths and the smoothing over time then take the result like any other shape. A test draws rods
+  that were bent there beside the same rods bent by the processor: of 39 000 pixels none differs by more than 1 of 255. Twenty people of 9 944 triangles
+  each cost 0.08 ms on a Radeon 780M, less than one of the three shadow maps that they are drawn into.
+
+A character in a game: `ShapeModel` from a file has the skeleton and the clips, a `Role` says what follows what, and then for each step
+`acting.step()`, `stand()`, `feet.stand_on()`, `skin()`, and for each picture `ShownModel::show(places, groups, who, bones)`. `tools/lab/people.cpp` is all of it.
 
 ## Damaged files
 

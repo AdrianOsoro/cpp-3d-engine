@@ -1,5 +1,5 @@
-// Someone with knees and elbows, for scenes in which people walk, climb and swim. Where hands and feet are comes from how far they have gone; the engine
-// has no animations yet.
+// Someone with knees and elbows, for scenes in which people walk, climb and swim. Where hands and feet are comes from how far they have gone.
+// They climb and swim, for which people.hpp has no movements yet.
 #pragma once
 
 #include <cstdint>
