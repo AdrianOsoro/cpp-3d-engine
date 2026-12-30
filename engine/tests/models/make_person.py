@@ -121,7 +121,7 @@ parts = [
             ((0.564, -0.037, 0.965), (0.602, -0.046, 0.908), 0.0135, 0.011, 1.0),
             ((0.522, -0.045, 1.0), (0.535, -0.068, 0.95), 0.0155, 0.012, 1.0),
         ]),
-    ], 0.011, 5200),
+    ], 0.011, 4000),
     melted("shirt", SHIRT, [
         ((0, 0.0, 0.93), (0, 0.004, 1.08), 0.128, 0.122, 0.80),
         ((0, 0.004, 1.08), (0, 0.012, 1.30), 0.122, 0.142, 0.78),
@@ -132,7 +132,7 @@ parts = [
             ((0.09, 0.012, 1.40), (0.165, 0.012, 1.42), 0.078, 0.068, 0.95),
             ((0.17, 0.011, 1.418), (0.285, 0.014, 1.296), 0.064, 0.056, 1.0),
         ]),
-    ], 0.014, 4200),
+    ], 0.014, 2600),
     melted("trousers", TROUSERS, [
         ((0, 0.004, 0.97), (0, 0.004, 0.90), 0.118, 0.10, 0.86),
         *both([
@@ -141,17 +141,17 @@ parts = [
             ((0.1, -0.008, 0.5), (0.1, 0.012, 0.34), 0.062, 0.058, 1.05),
             ((0.1, 0.012, 0.34), (0.1, 0.018, 0.10), 0.058, 0.05, 1.05),
         ]),
-    ], 0.014, 4200),
+    ], 0.014, 2400),
     melted("shoes", SHOES, both([
         ((0.1, 0.03, 0.095), (0.1, 0.035, 0.05), 0.043, 0.043, 1.05),
         ((0.1, 0.03, 0.043), (0.105, -0.10, 0.04), 0.044, 0.045, 1.0),
         ((0.105, -0.10, 0.038), (0.107, -0.165, 0.034), 0.044, 0.036, 1.0),
-    ]), 0.011, 2600),
+    ]), 0.011, 1300),
     melted("hair", HAIR, [
         ((0, 0.03, 1.722), (0, 0.03, 1.722), 0.105, 0.105, 1.06),
         ((0, -0.035, 1.765), (0.03, -0.045, 1.768), 0.052, 0.05, 1.0),
         ((0, 0.075, 1.67), (0, 0.07, 1.62), 0.068, 0.05, 0.8),
-    ], 0.012, 1800),
+    ], 0.012, 1200),
 ]
 for s in (1, -1):
     bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=0.0115, location=(0.036 * s, -0.082, 1.693))
@@ -341,27 +341,39 @@ def wave(t):
     return stance
 
 
-JUMP = 1.0  # seconds
-LEAVES, LANDS = 0.32, 0.74
+def air(crouch, arms, toes_down):
+    """In the air or just after it. `crouch`: how far the legs are drawn up; `arms`: how far they are thrown forward and up."""
+    stance = Stance()
+    stance.arms_down(14)
+    for side in ("left", "right"):
+        more = 1 if side == "left" else 0.72
+        leg(stance, side, 60 * crouch * more, 92 * crouch * more, 28 * crouch * more - 32 * toes_down, 0)
+        stance.turn(f"{side} arm", "x", -62 * arms * (1 if side == "right" else 0.8))
+        stance.turn(f"{side} forearm", "x", -26 - 30 * abs(arms))
+    stance.turn("hips", "x", 20 * crouch)
+    stance.turn("spine", "x", 10 * crouch)
+    stance.turn("neck", "x", -16 * crouch)
+    stance.stand()
+    return stance
+
+
+def through(points, t):
+    """From the first to the last (when, value), at rest at each."""
+    for (t0, v0), (t1, v1) in zip(points, points[1:]):
+        if t <= t1:
+            u = (t - t0) / (t1 - t0)
+            return v0 + (v1 - v0) * u * u * (3 - 2 * u)
+    return points[-1][1]
 
 
 def jump(t):
-    """Down, up, in the air, and down into the knees again. The game itself lifts the person; here the feet are only drawn up."""
-    keys = lambda *values: (lambda u: curve([(a, b) for a, b in values] + [(1.5, values[0][1])], u))(t)
-    stance = Stance()
-    stance.arms_down(10)
-    crouch = keys((0, 0), (0.2, 1), (0.34, -0.05), (0.52, 0.35), (0.72, 0.12), (0.83, 0.8), (1.0, 0))
-    for side in ("left", "right"):
-        more = 1 if side == "left" else 0.8
-        leg(stance, side, 58 * crouch * more, 88 * crouch * more, 28 * crouch * more - 30 * keys((0, 0), (0.25, 0), (0.36, 1), (0.6, 0.6), (0.73, 0.2), (0.8, 0), (1.0, 0)), 0)
-        fore = keys((0, 0), (0.18, -1), (0.36, 1), (0.55, 0.75), (0.75, 0.35), (0.86, -0.15), (1.0, 0))
-        stance.turn(f"{side} arm", "x", -70 * fore if fore > 0 else -38 * fore)
-        stance.turn(f"{side} forearm", "x", -20 - 28 * abs(fore))
-    stance.turn("hips", "x", 26 * max(crouch, 0))
-    stance.turn("spine", "x", 12 * max(crouch, 0))
-    stance.turn("neck", "x", -20 * max(crouch, 0))
-    stance.stand()
-    return stance
+    """The game lifts the person, and the feet leave the ground as it begins. It ends ready to land, and stays so."""
+    return air(through([(0, 0.12), (0.25, 0.15), (0.55, 0.62), (1.0, 0.22)], t), through([(0, 0.2), (0.3, 1.0), (0.6, 0.8), (1.0, 0.45)], t), through([(0, 1.0), (0.4, 0.6), (1.0, 0.25)], t))
+
+
+def land(t):
+    """Down into the knees and up again."""
+    return air(through([(0, 0.25), (0.28, 0.85), (0.6, 0.45), (1.0, 0.04)], t), through([(0, 0.4), (0.3, -0.25), (1.0, 0.0)], t), 0)
 
 
 def record(name, seconds, of, goes_round):
@@ -400,7 +412,8 @@ record("idle", 4.0, idle, True)
 record("walk", 32 / A_SECOND, walk, True)
 record("run", 21 / A_SECOND, run, True)
 record("wave", 4.0, wave, True)
-record("jump", JUMP, jump, False)
+record("jump", 0.7, jump, False)
+record("land", 0.5, land, False)
 print(f"SPEED walk {speed(walk, 32 / A_SECOND, (0.1, 0.45)):.3f} run {speed(run, 21 / A_SECOND, (0.05, 0.33)):.3f} metres a second")
 Stance().put()
 print("TRIANGLES", sum(len(face.vertices) - 2 for face in body.data.polygons), "BONES", len(BONES))
