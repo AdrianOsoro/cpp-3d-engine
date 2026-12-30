@@ -126,4 +126,23 @@ Shape ring(float radius, float thick, int parts, int parts_across) {
     });
 }
 
+Shape bent(int parts_round, int parts_down, const std::function<Vec3(float, float)>& at) {
+    if (parts_round < 3 || parts_down < 1) {
+        throw std::invalid_argument("a bent surface needs three parts round and one down");
+    }
+    constexpr float kNear = 1e-3F;  // how far to look to each side for the way the surface runs
+    const Vec3 seam = at(0, 0.5F) - at(1, 0.5F);
+    const bool closed = dot(seam, seam) < 1e-8F;
+    const auto apart = [&](float a) { return closed ? a - std::floor(a) : std::clamp(a, 0.0F, 1.0F); };
+    Shape out = net(parts_round, parts_down, [&](float round, float down) {
+        // At a pole all ways round are one point, so there it looks a little beside it.
+        const float level = std::clamp(down, 2 * kNear, 1 - 2 * kNear);
+        const Vec3 right = at(apart(round + kNear), level) - at(apart(round - kNear), level), below = at(round, level + kNear) - at(round, level - kNear), away = cross(below, right);
+        const Vec3 normal = dot(away, away) > 0 ? unit(away) : Vec3{0, 1, 0}, along = dot(right, right) > 0 ? unit(right) : Vec3{1, 0, 0};
+        return ShapeCorner{.at = at(round, down), .normal = normal, .texture = {round, down}, .along = {along.x, along.y, along.z, -1}};
+    });
+    must_fit(out);
+    return out;
+}
+
 }  // namespace engine
