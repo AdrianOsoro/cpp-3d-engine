@@ -44,11 +44,15 @@ Jobs::Jobs(unsigned threads) {
     if (threads == 0) {
         threads = std::max(1U, std::thread::hardware_concurrency());
     }
+    constexpr std::size_t kUsual = 256;  // so many may wait at once before memory is asked for in the middle of a game
+    jobs_.reserve(kUsual);
+    links_.reserve(kUsual);
     workers_.reserve(threads - 1);
     try {
         for (unsigned i = 1; i < threads; ++i) {
             workers_.emplace_back([this, i] {
                 name_this_thread("jobs " + std::to_string(i));
+                { const Timed timed("begin"); }  // makes this thread's ring now, 2 MB, and not in the middle of a frame with its first job
                 work_loop();
             });
         }
