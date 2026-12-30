@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <utility>
 #include <vector>
 
 #include "engine/tools/lab/scene.hpp"
@@ -43,55 +44,76 @@ float spots(int x, int y, int across, int down, int kind) {
 using Colour = std::array<float, 3>;  // of a screen, 0 to 1
 Colour times(Colour c, float by) { return {c[0] * by, c[1] * by, c[2] * by}; }
 
-template <typename ColourAt>
-Image image(ColourAt colour_at) {
+struct Point {
+    Colour colour;
+    float high = 0;   // metres
+    float rough = 1;  // as a part of the thing's own
+};
+struct Look {
+    Image image;
+    Relief relief;
+};
+template <typename PointAt>
+Look look(PointAt point_at) {
     Image out{kEdge, kEdge, {}};
     out.rgba.reserve(std::size_t{4} * kEdge * kEdge);
+    std::vector<float> heights, rough;
     for (int y = 0; y < kEdge; ++y) {
         for (int x = 0; x < kEdge; ++x) {
-            for (const float c : colour_at(x, y)) {
+            const Point point = point_at(x, y);
+            heights.push_back(point.high);
+            rough.push_back(point.rough);
+            for (const float c : point.colour) {
                 out.rgba.push_back(static_cast<std::uint8_t>(std::lround(std::clamp(c, 0.0F, 1.0F) * 255)));
             }
             out.rgba.push_back(255);
         }
     }
-    return out;
+    return {std::move(out), make_relief(kEdge, kEdge, heights, rough, kMetres)};
 }
 // How far a point is from the nearest edge of its field, in points.
 int to_edge(int x, int y, int wide, int high) { return std::min({x % wide, wide - 1 - x % wide, y % high, high - 1 - y % high}); }
+// A joint `deep` metres deep, and an edge that is round for so many points.
+float raised(int from_edge, int joint, int round, float deep) {
+    const float t = std::clamp(static_cast<float>(from_edge - joint + 1) / static_cast<float>(round), 0.0F, 1.0F);
+    return deep * std::sqrt(1 - (1 - t) * (1 - t));
+}
 
-Image tiles() {
+Look tiles() {
     constexpr int kTile = kEdge / 4;
-    return image([](int x, int y) {
+    return look([](int x, int y) {
         const int i = x / kTile, j = y / kTile;
         if (to_edge(x, y, kTile, kTile) < 2) {
-            return Colour{0.33F, 0.32F, 0.31F};
+            return Point{{0.33F, 0.32F, 0.31F}, 0, 1};
         }
         const float bright = 0.94F + 0.06F * chance(i, j, 1) + 0.07F * (spots(x, y, 16, 16, 2) - 0.5F) + 0.04F * (spots(x, y, 64, 64, 3) - 0.5F);
-        return times((i + j) % 2 == 0 ? Colour{0.80F, 0.77F, 0.71F} : Colour{0.40F, 0.44F, 0.47F}, bright);
+        const float worn = spots(x, y, 8, 8, 10);  // where many feet went it is dull
+        return Point{times((i + j) % 2 == 0 ? Colour{0.80F, 0.77F, 0.71F} : Colour{0.40F, 0.44F, 0.47F}, bright), raised(to_edge(x, y, kTile, kTile), 2, 3, 0.003F), 0.35F + 0.45F * worn * worn};
     });
 }
-Image bricks() {
+Look bricks() {
     constexpr int kWide = kEdge / 8, kHigh = kEdge / 16;  // 25 by 12.5 cm
-    return image([](int x, int y) {
+    return look([](int x, int y) {
         const int row = y / kHigh, moved = (x + (row % 2) * kWide / 2) % kEdge;
         const float grain = spots(x, y, 128, 128, 4) - 0.5F;
         if (to_edge(moved, y, kWide, kHigh) < 2) {
-            return times({0.66F, 0.63F, 0.58F}, 1 + 0.15F * grain);
+            return Point{times({0.66F, 0.63F, 0.58F}, 1 + 0.15F * grain), 0.0012F * grain};
         }
         const float bright = 0.75F + 0.35F * chance(moved / kWide, row, 5) + 0.2F * grain;
-        return times({0.64F, 0.31F + 0.05F * chance(moved / kWide, row, 6), 0.23F}, bright);
+        const float dents = 0.0018F * spots(x, y, 64, 64, 11) + 0.0012F * grain;
+        return Point{times({0.64F, 0.31F + 0.05F * chance(moved / kWide, row, 6), 0.23F}, bright), raised(to_edge(moved, y, kWide, kHigh), 2, 3, 0.007F) + dents, 0.9F};
     });
 }
-Image planks() {
+Look planks() {
     constexpr int kHigh = kEdge / 8;
-    return image([](int x, int y) {
+    return look([](int x, int y) {
         const int plank = y / kHigh;
         if (y % kHigh < 2) {
-            return Colour{0.20F, 0.13F, 0.07F};
+            return Point{{0.20F, 0.13F, 0.07F}, 0};
         }
         const float grain = 0.6F * spots(x, y, 4, 128, 7) + 0.4F * spots(x, y, 16, 256, 8);  // long and thin, along the plank
-        return times({0.70F, 0.56F, 0.41F}, 0.72F + 0.2F * chance(plank, 0, 9) + 0.25F * grain);
+        const int edge = std::min(y % kHigh, kHigh - 1 - y % kHigh);
+        return Point{times({0.70F, 0.56F, 0.41F}, 0.72F + 0.2F * chance(plank, 0, 9) + 0.25F * grain), raised(edge, 2, 4, 0.005F) + 0.0022F * grain, 0.8F + 0.2F * grain};
     });
 }
 
@@ -121,8 +143,9 @@ Shape box(Vec3 size) {
 class PicturesOnSurfaces final : public Scene {
 public:
     explicit PicturesOnSurfaces(Host& host) : painter_(host.painter()) {
-        const std::array<Image, 3> all{tiles(), bricks(), planks()};
-        textures_ = painter_.keep_textures(all);
+        const std::array<Look, 3> all{tiles(), bricks(), planks()};
+        textures_ = painter_.keep_textures(std::array{all[0].image, all[1].image, all[2].image});
+        reliefs_ = painter_.keep_reliefs(std::array{all[0].relief, all[1].relief, all[2].relief});
         floor_.shape = painter_.keep_shape(box({static_cast<float>(kPiece), 0.2F, static_cast<float>(kPiece)}));
         wall_.shape = painter_.keep_shape(box({kWallThick, kWallHigh, static_cast<float>(kPiece)}));
         crates_.shape = painter_.keep_shape(box({1, 1, 1}));
@@ -146,6 +169,7 @@ public:
             painter_.forget_shape(kind->shape);
         }
         painter_.forget_textures(textures_);
+        painter_.forget_textures(reliefs_);
     }
 
     View view() const override { return {{4.2, 2.7, 7.2}, {-0.4, 0.3, 0}}; }
@@ -158,7 +182,7 @@ public:
                 const bool turns = kind == &crates_ && i == 0;
                 kind->things[i].at = placement({kind->where[i], turn_about({0, 1, 0}, turns ? angle : kind->turned[i])}, picture.camera.eye);
             }
-            groups_[layer] = {.shape = kind->shape, .things = kind->things, .textures = textures_, .layer = layer};
+            groups_[layer] = {.shape = kind->shape, .things = kind->things, .textures = textures_, .layer = layer, .who = {}, .reliefs = reliefs_};
             ++layer;
         }
         painter_.place_shapes(groups_);
@@ -178,7 +202,7 @@ private:
         kind.things.push_back({.at = {}, .surface = surface});
     }
     Painter& painter_;
-    TextureHandle textures_{};
+    TextureHandle textures_{}, reliefs_{};
     Kind floor_, wall_, crates_;
     std::array<ShapeGroup, 3> groups_;
     int turned_ = 0;
