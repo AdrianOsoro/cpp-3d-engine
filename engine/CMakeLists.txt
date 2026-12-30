@@ -48,6 +48,9 @@ endforeach()
 target_compile_definitions(engine_measure_refusing PRIVATE ENGINE_HEAP_REFUSES)
 
 include(card/card.cmake)  # engine_card, with the window. Without SDL3 or glslc there is no such target
+if(TARGET engine_card)
+  include(panel/panel.cmake)  # engine_panel, only for tools
+endif()
 
 # Calls `add` with the name of each file that is called so and ends in .cpp, in order of the alphabet, and with what else is given.
 # Where a file NAME.cmake lies beside it, that one is read instead.
