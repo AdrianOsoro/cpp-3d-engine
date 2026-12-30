@@ -26,8 +26,6 @@ constexpr float kRadius = 0.4F, kToBall = 1.5F, kToWall = 3;
 constexpr Place kLamp{1000.3, 20.2, -500.7};
 using Picture = std::vector<std::uint8_t>;
 
-float size_of(Vec3 v) { return std::sqrt(dot(v, v)); }
-
 struct Axes {
     explicit Axes(Vec3 to) : out(unit(to)), across(unit(cross(out, std::abs(out.y) > 0.9F ? Vec3{1, 0, 0} : Vec3{0, 1, 0}))), up(cross(across, out)) {}
     Vec3 out, across, up;
@@ -80,7 +78,7 @@ struct Scene {
 // How far the line passes by the ball's middle, in radii.
 float passes(Vec3 from, Vec3 way, Vec3 ball) {
     const Vec3 to = ball - from;
-    return size_of(to - way * dot(to, way)) / kRadius;
+    return length(to - way * dot(to, way)) / kRadius;
 }
 
 // But for one step out of 255: the parts of a soft edge add up to one only as well as such numbers can.

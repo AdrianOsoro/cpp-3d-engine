@@ -18,7 +18,6 @@ using namespace engine::rigid;
 namespace {
 
 constexpr float kStep = 1.0f / 60, kPi = std::numbers::pi_v<float>;
-float length(Vec3 v) { return std::sqrt(dot(v, v)); }
 
 void fixed(World& world, Place low, Place high) {
     Setup s;

@@ -22,7 +22,6 @@ namespace {
 constexpr float kStep = 1.0f / 60;
 const Solid kCrate{.half = {0.5f, 0.5f, 0.5f}}, kBall{.shape = Shape::ball, .half = {0.5f, 0, 0}};
 
-float size(Vec3 v) { return std::sqrt(dot(v, v)); }
 BodyId body(World& world, const Solid& solid, Place at, float density = 500, Quat turn = {}) {
     Setup s;
     s.solid = solid, s.where = {at, turn}, s.density = density;
@@ -39,10 +38,10 @@ void test_rays() {
         const Solid solid{.shape = static_cast<Shape>(i % 3), .half = {between(0.1f, 1), between(0.1f, 1), between(0.1f, 1)}};
         const Solid point{.shape = Shape::ball, .half = {0.0005f, 0, 0}};
         const Vec3 axis = any(1), from = any(3), way = (any(1) - from) * 2;
-        const Quat turn = turn_about(axis * (1 / size(axis)), between(-3, 3));
+        const Quat turn = turn_about(axis * (1 / length(axis)), between(-3, 3));
         const Transform here{{}, turn};
         const auto nearer = [&](float share, float reach) { return touches(solid, here, point, Transform{Place{} + (from + way * share), {}}, reach); };
-        const float at = enters(solid, turn, from, way), little = 0.003f / size(way);
+        const float at = enters(solid, turn, from, way), little = 0.003f / length(way);
         if (nearer(0, 0)) {
             continue;
         }
@@ -74,7 +73,7 @@ void test_formula() {
             CHECK(std::abs(world.velocity(crate).x * world.mass(crate) / face - 1) < 0.01f);
             CHECK(std::abs(world.velocity(heavy).y * 2 / world.velocity(crate).x - 1) < 0.001f);  // twice as heavy: half as fast
             CHECK(std::abs(world.velocity(ball).z * world.mass(ball) / shadow - 1) < 0.02f);
-            CHECK(size(world.spin(crate)) < 0.001f && size(world.spin(ball)) < 0.001f);
+            CHECK(length(world.spin(crate)) < 0.001f && length(world.spin(ball)) < 0.001f);
         }
     }
     const Explosion e{.at = {}, .reach = 10};
@@ -97,7 +96,7 @@ void test_shelter() {
         build(world);
         const BodyId crate = body(world, kCrate, {5, 0.5, 0});
         const std::vector<Blown> blown = explode(world, {.at = {0, 0.5, 0}});
-        return std::pair(size(world.velocity(crate)), blown.empty() ? 0.0f : blown.back().seen);
+        return std::pair(length(world.velocity(crate)), blown.empty() ? 0.0f : blown.back().seen);
     };
     const auto open = speed([](World&) {});
     const auto wall = speed([](World& w) { body(w, {.half = {0.1f, 2, 2}}, {2.5, 1, 0}, 0); });
@@ -142,7 +141,7 @@ void test_pile() {
         std::vector<Vec3> now;
         for (const BodyId id : crates) {
             now.push_back(world.where(id).at - Place{});
-            CHECK(world.where(id).at.y > 0 && std::isfinite(size(now.back())));
+            CHECK(world.where(id).at.y > 0 && std::isfinite(length(now.back())));
         }
         std::println("pile: {} threads, {} of 1000 crates pushed in {:.2f} ms", threads, blown.size(), took);
         CHECK(first.empty() || first == now);

@@ -15,8 +15,6 @@ using namespace engine;
 
 namespace {
 
-float size(Vec3 v) { return std::sqrt(dot(v, v)); }
-
 // Every edge has a triangle on each side, which goes along it the other way: no hole, and nothing inside out.
 bool closed(const Shape& shape) {
     std::map<std::pair<std::uint32_t, std::uint32_t>, int> ways;
@@ -68,11 +66,11 @@ void test_flat() {
         for (std::size_t i = 0; i < shape.corners.size(); ++i) {
             const ShapeCorner& c = shape.corners[i];
             const float out = i < side ? 1 : -1;
-            CHECK(size(c.normal - Vec3{0, 0, out}) < 1e-4F && std::abs(c.at.z - 0.01F * out) < 1e-5F);
+            CHECK(length(c.normal - Vec3{0, 0, out}) < 1e-4F && std::abs(c.at.z - 0.01F * out) < 1e-5F);
             // The picture lies on it as it did, and both sides know where its right and its down are.
             CHECK(std::abs(c.texture[0] - c.at.x) < 1e-4F && std::abs(c.texture[1] - (1 - c.at.y)) < 1e-4F);
             const Vec3 along{c.along[0], c.along[1], c.along[2]}, down = cross(c.normal, along) * c.along[3];
-            CHECK(size(along - Vec3{1, 0, 0}) < 1e-4F && size(down - Vec3{0, -1, 0}) < 1e-4F);
+            CHECK(length(along - Vec3{1, 0, 0}) < 1e-4F && length(down - Vec3{0, -1, 0}) < 1e-4F);
         }
     }
 }
@@ -98,7 +96,7 @@ void test_rolled() {
             if (dot(a.normal, a.at) > 0.5F && round > 0.5F && round < 1.5F && std::abs(a.at.y - 0.5F) < 0.3F) {
                 const Vec3 middle = (a.at + b.at) * 0.5F;
                 least = std::min({least, far(a.at), far(middle)}), most = std::max({most, far(a.at), far(middle)});
-                light = std::max(light, size(a.normal - unit(Vec3{a.at.x, 0, a.at.z})));
+                light = std::max(light, length(a.normal - unit(Vec3{a.at.x, 0, a.at.z})));
             }
         }
         const float worst = most - least;
@@ -115,7 +113,7 @@ void test_solid() {
     SoftLook look(skin, points, {.skin = 0.05F, .finer = 2, .texture = {}});
     CHECK(closed(look.shape()) && inside(look.shape()) > 2 && inside(look.shape()) < 8 && look.shape().triangles.size() == skin.size() * 16);
     for (const ShapeCorner& c : look.shape().corners) {
-        CHECK(dot(c.normal, c.at) > 0 && std::abs(size(c.normal) - 1) < 1e-4F);
+        CHECK(dot(c.normal, c.at) > 0 && std::abs(length(c.normal) - 1) < 1e-4F);
     }
     std::vector<Vec3> moved = points;
     for (Vec3& p : moved) {
@@ -124,7 +122,7 @@ void test_solid() {
     const Shape before = look.shape();
     look.follow(moved);
     for (std::size_t i = 0; i < before.corners.size(); ++i) {
-        CHECK(size(look.shape().corners[i].at - before.corners[i].at - Vec3{3, 0, 0}) < 1e-5F);
+        CHECK(length(look.shape().corners[i].at - before.corners[i].at - Vec3{3, 0, 0}) < 1e-5F);
     }
     // Crushed to nothing it still has numbers.
     look.follow(std::vector<Vec3>(points.size()));

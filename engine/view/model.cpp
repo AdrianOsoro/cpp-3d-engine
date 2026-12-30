@@ -240,8 +240,6 @@ struct Reader {
     }
 };
 
-float length(Vec3 v) { return std::sqrt(dot(v, v)); }
-
 // How far a corner can get, whatever the drives say: turning keeps its distance from the pivot, sliding adds to it.
 float reach_of(const BoxModel& model, const ModelBox& box) {
     float reach = 0;
