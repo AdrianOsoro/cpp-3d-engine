@@ -49,7 +49,7 @@ finished only when the owner has seen it as well.
 - [x] The existing walk tests end in the same places: `engine_walker_test`, `engine_creatures_test` and the lab's pictures pass unchanged
 
 **D. Any model, with real materials**
-- [x] Models of boxes with joints on the graphics card, turned any way, in many colours, with glass and lamps: the same picture as the software painter's (`engine_card_test`). They stand in shadows but throw none yet
+- [x] Models of boxes with joints on the graphics card, turned any way, in many colours, with glass and lamps: the same picture as the software painter's (`engine_card_test`). They throw shadows on the land, on each other and on themselves, right to the pixel but for soft edges (`engine_shadow_models_test`)
 - [ ] Meshes of triangles beside the rectangles of the blocks
 - [ ] A converter from glTF 2.0 to a packed file of our own
 - [ ] Textures in arrays, with mipmaps made in linear light, and anisotropic filtering

@@ -48,6 +48,7 @@ private:
         std::uint8_t sheet;
         bool begins;  // on an empty sheet
         bool moving;  // of the maps for what moves
+        bool models;  // has some of them
         std::size_t runs_from, runs_to;
     };
     struct Shown {  // a map that is in use
@@ -75,14 +76,14 @@ private:
     void draw_moving(const CardPainter::Parts& parts, Place eye);
     bool draw_portion(const CardPainter::Parts& parts, Place eye);  // of the map that is being made, if any. Whether it is ready now
     void send_lists(SDL_GPUCommandBuffer* buffer);
-    void draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const Job& job) const;
+    std::size_t draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, const Job& job, Place eye) const;  // returns how many triangles of models
 
     SDL_GPUDevice* device_;
     ShadowQuality quality_ = ShadowQuality::off;
     SunRules rules_, moving_rules_;
     State now_, coming_;  // the maps as they are, and as they will be with the picture that is being made
     bool open_ = false;   // a picture was begun and not handed in
-    CardPipeline solid_, cut_out_;
+    CardPipeline solid_, cut_out_, models_;
     CardSampler sampler_;
     CardTexture maps_, moving_maps_;
 

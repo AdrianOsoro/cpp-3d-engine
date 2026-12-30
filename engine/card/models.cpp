@@ -27,8 +27,9 @@ using Word = std::array<std::uint32_t, 4>;  // see model.vert
 struct Group {                              // the second uniform there
     std::uint32_t first_placement, first_thing, parts, colours;
     std::uint32_t palette, clear, unused1 = 0, unused2 = 0;
+    std::array<float, 4> shift;
 };
-static_assert(sizeof(Group) == 2 * sizeof(Word));
+static_assert(sizeof(Group) == 3 * sizeof(Word));
 
 Word word(Vec3 v, std::uint32_t last) { return {std::bit_cast<std::uint32_t>(v.x), std::bit_cast<std::uint32_t>(v.y), std::bit_cast<std::uint32_t>(v.z), last}; }
 
@@ -55,7 +56,18 @@ ModelHandle Models::keep(const BoxModel& model) {
         words.push_back(word({m.red, m.green, m.blue}, std::bit_cast<std::uint32_t>(m.opacity + (m.glows ? 2.0F : 0.0F))));
     }
     Kept kept{.buffer = {}, .boxes = static_cast<std::uint32_t>(model.boxes.size()), .parts = static_cast<std::uint32_t>(model.parts.size()), .colours = static_cast<std::uint32_t>(model.colours),
-              .variants = static_cast<std::uint32_t>(model.variants), .any_clear = std::ranges::any_of(model.palette, [](const Material& m) { return m.opacity < 1; })};
+              .variants = static_cast<std::uint32_t>(model.variants), .any_clear = std::ranges::any_of(model.palette, [](const Material& m) { return m.opacity < 1; }), .around = {}};
+    for (std::size_t part = 0; part < model.parts.size(); ++part) {
+        Vec3 low{1e30F, 1e30F, 1e30F}, high = low * -1;
+        for (const ModelBox& box : model.boxes) {
+            if (box.part == part) {
+                low = {std::min(low.x, box.low.x), std::min(low.y, box.low.y), std::min(low.z, box.low.z)};
+                high = {std::max(high.x, box.high.x), std::max(high.y, box.high.y), std::max(high.z, box.high.z)};
+            }
+        }
+        const Vec3 half = (high - low) * 0.5F;
+        kept.around.push_back(low.x > high.x ? Caster{{}, -1} : Caster{(low + high) * 0.5F, std::sqrt(dot(half, half))});  // -1: it has no boxes
+    }
     if (kept.boxes > 0) {
         kept.buffer = filled(device_, "model", SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, std::as_bytes(std::span(words)));
     }
@@ -70,6 +82,7 @@ void Models::place(std::span<const ModelGroup> groups) { groups_.assign(groups.b
 void Models::send(SDL_GPUCommandBuffer* buffer) {
     shown_.clear();
     panes_.clear();
+    casters_.clear();
     triangles_ = calls_ = 0;
     std::size_t placements = 0, things = 0;
     for (const ModelGroup& group : groups_) {
@@ -77,7 +90,7 @@ void Models::send(SDL_GPUCommandBuffer* buffer) {
         if (model == nullptr || group.placements.size() != group.variants.size() * model->parts) {
             throw std::invalid_argument("a group of models does not fit its model");
         }
-        shown_.push_back({model, static_cast<std::uint32_t>(placements), static_cast<std::uint32_t>(things), static_cast<std::uint32_t>(group.variants.size())});
+        shown_.push_back({model, static_cast<std::uint32_t>(placements), static_cast<std::uint32_t>(things), static_cast<std::uint32_t>(group.variants.size()), group.only_shadow});
         placements += group.placements.size();
         things += group.variants.size();
     }
@@ -111,12 +124,20 @@ void Models::send(SDL_GPUCommandBuffer* buffer) {
             const std::uint32_t variant = group.variants[i] % shown.model->variants;
             std::memcpy(to + variants_from + (shown.first_thing + i) * sizeof(variant), &variant, sizeof(variant));
         }
-        for (std::uint32_t i = 0; shown.model->any_clear && i < shown.things; ++i) {
+        for (std::uint32_t i = 0; shown.model->any_clear && !shown.only_shadow && i < shown.things; ++i) {
             const auto& m = group.placements[std::size_t{i} * shown.model->parts].m;
             panes_.push_back({m[3] * m[3] + m[7] * m[7] + m[11] * m[11], static_cast<std::uint32_t>(g), i});
         }
     }
     SDL_UnmapGPUTransferBuffer(device_, way_.get());
+    for (std::size_t g = 0; g < groups_.size(); ++g) {
+        const std::vector<Caster>& around = shown_[g].model->around;
+        for (std::size_t i = 0; i < groups_[g].placements.size(); ++i) {
+            if (const Caster& part = around[i % around.size()]; part.radius >= 0) {
+                casters_.push_back({groups_[g].placements[i].put(part.middle), part.radius});
+            }
+        }
+    }
     std::ranges::stable_sort(panes_, std::ranges::greater{}, &Pane::distance);
     const CopyPass pass(buffer, "send models");
     const SDL_GPUTransferBufferLocation from_placements{way_.get(), 0}, from_variants{way_.get(), variants_from};
@@ -125,18 +146,17 @@ void Models::send(SDL_GPUCommandBuffer* buffer) {
     SDL_UploadToGPUBuffer(pass.get(), &from_variants, &to_variants, true);
 }
 
-void Models::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t first, std::uint32_t count, bool clear) {
+std::size_t Models::draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, std::uint32_t first, std::uint32_t count, bool clear, Vec3 shift) const {
     const Kept& model = *shown.model;
     if (model.boxes == 0 || count == 0) {
-        return;
+        return 0;
     }
-    const Group group{shown.first_placement + first * model.parts, shown.first_thing + first, model.parts, model.colours, model.boxes * 3, clear ? 1U : 0U};
+    const Group group{shown.first_placement + first * model.parts, shown.first_thing + first, model.parts, model.colours, model.boxes * 3, clear ? 1U : 0U, 0, 0, four(shift, 0)};
     SDL_PushGPUVertexUniformData(buffer, 1, &group, sizeof(group));
     const std::array<SDL_GPUBuffer*, 3> read{model.buffer.get(), placements_.get(), variants_.get()};
     SDL_BindGPUVertexStorageBuffers(pass, 0, read.data(), 3);
     SDL_DrawGPUPrimitives(pass, model.boxes * kCornersOfBox, count, 0, 0);
-    triangles_ += std::size_t{model.boxes} * (kCornersOfBox / 3) * count;
-    ++calls_;
+    return std::size_t{model.boxes} * (kCornersOfBox / 3) * count;
 }
 
 void Models::draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
@@ -146,7 +166,10 @@ void Models::draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
     const NamedWork work(buffer, "models");
     SDL_BindGPUGraphicsPipeline(pass, solid_.get());
     for (const Shown& shown : shown_) {
-        draw(buffer, pass, shown, 0, shown.things, false);
+        if (!shown.only_shadow) {
+            triangles_ += draw(buffer, pass, shown, 0, shown.things, false);
+            ++calls_;
+        }
     }
 }
 
@@ -157,8 +180,17 @@ void Models::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
     const NamedWork work(buffer, "models of glass");
     SDL_BindGPUGraphicsPipeline(pass, clear_.get());
     for (const Pane& pane : panes_) {
-        draw(buffer, pass, shown_[pane.shown], pane.thing, 1, true);
+        triangles_ += draw(buffer, pass, shown_[pane.shown], pane.thing, 1, true);
+        ++calls_;
     }
+}
+
+std::size_t Models::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const {
+    std::size_t triangles = 0;
+    for (const Shown& shown : shown_) {
+        triangles += draw(buffer, pass, shown, 0, shown.things, false, shift);
+    }
+    return triangles;
 }
 
 }  // namespace engine

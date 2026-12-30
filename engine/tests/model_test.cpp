@@ -321,6 +321,30 @@ void test_showing() {
         ++number;
     });
     CHECK(walkers > 100 && cubes > 100 && walkers == models.groups()[0].variants.size() && cubes == models.groups()[1].variants.size());
+
+    // What is near and not in the picture is told apart, for its shadow. The rest stays as it was.
+    const std::size_t seen = models.in_view();
+    std::size_t near = 0;
+    things.each<const Pose, const Shown>([&](Thing, const Pose& pose, const Shown& shown) {
+        if (shown.model <= cube) {
+            const Vec3 way = Place{pose.at.x - (shown.model == walker ? 0.75 : 0), pose.at.y, pose.at.z} - camera.eye;
+            near += dot(way, way) <= 80 * 80 ? 1 : 0;
+        }
+    });
+    models.show(things, camera, 0.25F, {150, 0.003F, 80}, many);
+    CHECK(models.in_view() == seen && models.groups().size() == 4);
+    CHECK(!models.groups()[0].only_shadow && !models.groups()[1].only_shadow && models.groups()[2].only_shadow && models.groups()[3].only_shadow);
+    std::size_t near_and_seen = 0;
+    for (std::size_t g = 0; g < 2; ++g) {
+        CHECK(models.groups()[g].variants.size() == (g == 0 ? walkers : cubes) && models.groups()[g].model == models.groups()[g + 2].model);
+        const std::size_t count = g == 0 ? 3 : 1;
+        for (std::size_t i = 0; i < models.groups()[g].placements.size(); i += count) {
+            const auto& m = models.groups()[g].placements[i].m;
+            near_and_seen += m[3] * m[3] + m[7] * m[7] + m[11] * m[11] <= 80 * 80 ? 1 : 0;
+        }
+    }
+    const std::size_t shadows = models.groups()[2].variants.size() + models.groups()[3].variants.size();
+    CHECK(shadows > 100 && std::max(shadows + near_and_seen, near) - std::min(shadows + near_and_seen, near) <= 3);  // rounding at the 80 m
 }
 
 }  // namespace
