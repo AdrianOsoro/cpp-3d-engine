@@ -43,7 +43,7 @@ finished only when the owner has seen it as well.
 
 **D. Any model, with real materials**
 - [x] Models of boxes with joints on the graphics card, turned any way, in many colours, with glass and lamps: the same picture as the software painter's (`engine_card_test`). They throw shadows on the land, on each other and on themselves, right to the pixel but for soft edges (`engine_shadow_models_test`)
-- [ ] Meshes of triangles beside the rectangles of the blocks
+- [x] Meshes of triangles beside the rectangles of the blocks, turned, tilted and stretched: a cube of triangles gives the same picture as the same box, with its shadows, and they hide each other rightly (`engine_card_shape_test`); balls and rings are made in code (`engine_shape_test`)
 - [ ] A converter from glTF 2.0 to a packed file of our own
 - [ ] Textures in arrays, with mipmaps made in linear light, and anisotropic filtering
 - [ ] One surface function for blocks and models: GGX, Smith, Schlick, Lambert

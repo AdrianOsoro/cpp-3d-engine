@@ -52,6 +52,12 @@ CardBuffer filled(SDL_GPUDevice* device, const char* name, SDL_GPUBufferUsageFla
 
 class Glow;     // glow.hpp
 class Models;   // models.hpp
+class Shapes;   // shapes.hpp
+
+struct Caster {  // a ball round something that may throw a shadow, from the eye
+    Vec3 middle;
+    float radius = 0;
+};
 class Shadows;  // shadows.hpp
 
 struct CardPainter::Parts {
@@ -144,6 +150,7 @@ struct CardPainter::Parts {
     bool glows = false;  // wanted, that is; without its pictures there is none
     std::unique_ptr<Shadows> shadows;
     std::unique_ptr<Models> models;
+    std::unique_ptr<Shapes> shapes;
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     bool drawn = false;
 

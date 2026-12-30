@@ -1,0 +1,87 @@
+#include "engine/view/shape.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <stdexcept>
+
+namespace engine {
+
+namespace {
+
+constexpr float kRound = 2 * std::numbers::pi_v<float>;
+
+// A net of (wide + 1) by (high + 1) corners, bent into a shape. Its columns go anticlockwise as seen from above, its rows downwards.
+template <typename CornerAt>
+Shape net(int wide, int high, CornerAt corner_at) {
+    Shape out;
+    for (int row = 0; row <= high; ++row) {
+        for (int column = 0; column <= wide; ++column) {
+            out.corners.push_back(corner_at(static_cast<float>(column) / static_cast<float>(wide), static_cast<float>(row) / static_cast<float>(high)));
+        }
+    }
+    const auto number = [&](int column, int row) { return static_cast<std::uint32_t>(row * (wide + 1) + column); };
+    const auto add = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+        const Vec3 one = out.corners[b].at - out.corners[a].at, two = out.corners[c].at - out.corners[a].at, across = cross(one, two);
+        if (dot(across, across) > 1e-12F * dot(one, one) * dot(two, two)) {  // at a pole two of the corners are one
+            out.triangles.insert(out.triangles.end(), {a, b, c});
+        }
+    };
+    for (int row = 0; row < high; ++row) {
+        for (int column = 0; column < wide; ++column) {
+            const std::uint32_t a = number(column, row), b = number(column, row + 1), c = number(column + 1, row + 1), d = number(column + 1, row);
+            add(a, b, c);
+            add(a, c, d);
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+void must_fit(const Shape& shape) {
+    if (shape.triangles.size() % 3 != 0 || std::ranges::any_of(shape.triangles, [&](std::uint32_t corner) { return corner >= shape.corners.size(); })) {
+        throw std::invalid_argument("a shape has a triangle without its corners");
+    }
+    for (const ShapeCorner& c : shape.corners) {
+        for (const float number : {c.at.x, c.at.y, c.at.z, c.normal.x, c.normal.y, c.normal.z, c.texture[0], c.texture[1], c.along[0], c.along[1], c.along[2], c.along[3]}) {
+            if (!std::isfinite(number)) {
+                throw std::invalid_argument("a shape has a corner that is nowhere");
+            }
+        }
+    }
+}
+
+Placement sized(const Placement& at, Vec3 size) {
+    Placement out = at;
+    for (std::size_t row = 0; row < 3; ++row) {
+        out.m[4 * row] *= size.x;
+        out.m[4 * row + 1] *= size.y;
+        out.m[4 * row + 2] *= size.z;
+    }
+    return out;
+}
+
+Shape ball(int parts) {
+    if (parts < 4) {
+        throw std::invalid_argument("a ball needs four parts or more");
+    }
+    return net(parts, parts / 2, [](float right, float down) {
+        const float round = right * kRound, tilt = down * kRound / 2;
+        const Vec3 out{std::sin(tilt) * std::cos(round), std::cos(tilt), -std::sin(tilt) * std::sin(round)};
+        return ShapeCorner{.at = out, .normal = out, .texture = {right, down}, .along = {-std::sin(round), 0, -std::cos(round), -1}};
+    });
+}
+
+Shape ring(float radius, float thick, int parts, int parts_across) {
+    if (parts < 3 || parts_across < 3 || !(thick > 0) || !(radius > thick)) {
+        throw std::invalid_argument("such a ring cannot be made");
+    }
+    return net(parts, parts_across, [&](float right, float down) {
+        const float round = right * kRound, tilt = down * kRound;
+        const Vec3 away{std::cos(round), 0, -std::sin(round)}, out = away * std::sin(tilt) + Vec3{0, std::cos(tilt), 0};
+        return ShapeCorner{.at = away * radius + out * thick, .normal = out, .texture = {right, down}, .along = {-std::sin(round), 0, -std::cos(round), -1}};
+    });
+}
+
+}  // namespace engine
