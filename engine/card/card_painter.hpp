@@ -13,6 +13,7 @@
 #include "engine/draw/debug_lines.hpp"
 #include "engine/draw/flat.hpp"
 #include "engine/platform/screen.hpp"
+#include "engine/view/daylight.hpp"
 
 namespace engine {
 
@@ -21,10 +22,13 @@ struct CardNumbers {
     std::size_t mesh_bytes = 0, reserved_bytes = 0;                    // on the card, for all meshes kept
 };
 
+enum class Clouds : std::uint8_t { at_once, little_by_little };
+
 class CardPainter : public Painter {
 public:
     // `samples` is 1, 2, 4 or 8: how many points of each pixel are looked at along edges, which makes them smooth.
-    CardPainter(Card& card, int width, int height, int samples = 4);
+    // `to_sun`: from where the light comes, for good.
+    CardPainter(Card& card, int width, int height, int samples = 4, Vec3 to_sun = kAfternoonSun);
     ~CardPainter() override;
 
     void use_materials(std::span<const Material> materials) override;
@@ -41,6 +45,13 @@ public:
     // top is always drawn at full size. At 1 nothing is enlarged and `how` does not matter.
     void draw_share(double share, Enlarge how = Enlarge::fsr1);
     double share() const;
+    // Clouds in the sky, from now on. To work them out takes the card about 0.6 seconds (a Radeon 780M). Little by little means one
+    // piece of about 4 ms before each picture but the first; until all are done the sky has none, and then they fade in. If the
+    // card refuses, everything stays as it was.
+    void draw_clouds(bool wanted, Clouds when = Clouds::at_once);
+    bool sky_ready() const;  // nothing of it is still to come
+    // A faint glow round very bright places, from now on.
+    void draw_glow(bool wanted);
     int scene_width() const;  // how many pixels the scene is drawn with
     int scene_height() const;
     // What to draw besides, in all pictures from now on until told otherwise. It is copied.
