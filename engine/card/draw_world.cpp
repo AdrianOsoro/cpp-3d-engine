@@ -63,6 +63,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     draw_glass(to, frames);
     // After the panes of the land: right for whoever sits in a tram, wrong only where its window is seen through one of a house.
     models->draw_clear(buffer, to.pass);
+    shapes->draw_clear(buffer, to.pass);
     if (!smoother) {
         puffs->draw_in_scene(buffer, to.pass, *this, camera.eye);
     }

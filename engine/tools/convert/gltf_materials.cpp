@@ -67,12 +67,26 @@ public:
         }
         add_relief(from, to);
         tell(from.occlusion_texture.texture != nullptr || from.emissive_texture.texture != nullptr, "its pictures of shade and of light of its own");
-        tell(from.alpha_mode != cgltf_alpha_mode_opaque, "what lets light through: it will be solid");
+        add_layers(from, to);
         tell(from.double_sided != 0, "the back of its surfaces, which matters only for thin sheets such as leaves (if it has none, tick 'Backface Culling' in Blender's material, and this line goes)");
         out_.model.materials.push_back(std::move(to));
     }
 
 private:
+    // What light passes through, and clear varnish.
+    void add_layers(const cgltf_material& from, ShapeMaterial& to) {
+        const auto part = [](float value) { return std::clamp(value, 0.0F, 1.0F); };  // NaN stays one, and must_fit() refuses it
+        const float mean = (to.colour[0] + to.colour[1] + to.colour[2]) / 3;
+        if (from.has_transmission) {
+            to.clear = part(from.transmission.transmission_factor * mean);  // it takes away as much as its colour says, but for each colour the same
+        }
+        if (from.alpha_mode == cgltf_alpha_mode_blend && from.has_pbr_metallic_roughness) {
+            to.clear = std::max(to.clear, part(1 - from.pbr_metallic_roughness.base_color_factor[3]));
+        }
+        to.varnish = from.has_clearcoat ? part(from.clearcoat.clearcoat_factor) : 0;
+        to.varnish_rough = to.varnish > 0 ? part(from.clearcoat.clearcoat_roughness_factor) : ShapeMaterial{}.varnish_rough;
+        tell(from.alpha_mode == cgltf_alpha_mode_mask || (from.alpha_mode == cgltf_alpha_mode_blend && to.clear == 0), "holes that a picture cuts into a surface: it will be whole");
+    }
     void tell(bool there, std::string what) { convert::tell(out_.left_out, there, std::move(what)); }
 
     void add_relief(const cgltf_material& from, ShapeMaterial& to) {

@@ -13,6 +13,8 @@
 
 const float kTooRough = 0.55;
 float note = 0.0;  // what light_from() leaves for the fourth number of the light, see around.glsl
+float sunlit = 0.0;            // how much of the sun arrived there
+vec2 arrived = vec2(1.0, 0.0);  // and of the light from around, see reaches()
 
 // `corners`: how much of the light from around (the sky, and what stands before it) reaches this point, 1 in the open. The sun's light
 // does not care about corners. `shines`: light of its own.
@@ -22,12 +24,14 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     const vec3 to_eye = -normalize(from_eye);
     vec3 sun = back_from_sun(colour, look, normal, to_eye, frame.to_sun.xyz);
     if (dot(frame.to_sun.xyz, normal) > 0.0) {  // a face turned away from the sun has none of its light to lose
-        sun *= sun_arrives(from_eye, side, normal, of_model);
+        sunlit = sun_arrives(from_eye, side, normal, of_model);
+        sun *= sunlit;
     }
     const float across = max(dot(normal, to_eye), 1e-4);
     vec3 mirrored, inside;
     back_from_around(colour, look, across, mirrored, inside);
     const vec2 arrives = reaches(from_eye, side, normal);
+    arrived = arrives;
     const vec3 bounced = normal * (2.0 * across) - to_eye;
     // Rough things mirror so softly that the sky's light from that side does as well.
     vec4 found = vec4(0.0);
