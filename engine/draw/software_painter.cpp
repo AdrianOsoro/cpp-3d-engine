@@ -285,8 +285,8 @@ Vec3 SoftwarePainter::lit(const Material& material, Vec3 normal, Vec3 from_eye, 
             colour = colour + lit_by(lamp, lamp.at - camera_.eye, material, normal, from_eye);
         }
         const float distance = std::sqrt(dot(from_eye, from_eye));
-        if (in_cells && distance < 200) {
-            // Each block a little lighter or darker, so that near ones can be told apart.
+        if (in_cells && material.pattern == 0 && distance < 200) {
+            // Each block a little lighter or darker, so that near ones can be told apart. Not where a pattern makes one surface of them.
             const auto cell = [&](double eye, float v, float outward) { return static_cast<int>(std::floor(eye + static_cast<double>(v) - 0.01 * static_cast<double>(outward))); };
             const std::uint32_t chance = mix_up(cell(camera_.eye.x, from_eye.x, normal.x), cell(camera_.eye.y, from_eye.y, normal.y), cell(camera_.eye.z, from_eye.z, normal.z)) & 0xff;
             colour = colour * (1 + (static_cast<float>(chance) / 255 - 0.5F) * 0.16F * (1 - distance / 200));

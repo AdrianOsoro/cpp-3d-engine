@@ -1,6 +1,7 @@
 #include "engine/adapter/replica.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <iterator>
@@ -12,6 +13,7 @@
 #include <string_view>
 
 #include "engine/base/log.hpp"
+#include "engine/view/grain.hpp"
 #include "render/looks.hpp"
 
 namespace replica {
@@ -218,6 +220,14 @@ Restored restore(const Region& region) {
     return out;
 }
 
+// What the map paves its roads with, and what it lays its tram tracks in. Half of a road lies half a block higher or lower.
+constexpr std::array<std::string_view, 4> kRoad{"minecraft:gray_concrete", "minecraft:gray_concrete_slab", "minecraft:tuff", "minecraft:tuff_slab"};
+constexpr std::array<std::string_view, 2> kPaint{"minecraft:white_concrete", "minecraft:white_concrete_slab"};  // the lines on them
+enum Pattern : std::uint8_t { kPlain, kAsphalt, kWorn };  // counted as RegionFolder::patterns() lists them
+Pattern pattern_on_top(std::string_view name) {  // only there: walls are made of the same
+    return std::ranges::contains(kRoad, name) ? kAsphalt : std::ranges::contains(kPaint, name) ? kWorn : kPlain;
+}
+
 std::uint16_t Appearance::material(const engine::Material& wanted) {
     const auto found = std::ranges::find(materials_, wanted);  // a few hundred at most
     if (found == materials_.end()) {
@@ -261,7 +271,9 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
         to.light = from.glows ? 14 : 0;
         to.body = bodies.try_emplace(name, static_cast<std::uint16_t>(bodies.size())).first->second;
         to.material.fill(material(same_but(from.side)));
-        to.material[engine::index_of(engine::Side::up)] = material(same_but(from.top));
+        engine::Material top = same_but(from.top);
+        top.pattern = pattern_on_top(name);
+        to.material[engine::index_of(engine::Side::up)] = material(top);
         to.layer = water ? engine::Layer::water : from.opacity < 1 ? engine::Layer::see_through : has_holes(name) ? engine::Layer::cut_out : engine::Layer::solid;
         to.fills_under_itself = water;
         if (!from.full) {
@@ -269,6 +281,11 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
         }
     }
     return out;
+}
+
+// Stones of a centimetre and a half, as in the roads of Melbourne; and the same ones under a coat of paint.
+std::vector<engine::Image> RegionFolder::patterns() {
+    return {engine::make_grain({.stones = 270, .uneven = 0.35F, .gaps = 0.4F, .spots = 0.12F}), engine::make_grain({.stones = 270, .uneven = 0.12F, .gaps = 0.3F, .spots = 0.15F})};
 }
 
 // The Yarra: brown with clay, so that one sees no further than about a metre into it, and calm. The map knows only one sort of water.

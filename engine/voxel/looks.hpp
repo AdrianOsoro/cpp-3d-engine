@@ -45,6 +45,7 @@ struct Material {
     bool glows = false;
     float rough = 1;  // 0: a mirror, 1: dull. See view/surface.hpp
     float metal = 0;  // 1: metal
+    std::uint8_t pattern = 0;  // which of the painter's patterns, counted from 1, and 0 for none. Only on what is solid
     std::uint8_t water = 0;  // for Layer::water: which of the painter's waters, counted from 1
     friend bool operator==(const Material&, const Material&) = default;
 };

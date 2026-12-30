@@ -44,6 +44,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
     p.waters = std::make_unique<Waters>(p.device);
     p.models = std::make_unique<Models>(p.device, p.samples);
     p.shapes = std::make_unique<Shapes>(p.device, p.samples);
+    use_patterns({});
     p.lamps = std::make_unique<Lamps>(p.device);
     p.lit_cells = std::make_unique<CardLitCells>(p.device);
     p.index_up_to(1);
@@ -362,6 +363,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     lit_cells->bind(pass);
     bind_mirror(pass, 4);
     lamps->bind(pass);
+    shapes->textures().bind(pass, 7, patterns);
     SDL_BindGPUGraphicsPipeline(pass, programs.solid.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, solid_commands[i].size());
@@ -387,6 +389,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         const NamedWork work(buffer, "things");
         const std::array<std::uint32_t, 4> first{static_cast<std::uint32_t>(section_places.size() - old_places.size()), 0, 0, 0};
         SDL_PushGPUVertexUniformData(buffer, 1, first.data(), sizeof(first));
+        shapes->textures().bind(pass, 7, patterns);  // those of the shapes lay there
         SDL_BindGPUGraphicsPipeline(pass, programs.thing_solid.get());
         for (std::uint32_t i = 0; i < blocks.size(); ++i) {
             run(i, thing_solid_commands[i].size());
@@ -731,6 +734,17 @@ void CardPainter::put_on_top(const Flat& flat) {
         p.flat.assign(flat.boxes().begin(), flat.boxes().end());
         p.flat_changed = true;
     }
+}
+
+void CardPainter::use_patterns(std::span<const Image> patterns) {
+    Parts& p = *parts_;
+    const Image none{1, 1, {188, 188, 188, 255}};  // half the light: it changes nothing
+    const TextureHandle fresh = p.shapes->textures().keep(patterns.empty() ? std::span(&none, 1) : patterns);
+    if (p.patterns != TextureHandle{}) {
+        p.shapes->textures().forget(p.patterns);
+    }
+    p.patterns = fresh;
+    ++p.changes;
 }
 
 void CardPainter::use_waters(std::span<const Water> waters) {

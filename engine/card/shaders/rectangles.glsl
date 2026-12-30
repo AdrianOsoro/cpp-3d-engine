@@ -5,13 +5,14 @@
 //   w: where in this buffer the cells of its section begin, see corners.glsl
 layout(std430, set = 0, binding = 0) readonly buffer Rectangles { uvec4 rectangles[]; };
 layout(std430, set = 0, binding = 1) readonly buffer Places { vec4 places[]; };        // of sections: corner, and metres in a sixteenth
-layout(std430, set = 0, binding = 2) readonly buffer Materials { vec4 materials[]; };  // two each: colour, and opacity + 2 if it glows, or - which water it is; how rough, how much metal
+layout(std430, set = 0, binding = 2) readonly buffer Materials { vec4 materials[]; };  // two each: colour, and opacity + 2 if it glows, or - which water it is; how rough, how much metal, which pattern
 layout(set = 1, binding = 0) uniform Frames { Frame frame; };
 
 struct Corner {
     vec3 from_eye;
     vec4 material;
     vec2 look;  // how rough, how much metal
+    float pattern;  // counted from 1, 0 for none
     uint side;
     uint cells;
     vec3 in_cells;  // the place in the section, counted in cells
@@ -39,5 +40,5 @@ Corner this_corner() {
     at[u] += (far.x * 2.0 - 1.0) * grow;
     at[v] += (far.y * 2.0 - 1.0) * grow;
     const uint number = (rectangle.y & 0xffffu) * 2u;
-    return Corner(at, materials[number], materials[number + 1u].xy, side, rectangle.w, in_cells);
+    return Corner(at, materials[number], materials[number + 1u].xy, materials[number + 1u].z, side, rectangle.w, in_cells);
 }
