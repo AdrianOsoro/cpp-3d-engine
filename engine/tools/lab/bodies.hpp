@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "engine/app/game.hpp"
@@ -73,13 +74,17 @@ public:
         kind.variants.push_back(static_cast<std::uint16_t>(2 * shade + (asleep ? 1 : 0)));
         kind.who.push_back(who);
     }
-    void end() {  // the painter looks at the lists when it draws, so they stay until the next begin()
+    // The painter looks at the lists when it draws, so they stay until the next begin(). `more`: what else of triangles is to be seen.
+    void end(std::span<const engine::ShapeGroup> more = {}) {
         groups_.clear();
         for (const Kind& kind : kinds_) {
             groups_.push_back({.model = kind.model, .placements = kind.placements, .variants = kind.variants, .who = kind.who});
         }
         painter_.place_models(groups_);
-        shapes_ = {{{.shape = halves_[0], .things = balls_[0], .who = who_of_balls_}, {.shape = halves_[1], .things = balls_[1], .who = who_of_balls_}}};
+        shapes_.assign(more.begin(), more.end());
+        for (std::size_t half = 0; half < 2; ++half) {
+            shapes_.push_back({.shape = halves_[half], .things = balls_[half], .who = who_of_balls_});
+        }
         painter_.place_shapes(shapes_);
     }
 
@@ -120,7 +125,7 @@ private:
     std::array<engine::ShapeHandle, 2> halves_{};
     std::array<std::vector<engine::ShapeThing>, 2> balls_;
     std::vector<std::uint64_t> who_of_balls_;
-    std::array<engine::ShapeGroup, 2> shapes_;
+    std::vector<engine::ShapeGroup> shapes_;
 };
 
 }  // namespace lab

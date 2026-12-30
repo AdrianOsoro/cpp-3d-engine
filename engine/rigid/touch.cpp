@@ -6,12 +6,11 @@
 #include <limits>
 #include <utility>
 
+#include "engine/rigid/outline.hpp"
+
 namespace engine::rigid {
 
 namespace {
-
-float& part(Vec3& v, std::size_t i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; }
-float part(const Vec3& v, std::size_t i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; }
 
 struct Box {
     Vec3 middle;  // counted from a's middle
@@ -33,33 +32,6 @@ bool through_covered(const Box& box, Vec3 out) {
         }
     }
     return false;
-}
-
-struct Corner {
-    Vec3 at;
-    std::uint8_t in = 0, out = 0;  // the two lines that meet in it: 0..3 edges of its own face, 4..7 sides of the other box
-};
-struct Outline {
-    std::array<Corner, 8> corner;
-    int count = 0;
-};
-
-// Keeps what lies behind the plane dot(normal, p) = limit (Sutherland and Hodgman, 1974).
-Outline cut(const Outline& from, Vec3 normal, float limit, std::uint8_t line) {
-    Outline to;
-    for (int i = 0; i < from.count; ++i) {
-        const Corner& a = from.corner[static_cast<std::size_t>(i)];
-        const Corner& b = from.corner[static_cast<std::size_t>((i + 1) % from.count)];
-        const float over_a = dot(normal, a.at) - limit, over_b = dot(normal, b.at) - limit;
-        if (over_a <= 0 && to.count < 8) {
-            to.corner[static_cast<std::size_t>(to.count++)] = a;
-        }
-        if ((over_a <= 0) != (over_b <= 0) && to.count < 8) {
-            const Vec3 at = a.at + (b.at - a.at) * (over_a / (over_a - over_b));
-            to.corner[static_cast<std::size_t>(to.count++)] = over_a <= 0 ? Corner{at, a.out, line} : Corner{at, line, a.out};
-        }
-    }
-    return to;
 }
 
 // Four points carry as well as eight: the deepest, the one farthest from it, and the farthest to each side of the line between.
