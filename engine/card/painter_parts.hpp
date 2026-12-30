@@ -29,8 +29,9 @@ struct Frame {  // see common.glsl
     std::array<float, 4> to_sun, sun_light;
     std::array<std::array<float, 4>, 6> sky_light;
     std::array<float, 4> shown;
+    std::array<float, 4> clouds_see;
 };
-static_assert(sizeof(Frame) == 14 * 16);
+static_assert(sizeof(Frame) == 15 * 16);
 inline std::array<float, 4> four(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
 
 // pipelines.cpp
@@ -44,7 +45,8 @@ CardTexture make_texture(SDL_GPUDevice* device, const char* name, SDL_GPUTexture
                          SDL_GPUSampleCount count = SDL_GPU_SAMPLECOUNT_1);
 void draw_picture(SDL_GPUCommandBuffer* buffer, const char* name, const CardPipeline& pipeline, SDL_GPUTexture* from, const CardSampler& sampler, SDL_GPUTexture* to, bool keeps = false);
 
-class Glow;  // glow.hpp
+class Glow;     // glow.hpp
+class Shadows;  // shadows.hpp
 
 struct CardPainter::Parts {
     using Command = SDL_GPUIndexedIndirectDrawCommand;
@@ -134,6 +136,7 @@ struct CardPainter::Parts {
     float cloud_share = 1;  // how much of them is to be seen, while they fade in
     std::unique_ptr<Glow> glow;
     bool glows = false;  // wanted, that is; without its pictures there is none
+    std::unique_ptr<Shadows> shadows;
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once
     bool drawn = false;
 

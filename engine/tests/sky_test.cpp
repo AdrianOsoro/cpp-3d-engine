@@ -159,6 +159,59 @@ void test_clouds_little_by_little(Card& card) {
     CHECK(painter.sky_ready() && look() == now);
 }
 
+// The way back from what the screen shows to the light, see to_screen() in view/daylight.cpp.
+Vec3 light_of(Vec3 shown, float exposure) {
+    Vec3 light{std::pow(shown.x, 2.2F), std::pow(shown.y, 2.2F), std::pow(shown.z, 2.2F)};
+    const float pressed = std::min(std::max({light.x, light.y, light.z}), 0.997F);
+    if (pressed >= 0.76F) {
+        const float peak = 0.24F * 0.24F / (1 - pressed) + 0.52F, pale = 1 - 1 / (0.15F * (peak - pressed) + 1);
+        light = (light - Vec3{pressed, pressed, pressed} * pale) * (peak / pressed / (1 - pale));
+    }
+    return light * (1 / exposure);
+}
+
+// view/daylight says how much light the clouds send down, all together, for it cannot see what the card draws. Here that is measured: the
+// sky is looked at all round, and every pixel counts as much as it lights a floor.
+void test_clouds_send_light(Card& card) {
+    constexpr int kEdge = 200;
+    const Daylight& day = afternoon();
+    const auto floor_light = [&](bool clouds) {
+        CardPainter painter(card, kEdge, kEdge, 1);
+        painter.draw_clouds(clouds);
+        Vec3 sum;
+        for (const Place to : {Place{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, 1, 1e-4}}) {
+            const Camera camera = Camera::looking({}, to, 90, kEdge, kEdge);
+            painter.draw(camera, {});
+            const Picture picture = painter.rgb();
+            for (int i = 0; i < kEdge * kEdge; ++i) {
+                const float x = (static_cast<float>(i % kEdge) + 0.5F) * 2 / kEdge - 1, y = 1 - (static_cast<float>(i / kEdge) + 0.5F) * 2 / kEdge;
+                const Vec3 way = camera.forward + camera.right * x + camera.up * y;
+                const float square = dot(way, way);
+                if (way.y <= 0 || dot(unit(way), day.to_sun) > 0.9998F) {  // the ground, and the sun itself
+                    continue;
+                }
+                const auto shown = [&](int part) { return static_cast<float>(picture[static_cast<std::size_t>(3 * i + part)]) / 255; };
+                sum = sum + light_of({shown(0), shown(1), shown(2)}, day.exposure) * (way.y * 4 / (3.14159F * kEdge * kEdge * square * square));
+            }
+        }
+        return sum;
+    };
+    const Vec3 clear = floor_light(false), cloudy = floor_light(true);
+    Vec3 said;
+    constexpr int kSteps = 100;
+    for (int i = 0; i < kSteps * kSteps; ++i) {
+        const float square = (static_cast<float>(i % kSteps) + 0.5F) / kSteps, angle = (static_cast<float>(i / kSteps) + 0.5F) * 6.28319F / kSteps;
+        const Vec3 way{std::sqrt(square) * std::cos(angle), std::sqrt(1 - square), std::sqrt(square) * std::sin(angle)};
+        said = said + cloudy_sky_towards(day, way) * (1.0F / (kSteps * kSteps));
+    }
+    std::println("light on a floor: clear sky {:.3f} {:.3f} {:.3f}, with clouds {:.3f} {:.3f} {:.3f}, as said {:.3f} {:.3f} {:.3f}", clear.x, clear.y, clear.z,
+                 cloudy.x, cloudy.y, cloudy.z, said.x, said.y, said.z);
+    for (const auto part : {&Vec3::x, &Vec3::y, &Vec3::z}) {
+        CHECK(std::abs(clear.*part - day.clear_sky_light.*part) < 0.03F * day.clear_sky_light.*part);
+        CHECK(std::abs(cloudy.*part - said.*part) < 0.04F * said.*part);
+    }
+}
+
 // While the head turns, clouds move over the screen as one picture: turned by one pixel, everything lies one pixel further and is
 // otherwise the same. Grain finer than a pixel would swim or flicker here instead.
 void test_clouds_do_not_swim(Card& card) {
@@ -326,6 +379,7 @@ int main() {
     test_far_things_become_sky(*card);
     test_still(*card);
     test_clouds_little_by_little(*card);
+    test_clouds_send_light(*card);
     test_clouds_do_not_swim(*card);
     test_no_bands(*card);
     test_no_lines_in_clouds(*card);

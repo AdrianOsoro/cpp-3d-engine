@@ -23,7 +23,9 @@ struct Daylight {
 
     Vec3 to_sun;
     Vec3 sun_light;                  // on a face that looks straight at the sun
-    std::array<Vec3, 6> sky_light;   // on a face to each Side, from the open sky and from the land below
+    std::array<Vec3, 6> sky_light;   // on a face to each Side in the shade: from the sky with its clouds, and from land and houses around
+    Vec3 clear_sky_light;            // on open ground from the clear sky alone, without clouds and houses
+    Vec3 clouds_see;                 // what lights the clouds besides the sun: that sky above them and the land below
     float haze_metres = 9000;        // after so many metres of air, about two thirds of what one sees is haze
     float glowing = 0.5F;            // light of a lamp whose material is 1: by day not much against the sun
     float exposure = 1.8F;             // how much of the light the eye lets in, see tone.glsl
@@ -37,6 +39,7 @@ const Daylight& afternoon();  // daylight_at(kAfternoonSun), worked out once
 
 // The same sums as in shaders/sky.glsl and shaders/tone.glsl, for painting without a graphics card. card_test compares the two.
 Vec3 sky_towards(const Daylight& day, Vec3 direction);
+Vec3 cloudy_sky_towards(const Daylight& day, Vec3 direction);  // with the light of its clouds spread evenly over it
 Vec3 through_haze(const Daylight& day, Vec3 colour, Vec3 from_eye);
 Vec3 to_screen(Vec3 light, float exposure);  // each 0..1
 
