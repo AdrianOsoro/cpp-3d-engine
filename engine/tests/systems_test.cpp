@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <barrier>
 #include <print>
 #include <stdexcept>
 #include <string>
@@ -203,6 +204,8 @@ void test_cost() {
     std::vector<double> took;
     for (const unsigned threads : {1U, 6U}) {
         Jobs jobs(threads);
+        std::barrier all_here(threads);  // or a thread that comes late would begin in the middle of what is measured
+        jobs.for_each(threads, [&](std::size_t) { all_here.arrive_and_wait(); });
         double least = 1e9;
         for (int i = 0; i < 20; ++i) {
             const std::vector<heap::Count> before = heap::of_all_threads();
