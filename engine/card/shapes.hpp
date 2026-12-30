@@ -41,6 +41,9 @@ public:
     void draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // and here the others. The third uniform is that of moved.glsl
     // Into a shadow map, whose own pipeline is bound. `shift`: from the map's middle to the eye. Returns how many triangles that were.
     std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
+    // The same for a picture of depths as the eye sees them. Without what only throws a shadow.
+    void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
+    bool any_in_view() const;
     std::span<const Caster> casters() const { return casters_; }  // of this picture
     std::uint64_t content() const;                                // one number for all that was placed
 

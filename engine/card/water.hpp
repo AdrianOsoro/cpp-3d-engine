@@ -48,7 +48,8 @@ private:
     SDL_GPUDevice* device_;
     std::vector<Water> waters_;
     Programs programs_;
-    CardPipeline bed_;
+    CardPipeline bed_, bed_of_shapes_, bed_of_models_;
+    bool bed_seen_ = false;  // in this picture something lies behind the water
     CardSampler nearest_, repeating_;
     CardTexture wave_map_, beds_;
 
