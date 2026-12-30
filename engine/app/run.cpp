@@ -73,6 +73,7 @@ public:
             painter_.throw_moving_shadows(casters.moving);
         }
         painter_.lay_waters(picture.waters, picture.seconds);
+        painter_.place_lamps(picture.lamps);
         if (picture.cut) {
             painter_.forget_pictures();
         }

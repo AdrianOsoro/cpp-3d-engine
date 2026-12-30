@@ -281,6 +281,9 @@ Vec3 SoftwarePainter::lit(const Material& material, Vec3 normal, Vec3 from_eye, 
         colour = colour * day_.glowing;
     } else {
         colour = thrown_back(day_, material, normal, from_eye, corners);
+        for (const Lamp& lamp : lamps_) {
+            colour = colour + lit_by(lamp, lamp.at - camera_.eye, material, normal, from_eye);
+        }
         const float distance = std::sqrt(dot(from_eye, from_eye));
         if (in_cells && distance < 200) {
             // Each block a little lighter or darker, so that near ones can be told apart.
