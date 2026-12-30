@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <limits>
@@ -82,6 +83,7 @@ struct LoadState {
     double detail = 1;                        // below 1 the memory did not suffice and detail reaches less far
     std::size_t gaps = 0;                     // places in view where nothing could be drawn, in the last picture. Where there is no land, or it cannot be read, is none
     std::size_t late = 0;                     // places that were drawn more coarsely than they should be
+    std::size_t given_up = 0;                 // errands so far that did nothing, because the eye had left before they began
     std::size_t remaking = 0;                 // changes of the land that the picture does not show yet
     std::vector<std::string> problems;        // what went wrong, each region once: it stays empty, or as it was
 
@@ -182,9 +184,12 @@ private:
         std::shared_ptr<const ReadyColumns> columns;  // only of level 0, for those who walk there
     };
     using RegionLevels = std::array<SharedCells, kLevels>;
+    // `given_up`: nobody needs what the errand under way would bring. The frame says so, or takes it back; the errand looks once, before it
+    // begins. It may, for a region or column stays where it is until its errand's result has been taken in.
     struct RegionSlot {
         RegionLevels levels;
         bool under_way = false;
+        std::atomic<bool> given_up = false;
         bool missing = false;           // beyond the edge of the world, or not to be loaded
         std::uint64_t try_again = 0;    // not before this frame, if it failed or was missing
         std::size_t refused = 0;        // bytes of a level for which there was no room when it came last
@@ -206,6 +211,7 @@ private:
         std::vector<Piece> pieces;
         std::size_t bytes = 0;
         bool ready = false, under_way = false;
+        std::atomic<bool> given_up = false;
         bool outdated = false;  // land has come up beside it since it was made. It is drawn until its new self is there
         std::uint64_t wanted_in = 0;  // the frame of the last plan that wanted it
         std::uint64_t try_again = 0;  // not before this frame, after a failure
@@ -224,6 +230,7 @@ private:
         std::size_t bytes = 0;
         std::string problem;
         bool all_known = true;  // as in Remake
+        bool given_up = false;
     };
     struct NewRegion {
         Key key;
@@ -231,6 +238,7 @@ private:
         bool missing = false;
         std::string problem;
         bool for_all = false;  // the problem is not this region's: no region can do without what is missing
+        bool given_up = false;
     };
     // Meshes to be made anew because cells have changed. All of one remake appear in the same picture, or for a frame one
     // would look through the ground where a cell at the border of two sections was taken.

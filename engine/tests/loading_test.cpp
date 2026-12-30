@@ -24,7 +24,9 @@ class Hills : public WorldSource {
 public:
     int edge = 1000;     // regions from the middle to where the world ends
     bool broken = false;  // region 1, 0 cannot be read
+    std::atomic<int> loads = 0;
     std::optional<Region> load(int x, int z) override {
+        ++loads;
         if (std::abs(x) > edge || std::abs(z) > edge) {
             return std::nullopt;
         }
@@ -622,7 +624,49 @@ void test_to_and_fro() {
     CHECK(first > 0 && again == 0);
 }
 
-constexpr std::array kParts{Part{"ahead_first", test_ahead_first}, Part{"to_and_fro", test_to_and_fro}, Part{"drive", test_drive}, Part{"slow_machine", test_slow_machine}, Part{"little_memory_standing", test_little_memory_standing},
+// Somebody is taken far away while land is on its way to them. What nobody needs any more is not read and not made, or the new place would
+// have to wait for it. Whoever is back before the work has begun gets it after all.
+void test_given_up() {
+    const LoadRules rules = small_rules();
+    const Place here{100, 30, 100}, there{40'000, 30, 40'000};
+    std::size_t meshes_given_up = 0;
+    for (const bool comes_back : {false, true}) {
+        for (const int done : {0, 1, 5, 30, 50}) {  // so many errands before the way begins: first regions are under way, later meshes
+            Hills world;
+            Counter painter;
+            Errands errands(0);
+            WorldLoader loader(world, painter, errands, rules);
+            loader.update(here, {});
+            for (int i = 0; i < done; ++i) {
+                errands.run_one();
+                loader.update(here, {});
+            }
+            const std::size_t asked = loader.state().under_way;
+            CHECK(asked > 0 && loader.state().given_up == 0);
+            loader.update(there, {});
+            if (comes_back) {
+                loader.update(here, {});
+            }
+            world.loads = 0;
+            for (std::size_t i = 0; i < asked; ++i) {
+                CHECK(errands.run_one());
+            }
+            const int loads = world.loads;
+            loader.update(comes_back ? here : there, {});
+            CHECK(loader.state().given_up == (comes_back ? 0 : asked) && (comes_back || loads == 0));
+            meshes_given_up += comes_back || done < 20 ? 0 : asked;
+            if (done == 30) {
+                settle(loader, errands, comes_back ? here : there);
+                std::vector<DrawItem> items;
+                loader.choose(look_from(comes_back ? here : there, 80, 10), items);
+                CHECK(!items.empty() && loader.state().gaps == 0 && loader.state().late == 0 && loader.state().problems.empty());
+            }
+        }
+    }
+    CHECK(meshes_given_up > 0);
+}
+
+constexpr std::array kParts{Part{"given_up", test_given_up}, Part{"ahead_first", test_ahead_first}, Part{"to_and_fro", test_to_and_fro}, Part{"drive", test_drive}, Part{"slow_machine", test_slow_machine}, Part{"little_memory_standing", test_little_memory_standing},
                             Part{"little_memory_driving", test_little_memory_driving}, Part{"cover_and_seams", test_cover_and_seams},
                             Part{"edge_and_damage", test_edge_and_damage}, Part{"casters", test_casters}, Part{"all_at_once", test_all_at_once}, Part{"threads", test_threads}, Part{"slow_looks", test_slow_looks},
                             Part{"says_when_all_is_there", test_says_when_all_is_there},

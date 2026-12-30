@@ -57,6 +57,10 @@ std::vector<WorldLoader::NewRegion> WorldLoader::collect() {
 void WorldLoader::take_region(NewRegion& fresh) {
     RegionSlot& slot = regions_.at(fresh.key);
     slot.under_way = false;
+    if (fresh.given_up) {
+        ++state_.given_up;
+        return;  // if someone came back in the meantime, plan() asks again
+    }
     if (fresh.missing && slot.there()) {
         fresh.problem = "it was there and is gone";
     }
@@ -96,6 +100,11 @@ void WorldLoader::take_meshes() {
         changed_ = true;
         Column& column = columns_.at(fresh.key);
         column.under_way = false;
+        if (fresh.given_up) {
+            ++state_.given_up;
+            column.outdated = true;
+            continue;  // as above
+        }
         if (!fresh.problem.empty()) {
             column.try_again = frame_ + kTryAgain;  // meanwhile the older or the coarser one goes on being drawn
             column.outdated = true;
