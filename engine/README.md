@@ -150,7 +150,8 @@ scripts/lab.sh --model chair.glb
 ```
 
 The script converts it with `engine_convert`, which says what it leaves out, and the lab shows it as large as it is, turning slowly, beside a post as high as
-a person. Colours, metal, roughness and light of its own are there; pictures on the surface are not yet. `tests/models/lamp.gltf` is one to try.
+a person. Colours with their pictures (PNG or JPEG), metal, roughness and light of its own are there; pictures of roughness, metal and bumps are not yet.
+`tests/models/lamp.gltf`, `crate.gltf` and `chair.glb`, which Blender made, are three to try. A `.shape` from before 30 December 2026 has to be converted anew.
 
 ## From a cell to a pixel
 
@@ -263,6 +264,11 @@ memory, bytes handed to the painter in a frame. The world is cut into columns, e
 let go only when all four within it are ready, so a slow machine costs detail and never leaves a hole. If the memory does not
 suffice, fine detail reaches less far. The memory limit counts cells and meshes that are kept, not what errands hold while
 they work.
+
+What is near comes first, and what lies behind the eye counts as twice as far: on a slow machine all that one looks at is there 14 to 29 in 100
+sooner, and everything together no later. Land stays 48 m longer than it is asked for, at every edge, so walking to and fro loads nothing again
+(`engine_loading_ahead_first`, `engine_loading_to_and_fro`). A changed block is seen in the next picture, a thousand at once too
+(`engine_change_bench`; at the border of two regions `engine_land_changes_one_change`).
 
 ## Walking
 
