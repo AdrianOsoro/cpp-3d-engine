@@ -13,10 +13,12 @@ namespace {
 
 constexpr float kLevel = 128, kSteps = 127;
 std::uint8_t byte_of(float number) { return static_cast<std::uint8_t>(std::lround(std::clamp(number, 0.0F, 1.0F) * 255)); }
-std::uint8_t byte_of_slope(float slope) { return static_cast<std::uint8_t>(std::lround(kLevel + kSteps * std::clamp(slope, -1.0F, 1.0F))); }
 float slope_of(std::uint8_t byte) { return (static_cast<float>(byte) - kLevel) / kSteps; }
 
 }  // namespace
+
+void must_fit(const Relief& relief) { must_fit(relief.width, relief.height, relief.points.size()); }
+std::uint8_t byte_of_slope(float slope) { return static_cast<std::uint8_t>(std::lround(kLevel + kSteps * std::clamp(slope, -1.0F, 1.0F))); }
 
 Relief make_relief(int width, int height, std::span<const float> heights, std::span<const float> rough, float metres) {
     const std::size_t points = width > 0 && height > 0 ? static_cast<std::size_t>(width) * static_cast<std::size_t>(height) : 0;
@@ -39,7 +41,7 @@ Relief make_relief(int width, int height, std::span<const float> heights, std::s
 }
 
 std::vector<Relief> with_smaller_ones(const Relief& relief) {
-    must_fit(Image{relief.width, relief.height, relief.points});
+    must_fit(relief);
     // On the way each point carries its two slopes, the mean of their squares, and how rough it is: all of that can be mixed.
     Numbers now{relief.width, relief.height, {}};
     now.all.reserve(relief.points.size());

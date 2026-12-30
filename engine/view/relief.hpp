@@ -16,6 +16,8 @@ struct Relief {
     int width = 0, height = 0;
     std::vector<std::uint8_t> points;
 };
+void must_fit(const Relief& relief);  // as for an Image
+std::uint8_t byte_of_slope(float slope);  // how a slope is written in a point; 1 is 45 degrees, and what is steeper becomes that
 
 // `heights` in metres and `rough` from 0 to 1, both row by row from the upper left; without `rough` all of it is as rough as the thing. The picture covers
 // `metres` each way, and fits to itself on all four sides. What is steeper than 45 degrees becomes 45.

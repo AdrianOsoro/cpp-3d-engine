@@ -1,5 +1,5 @@
 // A model made of triangles, and its file: what engine_convert makes from glTF and a game loads.
-//   "SHPE", u32 version, u64 checksum of the rest, then the rest: pictures, materials and parts, all numbers little-endian.
+//   "SHPE", u32 version, u64 checksum of the rest, then the rest: pictures, reliefs, materials and parts, all numbers little-endian.
 // A file may come from anywhere, so reading it checks everything, and a wrong one is a std::runtime_error.
 #pragma once
 
@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "engine/base/bytes.hpp"
+#include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/texture.hpp"
 
@@ -24,6 +25,7 @@ struct ShapeMaterial {
     float rough = 1;                       // 0: a mirror
     std::array<float, 3> glows{};          // light of its own, linear; may be above 1
     std::uint32_t picture = kNoPicture;    // which of the model's: the colour is multiplied by it
+    std::uint32_t relief = kNoPicture;     // which of its reliefs
     friend bool operator==(const ShapeMaterial&, const ShapeMaterial&) = default;
 };
 struct ShapePart {
@@ -32,10 +34,11 @@ struct ShapePart {
 };
 struct ShapeModel {  // in metres, +y up, its front looks to -z
     std::vector<Image> pictures;
+    std::vector<Relief> reliefs;
     std::vector<ShapeMaterial> materials;
     std::vector<ShapePart> parts;
 };
-// Throws std::invalid_argument if a part has no material, a material wants a picture that is not there, or a number is not finite or out of its bounds.
+// Throws std::invalid_argument if a part has no material, a material wants a picture or a relief that is not there, or a number is not finite or out of its bounds.
 void must_fit(const ShapeModel& model);
 
 Bytes packed(const ShapeModel& model);
