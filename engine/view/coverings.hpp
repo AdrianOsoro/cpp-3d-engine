@@ -16,6 +16,7 @@ struct Covering {
 Covering make_tiles();       // of a floor, dark and light, half a metre wide and worn
 Covering make_bricks();      // 25 by 12.5 cm, with joints of mortar
 Covering make_planks();      // 25 cm wide, along the picture
+Covering make_timber();      // one piece of sawn wood with knots, its grain along the picture
 Covering make_stones();      // blocks of pale stone, a metre by half a metre
 Covering make_cut_stone();   // the same stone in one piece, without joints
 Covering make_roof_tiles();  // rows that lie over each other

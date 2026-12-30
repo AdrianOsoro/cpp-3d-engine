@@ -9,14 +9,21 @@
 
 namespace engine::rigid {
 
+// A body, or the whole to which it belongs.
+bool World::is(BodyId asked, std::uint32_t slot) const {
+    const std::uint32_t whole = bodies_[slot].lead;
+    return (asked.slot == slot && asked.round == bodies_[slot].round) || (asked.slot == whole && asked.round == bodies_[whole].round);
+}
+
 bool World::is_asked(std::uint32_t slot, const Asking& asking) const {
     const Body& b = bodies_[slot];
-    return b.alive && (b.layers & asking.layers) != 0 && !(asking.but.slot == slot && asking.but.round == b.round);
+    return b.alive && b.limbs.empty() && (b.layers & asking.layers) != 0 && !is(asking.but, slot);
 }
 
 float World::gives(BodyId id, Vec3 from_middle, Vec3 push) const {
-    const Body& b = bodies_[id.slot];
-    return b.per_kilo > 0 ? b.per_kilo + dot(cross(b.loose * cross(from_middle, push), from_middle), push) : 0;
+    const Body& b = lead(id);
+    const Vec3 arm = from_middle + from_lead(id);
+    return b.per_kilo > 0 ? b.per_kilo + dot(cross(b.loose * cross(arm, push), arm), push) : 0;
 }
 
 std::optional<Met> World::first_on(Place from, Vec3 way, float radius, const Asking& asking) const {
@@ -69,7 +76,7 @@ void World::meet(const Solid& solid, const Transform& where, float reach, std::v
             for (int k = 0; k < t.count; ++k) {
                 const TouchPoint& p = t.point[static_cast<std::size_t>(k)];
                 const Vec3 on_body = to_world(p.on_a);
-                out.push_back({{i, b.round}, to_world(t.away), p.gap, to_world(p.on_b), on_body, b.velocity + cross(b.spin, on_body)});
+                out.push_back({{i, b.round}, to_world(t.away), p.gap, to_world(p.on_b), on_body, velocity({i, b.round}) + cross(spin({i, b.round}), on_body)});
             }
         }
     }
@@ -78,7 +85,7 @@ void World::meet(const Solid& solid, const Transform& where, float reach, std::v
 void World::passing(Place middle, float reach, std::vector<Passing>& out) const {
     for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
         const Body& b = bodies_[i];
-        if (!b.alive || b.per_kilo <= 0) {
+        if (!b.alive || !b.limbs.empty() || bodies_[b.lead].per_kilo <= 0) {
             continue;
         }
         const Vec3 half_way = b.moved * 0.5f, offset = b.where.at - middle - half_way;  // from the middle of its way
@@ -94,7 +101,7 @@ void World::around(Place middle, float reach, std::vector<Standing>& out, const 
         const Body& b = bodies_[i];
         const Vec3 offset = b.where.at - middle;
         if (is_asked(i, asking) && (b.ground || dot(offset, offset) <= (reach + b.reach) * (reach + b.reach))) {  // ground may lie far from its own middle
-            out.push_back({{i, b.round}, b.solid, b.where, b.ground.get(), b.reach, b.per_kilo > 0});
+            out.push_back({{i, b.round}, b.solid, b.where, b.ground.get(), b.reach, bodies_[b.lead].per_kilo > 0});
         }
     }
 }

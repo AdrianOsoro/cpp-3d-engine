@@ -54,7 +54,7 @@ void World::remember(Contact& c, const Contact& was) {
 
 World::Bound World::bound_of(std::uint32_t slot, float seconds) const {
     const Body& b = bodies_[slot];
-    const bool active = b.per_kilo > 0 && !b.asleep;
+    const bool moves = active(slot);
     Vec3 wide{b.reach, b.reach, b.reach}, middle;
     if (b.ground || b.solid.shape == Shape::box) {
         const Mat3 r = matrix(b.where.turn);
@@ -68,17 +68,17 @@ World::Bound World::bound_of(std::uint32_t slot, float seconds) const {
         wide = {std::abs(line.x) + skin, std::abs(line.y) + skin, std::abs(line.z) + skin};
     }
     // Also what it will reach within this step: a fast body must not be on the other side of a wall before anybody looks.
-    const float ahead = active ? kLook + (length(b.velocity) + length(rules_.gravity) * seconds + length(b.spin) * b.reach) * seconds : 0;
+    const float ahead = moves ? kLook + (length(b.velocity) + length(rules_.gravity) * seconds + length(b.spin) * b.reach) * seconds : 0;
     const Vec3 all = wide + Vec3{ahead, ahead, ahead};
     const Place at = b.ground ? b.where.at + middle : b.where.at;
     const auto low = [](double from, float by) { return from - static_cast<double>(by); };
-    return {low(at.x, all.x), low(at.x, -all.x), low(at.y, all.y), low(at.y, -all.y), low(at.z, all.z), low(at.z, -all.z), slot, active};
+    return {low(at.x, all.x), low(at.x, -all.x), low(at.y, all.y), low(at.y, -all.y), low(at.z, all.z), low(at.z, -all.z), slot, b.lead, moves};
 }
 
 void World::find_pairs(float seconds) {
     bounds_.clear();
     for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
-        if (bodies_[i].alive) {
+        if (bodies_[i].alive && bodies_[i].limbs.empty()) {
             bounds_.push_back(bound_of(i, seconds));
         }
     }
@@ -88,13 +88,16 @@ void World::find_pairs(float seconds) {
         const Bound& a = bounds_[i];
         for (std::size_t j = i + 1; j < bounds_.size() && bounds_[j].x0 <= a.x1; ++j) {
             const Bound& b = bounds_[j];
-            if ((a.active || b.active) && a.y0 <= b.y1 && b.y0 <= a.y1 && a.z0 <= b.z1 && b.z0 <= a.z1) {
+            if ((a.active || b.active) && a.lead != b.lead && a.y0 <= b.y1 && b.y0 <= a.y1 && a.z0 <= b.z1 && b.z0 <= a.z1) {
                 pairs_.push_back(static_cast<std::uint64_t>(std::min(a.body, b.body)) << 32 | std::max(a.body, b.body));
             }
         }
     }
     if (!apart_.empty()) {
-        std::erase_if(pairs_, [&](std::uint64_t pair) { return std::ranges::binary_search(apart_, pair); });
+        std::erase_if(pairs_, [&](std::uint64_t pair) {
+            const std::uint32_t one = bodies_[pair >> 32].lead, two = bodies_[static_cast<std::uint32_t>(pair)].lead;
+            return std::ranges::binary_search(apart_, static_cast<std::uint64_t>(std::min(one, two)) << 32 | std::max(one, two));
+        });
     }
     std::ranges::sort(pairs_);  // in one order, whatever the sorting along x did: the solver's result depends on it
 }
@@ -159,8 +162,7 @@ void World::find_contacts(float seconds, Jobs* jobs) {
     touch_grounds(seconds, jobs);
     std::swap(contacts_, before_);
     contacts_.clear(), last_.clear();
-    const auto key = [](const Contact& c) { return static_cast<std::uint64_t>(c.a) << 32 | c.b; };
-    const auto active = [&](std::uint32_t i) { return bodies_[i].per_kilo > 0 && !bodies_[i].asleep; };
+    const auto key = [](const Contact& c) { return static_cast<std::uint64_t>(c.limb_a) << 32 | c.limb_b; };
     auto old = before_.cbegin();
     // Both lists are in order. Pairs that sleep are not looked at, but keep their contact for the day they wake up.
     const auto keep_sleeping = [&](std::uint64_t until) {
@@ -174,10 +176,11 @@ void World::find_contacts(float seconds, Jobs* jobs) {
     const auto write_down = [&](Contact& c, const Touch& t) {
         c.away = t.away;
         c.count = t.count;
+        const Vec3 more_a = from_lead({c.limb_a, 0}), more_b = from_lead({c.limb_b, 0});
         for (int i = 0; i < t.count; ++i) {
             const TouchPoint& from = t.point[static_cast<std::size_t>(i)];
             Contact::Point& p = c.point[static_cast<std::size_t>(i)];
-            p.on_a = from.on_a, p.on_b = from.on_b, p.gap = from.gap, p.name = from.name;
+            p.on_a = from.on_a + more_a, p.on_b = from.on_b + more_b, p.gap = from.gap, p.name = from.name;
         }
     };
     std::size_t next_on_ground = 0;
@@ -191,7 +194,8 @@ void World::find_contacts(float seconds, Jobs* jobs) {
         }
         const auto add_one = [&]() -> Contact& {
             Contact& c = contacts_.emplace_back();
-            c.a = static_cast<std::uint32_t>(pair >> 32), c.b = static_cast<std::uint32_t>(pair);
+            c.limb_a = static_cast<std::uint32_t>(pair >> 32), c.limb_b = static_cast<std::uint32_t>(pair);
+            c.a = bodies_[c.limb_a].lead, c.b = bodies_[c.limb_b].lead;
             last_.push_back(last);
             return c;
         };
@@ -207,7 +211,7 @@ void World::find_contacts(float seconds, Jobs* jobs) {
     share_out(jobs, contacts_.size(), 32, [&](std::size_t k) {
         Contact& c = contacts_[k];
         const Last& last = last_[k];
-        const Body &a = bodies_[c.a], &b = bodies_[c.b];
+        const Body &a = bodies_[c.limb_a], &b = bodies_[c.limb_b];
         if (last.sleeps) {
             return;
         }
