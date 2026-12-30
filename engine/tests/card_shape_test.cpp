@@ -141,6 +141,46 @@ void test_balls(Card& card) {
     CHECK(covered > 5'000 && d.pixels <= covered / 1000 && darker <= covered / 50 && most <= 12);
 }
 
+// Rolling land, so flat that none of it stands in the light of another part. In its hollows each triangle rises above the plane of the next: that may
+// not be taken for something that throws a shadow. Near, where triangles are larger than the shadow maps' texels, and far, where they are smaller.
+void test_land(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    constexpr int kCells = 160;
+    for (const float cell : {0.25F, 0.5F, 2.0F}) {
+        Shape land;
+        const float half = cell * kCells / 2, wave = 0.9F / std::max(1.0F, cell);
+        const auto high = [&](float x, float z) { return 0.3F / wave * std::sin(x * wave) * std::cos(z * wave * 0.8F); };
+        for (int z = 0; z <= kCells; ++z) {
+            for (int x = 0; x <= kCells; ++x) {
+                const float at_x = static_cast<float>(x) * cell - half, at_z = static_cast<float>(z) * cell - half, step = 0.01F;
+                const Vec3 up = unit({high(at_x - step, at_z) - high(at_x + step, at_z), 2 * step, high(at_x, at_z - step) - high(at_x, at_z + step)});
+                land.corners.push_back({.at = {at_x, high(at_x, at_z), at_z}, .normal = up});
+                if (x < kCells && z < kCells) {
+                    const auto a = static_cast<std::uint32_t>(z * (kCells + 1) + x), b = a + kCells + 1;
+                    land.triangles.insert(land.triangles.end(), {a, b, b + 1, a, b + 1, a + 1});
+                }
+            }
+        }
+        const Camera camera = Camera::looking(kFar + Vec3{0, 5, half * 0.6F}, kFar + Vec3{0, 0, half * 0.1F}, 55, kWidth, kHeight);
+        const ShapeHandle shape = painter.keep_shape(land);
+        const std::vector<ShapeThing> things{{placement(Transform{kFar, {}}, camera.eye), {0.6F, 0.6F, 0.6F}}};
+        const std::vector<ShapeGroup> groups{{.shape = shape, .things = things}};
+        const auto picture = [&](std::span<const ShapeGroup> shown, ShadowQuality quality) {
+            painter.draw_shadows(quality);
+            painter.place_shapes(shown);
+            painter.draw(camera, {});
+            return painter.rgb();
+        };
+        const Picture plain = picture(groups, ShadowQuality::off), shaded = picture(groups, ShadowQuality::normal);
+        const int covered = difference(plain, picture({}, ShadowQuality::off)).pixels;
+        const Difference d = difference(plain, shaded);
+        std::println("land of triangles {} m wide darkens itself in {} of {} pixels, by {} at most", cell, d.pixels, covered, d.most);
+        CHECK(covered > 60'000 && d.pixels <= covered / 1000);
+        painter.place_shapes({});
+        painter.forget_shape(shape);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -153,4 +193,5 @@ int main() {
     keep_driver_loaded();
     test_like_boxes(*card);
     test_balls(*card);
+    test_land(*card);
 }

@@ -30,6 +30,10 @@ Actions press(std::string_view key) {
         out.slot = std::stoi(std::string(key.substr(6))) - 1;
         return out;
     }
+    if (key == "wheel") {
+        out.scroll = 1;
+        return out;
+    }
     const Bindings usual(lab::kKeys);
     bool found = false;
     for (std::size_t i = 0; i < usual.controls(); ++i) {
@@ -105,12 +109,17 @@ void test_again() {
 }
 
 void test_scenes() {
-    const std::vector<Seen> seen = play({"", "key 3", "key 2", "key 1", std::format("scene {}", lab::scenes().size() + 1), "", "key 9"});
+    const std::vector<Seen> seen = play({"", "key 3", "key 2", "key 1", std::format("scene {}", lab::scenes().size() + 1), "", "key 9", ""});
     const auto name = [](std::size_t i) { return lab::scenes().at(i)->name; };
     CHECK(lab::scenes().size() >= 3 && seen[0].scene == name(0));
     CHECK(seen[1].scene == name(2) && seen[2].scene == name(1) && seen[3].scene == name(0));
     CHECK(seen[4].scene == name(0) && seen[4].steps >= seen[3].steps && seen[5].steps > seen[3].steps);  // nothing happens
-    CHECK(seen[6].scene == name(lab::scenes().size() >= 9 ? 8 : 0));
+    if (lab::scenes().size() >= 9) {
+        CHECK(seen[6].scene == name(8) && seen[6].steps <= seen[5].steps && seen[7].scene == name(8));  // the ninth, from its beginning, and it stays
+    } else {
+        CHECK(seen[6].scene == name(0) && seen[6].steps >= seen[5].steps);
+    }
+    CHECK(play({"wheel"})[0].scene == name(1));
     // N reaches all of them, one after another, and then the first again.
     const std::vector<Seen> round = play(std::vector<std::string>(lab::scenes().size(), "key N"));
     for (std::size_t i = 0; i < round.size(); ++i) {

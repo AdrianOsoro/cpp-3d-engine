@@ -17,7 +17,12 @@ layout(location = 5) flat in uint layer;
 layout(location = 7) in vec4 along;
 
 float with_relief(inout vec3 upright, float rough) {
-    const vec3 right = normalize(along.xyz - upright * dot(upright, along.xyz)), down = cross(upright, right) * along.w;
+    vec3 right = along.xyz - upright * dot(upright, along.xyz);
+    if (dot(right, right) < 1e-6) {  // it says nothing, or points straight out of the surface: then any way along it will do
+        right = cross(upright, abs(upright.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
+    }
+    right = normalize(right);
+    const vec3 down = cross(upright, right) * along.w;
     return lean(upright, right, down, texture(reliefs, vec3(on_image, layer)), rough);
 }
 
