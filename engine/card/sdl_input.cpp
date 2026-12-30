@@ -13,7 +13,6 @@ namespace engine {
 
 namespace {
 
-constexpr float kStickRest = 0.15F;       // a stick at rest is never quite in the middle
 constexpr Sint32 kHiddenWait = 100;       // milliseconds
 constexpr float kTriggerPulled = 0.4F;
 
@@ -72,22 +71,12 @@ void note(MenuInput& menu, SDL_GamepadButton button) {
     }
 }
 
-struct Stick {
-    float x = 0, y = 0;
-};
-// From 0 at the edge of the resting place to 1 all the way over, in every direction alike.
-Stick stick(SDL_Gamepad* pad, SDL_GamepadAxis x_axis, SDL_GamepadAxis y_axis) {
+Stick stick(SDL_Gamepad* pad, SDL_GamepadAxis x_axis, SDL_GamepadAxis y_axis, const StickRules& rules) {
     if (pad == nullptr) {
         return {};
     }
     constexpr float kMost = SDL_JOYSTICK_AXIS_MAX;
-    const float x = static_cast<float>(SDL_GetGamepadAxis(pad, x_axis)) / kMost, y = static_cast<float>(SDL_GetGamepadAxis(pad, y_axis)) / kMost;
-    const float length = std::hypot(x, y);
-    if (length < kStickRest) {
-        return {};
-    }
-    const float share = std::min(1.0F, (length - kStickRest) / (1 - kStickRest)) / length;
-    return {x * share, y * share};
+    return stick(static_cast<float>(SDL_GetGamepadAxis(pad, x_axis)) / kMost, static_cast<float>(SDL_GetGamepadAxis(pad, y_axis)) / kMost, rules);
 }
 
 }  // namespace
@@ -215,6 +204,14 @@ void SdlWindow::take_event(const SDL_Event& event, Actions& out) {
                 SDL_CloseGamepad(gamepad_);
                 gamepad_ = nullptr;
                 e.let_pad_go();
+                int many = 0;  // another one may be there already, of which we were told long ago
+                SDL_JoystickID* const others = SDL_GetGamepads(&many);
+                for (int i = 0; i < many; ++i) {
+                    if (others[i] != event.gdevice.which) {
+                        open_gamepad(others[i]);
+                    }
+                }
+                SDL_free(others);
             }
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
@@ -288,7 +285,7 @@ void SdlWindow::read_held(double seconds, Actions& out) {
     const auto both = [](bool more, bool less) { return (more ? 1.0F : 0.0F) - (less ? 1.0F : 0.0F); };
     const auto going = [&](Control more, Control less) { return both(on[index_of(more)], on[index_of(less)]); };
     const auto arrows = [&](SDL_Scancode more, SDL_Scancode less) { return both(e.free_key(more), e.free_key(less)); };
-    const Stick go = stick(gamepad_, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY), turn = stick(gamepad_, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY);
+    const Stick go = stick(gamepad_, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, look_.stick_goes), turn = stick(gamepad_, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, look_.stick_turns);
     if (const bool over = std::hypot(go.x, go.y) > 0.6F; over != e.stick_over) {
         e.stick_over = over;
         if (over) {
