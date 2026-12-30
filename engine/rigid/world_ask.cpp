@@ -14,6 +14,11 @@ bool World::is_asked(std::uint32_t slot, const Asking& asking) const {
     return b.alive && (b.layers & asking.layers) != 0 && !(asking.but.slot == slot && asking.but.round == b.round);
 }
 
+float World::gives(BodyId id, Vec3 from_middle, Vec3 push) const {
+    const Body& b = bodies_[id.slot];
+    return b.per_kilo > 0 ? b.per_kilo + dot(cross(b.loose * cross(from_middle, push), from_middle), push) : 0;
+}
+
 std::optional<Met> World::first_on(Place from, Vec3 way, float radius, const Asking& asking) const {
     std::optional<Met> met;
     float first = 1;
@@ -84,11 +89,11 @@ void World::passing(Place middle, float reach, std::vector<Passing>& out) const 
     }
 }
 
-void World::around(Place middle, float reach, std::vector<Standing>& out) const {
+void World::around(Place middle, float reach, std::vector<Standing>& out, const Asking& asking) const {
     for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
         const Body& b = bodies_[i];
         const Vec3 offset = b.where.at - middle;
-        if (b.alive && (b.ground || dot(offset, offset) <= (reach + b.reach) * (reach + b.reach))) {  // ground may lie far from its own middle
+        if (is_asked(i, asking) && (b.ground || dot(offset, offset) <= (reach + b.reach) * (reach + b.reach))) {  // ground may lie far from its own middle
             out.push_back({{i, b.round}, b.solid, b.where, b.ground.get(), b.reach, b.per_kilo > 0});
         }
     }
