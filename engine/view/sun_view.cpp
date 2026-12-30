@@ -26,7 +26,10 @@ SunRules sun_rules(ShadowQuality quality) {
 
 SunRules moving_sun_rules(ShadowQuality quality) {
     SunRules rules = sun_rules(quality);
-    rules.maps = std::min(rules.maps, kMovingMaps);
+    if (rules.maps > 0) {
+        rules.maps = kMovingMaps;
+        rules.radius = {rules.radius[0] / 4, rules.radius[0], rules.radius[1]};
+    }
     rules.texels = std::max(rules.texels / 2, 1);  // half as fine as the land's
     return rules;
 }

@@ -31,9 +31,10 @@ struct SunRules {
 };
 SunRules sun_rules(ShadowQuality quality);
 
-// What moves has maps of its own, over the first ones of the land: they are drawn anew for each picture, and those of the land stay as
-// they are. People throw shadows as far as the second map reaches, about 80 m; further away they are a few pixels.
-inline constexpr std::size_t kMovingMaps = 2;
+// What moves has maps of its own: they are drawn anew for each picture, and those of the land stay as they are. The first one is small and
+// four times as fine as the next, for things may stand at any angle, and an edge aslant of the map's rows shows its texels as teeth. The
+// others are as wide as the first ones of the land. People throw shadows as far as the last map reaches, about 80 m; further away they are a few pixels.
+inline constexpr std::size_t kMovingMaps = 3;
 SunRules moving_sun_rules(ShadowQuality quality);
 
 // A rectangle on a map, from the eye, that the shadows of some things cannot leave. Empty at first.

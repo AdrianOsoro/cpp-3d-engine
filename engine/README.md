@@ -623,9 +623,11 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **A wide shadow map is drawn in portions.** It holds millions of triangles, which would take 5 to 8 ms of one picture. So each picture
   draws at most 400 000 of them on a spare sheet, and the map moves there when it is ready. Only when the eye has left a map's reach
   (at the start, or after a jump) it is drawn whole and at once.
-- **What moves has shadow maps of its own.** Two small ones, drawn anew for each picture, so the land's maps stay as they are when
+- **What moves has shadow maps of its own.** Three small ones, drawn anew for each picture, so the land's maps stay as they are when
   someone walks. A point looks there only where something moving could darken it. The other way, to copy the land's maps and draw the
-  people on top, took 1.06 ms for the copy alone.
+  people on top, took 1.06 ms for the copy alone. The first of the three reaches only 6 m from its middle and is four times as fine as the
+  next (1/128 m): things stand at any angle, and an edge aslant of the map's rows shows its texels as teeth. It costs 0.14 ms of 3.1 in the
+  lab's "House without cells", 0.02 ms in the city, and 4.5 MB. `engine_shadow_models_test` follows the edge of a board at 24 angles.
 - **Ground of triangles pushes only where it sticks out.** Else a crate that slides over flat land would trip over every seam, because one
   triangle's edge looks like a step. So an edge or a corner may push only if the surface does not rise beyond it, as in Box2D and Jolt. Such
   ground has one side: what comes from below passes. Of many points of contact four stay, those far out and deep.
@@ -777,8 +779,8 @@ with the 67 % it chose.
 - Debug lines do not follow the eye: with it they are as much too bright or too dark as the picture is changed.
 - Lamps (`Picture::lamps`) throw shadows only if they ask (`Lamp::shadows`), and only the eight nearest; the light of all others goes through walls. The lamps of the city are not among them yet: they shine but
   light nothing around them. A deep room gets as much light from around as an open street.
-- People and loose boxes throw shadows only up to about 80 m from the eye. On someone nearer than about 2 m the edge of a shadow has
-  small teeth, because their cells do not lie on the texels as blocks do.
+- People and loose boxes throw shadows only up to about 80 m from the eye. At very close range the edge of a shadow has
+  small teeth of 8 mm, because things do not lie on the texels as blocks do.
 - Water and smooth things mirror only what the picture shows: not what lies outside it, behind something, or behind the eye. There they show the
   sky, or an even ground. How thick things are is a guess, 0.7 m. Without `--smooth time` nothing but the sky is mirrored.
 - Waves are only slopes, painted on flat water: the shore has the steps of the cells, there is no foam, and what lies in the water is not
