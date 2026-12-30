@@ -113,12 +113,14 @@ void test_scenes() {
     const std::vector<Seen> seen = play({"", "key 3", "key 2", "key 1", std::format("scene {}", lab::scenes().size() + 1), "", "key 9", ""});
     const auto name = [](std::size_t i) { return lab::scenes().at(i)->name; };
     CHECK(lab::scenes().size() >= 3 && seen[0].scene == name(0));
-    CHECK(seen[1].scene == name(2) && seen[2].scene == name(1) && seen[3].scene == name(0));
-    CHECK(seen[4].scene == name(0) && seen[4].steps >= seen[3].steps && seen[5].steps > seen[3].steps);  // nothing happens
+    // 2 and then 1 is 21, once there are so many: see below.
+    const auto third = name(lab::scenes().size() >= 21 ? 20 : 0);
+    CHECK(lab::scenes().size() < 32 && seen[1].scene == name(2) && seen[2].scene == name(1) && seen[3].scene == third);
+    CHECK(seen[4].scene == third && seen[4].steps >= seen[3].steps && seen[5].steps > seen[3].steps);  // nothing happens
     if (lab::scenes().size() >= 9) {
         CHECK(seen[6].scene == name(8) && seen[6].steps <= seen[5].steps && seen[7].scene == name(8));  // the ninth, from its beginning, and it stays
     } else {
-        CHECK(seen[6].scene == name(0) && seen[6].steps >= seen[5].steps);
+        CHECK(seen[6].scene == third && seen[6].steps >= seen[5].steps);
     }
     CHECK(play({"wheel"})[0].scene == name(1));
     // Two digits soon after one another are one number; later the second one stands alone, and so does one that would lead to no scene.
