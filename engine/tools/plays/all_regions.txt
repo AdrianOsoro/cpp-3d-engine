@@ -1,0 +1,44 @@
+# Ten minutes in the air, three times over all 36 regions round the middle of the city: rows of flight along the line between two rows of
+# regions, so that both are near. Whatever was needed once has to be enough the third time. Start as for first_evening.
+key choose
+land
+wait 0.1 fly
+wait 8 jump sprint
+land
+memory start
+go -1280 512 sprint
+go 0 512 sprint
+go 1280 512 sprint
+go 1280 -512 sprint
+go 0 -512 sprint
+go -1280 -512 sprint
+go -1280 -1536 sprint
+go 0 -1536 sprint
+go 1280 -1536 sprint
+go 0 0 sprint
+land
+memory lap_1
+go -1280 512 sprint
+go 0 512 sprint
+go 1280 512 sprint
+go 1280 -512 sprint
+go 0 -512 sprint
+go -1280 -512 sprint
+go -1280 -1536 sprint
+go 0 -1536 sprint
+go 1280 -1536 sprint
+go 0 0 sprint
+land
+memory lap_2
+go -1280 512 sprint
+go 0 512 sprint
+go 1280 512 sprint
+go 1280 -512 sprint
+go 0 -512 sprint
+go -1280 -512 sprint
+go -1280 -1536 sprint
+go 0 -1536 sprint
+go 1280 -1536 sprint
+go 0 0 sprint
+land
+memory lap_3
