@@ -48,7 +48,8 @@ private:
     void save_settings_now();
     void press_keys(const engine::Actions& actions);  // those that work in the menu too
     void use_menu(engine::Actions& actions);  // takes out of the actions what is not meant for the game
-    void note_loading();  // says when the land is there
+    void note_loading();
+    void note_start(const engine::Frame& frame);  // says when the land is there
     void leave(int code, engine::Leave when);
     void answer(const engine::MenuWish& wish);
     void draw_hud(engine::Picture& picture);
@@ -88,6 +89,9 @@ private:
     FrameHeap heap_;
     FrameParts parts_;  // of the frame before, until the next begins
     double worked_before_ = 0;
+    bool start_told_ = false;
+    int start_frames_ = 0;
+    double longest_at_start_ = 0, longest_on_card_ = 0;  // seconds
 };
 
 }  // namespace tools

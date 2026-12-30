@@ -6,6 +6,8 @@
 //   full        simulated: the card has room for a few large buffers and no more
 //   once_1..3   simulated: every single thing that SDL is asked for is refused, each in a game of its own
 //   for_ever    simulated: and everything after it, as when the card is lost
+//   sky         simulated: the clouds and the glow are refused, and the picture stays as it was
+//   shadows     simulated: the maps of the shadows are refused, or a picture in which some are drawn, and no shadow lies wrong
 //   watch       simulated: the threads that measure how long the card takes never hear from it
 //
 // tests/refusing_card.hpp makes SDL refuse.
@@ -57,6 +59,8 @@ Played short_game(bool with_lines = true) {
     CardPainter painter(*card, 200, 120, 4);
     SdlWindow window(*card, painter, "faults", 200, 120);
     painter.use_materials(kMaterials);
+    painter.draw_glow(true);
+    painter.draw_shadows(ShadowQuality::normal);
     static const Mesh large = a_mesh(32), small = a_mesh(3);
     std::vector<DrawItem> items;
     Played out;
@@ -89,6 +93,7 @@ Played short_game(bool with_lines = true) {
             }
             painter.show_lines(lines);
         }
+        painter.throw_shadows(items, items);
         painter.draw(Camera::looking({10, 20, -30}, {40, 0, 20}, 80, painter.width(), painter.height()), items);
         window.show();
     }
@@ -225,6 +230,201 @@ int test_full() {
     return 0;
 }
 
+// While the clouds are made the card is asked some two hundred times. Wherever it refuses, the sky that was there before must still be
+// whole, and the next try may succeed. The same for the glow.
+int test_sky() {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return kSkipped;
+    }
+    keep_driver_loaded();
+    CardPainter painter(*card, 200, 120, 1);
+    const auto picture = [&] {
+        painter.draw(Camera::looking({}, {-0.5, 0.4, -0.6}, 80, 200, 120), {});
+        return painter.rgb();
+    };
+    const std::vector<std::uint8_t> plain = picture();
+    for (const bool clouds : {true, false}) {
+        const auto use = [&](bool wanted) { clouds ? painter.draw_clouds(wanted) : painter.draw_glow(wanted); };
+        calls = 0;
+        use(true);
+        const int all = calls;
+        const std::vector<std::uint8_t> right = picture();
+        CHECK(all > 5 && right != plain);
+        use(false);
+        CHECK(picture() == plain);
+        int refused = 0;
+        for (int at = 0; at < all; at += at < 20 || at > all - 10 ? 1 : 17) {  // in between lies one piece of the clouds like the other
+            calls = 0;
+            fail_at = at;
+            CHECK(throws<std::runtime_error>([&] { use(true); }));
+            fail_at = -1;
+            CHECK(picture() == plain);
+            ++refused;
+        }
+        use(true);
+        CHECK(picture() == right);
+        use(false);
+        std::println("{}: {} of {} calls refused, and the sky stayed whole", clouds ? "clouds" : "glow", refused, all);
+    }
+    // Little by little the card may refuse a piece in the middle of the game. That picture fails; the next goes on with the same piece.
+    painter.draw_clouds(true);
+    const std::vector<std::uint8_t> right = picture();
+    painter.draw_clouds(false);
+    painter.draw_clouds(true, Clouds::little_by_little);
+    int refused = 0;
+    for (int i = 0; !painter.sky_ready(); ++i) {
+        CHECK(i < 1000);
+        if (i % 13 == 5) {
+            calls = 0;
+            fail_at = refused % 3;
+            CHECK(throws<std::runtime_error>(picture));
+            fail_at = -1;
+            ++refused;
+        }
+        picture();
+    }
+    CHECK(refused > 10 && picture() == right);
+    std::println("little by little: {} pictures refused, and the clouds are the same in the end", refused);
+    return 0;
+}
+
+// The shadow maps are drawn once and used for many pictures. So one that the card never drew must not count as drawn, and while it has no
+// room for finer ones the old ones stay.
+int test_shadows() {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return kSkipped;
+    }
+    keep_driver_loaded();
+    CardPainter painter(*card, 200, 120, 1);
+    painter.use_materials(kMaterials);
+    const std::vector<DrawItem> land{{painter.keep(a_mesh(32)), {0, 0, 0}}, {painter.keep(a_mesh(32)), {32, 0, 0}}};
+    std::vector<DrawItem> casters = land;
+    for (int i = 0; i < 4; ++i) {  // they hang in the air and are not seen themselves
+        casters.push_back({painter.keep(a_mesh(4)), {i * 9.0, 12, i * 7.0}});
+    }
+    const auto picture_from = [&](double x) {
+        painter.throw_shadows(casters, casters);
+        painter.draw(Camera::looking({x, 15, -8}, {x + 6, 0, 14}, 80, 200, 120), land);
+        return painter.rgb();
+    };
+    const std::vector<std::uint8_t> plain = picture_from(2);
+
+    // Switching them on, and to finer ones.
+    std::vector<std::uint8_t> normal;
+    for (const ShadowQuality quality : {ShadowQuality::normal, ShadowQuality::fine}) {
+        const std::vector<std::uint8_t> before = picture_from(2);
+        const std::size_t bytes = painter.numbers().shadow_bytes;
+        calls = 0;
+        fail_at = 0;
+        CHECK(throws<std::runtime_error>([&] { painter.draw_shadows(quality); }));
+        fail_at = -1;
+        CHECK(picture_from(2) == before && painter.numbers().shadow_bytes == bytes && painter.numbers().shadow_maps == 0);  // not even drawn anew
+        painter.draw_shadows(quality);
+        CHECK(picture_from(2) != plain && painter.numbers().shadow_bytes > bytes && painter.numbers().shadow_maps == 4);
+        normal = quality == ShadowQuality::normal ? picture_from(2) : normal;
+    }
+    painter.draw_shadows(ShadowQuality::normal);
+    CHECK(picture_from(2) == normal);
+
+    // From a place so far away that all maps must move. That picture is refused at each call in turn, and may have been drawn all the
+    // same: the card says no after the work is handed in. Whoever looks next, from there or from the old place, sees the right shadows.
+    const auto anew = [&](double x) {
+        painter.draw_shadows(ShadowQuality::off);
+        painter.draw_shadows(ShadowQuality::normal);
+        return picture_from(x);
+    };
+    const std::vector<std::uint8_t> there = anew(30), here = anew(2);
+    CHECK(there != here);
+    calls = 0;
+    painter.throw_shadows(casters, casters);
+    painter.draw(Camera::looking({30, 15, -8}, {36, 0, 14}, 80, 200, 120), land);
+    const int all = calls;
+    CHECK(painter.numbers().shadow_maps > 0 && all > 4);
+    for (const double next : {30.0, 2.0}) {
+        for (int at = 0; at < all; ++at) {
+            CHECK(anew(2) == here);
+            calls = 0;
+            fail_at = at;
+            CHECK(throws<std::runtime_error>([&] { painter.draw(Camera::looking({30, 15, -8}, {36, 0, 14}, 80, 200, 120), land); }));
+            fail_at = -1;
+            CHECK(picture_from(next) == (next == 30 ? there : here));
+        }
+    }
+    std::println("shadows: a picture asks the card {} times; refused at any of them, no shadow lies wrong afterwards", all);
+
+    // More land than the lists have held so far, at the moment when there is no room for longer ones.
+    std::vector<DrawItem> many = casters;
+    for (int i = 0; i < 6000; ++i) {
+        many.push_back({casters.back().mesh, {i % 80 * 5.0, 12, i / 80 * 5.0}});
+    }
+    painter.throw_shadows(many, many);
+    const auto draw = [&] { painter.draw(Camera::looking({2, 15, -8}, {8, 0, 14}, 80, 200, 120), land); };
+    for (int i = 0; i < 40; ++i) {  // until each map had its turn
+        draw();
+    }
+    const std::vector<std::uint8_t> right = painter.rgb();
+    int refused = 0;
+    for (int at = 0; at < all + 3; ++at) {
+        CardPainter other(*card, 200, 120, 1);
+        other.use_materials(kMaterials);
+        std::vector<DrawItem> own = many;
+        const MeshHandle large = other.keep(a_mesh(32)), small = other.keep(a_mesh(4));
+        for (std::size_t i = 0; i < own.size(); ++i) {
+            own[i].mesh = i < 2 ? large : small;
+        }
+        const auto look = [&] { other.draw(Camera::looking({2, 15, -8}, {8, 0, 14}, 80, 200, 120), std::span(own).first(2)); };
+        look();
+        other.draw_shadows(ShadowQuality::normal);
+        other.throw_shadows(own, own);
+        calls = 0;
+        fail_at = at;
+        refused += throws<std::runtime_error>(look) ? 1 : 0;
+        fail_at = -1;
+        look();
+        CHECK(other.rgb() == right);
+    }
+    std::println("with {} casters {} pictures refused, and the next one was right", many.size(), refused);
+    CHECK(refused > 5);
+
+    // In the middle of a map that is drawn in portions: the picture that begins it, one of the next, and one so late that others follow.
+    std::vector<DrawItem> wide = many;
+    for (int i = 0; i < 1500; ++i) {
+        wide.push_back({land[0].mesh, {i % 40 * 32.0 - 640, 40, i / 40 * 32.0 - 600}});
+    }
+    const auto to_the_end = [&] {
+        for (int i = 0; i < 60; ++i) {
+            draw();
+        }
+        CHECK(painter.numbers().shadow_triangles == 0);
+        return painter.rgb();
+    };
+    painter.throw_shadows(wide, wide);
+    const std::vector<std::uint8_t> under_them = to_the_end();
+    CHECK(under_them != right);
+    for (const int portions : {0, 1, 4}) {
+        for (int at = 0; at < all; ++at) {
+            painter.throw_shadows(many, many);
+            to_the_end();
+            painter.throw_shadows(wide, wide);
+            for (int i = 0; i < portions; ++i) {
+                draw();
+            }
+            calls = 0;
+            fail_at = at;
+            CHECK(throws<std::runtime_error>(draw) || calls <= at);  // or it asked less often than that
+            fail_at = -1;
+            CHECK(to_the_end() == under_them);
+        }
+    }
+    return 0;
+}
+
 std::size_t memory_in_use() {
     std::ifstream file("/proc/self/statm");
     std::size_t all = 0, here = 0;
@@ -358,6 +558,10 @@ int main(int argc, char** argv) {
         return test_full();
     } else if (part == "for_ever") {
         return test_refusals(true, 0, 3);
+    } else if (part == "sky") {
+        return test_sky();
+    } else if (part == "shadows") {
+        return test_shadows();
     } else if (part == "watch") {
         return test_watch();
     }

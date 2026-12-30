@@ -21,9 +21,11 @@ namespace engine {
          return times;                                                                                       \
      }()))
 
-[[noreturn]] void end_by_mistake(const char* expression, std::source_location where = std::source_location::current());
-bool tell_mistake(const char* expression, std::atomic<std::size_t>& times, std::source_location where = std::source_location::current());  // false
+// [[gnu::noinline]]: these leave themselves out of the call stack by counting calls, so none may be folded into its caller, as happens
+// when the compiler sees all files at once (preset "ship").
+[[noreturn, gnu::noinline]] void end_by_mistake(const char* expression, std::source_location where = std::source_location::current());
+[[gnu::noinline]] bool tell_mistake(const char* expression, std::atomic<std::size_t>& times, std::source_location where = std::source_location::current());  // false
 
-void log_call_stack(std::uint16_t leave_out = 0);  // the innermost so many are left out
+[[gnu::noinline]] void log_call_stack(std::uint16_t leave_out = 0);  // the innermost so many are left out
 
 }  // namespace engine

@@ -34,7 +34,7 @@ std::uint64_t neighbourhood(const Walker& walker) {
     return along(2, 5) << 34 | along(0, 5) << 10 | (along(2, 3) & 3) << 2 | (along(0, 3) & 3);
 }
 
-Pose pose_of(const Walker& walker) { return {place_of(walker.body.at), walker.yaw, 0}; }
+Pose pose_of(const Walker& walker) { return posed(place_of(walker.body.at), walker.yaw); }
 
 }  // namespace
 

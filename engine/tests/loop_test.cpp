@@ -317,6 +317,31 @@ void test_pictures() {
     CHECK(taken == 1 && machine.stage.boxes == 4);
 }
 
+// What throws shadows is told once and stays, for it seldom changes. How fine they are may change at any time.
+void test_casters() {
+    Machine machine;
+    int pictures = 0;
+    play(machine, [&](Played& game) {
+        game.on_frame = [&](Played& self, Actions&, const Frame&) {
+            if (self.frames == 3) {
+                self.host.follow({.shadows = ShadowQuality::off});
+            } else if (self.frames == 5) {
+                self.host.follow({.shadows = ShadowQuality::fine});
+            } else if (self.frames == 6) {
+                self.host.leave();
+            }
+        };
+        game.on_draw = [&](Played& self, Picture& picture, double) {
+            ++pictures;
+            CHECK(machine.stage.shadows == (self.frames < 3 ? ShadowQuality::normal : self.frames < 5 ? ShadowQuality::off : ShadowQuality::fine));
+            CHECK(picture.casters.wanted == (self.frames < 3 || self.frames >= 5));
+            CHECK(picture.casters.items.size() == (self.frames == 1 ? 0 : 7));
+            picture.casters.items.resize(7);
+        };
+    });
+    CHECK(pictures == 6 && machine.stage.casters == 7);
+}
+
 // Whatever throws, and wherever: the game ends while the machine is still there, knows that something is wrong, and can save.
 struct Saves final : Game {
     Saves(Host& host, std::string throws_in) : where_(std::move(throws_in)) {
@@ -390,6 +415,7 @@ int main() {
     test_halts_and_limits();
     test_leaving();
     test_pictures();
+    test_casters();
     test_trouble();
     test_heap();
     std::println("the main loop: all good");

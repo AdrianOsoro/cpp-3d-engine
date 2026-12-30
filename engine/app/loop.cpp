@@ -137,6 +137,7 @@ void Loop::draw(Game& game) {
     picture_.clear();
     picture_.width = window().width();
     picture_.height = window().height();
+    stage_.prepare(screen_.shadows, picture_.casters);
     game.draw(picture_, steps_.share());
     const double before = clock_.now();
     stage_.show(picture_, share_, screen_.enlarge);
