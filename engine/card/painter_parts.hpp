@@ -58,6 +58,8 @@ CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const 
 // For what stands in the world, hidden by whatever is nearer. `clear`: tints what lies behind it and hides nothing. `over_time`: edges are
 // smoothed over time, so the scene has a second picture, see moved.glsl. These leave it alone, as the land does.
 CardPipeline make_scene_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, bool clear, SDL_GPUSampleCount samples, bool over_time);
+// For what moves and says where it was: it writes the second picture too.
+CardPipeline make_moving_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, SDL_GPUSampleCount samples);
 SDL_GPUColorTargetDescription left_alone();  // that second picture, for a pipeline that is made elsewhere
 // From one picture to another, or to several of the same format. `mixes`: with what is there already, by the share that the program gives as its fourth number.
 CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format = kPictureFormat, bool mixes = false,

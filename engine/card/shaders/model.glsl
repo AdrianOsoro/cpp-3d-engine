@@ -19,6 +19,8 @@ const uint kTwoTriangles[6] = uint[](0, 1, 2, 0, 2, 3);
 
 struct Corner {
     vec3 at;        // from the eye
+    vec4 own;       // the same as the model has it
+    uint row;       // where the placement of its part begins
     vec4 material;  // colour, and opacity + 2 if it glows
     vec2 look;      // how rough, how much metal
     vec3 normal;
@@ -37,6 +39,8 @@ Corner corner_of_model() {
     const vec3 low = uintBitsToFloat(model[box].xyz), high = uintBitsToFloat(model[box + 1].xyz);
     const vec4 at = vec4(mix(low, high, bvec3(corner & 1u, corner & 2u, corner & 4u)), 1.0);
     const uint row = (group.x + thing * group.z + model[box].w) * 3u;
+    made.own = at;
+    made.row = row;
     made.at = vec3(dot(rows[row], at), dot(rows[row + 1], at), dot(rows[row + 2], at));
     const uint axis = side >> 1;
     made.normal = vec3(rows[row][axis], rows[row + 1][axis], rows[row + 2][axis]) * ((side & 1u) == 0u ? 1.0 : -1.0);
