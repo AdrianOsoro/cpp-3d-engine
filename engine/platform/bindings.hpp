@@ -3,7 +3,6 @@
 // on the keyboard, so W A S D stay together on every keyboard. Plain data: no window and no SDL is needed.
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
@@ -11,37 +10,23 @@
 #include <utility>
 #include <vector>
 
-#include "engine/platform/actions.hpp"
+#include "engine/platform/action_table.hpp"
 
 namespace engine {
 
-// Everything a key can stand for: going, all Actions in their order, and choosing from the row.
-enum class Control : std::uint8_t { forward, back, left, right, first_action, next = first_action + kActions, previous };
-inline constexpr std::size_t kControls = static_cast<std::size_t>(Control::previous) + 1;
-constexpr Control control_of(Action action) { return static_cast<Control>(static_cast<std::size_t>(Control::first_action) + static_cast<std::size_t>(action)); }
-constexpr std::optional<Action> action_of(Control control) {
-    const auto place = static_cast<std::size_t>(control), first = static_cast<std::size_t>(Control::first_action);
-    return place >= first && place < first + kActions ? std::optional(static_cast<Action>(place - first)) : std::nullopt;
-}
-// For lists that go by position, one entry for each Control: a list that is too short ends with empty ones. Checked when compiling.
-template <std::size_t N>
-consteval bool all_named(const std::array<std::string_view, N>& names) {
-    for (std::size_t i = 0; i < N; ++i) {
-        if (names[i].empty() || std::find(names.begin(), names.begin() + i, names[i]) != names.begin() + i) {
-            return false;
-        }
-    }
-    return true;
-}
-std::string_view name_of(Control control);  // for a file: "jump"
-std::optional<Control> control_named(std::string_view name);
-
 class Bindings {
 public:
-    static constexpr std::string_view kAlwaysMenu = "key Escape";  // nobody can lock themselves out of the menu
+    // The usual ones of a game with these actions. An input that the game wants for itself is taken from the engine's own controls.
+    explicit Bindings(const ActionTable& game = {});
+    Bindings usual() const { return Bindings(game_); }
 
-    Bindings();  // the usual ones
-    const std::vector<std::string>& of(Control control) const { return inputs_[static_cast<std::size_t>(control)]; }
+    // All that there is: the engine's own controls, then the game's actions. The rest throws std::out_of_range for any other.
+    std::size_t controls() const { return inputs_.size(); }
+    std::string_view name_of(Control control) const { return row_of(control).name; }    // for a file: "jump"
+    std::string_view label_of(Control control) const { return row_of(control).label; }  // for the player: "Jump"
+    std::optional<Control> control_named(std::string_view name) const;
+    const std::vector<std::string>& of(Control control) const { return inputs_.at(index_of(control)); }
+
     // The player pressed `input` for `control`. It takes the place of what this control had on the same device: keyboard, mouse or
     // gamepad. A control that had it before gets the old one instead. False, and nothing changes, for the key that is always the menu.
     bool bind(Control control, std::string_view input);
@@ -56,13 +41,16 @@ public:
 
     private:
         Bindings& to_;
-        std::array<bool, kControls> read_{};
+        std::array<bool, kMostControls> read_{};
     };
-    friend bool operator==(const Bindings&, const Bindings&) = default;
+    friend bool operator==(const Bindings& a, const Bindings& b) { return a.inputs_ == b.inputs_; }
 
 private:
+    const ActionRow& row_of(Control control) const;
     void take_away(std::string_view input);
-    std::array<std::vector<std::string>, kControls> inputs_;
+
+    ActionTable game_;
+    std::vector<std::vector<std::string>> inputs_;  // by Control
 };
 
 }  // namespace engine
