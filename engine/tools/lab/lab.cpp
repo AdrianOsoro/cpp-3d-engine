@@ -174,6 +174,7 @@ void Lab::frame(Actions& actions, const Frame& frame) {
         window.hold_mouse(true);
     }
     since_digit_ += frame.seconds;
+    live_.step(host_, frame.passed);
     if (actions.was_pressed(Control::next) || actions.was_pressed(Action::next_scene) || actions.scroll > 0) {
         open((chosen_ + 1) % many);
     } else if (actions.was_pressed(Control::previous) || actions.scroll < 0) {
@@ -257,6 +258,13 @@ void Lab::show_knobs() {
             light_changed_ = true;
         }
         scene_->knobs(knobs);
+        if (!options_.is_test()) {  // they are never the same twice
+            knobs.heading("This computer");
+            knobs.tick("show its numbers", shows_live_);
+            if (shows_live_) {
+                live_.fill(knobs, host_);
+            }
+        }
     });
 }
 

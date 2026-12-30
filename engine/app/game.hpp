@@ -106,6 +106,7 @@ public:
     virtual FrameTimes times() const = 0;
     virtual PictureNumbers numbers() const = 0;
     virtual Panel* panel() { return nullptr; }  // only in a tool that asked for one, see AppRules::panel
+    virtual std::size_t recent_frames(std::span<float> seconds) const = 0;  // the oldest first; returns how many there are
     virtual double share() const = 0;  // of the pixels each way, in the picture that comes next
 
     // False if this screen always waits for whole pictures; then only that stays as it was.

@@ -280,7 +280,23 @@ void test_cost() {
 
 }  // namespace
 
+// Each thread's time counts once, also where a job shares its work out and waits for it.
+void test_busy() {
+    Jobs jobs(4);
+    CHECK(jobs.busy_seconds() == 0);
+    const auto rest = [] { std::this_thread::sleep_for(std::chrono::milliseconds(20)); };
+    const Stopwatch watch;
+    jobs.for_each(8, [&](std::size_t) { rest(); });
+    const double first = jobs.busy_seconds();
+    CHECK(first >= 0.16 && first <= 4 * watch.seconds());
+    JobCounter done;
+    jobs.run([&jobs, &rest] { jobs.for_each(8, [&](std::size_t) { rest(); }); }, &done);
+    jobs.wait(done);
+    CHECK(jobs.busy_seconds() - first >= 0.16 && jobs.busy_seconds() <= 4 * watch.seconds());
+}
+
 int main() {
+    test_busy();
     test_any_order();
     test_stages();
     test_waiting_jobs_work();

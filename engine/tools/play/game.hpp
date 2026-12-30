@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "engine/app/game.hpp"
+#include "engine/app/live_numbers.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/change/world_save.hpp"
 #include "engine/menu/game_menu.hpp"
@@ -85,6 +86,7 @@ private:
     bool sees_land_ = false, saw_land_ = false, all_there_ = false;  // in the last picture; in any; all in full detail
     bool numbers_;
     double since_numbers_;
+    engine::LiveNumbers live_;
     std::string number_lines_;
     FrameHeap heap_;
     FrameParts parts_;  // of the frame before, until the next begins
