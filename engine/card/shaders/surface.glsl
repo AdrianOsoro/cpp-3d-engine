@@ -50,12 +50,10 @@ vec3 sky_light_on(vec3 normal) {
     return frame.sky_light[normal.x >= 0.0 ? 0 : 1].rgb * share.x + frame.sky_light[normal.y >= 0.0 ? 2 : 3].rgb * share.y + frame.sky_light[normal.z >= 0.0 ? 4 : 5].rgb * share.z;
 }
 
-// What a surface sees in the direction in which it mirrors: the sky above, land below, the more blurred the rougher it is.
+// What a surface sees in the direction in which it mirrors: the sky above, land below, the more blurred the rougher it is. As soft_sky_towards().
 vec3 mirrored_from(vec3 direction, float rough) {
-    const vec3 wide = sky_light_on(direction);
-    if (rough >= 1.0) {
-        return wide;
-    }
-    const float soft = 0.02 + 0.5 * rough;
-    return mix(mix(frame.sky_light[3].rgb, sky_towards(direction), smoothstep(-soft, soft, direction.y)), wide, rough * rough);
+    const float at = min(rough, 1.0) * float(kSoftSkies + 1);
+    const int low = min(int(at), kSoftSkies);
+    const vec3 before = low == 0 ? mix(frame.sky_light[3].rgb, sky_towards(direction), smoothstep(-0.02, 0.02, direction.y)) : soft_sky(direction, low);
+    return mix(before, low == kSoftSkies ? sky_light_on(direction) : soft_sky(direction, low + 1), at - float(low));
 }

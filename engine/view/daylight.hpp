@@ -32,13 +32,21 @@ struct Daylight {
     // The sky's light from every direction above the horizon. The fourth number is what the dust near the ground adds, which
     // makes the glow round the sun: it depends so much on the angle that the angle's part is worked out for each pixel.
     std::vector<std::array<float, 4>> sky;
+    // What a surface mirrors of all this if it is not quite smooth: the same sky with land under it, blurred once for each of these roughnesses,
+    // 1/7, 2/7, ... 6/7. See soften().
+    static constexpr std::size_t kSoft = 6, kSoftAcross = 16, kSoftUp = 24;
+    std::vector<Vec3> soft;
 };
 
 Daylight daylight_at(Vec3 to_sun);
+// Works out `soft` from all else. daylight_at() has done it; the painters do it again for a day that was changed by hand.
+void soften(Daylight& day);
 const Daylight& afternoon();  // daylight_at(kAfternoonSun), worked out once
 
 // The same sums as in shaders/sky.glsl and shaders/tone.glsl, for painting without a graphics card. card_test compares the two.
 Vec3 sky_towards(const Daylight& day, Vec3 direction);
+Vec3 sky_light_on(const Daylight& day, Vec3 normal);  // on a dull face that looks there, from all of it
+Vec3 soft_sky_towards(const Daylight& day, Vec3 direction, float rough);  // what is mirrored from there; also from below the horizon
 Vec3 cloudy_sky_towards(const Daylight& day, Vec3 direction);  // with the light of its clouds spread evenly over it
 Vec3 through_haze(const Daylight& day, Vec3 colour, Vec3 from_eye);
 Vec3 to_screen(Vec3 light, float exposure);  // each 0..1
