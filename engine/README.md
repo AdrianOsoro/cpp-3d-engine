@@ -65,7 +65,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
-| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls. |
+| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
@@ -636,6 +636,13 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   weight at its end such a chain gets 3 % longer when it swings, with twenty times 8 %. A rope joint beside it, from the first link to the weight, brings
   that below 0.1 %. Three welded boxes hang 1.5 cm lower at their end, six 22 cm: what should be stiff is better one body. A pendulum
   swings as the formula says, to 0.0001 s, and after a minute as wide as at first (`engine_joint_test`).
+- **Something fast must not be stopped by what it only passes.** A contact looks ahead by as much as a body will move, and pushes as if there
+  were an endless flat wall. That keeps a shot from passing through walls, but it also threw 38 of 84 shots off their way beside a post that they
+  would have missed. So for what is still far away `World::flies_past` looks first whether the two meet at all (`engine_rigid_test`). With
+  ground of triangles this is not looked at yet: a shot close past the edge of a cliff may still be pushed.
+- **A zone pushes nothing and only tells.** `Zones::look` gives after each step who came and who went (`rigid/zones.hpp`). Whoever is so fast
+  that they fly in and out within one step does both. Who is inside goes only when they are a centimetre out, or a crate that trembles on the edge
+  would come and go all the time. Try it: `scripts/lab.sh --scene "Zones"`.
 - **Who walks is no body.** A body gets where pushes send it, and one that walks would slip, tip over and bounce. So `rigid/walker` asks
   what is near, takes each thing as a plane that it may not pass, and slides along those. That is how Jolt's CharacterVirtual does it. A step
   is up, ahead and down again, and counts only if there is a higher floor at the end. The edge of a step is no steep slope: a small ball
