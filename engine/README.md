@@ -105,13 +105,13 @@ Full screen, sharpness, frame limits, F8 (`traces`) and a log (`logs`, a folder)
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(engine GIT_REPOSITORY https://github.com/AdrianOsoro/mc-world GIT_TAG a-tag GIT_SHALLOW ON SOURCE_SUBDIR engine)
+FetchContent_Declare(engine GIT_REPOSITORY https://github.com/AdrianOsoro/cpp-3d-engine GIT_TAG a-tag GIT_SHALLOW ON SOURCE_SUBDIR engine)
 FetchContent_MakeAvailable(engine)
 target_link_libraries(my_game PRIVATE engine_app)
 ```
 
 `GIT_SHALLOW` saves fetching the whole past, but CMake can do it for tags and branches only. With a commit, leave it out. A copy on the
-disk goes too: `add_subdirectory(../mc-world/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
+disk goes too: `add_subdirectory(../cpp-3d-engine/engine engine)`. SDL3 and glslc come from the system, or from `-DENGINE_PACKAGES=FOLDER`,
 where `scripts/get-engine-packages.sh` has unpacked them. Build with `-DCMAKE_BUILD_TYPE=Release`, or all will be slow. Compiler and switches must
 be the same for the engine and the game, which this way they are.
 
