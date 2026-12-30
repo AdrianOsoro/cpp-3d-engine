@@ -16,7 +16,9 @@
 #include "engine/base/files.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
+#include "engine/tests/small_pictures.hpp"
 #include "engine/tools/convert/gltf.hpp"
+#include "engine/tools/convert/picture.hpp"
 
 using namespace engine;
 
@@ -185,13 +187,79 @@ void test_traps() {
     CHECK(throws<std::runtime_error>([&] { read(glb(text, data)); }));
 }
 
+// The square with a picture of its colour. `image`: where the picture is to be found.
+std::string pictured(std::string_view image) {
+    const std::string text = with(std::string(kSquare), R"("metallicFactor":1)", R"("baseColorTexture":{"index":0},"metallicFactor":1)");
+    return with(text, R"("buffers":)", std::format(R"("textures":[{{"source":0}}],"images":[{}],"buffers":)", image));
+}
+std::string in_text(std::string_view letters) { return pictured(std::format(R"({{"uri":"data:image/png;base64,{}"}})", letters)); }
+// The same with the picture behind the other data.
+Bytes with_picture_inside(ByteView picture) {
+    Bytes data = square_data();
+    std::string text = pictured(R"({"bufferView":5,"mimeType":"image/png"})");
+    text = with(text, R"("byteOffset":192,"byteLength":12})", std::format(R"("byteOffset":192,"byteLength":12}},{{"buffer":0,"byteOffset":204,"byteLength":{}}})", picture.size()));
+    text = with(text, R"({"byteLength":204})", std::format(R"({{"byteLength":{}}})", 204 + picture.size()));
+    data.insert(data.end(), picture.begin(), picture.end());
+    data.resize((data.size() + 3) / 4 * 4);
+    return glb(text, data);
+}
+
+void test_pictures() {
+    const auto right = [](const convert::Read& got) {
+        CHECK(got.left_out.empty() && got.model.pictures.size() == 1 && got.model.materials[0].picture == 0);
+        const Image& picture = got.model.pictures[0];
+        CHECK(picture.width == 4 && picture.height == 2 && picture.rgba.size() == 32);
+        CHECK((Bytes(picture.rgba.begin(), picture.rgba.begin() + 8) == Bytes{255, 0, 0, 255, 0, 255, 0, 255}));  // from the upper left
+        CHECK((Bytes(picture.rgba.end() - 4, picture.rgba.end()) == Bytes{100, 110, 120, 255}));
+    };
+    // In the data, in the text, and in a file beside it.
+    const convert::Read inside = read(with_picture_inside(kSmallPng));
+    right(inside);
+    right(read(glb(in_text(kSmallPngText), square_data())));
+    write_file(kFolder / "a b.png", kSmallPng);
+    right(read(glb(pictured(R"({"uri":"a%20b.png"})"), square_data())));
+    // Our own file keeps it, and refuses a material that wants another one.
+    const Bytes bytes = packed(inside.model);
+    const ShapeModel again = unpacked(bytes);
+    CHECK(packed(again) == bytes && again.pictures.size() == 1 && again.pictures[0].rgba == inside.model.pictures[0].rgba && again.materials == inside.model.materials);
+    ShapeModel wrong = inside.model;
+    wrong.materials[0].picture = 1;
+    CHECK(throws<std::invalid_argument>([&] { packed(wrong); }));
+    // Two materials with the same picture share it.
+    const std::string twice = with(in_text(kSmallPngText), R"("materials":[)", R"("materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}},)");
+    CHECK(read(glb(twice, square_data())).model.pictures.size() == 1);
+    // A JPEG is never exact.
+    const Image jpeg = convert::read_picture(kSmallJpeg);
+    CHECK(jpeg.width == 16 && jpeg.height == 16 && std::abs(jpeg.rgba[0] - 200) < 12 && std::abs(jpeg.rgba[2] - 30) < 12 && std::abs(jpeg.rgba[4 * 15 + 2] - 200) < 12);
+
+    for (const std::string_view uri : {"../a.png", "/etc/passwd", "file:///etc/passwd", "missing.png", "a.bin/../../x.png"}) {
+        CHECK(throws<std::runtime_error>([&] { read(glb(pictured(std::format(R"({{"uri":"{}"}})", uri)), square_data())); }));
+    }
+    CHECK(throws<std::runtime_error>([&] { read(with_picture_inside(kWidePng)); }));
+    CHECK(throws<std::runtime_error>([] { convert::read_picture({}); }) && throws<std::runtime_error>([] { convert::read_picture(ByteView(kSmallPng).first(20)); }));
+    refused("damaged", in_text("iVBOR*w0KGgo="));
+    refused("damaged", in_text(""));
+    refused("base64", pictured(R"({"uri":"data:image/png,abc"})"));
+    refused("no data", pictured(R"({})"));
+    // What we cannot do yet is told, and the model still comes.
+    const auto tells = [](const std::string& text, std::string_view what, bool worn) {
+        const convert::Read got = read(glb(text, square_data()));
+        CHECK(got.left_out.size() == 1 && got.left_out[0].contains(what) && (got.model.materials[0].picture == 0) == worn && got.model.pictures.size() == (worn ? 1 : 0));
+    };
+    const std::string text = in_text(kSmallPngText);
+    tells(with(text, R"("baseColorTexture":{"index":0})", R"("baseColorTexture":{"index":0,"texCoord":1})"), "second set", false);
+    tells(with(text, R"({"source":0})", R"({})"), "neither PNG nor JPEG", false);
+    tells(with(text, R"({"source":0}])", R"({"source":0,"sampler":0}],"samplers":[{"wrapS":33071}])"), "at its edge", true);
+    tells(with(text, R"("emissiveFactor")", R"("normalTexture":{"index":0},"emissiveFactor")"), "anything but colour", true);
+}
+
 // Bytes changed at random and files cut off. The build with sanitizers sees every step outside of the memory.
 void test_damage() {
     Dice dice;
-    const Bytes good = glb(std::string(kSquare), square_data()), ours = packed(read(good).model);
+    const Bytes plain = glb(std::string(kSquare), square_data()), with_png = with_picture_inside(kSmallPng), ours = packed(read(with_png).model);
     int read_well = 0, turned_away = 0;
     for (int i = 0; i < 4000; ++i) {
-        Bytes bad = good;
+        Bytes bad = i % 4 < 2 ? plain : with_png;
         for (std::uint32_t k = dice.next(4) + 1; k > 0; --k) {
             bad[dice.next(static_cast<std::uint32_t>(bad.size()))] = i % 2 == 0 ? static_cast<std::uint8_t>(dice.next(256)) : static_cast<std::uint8_t>('0' + dice.next(10));
         }
@@ -221,6 +289,24 @@ void test_damage() {
             }
         }
     }
+    // The pictures alone, or nearly all damage would hit something else.
+    int shown = 0;
+    for (int i = 0; i < 20'000; ++i) {
+        Bytes bad = i % 2 == 0 ? Bytes(std::begin(kSmallPng), std::end(kSmallPng)) : Bytes(std::begin(kSmallJpeg), std::end(kSmallJpeg));
+        for (std::uint32_t k = dice.next(3) + 1; k > 0; --k) {
+            bad[dice.next(static_cast<std::uint32_t>(bad.size()))] = static_cast<std::uint8_t>(dice.next(256));
+        }
+        if (i % 7 == 0) {
+            bad.resize(dice.next(static_cast<std::uint32_t>(bad.size())));
+        }
+        try {
+            must_fit(convert::read_picture(bad));
+            ++shown;
+        } catch (const std::runtime_error&) {
+        }
+    }
+    CHECK(shown > 500 && shown < 19'500);
+    std::println("of 20000 damaged pictures {} could still be read", shown);
     std::println("of 4000 damaged models {} could still be read and {} were refused", read_well, turned_away);
 }
 
@@ -231,6 +317,7 @@ int main() {
     test_square();
     test_other_ways();
     test_traps();
+    test_pictures();
     test_damage();
     std::filesystem::remove_all(kFolder);
 }
