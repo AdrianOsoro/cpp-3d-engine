@@ -43,8 +43,8 @@ struct BreakPlan {
     float blow = 0.015f;
 };
 
-// Adds a seam wherever two boxes of the plan lie flush against each other, as large as what they share. Boxes that are turned against each other
-// have none: for those add a nail().
+// Adds a seam wherever two boxes of the plan lie flush against each other, as large as what they share, unless a seam joins
+// them already. Boxes that are turned against each other have none: for those add a nail().
 void join_flush(BreakPlan& plan, const Strength& strength, float gap = 0.004f);
 // A square seam of `wide` x `wide` metres at `at`, across `along`.
 BreakSeam nail(std::uint32_t one, std::uint32_t two, Vec3 at, Vec3 along, float wide, const Strength& strength);
@@ -56,8 +56,8 @@ public:
     // Puts it into the world. Throws std::invalid_argument if the plan has no parts or a seam that joins nothing.
     Breakable(World& world, BreakPlan plan, const Transform& where = {});
 
-    // Call it after each step of the world, with the same seconds.
-    void act(World& world, float seconds);
+    // Call it after each step of the world.
+    void act(World& world);
 
     // Opens every seam that a round saw blade of this radius would go through, and cuts beams in two that have no seam there; how many of both. It turns
     // so much to dust as it is `thick`. What is cut still stands on what is below it: to fell a tower, take a notch out of the side to which it shall fall.
@@ -90,6 +90,7 @@ private:
         std::vector<Load> loads, solved;  // of its parts, as the plan sees them: now, and when it was last reckoned
         bool changed = true;              // a seam has opened
         bool struck = false;              // one of the loads is a blow
+        float kept = 1;                   // how much of its loads its seams passed on before the first of them tore
     };
     struct Moving {  // how something moves about a place
         Place middle;
@@ -104,7 +105,8 @@ private:
     bool holds(const World& world, Clump& clump);
     void open(std::size_t seam, Place at, bool cut);
     std::vector<std::vector<std::uint32_t>> pieces_of(const Clump& clump) const;
-    void fall_apart(World& world, std::size_t clump, float seconds);
+    void take_back(World& world, std::span<const BodyId> falls) const;
+    void fall_apart(World& world, std::size_t clump);
     bool saw_box(std::uint32_t part, Vec3 middle, Vec3 across, float radius, float thick);
     void lose(std::uint32_t part);
 

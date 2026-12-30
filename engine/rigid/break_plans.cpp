@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "engine/rigid/breakable.hpp"
 
@@ -38,11 +39,16 @@ void join_flush(BreakPlan& plan, const Strength& strength, float gap) {
         sides.push_back(sides_of(p));
         reach.push_back(std::sqrt(dot(p.solid.half, p.solid.half)));
     }
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> joined;
+    for (const BreakSeam& s : plan.seams) {
+        joined.push_back(std::minmax(s.seam.one, s.seam.two));
+    }
+    std::ranges::sort(joined);
     for (std::uint32_t i = 0; i < plan.parts.size(); ++i) {
         for (std::uint32_t k = i + 1; k < plan.parts.size(); ++k) {
             const Vec3 way = plan.parts[k].at.at - plan.parts[i].at.at;
             const float near = reach[i] + reach[k] + gap;
-            if (dot(way, way) > near * near || plan.parts[i].solid.shape != Shape::box || plan.parts[k].solid.shape != Shape::box) {
+            if (dot(way, way) > near * near || plan.parts[i].solid.shape != Shape::box || plan.parts[k].solid.shape != Shape::box || std::ranges::binary_search(joined, std::pair{i, k})) {
                 continue;
             }
             for (const Side& a : sides[i]) {

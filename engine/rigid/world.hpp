@@ -138,10 +138,14 @@ public:
     // `along`: kilos that the body has to drag with it and that weigh nothing, such as the water round a ball. What sleeps is not asked.
     void carry(BodyId id, Vec3 force, Vec3 turning, float along = 0);
     void wake(BodyId id);
-    // As if nothing had touched it in the last step, which took so many seconds: it goes on with the speed that it came with. For what was stopped by something that then broke.
-    void go_on(BodyId id, float seconds);
-    // Undoes what one contact of the last step did to one of its two bodies.
-    void take_back(const Contact& contact, BodyId from);
+    struct Undo {
+        BodyId body;
+        float kept = 0;  // 0 to 1: how much of the last step counts
+    };
+    // For what was stopped by something that then broke: as if only a part of the last step had happened to it, and as much to all that it touches or is
+    // joined to, and to all that touches that. Their speeds then lie between those they came with and those they have, all by the same part. So nobody
+    // keeps an answer to a push that is gone, and together they have no more energy than at the beginning or at the end of the step.
+    void undo(std::span<const Undo> what);
     // Two bodies that push each other through something that is no body, as a car does through its wheels what it drives over. In the next step they
     // belong together as if they touched: if one is awake the other wakes, and they fall asleep together.
     void lean(BodyId one, BodyId two);

@@ -22,7 +22,7 @@ float size(Vec3 v) { return std::sqrt(dot(v, v)); }
 void floor_under(World& world, Place at) { world.add({.solid = {.half = {50, 1, 50}}, .where = {at + Vec3{0, -1, 0}, {}}, .density = 0}); }
 void run(World& world, Breakable& it, float seconds) {
     for (int i = 0; i < static_cast<int>(seconds * 60 + 0.5f); ++i) {
-        world.step(kStep), it.act(world, kStep);
+        world.step(kStep), it.act(world);
     }
 }
 
@@ -85,7 +85,7 @@ void test_plank() {
         World world;
         floor_under(world, kFar + Vec3{0, -2, 0});
         Breakable plank(world, shelf(length, bears), {kFar, turn_about({0, 1, 0}, 0.6f)});
-        world.step(kStep), plank.act(world, kStep);
+        world.step(kStep), plank.act(world);
         const float strained = plank.clumps() == 1 ? plank.strained(0) : 0;
         run(world, plank, 5);
         std::println("a plank of {} m that may be {} m long: its first seam bears {:.2f} of what it can, {} of {} open", length, longest, strained, plank.open_seams(), plank.plan().seams.size());
@@ -202,6 +202,67 @@ void test_momentum() {
     CHECK(size(all - Vec3{40, 0, 0}) < 0.1f && size(turning - Vec3{0, 0, 80}) < 0.5f);
 }
 
+// All that moves and all that could still fall, in joules.
+double energy_of(const World& world, const Breakable& it, Place ground) {
+    double all = 0;
+    for (std::size_t i = 0; i < it.parts(); ++i) {
+        const BodyId id = it.body(i);
+        const Vec3 half = it.plan().parts[i].solid.half, square{half.x * half.x, half.y * half.y, half.z * half.z};
+        const Vec3 v = world.velocity(id), w = turned(back(world.where(id).turn), world.spin(id));
+        const float mass = 8 * half.x * half.y * half.z * it.plan().parts[i].density;
+        const float spins = (square.y + square.z) * w.x * w.x + (square.x + square.z) * w.y * w.y + (square.x + square.y) * w.z * w.z;
+        all += static_cast<double>(mass * (dot(v, v) / 2 + spins / 6 + kGravity * (world.where(id).at - ground).y));
+    }
+    return all;
+}
+
+// A scaffold of three floors comes down because two of its legs lose a piece. Whatever breaks on the way, and whatever lies on what: it never has more
+// energy than before, or its boards would fly higher than they ever were.
+void test_energy() {
+    World world;
+    floor_under(world, kFar);
+    BreakPlan plan;
+    constexpr Strength kBoards{8e5f, 1e7f, 8e5f};
+    for (int i = 0; i < 4; ++i) {
+        const float x = i % 2 == 0 ? -1.0f : 1.0f, z = i < 2 ? -1.0f : 1.0f;
+        plan.parts[add_beam(plan, {x, 0, z}, {x, 6, z}, {0, 0, 1}, 0.16f, 0.16f, 12, wood_joint)[0]].held = true;
+    }
+    for (const float y : {1.75f, 3.75f, 5.75f}) {
+        for (const float side : {-1.0f, 1.0f}) {
+            add_beam(plan, {-0.92f, y, side}, {0.92f, y, side}, {0, 1, 0}, 0.1f, 0.16f, 4, wood_joint);
+        }
+        for (int i = 0; i < 9; ++i) {
+            const float x = 0.2f * static_cast<float>(i) - 0.8f;
+            add_beam(plan, {x, y + 0.1f, -1.2f}, {x, y + 0.1f, 1.2f}, {0, 1, 0}, 0.19f, 0.04f, 5, wood_joint);
+        }
+    }
+    join_flush(plan, kBoards);
+    Breakable scaffold(world, plan, {kFar, {}});
+    run(world, scaffold, 0.5f);
+    CHECK(scaffold.open_seams() == 0);
+    CHECK(scaffold.cut(world, kFar + Vec3{1, 0.9f, 0}, {0, 1, 0}, 1.1f, 0.6f) >= 2);
+    const double begin = energy_of(world, scaffold, kFar);
+    double before = begin, most = 0;
+    for (int i = 0; i < 300; ++i) {
+        run(world, scaffold, kStep);
+        const double now = energy_of(world, scaffold, kFar);
+        most = std::max(most, now - before), before = std::min(before, now);
+    }
+    std::println("a scaffold of {} parts falls into {} bodies: of {:.0f} J it has {:.0f} left, and never got back more than {:.0f}", scaffold.parts(), scaffold.clumps(), begin, before, most);
+    CHECK(scaffold.clumps() > 5 && most < 0.003 * begin && before < 0.4 * begin);
+}
+
+// What a beam has joined already gets no second seam, or it would be twice as strong as it says.
+void test_joined_once() {
+    BreakPlan plan;
+    add_beam(plan, {-1, 0, 0}, {1, 0, 0}, {0, 1, 0}, 0.1f, 0.1f, 5, wood_joint);
+    add_beam(plan, {-1, 0.1f, 0}, {1, 0.1f, 0}, {0, 1, 0}, 0.1f, 0.1f, 5, wood_joint);
+    join_flush(plan, wood_joint);
+    CHECK(plan.seams.size() == 4 + 4 + 5);
+    join_flush(plan, wood_joint);
+    CHECK(plan.seams.size() == 13);
+}
+
 // The faster it hits the ground the more of it breaks; put down gently it stays whole.
 void test_falls() {
     std::size_t before = 0;
@@ -246,7 +307,7 @@ void test_same_on_threads() {
         const float r = 0.4f;
         world.add({.solid = {.shape = Shape::ball, .half = {r, r, r}}, .where = {kFar + Vec3{1.2f, 2, 12}, {}}, .velocity = {0, 2, -25}, .density = 7000});
         for (int i = 0; i < 300; ++i) {
-            world.step(kStep, &jobs), tower.act(world, kStep);
+            world.step(kStep, &jobs), tower.act(world);
         }
         std::vector<Place> now;
         for (std::size_t i = 0; i < tower.parts(); ++i) {
@@ -266,6 +327,8 @@ int main() {
     test_pillar();
     test_legs();
     test_momentum();
+    test_joined_once();
+    test_energy();
     test_falls();
     test_same_on_threads();
     std::println("break_test: all good");

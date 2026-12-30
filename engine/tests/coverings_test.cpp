@@ -18,7 +18,7 @@ using namespace engine;
 namespace {
 
 using Made = std::pair<std::string_view, Covering (*)()>;
-constexpr std::array<Made, 10> kAll{{{"tiles", make_tiles}, {"bricks", make_bricks}, {"planks", make_planks}, {"stones", make_stones}, {"cut stone", make_cut_stone}, {"roof tiles", make_roof_tiles}, {"concrete", make_concrete}, {"plaster", make_plaster}, {"plain", make_plain}, {"level", make_level}}};
+constexpr std::array<Made, 11> kAll{{{"tiles", make_tiles}, {"bricks", make_bricks}, {"planks", make_planks}, {"timber", make_timber}, {"stones", make_stones}, {"cut stone", make_cut_stone}, {"roof tiles", make_roof_tiles}, {"concrete", make_concrete}, {"plaster", make_plaster}, {"plain", make_plain}, {"level", make_level}}};
 
 // How much neighbours differ on average, between the columns (or rows) `a` and `b`.
 double step(const Image& image, int a, int b, bool columns) {

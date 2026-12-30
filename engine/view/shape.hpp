@@ -47,6 +47,9 @@ Shape capsule(float radius, float half_line, int parts);
 // A box round the middle whose edges and corners are round. `half`: half of each edge, the round part and all; `parts` as for a capsule. A picture lies
 // once round the sides, and once on the top and the bottom.
 Shape rounded_box(Vec3 half, float round, int parts);
+// A sawn beam along x round the middle: its long edges are a little round, its ends flat and sharp, so that several in one line look like one. A picture
+// is `picture` metres wide and high; it lies along the beam, goes on round it, and begins at `from`, in pictures.
+Shape timber(Vec3 half, float round, float picture, std::array<float, 2> from);
 // Lies flat round the middle. `radius`: to the middle of the ring itself, which is `thick` from there to its surface.
 Shape ring(float radius, float thick, int parts, int parts_across);
 // Whatever a formula can say: the body of a car, a bottle, a hull. `at` gets how far it is round (anticlockwise as seen from above) and how far down, each

@@ -106,51 +106,10 @@ Vec3 World::angular_momentum(BodyId id) const {
     return engine::turned(b.where.turn, {own.x * b.heavy.x, own.y * b.heavy.y, own.z * b.heavy.z});
 }
 
-void World::push(BodyId id, Vec3 push, Vec3 from_middle) {
-    wake(id);
-    note(id, push, cross(from_middle, push));
-    bear(id, push, from_middle);
-}
-void World::note(BodyId id, Vec3 push, Vec3 turning) {
-    if (bodies_[id.slot].lead != id.slot) {
-        new_hits_.push_back({id, push, turning});
-    }
-}
-void World::push_and_turn(BodyId id, Vec3 push, Vec3 turning) {
-    wake(id);
-    note(id, push, turning);
-    change(bodies_[bodies_[id.slot].lead], push, turning + cross(from_lead(id), push));
-}
-void World::bear(BodyId id, Vec3 push, Vec3 from_middle) {
-    Body& b = bodies_[bodies_[id.slot].lead];
-    if (!b.asleep) {
-        b.velocity = b.velocity + push * b.per_kilo;
-        b.spin = b.spin + b.loose * cross(from_middle + from_lead(id), push);
-    }
-}
-
 void World::wake(BodyId id) {
     const std::uint32_t slot = bodies_[id.slot].lead;
     wake_group(slot);
     bodies_[slot].still = 0;
-}
-
-void World::go_on(BodyId id, float seconds) {
-    Body& b = bodies_[bodies_[id.slot].lead];
-    if (b.per_kilo > 0) {
-        wake(id);
-        b.velocity = b.came + rules_.gravity * seconds, b.spin = b.came_spin;
-    }
-}
-
-void World::take_back(const Contact& c, BodyId from) {
-    Body& b = bodies_[bodies_[from.slot].lead];
-    const bool first = c.a == bodies_[from.slot].lead;
-    for (int i = 0; i < c.count && !b.asleep; ++i) {
-        const Contact::Point& p = c.point[static_cast<std::size_t>(i)];
-        const Vec3 push = first ? p.given : p.given * -1;
-        change(b, push, cross(arm(b, first ? p.on_a : p.on_b), push));
-    }
 }
 
 void World::wake_group(std::uint32_t slot) {
