@@ -45,9 +45,9 @@ float largest(const Placement& at) {
 
 Shapes::Programs Shapes::programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time) {
     return {make_scene_pipeline(device, "shapes", make_shader(device, "shapes", kShapeVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2}),
-                                make_shader(device, "shapes", kShapeFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 5, .buffers = 2, .uniforms = 2}), false, samples, over_time),
+                                make_shader(device, "shapes", kShapeFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 8, .buffers = 2, .uniforms = 2}), false, samples, over_time),
             over_time ? make_moving_pipeline(device, "shapes that move", make_shader(device, "shapes that move", kMovesVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2}),
-                                             make_shader(device, "shapes that move", kMovesFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 5, .buffers = 2, .uniforms = 3}), samples)
+                                             make_shader(device, "shapes that move", kMovesFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 8, .buffers = 2, .uniforms = 3}), samples)
                       : CardPipeline{}};
 }
 
@@ -156,7 +156,7 @@ void Shapes::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, boo
     SDL_BindGPUGraphicsPipeline(pass, (moving ? programs_.moving : programs_.still).get());
     for (const Shown& shown : shown_) {
         if (wanted(shown)) {
-            textures_.bind(pass, 4, shown.textures);
+            textures_.bind(pass, 7, shown.textures);
             triangles_ += draw(buffer, pass, shown, {});
             ++calls_;
         }

@@ -270,6 +270,14 @@ std::uint64_t CardPainter::Parts::content_of(const Camera& camera) const {
     return sum;
 }
 
+bool CardPainter::Parts::can_mirror() const { return mirrors && smoother && smoother->old_camera() != nullptr && occlusion && occlusion->half_wide() != nullptr; }
+
+void CardPainter::Parts::bind_mirror(SDL_GPURenderPass* pass, std::uint32_t slot) const {
+    const bool can = can_mirror();  // something has to lie there in any case
+    const std::array<SDL_GPUTextureSamplerBinding, 3> read{{{can ? smoother->smooth_before() : sky_table.get(), mixing.get()}, {can ? occlusion->half_wide() : sky_table.get(), nearest.get()}, {can ? occlusion->eighth_wide() : sky_table.get(), nearest.get()}}};
+    SDL_BindGPUFragmentSamplers(pass, slot, read.data(), static_cast<Uint32>(read.size()));
+}
+
 void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
     const Place metres{std::floor(camera.eye.x), std::floor(camera.eye.y), std::floor(camera.eye.z)};
     const float grow = kGrow * 2 * camera.half_width / static_cast<float>(scene.width);
@@ -283,7 +291,14 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
                 {},
                 {day.exposure, cloud_share, static_cast<float>(lamps->count()), 0},
                 four(day.clouds_see, 0),
-                lit_cells->frame(camera.eye)};
+                lit_cells->frame(camera.eye),
+                {}};
+    if (can_mirror()) {
+        const Camera& old = *smoother->old_camera();
+        frame.before = {four(old.right, old.half_width), four(old.up, old.half_height), four(old.forward, old.nearest), four(camera.eye - old.eye, 1)};
+        mirrored = (mirrored + 1) % 64;
+        frame.shown[3] = static_cast<float>(std::fmod(static_cast<double>(mirrored) * 0.6180339887, 1.0));
+    }
     std::ranges::transform(day.sky_light, frame.sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
     // A shifted scene is seen by a camera whose right and up lean a little forward: what is twice as deep then moves twice as many metres,
     // which is as many pixels. So the programs that place corners need not know of it. Those that colour pixels get the true camera,
@@ -345,6 +360,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
     shadows->bind(pass);
     lit_cells->bind(pass);
+    bind_mirror(pass, 4);
     lamps->bind(pass);
     SDL_BindGPUGraphicsPipeline(pass, programs.solid.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
@@ -399,6 +415,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
     shadows->bind(pass);  // the clouds lay there
     lit_cells->bind(pass);
+    bind_mirror(pass, 4);
     if (!glass_runs.empty()) {
         // Panes side by side must not reach over each other, or their common edge would be tinted twice.
         leaning.eye_rest[3] = 0;
@@ -679,6 +696,10 @@ void CardPainter::smooth_over_time(bool wanted) {
         change();  // back again. If there is not even room for that any more, that is what the caller hears
         throw;
     }
+}
+void CardPainter::draw_mirrors(bool wanted) {
+    parts_->changes += wanted != parts_->mirrors ? 1U : 0U;
+    parts_->mirrors = wanted;
 }
 void CardPainter::draw_occlusion(bool wanted) {
     Parts& p = *parts_;
