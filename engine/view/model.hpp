@@ -72,9 +72,11 @@ struct BoxModel {
     float reach = 0;  // nothing of it is ever farther from the thing's place, as long as slides are driven from -1 to 1
 };
 
-// Both throw std::runtime_error with file, line and what is wrong: "tram.model:12: there is no colour `gren`".
+// read_model() and load_model() throw std::runtime_error with file, line and what is wrong: "tram.model:12: there is no colour `gren`".
 BoxModel read_model(std::string_view text, const std::string& file);
 BoxModel load_model(const std::filesystem::path& path);
+// For painters: throws std::invalid_argument if a box lacks its part or colour, or if the palette has the wrong size.
+void must_fit(const BoxModel& model);
 
 // Where all parts are, one for each of model.parts, counted from the eye.
 void place_parts(const BoxModel& model, const Pose& pose, const Drives& drives, Place eye, std::span<Placement> parts);

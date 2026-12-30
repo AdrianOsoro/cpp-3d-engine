@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "engine/rigid/world.hpp"
-#include "engine/tools/lab/outlines.hpp"
+#include "engine/tools/lab/bodies.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/yard.hpp"
 
@@ -18,7 +18,7 @@ namespace {
 
 class SlopeAndWall final : public Scene {
 public:
-    explicit SlopeAndWall(Host& host) : jobs_(host.jobs()), yard_(host) {
+    explicit SlopeAndWall(Host& host) : jobs_(host.jobs()), yard_(host), bodies_(host.painter()) {
         yard_.fill({-16, -1, -12}, {15, -1, 11}, Yard::stone);
         yard_.fill({9, 0, 2}, {9, 3, 6}, Yard::dark);  // the wall, one block thick
         yard_.finish();
@@ -74,10 +74,12 @@ public:
 
     void draw(Picture& picture, double share) override {
         yard_.draw(picture);
+        bodies_.begin();
         for (const Shown& s : shown_) {
             const bool still = s.id == rigid::BodyId{};
-            draw_body(picture, s.solid, still ? s.before : between(s.before, world_.where(s.id), static_cast<float>(share)), s.colour, !still && world_.asleep(s.id));
+            bodies_.draw(picture, s.solid, still ? s.before : between(s.before, world_.where(s.id), static_cast<float>(share)), s.colour, !still && world_.asleep(s.id));
         }
+        bodies_.end();
     }
 
     std::uint64_t state() const override {
@@ -149,6 +151,7 @@ private:
 
     Jobs& jobs_;
     Yard yard_;
+    Bodies bodies_;
     rigid::World world_;
     Transform slope_;
     std::vector<Shown> shown_;
