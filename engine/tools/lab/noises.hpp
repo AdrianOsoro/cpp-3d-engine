@@ -37,6 +37,7 @@ private:
     std::array<std::array<engine::SoundHandle, kEach>, static_cast<std::size_t>(Matter::count)> struck_{};
     engine::SoundHandle bang_{};
     std::uint32_t next_ = 0;
+    engine::rigid::Knocks knocks_;
     std::vector<engine::rigid::Knock> found_;
 };
 
