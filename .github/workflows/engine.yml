@@ -1,6 +1,6 @@
 # Builds the engine alone and runs those of its tests that need neither the map nor a graphics card, in release and in debug
-# with AddressSanitizer and UndefinedBehaviorSanitizer. Only for pull requests that touch the engine.
-# Expected, reckoned from times on another computer: release 3 to 5 minutes, debug 8 to 12, side by side.
+# with AddressSanitizer and UndefinedBehaviorSanitizer; and with ThreadSanitizer those that work on several threads. Only for pull requests
+# that touch the engine. The debug tests are shared out over two machines: one needed 26 to 35 minutes for them all, as fast as it happened to be.
 name: Engine
 
 on:
@@ -20,18 +20,22 @@ concurrency:
 
 jobs:
   test:
-    name: ${{ matrix.preset }}
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 35  # the debug tests alone take 10 to 13 minutes, the build 7, and some machines there are a quarter slower
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        preset: [release, debug]
+        include:  # -I: from which test on, to which, and how many further each time
+          - { name: release, preset: release, target: engine_tests, tests: "-L engine_alone" }
+          - { name: debug 1 of 2, preset: debug, target: engine_tests, tests: "-L engine_alone -I 1,,2" }
+          - { name: debug 2 of 2, preset: debug, target: engine_tests, tests: "-L engine_alone -I 2,,2" }
+          - { name: threads, preset: threads, target: "", tests: "" }  # the preset itself says what is built and run
     container:
       # GCC 16.2.0 on Debian 13. The runner's own GCC is older than what the engine is written for.
       image: gcc:16.2.0@sha256:e2338072078aed0635b9e06de17d9fe2692adbd6d86515523e9f7cb635dc2e34
-      # LeakSanitizer looks into its own process, which a container forbids otherwise.
-      options: --cap-add SYS_PTRACE
+      # LeakSanitizer looks into its own process, and ThreadSanitizer asks for its memory in fixed places. A container forbids both otherwise.
+      options: --cap-add SYS_PTRACE --security-opt seccomp=unconfined
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -41,6 +45,6 @@ jobs:
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - name: Build
-        run: cmake --build --preset ${{ matrix.preset }} --target engine_tests
+        run: cmake --build --preset ${{ matrix.preset }} ${{ matrix.target && format('--target {0}', matrix.target) }}
       - name: Test
-        run: ctest --preset ${{ matrix.preset }} -L engine_alone --no-tests=error --output-on-failure --parallel "$(nproc)"
+        run: ctest --preset ${{ matrix.preset }} ${{ matrix.tests }} --no-tests=error --output-on-failure --parallel "$(nproc)"
