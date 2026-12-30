@@ -92,6 +92,9 @@ void World::find_pairs(float seconds) {
             }
         }
     }
+    if (!apart_.empty()) {
+        std::erase_if(pairs_, [&](std::uint64_t pair) { return std::ranges::binary_search(apart_, pair); });
+    }
     std::ranges::sort(pairs_);  // in one order, whatever the sorting along x did: the solver's result depends on it
 }
 

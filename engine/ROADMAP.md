@@ -67,6 +67,11 @@ finished only when the owner has seen it as well.
 - [x] How many moving bodies fit into 2 ms: in towers of 5, all awake, about 900 boxes on one thread; 2000 take 1.6 ms on four and 1.1 ms on eight
 - [x] All of this can be seen in `engine_lab`, in the scenes "Tower and ball" and "Slope and wall", which also check it
 
+**G. Advanced physics** (begun)
+- [x] Hinges, sliders, motors, springs and ropes, also welds, ball joints, limits, and joints that break: pendulum, spring and motor follow their formulas, and it all ends the same on 1 and 16 threads (`engine_joint_test`, and the scene "Joints", which has no cells and checks itself)
+- [ ] Triggers, explosions, floating, ragdolls, a vehicle, soft bodies
+- [ ] Blocks that break loose: a wooden tower is cut through and falls, at a steady 60 frames a second
+
 ## Rules
 
 - There is always a version that runs. Work comes in small pull requests.
