@@ -128,15 +128,15 @@ void test_moving_parts() {
     const BoxModel model = read_model(kWalker, "walker.model");
     std::array<Placement, 3> parts;
     // Without a turn and without movement every part is where the file says.
-    place_parts(model, Pose{{10, 0, -5}, 0, 0}, {}, {4, 1, 0}, parts);
+    place_parts(model, posed({10, 0, -5}, 0, 0), {}, {4, 1, 0}, parts);
     for (const Placement& part : parts) {
         CHECK(close(part.put({0.1F, 0.5F, 0.2F}), {6.1F, -0.5F, -4.8F}));
     }
     // Facing east, front (-z) points to +x and the right hand (+x) to the south (+z).
-    place_parts(model, Pose{{0, 0, 0}, kPi / 2, 0}, {}, {}, parts);
+    place_parts(model, posed({0, 0, 0}, kPi / 2, 0), {}, {}, parts);
     CHECK(close(parts[0].put({0, 0, -1}), {1, 0, 0}) && close(parts[0].put({1, 0, 0}), {0, 0, 1}));
     // Uphill the front rises, whichever way it looks, and ahead() agrees.
-    const Pose uphill{{0, 0, 0}, kPi / 2, 0.3F};
+    const Pose uphill = posed({0, 0, 0}, kPi / 2, 0.3F);
     place_parts(model, uphill, {}, {}, parts);
     CHECK(close(parts[0].put({0, 0, -1}), {std::cos(0.3F), std::sin(0.3F), 0}) && close(parts[0].put({0, 0, -1}), ahead(uphill)));
     // A quarter of the way through a step of 2 metres the leg has swung 30 degrees to the front, about the hip.
@@ -155,7 +155,7 @@ void test_moving_parts() {
     float farthest = 0;
     for (int i = 0; i < 3000; ++i) {
         const Drives drives{{static_cast<float>(dice.next(1000)) * 0.01F, static_cast<float>(dice.next(201)) * 0.01F - 1}};
-        place_parts(model, Pose{{}, static_cast<float>(i), 0.2F}, drives, {}, parts);
+        place_parts(model, posed({}, static_cast<float>(i), 0.2F), drives, {}, parts);
         for (const ModelBox& box : model.boxes) {
             for (const Vec3 corner : {box.low, box.high, Vec3{box.low.x, box.low.y, box.high.z}}) {
                 const Vec3 p = parts[box.part].put(corner);
@@ -210,7 +210,7 @@ void test_pictures() {
                                "part all\nbox r -0.5 0 -0.5 0.5 1 0.5 right r left g top b bottom y back p front c", "cube");
     std::ranges::copy(materials, cube.palette.begin());
     const ModelHandle handle = painter.keep_model(cube);
-    const Pose pose{{1005.5, 6, -292.5}, 0, 0};
+    const Pose pose = posed({1005.5, 6, -292.5}, 0, 0);
     const std::vector<std::uint16_t> variants{0};
     std::size_t covered = 0;
     for (int view = 0; view < 40; ++view) {
@@ -237,7 +237,7 @@ void test_pictures() {
     const Camera camera = Camera::looking({0, 0.5, 5}, {0, 0.5, 0}, 40, kWidth, kHeight);
     const auto middle = [&](float turn) {
         std::vector<Placement> placements(1);
-        place_parts(cube, Pose{{}, turn, 0}, {}, camera.eye, placements);
+        place_parts(cube, posed({}, turn, 0), {}, camera.eye, placements);
         const std::vector<ModelGroup> groups{{handle, placements, variants}};
         painter.place_models(groups);
         const auto rgb = picture(painter, camera, {});
@@ -262,7 +262,7 @@ void test_showing() {
     const std::uint16_t cube = models.add(read_model("model cube\ncolour r #ff0000\npart all\nbox r -1 0 -1 1 2 1", "cube"));
     Things things;
     Dice dice;
-    const auto somewhere = [&] { return Pose{{dice.next(4000) * 0.1 - 200, dice.next(100) * 0.1, dice.next(4000) * 0.1 - 200}, static_cast<float>(dice.next(7)), 0}; };
+    const auto somewhere = [&] { return posed({dice.next(4000) * 0.1 - 200, dice.next(100) * 0.1, dice.next(4000) * 0.1 - 200}, static_cast<float>(dice.next(7)), 0); };
     for (int i = 0; i < 9000; ++i) {
         const Pose pose = somewhere();
         if (i % 3 == 0) {
