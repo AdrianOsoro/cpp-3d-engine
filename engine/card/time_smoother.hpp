@@ -23,6 +23,7 @@ public:
     // begins anew. `content` is a number for everything that this picture shows, so the same one twice means that nothing has changed.
     void open(const Camera& camera);
     const Camera* old_camera() const { return before_ ? &before_->camera : nullptr; }  // of the picture before, if that has to do with this one
+    SDL_GPUTexture* smooth_before() const { return light_.get(); }  // what run() returned last time
     void begin(const Camera& camera, std::uint64_t content);
     std::array<float, 2> shift() const { return shift_; }  // by how many pixels this picture has to be shifted, to the right and down
     bool rests() const;  // all has stood still for so long that run() does nothing any more

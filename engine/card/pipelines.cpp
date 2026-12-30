@@ -164,9 +164,9 @@ CardPainter::Parts::WorldPrograms CardPainter::Parts::world_programs(SDL_GPUSamp
     const Into into{.pictures = over_time ? 2U : 1U, .only_first = true};  // only what moves says how
     const CardShader world = make_shader(device, "world", kWorldVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 1});
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
-    const auto lit = [&](const char* name, std::span<const std::uint32_t> code, std::uint32_t buffers) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 4, .buffers = buffers, .uniforms = 2}); };
+    const auto lit = [&](const char* name, std::span<const std::uint32_t> code, std::uint32_t buffers) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 7, .buffers = buffers, .uniforms = 2}); };
     if (over_time) {
-        const auto moves = [&](const char* name, std::span<const std::uint32_t> code) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 4, .buffers = 3, .uniforms = 3}); };
+        const auto moves = [&](const char* name, std::span<const std::uint32_t> code) { return make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 7, .buffers = 3, .uniforms = 3}); };
         const CardShader thing = make_shader(device, "things", kThingVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 4, .uniforms = 2});
         made.thing_solid = pipeline(device, "things, solid", thing, moves("things, solid", kThingSolidFrag), Does::hides, with, kLightFormat, {.pictures = 2});
         made.thing_cut_out = pipeline(device, "things, cut out", thing, moves("things, cut out", kThingCutOutFrag), Does::hides, with, kLightFormat, {.pictures = 2});

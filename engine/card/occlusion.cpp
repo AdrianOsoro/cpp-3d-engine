@@ -34,6 +34,7 @@ Occlusion::Occlusion(SDL_GPUDevice* device) : device_(device) {
 
 void Occlusion::resize(PictureSize scene) {
     size_ = scene;
+    ran_ = false;
     open_.reset();  // first, as in Parts::resize()
     light_.reset();
     for (CardTexture& one : smaller_) {
@@ -49,6 +50,7 @@ void Occlusion::resize(PictureSize scene) {
 
 SDL_GPUTexture* Occlusion::run(SDL_GPUCommandBuffer* buffer, const Camera& camera, std::array<float, 2> shift, SDL_GPUTexture* light, SDL_GPUTexture* depth, const CardSampler& nearest) {
     pictures_ = (pictures_ + 1) % kTurns;
+    ran_ = true;
     const float turn = static_cast<float>(pictures_) * 0.61803399F;  // the golden part: however many follow each other, they lie evenly
     const std::array<std::array<float, 4>, 3> looks{{{camera.half_width, camera.half_height, camera.nearest, kAround},
                                                     {static_cast<float>(size_.width), static_cast<float>(size_.height), shift[0], shift[1]},
