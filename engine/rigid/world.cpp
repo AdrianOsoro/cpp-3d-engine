@@ -19,27 +19,7 @@ constexpr float kStill = 0.05f;        // metres a second at the farthest corner
 constexpr float kStillFor = 0.5f;      // seconds
 constexpr std::uint32_t kEnough = 64;  // bodies and contacts that are worth asking a thread for
 
-// A point that is too deep is moved out like a strongly damped spring, not at one blow: a blow would throw the upper bodies of a
-// tower into the air. (Catto, "Soft Constraints", GDC 2011; the numbers are those of Box2D 3.)
-struct Soft {
-    float rate, share, slack;
-};
-Soft soft(float part) {
-    const float hertz = std::min(30.0f, 0.25f / part), damping = 10;
-    const float omega = 2 * std::numbers::pi_v<float> * hertz, a1 = 2 * damping + part * omega, a2 = part * omega * a1, a3 = 1 / (1 + a2);
-    return {omega / a1, a2 * a3, a3};
-}
-
 }  // namespace
-
-// Built into its callers by force: as a call of its own it made the whole step a third slower.
-// What never moves is not written at all: bodies of several islands lie on the same ground, and several threads read it.
-[[gnu::always_inline]] inline void World::change(Body& b, Vec3 push, Vec3 turning) {
-    if (b.per_kilo > 0) {
-        b.velocity = b.velocity + push * b.per_kilo;
-        b.spin = b.spin + b.loose * turning;
-    }
-}
 
 void World::set_loose(Body& b) {
     if (b.per_kilo > 0) {
@@ -107,6 +87,11 @@ bool World::remove(BodyId id) {
         }
     }
     std::erase_if(contacts_, [&](const Contact& c) { return c.a == id.slot || c.b == id.slot; });
+    for (std::uint32_t i = 0; i < joints_.size(); ++i) {
+        if (joints_[i].alive && (joints_[i].a == id.slot || joints_[i].b == id.slot)) {
+            disconnect({i, joints_[i].round});
+        }
+    }
     bodies_[id.slot].alive = false;
     ++bodies_[id.slot].round;
     bodies_[id.slot].ground.reset();
@@ -198,7 +183,7 @@ void World::push_again(Contact& c) {
 
 void World::solve(Contact& c, float part, bool is_soft) {
     Body &a = bodies_[c.a], &b = bodies_[c.b];
-    const Soft spring = soft(part);
+    const Soft spring = soft(std::min(30.0f, 0.25f / part), 10, part);  // the numbers are those of Box2D 3
     const auto apply = [&](Vec3 ra, Vec3 rb, Vec3 push) {
         change(a, push * -1, cross(ra, push) * -1);
         change(b, push, cross(rb, push));
@@ -357,19 +342,27 @@ std::uint32_t World::island(std::uint32_t slot) {
     return slot;
 }
 
-// Bodies that touch, directly or through others, are one island (union-find), named after its lowest slot. What never moves joins nobody.
+// Bodies that touch or are joined, directly or through others, are one island (union-find), named after its lowest slot. What never moves joins nobody.
 void World::find_islands() {
     root_.resize(bodies_.size());
     std::iota(root_.begin(), root_.end(), 0u);
-    for (const Contact& c : contacts_) {
-        if (bodies_[c.a].per_kilo > 0 && bodies_[c.b].per_kilo > 0) {
-            const std::uint32_t a = island(c.a), b = island(c.b);
+    const auto join = [&](std::uint32_t one, std::uint32_t two) {
+        if (bodies_[one].per_kilo > 0 && bodies_[two].per_kilo > 0) {
+            const std::uint32_t a = island(one), b = island(two);
             root_[std::max(a, b)] = std::min(a, b);
+        }
+    };
+    for (const Contact& c : contacts_) {
+        join(c.a, c.b);
+    }
+    for (const Joint& j : joints_) {
+        if (j.alive) {
+            join(j.a, j.b);
         }
     }
     // The bodies and contacts that are awake, island by island; within one as they were.
     const auto active = [&](std::uint32_t i) { return bodies_[i].per_kilo > 0 && !bodies_[i].asleep; };
-    const auto of = [&](const Contact& c) { return island(bodies_[c.a].per_kilo > 0 ? c.a : c.b); };
+    const auto of = [&](const auto& c) { return island(bodies_[c.a].per_kilo > 0 ? c.a : c.b); };
     const auto sort_in = [&](std::vector<std::uint32_t>& into, std::size_t count, const auto& name, const auto& wanted) {
         place_.assign(bodies_.size() + 1, 0);
         for (std::uint32_t i = 0; i < count; ++i) {
@@ -387,18 +380,21 @@ void World::find_islands() {
     };
     sort_in(moving_, bodies_.size(), [&](std::uint32_t i) { return island(i); }, [&](std::uint32_t i) { return bodies_[i].alive && active(i); });
     sort_in(order_, contacts_.size(), [&](std::uint32_t i) { return of(contacts_[i]); }, [&](std::uint32_t i) { return active(contacts_[i].a) || active(contacts_[i].b); });
+    sort_in(joint_order_, joints_.size(), [&](std::uint32_t i) { return of(joints_[i]); }, [&](std::uint32_t i) { return joints_[i].alive && (active(joints_[i].a) || active(joints_[i].b)); });
     batches_.clear();
-    std::uint32_t contact = 0;
+    std::uint32_t contact = 0, joint = 0;
     for (std::uint32_t body = 0; body < moving_.size();) {
-        Batch batch{body, body, contact, contact};
-        while (body < moving_.size() && (body - batch.body) + (contact - batch.contact) < kEnough) {
+        Batch batch{body, body, contact, contact, joint, joint};
+        while (body < moving_.size() && (body - batch.body) + (contact - batch.contact) + (joint - batch.joint) < kEnough) {
             const std::uint32_t name = island(moving_[body]);
             for (; body < moving_.size() && island(moving_[body]) == name; ++body) {
             }
             for (; contact < order_.size() && of(contacts_[order_[contact]]) == name; ++contact) {
             }
+            for (; joint < joint_order_.size() && of(joints_[joint_order_[joint]]) == name; ++joint) {
+            }
         }
-        batch.body_end = body, batch.contact_end = contact;
+        batch.body_end = body, batch.contact_end = contact, batch.joint_end = joint;
         batches_.push_back(batch);
     }
 }
@@ -450,22 +446,32 @@ void World::solve_batch(const Batch& batch, float part) {
             action(contacts_[order_[k]]);
         }
     };
+    const auto each_joint = [&](auto&& action) {
+        for (std::uint32_t k = batch.joint; k < batch.joint_end; ++k) {
+            action(joints_[joint_order_[k]]);
+        }
+    };
     each([&](Contact& c) { begin(c); });
     for (int i = 0; i < rules_.parts; ++i) {
         for (const std::uint32_t k : bodies) {
             bodies_[k].velocity = bodies_[k].velocity + rules_.gravity * part;
         }
+        // Joints first, so that contacts have the last word: better a joint that gives a little than a body in the wall.
+        each_joint([&](Joint& j) { push_again(j); });
         each([&](Contact& c) { push_again(c); });
+        each_joint([&](Joint& j) { solve_joint(j, part, true); });
         each([&](Contact& c) { solve(c, part, true); });
         for (const std::uint32_t k : bodies) {
             turn_on(bodies_[k], part);
         }
+        each_joint([&](Joint& j) { solve_joint(j, part, false); });
         each([&](Contact& c) { solve(c, part, false); });  // takes back the speed that only served to move bodies out of each other
     }
     each([&](Contact& c) { bounce(c); });
 }
 
 void World::step(float seconds, Jobs* jobs) {
+    wake_joined();
     find_contacts(seconds, jobs);
     for (Body& b : bodies_) {
         b.moved = {}, b.turned = {};
@@ -473,6 +479,7 @@ void World::step(float seconds, Jobs* jobs) {
     find_islands();
     const float part = seconds / static_cast<float>(rules_.parts);
     share_out(jobs, batches_.size(), 1, [&](std::size_t k) { solve_batch(batches_[k], part); });
+    break_joints(seconds);
     stop_at_walls();
     fall_asleep(seconds);
 }
