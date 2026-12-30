@@ -130,6 +130,7 @@ void Lab::open(std::size_t scene) {
     chosen_ = scene;
     light_as_usual();
     steps_ = steps_wanted_ = 0;
+    takes_part_ = false;
     const View view = scene_->view();
     flight_.eye = view.from;
     flight_.gaze = Gaze::towards(view.from, view.to);
@@ -208,7 +209,9 @@ void Lab::frame(Actions& actions, const Frame& frame) {
         host_.follow({.full_screen = !window.fills_screen()});
     }
     const float rise = (actions.is_held(Action::rise) ? 1.0F : 0.0F) - (actions.is_held(Action::sink) ? 1.0F : 0.0F);
-    flight_.step(actions, rise, actions.is_held(Action::fast), frame.seconds);
+    if (!takes_part_) {
+        flight_.step(actions, rise, actions.is_held(Action::fast), frame.seconds);
+    }
 }
 
 Lab::Light Lab::usual_light() {
@@ -253,7 +256,14 @@ void Lab::show_knobs() {
     });
 }
 
-void Lab::step(const Actions&) {
+void Lab::step(const Actions& actions) {
+    // Here and not in frame(), so that a recording of the steps knows it.
+    if (actions.was_pressed(Action::seat) && scene_->seat(1)) {
+        takes_part_ = !takes_part_;
+    }
+    if (takes_part_) {
+        scene_->steer(actions, actions.is_held(Action::rise));
+    }
     scene_->step();
     ++steps_;
     steps_wanted_ = std::max(steps_wanted_ - 1, 0);
@@ -265,6 +275,9 @@ void Lab::step(const Actions&) {
 }
 
 void Lab::draw(Picture& picture, double share) {
+    if (const std::optional<View> seat = takes_part_ ? scene_->seat(share) : std::nullopt) {  // it stays there when one gets out
+        flight_.eye = seat->from, flight_.gaze = Gaze::towards(seat->from, seat->to), flight_.velocity = {};
+    }
     picture.camera = flight_.gaze.camera(flight_.eye, kAngle, picture.width, picture.height);
     picture.casters.items.clear();  // a scene is so small that all of it can be listed anew for each picture
     scene_->draw(picture, share);

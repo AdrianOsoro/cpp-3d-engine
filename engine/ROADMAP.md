@@ -82,7 +82,8 @@ finished only when the owner has seen it as well.
 - [x] Explosions: as hard as the formula says to 1 in 100 for a crate, nothing behind a wall or a hill, half behind half a wall, and the same on 1 and 8 threads (`engine_explosion_test`, and the scene "Explosions", which has no cells and checks itself)
 - [x] Floating: each body as deep as its weight says, drag and the first moment by the formulas to 1 in 50, a square log that turns onto its edge, a raft that leans, and the same on 1 and 8 threads (`engine_pool_test`, and the scene "Floating", which has no cells and checks itself)
 - [x] Ragdolls: people of sixteen bones whose joints lean and twist only as far as ours, 60 falls down stairs with 72 mm at the worst joint for a blink, all still in the end, and the same on 1 and 8 threads (`engine_ball_joint_test`, `engine_doll_test`, and the scene "Falling people", which has no cells and checks itself)
-- [ ] A vehicle, soft bodies
+- [x] A vehicle: springs, tyres that slip, gears and brakes that keep their grip; stopping, turning, climbing and tipping over by the formulas, over kerbs and a gap, and the same on any number of threads (`engine_car_test`, and the scene "Cars", which has no cells and checks itself)
+- [ ] Soft bodies
 - [ ] Blocks that break loose: a wooden tower is cut through and falls, at a steady 60 frames a second
 
 ## Rules

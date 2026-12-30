@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "engine/base/maths.hpp"
@@ -48,5 +49,9 @@ Shape capsule(float radius, float half_line, int parts);
 Shape rounded_box(Vec3 half, float round, int parts);
 // Lies flat round the middle. `radius`: to the middle of the ring itself, which is `thick` from there to its surface.
 Shape ring(float radius, float thick, int parts, int parts_across);
+// Whatever a formula can say: the body of a car, a bottle, a hull. `at` gets how far it is round (anticlockwise as seen from above) and how far down, each
+// from 0 to 1, and says where that point lies. Where the surface looks comes out of that; if it is all of one round, it closes without a seam in the light.
+// Throws std::invalid_argument if there are fewer than three parts round or one down, or a point is not finite.
+Shape bent(int parts_round, int parts_down, const std::function<Vec3(float round, float down)>& at);
 
 }  // namespace engine

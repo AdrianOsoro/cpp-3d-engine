@@ -16,7 +16,7 @@
 
 namespace lab {
 
-enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, next_scene, zero, count };
+enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, next_scene, zero, seat, count };
 inline constexpr std::array kKeyRows{
     engine::row(Action::again, "again", "From the start", {"key R", "pad y"}),
     engine::row(Action::pause, "pause", "Stand still, go on", {"key P", "pad x"}),
@@ -29,6 +29,7 @@ inline constexpr std::array kKeyRows{
     engine::row(Action::knobs, "knobs", "Knobs", {"key Tab"}),
     engine::row(Action::next_scene, "next_scene", "Next scene", {"key N"}),
     engine::row(Action::zero, "zero", "The 0 of scene 10", {"key 0"}),
+    engine::row(Action::seat, "seat", "Take part, look on", {"key C", "pad a"}),
 };
 // Every scene is first seen from the south and from above, most of them a little from the east. The sun stands high behind the eye there, so
 // that the sides one looks at are in its light, one more than the other.
@@ -91,6 +92,7 @@ private:
     void light_as_usual();  // for this scene
     bool light_changed_ = false;
     Light light_ = usual_light();
+    bool takes_part_ = false;  // sits in what the scene lets one drive
     int steps_ = 0, steps_wanted_ = 0;
     int first_digit_ = 0;  // 0: none was typed just now
     double since_digit_ = 0;  // seconds
