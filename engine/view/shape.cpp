@@ -73,6 +73,20 @@ Shape ball(int parts) {
     });
 }
 
+Shape capsule(float radius, float half_line, int parts) {
+    if (parts < 4 || parts % 4 != 0 || !(radius > 0) || !(half_line >= 0)) {
+        throw std::invalid_argument("a capsule needs a multiple of four parts, a radius and a line");
+    }
+    const int rows = parts / 2 + 1, to_middle = parts / 4;  // a ball's rows, of which the middle one is drawn apart into two
+    return net(parts, rows, [&](float right, float down) {
+        const int row = static_cast<int>(std::lround(down * static_cast<float>(rows)));
+        const bool above = row <= to_middle;
+        const float round = right * kRound, tilt = static_cast<float>(above ? row : row - 1) / static_cast<float>(parts / 2) * kRound / 2;
+        const Vec3 out{std::sin(tilt) * std::cos(round), std::cos(tilt), -std::sin(tilt) * std::sin(round)};
+        return ShapeCorner{.at = out * radius + Vec3{0, above ? half_line : -half_line, 0}, .normal = out, .texture = {right, down}, .along = {-std::sin(round), 0, -std::cos(round), -1}};
+    });
+}
+
 Shape ring(float radius, float thick, int parts, int parts_across) {
     if (parts < 3 || parts_across < 3 || !(thick > 0) || !(radius > thick)) {
         throw std::invalid_argument("such a ring cannot be made");

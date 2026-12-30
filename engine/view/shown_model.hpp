@@ -1,0 +1,41 @@
+// A model from a file, kept by a painter and shown where one wants it: all its parts, with their materials and pictures.
+#pragma once
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "engine/platform/screen.hpp"
+#include "engine/view/shape_file.hpp"
+
+namespace engine {
+
+class ShownModel {
+public:
+    ShownModel(Painter& painter, const ShapeModel& model);  // afterwards nobody needs `model` any more
+    ~ShownModel();
+    ShownModel(const ShownModel&) = delete;
+    ShownModel& operator=(const ShownModel&) = delete;
+
+    // Adds it to what goes to Painter::place_shapes(), once for each place, all in as many calls as it has parts. `out` points into this, so it has
+    // to be used before the next show() and while this lives. `who`: whose each place is, see ShapeGroup::who, or nothing.
+    void show(std::span<const Placement> places, std::vector<ShapeGroup>& out, std::span<const std::uint64_t> who = {});
+
+    Vec3 low() const { return low_; }  // the box round all of it, in metres; it is empty if low().x > high().x
+    Vec3 high() const { return high_; }
+
+private:
+    struct Part {
+        ShapeHandle shape{};
+        TextureHandle picture{};
+        Surface surface;
+        std::vector<ShapeThing> things;
+    };
+    void forget();
+    Painter& painter_;
+    std::vector<Part> parts_;
+    std::vector<TextureHandle> pictures_;
+    Vec3 low_{1e9F, 1e9F, 1e9F}, high_{-1e9F, -1e9F, -1e9F};
+};
+
+}  // namespace engine
