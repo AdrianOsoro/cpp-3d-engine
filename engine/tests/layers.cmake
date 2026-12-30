@@ -64,10 +64,10 @@ if(EXISTS ${ROOT}/engine/card)
 endif()
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
 
-# Only the card's folder and its test know SDL.
+# Only the card's folder and two of its tests know SDL: one plays a keyboard, the other lets SDL fail.
 files_in(files ${ROOT}/engine)
 foreach(file ${files})
-  if(NOT file MATCHES "/engine/card/|/engine/tests/window_test.cpp$")
+  if(NOT file MATCHES "/engine/card/|/engine/tests/(window|card_faults)_test.cpp$")
     file(STRINGS ${file} lines REGEX "^[ \t]*#[ \t]*include[ \t]*<SDL")
     if(lines)
       list(APPEND failed "${file} includes SDL")
