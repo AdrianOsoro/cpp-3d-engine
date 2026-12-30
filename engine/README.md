@@ -543,7 +543,11 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **The card reads rectangles, not corners.** 16 bytes for each, straight from a few buffers of 64 MB. One list of commands
   draws all sections in a buffer, and sides that face away from the eye are not even listed.
 - **Light first, screen colours last.** The card adds up light without an upper end and only then makes a picture of it, so glass
-  tints as it should, and lamps can be added.
+  tints as it should, and the light of lamps is simply added.
+- **Each part of the view knows its lamps.** It is cut into 16 x 9 x 24 boxes, and a pixel asks only the lamps that reach into its box
+  (`view/lamps`). A thousand lamps of 3 m, about ten of them at every point of the floor, make the solid things and their light take 4.65 ms
+  instead of 2.1 at 1920 x 1080 with 4 samples on a Radeon 780M, and 4.15 ms with edges smoothed over time; the budget is 5. The lists take
+  the processor 0.16 ms. Try it: `scripts/lab.sh --scene "Many lamps"`; time it with `tools/card_clock.cpp`, which works with every game.
 - **Four shadow maps round the eye, each four times as wide as the one before.** Near ones are fine, far ones reach 1.5 km. They lie
   round the eye and not only before it, so turning the head needs no new map, and what stands behind you still throws its shadow.
 - **Pictures on shapes** (`view/texture.hpp`, `card/textures.hpp`) lie in arrays: all of one size, each in a layer of its own, so that they never
@@ -684,7 +688,8 @@ with the 67 % it chose.
 - Sand does not fall, water does not flow, and nothing grows: only what a change touches directly follows it.
 - A fence is as high as it looks, one metre, so one can jump over it. Water carries, but has no current.
 
-- Lamps shine but light nothing around them, and a deep room gets as much light from around as an open street.
+- Lamps (`Picture::lamps`) throw no shadows, so their light goes through walls. The lamps of the city are not among them yet: they shine but
+  light nothing around them. A deep room gets as much light from around as an open street.
 - People and loose boxes throw shadows only up to about 80 m from the eye. On someone nearer than about 2 m the edge of a shadow has
   small teeth, because their cells do not lie on the texels as blocks do.
 - Water mirrors only the sky and its clouds, no houses, trees or bridges. So it is too bright under a bridge and along a bank.
