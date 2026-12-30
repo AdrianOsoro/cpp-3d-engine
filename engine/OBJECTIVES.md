@@ -52,15 +52,15 @@ The loop, platform layer, file loading and jobs already work. What remains is me
 - [ ] GPU timestamp queries per pass, read back a few frames later so the CPU never waits
 - [ ] On-screen graph with average, 99th percentile and maximum
 - [x] Capture export to a timeline viewer such as Tracy or the Chrome trace format
-- [ ] Log levels, categories, timestamps and thread ids, with the last 5 log files kept
-- [ ] Log written by a background thread and flushed on a crash
-- [ ] Asserts that print the expression, file, line and call stack
+- [x] Log levels, categories, timestamps and thread ids, with the last 5 log files kept
+- [x] Log written by a background thread and flushed on a crash
+- [x] Asserts that print the expression, file, line and call stack
 
 ### Memory
 
 - [ ] Every allocation tagged by system, with live totals on screen
 - [ ] A hard budget per system, with a warning at 90%
-- [ ] Zero general heap allocations in a steady-state frame, checked by a counter in debug builds
+- [x] Zero general heap allocations in a steady-state frame, checked by a counter in debug builds
 - [ ] Per-thread frame arenas, added where the counter shows a need
 - [ ] Pool allocators for fixed-size objects such as chunks
 - [ ] Leak report at shutdown
@@ -87,7 +87,7 @@ jobs.run_after(lit, build_mesh, &meshed);
 - [x] Game code reads named actions (“jump”), never keys
 - [x] Rebinding for keyboard, mouse and gamepad, saved per player
 - [ ] Dead zones, response curves and hot-plugging for gamepads
-- [ ] Input recording and playback, which also powers the automated tests
+- [x] Input recording and playback, which also powers the automated tests
 
 ## Resources and asset pipeline
 
@@ -131,8 +131,8 @@ The draw list and sorted passes exist. The path from here is debug lines, then c
 
 - [x] Debug lines, boxes, spheres and text, with and without depth testing
 - [ ] Views for wireframe, normals, overdraw, chunk borders and mip level
-- [ ] Graphics API validation layer on in debug builds, with zero messages
-- [ ] Names on every GPU resource and pass, visible in RenderDoc
+- [x] Graphics API validation layer on in debug builds, with zero messages
+- [x] Names on every GPU resource and pass, visible in RenderDoc
 
 ### Stage 2: Correct image
 
@@ -188,7 +188,7 @@ graph.add_pass("solid", [&](PassBuilder& pass) {
 
 ### Robustness
 
-- [ ] Lost graphics device: recover, or exit with a clear message and the save intact
+- [x] Lost graphics device: recover, or exit with a clear message and the save intact
 - [ ] Out of GPU memory: drop texture quality instead of crashing
 - [ ] Quality presets, with a sensible one picked on first run
 - [ ] Tested on NVIDIA, AMD and Intel GPUs
@@ -203,21 +203,21 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 
 ### Block world
 
-- [ ] Palette compression: each chunk stores a short list of block types and small indices into it
-- [ ] Greedy meshing, merging equal neighbouring faces
+- [x] Palette compression: each chunk stores a short list of block types and small indices into it
+- [x] Greedy meshing, merging equal neighbouring faces
 - [ ] Sun and block light by flood fill, with a correct removal pass when a light goes out
-- [ ] A block edit appears on screen within 2 frames, borders included
-- [ ] Chunks load nearest first, weighted towards the view direction
-- [ ] Separate load and unload distances, so chunks do not flicker at the edge
+- [x] A block edit appears on screen within 2 frames, borders included
+- [x] Chunks load nearest first, weighted towards the view direction
+- [x] Separate load and unload distances, so chunks do not flicker at the edge
 - [ ] Same seed gives the same world on every machine and thread count
-- [ ] Camera-relative rendering: 32-bit floats step by about 2 mm at 16 km and 6 cm at 1,000 km from the origin
+- [x] Camera-relative rendering: 32-bit floats step by about 2 mm at 16 km and 6 cm at 1,000 km from the origin
 
 ### Entities (ECS)
 
 - [x] Entity ids with generation counters, used in the running game
 - [x] Structural changes (create, destroy, add, remove) queued during iteration and applied at a fixed point
 - [ ] Each system declares what it reads and writes; systems that do not conflict run in parallel
-- [ ] Parent and child transforms, updated in depth order
+- [x] Parent and child transforms, updated in depth order
 - [ ] Component reflection: one description drives saving, the editor and networking
 - [ ] Prefabs with per-instance overrides
 - [ ] Events with a defined lifetime and order
@@ -231,7 +231,7 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 - [ ] Trigger volumes with enter and leave events
 - [x] Broad phase for entities: a spatial hash grid or dynamic bounding-volume tree
 - [x] Rigid bodies: contact manifolds, sequential impulses, warm starting, friction, sleeping
-- [ ] Continuous collision for fast objects
+- [x] Continuous collision for fast objects
 - [x] A stack of 10 boxes stays still and goes to sleep
 
 For full rigid bodies, integrate Jolt Physics unless writing a solver is a learning goal. A stable solver is a project of its own.
@@ -239,11 +239,11 @@ For full rigid bodies, integrate Jolt Physics unless writing a solver is a learn
 ### Saving
 
 - [ ] Format version in every file, with a tested upgrade path from each released version
-- [ ] Atomic write: write a temporary file, flush it to disk, then rename it over the old one
+- [x] Atomic write: write a temporary file, flush it to disk, then rename it over the old one
 - [x] Checksum on each region, with a backup used when it fails
 - [ ] Region files grouping many chunks; only changed chunks rewritten
 - [ ] Saving runs in the background from a consistent snapshot, adding under 1 ms to the frame
-- [ ] Clear handling of a full disk and a read-only folder
+- [x] Clear handling of a full disk and a read-only folder
 
 ## Animation, audio, AI, UI and networking
 
@@ -348,8 +348,8 @@ This section separates a commercial engine from an impressive demo more than any
 ### Automated tests
 
 - [ ] Unit tests for maths, containers, handles, allocators, jobs and file formats
-- [ ] Replay test: recorded input gives the same world hash on every run of the same build
-- [ ] Image tests: fixed scenes compared with approved pictures, with a small tolerance
+- [x] Replay test: recorded input gives the same world hash on every run of the same build
+- [x] Image tests: fixed scenes compared with approved pictures, with a small tolerance
 - [ ] Performance test: a fixed fly-through of the big city that fails on a 5% regression
 - [ ] Fuzzing for every loader: saves, assets, configuration and packets
 - [ ] Old save files from every release kept and loaded in tests
@@ -358,11 +358,11 @@ This section separates a commercial engine from an impressive demo more than any
 ### Continuous integration
 
 - [ ] Every push builds debug and release on each supported platform and compiler
-- [ ] Warnings treated as errors in your own code
+- [x] Warnings treated as errors in your own code
 - [ ] AddressSanitizer with UndefinedBehaviorSanitizer in one build, ThreadSanitizer in a separate one
 - [ ] Static analysis with clang-tidy
 - [ ] Dependencies pinned to exact versions, with licences recorded
-- [ ] A check that lower layers never include headers from higher ones
+- [x] A check that lower layers never include headers from higher ones
 
 ### Crash handling
 
