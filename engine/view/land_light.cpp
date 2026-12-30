@@ -5,6 +5,7 @@
 #include <bit>
 #include <cmath>
 #include <exception>
+#include <iterator>
 #include <limits>
 #include <set>
 #include <string>
@@ -20,6 +21,7 @@ namespace engine {
 namespace {
 constexpr double kStays = 24;               // metres that the eye may go from the middle before the box follows
 constexpr std::size_t kFew = 27;            // so many sections are a change that someone waits to see
+constexpr std::size_t kPortion = 32;       // about so many sections that have come into the box are worked out at once, or a change would wait for all
 constexpr Int3 kNowhere{1 << 20, 0, 1 << 20};  // a box so far away that it lights nothing here
 }  // namespace
 
@@ -38,7 +40,7 @@ struct LandLight::Work {
     std::vector<LitTexels> texels;
     std::vector<LitSection> changed;
     std::string problem;
-    std::set<std::tuple<int, int, int>> unknown;  // sections that were put as such
+    std::set<std::tuple<int, int, int>> known;  // sections of the box whose cells are there
     std::atomic<bool> done = false;
 
     void run() noexcept {
@@ -46,13 +48,14 @@ struct LandLight::Work {
             const Timed timed("light of the land");
             light->use(looks);
             light->move(low);
+            std::erase_if(known, [&](const auto& at) { return !light->contains({std::get<0>(at), std::get<1>(at), std::get<2>(at)}); });
             for (const Put& put : puts) {
                 light->put(put.at, put.known ? &put.cells : nullptr);
                 const std::tuple at{put.at.x, put.at.y, put.at.z};
                 if (put.known) {
-                    unknown.erase(at);
+                    known.insert(at);
                 } else {
-                    unknown.insert(at);
+                    known.erase(at);
                 }
             }
             light->spread();
@@ -60,7 +63,7 @@ struct LandLight::Work {
             // Land that is there only coarsely is drawn all the same, and black would be worse than too bright.
             for (std::size_t i = 0; i < changed.size(); ++i) {
                 const Int3 at = changed[i].at;
-                if (unknown.contains({at.x, at.y, at.z})) {
+                if (!known.contains({at.x, at.y, at.z})) {
                     for (std::size_t t = 0; t < texels[i].size(); t += 4) {
                         texels[i][t] = texels[i][t + 2] = 255;
                         texels[i][t + 1] = 0;
@@ -131,6 +134,11 @@ void LandLight::hand_on() {
     }
 }
 
+// Whether regions_ holds the very cells that were looked at last.
+bool LandLight::same_land() const {
+    return std::ranges::equal(seen_, regions_, [](const std::weak_ptr<const LevelCells>& old, const WorldLoader::NearRegion& now) { return !old.owner_before(now.cells) && !now.cells.owner_before(old); });
+}
+
 void LandLight::update(Place eye) {
     settled_ = false;
     if (!take_result()) {
@@ -148,6 +156,13 @@ void LandLight::update(Place eye) {
         regions_.clear();
         return;
     }
+    if (work_ && all_known_ && box_for(eye) == low_ && same_land()) {
+        regions_.clear();
+        settled_ = shown_low_ == low_;
+        return;
+    }
+    seen_.clear();
+    std::ranges::transform(regions_, std::back_inserter(seen_), &WorldLoader::NearRegion::cells);
     int top = work_ ? top_ : std::numeric_limits<int>::min(), bottom = work_ ? bottom_ : std::numeric_limits<int>::max();
     for (const WorldLoader::NearRegion& region : regions_) {
         const Box3& box = region.cells->box;
@@ -170,27 +185,32 @@ void LandLight::update(Place eye) {
         shown_low_ = kNowhere;
     }
     const Int3 low = box_for(eye);
-    bool all_known = true;
-    for (int y = low.y; y < low.y + high_; ++y) {
-        for (int z = low.z; z < low.z + rules_.wide; ++z) {
-            for (int x = low.x; x < low.x + rules_.wide; ++x) {
+    all_known_ = true;
+    std::size_t entered = 0;
+    for (int z = low.z; z < low.z + rules_.wide; ++z) {
+        for (int x = low.x; x < low.x + rules_.wide; ++x) {
+            // Whole columns, or what is known of one would lie in the dark under what is not.
+            const bool room = begins || entered < kPortion;
+            for (int y = low.y; y < low.y + high_; ++y) {
                 const Int3 at{x, y, z};
                 Given& old = given(at);
-                bool fresh = false;
-                if (old.at != at) {
-                    old = {at, false, {}};  // it has just come into the box
-                    fresh = true;
-                }
-                const PackedSection* const now = loader_.near_section(at);
+                const bool fresh = old.at != at;
+                const PackedSection* now = loader_.near_section(at);
                 if (!fresh && (now == nullptr ? !old.known : old.known && old.cells == *now)) {
                     continue;
                 }
-                if (now != nullptr && !std::ranges::all_of(now->kinds(), [&](CellId id) { return id == kUnknown || loader_.knows(id); })) {
-                    all_known = false;  // its looks come later
-                    if (fresh) {
-                        work_->puts.push_back({at, false, {}});
-                    }
+                if (const bool enters = fresh || !old.known; enters && !room) {
+                    all_known_ = false;
                     continue;
+                } else if (enters) {
+                    ++entered;
+                }
+                if (now != nullptr && !std::ranges::all_of(now->kinds(), [&](CellId id) { return id == kUnknown || loader_.knows(id); })) {
+                    all_known_ = false;  // its looks come later
+                    if (!fresh) {
+                        continue;
+                    }
+                    now = nullptr;
                 }
                 old = {at, now != nullptr, now != nullptr ? *now : PackedSection()};
                 work_->puts.push_back({at, old.known, old.cells});
@@ -198,7 +218,7 @@ void LandLight::update(Place eye) {
         }
     }
     if (work_->puts.empty() && low == low_ && !begins) {
-        settled_ = all_known && shown_low_ == low_;
+        settled_ = all_known_ && shown_low_ == low_;
         return;
     }
     const bool waited_for = low == low_ && work_->puts.size() <= kFew;

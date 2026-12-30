@@ -205,7 +205,7 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 
 - [ ] Palette compression: each chunk stores a short list of block types and small indices into it
 - [ ] Greedy meshing, merging equal neighbouring faces
-- [ ] Sun and block light by flood fill, with a correct removal pass when a light goes out
+- [x] Sun and block light by flood fill, with a correct removal pass when a light goes out
 - [ ] A block edit appears on screen within 2 frames, borders included
 - [ ] Chunks load nearest first, weighted towards the view direction
 - [ ] Separate load and unload distances, so chunks do not flicker at the edge

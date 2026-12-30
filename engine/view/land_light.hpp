@@ -20,7 +20,7 @@ namespace engine {
 struct LandLightRules {
     int wide = 8;      // sections, a power of two
     int highest = 16;  // the same. The box is as high as the land, but no higher than this; what lies deeper then is lit as its lowest cells are
-    Vec3 glow{1.2F, 0.85F, 0.47F};      // the light of a cell right beside the brightest lamp
+    Vec3 glow{1.05F, 0.86F, 0.62F};     // the light of a cell right beside the brightest lamp: between that of a white and of a yellow one
     std::size_t sections_a_frame = 8;   // for the painter; each has 128 KB
 };
 
@@ -45,6 +45,7 @@ private:
         PackedSection cells;
     };
     bool take_result();
+    bool same_land() const;
     void hand_on();
     Int3 box_for(Place eye);
     Given& given(Int3 section);
@@ -61,6 +62,9 @@ private:
     std::vector<Given> given_;            // for each place in the box
     std::size_t handed_on_ = 0;           // of the sections in the result
     std::vector<WorldLoader::NearRegion> regions_;  // empty between two updates
+    // The cells that were looked at last. Changed cells are always new ones, so while these are the same there is nothing to compare.
+    std::vector<std::weak_ptr<const LevelCells>> seen_;
+    bool all_known_ = false;  // false: there is more to do, or the looks of some name were not there yet
 };
 
 }  // namespace engine
