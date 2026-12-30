@@ -65,6 +65,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
+| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
@@ -150,7 +151,8 @@ scripts/lab.sh --model chair.glb
 ```
 
 The script converts it with `engine_convert`, which says what it leaves out, and the lab shows it as large as it is, turning slowly, beside a post as high as
-a person. Colours, metal, roughness and light of its own are there; pictures on the surface are not yet. `tests/models/lamp.gltf` is one to try.
+a person. Colours with their pictures (PNG or JPEG), metal, roughness and light of its own are there; pictures of roughness, metal and bumps are not yet.
+`tests/models/lamp.gltf`, `crate.gltf` and `chair.glb`, which Blender made, are three to try. A `.shape` from before 30 December 2026 has to be converted anew.
 
 ## From a cell to a pixel
 
@@ -263,6 +265,11 @@ memory, bytes handed to the painter in a frame. The world is cut into columns, e
 let go only when all four within it are ready, so a slow machine costs detail and never leaves a hole. If the memory does not
 suffice, fine detail reaches less far. The memory limit counts cells and meshes that are kept, not what errands hold while
 they work.
+
+What is near comes first, and what lies behind the eye counts as twice as far: on a slow machine all that one looks at is there 14 to 29 in 100
+sooner, and everything together no later. Land stays 48 m longer than it is asked for, at every edge, so walking to and fro loads nothing again
+(`engine_loading_ahead_first`, `engine_loading_to_and_fro`). A changed block is seen in the next picture, a thousand at once too
+(`engine_change_bench`; at the border of two regions `engine_land_changes_one_change`).
 
 ## Walking
 
@@ -569,6 +576,21 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **What moves has shadow maps of its own.** Two small ones, drawn anew for each picture, so the land's maps stay as they are when
   someone walks. A point looks there only where something moving could darken it. The other way, to copy the land's maps and draw the
   people on top, took 1.06 ms for the copy alone.
+- **Ground of triangles pushes only where it sticks out.** Else a crate that slides over flat land would trip over every seam, because one
+  triangle's edge looks like a step. So an edge or a corner may push only if the surface does not rise beyond it, as in Box2D and Jolt. Such
+  ground has one side: what comes from below passes. Of many points of contact four stay, those far out and deep.
+- **Joints give a little, on purpose.** A joint (`rigid/joint.hpp`) is solved with the contacts, in the same rounds, and pulls back what is off like a
+  damped spring. Joints that do not give at all were tried: a chain of thirty links, struck once, flew to pieces. The price: with twice a link's
+  weight at its end such a chain gets 3 % longer when it swings, with twenty times 8 %. A rope joint beside it, from the first link to the weight, brings
+  that below 0.1 %. Three welded boxes hang 1.5 cm lower at their end, six 22 cm: what should be stiff is better one body. A pendulum
+  swings as the formula says, to 0.0001 s, and after a minute as wide as at first (`engine_joint_test`).
+- **Who walks is no body.** A body gets where pushes send it, and one that walks would slip, tip over and bounce. So `rigid/walker` asks
+  what is near, takes each thing as a plane that it may not pass, and slides along those. That is how Jolt's CharacterVirtual does it. A step
+  is up, ahead and down again, and counts only if there is a higher floor at the end. The edge of a step is no steep slope: a small ball
+  feels for the floor under the foot.
+- **Land may bend into its own light.** A triangle in a hollow rises above the plane of the next one, and in the shadow map it looked like
+  something that stands in the light: dark stripes on every slope. The flat side of a triangle and its smooth normal tell together how the
+  surface bends on, and so much of it is forgiven. On what is flat that is nothing. `engine_card_shape_test` draws rolling land with and without.
 - **A shadow map is a floor plan.** The land is slid along the sun's rays down to the ground. So the edges of blocks run along the
   map's rows, and the edges of their shadows are straight lines without teeth. It also makes the test for a wall's own shadow exact.
 - **Maps move by whole texels, and are drawn only when they must be.** An edge stays where it is while you walk, and most
