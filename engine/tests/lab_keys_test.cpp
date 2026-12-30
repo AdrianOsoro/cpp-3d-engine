@@ -26,6 +26,10 @@ Actions press(std::string_view key) {
         out.slot = key[4] - '1';
         return out;
     }
+    if (key == "wheel") {
+        out.scroll = 1;
+        return out;
+    }
     const Bindings usual(lab::kKeys);
     bool found = false;
     for (std::size_t i = 0; i < usual.controls(); ++i) {
@@ -125,7 +129,7 @@ void test_recording() {
     LoopRules rules{.title = "Lab", .actions = lab::kKeys, .record = folder / "lab.game"};
     std::vector<std::string> keys;
     for (std::size_t scene = 0; scene < lab::scenes().size(); ++scene) {
-        keys.push_back(scene == 0 ? "" : std::format("key {}", scene + 1));
+        keys.push_back(scene == 0 ? "" : scene < 9 ? std::format("key {}", scene + 1) : "wheel");  // no key has the number ten
         keys.insert(keys.end(), 150, "");
     }
     const std::vector<Seen> seen = play(keys, 1.0 / 60, rules);

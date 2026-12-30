@@ -1,4 +1,4 @@
-// Rigid bodies as a scene shows them: boxes as models, and balls as shapes of triangles, in two shades so that one sees them roll. What
+// Rigid bodies as a scene shows them: boxes as models, capsules as shapes of triangles, and balls too, in two shades so that one sees them roll. What
 // sleeps is darker.
 #pragma once
 
@@ -40,6 +40,9 @@ public:
         for (const engine::ShapeHandle half : halves_) {
             painter_.forget_shape(half);
         }
+        for (const Pill& pill : pills_) {
+            painter_.forget_shape(pill.shape);
+        }
         for (const Kind& kind : kinds_) {
             painter_.forget_model(kind.model);
         }
@@ -51,6 +54,10 @@ public:
         balls_[0].clear();
         balls_[1].clear();
         who_of_balls_.clear();
+        for (Pill& pill : pills_) {
+            pill.things.clear();
+            pill.who.clear();
+        }
         for (Kind& kind : kinds_) {
             kind.placements.clear();
             kind.variants.clear();
@@ -66,6 +73,13 @@ public:
                 balls_[half].push_back({sized(placement(at, picture.camera.eye), {size, size, size}), {now.red, now.green, now.blue}});
             }
             who_of_balls_.push_back(who);
+            return;
+        }
+        if (solid.shape == engine::rigid::Shape::capsule) {
+            Pill& pill = pill_of(solid.half);
+            const engine::Material now = seen(colour, 1, asleep);
+            pill.things.push_back({placement(at, picture.camera.eye), {now.red, now.green, now.blue}});
+            pill.who.push_back(who);
             return;
         }
         Kind& kind = kind_of(solid.half, colour);
@@ -85,10 +99,19 @@ public:
         for (std::size_t half = 0; half < 2; ++half) {
             shapes_.push_back({.shape = halves_[half], .things = balls_[half], .who = who_of_balls_});
         }
+        for (const Pill& pill : pills_) {
+            shapes_.push_back({.shape = pill.shape, .things = pill.things, .who = pill.who});
+        }
         painter_.place_shapes(shapes_);
     }
 
 private:
+    struct Pill {  // all capsules of one size
+        engine::Vec3 half;
+        engine::ShapeHandle shape{};
+        std::vector<engine::ShapeThing> things;
+        std::vector<std::uint64_t> who;
+    };
     struct Kind {
         engine::Vec3 half;
         engine::Colour colour;
@@ -102,6 +125,14 @@ private:
         const float light = asleep ? shade * kAsleep : shade;
         const auto linear = [&](std::uint8_t c) { return std::pow(static_cast<float>(c) / 255, 2.2F) * light; };
         return {linear(colour.red), linear(colour.green), linear(colour.blue)};
+    }
+    Pill& pill_of(engine::Vec3 half) {
+        for (Pill& pill : pills_) {
+            if (pill.half == half) {
+                return pill;
+            }
+        }
+        return pills_.emplace_back(Pill{half, painter_.keep_shape(engine::capsule(half.x, half.y, 32)), {}, {}});
     }
     Kind& kind_of(engine::Vec3 half, engine::Colour colour) {
         for (Kind& kind : kinds_) {
@@ -121,6 +152,7 @@ private:
     static constexpr float kAsleep = 0.35F;  // of the light that it throws back awake
     engine::Painter& painter_;
     std::vector<Kind> kinds_;
+    std::vector<Pill> pills_;
     std::vector<engine::ModelGroup> groups_;
     std::array<engine::ShapeHandle, 2> halves_{};
     std::array<std::vector<engine::ShapeThing>, 2> balls_;
