@@ -42,7 +42,7 @@ struct Setup {
 
 struct Rules {
     Vec3 gravity{0, -9.81f, 0};
-    int parts = 4;             // each step is cut into so many
+    int parts = 4;             // each step is cut into so many; for what hangs together by joints into twice as many
 };
 
 struct Meeting {  // of something that is no body itself, but asks what it would touch
@@ -151,10 +151,12 @@ private:
         std::shared_ptr<const Ground> ground;
         float friction = 0, bounce = 0, rolling = 0, reach = 0;  // reach: from the middle to the farthest corner
         float still = 0;             // seconds
+        Transform rests{};           // where it was when that began
         Vec3 force, turning;         // see carry(): for this step,
         float along = 0;
         Vec3 lift, twist;            // and what they do to its speed and spin each second
         std::uint32_t round = 0, group = 0;  // group: who fell asleep together
+        std::uint32_t family = UINT32_MAX;   // who hang together by joints, directly or through others: the lowest slot of them. None: UINT32_MAX
         bool alive = false, asleep = false;
     };
     struct Alone {  // what a body weighs without what it drags along
@@ -174,18 +176,25 @@ private:
         bool alive = false, touch = false;
         Vec3 on_a, on_b, axis;       // each as its own body sees it, the axis as `a` does
         Quat lies;                   // how `b` lay as seen from `a`
-        float low = 0, high = 0, breaks = 0;
+        float low = 0, high = 0, lean = 0, breaks = 0;
         Motor motor;
         Spring spring;
         float measure = 0, pull = 0;
         // The pushes so far in this step: they are kept for the next.
         Vec3 hold, twist;            // on the shared point, and against turning
-        float below = 0, above = 0, drive = 0, swing = 0;  // of the limits, the motor and the spring
+        float below = 0, above = 0, drive = 0, swing = 0, leaned = 0;  // of the limits, the motor, the spring, and the cone
     };
     // How the two of a joint lie at this moment.
     struct Pose {
         Vec3 ra, rb, apart, axis;    // from each middle to its point, from the one point to the other, and the free way
         Vec3 wrong;                  // by what turn they are off, as a vector
+        Vec3 leans_about{};          // of a ball joint with a cone,
+        float leans = 0;             // and by how much
+    };
+    // One way in which two bodies can move against each other. A push of 1 pushes `b` along it and turns each about its own.
+    struct Way {
+        Vec3 along, turns_a, turns_b;
+        float per_speed = 0;         // the push that changes their speed along it by 1
     };
 
     // Bodies, contacts and joints that one thread works on: one island, or several small ones.
@@ -206,9 +215,12 @@ private:
     void touch_grounds(float seconds, Jobs* jobs);
     void find_contacts(float seconds, Jobs* jobs);
     float look_ahead(const Body& a, const Body& b, float seconds) const;
+    bool one_family(std::uint32_t a, std::uint32_t b) const { return bodies_[a].family == bodies_[b].family && bodies_[a].family != UINT32_MAX; }
     bool flies_past(const Body& a, const Body& b, const Touch& t, float seconds) const;
     void find_islands();
-    void solve_batch(const Batch& batch, float part);
+    void solve_batch(const Batch& batch, float seconds);
+    // Joints open less when a step is cut finer; that helps more than going over all of them more often, and costs the same.
+    int parts_of(bool joined) const { return joined ? rules_.parts * 2 : rules_.parts; }
     void bounce(Contact& c);
     void wake_joined();
     Pose pose_of(Joint& j) const;
@@ -216,6 +228,11 @@ private:
     void solve_joint(Joint& j, float part, bool soft);
     void hold_together(Joint& j, const Pose& pose, float part, bool soft);
     void solve_free_way(Joint& j, const Pose& pose, float part, bool soft);
+    void solve_ball(Joint& j, const Pose& pose, float part, bool soft);
+    static Way way_of(const Body& a, const Body& b, Vec3 along, Vec3 turns_a, Vec3 turns_b);
+    static float speed_along(const Body& a, const Body& b, const Way& way);
+    static void push_along(Body& a, Body& b, const Way& way, float by);
+    static void stop_at(Body& a, Body& b, const Way& way, float& pushed, float room, float side, float part, bool soft);
     void break_joints(float seconds);
     void list_apart();
     static Vec3 arm(const Body& b, Vec3 point);
@@ -239,6 +256,7 @@ private:
     std::vector<Bound> bounds_;
     std::vector<std::uint64_t> pairs_;
     std::vector<std::uint8_t> restless_;
+    std::vector<std::uint32_t> slid_;              // who went on along a wall in this step
     std::vector<Last> last_;                       // for each contact
     std::vector<std::size_t> on_ground_;           // those of pairs_ of which one is ground
     std::vector<std::vector<Touch>> on_ground_touches_;  // and where they touch

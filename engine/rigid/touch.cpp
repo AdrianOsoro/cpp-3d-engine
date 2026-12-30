@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <cstddef>
 #include <limits>
 #include <utility>
@@ -225,6 +226,16 @@ Touch box_ball(const Solid& box, Quat turn, const Solid& ball, Vec3 offset, floa
 }
 
 }  // namespace
+
+float volume(const Solid& s) {
+    constexpr float kPi = std::numbers::pi_v<float>;
+    switch (s.shape) {
+        case Shape::ball: return 4 * kPi / 3 * s.half.x * s.half.x * s.half.x;
+        case Shape::capsule: return kPi * s.half.x * s.half.x * (2 * s.half.y + 4 * s.half.x / 3);
+        case Shape::box: break;
+    }
+    return 8 * s.half.x * s.half.y * s.half.z;
+}
 
 Vec3 outside(const Solid& solid) {
     const Vec3 h = solid.half;

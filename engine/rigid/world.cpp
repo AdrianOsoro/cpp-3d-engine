@@ -6,8 +6,6 @@
 #include <numeric>
 #include <utility>
 
-#include "engine/rigid/on_way.hpp"
-#include "engine/rigid/ray.hpp"
 #include "engine/rigid/world_parts.hpp"
 
 namespace engine::rigid {
@@ -18,6 +16,7 @@ constexpr float kSink = 0.0025f;       // metres that bodies may lie in each oth
 constexpr float kPushOut = 3.0f;       // metres a second, at most, with which bodies leave each other
 constexpr float kBounceFrom = 1.0f;    // slower than that nothing bounces, or it would never lie still
 constexpr float kStill = 0.05f;        // metres a second at the farthest corner
+constexpr float kTrembles = 0.01f;     // metres: a jointed body that stays within that is still as well, however fast
 constexpr float kStillFor = 0.5f;      // seconds
 constexpr std::uint32_t kEnough = 64;  // bodies and contacts that are worth asking a thread for
 
@@ -281,47 +280,6 @@ void World::turn_on(Body& b, float part) {
     set_loose(b);
 }
 
-// The last safeguard for what is fast: no middle ever gets into another body. The contacts look ahead as well, but
-// they think of flat surfaces and of bodies that hardly turn; a small one that hits a wall at a slant spins like a drill.
-void World::stop_at_walls() {
-    for (const std::uint64_t pair : pairs_) {
-        const auto one = static_cast<std::uint32_t>(pair >> 32), two = static_cast<std::uint32_t>(pair);
-        // The wall is what does not move, or of two that fly at each other the larger one.
-        const bool first_is_wall = bodies_[one].per_kilo == 0 || (bodies_[two].per_kilo > 0 && thinnest(bodies_[one].solid) > thinnest(bodies_[two].solid));
-        Body& wall = bodies_[first_is_wall ? one : two];
-        Body& b = bodies_[first_is_wall ? two : one];
-        const float thin = thinnest(b.solid);
-        const Vec3 nearing = b.moved - wall.moved;
-        if (b.per_kilo == 0 || length(nearing) < thin / 4) {
-            continue;
-        }
-        // The way of its middle against the wall made a little thicker: how much of it is left until it enters. 1 if it never does, or is inside already.
-        const Vec3 start = b.where.at - wall.where.at - nearing;
-        const auto free_until = [&](float thicker) {
-            if (wall.ground) {
-                const Quat in = back(wall.where.turn);
-                const float enter = wall.ground->stops(engine::turned(in, start), engine::turned(in, nearing), thicker);
-                return enter == 0 ? 1.0f : enter;
-            }
-            Solid grown = wall.solid;
-            grown.half = grown.half + (grown.shape == Shape::box ? Vec3{thicker, thicker, thicker} : Vec3{thicker, 0, 0});
-            return enters(grown, wall.where.turn, start, nearing);
-        };
-        float enter = free_until(thin / 4);
-        if (enter == 1) {
-            const float at_wall = free_until(0);  // so close already: half of what is left, so that it never gets there
-            enter = at_wall < 1 ? at_wall / 2 : 1;
-        }
-        if (enter > 0 && enter < 1) {
-            for (Body* const body : {&b, &wall}) {  // both back to where they met; what never moves has moved by nothing
-                const Vec3 too_far = body->moved * (1 - enter);
-                body->where.at = body->where.at + (Vec3{} - too_far);
-                body->moved = body->moved - too_far;
-            }
-        }
-    }
-}
-
 std::uint32_t World::island(std::uint32_t slot) {
     while (root_[slot] != slot) {
         slot = root_[slot] = root_[root_[slot]];
@@ -374,14 +332,19 @@ void World::find_islands() {
         Batch batch{body, body, contact, contact, joint, joint};
         while (body < moving_.size() && (body - batch.body) + (contact - batch.contact) + (joint - batch.joint) < kEnough) {
             const std::uint32_t name = island(moving_[body]);
+            const bool has_joints = joint < joint_order_.size() && of(joints_[joint_order_[joint]]) == name;
+            if (body > batch.body && has_joints != (batch.joint_end > batch.joint)) {
+                break;  // the two kinds are cut into different numbers of parts
+            }
             for (; body < moving_.size() && island(moving_[body]) == name; ++body) {
             }
             for (; contact < order_.size() && of(contacts_[order_[contact]]) == name; ++contact) {
             }
             for (; joint < joint_order_.size() && of(joints_[joint_order_[joint]]) == name; ++joint) {
             }
+            batch.joint_end = joint;
         }
-        batch.body_end = body, batch.contact_end = contact, batch.joint_end = joint;
+        batch.body_end = body, batch.contact_end = contact;
         batches_.push_back(batch);
     }
 }
@@ -390,8 +353,15 @@ void World::fall_asleep(float seconds) {
     restless_.assign(bodies_.size(), 0);
     for (const std::uint32_t i : moving_) {
         Body& b = bodies_[i];
-        const bool quiet = length(b.velocity) + length(b.spin) * b.reach < kStill;
-        b.still = quiet ? b.still + seconds : 0;
+        // Slow, or going nowhere: where a joint wants one thing and an edge another, a hand may tremble for ever.
+        const bool slow = length(b.velocity) + length(b.spin) * b.reach < kStill;
+        const bool jointed = b.family != UINT32_MAX;
+        const float turned = !jointed ? 0 : 2 * std::acos(std::min(std::abs((back(b.rests.turn) * b.where.turn).w), 1.0f));
+        if (slow || (jointed && length(b.where.at - b.rests.at) + turned * b.reach < kTrembles)) {
+            b.still += seconds;
+        } else {
+            b.still = 0, b.rests = b.where;
+        }
         if (b.still < kStillFor) {
             restless_[island(i)] = 1;
         }
@@ -426,7 +396,10 @@ void World::bounce(Contact& c) {
     }
 }
 
-void World::solve_batch(const Batch& batch, float part) {
+void World::solve_batch(const Batch& batch, float seconds) {
+    const bool joined = batch.joint_end > batch.joint;
+    const int parts = parts_of(joined);
+    const float part = seconds / static_cast<float>(parts);
     const std::span bodies = std::span(moving_).subspan(batch.body, batch.body_end - batch.body);
     const auto each = [&](auto&& action) {
         for (std::uint32_t k = batch.contact; k < batch.contact_end; ++k) {
@@ -439,7 +412,7 @@ void World::solve_batch(const Batch& batch, float part) {
         }
     };
     each([&](Contact& c) { begin(c); });
-    for (int i = 0; i < rules_.parts; ++i) {
+    for (int i = 0; i < parts; ++i) {
         for (const std::uint32_t k : bodies) {
             Body& b = bodies_[k];
             b.velocity = b.velocity + (rules_.gravity + b.lift) * part;
@@ -448,8 +421,12 @@ void World::solve_batch(const Batch& batch, float part) {
         // Joints first, so that contacts have the last word: better a joint that gives a little than a body in the wall.
         each_joint([&](Joint& j) { push_again(j); });
         each([&](Contact& c) { push_again(c); });
-        each_joint([&](Joint& j) { solve_joint(j, part, true); });
-        each([&](Contact& c) { solve(c, part, true); });
+        // A body's own limbs must not pry its joints open, so the joints have the last word over those.
+        if (joined) {
+            each([&](Contact& c) { if (one_family(c.a, c.b)) { solve(c, part, true); } });
+            each_joint([&](Joint& j) { solve_joint(j, part, true); });
+        }
+        each([&](Contact& c) { if (!joined || !one_family(c.a, c.b)) { solve(c, part, true); } });
         for (const std::uint32_t k : bodies) {
             turn_on(bodies_[k], part);
         }
@@ -467,8 +444,7 @@ void World::step(float seconds, Jobs* jobs) {
     }
     find_islands();
     take_up();
-    const float part = seconds / static_cast<float>(rules_.parts);
-    share_out(jobs, batches_.size(), 1, [&](std::size_t k) { solve_batch(batches_[k], part); });
+    share_out(jobs, batches_.size(), 1, [&](std::size_t k) { solve_batch(batches_[k], seconds); });
     put_down();
     break_joints(seconds);
     stop_at_walls();

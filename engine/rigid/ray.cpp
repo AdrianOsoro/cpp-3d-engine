@@ -49,16 +49,28 @@ float enters_capsule(Vec3 from, Vec3 way, float skin, float line) {
     return first;
 }
 
+// Which way the surface faces at a point on it.
+Vec3 faces(const Solid& solid, Vec3 at) {
+    if (solid.shape != Shape::box) {
+        const float half = solid.shape == Shape::capsule ? solid.half.y : 0;
+        return unit(at - Vec3{0, std::clamp(at.y, -half, half), 0});
+    }
+    const Vec3 under{solid.half.x - std::abs(at.x), solid.half.y - std::abs(at.y), solid.half.z - std::abs(at.z)};  // how far below each pair of faces
+    if (under.x <= under.y && under.x <= under.z) {
+        return {std::copysign(1.0f, at.x), 0, 0};
+    }
+    return under.y <= under.z ? Vec3{0, std::copysign(1.0f, at.y), 0} : Vec3{0, 0, std::copysign(1.0f, at.z)};
+}
+
 }  // namespace
 
-float enters(const Solid& solid, Quat turn, Vec3 from, Vec3 way) {
+float enters(const Solid& solid, Quat turn, Vec3 from, Vec3 way, Vec3* out) {
     from = turned(back(turn), from), way = turned(back(turn), way);
-    switch (solid.shape) {
-        case Shape::ball: return enters_ball(from, way, solid.half.x);
-        case Shape::capsule: return enters_capsule(from, way, solid.half.x, solid.half.y);
-        case Shape::box: break;
+    const float at = solid.shape == Shape::ball ? enters_ball(from, way, solid.half.x) : solid.shape == Shape::capsule ? enters_capsule(from, way, solid.half.x, solid.half.y) : enters_box(from, way, solid.half);
+    if (out != nullptr && at < 1) {
+        *out = turned(turn, faces(solid, from + way * at));
     }
-    return enters_box(from, way, solid.half);
+    return at;
 }
 
 }  // namespace engine::rigid
