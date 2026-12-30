@@ -65,7 +65,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
-| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `doll`: people who fall, made of sixteen bones. `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). `soft_body`: cloth, nets and jelly, with ready `soft_plans`. |
+| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `doll`: people who fall, made of sixteen bones. `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). `soft_body`: cloth, nets and jelly, with ready `soft_plans`. `breakable`: things of many parts that tear where they bear too much, with `break_plans` for beams and joints, `stress` (what every seam bears) and `block_solver` (its equations). `weight` and `world_whole`: several solids that move as one body. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
 | `things/` | Everything that is not a cell (what others call an ECS): `things` keeps plain data of any kind in tables, `motion` where they are, how they are turned and where they were a step ago, `family` what hangs on what, `near` who is near whom. It knows no cells. |
 | `creatures/` | Things that walk by themselves on the player's legs: `crowd` (nobody passes through anybody) and `creatures` (come, walk, go). |
@@ -644,7 +644,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   tables that engineers of movement use, for any height and weight, and `add()` puts it into the world. A shoulder, a hip or a neck is a ball joint
   with a cone in which the bone may lean and a limit to how far it twists about itself; elbows and knees are hinges that do not go back. Each joint
   brakes a little, or a body would fall like a cloth. In 60 falls down stairs the worst joint opens by 20 mm for a blink in half of them, 34 mm in
-  nine of ten and 72 mm at most, a hand against an edge; all lie still at the end (`engine_doll_test`, `engine_ball_joint_test`). Three
+  nine of ten and 72 mm at most, a hand against an edge; all lie still at the end. Fourteen who fall onto one another open none by more than 57 mm
+  in twelve tries, and a small steel ball of 150 m/s neither flies through a chest nor tears it off (`engine_doll_test`, `engine_ball_joint_test`). Three
   things made that possible. What has joints is cut into eight parts a step and not four: that helps more than going over all joints more often,
   and costs less. The joints have the last word over the limbs of the same person. And what is stopped at a wall slides on along it: a
   hand that hung on the edge of a step was held in the air while its owner fell on. The price: a hundred people in one heap take about 25 ms a
@@ -672,6 +673,21 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   quarter of a kilo stretch it four times too far with 16 parts and a quarter too far with 64. It feels neither itself nor another soft body, and
   a ball smaller than its cells slips through. Twelve bodies of 3000 points together cost 15 ms a step on one thread and 2.8 on eight.
   Try it: `scripts/lab.sh --scene "Cloth and jelly"`.
+- **What breaks, breaks where the forces say.** `Breakable` (`rigid/breakable.hpp`) takes a plan of solids and seams, each seam with the strength of its
+  material in newtons a square metre. While it holds it is one body and costs no more than one. After each step every seam is asked what it bears of the
+  weight, of what lies on it, of blows and of its own swing (`rigid/stress.hpp`): each joint gives a little as a short beam would, the parts move until all
+  forces cancel out, and the answer is that of the beam formulas (`engine_break_test`: a beam that sticks out to 1 in 100, one held at both ends to 3 in 100;
+  a plank that may be 3 m long holds at 2.8 and snaps at 3.2). The seam that bears too much opens, the others take over or tear in turn, and what hangs together
+  no longer goes on as bodies of its own, which can break again. The equations are solved exactly, once (a sparse Cholesky of 6 x 6 blocks, fewest neighbours
+  first); after that a new load costs 0.1 ms for 356 parts, and a seam that opened a few rounds of conjugate gradients. The rounds alone, without it, needed 250
+  for forty thin boards.
+  A seam that bears a third of a blow passes on a third of it. So when something breaks, only that part of the step counts, for it and for all
+  that touch each other there (`World::undo`). The first version took back single pushes, but the ground kept its answer to them: a scaffold that fell got 7900 of
+  its 21,000 J back from nowhere and threw boards higher than it had ever been. Now it is never more than before. `cut()` is a saw, `take_out()` somebody
+  who mines a block, `broke()` tells sounds and splinters where. A watchtower of 459 parts takes 0.16 ms a step on average and 5.3 in the
+  worst, when both legs are gone. Not yet: beams break only at their seams and do not bend before; a blow is as long as the plan says and not as the two
+  materials would have it; the strengths in `breakable.hpp` are round numbers of what is usual and were not measured on true joints.
+  Try it: `scripts/lab.sh --scene "Timber tower"`, and Tab to see in colours what each part bears.
 - **What bends is drawn finer than it is reckoned.** `SoftLook` (`view/soft_look.hpp`) lays a smooth surface over the points (Loop's subdivision: each time finer,
   four times nearer to round), gives cloth a back and a rim, and works out where each corner looks. `Painter::change_shape()` then moves the corners of
   a shape that the card has already. The card keeps those of the picture before, so edges smoothed over time leave no trail.

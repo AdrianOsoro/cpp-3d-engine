@@ -21,7 +21,7 @@ public:
 
     void clear();  // forgets splinters, chips and dust, and which part was where
     void before(const engine::rigid::World& world, const engine::rigid::Breakable& wood, std::size_t which);  // before each step of the world
-    void after(const engine::rigid::World& world, const engine::rigid::Breakable& wood, std::size_t which, float seconds);  // after wood.act()
+    void after(const engine::rigid::World& world, const engine::rigid::Breakable& wood, std::size_t which);  // after wood.act()
     void sawdust(engine::Place at, engine::Vec3 away);  // while a tool eats wood there: in each step
     void fly(float seconds);  // the chips and the dust, once in each step
 

@@ -119,9 +119,6 @@ public:
     Vec3 velocity(BodyId id) const { return lead(id).velocity + cross(lead(id).spin, from_lead(id)); }
     Vec3 spin(BodyId id) const { return lead(id).spin; }
     float mass(BodyId id) const { return lead(id).per_kilo > 0 ? 1 / lead(id).per_kilo : 0; }  // of the whole
-    // Its speed and spin when the last step began, before anything touched it. For what breaks under a blow and so was never stopped by it.
-    Vec3 came(BodyId id) const { return lead(id).came; }
-    Vec3 came_spin(BodyId id) const { return lead(id).came_spin; }
     float friction(BodyId id) const { return bodies_[id.slot].friction; }
     // What a push of 1 newton second at `from_middle` does at once to the speed of that point, in the direction of `push`, which has length 1.
     float gives(BodyId id, Vec3 from_middle, Vec3 push) const;
