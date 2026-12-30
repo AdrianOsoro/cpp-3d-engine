@@ -59,6 +59,11 @@ int main() {
     test_shape(ball(64), 4 * kPi, 4 * kPi / 3);
     test_shape(capsule(0.5F, 0.75F, 64), kPi + 1.5F * kPi, kPi / 6 + 1.5F * kPi / 4);
     test_shape(ring(2, 0.5F, 96, 48), 4 * kPi * kPi, kPi * kPi);
+    // The faces, the four quarters of a cylinder along each edge, and a ball at the corners.
+    const float x = 0.9F, y = 0.4F, z = 0.2F, r = 0.1F, edges = 8 * (x + y + z) - 24 * r;
+    const float flat = 8 * ((x - r) * (y - r) + (y - r) * (z - r) + (z - r) * (x - r)), core = 8 * (x - r) * (y - r) * (z - r);
+    test_shape(rounded_box({x, y, z}, r, 64), flat + edges / 4 * 2 * kPi * r + 4 * kPi * r * r, core + flat * r + edges / 4 * kPi * r * r + 4 * kPi / 3 * r * r * r);
+    CHECK(throws<std::invalid_argument>([] { rounded_box({1, 1, 0.05F}, 0.1F, 8); }));
     Shape bad = ball(8);
     bad.triangles[5] = static_cast<std::uint32_t>(bad.corners.size());
     CHECK(throws<std::invalid_argument>([&] { must_fit(bad); }));

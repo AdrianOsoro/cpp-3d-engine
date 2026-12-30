@@ -4,6 +4,7 @@
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
+#include <utility>
 
 namespace engine {
 
@@ -85,6 +86,33 @@ Shape capsule(float radius, float half_line, int parts) {
         const Vec3 out{std::sin(tilt) * std::cos(round), std::cos(tilt), -std::sin(tilt) * std::sin(round)};
         return ShapeCorner{.at = out * radius + Vec3{0, above ? half_line : -half_line, 0}, .normal = out, .texture = {right, down}, .along = {-std::sin(round), 0, -std::cos(round), -1}};
     });
+}
+
+// A ball cut into eight, drawn apart to the corners of a smaller box: between the pieces lie the flat faces.
+Shape rounded_box(Vec3 half, float round, int parts) {
+    if (parts < 4 || parts % 4 != 0 || !(round > 0) || !(std::min({half.x, half.y, half.z}) >= round)) {
+        throw std::invalid_argument("a rounded box needs a multiple of four parts, and edges at least twice as long as the round is wide");
+    }
+    const Vec3 in = half - Vec3{round, round, round};
+    const int quarter = parts / 4, columns = parts + 4, rows = parts / 2 + 1;  // each quarter has columns of its own, and then comes the first once more
+    Shape out = net(columns, rows, [&](float right, float down) {
+        const int column = static_cast<int>(std::lround(right * static_cast<float>(columns))), row = static_cast<int>(std::lround(down * static_cast<float>(rows)));
+        const int side = column / (quarter + 1), below = row > quarter ? 1 : 0;
+        const float turn = static_cast<float>(column - side) / static_cast<float>(parts) * kRound, tilt = static_cast<float>(row - below) / static_cast<float>(parts / 2) * kRound / 2;
+        const Vec3 away{std::sin(tilt) * std::cos(turn), std::cos(tilt), -std::sin(tilt) * std::sin(turn)};
+        const Vec3 corner{side == 1 || side == 2 ? -in.x : in.x, below == 0 ? in.y : -in.y, side == 2 || side == 3 ? in.z : -in.z};
+        return ShapeCorner{.at = corner + away * round, .normal = away, .texture = {right, down}, .along = {-std::sin(turn), 0, -std::cos(turn), -1}};
+    });
+    for (const float up : {1.0F, -1.0F}) {
+        const auto first = static_cast<std::uint32_t>(out.corners.size());
+        for (const auto& [x, z] : {std::pair{-1.0F, up}, {1.0F, up}, {1.0F, -up}, {-1.0F, -up}}) {
+            out.corners.push_back({.at = {in.x * x, half.y * up, in.z * z}, .normal = {0, up, 0}, .texture = {(1 + x) / 2, (1 + z * up) / 2}, .along = {1, 0, 0, -1}});
+        }
+        for (const std::uint32_t k : {0U, 1U, 2U, 0U, 2U, 3U}) {
+            out.triangles.push_back(first + k);
+        }
+    }
+    return out;
 }
 
 Shape ring(float radius, float thick, int parts, int parts_across) {
