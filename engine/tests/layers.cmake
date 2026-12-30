@@ -10,6 +10,7 @@
 #   engine/view, platform, draw      other parts of engine/, but never the adapter
 #   engine/menu                      base, voxel, platform, view, draw and itself: it decides nothing about blocks
 #   engine/card                      the parts above and SDL, which nobody else may know
+#   engine/app                       base, voxel, platform, view, draw and itself; run.hpp and run.cpp, which open everything, also card
 #   engine/adapter, tests, tools     everything
 #   src, tests, plugin               nothing of engine/
 function(find_strangers files allowed result)
@@ -62,12 +63,24 @@ check("^engine/(base|voxel|platform|view|draw|menu)/" ${ROOT}/engine/menu)
 if(EXISTS ${ROOT}/engine/card)
   check("^engine/(base|voxel|view|platform|draw|card)/|^[a-z0-9_]+\\.(vert|frag)\\.inc$" ${ROOT}/engine/card)
 endif()
+files_in(app_files ${ROOT}/engine/app)
+if(NOT app_files)
+  message(FATAL_ERROR "no files in engine/app: the check would prove nothing")
+endif()
+foreach(file ${app_files})
+  set(allowed "^engine/(base|voxel|platform|view|draw|app)/")
+  if(file MATCHES "/app/run\\.[ch]pp$")
+    set(allowed "^engine/(base|voxel|platform|view|draw|app|card)/")
+  endif()
+  find_strangers("${file}" "${allowed}" found)
+  list(APPEND failed ${found})
+endforeach()
 check("^([^e]|e[^n]|en[^g])" ${ROOT}/src ${ROOT}/tests)
 
-# Only the card's folder and two of its tests know SDL: one plays a keyboard, the other lets SDL fail.
+# Only the card's folder and its tests know SDL: one plays a keyboard, the others let SDL fail.
 files_in(files ${ROOT}/engine)
 foreach(file ${files})
-  if(NOT file MATCHES "/engine/card/|/engine/tests/(window|card_faults)_test.cpp$")
+  if(NOT file MATCHES "/engine/card/|/engine/tests/((window|card_faults)_test.cpp|refusing_card.hpp)$")
     file(STRINGS ${file} lines REGEX "^[ \t]*#[ \t]*include[ \t]*<SDL")
     if(lines)
       list(APPEND failed "${file} includes SDL")

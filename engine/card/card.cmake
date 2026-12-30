@@ -1,7 +1,7 @@
 # The library engine_card, if it can be built here. engine/CMakeLists.txt includes this file.
 # The window and the graphics card need SDL3 and the shader compiler glslc: from the system, or unpacked by
 # scripts/get-engine-packages.sh. Without them everything above is still built.
-set(ENGINE_PACKAGES ${CMAKE_SOURCE_DIR}/build/packages/root/usr CACHE PATH "Where get-engine-packages.sh has unpacked SDL3 and glslc")
+set(ENGINE_PACKAGES ${ENGINE_ROOT}/build/packages/root/usr CACHE PATH "Where get-engine-packages.sh has unpacked SDL3 and glslc")
 find_package(SDL3 CONFIG QUIET HINTS ${ENGINE_PACKAGES})
 find_program(ENGINE_GLSLC glslc HINTS ${ENGINE_PACKAGES}/bin)
 if(NOT SDL3_FOUND OR NOT ENGINE_GLSLC)
@@ -25,6 +25,9 @@ file(GLOB card_sources CONFIGURE_DEPENDS card/*.cpp)
 add_library(engine_card ${card_sources} ${shaders})
 target_include_directories(engine_card PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 target_link_libraries(engine_card PUBLIC engine PRIVATE SDL3::SDL3)
+# What a game links: it opens all of this and runs the main loop.
+add_library(engine_app app/run.cpp)
+target_link_libraries(engine_app PUBLIC engine_card)
 # Debug builds let Vulkan check every call. Its checks lie in a folder where Vulkan does not look, so it gets a description
 # that names the full path. A release build knows nothing of all this.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
