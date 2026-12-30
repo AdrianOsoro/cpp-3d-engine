@@ -14,7 +14,7 @@
 #   engine/panel                     card, platform and itself, SDL, and ImGui, which nobody else may know; only tools may have a panel
 #   engine/app                       base, voxel, platform, view, draw and itself; run.hpp and run.cpp, which open everything, also card
 #   engine/tools/lab                 nothing of the city: the engine's parts and itself
-#   engine/tools/convert             base, view and itself, and cgltf, which nobody else may know
+#   engine/tools/convert             base, view and itself, and cgltf and stb_image, which nobody else may know
 #   engine/adapter, tests, tools     everything
 #   src, tests, plugin               nothing of engine/
 function(find_strangers files allowed result)
@@ -115,12 +115,12 @@ foreach(file ${files})
   endif()
 endforeach()
 
-# Only the converter reads glTF; a game never does.
+# Only the converter reads glTF, PNG and JPEG; a game never does.
 foreach(file ${files})
   if(NOT file MATCHES "/engine/tools/convert/")
-    file(STRINGS ${file} lines REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"](.*/)?cgltf")
+    file(STRINGS ${file} lines REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"](.*/)?(cgltf|stb_image)")
     if(lines)
-      list(APPEND failed "${file} includes cgltf")
+      list(APPEND failed "${file} includes cgltf or stb_image")
     endif()
   endif()
 endforeach()
