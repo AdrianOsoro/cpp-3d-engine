@@ -216,7 +216,7 @@ void test_bindings(SdlWindow& window) {
 }
 
 // A gamepad that SDL itself invents.
-void test_gamepad(SdlWindow& window) {
+SDL_JoystickID plug_in_gamepad() {
     SDL_VirtualJoystickDesc about;
     SDL_INIT_INTERFACE(&about);
     about.type = SDL_JOYSTICK_TYPE_GAMEPAD;
@@ -225,6 +225,40 @@ void test_gamepad(SdlWindow& window) {
     about.name = "a gamepad of the test";
     const SDL_JoystickID id = SDL_AttachVirtualJoystick(&about);
     CHECK(id != 0);
+    return id;
+}
+
+// Two are there, and the one in use is pulled out: the other goes on. Then that one too, and one comes back.
+void test_two_gamepads(SdlWindow& window) {
+    const auto jumps = [&](SDL_JoystickID id) {
+        SDL_Joystick* const pad = SDL_GetJoystickFromID(id);
+        if (pad == nullptr) {  // nobody has opened it
+            return false;
+        }
+        CHECK(SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_SOUTH, true));
+        const bool does = window.read_actions(0.01).was_pressed(Action::jump);
+        CHECK(SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_SOUTH, false));
+        window.read_actions(0.01);
+        return does;
+    };
+    const SDL_JoystickID first = plug_in_gamepad(), second = plug_in_gamepad();
+    window.read_actions(0.01);
+    CHECK(jumps(first) != jumps(second));
+    const SDL_JoystickID used = jumps(first) ? first : second, other = used == first ? second : first;
+    CHECK(SDL_DetachVirtualJoystick(used));
+    window.read_actions(0.01);
+    CHECK(jumps(other));
+    CHECK(SDL_DetachVirtualJoystick(other));
+    window.read_actions(0.01);
+    CHECK(window.read_actions(0.01).forward == 0);
+    const SDL_JoystickID again = plug_in_gamepad();
+    window.read_actions(0.01);
+    CHECK(jumps(again) && SDL_DetachVirtualJoystick(again));
+    window.read_actions(0.01);
+}
+
+void test_gamepad(SdlWindow& window) {
+    const SDL_JoystickID id = plug_in_gamepad();
     window.read_actions(0.01);
     SDL_Joystick* const pad = SDL_GetJoystickFromID(id);
     CHECK(pad != nullptr);  // the window has opened it
@@ -467,6 +501,7 @@ int main() {
     test_showing(window, painter);
     test_bindings(window);
     test_gamepad(window);
+    test_two_gamepads(window);
     test_beat(window, painter);
     int count = 0;
     SDL_Window** const all = SDL_GetWindows(&count);

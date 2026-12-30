@@ -14,6 +14,7 @@
 
 #include "engine/platform/actions.hpp"
 #include "engine/platform/bindings.hpp"
+#include "engine/platform/stick.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/model.hpp"
 #include "engine/view/relief.hpp"
@@ -149,6 +150,8 @@ struct LookRules {
     float mouse = 0.0022F;  // radians for each step of the mouse
     float stick = 2.6F;     // radians a second with the stick pushed right over; arrow keys turn as fast
     bool mouse_turned = false;  // pushing the mouse away looks down
+    StickRules stick_goes{};
+    StickRules stick_turns{.curve = 1.6F};
 };
 
 class Window {
