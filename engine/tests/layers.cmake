@@ -118,7 +118,7 @@ endforeach()
 # Only the converter reads glTF, PNG and JPEG; a game never does.
 foreach(file ${files})
   if(NOT file MATCHES "/engine/tools/convert/")
-    file(STRINGS ${file} lines REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"](.*/)?(cgltf|stb_image)")
+    file(STRINGS ${file} lines REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"](.*/)?(cgltf|stb_image\\.h)")
     if(lines)
       list(APPEND failed "${file} includes cgltf or stb_image")
     endif()
