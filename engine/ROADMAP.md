@@ -28,6 +28,7 @@ as at the middle; and it is measured how many moving bodies fit into the 2 ms fo
 
 Agreed with the owner on 30 December, because the roads of the city look rough in every picture: blocks get textures, asphalt first, soon after
 step E; and smooth surfaces for roads and hills, laid over the blocks as meshes, come before the vehicle of step G, which would jolt over each step.
+
 Bonuses are worthwhile extras that no step has to wait for. Each comes once the step that it needs has built its parts, and is tested like all else.
 
 - After G: a pendulum on a cart, as a scene of the lab. The cart runs on a slider, the pole hangs on a hinge, a motor pushes. It shows that the three work
