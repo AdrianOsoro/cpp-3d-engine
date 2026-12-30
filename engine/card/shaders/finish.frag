@@ -5,7 +5,8 @@
 
 layout(set = 2, binding = 0) uniform sampler2D light;
 layout(set = 2, binding = 1) uniform sampler2D glow;
-layout(set = 3, binding = 0) uniform Finish { float exposure, astray; };  // astray: the share of the light that goes into the glow
+layout(set = 2, binding = 2) uniform sampler2D eye;  // one pixel, see eye.frag
+layout(set = 3, binding = 0) uniform Finish { float exposure, astray, adapts; };  // astray: the share of the light that goes into the glow; adapts: whether there is an eye
 
 layout(location = 0) in vec2 at;
 layout(location = 0) out vec4 colour;
@@ -20,7 +21,7 @@ void main() {
     if (astray > 0.0) {
         bright = mix(bright, textureLod(glow, vec2(at.x, -at.y) * 0.5 + 0.5, 0.0).rgb, astray);
     }
-    const vec3 shown = to_screen(bright, exposure);
+    const vec3 shown = to_screen(bright, adapts > 0.0 ? exposure * texelFetch(eye, ivec2(0), 0).r : exposure);
     // A screen has 256 steps of each colour, too few for a clear sky: one would see bands. So pixels between two steps are divided
     // among both. The grain stays where it is from picture to picture, or the sky would seem to boil.
     colour = vec4(shown + grain(gl_FragCoord.xy) / 255.0, 1.0);

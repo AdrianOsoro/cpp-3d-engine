@@ -75,6 +75,7 @@ public:
         }
         painter_.lay_waters(picture.waters, picture.seconds);
         painter_.place_lamps(picture.lamps);
+        painter_.let_pass(picture.passed);
         if (picture.cut) {
             painter_.forget_pictures();
         }
