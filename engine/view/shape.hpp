@@ -43,6 +43,9 @@ Placement sized(const Placement& at, Vec3 size);  // first makes it so many time
 Shape ball(int parts);
 // A ball cut in half, with a cylinder of `half_line` up and as much down between: upright, round the middle. `parts`: a multiple of four.
 Shape capsule(float radius, float half_line, int parts);
+// A box round the middle whose edges and corners are round. `half`: half of each edge, the round part and all; `parts` as for a capsule. A picture lies
+// once round the sides, and once on the top and the bottom.
+Shape rounded_box(Vec3 half, float round, int parts);
 // Lies flat round the middle. `radius`: to the middle of the ring itself, which is `thick` from there to its surface.
 Shape ring(float radius, float thick, int parts, int parts_across);
 
