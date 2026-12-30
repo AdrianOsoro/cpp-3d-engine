@@ -57,6 +57,7 @@ struct CardPainter::Parts {
     struct Kept {
         std::uint32_t block = 0, first = 0;  // which large buffer, and which rectangle in it
         std::array<std::uint32_t, kMeshParts + 1> starts{};
+        std::uint32_t taken = 0;  // with the shading cells, which lie behind the rectangles
     };
     struct Block {
         CardBuffer buffer;  // nothing once all its meshes are forgotten
