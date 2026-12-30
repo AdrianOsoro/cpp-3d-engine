@@ -462,6 +462,43 @@ void test_models(Card& card, const Levels& levels, const std::filesystem::path& 
     fast.draw(camera, {});
 }
 
+// Lamps near the ground, in every colour: the card asks only those in its lists, the software painter asks all of them.
+void test_lamps(Card& card, const Levels& levels, const std::filesystem::path& folder) {
+    Jobs jobs;
+    Dice dice;
+    std::vector<Lamp> lamps;
+    for (int i = 0; i < 60; ++i) {
+        const auto part = [&] { return static_cast<float>(dice.next(100)) * 0.8F; };  // bright, for it is day
+        lamps.push_back({at(4 + dice.next(900) * 0.1, 5 + dice.next(120) * 0.1, 4 + dice.next(900) * 0.1), {part(), part(), part()}, 4 + static_cast<float>(dice.next(80)) * 0.1F});
+    }
+    const BoxModel post = read_model("model post\ncolour steel #a0a0a8 rough 0.3 metal\npart all\nbox steel -1 0 -1 1 6 1\n", "post");
+    const Camera camera = Camera::looking(at(4, 24, 4), at(70, 0, 74), 75, kWidth, kHeight);
+    std::vector<Placement> posts;
+    std::vector<std::uint16_t> plain;
+    for (int i = 0; i < 40; ++i) {
+        posts.push_back(placement(Transform{at(8 + dice.next(800) * 0.1, 3, 8 + dice.next(800) * 0.1), turn_about({0, 1, 0}, static_cast<float>(i))}, camera.eye));
+        plain.push_back(0);
+    }
+    const auto draw = [&](Painter& painter, bool with) {
+        painter.use_materials(kMaterials);
+        const std::vector<ModelGroup> groups{{painter.keep_model(post), posts, plain}};
+        painter.place_models(groups);
+        painter.place_lamps(with ? std::span<const Lamp>(lamps) : std::span<const Lamp>());
+        painter.draw(camera, scene(levels, camera, 1e9, painter));
+    };
+    SoftwarePainter software(kWidth, kHeight, jobs);
+    CardPainter fast(card, kWidth, kHeight, 1), without(card, kWidth, kHeight, 1);
+    draw(software, true);
+    draw(fast, true);
+    draw(without, false);
+    const std::vector<std::uint8_t> picture = fast.rgb();
+    write_png(folder / "card_test_lamps.png", kWidth, kHeight, picture);
+    write_png(folder / "card_test_lamps_software.png", kWidth, kHeight, software.rgb());
+    const Difference d = difference(picture, software.rgb()), lit = difference(picture, without.rgb());
+    std::println("{:14} mean difference {:.2f} of 255, {:.2f} % of the pixels far off; without the lamps {:.2f} and {:.2f} %", "lamps", d.mean, d.far_off * 100, lit.mean, lit.far_off * 100);
+    CHECK(d.mean < 1.0 && d.far_off < 0.015 && lit.mean > 5 * d.mean);
+}
+
 void test_small_things(Card& card) {
     CardPainter painter(card, 33, 17, 4);
     CHECK(throws<std::logic_error>([&] { painter.rgb(); }));
@@ -553,6 +590,7 @@ int main(int argc, char** argv) {
     test_outline(*card, levels, std::filesystem::current_path());
     test_corners(*card, std::filesystem::current_path());
     test_models(*card, levels, std::filesystem::current_path());
+    test_lamps(*card, levels, std::filesystem::current_path());
     test_small_things(*card);
     test_no_more_handles(*card, levels);
 }

@@ -14,12 +14,14 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
 
 #include "engine/app/game.hpp"
+#include "engine/view/daylight.hpp"
 
 namespace lab {
 
@@ -31,6 +33,8 @@ class Scene {
 public:
     virtual ~Scene() = default;
     virtual View view() const = 0;
+    // Its own light of the day. Nothing: the same as in every other scene.
+    virtual std::optional<engine::Daylight> daylight() const { return {}; }
     virtual void step() = 0;  // 1/60 second
     // Fills in what is to be seen; the camera is there already. `share`: where the picture lies between the last two steps.
     virtual void draw(engine::Picture& picture, double share) = 0;

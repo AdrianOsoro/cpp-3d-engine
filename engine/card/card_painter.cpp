@@ -41,6 +41,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
     p.waters = std::make_unique<Waters>(p.device);
     p.models = std::make_unique<Models>(p.device, p.samples);
     p.shapes = std::make_unique<Shapes>(p.device, p.samples);
+    p.lamps = std::make_unique<Lamps>(p.device);
     p.index_up_to(1);
     p.resize(width, height);
 }
@@ -260,6 +261,7 @@ std::uint64_t CardPainter::Parts::content_of(const Camera& camera) const {
     add(shadows->content());
     add(models->content());
     add(shapes->content());
+    add(lamps->content());
     add(waters->content());
     return sum;
 }
@@ -275,7 +277,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
                 four(day.to_sun, day.haze_metres),
                 four(day.sun_light, day.glowing),
                 {},
-                {day.exposure, cloud_share, 0, 0},
+                {day.exposure, cloud_share, static_cast<float>(lamps->count()), 0},
                 four(day.clouds_see, 0)};
     std::ranges::transform(day.sky_light, frame.sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
     // A shifted scene is seen by a camera whose right and up lean a little forward: what is twice as deep then moves twice as many metres,
@@ -327,7 +329,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         }
         const std::array<SDL_GPUBuffer*, 4> read{blocks[block].buffer.get(), places.get(), materials.get(), thens.get()};
         SDL_BindGPUVertexStorageBuffers(pass, 0, read.data(), old_places.empty() ? 3 : 4);
-        SDL_BindGPUFragmentStorageBuffers(pass, 0, read.data(), 1);
+        SDL_BindGPUFragmentStorageBuffers(pass, 2, read.data(), 1);  // the lamps come first
         SDL_DrawGPUIndexedPrimitivesIndirect(pass, commands.get(), next * static_cast<std::uint32_t>(sizeof(Command)), static_cast<std::uint32_t>(count));
         next += static_cast<std::uint32_t>(count);
         ++numbers.calls;
@@ -337,6 +339,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     const SDL_GPUTextureSamplerBinding of_sky{sky_table.get(), mixing.get()};
     SDL_BindGPUFragmentSamplers(pass, 0, &of_sky, 1);
     shadows->bind(pass);
+    lamps->bind(pass);
     SDL_BindGPUGraphicsPipeline(pass, programs.solid.get());
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, solid_commands[i].size());
@@ -557,6 +560,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         const bool before = p.smoother && p.smoother->old_camera() != nullptr;
         p.models->send(buffer, before);
         p.shapes->send(buffer, before);
+        p.lamps->send(buffer, camera);
         p.numbers.things_seen_before += p.models->old().known() + p.shapes->old().known();
         p.numbers.things_begun_anew += p.models->old().begun() + p.shapes->old().begun();
         p.send_flat(buffer);
@@ -597,6 +601,7 @@ void CardPainter::forget_shape(ShapeHandle shape) { parts_->shapes->forget(shape
 TextureHandle CardPainter::keep_textures(std::span<const Image> layers) { return parts_->shapes->textures().keep(layers); }
 void CardPainter::forget_textures(TextureHandle textures) { parts_->shapes->textures().forget(textures); }
 void CardPainter::place_shapes(std::span<const ShapeGroup> groups) { parts_->shapes->place(groups); }
+void CardPainter::place_lamps(std::span<const Lamp> lamps) { parts_->lamps->place(lamps); }
 void CardPainter::use_daylight(const Daylight& day) {
     ++parts_->changes;
     parts_->use_daylight(day);

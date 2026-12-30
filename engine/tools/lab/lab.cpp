@@ -123,6 +123,7 @@ void Lab::open(std::size_t scene) {
     scene_.reset();  // first, so that the card never holds two
     scene_ = scenes().at(scene)->make(host_);
     chosen_ = scene;
+    light_as_usual();
     steps_ = steps_wanted_ = 0;
     const View view = scene_->view();
     flight_.eye = view.from;
@@ -195,6 +196,15 @@ Lab::Light Lab::usual_light() {
     return {.height = std::asin(kSun.y) * kDegrees, .round = std::atan2(kSun.x, kSun.z) * kDegrees};
 }
 
+void Lab::light_as_usual() {
+    light_ = usual_light();
+    const std::optional<Daylight> own = scene_->daylight();
+    if (own || light_changed_) {
+        host_.painter().use_daylight(own ? *own : daylight_at(kSun));
+    }
+    light_changed_ = own.has_value();
+}
+
 void Lab::show_knobs() {
     Panel* const panel = host_.panel();
     if (panel == nullptr) {
@@ -207,8 +217,8 @@ void Lab::show_knobs() {
         changed |= knobs.slide("sun: strength", light_.sun, 0, 3);
         changed |= knobs.slide("eye lets in", light_.eye, 0.1F, 5);
         if (knobs.press("usual light")) {
-            light_ = usual_light();
-            changed = true;
+            light_as_usual();
+            changed = false;
         }
         if (changed) {
             constexpr float kRadians = std::numbers::pi_v<float> / 180;
@@ -217,6 +227,7 @@ void Lab::show_knobs() {
             day.sun_light = day.sun_light * light_.sun;
             day.exposure *= light_.eye;
             host_.painter().use_daylight(day);
+            light_changed_ = true;
         }
         scene_->knobs(knobs);
     });
