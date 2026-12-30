@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <barrier>
 #include <memory>
 #include <print>
 #include <set>
@@ -243,6 +244,19 @@ void test_cost() {
     constexpr int kJobs = 5000;
     std::atomic<int> done = 0;
     double least = 1e9;
+    std::barrier all_here(8);  // on a busy computer a thread may come so late that it would begin in the middle of what is measured
+    jobs.for_each(8, [&](std::size_t) { all_here.arrive_and_wait(); });
+    {  // all of them wait at once, which is the most that there can be. How many do so later is chance, and up to the others on the computer
+        std::atomic<bool> open = false;
+        JobCounter gate, all;
+        jobs.run([&open] { open.wait(false); }, &gate);
+        for (int i = 0; i < kJobs; ++i) {
+            jobs.run_after(gate, [] {}, &all);
+        }
+        open = true;
+        open.notify_all();
+        jobs.wait(all);
+    }
     for (int frame = 0; frame < 20; ++frame) {
         const std::vector<heap::Count> before = heap::of_all_threads();
         const Stopwatch watch;
@@ -253,7 +267,7 @@ void test_cost() {
         jobs.wait(first);
         jobs.wait(second);
         least = std::min(least, watch.seconds());
-        if (frame > 2) {
+        {
             const std::vector<heap::Count> after = heap::of_all_threads();
             for (std::size_t i = 0; i < before.size(); ++i) {
                 CHECK(after[i].asked == before[i].asked);
