@@ -45,6 +45,8 @@ struct ModelGroup {
     std::span<const Placement> placements;    // the first thing's parts, then the second's, and so on, counted from the eye
     std::span<const std::uint16_t> variants;  // one for each thing: which row of the model's palette it has
     bool only_shadow = false;                 // not in the picture, but near enough that its shadow may be
+    // One for each thing, as DrawItem::thing; its edges are not smoothed if that is 0. Or none, if all of them stand as still as the land.
+    std::span<const std::uint64_t> who{};
 };
 
 enum class ShapeHandle : std::uint32_t {};
@@ -57,6 +59,7 @@ struct ShapeGroup {
     bool only_shadow = false;  // as in ModelGroup
     TextureHandle textures{};  // the colour of each thing is multiplied by a picture; none: plain
     std::uint32_t layer = 0;   // which of them
+    std::span<const std::uint64_t> who{};  // as in ModelGroup
 };
 
 // The free value of a Side. In a word that says how a surface looks it means: this belongs to a model, and faces anywhere.

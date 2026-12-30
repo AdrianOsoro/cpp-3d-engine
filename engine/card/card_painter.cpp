@@ -345,18 +345,23 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     for (std::uint32_t i = 0; i < blocks.size(); ++i) {
         run(i, cut_out_commands[i].size());
     }
-    // Before the things that say where they were: whatever is drawn over one of those would else be taken for it.
+    // What stands still comes before the things that say where they were: whatever is drawn over one of those would else be taken for it.
     models->draw_solid(buffer, pass);
     shapes->draw(buffer, pass);
     SDL_BindGPUIndexBuffer(pass, &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);  // what follows needs it again
-    if (!old_places.empty()) {  // after all of the land: where that hides a thing, nothing of the thing may be written
-        const NamedWork work(buffer, "things");
+    if (smoother) {
         const Camera* const before = smoother->old_camera();
         const Camera& old = before != nullptr ? *before : camera;
-        const std::array<std::uint32_t, 4> first{static_cast<std::uint32_t>(section_places.size() - old_places.size()), 0, 0, 0};
         const std::array<std::array<float, 4>, 3> past{four(old.right, old.half_width), four(old.up, old.half_height), four(old.forward, old.nearest)};
-        SDL_PushGPUVertexUniformData(buffer, 1, first.data(), sizeof(first));
         SDL_PushGPUFragmentUniformData(buffer, 2, past.data(), sizeof(past));
+        models->draw_moving(buffer, pass);
+        shapes->draw_moving(buffer, pass);
+        SDL_BindGPUIndexBuffer(pass, &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    }
+    if (!old_places.empty()) {  // after all of the land: where that hides a thing, nothing of the thing may be written
+        const NamedWork work(buffer, "things");
+        const std::array<std::uint32_t, 4> first{static_cast<std::uint32_t>(section_places.size() - old_places.size()), 0, 0, 0};
+        SDL_PushGPUVertexUniformData(buffer, 1, first.data(), sizeof(first));
         SDL_BindGPUGraphicsPipeline(pass, programs.thing_solid.get());
         for (std::uint32_t i = 0; i < blocks.size(); ++i) {
             run(i, thing_solid_commands[i].size());
@@ -541,8 +546,11 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         const Timed uploading("upload");
         p.flush(buffer);
         p.send_lists(buffer);
-        p.models->send(buffer);
-        p.shapes->send(buffer);
+        const bool before = p.smoother && p.smoother->old_camera() != nullptr;
+        p.models->send(buffer, before);
+        p.shapes->send(buffer, before);
+        p.numbers.things_seen_before += p.models->old().known() + p.shapes->old().known();
+        p.numbers.things_begun_anew += p.models->old().begun() + p.shapes->old().begun();
         p.send_flat(buffer);
         p.fill_debug(camera);
         p.send_debug(buffer);
@@ -561,6 +569,8 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
     p.waters->handed_in();
     if (p.smoother) {
         p.smoother->handed_in();
+        p.models->handed_in();
+        p.shapes->handed_in();
         std::swap(p.seen_before, p.seen_now);
     }
     p.watch.handed_in(fence);
@@ -606,7 +616,7 @@ void CardPainter::smooth_over_time(bool wanted) {
     SDL_GPUSampleCount samples = wanted ? SDL_GPU_SAMPLECOUNT_1 : p.wanted_samples;
     Parts::WorldPrograms programs = p.world_programs(samples, wanted);
     Models::Programs of_models = Models::programs(p.device, samples, wanted);
-    CardPipeline of_shapes = Shapes::program(p.device, samples, wanted);
+    Shapes::Programs of_shapes = Shapes::programs(p.device, samples, wanted);
     Waters::Programs of_waters = p.waters->programs(samples, wanted);
     std::unique_ptr<TimeSmoother> smoother = wanted ? std::make_unique<TimeSmoother>(p.device) : nullptr;
     const auto change = [&] {

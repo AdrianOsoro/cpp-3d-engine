@@ -4,6 +4,7 @@
 #include "common.glsl"
 
 #include "model.glsl"
+#include "on_picture.glsl"
 
 layout(location = 0) out vec3 from_eye;
 layout(location = 1) flat out vec4 material;
@@ -16,6 +17,6 @@ void main() {
     material = corner.material;
     look = corner.look;
     normal = corner.normal;
-    // Depth as in world.vert. What is not wanted becomes a single point, which covers no pixel.
-    gl_Position = corner.wanted ? vec4(dot(from_eye, frame.right.xyz) / frame.right.w, dot(from_eye, frame.up.xyz) / frame.up.w, frame.forward.w, dot(from_eye, frame.forward.xyz)) : vec4(0.0, 0.0, 0.0, 1.0);
+    // What is not wanted becomes a single point, which covers no pixel.
+    gl_Position = corner.wanted ? on_picture(from_eye) : vec4(0.0, 0.0, 0.0, 1.0);
 }
