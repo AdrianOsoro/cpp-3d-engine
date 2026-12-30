@@ -8,6 +8,7 @@ ankle bend in a step follows the usual curves of gait analysis, rounded; the res
 import math
 import sys
 
+import bmesh
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
@@ -108,11 +109,11 @@ EYES = material("eyes", (0.012, 0.01, 0.01), 0.12)
 parts = [
     melted("skin", SKIN, [
         ((0, 0.012, 1.44), (0, 0.004, 1.56), 0.056, 0.054, 1.0),
-        ((0, 0.012, 1.70), (0, 0.012, 1.70), 0.098, 0.098, 1.08),
-        ((0, -0.012, 1.635), (0, -0.026, 1.60), 0.07, 0.05, 1.0),
+        ((0, 0.006, 1.705), (0, 0.006, 1.705), 0.118, 0.118, 1.1),
+        ((0, -0.018, 1.645), (0, -0.034, 1.605), 0.074, 0.052, 1.0),
         ((0, -0.097, 1.668), (0, -0.108, 1.65), 0.0125, 0.017, 1.0),
         *both([
-            ((0.098, 0.012, 1.685), (0.1, 0.016, 1.66), 0.017, 0.014, 1.2),
+            ((0.084, 0.014, 1.687), (0.083, 0.012, 1.664), 0.0165, 0.0125, 1.25),
             ((0.30, 0.014, 1.278), (0.345, 0.015, 1.225), 0.043, 0.041, 1.0),
             ((0.345, 0.015, 1.225), (0.51, -0.01, 1.03), 0.043, 0.028, 1.0),
             ((0.515, -0.012, 1.022), (0.553, -0.02, 0.978), 0.03, 0.036, 0.62),
@@ -123,12 +124,13 @@ parts = [
         ]),
     ], 0.011, 4000),
     melted("shirt", SHIRT, [
-        ((0, 0.0, 0.93), (0, 0.004, 1.08), 0.128, 0.122, 0.80),
+        ((0, 0.004, 0.86), (0, 0.004, 1.08), 0.134, 0.124, 0.84),
         ((0, 0.004, 1.08), (0, 0.012, 1.30), 0.122, 0.142, 0.78),
         ((0, 0.012, 1.30), (0, 0.014, 1.40), 0.142, 0.115, 0.80),
         ((0, 0.014, 1.44), (0, 0.012, 1.475), 0.08, 0.066, 0.95),
         *both([
-            ((0.06, 0.0, 0.94), (0.075, 0.012, 1.32), 0.105, 0.11, 0.85),
+            ((0.07, 0.004, 0.85), (0.06, 0.004, 1.06), 0.122, 0.104, 0.90),
+            ((0.06, 0.004, 1.06), (0.075, 0.012, 1.32), 0.104, 0.11, 0.85),
             ((0.09, 0.012, 1.40), (0.165, 0.012, 1.42), 0.078, 0.068, 0.95),
             ((0.17, 0.011, 1.418), (0.285, 0.014, 1.296), 0.064, 0.056, 1.0),
         ]),
@@ -148,17 +150,33 @@ parts = [
         ((0.105, -0.10, 0.038), (0.107, -0.165, 0.034), 0.044, 0.036, 1.0),
     ]), 0.011, 1300),
     melted("hair", HAIR, [
-        ((0, 0.03, 1.722), (0, 0.03, 1.722), 0.105, 0.105, 1.06),
-        ((0, -0.035, 1.765), (0.03, -0.045, 1.768), 0.052, 0.05, 1.0),
-        ((0, 0.075, 1.67), (0, 0.07, 1.62), 0.068, 0.05, 0.8),
+        ((0, 0.026, 1.728), (0, 0.026, 1.728), 0.124, 0.124, 1.08),
+        ((0, -0.035, 1.772), (0.03, -0.045, 1.774), 0.054, 0.052, 1.0),
+        ((0, 0.07, 1.68), (0, 0.066, 1.63), 0.076, 0.056, 0.85),
     ], 0.012, 1200),
 ]
 for s in (1, -1):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=0.0115, location=(0.036 * s, -0.082, 1.693))
+    # Set into the face, wherever that has come to lie.
+    met, face, _, _ = parts[0].ray_cast(Vector((0.033 * s, -1, 1.69)), Vector((0, 1, 0)))
+    assert met, "there is no face where the eyes should be"
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=0.0125, location=(0.033 * s, face.y + 0.0065, 1.69))
     eye = bpy.context.object
     eye.data.materials.append(EYES)
     eye.data.shade_smooth()
     parts.append(eye)
+
+
+def cut_below(thing, high):
+    """The hem of a shirt that hangs over the trousers."""
+    mesh = bmesh.new()
+    mesh.from_mesh(thing.data)
+    cut = bmesh.ops.bisect_plane(mesh, geom=[*mesh.verts, *mesh.edges, *mesh.faces], plane_co=(0, 0, high), plane_no=(0, 0, 1), clear_inner=True)
+    bmesh.ops.holes_fill(mesh, edges=[edge for edge in cut["geom_cut"] if isinstance(edge, bmesh.types.BMEdge)])
+    bmesh.ops.triangulate(mesh, faces=mesh.faces)
+    for face in mesh.faces:
+        face.smooth = face.calc_center_median().z > high + 1e-4
+    mesh.to_mesh(thing.data)
+    mesh.free()
 
 
 def flatten_soles(thing):
@@ -167,6 +185,7 @@ def flatten_soles(thing):
 
 
 flatten_soles(parts[3])
+cut_below(parts[1], 0.885)
 
 # Which bones each corner follows: Blender's own reckoning, by how warm each bone would make it. Head, hair and eyes follow the head alone.
 for part in parts:
@@ -226,7 +245,12 @@ class Stance:
         """They are modelled held out, for the sake of the armpits."""
         for side, s in (("left", 1), ("right", -1)):
             self.turn(f"{side} arm", "y", (40.5 - out) * s)
-            self.turn(f"{side} forearm", "y", 0 * s)
+
+    def bend_elbow(self, side, degrees):
+        """About the axis that lies across the forearm as it was modelled, and points to the left once the arm hangs down."""
+        along = (Vector(JOINTS[f"{side} forearm"][1]) - Vector(JOINTS[f"{side} forearm"][0])).normalized()
+        across = Vector((-along.z, 0, along.x)).normalized()
+        self.turns[f"{side} forearm"] = Quaternion(across, math.radians(-degrees)) @ self.turns[f"{side} forearm"]
 
     def put(self):
         for bone in BONES:
@@ -279,8 +303,7 @@ def gait(curves, t, run):
     for side, s in (("left", 1), ("right", -1)):
         fore = -s * swing
         stance.turn(f"{side} arm", "x", -wide * fore + (12 if run else 2))
-        # The forearm bends about the axis that lies across it when the arm hangs.
-        stance.turn(f"{side} forearm", "x", -(bent + (12 if run else 9) * fore))
+        stance.bend_elbow(side, bent + (12 if run else 9) * fore)
         stance.turn(f"{side} forearm", "z", 16 * s if run else 6 * s)
     twist = 9 if run else 5
     stance.turn("hips", "z", -twist * swing)
@@ -317,7 +340,7 @@ def breath(t, stance=None):
     stance.turn("head", "z", 5 * math.sin(2 * math.pi * t + 0.6))
     for side, s in (("left", 1), ("right", -1)):
         stance.turn(f"{side} shoulder", "y", -1.8 * full * s)
-        stance.turn(f"{side} forearm", "x", -12 - 1.5 * full)
+        stance.bend_elbow(side, 12 + 1.5 * full)
         leg(stance, side, 2, 4, 2)
     return stance
 
@@ -349,7 +372,7 @@ def air(crouch, arms, toes_down):
         more = 1 if side == "left" else 0.72
         leg(stance, side, 60 * crouch * more, 92 * crouch * more, 28 * crouch * more - 32 * toes_down, 0)
         stance.turn(f"{side} arm", "x", -62 * arms * (1 if side == "right" else 0.8))
-        stance.turn(f"{side} forearm", "x", -26 - 30 * abs(arms))
+        stance.bend_elbow(side, 26 + 30 * abs(arms))
     stance.turn("hips", "x", 20 * crouch)
     stance.turn("spine", "x", 10 * crouch)
     stance.turn("neck", "x", -16 * crouch)
