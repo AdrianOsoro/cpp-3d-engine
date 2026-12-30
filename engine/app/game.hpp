@@ -23,6 +23,7 @@
 #include "engine/platform/action_table.hpp"
 #include "engine/platform/screen.hpp"
 #include "engine/view/camera.hpp"
+#include "engine/view/sun_view.hpp"
 
 namespace engine {
 
@@ -33,6 +34,17 @@ struct Frame {
     double painting = 0;   // milliseconds that drawing the last picture took
 };
 
+// What may throw a shadow of the sun: everything round the eye, seen or not, for a tower behind the player darkens the street before
+// them. Unlike the rest of a Picture these lists stay from picture to picture, for most of them do not change: fill them anew when they do.
+struct Casters {
+    bool wanted = false;          // says the engine. If not, they are not looked at
+    std::vector<DrawItem> items;  // in the same detail in which they are drawn
+    // The same land, but what lies wholly within `coarse_within` metres (which the engine says too) may have less detail. It serves for
+    // shadows further away, and saves the card most of the work. Left empty, `items` serve for that as well.
+    std::vector<DrawItem> coarser;
+    double coarse_within = 0;
+};
+
 // What is to be seen. It is empty when draw() gets it, but keeps its memory from picture to picture.
 struct Picture {
     int width = 0, height = 0;  // pixels of the window. `flat` counts in these
@@ -41,6 +53,7 @@ struct Picture {
     std::optional<BoxEdges> edges;
     Flat flat;
     DebugLines lines;
+    Casters casters;
 
     void clear() {
         items.clear();
@@ -53,6 +66,7 @@ struct Picture {
 struct ScreenRules {
     double share = 1;         // of the pixels each way, 0.5 to 1; 0: as many as the computer can do in time
     Enlarge enlarge = Enlarge::fsr1;
+    ShadowQuality shadows = ShadowQuality::normal;  // only for a game whose AppRules want any
     bool full_screen = false;
     bool follow_beat = true;  // see Window::follow_beat
     double most_frames = 0;   // a second; 0 is no limit

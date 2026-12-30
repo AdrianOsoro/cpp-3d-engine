@@ -17,6 +17,11 @@ constexpr float kDustScatters = 20e-3F, kDustTakes = 22e-3F;       // five times
 constexpr Vec3 kOzoneTakes{0.650e-3F, 1.881e-3F, 0.085e-3F};
 constexpr float kAirHeight = 8, kDustHeight = 1.2F;  // over which each gets thinner by a factor of e
 constexpr float kLandReflects = 0.25F;
+// What concrete, brick, earth, grass and leaves around us throw back, taken together: as much, and warmer than white.
+constexpr Vec3 kThrownBack{0.28F, 0.25F, 0.21F};
+// The clouds that clouds.frag draws on a fine day, seen as a whole. sky_test measures them: they hide so much of the clear sky, and
+// send so much of the sun's light down themselves.
+constexpr float kCloudsHide = 0.04F, kCloudsSend = 0.048F;
 
 // An eye opens wider for shade than for a wall in the sun, a picture cannot. So the sky counts for more than it has: with exactly its
 // own light, shaded streets and the sky itself come out as dark as in a badly exposed photograph.
@@ -180,17 +185,17 @@ Daylight daylight_at(Vec3 to_sun) {
         }
         return sum;
     };
-    day.sky_light = gather(0, kHigh, [&](Vec3 direction) { return sky_towards(day, direction); });
-    const Vec3 land = (day.sun_light * whole + day.sky_light[2]) * kLandReflects;
-    const std::array<Vec3, 6> below = gather(-kHigh, 0, [&](Vec3) { return land; });
-    // A wall sees more than the ground: other houses, trees and hills stand before the lowest part of the sky, and what comes from
-    // them is less blue. Without this a grey tower in the shade looks painted blue.
-    const std::array<Vec3, 6> walls = gather(0, kHigh, [&](Vec3 direction) {
-        const float hidden = 0.6F * std::max(0.0F, 1 - direction.y / 0.6F);
-        return sky_towards(day, direction) * (1 - hidden) + land * hidden;
-    });
+    day.clear_sky_light = gather(0, kHigh, [&](Vec3 direction) { return sky_towards(day, direction); })[2];
+    const std::array<Vec3, 6> below = gather(-kHigh, 0, [&](Vec3) { return (day.sun_light * whole + day.clear_sky_light) * kLandReflects; });
+    day.clouds_see = day.clear_sky_light + below[3];
+    // Nobody sees the whole sky. The lower one looks, the more houses, trees and hills stand before it: all of it is hidden at the
+    // horizon, nothing straight above, and evenly between. The sun shines on them, so their light is warmer than the sky's. This holds
+    // for every face, whichever way it looks. Without it a white floor in the shade looks painted blue.
+    const Vec3 around = times(day.sun_light * whole + day.clear_sky_light, kThrownBack);
+    const std::array<Vec3, 6> above = gather(0, kHigh, [&](Vec3 direction) { return cloudy_sky_towards(day, direction) * direction.y + around * (1 - direction.y); });
+    const std::array<Vec3, 6> under = gather(-kHigh, 0, [&](Vec3) { return around; });
     for (std::size_t side = 0; side < 6; ++side) {
-        day.sky_light[side] = (side / 2 == 1 ? day.sky_light[side] : walls[side]) + below[side];
+        day.sky_light[side] = above[side] + under[side];
     }
     return day;
 }
@@ -213,6 +218,8 @@ Vec3 sky_towards(const Daylight& day, Vec3 direction) {
     };
     return Vec3{mixed(0), mixed(1), mixed(2)} + day.sun_light * (mixed(3) * dust_turns(dot(direction, day.to_sun)));
 }
+
+Vec3 cloudy_sky_towards(const Daylight& day, Vec3 direction) { return sky_towards(day, direction) * (1 - kCloudsHide) + day.sun_light * kCloudsSend; }
 
 Vec3 through_haze(const Daylight& day, Vec3 colour, Vec3 from_eye) {
     const float far = std::sqrt(dot(from_eye, from_eye)), clear = std::exp(-far / day.haze_metres);

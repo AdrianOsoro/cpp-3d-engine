@@ -1,5 +1,7 @@
 // Pictures from the graphics card, and how long each takes:
 //   engine_card_look FOLDER WIDTH,HEIGHT,SAMPLES,VIEW EYE_X,Y,Z,TO_X,Y,Z PICTURE.png [EYE... PICTURE.png]...
+// WALK=600 walks towards the second place while it measures, for so many pictures, as fast as someone runs: then shadow maps have to be
+// drawn anew now and then, as in a game. PLAIN=clouds,glow,shadows leaves out what it names, to see what that costs; FINE=1 draws the finer shadows.
 // The same land for all of them, loaded once round each eye, so that the look of the same place can be compared from day to day.
 // Nothing appears on the desktop.
 #include <algorithm>
@@ -31,12 +33,13 @@ int main(int argc, char** argv) {
         return 1;
     }
     CardPainter painter(*card, width, height, static_cast<int>(how.at(2)));
-    // What to leave out, to see what it costs: PLAIN=clouds, glow or both
-    const char* const plain = std::getenv("PLAIN");
+    const char *const plain = std::getenv("PLAIN"), *const walk = std::getenv("WALK");
     const std::string_view without = plain == nullptr ? "" : plain;
+    const int walked = walk == nullptr ? 0 : std::atoi(walk);
     const Stopwatch cloud_watch;
-    painter.draw_clouds(without != "clouds" && without != "both");
-    painter.draw_glow(without != "glow" && without != "both");
+    painter.draw_clouds(!without.contains("clouds"));
+    painter.draw_glow(!without.contains("glow"));
+    painter.draw_shadows(without.contains("shadows") ? ShadowQuality::off : std::getenv("FINE") != nullptr ? ShadowQuality::fine : ShadowQuality::normal);
     card->wait();
     std::println("clouds made in {:.0f} ms", cloud_watch.milliseconds());
     replica::RegionFolder world(argv[1], std::filesystem::path(PROJECT_DIR) / "config/block_colours.txt");
@@ -44,20 +47,33 @@ int main(int argc, char** argv) {
     LoadRules rules;
     rules.view = how.at(3);
     WorldLoader loader(world, painter, errands, rules);
-    std::vector<DrawItem> items;
+    std::vector<DrawItem> items, casters, coarser;
+    const auto draw = [&](const Camera& camera) {
+        loader.casters(painter.coarse_casters_within(), casters, coarser);
+        painter.throw_shadows(casters, coarser);
+        painter.draw(camera, items);
+    };
     for (int i = 3; i + 1 < argc; i += 2) {
         const std::vector<double> n = tools::numbers(argv[i]);
         const Place eye{n.at(0), n.at(1), n.at(2)};
-        const Camera camera = Camera::looking(eye, {n.at(3), n.at(4), n.at(5)}, 80, width, height);
+        Camera camera = Camera::looking(eye, {n.at(3), n.at(4), n.at(5)}, 80, width, height);
         do {
             loader.update(eye, {});
             loader.choose(camera, items);
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         } while (items.empty() || loader.state().under_way > 0 || loader.state().late > 0);
         std::vector<double> times, asking;  // the whole, and the processor's part of it
-        for (int frame = 0; frame < 220; ++frame) {
+        std::size_t maps = 0;
+        const engine::Vec3 ahead = unit(engine::Vec3{camera.forward.x, 0, camera.forward.z}) * (7.0F / 60);
+        for (int frame = 0; frame < std::max(220, walked); ++frame) {
+            if (walked > 0) {
+                camera.eye = {eye.x + static_cast<double>(ahead.x) * frame, eye.y, eye.z + static_cast<double>(ahead.z) * frame};
+                loader.update(camera.eye, ahead * 60);
+                loader.choose(camera, items);
+            }
             const Stopwatch watch;
-            painter.draw(camera, items);
+            draw(camera);
+            maps += painter.numbers().shadow_maps;
             const double asked = watch.milliseconds();
             card->wait();
             if (frame >= 20) {  // the card first has to wake up
@@ -69,6 +85,9 @@ int main(int argc, char** argv) {
         std::ranges::sort(asking);
         std::println("{:40} {:.2f} ms, a tenth under {:.2f}, 99 % under {:.2f}; the processor {:.2f}, 99 % under {:.2f}", argv[i + 1], times[times.size() / 2], times[times.size() / 10], times[times.size() * 99 / 100], asking[asking.size() / 2],
                      asking[asking.size() * 99 / 100]);
+        if (painter.shadows() != ShadowQuality::off) {
+            std::println("{} shadow maps drawn in {} pictures; {} MB for them", maps, std::max(220, walked), painter.numbers().shadow_bytes / 1'000'000);
+        }
         write_png(argv[i + 1], width, height, painter.rgb());
     }
 }
