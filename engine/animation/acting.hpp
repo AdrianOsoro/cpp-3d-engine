@@ -31,6 +31,9 @@ struct State {
     std::uint32_t input = 0;  // chooses between several
     bool loops = true;        // otherwise it stops at its end
     float speed = 1;
+    // The input is how fast one goes, and `at` how fast the ground goes by under each clip. Then a round takes as long as the mixed stride needs at that
+    // speed, and faster than the last clip its feet hurry: no foot slides. One that stands (at 0) has no say in it.
+    bool paced = false;
 };
 enum class Is : std::uint8_t {
     above, below,  // the input compared with `value`
@@ -78,7 +81,7 @@ public:
     void set(std::uint32_t input, float value);
     void tell(std::uint32_t input);
     // `every`: only each so-manieth step is reckoned, for as much time at once, and what is shown goes there evenly in the steps after. Marks that are passed
-    // are added to `heard`: of a mixture those of the clip that counts most, and while one state fades into another those of the new one.
+    // are added to `heard`: of a mixture those of the clip that counts most (whoever is paced and hardly moves is heard as they walk, not as they stand), and while one state fades into another those of the new one.
     void step(float seconds, std::vector<Heard>& heard, int every = 1);
 
     std::span<const BonePose> stance() const { return shown_; }  // each bone from its parent, until the next step
@@ -103,6 +106,7 @@ private:
         const Clip *one = nullptr, *two = nullptr;
         float second = 0;
         float seconds = 1;  // once round
+        bool second_heard = false;
     };
     Mix mix(const State& state) const;
     float play(const State& state, float phase, std::span<BonePose> out);  // returns how much there is: 0 if the state has no clip

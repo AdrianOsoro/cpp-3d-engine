@@ -18,7 +18,8 @@ ShownModel::ShownModel(Painter& painter, const ShapeModel& model) : painter_(pai
         }
         for (const ShapePart& part : model.parts) {
             const ShapeMaterial& m = model.materials[part.material];
-            parts_.push_back({.shape = painter.keep_shape(part.shape),
+            parts_.push_back({.material = m.name,
+                              .shape = painter.keep_shape(part.shape),
                               .picture = m.picture != kNoPicture ? pictures_[m.picture] : TextureHandle{},
                               .relief = m.relief != kNoPicture ? reliefs_[m.relief] : TextureHandle{},
                               .surface = {.red = m.colour[0], .green = m.colour[1], .blue = m.colour[2], .rough = m.rough, .shines = m.glows, .metal = m.metal},
@@ -47,13 +48,21 @@ void ShownModel::forget() {
     }
 }
 
-void ShownModel::show(std::span<const Placement> places, std::vector<ShapeGroup>& out, std::span<const std::uint64_t> who) {
+void ShownModel::show(std::span<const Placement> places, std::vector<ShapeGroup>& out, std::span<const std::uint64_t> who, std::span<const Placement> bones) {
     for (Part& part : parts_) {
         part.things.clear();
         for (const Placement& at : places) {
             part.things.push_back({.at = at, .surface = part.surface});
         }
-        out.push_back({.shape = part.shape, .things = part.things, .textures = part.picture, .who = who, .reliefs = part.relief});
+        out.push_back({.shape = part.shape, .things = part.things, .textures = part.picture, .who = who, .reliefs = part.relief, .bones = bones});
+    }
+}
+
+void ShownModel::dress(std::string_view material, std::span<const Surface> each) {
+    for (Part& part : parts_) {
+        for (std::size_t i = 0; part.material == material && i < std::min(each.size(), part.things.size()); ++i) {
+            part.things[i].surface = each[i];
+        }
     }
 }
 

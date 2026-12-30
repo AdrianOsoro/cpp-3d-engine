@@ -3,6 +3,8 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "engine/platform/screen.hpp"
@@ -19,13 +21,18 @@ public:
 
     // Adds it to what goes to Painter::place_shapes(), once for each place, all in as many calls as it has parts. `out` points into this, so it has
     // to be used before the next show() and while this lives. `who`: whose each place is, see ShapeGroup::who, or nothing.
-    void show(std::span<const Placement> places, std::vector<ShapeGroup>& out, std::span<const std::uint64_t> who = {});
+    // `bones`: of a model with bones, see ShapeGroup::bones.
+    void show(std::span<const Placement> places, std::vector<ShapeGroup>& out, std::span<const std::uint64_t> who = {}, std::span<const Placement> bones = {});
+
+    // After show(): each place wears its own surface wherever the model has the material of this name. So a crowd has shirts of many colours.
+    void dress(std::string_view material, std::span<const Surface> each);
 
     Vec3 low() const { return low_; }  // the box round all of it, in metres; it is empty if low().x > high().x
     Vec3 high() const { return high_; }
 
 private:
     struct Part {
+        std::string material;
         ShapeHandle shape{};
         TextureHandle picture{}, relief{};
         Surface surface;

@@ -1,5 +1,5 @@
 // A model made of triangles, and its file: what engine_convert makes from glTF and a game loads.
-//   "SHPE", u32 version, u64 checksum of the rest, then the rest: pictures, reliefs, materials and parts, all numbers little-endian.
+//   "SHPE", u32 version, u64 checksum of the rest, then the rest: pictures, reliefs, materials, parts, bones and movements, all numbers little-endian.
 // A file may come from anywhere, so reading it checks everything, and a wrong one is a std::runtime_error.
 #pragma once
 
@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "engine/animation/clip.hpp"
+#include "engine/animation/skeleton.hpp"
 #include "engine/base/bytes.hpp"
 #include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
@@ -37,8 +39,11 @@ struct ShapeModel {  // in metres, +y up, its front looks to -z
     std::vector<Relief> reliefs;
     std::vector<ShapeMaterial> materials;
     std::vector<ShapePart> parts;
+    Skeleton skeleton{};         // without bones: it is stiff. Otherwise every part has a skin
+    std::vector<Clip> clips{};   // what it can do
 };
-// Throws std::invalid_argument if a part has no material, a material wants a picture or a relief that is not there, or a number is not finite or out of its bounds.
+// Throws std::invalid_argument if a part has no material, a material wants a picture or a relief that is not there, a skin a bone, or a
+// number is not finite or out of its bounds.
 void must_fit(const ShapeModel& model);
 
 Bytes packed(const ShapeModel& model);

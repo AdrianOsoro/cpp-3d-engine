@@ -35,6 +35,9 @@ void must_fit(const Role& role) {
             if (!(state.speed > 0) || !std::isfinite(state.speed)) {
                 refuse(std::format("the state '{}' does not go forward", state.name));
             }
+            if (state.paced && (state.input >= role.inputs.size() || state.clips.empty() || state.clips.front().at < 0)) {
+                refuse(std::format("the state '{}' is paced and has no speeds to go by", state.name));
+            }
             for (std::size_t i = 0; i < state.clips.size(); ++i) {
                 if (state.clips[i].clip == nullptr || state.clips[i].clip->bones() != bones) {
                     refuse(std::format("a clip of the state '{}' does not fit the skeleton", state.name));
@@ -92,17 +95,22 @@ Acting::Mix Acting::mix(const State& state) const {
         return {};
     }
     std::size_t second = 0;
-    const float value = state.clips.size() > 1 ? inputs_[state.input] : 0;
+    const float value = state.clips.size() > 1 || state.paced ? inputs_[state.input] : 0;
     while (second < state.clips.size() && state.clips[second].at <= value) {
         ++second;
     }
     if (second == 0 || second == state.clips.size()) {  // below the first, or above the last
         const Clip* const only = state.clips[second == 0 ? 0 : second - 1].clip;
-        return {only, only, 0, only->seconds() / state.speed};
+        const float fits = second > 0 ? state.clips[second - 1].at : 0;
+        const float hurry = state.paced && fits > 0 ? value / fits : 1;
+        return {only, only, 0, only->seconds() / (state.speed * hurry)};
     }
     const Played &a = state.clips[second - 1], &b = state.clips[second];
     const float part = (value - a.at) / (b.at - a.at);
-    return {a.clip, b.clip, part, (a.clip->seconds() + (b.clip->seconds() - a.clip->seconds()) * part) / state.speed};
+    // Metres in a round, if `at` is a speed; and so many at this speed take so long.
+    const float stride = a.at * a.clip->seconds() * (1 - part) + b.at * b.clip->seconds() * part;
+    const float seconds = state.paced && value > 0 && stride > 0 ? stride / value : a.clip->seconds() + (b.clip->seconds() - a.clip->seconds()) * part;
+    return {a.clip, b.clip, part, seconds / state.speed, part > 0.5F || (state.paced && a.at == 0 && value > 0)};
 }
 
 float Acting::play(const State& state, float phase, std::span<BonePose> out) {
@@ -126,7 +134,7 @@ void Acting::go_on(const State& state, Playing& playing, float seconds, std::uin
     const float from = playing.phase, to = from + seconds / mixed.seconds;
     const bool ends = !state.loops && to >= 1;
     if (heard != nullptr && !playing.ended) {
-        const Clip& counts = mixed.second > 0.5F ? *mixed.two : *mixed.one;
+        const Clip& counts = mixed.second_heard ? *mixed.two : *mixed.one;
         // A mark is heard when it lies at or after `from` and before `to`, so each one once, however the steps fall. The last moment of what does not go round counts too.
         for (float round = 0; round < (state.loops ? to : 1.0F); ++round) {
             for (const Mark& mark : counts.marks()) {

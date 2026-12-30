@@ -16,6 +16,7 @@
 #include "engine/base/files.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
+#include "engine/tests/small_glb.hpp"
 #include "engine/tests/small_pictures.hpp"
 #include "engine/tools/convert/gltf.hpp"
 #include "engine/tools/convert/picture.hpp"
@@ -25,29 +26,6 @@ using namespace engine;
 namespace {
 
 const std::filesystem::path kFolder = std::filesystem::temp_directory_path() / std::format("engine_gltf_test_{}", getpid());  // two builds may test at once
-
-ByteView view_of(std::string_view text) { return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}; }
-
-std::string with(std::string text, std::string_view what, std::string_view instead) {
-    const std::size_t at = text.find(what);
-    CHECK(at != std::string::npos);
-    return text.replace(at, what.size(), instead);
-}
-
-Bytes glb(std::string text, ByteView data) {
-    text.resize((text.size() + 3) / 4 * 4, ' ');
-    ByteWriter out;
-    out.bytes(view_of("glTF"));
-    out.number(2U);
-    out.number(static_cast<std::uint32_t>(12 + 8 + text.size() + 8 + data.size()));
-    out.number(static_cast<std::uint32_t>(text.size()));
-    out.bytes(view_of("JSON"));
-    out.bytes(view_of(text));
-    out.number(static_cast<std::uint32_t>(data.size()));
-    out.bytes(view_of(std::string_view("BIN\0", 4)));
-    out.bytes(data);
-    return out.take();
-}
 
 // One square, 2 wide (x) and 1 high (y), that looks to +z, which is the front in glTF. The picture's right is +x, its down is -y.
 Bytes square_data() {

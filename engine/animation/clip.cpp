@@ -15,7 +15,8 @@ namespace engine {
 namespace {
 
 using Three = std::array<std::uint16_t, 3>;
-constexpr float kMostOfThree = std::numbers::sqrt2_v<float> / 2, kTurnSteps = 32767, kSteps = 65535;
+constexpr float kMostOfThree = std::numbers::sqrt2_v<float> / 2, kSteps = 65535;
+constexpr float kTurnSteps = 32766;  // an even number: then 0 lies on a step, and a bone that does not turn does not turn
 constexpr std::size_t kMostMoments = 65536;
 
 Three pack_turn(Quat q) {

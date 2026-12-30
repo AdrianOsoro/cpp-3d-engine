@@ -147,6 +147,12 @@ void test_clip(const Skeleton& skeleton) {
     }
     const Clip quiet(skeleton, still);
     CHECK(quiet.bytes() == kBones * 3 * (32 + 8));  // one moment for all
+    RawClip none{.name = "nothing turns", .moments = std::vector<BonePose>(std::size_t{2} * kBones)};
+    std::vector<BonePose> all(kBones);
+    Clip(skeleton, none).sample(0, all);
+    for (const BonePose& pose : all) {
+        CHECK(pose == BonePose{});  // to the last bit: a hair in each bone would add up along the chain
+    }
     const auto refused = [&](RawClip wrong, float most) { return throws<std::invalid_argument>([&] { const Clip c(skeleton, wrong, most); }); };
     CHECK(refused(raw, 1e-7F) && !refused(raw, 0.001F) && refused(raw, 0));
     RawClip wrong = raw;
@@ -236,6 +242,21 @@ void test_acting(const Skeleton& skeleton, const Clips& clips) {
         for (std::size_t i = 0; i < heard.size(); ++i) {
             CHECK(heard[i].what == 1 + i % 2 && heard[i].layer == 0);
         }
+    }
+    {  // paced: a round takes as long as its stride needs, so that no foot slides
+        Role paced = make_role(skeleton, clips);
+        paced.layers[0].states[0].paced = true;
+        must_fit(paced);
+        for (const auto& [fast, stride] : {std::pair{0.35F, 0.42F}, {0.7F, 0.84F}, {1.4F, 1.68F}, {2.7F, 2.24F}, {4.0F, 2.8F}, {6.0F, 2.8F}}) {  // metres in a round, of so much of each clip
+            Acting acting(paced);
+            acting.set(speed, fast), heard.clear();
+            for (int i = 0; i < 60 * 60; ++i) {
+                acting.step(1 / 60.0F, heard);
+            }
+            CHECK(std::abs(static_cast<float>(heard.size()) / 2 - fast * 60 / stride) < 1.1F);
+        }
+        paced.layers[0].states[0].clips.front().at = -1;
+        CHECK(throws<std::invalid_argument>([&] { must_fit(paced); }));
     }
     {  // a jump begins at once, comes to its end, tells it once and goes back by itself
         Acting acting(role);
@@ -357,6 +378,44 @@ void test_limb(const Skeleton& skeleton) {
     }
 }
 
+// One foot on a kerb, one on a slope below, and then in the air.
+void test_feet(const Skeleton& skeleton) {
+    const std::array legs{Limb{thigh, knee, foot}, Limb{other_thigh, other_knee, other_foot}};
+    Feet feet(skeleton, hips, legs);
+    const Vec3 slope = unit({0, 1, 0.3F});
+    const std::array<Feet::Ground, 2> grounds{{{0.12F, {0, 1, 0}}, {-0.2F, slope}}};
+    std::vector<BonePose> level = skeleton.rest(), stance, stood(kBones);
+    // As somebody stands: the knees a little bent, so that a leg can still grow longer.
+    level[thigh].turn = level[other_thigh].turn = turn_about({1, 0, 0}, 0.25F), level[knee].turn = level[other_knee].turn = turn_about({1, 0, 0}, -0.5F);
+    std::vector<BonePose> as_made(kBones), rest = skeleton.rest();
+    stand(skeleton, rest, rest), stand(skeleton, level, as_made);
+    level[hips].at.y -= as_made[foot].at.y - rest[foot].at.y;  // bent knees, and still on the ground
+    stand(skeleton, level, as_made);
+    float jumped = 0;
+    Vec3 last = as_made[foot].at;
+    const auto play = [&](std::span<const Feet::Ground> on, float share, int steps) {
+        for (int i = 0; i < steps; ++i) {
+            stance = level;
+            stand(skeleton, stance, stood);
+            feet.stand_on(on, share, 1 / 60.0F, stance, stood);
+            jumped = std::max(jumped, length(stood[foot].at - last)), last = stood[foot].at;
+        }
+    };
+    play(grounds, 1, 120);
+    CHECK(std::abs(stood[foot].at.y - as_made[foot].at.y - 0.12F) < 1e-3F && std::abs(stood[other_foot].at.y - as_made[other_foot].at.y + 0.2F) < 1e-3F);
+    CHECK(std::abs(stood[hips].at.y - as_made[hips].at.y + 0.2F) < 1e-3F);
+    CHECK(length(turned(stood[other_foot].turn * back(as_made[other_foot].turn), {0, 1, 0}) - slope) < 0.01F);  // the sole lies on the slope
+    std::vector<BonePose> again(kBones);
+    stand(skeleton, stance, again);
+    CHECK(length(again[toes].at - stood[toes].at) < 1e-5F);
+    const std::array<Feet::Ground, 2> nothing{{{-3, {0, 1, 0}}, {-3, {0, 1, 0}}}};  // it looks down from a roof
+    play(nothing, 1, 120);
+    CHECK(length(stood[foot].at - as_made[foot].at) < 1e-3F && length(stood[other_foot].at - as_made[other_foot].at) < 1e-3F);
+    play(grounds, 0, 120);
+    CHECK(length(stood[foot].at - as_made[foot].at) < 1e-3F);
+    CHECK(jumped < 0.05F);
+}
+
 // What a crowd costs, near and far, and that it asks nothing of the heap.
 void measure(const Skeleton& small, const Clips&) {
     // As many bones as a person in a game: the small one five times over.
@@ -412,7 +471,7 @@ void measure(const Skeleton& small, const Clips&) {
 
 int main() {
     const Skeleton skeleton = make_skeleton();
-    test_skeleton(skeleton), test_mixed(), test_clip(skeleton), test_blend(skeleton), test_limb(skeleton);
+    test_skeleton(skeleton), test_mixed(), test_clip(skeleton), test_blend(skeleton), test_limb(skeleton), test_feet(skeleton);
     const Clips clips(skeleton);
     test_role(skeleton, clips), test_acting(skeleton, clips), test_no_jumps(skeleton, clips);
     measure(skeleton, clips);

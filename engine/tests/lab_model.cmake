@@ -1,5 +1,5 @@
 # A model from a file, the whole way: engine_convert makes a .shape from the glTF of a lamp, and of a crate that wears a
-# picture, and of a chair and a chest with bumps that Blender made, and the lab shows them, the same twice and as approved.
+# picture, and of a chair and a chest with bumps that Blender made, and of a person with bones, who breathes; and the lab shows them, the same twice and as approved.
 # A file that is missing, damaged or something else ends the lab in words. To approve a new picture, after looking at it
 # (the same for the others):
 #   build/engine/engine_convert engine/tests/models/lamp.gltf build/lamp.shape
@@ -13,11 +13,19 @@ file(REMOVE_RECURSE ${FOLDER})
 file(MAKE_DIRECTORY ${FOLDER})
 set(models ${CMAKE_CURRENT_LIST_DIR}/models)
 
-foreach(file lamp.gltf crate.gltf chair.glb chest.glb)
+foreach(file lamp.gltf crate.gltf chair.glb chest.glb person.glb)
   get_filename_component(model ${file} NAME_WE)
   execute_process(COMMAND ${CONVERT} ${models}/${file} ${model}.shape WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE told)
   if(NOT code EQUAL 0 OR told MATCHES "left out")
     message(FATAL_ERROR "engine_convert ${model}: ${code}\n${told}")
+  endif()
+  # Once more, from another folder and to another name: the same to the last byte.
+  file(MAKE_DIRECTORY ${FOLDER}/elsewhere)
+  execute_process(COMMAND ${CONVERT} ${models}/${file} again.shape WORKING_DIRECTORY ${FOLDER}/elsewhere RESULT_VARIABLE code OUTPUT_QUIET ERROR_QUIET)
+  file(SHA256 ${FOLDER}/${model}.shape first)
+  file(SHA256 ${FOLDER}/elsewhere/again.shape second)
+  if(NOT code EQUAL 0 OR NOT first STREQUAL second)
+    message(FATAL_ERROR "engine_convert makes two different files of ${file}: ${code}, ${first} and ${second}")
   endif()
   foreach(number 1 2)
     execute_process(COMMAND ${LAB} --model ${model}.shape --steps 200 --picture ${model}_${number}.ppm --like ${models}/${model}.ppm WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE errors)
@@ -39,4 +47,4 @@ foreach(wrong missing words half)
     message(FATAL_ERROR "${wrong}.shape should be refused by name: ${code}\n${told}")
   endif()
 endforeach()
-message("the lamp, the crate, the chair and the chest: twice the same, as approved; three wrong files refused")
+message("the lamp, the crate, the chair, the chest and the person: twice the same, as approved; three wrong files refused")

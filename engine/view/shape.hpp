@@ -20,11 +20,18 @@ struct ShapeCorner {
 };
 static_assert(sizeof(ShapeCorner) == 48);
 
+struct SkinCorner {  // which bones a corner follows, and how much each: together 255. See animation/skeleton.hpp
+    std::array<std::uint8_t, 4> bones{}, shares{255, 0, 0, 0};
+    friend bool operator==(const SkinCorner&, const SkinCorner&) = default;
+};
+static_assert(sizeof(SkinCorner) == 8);
+
 struct Shape {
     std::vector<ShapeCorner> corners;
     std::vector<std::uint32_t> triangles;  // three corners each, anticlockwise as seen from outside
+    std::vector<SkinCorner> skin{};        // one for each corner of a shape that bends with bones; of any other, none
 };
-// Throws std::invalid_argument if a triangle has a corner that is not there, or a number is not finite.
+// Throws std::invalid_argument if a triangle has a corner that is not there, a number is not finite, or its skin is not one.
 void must_fit(const Shape& shape);
 
 struct Surface {

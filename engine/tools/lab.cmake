@@ -1,4 +1,6 @@
 if(NOT TARGET engine_app)
   return()
 endif()
-engine_tool(lab LINK engine_app engine_rigid engine_panel)
+include(${CMAKE_CURRENT_LIST_DIR}/lab/scenes.cmake)
+add_executable(engine_lab ${CMAKE_CURRENT_LIST_DIR}/lab.cpp)
+target_link_libraries(engine_lab PRIVATE engine_lab_scenes engine_app engine_panel)

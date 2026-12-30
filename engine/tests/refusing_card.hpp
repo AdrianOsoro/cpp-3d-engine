@@ -88,6 +88,10 @@ REFUSE_BEFORE(SDL_GPUTransferBuffer*, SDL_CreateGPUTransferBuffer, (SDL_GPUDevic
 REFUSE_BEFORE(SDL_GPUShader*, SDL_CreateGPUShader, (SDL_GPUDevice * device, const SDL_GPUShaderCreateInfo* info), (device, info))
 REFUSE_BEFORE(SDL_GPUSampler*, SDL_CreateGPUSampler, (SDL_GPUDevice * device, const SDL_GPUSamplerCreateInfo* info), (device, info))
 REFUSE_BEFORE(SDL_GPUGraphicsPipeline*, SDL_CreateGPUGraphicsPipeline, (SDL_GPUDevice * device, const SDL_GPUGraphicsPipelineCreateInfo* info), (device, info))
+REFUSE_BEFORE(SDL_GPUComputePipeline*, SDL_CreateGPUComputePipeline, (SDL_GPUDevice * device, const SDL_GPUComputePipelineCreateInfo* info), (device, info))
+REFUSE_BEFORE(SDL_GPUComputePass*, SDL_BeginGPUComputePass,
+              (SDL_GPUCommandBuffer * buffer, const SDL_GPUStorageTextureReadWriteBinding* textures, Uint32 of_textures, const SDL_GPUStorageBufferReadWriteBinding* buffers, Uint32 of_buffers),
+              (buffer, textures, of_textures, buffers, of_buffers))
 REFUSE_BEFORE(void*, SDL_MapGPUTransferBuffer, (SDL_GPUDevice * device, SDL_GPUTransferBuffer* buffer, bool cycle), (device, buffer, cycle))
 REFUSE_BEFORE(SDL_GPUCommandBuffer*, SDL_AcquireGPUCommandBuffer, (SDL_GPUDevice * device), (device))
 REFUSE_BEFORE(bool, SDL_WaitAndAcquireGPUSwapchainTexture, (SDL_GPUCommandBuffer * buffer, SDL_Window* window, SDL_GPUTexture** texture, Uint32* w, Uint32* h),
