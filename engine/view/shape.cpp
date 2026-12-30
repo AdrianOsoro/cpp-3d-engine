@@ -115,6 +115,48 @@ Shape rounded_box(Vec3 half, float round, int parts) {
     return out;
 }
 
+Shape timber(Vec3 half, float round, float picture, std::array<float, 2> from) {
+    if (!(round > 0) || !(std::min(half.y, half.z) >= round) || !(half.x > 0) || !(picture > 0)) {
+        throw std::invalid_argument("a beam has a length, and edges at least twice as long as the round is wide");
+    }
+    constexpr int kQuarter = 3;  // parts of each round edge
+    struct Point {
+        Vec3 at, out;
+        float way;  // metres round the beam from the first one
+    };
+    std::vector<Point> rim;  // anticlockwise as seen from where x grows
+    for (int side = 0; side < 4; ++side) {
+        const Vec3 corner{0, side == 0 || side == 3 ? half.y - round : round - half.y, side < 2 ? half.z - round : round - half.z};
+        for (int i = 0; i <= kQuarter; ++i) {
+            const float turn = (static_cast<float>(side) + static_cast<float>(i) / kQuarter) * kRound / 4;
+            const Vec3 out{0, std::cos(turn), std::sin(turn)}, at = corner + out * round, before = rim.empty() ? at : rim.back().at;
+            rim.push_back({at, out, rim.empty() ? 0 : rim.back().way + std::sqrt(dot(at - before, at - before))});
+        }
+    }
+    const Vec3 last = rim.front().at - rim.back().at;
+    rim.push_back({rim.front().at, rim.front().out, rim.back().way + std::sqrt(dot(last, last))});
+    Shape out;
+    for (const Point& p : rim) {
+        for (const float x : {-half.x, half.x}) {
+            out.corners.push_back({.at = {x, p.at.y, p.at.z}, .normal = p.out, .texture = {from[0] + x / picture, from[1] + p.way / picture}, .along = {1, 0, 0, -1}});
+        }
+    }
+    for (std::uint32_t i = 0; i + 3 < out.corners.size(); i += 2) {
+        out.triangles.insert(out.triangles.end(), {i, i + 3, i + 1, i, i + 2, i + 3});
+    }
+    for (const float end : {-1.0F, 1.0F}) {
+        const auto first = static_cast<std::uint32_t>(out.corners.size()), many = static_cast<std::uint32_t>(rim.size() - 1);
+        for (std::uint32_t i = 0; i < many; ++i) {
+            const Vec3 at = rim[i].at;
+            out.corners.push_back({.at = {half.x * end, at.y, at.z}, .normal = {end, 0, 0}, .texture = {from[0] + at.y / picture, from[1] - at.z * end / picture}, .along = {0, 1, 0, -1}});
+        }
+        for (std::uint32_t i = 1; i + 1 < many; ++i) {
+            out.triangles.insert(out.triangles.end(), {first, first + (end > 0 ? i : i + 1), first + (end > 0 ? i + 1 : i)});
+        }
+    }
+    return out;
+}
+
 Shape ring(float radius, float thick, int parts, int parts_across) {
     if (parts < 3 || parts_across < 3 || !(thick > 0) || !(radius > thick)) {
         throw std::invalid_argument("such a ring cannot be made");

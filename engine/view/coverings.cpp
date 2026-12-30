@@ -102,6 +102,25 @@ Covering make_planks() {
     });
 }
 
+Covering make_timber() {
+    // Knots, in parts of the picture: where, and how wide. The grain runs round them.
+    constexpr std::array<std::array<float, 3>, 7> kKnots{{{0.11F, 0.18F, 0.010F}, {0.37F, 0.61F, 0.007F}, {0.52F, 0.09F, 0.006F}, {0.63F, 0.42F, 0.011F}, {0.78F, 0.86F, 0.008F}, {0.90F, 0.33F, 0.006F}, {0.24F, 0.90F, 0.007F}}};
+    return covering([&](int x, int y) {
+        const float u = (static_cast<float>(x) + 0.5F) / kEdge, v = (static_cast<float>(y) + 0.5F) / kEdge;
+        float knot = 0, aside = 0;
+        for (const auto& [at_u, at_v, wide] : kKnots) {
+            const auto apart = [](float a, float b) { return a - b - std::round(a - b); };  // the shorter way, over the edge or not
+            const float du = apart(u, at_u) / (wide * 2.2F), dv = apart(v, at_v) / wide, near = du * du * 0.4F + dv * dv;
+            knot = std::max(knot, std::clamp(1.6F - 1.6F * (du * du + dv * dv), 0.0F, 1.0F));
+            aside += dv * wide * 1.4F * std::exp(-near * 0.5F);
+        }
+        const int bent = ((y - static_cast<int>(std::lround(aside * kEdge))) % kEdge + kEdge) % kEdge;
+        const float grain = 0.55F * spots(x, bent, 4, 128, 31) + 0.45F * spots(x, bent, 8, 256, 32), broad = spots(x, bent, 2, 24, 33);
+        const float bright = (0.78F + 0.2F * grain + 0.14F * broad) * (1 - 0.5F * knot);
+        return Point{times({0.86F, 0.67F, 0.46F}, bright), 0.0016F * grain - 0.0008F * knot, 0.85F + 0.15F * grain};
+    });
+}
+
 // `joints`: whether it is laid in blocks.
 Covering pale_stone(bool joints) {
     constexpr int kWide = kEdge / 2, kHigh = kEdge / 4;

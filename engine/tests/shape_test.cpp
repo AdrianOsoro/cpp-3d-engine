@@ -64,6 +64,10 @@ int main() {
     const float flat = 8 * ((x - r) * (y - r) + (y - r) * (z - r) + (z - r) * (x - r)), core = 8 * (x - r) * (y - r) * (z - r);
     test_shape(rounded_box({x, y, z}, r, 64), flat + edges / 4 * 2 * kPi * r + 4 * kPi * r * r, core + flat * r + edges / 4 * kPi * r * r + 4 * kPi / 3 * r * r * r);
     CHECK(throws<std::invalid_argument>([] { rounded_box({1, 1, 0.05F}, 0.1F, 8); }));
+    // A beam: two ends, and between them the four sides and four quarters of a cylinder.
+    const float end = 4 * y * z - (4 - kPi) * r * r, round_it = 4 * (y + z) - 8 * r + 2 * kPi * r;
+    test_shape(timber({x, y, z}, r, 2, {0.3F, 0.7F}), 2 * end + 2 * x * round_it, 2 * x * end);
+    CHECK(throws<std::invalid_argument>([] { timber({1, 1, 0.05F}, 0.1F, 2, {}); }));
     // A formula of a ball is that ball, and where it closes there is no seam in the light.
     const auto formula = [](float round, float down) { return Vec3{std::sin(down * kPi) * std::cos(2 * kPi * round), std::cos(down * kPi), -std::sin(down * kPi) * std::sin(2 * kPi * round)}; };
     const Shape bent_ball = bent(64, 32, formula);

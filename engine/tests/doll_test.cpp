@@ -129,6 +129,53 @@ void test_stairs() {
     CHECK(beyond[most] < 0.35f && fastest < 20 && restless <= 3);  // an arm that flies out is faster than who falls
 }
 
+// Fourteen people fall one after another onto the same spot, twelve times, each time a little differently. Who lands on others with 10 m/s
+// is not torn apart by it. What keeps the fast out of others once put single bones back to where they met, and opened joints by up to 440 mm.
+void test_pile() {
+    std::vector<float> apart;
+    const DollPlan plan = person();
+    for (int fall = 0; fall < 12; ++fall) {
+        World world;
+        fixed(world, {-11, -1, -7}, {11, 0, 7});
+        std::vector<Doll> dolls;
+        float worst = 0;
+        for (int step = 1; step <= 330; ++step) {
+            if (const int i = step / 12; step % 12 == 0 && i <= 14) {
+                const float turn = 1.1f * static_cast<float>(i) + 0.002f * static_cast<float>(fall * (i * 7 % 5 - 2));
+                dolls.push_back(add(world, plan, {{0.35 * (i % 3), 5.5, 0.3 * (i % 4)}, turn_about(unit({0.8f, 0.3f * static_cast<float>(i % 5), 1}), turn)}));
+            }
+            world.step(kStep);
+            for (const Doll& doll : dolls) {
+                worst = std::max(worst, off(world, plan, doll).apart);
+            }
+        }
+        apart.push_back(worst);
+    }
+    std::ranges::sort(apart);
+    const std::size_t half = apart.size() / 2, most = apart.size() * 9 / 10;
+    std::println("14 fall onto one another, 12 times: the worst joint of all opens by {:.0f} mm in half of the times, {:.0f} in nine of ten, {:.0f} at most", apart[half] * 1000, apart[most] * 1000, apart.back() * 1000);
+    CHECK(apart[half] < 0.06f && apart[most] < 0.08f && apart.back() < 0.1f);
+}
+
+// A steel ball as small as a cherry hits a chest with 150 m/s, 2.5 m in a step. It does not fly through, and the chest is not torn off.
+void test_shot() {
+    World world;
+    fixed(world, {-5, -1, -5}, {5, 0, 5});
+    const DollPlan plan = person();
+    const Doll doll = add(world, plan, {{0, 0, 0}, {}});
+    Setup s{.solid = {.shape = Shape::ball, .half = {0.01f, 0.01f, 0.01f}}, .where = {{0, 1.32, -4}, {}}};
+    s.density = 7800, s.velocity = {0, 0, 150};
+    const BodyId ball = world.add(s);
+    float worst = 0;
+    for (int i = 0; i < 20; ++i) {
+        world.step(kStep);
+        worst = std::max(worst, off(world, plan, doll).apart);
+        CHECK(world.where(ball).at.z < world.where(doll.bones[2]).at.z);
+    }
+    std::println("a chest that is hit by a small ball with 150 m/s: joints open by {:.0f} mm", worst * 1000);
+    CHECK(worst < 0.03f && length(world.velocity(ball)) < 50);
+}
+
 // A heap of people, the same on any number of threads.
 void test_heap() {
     std::vector<Transform> first;
@@ -170,6 +217,8 @@ void test_heap() {
 int main() {
     test_put_together();
     test_stairs();
+    test_pile();
+    test_shot();
     test_heap();
     std::println("dolls: all good");
 }
