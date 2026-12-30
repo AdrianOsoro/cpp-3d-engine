@@ -136,6 +136,20 @@ void Lab::open(std::size_t scene) {
     flight_.velocity = {};
 }
 
+// The first digit opens its scene at once. A second one soon after it makes a number of two digits, if there is such a scene: 1, then 2, is 12.
+void Lab::choose_by_number(const Actions& actions) {
+    constexpr double kSoon = 1;  // seconds
+    const int digit = actions.slot + 1;  // the zero has no slot, which is -1
+    const int both = since_digit_ < kSoon && digit < 10 ? 10 * first_digit_ + digit : digit;
+    const auto many = static_cast<int>(scenes().size());
+    const int number = both <= many ? both : digit;
+    first_digit_ = number == digit ? digit : 0;
+    since_digit_ = 0;
+    if (number > 0 && number <= many) {
+        open(static_cast<std::size_t>(number - 1));
+    }
+}
+
 void Lab::frame(Actions& actions, const Frame& frame) {
     Window& window = host_.window();
     const std::size_t many = scenes().size();
@@ -158,12 +172,13 @@ void Lab::frame(Actions& actions, const Frame& frame) {
     if (actions.was_pressed(Action::look)) {
         window.hold_mouse(true);
     }
+    since_digit_ += frame.seconds;
     if (actions.was_pressed(Control::next) || actions.was_pressed(Action::next_scene) || actions.scroll > 0) {
         open((chosen_ + 1) % many);
     } else if (actions.was_pressed(Control::previous) || actions.scroll < 0) {
         open((chosen_ + many - 1) % many);
-    } else if (actions.slot >= 0 && static_cast<std::size_t>(actions.slot) < many) {
-        open(static_cast<std::size_t>(actions.slot));
+    } else if (actions.slot >= 0 || actions.was_pressed(Action::zero)) {
+        choose_by_number(actions);
     } else if (actions.was_pressed(Action::again)) {
         open(chosen_);
     }
@@ -272,7 +287,7 @@ void Lab::write(Flat& flat, int width, int height) const {
         y += line;
     }
     std::string words(scenes()[chosen_]->look_at);
-    words += shows_keys_ ? "\n1 to 9 or wheel: scene   R: from the start   P: stand still   O: one step   F3: no words   Tab: knobs\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   " : "\nF1: keys   Tab: knobs   ";
+    words += shows_keys_ ? "\nNumber, N or wheel: scene   R: from the start   P: stand still   O: one step   F3: no words   Tab: knobs\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   " : "\nF1: keys   Tab: knobs   ";
     words = wrapped(words + std::format("{} steps{}", steps_, paused_ ? ", standing still" : ""), size, width - 2 * edge);
     const int top = height - edge - text_height(words, size);
     flat.box(0, top - edge, text_width(words, size) + 2 * edge, height - top + edge, kPanel);
