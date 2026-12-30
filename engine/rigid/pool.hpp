@@ -40,7 +40,6 @@ struct Under {
     Vec3 middle;       // of that part, from the solid's
 };
 Under under(const Solid& solid, Quat turn, float level);
-float volume(const Solid& solid);
 
 class Pool {
 public:

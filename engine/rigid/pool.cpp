@@ -109,15 +109,6 @@ Shaped shaped(const Solid& s) {
 
 }  // namespace
 
-float volume(const Solid& s) {
-    switch (s.shape) {
-        case Shape::ball: return 4 * kPi / 3 * s.half.x * s.half.x * s.half.x;
-        case Shape::capsule: return kPi * s.half.x * s.half.x * (2 * s.half.y + 4 * s.half.x / 3);
-        case Shape::box: break;
-    }
-    return 8 * s.half.x * s.half.y * s.half.z;
-}
-
 Under under(const Solid& solid, Quat turn, float level) {
     switch (solid.shape) {
         case Shape::ball: return under_ball(solid.half.x, level);

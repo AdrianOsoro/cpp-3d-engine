@@ -96,7 +96,7 @@ void Ground::find_neighbours() {
     std::partial_sum(neighbours_from_.begin(), neighbours_from_.end(), neighbours_from_.begin());
 }
 
-float Ground::stops(Vec3 from, Vec3 way, float core) const {
+float Ground::stops(Vec3 from, Vec3 way, float core, Vec3* out) const {
     float first = 1;
     const Vec3 to = from + way, more{core + kNoSeam, core + kNoSeam, core + kNoSeam};
     near(lowest(from, to) - more, highest(from, to) + more, [&](std::uint32_t number) {
@@ -118,6 +118,9 @@ float Ground::stops(Vec3 from, Vec3 way, float core) const {
         const float at_core = std::max(0.0f, (over - core) / towards), at_face = over / towards;
         if (at_core < first && (within(from + way * at_core) || (at_face <= 1 && within(from + way * at_face)))) {
             first = at_core;
+            if (out != nullptr) {
+                *out = t.out;
+            }
         }
     });
     return first;
