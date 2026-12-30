@@ -142,7 +142,7 @@ public:
         const Vec3 behind = unit(behind_before_ + (behind_ - behind_before_) * static_cast<float>(share));
         return View{at + behind * 7.4F + Vec3{0, 2.3F, 0}, at + behind * -4 + Vec3{0, 0.5F, 0}};
     }
-    void steer(const Actions& actions, bool hand_brake) override {
+    void steer(const Actions& actions, bool hand_brake, bool /*down*/) override {
         const float goes = mine().speed(world_), push = actions.forward;
         const bool against = (push > 0 && goes < -0.5F) || (push < 0 && goes > 0.5F);  // backwards while it goes on: that brakes
         const float gentle = 1 / (1 + std::abs(goes) * 0.045F);  // at speed a little is much
