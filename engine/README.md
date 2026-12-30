@@ -526,6 +526,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   tints as it should, and lamps can be added.
 - **Four shadow maps round the eye, each four times as wide as the one before.** Near ones are fine, far ones reach 1.5 km. They lie
   round the eye and not only before it, so turning the head needs no new map, and what stands behind you still throws its shadow.
+- **Pictures on shapes** (`view/texture.hpp`, `card/textures.hpp`) lie in arrays: all of one size, each in a layer of its own, so that they never
+  mix at their edges as they would side by side in one large picture. The smaller versions for far away are mixed as light, not as screen
+  colours, or everything would get darker with distance. The card may take up to 16 points along a slanted surface, which keeps a floor sharp
+  into the distance. The scene "Pictures on surfaces" in the lab shows it. Memory: a third more than the pictures themselves.
 - **A wide shadow map is drawn in portions.** It holds millions of triangles, which would take 5 to 8 ms of one picture. So each picture
   draws at most 400 000 of them on a spare sheet, and the map moves there when it is ready. Only when the eye has left a map's reach
   (at the start, or after a jump) it is drawn whole and at once.
