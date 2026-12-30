@@ -78,6 +78,21 @@ constexpr Mat3 matrix(Quat q) {
     return {{Vec3{1 - y * q.y - z * q.z, x * q.y - z * q.w, x * q.z + y * q.w}, Vec3{x * q.y + z * q.w, 1 - x * q.x - z * q.z, y * q.z - x * q.w},
              Vec3{x * q.z - y * q.w, y * q.z + x * q.w, 1 - x * q.x - y * q.y}}};
 }
+// The way back from it: of a table whose rows and columns stand square to each other and have length 1.
+inline Quat turn_of(const Mat3& m) {
+    const float xx = m.row[0].x, yy = m.row[1].y, zz = m.row[2].z;
+    // Begins with the largest of the four, or the others would come from the difference of two that are almost the same.
+    if (xx + yy + zz > 0) {
+        return evened({m.row[2].y - m.row[1].z, m.row[0].z - m.row[2].x, m.row[1].x - m.row[0].y, 1 + xx + yy + zz});
+    }
+    if (xx > yy && xx > zz) {
+        return evened({1 + xx - yy - zz, m.row[0].y + m.row[1].x, m.row[0].z + m.row[2].x, m.row[2].y - m.row[1].z});
+    }
+    if (yy > zz) {
+        return evened({m.row[0].y + m.row[1].x, 1 + yy - xx - zz, m.row[1].z + m.row[2].y, m.row[0].z - m.row[2].x});
+    }
+    return evened({m.row[0].z + m.row[2].x, m.row[1].z + m.row[2].y, 1 + zz - xx - yy, m.row[1].x - m.row[0].y});
+}
 constexpr float determinant(const Mat3& m) { return dot(m.row[0], cross(m.row[1], m.row[2])); }
 // Of any matrix whose determinant is not 0.
 constexpr Mat3 inverse(const Mat3& m) {

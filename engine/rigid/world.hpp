@@ -87,6 +87,7 @@ struct Standing {  // a body that is near a place now
 
 class World {
 public:
+    struct Contact;
     explicit World(Rules rules = {}) : rules_(rules) {}
 
     BodyId add(const Setup& setup);
@@ -94,6 +95,7 @@ public:
     // Several solids that hold together for good, as one body: it moves only if each of them has weight. `velocity` is that of their common middle.
     // Each stays a body in the eyes of all who ask what is where, a limb; what is done to it is done to the whole.
     BodyId add_whole(std::span<const Setup> parts, Vec3 velocity = {}, Vec3 spin = {});
+    BodyId body_of(std::uint32_t slot) const { return {slot, bodies_[slot].round}; }  // of a contact: the body that is there now
     BodyId whole(BodyId id) const;                     // to which it belongs; of any other body itself
     std::size_t limbs(BodyId whole) const { return bodies_[whole.slot].limbs.size(); }
     BodyId limb(BodyId whole, std::size_t i) const;    // in the order in which they were given
@@ -117,6 +119,9 @@ public:
     Vec3 velocity(BodyId id) const { return lead(id).velocity + cross(lead(id).spin, from_lead(id)); }
     Vec3 spin(BodyId id) const { return lead(id).spin; }
     float mass(BodyId id) const { return lead(id).per_kilo > 0 ? 1 / lead(id).per_kilo : 0; }  // of the whole
+    // Its speed and spin when the last step began, before anything touched it. For what breaks under a blow and so was never stopped by it.
+    Vec3 came(BodyId id) const { return lead(id).came; }
+    Vec3 came_spin(BodyId id) const { return lead(id).came_spin; }
     float friction(BodyId id) const { return bodies_[id.slot].friction; }
     // What a push of 1 newton second at `from_middle` does at once to the speed of that point, in the direction of `push`, which has length 1.
     float gives(BodyId id, Vec3 from_middle, Vec3 push) const;
@@ -133,6 +138,10 @@ public:
     // `along`: kilos that the body has to drag with it and that weigh nothing, such as the water round a ball. What sleeps is not asked.
     void carry(BodyId id, Vec3 force, Vec3 turning, float along = 0);
     void wake(BodyId id);
+    // As if nothing had touched it in the last step, which took so many seconds: it goes on with the speed that it came with. For what was stopped by something that then broke.
+    void go_on(BodyId id, float seconds);
+    // Undoes what one contact of the last step did to one of its two bodies.
+    void take_back(const Contact& contact, BodyId from);
     // Two bodies that push each other through something that is no body, as a car does through its wheels what it drives over. In the next step they
     // belong together as if they touched: if one is awake the other wakes, and they fall asleep together.
     void lean(BodyId one, BodyId two);
@@ -164,18 +173,26 @@ public:
             float gap = 0;           // when the step began
             float push = 0, most_push = 0;
             Vec3 rub;                // the push of friction, across `away`
+            Vec3 given;              // all that it pushed b, and b it, in the whole step
             std::uint32_t name = 0;
             float rest = 0, per_push = 0, per_rub = 0, coming = 0;
         };
         std::array<Point, 4> point;
         float friction = 0, bounce = 0, rolling = 0;  // rolling: metres, times the push = the turning it takes away
+        float part = 0;                               // seconds in which each push acts: push / part is a force
     };
     std::span<const Contact> contacts() const { return contacts_; }  // for debug lines and for sounds
+    struct Hit {
+        BodyId limb;
+        Vec3 push, turning;  // newton seconds, and about its middle
+    };
+    std::span<const Hit> hits() const { return hits_; }  // what push() did to limbs of wholes between the last two steps
 
 private:
     struct Body {
         Transform where;
         Vec3 velocity, spin;
+        Vec3 came, came_spin;        // the same when the step began
         Vec3 moved;                  // since the step began
         Quat turned;                 // since the step began
         float per_kilo = 0;          // 1 / mass; 0 for what never moves
@@ -252,6 +269,7 @@ private:
     bool active(std::uint32_t slot) const { return bodies_[bodies_[slot].lead].per_kilo > 0 && !bodies_[bodies_[slot].lead].asleep; }
     std::uint32_t take_slot();
     static void dress(Body& b, const Setup& s);
+    void note(BodyId id, Vec3 push, Vec3 turning);
     void follow(const Body& whole);
     void shift(std::uint32_t slot, Vec3 by);
     static void remember(Contact& c, const Contact& was);
@@ -283,7 +301,7 @@ private:
     void break_joints(float seconds);
     void list_apart();
     static Vec3 arm(const Body& b, Vec3 point);
-    void begin(Contact& c);
+    void begin(Contact& c, float part);
     void push_again(Contact& c);
     void solve(Contact& c, float part, bool soft);
     void turn_on(Body& b, float part);
@@ -310,6 +328,7 @@ private:
     std::vector<std::uint32_t> order_, place_;     // contacts, island by island; where the next one of an island goes
     std::vector<Batch> batches_;
     std::vector<std::array<BodyId, 2>> leaning_;  // for the next step
+    std::vector<Hit> hits_, new_hits_;
     std::vector<Alone> alone_;                     // of those of moving_ that carry something
     std::vector<Joint> joints_;
     std::vector<std::uint32_t> free_joints_, joint_order_;

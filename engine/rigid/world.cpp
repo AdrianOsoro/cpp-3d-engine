@@ -108,10 +108,17 @@ Vec3 World::angular_momentum(BodyId id) const {
 
 void World::push(BodyId id, Vec3 push, Vec3 from_middle) {
     wake(id);
+    note(id, push, cross(from_middle, push));
     bear(id, push, from_middle);
+}
+void World::note(BodyId id, Vec3 push, Vec3 turning) {
+    if (bodies_[id.slot].lead != id.slot) {
+        new_hits_.push_back({id, push, turning});
+    }
 }
 void World::push_and_turn(BodyId id, Vec3 push, Vec3 turning) {
     wake(id);
+    note(id, push, turning);
     change(bodies_[bodies_[id.slot].lead], push, turning + cross(from_lead(id), push));
 }
 void World::bear(BodyId id, Vec3 push, Vec3 from_middle) {
@@ -126,6 +133,24 @@ void World::wake(BodyId id) {
     const std::uint32_t slot = bodies_[id.slot].lead;
     wake_group(slot);
     bodies_[slot].still = 0;
+}
+
+void World::go_on(BodyId id, float seconds) {
+    Body& b = bodies_[bodies_[id.slot].lead];
+    if (b.per_kilo > 0) {
+        wake(id);
+        b.velocity = b.came + rules_.gravity * seconds, b.spin = b.came_spin;
+    }
+}
+
+void World::take_back(const Contact& c, BodyId from) {
+    Body& b = bodies_[bodies_[from.slot].lead];
+    const bool first = c.a == bodies_[from.slot].lead;
+    for (int i = 0; i < c.count && !b.asleep; ++i) {
+        const Contact::Point& p = c.point[static_cast<std::size_t>(i)];
+        const Vec3 push = first ? p.given : p.given * -1;
+        change(b, push, cross(arm(b, first ? p.on_a : p.on_b), push));
+    }
 }
 
 void World::wake_group(std::uint32_t slot) {
@@ -159,7 +184,8 @@ Vec3 World::arm(const Body& b, Vec3 point) {
     return engine::turned(b.turned, point);
 }
 
-void World::begin(Contact& c) {
+void World::begin(Contact& c, float part) {
+    c.part = part;
     const Body &a = bodies_[c.a], &b = bodies_[c.b];
     const auto gives = [&](const Contact::Point& p, Vec3 way) {
         const Vec3 ta = cross(p.on_a, way), tb = cross(p.on_b, way);
@@ -172,7 +198,7 @@ void World::begin(Contact& c) {
         p.per_rub = 1 / std::max(gives(p, side), gives(p, other));  // the heavier way for both: a little slower, never too much
         p.rest = p.gap - dot(p.on_b - p.on_a, c.away);
         p.coming = dot(b.velocity + cross(b.spin, p.on_b) - a.velocity - cross(a.spin, p.on_a), c.away);
-        p.most_push = 0;
+        p.most_push = 0, p.given = {};
     }
 }
 
@@ -230,6 +256,7 @@ void World::solve(Contact& c, float part, bool is_soft) {
         const Vec3 by = rub - p.rub;
         p.rub = rub;
         apply(ra, rb, by);
+        p.given = is_soft ? p.given : p.given + c.away * p.push + rub;
     }
     if (c.rolling > 0 && !is_soft) {  // a ball: what turns against each other is slowed, at most until it stands
         const Vec3 turns = b.spin - a.spin;
@@ -396,6 +423,7 @@ void World::bounce(Contact& c) {
         const float now = std::max(0.0f, p.push - p.per_push * (speed + c.bounce * p.coming)), by = now - p.push;
         p.push = now;
         const Vec3 push = c.away * by;
+        p.given = p.given + push;
         change(a, push * -1, cross(ra, push) * -1);
         change(b, push, cross(rb, push));
     }
@@ -416,7 +444,7 @@ void World::solve_batch(const Batch& batch, float seconds) {
             action(joints_[joint_order_[k]]);
         }
     };
-    each([&](Contact& c) { begin(c); });
+    each([&](Contact& c) { begin(c, part); });
     for (int i = 0; i < parts; ++i) {
         for (const std::uint32_t k : bodies) {
             Body& b = bodies_[k];
@@ -443,6 +471,8 @@ void World::solve_batch(const Batch& batch, float seconds) {
 
 void World::step(float seconds, Jobs* jobs) {
     wake_joined();
+    std::swap(hits_, new_hits_);
+    new_hits_.clear();
     for (const Body& b : bodies_) {  // somebody may have pushed them since the last step
         if (b.alive && !b.limbs.empty() && b.per_kilo > 0 && !b.asleep) {
             follow(b);
@@ -451,6 +481,7 @@ void World::step(float seconds, Jobs* jobs) {
     find_contacts(seconds, jobs);
     for (Body& b : bodies_) {
         b.moved = {}, b.turned = {};
+        b.came = b.velocity, b.came_spin = b.spin;
     }
     find_islands();
     take_up();
