@@ -9,5 +9,15 @@ cmake --preset release > build/configure.log || { cat build/configure.log; exit 
 if grep "engine: no window" build/configure.log; then
     exit 1
 fi
-cmake --build --preset release --parallel 8 --target engine_lab  # more at once could fill the memory
-exec build/engine/engine_lab "$@"
+cmake --build --preset release --parallel 8 --target engine_lab engine_convert  # more at once could fill the memory
+# A model as Blender exports it (.glb or .gltf) is converted first: scripts/lab.sh --model chair.glb
+words=("$@")
+for ((i = 1; i < ${#words[@]}; ++i)); do
+    if [[ ${words[i - 1]} == --model && ${words[i],,} == *.gl[bt]* ]]; then
+        mkdir -p build/models
+        name=$(basename "${words[i]}")
+        build/engine/engine_convert "${words[i]}" "build/models/${name%.*}.shape"
+        words[i]="build/models/${name%.*}.shape"
+    fi
+done
+exec build/engine/engine_lab "${words[@]}"

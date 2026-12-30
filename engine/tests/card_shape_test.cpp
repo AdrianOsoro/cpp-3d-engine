@@ -16,6 +16,13 @@ using namespace engine;
 
 namespace {
 
+Surface surface_of(const Material& m) {
+    if (m.glows) {
+        return {.red = 0, .green = 0, .blue = 0, .shines = {m.red, m.green, m.blue}};
+    }
+    return {.red = m.red, .green = m.green, .blue = m.blue, .rough = m.rough, .metal = m.metal};
+}
+
 constexpr int kSkipped = 77;  // tells ctest that nothing was tested
 constexpr int kWidth = 480, kHeight = 300;
 constexpr Place kFar{204'800, 30, -102'400};  // where floats alone would shake
@@ -68,7 +75,7 @@ void test_like_boxes(Card& card) {
         const Transform where{kFar + Vec3{some(900) - 4.5F, some(600) - 3, some(900) - 4.5F}, turn_about({0, 1, 0}, some(628)) * turn_about({1, 0, 0}, some(628))};
         const Material colour{0.1F + some(80), 0.1F + some(80), 0.1F + some(80), 1, i % 9 == 0, some(100), i % 3 == 0 ? 1.0F : 0.0F};
         placements.push_back(placement(where, kCamera.eye));
-        things.push_back({sized(placements.back(), half), {colour.red, colour.green, colour.blue, colour.glows ? 1.0F : 0.0F, colour.rough, colour.metal}});
+        things.push_back({sized(placements.back(), half), surface_of(colour)});
         models.push_back(painter.keep_model({.name = "box", .drives = {}, .parts = {{.name = "all", .on = -1, .pivot = {}, .motions = {}}}, .boxes = {{.low = half * -1, .high = half}}, .palette = {colour}, .colours = 1}));
     }
     std::vector<ModelGroup> as_models;

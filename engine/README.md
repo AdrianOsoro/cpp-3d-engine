@@ -141,6 +141,15 @@ file in `tools/lab`; `scene.hpp` says how. A test (`engine_lab_scenes`) plays ea
 the scene whether its promise holds, and in the end state and picture have to be the same, and like the picture in
 `tests/pictures` that a person once found right; `ENGINE_APPROVE=yes cmake --build build --target engine_lab_approve` makes these anew, and without the first word it does nothing. Those were made on one computer; another graphics card may need more tolerance.
 
+**A model of your own.** Export it from Blender (File, Export, glTF 2.0) and show it:
+
+```bash
+scripts/lab.sh --model chair.glb
+```
+
+The script converts it with `engine_convert`, which says what it leaves out, and the lab shows it as large as it is, turning slowly, beside a post as high as
+a person. Colours, metal, roughness and light of its own are there; pictures on the surface are not yet. `tests/models/lamp.gltf` is one to try.
+
 ## From a cell to a pixel
 
 Where to begin if you want to change how the world looks. Five places, in this order:
