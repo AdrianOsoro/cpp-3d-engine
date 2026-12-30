@@ -258,6 +258,7 @@ std::vector<engine::Look> Appearance::looks_of(std::span<const std::string> name
         const auto same_but = [&](Colour colour) { return engine::Material{.red = colour.r, .green = colour.g, .blue = colour.b, .opacity = from.opacity, .glows = from.glows, .water = static_cast<std::uint8_t>(water ? 1 : 0)}; };
         engine::Look& to = out.emplace_back();
         to.empty = from.empty;
+        to.light = from.glows ? 14 : 0;
         to.body = bodies.try_emplace(name, static_cast<std::uint16_t>(bodies.size())).first->second;
         to.material.fill(material(same_but(from.side)));
         to.material[engine::index_of(engine::Side::up)] = material(same_but(from.top));

@@ -14,6 +14,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "engine/base/ints.hpp"
@@ -31,7 +32,10 @@ public:
     static constexpr int kStep = 3, kSlant = 4, kMost = 15 * kStep;
 
     // For a box of so many sections, each a power of two. Nothing in it is known yet, and that is as dark as rock.
-    CellLight(const LookTable& looks, Int3 sections);
+    CellLight(const LookTable& looks, Int3 sections) : CellLight(std::make_shared<const LookTable>(looks), sections) {}
+    CellLight(std::shared_ptr<const LookTable> looks, Int3 sections);
+    // More names have looks now. Those of before must not have changed.
+    void use(std::shared_ptr<const LookTable> looks) { looks_ = std::move(looks); }
 
     // From now on the box begins at this section. What leaves it is forgotten with the light that came from there; what is new is not known.
     // False: all is forgotten, for the box has moved up or down.

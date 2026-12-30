@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <stdexcept>
+#include <utility>
 
 namespace engine {
 
@@ -16,8 +17,8 @@ bool is_power_of_two(int n) { return n > 0 && std::has_single_bit(static_cast<un
 
 }  // namespace
 
-CellLight::CellLight(const LookTable& looks, Int3 sections)
-    : looks_(std::make_shared<const LookTable>(looks)), size_(sections), cells_(sections * kSectionEdge), z_shift_(std::countr_zero(static_cast<unsigned>(cells_.x))),
+CellLight::CellLight(std::shared_ptr<const LookTable> looks, Int3 sections)
+    : looks_(std::move(looks)), size_(sections), cells_(sections * kSectionEdge), z_shift_(std::countr_zero(static_cast<unsigned>(cells_.x))),
       y_shift_(z_shift_ + std::countr_zero(static_cast<unsigned>(cells_.z))), work_(std::make_unique<Cells>()) {
     if (!is_power_of_two(sections.x) || !is_power_of_two(sections.y) || !is_power_of_two(sections.z)) {
         throw std::invalid_argument("the box for the light of cells needs a power of two on each side");
@@ -130,13 +131,41 @@ bool CellLight::move(Int3 low) {
         low_ = low;
         return false;
     }
-    const Int3 last = low_ + size_ - Int3{1, 1, 1};
-    for (int y = low_.y; y <= last.y; ++y) {
-        for (int z = low_.z; z <= last.z; ++z) {
-            for (int x = low_.x; x <= last.x; ++x) {
-                if (x < low.x || z < low.z || x >= low.x + size_.x || z >= low.z + size_.z) {
-                    put({x, y, z}, nullptr);
+    // What leaves has lit what stays only through its outermost cells, so those lose their light as usual and all others are just wiped.
+    const Int3 from = low_ * kSectionEdge, to = from + cells_, keep_from = low * kSectionEdge, keep_to = keep_from + cells_;
+    const auto stays = [&](int x, int z) { return x >= std::max(from.x, keep_from.x) && x < std::min(to.x, keep_to.x) && z >= std::max(from.z, keep_from.z) && z < std::min(to.z, keep_to.z); };
+    for (int z = from.z; z < to.z; ++z) {
+        for (int x = from.x; x < to.x; ++x) {
+            if (stays(x, z)) {
+                x = std::min(to.x, keep_to.x) - 1;  // on to the next that leaves
+                continue;
+            }
+            bool beside = false;
+            for (int i = 0; i < 9 && !beside; ++i) {
+                beside = stays(x + i % 3 - 1, z + i / 3 - 1);
+            }
+            for (int y = from.y; beside && y < to.y; ++y) {
+                if (const std::uint32_t cell = index({x, y, z}); levels_[cell] != 0) {
+                    lose(cell);
                 }
+            }
+        }
+    }
+    const Int3 last = low_ + size_ - Int3{1, 1, 1};
+    for (int z = low_.z; z <= last.z; ++z) {
+        for (int x = low_.x; x <= last.x; ++x) {
+            if (stays(x * kSectionEdge, z * kSectionEdge)) {
+                continue;
+            }
+            for (int y = from.y; y < to.y; ++y) {
+                for (int row = 0; row < kSectionEdge; ++row) {
+                    const std::uint32_t cell = index({x * kSectionEdge, y, z * kSectionEdge + row});
+                    std::fill_n(ways_.begin() + cell, kSectionEdge, kClosed);
+                    std::fill_n(levels_.begin() + cell, kSectionEdge, Levels{0});
+                }
+            }
+            for (int y = low_.y; y <= last.y; ++y) {
+                changed_[section_at(Int3{x, y, z} * kSectionEdge)] = 1;
             }
         }
     }

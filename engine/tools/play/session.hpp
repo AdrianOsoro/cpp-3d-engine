@@ -30,6 +30,7 @@
 #include "engine/view/flight.hpp"
 #include "engine/view/land_changes.hpp"
 #include "engine/view/loaded_land.hpp"
+#include "engine/view/land_light.hpp"
 #include "engine/view/world_loader.hpp"
 
 namespace tools {
@@ -75,6 +76,7 @@ public:
 
     const std::string& name() const { return name_; }
     engine::WorldLoader& loader() { return loader_; }
+    bool all_there() const { return loader_.state().all_there() && light_.settled(); }  // the picture will not get better than this
     engine::Place eye() const { return through_walls_ ? flight_.eye : player_.eye(share_).at; }
     engine::Place feet() const { return engine::place_of(player_.walker().body.at); }
     engine::Gaze gaze() const;
@@ -97,6 +99,7 @@ private:
     engine::Errands& errands_;
     engine::Jobs& jobs_;
     engine::WorldLoader loader_;
+    engine::LandLight light_;
     engine::LoadedLand land_;
     engine::LandChanges changes_;
     engine::Painter& painter_;

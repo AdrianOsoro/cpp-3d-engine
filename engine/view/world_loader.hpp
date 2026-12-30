@@ -139,6 +139,8 @@ public:
     // How this number looks, for whoever makes meshes of their own with the land's materials; nullptr as long as that is not known.
     // It holds until the next update().
     const LookTable* looks_of(CellId id) const { return knows(id) ? &kinds_->near : nullptr; }
+    // All looks known now, for errands: they may go on reading them. nullptr before there are any.
+    std::shared_ptr<const LookTable> looks() const { return kinds_ ? std::shared_ptr<const LookTable>(kinds_, &kinds_->near) : nullptr; }
     WorldSave* save() const { return save_; }
     std::shared_ptr<const CellRules> rules() const { return kinds_ ? kinds_->rules : nullptr; }
     std::shared_ptr<const HandTable> hands() const { return kinds_ ? kinds_->hands : nullptr; }
