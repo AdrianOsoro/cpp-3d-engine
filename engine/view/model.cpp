@@ -335,8 +335,7 @@ BoxModel load_model(const std::filesystem::path& path) {
 }
 
 void place_parts(const BoxModel& model, const Pose& pose, const Drives& drives, Place eye, std::span<Placement> parts) {
-    // Minus, because a compass goes round the other way than the right hand about y.
-    const Placement whole = shift_by(pose.at - eye) * turn_about(1, -pose.turn) * (pose.tilt == 0 ? Placement{} : turn_about(0, pose.tilt));
+    const Placement whole = placement(pose, eye);
     for (std::size_t i = 0; i < model.parts.size(); ++i) {
         const ModelPart& part = model.parts[i];
         Placement& out = parts[i];

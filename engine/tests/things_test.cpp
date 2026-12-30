@@ -214,7 +214,7 @@ std::vector<std::uint64_t> play(unsigned threads) {
     NearGrid near(4);
     Dice dice;
     for (std::uint32_t i = 0; i < 9000; ++i) {
-        const auto somewhere = [&] { return Pose{{dice.next(400) * 0.5, 0, dice.next(400) * 0.5 - 100}, 0, 0}; };
+        const auto somewhere = [&] { return posed({dice.next(400) * 0.5, 0, dice.next(400) * 0.5 - 100}, 0, 0); };
         things.make(somewhere(), Name{i}, Before{});
         if (i % 3 == 0) {
             things.make(somewhere(), Name{i}, Speed{0.3F, -0.1F});
@@ -231,12 +231,12 @@ std::vector<std::uint64_t> play(unsigned threads) {
                 close += other.thing == self ? 0 : 1;
             });
             pose.at.x += sum;
-            pose.turn += static_cast<float>(sum);
+            pose.turn = turn_about({0, 1, 0}, static_cast<float>(sum)) * pose.turn;
             name.number = name.number * 31 + static_cast<std::uint32_t>(close);
             if (close > 9) {
                 later.remove(self);
             } else if (close == 0) {
-                later.make(Pose{pose.at, 1, 0}, Name{name.number + 1});
+                later.make(posed(pose.at, 1, 0), Name{name.number + 1});
             } else if (close == 3) {
                 later.set(self, Speed{1, 1});
             } else if (close == 5) {
@@ -356,11 +356,19 @@ void test_near() {
 }
 
 void test_motion() {
-    const Pose from{{100, 0, 0}, 3.0F, 0}, to{{102, 1, -4}, -3.0F, 0.2F};
+    const Pose from = posed({100, 0, 0}, 3.0F, 0), to = posed({102, 1, -4}, -3.0F, 0.2F);
     const Pose half = between(from, to, 0.5F);
-    CHECK(half.at.x == 101 && half.at.y == 0.5 && half.at.z == -2 && std::abs(half.tilt - 0.1F) < 1e-6F);
-    CHECK(std::abs(std::abs(half.turn) - std::numbers::pi_v<float>) < 1e-5F);  // over the south, not all the way round
-    const Vec3 north = ahead(Pose{}), east = ahead(Pose{{}, std::numbers::pi_v<float> / 2, 0});
+    CHECK(half.at.x == 101 && half.at.y == 0.5 && half.at.z == -2);
+    const Pose level = between(from, posed({}, -3.0F), 0.5F);
+    CHECK(std::abs(std::abs(compass(level)) - std::numbers::pi_v<float>) < 1e-5F);  // over the south, not all the way round
+    // Turned and tilted at once, it goes about one axis: halfway it is as far from both ends, and together that is the whole way.
+    const auto apart = [](const Pose& a, const Pose& b) { return 2 * std::acos(std::min(1.0F, std::abs(dot(a.turn, b.turn)))); };
+    CHECK(std::abs(apart(from, half) - apart(half, to)) < 1e-3F && std::abs(apart(from, half) * 2 - apart(from, to)) < 1e-3F);
+    CHECK(std::abs(std::asin(ahead(half).y) - 0.1F) < 1e-3F);
+    for (const float turn : {-3.0F, -1.0F, 0.0F, 2.5F}) {
+        CHECK(std::abs(compass(posed({}, turn, 0.4F)) - turn) < 1e-5F);
+    }
+    const Vec3 north = ahead(Pose{}), east = ahead(posed({}, std::numbers::pi_v<float> / 2, 0));
     CHECK(north.z == -1 && std::abs(east.x - 1) < 1e-6F && std::abs(east.z) < 1e-6F);
 
     Jobs jobs(2);

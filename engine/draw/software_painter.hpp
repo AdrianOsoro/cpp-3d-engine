@@ -10,6 +10,7 @@
 #include "engine/base/handles.hpp"
 #include "engine/base/jobs.hpp"
 #include "engine/platform/screen.hpp"
+#include "engine/view/daylight.hpp"
 
 namespace engine {
 
@@ -24,6 +25,7 @@ public:
     void forget_model(ModelHandle model) override;
     void place_models(std::span<const ModelGroup> groups) override { groups_ = groups; }
     void draw(const Camera& camera, std::span<const DrawItem> items) override;
+    void use_daylight(const Daylight& day) { day_ = day; }  // from now on; before that it is afternoon()
 
     int width() const { return width_; }
     int height() const { return height_; }
@@ -46,9 +48,6 @@ private:
         float inverse_depth = 0;
         std::uint32_t look = 0;
     };
-    struct Colour {
-        float r = 0, g = 0, b = 0;
-    };
 
     void flatten(const DrawItem& item, std::vector<Face>& out) const;
     bool flatten(const Vertex* corners, const DrawItem& item, Layer layer, Face& face) const;
@@ -63,9 +62,8 @@ private:
     Vec3 ray(float x, float y) const;  // to a point of the picture, one metre deep
     bool is_hole(Vec3 from_eye, Side side) const;
     // `in_cells`: each cell gets a shade of its own. A thing that moves through cells would flicker.
-    Colour lit(const Material& material, Vec3 normal, Vec3 from_eye, bool in_cells) const;
-    Colour colour_of(std::uint32_t look, Vec3 from_eye) const;
-    Colour sky(Vec3 direction) const;
+    Vec3 lit(const Material& material, Vec3 normal, Vec3 from_eye, bool in_cells) const;
+    Vec3 colour_of(std::uint32_t look, Vec3 from_eye) const;
 
     int width_, height_;
     Jobs& jobs_;
@@ -84,9 +82,10 @@ private:
     std::span<const ModelGroup> groups_;
     std::vector<Batch> batches_;
     Camera camera_;
+    Daylight day_ = afternoon();
     std::vector<std::vector<Face>> faces_;  // one list for each item and batch of models, so that threads never share one
     std::vector<Point> points_;
-    std::vector<Colour> colours_;
+    std::vector<Vec3> colours_;
     std::vector<std::uint8_t> rgb_;
 };
 
