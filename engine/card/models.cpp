@@ -45,7 +45,7 @@ Models::Models(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(devi
 ModelHandle Models::keep(const BoxModel& model) {
     must_fit(model);
     std::vector<Word> words;
-    words.reserve(model.boxes.size() * 3 + model.palette.size());
+    words.reserve(model.boxes.size() * 3 + 2 * model.palette.size());
     for (const ModelBox& box : model.boxes) {
         words.push_back(word(box.low, box.part));
         words.push_back(word(box.high, 0));
@@ -54,6 +54,7 @@ ModelHandle Models::keep(const BoxModel& model) {
     }
     for (const Material& m : model.palette) {
         words.push_back(word({m.red, m.green, m.blue}, std::bit_cast<std::uint32_t>(m.opacity + (m.glows ? 2.0F : 0.0F))));
+        words.push_back(word({m.rough, m.metal, 0}, 0));
     }
     Kept kept{.buffer = {}, .boxes = static_cast<std::uint32_t>(model.boxes.size()), .parts = static_cast<std::uint32_t>(model.parts.size()), .colours = static_cast<std::uint32_t>(model.colours),
               .variants = static_cast<std::uint32_t>(model.variants), .any_clear = std::ranges::any_of(model.palette, [](const Material& m) { return m.opacity < 1; }), .around = {}};

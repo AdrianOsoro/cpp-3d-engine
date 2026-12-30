@@ -1,7 +1,7 @@
 // How the boxes of models lie on the card. Used by the programs that draw them, and their shadows.
 // First the boxes, three words of four numbers each:
 //   lowest corner, part; highest corner, nothing; the colours of its six sides, 16 bits each, and nothing
-// then the palette, one word for each colour: red, green, blue, and opacity + 2 if it glows.
+// then the palette, two words for each colour: red, green, blue, and opacity + 2 if it glows; how rough, how much metal.
 layout(std430, set = 0, binding = 0) readonly buffer Models { uvec4 model[]; };
 layout(std430, set = 0, binding = 1) readonly buffer Placements { vec4 rows[]; };  // three for each part of each thing, from the eye
 layout(std430, set = 0, binding = 2) readonly buffer Variants { uint variants[]; };  // one for each thing
@@ -20,6 +20,7 @@ const uint kTwoTriangles[6] = uint[](0, 1, 2, 0, 2, 3);
 struct Corner {
     vec3 at;        // from the eye
     vec4 material;  // colour, and opacity + 2 if it glows
+    vec2 look;      // how rough, how much metal
     vec3 normal;
     bool wanted;    // if not, its side is for the other pass
 };
@@ -29,7 +30,9 @@ Corner corner_of_model() {
     const uint thing = gl_InstanceIndex;
     const uint colour = model[box + 2][side >> 1] >> (side & 1u) * 16u & 0xffffu;
     Corner made;
-    made.material = uintBitsToFloat(model[more.x + variants[group.y + thing] * group.w + colour]);
+    const uint word = more.x + (variants[group.y + thing] * group.w + colour) * 2u;
+    made.material = uintBitsToFloat(model[word]);
+    made.look = uintBitsToFloat(model[word + 1u].xy);
     const bool clear = (made.material.a >= 2.0 ? made.material.a - 2.0 : made.material.a) < 1.0;
     const vec3 low = uintBitsToFloat(model[box].xyz), high = uintBitsToFloat(model[box + 1].xyz);
     const vec4 at = vec4(mix(low, high, bvec3(corner & 1u, corner & 2u, corner & 4u)), 1.0);

@@ -6,6 +6,7 @@
 
 #include "engine/base/must.hpp"
 #include "engine/draw/directions.hpp"
+#include "engine/view/surface.hpp"
 
 namespace engine {
 
@@ -23,13 +24,6 @@ std::uint32_t mix_up(int x, int y, int z) {
 Vec3 normal_of(Side side) {
     const float direction = is_positive(side) ? 1.0F : -1.0F;
     return {axis_of(side) == 0 ? direction : 0, axis_of(side) == 1 ? direction : 0, axis_of(side) == 2 ? direction : 0};
-}
-
-// The sky's light on a face that looks anywhere: the light on the three sides nearest to it, by how far it turns to each. The squares
-// add up to 1, so a face that looks straight to one side gets exactly that side's.
-Vec3 sky_light_on(const Daylight& day, Vec3 normal) {
-    const auto from = [&](Side positive, Side negative, float n) { return day.sky_light[index_of(n >= 0 ? positive : negative)] * (n * n); };
-    return from(Side::east, Side::west, normal.x) + from(Side::up, Side::down, normal.y) + from(Side::south, Side::north, normal.z);
 }
 
 }  // namespace
@@ -285,16 +279,14 @@ Vec3 SoftwarePainter::lit(const Material& material, Vec3 normal, Vec3 from_eye, 
     if (material.glows) {
         colour = colour * day_.glowing;
     } else {
-        const Vec3 around = sky_light_on(day_, normal), arrives = with_light_thrown_back(corners, colour);
-        Vec3 light = day_.sun_light * std::max(0.0F, dot(day_.to_sun, normal)) + Vec3{around.x * arrives.x, around.y * arrives.y, around.z * arrives.z};
+        colour = thrown_back(day_, material, normal, from_eye, corners);
         const float distance = std::sqrt(dot(from_eye, from_eye));
         if (in_cells && distance < 200) {
             // Each block a little lighter or darker, so that near ones can be told apart.
             const auto cell = [&](double eye, float v, float outward) { return static_cast<int>(std::floor(eye + static_cast<double>(v) - 0.01 * static_cast<double>(outward))); };
             const std::uint32_t chance = mix_up(cell(camera_.eye.x, from_eye.x, normal.x), cell(camera_.eye.y, from_eye.y, normal.y), cell(camera_.eye.z, from_eye.z, normal.z)) & 0xff;
-            light = light * (1 + (static_cast<float>(chance) / 255 - 0.5F) * 0.16F * (1 - distance / 200));
+            colour = colour * (1 + (static_cast<float>(chance) / 255 - 0.5F) * 0.16F * (1 - distance / 200));
         }
-        colour = {colour.x * light.x, colour.y * light.y, colour.z * light.z};
     }
     return through_haze(day_, colour, from_eye);
 }

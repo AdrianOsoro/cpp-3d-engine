@@ -41,6 +41,8 @@ struct Material {
     float red = 1, green = 0, blue = 1;  // of linear light, so that light can be added up
     float opacity = 1;
     bool glows = false;
+    float rough = 1;  // 0: a mirror, 1: dull. See view/surface.hpp
+    float metal = 0;  // 1: metal
     friend bool operator==(const Material&, const Material&) = default;
 };
 
