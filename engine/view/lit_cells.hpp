@@ -15,7 +15,7 @@ namespace engine {
 
 class CellLight;
 
-// Four bytes for each cell, x fastest, then y, then z, as a graphics card wants a picture with depth: the sky's level and that of what
+// Four bytes for each cell, x fastest, then y, then z, as a graphics card wants a stack of pictures: the sky's level and that of what
 // glows, both 0 to 255 and 0 where the cell is closed; whether it is open, 0 or 255; nothing. A mean of neighbours, divided by the
 // mean of the third, is then the mean of the open ones alone, and walls darken nothing.
 using LitTexels = std::array<std::uint8_t, 4 * kSectionCells>;

@@ -1,4 +1,4 @@
-// The light of the cells (view/lit_cells.hpp) as a picture with depth on the graphics card.
+// The light of the cells (view/lit_cells.hpp) as a stack of pictures on the graphics card, one for each step along z.
 #pragma once
 
 #include <array>

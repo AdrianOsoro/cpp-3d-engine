@@ -553,7 +553,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   spread from cell to cell through what is open, up to 15 cells far. When a door shuts or a lamp goes out, all light that may have come from
   there is taken away first, then what is left flows back in: `engine_cell_light_test` compares that with sums that try every cell again and
   again. A change costs 0.04 ms, a box of 256 x 128 x 256 cells 0.3 s from nothing. `Painter::light_cells` takes the levels; on the card they
-  are a picture with depth, so blocks, models and shapes all find their light by where they are, for one or two looks each. The lab's "Dark
+  are a stack of pictures, so blocks, models and shapes all find their light by where they are, for two or four looks each. The lab's "Dark
   house" shows it.
 - **The eye gets used to the light.** `Painter::adapt_eye` (`view/eye.hpp`): a small copy of each picture says how bright it is, by the
   logarithm, and one pixel on the card remembers how far the eye is open and moves there: about a second into the dark, less before what is
