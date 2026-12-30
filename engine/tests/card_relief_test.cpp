@@ -110,6 +110,23 @@ void test_from_afar(Card& card) {
     CHECK(furthest(fine, even) <= 1 && furthest(even, smooth) > 3);
 }
 
+// A corner may say nothing of where the right of its picture points to, or something that makes no sense. Then the light is that of a level surface; one
+// point that is not a number would grow to a black square in the glow.
+void test_no_direction(Card& card) {
+    Scene scene(card);
+    const Vec3 up{0, 1, 0};
+    const Picture level = scene.picture(floor(up, {1, 0, 0}, 1), nullptr, 0.5F);
+    for (const Vec3 along : {Vec3{0, 0, 0}, Vec3{0, 1, 0}, Vec3{0, -1, 0}}) {
+        Shape shape = floor(up, {1, 0, 0}, 1);
+        for (auto& corner : shape.corners) {
+            corner.along = {along.x, along.y, along.z, 1};
+        }
+        const int off = furthest(level, scene.picture(shape, nullptr, 0.5F));
+        std::println("a picture whose right points to {} {} {}: off by {} at most", along.x, along.y, along.z, off);
+        CHECK(off <= 1);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -122,4 +139,5 @@ int main() {
     keep_driver_loaded();
     test_leans(*card);
     test_from_afar(*card);
+    test_no_direction(*card);
 }

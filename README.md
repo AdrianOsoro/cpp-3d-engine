@@ -14,15 +14,18 @@ Melbourne Open Data (CC BY 4.0).*
 
 - **Large worlds out of blocks**, loaded round the player while they move, with five levels of detail.
 - **Drawing with the graphics card** through SDL3, or without one, for tests and pictures. Fewer pixels can be drawn and enlarged (AMD's FSR 1).
+- **Light of a real day:** a sky with clouds, haze and a sun, whose soft shadows fall from buildings, trees and whatever moves; bright things glow.
+- **Bodies that tumble, stack and roll** (rigid bodies), by a solver of our own. They are seen as outlines for now, in the lab.
 - **Moving:** walking, jumping, climbing steps, swimming and flying, with boxes that fall and slide. The same input gives the same result on any number of threads.
+- **Recording:** a game of any kind can be written down while it is played, and played again exactly.
 - **Changing the world:** take blocks away, put them down, open doors. It is saved so that a crash or a power cut does not spoil it.
 - **Many moving things**, creatures that walk by themselves, a menu, settings, and gamepads.
 - **Finding faults:** a log, a profiler, a counter of memory requests, and tests with memory and race checks.
 
 ## What comes next
 
-Objects that tumble, stack and roll; models with real materials; sky, sun and shadows; hinges, ropes and vehicles. The steps, and when each counts as
-finished, are in [engine/ROADMAP.md](engine/ROADMAP.md), the technical goals in [engine/OBJECTIVES.md](engine/OBJECTIVES.md).
+Models of any shape with real materials and textures, water that mirrors the sky, softer light in corners; then hinges, ropes and vehicles. The steps,
+and when each counts as finished, are in [engine/ROADMAP.md](engine/ROADMAP.md), the technical goals in [engine/OBJECTIVES.md](engine/OBJECTIVES.md).
 
 ## Build and test
 
@@ -37,6 +40,8 @@ ctest --preset release -L engine_alone --parallel 8        # needs neither a win
 `scripts/lab.sh` builds and starts the lab: small worlds that each show one thing the engine can do. It needs no map and no city.
 
 `scripts/fly.sh` builds the engine and starts it in the test world. That needs the map data in `data/`, which is too large for this repository.
+
+`scripts/readme-picture.sh` takes the picture above again, from the same place, whenever the graphics have changed.
 
 ## Where things are
 

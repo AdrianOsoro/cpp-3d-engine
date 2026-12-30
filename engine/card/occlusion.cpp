@@ -63,7 +63,7 @@ SDL_GPUTexture* Occlusion::run(SDL_GPUCommandBuffer* buffer, const Camera& camer
     SDL_GPUColorTargetInfo target{};
     target.load_op = SDL_GPU_LOADOP_DONT_CARE;
     target.store_op = SDL_GPU_STOREOP_STORE;
-    target.cycle = true;
+    target.cycle = false;  // see draw_picture()
     {
         target.texture = open_.get();
         const RenderPass pass(buffer, "occlusion", target);
