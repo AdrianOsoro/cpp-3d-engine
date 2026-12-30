@@ -1,0 +1,1 @@
+engine_test(rigid_walker_ways_test LINK engine_rigid)

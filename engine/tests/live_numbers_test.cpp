@@ -78,7 +78,7 @@ struct Worker final : Game {
         CHECK(idle == 0 && live.busy() > 0.4);
         CHECK(memory_before > 1'000'000 && live.memory() > memory_before + 150'000'000);
         CHECK(notes.frames >= 80 && notes.last > 0.016F && notes.last < 0.018F);
-        CHECK(notes.words.at("frames").starts_with("6") && notes.words.contains("draw calls") && notes.words.contains("memory"));
+        CHECK(notes.words.at("frames").starts_with("6") && notes.words.at("frames").ends_with(" ms") && notes.words.at("1 in 100").contains("worst") && notes.words.contains("draw calls") && notes.words.contains("memory"));
         CHECK(asked <= 1);  // the list of the counts
     }
     void step(const Actions&) override {}
