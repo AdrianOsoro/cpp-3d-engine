@@ -7,10 +7,11 @@
 //                             whatever only the world itself understands
 //   wait SECONDS [ACTION...]  forward, back, left, right, or an action by its name in keys.hpp: held as long as that
 //   aim X Y Z, look YAW PITCH turns the head to a point, or by degrees; yaw 0 is north, 90 east
-//   go X Z                    walks straight on to there
+//   go X Z [ACTION...]        walks straight on to there, or runs or flies if the actions say so
 //   slot 1..9                 chooses from the row
 //   use, attack [SECONDS]     presses once, or holds
 //   above HEIGHT, below HEIGHT, cell X Y Z NAME     fail if it is not so
+//   memory NAME               says how much memory and how many open files the program has
 //   picture NAME              saves what the screen shows after this
 #pragma once
 
@@ -38,6 +39,7 @@ public:
         bool menu_open = false;       // then every key and button is the menu's
         std::string_view trouble = {};  // why the last world could not be entered, if that is so
         std::function<std::string(engine::Int3)> name_of_cell;
+        std::function<std::string()> memory;
     };
 
     PlayList() = default;

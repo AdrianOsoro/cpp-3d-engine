@@ -187,6 +187,20 @@ ctest --preset debug -L engine_alone --parallel 8
 
 Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
 
+**`ctest --preset release` leaves one test out: `engine_long_run`.** It takes half a minute (34 s) on a laptop
+with nothing else to do, and over three minutes (188 s) on the same one when it is busy. Run it before a pull request that touches loading, memory or the graphics card:
+
+```bash
+ctest --preset long   # needs build/city-regions and a graphics card
+```
+
+It flies for more than ten minutes of game time over all 36 regions of the city, three rounds, and after the third the game may hold no more
+memory and no more open files than after the first. `ctest --test-dir build` without a preset runs it with all others.
+
+What the game *holds* from the system rises ever more slowly: about 210 MB at the start, 429 MB after 20 such rounds, 451 after 40, most of it
+free, while what is in use stays near 135 MB. It is no leak. The system's allocator keeps several heaps, 13 here, so that threads do not wait
+for each other. Each grows towards the most that was ever needed in it at once, and what is given back there waits for the next region.
+
 A debug build lets Vulkan check every call to the graphics card (the validation layer), and a test fails on every message of it.
 `scripts/get-engine-packages.sh --checks` fetches the checks into `build/packages`; without them a debug build says so and goes on. A
 release build knows nothing of them. Everything on the card has a name (`card/named.hpp`), so a message says which thing is meant.
@@ -408,7 +422,7 @@ Races between threads, which AddressSanitizer does not see, are looked for in a 
 cmake --preset threads && cmake --build --preset threads && ctest --preset threads
 ```
 
-That runs the tests of `base/jobs`, `base/errands` and those parts of loading and of changing
+That runs the tests of `base/jobs`, `base/errands`, things, creatures and saving, and those parts of loading and of changing
 the land that have real threads, in a few minutes. One more test
 makes a race on purpose, and fails if nobody notices it.
 
