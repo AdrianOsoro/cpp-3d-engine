@@ -123,9 +123,14 @@ Vec3 World::angular_momentum(BodyId id) const {
 
 void World::push(BodyId id, Vec3 push, Vec3 from_middle) {
     wake(id);
+    bear(id, push, from_middle);
+}
+void World::bear(BodyId id, Vec3 push, Vec3 from_middle) {
     Body& b = bodies_[id.slot];
-    b.velocity = b.velocity + push * b.per_kilo;
-    b.spin = b.spin + b.loose * cross(from_middle, push);
+    if (!b.asleep) {
+        b.velocity = b.velocity + push * b.per_kilo;
+        b.spin = b.spin + b.loose * cross(from_middle, push);
+    }
 }
 
 void World::wake(BodyId id) {
