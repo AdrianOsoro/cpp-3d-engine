@@ -6,15 +6,18 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
 #include "engine/base/files.hpp"
+#include "engine/tools/convert/picture.hpp"
 
 namespace convert {
 
@@ -25,6 +28,7 @@ using namespace engine;
 constexpr std::uint64_t kLargestFile = std::uint64_t{1} << 30;
 // A few lines of text can show one mesh a million times. More than this is no model for a game.
 constexpr std::size_t kMostCorners = 20'000'000, kMostNodes = 1'000'000;
+constexpr std::int64_t kMostPoints = std::int64_t{1} << 28;  // of all pictures together: a gigabyte
 
 [[noreturn]] void refuse(const std::string& why) { throw std::runtime_error(why); }
 
@@ -71,17 +75,19 @@ Vec3 any_across(Vec3 normal) {  // of length 1
     return unit(cross(other, normal));
 }
 
-// Other files that the model names must lie beside it or below: a model from a stranger must not make us read anything else.
-void must_be_near(const char* uri) {
+// Other files that the model names must lie beside it or below: a model from a stranger must not make us read anything else. Returns the
+// name in plain letters; data that stands in the text itself has none.
+std::string must_be_near(const char* uri) {
     std::string name(uri);
     if (name.starts_with("data:")) {
-        return;
+        return {};
     }
     name.resize(cgltf_decode_uri(name.data()));
     const std::filesystem::path path(name);
     if (name.empty() || name.find_first_of(std::string_view(":\\\0", 3)) != std::string::npos || path.has_root_path() || std::ranges::find(path, std::filesystem::path("..")) != path.end()) {
         refuse("it wants to read the file '" + name + "', which does not lie beside it");
     }
+    return name;
 }
 
 // cgltf_validate() adds and multiplies numbers of the file without asking whether they fit, and then reads. So this comes first.
@@ -177,7 +183,7 @@ std::vector<std::uint32_t> triangles_of(const cgltf_primitive& piece, std::size_
 
 class Reader {
 public:
-    explicit Reader(const cgltf_data& data) : data_(data) {}
+    Reader(const cgltf_data& data, std::filesystem::path folder) : data_(data), folder_(std::move(folder)) {}
 
     Read read() {
         for (const cgltf_material& material : std::span(data_.materials, data_.materials_count)) {
@@ -221,11 +227,80 @@ private:
         }
         const float strength = from.has_emissive_strength ? from.emissive_strength.emissive_strength : 1;
         to.glows = {from.emissive_factor[0] * strength, from.emissive_factor[1] * strength, from.emissive_factor[2] * strength};
-        tell(look.base_color_texture.texture != nullptr || look.metallic_roughness_texture.texture != nullptr || from.normal_texture.texture != nullptr ||
-                 from.occlusion_texture.texture != nullptr || from.emissive_texture.texture != nullptr, "its pictures (textures)");
+        if (from.has_pbr_metallic_roughness && look.base_color_texture.texture != nullptr) {
+            to.picture = picture_of(look.base_color_texture);
+        }
+        tell(look.metallic_roughness_texture.texture != nullptr || from.normal_texture.texture != nullptr || from.occlusion_texture.texture != nullptr || from.emissive_texture.texture != nullptr,
+             "its pictures of anything but colour (metal, roughness, bumps, shade, light)");
         tell(from.alpha_mode != cgltf_alpha_mode_opaque, "what lets light through: it will be solid");
         tell(from.double_sided != 0, "the back of thin sheets, which will not be seen");
         out_.model.materials.push_back(std::move(to));
+    }
+
+    std::uint32_t picture_of(const cgltf_texture_view& from) {
+        const cgltf_image* const image = from.texture->image;
+        if (image == nullptr) {
+            tell(true, "pictures that are neither PNG nor JPEG");
+            return kNoPicture;
+        }
+        if (from.texcoord != 0 || (from.has_transform && from.transform.has_texcoord && from.transform.texcoord != 0)) {
+            tell(true, "pictures that lie on a second set of places (UV map)");
+            return kNoPicture;
+        }
+        tell(from.has_transform != 0, "that a picture is moved, turned or scaled on its surface");
+        const cgltf_sampler* const how = from.texture->sampler;
+        tell(how != nullptr && (how->wrap_s != cgltf_wrap_mode_repeat || how->wrap_t != cgltf_wrap_mode_repeat), "that a picture ends, or is mirrored, at its edge: it repeats");
+        const auto [at, is_new] = pictures_.try_emplace(image, static_cast<std::uint32_t>(out_.model.pictures.size()));
+        if (is_new) {
+            const Bytes file = file_of(*image);
+            const Size size = size_of_picture(file);
+            if ((points_ += std::int64_t{size.width} * size.height) > kMostPoints) {
+                refuse("its pictures are too large");
+            }
+            out_.model.pictures.push_back(read_picture(file));
+        }
+        return at->second;
+    }
+
+    // A picture lies in the data of the model, in its text, or in a file beside it.
+    Bytes file_of(const cgltf_image& image) const {
+        if (image.buffer_view != nullptr) {
+            const auto* const data = static_cast<const std::uint8_t*>(image.buffer_view->buffer->data);
+            if (data == nullptr) {
+                refuse("a picture has no data");
+            }
+            const auto* const start = data + image.buffer_view->offset;
+            return {start, start + image.buffer_view->size};
+        }
+        if (image.uri == nullptr) {
+            refuse("a picture has no data");
+        }
+        if (const std::string name = must_be_near(image.uri); !name.empty()) {
+            const InputFile file(folder_ / name);
+            if (file.size() > kLargestFile) {
+                refuse("a picture is larger than a gigabyte");
+            }
+            return file.read(0, file.size());
+        }
+        const std::string_view text(image.uri);
+        constexpr std::string_view kMark = ";base64,";
+        const std::size_t mark = text.find(kMark);
+        if (mark == std::string_view::npos) {
+            refuse("a picture in its text is not in base64");
+        }
+        std::string_view letters = text.substr(mark + kMark.size());
+        while (letters.ends_with('=')) {
+            letters.remove_suffix(1);
+        }
+        const std::size_t bytes = letters.size() * 3 / 4;
+        const cgltf_options options{};
+        void* raw = nullptr;
+        if (bytes == 0 || cgltf_load_buffer_base64(&options, bytes, letters.data(), &raw) != cgltf_result_success) {
+            refuse("a picture in its text is damaged");
+        }
+        const std::unique_ptr<void, decltype(&std::free)> hold(raw, &std::free);
+        const auto* const start = static_cast<const std::uint8_t*>(raw);
+        return {start, start + bytes};
     }
 
     // Everything that the scene shows, each with where it stands. No recursion, and no node twice: the file may be a trap.
@@ -387,7 +462,10 @@ private:
     }
 
     const cgltf_data& data_;
+    std::filesystem::path folder_;
     Read out_;
+    std::unordered_map<const cgltf_image*, std::uint32_t> pictures_;  // only looked up in, never walked through
+    std::int64_t points_ = 0;
     std::size_t corners_ = 0;
 };
 
@@ -436,7 +514,7 @@ Read read(const std::filesystem::path& path) {
     must_succeed(cgltf_load_buffers(&options, data.get(), path.c_str()));
     must_lie_within(*data);
     must_succeed(cgltf_validate(data.get()));
-    Read out = Reader(*data).read();
+    Read out = Reader(*data, path.parent_path()).read();
     try {
         must_fit(out.model);
     } catch (const std::invalid_argument& error) {

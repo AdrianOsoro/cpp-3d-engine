@@ -1,5 +1,7 @@
-# A model from a file, the whole way: engine_convert makes a .shape from the lamp's glTF, and the lab shows it, the same twice and as approved.
-# A file that is missing, damaged or something else ends the lab in words. To approve a new picture, after looking at it:
+# A model from a file, the whole way: engine_convert makes a .shape from the glTF of a lamp, and of a crate that wears a
+# picture, and the lab shows them, the same twice and as approved.
+# A file that is missing, damaged or something else ends the lab in words. To approve a new picture, after looking at it
+# (the same for the crate):
 #   build/engine/engine_convert engine/tests/models/lamp.gltf build/lamp.shape
 #   build/engine/engine_lab --model build/lamp.shape --steps 200 --picture build/lamp.ppm --approve engine/tests/models/lamp.ppm
 include(${CMAKE_CURRENT_LIST_DIR}/find_card.cmake)
@@ -11,20 +13,22 @@ file(REMOVE_RECURSE ${FOLDER})
 file(MAKE_DIRECTORY ${FOLDER})
 set(models ${CMAKE_CURRENT_LIST_DIR}/models)
 
-execute_process(COMMAND ${CONVERT} ${models}/lamp.gltf lamp.shape WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE told)
-if(NOT code EQUAL 0 OR told MATCHES "left out")
-  message(FATAL_ERROR "engine_convert: ${code}\n${told}")
-endif()
-foreach(number 1 2)
-  execute_process(COMMAND ${LAB} --model lamp.shape --steps 200 --picture lamp_${number}.ppm --like ${models}/lamp.ppm WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE errors)
-  if(NOT code EQUAL 0)
-    message(FATAL_ERROR "the lamp in the lab: ${code}\n${told}${errors}Look at the pictures in ${FOLDER}.")
+foreach(model lamp crate)
+  execute_process(COMMAND ${CONVERT} ${models}/${model}.gltf ${model}.shape WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE told)
+  if(NOT code EQUAL 0 OR told MATCHES "left out")
+    message(FATAL_ERROR "engine_convert ${model}: ${code}\n${told}")
   endif()
-  file(SHA1 ${FOLDER}/lamp_${number}.ppm sum_${number})
+  foreach(number 1 2)
+    execute_process(COMMAND ${LAB} --model ${model}.shape --steps 200 --picture ${model}_${number}.ppm --like ${models}/${model}.ppm WORKING_DIRECTORY ${FOLDER} RESULT_VARIABLE code OUTPUT_VARIABLE told ERROR_VARIABLE errors)
+    if(NOT code EQUAL 0)
+      message(FATAL_ERROR "the ${model} in the lab: ${code}\n${told}${errors}Look at the pictures in ${FOLDER}.")
+    endif()
+    file(SHA1 ${FOLDER}/${model}_${number}.ppm sum_${number})
+  endforeach()
+  if(NOT sum_1 STREQUAL sum_2)
+    message(FATAL_ERROR "the pictures ${model}_1 and ${model}_2 in ${FOLDER} differ")
+  endif()
 endforeach()
-if(NOT sum_1 STREQUAL sum_2)
-  message(FATAL_ERROR "the pictures 1 and 2 in ${FOLDER} differ")
-endif()
 
 file(WRITE ${FOLDER}/words.shape "this is no model")
 file(WRITE ${FOLDER}/half.shape "SHPE")
@@ -34,4 +38,4 @@ foreach(wrong missing words half)
     message(FATAL_ERROR "${wrong}.shape should be refused by name: ${code}\n${told}")
   endif()
 endforeach()
-message("the lamp: twice the same, as approved; three wrong files refused")
+message("the lamp and the crate: twice the same, as approved; three wrong files refused")
