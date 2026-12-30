@@ -48,7 +48,7 @@ const std::filesystem::path kFolder = std::filesystem::temp_directory_path() / (
 constexpr int kLeft = 3;
 constexpr unsigned kJobs = 4;
 
-class Short final : public Game {
+class Short final : public Game, public Recordable {
 public:
     explicit Short(Host& host) : host_(host) { keep_driver_loaded(); }
     void step(const Actions&) override {
@@ -62,6 +62,9 @@ public:
         CHECK(steps_ < 100'000);
     }
     void draw(Picture&, double) override {}
+    void write_start(ByteWriter&) const override {}
+    void begin_as(ByteReader&) override {}
+    std::uint64_t fingerprint() const override { return static_cast<std::uint64_t>(steps_); }
 
 private:
     Host& host_;
@@ -86,12 +89,13 @@ Told log_in(const std::filesystem::path& folder) {
 }
 
 // What run() returned, with only so many threads to be had.
-int play(int threads, bool one, Told& told) {
+int play(int threads, bool one, Told& told, const AppRules& more = {}) {
     const std::filesystem::path logs = kFolder / ((one ? "one " : "all ") + std::to_string(threads));
+    std::filesystem::remove_all(logs);
     one_only = one;
     asked = 0;
     given = threads;
-    const int code = run({.title = "few", .width = 200, .height = 120, .threads = kJobs, .logs = logs, .desktop = Desktop::none, .step_each_picture = true},
+    const int code = run({.title = "few", .width = 200, .height = 120, .threads = kJobs, .logs = logs, .record = more.record, .replay = more.replay, .desktop = Desktop::none, .step_each_picture = true},
                          [](Host& host) { return std::make_unique<Short>(host); });
     given = 1'000'000;
     told = log_in(logs);
@@ -131,6 +135,21 @@ int main() {
     }
     std::println("{} games ended with a sentence, {} went on with fewer threads", ended, went_on);
     CHECK(ended > 0 && went_on > 0);
+    // A game that is written down with a single thread for its jobs is the same with all of them, and a replay with too few of them
+    // goes on or ends with a sentence as well.
+    const std::filesystem::path file = kFolder / "game";
+    CHECK(play(1 + 3, true, told, {.record = file}) == kLeft && told.all.contains("no more threads"));
+    CHECK(play(1'000'000, false, told, {.replay = file}) == 0 && !told.all.contains("threads"));
+    const int for_replay = asked;
+    CHECK(for_replay > 3 && for_replay < all);
+    int refused = 0;
+    for (int threads = 1; threads < for_replay; ++threads) {
+        const int code = play(threads, false, told, {.replay = file});
+        CHECK((code == 0 || code == kFailed) && told.errors == (code == kFailed ? 1 : 0) && told.all.contains("no more threads"));
+        refused += code == kFailed ? 1 : 0;
+    }
+    std::println("replays: {} of {} ended with a sentence", refused, for_replay - 1);
+    CHECK(refused > 0);
     CHECK(play(1'000'000, true, told) == kLeft);
     std::filesystem::remove_all(kFolder);
 }

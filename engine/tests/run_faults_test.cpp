@@ -1,5 +1,6 @@
 // The graphics card is lost while a game runs in engine::run(). The program must end with kFailed and say why in one line of its
-// log, and the game's destructor must still save. card_faults_test.cpp does the same to the painter and the window alone.
+// log, and the game's destructor must still save. The game is written down meanwhile, and can be played again up to the step it had come to.
+// card_faults_test.cpp does the same to the painter and the window alone.
 //
 //   once        one single thing that SDL is asked for is refused, each in a game of its own
 //   for_ever    and everything after it, as when the card is lost
@@ -41,7 +42,7 @@ struct Seen {  // outlives the game
 };
 
 // Uses the card in each step for something else, and saves how far it came.
-class Saving final : public Game {
+class Saving final : public Game, public Recordable {
 public:
     Saving(Host& host, Seen& seen) : host_(host), seen_(seen), save_(kFolder / "world", 32) {
         keep_driver_loaded();
@@ -57,6 +58,9 @@ public:
         });
         seen_.ended = true;
     }
+    void write_start(ByteWriter&) const override {}
+    void begin_as(ByteReader&) override {}
+    std::uint64_t fingerprint() const override { return seen_.steps; }
     void step(const Actions&) override {
         ++seen_.steps;
         try {
@@ -114,7 +118,7 @@ int play(int refused, bool ever, std::set<std::string>& sentences) {
     calls = 0;
     watch_refused = false;
     Seen seen;
-    const AppRules rules{.title = "lost", .width = 200, .height = 120, .glow = true, .shadows = true, .logs = kFolder / "logs", .desktop = Desktop::none, .step_each_picture = true};
+    const AppRules rules{.title = "lost", .width = 200, .height = 120, .clouds = true, .glow = true, .shadows = true, .logs = kFolder / "logs", .record = kFolder / "game", .desktop = Desktop::none, .step_each_picture = true};
     const int code = run(rules, [&](Host& host) { return std::make_unique<Saving>(host, seen); });
     fail_at = -1;
     watch_refused = false;
@@ -131,6 +135,10 @@ int play(int refused, bool ever, std::set<std::string>& sentences) {
     if (seen.began) {
         const std::optional<Bytes> saved = WorldSave(kFolder / "world", 32).kept("steps");
         CHECK(saved && *saved == Bytes{seen.steps});
+        // Also the step in which it ended is in the recording. Without a card nothing is refused.
+        Seen again;
+        CHECK(run({.title = "lost", .replay = rules.record}, [&](Host& host) { return std::make_unique<Saving>(host, again); }) == 0);
+        CHECK(again.steps == seen.steps && again.ended);
     }
     CHECK(code == kLeft || code == kFailed || (code == kNoCard && !seen.began));  // the last: it was refused while the card was opened
     return code;

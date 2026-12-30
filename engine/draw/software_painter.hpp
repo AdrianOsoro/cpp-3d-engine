@@ -42,11 +42,15 @@ private:
         // One divided by the depth changes evenly across the picture: at + right * x + down * y.
         float at = 0, right = 0, down = 0;
         float distance = 0;
+        // For the shade of corners: the section's cells, where its corner lies from the eye, and how wide its cells are.
+        const ShadingCells* cells = nullptr;
+        Vec3 corner;
+        float cell = 1;
         int top = 0, bottom = 0;
     };
     struct Point {  // what one pixel shows
         float inverse_depth = 0;
-        std::uint32_t look = 0;
+        const Face* face = nullptr;
     };
 
     void flatten(const DrawItem& item, std::vector<Face>& out) const;
@@ -62,8 +66,9 @@ private:
     Vec3 ray(float x, float y) const;  // to a point of the picture, one metre deep
     bool is_hole(Vec3 from_eye, Side side) const;
     // `in_cells`: each cell gets a shade of its own. A thing that moves through cells would flicker.
-    Vec3 lit(const Material& material, Vec3 normal, Vec3 from_eye, bool in_cells) const;
-    Vec3 colour_of(std::uint32_t look, Vec3 from_eye) const;
+    // `corners`: how much of the sky's light they leave, see voxel/corners.hpp.
+    Vec3 lit(const Material& material, Vec3 normal, Vec3 from_eye, bool in_cells, float corners) const;
+    Vec3 colour_of(const Face& face, Vec3 from_eye) const;
 
     int width_, height_;
     Jobs& jobs_;

@@ -33,6 +33,7 @@ public:
     // `samples` is 1, 2, 4 or 8: how many points of each pixel are looked at along edges, which makes them smooth.
     // `to_sun`: from where the light comes, for good.
     CardPainter(Card& card, int width, int height, int samples = 4, Vec3 to_sun = kAfternoonSun);
+    CardPainter(Card& card, int width, int height, int samples, const Daylight& day);  // any light, also one without a sun
     ~CardPainter() override;
 
     void use_materials(std::span<const Material> materials) override;
