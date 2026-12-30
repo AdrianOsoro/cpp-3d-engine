@@ -19,6 +19,7 @@
 #include "engine/base/thread_name.hpp"
 #include "engine/card/card_painter.hpp"
 #include "engine/card/card_panel.hpp"
+#include "engine/card/loudspeaker.hpp"
 #include "engine/card/sdl_window.hpp"
 
 namespace engine {
@@ -146,8 +147,20 @@ int with_loop(Stage& stage, const AppRules& rules, const std::function<int(Loop&
     RealClock clock;
     Jobs jobs(rules.threads);
     Errands errands(std::max(3U, std::thread::hardware_concurrency()) - 2);  // one thread for the frames and one for the desktop; the rest may load
-    Loop loop(stage, clock, jobs, errands, {.step = rules.step, .step_each_picture = rules.step_each_picture, .title = rules.title, .actions = rules.actions, .record = rules.record, .traces = rules.traces});
+    Loop loop(stage, clock, jobs, errands, {.step = rules.step, .step_each_picture = rules.step_each_picture, .title = rules.title, .actions = rules.actions, .record = rules.record, .sound = rules.sound, .traces = rules.traces});
     return work(loop);
+}
+
+// Without one the game is only silent.
+std::unique_ptr<Loudspeaker> open_loudspeaker(Mixer& mixer) {
+    std::string why;
+    mixer.somebody_listens(true);
+    std::unique_ptr<Loudspeaker> out = Loudspeaker::open(mixer, why);
+    if (!out) {
+        mixer.somebody_listens(false);
+        log_warning("sound", "there is none: {}", why);
+    }
+    return out;
 }
 
 int play(const AppRules& rules, const Start& start) {
@@ -160,7 +173,10 @@ int play(const AppRules& rules, const Start& start) {
     std::println("{}", card->name());
     log_note("card", "{}", card->name());
     CardStage stage(*card, rules);  // ends last, after all that may still draw
-    return with_loop(stage, rules, [&](Loop& loop) { return loop.run(start); });
+    return with_loop(stage, rules, [&](Loop& loop) {
+        const std::unique_ptr<Loudspeaker> loudspeaker = rules.desktop == Desktop::yes && rules.sound.empty() ? open_loudspeaker(loop.mixer()) : nullptr;
+        return loop.run(start);
+    });
 }
 
 int play_again(const AppRules& rules, const Start& start) {

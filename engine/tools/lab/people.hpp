@@ -31,6 +31,7 @@ public:
 
     // One step of one of them; the walker comes from here. `looks`: where they turn to if they do not walk, or nothing.
     void step(std::size_t i, engine::rigid::World& world, const engine::rigid::WalkerWish& wish, engine::Vec3 looks, bool waves);
+    bool trod() const { return !heard_.empty(); }  // in the last step(): a foot came down
     const engine::rigid::Walker& walker(std::size_t i) const { return people_[i].walker; }
     // Adds all of them. `out` points into this until the next call. They take the numbers from `who` on.
     void show(const engine::Picture& picture, float share, std::vector<engine::ShapeGroup>& out, std::uint64_t who);

@@ -24,6 +24,7 @@
 #include "engine/platform/action_table.hpp"
 #include "engine/platform/knobs.hpp"
 #include "engine/platform/screen.hpp"
+#include "engine/sound/mixer.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/lamps.hpp"
 #include "engine/view/puff.hpp"
@@ -103,6 +104,9 @@ public:
     virtual Window& window() = 0;
     virtual Jobs& jobs() = 0;        // for the frame alone: never use them from an errand
     virtual Errands& errands() = 0;  // whoever sends one waits for it, or shares with it what it needs
+    // All that is to be heard: tell it in draw() where the ears are, and in step() what begins. What was kept there is given back before the game ends.
+    // Without loudspeakers, and in a replay, it plays nothing, so nothing in the world may depend on what it says.
+    virtual Mixer& mixer() = 0;
     virtual FrameTimes times() const = 0;
     virtual PictureNumbers numbers() const = 0;
     virtual Panel* panel() { return nullptr; }  // only in a tool that asked for one, see AppRules::panel
