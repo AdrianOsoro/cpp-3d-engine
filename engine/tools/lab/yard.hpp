@@ -59,7 +59,8 @@ public:
     Block(const Block&) = delete;
     Block& operator=(const Block&) = delete;
 
-    void draw(engine::Picture& picture, engine::Place middle_of_underside) const;
+    // `thing`: see DrawItem::thing.
+    void draw(engine::Picture& picture, engine::Place middle_of_underside, std::uint64_t thing) const;
 
 private:
     engine::Painter& painter_;

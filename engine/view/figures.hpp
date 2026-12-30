@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <span>
 #include <vector>
 
@@ -37,9 +38,10 @@ public:
     // far the picture lies between the last two steps. `throwing` gets those out of view as well, for their shadows may be in it.
     template <typename Kind>
     void add(Things& things, const Camera& camera, float share, double farthest, std::vector<DrawItem>& items, std::vector<DrawItem>* throwing = nullptr) const {
-        things.each<const Pose, const Before, const Kind>([&](const Pose& now, const Before& before, const Kind&) { add(between(before.pose, now, share), camera, farthest, items, throwing); });
+        things.each<const Pose, const Before, const Kind>([&](Thing thing, const Pose& now, const Before& before, const Kind&) { add(between(before.pose, now, share), camera, farthest, items, throwing, number_of(thing)); });
     }
-    void add(const Pose& pose, const Camera& camera, double farthest, std::vector<DrawItem>& items, std::vector<DrawItem>* throwing = nullptr) const;
+    // `thing`: see DrawItem::thing.
+    void add(const Pose& pose, const Camera& camera, double farthest, std::vector<DrawItem>& items, std::vector<DrawItem>* throwing = nullptr, std::uint64_t thing = 0) const;
 
 private:
     Painter& painter_;

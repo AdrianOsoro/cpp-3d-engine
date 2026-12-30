@@ -9,6 +9,7 @@
 //   sky         simulated: the clouds and the glow are refused, and the picture stays as it was
 //   shadows     simulated: the maps of the shadows are refused, or a picture in which some are drawn, and no shadow lies wrong
 //   water       simulated: the water is refused, or a picture with it, and where none is in view nothing is asked for it
+//   smooth      simulated: what smooths edges over time is refused, or a picture that it should mix in, and no picture is wrong afterwards
 //   watch       simulated: the threads that measure how long the card takes never hear from it
 //
 // tests/refusing_card.hpp makes SDL refuse.
@@ -519,6 +520,132 @@ int test_water() {
     return 0;
 }
 
+// What was seen before is mixed into each picture, so one that the card never drew must not count as seen.
+int test_smooth() {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return kSkipped;
+    }
+    keep_driver_loaded();
+    const std::vector<Mesh> meshes{a_mesh(32), a_mesh(4)};
+    std::vector<DrawItem> items;
+    const auto fill = [&](CardPainter& painter) {
+        painter.use_materials(kMaterials);
+        items = {{painter.keep(meshes[0]), {0, 0, 0}}, {painter.keep(meshes[1]), {12, 9, 4}}};
+    };
+    CardPainter painter(*card, 200, 120, 4);
+    fill(painter);
+    const auto draw = [&](CardPainter& with, double x) { with.draw(Camera::looking({x, 15, -8}, {x + 6, 0, 14}, 80, 200, 120), items); };
+    const auto picture_from = [&](double x) {
+        draw(painter, x);
+        return painter.rgb();
+    };
+    const std::vector<std::uint8_t> with_samples = picture_from(2);
+
+    // Switched on and off, each time with every call refused in turn: then all is as before.
+    for (const bool wanted : {true, false}) {
+        painter.smooth_over_time(!wanted);
+        const std::vector<std::uint8_t> before = picture_from(2);
+        painter.smooth_over_time(wanted);
+        calls = 0;
+        painter.smooth_over_time(!wanted);
+        painter.smooth_over_time(wanted);
+        const int all = calls;
+        painter.smooth_over_time(!wanted);
+        int refused = 0;
+        for (int at = 0; at < all; ++at) {
+            calls = 0;
+            fail_at = at;
+            const bool said_no = throws<std::runtime_error>([&] { painter.smooth_over_time(wanted); });
+            fail_at = -1;
+            CHECK(painter.smooths_over_time() == (said_no ? !wanted : wanted));
+            refused += said_no ? 1 : 0;
+            painter.smooth_over_time(!wanted);
+            painter.forget_pictures();
+            CHECK(picture_from(2) == before);
+        }
+        std::println("smoothing over time switched {}: refused at {} calls, and all stayed as it was", wanted ? "on" : "off", refused);
+        CHECK(refused > 10);
+    }
+    painter.smooth_over_time(false);
+    CHECK(picture_from(2) == with_samples);
+
+    // A picture that is refused, at each call in turn. The one after it begins anew: nobody knows what the card has done of the last one.
+    painter.smooth_over_time(true);
+    const std::vector<std::uint8_t> first = picture_from(3);
+    for (int i = 0; i < 5; ++i) {
+        picture_from(3);
+    }
+    CHECK(picture_from(3) != first);
+    calls = 0;
+    draw(painter, 3);
+    const int all = calls;
+    CHECK(all > 4);
+    for (int at = 0; at < all; ++at) {
+        picture_from(2.8);
+        picture_from(2.9);
+        calls = 0;
+        fail_at = at;
+        CHECK(throws<std::runtime_error>([&] { draw(painter, 3); }));
+        fail_at = -1;
+        CHECK(picture_from(3) == first);
+    }
+    std::println("a picture asks the card {} times; refused at any of them, the next one is right", all);
+
+    // The first picture with things that move needs room for where they were. That is refused as well, in a painter that has none yet.
+    const auto with_things = [&](CardPainter& with, double x) {
+        std::vector<DrawItem> all_items = items;
+        all_items.back().thing = 1;
+        all_items.back().corner.x += x;
+        with.draw(Camera::looking({2, 15, -8}, {8, 0, 14}, 80, 200, 120), all_items);
+    };
+    std::vector<std::uint8_t> right;
+    int asked = 1, refused = 0;
+    for (int at = -1; at < asked; ++at) {
+        CardPainter fresh(*card, 200, 120, 4);
+        fill(fresh);
+        draw(fresh, 2);  // so that the meshes are there: those on their way with a picture that is refused are lost
+        fresh.smooth_over_time(true);
+        if (at < 0) {
+            calls = 0;
+            with_things(fresh, 0);
+            asked = calls;
+            right = fresh.rgb();
+            continue;
+        }
+        calls = 0;
+        fail_at = at;
+        refused += throws<std::runtime_error>([&] { with_things(fresh, 0); }) ? 1 : 0;
+        fail_at = -1;
+        with_things(fresh, 0);
+        CHECK(fresh.rgb() == right && fresh.numbers().things_begun_anew == 1);
+        with_things(fresh, 0.1);
+        CHECK(fresh.numbers().things_seen_before == 1);
+    }
+    std::println("a first picture with things asks {} times, {} of them can be refused", asked, refused);
+    CHECK(refused > all);
+
+    // Refused while the card is still at work on the picture before: only then would SDL give a painter a second set of pictures to draw
+    // into, and one that is not ready if the work is cancelled. Nothing is wrong to see then, but Vulkan's checks tell.
+    for (int at = 0; at < all; ++at) {
+        CardPainter busy(*card, 1600, 1000, 1);
+        fill(busy);
+        busy.smooth_over_time(true);
+        draw(busy, 3);
+        calls = 0;
+        fail_at = at;
+        throws<std::runtime_error>([&] { draw(busy, 3); });
+        fail_at = -1;
+        for (int i = 0; i < 3; ++i) {
+            draw(busy, 3);
+        }
+        busy.rgb();
+    }
+    return 0;
+}
+
 std::size_t memory_in_use() {
     std::ifstream file("/proc/self/statm");
     std::size_t all = 0, here = 0;
@@ -658,6 +785,8 @@ int main(int argc, char** argv) {
         return test_shadows();
     } else if (part == "water") {
         return test_water();
+    } else if (part == "smooth") {
+        return test_smooth();
     } else if (part == "watch") {
         return test_watch();
     }

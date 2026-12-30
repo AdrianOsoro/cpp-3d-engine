@@ -46,7 +46,7 @@ public:
     void draw(Picture& picture, double share) override {
         yard_.draw(picture);
         for (const double y : {0.0, 0.9}) {  // two of them are as high as a person
-            post_.draw(picture, {-static_cast<double>(reach_) - 0.4, y, -static_cast<double>(reach_) - 0.4});
+            post_.draw(picture, {-static_cast<double>(reach_) - 0.4, y, -static_cast<double>(reach_) - 0.4}, 0);
         }
         // Its front looks to the north, and whoever comes in stands in the south: so it begins half way round.
         const float angle = std::numbers::pi_v<float> * (1 + 2 * (static_cast<float>(turned_) + static_cast<float>(share)) / kRound);

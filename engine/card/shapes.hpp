@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "engine/base/handles.hpp"
@@ -17,7 +18,10 @@ namespace engine {
 
 class Shapes {
 public:
-    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples);  // makes its pipeline at once, so that no frame has to wait for it
+    // Its pipeline is made at once, so that no frame has to wait for it. `over_time`: see make_scene_pipeline().
+    static CardPipeline program(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time);
+    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), pipeline_(program(device, samples, false)), textures_(device) {}
+    void change(CardPipeline& program) { std::swap(pipeline_, program); }
 
     ShapeHandle keep(const Shape& shape);
     void forget(ShapeHandle shape);
@@ -31,6 +35,7 @@ public:
     // Into a shadow map, whose own pipeline is bound. `shift`: from the map's middle to the eye. Returns how many triangles that were.
     std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
     std::span<const Caster> casters() const { return casters_; }  // of this picture
+    std::uint64_t content() const;                                // one number for all that was placed
 
     std::size_t triangles() const { return triangles_; }  // of the last picture
     std::size_t calls() const { return calls_; }

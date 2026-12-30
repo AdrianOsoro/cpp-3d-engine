@@ -34,6 +34,7 @@ struct Options {
     int steps = 0;
     unsigned threads = 0;  // all
     int larger = 1;
+    bool smooth_over_time = false;  // edges, see AppRules
     bool words = false;  // in a test: a changed word would make every approved picture wrong
     std::filesystem::path picture, like, approve;
     std::filesystem::path record, replay;
