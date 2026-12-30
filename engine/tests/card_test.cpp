@@ -41,6 +41,8 @@ std::vector<Look> sample_looks() {
     return looks;
 }
 const std::vector<Material> kMaterials{{}, {0.3F, 0.3F, 0.3F}, {0.1F, 0.4F, 0.1F}, {0.2F, 0.3F, 0.5F, 0.4F}, {0.05F, 0.2F, 0.04F}, {1, 0.8F, 0.4F, 1, true}, {0.5F, 0.2F, 0.1F}};
+// The same, polished: wet stone, leaves of wax, smooth glass, copper.
+const std::vector<Material> kPolished{{}, {0.3F, 0.3F, 0.3F, 1, false, 0.3F}, {0.1F, 0.4F, 0.1F, 1, false, 0.5F, 0.5F}, {0.2F, 0.3F, 0.5F, 0.4F, false, 0}, {0.05F, 0.2F, 0.04F, 1, false, 0.2F}, {1, 0.8F, 0.4F, 1, true}, {0.9F, 0.5F, 0.3F, 1, false, 0.15F, 1}};
 
 // Hills with towers half of glass, trees, stairs and lamps, far from the middle of the world, where floats would shake.
 constexpr Int3 kFar{204800, 0, -102400};
@@ -117,18 +119,19 @@ void test_same_pictures(Card& card, const Levels& levels, const std::filesystem:
         const char* name;
         Place from, to;
         double full_detail;
+        const std::vector<Material>& materials = kMaterials;
     };
     const std::vector<View> views{
         {"street", at(40.5, 11, 50), at(24, 12, 24), 1e9},     {"above", at(10, 90, 10), at(140, 0, 150), 1e9}, {"levels", at(4, 40, 4), at(250, 0, 250), 40},
         {"tree", at(43.7, 8.3, 40.2), at(50, 13, 48), 1e9},     {"down", at(100, 80, 100), at(100.01, 0, 100), 1e9}, {"sky", at(100, 80, 100), at(180, 200, 60), 1e9},
-        {"through glass", at(10, 30, 25), at(60, 31, 27), 1e9},
+        {"through glass", at(10, 30, 25), at(60, 31, 27), 1e9},  {"polished", at(40.5, 11, 50), at(24, 12, 24), 1e9, kPolished}, {"polished down", at(70, 60, 100), at(60, 0, 60), 1e9, kPolished},
     };
     for (const View& view : views) {
         const Camera camera = Camera::looking(view.from, view.to, 75, kWidth, kHeight);
         SoftwarePainter software(kWidth, kHeight, jobs);
         CardPainter fast(card, kWidth, kHeight, 1);
-        software.use_materials(kMaterials);
-        fast.use_materials(kMaterials);
+        software.use_materials(view.materials);
+        fast.use_materials(view.materials);
         software.draw(camera, scene(levels, camera, view.full_detail, software));
         fast.draw(camera, scene(levels, camera, view.full_detail, fast));
         const std::vector<std::uint8_t> picture = fast.rgb();
