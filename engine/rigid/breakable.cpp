@@ -245,6 +245,7 @@ bool Breakable::holds(const World& world, Clump& clump) {
         if (worst <= 1) {
             return true;
         }
+        clump.kept = std::min(clump.kept, 1 / worst);
         // A beam that is bent too far snaps at one place, and that takes the load off all others. A blow is over before they notice.
         for (const std::uint32_t s : clump.seams) {
             if (s == first || (clump.struck && strained_[s] > std::max(1.0f, worst * kNextWorst))) {
@@ -289,32 +290,43 @@ std::vector<std::vector<std::uint32_t>> Breakable::pieces_of(const Clump& clump)
     return out;
 }
 
-// The world stopped it as one body, or let it stop what flew against it. It was not one. So what they did to each other in this step is taken back, and in the
-// next one each meets the other with its own weight. Only what still stands in the earth keeps what it stopped.
-void Breakable::fall_apart(World& world, std::size_t which, float seconds) {
-    Clump old = std::move(clumps_[which]);
-    std::vector<std::vector<std::uint32_t>> pieces = pieces_of(old);
-    const Transform plan = plan_of(world, old);
-    const auto stays = std::ranges::max_element(pieces, {}, [&](const std::vector<std::uint32_t>& parts) {
-        const bool held = std::ranges::any_of(parts, [&](std::uint32_t p) { return plan_.parts[p].held; });
-        return std::accumulate(parts.begin(), parts.end(), held ? 1e30f : 0.0f, [&](float all, std::uint32_t p) { return all + weight_[p].mass; });
-    });
-    if (seconds > 0) {
+// The world stopped it as one body, or let it stop what flew against it. It was not one: a seam that bears a third of a blow passes on a third, and then it is
+// open. So only that part of the step counts, for it and for all that lean on each other there; in the next step each piece meets the others by its own weight.
+void Breakable::take_back(World& world, std::span<const BodyId> falls) const {
+    std::vector<World::Undo> undo;
+    for (const BodyId body : falls) {
+        const Clump& clump = *std::ranges::find(clumps_, body, &Clump::body);
+        if (!clump.held) {
+            undo.push_back({body, clump.kept});
+            continue;
+        }
+        // It never moved itself. What it stopped goes on, unless that was the part which still stands.
+        const std::vector<std::vector<std::uint32_t>> pieces = pieces_of(clump);
+        const auto stands = [&](std::uint32_t part) {
+            const auto mine = std::ranges::find_if(pieces, [&](const std::vector<std::uint32_t>& p) { return std::ranges::contains(p, part); });
+            return std::ranges::any_of(*mine, [&](std::uint32_t p) { return plan_.parts[p].held; });
+        };
         for (const World::Contact& c : world.contacts()) {
             for (const auto& [slot, other] : {std::pair{c.limb_a, c.limb_b}, std::pair{c.limb_b, c.limb_a}}) {
                 const std::uint32_t part = slot < of_slot_.size() ? of_slot_[slot] : 0;
-                if (part > 0 && clump_[part - 1] == which && !(old.held && std::ranges::binary_search(*stays, part - 1))) {
-                    world.take_back(c, world.body_of(other));
+                if (part > 0 && clump_[part - 1] == static_cast<std::size_t>(&clump - clumps_.data()) && !stands(part - 1)) {
+                    undo.push_back({world.body_of(other), clump.kept});
                 }
             }
         }
-        world.go_on(old.body, seconds);
     }
+    world.undo(undo);
+}
+
+void Breakable::fall_apart(World& world, std::size_t which) {
+    Clump old = std::move(clumps_[which]);
+    std::vector<std::vector<std::uint32_t>> pieces = pieces_of(old);
+    const Transform plan = plan_of(world, old);
     const Moving moving{world.where(old.body).at, world.velocity(old.body), world.spin(old.body)};
     std::vector<World::Hit> hits;
     for (const World::Hit& h : world.hits()) {
         if (old.held && h.limb.slot < of_slot_.size() && of_slot_[h.limb.slot] > 0 && clump_[of_slot_[h.limb.slot] - 1] == which) {
-            hits.push_back({{of_slot_[h.limb.slot] - 1, 0}, h.push, h.turning});  // of what could not move they were lost
+            hits.push_back({{of_slot_[h.limb.slot] - 1, 0}, h.push * (1 - old.kept), h.turning * (1 - old.kept)});  // the rest went into the earth
         }
     }
     for (const std::uint32_t p : old.parts) {
@@ -340,19 +352,23 @@ void Breakable::fall_apart(World& world, std::size_t which, float seconds) {
     }
 }
 
-void Breakable::act(World& world, float seconds) {
+void Breakable::act(World& world) {
     broke_ = std::exchange(cuts_, {});
     rounds_ = 0;
     find_loads(world);
     std::vector<BodyId> falls;
     for (Clump& c : clumps_) {
+        c.kept = 1;
         if (!holds(world, c)) {
             falls.push_back(c.body);
         }
     }
+    if (!falls.empty()) {
+        take_back(world, falls);
+    }
     for (const BodyId body : falls) {
         const auto found = std::ranges::find(clumps_, body, &Clump::body);
-        fall_apart(world, static_cast<std::size_t>(found - clumps_.begin()), seconds);
+        fall_apart(world, static_cast<std::size_t>(found - clumps_.begin()));
     }
 }
 
@@ -415,7 +431,7 @@ void Breakable::take_out(World& world, std::size_t part) {
     if (world.alive(body_[part])) {
         const std::uint32_t clump = clump_[part];
         lose(static_cast<std::uint32_t>(part));
-        fall_apart(world, clump, 0);
+        fall_apart(world, clump);
     }
 }
 
@@ -444,7 +460,7 @@ int Breakable::cut(World& world, Place middle, Vec3 across, float radius, float 
         }
     }
     for (const BodyId body : changed) {
-        fall_apart(world, static_cast<std::size_t>(std::ranges::find(clumps_, body, &Clump::body) - clumps_.begin()), 0);
+        fall_apart(world, static_cast<std::size_t>(std::ranges::find(clumps_, body, &Clump::body) - clumps_.begin()));
     }
     return many;
 }
