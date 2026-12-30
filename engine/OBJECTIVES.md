@@ -316,7 +316,7 @@ Tools decide how fast content gets made. Start with in-game panels and grow them
 
 - [ ] Console with commands and typed variables that can be changed while running
 - [ ] Entity inspector generated from component reflection
-- [ ] Free camera, pause, single step and slow motion
+- [x] Free camera, pause, single step and slow motion
 - [ ] Live panels for memory, jobs, chunks, draw calls and streaming
 - [ ] Developer tools removed or locked in the release build
 

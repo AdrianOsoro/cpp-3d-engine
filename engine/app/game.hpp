@@ -112,6 +112,10 @@ public:
     virtual bool follow(const ScreenRules& rules) = 0;
     // Something takes long that has nothing to do with speed, such as opening a world: the next frame is not counted as a slow one.
     virtual void halt() = 0;
+    // How fast the world's time goes: 0.1 is slow motion, 2 twice as fast. Every step stays as long as it was and only comes later or sooner,
+    // so the world goes the very same way, and pictures between two steps keep slow motion smooth. Above 0 and up to 8, or
+    // std::invalid_argument is thrown; for a world that stands still there is Game::ready().
+    virtual void go_at(double pace) = 0;
     // Gets the picture of this frame once it is drawn, or the last one if the game leaves before that: three bytes a pixel from
     // the upper left. Waits for the card.
     using Take = std::function<void(int width, int height, std::span<const std::uint8_t> rgb)>;

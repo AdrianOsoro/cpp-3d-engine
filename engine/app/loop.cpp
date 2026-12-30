@@ -137,13 +137,21 @@ void Loop::choose_share(const Frame& frame) {
     share_ = frame.halted ? chooser_.share() : chooser_.next(frame.passed);  // a halt is no fault of the graphics card
 }
 
+void Loop::go_at(double pace) {
+    constexpr double kFastest = 8;
+    if (!(pace > 0 && pace <= kFastest)) {  // so that no number at all is refused too
+        throw std::invalid_argument(std::format("the world's time cannot go at {}, only above 0 and up to {}", pace, kFastest));
+    }
+    world_pace_ = pace;
+}
+
 void Loop::make_steps(Game& game, const Actions& actions, double seconds) {
     if (!game.ready()) {
         waiting_ = {};
         return;
     }
     add_presses(waiting_, actions);
-    for (int left = steps_.add(seconds); left > 0 && game.ready() && leaves_ != Leave::now; --left) {
+    for (int left = steps_.add(seconds * (rules_.step_each_picture ? 1 : world_pace_)); left > 0 && game.ready() && leaves_ != Leave::now; --left) {
         Actions now = std::exchange(waiting_, {});
         now.forward = actions.forward;
         now.right = actions.right;
