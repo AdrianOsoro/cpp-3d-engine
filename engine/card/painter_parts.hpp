@@ -15,6 +15,7 @@
 #include "engine/card/card_watch.hpp"
 #include "engine/card/enlarger.hpp"
 #include "engine/card/named.hpp"
+#include "engine/card/overlay.hpp"
 #include "engine/card/parts.hpp"
 #include "engine/card/time_smoother.hpp"
 #include "engine/view/daylight.hpp"
@@ -160,6 +161,7 @@ struct CardPainter::Parts {
     void send_debug(SDL_GPUCommandBuffer* buffer);     // line_ends to the card
     void draw_debug(SDL_GPURenderPass* pass);          // and onto the picture
     void finish_picture(SDL_GPUCommandBuffer* buffer);
+    void draw_flat(SDL_GPUCommandBuffer* buffer, const SDL_GPUColorTargetInfo& target);
 
     SDL_GPUDevice* device;
     CardWatch watch;
@@ -178,6 +180,7 @@ struct CardPainter::Parts {
     CardPipeline finish, flat_boxes;
     CardSampler nearest, mixing;  // the first takes one texel, the other mixes four, up to the edge
     Daylight day;
+    Overlay* overlay = nullptr;
     CardTexture sky_table, cloud_map;
     std::uint64_t cloud_maps = 0;  // how many there were so far, so that whoever copies it knows that it has changed
     bool cloudy = false;  // wanted, that is
