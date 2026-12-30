@@ -18,7 +18,6 @@ using namespace engine::rigid;
 namespace {
 
 constexpr float kStep = 1.0f / 60;
-float length(Vec3 v) { return std::sqrt(dot(v, v)); }
 
 // Ground over a square of `cells` by `cells` cells, each `edge` wide, in the middle of which lies the origin. `high(x, z)` in metres.
 template <typename High>

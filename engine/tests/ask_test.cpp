@@ -16,8 +16,6 @@ using namespace engine::rigid;
 
 namespace {
 
-float length(Vec3 v) { return std::sqrt(dot(v, v)); }
-
 // From a point to the surface of a solid in the middle, below 0 inside.
 float distance(const Solid& s, Quat turn, Vec3 p) {
     p = turned(back(turn), p);

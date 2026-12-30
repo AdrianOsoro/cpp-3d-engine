@@ -13,8 +13,6 @@
 
 namespace engine::rigid {
 
-inline float length(Vec3 v) { return std::sqrt(dot(v, v)); }
-
 // What is not where it should be is moved there like a damped spring, not at one blow: a blow would throw the upper bodies of a tower into
 // the air. (Catto, "Soft Constraints", GDC 2011.) `rate`: speed for each metre that is wrong; `share` of a push, less `slack` of what was pushed so far.
 struct Soft {

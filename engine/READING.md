@@ -42,7 +42,7 @@ It has many files, but only two kinds: the world of bodies, and what is made wit
 | The world | `world.hpp` | All that a game can ask of it. Its `.cpp` is split: `world` (one step), `world_contacts` (who touches whom), `world_joints`, `world_carry` (pushes), `world_walls` (nothing fast flies through), `world_whole` (several solids as one body), `world_ask` (questions such as "what is here?") |
 | | `touch`, `capsule`, `ground`, `ground_touch`, `outline` | Where two solids touch, or one touches the land |
 | | `joint`, `weight`, `ray`, `on_way` | Hinges and ropes; how heavy something is; what a line or something fast meets |
-| Made with it | `walker`, `zones` | Someone who walks; places that notice who comes |
+| Made with it | `walker`, `zones` | Someone who walks, climbs and swims (`walker` says what they do, `walker_moves` how they get past what is near); places that notice who comes |
 | | `car`, `tyre`, `gearbox` | Vehicles |
 | | `doll` | People who fall |
 | | `pool`, `explosion` | Water that carries, blasts that push |

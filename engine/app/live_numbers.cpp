@@ -41,8 +41,8 @@ void LiveNumbers::fill(Knobs& knobs, const Host& host) const {
     std::array<float, 240> frames;
     const std::size_t many = host.recent_frames(frames);
     knobs.graph("each frame, up to 33 ms", std::span(frames).first(many), 1.0F / 30);
-    say("frames", "{:.0f} a second", times.average > 0 ? 1 / times.average : 0);
-    say("slow ones", "{:.1f} ms, slowest {:.1f}", times.slow * 1000, times.worst * 1000);
+    say("frames", "{:.0f} a second, {:.1f} ms", times.average > 0 ? 1 / times.average : 0, times.average * 1000);
+    say("1 in 100", "over {:.1f} ms, worst {:.1f}", times.slow * 1000, times.worst * 1000);
     say("threads", "{:.0f} % busy", busy_ * 100);
     say("card", "done after {:.1f} ms", picture.seconds_until_done * 1000);
     say("draw calls", "{}", picture.calls);

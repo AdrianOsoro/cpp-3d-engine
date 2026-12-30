@@ -274,7 +274,7 @@ void Lab::step(const Actions& actions) {
         takes_part_ = !takes_part_;
     }
     if (takes_part_) {
-        scene_->steer(actions, actions.is_held(Action::rise));
+        scene_->steer(actions, actions.is_held(Action::rise), actions.is_held(Action::sink));
     }
     scene_->step();
     ++steps_;

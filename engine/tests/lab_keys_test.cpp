@@ -153,7 +153,7 @@ void test_scenes() {
     }
 }
 
-// C sits in the red car, and then W drives it. Where there is nothing to drive, C does nothing.
+// C sits in the red car, and then W drives it. It also puts one in the place of someone who walks. Where there is nothing to drive, C does nothing.
 void test_take_part() {
     const auto after = [](std::string_view scene, const std::string& first, const std::string& then) {
         const auto found = std::ranges::find(lab::scenes(), scene, [](const lab::SceneEntry* entry) { return entry->name; });
@@ -165,6 +165,8 @@ void test_take_part() {
     const Seen alone = after("Cars", "", ""), looks_on = after("Cars", "", "key W"), rolls = after("Cars", "key C", ""), drives = after("Cars", "key C", "key W");
     CHECK(alone.steps > 50 && alone.steps == drives.steps);
     CHECK(alone.state == looks_on.state && alone.state != rolls.state && rolls.state != drives.state && alone.state != drives.state);
+    const std::uint64_t stands = after("Climb and swim", "key C", "").state, walks = after("Climb and swim", "key C", "key W").state, ducks = after("Climb and swim", "key C", "key Left Ctrl").state;
+    CHECK(after("Climb and swim", "", "").state != stands && stands != walks && stands != ducks);
     CHECK(after("Falling boxes", "key C", "key W").state == after("Falling boxes", "", "").state);
 }
 

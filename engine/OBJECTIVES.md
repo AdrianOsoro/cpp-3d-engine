@@ -50,7 +50,7 @@ The loop, platform layer, file loading and jobs already work. What remains is me
 
 - [x] Scoped CPU timers with nesting and thread names, costing under 1% of the frame
 - [ ] GPU timestamp queries per pass, read back a few frames later so the CPU never waits
-- [ ] On-screen graph with average, 99th percentile and maximum
+- [x] On-screen graph with average, 99th percentile and maximum
 - [x] Capture export to a timeline viewer such as Tracy or the Chrome trace format
 - [x] Log levels, categories, timestamps and thread ids, with the last 5 log files kept
 - [x] Log written by a background thread and flushed on a crash
@@ -226,7 +226,7 @@ The ECS is written but not in main, so it is the largest unproven part of the de
 ### Physics
 
 - [x] Swept character collision against blocks, with no tunnelling at maximum speed
-- [ ] Step-up, slopes, ladders, swimming, crouching and moving platforms
+- [x] Step-up, slopes, ladders, swimming, crouching and moving platforms
 - [x] Ray, box and sphere queries with layer filters
 - [x] Trigger volumes with enter and leave events
 - [x] Broad phase for entities: a spatial hash grid or dynamic bounding-volume tree

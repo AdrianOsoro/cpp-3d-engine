@@ -20,7 +20,6 @@ namespace {
 constexpr float kStep = 1.0f / 60, kPi = std::numbers::pi_v<float>;
 const PoolSetup kLake{.low = {-50, -30, -50}, .high = {50, 0, 50}};
 
-float size(Vec3 v) { return std::sqrt(dot(v, v)); }
 BodyId put(World& world, const Solid& solid, Place at, float density, Quat turn = {}) {
     Setup s;
     s.solid = solid, s.where = {at, turn}, s.density = density;
@@ -35,7 +34,7 @@ void run(World& world, Pool& pool, float seconds, Jobs* jobs = nullptr) {
 
 bool inside(const Solid& s, Vec3 p) {
     if (s.shape == Shape::ball) {
-        return size(p) < s.half.x;
+        return length(p) < s.half.x;
     }
     if (s.shape == Shape::capsule) {
         const float beyond = std::max(std::abs(p.y) - s.half.y, 0.0f);
@@ -51,7 +50,7 @@ void test_under() {
         const auto between = [&](float low, float high) { return low + (high - low) * static_cast<float>(dice.next(10'000)) / 10'000; };
         const Solid solid{.shape = static_cast<Shape>(i % 3), .half = {between(0.2f, 1), between(0.2f, 1), between(0.2f, 1)}};
         const Vec3 axis{between(-1, 1), between(-1, 1), 1.01f};
-        const Quat turn = i % 5 == 0 ? Quat{} : turn_about(axis * (1 / size(axis)), between(-3, 3));  // also exactly upright
+        const Quat turn = i % 5 == 0 ? Quat{} : turn_about(axis * (1 / length(axis)), between(-3, 3));  // also exactly upright
         const float level = between(-1.2f, 1.2f);
         const Vec3 wide = solid.shape == Shape::box ? solid.half : solid.shape == Shape::ball ? Vec3{solid.half.x, solid.half.x, solid.half.x} : Vec3{solid.half.x, solid.half.x + solid.half.y, solid.half.x};
         constexpr int kEdge = 70;
@@ -72,7 +71,7 @@ void test_under() {
         worst_volume = std::max(worst_volume, std::abs(found.volume - summed) / all);
         if (summed > 0.05f * all) {
             const Vec3 middle{static_cast<float>(x / count), static_cast<float>(y / count), static_cast<float>(z / count)};
-            const float off = size(found.middle - middle);
+            const float off = length(found.middle - middle);
             if (solid.shape == Shape::capsule) {
                 worst_capsule = std::max(worst_capsule, off / (2 * wide.y));
             } else {
@@ -84,7 +83,7 @@ void test_under() {
     CHECK(worst_volume < 0.015f && worst_middle < 0.008f && worst_capsule < 0.015f);  // the sums themselves are only good to about 1 in 100
     for (const Shape shape : {Shape::box, Shape::ball, Shape::capsule}) {
         const Solid s{.shape = shape, .half = {0.4f, 0.3f, 0.5f}};
-        CHECK(under(s, {}, 5).volume > 0.995f * volume(s) && under(s, {}, 5).volume < 1.005f * volume(s) && size(under(s, {}, 5).middle) < 1e-3f);
+        CHECK(under(s, {}, 5).volume > 0.995f * volume(s) && under(s, {}, 5).volume < 1.005f * volume(s) && length(under(s, {}, 5).middle) < 1e-3f);
         CHECK(under(s, {}, -5).volume == 0);
     }
 }
@@ -160,7 +159,7 @@ void test_river_and_tide() {
     const BodyId crate = put(world, {.half = {0.5f, 0.5f, 0.5f}}, {-40, 0, 0}, 400);
     run(world, river, 15);
     CHECK(std::abs(world.velocity(crate).x - 2) < 0.02f);
-    CHECK(river.wet().size() == 1 && river.wet()[0].body == crate && std::abs(river.wet()[0].under - 0.4f) < 0.02f && size(river.wet()[0].past) < 0.1f);
+    CHECK(river.wet().size() == 1 && river.wet()[0].body == crate && std::abs(river.wet()[0].under - 0.4f) < 0.02f && length(river.wet()[0].past) < 0.1f);
     run(world, river, 40);
     CHECK(world.where(crate).at.x > 50 && world.where(crate).at.y < -10);  // the river ends there, and it falls
 
