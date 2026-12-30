@@ -13,7 +13,7 @@ set(heard "")
 foreach(program ${PROGRAMS})
   execute_process(COMMAND ${CMAKE_COMMAND} -E env SDL_VULKAN_LIBRARY=${HEARD} ${program} RESULT_VARIABLE result OUTPUT_VARIABLE said ERROR_VARIABLE errors)
   if(NOT result EQUAL 0)  # also 77: there is a card
-    message(FATAL_ERROR "${program}: ${result}\n${errors}")
+    message(FATAL_ERROR "${program}: ${result}\n${said}\n${errors}")
   endif()
   string(APPEND heard "\n${said}")
 endforeach()

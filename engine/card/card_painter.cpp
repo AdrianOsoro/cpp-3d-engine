@@ -10,6 +10,7 @@
 #include "engine/base/profiler.hpp"
 #include "engine/card/card_eye.hpp"
 #include "engine/card/glow.hpp"
+#include "engine/card/occlusion.hpp"
 #include "engine/card/models.hpp"
 #include "engine/card/painter_parts.hpp"
 #include "engine/card/shadows.hpp"
@@ -409,9 +410,15 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     numbers.calls += models->calls() + shapes->calls();
 }
 
-void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer) {
+void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
     // Enlarging comes after the light has become screen colours, which is what its methods are made for, and before the letters.
-    SDL_GPUTexture* const lit = smoother ? smoother->run(buffer, light.get(), depth.get(), moved.get()) : light.get();
+    SDL_GPUTexture* lit = light.get();
+    if (smoother) {
+        if (occlusion && !smoother->rests()) {
+            lit = occlusion->run(buffer, camera, smoother->shift(), lit, depth.get(), nearest);
+        }
+        lit = smoother->run(buffer, lit, depth.get(), moved.get());
+    }
     glow->shrink(buffer, lit, mixing);
     const bool adapts = eye->used() && glow->small() != nullptr;
     if (adapts) {
@@ -580,7 +587,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         p.smoother->begin(camera, p.content_of(camera));
     }
     p.draw_world(buffer, camera);
-    p.finish_picture(buffer);
+    p.finish_picture(buffer, camera);
     const Timed submitting("submit");
     p.shadows->handing_in();
     SDL_GPUFence* const fence = work.hand_in_with_fence("the graphics card did not take the picture");
@@ -663,6 +670,19 @@ void CardPainter::smooth_over_time(bool wanted) {
         change();  // back again. If there is not even room for that any more, that is what the caller hears
         throw;
     }
+}
+void CardPainter::draw_occlusion(bool wanted) {
+    Parts& p = *parts_;
+    if (wanted == (p.occlusion != nullptr)) {
+        return;
+    }
+    ++p.changes;
+    std::unique_ptr<Occlusion> made;
+    if (wanted) {
+        made = std::make_unique<Occlusion>(p.device);
+        made->resize(p.scene);
+    }
+    p.occlusion = std::move(made);
 }
 bool CardPainter::smooths_over_time() const { return parts_->smoother != nullptr; }
 void CardPainter::forget_pictures() {

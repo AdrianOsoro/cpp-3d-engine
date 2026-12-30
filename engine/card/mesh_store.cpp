@@ -7,6 +7,7 @@
 #include "engine/base/must.hpp"
 #include "engine/card/card_eye.hpp"
 #include "engine/card/glow.hpp"
+#include "engine/card/occlusion.hpp"
 #include "engine/card/models.hpp"
 #include "engine/card/shapes.hpp"
 #include "engine/card/painter_parts.hpp"

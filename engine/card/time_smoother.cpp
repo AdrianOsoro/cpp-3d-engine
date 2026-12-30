@@ -78,8 +78,10 @@ void TimeSmoother::begin(const Camera& camera, std::uint64_t content) {
     shift_ = {evenly(place, 2) - 0.5F, evenly(place, 3) - 0.5F};
 }
 
+bool TimeSmoother::rests() const { return now_.unchanged > kReady; }
+
 SDL_GPUTexture* TimeSmoother::run(SDL_GPUCommandBuffer* buffer, SDL_GPUTexture* light, SDL_GPUTexture* depth, SDL_GPUTexture* moved) {
-    if (now_.unchanged > kReady) {
+    if (rests()) {
         return light_.get();
     }
     const Camera &camera = now_.camera, &old = before_ ? before_->camera : camera;

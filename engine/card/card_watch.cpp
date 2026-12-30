@@ -12,10 +12,11 @@ namespace engine {
 
 namespace {
 constexpr int kUnderWay = 3;  // SDL lets no more wait for a window
+constexpr std::size_t kMostWaiting = 16;  // without a window: more would only pile up, here and in SDL
 }
 
 CardWatch::CardWatch(SDL_GPUDevice* device) : device_(device) {
-    under_way_.reserve(16);
+    under_way_.reserve(kMostWaiting);
     try {
         for (int i = 1; i <= kUnderWay; ++i) {
             threads_.emplace_back([this, i] {
@@ -43,7 +44,8 @@ CardWatch::~CardWatch() {
 
 void CardWatch::handed_in(SDL_GPUFence* fence) {
     {
-        const std::scoped_lock lock(mutex_);
+        std::unique_lock lock(mutex_);
+        room_.wait(lock, [&] { return under_way_.size() < kMostWaiting; });
         under_way_.push_back({fence, {}});
     }
     news_.notify_one();
@@ -61,6 +63,7 @@ void CardWatch::watch() {
             picture = under_way_.front();
             under_way_.erase(under_way_.begin());
         }
+        room_.notify_one();
         const Timed timed("card: from handing in until done");
         // A card that is lost gives false; whoever draws next says so.
         if (SDL_WaitForGPUFences(device_, true, &picture.fence, 1)) {

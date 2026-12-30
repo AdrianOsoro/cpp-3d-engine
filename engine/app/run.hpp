@@ -32,6 +32,7 @@ struct AppRules {
     bool clouds = false;             // in the sky. They come a few seconds after the start, see CardPainter::draw_clouds() and PictureNumbers::sky_ready
     bool glow = false;               // a faint one round what is very bright, such as the sun
     bool smooth_over_time = false;   // edges, by mixing each picture with those before (CardPainter::smooth_over_time()). Then `samples` does not matter
+    bool occlusion = false;           // soft shade where things stand close together; only with smooth_over_time, see CardPainter::draw_occlusion()
     bool shadows = false;            // of the sun, thrown by what the game puts into Picture::casters. ScreenRules::shadows says how fine
     double step = 1.0 / 60;          // seconds that the world moves on by
     std::filesystem::path traces{};  // see LoopRules. It also gets crash.json, what all threads did before an error
