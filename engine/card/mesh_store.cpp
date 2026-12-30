@@ -175,7 +175,7 @@ void CardPainter::use_materials(std::span<const Material> materials) {
     list.reserve(2 * materials.size());
     for (const Material& m : materials) {
         list.push_back({m.red, m.green, m.blue, m.water > 0 ? -static_cast<float>(m.water) : m.opacity + (m.glows ? 2.0F : 0.0F)});
-        list.push_back({m.rough, m.metal, 0, 0});
+        list.push_back({m.rough, m.metal, static_cast<float>(m.pattern), 0});
     }
     if (!list.empty()) {
         ++parts_->changes;

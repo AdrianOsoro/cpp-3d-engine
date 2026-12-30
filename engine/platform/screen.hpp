@@ -87,6 +87,10 @@ public:
     // What the numbers in Material::water and WaterSurface::water mean, from now on. A painter that cannot draw water shows cells of it
     // in their plain colour, and surfaces not at all.
     virtual void use_waters(std::span<const Water>) {}
+    // What the numbers in Material::pattern mean, from now on: pictures of one size, kPatternMetres wide, which make a colour lighter where
+    // they are lighter than half the light (188 on the screen) and darker where they are darker. On average they should be that, or the
+    // material looks another colour from near than from far. A painter that cannot draw them shows the plain colour.
+    virtual void use_patterns(std::span<const Image>) {}
     virtual MeshHandle keep(const Mesh& mesh) = 0;
     // From now on the handle shows nothing, whatever is kept later. To use it still is a mistake, which the log tells.
     virtual void forget(MeshHandle mesh) = 0;
