@@ -51,6 +51,7 @@ public:
     void place_models(std::span<const ModelGroup> groups) override;
     ShapeHandle keep_shape(const Shape& shape) override;
     void forget_shape(ShapeHandle shape) override;
+    void change_shape(ShapeHandle shape, std::span<const ShapeCorner> corners) override;
     TextureHandle keep_textures(std::span<const Image> layers) override;
     void forget_textures(TextureHandle textures) override;
     TextureHandle keep_reliefs(std::span<const Relief> layers) override;

@@ -181,6 +181,64 @@ void test_land(Card& card) {
     }
 }
 
+// A shape whose corners change looks like one that was made so from the start, shadow and all, picture after picture, and also while edges are smoothed over
+// time: there it has to know where each corner was.
+void test_changes(Card& card) {
+    CardPainter painter(card, kWidth, kHeight, 1);
+    painter.draw_shadows(ShadowQuality::normal);
+    const auto pressed = [](float high, float aside) {
+        Shape out = ball(48);
+        for (ShapeCorner& c : out.corners) {
+            c.normal = unit({c.normal.x, c.normal.y / high, c.normal.z});
+            c.at = {c.at.x + aside, c.at.y * high, c.at.z};
+        }
+        return out;
+    };
+    const Placement at = placement(Transform{kFar, {}}, kCamera.eye);
+    const std::vector<ShapeThing> things{{at, {0.6F, 0.6F, 0.6F}}};
+    const Shape flat = cube();
+    const ShapeHandle floor = painter.keep_shape(flat), changes = painter.keep_shape(pressed(1, 0));
+    const std::vector<ShapeThing> below{{sized(placement(Transform{kFar + Vec3{0, -2, 0}, {}}, kCamera.eye), {4, 0.5F, 4}), {0.6F, 0.6F, 0.6F}}};
+    const std::vector<std::uint64_t> who{7};
+    const auto picture = [&](ShapeHandle shape) {
+        const std::vector<ShapeGroup> groups{{.shape = floor, .things = below}, {.shape = shape, .things = things, .who = who}};
+        painter.place_shapes(groups);
+        painter.draw(kCamera, {});
+        return painter.rgb();
+    };
+    Picture last = picture(changes);
+    for (const auto& [high, aside] : {std::pair{0.5F, 0.3F}, {1.4F, -0.4F}, {1.4F, -0.4F}, {0.8F, 0.0F}}) {
+        const Shape now = pressed(high, aside);
+        painter.change_shape(changes, now.corners);
+        const Picture got = picture(changes), fresh = picture(painter.keep_shape(now));
+        CHECK(got == fresh);
+        CHECK(got == picture(changes));  // and it stays so without being told again
+        CHECK(got != last || high == 1.4F);
+        last = got;
+    }
+    // Over time: a shape that goes aside by its corners leaves the same picture as one that is put aside, and no trail.
+    std::array<Picture, 2> both;
+    for (const bool by_corners : {false, true}) {
+        CardPainter over_time(card, kWidth, kHeight, 1);
+        over_time.smooth_over_time(true);
+        const ShapeHandle shape = over_time.keep_shape(pressed(1, 0));
+        for (int i = 0; i < 24; ++i) {
+            const float aside = 0.03F * static_cast<float>(i);
+            if (by_corners) {
+                over_time.change_shape(shape, pressed(1, aside).corners);
+            }
+            const std::vector<ShapeThing> one{{placement(Transform{kFar + Vec3{by_corners ? 0 : aside, 0, 0}, {}}, kCamera.eye), {0.6F, 0.6F, 0.6F}}};
+            const std::vector<ShapeGroup> groups{{.shape = shape, .things = one, .who = who}};
+            over_time.place_shapes(groups);
+            over_time.draw(kCamera, {});
+        }
+        both[by_corners ? 1 : 0] = over_time.rgb();
+    }
+    const Difference d = difference(both[0], both[1]);
+    std::println("a shape that goes aside by its corners or as a whole: {} pixels differ, by {} at most", d.pixels, d.most);
+    CHECK(d.pixels < 60);
+}
+
 }  // namespace
 
 int main() {
@@ -193,5 +251,6 @@ int main() {
     keep_driver_loaded();
     test_like_boxes(*card);
     test_balls(*card);
+    test_changes(*card);
     test_land(*card);
 }
