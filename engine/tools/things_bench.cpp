@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
     std::vector<Thing> handles;
     const auto somewhere = [&] { return dice.next(1U << 20) / double(1U << 20) * 2000 - 1000; };  // 2 x 2 km
     for (std::uint32_t i = 0; i < count; ++i) {
-        const Pose pose{{somewhere(), 0, somewhere()}, 0, 0};
+        const Pose pose = posed({somewhere(), 0, somewhere()}, 0, 0);
         const Velocity velocity{{static_cast<float>(dice.next(100)) * 0.01F, 0, 1}};
         handles.push_back(i % 4 == 0 ? things.make(pose, velocity, Baggage{}, Before{pose, {}}, Drives{}) : things.make(pose, velocity, Baggage{}, Before{pose, {}}));
         auto mover = std::make_unique<Mover>();

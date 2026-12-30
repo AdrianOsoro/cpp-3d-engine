@@ -6,20 +6,22 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <numbers>
 
 #include "engine/base/maths.hpp"
+#include "engine/base/rotation.hpp"
 #include "engine/things/things.hpp"
 
 namespace engine {
 
-// Angles in radians. With turn 0 a thing looks north (-z), with a quarter turn east (+x). `tilt` lifts its front.
-struct Pose {
-    Place at;
-    float turn = 0, tilt = 0;
-};
-inline Vec3 ahead(const Pose& pose) {
-    return {std::sin(pose.turn) * std::cos(pose.tilt), std::sin(pose.tilt), -std::cos(pose.turn) * std::cos(pose.tilt)};
+// Where a thing is and which way it is turned, in any direction.
+using Pose = Transform;
+// Of what stands or walks. Angles in radians: with turn 0 it looks north (-z), with a quarter turn east (+x). `tilt` lifts its front.
+inline Pose posed(Place at, float turn, float tilt = 0) { return {at, looking(turn, tilt)}; }
+inline Vec3 ahead(const Pose& pose) { return turned(pose.turn, {0, 0, -1}); }
+// The other way round: which way on the compass it looks, -pi to pi, however it leans.
+inline float compass(const Pose& pose) {
+    const Vec3 way = ahead(pose);
+    return std::atan2(way.x, -way.z);
 }
 
 // Numbers that move the parts of a model: metres gone, how far the doors are open... What each means says the model.
@@ -40,17 +42,7 @@ inline void remember(Things& things, Jobs& jobs) {
     things.each<const Drives, Before>(jobs, [](const Drives& drives, Before& before) { before.drives = drives; });
 }
 
-// `part` is 0 at the step before and 1 now. Turns go the shorter way round.
-inline float between_angles(float before, float now, float part) {
-    constexpr float kRound = 2 * std::numbers::pi_v<float>;
-    return before + std::remainder(now - before, kRound) * part;
-}
-inline Pose between(const Pose& before, const Pose& now, float part) {
-    const auto p = static_cast<double>(part);
-    const auto mix = [&](double a, double b) { return a + (b - a) * p; };
-    return {{mix(before.at.x, now.at.x), mix(before.at.y, now.at.y), mix(before.at.z, now.at.z)},
-            between_angles(before.turn, now.turn, part), between_angles(before.tilt, now.tilt, part)};
-}
+// `part` is 0 at the step before and 1 now. For a Pose it is in base/rotation.hpp: it turns the shorter way round.
 inline Drives between(const Drives& before, const Drives& now, float part) {
     Drives out;
     for (std::size_t i = 0; i < kDrives; ++i) {

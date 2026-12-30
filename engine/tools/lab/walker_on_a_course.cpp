@@ -70,7 +70,7 @@ public:
 
     void draw(Picture& picture, double share) override {
         yard_.draw(picture);
-        const auto pose = [](const Walker& walker) { return Pose{.at = place_of(walker.body.at), .turn = walker.yaw}; };
+        const auto pose = [](const Walker& walker) { return posed(place_of(walker.body.at), walker.yaw); };
         const Pose at = between(pose(before_), pose(player_.walker()), static_cast<float>(share));
         figure_.add(at, picture.camera, 200, picture.items, &picture.casters.moving);
         for (std::size_t i = 0; i < kCourse.size(); ++i) {
