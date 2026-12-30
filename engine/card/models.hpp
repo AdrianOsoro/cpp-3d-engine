@@ -9,6 +9,7 @@
 
 #include "engine/base/handles.hpp"
 #include "engine/card/named.hpp"
+#include "engine/card/old_places.hpp"
 #include "engine/card/painter_parts.hpp"
 #include "engine/platform/screen.hpp"
 #include "engine/view/camera.hpp"
@@ -20,10 +21,11 @@ class Models {
 public:
     struct Programs {
         CardPipeline solid, clear;
+        CardPipeline moving;  // only for smoothing over time
     };
     // Its pipelines are made at once, so that no frame has to wait for them. `over_time`: see make_scene_pipeline().
     static Programs programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time);
-    Models(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false)) {}
+    Models(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false)), old_(device) {}
     void change(Programs& programs) { std::swap(programs_, programs); }
 
     ModelHandle keep(const BoxModel& model);
@@ -31,14 +33,19 @@ public:
     void place(std::span<const ModelGroup> groups);  // the spans in them must stay until send()
 
     // For each picture, in this order. The world's Frame is the first uniform of both stages, and what light.glsl reads is bound.
-    void send(SDL_GPUCommandBuffer* buffer);
-    void draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);
+    // `before`: the picture before has to do with this one, see OldPlaces.
+    void send(SDL_GPUCommandBuffer* buffer, bool before);
+    void draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // while edges are smoothed over time only those that stand still
+    void draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // and here the others. The third uniform is that of moved.glsl
     void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // glass, from far to near
 
     // Into a shadow map, whose own pipeline is bound. `shift`: from the map's middle to the eye. Returns how many triangles that were.
     std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
     std::span<const Caster> casters() const { return casters_; }  // of this picture, one for each part of a thing
     std::uint64_t content() const;                                // one number for all that was placed
+
+    void handed_in() { old_.handed_in(); }
+    const OldPlaces& old() const { return old_; }
 
     std::size_t triangles() const { return triangles_; }  // of the last picture
     std::size_t calls() const { return calls_; }
@@ -54,6 +61,7 @@ private:
         const Kept* model;
         std::uint32_t first_placement, first_thing, things;
         bool only_shadow;
+        bool moves;  // they say who they are, and somebody wants to know
     };
     struct Pane {  // a thing with something clear on it
         float distance;
@@ -71,6 +79,7 @@ private:
     std::vector<Caster> casters_;
     CardBuffer placements_, variants_;
     CardTransfer way_;
+    OldPlaces old_;
     std::size_t placement_room_ = 0, thing_room_ = 0;
     std::size_t triangles_ = 0, calls_ = 0;
 };

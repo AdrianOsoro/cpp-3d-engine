@@ -75,9 +75,10 @@ public:
     void draw(Picture& picture, double share) override {
         yard_.draw(picture);
         bodies_.begin();
+        std::uint64_t who = 0;  // no body ever leaves the list, so its place there is as good as a name
         for (const Shown& s : shown_) {
             const bool still = s.id == rigid::BodyId{};
-            bodies_.draw(picture, s.solid, still ? s.before : between(s.before, world_.where(s.id), static_cast<float>(share)), s.colour, !still && world_.asleep(s.id));
+            bodies_.draw(picture, s.solid, still ? s.before : between(s.before, world_.where(s.id), static_cast<float>(share)), s.colour, !still && world_.asleep(s.id), ++who);
         }
         bodies_.end();
     }

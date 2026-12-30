@@ -49,32 +49,37 @@ public:
     void begin() {
         balls_[0].clear();
         balls_[1].clear();
+        who_of_balls_.clear();
         for (Kind& kind : kinds_) {
             kind.placements.clear();
             kind.variants.clear();
+            kind.who.clear();
         }
     }
-    void draw(engine::Picture& picture, const engine::rigid::Solid& solid, const engine::Transform& at, engine::Colour colour, bool asleep) {
+    // `who`: see DrawItem::thing.
+    void draw(engine::Picture& picture, const engine::rigid::Solid& solid, const engine::Transform& at, engine::Colour colour, bool asleep, std::uint64_t who) {
         if (solid.shape == engine::rigid::Shape::ball) {
             const float size = solid.half.x;
             for (std::size_t half = 0; half < 2; ++half) {
                 const engine::Material now = seen(colour, half == 0 ? 1 : 0.45F, asleep);
                 balls_[half].push_back({sized(placement(at, picture.camera.eye), {size, size, size}), {now.red, now.green, now.blue}});
             }
+            who_of_balls_.push_back(who);
             return;
         }
         Kind& kind = kind_of(solid.half, colour);
         kind.placements.push_back(placement(at, picture.camera.eye));
         const std::size_t shade = kind.variants.size() % kShades.size();  // neighbours in a stack can be told apart
         kind.variants.push_back(static_cast<std::uint16_t>(2 * shade + (asleep ? 1 : 0)));
+        kind.who.push_back(who);
     }
     void end() {  // the painter looks at the lists when it draws, so they stay until the next begin()
         groups_.clear();
         for (const Kind& kind : kinds_) {
-            groups_.push_back({kind.model, kind.placements, kind.variants});
+            groups_.push_back({.model = kind.model, .placements = kind.placements, .variants = kind.variants, .who = kind.who});
         }
         painter_.place_models(groups_);
-        shapes_ = {{{halves_[0], balls_[0]}, {halves_[1], balls_[1]}}};
+        shapes_ = {{{.shape = halves_[0], .things = balls_[0], .who = who_of_balls_}, {.shape = halves_[1], .things = balls_[1], .who = who_of_balls_}}};
         painter_.place_shapes(shapes_);
     }
 
@@ -85,6 +90,7 @@ private:
         engine::ModelHandle model{};
         std::vector<engine::Placement> placements;
         std::vector<std::uint16_t> variants;
+        std::vector<std::uint64_t> who;
     };
 
     static engine::Material seen(engine::Colour colour, float shade, bool asleep) {
@@ -103,7 +109,7 @@ private:
             box.palette.push_back(seen(colour, shade, false));
             box.palette.push_back(seen(colour, shade, true));
         }
-        return kinds_.emplace_back(Kind{half, colour, painter_.keep_model(box), {}, {}});
+        return kinds_.emplace_back(Kind{half, colour, painter_.keep_model(box), {}, {}, {}});
     }
 
     static constexpr std::array<float, 3> kShades{1, 0.72F, 0.86F};
@@ -113,6 +119,7 @@ private:
     std::vector<engine::ModelGroup> groups_;
     std::array<engine::ShapeHandle, 2> halves_{};
     std::array<std::vector<engine::ShapeThing>, 2> balls_;
+    std::vector<std::uint64_t> who_of_balls_;
     std::array<engine::ShapeGroup, 2> shapes_;
 };
 

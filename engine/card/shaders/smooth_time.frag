@@ -26,6 +26,7 @@ layout(location = 1) out vec4 kept;    // for the next picture
 // colours get softer with each picture, so there the new one counts more.
 const float kStill = 0.1, kMoving = 0.4, kMoves = 0.5;  // from kMoves pixels in a picture on it is moving
 const float kSpread = 1.25;  // how far old colours may lie outside of what is usual round the pixel
+const float kEven = 0.02, kUneven = 0.05;  // how far the brightness of nine pixels spreads where there is only a slope of light, and where there is an edge
 const float kNarrow = 8.0;   // how fast a drawn pixel counts less, the farther it lies from the place asked for
 
 // Bright lights count less, or a single one would sparkle whenever a picture happens to hit it. The way back is exact.
@@ -127,11 +128,24 @@ vec4 mixed() {
         return vec4(clamp(from_parts(mix(old, fresh, settle.y)), 0.0, 0.9999), close);
     }
     mean /= 9.0;
+    // A thing that turns: the old colour is that of the right spot, but in the light it had then. So what lies around it says by how much
+    // the light has changed. Only inside of the thing and where it has no edges: there the nine say more about how the pixels happened to fall.
+    const float speed = min(length(way) / kMoves, 1.0), even = 1.0 - smoothstep(kEven, kUneven, sqrt(max(square.x / 9.0 - mean.x * mean.x, 0.0)));
+    if (things && !land && speed * even > 0.0) {
+        const vec2 then = vec2(own) + 0.5 - size.zw + way;  // the middle of the nine, not `here`: else a slope of light would count as a change
+        vec3 old_mean = vec3(0.0);
+        for (int y = -1; y <= 1; ++y) {
+            for (int x = -1; x <= 1; ++x) {
+                old_mean += to_parts(texture(before, (then + vec2(x, y)) / size.xy).rgb);
+            }
+        }
+        old += (mean - old_mean / 9.0) * (speed * even);
+    }
     const vec3 spread = sqrt(max(square / 9.0 - mean * mean, 0.0)) * kSpread;
     const vec3 low = max(least, mean - spread), high = min(most, mean + spread), half_box = 0.5 * (high - low) + 1e-4, centre = 0.5 * (high + low);
     const vec3 off = old - centre, over = abs(off / half_box);
     old = centre + off / max(1.0, max(over.x, max(over.y, over.z)));
-    return vec4(clamp(from_parts(mix(old, fresh, mix(kStill, kMoving, min(length(way) / kMoves, 1.0)))), 0.0, 0.9999), close);
+    return vec4(clamp(from_parts(mix(old, fresh, mix(kStill, kMoving, speed))), 0.0, 0.9999), close);
 }
 
 void main() {

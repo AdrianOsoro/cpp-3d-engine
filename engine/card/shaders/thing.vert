@@ -15,7 +15,7 @@ layout(location = 1) flat out vec4 material;
 layout(location = 2) flat out uint side;
 layout(location = 2, component = 1) flat out uint cells;
 layout(location = 3) centroid out vec3 in_cells;
-layout(location = 4) out vec3 from_old_eye;
+layout(location = 6) out vec3 from_old_eye;
 layout(location = 5) flat out vec2 look;
 
 void main() {

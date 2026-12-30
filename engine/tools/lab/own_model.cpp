@@ -74,7 +74,7 @@ public:
         groups_.clear();
         for (std::size_t i = 0; i < parts_.size(); ++i) {
             things_[i].at = placement({Place{} + moved, turn}, picture.camera.eye);
-            groups_.push_back({parts_[i], {&things_[i], 1}});
+            groups_.push_back({.shape = parts_[i], .things = {&things_[i], 1}, .who = {&kWho, 1}});
         }
         painter_.place_shapes(groups_);
     }
@@ -94,6 +94,7 @@ private:
     float height_ = 0, reach_ = 0;
     std::vector<ShapeHandle> parts_;
     std::vector<ShapeThing> things_;
+    static constexpr std::uint64_t kWho = 1;  // all parts are of one thing, and each has a shape of its own
     std::vector<ShapeGroup> groups_;
     int turned_ = 0;
 };

@@ -1,6 +1,6 @@
 // What a thing that moves writes beside its colour, for smooth_time.frag. Needs `frame`.
 layout(set = 3, binding = 2) uniform Pasts { vec4 old_right, old_up, old_forward; };  // the camera of the picture before, as in Frame
-layout(location = 4) in vec3 from_old_eye;
+layout(location = 6) in vec3 from_old_eye;
 layout(location = 1) out vec4 moved;
 
 // xy: from where it is on the picture to where it was, in widths and heights of the picture; z: 1 / metres then; w: 1, or 2 if there is no then
