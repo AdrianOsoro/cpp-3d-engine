@@ -16,6 +16,7 @@
 #include "engine/platform/bindings.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/model.hpp"
+#include "engine/view/relief.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/texture.hpp"
 #include "engine/view/water.hpp"
@@ -65,6 +66,7 @@ struct ShapeGroup {
     TextureHandle textures{};  // the colour of each thing is multiplied by a picture; none: plain
     std::uint32_t layer = 0;   // which of them
     std::span<const std::uint64_t> who{};  // as in ModelGroup
+    TextureHandle reliefs{};   // from keep_reliefs(), the same layer; none: smooth
 };
 
 // The free value of a Side. In a word that says how a surface looks it means: this belongs to a model, and faces anywhere.
@@ -106,6 +108,8 @@ public:
     // Pictures for shapes, all of one size. They repeat beyond their edges. Throws std::invalid_argument if they do not fit together.
     virtual TextureHandle keep_textures(std::span<const Image>) { return {}; }
     virtual void forget_textures(TextureHandle) {}
+    // The same for reliefs, see view/relief.hpp. They are given back with forget_textures() too.
+    virtual TextureHandle keep_reliefs(std::span<const Relief>) { return {}; }
     // Lamps that light what is near them, in all pictures from now on until told otherwise. The span stays the caller's, as with models.
     virtual void place_lamps(std::span<const Lamp>) {}
     // The light that spreads from cell to cell, from now on: without it the sky lights the inside of a house as if it had no roof. Only for

@@ -53,6 +53,7 @@ public:
     void forget_shape(ShapeHandle shape) override;
     TextureHandle keep_textures(std::span<const Image> layers) override;
     void forget_textures(TextureHandle textures) override;
+    TextureHandle keep_reliefs(std::span<const Relief> layers) override;
     void place_shapes(std::span<const ShapeGroup> groups) override;
     void place_lamps(std::span<const Lamp> lamps) override;
     void light_cells(const LitCellsNews& news) override;

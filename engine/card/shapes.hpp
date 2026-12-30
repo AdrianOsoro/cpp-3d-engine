@@ -60,7 +60,7 @@ private:
         const Kept* shape;
         std::uint32_t first, things;
         bool only_shadow;
-        TextureHandle textures;
+        TextureHandle textures, reliefs;
         std::uint32_t layer;
         bool moves;  // they say who they are, and somebody wants to know
     };
