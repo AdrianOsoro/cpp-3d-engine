@@ -14,6 +14,7 @@
 #include "engine/card/occlusion.hpp"
 #include "engine/card/models.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/puffs.hpp"
 #include "engine/card/shadows.hpp"
 #include "engine/card/shapes.hpp"
 #include "engine/card/water.hpp"
@@ -47,6 +48,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
     p.shapes = std::make_unique<Shapes>(p.device, p.samples);
     use_patterns({});
     p.lamps = std::make_unique<Lamps>(p.device);
+    p.puffs = std::make_unique<Puffs>(p.device);
     p.lit_cells = std::make_unique<CardLitCells>(p.device);
     p.index_up_to(1);
     p.resize(width, height);
@@ -268,6 +270,7 @@ std::uint64_t CardPainter::Parts::content_of(const Camera& camera) const {
     add(models->content());
     add(shapes->content());
     add(lamps->content());
+    add(puffs->content());
     add(waters->content());
     return sum;
 }
@@ -316,6 +319,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     leaning.right = four(camera.right + camera.forward * to_right, camera.half_width);
     leaning.up = four(camera.up + camera.forward * to_top, camera.half_height);
     for_sky.forward = four(camera.forward - camera.right * to_right - camera.up * to_top, camera.nearest);
+    puffs->remember(leaning, frame);
     SDL_PushGPUVertexUniformData(buffer, 0, &leaning, sizeof(leaning));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
     shadows->tell_where(buffer, camera.eye);
@@ -440,6 +444,9 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     }
     // After the panes of the land: right for whoever sits in a tram, wrong only where its window is seen through one of a house.
     models->draw_clear(buffer, pass);
+    if (!smoother) {
+        puffs->draw_in_scene(buffer, pass, *this, camera.eye);
+    }
     numbers.triangles += models->triangles() + shapes->triangles();
     numbers.calls += models->calls() + shapes->calls();
 }
@@ -450,6 +457,9 @@ void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer, const Came
     if (smoother) {
         if (occlusion && !smoother->rests()) {
             lit = occlusion->run(buffer, camera, smoother->shift(), lit, depth.get(), nearest);
+        }
+        if (!smoother->rests()) {
+            puffs->draw_after(buffer, *this, camera.eye, lit);  // after the soft shade, which has nothing to do with smoke
         }
         lit = smoother->run(buffer, lit, depth.get(), moved.get());
     }
@@ -610,6 +620,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         p.shapes->send(buffer, before);
         p.lamps->send(buffer, camera, p.shadows->light_lamps(p.lamps->all(), camera.eye));
         p.lit_cells->send(buffer);
+        p.puffs->send(buffer, camera, p.samples, p.smoother != nullptr);
         p.numbers.things_seen_before += p.models->old().known() + p.shapes->old().known();
         p.numbers.things_begun_anew += p.models->old().begun() + p.shapes->old().begun();
         p.send_flat(buffer);
@@ -652,6 +663,7 @@ TextureHandle CardPainter::keep_reliefs(std::span<const Relief> layers) { return
 void CardPainter::forget_textures(TextureHandle textures) { parts_->shapes->textures().forget(textures); }
 void CardPainter::place_shapes(std::span<const ShapeGroup> groups) { parts_->shapes->place(groups); }
 void CardPainter::place_lamps(std::span<const Lamp> lamps) { parts_->lamps->place(lamps); }
+void CardPainter::place_puffs(std::span<const Puff> puffs) { parts_->puffs->place(puffs); }
 void CardPainter::light_cells(const LitCellsNews& news) {
     ++parts_->changes;
     parts_->lit_cells->take(news);

@@ -26,6 +26,7 @@
 #include "engine/platform/screen.hpp"
 #include "engine/view/camera.hpp"
 #include "engine/view/lamps.hpp"
+#include "engine/view/puff.hpp"
 #include "engine/view/sun_view.hpp"
 #include "engine/view/water.hpp"
 
@@ -61,6 +62,7 @@ struct Picture {
     Casters casters;
     std::vector<WaterSurface> waters;  // those that are no cells
     std::vector<Lamp> lamps;           // that light what is near them
+    std::vector<Puff> puffs;           // of smoke, fire and dust, in any order
     // How old the world is: so long do its waves run. The engine puts in what the steps so far have taken; a game that keeps the age of
     // its world, or is played again from a record, may say another.
     double seconds = 0;
@@ -76,6 +78,7 @@ struct Picture {
         casters.moving.clear();
         waters.clear();
         lamps.clear();
+        puffs.clear();
     }
 };
 
