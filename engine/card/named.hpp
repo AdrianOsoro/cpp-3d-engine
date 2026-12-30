@@ -68,6 +68,11 @@ inline CardPipeline make_pipeline(SDL_GPUDevice* device, const char* name, SDL_G
     info.props = tag.id();
     return {check(SDL_CreateGPUGraphicsPipeline(device, &info), "a pipeline of the graphics card"), {device}};
 }
+inline CardComputer make_computer(SDL_GPUDevice* device, const char* name, SDL_GPUComputePipelineCreateInfo info) {
+    const NameTag tag(SDL_PROP_GPU_COMPUTEPIPELINE_CREATE_NAME_STRING, name);
+    info.props = tag.id();
+    return {check(SDL_CreateGPUComputePipeline(device, &info), "a program that reckons on the graphics card"), {device}};
+}
 
 // A part of the work for one picture. It lasts as long as this object, and has to be over before the work is sent off.
 class NamedWork {
@@ -110,6 +115,24 @@ public:
 private:
     NamedWork work_;
     SDL_GPUCopyPass* pass_;
+};
+// Reckons, and writes into one buffer, all of which is written anew.
+class ComputePass {
+public:
+    ComputePass(SDL_GPUCommandBuffer* buffer, const char* name, SDL_GPUBuffer* into) : work_(buffer, name) {
+        SDL_GPUStorageBufferReadWriteBinding binding{};
+        binding.buffer = into;
+        binding.cycle = true;  // other memory, should the card still be drawing with what is there
+        pass_ = check(SDL_BeginGPUComputePass(buffer, nullptr, 0, &binding, 1), "reckoning on the graphics card");
+    }
+    ~ComputePass() { SDL_EndGPUComputePass(pass_); }
+    ComputePass(const ComputePass&) = delete;
+    ComputePass& operator=(const ComputePass&) = delete;
+    SDL_GPUComputePass* get() const { return pass_; }
+
+private:
+    NamedWork work_;
+    SDL_GPUComputePass* pass_;
 };
 inline void blit(SDL_GPUCommandBuffer* buffer, const char* name, const SDL_GPUBlitInfo& info) {
     const NamedWork work(buffer, name);

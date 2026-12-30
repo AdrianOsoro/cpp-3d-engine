@@ -69,6 +69,9 @@ struct ShapeGroup {
     std::uint32_t layer = 0;   // which of them
     std::span<const std::uint64_t> who{};  // as in ModelGroup
     TextureHandle reliefs{};   // from keep_reliefs(), the same layer; none: smooth
+    // For a shape with a skin: how each bone has moved from where it was modelled, see skin() in animation/skeleton.hpp. All bones of the first thing, then
+    // all of the next. None: it stands as it was modelled.
+    std::span<const Placement> bones{};
 };
 
 // The free value of a Side. In a word that says how a surface looks it means: this belongs to a model, and faces anywhere.

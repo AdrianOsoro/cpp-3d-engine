@@ -11,7 +11,7 @@ endif()
 
 set(shaders "")
 file(GLOB shader_parts CONFIGURE_DEPENDS card/shaders/*.glsl card/fsr1/*.h)
-file(GLOB shader_sources CONFIGURE_DEPENDS card/shaders/*.vert card/shaders/*.frag)
+file(GLOB shader_sources CONFIGURE_DEPENDS card/shaders/*.vert card/shaders/*.frag card/shaders/*.comp)
 foreach(source ${shader_sources})
   get_filename_component(name ${source} NAME)
   set(made ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.inc)

@@ -33,7 +33,7 @@ function(find_long files result)
 endfunction()
 
 set(globs "")
-foreach(kind cpp hpp glsl vert frag)
+foreach(kind cpp hpp glsl vert frag comp)
   list(APPEND globs ${ROOT}/engine/*.${kind})
 endforeach()
 file(GLOB_RECURSE files ${globs})

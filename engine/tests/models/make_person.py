@@ -1,0 +1,407 @@
+"""Makes person.glb, somebody of our own with bones: 1.8 m tall, dressed, who can stand, walk, run, jump and wave.
+
+    blender --background --factory-startup --python make_person.py -- person.glb
+
+The body is melted together from balls (Blender's metaballs), each piece of clothing by itself, so that a sleeve ends in an edge. How far hip, knee and
+ankle bend in a step follows the usual curves of gait analysis, rounded; the rest is by eye. The hips are then put so high that the lowest foot just touches.
+"""
+import math
+import sys
+
+import bpy
+from mathutils import Matrix, Quaternion, Vector
+
+OUT = sys.argv[sys.argv.index("--") + 1]
+A_SECOND = 30
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.context.scene.render.fps = A_SECOND
+
+# Blender: z is up, and the person looks to -y. Left is +x.
+JOINTS = {
+    "hips": ((0, 0, 0.95), (0, 0, 1.08), None),
+    "spine": ((0, 0, 1.08), (0, 0.01, 1.24), "hips"),
+    "chest": ((0, 0.01, 1.24), (0, 0.015, 1.47), "spine"),
+    "neck": ((0, 0.015, 1.47), (0, 0, 1.57), "chest"),
+    "head": ((0, 0, 1.57), (0, 0, 1.80), "neck"),
+}
+for side, s in (("left", 1), ("right", -1)):
+    JOINTS.update({
+        f"{side} shoulder": ((0.03 * s, 0.01, 1.42), (0.17 * s, 0.01, 1.43), "chest"),
+        f"{side} arm": ((0.17 * s, 0.01, 1.43), (0.345 * s, 0.015, 1.225), f"{side} shoulder"),
+        f"{side} forearm": ((0.345 * s, 0.015, 1.225), (0.51 * s, -0.01, 1.03), f"{side} arm"),
+        f"{side} hand": ((0.51 * s, -0.01, 1.03), (0.59 * s, -0.025, 0.935), f"{side} forearm"),
+        f"{side} thigh": ((0.09 * s, 0, 0.93), (0.1 * s, -0.01, 0.5), "hips"),
+        f"{side} shin": ((0.1 * s, -0.01, 0.5), (0.1 * s, 0.02, 0.085), f"{side} thigh"),
+        f"{side} foot": ((0.1 * s, 0.02, 0.085), (0.105 * s, -0.12, 0.025), f"{side} shin"),
+        f"{side} toes": ((0.105 * s, -0.12, 0.025), (0.108 * s, -0.19, 0.02), f"{side} foot"),
+    })
+
+armature = bpy.data.objects.new("person", bpy.data.armatures.new("person"))
+bpy.context.collection.objects.link(armature)
+bpy.context.view_layer.objects.active = armature
+bpy.ops.object.mode_set(mode="EDIT")
+for name, (head, tail, parent) in JOINTS.items():
+    bone = armature.data.edit_bones.new(name)
+    bone.head, bone.tail = head, tail
+    if parent:
+        bone.parent = armature.data.edit_bones[parent]
+bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def material(name, colour, rough):
+    made = bpy.data.materials.new(name)
+    made.use_backface_culling = True
+    surface = made.node_tree.nodes["Principled BSDF"]
+    surface.inputs["Base Color"].default_value = (*colour, 1)
+    surface.inputs["Roughness"].default_value = rough
+    return made
+
+
+def melted(name, of, balls, fine, triangles):
+    """`balls`: from, to, radius there and here, how flat (front to back)."""
+    data = bpy.data.metaballs.new(name)
+    data.resolution = fine
+    data.threshold = 0.6
+    for start, end, first, last, flat in balls:
+        a, b = Vector(start), Vector(end)
+        steps = max(2, round((b - a).length / (0.35 * min(first, last)))) if a != b else 1
+        for i in range(steps):
+            t = i / (steps - 1) if steps > 1 else 0
+            one = data.elements.new(type="ELLIPSOID")
+            one.co = a.lerp(b, t)
+            one.radius = 1.0
+            r = (first + (last - first) * t) * 1.36  # so that the surface lies about there where such balls overlap
+            one.size_x, one.size_y, one.size_z = r, r * flat, r
+            one.stiffness = 2.0
+    thing = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(thing)
+    bpy.context.view_layer.update()
+    mesh = bpy.data.meshes.new_from_object(thing.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(thing)
+    solid = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(solid)
+    mesh.materials.clear()
+    mesh.materials.append(of)
+    smooth = solid.modifiers.new("smooth", "SMOOTH")
+    smooth.iterations = 4
+    fewer = solid.modifiers.new("fewer", "DECIMATE")
+    fewer.ratio = min(1.0, triangles / (2 * len(mesh.polygons)))
+    fewer.use_symmetry, fewer.symmetry_axis = True, "X"
+    finished = bpy.data.meshes.new_from_object(solid.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    solid.modifiers.clear()
+    solid.data = finished
+    finished.shade_smooth()
+    return solid
+
+
+def both(balls):
+    return [ball for s in (1, -1) for ball in [((a[0] * s, *a[1:]), (b[0] * s, *b[1:]), r, q, f) for a, b, r, q, f in balls]]
+
+
+SKIN = material("skin", (0.46, 0.24, 0.15), 0.5)
+SHIRT = material("shirt", (0.06, 0.19, 0.42), 0.85)
+TROUSERS = material("trousers", (0.09, 0.085, 0.08), 0.8)
+SHOES = material("shoes", (0.55, 0.53, 0.5), 0.45)
+HAIR = material("hair", (0.025, 0.016, 0.01), 0.55)
+EYES = material("eyes", (0.012, 0.01, 0.01), 0.12)
+
+parts = [
+    melted("skin", SKIN, [
+        ((0, 0.012, 1.44), (0, 0.004, 1.56), 0.056, 0.054, 1.0),
+        ((0, 0.012, 1.70), (0, 0.012, 1.70), 0.098, 0.098, 1.08),
+        ((0, -0.012, 1.635), (0, -0.026, 1.60), 0.07, 0.05, 1.0),
+        ((0, -0.097, 1.668), (0, -0.108, 1.65), 0.0125, 0.017, 1.0),
+        *both([
+            ((0.098, 0.012, 1.685), (0.1, 0.016, 1.66), 0.017, 0.014, 1.2),
+            ((0.30, 0.014, 1.278), (0.345, 0.015, 1.225), 0.043, 0.041, 1.0),
+            ((0.345, 0.015, 1.225), (0.51, -0.01, 1.03), 0.043, 0.028, 1.0),
+            ((0.515, -0.012, 1.022), (0.553, -0.02, 0.978), 0.03, 0.036, 0.62),
+            ((0.558, -0.004, 0.965), (0.602, -0.016, 0.905), 0.0145, 0.0115, 1.0),
+            ((0.566, -0.02, 0.968), (0.612, -0.03, 0.905), 0.0145, 0.0115, 1.0),
+            ((0.564, -0.037, 0.965), (0.602, -0.046, 0.908), 0.0135, 0.011, 1.0),
+            ((0.522, -0.045, 1.0), (0.535, -0.068, 0.95), 0.0155, 0.012, 1.0),
+        ]),
+    ], 0.011, 5200),
+    melted("shirt", SHIRT, [
+        ((0, 0.0, 0.93), (0, 0.004, 1.08), 0.128, 0.122, 0.80),
+        ((0, 0.004, 1.08), (0, 0.012, 1.30), 0.122, 0.142, 0.78),
+        ((0, 0.012, 1.30), (0, 0.014, 1.40), 0.142, 0.115, 0.80),
+        ((0, 0.014, 1.44), (0, 0.012, 1.475), 0.08, 0.066, 0.95),
+        *both([
+            ((0.06, 0.0, 0.94), (0.075, 0.012, 1.32), 0.105, 0.11, 0.85),
+            ((0.09, 0.012, 1.40), (0.165, 0.012, 1.42), 0.078, 0.068, 0.95),
+            ((0.17, 0.011, 1.418), (0.285, 0.014, 1.296), 0.064, 0.056, 1.0),
+        ]),
+    ], 0.014, 4200),
+    melted("trousers", TROUSERS, [
+        ((0, 0.004, 0.97), (0, 0.004, 0.90), 0.118, 0.10, 0.86),
+        *both([
+            ((0.06, 0.004, 0.96), (0.085, 0.004, 0.86), 0.10, 0.092, 0.98),
+            ((0.09, 0.002, 0.88), (0.1, -0.008, 0.5), 0.088, 0.062, 1.02),
+            ((0.1, -0.008, 0.5), (0.1, 0.012, 0.34), 0.062, 0.058, 1.05),
+            ((0.1, 0.012, 0.34), (0.1, 0.018, 0.10), 0.058, 0.05, 1.05),
+        ]),
+    ], 0.014, 4200),
+    melted("shoes", SHOES, both([
+        ((0.1, 0.03, 0.095), (0.1, 0.035, 0.05), 0.043, 0.043, 1.05),
+        ((0.1, 0.03, 0.043), (0.105, -0.10, 0.04), 0.044, 0.045, 1.0),
+        ((0.105, -0.10, 0.038), (0.107, -0.165, 0.034), 0.044, 0.036, 1.0),
+    ]), 0.011, 2600),
+    melted("hair", HAIR, [
+        ((0, 0.03, 1.722), (0, 0.03, 1.722), 0.105, 0.105, 1.06),
+        ((0, -0.035, 1.765), (0.03, -0.045, 1.768), 0.052, 0.05, 1.0),
+        ((0, 0.075, 1.67), (0, 0.07, 1.62), 0.068, 0.05, 0.8),
+    ], 0.012, 1800),
+]
+for s in (1, -1):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=0.0115, location=(0.036 * s, -0.082, 1.693))
+    eye = bpy.context.object
+    eye.data.materials.append(EYES)
+    eye.data.shade_smooth()
+    parts.append(eye)
+
+
+def flatten_soles(thing):
+    for corner in thing.data.vertices:
+        corner.co.z = max(corner.co.z, 0.0)
+
+
+flatten_soles(parts[3])
+
+# Which bones each corner follows: Blender's own reckoning, by how warm each bone would make it. Head, hair and eyes follow the head alone.
+for part in parts:
+    bpy.ops.object.select_all(action="DESELECT")
+    part.select_set(True)
+    armature.select_set(True)
+    bpy.context.view_layer.objects.active = armature
+    if part.name.startswith(("hair", "Sphere")):
+        bpy.ops.object.parent_set(type="ARMATURE")
+        part.vertex_groups.new(name="head").add(range(len(part.data.vertices)), 1.0, "REPLACE")
+    else:
+        bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+        lonely = [corner.index for corner in part.data.vertices if not corner.groups]
+        assert not lonely, f"{part.name}: {len(lonely)} corners follow nobody"
+bpy.ops.object.select_all(action="DESELECT")
+for part in parts:
+    part.select_set(True)
+bpy.context.view_layer.objects.active = parts[0]
+bpy.ops.object.join()
+body = bpy.context.object
+body.name = "body"
+body.data.validate()
+bpy.context.view_layer.objects.active = body
+bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=4)
+
+# --- Movements -------------------------------------------------------------------------------------------------------------------------------------
+
+BONES = armature.pose.bones
+for bone in BONES:
+    bone.rotation_mode = "QUATERNION"
+
+
+def curve(points, t):
+    """Through (when, value) for one round, smoothly (Catmull and Rom), the last point being the first again."""
+    t %= 1.0
+    n = len(points)
+    i = max(k for k in range(n) if points[k][0] <= t)
+    at = lambda k: (points[k % n][0] + k // n, points[k % n][1])
+    (t0, v0), (t1, v1), (t2, v2), (t3, v3) = at(i - 1), at(i), at(i + 1), at(i + 2)
+    u = (t - t1) / (t2 - t1)
+    m1, m2 = (v2 - v0) / (t2 - t0) * (t2 - t1), (v3 - v1) / (t3 - t1) * (t2 - t1)
+    return (2 * u**3 - 3 * u**2 + 1) * v1 + (u**3 - 2 * u**2 + u) * m1 + (3 * u**2 - 2 * u**3) * v2 + (u**3 - u**2) * m2
+
+
+class Stance:
+    """Turns of bones about the person's own axes: x to the left, y to the back, z up. Degrees."""
+
+    def __init__(self):
+        self.turns = {bone.name: Quaternion() for bone in BONES}
+        self.hips = Vector()
+
+    def turn(self, name, axis, degrees):
+        way = Vector({"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}[axis])
+        self.turns[name] = Quaternion(way, math.radians(degrees)) @ self.turns[name]
+
+    def arms_down(self, out=12):
+        """They are modelled held out, for the sake of the armpits."""
+        for side, s in (("left", 1), ("right", -1)):
+            self.turn(f"{side} arm", "y", (40.5 - out) * s)
+            self.turn(f"{side} forearm", "y", 0 * s)
+
+    def put(self):
+        for bone in BONES:
+            rest = bone.bone.matrix_local.to_quaternion()
+            bone.rotation_quaternion = rest.inverted() @ self.turns[bone.name] @ rest
+            bone.location = rest.inverted() @ self.hips if bone.name == "hips" else Vector()
+        bpy.context.view_layer.update()
+
+    def lowest(self):
+        """Of heels, balls and toes."""
+        self.put()
+        points = []
+        for side, s in (("left", 1), ("right", -1)):
+            moved = lambda name, at: BONES[name].matrix @ BONES[name].bone.matrix_local.inverted() @ Vector(at)
+            points += [moved(f"{side} foot", (0.1 * s, 0.07, 0)).z, moved(f"{side} foot", (0.105 * s, -0.12, 0)).z, moved(f"{side} toes", (0.107 * s, -0.19, 0)).z]
+        return min(points)
+
+    def stand(self, above=0.0):
+        self.hips.z += above - self.lowest()
+
+
+def leg(stance, side, hip, knee, ankle, toes=0.0):
+    stance.turn(f"{side} thigh", "x", -hip)  # forward
+    stance.turn(f"{side} shin", "x", knee)
+    stance.turn(f"{side} foot", "x", -ankle)  # the toes up
+    stance.turn(f"{side} toes", "x", -toes)
+
+
+WALK = dict(
+    hip=[(0, 27), (0.12, 24), (0.3, 5), (0.5, -11), (0.6, -3), (0.72, 18), (0.86, 30)],
+    knee=[(0, 4), (0.12, 17), (0.28, 7), (0.4, 5), (0.5, 12), (0.6, 36), (0.72, 60), (0.86, 28), (0.95, 5)],
+    ankle=[(0, 1), (0.07, -6), (0.2, 3), (0.42, 11), (0.52, 2), (0.61, -17), (0.72, -4), (0.84, 1)],
+    toes=[(0, 5), (0.1, 0), (0.4, 0), (0.55, 28), (0.63, 12), (0.75, 4)],
+)
+RUN = dict(
+    hip=[(0, 36), (0.15, 18), (0.36, -12), (0.45, -9), (0.6, 22), (0.75, 50), (0.9, 45)],
+    knee=[(0, 16), (0.13, 38), (0.3, 20), (0.38, 18), (0.5, 62), (0.65, 105), (0.8, 74), (0.94, 20)],
+    ankle=[(0, 4), (0.15, 21), (0.36, -24), (0.46, -14), (0.7, 0), (0.9, 4)],
+    toes=[(0, 4), (0.12, 0), (0.26, 8), (0.36, 30), (0.45, 8), (0.7, 0)],
+)
+
+
+def gait(curves, t, run):
+    stance = Stance()
+    stance.arms_down(14 if run else 9)
+    for side, at in (("left", t), ("right", t + 0.5)):
+        leg(stance, side, *(curve(curves[name], at) for name in ("hip", "knee", "ankle", "toes")))
+    swing = math.cos(2 * math.pi * (t - 0.02))  # 1: the left leg is in front, and so the right arm
+    wide, bent = (34, 84) if run else (19, 17)
+    for side, s in (("left", 1), ("right", -1)):
+        fore = -s * swing
+        stance.turn(f"{side} arm", "x", -wide * fore + (12 if run else 2))
+        # The forearm bends about the axis that lies across it when the arm hangs.
+        stance.turn(f"{side} forearm", "x", -(bent + (12 if run else 9) * fore))
+        stance.turn(f"{side} forearm", "z", 16 * s if run else 6 * s)
+    twist = 9 if run else 5
+    stance.turn("hips", "z", -twist * swing)
+    stance.turn("hips", "y", (3.5 if run else 3) * math.sin(2 * math.pi * t))
+    stance.turn("spine", "z", twist * swing)
+    stance.turn("chest", "z", twist * 1.1 * swing)
+    stance.turn("head", "z", -twist * 1.1 * swing)
+    stance.turn("spine", "y", -(3.5 if run else 3) * math.sin(2 * math.pi * t))
+    stance.turn("hips", "x", 4 if run else 1)
+    stance.turn("spine", "x", 5 if run else 1)
+    stance.turn("neck", "x", -4 if run else 0)
+    stance.hips.x = (0.012 if run else 0.02) * math.sin(2 * math.pi * t)
+    above = 0.0
+    if run:  # both feet are in the air from 0.38 to 0.5 of each half
+        half = (t % 0.5) / 0.5
+        flight = (half - 0.76) / 0.24
+        above = 0.028 * 4 * flight * (1 - flight) if flight > 0 else 0.0
+    stance.stand(above)
+    return stance
+
+
+def breath(t, stance=None):
+    stance = stance or Stance()
+    stance.arms_down(8)
+    full = 0.5 - 0.5 * math.cos(2 * math.pi * 2 * t)
+    sway = math.sin(2 * math.pi * t)
+    stance.turn("hips", "y", 0.8 * sway)
+    stance.turn("left thigh", "y", -0.8 * sway - 2.0)
+    stance.turn("right thigh", "y", -0.8 * sway + 2.0)
+    stance.turn("left foot", "y", 2.0)
+    stance.turn("right foot", "y", -2.0)
+    stance.turn("chest", "x", -1.6 * full)
+    stance.turn("head", "x", 1.2 * full)
+    stance.turn("head", "z", 5 * math.sin(2 * math.pi * t + 0.6))
+    for side, s in (("left", 1), ("right", -1)):
+        stance.turn(f"{side} shoulder", "y", -1.8 * full * s)
+        stance.turn(f"{side} forearm", "x", -12 - 1.5 * full)
+        leg(stance, side, 2, 4, 2)
+    return stance
+
+
+def idle(t):
+    stance = breath(t)
+    stance.stand()
+    return stance
+
+
+def wave(t):
+    stance = breath(t)
+    stance.turn("right shoulder", "y", 14)
+    stance.turn("right arm", "y", 118)
+    stance.turn("right arm", "x", -14)
+    stance.turn("right forearm", "x", 10)
+    stance.turn("right forearm", "y", 48 + 20 * math.sin(2 * math.pi * 3 * t))
+    stance.turn("right hand", "y", 8 * math.sin(2 * math.pi * 3 * t - 0.8))
+    stance.turn("head", "z", -8)
+    stance.stand()
+    return stance
+
+
+JUMP = 1.0  # seconds
+LEAVES, LANDS = 0.32, 0.74
+
+
+def jump(t):
+    """Down, up, in the air, and down into the knees again. The game itself lifts the person; here the feet are only drawn up."""
+    keys = lambda *values: (lambda u: curve([(a, b) for a, b in values] + [(1.5, values[0][1])], u))(t)
+    stance = Stance()
+    stance.arms_down(10)
+    crouch = keys((0, 0), (0.2, 1), (0.34, -0.05), (0.52, 0.35), (0.72, 0.12), (0.83, 0.8), (1.0, 0))
+    for side in ("left", "right"):
+        more = 1 if side == "left" else 0.8
+        leg(stance, side, 58 * crouch * more, 88 * crouch * more, 28 * crouch * more - 30 * keys((0, 0), (0.25, 0), (0.36, 1), (0.6, 0.6), (0.73, 0.2), (0.8, 0), (1.0, 0)), 0)
+        fore = keys((0, 0), (0.18, -1), (0.36, 1), (0.55, 0.75), (0.75, 0.35), (0.86, -0.15), (1.0, 0))
+        stance.turn(f"{side} arm", "x", -70 * fore if fore > 0 else -38 * fore)
+        stance.turn(f"{side} forearm", "x", -20 - 28 * abs(fore))
+    stance.turn("hips", "x", 26 * max(crouch, 0))
+    stance.turn("spine", "x", 12 * max(crouch, 0))
+    stance.turn("neck", "x", -20 * max(crouch, 0))
+    stance.stand()
+    return stance
+
+
+def record(name, seconds, of, goes_round):
+    action = bpy.data.actions.new(name)
+    action.use_fake_user = True
+    armature.animation_data_create()
+    armature.animation_data.action = action
+    frames = round(seconds * A_SECOND)
+    last = {}
+    for frame in range(frames + 1):
+        t = frame / frames
+        stance = of(0.0 if goes_round and frame == frames else t)
+        stance.put()
+        for bone in BONES:
+            if bone.name in last and last[bone.name].dot(bone.rotation_quaternion) < 0:
+                bone.rotation_quaternion.negate()
+            last[bone.name] = bone.rotation_quaternion.copy()
+            bone.keyframe_insert("rotation_quaternion", frame=frame)
+        BONES["hips"].keyframe_insert("location", frame=frame)
+    return action
+
+
+def speed(of, seconds, stands):
+    """How fast the ground has to go by, so that the foot which stands does not slide."""
+    at = []
+    for i in range(21):
+        of(stands[0] + (stands[1] - stands[0]) * i / 20).put()
+        at.append((BONES["left foot"].matrix @ BONES["left foot"].bone.matrix_local.inverted() @ Vector((0.105, -0.12, 0))).y)
+    return (at[-1] - at[0]) / ((stands[1] - stands[0]) * seconds)
+
+
+bpy.context.scene.frame_start = 0
+walk = lambda t: gait(WALK, t, False)
+run = lambda t: gait(RUN, t, True)
+record("idle", 4.0, idle, True)
+record("walk", 32 / A_SECOND, walk, True)
+record("run", 21 / A_SECOND, run, True)
+record("wave", 4.0, wave, True)
+record("jump", JUMP, jump, False)
+print(f"SPEED walk {speed(walk, 32 / A_SECOND, (0.1, 0.45)):.3f} run {speed(run, 21 / A_SECOND, (0.05, 0.33)):.3f} metres a second")
+Stance().put()
+print("TRIANGLES", sum(len(face.vertices) - 2 for face in body.data.polygons), "BONES", len(BONES))
+bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_animation_mode="ACTIONS", export_yup=True, export_force_sampling=True, export_optimize_animation_size=True, export_all_influences=False, export_texcoords=False)

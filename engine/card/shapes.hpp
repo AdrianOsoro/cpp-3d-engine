@@ -11,6 +11,7 @@
 #include "engine/card/named.hpp"
 #include "engine/card/old_places.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/skins.hpp"
 #include "engine/card/textures.hpp"
 #include "engine/platform/screen.hpp"
 #include "engine/view/shape.hpp"
@@ -25,7 +26,7 @@ public:
     };
     // Its pipelines are made at once, so that no frame has to wait for them. `over_time`: see make_scene_pipeline().
     static Programs programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time);
-    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false)), textures_(device), old_(device) {}
+    Shapes(SDL_GPUDevice* device, SDL_GPUSampleCount samples) : device_(device), programs_(programs(device, samples, false)), textures_(device), old_(device), skins_(device) {}
     void change(Programs& programs) { std::swap(programs_, programs); }
 
     ShapeHandle keep(const Shape& shape);
@@ -48,7 +49,7 @@ public:
     std::span<const Caster> casters() const { return casters_; }  // of this picture
     std::uint64_t content() const;                                // one number for all that was placed
 
-    void handed_in() { old_.handed_in(); }
+    void handed_in() { old_.handed_in(), skins_.handed_in(); }
     const OldPlaces& old() const { return old_; }
 
     std::size_t triangles() const { return triangles_; }  // of the last picture
@@ -57,6 +58,7 @@ public:
 private:
     struct Kept {
         CardBuffer corners, indices;
+        Skins::Kept skin;  // only of a shape that bends with bones
         std::uint32_t count = 0;  // of indices
         Caster around{};
         // Only of a shape that changes:
@@ -67,7 +69,7 @@ private:
         std::uint64_t changes = 0;
         bool changed = false;  // since the picture before: only then those from before count
     };
-    struct Shown {  // a group of this picture
+    struct Shown {  // a group of this picture; or one thing alone, if it bends
         const Kept* shape;
         ShapeHandle handle;
         std::uint32_t first, things;
@@ -75,8 +77,15 @@ private:
         TextureHandle textures, reliefs;
         std::uint32_t layer;
         bool moves;  // they say who they are, and somebody wants to know
+        bool bends = false;                 // then its corners are those of skins_:
+        std::uint32_t corners_at = 0;       // where they begin
+        std::uint32_t corners_were_at = 0;  // and where in the picture before
+        bool corners_were = false;          // if they were there
     };
     void send_changes(SDL_GPUCommandBuffer* buffer);
+    void list();  // what is shown, from groups_
+    bool bends(const Kept& shape, const ShapeGroup& group) const;
+    void list_bending(const Kept& shape, const ShapeGroup& group, Shown shown);
     std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift) const;  // returns how many triangles
 
     SDL_GPUDevice* device_;
@@ -91,6 +100,7 @@ private:
     CardBuffer things_;
     CardTransfer way_;
     OldPlaces old_;
+    Skins skins_;
     std::size_t room_ = 0;  // things
     std::size_t triangles_ = 0, calls_ = 0;
 };

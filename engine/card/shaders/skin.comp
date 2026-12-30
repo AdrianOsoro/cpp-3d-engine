@@ -1,0 +1,40 @@
+#version 450
+// Puts the corners of a shape where its bones are now, once for each picture. What draws them afterwards knows nothing of bones.
+struct ShapeCorner {  // see view/shape.hpp and shape.glsl
+    vec4 at;
+    vec4 normal;
+    vec4 along;
+};
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Corners { ShapeCorner corners[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Skins { uvec2 skins[]; };  // four bones of a byte each, and four shares, together 255
+layout(std430, set = 0, binding = 2) readonly buffer Bones { vec4 rows[]; };    // three for each bone
+layout(std430, set = 1, binding = 0) writeonly buffer Bent { ShapeCorner bent[]; };
+layout(set = 2, binding = 0) uniform Jobs {
+    uint many;    // corners
+    uint each;    // bones of one thing
+    uint first;   // the first bone of the first thing
+    uint to;      // where its corners go
+};
+
+void main() {
+    const uint corner = gl_GlobalInvocationID.x, thing = gl_GlobalInvocationID.y;
+    if (corner >= many) {
+        return;
+    }
+    const uvec4 bones = (uvec4(skins[corner].x) >> uvec4(0, 8, 16, 24) & 255u) + first + thing * each;
+    const vec4 shares = unpackUnorm4x8(skins[corner].y);
+    vec4 row0 = vec4(0.0), row1 = vec4(0.0), row2 = vec4(0.0);
+    for (int i = 0; i < 4; ++i) {
+        row0 += rows[3u * bones[i]] * shares[i];
+        row1 += rows[3u * bones[i] + 1u] * shares[i];
+        row2 += rows[3u * bones[i] + 2u] * shares[i];
+    }
+    const ShapeCorner from = corners[corner];
+    const vec4 at = vec4(from.at.xyz, 1.0);
+    const vec3 upright = vec3(from.at.w, from.normal.xy);
+    // Bones turn and grow, but lean nothing, so what stands upright on the surface turns as the surface does.
+    const vec3 normal = normalize(vec3(dot(row0.xyz, upright), dot(row1.xyz, upright), dot(row2.xyz, upright)));
+    const vec3 along = vec3(dot(row0.xyz, from.along.xyz), dot(row1.xyz, from.along.xyz), dot(row2.xyz, from.along.xyz));
+    bent[to + thing * many + corner] = ShapeCorner(vec4(dot(row0, at), dot(row1, at), dot(row2, at), normal.x), vec4(normal.yz, from.normal.zw), vec4(along, from.along.w));
+}
