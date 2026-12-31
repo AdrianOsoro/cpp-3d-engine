@@ -163,7 +163,7 @@ Hair, leaves and fences are pictures with holes (glTF's alpha mode MASK, `Surfac
 distance. A fence of which a quarter is bars hides 25, 26 and 24 of 100 points from 12, 25 and 50 m; with the usual fixed limit it was 35, 38 and nothing. (The
 way: Wyman and McGuire, [Hashed alpha testing](https://cwyman.org/papers/i3d17_hashedAlpha.pdf), 2017.)
 
-**Cars of our own.** `scripts/build-cars.sh` draws them with Blender from measures (`scripts/cars/`: `panels.py`, `wheels.py` and `studio.py` serve any car, `s70_*.py` what two of them share, `ute_70.py` and `wagon_70.py` are one car each; `list.txt` names them all; nothing in them is
+**Cars of our own.** `scripts/build-cars.sh` draws them with Blender from measures (`scripts/cars/`: `panels.py`, `wheels.py`, `cabin.py`, `lettering.py` and `studio.py` serve any car, `s70_*.py` is what two of them share, `ute_8_*.py` are the parts of the rounder ute, and `ute_70.py`, `wagon_70.py` and `ute_8.py` are one car each; `list.txt` names them all; nothing in them is
 from anybody's model, and they wear no maker's name) and makes them ready to drive; a colour can follow the folder:
 
 ```bash
