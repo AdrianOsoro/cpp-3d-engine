@@ -57,6 +57,12 @@ PRESS_TOP = [(0, 1.017), (0.30, 1.018), (0.477, 1.016), (0.540, 1.012), (0.569, 
 PRESS_FOOT = [(0, 0.965), (0.30, 0.967), (0.480, 0.966), (0.543, 0.961), (0.584, 0.950), (0.614, 0.936), (0.640, 0.915), (0.659, 0.899)]  # and where the metal comes out again
 LEVEL, LEAN, CHIN = 0.899, 0.20, 0.818  # from that foot down the face leans outwards, and is level with the metal above at LEVEL; at CHIN it turns back in
 GATE_TOP = 1.362
+LIP = table([(1.10, 0), (1.215, 0), (1.262, 0.0035), (1.292, 0.0055), (1.330, -0.0030), (1.350, -0.0065), (1.40, -0.0070)], 0.012)  # a hollow along its upper edge, under a lip
+
+
+def soft(t):
+    t = np.clip(t, 0, 1)
+    return t * t * (3 - 2 * t)
 
 
 def pressed():
@@ -69,7 +75,7 @@ def pressed():
         top, foot = np.interp(x, top_x, top_z), np.interp(x, foot_x, foot_z)
         lower = LEAN * (np.maximum(z, CHIN) - LEVEL) + 0.40 * np.maximum(CHIN - z, 0)
         step = LEAN * (foot - LEVEL) * np.clip((top - z) / np.maximum(top - foot, 1e-6), 0, 1)
-        lip = np.interp(z, [1.239, 1.289, 1.335, 1.40], [0, 0.006, -0.005, -0.007]) * np.clip((0.70 - x) / 0.08, 0, 1)
+        lip = LIP(z) * soft((0.705 - x) / 0.20)
         inwards = np.where(z < foot, lower, np.where(x < top_x[-1], step, 0)) + lip
         return flat(uv) - np.stack([np.zeros(len(uv)), inwards, np.zeros(len(uv))], 1)
     return skin
@@ -85,7 +91,7 @@ def tailgate():
     folds += [((-a[0], a[1]), (-b[0], b[1])) for a, b in folds]
     letters = pressed_letters("ute_6", "tailgate")
     holes = [grown(rounded(letter[0], 0.002, 0.004), -0.0035) for letter in letters]
-    panel("tailgate", "paint", skin, grown(line, -GAP), HIND, holes, cell=0.012, roll=0.005, deep=0.0055 if letters else 0.04, creases=(CHIN, 1.239, 1.289), folds=folds)
+    panel("tailgate", "paint", skin, grown(line, -GAP), HIND, holes, cell=0.012, roll=0.005, deep=0.0055 if letters else 0.04, creases=(CHIN, 1.255, 1.280, 1.305, 1.330), folds=folds)
     for outer, *within in letters:
         panel("tailgate letter", "paint", skin, grown(rounded(outer, 0.002, 0.004), 0.004), HIND, roll=0.0005, deep=0.001, sunk=0.0049, cell=0.012)
         for line in within:

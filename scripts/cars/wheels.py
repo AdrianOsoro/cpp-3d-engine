@@ -3,7 +3,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from panels import circle, grown, panel, rounded, turned
+from panels import circle, grown, loft, panel, rounded, turned
 from tyres import all_terrain, tyre as tyre_with_blocks
 
 RIM = 0.2135  # what all measures here are for: a rim of 16 inches
@@ -84,8 +84,12 @@ def arc(radius, half, count=9):  # half of an arc about the axis, from its end t
     return [(radius * np.cos(a), radius * np.sin(a)) for a in np.linspace(half, half / count, count)]
 
 
+def arc_both(radius, half, count=13):  # all of an arc about the axis
+    return [(radius * np.cos(a), radius * np.sin(a)) for a in np.linspace(half, -half, count)]
+
+
 def six_broad_spokes(at, side_, tyre, wide, rim):
-    """Six broad flat spokes of dark grey. Round each window between two of them runs a bright edge, which steps on to the spoke before it meets the rim.
+    """Six broad flat spokes, all of it painted silver. Round each window between two of them runs a bright edge, which steps on to the spoke before it meets the rim.
     Its measures are shares of the rim's radius, from a photograph straightened so that all six windows came out alike."""
     out = (side_, 0, 0)
     disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, lip=None)
@@ -97,9 +101,29 @@ def six_broad_spokes(at, side_, tyre, wide, rim):
     for k in range(6):
         turn = turned_by(k * np.pi / 3 + np.pi / 6)
         holes.append(rounded(window, corners, 0.02) @ turn)
-        panel("window's edge", "rim silver", disc, rounded(edge, steps, 0.02) @ turn, out, [grown(holes[-1], 0.0012)], roll=0.0025, deep=0.016, sunk=-0.004, cell=0.02)
-    panel("rim face", "rim grey", disc, circle((0, 0), 0.985 * rim, 120), out, holes, roll=0.003, deep=0.040, cell=0.02)
-    nuts_and_hub(at, side_, face_at, 6, 0.033, "rim grey", way=0.0699, first=0)  # six on a circle of 139.7 mm
+        panel("window's edge", "rim silver", disc, rounded(edge, steps, 0.02) @ turn, out, [grown(holes[-1], 0.0012)], roll=0.0024, deep=0.020, sunk=-0.0085, cell=0.02)
+        foot = np.array([*(rounded(edge, steps, 0.01) @ turn), rounded(edge, steps, 0.01)[0] @ turn])
+        away = grown(foot[:-1], 0.0045)
+        if len(away) == len(foot) - 1:  # the frame's outer wall slopes down on to the spokes
+            loft("window's edge", "rim silver", disc(foot) + np.array(out) * 0.0068, disc(np.array([*away, away[0]])) - np.array(out) * 0.0004, 0, out, mirror=False)
+        # The windows' walls run in slanted, and past the outer one shows the barrel.
+        deep = lambda line, far: disc(np.array(line) * rim @ turn) - np.array(out) * far  # noqa: E731, B023
+        loft("window wall", "rim silver", deep(arc_both(0.955, 0.310), -0.004), deep(arc_both(0.850, 0.265), 0.040), 0, (side_, *(np.array((-0.5, 0)) @ turn)), mirror=False)
+        for s in (1, -1):
+            loft("window wall", "rim silver", deep([(0.350, s * 0.047), (0.910, s * 0.290)], -0.004), deep([(0.420, s * 0.036), (0.850, s * 0.222)], 0.034), 0, (side_, *(np.array((0, -0.5 * s)) @ turn)), mirror=False)
+        loft("window wall", "rim silver", deep([(0.350, 0.047), (0.350, -0.047)], -0.004), deep([(0.420, 0.036), (0.420, -0.036)], 0.034), 0, (side_, *(np.array((0.5, 0)) @ turn)), mirror=False)
+    panel("rim face", "rim silver", disc, circle((0, 0), 0.985 * rim, 120), out, holes, roll=0.003, deep=0.040, cell=0.02)
+    # A flat hub, sunk to the spokes; its six nuts, on a circle of 139.7 mm, each stand in a dark hollow.
+    level = face_at - 0.0165
+    turned("hub", "rim silver", at, out, [(level - 0.030, 0.0765), (level - 0.002, 0.0760), (level, 0.0740), (level, 0.0335), (level - 0.003, 0.0330)], 72)
+    turned("hub cap ring", "chrome", at, out, [(level - 0.003, 0.0338), (level + 0.0022, 0.0334), (level + 0.0028, 0.0322), (level + 0.0022, 0.0312)], 64)
+    turned("hub cap", "badge blue", at, out, [(level, 0.0318), (level + 0.0020, 0.0314), (level + 0.0030, 0.0290), (level + 0.0036, 0.0)], 64)
+    for k in range(6):
+        a = k * np.pi / 3
+        nut = np.asarray(at) + (side_ * level, 0.0699 * np.cos(a), 0.0699 * np.sin(a))
+        turned("nut hollow", "dark metal", nut, out, [(-0.001, 0.0163), (0.0006, 0.0160), (0.0004, 0.0145), (0.0001, 0.0)], 32)
+        turned("wheel nut", "chrome", nut, out, [(-0.001, 0.0142), (0.003, 0.0138), (0.0042, 0.0120)], 32)
+        turned("wheel nut", "chrome", nut, out, [(0.003, 0.0118), (0.016, 0.0112), (0.021, 0.0070), (0.0225, 0.0)], 6)
 
 
 def five_brackets(at, side_, tyre, wide, rim=RIM):

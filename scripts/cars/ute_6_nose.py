@@ -5,6 +5,7 @@ from badge import badge
 from cab import LEFT, wheel_house
 from facets import Facets
 from panels import both, box, grown, panel, rounded, smooth, sweep, turned
+from ute_6_gill import folds, gill, pressed_wing
 from ute_6_skin import EDGE, GAP, LAMP_FORE, LAMP_TOP, SEAM, SKIN, bonnet, nose, side, u_at, wing, wing_top
 
 FORE = (0, -1, 0)
@@ -33,16 +34,10 @@ def wings():
     flare = [p for p in OUT if p[0] > JOINT[0]]
     line = [*DOOR, (0.700, float(wing_top(0.7))), (0.560, float(wing_top(0.56))), *seam, *LAMP_TOP[3:], *LAMP_SIDE[:3], CREASE, JOINT, *flare[::-1], (0.700, 0.447), (0.775, 0.460)]
     radii = [0.05, 0.12, 0.4, 0.4, 0.4, 0.4, 0.2, 0.05, 0.03, 0.02, 0.02, *[0.0] * (len(seam) - 2), 0.003, 0.15, 0.04, 0.03, 0.15, 0.3, 0.02, 0.1, 0.004, *[0.0] * len(flare), 0.01, 0.01]
-    panel("wing", "paint", wing, grown(rounded(line, radii), -GAP), LEFT, deep=0.05, cell=0.016, mirror=True)
+    panel("wing", "paint", pressed_wing, grown(rounded(line, radii), -GAP), LEFT, deep=0.05, cell=0.016, folds=folds(), mirror=True)
     arch(side, IN, OUT)
     wheel_house(side, IN, (0.0, 0.42))
-    # A black gill behind the wheel, bright along its fore edge.
-    gill = rounded([(0.463, 1.050), (0.480, 1.098), (0.528, 1.108), (0.592, 1.104), (0.596, 0.900), (0.552, 0.900), (0.459, 0.998)], [0.02, 0.012, 0.02, 0.010, 0.012, 0.012, 0.03], 0.015)
-    panel("gill", "gloss black", side, gill, LEFT, roll=0.004, deep=0.01, sunk=-0.006, cell=0.012, mirror=True)
-    for z in np.linspace(0.945, 1.075, 6):
-        sweep("gill rib", "black plastic", side(np.array([(0.548, z - 0.012), (0.568, z), (0.588, z + 0.010)])) + (0.007, 0, 0), [(-0.003, -0.004), (0.003, -0.004), (0.003, 0.004), (-0.003, 0.004)], LEFT, mirror=True)
-    edge = smooth([(0.586, 1.102), (0.528, 1.104), (0.486, 1.092), (0.468, 1.050), (0.465, 1.000), (0.552, 0.905), (0.590, 0.905)], 2)
-    sweep("gill edge", "chrome", side(edge) + (0.008, 0, 0), [(-0.005, -0.003), (0.005, -0.003), (0.004, 0.003), (-0.004, 0.003)], LEFT, mirror=True)
+    gill()
 
 
 def arch(skin, inner, outer):

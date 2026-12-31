@@ -10,15 +10,17 @@ from panels import material
 from signs import put_on
 
 
-def materials(colour):
+def materials(colour, flakes=0.0):
     """As docs/RENDERING.md asks: something is metal or it is not, but for paint with flakes of metal in it; no black is darker than soot; only a lamp that is
     on gives light. Chromium, aluminium and tyres are as in physicallybased.info, a table of measured materials."""
-    material("paint", colour, 0, 0.08, coat=1)  # as smooth as polished paint is: a rough one looks like primer even under varnish
+    # Plain paint is as smooth as polished paint is: a rough one looks like primer even under varnish. With flakes of metal in it, it is their many small mirrors that throw the colour back, under the same varnish.
+    material("paint", colour, flakes, 0.08 + 0.28 * flakes, coat=1)
     material("black plastic", (0.024, 0.024, 0.025), 0, 0.46)
     material("satin black", (0.022, 0.022, 0.023), 0, 0.34)
     material("gloss black", (0.020, 0.020, 0.021), 0, 0.05)
     material("black rubber", (0.023, 0.023, 0.023), 0, 0.75)
     material("tyre rubber", (0.023, 0.023, 0.023), 0, 0.70)
+    material("hollow", (0.004, 0.004, 0.004), 0, 0.95)
     material("dark", (0.020, 0.020, 0.021), 0, 0.9)
     material("dark metal", (0.035, 0.035, 0.037), 0, 0.55)
     material("alloy", (0.62, 0.63, 0.65), 1, 0.42)
@@ -97,11 +99,11 @@ def stand_raked(slope):
 
 
 def build(name, parts):
-    """`parts`: builds the car. What follows -- is FOLDER [colour=R,G,B] [signs=FOLDER] [picture=1]; for the signs see signs.py."""
+    """`parts`: builds the car. What follows -- is FOLDER [colour=R,G,B] [flakes=0..1] [signs=FOLDER] [picture=1]; for the signs see signs.py."""
     words = sys.argv[sys.argv.index("--") + 1:]
     folder, more = words[0], dict(word.split("=") for word in words[1:])
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    materials(tuple(float(c) for c in more.get("colour", "0.80,0.80,0.77").split(",")))
+    materials(tuple(float(c) for c in more.get("colour", "0.80,0.80,0.77").split(",")), float(more.get("flakes", "0")))
     parts()
     if more.get("signs"):
         put_on(name, more["signs"])
