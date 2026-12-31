@@ -1,0 +1,11 @@
+# What scripts/prepare-cars.sh makes ready for the lab. The models are not in this repository: their licences belong to those who made them, and names and
+# looks of cars to the manufacturers. Whoever has a file with this name in the folder can use it.
+# file (without .glb)                           name     metres long   kilos   which way its nose looks in the file
+ford_ranger_next-gen_2023_sport                 ranger   5.37          2200    -y
+toyota_hilux_revo_prerunner_2021                hilux    5.325         2100    -y
+2024_toyota_land_cruiser_250_first_edition      lc250    4.925         2450    -y
+nissan_patrol_y62                               patrol   5.165         2800    -y
+toyota_camry_2020                               camry    4.885         1550    -y
+mercedes-benz_maybach_2022                      maybach  5.47          2300    -x
+ford_transit_l2h2                               transit  5.53          2300    -y
+2009_mercedes-benz_zetros_1833_4x4              zetros   7.0           9000    -y

@@ -63,7 +63,7 @@ enum class TextureHandle : std::uint32_t {};  // pictures of one size, each with
 // All things in view that have the same shape of triangles: one call to the graphics card.
 struct ShapeGroup {
     ShapeHandle shape{};
-    std::span<const ShapeThing> things;
+    std::span<const ShapeThing> things;  // all of them clear, or none
     bool only_shadow = false;  // as in ModelGroup
     TextureHandle textures{};  // the colour of each thing is multiplied by a picture; none: plain
     std::uint32_t layer = 0;   // which of them

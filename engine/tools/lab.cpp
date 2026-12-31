@@ -9,6 +9,7 @@
 // --smooth time smooths edges by mixing each picture with those before, and not with samples, and draws occlusion. The first always does.
 // --sky clouds puts clouds into the sky, which take some 200 steps to come. In the first they are always there.
 // --sound FILE.wav writes down what was to be heard.
+// --cars FOLDER drives real models of cars, see scripts/prepare-cars.sh.
 // --panel 1 shows the knobs in the picture, as Tab does in the window.
 // How to add a scene: tools/lab/scene.hpp.
 #include <cstdio>

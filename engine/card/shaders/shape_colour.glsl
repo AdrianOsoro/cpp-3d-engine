@@ -15,6 +15,7 @@ layout(location = 3) flat in vec4 own;
 layout(location = 4) in vec2 on_image;
 layout(location = 5) flat in uint layer;
 layout(location = 7) in vec4 along;
+layout(location = 8) flat in vec4 over;  // x: how much light passes through, y: how much of it is varnished, z: how rough the varnish is
 
 float with_relief(inout vec3 upright, float rough) {
     vec3 right = along.xyz - upright * dot(upright, along.xyz);
@@ -26,6 +27,25 @@ float with_relief(inout vec3 upright, float rough) {
     return lean(upright, right, down, texture(reliefs, vec3(on_image, layer)), rough);
 }
 
+// Clear varnish over a surface, as on a car: it mirrors sharply by itself, and what it mirrors does not reach the paint below. It is smooth where the
+// paint has bumps.
+vec3 varnished(vec3 below, vec3 upright, vec3 side) {
+    const vec3 to_eye = -normalize(from_eye);
+    const float across = max(dot(upright, to_eye), 1e-4), rough = over.z;
+    vec3 mirrored, inside;
+    back_from_around(vec3(0.0), vec2(rough, 0.0), across, mirrored, inside);
+    const vec3 bounced = upright * (2.0 * across) - to_eye;
+    const vec4 found = mirrored_in_picture(from_eye, side, bounced, rough * rough);
+    const vec3 seen = mix(mirrored_from(bounced, rough) * arrived.x + frame.cells_glow.rgb * arrived.y, found.rgb, found.a);
+    const vec3 sun = frame.sun_light.rgb * back_from_sun(vec3(0.0), vec2(rough, 0.0), upright, to_eye, frame.to_sun.xyz) * sunlit;
+    const vec3 left = below * (1.0 - over.y * mirrored);
+    const vec3 light = left + over.y * (seen * mirrored + sun);
+    const vec2 noted = note_from(note);
+    const vec3 bright = vec3(0.2126, 0.7152, 0.0722);
+    note = note_of(noted.x * dot(left, bright) / max(dot(light, bright), 1e-6), noted.y);
+    return light;
+}
+
 vec4 colour_of_shape() {
     const vec3 shines = own.rgb * frame.sun_light.w;
     if (surface.rgb == vec3(0.0) && shines != vec3(0.0)) {  // a lamp
@@ -35,6 +55,27 @@ vec4 colour_of_shape() {
     flat_side *= dot(flat_side, from_eye) > 0.0 ? -1.0 : 1.0;  // it looks towards the eye, or it would not be seen
     vec3 leaning = normalize(normal);
     const float rough = with_relief(leaning, surface.w);
-    const vec3 light = hazy(light_from(surface.rgb * texture(pictures, vec3(on_image, layer)).rgb, vec2(rough, own.w), leaning, flat_side, from_eye, 1.0, true, shines), from_eye);
-    return vec4(light, note);
+    const vec3 colour = surface.rgb * texture(pictures, vec3(on_image, layer)).rgb;
+    vec3 light = light_from(colour, vec2(rough, own.w), leaning, flat_side, from_eye, 1.0, true, shines);
+    if (over.y > 0.0) {
+        light = varnished(light, normalize(normal), flat_side);
+    }
+    return vec4(hazy(light, from_eye), note);
+}
+
+// The card mixes: this times a, and what lies behind times 1 - a. What is mirrored must not grow fainter by that, so it is divided by a before.
+vec4 colour_of_glass() {
+    vec3 flat_side = normalize(cross(dFdx(from_eye), dFdy(from_eye)));
+    flat_side *= dot(flat_side, from_eye) > 0.0 ? -1.0 : 1.0;
+    vec3 leaning = normalize(normal);
+    const float rough = with_relief(leaning, surface.w), across = max(dot(leaning, -normalize(from_eye)), 1e-4);
+    const vec4 picture = texture(pictures, vec3(on_image, layer));
+    const vec3 colour = surface.rgb * picture.rgb;
+    const float clear = 1.0 - (1.0 - over.x) * picture.a;
+    vec3 mirrored, inside;
+    back_from_around(vec3(1.0), vec2(rough, 0.0), across, mirrored, inside);
+    // Of the light that gets in, `clear` goes on, and the rest comes back in the colour of the glass.
+    const float passes = clear * inside.x, a = max(1.0 - passes, 1.0 / 64.0);
+    const vec3 light = light_from(colour * (1.0 - clear), vec2(rough, own.w), leaning, flat_side, from_eye, 1.0, true, own.rgb * frame.sun_light.w);
+    return vec4(hazy(light / a, from_eye), a);
 }

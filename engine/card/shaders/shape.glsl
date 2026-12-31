@@ -8,6 +8,7 @@ struct ShapeThing {
     vec4 rows[3];  // from the eye
     vec4 surface;  // colour; w: how rough
     vec4 own;      // light of its own; w: how much metal
+    vec4 over;     // how clear, how much varnished, how rough the varnish
 };
 layout(std430, set = 0, binding = 0) readonly buffer Corners { ShapeCorner corners[]; };
 layout(std430, set = 0, binding = 1) readonly buffer Things { ShapeThing things[]; };

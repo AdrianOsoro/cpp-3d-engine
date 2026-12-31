@@ -228,6 +228,17 @@ void test_pictures() {
     tells(with(text, R"("baseColorTexture":{"index":0})", R"("baseColorTexture":{"index":0,"texCoord":1})"), "second set", false);
     tells(with(text, R"({"source":0})", R"({})"), "neither PNG nor JPEG", false);
     tells(with(text, R"({"source":0}])", R"({"source":0,"sampler":0}],"samplers":[{"wrapS":33071}])"), "at its edge", true);
+    // The example in the text of KHR_texture_transform: only the lower left quarter of the picture, turned.
+    const std::string moved = with(text, R"("baseColorTexture":{"index":0})", R"("baseColorTexture":{"index":0,"extensions":{"KHR_texture_transform":{"offset":[0,1],"rotation":1.57079632679,"scale":[0.5,0.5]}}})");
+    const convert::Read quarter = read(glb(with(moved, R"("extensionsUsed")", R"("extensionsRequired":["KHR_texture_transform"],"extensionsUsed")"), square_data()));
+    CHECK(quarter.left_out.empty());
+    const Shape& plain = inside.model.parts[0].shape;
+    for (std::size_t i = 0; i < 4; ++i) {
+        const auto [u, v] = plain.corners[i].texture;
+        const auto [right_of, below] = quarter.model.parts[0].shape.corners[i].texture;
+        CHECK(std::abs(right_of - 0.5F * v) < 1e-5F && std::abs(below - (1 - 0.5F * u)) < 1e-5F);
+    }
+    check_sides(quarter.model.parts[0].shape);
     tells(with(text, R"("emissiveFactor")", R"("emissiveTexture":{"index":0},"emissiveFactor")"), "light of its own", true);
 }
 
@@ -259,6 +270,28 @@ void test_reliefs() {
 }
 
 // Bytes changed at random and files cut off. The build with sanitizers sees every step outside of the memory.
+// What light passes through, and varnish.
+void test_layers() {
+    const std::string text(kSquare), extensions = R"("extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":4}})";
+    const auto got = [](const std::string& now) { return read(glb(now, square_data())).model.materials[0]; };
+    CHECK(got(text).clear == 0 && got(text).varnish == 0);
+    const auto near_to = [](float a, float b) { return std::abs(a - b) < 1e-5F; };
+    const std::string thin = with(text, "[0.9,0.5,0.3,1]", "[0.9,0.5,0.3,0.25]");
+    CHECK(got(thin).clear == 0);  // the fourth number counts only where the material says so
+    const ShapeMaterial pane = got(with(thin, R"("name":"copper",)", R"("name":"copper","alphaMode":"BLEND",)"));
+    CHECK(near_to(pane.clear, 0.75F));
+    const ShapeMaterial glass = got(with(text, extensions, R"("extensions":{"KHR_materials_transmission":{"transmissionFactor":0.6},"KHR_materials_clearcoat":{"clearcoatFactor":0.8,"clearcoatRoughnessFactor":0.1}})"));
+    CHECK(near_to(glass.clear, 0.6F * (0.9F + 0.5F + 0.3F) / 3) && near_to(glass.varnish, 0.8F) && near_to(glass.varnish_rough, 0.1F));
+    ShapeModel model = read(glb(text, square_data())).model;
+    model.materials[0].clear = 0.5F, model.materials[0].varnish = 1, model.materials[0].varnish_rough = 0.2F;
+    CHECK(unpacked(packed(model)).materials == model.materials);
+    for (float ShapeMaterial::* const part : {&ShapeMaterial::clear, &ShapeMaterial::varnish, &ShapeMaterial::varnish_rough}) {
+        ShapeModel wrong = model;
+        wrong.materials[0].*part = 1.5F;
+        CHECK(throws<std::invalid_argument>([&] { packed(wrong); }));
+    }
+}
+
 void test_damage() {
     Dice dice;
     const Bytes plain = glb(std::string(kSquare), square_data()), with_png = with_picture_inside(kSmallPng), ours = packed(read(with_png).model);
@@ -324,6 +357,7 @@ int main() {
     test_traps();
     test_pictures();
     test_reliefs();
+    test_layers();
     test_damage();
     std::filesystem::remove_all(kFolder);
 }

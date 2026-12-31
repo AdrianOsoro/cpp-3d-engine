@@ -8,6 +8,7 @@ layout(location = 3) flat out vec4 own;
 layout(location = 4) out vec2 on_image;
 layout(location = 5) flat out uint layer;
 layout(location = 7) out vec4 along;  // where the picture's right is; w: see ShapeCorner
+layout(location = 8) flat out vec4 over;
 
 void put_corner() {
     const ShapeCorner corner = corners[gl_VertexIndex];
@@ -15,6 +16,7 @@ void put_corner() {
     from_eye = place_in(thing, corner.at.xyz);
     surface = thing.surface;
     own = thing.own;
+    over = thing.over;
     on_image = corner.normal.zw;
     layer = first.y;
     // A shape that is stretched leans its surface the other way round, so normals do not turn as places do. These cross products are

@@ -54,6 +54,7 @@ struct Options {
     std::filesystem::path record, replay;
     std::filesystem::path sound;  // a WAV file for what was to be heard
     std::filesystem::path model;  // a file from engine_convert, shown as a scene of its own
+    std::filesystem::path cars;   // a folder from scripts/prepare-cars.sh, driven as a scene of its own
     bool is_test() const { return !picture.empty(); }
 };
 Options read_options(int argc, char** argv);  // throws std::invalid_argument
