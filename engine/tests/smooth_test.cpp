@@ -82,6 +82,7 @@ Mesh floor() {
 
 struct Scene {
     Scene(Card& card, int wide, int high, int samples) : painter(card, wide, high, samples) {
+        painter.draw_film(false);  // what is measured here is light, and not how film shows it
         painter.use_materials(kMaterials);
         items.push_back({painter.keep(street()), at(0, 0, 0)});
         const MeshHandle more = painter.keep(floor());

@@ -43,12 +43,11 @@ Daylight daylight_at(Vec3 to_sun);
 void soften(Daylight& day);
 const Daylight& afternoon();  // daylight_at(kAfternoonSun), worked out once
 
-// The same sums as in shaders/sky.glsl and shaders/tone.glsl, for painting without a graphics card. card_test compares the two.
+// The same sums as in shaders/sky.glsl, for painting without a graphics card. card_test compares the two.
 Vec3 sky_towards(const Daylight& day, Vec3 direction);
 Vec3 sky_light_on(const Daylight& day, Vec3 normal);  // on a dull face that looks there, from all of it
 Vec3 soft_sky_towards(const Daylight& day, Vec3 direction, float rough);  // what is mirrored from there; also from below the horizon
 Vec3 cloudy_sky_towards(const Daylight& day, Vec3 direction);  // with the light of its clouds spread evenly over it
 Vec3 through_haze(const Daylight& day, Vec3 colour, Vec3 from_eye);
-Vec3 to_screen(Vec3 light, float exposure);  // each 0..1
 
 }  // namespace engine

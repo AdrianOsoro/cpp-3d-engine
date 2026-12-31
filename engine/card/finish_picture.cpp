@@ -35,7 +35,7 @@ void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer, const Came
         eye->run(buffer, glow->small(), day.exposure, nearest, mixing);
     }
     glow->spread(buffer, mixing);
-    const std::array<float, 4> brightness{day.exposure, glow->picture() != nullptr ? kGlow : 0, adapts ? 1.0F : 0.0F, 0};
+    const std::array<float, 4> brightness{film ? day.exposure : -day.exposure, glow->picture() != nullptr ? kGlow : 0, adapts ? 1.0F : 0.0F, small && how == Enlarge::fsr1 ? 0.0F : 1.0F};
     SDL_PushGPUFragmentUniformData(buffer, 0, brightness.data(), sizeof(brightness));
     {
         SDL_GPUColorTargetInfo target{};
@@ -44,7 +44,7 @@ void CardPainter::Parts::finish_picture(SDL_GPUCommandBuffer* buffer, const Came
         target.store_op = SDL_GPU_STOREOP_STORE;
         target.cycle = false;
         const RenderPass colours(buffer, "light to colours", target);
-        SDL_BindGPUGraphicsPipeline(colours.get(), finish.get());
+        SDL_BindGPUGraphicsPipeline(colours.get(), small ? finish_small.get() : finish.get());
         const std::array<SDL_GPUTextureSamplerBinding, 3> read{{{lit, nearest.get()}, {glow->picture() != nullptr ? glow->picture() : cloud_map.get(), mixing.get()}, {adapts ? eye->picture() : cloud_map.get(), nearest.get()}}};
         SDL_BindGPUFragmentSamplers(colours.get(), 0, read.data(), 3);
         SDL_DrawGPUPrimitives(colours.get(), 3, 1, 0, 0);

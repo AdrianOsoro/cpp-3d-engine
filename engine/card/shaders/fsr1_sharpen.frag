@@ -4,6 +4,7 @@
 #define A_GPU 1
 #define A_GLSL 1
 #include "ffx_a.h"
+#include "grain.glsl"
 
 layout(set = 2, binding = 0) uniform sampler2D picture;
 
@@ -24,5 +25,5 @@ void main() {
     FsrRcasCon(how, kLess);
     AF3 made;
     FsrRcasF(made.r, made.g, made.b, AU2(gl_FragCoord.xy), how);
-    colour = vec4(made, 1.0);
+    colour = vec4(made + between_steps(gl_FragCoord.xy), 1.0);  // see finish.frag, which has left this to us
 }

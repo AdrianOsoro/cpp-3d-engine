@@ -5,6 +5,7 @@
 
 #include "engine/tests/check.hpp"
 #include "engine/view/daylight.hpp"
+#include "engine/view/tone.hpp"
 
 using namespace engine;
 
@@ -42,7 +43,8 @@ void test_white_in_the_shade() {
             CHECK(day.sky_light[side].x < kMostBlue * day.sky_light[side].z);  // nor does it look yellow
         }
         const Vec3 shade = to_screen(day.sky_light[2] * 0.8F, day.exposure);
-        CHECK(shade.z > shade.x && shade.z < 1.29F * shade.x);
+        const Vec3 light = day.sky_light[2] * 0.8F, bluest = to_screen({light.x, light.y, light.x * kMostBlue}, day.exposure);  // what that limit looks like on a screen
+        CHECK(shade.z > shade.x && shade.z / shade.x < bluest.z / bluest.x);
         const Vec3 sun = to_screen((day.sun_light * day.to_sun.y + day.sky_light[2]) * 0.8F, day.exposure);
         CHECK(brightness(shade) < 0.8F * brightness(sun));
     }
@@ -137,20 +139,33 @@ void test_haze() {
     CHECK(dot(off, off) < 1e-8F);
 }
 
-// Brighter light is never shown darker, nothing is cut off, and what is not very bright keeps its colour.
+// What docs/RENDERING.md asks of AgX: a middle grey stays, grey stays grey and never gets darker with more light, a strong colour turns pale instead of
+// staying a flat patch, and the way back finds the light again.
 void test_tone() {
-    for (const Vec3 colour : {Vec3{1, 1, 1}, Vec3{1, 0.5F, 0.2F}, Vec3{0.1F, 0.4F, 1}, Vec3{1, 0, 0}}) {
-        Vec3 before = to_screen({}, 1);
-        CHECK(before.x == 0 && before.y == 0 && before.z == 0);
-        for (float light = 0.001F; light < 30; light *= 1.05F) {
+    constexpr float kMost = 4.7F;  // the curve ends 5 stops above the middle grey
+    const auto screen = [](float light) { return 1.055F * std::pow(light, 1 / 2.4F) - 0.055F; };
+    CHECK(std::abs(to_screen({0.075F, 0.075F, 0.075F}, 2).x - screen(0.18F)) < 0.002F);
+    float before = to_screen({}, 1).x;
+    CHECK(before < 0.001F);
+    for (float light = 0.001F; light < kMost; light *= 1.05F) {
+        const Vec3 shown = to_screen({light, light, light}, 1);
+        CHECK(shown.x > before && shown.x < 1 && std::abs(shown.x - shown.y) < 1e-4F && std::abs(shown.x - shown.z) < 1e-4F);
+        before = shown.x;
+    }
+    for (const Vec3 colour : {Vec3{1, 0.5F, 0.2F}, Vec3{0.1F, 0.4F, 1}, Vec3{1, 0.05F, 0.05F}, Vec3{0.3F, 0.1F, 0.06F}}) {
+        float bright = 0, strong = 1;
+        for (float light = 0.02F; light < kMost; light *= 1.05F) {
             const Vec3 shown = to_screen(colour * light, 1);
-            CHECK(shown.x >= before.x && shown.y >= before.y && shown.z >= before.z && brightness(shown) > brightness(before));
-            CHECK(std::max({shown.x, shown.y, shown.z}) < 1);
-            before = shown;
+            const float most = std::max({shown.x, shown.y, shown.z}), left = (most - std::min({shown.x, shown.y, shown.z})) / most;
+            CHECK(brightness(shown) > bright && most <= 1);
+            CHECK(light < 1 || left < strong);
+            bright = brightness(shown), strong = left;
+            if (most < 0.97F && std::min({shown.x, shown.y, shown.z}) > 0.01F) {
+                const Vec3 off = to_light(shown, 1) - colour * light;
+                CHECK(std::sqrt(dot(off, off)) < 0.01F * light);
+            }
         }
     }
-    const Vec3 brick{0.3F, 0.1F, 0.06F}, shown = to_screen(brick, 2);
-    CHECK(std::abs(std::pow(shown.x, 2.2F) / std::pow(shown.y, 2.2F) - 3) < 0.01F && std::abs(std::pow(shown.x, 2.2F) - 0.6F) < 0.001F);
 }
 
 }  // namespace

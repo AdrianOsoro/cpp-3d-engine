@@ -11,7 +11,7 @@ struct Frame {
     vec4 to_sun;        // w: haze_metres
     vec4 sun_light;     // on a face that looks straight at the sun; w: how bright something is that glows by itself
     vec4 sky_light[6];  // on a face to each side: 0 east, 1 west, 2 up, 3 down, 4 south, 5 north
-    vec4 shown;         // x: how much of the light finish.frag lets in, see tone.glsl; y: how much of the clouds is there, while they fade in; z: how many lamps there are; w: another number from 0 to 1 in each picture
+    vec4 shown;         // x: how much of the light finish.frag lets in, below 0 without the film of tone.glsl; y: how much of the clouds is there, while they fade in; z: how many lamps there are; w: another number from 0 to 1 in each picture
     vec4 clouds_see;    // what lights the clouds besides the sun; w: how many of the lamps have shadows, the last ones
     // The light that spreads from cell to cell, see cell_light.glsl.
     vec4 cells_low;     // where its box begins, from the eye; w: 1 if there is one

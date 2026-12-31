@@ -108,7 +108,7 @@ FrameUniform CardPainter::Parts::frame_of(const Camera& camera) const {
                 four(day.to_sun, day.haze_metres),
                 four(day.sun_light, day.glowing),
                 sky_light,
-                {day.exposure, cloud_share, static_cast<float>(lamps->count()), 0},
+                {film ? day.exposure : -day.exposure, cloud_share, static_cast<float>(lamps->count()), 0},
                 four(day.clouds_see, static_cast<float>(lamps->shadowed())),
                 lit_cells->frame(camera.eye),
                 {},

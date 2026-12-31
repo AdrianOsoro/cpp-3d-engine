@@ -16,6 +16,7 @@
 #include "engine/tests/dice.hpp"
 #include "engine/view/levels.hpp"
 #include "engine/view/model.hpp"
+#include "engine/view/tone.hpp"
 #include "render/png.hpp"
 
 using namespace engine;
@@ -361,6 +362,7 @@ void test_corners(Card& card, const std::filesystem::path& folder) {
     plain.shading = {};
     const auto picture_of = [&](const Mesh& mesh, const Camera& camera) {
         CardPainter painter(card, kWidth, kHeight, 1);
+        painter.draw_film(false);  // what is measured here is light, and not how film shows it
         painter.use_materials(kMaterials);
         painter.draw(camera, std::vector<DrawItem>{{painter.keep(mesh), at(0, 0, 0), 1, 0}});
         return painter.rgb();
@@ -389,9 +391,11 @@ void test_corners(Card& card, const std::filesystem::path& folder) {
         const Vec3 sky = day.sky_light[index_of(side)], sun = day.sun_light * facing;
         const Vec3 arrives = with_light_thrown_back(open, {kMaterials[stone].red, kMaterials[stone].green, kMaterials[stone].blue});
         const std::array<float, 3> left{(sun.x + sky.x * arrives.x) / (sun.x + sky.x), (sun.y + sky.y * arrives.y) / (sun.y + sky.y), (sun.z + sky.z * arrives.z) / (sun.z + sky.z)};
+        const auto shown = [&](std::size_t i) { return static_cast<float>(view.without[pixel + i]) / 255; };
+        const Vec3 full = to_light({shown(0), shown(1), shown(2)}, -1), kept = to_screen({full.x * left[0], full.y * left[1], full.z * left[2]}, -1);
+        const std::array<float, 3> expected{kept.x * 255, kept.y * 255, kept.z * 255};
         for (std::size_t i = 0; i < 3; ++i) {
-            const float expected = static_cast<float>(view.without[pixel + i]) * std::pow(left[i], 1 / 2.2F);  // as to_screen() bends it
-            CHECK(std::abs(static_cast<float>(view.with[pixel + i]) - expected) < 2);
+            CHECK(std::abs(static_cast<float>(view.with[pixel + i]) - expected[i]) < 2);
         }
         return view.without[pixel] - view.with[pixel];
     };
@@ -488,6 +492,11 @@ void test_lamps(Card& card, const Levels& levels, const std::filesystem::path& f
     };
     SoftwarePainter software(kWidth, kHeight, jobs);
     CardPainter fast(card, kWidth, kHeight, 1), without(card, kWidth, kHeight, 1);
+    Daylight bare = afternoon();  // what is measured here is light, and not how film shows it, see tone.hpp
+    bare.exposure = -bare.exposure;
+    software.use_daylight(bare);
+    fast.draw_film(false);
+    without.draw_film(false);
     draw(software, true);
     draw(fast, true);
     draw(without, false);

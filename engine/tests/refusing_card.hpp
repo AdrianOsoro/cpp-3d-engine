@@ -75,7 +75,7 @@ bool refuse_buffer(Uint32 bytes) {
     }
 
 REFUSE_BEFORE(bool, SDL_InitSubSystem, (SDL_InitFlags flags), (flags))
-REFUSE_BEFORE(SDL_GPUDevice*, SDL_CreateGPUDevice, (SDL_GPUShaderFormat format, bool debug, const char* name), (format, debug, name))
+REFUSE_BEFORE(SDL_GPUDevice*, SDL_CreateGPUDeviceWithProperties, (SDL_PropertiesID wishes), (wishes))
 REFUSE_BEFORE(SDL_Window*, SDL_CreateWindow, (const char* title, int w, int h, SDL_WindowFlags flags), (title, w, h, flags))
 REFUSE_BEFORE(bool, SDL_ClaimWindowForGPUDevice, (SDL_GPUDevice * device, SDL_Window* window), (device, window))
 REFUSE_IF(refuse_buffer(info->size), SDL_GPUBuffer*, SDL_CreateGPUBuffer, (SDL_GPUDevice * device, const SDL_GPUBufferCreateInfo* info), (device, info))
