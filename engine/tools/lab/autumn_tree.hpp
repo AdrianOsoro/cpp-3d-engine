@@ -11,6 +11,7 @@ namespace lab {
 
 struct AutumnTree {
     engine::Shape wood, leaves;  // it stands on the ground at the middle, 7 to 9 metres high
+    engine::Shape wood_afar, leaves_afar;  // the same tree with a fifth of the triangles, for afar and for its shadow
 };
 AutumnTree grow_tree(std::uint32_t seed);
 

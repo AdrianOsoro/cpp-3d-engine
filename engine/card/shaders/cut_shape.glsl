@@ -1,4 +1,4 @@
-// Cuts the holes of a shape. Used by shape_holed.frag and shape_holed_moves.frag, after shape_colour.glsl with BOTH_SIDES.
+// Cuts the holes of a shape. Used by shape_cut.frag, and by shape_holed_moves.frag after shape_colour.glsl with BOTH_SIDES.
 #include "holes.glsl"
 
 // Of the samples of this pixel that lie on the shape only as many are kept as are covered: one, or up to eight where edges are smoothed that way.

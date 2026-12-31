@@ -25,7 +25,7 @@ namespace engine {
 class Shapes {
 public:
     struct Programs {
-        CardPipeline still, holed;
+        CardPipeline still, cut, holed;  // what has holes is drawn twice: first how near it is, then its colour
         CardPipeline moving, holed_moving;  // only for smoothing over time
         CardPipeline clear;
     };
@@ -106,6 +106,7 @@ private:
     SDL_GPUDevice* device_;
     void bind(SDL_GPURenderPass* pass, const Shown& shown) const;
     void draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving);
+    void draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving, bool holed);
 
     Programs programs_;
     Textures textures_;

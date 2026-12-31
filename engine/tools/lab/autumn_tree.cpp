@@ -40,22 +40,51 @@ void card(Shape& to, Vec3 middle, Vec3 right, Vec3 down, std::array<float, 2> co
     }
 }
 
+void append(Shape& to, const Shape& more) {
+    const auto first = static_cast<std::uint32_t>(to.corners.size());
+    to.corners.insert(to.corners.end(), more.corners.begin(), more.corners.end());
+    std::ranges::transform(more.triangles, std::back_inserter(to.triangles), [&](std::uint32_t corner) { return first + corner; });
+}
+
+// Each fifth twig, larger by as much as they are fewer: so a crown stays as thick.
+Shape thinned(const Shape& leaves) {
+    constexpr std::size_t kEach = 5;
+    constexpr float kLarger = 1.9F;
+    Shape out;
+    for (std::size_t first = 0; first + 4 <= leaves.corners.size(); first += 4 * kEach) {
+        const Vec3 middle = (leaves.corners[first].at + leaves.corners[first + 2].at) * 0.5F;
+        const auto now = static_cast<std::uint32_t>(out.corners.size());
+        for (std::size_t i = 0; i < 4; ++i) {
+            out.corners.push_back(leaves.corners[first + i]);
+            out.corners.back().at = middle + (out.corners.back().at - middle) * kLarger;
+        }
+        for (const std::uint32_t corner_of : {0U, 1U, 2U, 0U, 2U, 3U}) {
+            out.triangles.push_back(now + corner_of);
+        }
+    }
+    return out;
+}
+
 class Grower {
 public:
     explicit Grower(std::uint32_t seed) : chance_(seed) {}
     AutumnTree grow() {
         branch({0, -0.1F, 0}, unit({chance_.between(-0.06F, 0.06F), 1, chance_.between(-0.06F, 0.06F)}), chance_.between(0.15F, 0.2F), chance_.between(2.3F, 2.8F), 0);
+        tree_.wood = tree_.wood_afar;
+        append(tree_.wood, fine_);
+        tree_.leaves_afar = thinned(tree_.leaves);
         return std::move(tree_);
     }
 
 private:
-    static constexpr int kDeepest = 5;
+    static constexpr int kDeepest = 5, kAfar = 3;  // so often it parts, and as often in what is seen from afar
 
     void branch(Vec3 from, Vec3 way, float thick, float length, int deep) {
         constexpr int kPieces = 4;
         const int sides = std::max(9 - deep * 2, 3);
         Vec3 right = any_across(way), at = from;
-        const auto first = static_cast<std::uint32_t>(tree_.wood.corners.size());
+        Shape& wood = deep > kAfar ? fine_ : tree_.wood_afar;
+        const auto first = static_cast<std::uint32_t>(wood.corners.size());
         for (int piece = 0; piece <= kPieces; ++piece) {
             const float part = static_cast<float>(piece) / kPieces, radius = thick * (1 - 0.42F * part) * (deep == 0 && piece == 0 ? 1.45F : 1.0F);  // the foot is wider
             right = unit(right - way * dot(right, way));
@@ -63,7 +92,7 @@ private:
             for (int side = 0; side <= sides; ++side) {
                 const float angle = 2 * kPi * static_cast<float>(side) / static_cast<float>(sides);
                 const Vec3 out = right * std::cos(angle) + other * std::sin(angle);
-                tree_.wood.corners.push_back({.at = at + out * radius, .normal = out, .texture = {static_cast<float>(side) / static_cast<float>(sides) * std::max(std::round(thick * 6), 1.0F), part * length}, .along = {-right.x * std::sin(angle) + other.x * std::cos(angle), -right.y * std::sin(angle) + other.y * std::cos(angle), -right.z * std::sin(angle) + other.z * std::cos(angle), 1}});
+                wood.corners.push_back({.at = at + out * radius, .normal = out, .texture = {static_cast<float>(side) / static_cast<float>(sides) * std::max(std::round(thick * 6), 1.0F), part * length}, .along = {-right.x * std::sin(angle) + other.x * std::cos(angle), -right.y * std::sin(angle) + other.y * std::cos(angle), -right.z * std::sin(angle) + other.z * std::cos(angle), 1}});
             }
             if (deep >= kDeepest - 2 && piece > 0) {
                 twigs(at, way, deep == kDeepest ? 3 : 2);
@@ -77,7 +106,7 @@ private:
         for (std::uint32_t piece = 0; piece < kPieces; ++piece) {
             for (std::uint32_t side = 0; side < row - 1; ++side) {
                 const std::uint32_t a = first + piece * row + side, b = a + 1, c = a + row, d = c + 1;
-                tree_.wood.triangles.insert(tree_.wood.triangles.end(), {a, b, d, a, d, c});
+                wood.triangles.insert(wood.triangles.end(), {a, b, d, a, d, c});
             }
         }
         if (deep == kDeepest) {
@@ -108,6 +137,7 @@ private:
 
     Chance chance_;
     AutumnTree tree_;
+    Shape fine_;  // the wood that only the near tree has
 };
 
 constexpr int kEdge = 1024;

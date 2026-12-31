@@ -29,8 +29,8 @@ constexpr int kInRow = 8;
 constexpr Vec3 kSun{-0.99F, 0.125F, -0.05F};  // before unit(): down the street, 7 degrees high
 
 enum Stuff : std::size_t { kFlags, kKerbs, kWalls, kCaps, kGrass, kIron, kLantern, kStuffs };
-constexpr std::array<Surface, kStuffs> kSurfaces{{{.red = 0.42F, .green = 0.42F, .blue = 0.44F, .rough = 0.42F},  // wet
-                                                  {.red = 0.5F, .green = 0.5F, .blue = 0.5F, .rough = 0.4F},
+constexpr std::array<Surface, kStuffs> kSurfaces{{{.red = 0.42F, .green = 0.42F, .blue = 0.44F, .rough = 0.6F},  // wet
+                                                  {.red = 0.5F, .green = 0.5F, .blue = 0.5F, .rough = 0.6F},
                                                   {.red = 0.8F, .green = 0.75F, .blue = 0.7F, .rough = 0.95F},
                                                   {.rough = 0.8F},
                                                   {.red = 0.05F, .green = 0.075F, .blue = 0.025F},
@@ -63,7 +63,9 @@ public:
             painter_.forget_shape(shape);
         }
         for (const TreeKind& tree : trees_) {
-            painter_.forget_shape(tree.wood), painter_.forget_shape(tree.leaves);
+            for (const ShapeHandle shape : {tree.wood, tree.leaves, tree.wood_afar, tree.leaves_afar}) {
+                painter_.forget_shape(shape);
+            }
         }
         painter_.forget_shape(road_), painter_.forget_shape(fallen_);
         painter_.forget_textures(road_picture_), painter_.forget_textures(road_relief_), painter_.forget_textures(leaf_picture_);
@@ -96,12 +98,7 @@ public:
         groups_.push_back({.shape = road_, .things = {&road_thing_, 1}, .textures = road_picture_, .reliefs = road_relief_, .surrounds = true});
         groups_.push_back({.shape = fallen_, .things = {&fallen_thing_, 1}, .textures = leaf_picture_, .no_shadow = true});
         for (TreeKind& tree : trees_) {
-            tree.woods.clear(), tree.crowns.clear();
-            for (const Transform& at : tree.at) {
-                tree.woods.push_back({placement(at, eye), kBark}), tree.crowns.push_back({placement(at, eye), kLeaves});
-            }
-            groups_.push_back({.shape = tree.wood, .things = tree.woods, .textures = bark_picture_, .reliefs = bark_relief_, .surrounds = true});
-            groups_.push_back({.shape = tree.leaves, .things = tree.crowns, .textures = leaf_picture_, .surrounds = true});
+            show_trees(tree, eye);
         }
         for (const auto& model : models_) {
             model->begin();
@@ -121,9 +118,11 @@ public:
 
 private:
     struct TreeKind {
-        ShapeHandle wood{}, leaves{};
+        ShapeHandle wood{}, leaves{}, wood_afar{}, leaves_afar{};
         std::vector<Transform> at;
-        std::vector<ShapeThing> woods, crowns;
+        struct Drawn {
+            std::vector<ShapeThing> woods, crowns;
+        } near, afar;
     };
     struct Parked {
         std::size_t model;
@@ -131,6 +130,25 @@ private:
         std::array<Transform, 4> hubs;
         std::optional<Vec3> paint;
     };
+
+    // The near ones throw the shadow of the simpler tree as well: nobody can tell.
+    void show_trees(TreeKind& tree, const Place& eye) {
+        constexpr double kNear = 24;  // metres
+        for (TreeKind::Drawn* const drawn : {&tree.near, &tree.afar}) {
+            drawn->woods.clear(), drawn->crowns.clear();
+        }
+        for (const Transform& at : tree.at) {
+            TreeKind::Drawn& drawn = std::hypot(at.at.x - eye.x, at.at.z - eye.z) < kNear ? tree.near : tree.afar;
+            drawn.woods.push_back({placement(at, eye), kBark}), drawn.crowns.push_back({placement(at, eye), kLeaves});
+        }
+        const auto show = [&](ShapeHandle wood, ShapeHandle leaves, const TreeKind::Drawn& drawn, bool only_shadow, bool no_shadow) {
+            groups_.push_back({.shape = wood, .things = drawn.woods, .only_shadow = only_shadow, .textures = bark_picture_, .reliefs = bark_relief_, .no_shadow = no_shadow, .surrounds = !no_shadow});
+            groups_.push_back({.shape = leaves, .things = drawn.crowns, .only_shadow = only_shadow, .textures = leaf_picture_, .no_shadow = no_shadow, .surrounds = !no_shadow});
+        };
+        show(tree.wood, tree.leaves, tree.near, false, true);
+        show(tree.wood_afar, tree.leaves_afar, tree.near, true, false);
+        show(tree.wood_afar, tree.leaves_afar, tree.afar, false, false);
+    }
 
     void place_houses() {
         struct Look {
@@ -207,6 +225,7 @@ private:
         for (std::size_t i = 0; i < trees_.size(); ++i) {
             const AutumnTree tree = grow_tree(static_cast<std::uint32_t>(i) + 3);
             trees_[i].wood = painter_.keep_shape(tree.wood), trees_[i].leaves = painter_.keep_shape(tree.leaves);
+            trees_[i].wood_afar = painter_.keep_shape(tree.wood_afar), trees_[i].leaves_afar = painter_.keep_shape(tree.leaves_afar);
         }
         const Covering bark = make_bark();
         bark_picture_ = painter_.keep_textures(std::array{bark.image}), bark_relief_ = painter_.keep_reliefs(std::array{bark.relief});
