@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "engine/tools/lab/car_model.hpp"
+#include "engine/tools/lab/car_paint.hpp"
 #include "engine/tools/lab/noises.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/street_round.hpp"
@@ -30,10 +31,7 @@ constexpr float kPark = 46;                  // half of the paved square
 constexpr float kRound = 24, kPace = 9;      // metres from the middle to the ring on which they drive, and metres a second there
 constexpr float kApart = 3.4F;               // from one parked car to the next
 
-// Of real cars, all under clear varnish. A plain colour is as smooth as its varnish; in the others lie flakes of metal, which spread what they mirror.
-constexpr Surface plain(float red, float green, float blue) { return {.red = red, .green = green, .blue = blue, .rough = 0.08F, .varnish = 1, .varnish_rough = 0.01F}; }
-constexpr Surface with_flakes(float red, float green, float blue) { return {.red = red, .green = green, .blue = blue, .rough = 0.32F, .metal = 0.75F, .varnish = 1, .varnish_rough = 0.01F}; }
-constexpr std::array kPaints{plain(0.30F, 0.010F, 0.013F), with_flakes(0.46F, 0.36F, 0.23F), with_flakes(0.62F, 0.63F, 0.65F), with_flakes(0.020F, 0.060F, 0.24F), with_flakes(0.10F, 0.105F, 0.115F), plain(0.8F, 0.8F, 0.77F)};
+constexpr std::array kPaints{plain_paint(0.30F, 0.010F, 0.013F), flake_paint(0.46F, 0.36F, 0.23F), flake_paint(0.62F, 0.63F, 0.65F), flake_paint(0.020F, 0.060F, 0.24F), flake_paint(0.10F, 0.105F, 0.115F), plain_paint(0.8F, 0.8F, 0.77F)};
 
 enum Kind : std::size_t { kGrass, kTar, kPaint, kKinds };
 constexpr std::array<Surface, kKinds> kSurfaces{{{.red = 0.13F, .green = 0.21F, .blue = 0.055F}, {.red = 0.1F, .green = 0.1F, .blue = 0.105F, .rough = 0.85F}, {.red = 0.75F, .green = 0.75F, .blue = 0.72F, .rough = 0.6F}}};

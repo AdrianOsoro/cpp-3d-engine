@@ -5,11 +5,13 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <vector>
 
 #include "engine/tools/lab/autumn_tree.hpp"
 #include "engine/tools/lab/brick_house.hpp"
 #include "engine/tools/lab/car_model.hpp"
+#include "engine/tools/lab/car_paint.hpp"
 #include "engine/tools/lab/people.hpp"
 #include "engine/tools/lab/real_cars.hpp"
 #include "engine/tools/lab/scene.hpp"
@@ -144,7 +146,7 @@ private:
         std::size_t model;
         Transform at;
         std::array<Transform, 4> hubs;
-        std::optional<Vec3> paint;
+        std::optional<Surface> paint;
     };
 
     // The near ones throw the shadow of the simpler tree as well: nobody can tell.
@@ -353,7 +355,7 @@ private:
             return;
         }
         std::vector<std::filesystem::path> found = cars_in(folder);
-        constexpr std::array<Vec3, 5> kPaints{{{0.17F, 0.012F, 0.015F}, {0.42F, 0.43F, 0.44F}, {0.015F, 0.035F, 0.12F}, {0.06F, 0.063F, 0.068F}, {0.8F, 0.8F, 0.77F}}};
+        constexpr std::array kPaints{plain_paint(0.17F, 0.012F, 0.015F), flake_paint(0.62F, 0.63F, 0.65F), flake_paint(0.015F, 0.045F, 0.19F), flake_paint(0.09F, 0.095F, 0.105F), plain_paint(0.8F, 0.8F, 0.77F)};
         for (const std::filesystem::path& one : found) {
             models_.push_back(std::make_unique<CarModel>(painter_, one));
         }
