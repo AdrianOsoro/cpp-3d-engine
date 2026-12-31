@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "engine/tools/lab/own_model.hpp"
+#include "engine/tools/lab/real_cars.hpp"
 #include "engine/tools/lab/small_picture.hpp"
 
 namespace lab {
@@ -97,6 +98,8 @@ Options read_options(int argc, char** argv) {
             out.sound = value;
         } else if (word == "--model") {
             out.model = value;
+        } else if (word == "--cars") {
+            out.cars = value;
         } else if (word == "--like") {
             out.like = value;
         } else if (word == "--approve") {
@@ -108,6 +111,9 @@ Options read_options(int argc, char** argv) {
     if (!out.model.empty() && out.scene.empty()) {
         out.scene = kOwnModel;
     }
+    if (!out.cars.empty() && out.scene.empty()) {
+        out.scene = kRealCars;
+    }
     if (out.is_test() != (out.steps > 0)) {
         throw std::invalid_argument("--steps and --picture go together");
     }
@@ -117,6 +123,9 @@ Options read_options(int argc, char** argv) {
 Lab::Lab(Host& host, const Options& options) : host_(host), options_(options) {
     if (!options.model.empty()) {
         offer_model(options.model);
+    }
+    if (!options.cars.empty()) {
+        offer_cars(options.cars);
     }
     flight_.speed = kSpeed;
     set_loudness();
