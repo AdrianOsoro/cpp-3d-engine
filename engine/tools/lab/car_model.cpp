@@ -28,12 +28,14 @@ CarModel::CarModel(Painter& painter, const std::filesystem::path& folder) {
     for (std::size_t i = 0; i < parts_.size(); ++i) {
         const std::string name = i == 0 ? "body" : std::format("wheel_{}", i - 1);
         const ShapeModel far = load_shape_model(folder / (name + "_far.shape"));
+        std::optional<ShapeModel> middle;
         parts_[i].looks[kNear] = std::make_unique<ShownModel>(painter, load_shape_model(folder / (name + ".shape")));
-        if (const auto middle = folder / (name + "_middle.shape"); std::filesystem::exists(middle)) {  // cars that were made ready before have none
-            parts_[i].looks[kMiddle] = std::make_unique<ShownModel>(painter, load_shape_model(middle));
+        if (const auto path = folder / (name + "_middle.shape"); std::filesystem::exists(path)) {  // cars that were made ready before have none
+            middle = load_shape_model(path);
+            parts_[i].looks[kMiddle] = std::make_unique<ShownModel>(painter, *middle);
         }
         parts_[i].looks[kFromAfar] = std::make_unique<ShownModel>(painter, far);
-        parts_[i].shadow = std::make_unique<ShownModel>(painter, far);
+        parts_[i].shadow = std::make_unique<ShownModel>(painter, middle ? *middle : far);
     }
 }
 
@@ -112,7 +114,8 @@ void CarModel::show(std::vector<ShapeGroup>& out) {
                 part.looks[look]->dress("paint", drawn.paints);  // so our own cars name it, see scripts/cars/studio.py
             }
         }
-        // Nobody sees in a shadow how fine a car is.
+        // On the road nobody sees how fine the car is that throws the shadow. But on itself: where the one from afar stands out of the fine one by a few
+        // millimetres, its paint would be dark in spots.
         part.shaded = part.drawn[kNear].places;
         part.shaded.insert(part.shaded.end(), part.drawn[kMiddle].places.begin(), part.drawn[kMiddle].places.end());
         if (!part.shaded.empty()) {
