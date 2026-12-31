@@ -18,6 +18,7 @@ inline engine::Daylight dusk(float left) {
             part *= left;
         }
     }
+    day.exposure = Daylight{}.exposure;  // the lamps are to be bright here, and the rest dark
     return day;
 }
 
