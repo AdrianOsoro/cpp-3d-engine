@@ -2,12 +2,13 @@
 photographs onto the skin; three of them agreed to within half a centimetre. All places are (x, z) as seen from ahead."""
 import numpy as np
 
-from panels import both, circle, grown, panel, rounded, sweep
+from badge import badge
+from panels import both, grown, panel, rounded, smooth, sweep
 from ute_8_skin import STRIP, nose
 
 FORE = (0, -1, 0)
-FRAME = [(0.455, 1.049), (0.476, 1.007), (0.496, 0.973), (0.524, 0.940), (0.550, 0.922), (0.583, 0.917), (0.597, 0.899), (0.608, 0.864), (0.611, 0.835), (0.605, 0.798), (0.593, 0.760), (0.575, 0.715), (0.556, 0.679), (0.538, 0.665), (0.515, 0.660), (0.460, 0.660), (0.442, 0.669), (0.414, 0.682), (0.380, 0.689), (0.340, 0.692), (0.200, 0.697)]  # outside, downwards
-HOLE = [(0.388, 1.041), (0.415, 1.000), (0.455, 0.948), (0.490, 0.902), (0.508, 0.868), (0.513, 0.845), (0.511, 0.820), (0.499, 0.785), (0.480, 0.750), (0.454, 0.732), (0.425, 0.727), (0.330, 0.725), (0.200, 0.728)]  # and inside
+FRAME = smooth([(0.455, 1.049), (0.476, 1.007), (0.496, 0.973), (0.524, 0.940), (0.550, 0.922), (0.583, 0.917), (0.597, 0.899), (0.608, 0.864), (0.611, 0.835), (0.605, 0.798), (0.593, 0.760), (0.575, 0.715), (0.556, 0.679), (0.538, 0.665), (0.515, 0.660), (0.460, 0.660), (0.442, 0.669), (0.414, 0.682), (0.380, 0.689), (0.340, 0.692), (0.200, 0.697)], 2)  # outside, downwards
+HOLE = smooth([(0.388, 1.041), (0.415, 1.000), (0.455, 0.948), (0.490, 0.902), (0.508, 0.868), (0.513, 0.845), (0.511, 0.820), (0.499, 0.785), (0.480, 0.750), (0.454, 0.732), (0.425, 0.727), (0.330, 0.725), (0.200, 0.728)], 2)  # and inside
 UNDER_STRIP = [(0.441, 1.060), (0.392, 1.051), (0.373, 1.055), (0.355, 1.063), (0.300, 1.066), (0.150, 1.068)]
 
 
@@ -17,7 +18,7 @@ def mirrored(line):
 
 def frame():
     line = [*FRAME, *mirrored(FRAME)[::-1], *mirrored(HOLE), *HOLE[::-1]]
-    panel("bright frame", "chrome", nose(), grown(rounded(line, 0.006, 0.015), -0.001), FORE, roll=0.007, deep=0.05, sunk=-0.008, cell=0.012)
+    panel("bright frame", "chrome", nose(), grown(rounded(line, 0.003, 0.012), -0.001), FORE, roll=0.007, deep=0.05, sunk=-0.008, cell=0.012)
     strip = [*mirrored(STRIP[:0:-1]), *STRIP[1:], *UNDER_STRIP, *mirrored(UNDER_STRIP)[::-1]]
     panel("bright strip", "chrome", nose(), grown(rounded(strip, 0.005, 0.015), -0.0015), FORE, roll=0.006, deep=0.05, sunk=-0.008, cell=0.012)
 
@@ -27,7 +28,7 @@ def face():
     upper = rounded(both([(0.310, 1.028), (0.335, 1.021), (0.351, 1.000), (0.365, 0.970), (0.359, 0.963)]), 0.004, 0.02)
     middle = rounded(both([(0.385, 0.951), (0.432, 0.946), (0.452, 0.922), (0.462, 0.903)]), 0.005, 0.02)
     lower = rounded(both([(0.236, 0.825), (0.352, 0.809), (0.390, 0.779), (0.425, 0.742)]), 0.008, 0.02)
-    line = rounded(both([(0.350, 1.056), *HOLE[:-1]]), 0.006, 0.02)
+    line = rounded(both([(0.350, 1.056), *HOLE]), 0.006, 0.02)
     panel("grille face", "gloss black", nose(), grown(line, 0.006), FORE, [upper, middle, lower], roll=0.004, deep=0.035, sunk=0.014, cell=0.018)
     panel("behind the grille", "dark", nose(0.065), grown(line, 0.01), FORE, cell=0.05)
     cheek = rounded([(0.336, 1.035), (0.384, 1.034), (0.402, 1.002), (0.421, 0.959), (0.378, 0.957), (0.355, 1.004)], 0.004, 0.02)
@@ -54,14 +55,7 @@ def mesh():
                 sweep("grille rib", "black plastic", nose(0.028)(np.array([(x, low), (x, (low + high) / 2), (x, high)])), [(-0.0015, -0.006), (0.0015, -0.006), (0.0015, 0.006), (-0.0015, 0.006)], (0, -1, 0))
 
 
-def badge():
-    """A plain one: whose car it is, it does not say."""
-    oval = circle((0, 0), 1, 64) * (0.101, 0.067) + (0, 0.979)
-    panel("badge", "gloss black", nose(-0.012), oval, FORE, roll=0.006, deep=0.03, cell=0.02)
-    ring = circle((0, 0), 1, 64) * (0.084, 0.054) + (0, 0.979)
-    sweep("badge ring", "chrome", nose(-0.014)(ring), [(-0.006, -0.006), (0.006, -0.006), (0.004, 0.006), (-0.004, 0.006)], (0, -1, 0), closed=True)
-
-
 def grille():
-    for build in (frame, face, mesh, badge):
+    for build in (frame, face, mesh):
         build()
+    badge(nose(-0.010), (0, 0.979), (0.101, 0.067), (0.084, 0.054), (0.006, 0.006))

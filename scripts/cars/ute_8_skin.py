@@ -21,24 +21,40 @@ SHOULDER = table([(-0.54, 1.42), (-0.41, 1.30), (-0.30, 1.19), (-0.24, 1.170), (
 
 # The folds of the bumper, traced from photographs: (u, v)
 LEDGE = [(-1.075, 0.655), (-1.030, 0.630), (-0.985, 0.616), (-0.870, 0.619), (-0.600, 0.622)]  # from the grille's frame to the fog lamp; below it the skin comes out again
-HOLLOW = [(-1.524, 0.680), (-1.185, 0.672), (-1.140, 0.658), (-1.110, 0.624), (-1.055, 0.523), (-1.017, 0.500), (-0.918, 0.483)]  # round the slot: here it goes in
-CHIN = [(-1.524, 0.550), (-1.144, 0.553), (-1.094, 0.492), (-1.051, 0.449), (-1.000, 0.404)]  # and here out again
+HOLLOW = [(-1.524, 0.680), (-1.185, 0.672), (-1.140, 0.658), (-1.110, 0.624), (-1.055, 0.525), (-1.000, 0.463), (-0.930, 0.408), (-0.880, 0.375)]  # round the slot: here it goes in
+CHIN = [(-1.524, 0.550), (-1.144, 0.553), (-1.094, 0.492), (-1.051, 0.449), (-1.000, 0.404), (-0.940, 0.360)]  # and here out again
+SPEAR = [(-0.930, 0.546), (-0.750, 0.548), (-0.590, 0.553)], [(-0.930, 0.548), (-0.831, 0.560), (-0.744, 0.569), (-0.590, 0.573)]  # below the fog lamp: between these it faces down
+
+
+LOW = [(-1.524, 0.490), (-1.324, 0.490), (-1.249, 0.486), (-1.194, 0.466), (-1.145, 0.437), (-1.094, 0.418), (-1.000, 0.403), (-0.913, 0.391), (-0.754, 0.384)]  # its lower edge
+
+
+def above(line, u, v):  # how far from it, square to it
+    line, at = np.array(line), np.stack([u, v], 1)[:, None]
+    a, way = line[:-1], np.diff(line, axis=0)
+    along = np.clip(((at - a) * way).sum(2) / (way ** 2).sum(1), 0, 1)[..., None]
+    return np.linalg.norm(at - a - along * way, axis=2).min(1) * np.sign(v - np.interp(u, *line.T))
 
 
 def folds(u, v):
-    ledge, hollow, chin = (np.interp(u, *np.array(line).T) for line in (LEDGE, HOLLOW, CHIN))
-    above = v - ledge
-    dent = smooth(above / 0.022) * (1 - smooth((above - 0.022) / 0.13)) * smooth((u + 1.10) / 0.05) * smooth((-0.56 - u) / 0.05)
-    mouth = smooth((hollow - v) / 0.028) * smooth((v - chin + 0.028) / 0.028) * smooth((-0.94 - u) / 0.06)
-    return -0.014 * dent - 0.014 * mouth
+    under, over = (np.interp(u, *np.array(line).T) for line in SPEAR)
+    ledge = above(LEDGE, u, v)
+    dent = smooth(ledge / 0.022) * (1 - smooth((ledge - 0.022) / 0.13)) * smooth((u + 1.10) / 0.05) * smooth((-0.56 - u) / 0.05)
+    mouth = smooth(-above(HOLLOW, u, v) / 0.028) * smooth(above(CHIN, u, v) / 0.028 + 1) * smooth(above(LOW, u, v) / 0.04)  # they run out before the lower edge
+    spear = smooth((v - under) / np.maximum(over - under, 0.002)) * (1 - smooth((v - over) / 0.045)) * np.clip((over - under - 0.002) / 0.018, 0, 1) * smooth((-0.57 - u) / 0.04)
+    return 0.008 * spear - 0.018 * dent - 0.018 * mouth * smooth((-0.87 - u) / 0.05)
 
 
-def swell(u, v):  # over the wheels, and the folds of the bumper
+def swell(u, v):  # over the wheels
     far = np.minimum(np.hypot(u + 0.02, v - 0.42), np.hypot(u - AXLES, v - 0.42))
-    return 0.022 * smooth((0.68 - far) / 0.15) + folds(u, v)
+    return 0.022 * smooth((0.68 - far) / 0.15)
 
 
-SKIN = RoundSkin(LINE, (SIDE, FRONT, REAR), ((-0.10, 0.42), (3.92, 0.22)), swell, SHOULDER, roll=0.09)
+def round_skin(swell):
+    return RoundSkin(LINE, (SIDE, FRONT, REAR), ((-0.10, 0.42), (3.92, 0.22)), swell, SHOULDER, roll=0.09)
+
+
+SKIN, UNFOLDED = round_skin(lambda u, v: swell(u, v) + folds(u, v)), round_skin(swell)
 side, wing, nose, tail, u_at, u_behind = SKIN.side, SKIN.wing, SKIN.nose, SKIN.tail, SKIN.u_at, SKIN.u_behind
 screen = Screen((0.125, 1.285), (0.735, 1.700), (0.752, 0.664), bow=(0.245, 0.120), rise=(0.045, -0.018))
 roof = Roof(table([(0.60, 1.665), (0.735, 1.706), (0.90, 1.746), (1.15, 1.783), (1.55, 1.812), (2.00, 1.812), (2.25, 1.795), (2.40, 1.772), (2.50, 1.742)], 0.06), 0.555, 0.105)
