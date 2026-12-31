@@ -1,9 +1,10 @@
 """The rounder ute's tub: its sides, tailgate, lamps, bumper, and the bar behind the cab."""
 import numpy as np
 
+from cab import LEFT, wheel_house
 from lettering import word
 from panels import box, grown, loft, panel, ring, rounded, smooth, sweep, turned
-from ute_8_nose import LEFT, houses
+from tub import inner_tub, tow_ball
 from ute_8_skin import AXLES, GAP, side, tail, u_behind
 
 HIND = (0, 1, 0)
@@ -23,23 +24,12 @@ def sides():
     line = rounded([(FRONT, 0.450), (2.580, 0.450), *ROUND, (3.520, 0.525), (4.040, 0.575), (float(u_behind(0.72)), 0.600), (inner, 0.700), *notch, (inner, HIGH), (FRONT, HIGH)],
                    [0.02, 0.03, 0.03, *[0.0] * (len(ROUND) - 2), 0.03, 0.03, 0.1, 0.02, 0.01, 0.006, 0.04, 0.03, 0.05, 0.2, 0.03, 0.006, 0.02, 0.02], 0.02)
     panel("tub side", "paint", side, grown(line, -GAP), LEFT, cell=0.020, deep=0.03, mirror=True)
-    houses(ROUND, (AXLES, 0.42))
+    wheel_house(side, ROUND, (AXLES, 0.42))
     flap = rounded([(2.700, 1.000), (2.905, 1.000), (2.905, 1.162), (2.700, 1.162)], 0.03)
     panel("fuel flap", "paint", side, flap, LEFT, roll=0.004, deep=0.004, sunk=-0.0022)
     us = np.linspace(FRONT + 0.01, 4.10, 50)
     at = side(np.column_stack([us, np.full(50, HIGH - 0.004)]))
     sweep("tub rail", "black plastic", at - (0.030, 0, -0.004), [(-0.032, -0.012), (0.032, -0.012), (0.032, 0.002), (0.024, 0.009), (-0.024, 0.009), (-0.032, 0.002)], mirror=True)
-
-
-def within():
-    box("tub floor", "black plastic", (-0.76, FRONT + 0.02, FLOOR - 0.03), (0.76, 4.12, FLOOR), 0.005)
-    for y in np.linspace(FRONT + 0.12, 4.05, 14):
-        box("tub floor rib", "black plastic", (-0.52, y - 0.028, FLOOR - 0.01), (0.52, y + 0.028, FLOOR + 0.010), 0.006)
-    box("tub wall", "black plastic", (0.735, FRONT + 0.02, FLOOR - 0.02), (0.775, 4.12, HIGH - 0.004), 0.01, True)
-    box("wheel box", "black plastic", (0.56, AXLES - 0.44, FLOOR - 0.02), (0.76, AXLES + 0.44, FLOOR + 0.16), 0.05, True)
-    box("tub front", "paint", (-0.80, FRONT, 0.80), (0.80, FRONT + 0.030, HIGH + 0.006), 0.008)
-    box("tub front cover", "black plastic", (-0.78, FRONT + 0.028, FLOOR), (0.78, FRONT + 0.045, HIGH - 0.02), 0.008)
-    box("under the tub", "dark", (-0.72, FRONT + 0.05, 0.72), (0.72, 4.05, 0.82), 0.02)
 
 
 def tailgate(name):
@@ -110,9 +100,7 @@ def bumper():
     for x in (0.345, -0.345):
         turned("bumper eye", "gloss black", (x, 4.306, 0.650), HIND, [(0, 0.014), (0.004, 0.014), (0.006, 0.010), (0.006, 0)], 24)
     box("behind the bumper", "dark", (-0.86, 4.02, 0.60), (0.86, 4.20, 0.73), 0.02)
-    sweep("tow bar", "black plastic", [(-0.50, 4.16, 0.50), (0.50, 4.16, 0.50)], [(-0.035, -0.035), (0.035, -0.035), (0.035, 0.035), (-0.035, 0.035)])
-    box("tow tongue", "black plastic", (-0.035, 4.16, 0.455), (0.035, 4.40, 0.485), 0.004)
-    turned("tow ball", "chrome", (0, 4.365, 0.485), (0, 0, 1), [(0, 0.016), (0.022, 0.014), (0.030, 0.020), (0.045, 0.025), (0.060, 0.020), (0.070, 0.0)], 24)
+    tow_ball(4.16, 0.50)
     for back, way in ((3.545, 1), (3.553, -1)):
         panel("rear flap", "black rubber", lambda uv, back=back: np.stack([uv[:, 0], back + 0.10 * (0.5 - uv[:, 1]), uv[:, 1]], 1), rounded([(0.655, 0.24), (0.915, 0.24), (0.905, 0.56), (0.655, 0.60)], 0.02), (0, -way, 0), deep=0.006, mirror=True)
 
@@ -138,7 +126,7 @@ def bar():
 
 def tray(name):
     sides()
-    within()
+    inner_tub(FRONT, 4.12, FLOOR, HIGH, AXLES)
     tailgate(name)
     for build in (lamps, bumper, bar):
         build()
