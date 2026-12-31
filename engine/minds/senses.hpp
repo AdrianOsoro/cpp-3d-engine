@@ -71,9 +71,15 @@ public:
     // One step. The watchers keep their numbers from step to step; new ones come at the end. The same on any number of threads.
     void step(std::span<const Watcher> watchers, std::span<const Visible> all, std::span<const NoiseHeard> noises, float seconds, Jobs& jobs, const IsClear& is_clear);
 
-    // The surest first.
-    std::span<const Noticed> of(std::size_t watcher) const { return std::span(minds_[watcher].known).first(minds_[watcher].count); }
-    void forget(std::size_t watcher) { minds_[watcher].count = 0; }  // for a new one in the place of another
+    // The surest first. Who has not lived through a step yet knows nobody.
+    std::span<const Noticed> of(std::size_t watcher) const {
+        return watcher < minds_.size() ? std::span(minds_[watcher].known).first(minds_[watcher].count) : std::span<const Noticed>{};
+    }
+    void forget(std::size_t watcher) {  // for a new one in the place of another
+        if (watcher < minds_.size()) {
+            minds_[watcher].count = 0;
+        }
+    }
     std::size_t asked() const { return asked_; }                    // rays in the last step
 
 private:
