@@ -22,7 +22,7 @@ public:
     void send(SDL_GPUCommandBuffer* buffer, const Camera& camera, SDL_GPUSampleCount samples, bool over_time);
     std::uint64_t content() const;
 
-    void remember(const Frame& leaning, const Frame& straight) { leaning_ = leaning, straight_ = straight; }  // of this picture
+    void remember(const FrameUniform& leaning, const FrameUniform& straight) { leaning_ = leaning, straight_ = straight; }  // of this picture
     void draw_in_scene(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const CardPainter::Parts& parts, Place eye) const;
     void draw_after(SDL_GPUCommandBuffer* buffer, const CardPainter::Parts& parts, Place eye, SDL_GPUTexture* light) const;
 
@@ -45,7 +45,7 @@ private:
     std::size_t room_ = 0;  // puffs
     std::vector<OnCard> seen_;
     std::vector<std::pair<float, std::uint32_t>> order_;
-    Frame leaning_{}, straight_{};
+    FrameUniform leaning_{}, straight_{};
 };
 
 }  // namespace engine

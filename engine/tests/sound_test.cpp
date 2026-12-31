@@ -203,7 +203,7 @@ void walls_and_speed() {
 }
 
 void rooms_answer() {
-    const auto echo_after = [](Room room, float seconds) {
+    const auto echo_after = [](EchoingRoom room, float seconds) {
         Mixer mixer;
         mixer.set_room(room);
         hear(mixer, 100);  // the room is there
@@ -212,7 +212,7 @@ void rooms_answer() {
         const auto from = static_cast<std::size_t>(seconds * kSoundRate);
         return loud(heard.left, from, 9600) + loud(heard.right, from, 9600);
     };
-    const Room hall{.seconds = 1.5F, .amount = 1, .soft = 0};
+    const EchoingRoom hall{.seconds = 1.5F, .amount = 1, .soft = 0};
     CHECK(echo_after({}, 0.2F) == 0 && echo_after(hall, 0.2F) > 0.003F);
     // 60 dB in 1.5 seconds are 20 dB in half a second.
     const float lost = 20 * std::log10(echo_after(hall, 0.2F) / echo_after(hall, 0.7F));

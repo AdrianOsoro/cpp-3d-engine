@@ -29,7 +29,7 @@ inline constexpr auto kLightFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
 inline constexpr auto kDepthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
 inline constexpr auto kPictureFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
-struct Frame {  // see common.glsl
+struct FrameUniform {  // Frame in common.glsl
     std::array<float, 4> right, up, forward;
     std::array<std::int32_t, 4> eye_metres;
     std::array<float, 4> eye_rest;
@@ -41,7 +41,7 @@ struct Frame {  // see common.glsl
     std::array<std::array<float, 4>, 4> before;  // old_right, old_up, old_forward, old_eye
     std::array<std::array<float, 4>, 3> around;  // around_low, around_high, around_at
 };
-static_assert(sizeof(Frame) == 25 * 16);
+static_assert(sizeof(FrameUniform) == 25 * 16);
 inline std::uint64_t mixed(std::uint64_t sum, std::uint64_t value) { return ((sum ^ value) * 0x9e3779b97f4a7c15U) ^ (sum >> 29); }
 inline std::uint64_t mixed_bytes(std::uint64_t sum, std::span<const std::byte> bytes) {
     std::size_t done = 0;
@@ -174,7 +174,7 @@ struct CardPainter::Parts {
     struct Frames;
     struct WorldPass;
     void draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);
-    Frame frame_of(const Camera& camera) const;  // without what the picture before has to do with it
+    FrameUniform frame_of(const Camera& camera) const;  // without what the picture before has to do with it
     Frames frames_of(const Camera& camera);
     void take_surroundings(SDL_GPUCommandBuffer* buffer, const Camera& camera);
     std::array<SDL_GPUColorTargetInfo, 2> world_targets() const;

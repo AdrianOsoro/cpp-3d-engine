@@ -20,7 +20,7 @@ Echo::Echo() {
     }
 }
 
-void Echo::add(const Room& room, std::span<const float> in, std::span<float> left, std::span<float> right) {
+void Echo::add(const EchoingRoom& room, std::span<const float> in, std::span<float> left, std::span<float> right) {
     const bool sounds = room.seconds > 0 && std::ranges::any_of(in, [](float number) { return number != 0; });
     silent_ = sounds ? 0 : silent_ + in.size();
     if (silent_ > static_cast<std::size_t>(std::max(room.seconds, 1.0F) * 1.5F * kSoundRate)) {

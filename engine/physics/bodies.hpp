@@ -112,14 +112,14 @@ struct Nature {
 };
 
 // What a body is in, besides air.
-struct Surroundings {
+struct BodyMedium {
     float under_water = 0;  // 0..1
     bool at_ladder = false;
 };
-Surroundings look_round(Ground& ground, const Body& body);
+BodyMedium look_round(Ground& ground, const Body& body);
 
 // One step: weight, water, then the way it goes.
-void step_body(Ground& ground, Body& body, const Surroundings& around, const Nature& nature, float seconds);
+void step_body(Ground& ground, Body& body, const BodyMedium& around, const Nature& nature, float seconds);
 
 // All at once on all threads, with the same result on any number of them.
 void step_bodies(Jobs& jobs, const CellMap& map, const SolidTable& solids, std::span<Body> bodies, const Nature& nature, float seconds);

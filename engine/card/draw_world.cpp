@@ -20,9 +20,9 @@ constexpr float kGrow = 0.04F;  // of a pixel, see rectangles.glsl. The card pla
 }  // namespace
 
 struct CardPainter::Parts::Frames {  // what the programs are told of the eye and the light, see frames_of()
-    Frame frame;    // the true camera, for those that colour pixels
-    Frame leaning;  // for those that place corners
-    Frame for_sky;
+    FrameUniform frame;    // the true camera, for those that colour pixels
+    FrameUniform leaning;  // for those that place corners
+    FrameUniform for_sky;
 };
 
 struct CardPainter::Parts::WorldPass {
@@ -81,7 +81,7 @@ void CardPainter::Parts::take_surroundings(SDL_GPUCommandBuffer* buffer, const C
     }
     for (std::size_t i = 0; i < sides; ++i) {
         const Camera there = surroundings->next_side();
-        Frame frame = frame_of(there);
+        FrameUniform frame = frame_of(there);
         frame.shown[2] = frame.clouds_see[3] = 0;
         SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
         SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
@@ -95,7 +95,7 @@ void CardPainter::Parts::take_surroundings(SDL_GPUCommandBuffer* buffer, const C
     surroundings->finish(buffer);
 }
 
-Frame CardPainter::Parts::frame_of(const Camera& camera) const {
+FrameUniform CardPainter::Parts::frame_of(const Camera& camera) const {
     const Place metres{std::floor(camera.eye.x), std::floor(camera.eye.y), std::floor(camera.eye.z)};
     std::array<std::array<float, 4>, 6> sky_light{};
     std::ranges::transform(day.sky_light, sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
@@ -116,7 +116,7 @@ Frame CardPainter::Parts::frame_of(const Camera& camera) const {
 }
 
 CardPainter::Parts::Frames CardPainter::Parts::frames_of(const Camera& camera) {
-    Frame frame = frame_of(camera);
+    FrameUniform frame = frame_of(camera);
     if (can_mirror()) {
         const Camera& old = *smoother->old_camera();
         frame.before = {four(old.right, old.half_width), four(old.up, old.half_height), four(old.forward, old.nearest), four(camera.eye - old.eye, 1)};
