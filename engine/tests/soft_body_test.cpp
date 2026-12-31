@@ -1,6 +1,6 @@
 // Cloth and jelly against formulas: how far they stretch, sag and sink, how fast a sheet falls through air, and that nobody gets a push from nowhere.
 // Then what games need of them: they carry, hold, sleep and wake, let no corner through, and end the same on any number of threads.
-#include "engine/rigid/soft_plans.hpp"
+#include "engine/rigid/soft/soft_plans.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "engine/base/jobs.hpp"
-#include "engine/rigid/ground.hpp"
+#include "engine/rigid/shapes/ground.hpp"
 #include "engine/tests/check.hpp"
 
 using namespace engine;

@@ -2,7 +2,7 @@
 #include <cmath>
 #include <vector>
 
-#include "engine/rigid/knocks.hpp"
+#include "engine/rigid/effects/knocks.hpp"
 #include "engine/tests/check.hpp"
 
 using namespace engine;

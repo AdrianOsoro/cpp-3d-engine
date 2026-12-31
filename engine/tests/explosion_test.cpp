@@ -1,5 +1,5 @@
 // Explosions: as hard as the formula says, not through walls or hills, and the same on any number of threads.
-#include "engine/rigid/explosion.hpp"
+#include "engine/rigid/effects/explosion.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -9,8 +9,8 @@
 #include <vector>
 
 #include "engine/base/jobs.hpp"
-#include "engine/rigid/on_way.hpp"
-#include "engine/rigid/ray.hpp"
+#include "engine/rigid/shapes/on_way.hpp"
+#include "engine/rigid/shapes/ray.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 

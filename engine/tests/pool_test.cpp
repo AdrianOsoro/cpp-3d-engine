@@ -1,6 +1,6 @@
 // Water that bodies float in: how much of them is under it, against sums over many small parts and against formulas; how deep they lie, how fast
 // they sink, which way up they come to rest, and that it all ends the same on any number of threads.
-#include "engine/rigid/pool.hpp"
+#include "engine/rigid/effects/pool.hpp"
 
 #include <chrono>
 #include <cmath>

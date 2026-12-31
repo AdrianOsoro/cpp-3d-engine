@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-#include "engine/rigid/car.hpp"
+#include "engine/rigid/vehicles/car.hpp"
 #include "engine/tools/lab/bodies.hpp"
 #include "engine/tools/lab/car_looks.hpp"
 #include "engine/tools/lab/noises.hpp"

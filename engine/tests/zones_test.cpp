@@ -1,5 +1,5 @@
 // Zones: who comes and who goes, once each, in the right step, however fast they are; the same on any number of threads.
-#include "engine/rigid/zones.hpp"
+#include "engine/rigid/effects/zones.hpp"
 
 #include <cmath>
 #include <print>

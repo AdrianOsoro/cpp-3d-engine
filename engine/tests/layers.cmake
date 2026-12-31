@@ -1,6 +1,7 @@
 # Who may include what. Run as a test: cmake -DROOT=... -P layers.cmake
 #   engine/base                      only itself: it knows no cells, blocks or cities
-#   engine/rigid                     base and itself: bodies for any kind of game
+#   engine/rigid                     base and itself: bodies for any kind of game. Within it: shapes know only shapes, world knows shapes, and what is
+#                                    made with bodies (vehicles, soft, breaking, effects, people) knows those two and itself; people also the water in effects
 #   engine/animation                 base and itself: bones and their movements, for any kind of game
 #   engine/sound                     base and itself: what is to be heard, for any kind of game. The loudspeakers are in card, with all of SDL
 #   engine/minds                     base and itself: what creatures think with, for any kind of game
@@ -56,7 +57,17 @@ endfunction()
 
 check("^engine/base/" ${ROOT}/engine/base)
 check("^engine/measure/" ${ROOT}/engine/measure)
-check("^engine/(base|rigid)/" ${ROOT}/engine/rigid)
+check("^engine/(base|rigid/shapes)/" ${ROOT}/engine/rigid/shapes)
+check("^engine/(base|rigid/(shapes|world))/" ${ROOT}/engine/rigid/world)
+foreach(made vehicles soft breaking effects)
+  check("^engine/(base|rigid/(shapes|world|${made}))/" ${ROOT}/engine/rigid/${made})
+endforeach()
+check("^engine/(base|rigid/(shapes|world|effects|people))/" ${ROOT}/engine/rigid/people)
+file(GLOB beside RELATIVE ${ROOT}/engine/rigid ${ROOT}/engine/rigid/*)
+list(SORT beside)
+if(NOT beside STREQUAL "breaking;effects;people;shapes;soft;vehicles;world")
+  message(FATAL_ERROR "engine/rigid holds ${beside}: a new file goes into one of its folders, and a new folder needs a line above")
+endif()
 check("^engine/(base|animation)/" ${ROOT}/engine/animation)
 check("^engine/(base|sound)/" ${ROOT}/engine/sound)
 check("^engine/(base|minds)/" ${ROOT}/engine/minds)

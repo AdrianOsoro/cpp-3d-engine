@@ -14,7 +14,7 @@
 #include "engine/animation/acting.hpp"
 #include "engine/animation/limb.hpp"
 #include "engine/app/game.hpp"
-#include "engine/rigid/walker.hpp"
+#include "engine/rigid/people/walker.hpp"
 #include "engine/view/shape_file.hpp"
 #include "engine/view/shown_model.hpp"
 
