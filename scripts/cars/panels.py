@@ -83,6 +83,11 @@ def smooth(points, times=3):
     return points
 
 
+def both(half):
+    """Half an outline and its other half: `half` begins and ends beside the middle."""
+    return [*half, *[(-x, z) for x, z in half[::-1]]]
+
+
 def circle(at, radius, points=48):
     t = np.linspace(0, 2 * np.pi, points, endpoint=False)
     return np.array(at) + radius * np.stack([np.cos(t), np.sin(t)], 1)
