@@ -74,6 +74,15 @@ def rounded(corners, radius, step=0.03):
     return np.array(dense)
 
 
+def smooth(points, times=3):
+    """The same line with its corners cut again and again until it is a curve. Its ends stay."""
+    points = np.asarray(points, float)
+    for _ in range(times):
+        a, b = points[:-1], points[1:]
+        points = np.concatenate([points[:1], np.stack([0.75 * a + 0.25 * b, 0.25 * a + 0.75 * b], 1).reshape(-1, points.shape[1]), points[-1:]])
+    return points
+
+
 def circle(at, radius, points=48):
     t = np.linspace(0, 2 * np.pi, points, endpoint=False)
     return np.array(at) + radius * np.stack([np.cos(t), np.sin(t)], 1)
@@ -260,3 +269,24 @@ def turned(name, stuff, at, axis, profile, points=64, mirror=False, wavy=None):
     for i in range(many - 1):
         faces += [(i * points + j, i * points + (j + 1) % points, (i + 1) * points + (j + 1) % points, (i + 1) * points + j) for j in range(points)]
     keep(name, stuff, np.concatenate(places), faces, None, mirror)
+
+
+def loft(name, stuff, a, b, bulge, facing, mirror=True, across=9):
+    """A smooth strip from one line to another, arched outwards by `bulge`."""
+    a, b, facing = np.asarray(a), np.asarray(b), np.asarray(facing, float)
+    t = np.linspace(0, 1, across)[None, :, None]
+    along = np.gradient((a + b) / 2, axis=0)
+    out = np.cross(along, b - a)
+    out *= (np.where(out @ facing < 0, -1, 1) / np.linalg.norm(out, axis=1))[:, None]
+    places = a[:, None] * (1 - t) + b[:, None] * t + out[:, None] * bulge * np.sin(np.pi * t)
+    along, over = np.gradient(places, axis=0), np.gradient(places, axis=1)
+    normals = np.cross(along, over)
+    normals *= (np.where((normals * out[:, None]).sum(2) < 0, -1, 1) / np.linalg.norm(normals, axis=2))[..., None]
+    n, faces = len(a), []
+    for i in range(n - 1):
+        for k in range(across - 1):
+            f = (i * across + k, i * across + k + 1, (i + 1) * across + k + 1, (i + 1) * across + k)
+            p = places.reshape(-1, 3)
+            turned_right = np.cross(p[f[1]] - p[f[0]], p[f[2]] - p[f[0]]) @ out[i] > 0
+            faces.append(f if turned_right else f[::-1])
+    keep(name, stuff, places.reshape(-1, 3), faces, normals.reshape(-1, 3), mirror)

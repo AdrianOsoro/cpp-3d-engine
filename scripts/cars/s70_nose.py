@@ -1,9 +1,8 @@
 """The front that all cars of the 70 series share: wings, bonnet, face, lamps and bumper."""
-import bpy
 import numpy as np
-from mathutils import Matrix
 
-from panels import MATERIALS, box, circle, grown, panel, ring, rounded, sweep, turned
+from lettering import word
+from panels import box, circle, grown, panel, rounded, sweep, turned
 from s70_skin import ARCH, CORNER, CREASES, GAP, LEFT, NOSE, NOSE_ROUND, NOSE_WIDE, TOP, WINGS, bonnet, bonnet_down_to, front, wing, wing_edge, wing_high
 
 AHEAD = (0, -1, 0)
@@ -67,20 +66,7 @@ def face(name):
 
 
 def letters(name):
-    """A word on the net, in a plain broad type. None is in this repository: whoever owns such a car may write on their own what stands on it."""
-    text = bpy.data.curves.new("letters", "FONT")
-    text.body, text.align_x, text.align_y, text.size, text.extrude, text.bevel_depth = name, "CENTER", "CENTER", 0.075, 0.006, 0.0015
-    text.space_character, text.offset = 1.25, 0.0022
-    thing = bpy.data.objects.new("letters", text)
-    thing.matrix_world = Matrix.Translation((0, NOSE - 0.006, 0.975)) @ Matrix.Rotation(np.pi / 2, 4, "X") @ Matrix.Diagonal((1.25, 1, 1, 1))
-    bpy.context.scene.collection.objects.link(thing)
-    bpy.context.view_layer.update()
-    mesh = bpy.data.meshes.new_from_object(thing.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-    mesh.transform(thing.matrix_world)
-    mesh.materials.clear()
-    mesh.materials.append(MATERIALS["letters"])
-    bpy.data.objects.remove(thing)
-    bpy.context.scene.collection.objects.link(bpy.data.objects.new("letters", mesh))
+    word(name, 0.075, (0, NOSE - 0.006, 0.975))
 
 
 def headlamp(s):
