@@ -39,8 +39,9 @@ struct Frame {  // see common.glsl
     std::array<float, 4> clouds_see;
     std::array<std::array<float, 4>, 3> cells;  // cells_low, cells_turn, cells_glow
     std::array<std::array<float, 4>, 4> before;  // old_right, old_up, old_forward, old_eye
+    std::array<std::array<float, 4>, 3> around;  // around_low, around_high, around_at
 };
-static_assert(sizeof(Frame) == 22 * 16);
+static_assert(sizeof(Frame) == 25 * 16);
 inline std::uint64_t mixed(std::uint64_t sum, std::uint64_t value) { return ((sum ^ value) * 0x9e3779b97f4a7c15U) ^ (sum >> 29); }
 inline std::uint64_t mixed_bytes(std::uint64_t sum, std::span<const std::byte> bytes) {
     std::size_t done = 0;
@@ -94,6 +95,7 @@ struct Caster {  // a ball round something that may throw a shadow, from the eye
 };
 float largest(const Placement& at);  // by how much it makes things larger, the way in which it does so most
 class Shadows;  // shadows.hpp
+class Surroundings;  // surroundings.hpp
 class Waters;   // water.hpp
 
 struct CardPainter::Parts {
@@ -172,7 +174,9 @@ struct CardPainter::Parts {
     struct Frames;
     struct WorldPass;
     void draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera);
+    Frame frame_of(const Camera& camera) const;  // without what the picture before has to do with it
     Frames frames_of(const Camera& camera);
+    void take_surroundings(SDL_GPUCommandBuffer* buffer, const Camera& camera);
     std::array<SDL_GPUColorTargetInfo, 2> world_targets() const;
     SDL_GPUDepthStencilTargetInfo world_depth() const;
     void bind_corners(SDL_GPURenderPass* pass) const;
@@ -235,6 +239,7 @@ struct CardPainter::Parts {
     std::unique_ptr<Waters> waters;
     std::unique_ptr<Models> models;
     std::unique_ptr<Shapes> shapes;
+    std::unique_ptr<Surroundings> surroundings;
     TextureHandle patterns{}, pattern_reliefs{};  // see Painter::use_patterns()
     std::unique_ptr<Lamps> lamps;
     std::unique_ptr<Puffs> puffs;

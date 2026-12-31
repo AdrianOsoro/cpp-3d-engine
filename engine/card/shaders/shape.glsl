@@ -14,7 +14,7 @@ layout(std430, set = 0, binding = 0) readonly buffer Corners { ShapeCorner corne
 layout(std430, set = 0, binding = 1) readonly buffer Things { ShapeThing things[]; };
 layout(set = 1, binding = 0) uniform Frames { Frame frame; };
 layout(set = 1, binding = 1) uniform Groups {
-    vec4 shift;  // for shadows: from the middle of the map to the eye
+    vec4 shift;  // to the eye from where else things are looked at: the middle of a shadow map, or the place of the surroundings
     uvec4 first;  // the group's first thing, which picture it wears, and by how much its corners lay elsewhere in the buffer of the picture before
 };
 
