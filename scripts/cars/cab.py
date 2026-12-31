@@ -1,9 +1,18 @@
-"""What the cab of a round-shouldered car carries outside, whichever car it is: handles, mirrors, wipers, running boards, mud flaps. See round_skin.py."""
+"""What a round-shouldered car carries outside, whichever it is: handles, mirrors, wipers, running boards, mud flaps, the dark over its wheels. See round_skin.py."""
 import numpy as np
 
 from panels import box, grown, keep, keep_ring, panel, ring, rounded, sweep, turned
 
 LEFT = (1, 0, 0)
+
+
+def wheel_house(side, edge, middle):
+    """The dark within the arch over a wheel. `edge`: the arch, `middle`: of the wheel, as places on `side`."""
+    out = edge - np.array(middle)
+    out = np.column_stack([np.zeros(len(out)), out / np.linalg.norm(out, axis=1)[:, None]])
+    path = side(edge) - (0.030, 0, 0)
+    into = -0.40 * np.sign(np.cross(np.gradient(path, axis=0)[len(path) // 2], out[len(path) // 2])[0])  # towards the middle of the car
+    sweep("wheel house", "dark", path, [(0.0, 0.006), (0.0, 0.014), (into, 0.045), (into, 0.035)], out, mirror=True)
 
 
 def handle(side, y, z, stuff="chrome"):

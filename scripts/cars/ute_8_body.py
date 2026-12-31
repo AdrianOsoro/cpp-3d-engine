@@ -1,11 +1,11 @@
 """The rounder ute behind its nose: doors, windscreen, roof, the cab's back, mirrors and steps."""
 import numpy as np
 
-from cab import aerial, cowl, handle, lock, mirrors, mud_flap, panes, running_board, wipers
+from cab import LEFT, aerial, cowl, handle, lock, mirrors, mud_flap, panes, running_board, wipers
 from cabin import window
 from panels import box, grown, loft, panel, rounded, sweep
 from s70_skin import table
-from ute_8_nose import DOOR, LEFT
+from ute_8_nose import DOOR
 from ute_8_skin import GAP, roof, screen, side
 
 TOP = [(0.462, 1.362), (0.700, 1.505), (0.900, 1.612), (1.100, 1.684), (1.300, 1.719), (1.530, 1.733)]  # the front door's upper edge
