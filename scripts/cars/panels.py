@@ -246,15 +246,16 @@ def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, 
 
 
 # Everything else --------------------------------------------------------------------------------------------------------------------------------------------
-def sweep(name, stuff, path, profile, up=(0, 0, 1), closed=False, mirror=False, solid=True):
-    """`profile` (aside, up) goes along `path`. `up` as seen from the path: one direction, or one for each point."""
+def sweep(name, stuff, path, profile, up=(0, 0, 1), closed=False, mirror=False, solid=True, slanted=False):
+    """`profile` (aside, up) goes along `path`. `up` as seen from the path: one direction, or one for each point. `slanted`: it need not be square to the path."""
     path, profile = np.asarray(path, float), np.asarray(profile, float)
     way = np.roll(path, -1, 0) - np.roll(path, 1, 0) if closed else np.gradient(path, axis=0)
     way /= np.linalg.norm(way, axis=1)[:, None]
     up = np.broadcast_to(np.asarray(up, float), path.shape)
     aside = np.cross(way, up)
     aside /= np.linalg.norm(aside, axis=1)[:, None]
-    up = np.cross(aside, way)
+    if not slanted:
+        up = np.cross(aside, way)
     many, ring = len(path), len(profile)
     places = (path[:, None] + aside[:, None] * profile[None, :, :1] + up[:, None] * profile[None, :, 1:]).reshape(-1, 3)
     faces = []
@@ -290,6 +291,19 @@ def box(name, stuff, low, high, round_by=0.01, mirror=False, turn=None, segments
     if turn:
         bmesh.ops.rotate(soup, matrix=Matrix.Rotation(np.radians(turn[0]), 3, turn[1]), verts=soup.verts)
     bmesh.ops.translate(soup, vec=Vector((low + high) / 2), verts=soup.verts)
+    soup.verts.index_update()
+    keep(name, stuff, [tuple(v.co) for v in soup.verts], [tuple(v.index for v in f.verts) for f in soup.faces], None, mirror)
+    soup.free()
+
+
+def wedge(name, stuff, front, back, round_by=0.003, mirror=False):
+    """A block between two four-cornered ends, each given as its corners in order round it."""
+    soup = bmesh.new()
+    a, b = [[soup.verts.new(p) for p in end] for end in (front, back)]
+    for side in (a, b[::-1], *[(a[i], b[i], b[(i + 1) % 4], a[(i + 1) % 4]) for i in range(4)]):
+        soup.faces.new(side)
+    bmesh.ops.recalc_face_normals(soup, faces=soup.faces)
+    bmesh.ops.bevel(soup, geom=soup.edges[:], offset=round_by, segments=3, profile=0.5, affect="EDGES")
     soup.verts.index_update()
     keep(name, stuff, [tuple(v.co) for v in soup.verts], [tuple(v.index for v in f.verts) for f in soup.faces], None, mirror)
     soup.free()

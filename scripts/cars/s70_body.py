@@ -1,31 +1,30 @@
-"""What all cars of the 70 series share behind the nose: doors, windscreen, roof, seats, steps, frame and wheels."""
+"""What all cars of the 70 series share behind the nose: doors, windscreen, roof, seats, and what is round the front wheels."""
 import numpy as np
 
 from cabin import window
 from panels import box, grown, panel, ring, rounded, sweep, turned
-from s70_skin import ARCH, CREASES, GAP, LEFT, SCREEN_HIGH, SCREEN_LOW, half_wide, roof, screen, side
-from wheels import five_brackets
+from s70_skin import ARCH, CREASES, GAP, LEFT, SCREEN_HIGH, SCREEN_LOW, half_wide, roof, screen, side, wing
 
 TYRE, WIDE = 0.389, 0.262
 FRONT_TRACK, REAR_TRACK = 1.555, 1.46
 DOOR_BACK = [(2.16, 0.475), (2.33, 0.74), (2.50, 0.93), (2.615, 1.02), (2.615, 1.829)]  # the rear door's hind edge, from below
 
 
-def doors():
+def doors(hind=DOOR_BACK):
     slope = (SCREEN_HIGH - SCREEN_LOW) / (SCREEN_HIGH - SCREEN_LOW)[1]
     lean = lambda z, off: SCREEN_LOW[0] + slope[0] * (z - SCREEN_LOW[1]) + off  # noqa: E731
     front = rounded([(0.705, 0.475), (1.742, 0.475), (1.742, 1.829), (lean(1.829, 0.118), 1.829), (lean(1.30, 0.10), 1.30), (0.705, 1.265)], [0.05, 0.03, 0.03, 0.06, 0.05, 0.012])
-    rear = rounded([(1.742, 0.475), *DOOR_BACK, (1.742, 1.829)], [0.03, 0.025, 0.25, 0.12, 0.05, 0.05, 0.03])
+    rear = rounded([(1.742, 0.475), *hind, (1.742, 1.829)], [0.03, 0.025, *[0.12] * (len(hind) - 3), 0.012 if len(hind) > 5 else 0.05, 0.05, 0.03])
     front_glass = rounded([(lean(1.30, 0.175), 1.300), (1.665, 1.300), (1.665, 1.755), (lean(1.755, 0.16), 1.755)], [0.025, 0.03, 0.035, 0.05])
     rear_glass = rounded([(1.815, 1.300), (2.545, 1.300), (2.520, 1.755), (1.815, 1.755)], [0.03, 0.05, 0.05, 0.035])
     for name, line, hole in (("front door", front, front_glass), ("rear door", rear, rear_glass)):
         panel(name, "paint", side, grown(line, -GAP), LEFT, [hole], creases=CREASES, mirror=True)
-        window(name, side, hole, LEFT, True, "dark glass" if name == "rear door" else "glass")
+        window(name, side, hole, LEFT, True, "dark glass" if name == "rear door" else "glass", frame=0.011)
     box("rear window bar", "black rubber", (0.732, 2.265, 1.31), (0.748, 2.285, 1.75), 0.003, True, (-12.5, "Y"))
-    for y in (1.58, 2.46):  # handles in their hollows
+    for y in (1.525, 2.490):  # handles in their hollows
         panel("handle hollow", "black plastic", side, rounded([(y - 0.075, 1.085), (y + 0.065, 1.085), (y + 0.065, 1.135), (y - 0.075, 1.135)], 0.012), LEFT, roll=0.002, sunk=-0.0015, mirror=True)
         box("handle", "chrome", (0.829, y - 0.062, 1.100), (0.848, y + 0.052, 1.128), 0.006, True)
-    turned("lock", "chrome", (0.826, 1.50, 1.165), LEFT, [(0, 0.011), (0.004, 0.011), (0.006, 0.009), (0.006, 0)], 20, True)
+    turned("lock", "chrome", (0.826, 1.586, 1.172), LEFT, [(0, 0.011), (0.004, 0.011), (0.006, 0.009), (0.006, 0)], 20, True)
 
 
 def windscreen():
@@ -60,48 +59,25 @@ def top(back):
     panel("ceiling", "trim light", skin, rounded([(-0.64, 1.20), (0.64, 1.20), (0.64, back - 0.065), (-0.64, back - 0.065)], 0.03), (0, 0, -1), sunk=-0.03)
 
 
-def flare(arch, middle):
-    """The black edge over a wheel. `arch`: the opening in the side, from its foot at the back over the top to the front; `middle`: roughly the hub."""
+def flare(arch, middle, skin=side, foot=0.485):
+    """The black rubber over a wheel. `arch`: the opening in the side, from its foot at the back over the top to the front; `middle`: roughly the hub;
+    `skin`: what it lies on; `foot`: how far down it reaches at the front."""
     edge = rounded([*arch, (arch[-1][0], 0.40), (arch[0][0] + 0.02, 0.40)], [0.03, *[0.13] * (len(arch) - 2), 0.02, 0, 0], 0.02)
-    edge = edge[edge[:, 1] > 0.485]
+    edge = edge[edge[:, 1] > np.where(edge[:, 0] < middle[0], foot, 0.485)]
     edge = np.roll(edge, -int(np.argmax(np.linalg.norm(np.roll(edge, 1, 0) - edge, axis=1))), 0)
     out = edge - np.array(middle)
     out = np.column_stack([np.zeros(len(out)), out / np.linalg.norm(out, axis=1)[:, None]])
-    path = side(edge)
+    path = skin(edge)
     if np.cross(np.gradient(path, axis=0)[5], out[5])[0] < 0:
         path, out = path[::-1], out[::-1]
-    sweep("flare", "black plastic", path, [(-0.012, -0.050), (0.055, -0.012), (0.066, 0.0), (0.066, 0.012), (0.050, 0.028), (-0.004, 0.082), (-0.012, 0.082)], out, mirror=True)
+    square = out.copy()  # at the front it is cut off level, and stays as wide as it was
+    out[:, 2] *= np.where(path[:, 1] < middle[0], np.clip((path[:, 2] - foot) / 0.10, 0, 1), 1)
+    out /= np.sum(out * square, axis=1)[:, None]
+    sweep("flare", "black plastic", path, [(-0.030, -0.078), (0.028, -0.078), (0.036, -0.070), (0.044, -0.030), (0.043, -0.020), (0.006, 0.033), (0.002, 0.035), (-0.012, 0.035)], out, mirror=True, slanted=True)
 
 
-def outside_parts(step_to):
-    flare(ARCH, (0.02, 0.45))
+def front_arches():
+    flare(ARCH, (0.02, 0.45), wing, 0.802)
     box("flap", "black rubber", (0.62, 0.505, 0.26), (0.885, 0.517, 0.60), 0.004, True)
-    box("wheel house front", "dark", (0.40, -0.42, 0.88), (0.80, 0.50, 0.92), 0.01, True)
+    box("wheel house front", "dark", (0.40, -0.36, 0.955), (0.84, 0.47, 0.985), 0.01, True)
     box("wheel house within", "dark", (0.40, -0.60, 0.55), (0.45, 0.52, 1.10), 0.01, True)
-    # Step below the doors.
-    box("step", "black plastic", (0.70, 0.60, 0.415), (0.885, step_to, 0.455), 0.012, True)
-    for y in np.linspace(0.75, step_to - 0.15, 6):
-        box("step grip", "black rubber", (0.76, y - 0.10, 0.450), (0.875, y + 0.10, 0.460), 0.004, True)
-    # Mirrors on their arms.
-    box("mirror", "black plastic", (0.905, 0.93, 1.285), (1.065, 1.035, 1.520), 0.030, True)
-    box("mirror glass", "mirror", (0.920, 1.030, 1.302), (1.050, 1.0385, 1.505), 0.018, True)
-    sweep("mirror arm", "black plastic", [(0.80, 0.955, 1.255), (0.865, 0.965, 1.268), (0.95, 0.985, 1.31)], ring(0.024, 14), (0, 1, 0), mirror=True)
-    # The snorkel, up the right post.
-    box("snorkel box", "black plastic", (-0.895, 0.16, 1.055), (-0.815, 0.74, 1.150), 0.020)
-    low, high = np.array([-0.850, 0.70, 1.11]), np.array([-0.715, 1.175, 1.83])
-    path = np.array([(-0.850, 0.60, 1.10), low, low + (0.004, 0.055, 0.075), low + (high - low) * 0.5 + (-0.008, -0.01, 0), high, high + (0, 0.02, 0.075)])
-    t = np.linspace(0, 1, 30)
-    path = np.stack([np.interp(t, np.linspace(0, 1, 6), path[:, k]) for k in range(3)], 1)
-    for _ in range(3):
-        path[1:-1] = (path[:-2] + 2 * path[1:-1] + path[2:]) / 4
-    sweep("snorkel", "black plastic", path, ring(0.038, 20, 0.92), (0, 1, 0))
-    top = path[-1]
-    turned("snorkel head", "black plastic", top - (0, 0, 0.012), (0, 0, 1), [(0, 0.045), (0.004, 0.074), (0.020, 0.077), (0.026, 0.062), (0.085, 0.052), (0.098, 0.044), (0.102, 0.0)], 40)
-    # Antenna.
-    sweep("antenna", "black plastic", [(0.775, 0.60, 1.25), (0.775, 0.66, 1.60), (0.775, 0.74, 1.98)], ring(0.0022, 6), (0, 1, 0))
-
-
-def wheels(axles):
-    for y, track in ((0.0, FRONT_TRACK), (axles, REAR_TRACK)):
-        for side_ in (1, -1):
-            five_brackets(np.array([side_ * track / 2, y, TYRE]), side_, TYRE, WIDE)
