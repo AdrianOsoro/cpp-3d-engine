@@ -3,7 +3,7 @@ left. Built from its outer measurements and from what photographs show; no part 
 
   blender -b --factory-startup -P scripts/cars/wagon_70.py -- FOLDER [colour=0.80,0.80,0.77] [name=WORD] [picture=1]
 
-Makes FOLDER/wagon_70.glb, for scripts/prepare_car.py. Measures: 4.91 m long without the spare wheel, 1.87 m wide, 1.94 m high, 2.73 m between the axles."""
+Makes FOLDER/wagon_70.glb, for scripts/prepare_car.py. As sold in Australia. Measures: 4.91 m long without the spare wheel, 1.87 m wide, 1.94 m high, 2.73 m between the axles."""
 import os
 import sys
 
@@ -12,11 +12,12 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cabin import below, inside_cab, window  # noqa: E402
 from panels import box, grown, panel, ring, rounded, sweep, turned  # noqa: E402
-from s70_body import FRONT_TRACK, REAR_TRACK, TYRE, WIDE, doors, flare, outside_parts, top, wheels, windscreen  # noqa: E402
+from s70_body import FRONT_TRACK, REAR_TRACK, TYRE, WIDE, doors, flare, front_arches, top, windscreen  # noqa: E402
 from s70_nose import nose  # noqa: E402
+from s70_outside import antenna, broad_mirrors, snorkel, steps, wheels  # noqa: E402
 from s70_skin import CREASES, GAP, LEFT, half_wide  # noqa: E402
 from studio import build  # noqa: E402
-from wheels import hung, five_brackets  # noqa: E402
+from wheels import five_windows, hung  # noqa: E402
 
 AXLES, BACK, ROUND = 2.73, 3.80, 0.07  # y of the rear axle and of the back doors; radius of the corners between side and back
 REAR_ARCH = [(AXLES + 0.487, 0.55), (AXLES + 0.475, 0.735), (AXLES + 0.340, 0.973), (AXLES - 0.310, 0.970), (AXLES - 0.420, 0.840), (AXLES - 0.520, 0.680), (AXLES - 0.630, 0.475)]
@@ -102,7 +103,7 @@ def back_doors():
 def spare_wheel():
     """On the wide door, over the foot of its window; it reaches a little past the line between the doors."""
     at = np.array([-0.120, BACK + 0.178, 1.095])
-    hung(at, lambda: five_brackets(np.zeros(3), 1, TYRE, WIDE))
+    hung(at, lambda: five_windows(np.zeros(3), 1, TYRE, WIDE))
     turned("spare carrier", "dark metal", (at[0], BACK - 0.005, at[2]), (0, 1, 0), [(0, 0.150), (0.030, 0.150), (0.045, 0.095), (0.150, 0.095), (0.150, 0.0)], 48)
     for x, z in ((-0.085, -0.17), (0.085, -0.17), (-0.085, 0.10), (0.085, 0.10)):
         box("spare foot", "dark metal", (at[0] + x - 0.03, BACK - 0.005, at[2] + z - 0.035), (at[0] + x + 0.03, BACK + 0.030, at[2] + z + 0.035), 0.006)
@@ -175,7 +176,11 @@ def parts(name):
     bumper()
     lining()
     inside_cab()
-    outside_parts(2.17)
+    front_arches()
+    steps(2.187)
+    snorkel()
+    antenna()
+    broad_mirrors()
     flare(REAR_ARCH, (AXLES, 0.45))
     box("rear flap", "black rubber", (0.60, AXLES + 0.475, 0.24), (0.885, AXLES + 0.487, 0.60), 0.004, True)
     below(AXLES, 3.78, (2.2, 3.25, 3.7), (FRONT_TRACK, REAR_TRACK), TYRE)

@@ -30,7 +30,10 @@ def wings():
         turned("indicator screw", "dark", at + 0.006 * ahead, ahead, [(0, 0.0050), (0.002, 0.0050), (0.002, 0.0)], 16, True)
     panel("indicator housing", "black plastic", boxed, lamp, facing, [grown(glass, 0.002)], roll=0.0035, sunk=-0.010, deep=0.05, cell=0.015, mirror=True)
     panel("indicator", "amber", boxed, glass, facing, roll=0.005, sunk=-0.007, cell=0.015, mirror=True)
-    panel("side lamp", "amber", wing, rounded([(0.418, 0.956), (0.480, 0.956), (0.480, 0.998), (0.418, 0.998)], 0.012), LEFT, roll=0.004, sunk=-0.007, deep=0.016, mirror=True)
+    panel("side lamp", "amber", wing, rounded([(0.500, 0.842), (0.640, 0.842), (0.640, 0.908), (0.500, 0.908)], 0.008), LEFT, roll=0.004, sunk=-0.018, deep=0.030, mirror=True)
+    for y in (0.545, 0.595):
+        at = wing(np.array([[y, 0.876]]))[0] + (0.0175, 0, 0)
+        turned("side lamp screw", "dark", at, LEFT, [(0, 0.0055), (0.002, 0.0055), (0.002, 0.0)], 16, True)
 
 
 def hood():
