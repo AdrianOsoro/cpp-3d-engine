@@ -70,7 +70,7 @@ struct Into {
     bool only_first = false;  // the others are there, and stay as they are
 };
 
-enum class Does : std::uint8_t { hides, hides_from_both_sides, tints, outlines, fills_rest, finishes, mixes, lies_on_top, connects, connects_through };
+enum class Does : std::uint8_t { hides, hides_from_both_sides, leaves_depth, meets_depth, tints, outlines, fills_rest, finishes, mixes, lies_on_top, connects, connects_through };
 
 CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples, SDL_GPUTextureFormat format, Into into = {}) {
     const bool connects = what == Does::connects || what == Does::connects_through;
@@ -91,6 +91,9 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
     info.rasterizer_state.cull_mode = what == Does::hides || what == Does::tints ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
     info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
     info.rasterizer_state.enable_depth_clip = true;
+    if (what == Does::leaves_depth) {
+        target.blend_state.enable_color_write_mask = true;  // and the mask is empty
+    }
     std::vector<SDL_GPUColorTargetDescription> targets(into.pictures, target);
     if (into.only_first) {
         for (SDL_GPUColorTargetDescription& other : std::span(targets).subspan(1)) {
@@ -105,14 +108,23 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
         info.target_info.has_depth_stencil_target = true;
         info.target_info.depth_stencil_format = kDepthFormat;
         info.depth_stencil_state.enable_depth_test = what != Does::connects_through;
-        info.depth_stencil_state.enable_depth_write = what == Does::hides || what == Does::hides_from_both_sides;
+        info.depth_stencil_state.enable_depth_write = what == Does::hides || what == Does::hides_from_both_sides || what == Does::leaves_depth;
         // The sky lies at depth 0, exactly where nothing else was drawn.
-        info.depth_stencil_state.compare_op = what == Does::fills_rest ? SDL_GPU_COMPAREOP_GREATER_OR_EQUAL : SDL_GPU_COMPAREOP_GREATER;
+        info.depth_stencil_state.compare_op = what == Does::meets_depth ? SDL_GPU_COMPAREOP_EQUAL : what == Does::fills_rest ? SDL_GPU_COMPAREOP_GREATER_OR_EQUAL : SDL_GPU_COMPAREOP_GREATER;
     }
     return make_pipeline(device, name, info);
 }
 
-Does does(Cover cover) { return cover == Cover::clear ? Does::tints : cover == Cover::holed ? Does::hides_from_both_sides : Does::hides; }
+Does does(Cover cover) {
+    switch (cover) {
+        case Cover::clear: return Does::tints;
+        case Cover::holed: return Does::hides_from_both_sides;
+        case Cover::cut: return Does::leaves_depth;
+        case Cover::kept: return Does::meets_depth;
+        case Cover::whole: break;
+    }
+    return Does::hides;
+}
 
 }  // namespace
 

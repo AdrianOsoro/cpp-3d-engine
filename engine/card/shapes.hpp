@@ -25,7 +25,7 @@ namespace engine {
 class Shapes {
 public:
     struct Programs {
-        CardPipeline still, holed;
+        CardPipeline still, cut, holed;  // what has holes is drawn twice: first how near it is, then its colour
         CardPipeline moving, holed_moving;  // only for smoothing over time
         CardPipeline clear;
     };
@@ -51,7 +51,9 @@ public:
     // Into a shadow map. `shift`: from the map's middle to the eye. Returns how many triangles that were. Without what is clear.
     // `reaches`: whether the shadow of what is in such a ball, from the eye, may fall into it.
     using Wanted = std::function<bool(const Caster&)>;
-    std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, const Wanted& reaches) const;
+    enum class Which : std::uint8_t { all, staying, others };  // see ShapeGroup::stays
+    std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, Which which, const Wanted& reaches) const;
+    std::uint64_t staying() const { return staying_; }  // one number for all of this picture that stays; 0 if nothing does
     // Into a picture of depths as the eye sees them, whose own pipeline is bound. Without what only throws a shadow, or is clear; and as if nothing had holes.
     void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
     // Those that surround others, into a picture of the surroundings, whose own pipeline is bound. `shift`: from there to the eye.
@@ -89,6 +91,7 @@ private:
         std::uint32_t layer;
         bool moves;  // they say who they are, and somebody wants to know
         bool surrounds;
+        bool stays;
         bool bends = false;                 // then its corners are those of skins_:
         std::uint32_t corners_at = 0;       // where they begin
         std::uint32_t corners_were_at = 0;  // and where in the picture before
@@ -106,6 +109,7 @@ private:
     SDL_GPUDevice* device_;
     void bind(SDL_GPURenderPass* pass, const Shown& shown) const;
     void draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving);
+    void draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving, bool holed);
 
     Programs programs_;
     Textures textures_;
@@ -113,6 +117,7 @@ private:
     std::vector<ShapeGroup> groups_;
     std::vector<Shown> shown_;
     std::vector<Caster> casters_;
+    std::uint64_t staying_ = 0;
     Camera camera_;  // of this picture
     struct Pane {  // a thing that light passes through
         float distance;

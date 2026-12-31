@@ -21,6 +21,9 @@ constexpr std::uint32_t kShapeFrag[] =
 #include "shape.frag.inc"
     ;
 
+constexpr std::uint32_t kCutFrag[] =
+#include "shape_cut.frag.inc"
+    ;
 constexpr std::uint32_t kHoledFrag[] =
 #include "shape_holed.frag.inc"
     ;
@@ -71,7 +74,7 @@ Shapes::Programs Shapes::programs(SDL_GPUDevice* device, SDL_GPUSampleCount samp
     const auto still = [&](const char* name, std::span<const std::uint32_t> code, Cover cover) {
         return make_scene_pipeline(device, name, corners, make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 12, .buffers = 2, .uniforms = 2}), cover, samples, over_time);
     };
-    Programs made{.still = still("shapes", kShapeFrag, Cover::whole), .holed = still("shapes with holes", kHoledFrag, Cover::holed), .moving = {}, .holed_moving = {}, .clear = still("shapes of glass", kGlassFrag, Cover::clear)};
+    Programs made{.still = still("shapes", kShapeFrag, Cover::whole), .cut = still("holes of shapes", kCutFrag, Cover::cut), .holed = still("shapes with holes", kHoledFrag, Cover::kept), .moving = {}, .holed_moving = {}, .clear = still("shapes of glass", kGlassFrag, Cover::clear)};
     if (over_time) {
         const CardShader moving = make_shader(device, "shapes that move", kMovesVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 4, .uniforms = 2});
         const auto moves = [&](const char* name, std::span<const std::uint32_t> code, Cover cover) {
@@ -142,7 +145,7 @@ void Shapes::place(std::span<const ShapeGroup> groups) { groups_.assign(groups.b
 std::uint64_t Shapes::content() const {
     std::uint64_t sum = groups_.size();
     for (const ShapeGroup& group : groups_) {
-        sum = mixed(mixed(sum, static_cast<std::uint32_t>(group.shape)), (group.only_shadow ? 1U : 0U) + (group.no_shadow ? 2U : 0U));
+        sum = mixed(mixed(sum, static_cast<std::uint32_t>(group.shape)), (group.only_shadow ? 1U : 0U) + (group.no_shadow ? 2U : 0U) + (group.stays != 0 ? 4U : 0U));
         const Kept* const shape = kept_.find(group.shape);
         sum = mixed(sum, shape == nullptr ? 0 : shape->changes);
         sum = mixed_bytes(mixed(mixed(sum, static_cast<std::uint32_t>(group.textures)), mixed(static_cast<std::uint32_t>(group.reliefs), group.layer)), std::as_bytes(group.things));
@@ -161,6 +164,7 @@ void Shapes::list() {
     casters_.clear();
     panes_.clear();
     triangles_ = calls_ = 0;
+    staying_ = 0;
     for (const ShapeGroup& group : groups_) {
         const Kept* const shape = kept_.find(group.shape);
         if (!ENGINE_SHOULD(shape != nullptr) || shape->count == 0 || group.things.empty()) {
@@ -168,16 +172,19 @@ void Shapes::list() {
         }
         const std::uint32_t layer = ENGINE_SHOULD(group.layer < std::max(textures_.layers(group.textures), textures_.layers(group.reliefs))) ? group.layer : 0;
         const bool known = ENGINE_SHOULD(group.who.empty() || group.who.size() == group.things.size()) && !group.who.empty();
-        const Shown shown{.shape = shape, .handle = group.shape, .first = static_cast<std::uint32_t>(casters_.size()), .things = static_cast<std::uint32_t>(group.things.size()), .only_shadow = group.only_shadow, .no_shadow = group.no_shadow, .clear = std::ranges::any_of(group.things, [](const ShapeThing& thing) { return thing.surface.clear > 0; }),
+        const Shown shown{.shape = shape, .handle = group.shape, .first = static_cast<std::uint32_t>(casters_.size()), .things = static_cast<std::uint32_t>(group.things.size()), .only_shadow = group.only_shadow, .no_shadow = group.no_shadow, .clear = std::ranges::any_of(group.things, [](const ShapeThing& thing) { return thing.surface.clear > 0 && thing.surface.holes == 0; }),
                           .holed = std::ranges::any_of(group.things, [](const ShapeThing& thing) { return thing.surface.holes > 0; }),
-                          .textures = group.textures, .reliefs = group.reliefs, .layer = layer, .moves = programs_.moving && known, .surrounds = group.surrounds};
+                          .textures = group.textures, .reliefs = group.reliefs, .layer = layer, .moves = programs_.moving && known, .surrounds = group.surrounds, .stays = group.stays != 0 && !bends(*shape, group)};
         if (bends(*shape, group)) {
             list_bending(*shape, group, shown);
             continue;
         }
         shown_.push_back(shown);
+        if (shown.stays && !shown.no_shadow && !shown.clear) {
+            staying_ = mixed(mixed(mixed(staying_, group.stays), static_cast<std::uint32_t>(group.shape)), shape->changes);
+        }
         for (const ShapeThing& thing : group.things) {
-            casters_.push_back({thing.at.put(shape->around.middle), shape->around.radius * largest(thing.at)});
+            casters_.push_back({thing.at.put(shape->around.middle), shape->around.radius * largest(thing.at), shown.stays || shown.no_shadow});
         }
     }
     for (std::uint32_t i = 0; i < shown_.size(); ++i) {
@@ -289,22 +296,37 @@ void Shapes::bind(SDL_GPURenderPass* pass, const Shown& shown) const {
     textures_.bind_relief(pass, 9, shown.reliefs);
 }
 
+void Shapes::draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving, bool holed) {
+    SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
+    for (const Shown& shown : shown_) {
+        if (!shown.only_shadow && !shown.clear && shown.moves == moving && shown.holed == holed) {
+            bind(pass, shown);
+            const std::size_t drawn = draw(buffer, pass, shown, {}, [this](const Caster& ball) { return seen(ball); });
+            triangles_ += drawn;
+            calls_ += drawn > 0 ? 1 : 0;
+        }
+    }
+}
+
 void Shapes::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving) {
     // Those with holes last: the card can only leave out what is hidden by something whole.
     for (const bool holed : {false, true}) {
-        const auto wanted = [&](const Shown& shown) { return !shown.only_shadow && !shown.clear && shown.moves == moving && shown.holed == holed; };
-        if (std::ranges::none_of(shown_, wanted)) {
+        if (std::ranges::none_of(shown_, [&](const Shown& shown) { return !shown.only_shadow && !shown.clear && shown.moves == moving && shown.holed == holed; })) {
             continue;
         }
-        const NamedWork work(buffer, moving ? "shapes that move" : "shapes");
-        SDL_BindGPUGraphicsPipeline(pass, (moving ? (holed ? programs_.holed_moving : programs_.moving) : (holed ? programs_.holed : programs_.still)).get());
-        for (const Shown& shown : shown_) {
-            if (wanted(shown)) {
-                bind(pass, shown);
-                const std::size_t drawn = draw(buffer, pass, shown, {}, [this](const Caster& ball) { return seen(ball); });
-                triangles_ += drawn;
-                calls_ += drawn > 0 ? 1 : 0;
+        if (moving) {
+            const NamedWork work(buffer, "shapes that move");
+            draw_with(holed ? programs_.holed_moving : programs_.moving, buffer, pass, moving, holed);
+        } else if (holed) {
+            {
+                const NamedWork work(buffer, "holes of shapes");
+                draw_with(programs_.cut, buffer, pass, moving, holed);
             }
+            const NamedWork work(buffer, "shapes with holes");
+            draw_with(programs_.holed, buffer, pass, moving, holed);
+        } else {
+            const NamedWork work(buffer, "shapes");
+            draw_with(programs_.still, buffer, pass, moving, holed);
         }
     }
 }
@@ -325,16 +347,17 @@ void Shapes::draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
     }
 }
 
-std::size_t Shapes::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, const Wanted& reaches) const {
+std::size_t Shapes::draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, Which which, const Wanted& reaches) const {
+    const auto throws = [&](const Shown& shown) { return !shown.clear && !shown.no_shadow && (which == Which::all || shown.stays == (which == Which::staying)); };
     std::size_t triangles = 0;
     SDL_BindGPUGraphicsPipeline(pass, programs.shapes.get());
     for (const Shown& shown : shown_) {
-        triangles += shown.clear || shown.holed || shown.no_shadow ? 0 : draw(buffer, pass, shown, shift, reaches);
+        triangles += shown.holed || !throws(shown) ? 0 : draw(buffer, pass, shown, shift, reaches);
     }
     if (std::ranges::any_of(shown_, &Shown::holed)) {
         SDL_BindGPUGraphicsPipeline(pass, programs.shapes_holed.get());
         for (const Shown& shown : shown_) {
-            if (shown.holed && !shown.clear && !shown.no_shadow) {
+            if (shown.holed && throws(shown)) {
                 textures_.bind(pass, 0, shown.textures);
                 triangles += draw(buffer, pass, shown, shift, reaches);
             }

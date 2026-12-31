@@ -55,17 +55,7 @@ Triangles make_park(std::size_t cars) {
 class RealCars final : public Scene {
 public:
     RealCars(Host& host, const std::filesystem::path& folder) : jobs_(host.jobs()), painter_(host.painter()), noises_(host), motors_(host) {
-        std::vector<std::filesystem::path> found;
-        for (const auto& entry : std::filesystem::directory_iterator(folder)) {
-            if (std::filesystem::exists(entry.path() / "car.txt") && entry.path().extension() != ".new") {
-                found.push_back(entry.path());
-            }
-        }
-        if (found.empty()) {
-            throw std::runtime_error("there is no car in " + folder.string() + ", see scripts/prepare-cars.sh");
-        }
-        std::ranges::sort(found);  // a folder gives them in any order
-        for (const std::filesystem::path& one : found) {
+        for (const std::filesystem::path& one : cars_in(folder)) {
             models_.push_back(std::make_unique<CarModel>(painter_, one));
         }
         const std::array grounds{make_grain({.stones = 340, .uneven = 0.55F, .gaps = 0.3F, .spots = 0.35F, .seed = 7}), make_grain({.stones = 220, .uneven = 0.3F, .gaps = 0.35F, .spots = 0.12F})};
@@ -233,11 +223,34 @@ private:
 
 }  // namespace
 
+namespace {
+
+std::filesystem::path offered;
+
+}  // namespace
+
+const std::filesystem::path& offered_cars() { return offered; }
+
+std::vector<std::filesystem::path> cars_in(const std::filesystem::path& folder) {
+    std::vector<std::filesystem::path> found;
+    for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+        if (std::filesystem::exists(entry.path() / "car.txt") && entry.path().extension() != ".new") {
+            found.push_back(entry.path());
+        }
+    }
+    if (found.empty()) {
+        throw std::runtime_error("there is no car in " + folder.string() + ", see scripts/prepare-cars.sh");
+    }
+    std::ranges::sort(found);  // a folder gives them in any order
+    return found;
+}
+
 void offer_cars(const std::filesystem::path& folder) {
     static std::optional<SceneEntry> entry;
     if (entry) {
         throw std::logic_error("the lab has one folder of cars");
     }
+    offered = folder;
     entry.emplace(kRealCars, "Press C to sit in the first car: W A S D drives, Space is the hand brake, C gets out. All cars come from files; their wheels turn, steer and spring as the physics says.",
                   [folder](Host& host) { return std::make_unique<RealCars>(host, folder); });
 }

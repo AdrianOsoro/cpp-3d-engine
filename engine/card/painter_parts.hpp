@@ -68,6 +68,8 @@ enum class Cover : std::uint8_t {
     whole,  // hides what lies behind it
     clear,  // tints it, and hides nothing
     holed,  // hides it but for its holes, and is seen from both sides
+    cut,    // as holed, but leaves only its depth
+    kept,   // seen from both sides, but only where it lies at the very depth that is there already
 };
 // For what stands in the world, hidden by whatever is nearer. `over_time`: edges are
 // smoothed over time, so the scene has a second picture, see moved.glsl. These leave it alone, as the land does.
@@ -95,6 +97,7 @@ class Shapes;   // shapes.hpp
 struct Caster {  // a ball round something that may throw a shadow, from the eye
     Vec3 middle;
     float radius = 0;
+    bool stays = false;  // see ShapeGroup::stays: its shadow lies in the maps of the land
 };
 float largest(const Placement& at);  // by how much it makes things larger, the way in which it does so most
 class Shadows;  // shadows.hpp

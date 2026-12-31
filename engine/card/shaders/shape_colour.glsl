@@ -57,8 +57,9 @@ vec3 varnished(vec3 below, vec3 upright, vec3 side) {
     vec3 mirrored, inside;
     back_from_around(vec3(0.0), vec2(over.z, 0.0), sqrt(min(across * across + bends, 1.0)), mirrored, inside);  // the bend turns a part of the pixel towards the eye
     const vec3 bounced = upright * (2.0 * across) - to_eye;
-    const vec4 found = mirrored_in_picture(from_eye, side, bounced, rough * rough);
-    const vec3 seen = mix(mirrored_here(from_eye, bounced, rough) * arrived.x + frame.cells_glow.rgb * arrived.y, found.rgb, found.a);
+    vec4 found = mirrored_in_picture(from_eye, side, bounced, rough * rough);
+    found = shared_by_four(vec4(without_glitter(found.rgb) * found.a, found.a), rough * rough * smoothstep(0.15, 0.45, across));
+    const vec3 seen = mix(mirrored_here(from_eye, bounced, rough) * arrived.x + frame.cells_glow.rgb * arrived.y, vec3(0.0), found.a) + found.rgb;
     const vec3 sun = frame.sun_light.rgb * back_from_sun(vec3(0.0), vec2(rough, 0.0), upright, to_eye, frame.to_sun.xyz) * sunlit;
     const vec3 left = below * (1.0 - over.y * mirrored);
     const vec3 light = left + over.y * (seen * mirrored + sun);
@@ -78,7 +79,14 @@ vec4 colour_of_shape() {
     vec3 leaning = upright_side();
     const float even = bent(surface.w, bend(leaning)), rough = with_relief(leaning, even);
     const vec3 colour = surface.rgb * texture(pictures, vec3(on_image, layer)).rgb;
+    under_varnish = over.y > 0.0;
     vec3 light = light_from(colour, vec2(rough, own.w), leaning, flat_side, from_eye, 1.0, true, shines);
+    if (over.w > 0.0 && over.x > 0.0) {  // a leaf: what shines on its back comes out in front in its own colour
+        const vec3 behind = -upright_side();
+        const float leans = dot(frame.to_sun.xyz, behind);
+        const vec3 sun = leans > 0.0 ? frame.sun_light.rgb * (leans * sun_arrives(from_eye, -flat_side, behind, true)) : vec3(0.0);
+        light = light * (1.0 - 0.5 * over.x) + over.x * colour * (sun + light_around_on(from_eye, -flat_side, behind) * arrived.x);
+    }
     if (over.y > 0.0) {
         light = varnished(light, upright_side(), flat_side);
     }
