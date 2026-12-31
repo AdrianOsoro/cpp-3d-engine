@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "engine/tools/lab/bodies.hpp"
+#include "engine/tools/lab/noises.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/view/blast.hpp"
 
@@ -26,7 +27,7 @@ constexpr Colour kGrass{105, 112, 104}, kStone{150, 150, 158}, kBrick{176, 92, 7
 
 class Explosions final : public Scene {
 public:
-    explicit Explosions(Host& host) : jobs_(host.jobs()), painter_(host.painter()), bodies_(painter_), ball_(painter_.keep_shape(ball(48))) { build(); }
+    explicit Explosions(Host& host) : jobs_(host.jobs()), painter_(host.painter()), bodies_(painter_), noises_(host), ball_(painter_.keep_shape(ball(48))) { build(); }
     ~Explosions() override {
         painter_.place_shapes({});
         painter_.forget_shape(ball_);
@@ -42,9 +43,14 @@ public:
         }
         if (steps_ % kRound == kBang) {
             pushed_ = rigid::explode(world_, {.at = kAt, .strength = strength_, .reach = 12}, &jobs_).size();
+            noises_.bang(kAt, std::sqrt(strength_ / kUsual));
         }
         ++steps_;
         world_.step(kStep, &jobs_);
+        noises_.knocks(world_, [this](BodyId id) {
+            const Colour is = std::ranges::find(shown_, id, &Shown::id)->colour;
+            return is == kWood || is == kYellow ? Matter::wood : is == kRed || is == kBlue || is == kGrass ? Matter::soft : Matter::stone;
+        });
     }
 
     void draw(Picture& picture, double share) override {
@@ -136,6 +142,7 @@ private:
     Jobs& jobs_;
     Painter& painter_;
     Bodies bodies_;
+    Noises noises_;
     ShapeHandle ball_;
     rigid::World world_;
     std::vector<Shown> shown_;

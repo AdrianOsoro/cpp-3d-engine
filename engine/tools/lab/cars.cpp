@@ -14,6 +14,7 @@
 #include "engine/rigid/car.hpp"
 #include "engine/tools/lab/bodies.hpp"
 #include "engine/tools/lab/car_looks.hpp"
+#include "engine/tools/lab/noises.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/triangles.hpp"
 #include "engine/view/coverings.hpp"
@@ -99,7 +100,7 @@ Triangles make_course() {
 
 class Cars final : public Scene {
 public:
-    explicit Cars(Host& host) : jobs_(host.jobs()), painter_(host.painter()), bodies_(painter_), looks_(painter_) {
+    explicit Cars(Host& host) : jobs_(host.jobs()), painter_(host.painter()), bodies_(painter_), looks_(painter_), noises_(host), motors_(host) {
         const Triangles all = make_course();
         for (std::size_t kind = 0; kind < kKinds; ++kind) {
             shapes_[kind] = painter_.keep_shape(all.shape(kind));
@@ -168,6 +169,10 @@ public:
         touched_ = touched_ || by_hand_.has_value();
         by_hand_.reset();
         world_.step(kStep, &jobs_);
+        for (std::size_t i = 0; i < shown_.size(); ++i) {
+            motors_.go_on(i, world_, shown_[i].car, shown_[i].gas);
+        }
+        noises_.knocks(world_, [this](BodyId id) { return world_.mass(id) == 0 ? Matter::stone : world_.mass(id) > 500 ? Matter::iron : Matter::wood; });
         ++steps_;
         const Vec3 back = turned(world_.where(mine().body()).turn, {0, 0, 1});
         behind_before_ = behind_;
@@ -239,6 +244,7 @@ private:
         Transform before;
         std::array<Transform, 4> hubs;
         bool brakes = false;
+        float gas = 0;
     };
     struct Crate {
         BodyId id;
@@ -249,13 +255,14 @@ private:
         rigid::Setup body{.solid = {.half = {0.84F, 0.34F, 2.05F}}, .where = {at, turn}, .friction = 0.35F};
         body.density = 1200 / (8 * body.solid.half.x * body.solid.half.y * body.solid.half.z);
         Shown& s = shown_.emplace_back(Shown{.car = rigid::Car(world_, world_.add(body), rigid::small_car()), .colour = colour, .before = body.where, .hubs = {}});
+        motors_.add();
         for (std::size_t i = 0; i < s.hubs.size(); ++i) {
             s.hubs[i] = s.car.hub(body.where, i);
         }
     }
     const rigid::Car& mine() const { return shown_.back().car; }
     void drive(Shown& s, const rigid::Controls& controls) {
-        s.brakes = controls.brake > 0;
+        s.brakes = controls.brake > 0, s.gas = controls.gas;
         s.car.drive(world_, controls, kStep);
     }
     // Steers at a point, and keeps the speed.
@@ -275,6 +282,8 @@ private:
     Painter& painter_;
     Bodies bodies_;
     CarLooks looks_;
+    Noises noises_;
+    CarNoise motors_;
     rigid::World world_;
     TextureHandle textures_{};
     std::array<ShapeHandle, kKinds> shapes_{};

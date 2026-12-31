@@ -2,6 +2,7 @@
 #   engine/base                      only itself: it knows no cells, blocks or cities
 #   engine/rigid                     base and itself: bodies for any kind of game
 #   engine/animation                 base and itself: bones and their movements, for any kind of game
+#   engine/sound                     base and itself: what is to be heard, for any kind of game. The loudspeakers are in card, with all of SDL
 #   engine/measure                   only itself: any program can be measured with it
 #   engine/voxel                     base and itself
 #   engine/physics                   base, voxel and itself: it needs no picture and no window
@@ -13,7 +14,7 @@
 #   engine/menu                      base, voxel, platform, view, draw and itself: it decides nothing about blocks
 #   engine/card                      the parts above and SDL, which nobody else may know
 #   engine/panel                     card, platform and itself, SDL, and ImGui, which nobody else may know; only tools may have a panel
-#   engine/app                       base, voxel, platform, view, draw and itself; run.hpp and run.cpp, which open everything, also card
+#   engine/app                       base, sound, voxel, platform, view, draw and itself; run.hpp and run.cpp, which open everything, also card
 #   engine/tools/lab                 nothing of the city: the engine's parts and itself
 #   engine/tools/convert             base, animation, view and itself, and cgltf and stb_image, which nobody else may know
 #   engine/adapter, tests, tools     everything
@@ -55,6 +56,7 @@ check("^engine/base/" ${ROOT}/engine/base)
 check("^engine/measure/" ${ROOT}/engine/measure)
 check("^engine/(base|rigid)/" ${ROOT}/engine/rigid)
 check("^engine/(base|animation)/" ${ROOT}/engine/animation)
+check("^engine/(base|sound)/" ${ROOT}/engine/sound)
 check("^engine/(base|voxel)/" ${ROOT}/engine/voxel)
 check("^engine/(base|voxel|physics)/" ${ROOT}/engine/physics)
 check("^engine/(base|voxel|change)/" ${ROOT}/engine/change)
@@ -68,7 +70,7 @@ foreach(part view platform draw)
 endforeach()
 check("^engine/(base|voxel|platform|view|draw|menu)/" ${ROOT}/engine/menu)
 if(EXISTS ${ROOT}/engine/card)
-  check("^engine/(base|voxel|view|platform|draw|card)/|^[a-z0-9_]+\\.(vert|frag|comp)\\.inc$" ${ROOT}/engine/card)
+  check("^engine/(base|sound|voxel|view|platform|draw|card)/|^[a-z0-9_]+\\.(vert|frag|comp)\\.inc$" ${ROOT}/engine/card)
 endif()
 find_strangers("${ROOT}/engine/panel/panel.cpp;${ROOT}/engine/panel/panel.hpp" "^engine/(card|platform|panel)/|^imgui(_impl_sdl3|_impl_sdlgpu3)?\\.h$" found)
 list(APPEND failed ${found})
@@ -77,15 +79,15 @@ if(NOT app_files)
   message(FATAL_ERROR "no files in engine/app: the check would prove nothing")
 endif()
 foreach(file ${app_files})
-  set(allowed "^engine/(base|voxel|platform|view|draw|app)/")
+  set(allowed "^engine/(base|sound|voxel|platform|view|draw|app)/")
   if(file MATCHES "/app/run\\.[ch]pp$")
-    set(allowed "^engine/(base|voxel|platform|view|draw|app|card)/")
+    set(allowed "^engine/(base|sound|voxel|platform|view|draw|app|card)/")
   endif()
   find_strangers("${file}" "${allowed}" found)
   list(APPEND failed ${found})
 endforeach()
 # The lab shows the engine alone. Its main file also keeps the driver loaded, as the tests do.
-check("^engine/(base|animation|voxel|physics|rigid|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
+check("^engine/(base|animation|sound|voxel|physics|rigid|change|hands|things|creatures|view|platform|draw|app|tools/lab)/" ${ROOT}/engine/tools/lab)
 find_strangers(${ROOT}/engine/tools/lab.cpp "^engine/(app/run|panel/panel|tools/lab/lab|tests/card_leaks)\\.hpp$" found)
 list(APPEND failed ${found})
 file(STRINGS ${ROOT}/engine/tools/lab.cmake lab_links REGEX "link_|engine_tool")

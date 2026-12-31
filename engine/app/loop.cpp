@@ -1,12 +1,14 @@
 #include "engine/app/loop.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <print>
 #include <stdexcept>
 #include <utility>
 
 #include "engine/app/explain.hpp"
+#include "engine/base/files.hpp"
 #include "engine/base/log.hpp"
 
 namespace engine {
@@ -34,7 +36,7 @@ Recordable& recordable(Game& game) {
 }  // namespace
 
 Loop::Loop(Stage& stage, Clock& clock, Jobs& jobs, Errands& errands, const LoopRules& rules)
-    : stage_(stage), clock_(clock), jobs_(jobs), errands_(errands), rules_(rules), steps_(rules.step) {}
+    : stage_(stage), clock_(clock), jobs_(jobs), errands_(errands), rules_(rules), steps_(rules.step) { mixer_.somebody_listens(!rules.sound.empty()); }
 
 bool Loop::follow(const ScreenRules& rules) {
     const bool beat_before = screen_.follow_beat;
@@ -75,6 +77,7 @@ int Loop::run(const Start& start) {
     }
     recorder_.reset();
     hand_out_pictures();
+    write_sound();
     return code_;
 }
 
@@ -107,6 +110,28 @@ void Loop::make_frame(Game& game) {
     // A press that made the game leave has done its work: this is the last picture.
     if (leaves_ != Leave::now && (window().visible() || !shown_)) {
         draw(game);
+    }
+    let_sound_pass(frame.seconds);
+}
+
+void Loop::let_sound_pass(double seconds) {
+    mixer_.tick();
+    if (rules_.sound.empty()) {
+        return;
+    }
+    constexpr std::size_t kPiece = 256;
+    std::array<float, 2 * kPiece> piece;
+    for (still_to_hear_ += seconds * kSoundRate; still_to_hear_ >= static_cast<double>(kPiece); still_to_hear_ -= static_cast<double>(kPiece)) {
+        mixer_.fill(piece);
+        for (std::size_t i = 0; i < kPiece; ++i) {
+            heard_.left.push_back(piece[2 * i]), heard_.right.push_back(piece[2 * i + 1]);
+        }
+    }
+}
+
+void Loop::write_sound() const {
+    if (!heard_.left.empty()) {
+        write_file(rules_.sound, wav_from_sound(heard_));
     }
 }
 

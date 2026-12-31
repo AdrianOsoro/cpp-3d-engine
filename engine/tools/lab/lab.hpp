@@ -17,7 +17,7 @@
 
 namespace lab {
 
-enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, next_scene, zero, seat, slower, faster, count };
+enum class Action : std::uint8_t { again, pause, one_step, rise, sink, fast, look, help, knobs, next_scene, zero, seat, slower, faster, silent, count };
 inline constexpr std::array kKeyRows{
     engine::row(Action::again, "again", "From the start", {"key R", "pad y"}),
     engine::row(Action::pause, "pause", "Stand still, go on", {"key P", "pad x"}),
@@ -33,6 +33,7 @@ inline constexpr std::array kKeyRows{
     engine::row(Action::seat, "seat", "Take part, look on", {"key C", "pad a"}),
     engine::row(Action::slower, "slower", "Slow motion", {"key ,"}),
     engine::row(Action::faster, "faster", "Faster again", {"key ."}),
+    engine::row(Action::silent, "silent", "Sound off, on", {"key M"}),
 };
 // Every scene is first seen from the south and from above, most of them a little from the east. The sun stands high behind the eye there, so
 // that the sides one looks at are in its light, one more than the other.
@@ -51,6 +52,7 @@ struct Options {
     bool words = false;  // in a test: a changed word would make every approved picture wrong
     std::filesystem::path picture, like, approve;
     std::filesystem::path record, replay;
+    std::filesystem::path sound;  // a WAV file for what was to be heard
     std::filesystem::path model;  // a file from engine_convert, shown as a scene of its own
     bool is_test() const { return !picture.empty(); }
 };
@@ -82,6 +84,7 @@ private:
     void open(std::size_t scene);  // made anew, so it is as at the first time
     void finish_test();
     void show_knobs();
+    void set_loudness() { host_.mixer().set_volume(silent_ ? 0 : loudness_); }
     void write(engine::Flat& flat, int width, int height) const;
 
     engine::Host& host_;
@@ -89,7 +92,7 @@ private:
     std::size_t chosen_ = 0;
     std::unique_ptr<Scene> scene_;
     engine::Flight flight_;
-    bool paused_ = false, shows_words_ = true, shows_keys_ = false, shows_knobs_ = false;
+    bool paused_ = false, shows_words_ = true, shows_keys_ = false, shows_knobs_ = false, silent_ = false;
     // The sun, in degrees and as many times as bright as usual.
     struct Light {
         float height = 0, round = 0, sun = 1, eye = 1;
@@ -105,6 +108,7 @@ private:
     std::size_t pace_ = kUsualPace;
     int first_digit_ = 0;  // 0: none was typed just now
     double since_digit_ = 0;  // seconds
+    float loudness_ = 0.8F;
 };
 
 }  // namespace lab

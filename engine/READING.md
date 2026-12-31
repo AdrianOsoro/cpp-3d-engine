@@ -32,7 +32,7 @@ A short guide for going through the code. You do not need to read all of it, nor
 | 8 | `view/` | What is to be drawn: camera, light, models, and the land that loads round the player |
 | 9 | `card/` | How it is drawn. The hardest folder, so it comes last. `shaders/` holds the programs that run on the graphics card |
 
-`draw/` and `menu/` are easy and can be read at any time. `adapter/` and `tools/play/` belong to the test city.
+`draw/`, `menu/` and `sound/` are easy and can be read at any time. `adapter/` and `tools/play/` belong to the test city.
 
 ## Inside `rigid/`, the physics
 

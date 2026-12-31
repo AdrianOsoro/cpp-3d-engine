@@ -93,6 +93,8 @@ Options read_options(int argc, char** argv) {
             out.record = value;
         } else if (word == "--replay") {
             out.replay = value;
+        } else if (word == "--sound") {
+            out.sound = value;
         } else if (word == "--model") {
             out.model = value;
         } else if (word == "--like") {
@@ -117,6 +119,7 @@ Lab::Lab(Host& host, const Options& options) : host_(host), options_(options) {
         offer_model(options.model);
     }
     flight_.speed = kSpeed;
+    set_loudness();
     open(options.scene.empty() ? 0 : number_of(options.scene));
 }
 
@@ -195,6 +198,10 @@ void Lab::frame(Actions& actions, const Frame& frame) {
         pace_ = actions.was_pressed(Action::slower) ? std::max<std::size_t>(pace_, 1) - 1 : std::min(pace_ + 1, kPaces.size() - 1);
         host_.go_at(pace());
     }
+    if (actions.was_pressed(Action::silent)) {
+        silent_ = !silent_;
+        set_loudness();
+    }
     if (actions.was_pressed(Control::numbers)) {
         shows_words_ = !shows_words_;
     }
@@ -257,6 +264,10 @@ void Lab::show_knobs() {
             host_.painter().use_daylight(day);
             light_changed_ = true;
         }
+        knobs.heading("Sound");
+        if (knobs.slide("loudness", loudness_, 0, 1.5F)) {
+            set_loudness();
+        }
         scene_->knobs(knobs);
         if (!options_.is_test()) {  // they are never the same twice
             knobs.heading("This computer");
@@ -291,6 +302,7 @@ void Lab::draw(Picture& picture, double share) {
         flight_.eye = seat->from, flight_.gaze = Gaze::towards(seat->from, seat->to), flight_.velocity = {};
     }
     picture.camera = flight_.gaze.camera(flight_.eye, kAngle, picture.width, picture.height);
+    host_.mixer().listen({.at = flight_.eye, .right = picture.camera.right, .ahead = picture.camera.forward, .velocity = {}});
     picture.casters.items.clear();  // a scene is so small that all of it can be listed anew for each picture
     scene_->draw(picture, share);
     if (options_.is_test() ? options_.words : shows_words_) {
@@ -312,7 +324,7 @@ void Lab::write(Flat& flat, int width, int height) const {
         y += line;
     }
     std::string words(scenes()[chosen_]->look_at);
-    words += shows_keys_ ? "\nNumber, N or wheel: scene   R: from the start   P: stand still   O: one step   , and .: slower, faster   F3: no words   Tab: knobs\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   " : "\nF1: keys   Tab: knobs   ";
+    words += shows_keys_ ? "\nNumber, N or wheel: scene   R: from the start   P: stand still   O: one step   , and .: slower, faster   M: sound   F3: no words   Tab: knobs\nW A S D, Space, Ctrl: fly   Click: look round   Esc: mouse free, then leave   " : "\nF1: keys   Tab: knobs   ";
     words = wrapped(words + std::format("{} steps{}{}", steps_, pace_ == kUsualPace ? "" : std::format(", {} times as fast as usual", pace()), paused_ ? ", standing still" : ""), size, width - 2 * edge);
     const int top = height - edge - text_height(words, size);
     flat.box(0, top - edge, text_width(words, size) + 2 * edge, height - top + edge, kPanel);
