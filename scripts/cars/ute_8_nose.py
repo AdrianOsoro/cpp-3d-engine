@@ -2,8 +2,9 @@
 import numpy as np
 
 from panels import box, circle, grown, panel, rounded, smooth, sweep, turned
-from ute_8_skin import AHEAD, EDGE, GAP, WING_TOP, bonnet, nose, side, u_at, wing
+from ute_8_skin import EDGE, GAP, SKIN, WING_TOP, bonnet, nose, side, u_at, wing
 
+across, round_nose, AHEAD = SKIN.across, SKIN.round_nose, SKIN.ahead
 LEFT, FORE = (1, 0, 0), (0, -1, 0)
 ARCH = [(0.420, 0.50), (0.405, 0.56), (0.345, 0.71), (0.225, 0.845), (0.065, 0.905), (-0.105, 0.905), (-0.275, 0.862), (-0.405, 0.755)]
 ROUND = smooth(ARCH)  # over the wheel
@@ -44,15 +45,6 @@ def hood():
     line = np.array([*back, *half, *[(-x, y) for x, y in half[-2:0:-1]], *[(-x, y) for x, y in back[:0:-1]]])
     line = rounded(line, 0.012, 0.02)
     panel("bonnet", "paint", bonnet, grown(line, -GAP), (0, -0.2, 1), deep=0.035, cell=0.018)
-
-
-def across(uv):  # the skin all round the nose: u from its middle, to both sides
-    at = side(np.column_stack([np.abs(uv[:, 0]) + AHEAD, uv[:, 1]]))
-    return at * np.column_stack([np.where(uv[:, 0] < 0, -1, 1), np.ones((len(at), 2))])
-
-
-def round_nose(points):  # (x, z) to what across() wants
-    return [(float(u_at(x) - AHEAD) * (1 if x >= 0 else -1), z) for x, z in points]
 
 
 FOG = [(0.800, 0.888), (0.842, 0.888), (0.866, 0.680), (0.838, 0.606), (0.728, 0.600), (0.700, 0.660), (0.735, 0.697), (0.798, 0.700)]
