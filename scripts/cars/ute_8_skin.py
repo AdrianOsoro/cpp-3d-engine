@@ -9,19 +9,33 @@ from s70_skin import table
 GAP = 0.0026  # each panel ends this far before the line between two
 AXLES, TYRE, WIDE, RIM = 3.085, 0.388, 0.262, 0.2385
 HALF = 0.905  # of the width, without the swelling over the wheels
-NOSE, TAIL = -0.985, 4.170
+NOSE, TAIL = -0.960, 4.170
 
 # The line round the car, and how far the skin lies within it by height -----------------------------------------------------------------------------------
-LINE = [(0, NOSE), (0.30, -0.958), (0.55, -0.885), (0.72, -0.795), (0.825, -0.685), (0.878, -0.55), (0.900, -0.42), (HALF, -0.30), (HALF, 3.60), (0.898, 3.95), (0.882, 4.06), (0.835, 4.135), (0.75, 4.155), (0.40, 4.167), (0, TAIL)]
+LINE = [(0, NOSE), (0.20, -0.948), (0.40, -0.900), (0.50, -0.855), (0.61, -0.774), (0.70, -0.697), (0.785, -0.610), (0.842, -0.52), (0.876, -0.42), (0.896, -0.32), (HALF, -0.20), (HALF, 3.60), (0.898, 3.95), (0.882, 4.06), (0.835, 4.135), (0.75, 4.155), (0.40, 4.167), (0, TAIL)]
 SIDE = table([(0.42, 0.055), (0.50, 0.034), (0.56, 0.020), (0.70, 0.008), (0.85, 0.0), (1.00, 0.004), (1.14, 0.014), (1.22, 0.030), (1.275, 0.052), (1.31, 0.077), (1.50, 0.146), (1.70, 0.234), (1.78, 0.275)], 0.018)
 FRONT = table([(0.40, 0.13), (0.46, 0.075), (0.50, 0.050), (0.575, 0.012), (0.62, 0.0), (0.88, 0.0), (0.925, 0.012), (0.955, 0.050), (0.99, 0.064), (1.08, 0.080), (1.16, 0.095), (1.30, 0.13)], 0.010)
 REAR = table([(0.40, 0.03), (0.80, 0.010), (0.90, 0.0), (1.20, 0.0), (1.33, 0.014)], 0.02)
-SHOULDER = table([(-0.60, 1.42), (-0.47, 1.30), (-0.36, 1.19), (-0.30, 1.166), (-0.20, 1.173), (-0.10, 1.186), (0.05, 1.220), (0.15, 1.254), (0.245, 1.298), (0.35, 1.332), (0.60, 1.36)], 0.02)  # height of the wing where it has rolled over
+SHOULDER = table([(-0.54, 1.42), (-0.41, 1.30), (-0.30, 1.19), (-0.24, 1.170), (-0.16, 1.176), (-0.10, 1.186), (0.05, 1.220), (0.15, 1.254), (0.245, 1.298), (0.35, 1.332), (0.60, 1.36)], 0.02)  # height of the wing where it has rolled over
 
 
-def swell(u, v):  # over the wheels
+# The folds of the bumper, traced from photographs: (u, v)
+LEDGE = [(-1.075, 0.655), (-1.030, 0.630), (-0.985, 0.616), (-0.870, 0.619), (-0.600, 0.622)]  # from the grille's frame to the fog lamp; below it the skin comes out again
+HOLLOW = [(-1.524, 0.680), (-1.185, 0.672), (-1.140, 0.658), (-1.110, 0.624), (-1.055, 0.523), (-1.017, 0.500), (-0.918, 0.483)]  # round the slot: here it goes in
+CHIN = [(-1.524, 0.550), (-1.144, 0.553), (-1.094, 0.492), (-1.051, 0.449), (-1.000, 0.404)]  # and here out again
+
+
+def folds(u, v):
+    ledge, hollow, chin = (np.interp(u, *np.array(line).T) for line in (LEDGE, HOLLOW, CHIN))
+    above = v - ledge
+    dent = smooth(above / 0.022) * (1 - smooth((above - 0.022) / 0.13)) * smooth((u + 1.10) / 0.05) * smooth((-0.56 - u) / 0.05)
+    mouth = smooth((hollow - v) / 0.028) * smooth((v - chin + 0.028) / 0.028) * smooth((-0.94 - u) / 0.06)
+    return -0.014 * dent - 0.014 * mouth
+
+
+def swell(u, v):  # over the wheels, and the folds of the bumper
     far = np.minimum(np.hypot(u + 0.02, v - 0.42), np.hypot(u - AXLES, v - 0.42))
-    return 0.022 * smooth((0.68 - far) / 0.15)
+    return 0.022 * smooth((0.68 - far) / 0.15) + folds(u, v)
 
 
 SKIN = RoundSkin(LINE, (SIDE, FRONT, REAR), ((-0.10, 0.42), (3.92, 0.22)), swell, SHOULDER, roll=0.09)
@@ -31,19 +45,16 @@ roof = Roof(table([(0.60, 1.665), (0.735, 1.706), (0.90, 1.746), (1.15, 1.783), 
 
 
 # The bonnet, which has to meet the wings, the lamps and the frame of the grille ---------------------------------------------------------------------------
-WING_TOP = table([(-1.12, 1.081), (-1.0, 1.100), (-0.80, 1.122), (-0.60, 1.140), (-0.47, 1.151), (-0.36, 1.162), (-0.30, 1.172), (-0.20, 1.198), (-0.10, 1.2255), (0.05, 1.271), (0.15, 1.320), (0.245, 1.385)], 0.012)  # v of the line between bonnet and wing, and of the lamps' upper edge
-FRAME = [(0.0, 1.150), (0.355, 1.150), (0.412, 1.160), (0.455, 1.110)]  # the upper edge of the frame, (x, z)
-MIDDLE = table([(-0.95, 1.112), (-0.83, 1.152), (-0.58, 1.206), (-0.34, 1.243), (0.0, 1.276), (0.30, 1.300)], 0.05)
+WING_TOP = table([(-1.06, 1.060), (-1.0, 1.068), (-0.87, 1.087), (-0.73, 1.103), (-0.59, 1.120), (-0.48, 1.131), (-0.38, 1.143), (-0.295, 1.153), (-0.24, 1.170), (-0.17, 1.198), (-0.10, 1.2255), (0.05, 1.271), (0.15, 1.320), (0.245, 1.385)], 0.012)  # v of the line between bonnet and wing, and of the lamps' upper edge
+STRIP = [(0.0, 1.108), (0.150, 1.105), (0.260, 1.102), (0.320, 1.101), (0.343, 1.112), (0.362, 1.118), (0.425, 1.1195), (0.449, 1.110), (0.467, 1.088), (0.474, 1.074)]  # the upper edge of the bright strip that closes with the bonnet, (x, z)
+MIDDLE = table([(-0.90, 1.098), (-0.87, 1.114), (-0.80, 1.146), (-0.58, 1.206), (-0.34, 1.243), (0.0, 1.276), (0.30, 1.300)], 0.05)
 
 
 def bonnet_edge():
-    """From the foot of the windscreen along wing, lamp and frame to the middle of the nose: places on the skin."""
-    lamp_ends = float(u_at(0.484))
-    u = np.concatenate([np.linspace(0.245, -0.30, 34), np.linspace(-0.32, lamp_ends, 30)])
-    beside = wing(np.column_stack([u, WING_TOP(u)]))
-    ahead = nose(-0.004)(np.array(FRAME[2::-1]))
-    middle = np.linspace(ahead[1], ahead[2], 12)[1:]
-    return np.concatenate([beside, ahead[:2], middle])
+    """From the foot of the windscreen along wing, lamp and strip to the middle of the nose: places on the skin."""
+    u = np.concatenate([np.linspace(0.245, -0.25, 32), np.linspace(-0.27, float(u_at(0.482)), 32)])
+    x = np.linspace(STRIP[-1][0], 0, 44)
+    return np.concatenate([wing(np.column_stack([u, WING_TOP(u)])), nose(-0.004)(np.column_stack([x, np.interp(x, *np.array(STRIP).T)]))])
 
 
 EDGE = bonnet_edge()
@@ -51,7 +62,7 @@ EDGE = bonnet_edge()
 
 def _free(x, y):  # the bonnet as it would be without its edge
     field = 1 / (1 + np.exp((x - 0.43 - 0.17 * np.clip((y + 0.9) / 0.95, 0, 1)) / 0.022))
-    return MIDDLE(y) - np.maximum(MIDDLE(y) - SHOULDER(np.maximum(y, -0.32)), -0.03) * (x / 0.79) ** 2.6 + 0.012 * field
+    return MIDDLE(y) - np.maximum(MIDDLE(y) - SHOULDER(np.maximum(y, -0.26)), -0.03) * (x / 0.79) ** 2.6 + 0.012 * field
 
 
 bonnet = tied(_free, EDGE)

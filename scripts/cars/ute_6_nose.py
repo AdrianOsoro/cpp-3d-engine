@@ -2,7 +2,7 @@
 import numpy as np
 
 from cab import LEFT, wheel_house
-from panels import box, circle, grown, panel, rounded, smooth, sweep, turned
+from panels import both, box, circle, grown, panel, rounded, smooth, sweep, turned
 from s70_skin import table
 from ute_6_skin import EDGE, GAP, LAMP_FORE, LAMP_TOP, SEAM, SKIN, bonnet, nose, side, u_at, wing, wing_top
 
@@ -17,10 +17,6 @@ GRILLE = [(0.150, 1.121), (0.420, 1.113), (0.455, 1.103), (0.472, 1.070), (0.490
 LAMP_SIDE = [(-0.516, 1.045), (-0.519, 0.985), (-0.527, 0.931), (-0.546, 0.897), (-0.585, 0.858), (-0.632, 0.834)]
 LAMP_LOW = [(-0.674, 0.827), (-0.888, 0.819), (-0.876, 0.912)]
 CREASE = (-0.462, 0.908)  # the line between wing and bumper, between lamp and arch
-
-
-def both(half):
-    return [*half, *[(-x, z) for x, z in half[::-1]]]
 
 
 def on_side(points):  # (x, z) on the nose to (u, v) of the skin
