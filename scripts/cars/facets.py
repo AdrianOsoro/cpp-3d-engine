@@ -131,12 +131,12 @@ class FlatFaces(Facets):
         self._soften(soft)
 
     def folds(self):
-        """Two lines for each crease, one where its rounding begins and one where it ends: a net with only one would miss the rounding here and meet it there."""
+        """Three lines for each crease: where its rounding begins, along its crest, and where it ends. A net that lacks one meets the rounding only here and there."""
         pairs = []
         for a, b in np.array(self.lines):
             way = (b - a) / np.linalg.norm(b - a)
             aside, short = np.array((-way[1], way[0])) * self.soft * 1.3, way * self.soft * 2
-            pairs += [(tuple(a + short + s * aside), tuple(b - short + s * aside)) for s in (1, -1)]
+            pairs += [(tuple(a + short + s * aside), tuple(b - short + s * aside)) for s in (1, 0, -1)]
         return pairs
 
     @staticmethod

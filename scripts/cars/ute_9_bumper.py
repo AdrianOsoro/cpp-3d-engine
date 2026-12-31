@@ -9,6 +9,7 @@ from ute_9_lamp import FOOT, INNER_LOW, SEAM
 from ute_9_skin import SKIN, corners, fenced, with_faces
 
 FORE, MIDDLE = (0, -1, 0), SKIN.ahead
+SNUG = 0.003  # the lamps sit this much closer to the paint than one panel to the next
 CORNER = [(-0.334, 0.946), (-0.410, 1.008), SEAM]  # the seam between wing and bumper, from the flare up to the lamp
 
 PAINTED = corners({
@@ -67,7 +68,7 @@ def shell():
     vent = rounded(VENT, [0.006, 0.010, 0.003, 0.004], 0.01)
     low = [(0, 0.8005), *of(PAINTED, "mouth top, mouth low, mouth foot, arch low")]
     arch = ahead([(-0.500, 0.600), (-0.485, 0.680), (-0.440, 0.750), (-0.390, 0.830), (-0.310, 0.940)])  # it ends behind the flare
-    up = [*ahead([*CORNER, FOOT, (-0.80, 1.050)]), (PAINTED["grille top"][0] - MIDDLE, 1.0455), *of(PAINTED, "grille foot")]
+    up = [*ahead([*CORNER, (FOOT[0], FOOT[1] + SNUG), (-0.80, 1.050 + SNUG)]), (PAINTED["grille top"][0] - MIDDLE, 1.0455 + SNUG), *of(PAINTED, "grille foot")]
     half = [*low[1:], *arch, *up]
     line = rounded([*half, *[(-a, z) for a, z in half[::-1]]], 0.004, 0.02)
     panel("bumper", "paint", painted, grown(line, -GAP), FORE, [vent, vent[::-1] * (-1, 1)], cell=0.010, deep=0.03, folds=on_both_sides(PAINT))
