@@ -1,0 +1,258 @@
+"""What a car is built of in Blender: pressed panels that all lie on one smooth skin, and strips, tubes, boxes and turned things.
+
+A panel is an outline in two numbers (u, v), and a skin that says where (u, v) lies in space. Its surface directions come from the skin and not from its
+triangles, so what it mirrors runs on over the gap into the next panel, as on a real car. Its edges are rolled, as pressed steel is.
+In metres; x to the car's left, y to its back, z up."""
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from mathutils.geometry import delaunay_2d_cdt
+
+MATERIALS = {}
+
+
+def material(name, colour, metal=0.0, rough=0.5, coat=0.0, clear=0.0, glow=0.0):
+    m = bpy.data.materials.new(name)
+    if not m.node_tree:
+        m.use_nodes = True
+    shader = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    shader.inputs["Base Color"].default_value = (*colour, 1)
+    shader.inputs["Metallic"].default_value, shader.inputs["Roughness"].default_value = metal, rough
+    shader.inputs["Coat Weight"].default_value, shader.inputs["Coat Roughness"].default_value = coat, 0.04
+    shader.inputs["Transmission Weight"].default_value = clear
+    if glow:
+        shader.inputs["Emission Color"].default_value, shader.inputs["Emission Strength"].default_value = (*colour, 1), glow
+    MATERIALS[name] = m
+
+
+def keep(name, stuff, places, faces, normals=None, mirror=False):
+    """Adds a mesh. With `mirror` the same once more on the other side of the car."""
+    places = np.asarray(places, float)
+    for side in ((1, -1) if mirror else (1,)):
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata([tuple(p) for p in places * (side, 1, 1)], [], [tuple(f if side > 0 else f[::-1]) for f in faces])
+        mesh.materials.append(MATERIALS[stuff])
+        mesh.polygons.foreach_set("use_smooth", np.ones(len(mesh.polygons), bool))
+        if normals is None:
+            mesh.set_sharp_from_angle(angle=np.radians(32))
+        else:
+            mesh.normals_split_custom_set_from_vertices([tuple(n) for n in np.asarray(normals) * (side, 1, 1)])
+        bpy.context.scene.collection.objects.link(bpy.data.objects.new(name, mesh))
+
+
+# Outlines -------------------------------------------------------------------------------------------------------------------------------------------------
+def rounded(corners, radius, step=0.03):
+    """A closed outline with round corners, a point at least every `step`. `radius`: one for all, or one each. It comes out anticlockwise."""
+    corners = np.asarray(corners, float)
+    many = len(corners)
+    radii = np.broadcast_to(np.asarray(radius, float), many)
+    if area(corners) < 0:
+        corners, radii = corners[::-1], radii[::-1]
+    out = []
+    for i in range(many):
+        at, before, after = corners[i], corners[i - 1], corners[(i + 1) % many]
+        a, b = before - at, after - at
+        la, lb = np.linalg.norm(a), np.linalg.norm(b)
+        a, b = a / la, b / lb
+        half = np.arccos(np.clip(a @ b, -1, 1)) / 2
+        back = min(radii[i] / np.tan(half), 0.49 * la, 0.49 * lb)
+        if back < 1e-5 or half > 1.55:
+            out.append(at)
+            continue
+        r = back * np.tan(half)
+        middle = at + (a + b) / np.linalg.norm(a + b) * r / np.sin(half)
+        first, last = at + a * back - middle, at + b * back - middle
+        turn = np.arctan2(first[0] * last[1] - first[1] * last[0], first @ last)
+        for t in np.linspace(0, turn, max(3, int(abs(turn) / 0.2) + 1)):
+            out.append(middle + (first[0] * np.cos(t) - first[1] * np.sin(t), first[0] * np.sin(t) + first[1] * np.cos(t)))
+    dense = []
+    for i, p in enumerate(out):
+        q = out[(i + 1) % len(out)]
+        pieces = max(1, int(np.ceil(np.linalg.norm(q - p) / step)))
+        dense += [p + (q - p) * k / pieces for k in range(pieces)]
+    return np.array(dense)
+
+
+def circle(at, radius, points=48):
+    t = np.linspace(0, 2 * np.pi, points, endpoint=False)
+    return np.array(at) + radius * np.stack([np.cos(t), np.sin(t)], 1)
+
+
+def area(line):
+    x, y = np.asarray(line)[:, 0], np.asarray(line)[:, 1]
+    return (x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2
+
+
+def outwards(line):
+    """At each point of an anticlockwise outline the way out of it, longer at corners so that a whole edge moves evenly."""
+    before, after = line - np.roll(line, 1, 0), np.roll(line, -1, 0) - line
+    a = np.stack([before[:, 1], -before[:, 0]], 1)
+    b = np.stack([after[:, 1], -after[:, 0]], 1)
+    a, b = a / np.linalg.norm(a, axis=1)[:, None], b / np.linalg.norm(b, axis=1)[:, None]
+    both = a + b
+    return both / np.maximum((both * a).sum(1), 0.5)[:, None]
+
+
+def grown(line, by):
+    """The outline moved outwards by so much, or inwards. Where a round corner is too tight for that, it becomes a sharp one."""
+    line = line if area(line) > 0 else line[::-1]
+    out = line + outwards(line) * by
+    a, b = line[None], np.roll(line, -1, 0)[None]
+    along = np.clip(((out[:, None] - a) * (b - a)).sum(2) / ((b - a) ** 2).sum(2), 0, 1)
+    far = np.linalg.norm(out[:, None] - a - along[..., None] * (b - a), axis=2).min(1)
+    return out[far > abs(by) * 0.98 - 1e-6]
+
+
+def inside(points, line):
+    x, y = points[:, 0][:, None], points[:, 1][:, None]
+    a, b = line, np.roll(line, -1, 0)
+    crosses = (a[:, 1] > y) != (b[:, 1] > y)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        at = a[:, 0] + (y - a[:, 1]) / (b[:, 1] - a[:, 1]) * (b[:, 0] - a[:, 0])
+    return (crosses & (x < at)).sum(1) % 2 == 1
+
+
+# Panels ---------------------------------------------------------------------------------------------------------------------------------------------------
+def looks(skin, uv, facing):
+    e = 1e-3
+    du = skin(uv + (e, 0)) - skin(uv - (e, 0))
+    dv = skin(uv + (0, e)) - skin(uv - (0, e))
+    n = np.cross(du, dv)
+    n /= np.linalg.norm(n, axis=1)[:, None]
+    return n * np.where(n @ np.asarray(facing, float) < 0, -1, 1)[:, None], du / (2 * e), dv / (2 * e)
+
+
+def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, sunk=0.0, cell=0.04, mirror=False):
+    """`facing`: roughly where it looks. `roll`: radius of its edges, `deep`: how far they are folded back, `sunk`: how far all of it lies below the skin."""
+    places, normals, faces, flat, loops = [], [], [], [], []
+
+    def add(line, out, angle, drop):  # one ring round an edge; `angle` from flat on to straight outwards
+        n, du, dv = looks(skin, line, facing)
+        way = du * out[:, :1] + dv * out[:, 1:]
+        way /= np.maximum(np.linalg.norm(way, axis=1), 1e-9)[:, None]
+        first = sum(len(p) for p in places)
+        places.append(skin(line) - n * (drop + sunk))
+        looking = n * np.cos(angle) + way * np.sin(angle)
+        normals.append(looking / np.linalg.norm(looking, axis=1)[:, None])
+        return np.arange(first, first + len(line))
+
+    def strip(a, b):
+        for i in range(len(a)):
+            k = (i + 1) % len(a)
+            faces.append((a[i], a[k], b[k], b[i]))
+
+    for k, line in enumerate([outline, *holes]):
+        line = line if area(line) > 0 else line[::-1]
+        way = outwards(line) * (1 if k == 0 else -1)
+        inner = line - way * roll
+        rings = [add(line - way * roll * (1 - np.sin(a)), way, a, roll * (1 - np.cos(a))) for a in (0, np.pi / 6, np.pi / 3, np.pi / 2)]
+        rings.append(add(line, way, np.pi / 2, max(deep, roll)))
+        for a, b in zip(rings, rings[1:]):
+            strip(a, b)
+        flat.append(inner)
+        loops.append(rings[0])
+    low, high = flat[0].min(0), flat[0].max(0)
+    grid = np.stack(np.meshgrid(np.arange(low[0], high[0], cell), np.arange(low[1], high[1], cell)), -1).reshape(-1, 2)
+    good = inside(grid, grown(flat[0], -0.012))
+    for hole in flat[1:]:
+        good &= ~inside(grid, grown(hole, 0.012))
+    grid = grid[good]
+    if len(grid):
+        n, _, _ = looks(skin, grid, facing)
+        first = sum(len(p) for p in places)
+        places.append(skin(grid) - n * sunk)
+        normals.append(n)
+        loops.append(np.arange(first, first + len(grid)))
+        flat.append(grid)
+    points, number = np.concatenate(flat), np.concatenate(loops)
+    edges, start = [], 0
+    for line in flat[:1 + len(holes)]:
+        edges += [(start + i, start + (i + 1) % len(line)) for i in range(len(line))]
+        start += len(line)
+    made, _, triangles, whose, _, _ = delaunay_2d_cdt([Vector(p) for p in points], edges, [], 0, 1e-7)
+    made = np.array([tuple(p) for p in made])
+    crossed = [tuple(np.round(made[i], 3)) for i, w in enumerate(whose) if not w]
+    if crossed:
+        raise ValueError(f"the outline of '{name}' crosses itself or a hole at {crossed[:4]}")
+    middles = np.array([made[list(t)].mean(0) for t in triangles])
+    good = inside(middles, flat[0])
+    for hole in flat[1:1 + len(holes)]:
+        good &= ~inside(middles, hole)
+    faces += [tuple(number[whose[i][0]] for i in t) for t, g in zip(triangles, good) if g]
+    places, normals = np.concatenate(places), np.concatenate(normals)
+    out = []
+    for f in faces:  # each face looks where its corners look
+        a, b, c = places[f[0]], places[f[1]], places[f[2]]
+        n = np.cross(b - a, c - a)
+        if len(f) == 4:
+            n = n + np.cross(c - a, places[f[3]] - a)
+        out.append(f if n @ normals[list(f)].sum(0) >= 0 else f[::-1])
+    keep(name, stuff, places, out, normals, mirror)
+
+
+# Everything else --------------------------------------------------------------------------------------------------------------------------------------------
+def sweep(name, stuff, path, profile, up=(0, 0, 1), closed=False, mirror=False, solid=True):
+    """`profile` (aside, up) goes along `path`. `up` as seen from the path: one direction, or one for each point."""
+    path, profile = np.asarray(path, float), np.asarray(profile, float)
+    way = np.roll(path, -1, 0) - np.roll(path, 1, 0) if closed else np.gradient(path, axis=0)
+    way /= np.linalg.norm(way, axis=1)[:, None]
+    up = np.broadcast_to(np.asarray(up, float), path.shape)
+    aside = np.cross(way, up)
+    aside /= np.linalg.norm(aside, axis=1)[:, None]
+    up = np.cross(aside, way)
+    many, ring = len(path), len(profile)
+    places = (path[:, None] + aside[:, None] * profile[None, :, :1] + up[:, None] * profile[None, :, 1:]).reshape(-1, 3)
+    faces = []
+    for i in range(many if closed else many - 1):
+        k = (i + 1) % many
+        faces += [(i * ring + j, i * ring + (j + 1) % ring, k * ring + (j + 1) % ring, k * ring + j) for j in range(ring if solid else ring - 1)]
+    if not closed and solid:
+        faces += [tuple(range(ring))[::-1], tuple((many - 1) * ring + j for j in range(ring))]
+    if solid:
+        faces = outside(places, faces)
+    keep(name, stuff, places, faces, None, mirror)
+
+
+def outside(places, faces):
+    """Turns all faces of a closed thing round if it is inside out."""
+    p = np.asarray(places)
+    size = sum(np.dot(p[f[0]], np.cross(p[f[i]], p[f[i + 1]])) for f in faces for i in range(1, len(f) - 1))
+    return faces if size > 0 else [f[::-1] for f in faces]
+
+
+def ring(radius, points=14, flat=1.0):
+    return circle((0, 0), radius, points) * (1, flat)
+
+
+def box(name, stuff, low, high, round_by=0.01, mirror=False, turn=None, segments=3):
+    """`turn`: (degrees, axis), about its middle."""
+    low, high = np.asarray(low, float), np.asarray(high, float)
+    soup = bmesh.new()
+    bmesh.ops.create_cube(soup, size=1)
+    bmesh.ops.scale(soup, vec=Vector(high - low), verts=soup.verts)
+    if round_by:
+        bmesh.ops.bevel(soup, geom=soup.edges[:], offset=min(round_by, 0.49 * (high - low).min()), segments=segments, profile=0.5, affect="EDGES")
+    if turn:
+        bmesh.ops.rotate(soup, matrix=Matrix.Rotation(np.radians(turn[0]), 3, turn[1]), verts=soup.verts)
+    bmesh.ops.translate(soup, vec=Vector((low + high) / 2), verts=soup.verts)
+    soup.verts.index_update()
+    keep(name, stuff, [tuple(v.co) for v in soup.verts], [tuple(v.index for v in f.verts) for f in soup.faces], None, mirror)
+    soup.free()
+
+
+def turned(name, stuff, at, axis, profile, points=64, mirror=False, wavy=None):
+    """A thing from the lathe: `profile` (along the axis, radius). `wavy(angle, along, radius)` gives the radius back changed."""
+    axis = np.asarray(axis, float) / np.linalg.norm(axis)
+    one = np.cross(axis, (0, 0, 1) if abs(axis[2]) < 0.9 else (0, 1, 0))
+    one /= np.linalg.norm(one)
+    two = np.cross(axis, one)
+    t = np.linspace(0, 2 * np.pi, points, endpoint=False)
+    places, many = [], len(profile)
+    for along, radius in profile:
+        r = np.full(points, float(radius)) if wavy is None else wavy(t, along, radius)
+        places.append(np.asarray(at) + axis * along + (np.cos(t) * r)[:, None] * one + (np.sin(t) * r)[:, None] * two)
+    faces = []
+    for i in range(many - 1):
+        faces += [(i * points + j, i * points + (j + 1) % points, (i + 1) * points + (j + 1) % points, (i + 1) * points + j) for j in range(points)]
+    keep(name, stuff, np.concatenate(places), faces, None, mirror)
