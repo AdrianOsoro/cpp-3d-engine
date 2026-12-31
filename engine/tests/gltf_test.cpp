@@ -300,6 +300,8 @@ void test_layers() {
     CHECK(near_to(pane.clear, 0.75F));
     const ShapeMaterial glass = got(with(text, extensions, R"("extensions":{"KHR_materials_transmission":{"transmissionFactor":0.6},"KHR_materials_clearcoat":{"clearcoatFactor":0.8,"clearcoatRoughnessFactor":0.1}})"));
     CHECK(near_to(glass.clear, 0.6F * (0.9F + 0.5F + 0.3F) / 3) && near_to(glass.varnish, 0.8F) && near_to(glass.varnish_rough, 0.1F));
+    // The painter throws colour * (1 - clear) back. That must be the 40 % that did not go through, in the colour of the glass, and not what it swallowed.
+    CHECK(near_to(glass.colour[0] * (1 - glass.clear), 0.4F * 0.9F) && near_to(glass.colour[2] * (1 - glass.clear), 0.4F * 0.3F));
     // Holes come from the picture, so without one there are none; and a surface with holes is seen from both sides, so nothing is lost.
     const auto cut = [](const std::string& from) { return with(from, R"("name":"copper",)", R"("name":"copper","alphaMode":"MASK","alphaCutoff":0.4,"doubleSided":true,)"); };
     CHECK(got(cut(text)).holes == 0 && !read(glb(cut(text), square_data())).left_out.empty());

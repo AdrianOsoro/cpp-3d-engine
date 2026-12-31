@@ -2,7 +2,7 @@
 import numpy as np
 
 from cabin import window
-from panels import box, grown, keep, loft, panel, ring, rounded, sweep, turned
+from panels import box, grown, keep, keep_ring, loft, panel, ring, rounded, sweep, turned
 from s70_skin import table
 from ute_8_nose import DOOR, LEFT
 from ute_8_skin import GAP, ROOF_RIM, ROOF_ROLL, rim, roof, screen, side
@@ -146,24 +146,6 @@ def outside_parts():
     box("mirror lamp", "amber", (1.078, 0.585, 1.360), (1.1085, 0.640, 1.371), 0.005, True)
     panel("flap", "black rubber", lambda uv: np.stack([uv[:, 0], 0.500 + 0.10 * (uv[:, 1] - 0.4), uv[:, 1]], 1), rounded([(0.66, 0.24), (0.915, 0.24), (0.905, 0.52), (0.66, 0.56)], 0.02), (0, -1, 0), deep=0.012, mirror=True)
     panel("flap behind", "black rubber", lambda uv: np.stack([uv[:, 0], 0.508 + 0.10 * (uv[:, 1] - 0.4), uv[:, 1]], 1), rounded([(0.66, 0.24), (0.915, 0.24), (0.905, 0.52), (0.66, 0.56)], 0.02), (0, 1, 0), deep=0.004, mirror=True)
-
-
-def keep_ring(name, stuff, rings, part, facing=-1):
-    many, places = len(rings[0]), np.concatenate(rings)
-    faces = []
-    for i in range(len(rings) - 1):
-        for k in range(many):
-            if part[k] and part[(k + 1) % many]:
-                f = (i * many + k, i * many + (k + 1) % many, (i + 1) * many + (k + 1) % many, (i + 1) * many + k)
-                faces.append(f if facing < 0 else f[::-1])
-    middle = places.mean(0)
-    p = places
-    good = []
-    for f in faces:
-        n = np.cross(p[f[1]] - p[f[0]], p[f[2]] - p[f[0]]) + np.cross(p[f[2]] - p[f[0]], p[f[3]] - p[f[0]])
-        away = p[list(f)].mean(0) - (middle + (0, 0.05, 0))
-        good.append(f if (n @ away) * -facing > 0 else f[::-1])
-    keep(name, stuff, places, good, None, True)
 
 
 def body():

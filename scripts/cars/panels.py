@@ -106,11 +106,32 @@ def outwards(line):
 def grown(line, by):
     """The outline moved outwards by so much, or inwards. Where a round corner is too tight for that, it becomes a sharp one."""
     line = line if area(line) > 0 else line[::-1]
+    line = line[np.linalg.norm(line - np.roll(line, 1, 0), axis=1) > 1e-9]
     out = line + outwards(line) * by
     a, b = line[None], np.roll(line, -1, 0)[None]
     along = np.clip(((out[:, None] - a) * (b - a)).sum(2) / ((b - a) ** 2).sum(2), 0, 1)
     far = np.linalg.norm(out[:, None] - a - along[..., None] * (b - a), axis=2).min(1)
     return out[far > abs(by) * 0.98 - 1e-6]
+
+
+def without_loops(line, longest=0.04):
+    """An outline moved inwards makes a small loop in every corner tighter than the way it moved. All points of such a loop go to where it crosses itself."""
+    line = line.copy()
+    many = len(line)
+    ends = np.roll(line, -1, 0)
+    for ahead in range(2, min(24, many // 3)):
+        a, b, c, d = line, ends, np.roll(line, -ahead, 0), np.roll(ends, -ahead, 0)
+        r, s, q = b - a, d - c, c - a
+        cross = r[:, 0] * s[:, 1] - r[:, 1] * s[:, 0]
+        cross = np.where(np.abs(cross) < 1e-14, np.inf, cross)
+        t, u = (q[:, 0] * s[:, 1] - q[:, 1] * s[:, 0]) / cross, (q[:, 0] * r[:, 1] - q[:, 1] * r[:, 0]) / cross
+        for i in np.nonzero((t > 0) & (t < 1) & (u > 0) & (u < 1))[0]:
+            loop = (i + 1 + np.arange(ahead)) % many
+            at = a[i] + r[i] * t[i]
+            if np.linalg.norm(line[loop] - at, axis=1).max() < longest:
+                line[loop] = at
+        ends = np.roll(line, -1, 0)
+    return line
 
 
 def inside(points, line):
@@ -154,8 +175,8 @@ def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, 
     for k, line in enumerate([outline, *holes]):
         line = line if area(line) > 0 else line[::-1]
         way = outwards(line) * (1 if k == 0 else -1)
-        inner = line - way * roll
-        rings = [add(line - way * roll * (1 - np.sin(a)), way, a, roll * (1 - np.cos(a))) for a in (0, np.pi / 6, np.pi / 3, np.pi / 2)]
+        inner = without_loops(line - way * roll)
+        rings = [add(line + (inner - line) * (1 - np.sin(a)), way, a, roll * (1 - np.cos(a))) for a in (0, np.pi / 6, np.pi / 3, np.pi / 2)]
         rings.append(add(line, way, np.pi / 2, max(deep, roll)))
         for a, b in zip(rings, rings[1:]):
             strip(a, b)
@@ -290,3 +311,22 @@ def loft(name, stuff, a, b, bulge, facing, mirror=True, across=9):
             turned_right = np.cross(p[f[1]] - p[f[0]], p[f[2]] - p[f[0]]) @ out[i] > 0
             faces.append(f if turned_right else f[::-1])
     keep(name, stuff, places.reshape(-1, 3), faces, normals.reshape(-1, 3), mirror)
+
+
+def keep_ring(name, stuff, rings, part, facing=-1):
+    """Outlines one behind the other, such as those of a mirror's cap, joined where `part` says so; on both sides of the car."""
+    many, places = len(rings[0]), np.concatenate(rings)
+    faces = []
+    for i in range(len(rings) - 1):
+        for k in range(many):
+            if part[k] and part[(k + 1) % many]:
+                f = (i * many + k, i * many + (k + 1) % many, (i + 1) * many + (k + 1) % many, (i + 1) * many + k)
+                faces.append(f if facing < 0 else f[::-1])
+    middle = places.mean(0)
+    p = places
+    good = []
+    for f in faces:
+        n = np.cross(p[f[1]] - p[f[0]], p[f[2]] - p[f[0]]) + np.cross(p[f[2]] - p[f[0]], p[f[3]] - p[f[0]])
+        away = p[list(f)].mean(0) - (middle + (0, 0.05, 0))
+        good.append(f if (n @ away) * -facing > 0 else f[::-1])
+    keep(name, stuff, places, good, None, True)
