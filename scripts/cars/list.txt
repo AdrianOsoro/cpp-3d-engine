@@ -1,3 +1,4 @@
 # Our own cars: the file that draws it, the folder it gets, its length in metres, its mass in kilos, which side its nose is on (as in scripts/cars.txt),
 # and how many triangles the copy for close by may have.
 ute_70 ute_70 5.757 2300 -y 450000
+wagon_70 wagon_70 5.076 2300 -y 520000

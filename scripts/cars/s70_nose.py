@@ -1,10 +1,10 @@
-"""The front of ute_70.py: wings, bonnet, face, lamps and bumper."""
+"""The front that all cars of the 70 series share: wings, bonnet, face, lamps and bumper."""
 import bpy
 import numpy as np
 from mathutils import Matrix
 
 from panels import MATERIALS, box, circle, grown, panel, ring, rounded, sweep, turned
-from ute_70_skin import ARCH, CORNER, CREASES, GAP, LEFT, NOSE, NOSE_ROUND, NOSE_WIDE, TOP, WINGS, bonnet, bonnet_down_to, front, wing, wing_edge, wing_high
+from s70_skin import ARCH, CORNER, CREASES, GAP, LEFT, NOSE, NOSE_ROUND, NOSE_WIDE, TOP, WINGS, bonnet, bonnet_down_to, front, wing, wing_edge, wing_high
 
 AHEAD = (0, -1, 0)
 CHIN, FACE_LOW, FACE_HIGH, HUMP = 0.768, 0.852, 1.070, 1.104  # heights: of the lowest paint, and of the black face
