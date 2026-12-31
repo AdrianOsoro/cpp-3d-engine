@@ -88,6 +88,11 @@ public:
     // Another number after every change, and never the same one for two maps, so that whoever remembers what was in a cell knows
     // whether that still holds. Never 0.
     std::uint64_t revision() const { return revision_; }
+    // The revision in which this column of sections became what it is now; 0 if it is not loaded.
+    std::uint64_t revision_of(int x, int z) const {
+        const auto found = columns_.find(key(x, z));
+        return found == columns_.end() ? 0 : found->second.since;
+    }
 
 private:
     friend class CellReader;
@@ -95,12 +100,16 @@ private:
     static std::uint64_t key(int x, int z) { return std::uint64_t{static_cast<std::uint32_t>(x)} << 32 | static_cast<std::uint32_t>(z); }
     const Column* column(int x, int z) const {
         const auto found = columns_.find(key(x, z));
-        return found == columns_.end() ? nullptr : found->second.get();
+        return found == columns_.end() ? nullptr : found->second.column.get();
     }
 
     static std::uint64_t next_revision();
 
-    std::unordered_map<std::uint64_t, std::shared_ptr<const Column>> columns_;
+    struct Loaded {
+        std::shared_ptr<const Column> column;
+        std::uint64_t since = 0;
+    };
+    std::unordered_map<std::uint64_t, Loaded> columns_;
     std::uint64_t revision_ = next_revision();
 };
 

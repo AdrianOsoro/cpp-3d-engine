@@ -64,6 +64,14 @@ public:
         return SearchEnd::nowhere;
     }
 
+    // Which place it looks at next, for whoever has to get its steps ready first. Nothing if there is none.
+    const Key* next() {
+        while (!open_.empty() && places_[open_.front().place].done) {
+            take_first();
+        }
+        return open_.empty() ? nullptr : &places_[open_.front().place].key;
+    }
+
     // From the start to the end; or, if that is not found, to the place that came nearest to it by the guess.
     void way(std::vector<Leg>& out) const {
         out.clear();
