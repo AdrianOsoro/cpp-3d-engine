@@ -230,6 +230,7 @@ void test_things_in_it(Card& card) {
 // The sun glitters on the side where it stands, and not where something stands before it.
 void test_glitter(Card& card) {
     WideLake lake(card, kMuddy, false);
+    lake.painter.draw_film(false);  // light is measured here
     lake.painter.draw_shadows(ShadowQuality::normal);
     const Vec3 sun = afternoon().to_sun;
     const auto brightest = [&](Vec3 towards) { return std::ranges::max(lake.seen(towards)); };
@@ -332,12 +333,14 @@ void test_no_shimmer(Card& card) {
 // A painter that knows of no water draws its cells in their plain colour, as any other painter does.
 void test_without_waters(Card& card) {
     WideLake lake(card, kMuddy, true);
+    lake.painter.draw_film(false);  // light is measured here
     const Vec3 towards{kAwayFromSun.x, -1, kAwayFromSun.z};
     const Picture as_water = lake.seen(towards);
     lake.painter.use_waters({});
     const Picture plain = lake.seen(towards);
     CHECK(plain != as_water);
     const auto [low, high] = std::ranges::minmax(plain | std::views::stride(3));
+    std::println("as plain cells the red of the water goes from {} to {}, and as water it differs by {:.1f}", low, high, apart(plain, as_water));
     CHECK(high - low < 12);  // no waves and no sky in it
     lake.painter.use_waters(std::vector<Water>{kMuddy});
     CHECK(lake.seen(towards) == as_water);
