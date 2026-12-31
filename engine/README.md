@@ -173,7 +173,7 @@ distance. A fence of which a quarter is bars hides 25, 26 and 24 of 100 points f
 way: Wyman and McGuire, [Hashed alpha testing](https://cwyman.org/papers/i3d17_hashedAlpha.pdf), 2017.)
 
 **Cars of our own.** `scripts/build-cars.sh` draws them with Blender from measures (`scripts/cars/`: `panels.py`, `nets.py`, `wheels.py`, `cabin.py`, `signs.py` and `studio.py` serve any car, `tyres.py`, `pictures.py` and `pressing.py` draw treads, lamps from their traced lines and hollows pressed into metal, `round_skin.py`, `cab.py`, `tub.py` and `bumpers.py` serve any with rounded sides, a cab, a load tub, or a bumper with a hitch or with the round eyes that help to park, `s70_*.py` is what two of them share, `ute_8_*.py` are the parts of the rounder ute, `ute_6_*.py` those of the square-nosed one and `sedan_8_*.py` those of the sedan, and `ute_70.py`, `wagon_70.py`, `ute_8.py`, `ute_6.py` and `sedan_8.py` are one car each; `list.txt` names them all; every car wears the wheel its maker gives it, each a function in `wheels.py` measured from photographs; nothing in them is
-from anybody's model, and they wear no maker's name; `SIGNS=FOLDER` before it adds the names and badges that a folder of your own describes, flat ones and ones that run round a wheel, see `signs.py`) and makes them ready to drive; a colour can follow the folder, and `ONLY=sedan_8` before it builds that one alone:
+from anybody's model, and they wear no maker's name; `SIGNS=FOLDER` before it adds the names and badges that a folder of your own describes, flat ones, ones that run round a wheel and ones that follow a badge which swells out, see `signs.py`) and makes them ready to drive; a colour can follow the folder, and `ONLY=sedan_8` before it builds that one alone:
 
 ```bash
 scripts/build-cars.sh build/cars 0.30,0.02,0.02
@@ -182,6 +182,9 @@ scripts/lab.sh --cars build/cars
 
 There they stand and drive between houses (`tools/lab/street_round.cpp`, `tools/lab/brick_house.cpp`), for their paint and glass to mirror. All but the first wear colours of the scene's
 choice: it gives each its own `Surface` for the material "paint" (`ShownModel::dress`), so one model serves for all.
+
+A car comes in three versions: fine near by, simpler from 10 m, simplest from 30 m. Near by its shadow is thrown by the middle one: the simplest one's panels stand
+out of the fine paint by some millimetres and would darken it in spots (`engine_lab_car_model_test`). That costs 0.5 to 1 ms at 1920 x 1080 with a street full of cars.
 
 What the physics has to know of a car (its box, wheels and mass) stands in a short text beside its shapes, `car.txt`; `tools/lab/car_facts.hpp` reads it. A model
 from elsewhere that you may use is made ready by `scripts/prepare-cars.sh`.
