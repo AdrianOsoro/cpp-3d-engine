@@ -3,21 +3,16 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from panels import circle, grown, panel, rounded, turned
-
+from panels import circle, grown, loft, panel, rounded, turned
+from tyres import all_terrain, tyre as tyre_with_blocks
 
 RIM = 0.2135  # what all measures here are for: a rim of 16 inches
 
 
-def tyre_on_rim(at, side_, tyre, wide, rim, road=False, lip="rim silver"):
-    """Tyre with tread, its rim without spokes, the brake. `road`: straight ribs in place of blocks. `lip`: what the ring before the spokes is of;
-    without one the wheel's face itself reaches the tyre. Gives the shallow bowl on which the spokes lie, a surface for panel(), and how far out that is."""
-    grows = rim / RIM
-
+def plain_tyre(at, side_, tyre, wide, rim, road):
     def wall_at(radius):  # a larger rim leaves less of the tyre's wall
         return rim + (radius - RIM) * (tyre - rim) / (0.389 - RIM)
 
-    out = np.array([side_, 0, 0])
     half = wide / 2
     grooves = (-0.052, 0.0, 0.052)
     blocks, deep, gap = (72, 0.003, 0.10) if road else (60, 0.008, 0.16)
@@ -35,7 +30,20 @@ def tyre_on_rim(at, side_, tyre, wide, rim, road=False, lip="rim silver"):
     shoulder = lambda a: tyre - 0.0045 * (abs(a) / half) ** 2 - 0.010 * max(0, (abs(a) - 0.098) / 0.016) ** 2  # noqa: E731
     wall = [(-half + 0.022, wall_at(0.206)), (-half + 0.012, wall_at(0.222)), (-half + 0.001, wall_at(0.262)), (-half, wall_at(0.300)), (-half + 0.004, wall_at(0.338)), (-half + 0.013, wall_at(0.366))]
     outer = [(half - 0.013, wall_at(0.366)), (half - 0.004, wall_at(0.338)), (half - 0.003, wall_at(0.332)), (half, wall_at(0.330)), (half, wall_at(0.300)), (half - 0.001, wall_at(0.270)), (half - 0.004, wall_at(0.267)), (half - 0.006, wall_at(0.240)), (half - 0.012, wall_at(0.222)), (half - 0.022, wall_at(0.206))]
-    turned("tyre", "tyre rubber", at, out, [*wall, *[(a, shoulder(a)) for a in across], *outer], 480, wavy=tread)
+    turned("tyre", "tyre rubber", at, (side_, 0, 0), [*wall, *[(a, shoulder(a)) for a in across], *outer], 480, wavy=tread)
+
+
+def tyre_on_rim(at, side_, tyre, wide, rim, road=False, lip="rim silver", design=None):
+    """Tyre with tread, its rim without spokes, the brake. `design`: its tread, from tyres.py. `road`: straight ribs in place of blocks. `lip`: what the ring before the spokes is of;
+    without one the wheel's face itself reaches the tyre. Gives the shallow bowl on which the spokes lie, a surface for panel(), and how far out that is."""
+    grows = rim / RIM
+
+    out = np.array([side_, 0, 0])
+    half = wide / 2
+    if design:
+        tyre_with_blocks(at, side_, tyre, wide, rim, design)
+    else:
+        plain_tyre(at, side_, tyre, wide, rim, road)
     edge = [(half - 0.008, 0.210 * grows), (half - 0.010, 0.204 * grows)] if lip else [(half - 0.008, 0.2125 * grows), (half - 0.013, 0.2108 * grows)]
     # The rim: its lip, the barrel within, and the black disc behind the spokes.
     turned("rim", "rim black", at, out, [(half - 0.030, 0.212 * grows), (half - 0.012, 0.2135 * grows), *edge, (half - 0.030, 0.199 * grows), (half - 0.060, 0.190 * grows), (-half + 0.05, 0.182 * grows), (-half + 0.03, 0.150 * grows)], 96)
@@ -76,8 +84,12 @@ def arc(radius, half, count=9):  # half of an arc about the axis, from its end t
     return [(radius * np.cos(a), radius * np.sin(a)) for a in np.linspace(half, half / count, count)]
 
 
+def arc_both(radius, half, count=13):  # all of an arc about the axis
+    return [(radius * np.cos(a), radius * np.sin(a)) for a in np.linspace(half, -half, count)]
+
+
 def six_broad_spokes(at, side_, tyre, wide, rim):
-    """Six broad flat spokes of dark grey. Round each window between two of them runs a bright edge, which steps on to the spoke before it meets the rim.
+    """Six broad flat spokes, all of it painted silver. Round each window between two of them runs a bright edge, which steps on to the spoke before it meets the rim.
     Its measures are shares of the rim's radius, from a photograph straightened so that all six windows came out alike."""
     out = (side_, 0, 0)
     disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, lip=None)
@@ -89,41 +101,36 @@ def six_broad_spokes(at, side_, tyre, wide, rim):
     for k in range(6):
         turn = turned_by(k * np.pi / 3 + np.pi / 6)
         holes.append(rounded(window, corners, 0.02) @ turn)
-        panel("window's edge", "rim silver", disc, rounded(edge, steps, 0.02) @ turn, out, [grown(holes[-1], 0.0012)], roll=0.0025, deep=0.016, sunk=-0.004, cell=0.02)
-    panel("rim face", "rim grey", disc, circle((0, 0), 0.985 * rim, 120), out, holes, roll=0.003, deep=0.040, cell=0.02)
-    nuts_and_hub(at, side_, face_at, 6, 0.033, "rim grey", way=0.0699, first=0)  # six on a circle of 139.7 mm
+        panel("window's edge", "rim silver", disc, rounded(edge, steps, 0.02) @ turn, out, [grown(holes[-1], 0.0012)], roll=0.0024, deep=0.020, sunk=-0.0085, cell=0.02)
+        foot = np.array([*(rounded(edge, steps, 0.01) @ turn), rounded(edge, steps, 0.01)[0] @ turn])
+        away = grown(foot[:-1], 0.0045)
+        if len(away) == len(foot) - 1:  # the frame's outer wall slopes down on to the spokes
+            loft("window's edge", "rim silver", disc(foot) + np.array(out) * 0.0068, disc(np.array([*away, away[0]])) - np.array(out) * 0.0004, 0, out, mirror=False)
+        # The windows' walls run in slanted, and past the outer one shows the barrel.
+        deep = lambda line, far: disc(np.array(line) * rim @ turn) - np.array(out) * far  # noqa: E731, B023
+        loft("window wall", "rim silver", deep(arc_both(0.955, 0.310), -0.004), deep(arc_both(0.850, 0.265), 0.040), 0, (side_, *(np.array((-0.5, 0)) @ turn)), mirror=False)
+        for s in (1, -1):
+            loft("window wall", "rim silver", deep([(0.350, s * 0.047), (0.910, s * 0.290)], -0.004), deep([(0.420, s * 0.036), (0.850, s * 0.222)], 0.034), 0, (side_, *(np.array((0, -0.5 * s)) @ turn)), mirror=False)
+        loft("window wall", "rim silver", deep([(0.350, 0.047), (0.350, -0.047)], -0.004), deep([(0.420, 0.036), (0.420, -0.036)], 0.034), 0, (side_, *(np.array((0.5, 0)) @ turn)), mirror=False)
+    panel("rim face", "rim silver", disc, circle((0, 0), 0.985 * rim, 120), out, holes, roll=0.003, deep=0.040, cell=0.02)
+    # A flat hub, sunk to the spokes; its six nuts, on a circle of 139.7 mm, each stand in a dark hollow.
+    level = face_at - 0.0165
+    turned("hub", "rim silver", at, out, [(level - 0.030, 0.0765), (level - 0.002, 0.0760), (level, 0.0740), (level, 0.0335), (level - 0.003, 0.0330)], 72)
+    turned("hub cap ring", "chrome", at, out, [(level - 0.003, 0.0338), (level + 0.0022, 0.0334), (level + 0.0028, 0.0322), (level + 0.0022, 0.0312)], 64)
+    turned("hub cap", "badge blue", at, out, [(level, 0.0318), (level + 0.0020, 0.0314), (level + 0.0030, 0.0290), (level + 0.0036, 0.0)], 64)
+    for k in range(6):
+        a = k * np.pi / 3
+        nut = np.asarray(at) + (side_ * level, 0.0699 * np.cos(a), 0.0699 * np.sin(a))
+        turned("nut hollow", "dark metal", nut, out, [(-0.001, 0.0163), (0.0006, 0.0160), (0.0004, 0.0145), (0.0001, 0.0)], 32)
+        turned("wheel nut", "chrome", nut, out, [(-0.001, 0.0142), (0.003, 0.0138), (0.0042, 0.0120)], 32)
+        turned("wheel nut", "chrome", nut, out, [(0.003, 0.0118), (0.016, 0.0112), (0.021, 0.0070), (0.0225, 0.0)], 6)
 
 
-def five_brackets(at, side_, tyre, wide, rim=RIM):
-    """A black wheel with five sunk spokes, a bright leg along each side of them. The legs of neighbours meet at the hub, with a window and a bright dash between
-    them. Measured like the one above; it is dished, so where its nuts are was worked out from two photographs taken from different sides."""
-    out = (side_, 0, 0)
-    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, lip=None)
-    window = with_other_half([(0.580, 0.066), (0.800, 0.200), *arc(0.905, 0.280, 3)]) * rim
-    channel = with_other_half([(0.440, 0.120), (0.750, 0.142), *arc(0.945, 0.128, 3)]) * rim
-    leg = np.array([(0.434, 0.150), (0.690, 0.328), (0.823, 0.450), (0.862, 0.489), *[(0.980 * np.cos(a), 0.980 * np.sin(a)) for a in np.linspace(0.500, 0.355, 6)], (0.802, 0.224), (0.545, 0.075)])
-    leg = np.concatenate([leg, leg[::-1] * (1, -1)]) * rim  # from one spoke across the hub to the next
-    dash = np.array([*[(0.978 * np.cos(a), 0.978 * np.sin(a)) for a in np.linspace(-0.175, 0.175, 9)], *[(0.925 * np.cos(a), 0.925 * np.sin(a)) for a in np.linspace(0.160, -0.160, 9)]]) * rim
-    bridge = np.array([*[(0.980 * np.cos(a), 0.980 * np.sin(a)) for a in np.linspace(-0.130, 0.130, 9)], *[(0.957 * np.cos(a), 0.957 * np.sin(a)) for a in np.linspace(0.130, -0.130, 9)]]) * rim
-    radii = [0.006, 0.02, 0.006, 0.001, *[0.0] * 5, 0.004, 0.008, 0.006]
-    holes = []
-    for k in range(5):
-        between, gap = turned_by(2 * np.pi * k / 5 + np.pi / 2), turned_by(2 * np.pi * (k + 0.5) / 5 + np.pi / 2)
-        sunk = rounded(channel, [0.012, 0.02, 0.007, *[0.0] * 4, 0.007, 0.02, 0.012], 0.02) @ gap
-        holes += [sunk, rounded(window, [0.006, 0.02, 0.007, *[0.0] * 4, 0.007, 0.02, 0.006], 0.02) @ between]
-        panel("sunk spoke", "rim black", disc, grown(sunk, 0.004), out, roll=0.001, deep=0.020, sunk=0.017, cell=0.02)
-        panel("rim bracket", "rim silver", disc, rounded(leg, [*radii, *radii[::-1]], 0.02) @ between, out, roll=0.0025, deep=0.014, sunk=-0.004, cell=0.02)
-        panel("rim dash", "rim silver", disc, rounded(dash, 0.0) @ between, out, roll=0.002, deep=0.010, sunk=-0.003, cell=0.02)
-        panel("rim bridge", "rim silver", disc, rounded(bridge, 0.0) @ gap, out, roll=0.0015, deep=0.010, sunk=-0.004, cell=0.02)
-    panel("rim face", "rim black", disc, circle((0, 0), 0.985 * rim, 120), out, holes, roll=0.003, deep=0.045, cell=0.02)
-    nuts_and_hub(at, side_, face_at, 5, 0.056, way=0.075, first=np.pi / 2)  # five on a circle of 150 mm
-
-
-def five_windows(at, side_, tyre, wide, rim=RIM):
+def five_windows(at, side_, tyre, wide, rim=RIM, nuts=range(5)):
     """A dark grey wheel with five deep windows, and on each broad spoke between them a sunk wedge that runs into its nut. Traced from a photograph taken
-    straight at a spare wheel. It comes without a hub; what it gives is how far out its face is."""
+    straight at a spare wheel. It comes without a hub; what it gives is how far out its face is. `nuts`: which of its five are there; a spare wheel hangs on three."""
     out = (side_, 0, 0)
-    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, lip=None)
+    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, lip=None, design=all_terrain)
     window = with_other_half([(0.445, 0.0), (0.480, 0.106), (0.577, 0.203), (0.718, 0.325), (0.828, 0.352), (0.900, 0.325), (0.926, 0.190)][1:]) * rim
     wedge = with_other_half([(0.330, 0.092), (0.640, 0.038)]) * rim
     holes = []
@@ -138,7 +145,13 @@ def five_windows(at, side_, tyre, wide, rim=RIM):
     panel("rim face", "rim graphite", disc, circle((0, 0), 0.985 * rim, 120), out, [*holes, middle], roll=0.003, deep=0.030, cell=0.016)
     for k in range(5):  # five nuts on a circle of 150 mm
         a = 2 * np.pi * (k + 0.5) / 5 + np.pi / 2
-        turned("wheel nut", "chrome", np.asarray(at) + (side_ * (face_at - 0.034), 0.075 * np.cos(a), 0.075 * np.sin(a)), out, [(-0.01, 0.0135), (0.004, 0.0135), (0.005, 0.0115), (0.018, 0.0110), (0.024, 0.0075), (0.025, 0.0)], 6)
+        place = np.asarray(at) + (side_ * (face_at - 0.034), 0.075 * np.cos(a), 0.075 * np.sin(a))
+        turned("nut's seat", "alloy", place, out, [(-0.01, 0.0215), (0.0065, 0.0215), (0.008, 0.0200), (0.003, 0.0135), (-0.006, 0.0125)], 32)
+        if k in nuts:
+            turned("wheel nut", "chrome", place, out, [(-0.01, 0.0145), (0.004, 0.0145), (0.005, 0.0125), (0.018, 0.0120), (0.024, 0.0085), (0.026, 0.0)], 6)
+        else:
+            turned("nut hole", "dark", place, out, [(-0.006, 0.0130), (-0.005, 0.0)], 24)
+    turned("collar", "rim graphite", at, out, [(face_at - 0.045, 0.0615), (face_at - 0.027, 0.0605), (face_at - 0.0245, 0.0575), (face_at - 0.0265, 0.0545), (face_at - 0.045, 0.0530)], 64)
     return face_at
 
 

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "engine/tools/lab/car_model.hpp"
+#include "engine/tools/lab/car_paint.hpp"
 #include "engine/tools/lab/noises.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/street_round.hpp"
@@ -30,8 +31,7 @@ constexpr float kPark = 46;                  // half of the paved square
 constexpr float kRound = 24, kPace = 9;      // metres from the middle to the ring on which they drive, and metres a second there
 constexpr float kApart = 3.4F;               // from one parked car to the next
 
-// Of real cars, in linear light: dark red, sand, silver, deep blue, graphite, white.
-constexpr std::array<Vec3, 6> kPaints{{{0.17F, 0.012F, 0.015F}, {0.36F, 0.28F, 0.18F}, {0.42F, 0.43F, 0.44F}, {0.015F, 0.035F, 0.12F}, {0.06F, 0.063F, 0.068F}, {0.8F, 0.8F, 0.77F}}};
+constexpr std::array kPaints{plain_paint(0.30F, 0.010F, 0.013F), flake_paint(0.46F, 0.36F, 0.23F), flake_paint(0.62F, 0.63F, 0.65F), flake_paint(0.020F, 0.060F, 0.24F), flake_paint(0.10F, 0.105F, 0.115F), plain_paint(0.8F, 0.8F, 0.77F)};
 
 enum Kind : std::size_t { kGrass, kTar, kPaint, kKinds };
 constexpr std::array<Surface, kKinds> kSurfaces{{{.red = 0.13F, .green = 0.21F, .blue = 0.055F}, {.red = 0.1F, .green = 0.1F, .blue = 0.105F, .rough = 0.85F}, {.red = 0.75F, .green = 0.75F, .blue = 0.72F, .rough = 0.6F}}};
@@ -181,7 +181,7 @@ private:
         rigid::Car car;
         std::size_t model;
         bool drives;
-        std::optional<Vec3> paint;
+        std::optional<Surface> paint;
         Transform before{};
         std::array<Transform, 4> hubs{};
         float gas = 0;

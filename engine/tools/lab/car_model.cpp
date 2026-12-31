@@ -91,8 +91,7 @@ void CarModel::begin() {
     }
 }
 
-void CarModel::add(const Camera& camera, const Transform& stands, std::span<const Transform> hubs, std::uint64_t who, const std::optional<Vec3>& paint) {
-    const std::optional<Surface> wears = paint ? std::optional(Surface{.red = paint->x, .green = paint->y, .blue = paint->z, .rough = 0.35F, .varnish = 1}) : std::nullopt;
+void CarModel::add(const Camera& camera, const Transform& stands, std::span<const Transform> hubs, std::uint64_t who, const std::optional<Surface>& paint) {
     const Vec3 way = stands.at - camera.eye;
     const float away = std::sqrt(dot(way, way)) * camera.half_width / kUsual;  // through a long lens it is as large as when it is near
     for (std::size_t i = 0; i < parts_.size(); ++i) {
@@ -100,7 +99,7 @@ void CarModel::add(const Camera& camera, const Transform& stands, std::span<cons
         Drawn& drawn = parts_[i].drawn[look];
         drawn.places.push_back(placement(i == 0 ? on_road(stands) : hubs[i - 1], camera.eye));
         drawn.who.push_back(who + i);
-        drawn.paints.push_back(wears);
+        drawn.paints.push_back(paint);
     }
 }
 

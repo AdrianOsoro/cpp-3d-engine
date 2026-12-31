@@ -1,7 +1,7 @@
 """A mid-sized Japanese sedan of about 2021, the eighth of its line, such as drive as taxis in every Australian town. Built from its outer measures and from
 what photographs show, see sedan_8_skin.py; no part of it is taken from anybody's model, and it wears no maker's name or sign.
 
-  blender -b --factory-startup -P scripts/cars/sedan_8.py -- FOLDER [colour=0.80,0.80,0.77] [name=WORD] [picture=1]
+  blender -b --factory-startup -P scripts/cars/sedan_8.py -- FOLDER [colour=0.80,0.80,0.77] [signs=FOLDER] [picture=1]
 
 Makes FOLDER/sedan_8.glb, for scripts/prepare_car.py. y is counted from the front axle, z from the road.
 Measures: 2.825 m between the axles, 1.58 and 1.59 m between the wheels, 1.840 m wide, 1.445 m high, 4.885 m long, tyres 215/55 R17."""
@@ -12,7 +12,6 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cabin import inside_cab, moved  # noqa: E402
-from lettering import word  # noqa: E402
 from panels import box, ring, sweep  # noqa: E402
 from sedan_8_body import body  # noqa: E402
 from sedan_8_nose import front  # noqa: E402
@@ -24,7 +23,7 @@ from wheels import ten_blades  # noqa: E402
 TRACKS = (1.580, 1.590)
 
 
-def parts(name):
+def parts():
     front()
     body()
     rear()
@@ -39,8 +38,6 @@ def parts(name):
         sweep("axle", "dark metal", [(-track / 2 + 0.05, y, TYRE), (track / 2 - 0.05, y, TYRE)], ring(0.030, 16))
         for s in (1, -1):
             ten_blades(np.array([s * track / 2, y, TYRE]), s, TYRE, WIDE, RIM)
-    if name:
-        word(name, 0.030, (0, 3.868, 0.950), True)
 
 
 build("sedan_8", parts)

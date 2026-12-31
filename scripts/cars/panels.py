@@ -19,20 +19,24 @@ def material(name, colour, metal=0.0, rough=0.5, coat=0.0, clear=0.0, glow=0.0):
     shader = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     shader.inputs["Base Color"].default_value = (*colour, 1)
     shader.inputs["Metallic"].default_value, shader.inputs["Roughness"].default_value = metal, rough
-    shader.inputs["Coat Weight"].default_value, shader.inputs["Coat Roughness"].default_value = coat, 0.04
+    shader.inputs["Coat Weight"].default_value, shader.inputs["Coat Roughness"].default_value = coat, 0.01
     shader.inputs["Transmission Weight"].default_value = clear
     if glow:
         shader.inputs["Emission Color"].default_value, shader.inputs["Emission Strength"].default_value = (*colour, 1), glow
     MATERIALS[name] = m
 
 
-def keep(name, stuff, places, faces, normals=None, mirror=False):
-    """Adds a mesh. With `mirror` the same once more on the other side of the car."""
+def keep(name, stuff, places, faces, normals=None, mirror=False, onto=None):
+    """Adds a mesh. With `mirror` the same once more on the other side of the car. `onto`: for each corner its place in the material's picture, 0 to 1."""
     places = np.asarray(places, float)
     for side in ((1, -1) if mirror else (1,)):
         mesh = bpy.data.meshes.new(name)
         mesh.from_pydata([tuple(p) for p in places * (side, 1, 1)], [], [tuple(f if side > 0 else f[::-1]) for f in faces])
         mesh.materials.append(MATERIALS[stuff])
+        if onto is not None:
+            corners = np.empty(len(mesh.loops), int)
+            mesh.loops.foreach_get("vertex_index", corners)
+            mesh.uv_layers.new(name="picture").data.foreach_set("uv", np.asarray(onto, float)[corners].ravel())
         mesh.polygons.foreach_set("use_smooth", np.ones(len(mesh.polygons), bool))
         if normals is None:
             mesh.set_sharp_from_angle(angle=np.radians(32))
@@ -114,9 +118,34 @@ def grown(line, by):
     line = line[np.linalg.norm(line - np.roll(line, 1, 0), axis=1) > 1e-9]
     out = line + outwards(line) * by
     a, b = line[None], np.roll(line, -1, 0)[None]
-    along = np.clip(((out[:, None] - a) * (b - a)).sum(2) / ((b - a) ** 2).sum(2), 0, 1)
-    far = np.linalg.norm(out[:, None] - a - along[..., None] * (b - a), axis=2).min(1)
-    return out[far > abs(by) * 0.98 - 1e-6]
+
+    def far_enough(points):
+        along = np.clip(((points[:, None] - a) * (b - a)).sum(2) / ((b - a) ** 2).sum(2), 0, 1)
+        return np.linalg.norm(points[:, None] - a - along[..., None] * (b - a), axis=2).min(1) > abs(by) * 0.98 - 1e-6
+
+    good = far_enough(out)
+    if good.all() or good.sum() < 3:
+        return out[good]
+    many, sharp, corner = len(line), [], []
+    for i in np.nonzero(good)[0]:
+        sharp.append(out[i])
+        corner.append(False)
+        if good[(i + 1) % many]:
+            continue
+        j = next(k % many for k in range(i + 1, i + many) if good[k % many])
+        here, there, across = line[i] - line[i - 1], line[j] - line[(j + 1) % many], out[j] - out[i]  # both run on to the corner
+        turn = here[0] * there[1] - here[1] * there[0]
+        if abs(turn) > 0.05 * np.linalg.norm(here) * np.linalg.norm(there):
+            on, back = (across[0] * there[1] - across[1] * there[0]) / turn, (across[0] * here[1] - across[1] * here[0]) / turn
+            at = out[i] + on * here
+            if on > 0 and back > 0 and far_enough(at[None])[0] and np.linalg.norm(line - at, axis=1).min() < 3 * abs(by):  # no long thorns
+                sharp.append(at)
+                corner.append(True)
+    sharp, corner = np.array(sharp), np.array(corner)
+    if corner.any():  # points close beside a new corner lie on its edges anyway, and would be in the way when those are rolled
+        beside = np.linalg.norm(sharp[:, None] - sharp[corner][None], axis=2).min(1) < 0.006
+        sharp = sharp[corner | ~beside]
+    return sharp
 
 
 def without_loops(line, longest=0.04):
@@ -158,9 +187,9 @@ def looks(skin, uv, facing):
     return n * np.where(n @ np.asarray(facing, float) < 0, -1, 1)[:, None], du / (2 * e), dv / (2 * e)
 
 
-def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, sunk=0.0, cell=0.04, creases=(), folds=(), mirror=False):
-    """`creases`: at these v the skin bends sharply, so there it gets more points. `folds`: lines, each from one place to another, along which it bends sharply. `facing`: roughly where it looks. `roll`: radius of its edges, `deep`: how far they are folded back, `sunk`: how far all of it lies below the skin."""
-    places, normals, faces, flat, loops = [], [], [], [], []
+def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, sunk=0.0, cell=0.04, creases=(), folds=(), mirror=False, onto=None):
+    """`onto`: from places on the skin to places in the picture of its material. `creases`: at these v the skin bends sharply, so there it gets more points. `folds`: lines, each from one place to another, along which it bends sharply. `facing`: roughly where it looks. `roll`: radius of its edges, `deep`: how far they are folded back, `sunk`: how far all of it lies below the skin."""
+    places, normals, faces, flat, loops, spots = [], [], [], [], [], []
 
     def add(line, out, angle, drop):  # one ring round an edge; `angle` from flat on to straight outwards
         n, du, dv = looks(skin, line, facing)
@@ -168,6 +197,7 @@ def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, 
         way /= np.maximum(np.linalg.norm(way, axis=1), 1e-9)[:, None]
         first = sum(len(p) for p in places)
         places.append(skin(line) - n * (drop + sunk))
+        spots.append(line)
         looking = n * np.cos(angle) + way * np.sin(angle)
         normals.append(looking / np.linalg.norm(looking, axis=1)[:, None])
         return np.arange(first, first + len(line))
@@ -216,6 +246,7 @@ def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, 
         n, _, _ = looks(skin, grid, facing)
         first = sum(len(p) for p in places)
         places.append(skin(grid) - n * sunk)
+        spots.append(grid)
         normals.append(n)
         loops.append(np.arange(first, first + len(grid)))
         flat.append(grid)
@@ -242,7 +273,7 @@ def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, 
         if len(f) == 4:
             n = n + np.cross(c - a, places[f[3]] - a)
         out.append(f if n @ normals[list(f)].sum(0) >= 0 else f[::-1])
-    keep(name, stuff, places, out, normals, mirror)
+    keep(name, stuff, places, out, normals, mirror, None if onto is None else onto(np.concatenate(spots)))
 
 
 # Everything else --------------------------------------------------------------------------------------------------------------------------------------------

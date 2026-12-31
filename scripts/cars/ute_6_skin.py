@@ -17,20 +17,33 @@ REAR = table([(0.40, 0.03), (0.78, 0.006), (0.90, 0.0), (1.24, 0.004), (1.38, 0.
 SHOULDER = table([(-0.95, 1.46), (-0.84, 1.34), (-0.74, 1.240), (-0.62, 1.207), (-0.45, 1.225), (-0.31, 1.245), (-0.18, 1.265), (0.08, 1.302), (0.35, 1.332), (0.60, 1.36)], 0.025)  # height of the wing where it has rolled over
 
 
-HOLLOW = table([(0.60, 0.50), (0.74, 0.600), (0.90, 0.755), (1.10, 0.838), (1.50, 0.868), (2.60, 0.880)], 0.06)  # the upper edge of the hollow pressed into the doors
+HOLLOW = table([(0.60, 0.690), (0.70, 0.740), (0.818, 0.798), (0.938, 0.845), (1.03, 0.868), (1.144, 0.882), (1.394, 0.898), (1.646, 0.910), (2.166, 0.932), (2.60, 0.953)], 0.03)  # the crease across the doors
+LEANS = table([(0.70, 0.030), (0.90, 0.070), (1.15, 0.060), (2.03, 0.072), (2.17, 0.095), (2.30, 0.135), (2.50, 0.200)], 0.03)  # how far below it the metal leans inwards
 
 
-def swell(u, v):  # out over the wheels, and in along the foot of the doors
+def swell(u, v):  # out over the wheels, and in below the crease of the doors, from which it comes out again slowly
     far = np.minimum(np.hypot(u, v - 0.40), np.hypot(u - AXLES, v - 0.42))
-    below = HOLLOW(u) - v
-    hollow = smooth(below / 0.080) * (1 - smooth((below - 0.07) / 0.20)) * smooth((u - 0.68) / 0.15) * smooth((2.55 - u) / 0.70)
+    below, leans = HOLLOW(u) - v, LEANS(u)
+    hollow = (1 - (1 - np.clip(below / leans, 0, 1)) ** 2) * (1 - smooth((below - leans) / 0.20)) * smooth((u - 0.68) / 0.15) * smooth((2.55 - u) / 0.40)
     return 0.030 * smooth((0.74 - far) / 0.16) - 0.015 * hollow
 
 
 SKIN = RoundSkin(LINE, (SIDE, FRONT, REAR), ((-0.08, 0.42), (4.02, 0.24)), swell, SHOULDER, roll=0.12, even=True)
 side, wing, nose, tail, u_at, u_behind = SKIN.side, SKIN.wing, SKIN.nose, SKIN.tail, SKIN.u_at, SKIN.u_behind
 screen = Screen((0.335, 1.315), (1.130, 1.722), (0.715, 0.598), bow=(0.195, 0.105), rise=(-0.004, -0.022))
-roof = Roof(table([(1.00, 1.680), (1.13, 1.727), (1.28, 1.766), (1.55, 1.805), (1.83, 1.825), (2.12, 1.832), (2.40, 1.825), (2.60, 1.803), (2.72, 1.772), (2.80, 1.740)], 0.06), 0.530, 0.105)
+_roof = Roof(table([(1.00, 1.680), (1.13, 1.727), (1.28, 1.766), (1.55, 1.805), (1.83, 1.825), (2.12, 1.832), (2.40, 1.825), (2.60, 1.803), (2.72, 1.772), (2.80, 1.740)], 0.06), 0.530, 0.105)
+
+
+def roof(at):
+    """The roof, whose fore edge comes down to the glass: that bends more from side to side than the roof does by itself."""
+    places = _roof(at)
+    places[:, 2] -= _OVER(np.minimum(np.abs(at[:, 0]), 0.59)) * (1 - smooth((at[:, 1] - _LEAD(np.minimum(np.abs(at[:, 0]), 0.59))) / 0.28))
+    return places
+
+
+_top = screen(np.column_stack([np.linspace(0, 0.59, 30), np.ones(30)]))
+_LEAD, _OVER = (lambda x: np.interp(x, _top[:, 0], _top[:, 1])), (lambda x: np.interp(x, _top[:, 0], _roof(_top[:, :2])[:, 2] - _top[:, 2] - 0.002))
+roof.fold = _roof.fold
 
 
 # The bonnet, which has to meet the wings, the lamps and the grille ------------------------------------------------------------------------------------------
@@ -56,9 +69,10 @@ def bonnet_edge():
 EDGE = bonnet_edge()
 
 
-def _free(x, y):  # the bonnet as it would be without its edge: a broad flat middle between two raised sides
+def _free(x, y):  # the bonnet as it would be without its edge: a broad middle that stands up between two raised sides, gone before the nose
     raised = 1 / (1 + np.exp(-(x - 0.40 - 0.16 * np.clip((y + 0.85) / 1.1, 0, 1)) / 0.018))
-    return MIDDLE(y) + (SHOULDER(np.maximum(y, -0.45)) - MIDDLE(y)) * (x / 0.80) ** 4 + 0.011 * raised
+    dome = 1 / (1 + np.exp((np.abs(x) - 0.250 - 0.040 * np.clip((y + 0.75) / 1.0, 0, 1)) / 0.0075)) * smooth((y + 0.775) / 0.13)
+    return MIDDLE(y) + (SHOULDER(np.maximum(y, -0.45)) - MIDDLE(y)) * (x / 0.80) ** 4 + 0.006 * raised + 0.014 * dome
 
 
 bonnet = tied(_free, EDGE, over=0.16)

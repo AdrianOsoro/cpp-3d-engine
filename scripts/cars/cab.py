@@ -78,27 +78,28 @@ def running_board(step, a, b, grips):
         box("step grip", "black rubber", (far - 0.123, y - 0.042, top - 0.004), (far - 0.030, y + 0.042, top + 0.0075), 0.003, True)
 
 
-def mirrors(middle, wide, high, arm, cap="chrome", lamp=None):
-    """`middle` of the housing's fore end, half its width and height; `arm`: the three points of its foot; `lamp`: two corners of the indicator in it."""
+def mirrors(middle, wide, high, arm, cap="chrome", lamp=None, long=1.0, split=-0.30, glow="amber"):
+    """`middle` of the housing's fore end, half its width and height; `arm`: the three points of its foot; `lamp`: two corners of the indicator in it, of `glow`.
+    `long`: how much longer than usual it is from front to back; `split`: where on its side the cap ends, 0 at the middle, 1 at the top."""
     middle = np.array(middle)
-    shell = np.array([(0.0, 0.0), (0.012, 0.5), (0.04, 0.80), (0.085, 0.96), (0.125, 1.0)])  # backwards, and how large it is there
+    shell = np.array([(0.0, 0.0), (0.012, 0.5), (0.04, 0.80), (0.085, 0.96), (0.117, 0.995), (0.125, 1.0)]) * (long, 1)  # backwards, and how large it is there
     t = np.linspace(0, 2 * np.pi, 40, endpoint=False)
     square = lambda c: np.sign(c) * np.abs(c) ** 0.55  # noqa: E731
     outline = lambda d, g, aside: np.column_stack([middle[0] + aside + wide * g * square(np.cos(t)) * (1 - 0.10 * np.sin(t)), np.full(40, middle[1] + d), middle[2] + high * g * square(np.sin(t))])  # noqa: E731
-    ringed = [outline(d, g, 0.10 * d) for d, g in shell]
-    keep_ring("mirror cap", cap, [r + (r - middle) * (0.018, 0, 0.018) - (0, 0.002, 0) for r in ringed[:4]], np.sin(t) > -0.30)  # a cap ahead, black behind and below
+    ringed = [outline(d, g, 0.10 * d / long) for d, g in shell]
+    keep_ring("mirror cap", cap, [r + (r - middle) * (0.018, 0, 0.018) - (0, 0.002, 0) for r in ringed[:5]], np.sin(t) > split)  # a cap ahead, black behind and below
     keep_ring("mirror", "gloss black", ringed, np.ones(40, bool))
-    glass = [outline(d, g, 0.0125) for d, g in ((0.125, 1.0), (0.121, 0.96), (0.118, 0.90))]
+    glass = [outline(d, g, 0.0125) for d, g in ((0.125 * long, 1.0), (0.125 * long - 0.004, 0.96), (0.125 * long - 0.007, 0.90))]
     keep_ring("mirror rim", "black plastic", glass, np.ones(40, bool), facing=1)
-    plate = np.column_stack([glass[2][:, 0], np.full(40, middle[1] + 0.119), glass[2][:, 2]])
+    plate = np.column_stack([glass[2][:, 0], np.full(40, middle[1] + 0.125 * long - 0.006), glass[2][:, 2]])
     keep("mirror glass", "mirror", plate, [tuple(range(40))], np.tile((0, 1, 0), (40, 1)), True)
     sweep("mirror arm", "black plastic", arm, ring(0.036, 20, 0.70), (0, 1, 0), mirror=True)
     if lamp:
-        box("mirror lamp", "amber", *lamp, 0.005, True)
+        box("mirror lamp", glow, *lamp, 0.005, True)
 
 
-def mud_flap(y, inner, outer, high):
-    """Behind a wheel: from x = inner to outer, up to `high` where it meets the car."""
-    line = rounded([(inner, 0.24), (outer, 0.24), (outer - 0.010, high - 0.04), (inner, high)], 0.02)
+def mud_flap(y, inner, outer, high, low=0.24, lean=0.10):
+    """Behind a wheel: from x = inner to outer, from `low` up to `high` where it meets the car; it leans back by `lean` of its height."""
+    line = rounded([(inner, low), (outer, low), (outer - 0.010, high - 0.04), (inner, high)], 0.02)
     for back, way, deep in ((y, -1, 0.012), (y + 0.008, 1, 0.004)):
-        panel("flap", "black rubber", lambda uv, back=back: np.stack([uv[:, 0], back + 0.10 * (uv[:, 1] - 0.4), uv[:, 1]], 1), line, (0, way, 0), deep=deep, mirror=True)
+        panel("flap", "black rubber", lambda uv, back=back: np.stack([uv[:, 0], back + lean * (uv[:, 1] - 0.4), uv[:, 1]], 1), line, (0, way, 0), deep=deep, mirror=True)

@@ -2,8 +2,7 @@
 import numpy as np
 
 from cabin import window
-from panels import box, circle, grown, keep, keep_ring, panel, ring, rounded, smooth, sweep, turned
-from s70_skin import table
+from panels import box, circle, grown, keep, keep_ring, panel, ring, rounded, smooth, sweep
 from sedan_8_nose import DOOR, FOOT, LEFT, houses
 from sedan_8_skin import AXLES, DITCH, GAP, POST, ROOF_MIDDLE, TYRE, back_glass, dense, roof, roof_wide, screen, skin, up_to
 
