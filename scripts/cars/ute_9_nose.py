@@ -5,10 +5,10 @@ from cab import LEFT, wheel_house
 from panels import grown, loft, panel, rounded, smooth
 from ute_8_nose import DOOR
 from ute_8_skin import GAP
-from ute_9_bumper import CORNER, bumper
+from ute_9_bumper import CORNER, PAINT, bumper, wing
 from ute_9_grille import grille
 from ute_9_lamp import REAR, lamps
-from ute_9_skin import EDGE, WING_TOP, bonnet, side, wing
+from ute_9_skin import EDGE, WING_TOP, bonnet, side, with_faces
 
 # The flare over the wheel, (y, z) from its hind foot over the top to its fore one: its outer edge, the crease along it, and the edge of the opening.
 OUTER = [(0.480, 0.500), (0.482, 0.539), (0.476, 0.631), (0.460, 0.723), (0.435, 0.778), (0.350, 0.905), (0.258, 0.983), (0.197, 1.010), (0.078, 1.018), (-0.041, 1.016), (-0.159, 1.007), (-0.247, 0.993), (-0.291, 0.980), (-0.334, 0.946), (-0.415, 0.825), (-0.478, 0.725), (-0.511, 0.660), (-0.525, 0.590), (-0.530, 0.500)]
@@ -27,7 +27,10 @@ SPLIT = int(np.argmin(np.hypot(*(OUT - CORNER[0]).T)))  # where the seam between
 
 def flare():
     middle = OUT * 0.52 + IN * 0.48
-    lines = [side(OUT) + (0.001, 0, 0), side(OUT * 0.97 + IN * 0.03) + (0.016, 0, 0), side(middle) + (0.027, 0, 0), side(IN) + (0.036, 0, 0), side(IN + (IN - OUT) * 0.02) + (0.030, 0, 0), side(IN + (IN - OUT) * 0.03) - (0.035, 0, 0)]
+    paint = np.concatenate([wing(OUT[:SPLIT + 1]), with_faces(PAINT).side(OUT[SPLIT + 1:])]) - side(OUT)
+    stands = np.maximum(paint[:, 0], 0)  # how far the paint beside it stands out of the smooth skin; the flare lies on the paint
+    on = [np.column_stack([np.maximum(least, stands + more), np.zeros((len(OUT), 2))]) for least, more in ((0.001, 0.001), (0.016, 0.009), (0.027, 0.014))]
+    lines = [side(OUT) + on[0], side(OUT * 0.97 + IN * 0.03) + on[1], side(middle) + on[2], side(IN) + (0.036, 0, 0), side(IN + (IN - OUT) * 0.02) + (0.030, 0, 0), side(IN + (IN - OUT) * 0.03) - (0.035, 0, 0)]
     middle_of_wheel = np.array([0, 0, 0.45])
     for part in (slice(0, SPLIT + 1), slice(SPLIT, None)):
         for k, (a, b) in enumerate(zip(lines, lines[1:])):

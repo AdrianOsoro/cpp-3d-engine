@@ -3,7 +3,7 @@ silver beam across. Every corner was worked out from two photographs or more. Co
 import numpy as np
 
 from facets import FlatFaces
-from panels import both, box, circle, grown, panel, rounded, sweep
+from panels import both, box, circle, grown, keep, panel, rounded, sweep
 from ute_8_skin import GAP
 from ute_9_lamp import FOOT, INNER_LOW, SEAM
 from ute_9_skin import SKIN, corners, fenced, with_faces
@@ -12,12 +12,16 @@ FORE, MIDDLE = (0, -1, 0), SKIN.ahead
 CORNER = [(-0.334, 0.946), (-0.410, 1.008), SEAM]  # the seam between wing and bumper, from the flare up to the lamp
 
 PAINTED = corners({
-    "lamp seam": (0.842, -0.477, 1.076), "lamp foot": (0.824, -0.531, 1.064), "grille top": (0.541, -0.813, 1.044), "shelf in": (0.539, -0.821, 1.025), "shelf": (0.806, -0.585, 1.007), "recess in": (0.536, -0.823, 0.995), "recess": (0.803, -0.610, 0.969),
+    "lamp seam": (0.842, -0.477, 1.076), "lamp foot": (0.824, -0.531, 1.064), "grille top": (0.541, -0.823, 1.044), "shelf in": (0.539, -0.843, 1.025), "shelf": (0.806, -0.592, 1.007), "recess": (0.803, -0.600, 0.972), "rim": (0.632, -0.754, 0.985), "rim bend": (0.587, -0.795, 0.956), "rim side": (0.563, -0.817, 0.908),
     "seam at arch": (0.923, -0.328, 0.951), "edge low": (0.875, -0.511, 0.705), "ridge": (0.853, -0.594, 0.696), "vent top": (0.790, -0.606, 0.947), "vent within": (0.736, -0.640, 0.946), "vent low": (0.822, -0.592, 0.748), "vent tip": (0.632, -0.712, 0.861),
-    "grille foot": (0.524, -0.825, 0.857), "ledge middle": (0, -0.905, 0.857), "chamfer top": (0.500, -0.914, 0.834), "chamfer middle": (0, -0.978, 0.834), "mouth top": (0.489, -0.911, 0.800), "mouth middle": (0, -0.968, 0.800),
-    "chamfer low": (0.713, -0.748, 0.624), "mouth low": (0.682, -0.782, 0.610), "chamfer foot": (0.730, -0.685, 0.494), "mouth foot": (0.691, -0.711, 0.495), "arch low": (0.842, -0.528, 0.495), "above middle": (0, -0.905, 1.044)})
-EDGES = [("shelf in", "shelf", "ridge"), ("recess in", "recess", "vent low"), ("vent low", "vent tip", "grille foot", "ledge middle"), ("chamfer middle", "chamfer top", "chamfer low", "chamfer foot"), ("ridge", "chamfer low"), ("ridge", "edge low")]
-PAINT = FlatFaces(PAINTED | {"below middle": (MIDDLE - 0.02, 0.770, PAINTED["mouth middle"][2]), "below top": (PAINTED["mouth top"][0] - 0.02, 0.770, PAINTED["mouth top"][2]), "below low": (PAINTED["mouth low"][0] - 0.03, 0.590, PAINTED["mouth low"][2]), "below foot": (PAINTED["mouth foot"][0] - 0.03, 0.465, PAINTED["mouth foot"][2]), "below arch": (PAINTED["arch low"][0], 0.465, PAINTED["arch low"][2]), "behind seam": (-0.270, 0.930, PAINTED["seam at arch"][2]), "behind edge": (-0.440, 0.690, PAINTED["edge low"][2]), "behind arch": (-0.470, 0.470, PAINTED["arch low"][2]), "behind lamp": (-0.440, 1.110, PAINTED["lamp seam"][2])}, EDGES, SKIN)
+    "grille foot": (0.524, -0.850, 0.857), "ledge middle": (0, -0.924, 0.857), "ledge": (0.280, -0.919, 0.857), "chamfer top": (0.500, -0.914, 0.834), "chamfer middle": (0, -0.978, 0.834), "chamfer": (0.280, -0.968, 0.834), "mouth top": (0.489, -0.911, 0.800), "mouth middle": (0, -0.968, 0.800), "mouth": (0.280, -0.960, 0.800),
+    "chamfer low": (0.713, -0.748, 0.624), "mouth low": (0.682, -0.782, 0.610), "chamfer foot": (0.730, -0.685, 0.494), "mouth foot": (0.691, -0.711, 0.495), "arch low": (0.842, -0.528, 0.495), "above middle": (0, -0.902, 1.044), "above": (0.280, -0.894, 1.044), "shelf middle": (0, -0.924, 1.025), "shelf half": (0.280, -0.918, 1.025)})
+EDGES = [("shelf middle", "shelf half", "shelf in", "shelf", "ridge"), ("vent low", "recess", "rim", "rim bend", "rim side", "grille foot"), ("rim", "vent within"), ("vent low", "vent tip", "grille foot", "ledge", "ledge middle"), ("chamfer middle", "chamfer", "chamfer top", "chamfer low", "chamfer foot"), ("ridge", "chamfer low"), ("vent low", "ridge"), ("ridge", "edge low")]
+AROUND = {  # so that no face ends right at an edge of the bumper
+    "below middle": (MIDDLE - 0.02, 0.770, PAINTED["mouth middle"][2]), "below top": (PAINTED["mouth top"][0] - 0.02, 0.770, PAINTED["mouth top"][2]), "below low": (PAINTED["mouth low"][0] - 0.03, 0.590, PAINTED["mouth low"][2]),
+    "below foot": (PAINTED["mouth foot"][0] - 0.03, 0.465, PAINTED["mouth foot"][2]), "below arch": (PAINTED["arch low"][0], 0.465, PAINTED["arch low"][2]), "behind edge": (-0.440, 0.690, PAINTED["edge low"][2]), "behind arch": (-0.470, 0.470, PAINTED["arch low"][2]),
+    "calm foot": (-0.300, 0.690, 0), "calm arch": (-0.120, 0.930, 0), "calm": (-0.120, 1.060, 0), "calm top": (-0.120, 1.105, 0), "over seam": (-0.440, 1.105, 0), "over lamp": (-0.560, 1.090, 0)}
+PAINT = FlatFaces(PAINTED | AROUND, EDGES, SKIN, soft=0.0045)
 
 DARK = corners({
     "mouth top": (0.489, -0.905, 0.800), "inner top": (0.404, -0.906, 0.799), "fold top": (0.486, -0.915, 0.790), "fold low": (0.480, -0.922, 0.630), "inner low": (0.401, -0.922, 0.630), "mouth low": (0.682, -0.778, 0.610), "fog top": (0.655, -0.792, 0.585), "fog foot": (0.655, -0.745, 0.500),
@@ -32,6 +36,15 @@ BEAM_EDGES = [("top", "fold"), ("fold middle", "fold", "out"), ("fold", "bend"),
 SILVER = FlatFaces(fenced(BEAM, ["notch", "inner", "top", "out", "out bend", "low", "foot"]) | {"over middle": (MIDDLE - 0.02, 0.640, BEAM["notch middle"][2]), "under middle": (MIDDLE - 0.02, 0.380, BEAM["foot middle"][2])}, BEAM_EDGES, SKIN)
 
 painted, dark, beam = (with_faces(faces).across for faces in (PAINT, BLACK, SILVER))
+
+
+def wing(uv):
+    """The smooth skin of the wing. At the seam it meets the bumper's flat faces exactly, and it comes to rest behind it: faces of its own would cut its round corner off."""
+    seam = np.array(CORNER)
+    high = np.clip(uv[:, 1], seam[0, 1], seam[-1, 1])
+    at = np.column_stack([np.interp(high, seam[:, 1], seam[:, 0]), high])
+    behind = np.clip((uv[:, 0] - at[:, 0]) / 0.22, 0, 1)
+    return SKIN.wing(uv) + (with_faces(PAINT).side(at) - SKIN.side(at)) * (1 - behind**2 * (3 - 2 * behind))[:, None]
 
 
 def ahead(points):  # from (u, z) to what across() takes
@@ -57,23 +70,25 @@ def shell():
     up = [*ahead([*CORNER, FOOT, (-0.80, 1.050)]), (PAINTED["grille top"][0] - MIDDLE, 1.0455), *of(PAINTED, "grille foot")]
     half = [*low[1:], *arch, *up]
     line = rounded([*half, *[(-a, z) for a, z in half[::-1]]], 0.004, 0.02)
-    panel("bumper", "paint", painted, grown(line, -GAP), FORE, [vent, vent[::-1] * (-1, 1)], cell=0.013, deep=0.03, folds=on_both_sides(PAINT))
+    panel("bumper", "paint", painted, grown(line, -GAP), FORE, [vent, vent[::-1] * (-1, 1)], cell=0.010, deep=0.03, folds=on_both_sides(PAINT))
     eye = circle((-0.7865 - MIDDLE, 0.672), 0.0105, 28)
     panel("parking eye gap", "dark", painted, grown(eye, 0.0015), FORE, sunk=-0.0003, deep=0.001, roll=0.0002, mirror=True)
     panel("parking eye", "paint", painted, eye, FORE, sunk=-0.0015, deep=0.003, roll=0.0015, mirror=True)
 
 
 def vents():
-    """A black frame round two faces that meet in a line which bends: like an arrow head pressed inwards."""
+    """A black frame, and within it four flat faces that fall inwards to one place, like an arrow head pressed into the bumper."""
     line = rounded(VENT, [0.006, 0.010, 0.003, 0.004], 0.01)
-    panel("vent frame", "gloss black", painted, grown(line, -0.0012), FORE, [grown(line, -0.0085)], roll=0.002, deep=0.03, sunk=0.003, cell=0.012, mirror=True)
-    panel("vent", "black plastic", painted, grown(line, -0.004), FORE, roll=0.001, deep=0.004, sunk=0.022, cell=0.02, mirror=True)
-    tip, foot = np.array(VENT[2]) + (0.018, 0.001), np.array(VENT[3]) + (-0.006, 0.018)
-    bend = np.array(VENT[3]) * 0.45 + np.array(VENT[2]) * 0.40 + np.array(VENT[0]) * 0.15
-    path = painted(np.array([tip, bend, foot])) - np.array(FORE) * 0.012
-    sweep("vent rib", "satin black", path, [(-0.002, -0.010), (0.002, -0.010), (0.002, 0.003), (-0.002, 0.003)], FORE, mirror=True)
-    lower = rounded([tip, bend, foot, np.array(VENT[3]) + (-0.004, 0.012), np.array(VENT[2]) + (0.014, -0.004)], 0.002, 0.01)
-    panel("vent face", "satin black", painted, lower, FORE, roll=0.001, deep=0.003, sunk=0.013, cell=0.02, mirror=True)
+    panel("vent frame", "gloss black", painted, grown(line, -0.0012), FORE, [grown(line, -0.0075)], roll=0.002, deep=0.03, sunk=0.004, cell=0.012, mirror=True)
+    top, within, tip, low = rim = [np.array(p) for p in VENT]
+    middle = sum(rim) / 4
+    rim = painted(np.array([p + (middle - p) / np.linalg.norm(middle - p) * 0.007 for p in rim])) + (0, 0.008, 0)
+    deepest = painted(np.array([0.42 * low + 0.33 * tip + 0.25 * top])) + (-0.012, 0.050, 0)
+    for k, stuff in enumerate(("satin black", "satin black", "black plastic", "satin black")):
+        keep("vent", stuff, np.array([rim[k], rim[(k + 1) % 4], deepest[0]]), [(0, 1, 2)], None, True)
+    for k in (2, 3):  # the two edges that catch the light
+        way = np.linspace(rim[k], deepest[0], 8)
+        sweep("vent edge", "satin", way + (0, -0.0008, 0), [(-0.0010, -0.001), (0.0010, -0.001), (0.0010, 0.001), (-0.0010, 0.001)], FORE, mirror=True)
 
 
 FOG = of(DARK, "fog top, fog in") + ahead([(DARK["fog in"][0], 0.498), (DARK["fog foot"][0], 0.503)])

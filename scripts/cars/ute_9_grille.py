@@ -3,7 +3,7 @@ import numpy as np
 
 from panels import both, box, grown, inside, panel, rounded, sweep, turned
 from ute_8_skin import GAP
-from ute_9_bumper import painted
+from ute_9_bumper import PAINTED, painted
 from ute_9_skin import BAR_TOP, SKIN, from_ahead
 
 FORE, nose = (0, -1, 0), SKIN.nose
@@ -12,7 +12,15 @@ SEAM = [(0.541, 1.044), (0.524, 0.857)]  # between this and the bumper
 FIELD = [(0.515, 1.018), (0.498, 0.868)]  # what the honeycomb fills
 
 
-face, bar_face = from_ahead(painted, 0.95), from_ahead(SKIN.across, 1.08)  # the bumper's own creased skin, and that between the lamps
+bar_face = from_ahead(SKIN.across, 1.08)
+
+
+def face(xz):
+    """The bumper's own creased skin. The seam beside it, given by its two ends, is met exactly; between the seams all keeps its share of the width."""
+    ends = [PAINTED[n] for n in ("grille foot", "grille top")]
+    high = np.array([end[1] for end in ends])
+    share = np.interp(xz[:, 1], high, [end[0] - SKIN.ahead for end in ends]) / np.interp(xz[:, 1], high, [x for x, _ in SEAM[::-1]])
+    return painted(np.column_stack([xz[:, 0] * share, xz[:, 1]]))
 
 
 def bar():
@@ -56,7 +64,7 @@ def honeycomb():
     for z in np.arange(0.880, 1.010, 0.0125):  # what cools the engine
         x = np.linspace(-0.40, 0.40, 30)
         sweep("cooler", "dark metal", nose(0.070)(np.column_stack([x, np.full(30, z)])), [(-0.006, -0.0026), (0.006, -0.0026), (0.006, 0.0026), (-0.006, 0.0026)], (0, 0, 1))
-    front = float(nose()(np.array([(0.0, 0.996)]))[0, 1])
+    front = float(face(np.array([(0.0, 0.996)]))[0, 1])
     box("camera", "gloss black", (-0.014, front - 0.004, 0.983), (0.014, front + 0.03, 1.009), 0.005)
     turned("camera eye", "lens", (0, front - 0.003, 0.996), FORE, [(0, 0.009), (0.004, 0.009), (0.005, 0.007), (0.003, 0.005), (0.004, 0.0)], 28)
 
