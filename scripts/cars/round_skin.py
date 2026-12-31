@@ -100,6 +100,15 @@ class RoundSkin:
     def across(self, uv):  # the skin all round the nose: u from its middle, to both sides
         return self._both(np.abs(uv[:, 0]) + self.ahead, uv, 0.0)
 
+    def stands_out(self, place, fore=0.45):
+        """A place that was measured, (x, y, z), as `facets.py` wants it: where on the skin it lies, (u, z), and how many millimetres it stands out of it."""
+        x, y, z = place
+        u = np.arange(self.ahead, fore, 0.0005)
+        skin = self.side(np.column_stack([u, np.full(len(u), z)]))
+        nearest = int(np.argmin(np.hypot(skin[:, 0] - abs(x), skin[:, 1] - y)))
+        _, _, out_x, out_y = self.round_at(u[nearest])
+        return round(float(u[nearest]), 4), z, round(1000 * float((abs(x) - skin[nearest, 0]) * out_x + (y - skin[nearest, 1]) * out_y), 1)
+
     def round_nose(self, points):  # (x, z) to what across() wants
         return [(float(self.u_at(x) - self.ahead) * (1 if x >= 0 else -1), z) for x, z in points]
 

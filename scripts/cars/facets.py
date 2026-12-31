@@ -69,6 +69,9 @@ class Facets:
         places, faces, cut = _net(at, lines)
         self.low = at.min(0) - 6 * DOT
         self.picture = self._drawn(places, faces, _least_bent(places, faces, cut, out, gives), np.ceil(np.ptp(at, 0) / DOT).astype(int) + 13)
+        self._soften(soft)
+
+    def _soften(self, soft):
         turns = np.arange(-int(2 * soft / DOT), int(2 * soft / DOT) + 1) * DOT
         bell = np.exp(-0.5 * (turns / (soft * 0.6)) ** 2)
         for axis in (0, 1):
@@ -102,3 +105,41 @@ class Facets:
     def folds(self):
         """Its creases, as pairs of (u, v)."""
         return self.lines
+
+
+class FlatFaces(Facets):
+    """The same corners and creases, but each face between them is flat in space, however round the skin beneath it is: for bodies that are all edges and planes.
+    A face with four corners that do not lie in one plane gets a faint edge across; name that edge among the creases if it is to run the other way."""
+
+    def __init__(self, corners, creases, skin, soft=0.003):
+        self.soft = soft
+        names = list(corners)
+        at = np.array([corners[n][:2] for n in names], float)
+        lines = [(names.index(a), names.index(b)) for line in creases for a, b in zip(line, line[1:])]
+        self.lines = [(tuple(at[a]), tuple(at[b])) for a, b in lines]
+        made, _, faces, *_ = delaunay_2d_cdt([Vector(p) for p in at], lines, [], 0, 1e-7)
+        if len(made) != len(at):
+            raise ValueError("two creases cross, or two corners are one")
+        self.low = at.min(0) - 6 * DOT
+        size = np.ceil(np.ptp(at, 0) / DOT).astype(int) + 13
+        places = skin.side(at) + self._out_of(skin, at) * np.array([corners[n][2] for n in names])[:, None] / 1000
+        faces = [np.array(tuple(f)) for f in faces]
+        flat = np.stack([self._drawn(at, faces, places[:, k], size) for k in range(3)], 2)
+        spots = self.low + np.stack(np.meshgrid(np.arange(size[0]), np.arange(size[1]), indexing="ij"), 2).reshape(-1, 2) * DOT
+        out = ((flat.reshape(-1, 3) - skin.side(spots)) * self._out_of(skin, spots)).sum(1).reshape(size)
+        self.picture = np.where(self._drawn(at, faces, np.ones(len(at)), size) > 0.5, out, 0.0)
+        self._soften(soft)
+
+    def folds(self):
+        """Two lines for each crease, one where its rounding begins and one where it ends: a net with only one would miss the rounding here and meet it there."""
+        pairs = []
+        for a, b in np.array(self.lines):
+            way = (b - a) / np.linalg.norm(b - a)
+            aside, short = np.array((-way[1], way[0])) * self.soft * 1.3, way * self.soft * 2
+            pairs += [(tuple(a + short + s * aside), tuple(b - short + s * aside)) for s in (1, -1)]
+        return pairs
+
+    @staticmethod
+    def _out_of(skin, at):
+        _, _, x, y = skin.round_at(at[:, 0])
+        return np.stack([x, y, np.zeros(len(at))], 1)
