@@ -68,6 +68,14 @@ void test_forgetting(Jobs& jobs) {
     CHECK(senses.of(0).empty());
 }
 
+// A game may draw a picture, or put somebody new in the world, before the first step.
+void test_before_the_first_step() {
+    Senses senses;
+    CHECK(senses.of(3).empty());
+    senses.forget(3);
+    CHECK(senses.of(3).empty());
+}
+
 void test_hearing(Jobs& jobs) {
     const auto hears = [&](const Watcher& me, double far, bool open) {
         Senses senses;
@@ -134,6 +142,7 @@ void test_many(Jobs& alone, Jobs& together, std::size_t count) {
 
 int main() {
     Jobs alone(1), together(4);
+    test_before_the_first_step();
     test_seeing(alone);
     test_forgetting(alone);
     test_hearing(alone);
