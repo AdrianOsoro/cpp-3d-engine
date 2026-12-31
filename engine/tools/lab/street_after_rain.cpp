@@ -10,6 +10,7 @@
 #include "engine/tools/lab/autumn_tree.hpp"
 #include "engine/tools/lab/brick_house.hpp"
 #include "engine/tools/lab/car_model.hpp"
+#include "engine/tools/lab/people.hpp"
 #include "engine/tools/lab/real_cars.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/wet_road.hpp"
@@ -22,11 +23,13 @@ namespace {
 
 constexpr float kPi = std::numbers::pi_v<float>;
 constexpr float kFronts = 7.6F;     // from the middle of the road to the houses
+constexpr float kStep = 1.0F / 60;
 constexpr float kLong = 47;         // half the street
 constexpr float kCrossing = 74;     // where another street crosses this one, and houses close it
 constexpr float kKerb = 0.13F;      // high
 constexpr float kHouses = 11.7F;    // from one to the next
 constexpr int kInRow = 8;
+constexpr std::uint64_t kFirstPerson = 1000;  // numbers for who is who: the cars have those before
 constexpr Vec3 kSun{-0.99F, 0.125F, -0.05F};  // before unit(): down the street, 7 degrees high
 
 enum Stuff : std::size_t { kFlags, kKerbs, kWalls, kCaps, kGrass, kIron, kLantern, kStuffs };
@@ -44,7 +47,8 @@ Vec3 colour_of(const Surface& surface, Vec3 picture) { return {surface.red * pic
 
 class StreetAfterRain final : public Scene {
 public:
-    explicit StreetAfterRain(Host& host) : painter_(host.painter()), coverings_(painter_), house_(painter_, coverings_) {
+    explicit StreetAfterRain(Host& host) : painter_(host.painter()), jobs_(host.jobs()), coverings_(painter_), house_(painter_, coverings_), people_(painter_) {
+        lay_ground();
         place_houses();
         const std::array<Shape, kStuffs> shapes = make_street();
         for (std::size_t i = 0; i < kStuffs; ++i) {
@@ -55,6 +59,7 @@ public:
         plant_trees();
         house_.throw_light(houses_, thrown_);
         park_cars();
+        let_walk();
         painter_.mirror_around(MirrorBox{.from = {4, 1.6, 0}, .low = {-kLong, 0, -kFronts}, .high = {kLong, BrickHouse::kHigh + BrickHouse::kRidge, kFronts}});
     }
     ~StreetAfterRain() override {
@@ -82,10 +87,16 @@ public:
         return day;
     }
     BouncedLight* thrown_light() override { return &thrown_; }
-    void step() override { ++steps_; }
+    void step() override {
+        for (std::size_t i = 0; i < people_.size(); ++i) {
+            people_.step(i, world_, onward(walks_[i], people_.walker(i).feet()), {}, false);
+        }
+        world_.step(kStep, &jobs_);
+    }
 
-    void draw(Picture& picture, double) override {
+    void draw(Picture& picture, double share) override {
         const Place eye = picture.camera.eye;
+        people_.seen_from(eye);
         const Placement here = placement(Transform{}, eye);
         groups_.clear();
         house_.show(houses_, eye, groups_, true);
@@ -114,10 +125,11 @@ public:
         for (const auto& model : models_) {
             model->show(groups_);
         }
+        people_.show(picture, static_cast<float>(share), groups_, kFirstPerson);
         painter_.place_shapes(groups_);
         picture.lamps.insert(picture.lamps.end(), lamps_.begin(), lamps_.end());
     }
-    std::uint64_t state() const override { return mix(kNothingYet, steps_); }
+    std::uint64_t state() const override { return people_.state(kNothingYet); }
 
 private:
     struct TreeKind {
@@ -259,6 +271,44 @@ private:
         fallen_ = painter_.keep_shape(fallen);
     }
 
+    void lay_ground() {
+        const auto lay = [&](Vec3 low, Vec3 high) {
+            rigid::Setup box;
+            box.solid.half = (high - low) * 0.5F;
+            box.where.at = Place{} + (low + high) * 0.5F;
+            box.density = 0;
+            world_.add(box);
+        };
+        lay({-60, -1, -20}, {60, 0, 20});
+        for (const float side : {-1.0F, 1.0F}) {
+            lay({-kLong, -0.5F, std::min(side * kWetRoadHalf, side * 9)}, {kLong, kKerb, std::max(side * kWetRoadHalf, side * 9)});
+        }
+    }
+
+    // Up and down the pavement, between the trees and the houses, each on the left as here everybody does.
+    struct Walk {
+        float side = 1, way = 1, aside = 0, pace = 1.2F;
+    };
+    static rigid::WalkerWish onward(Walk& walk, Place at) {
+        constexpr double kTurns = 34;  // metres from the middle of the street
+        if (at.x * static_cast<double>(walk.way) > kTurns) {
+            walk.way = -walk.way;
+        }
+        const float lane = walk.side * 6.35F + walk.way * walk.aside, off = lane - static_cast<float>(at.z);
+        return {.velocity = unit({walk.way, 0, std::clamp(off, -0.6F, 0.6F)}) * walk.pace};
+    }
+    void let_walk() {
+        struct From {
+            float x, side, way;
+        };
+        constexpr std::array<From, 9> kFrom{{{11, 1, -1}, {9.9F, 1, -1}, {3, 1, 1}, {-9, 1, -1}, {-20, 1, 1}, {8, -1, 1}, {1.5F, -1, -1}, {-8, -1, 1}, {-22, -1, -1}}};
+        for (std::size_t i = 0; i < kFrom.size(); ++i) {
+            const auto& [x, side, way] = kFrom[i];
+            people_.add({static_cast<double>(x), static_cast<double>(kKerb) + 0.02, static_cast<double>(side * 6.35F + way * 0.4F)}, {way, 0, 0});
+            walks_.push_back({.side = side, .way = way, .aside = i == 1 ? 0.75F : 0.25F, .pace = i < 2 ? 1.15F : 1.05F + 0.05F * static_cast<float>(i * 7 % 5)});  // the first two go together
+        }
+    }
+
     void park_cars() {
         const std::filesystem::path& folder = offered_cars();
         if (folder.empty()) {
@@ -269,11 +319,6 @@ private:
         for (const std::filesystem::path& one : found) {
             models_.push_back(std::make_unique<CarModel>(painter_, one));
         }
-        rigid::Setup ground;
-        ground.solid.half = {60, 0.5F, 20};
-        ground.where.at = {0, -0.5, 0};
-        ground.density = 0;
-        world_.add(ground);
         std::vector<rigid::Car> standing;
         for (std::size_t i = 0; i < 8; ++i) {  // on the left as one drives, so those on the other side look here
             const bool here = i % 2 == 0;
@@ -286,9 +331,9 @@ private:
         }
         for (int i = 0; i < 150; ++i) {  // until their weight rests on the springs
             for (rigid::Car& car : standing) {
-                car.drive(world_, {.hand_brake = true}, 1.0F / 60);
+                car.drive(world_, {.hand_brake = true}, kStep);
             }
-            world_.step(1.0F / 60);
+            world_.step(kStep);
         }
         for (std::size_t i = 0; i < cars_.size(); ++i) {
             const Transform body = world_.where(standing[i].body());
@@ -300,6 +345,7 @@ private:
     }
 
     Painter& painter_;
+    Jobs& jobs_;
     Coverings coverings_;
     BrickHouse house_;
     BouncedLight thrown_{{.low = {-kLong - 1, 0.4, -kFronts - 3.4}, .counts = {50, 5, 12}, .apart = 2}};
@@ -315,7 +361,8 @@ private:
     std::vector<std::unique_ptr<CarModel>> models_;
     std::vector<Parked> cars_;
     std::vector<ShapeGroup> groups_;
-    int steps_ = 0;
+    People people_;
+    std::vector<Walk> walks_;
 };
 
 const SceneEntry kEntry{"Street after rain", "The low sun shines down a wet street. The puddles mirror the houses, the lamps and the sky, and what lies in the shade is lit by the walls across the road.",
