@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "engine/rigid/breakable.hpp"
+#include "engine/rigid/breaking/breakable.hpp"
 #include "engine/tools/lab/bodies.hpp"
 #include "engine/tools/lab/noises.hpp"
 #include "engine/tools/lab/scene.hpp"

@@ -1,5 +1,5 @@
 // The tree of boxes finds what looking at every one finds, whatever comes, goes and moves; and it stays shallow.
-#include "engine/rigid/box_tree.hpp"
+#include "engine/rigid/world/box_tree.hpp"
 
 #include <algorithm>
 #include <chrono>

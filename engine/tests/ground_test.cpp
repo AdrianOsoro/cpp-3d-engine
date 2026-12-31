@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "engine/base/jobs.hpp"
-#include "engine/rigid/world.hpp"
+#include "engine/rigid/world/world.hpp"
 #include "engine/tests/check.hpp"
 
 using namespace engine;

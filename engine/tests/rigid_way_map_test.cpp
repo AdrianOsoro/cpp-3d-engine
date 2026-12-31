@@ -1,5 +1,5 @@
 // Finding a way where there are no cells: past walls, up stairs and slopes, off an edge, and a walker that really gets to the end of it.
-#include "engine/rigid/way_map.hpp"
+#include "engine/rigid/people/way_map.hpp"
 
 #include <algorithm>
 #include <cmath>

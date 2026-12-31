@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "engine/rigid/world.hpp"
+#include "engine/rigid/world/world.hpp"
 #include "engine/tools/lab/bodies.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/triangles.hpp"

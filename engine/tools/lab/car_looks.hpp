@@ -9,7 +9,7 @@
 
 #include "engine/draw/flat.hpp"
 #include "engine/platform/screen.hpp"
-#include "engine/rigid/car.hpp"
+#include "engine/rigid/vehicles/car.hpp"
 
 namespace lab {
 

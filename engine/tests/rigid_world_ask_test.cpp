@@ -7,7 +7,7 @@
 #include <optional>
 #include <vector>
 
-#include "engine/rigid/world.hpp"
+#include "engine/rigid/world/world.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 

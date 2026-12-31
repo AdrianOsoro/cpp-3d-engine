@@ -13,17 +13,17 @@
 #include <type_traits>
 #include <vector>
 
-#include "engine/base/fixed_steps.hpp"
 #include "engine/base/bytes.hpp"
 #include "engine/base/errands.hpp"
 #include "engine/base/files.hpp"
+#include "engine/base/fixed_steps.hpp"
 #include "engine/base/handles.hpp"
 #include "engine/base/ints.hpp"
 #include "engine/base/jobs.hpp"
 #include "engine/base/timing.hpp"
 #include "engine/platform/screen.hpp"
-#include "engine/rigid/joint.hpp"
-#include "engine/rigid/zones.hpp"
+#include "engine/rigid/effects/zones.hpp"
+#include "engine/rigid/world/joint.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/dice.hpp"
 

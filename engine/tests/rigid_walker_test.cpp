@@ -6,7 +6,7 @@
 #include <print>
 #include <vector>
 
-#include "engine/rigid/walker.hpp"
+#include "engine/rigid/people/walker.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/tests/rigid_land.hpp"
 

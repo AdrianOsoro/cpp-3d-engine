@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "engine/rigid/breakable.hpp"
+#include "engine/rigid/breaking/breakable.hpp"
 #include "engine/tests/check.hpp"
 
 using namespace engine;

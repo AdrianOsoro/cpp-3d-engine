@@ -7,8 +7,8 @@
 #include <stdexcept>
 #include <vector>
 
-#include "engine/rigid/weight.hpp"
-#include "engine/rigid/world.hpp"
+#include "engine/rigid/shapes/weight.hpp"
+#include "engine/rigid/world/world.hpp"
 #include "engine/tests/check.hpp"
 
 using namespace engine;

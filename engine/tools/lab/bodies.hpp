@@ -12,7 +12,7 @@
 
 #include "engine/app/game.hpp"
 #include "engine/base/rotation.hpp"
-#include "engine/rigid/world.hpp"
+#include "engine/rigid/world/world.hpp"
 #include "engine/view/model.hpp"
 
 namespace lab {

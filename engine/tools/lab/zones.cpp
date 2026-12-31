@@ -1,6 +1,6 @@
 // Places that notice who comes and goes: a gate that opens by itself, a finish line, a pen that counts, and a line that a shot crosses within a
 // fraction of a step. There are no cells.
-#include "engine/rigid/zones.hpp"
+#include "engine/rigid/effects/zones.hpp"
 
 #include <algorithm>
 #include <array>

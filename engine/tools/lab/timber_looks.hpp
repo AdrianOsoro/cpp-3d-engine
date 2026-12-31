@@ -1,4 +1,4 @@
-// How something of wood looks that can break (rigid/breakable.hpp): beams whose grain goes on from piece to piece, so that nobody sees where they might
+// How something of wood looks that can break (rigid/breaking/breakable.hpp): beams whose grain goes on from piece to piece, so that nobody sees where they might
 // break, splinters where one has torn, and chips and dust that fly from there. It only shows something and is not felt by anything.
 #pragma once
 
@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "engine/app/game.hpp"
-#include "engine/rigid/breakable.hpp"
+#include "engine/rigid/breaking/breakable.hpp"
 
 namespace lab {
 
