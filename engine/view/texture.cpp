@@ -40,12 +40,13 @@ std::array<float, 3> mean_light(const Image& image) {
         }
     }
     std::array<float, 3> mean{};
+    const std::size_t points = image.rgba.size() / kNumbersEach;
     for (std::size_t colour = 0; colour < 3; ++colour) {
         double sum = 0;
         for (std::size_t value = 0; value < 256; ++value) {
             sum += static_cast<double>(times[colour][value]) * static_cast<double>(light_of(static_cast<std::uint8_t>(value)));
         }
-        mean[colour] = static_cast<float>(sum / static_cast<double>(image.rgba.size() / kNumbersEach));
+        mean[colour] = static_cast<float>(sum / static_cast<double>(points));
     }
     return mean;
 }

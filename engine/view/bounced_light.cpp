@@ -96,8 +96,8 @@ void BouncedLight::add(const Shape& shape, const Transform& at, Vec3 colour, Vec
 std::size_t BouncedLight::count() const { return static_cast<std::size_t>(box_.counts.x) * static_cast<std::size_t>(box_.counts.y) * static_cast<std::size_t>(box_.counts.z); }
 
 Vec3 BouncedLight::probe_at(std::size_t number) const {
-    const auto x = static_cast<std::size_t>(box_.counts.x), z = static_cast<std::size_t>(box_.counts.z);
-    return Vec3{static_cast<float>(number % x), static_cast<float>(number / (x * z)), static_cast<float>(number / x % z)} * box_.apart;
+    const auto x = static_cast<std::size_t>(box_.counts.x), z = static_cast<std::size_t>(box_.counts.z), up = number / (x * z), row = number / x % z;
+    return Vec3{static_cast<float>(number % x), static_cast<float>(up), static_cast<float>(row)} * box_.apart;
 }
 
 LightProbes BouncedLight::under(const Daylight& day, Jobs& jobs) {

@@ -3,7 +3,6 @@
 
 #include <array>
 #include <cstdint>
-#include <stdfloat>
 #include <vector>
 
 #include "engine/card/named.hpp"
@@ -31,7 +30,8 @@ private:
     CardTransfer way_;
     ProbeBox box_{};  // its counts are 0 while there is no such light
     std::array<Uint32, 3> size_{};
-    std::vector<std::float16_t> to_send_;  // four for each point
+    using Half = _Float16;  // as std::float16_t, which clang does not have
+    std::vector<Half> to_send_;  // four for each point
 };
 
 }  // namespace engine

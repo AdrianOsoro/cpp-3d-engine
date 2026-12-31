@@ -35,7 +35,7 @@ void CardProbes::take(const LightProbes& light) {
     }
     const std::array<Uint32, 3> size{static_cast<Uint32>(light.box.counts.x), static_cast<Uint32>(light.box.counts.z), static_cast<Uint32>(light.box.counts.y) * kSides};
     if (size != size_) {
-        way_ = make_transfer(device_, "thrown light", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, static_cast<std::uint32_t>(light.probes.size() * kSides * 4 * sizeof(std::float16_t)));
+        way_ = make_transfer(device_, "thrown light", SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, static_cast<std::uint32_t>(light.probes.size() * kSides * 4 * sizeof(Half)));
         make_picture(size[0], size[1], size[2]);  // last, for it notes the size: if one of the two fails, the next time tries both again
     }
     to_send_.reserve(light.probes.size() * kSides * 4);
@@ -43,7 +43,7 @@ void CardProbes::take(const LightProbes& light) {
         for (const Probe& probe : light.probes) {
             const Vec3 bright = probe.light[side] * probe.counts;
             for (const float number : {bright.x, bright.y, bright.z, probe.counts}) {
-                to_send_.push_back(static_cast<std::float16_t>(number));
+                to_send_.push_back(static_cast<Half>(number));
             }
         }
     }
@@ -62,7 +62,7 @@ void CardProbes::send(SDL_GPUCommandBuffer* buffer) {
     for (Uint32 layer = 0; layer < size_[2]; ++layer) {
         SDL_GPUTextureTransferInfo from{};
         from.transfer_buffer = way_.get();
-        from.offset = layer * size_[0] * size_[1] * 4 * static_cast<Uint32>(sizeof(std::float16_t));
+        from.offset = layer * size_[0] * size_[1] * 4 * static_cast<Uint32>(sizeof(Half));
         SDL_GPUTextureRegion to{};
         to.texture = picture_.get();
         to.layer = layer;
