@@ -6,6 +6,7 @@
 #include <numbers>
 
 #include "engine/base/rotation.hpp"
+#include "engine/tools/lab/soft_spots.hpp"
 #include "engine/view/noise.hpp"
 
 namespace lab {
@@ -217,20 +218,13 @@ Covering make_bark() {
     constexpr int kBark = 512;
     Image out{kBark, kBark, {}};
     std::vector<float> heights, rough;
-    // Soft spots, more across than down, without a seam.
-    const auto spots = [](float u, float v, int across, int down, std::uint32_t kind) {
-        const float x = u * static_cast<float>(across), y = v * static_cast<float>(down);
-        const int i = static_cast<int>(x), j = static_cast<int>(y);
-        const auto soft = [](float t) { return t * t * (3 - 2 * t); };
-        const auto at = [&](int dx, int dy) { return chance((i + dx) % across, (j + dy) % down, kind); };
-        const float a = soft(x - static_cast<float>(i)), b = soft(y - static_cast<float>(j));
-        return std::lerp(std::lerp(at(0, 0), at(1, 0), a), std::lerp(at(0, 1), at(1, 1), a), b);
-    };
     for (int y = 0; y < kBark; ++y) {
         for (int x = 0; x < kBark; ++x) {
-            const float v = static_cast<float>(y) / kBark, bent_u = static_cast<float>(x) / kBark + 0.03F * (spots(0.5F, v, 1, 6, 1) - 0.5F) + 1, u = bent_u - std::floor(bent_u);
-            const float ridge = std::abs(2 * spots(u, v, 26, 5, 2) - 1), fine = spots(u, v, 90, 40, 3), moss = spots(u, v, 5, 4, 4);
-            const float high = std::pow(ridge, 0.6F) * 0.8F + fine * 0.2F, shade = 0.22F + 0.42F * high;
+            const float v = static_cast<float>(y) / kBark, bent_u = static_cast<float>(x) / kBark + 0.03F * (soft_spots(0.5F, v, 1, 6, 1) - 0.5F) + 1, u = bent_u - std::floor(bent_u);
+            const float ridge = std::abs(2 * soft_spots(u, v, 26, 5, 2) - 1), fine = soft_spots(u, v, 90, 40, 3), moss = soft_spots(u, v, 5, 4, 4);
+            // It comes off in plates here and there, and lichen sits on it.
+            const float plate = soft_step(0.5F, 0.58F, 0.7F * soft_spots(u, v, 7, 5, 5) + 0.3F * soft_spots(u, v, 24, 16, 6)), lichen = 0.7F * soft_step(0.66F, 0.76F, 0.6F * soft_spots(u, v, 11, 11, 7) + 0.4F * soft_spots(u, v, 45, 45, 8));
+            const float high = std::pow(ridge, 0.6F) * (0.8F - 0.35F * plate) + fine * 0.2F, shade = std::lerp((0.18F + 0.42F * high) * (1 + 0.45F * plate), 0.68F, lichen * high);
             for (const float c : {shade, shade * (0.88F + 0.08F * moss), shade * (0.76F - 0.05F * moss)}) {
                 out.rgba.push_back(static_cast<std::uint8_t>(std::lround(std::clamp(c, 0.0F, 1.0F) * 255)));
             }
