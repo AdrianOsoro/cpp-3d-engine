@@ -59,19 +59,6 @@ def tyre_on_rim(at, side_, tyre, wide, rim, road=False, lip="rim silver", design
     return disc, face_at
 
 
-def nuts_and_hub(at, side_, face_at, nuts=6, cap=0.043, stuff="rim black", way=None, first=np.pi / 6 + 0.52):
-    """`way`: from the middle to a nut; `first`: the angle of one of them."""
-    out = np.array([side_, 0, 0])
-    way = way or (0.064 if nuts == 6 else 0.052)
-    for k in range(nuts):
-        a = k * 2 * np.pi / nuts + first
-        nut = np.asarray(at) + (side_ * (face_at - 0.030), way * np.cos(a), way * np.sin(a))
-        turned("wheel nut", "chrome", nut, out, [(-0.01, 0.0128), (0.014, 0.0122), (0.021, 0.007), (0.021, 0.0)], 6)
-    wide = cap / 0.043
-    base = min(wide, 1)
-    turned("hub", stuff, at, out, [(face_at - 0.06, 0.088 * base), (face_at - 0.034, 0.086 * base), (face_at - 0.028, 0.080 * base), (face_at - 0.026, 0.046 * wide), (face_at + 0.004, cap), (face_at + 0.010, 0.036 * wide), (face_at + 0.010, 0.0)], 48)
-
-
 def turned_by(a):
     return np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
 
@@ -156,26 +143,42 @@ def five_windows(at, side_, tyre, wide, rim=RIM, nuts=range(5)):
 
 
 def six_brackets(at, side_, tyre, wide, rim):
-    """A black wheel with six windows, each in a bright bracket that is broad at the rim and thin towards the hub, and sunk spokes between them. Measured from a
-    photograph; both halves of a bracket agreed to within a hundredth of the radius."""
+    """A glossy black wheel. Six short spokes slope up from the hub, each into a bright bracket round a window; between two of them a gap goes right through.
+    Measured from photographs; both halves of a bracket agreed to within a hundredth of the radius."""
     out, big = (side_, 0, 0), 0.975 * rim
-    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, lip=None)
-    window = with_other_half([(0.646, 0.151), (0.793, 0.257), *arc(0.980, 0.265, 4)]) * big
+    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, road=True, lip=None)
+    window = with_other_half([(0.646, 0.151), (0.793, 0.257), *arc(0.965, 0.265, 4)]) * big
     bracket = with_other_half([(0.614, 0.222), (0.822, 0.392), (0.897, 0.407), *arc(1.008, 0.430, 5)]) * big
-    channel = with_other_half([(0.560, 0.105), (0.643, 0.106), (0.905, 0.058), *arc(0.965, 0.075, 3)]) * big
-    bridge = np.array([*with_other_half(arc(1.008, 0.090, 3)), *with_other_half(arc(0.980, 0.090, 3))[::-1]]) * big
+    gap = with_other_half([(0.375, 0.042), (0.640, 0.098), (0.760, 0.066), *arc(0.965, 0.070, 3)]) * big
+    bridge = np.array([*with_other_half(arc(1.008, 0.090, 3)), *with_other_half(arc(0.965, 0.090, 3))[::-1]]) * big
+
+    def spokes(uv):
+        """Lower towards the hub, and from a ridge along its middle each spoke falls off to both sides."""
+        places, far = disc(uv), np.linalg.norm(uv, axis=1) / big
+        aside = np.abs((np.arctan2(uv[:, 1], uv[:, 0]) + np.pi / 6) % (np.pi / 3) - np.pi / 6) * far
+        within = np.clip((0.66 - far) / 0.10, 0, 1) * np.clip((far - 0.30) / 0.10, 0, 1)
+        places[:, 0] -= side_ * (0.014 * np.clip((0.64 - far) / 0.30, 0, 1) + 0.050 * within * np.clip(aside - 0.09, 0, None))
+        return places
+
     holes = []
     for k in range(6):
         here, between = turned_by(k * np.pi / 3), turned_by((k + 0.5) * np.pi / 3)
         opening = rounded(window, [0.008, 0.012, 0.007, *[0.0] * 6, 0.007, 0.012, 0.008], 0.02) @ here
-        sunk = rounded(channel, [0.006, 0.02, 0.01, 0.003, *[0.0] * 4, 0.003, 0.01, 0.02, 0.006], 0.02) @ between
-        holes += [opening, sunk]
-        panel("sunk spoke", "rim black", disc, grown(sunk, 0.004), out, roll=0.001, deep=0.020, sunk=0.017, cell=0.02)
+        cut = rounded(gap, [0.005, 0.02, 0.02, 0.003, *[0.0] * 4, 0.003, 0.02, 0.02, 0.005], 0.02) @ between
+        holes += [opening, cut]
         line = rounded(bracket, [0.010, 0.012, 0.006, 0.001, *[0.0] * 8, 0.001, 0.006, 0.012, 0.010], 0.02) @ here
-        panel("rim bracket", "rim silver", disc, line, out, [grown(opening, 0.0008)], roll=0.002, deep=0.016, sunk=-0.004, cell=0.02)
-        panel("rim bridge", "rim silver", disc, rounded(bridge, 0.0, 0.02) @ between, out, roll=0.0015, deep=0.010, sunk=-0.004, cell=0.02)
-    panel("rim face", "rim black", disc, circle((0, 0), 0.985 * rim, 120), out, holes, roll=0.003, deep=0.045, cell=0.02)
-    nuts_and_hub(at, side_, face_at, 6, 0.046, way=0.0699, first=0)
+        panel("rim bracket", "machined", disc, line, out, [grown(opening, 0.0008)], roll=0.0015, deep=0.016, sunk=-0.004, cell=0.02)
+        panel("rim bridge", "machined", disc, rounded(bridge, 0.0, 0.02) @ between, out, roll=0.0015, deep=0.010, sunk=-0.004, cell=0.02)
+        for hole in (opening, cut):
+            panel("window's wall", "gloss black", spokes, grown(hole, 0.0012), out, [grown(hole, -0.0045)], roll=0.0015, deep=0.040, sunk=0.010, cell=0.02)
+    panel("rim face", "gloss black", spokes, circle((0, 0), 0.985 * rim, 120), out, holes, roll=0.003, deep=0.045, cell=0.010)
+    # The hub is a low six-cornered boss; its nuts stand at its corners, on a circle of 139.7 mm, in front of the spokes.
+    low = face_at - 0.036
+    turned("hub", "gloss black", at, out, [(low - 0.03, 0.060), (low + 0.004, 0.058), (low + 0.010, 0.053), (low + 0.013, 0.046), (low + 0.013, 0.0)], 60)
+    for k in range(6):
+        a = k * np.pi / 3
+        nut = np.asarray(at) + (side_ * low, 0.0699 * np.cos(a), 0.0699 * np.sin(a))
+        turned("wheel nut", "chrome", nut, out, [(-0.012, 0.0150), (0.002, 0.0145), (0.004, 0.0120), (0.012, 0.0115), (0.016, 0.0085), (0.0175, 0.0)], 6)
 
 
 def machined_star(at, side_, tyre, wide, rim):

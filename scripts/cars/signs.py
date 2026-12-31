@@ -5,6 +5,7 @@ A file is {"instead": [names of plain parts that make way], "signs": [sign, ...]
   "from": "ahead", "behind", "left" or "right": where one stands to read it. "both": on either side, read from there
   "at": its middle, in metres: (to the reader's right, up) seen from ahead or behind; (back from the front axle, up) seen from a side
   "on": only parts whose name begins so carry it, for instance "garnish"; else whatever comes first. "off": so far before them it stands
+  "around": [radius, angle]: it runs round "at", as the letters on a tyre do; its middle so many degrees clockwise from the top. It follows the surface point by point
   "shape": what it is made of, a file next to this one with a list of layers, or that list itself. "wide": the whole is made as wide as this
 A layer is a flat piece: "stuff" (a material), "low" and "high" (from where to where it stands up, in metres), and either
   "lines": closed lines, (right, up), a line within another is a hole; "round": how far their corners are rounded, or
@@ -113,6 +114,29 @@ def stands(sign, side, half):
     return Matrix(place.tolist())
 
 
+def bent_round(piece, sign, side, things):
+    """A copy of a flat piece, bent round the sign's middle and laid on `things` point by point."""
+    right, out = (np.array(way, float) for way in TOWARDS[side])
+    radius, angle = sign["around"]
+    a, b = sign["at"]
+    middle = (right * a if side in ("ahead", "behind") else np.array([0, a, 0])) + (0, 0, b) + out * 9
+    piece = piece.copy()
+    known = {}
+    for v in piece.vertices:
+        x, y, z = v.co
+        key = round(x, 5), round(y, 5)
+        if key not in known:
+            turn, far = np.radians(angle) + x / radius, radius + y
+            start = middle + far * (np.sin(turn) * right + np.array([0, 0, np.cos(turn)]))
+            known[key] = start - out * distance(things, start, -out)
+            if not np.isfinite(known[key]).all():
+                raise ValueError(f"nothing carries the sign round {sign['at']} seen from {side}")
+        v.co = Vector(known[key] + out * (z + sign.get("off", 0.0)))
+    if side == "right":
+        piece.flip_normals()
+    return piece
+
+
 def put_on(car, folder):
     """All signs of `car`, the last thing to be built: they lie on what is there already."""
     path = os.path.join(folder, car + ".json")
@@ -134,8 +158,14 @@ def put_on(car, folder):
         places = np.array([v.co for piece in pieces for v in piece.vertices])
         half = np.abs(places[:, :2]).max(0)
         for side in ("left", "right") if sign["from"] == "both" else (sign["from"],):
-            lies = stands(sign, side, half)
-            for piece in pieces:
-                thing = bpy.data.objects.new("sign", piece.copy())
-                thing.data.transform(lies)
+            if "around" in sign:
+                things = carriers(sign["on"])
+                laid = [bent_round(piece, sign, side, things) for piece in pieces]
+            else:
+                lies = stands(sign, side, half)
+                laid = [piece.copy() for piece in pieces]
+                for piece in laid:
+                    piece.transform(lies)
+            for piece in laid:
+                thing = bpy.data.objects.new("sign", piece)
                 bpy.context.scene.collection.objects.link(thing)

@@ -98,8 +98,8 @@ def mirrors(middle, wide, high, arm, cap="chrome", lamp=None, long=1.0, split=-0
         box("mirror lamp", glow, *lamp, 0.005, True)
 
 
-def mud_flap(y, inner, outer, high, low=0.24, lean=0.10):
+def mud_flap(y, inner, outer, high, low=0.24, lean=0.10, name="flap"):
     """Behind a wheel: from x = inner to outer, from `low` up to `high` where it meets the car; it leans back by `lean` of its height."""
     line = rounded([(inner, low), (outer, low), (outer - 0.010, high - 0.04), (inner, high)], 0.02)
     for back, way, deep in ((y, -1, 0.012), (y + 0.008, 1, 0.004)):
-        panel("flap", "black rubber", lambda uv, back=back: np.stack([uv[:, 0], back + lean * (uv[:, 1] - 0.4), uv[:, 1]], 1), line, (0, way, 0), deep=deep, mirror=True)
+        panel(name, "black rubber", lambda uv, back=back: np.stack([uv[:, 0], back + lean * (uv[:, 1] - 0.4), uv[:, 1]], 1), line, (0, way, 0), deep=deep, mirror=True)
