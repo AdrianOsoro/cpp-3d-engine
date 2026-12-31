@@ -18,7 +18,7 @@ from sedan_8_nose import front  # noqa: E402
 from sedan_8_skin import AXLES, RIM, TYRE, WIDE  # noqa: E402
 from sedan_8_tail import rear  # noqa: E402
 from studio import build  # noqa: E402
-from wheels import ten_blades  # noqa: E402
+from wheels import machined_star  # noqa: E402
 
 TRACKS = (1.580, 1.590)
 
@@ -37,7 +37,7 @@ def parts():
     for y, track in ((0.0, TRACKS[0]), (AXLES, TRACKS[1])):
         sweep("axle", "dark metal", [(-track / 2 + 0.05, y, TYRE), (track / 2 - 0.05, y, TYRE)], ring(0.030, 16))
         for s in (1, -1):
-            ten_blades(np.array([s * track / 2, y, TYRE]), s, TYRE, WIDE, RIM)
+            machined_star(np.array([s * track / 2, y, TYRE]), s, TYRE, WIDE, RIM)
 
 
 build("sedan_8", parts)

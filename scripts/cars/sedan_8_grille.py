@@ -1,67 +1,72 @@
-"""The sedan's lower grille: five bars to each side that run out to a point, the bright brackets around them, the fog lamps in their windows.
-Every edge was traced from a photograph onto the skin; all places are (u, v) on it."""
+"""The openings in the sedan's nose, as its sporty version has them in Australia: a wide mouth and two narrow gaps above it, and a vent at each corner, all behind nets
+of flat six-cornered cells; under them a silver blade from corner to corner. Every edge was projected from a photograph onto the skin; all places are (u, v) on it."""
 import numpy as np
 
-from panels import box, grown, panel, rounded, smooth, sweep, turned
+from panels import box, grown, inside, panel, rounded, sweep
 from sedan_8_skin import AHEAD, ahead, nose, whole
 
 FORE = (0, -1, 0)
-BRACKET = smooth([(-0.997, 0.567), (-0.941, 0.569), (-0.880, 0.570), (-0.851, 0.568), (-0.821, 0.562), (-0.792, 0.550), (-0.764, 0.527), (-0.736, 0.495), (-0.708, 0.459), (-0.649, 0.390), (-0.620, 0.356), (-0.597, 0.325), (-0.587, 0.306), (-0.586, 0.290), (-0.592, 0.278), (-0.606, 0.268), (-0.637, 0.258), (-0.682, 0.252), (-0.741, 0.248), (-0.799, 0.247), (-0.920, 0.247), (-1.044, 0.246)], 2)  # its outer line, from the upper tip
-WITHIN = smooth([(-1.010, 0.262), (-0.921, 0.265), (-0.829, 0.267), (-0.770, 0.267), (-0.711, 0.270), (-0.666, 0.276), (-0.645, 0.284), (-0.636, 0.297), (-0.634, 0.310), (-0.638, 0.324), (-0.650, 0.342), (-0.679, 0.379), (-0.708, 0.415), (-0.737, 0.453), (-0.765, 0.488), (-0.793, 0.519), (-0.822, 0.539), (-0.851, 0.550), (-0.895, 0.555), (-0.941, 0.557), (-0.990, 0.557)], 2)  # and its inner one, back again
-POINT = [(-0.985, 0.5525), (-0.919, 0.5505), (-0.880, 0.542), (-0.851, 0.531), (-0.835, 0.521)]  # the bumper's point below the bracket's tip
-MOUTH = [(-0.912, 0.516), (-1.024, 0.506), (-1.085, 0.501), (-1.103, 0.504), (-1.120, 0.518), (-1.150, 0.538), (-1.184, 0.554), (-1.225, 0.562), (-1.311, 0.565), (AHEAD, 0.569)]  # the grille's upper edge
-SKIRT = [(-1.095, 0.2115), (-1.200, 0.204), (-1.350, 0.198), (AHEAD, 0.196)]
-SHELF = [(AHEAD, 0.286), (-1.300, 0.289), (-1.091, 0.284), (-1.010, 0.268)]
-SLATS = [  # each bar's outline, and the bright line below it
-    ([(-1.085, 0.489), (-1.083, 0.469), (-0.823, 0.4885), (-0.800, 0.4925), (-0.913, 0.4975)], [(-1.080, 0.462), (-0.945, 0.4745), (-0.787, 0.486)]),
-    ([(-1.062, 0.449), (-1.064, 0.429), (-0.810, 0.448), (-0.760, 0.4525), (-0.884, 0.456)], [(-1.058, 0.422), (-0.916, 0.4365), (-0.750, 0.448)]),
-    ([(-1.043, 0.407), (-1.045, 0.387), (-0.827, 0.406), (-0.726, 0.4135), (-0.856, 0.417)], [(-1.043, 0.380), (-0.872, 0.398), (-0.719, 0.408)]),
-    ([(-1.025, 0.368), (-1.028, 0.348), (-0.798, 0.367), (-0.699, 0.3735), (-0.828, 0.377)], [(-1.023, 0.341), (-0.844, 0.359), (-0.690, 0.369)]),
-    ([(-1.005, 0.328), (-1.006, 0.309), (-0.905, 0.3165), (-0.903, 0.3325)], [(-1.002, 0.303), (-0.950, 0.3075), (-0.903, 0.312)]),
-]
-WINDOW = [(-0.892, 0.319), (-0.880, 0.327), (-0.756, 0.329), (-0.737, 0.320), (-0.723, 0.309), (-0.724, 0.298), (-0.747, 0.286), (-0.773, 0.283), (-0.860, 0.283), (-0.872, 0.290)]  # before the fog lamp
+BEAK = [(-1.050, 0.650), (-1.120, 0.647), (-1.198, 0.637), (-1.317, 0.599), (-1.387, 0.559), (-1.433, 0.530), (-1.478, 0.520), (AHEAD, 0.519)]  # the lower edge of the painted beak
+BAR_TOP, BAR_LOW = 0.548, 0.514  # the bar from pillar to pillar, over the mouth
+PILLAR_IN = [(-1.194, BAR_LOW), (-1.144, 0.498), (-1.086, 0.408), (-1.040, 0.311), (-1.034, 0.300)]  # beside the mouth
+PILLAR_OUT = [(-1.054, 0.645), (-1.080, 0.612), (-1.128, 0.556), (-1.102, 0.507), (-1.016, 0.396), (-0.923, 0.278), (-0.905, 0.262)]
+VENT_TOP = [(-1.099, 0.549), (-0.929, 0.545), (-0.830, 0.537), (-0.736, 0.522), (-0.640, 0.499), (-0.562, 0.468), (-0.500, 0.425), (-0.462, 0.370), (-0.446, 0.300), (-0.442, 0.190)]  # its shining black edge, from the tip outwards and down
+VENT = [(-1.030, 0.527), (-0.925, 0.525), (-0.823, 0.517), (-0.735, 0.503), (-0.650, 0.481), (-0.580, 0.449), (-0.530, 0.402), (-0.512, 0.350), (-0.508, 0.316), (-0.620, 0.318), (-0.739, 0.334), (-0.820, 0.356), (-0.880, 0.386), (-0.966, 0.454)]
+BLADE_TOP = [(-1.050, 0.522), (-0.976, 0.447), (-0.888, 0.374), (-0.824, 0.342), (-0.741, 0.320), (-0.620, 0.303), (-0.490, 0.298), (-0.458, 0.280)]  # the painted fin under it
+SPLITTER = [(-0.386, 0.236), (-0.560, 0.246), (-0.750, 0.250), (-0.905, 0.257), (-0.960, 0.270), (-1.034, 0.294), (-1.090, 0.299), (AHEAD, 0.300)]
+SPLITTER_LOW = [(AHEAD, 0.283), (-1.100, 0.281), (-1.055, 0.272), (-0.982, 0.228), (-0.920, 0.215), (-0.819, 0.208), (-0.600, 0.198), (-0.386, 0.196)]
 
 
-def brackets():
-    line = rounded(ahead([*BRACKET, *WITHIN]), [0.002, *[0.0] * (len(BRACKET) - 2), 0.004, 0.004, *[0.0] * (len(WITHIN) - 2), 0.002], 0.012)
-    panel("bracket", "satin", nose(), grown(line, -0.0015), FORE, roll=0.003, deep=0.03, sunk=0.004, cell=0.012, mirror=True)
+def net(place, outline, wide, high, stuff="black plastic"):
+    """Flat six-cornered cells, `wide` from one to the next but one and `high`, wherever `outline` leaves room. `place`: a surface that takes (a, v)."""
+    outline = np.asarray(outline)
+    low, top = outline.min(0) - (wide, high), outline.max(0) + (wide, high)
+    flat, side = 0.36 * wide, 0.14 * wide
+    lines = []
+    for row in range(int((top[1] - low[1]) / high) + 1):
+        for column in range(int((top[0] - low[0]) / (wide / 2)) + 1):
+            x, z = low[0] + column * wide / 2, low[1] + row * high + (column % 2) * high / 2
+            lines += [[(x - flat / 2, z), (x + flat / 2, z)], [(x + flat / 2, z), (x + flat / 2 + side, z + high / 2)], [(x + flat / 2, z), (x + flat / 2 + side, z - high / 2)]]
+    lines = np.array(lines)
+    for line in lines[inside(lines.reshape(-1, 2), outline).reshape(-1, 2).all(1)]:
+        sweep("grille net", stuff, place(line), [(-0.0014, -0.007), (0.0014, -0.007), (0.0024, 0.009), (-0.0024, 0.009)], FORE)
 
 
-def bars():
-    for slat, line in SLATS:
-        panel("grille slat", "slate", nose(), rounded(ahead(slat), 0.001, 0.02), FORE, roll=0.001, deep=0.006, sunk=0.016, cell=0.03, mirror=True)
-        below = [(u, v - half) for (u, v), half in zip(line, (0.003, 0.0025, 0.001))]
-        above = [(u, v + half) for (u, v), half in zip(line, (0.003, 0.0025, 0.001))]
-        panel("slat edge", "satin", nose(), rounded(ahead([*below, *above[::-1]]), [0.0, 0.3, 0.0, 0.0, 0.3, 0.0], 0.02), FORE, roll=0.0006, deep=0.004, sunk=0.012, cell=0.03, mirror=True)
-        begins, low = line[0][0], slat[1][1]
-        across = np.linspace(-(begins - AHEAD), begins - AHEAD, 40)
-        for v, half, back in ((low - 0.007, 0.004, 0.016), (low + 0.0185, 0.002, 0.022)):  # in the middle they go on as thin black ones
-            sweep("grille bar", "black plastic", nose(back)(np.column_stack([across, np.full(40, v)])), [(-0.016, -half), (0.016, -half), (0.016, half), (-0.016, half)], (0, 0, 1))
-    for a in np.arange(-0.42, 0.421, 0.07):
-        sweep("grille rib", "black plastic", nose(0.036)(np.array([(a, 0.292), (a, 0.40), (a, 0.555)])), [(-0.002, -0.006), (0.002, -0.006), (0.002, 0.006), (-0.002, 0.006)], (0, -1, 0))
+def opening(name, line, back, wide, high, mirror):
+    """A dark hole with a net in it, `back` behind the skin."""
+    line = np.asarray(line)
+    panel(name, "dark", nose(), grown(line, 0.006), FORE, sunk=back + 0.030, deep=0.04, cell=0.04, mirror=mirror)
+    net(nose(back), grown(line, 0.010), wide, high)
+    if mirror:
+        net(nose(back), grown(line[::-1] * (-1, 1), 0.010), wide, high)
 
 
-def fog_lamps():
-    window = rounded(ahead(WINDOW), [0.004, 0.01, 0.02, 0.05, 0.01, 0.01, 0.02, 0.05, 0.006, 0.006], 0.01)
-    panel("fog lamp frame", "gloss black", nose(), grown(window, 0.007), FORE, [window], roll=0.002, deep=0.05, sunk=0.008, cell=0.02, mirror=True)
-    ledge = [(-1.006, 0.268), (-0.921, 0.2705), (-0.829, 0.271), (-0.770, 0.271), (-0.711, 0.274), (-0.668, 0.280), (-0.650, 0.287), (-0.641, 0.298), (-0.640, 0.310), (-0.652, 0.320), (-0.713, 0.317), (-0.713, 0.297), (-0.744, 0.2785), (-0.866, 0.2765), (-0.898, 0.304), (-1.003, 0.296)]
-    panel("fog lamp shelf", "gloss black", nose(), rounded(ahead(ledge), [0.002, 0.2, 0.2, 0.2, 0.1, 0.03, 0.01, 0.01, 0.01, 0.006, 0.002, 0.01, 0.02, 0.01, 0.01, 0.002], 0.015), FORE, roll=0.001, sunk=0.018, deep=0.04, cell=0.02, mirror=True)
-    for s in (1, -1):
-        at = nose()(np.array([(s * (-0.783 - AHEAD), 0.306)]))[0]
-        way = np.array([s * 0.35, -0.93, 0])
-        turned("fog lamp", "chrome", at - way * 0.034, way, [(-0.02, 0.021), (0.006, 0.021), (0.008, 0.019), (0.002, 0.015), (0.0, 0.0)], 36)
-        turned("fog lamp cover", "clear", at - way * 0.032, way, [(0.006, 0.019), (0.010, 0.012), (0.012, 0.0)], 32)
+def openings():
+    mouth = rounded(whole([(AHEAD, BAR_LOW), *PILLAR_IN, (AHEAD, 0.300)]), 0.004, 0.02)
+    opening("mouth", mouth, 0.026, 0.100, 0.026, False)
+    gap = rounded(whole([(AHEAD, 0.522), *BEAK[-2::-1], (-1.083, 0.628), (-1.168, 0.563), (-1.194, BAR_TOP), (AHEAD, 0.516)]), 0.004, 0.02)
+    opening("gap under the beak", gap, 0.030, 0.100, 0.026, False)
+    vent = rounded(ahead(VENT), 0.006, 0.02)
+    opening("side vent", vent, 0.020, 0.108, 0.030, True)
+    edge = rounded(ahead([*VENT_TOP, (-0.480, 0.190), (-0.485, 0.292), *BLADE_TOP[-3::-1]]), 0.003, 0.02)
+    panel("vent edge", "gloss black", nose(), grown(edge, -0.001), FORE, [vent], roll=0.002, deep=0.045, sunk=0.006, cell=0.014, mirror=True)
+
+
+def blades():
+    fin = rounded(ahead([(-1.090, 0.540), *BLADE_TOP, (-0.458, 0.262), (-0.560, 0.256), (-0.750, 0.258), (-0.905, 0.266), *PILLAR_OUT[-3:2:-1], (-1.118, 0.548)]), 0.003, 0.02)
+    panel("vent fin", "paint", nose(-0.004), grown(fin, -0.001), FORE, roll=0.004, deep=0.04, cell=0.012, mirror=True)
+    silver = rounded(whole([*SPLITTER_LOW, *SPLITTER]), 0.005, 0.02)
+    panel("splitter", "splitter silver", nose(-0.016), silver, FORE, roll=0.006, deep=0.05, cell=0.012)
+    skirt = [(AHEAD, 0.292), (-1.050, 0.284), (-0.970, 0.236), (-0.800, 0.216), (-0.600, 0.206), (-0.440, 0.204), (-0.450, 0.176), (-0.700, 0.172), (-0.900, 0.178), (-1.100, 0.190), (AHEAD, 0.194)]
+    panel("skirt", "black plastic", nose(0.012), rounded(whole(skirt), 0.004, 0.02), FORE, deep=0.05, cell=0.02)
+    a = np.linspace(AHEAD + 1.052, -AHEAD - 1.052, 60)  # a thin shining lip under the slot
+    sweep("skirt lip", "gloss black", nose(-0.012)(np.column_stack([a, np.full(60, 0.238)])), [(-0.012, -0.005), (0.012, -0.004), (0.012, 0.004), (-0.012, 0.005)], (0, 0, 1))
 
 
 def wide_grille():
-    skirt = [*SHELF, (-1.034, 0.247), (-1.058, 0.231), *SKIRT]
-    panel("skirt", "black plastic", nose(), rounded(whole(skirt), 0.004, 0.02), FORE, sunk=0.006, deep=0.05, cell=0.02)
-    beside = [p for p in WITHIN[::-1] if p[0] > -0.870 or p[1] < 0.4]
-    hole = grown(rounded(whole([*MOUTH[::-1], *POINT[:1:-1], *beside, *SHELF[::-1][1:]]), 0.004, 0.02), 0.004)
-    panel("behind the grille", "dark", nose(), hole, FORE, sunk=0.075, deep=0.08, cell=0.05)
-    brackets()
-    bars()
-    fog_lamps()
-    front = float(nose()(np.array([(0.0, 0.40)]))[0, 1])
-    box("number plate", "plate", (-0.186, front - 0.016, 0.352), (0.186, front - 0.010, 0.486), 0.003)
-    box("plate holder", "black plastic", (-0.190, front - 0.011, 0.348), (0.190, front + 0.03, 0.490), 0.004)
+    openings()
+    blades()
+    front = float(nose()(np.array([(0.0, 0.42)]))[0, 1])
+    box("plate bar", "black plastic", (-0.270, front - 0.002, 0.420), (0.270, front + 0.020, 0.496), 0.006)
+    box("number plate", "plate", (-0.186, front - 0.020, 0.360), (0.186, front - 0.014, 0.494), 0.003)
+    box("plate holder", "black plastic", (-0.190, front - 0.015, 0.356), (0.190, front - 0.001, 0.498), 0.004)

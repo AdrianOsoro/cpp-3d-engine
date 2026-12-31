@@ -28,7 +28,7 @@ def badge(skin, middle, half, ring, bar, deep=0.03, roll=0.006, rim=None, stuff=
         panel("badge rim", "satin black", face, oval * half + middle, FORE, [oval * rim + middle], roll=0.0032, deep=deep, cell=0.012)
         panel("badge", "gloss black", face, oval * np.add(rim, 0.001) + middle, FORE, roll=0.001, deep=0.01, sunk=0.004, cell=0.012)
     else:
-        panel("badge", stuff, face, oval * half + middle, FORE, roll=roll, deep=deep, cell=0.012)
+        panel("badge bed", stuff, face, oval * half + middle, FORE, roll=roll, deep=deep, cell=0.012)
     wide, high = bar
     path = face(circle((0, 0), 1, 72) * ring + middle)
     sweep("badge ring", "chrome", path, [(-wide, -0.004), (wide, -0.004), (wide * 0.65, high), (-wide * 0.65, high)], FORE, closed=True)

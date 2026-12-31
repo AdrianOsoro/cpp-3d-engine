@@ -1,8 +1,9 @@
-"""The sedan between its nose and its tail: doors, the band of windows, the side round them, roof, glass, mirrors, sills."""
+"""The sedan between its nose and its tail: doors, the band of windows, the side round them, roof, glass, sills."""
 import numpy as np
 
 from cabin import window
-from panels import box, circle, grown, keep, keep_ring, panel, ring, rounded, smooth, sweep
+from panels import box, circle, grown, keep, panel, ring, rounded, smooth, sweep
+from sedan_8_mirror import mirrors
 from sedan_8_nose import DOOR, FOOT, LEFT, houses
 from sedan_8_skin import AXLES, DITCH, GAP, POST, ROOF_MIDDLE, TYRE, back_glass, dense, roof, roof_wide, screen, skin, up_to
 
@@ -137,31 +138,11 @@ def top():
         keep("aerial", "paint", [(k * 0.018 * (1 - (h + 0.004) / 0.062), y, float(ROOF_MIDDLE(y)) + h) for y, h in fin], [tuple(range(7)) if k < 0 else tuple(range(7))[::-1]])
 
 
-def outside_parts():
+def sills():
     sill = rounded([(0.452, 0.176), (1.000, 0.178), (1.565, 0.183), (2.100, 0.190), (2.428, 0.192), (2.434, 0.2885), (2.300, 0.2855), (1.665, 0.2755), (0.963, 0.2595), (0.500, 0.2525), (0.437, 0.2525)], [0.01, 0.3, 0.3, 0.3, 0.01, 0.004, *[0.3] * 4, 0.004], 0.03)
     panel("sill", "paint", skin, sill, LEFT, cell=0.02, deep=0.03, mirror=True)
-    # Mirrors: painted above, black below and behind.
-    t = np.linspace(0, 2 * np.pi, 44, endpoint=False)
-    square = lambda c: np.sign(c) * np.abs(c) ** 0.72  # noqa: E731
-    middle = np.array([0.962, 0.735, 1.013])
-    shell = smooth([(0.0, 0.0), (0.004, 0.36), (0.020, 0.64), (0.052, 0.86), (0.095, 0.97), (0.150, 1.0), (0.168, 0.985)], 2)  # backwards, and how large it is there
-
-    def outline(d, g, out=0.0):
-        up = np.sin(t)
-        return np.column_stack([middle[0] + 0.22 * d + (0.112 * g + out) * square(np.cos(t)) - 0.016 * up * g, middle[1] + d + 0.10 * (1 - g) * 0 + 0.030 * np.cos(t) * -g, middle[2] + 0.004 * np.cos(t) + (0.072 * g + out) * square(up) * np.where(up < 0, 0.86, 1)])
-
-    keep_ring("mirror", "gloss black", [outline(d, g) for d, g in shell], np.ones(44, bool))
-    keep_ring("mirror cap", "paint", [outline(d, g, 0.0030) - (0, 0.003, 0) for d, g in shell[shell[:, 0] < 0.151]], np.sin(t) > -0.55)
-    rim = [outline(0.168, g) + (0, back, 0) for g, back in ((0.985, 0), (0.94, -0.003), (0.90, -0.006))]
-    keep_ring("mirror rim", "black plastic", rim, np.ones(44, bool), facing=1)
-    keep("mirror glass", "mirror", rim[-1] + (0, 0.001, 0), [tuple(range(44))], np.tile((0, 1, 0), (44, 1)), True)
-    foot = skin(up_to([(0.770, 0.893)]))[0]
-    sweep("mirror arm", "gloss black", [foot + (-0.02, 0.0, -0.012), foot + (0.035, 0.004, 0.012), (middle[0] - 0.035, 0.800, 0.955), (middle[0] - 0.010, 0.810, 0.975)], ring(0.042, 24, 0.42), (0, 1, 0), mirror=True)
-    low = int(np.argmin(np.abs(t - (2 * np.pi - 0.42))))  # low on the outer side, from its front to its back
-    path = np.array([outline(d, g, 0.0035)[low] for d, g in shell[(shell[:, 0] > 0.025) & (shell[:, 0] < 0.15)]])
-    sweep("mirror lamp", "amber", smooth(path, 2), ring(0.0035, 8), (0, 0, 1), mirror=True)
 
 
 def body():
-    for build in (doors, windows, around, glass, top, outside_parts):
+    for build in (doors, windows, around, glass, top, sills, mirrors):
         build()
