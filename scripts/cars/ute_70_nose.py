@@ -4,7 +4,7 @@ import numpy as np
 from mathutils import Matrix
 
 from panels import MATERIALS, box, circle, grown, panel, ring, rounded, sweep, turned
-from ute_70_skin import ARCH, CORNER, CREASES, GAP, LEFT, NOSE, NOSE_ROUND, NOSE_WIDE, TOP, WINGS, bonnet, bonnet_down_to, edge_high, front, wing, wing_edge
+from ute_70_skin import ARCH, CORNER, CREASES, GAP, LEFT, NOSE, NOSE_ROUND, NOSE_WIDE, TOP, WINGS, bonnet, bonnet_down_to, front, wing, wing_edge, wing_high
 
 AHEAD = (0, -1, 0)
 CHIN, FACE_LOW, FACE_HIGH, HUMP = 0.768, 0.852, 1.070, 1.104  # heights: of the lowest paint, and of the black face
@@ -12,11 +12,11 @@ CHIN, FACE_LOW, FACE_HIGH, HUMP = 0.768, 0.852, 1.070, 1.104  # heights: of the 
 
 def wings():
     end = WINGS + CORNER - CORNER * np.pi / 2 - 0.012
-    top = lambda y: edge_high(y) - TOP + TOP * np.pi / 2 - 0.006  # noqa: E731
+    top = lambda y: wing_high(y) - TOP + TOP * np.pi / 2 - 0.006  # noqa: E731
     upper = [(y, top(max(y, WINGS))) for y in np.linspace(0.70, end, 24)]
     line = rounded([(0.70, 0.475), *upper, (end, CHIN - 0.005), (-0.440, CHIN - 0.005), *ARCH[::-1][1:]], [0.03, 0.012, *[0.5] * 22, 0.012, 0.012, 0.02, *[0.09] * 4, 0.02])
     lamp = rounded([(end + 0.018, 0.905), (end + 0.155, 0.918), (end + 0.185, 1.062), (end + 0.018, 1.050)], 0.024)
-    panel("wing", "paint", wing, grown(line, -GAP), LEFT, [lamp], cell=0.016, creases=CREASES, mirror=True)
+    panel("wing", "paint", wing, grown(line, -GAP), LEFT, [lamp], deep=0.055, cell=0.016, creases=CREASES, mirror=True)  # folded in deep: beside the bonnet one sees it
     facing = (0.8, -0.6, 0)
     panel("indicator housing", "black plastic", wing, grown(lamp, 0.004), facing, [grown(lamp, -0.017)], roll=0.005, sunk=-0.018, deep=0.04, cell=0.015, mirror=True)
     panel("indicator", "amber", wing, grown(lamp, -0.015), facing, roll=0.006, sunk=-0.015, cell=0.015, mirror=True)
@@ -24,13 +24,13 @@ def wings():
 
 
 def hood():
-    ys = np.linspace(0.605, NOSE + 0.14, 18)
+    ys = np.linspace(0.605, NOSE + 0.20, 18)
     sides = [(wing_edge(y) - 0.002, y) for y in ys]
     xs = np.array([NOSE_WIDE - 0.001, 0.71, 0.69, 0.66, 0.60, 0.52, 0.465, 0.425, 0.30, 0.15, 0.0])
     low = [(x, bonnet_down_to(np.array([x]), HUMP + 0.006 if x < 0.44 else FACE_HIGH + 0.005)[0]) for x in xs]
     half = [*sides, *low]
     line = rounded([*half, *[(-x, y) for x, y in half[-2::-1]]], [0.02, *[0.4] * 17, 0.02, *[0.1] * 5, 0.02, 0.02, *[0.4] * 5, 0.02, 0.02, *[0.1] * 5, 0.02, *[0.4] * 17, 0.02], 0.02)
-    panel("bonnet", "paint", bonnet, grown(line, -GAP), (0, -0.5, 1), cell=0.018)
+    panel("bonnet", "paint", bonnet, grown(line, -GAP), (0, -0.5, 1), deep=0.045, cell=0.018)
 
 
 def face(name):

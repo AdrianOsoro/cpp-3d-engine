@@ -38,12 +38,17 @@ def side(uv):  # (y, z)
     return np.stack([half_wide(z) - narrower(y), y, z], 1)
 
 
+def wing_high(y):  # the wings' upper edge sinks at the front, as the bonnet beside it does
+    part = np.clip((-0.530 - y) / 0.125, 0, 0.97)
+    return edge_high(y) - 0.085 * (1 - np.sqrt(1 - part ** 2))
+
+
 def wing(uv):  # like side(), but round over the top (v goes on along the skin) and round the nose (so does u)
     u, v = uv[:, 0], uv[:, 1]
     turn = np.clip((WINGS + CORNER - u) / CORNER, 0, np.pi / 2)
     beyond = np.maximum(WINGS + CORNER - CORNER * np.pi / 2 - u, 0)
     y = np.where(turn > 0, WINGS + CORNER - CORNER * np.sin(turn), u)
-    begins = edge_high(y) - TOP
+    begins = wing_high(y) - TOP
     lean = np.clip((v - begins) / TOP, 0, np.pi / 2)
     z = np.where(lean > 0, begins + TOP * np.sin(lean), v)
     x = half_wide(np.minimum(v, begins)) + over_wheel(y, np.minimum(v, begins)) - narrower(y) - TOP * (1 - np.cos(lean)) - CORNER * (1 - np.cos(turn)) - beyond
@@ -54,7 +59,7 @@ def wing_edge(y):
     return half_wide(edge_high(y) - TOP) - narrower(y) - TOP
 
 
-FOLD, STEEP, NOSE_ROUND = 0.050, np.radians(80), 0.075  # the bonnet folds down over the front: radius, and how steep it is then; the nose's corners from above
+FOLD, STEEP, NOSE_ROUND = 0.085, np.radians(74), 0.085  # the bonnet folds down over the front: radius, and how steep it is then; the nose's corners from above
 NOSE_WIDE = float(wing_edge(np.array([NOSE]))[0]) - 0.003
 
 
@@ -73,7 +78,7 @@ def nose_back(x):  # how far the nose's corner lies behind its middle
 
 
 def fold_starts(x):
-    return NOSE + nose_back(x) + 0.071
+    return NOSE + nose_back(x) + 0.101
 
 
 def bonnet(uv):  # (x, y), and over the fold y goes on along the skin
