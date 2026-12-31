@@ -6,9 +6,9 @@
 #include <optional>
 #include <vector>
 
+#include "engine/base/search.hpp"
 #include "engine/physics/walker.hpp"
 #include "engine/ways/cell_steps.hpp"
-#include "engine/ways/search.hpp"
 
 namespace engine {
 
