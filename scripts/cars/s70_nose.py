@@ -37,10 +37,10 @@ def hood():
     ys = np.linspace(0.605, NOSE + 0.17, 17)
     sides = [(wing_edge(y) - 0.002, y) for y in ys]
     sides.append((NOSE_WIDE - 0.001, bonnet_down_to(np.array([NOSE_WIDE]), 1.180)[0]))
-    xs = np.array([NOSE_WIDE - 0.001, 0.71, 0.69, 0.66, 0.60, 0.50, HUMP_LOW, HUMP_WIDE, 0.24, 0.12, 0.0])
-    low = [(x, bonnet_down_to(np.array([x]), HUMP + 0.006 if x < HUMP_LOW - 0.01 else FACE_HIGH + 0.005)[0]) for x in xs]
+    xs = np.array([NOSE_WIDE - 0.001, *(NOSE_WIDE - np.array([0.003, 0.007, 0.012, 0.018, 0.026, 0.038])), 0.66, 0.60, 0.50, HUMP_LOW, HUMP_WIDE, 0.24, 0.12, 0.0])
+    low = [(x, bonnet_down_to(np.array([x]), HUMP + 0.006 if x < HUMP_LOW - 0.01 else FACE_HIGH + 0.005 - 0.008 * np.clip((x - NOSE_WIDE + 0.030) / 0.024, 0, 1))[0]) for x in xs]
     half = [*sides, *low]
-    line = rounded([*half, *[(-x, y) for x, y in half[-2::-1]]], [0.02, *[0.4] * 16, 0.03, 0.012, *[0.1] * 5, 0.02, 0.02, *[0.4] * 5, 0.02, 0.02, *[0.1] * 5, 0.012, 0.03, *[0.4] * 16, 0.02], 0.02)
+    line = rounded([*half, *[(-x, y) for x, y in half[-2::-1]]], [0.02, *[0.4] * 16, 0.03, 0.004, *[0.0] * 6, *[0.1] * 3, 0.02, 0.02, *[0.4] * 5, 0.02, 0.02, *[0.1] * 3, *[0.0] * 6, 0.004, 0.03, *[0.4] * 16, 0.02], 0.02)
     panel("bonnet", "paint", bonnet, grown(line, -GAP), (0, -0.5, 1), deep=0.045, cell=0.018, folds=bonnet_bends())
 
 
