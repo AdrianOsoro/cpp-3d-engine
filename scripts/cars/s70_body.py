@@ -4,7 +4,7 @@ import numpy as np
 from cabin import window
 from panels import box, grown, panel, ring, rounded, sweep, turned
 from s70_skin import ARCH, CREASES, GAP, LEFT, SCREEN_HIGH, SCREEN_LOW, half_wide, roof, screen, side
-from wheels import six_forks
+from wheels import five_brackets
 
 TYRE, WIDE = 0.389, 0.262
 FRONT_TRACK, REAR_TRACK = 1.555, 1.46
@@ -104,4 +104,4 @@ def outside_parts(step_to):
 def wheels(axles):
     for y, track in ((0.0, FRONT_TRACK), (axles, REAR_TRACK)):
         for side_ in (1, -1):
-            six_forks(np.array([side_ * track / 2, y, TYRE]), side_, TYRE, WIDE)
+            five_brackets(np.array([side_ * track / 2, y, TYRE]), side_, TYRE, WIDE)
