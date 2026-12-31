@@ -20,7 +20,7 @@ using Spot = std::array<Grains, 3>;  // x, y, z in grains
 
 Spot spot_of(Place place);
 Place place_of(const Spot& spot);
-constexpr std::int32_t grains_of(double metres) { return static_cast<std::int32_t>(metres * static_cast<double>(kGrains) + 0.5); }
+constexpr std::int32_t grains_of(double metres) { return static_cast<std::int32_t>(metres * static_cast<double>(kGrains) + (metres < 0 ? -0.5 : 0.5)); }
 
 struct Span3 {
     Spot low, high;

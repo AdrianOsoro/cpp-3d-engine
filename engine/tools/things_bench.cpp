@@ -49,7 +49,7 @@ void move(const Velocity& v, Pose& pose) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    const auto count = static_cast<std::uint32_t>(argc > 1 ? std::max(100, std::atoi(argv[1])) : 100000);
+    const auto count = static_cast<std::uint32_t>(argc > 1 ? std::max(100.0, tools::numbers(argv[1]).at(0)) : 100000);
     Jobs all, one(1);
     Dice dice;
     Things things;

@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
     CardPainter painter(*card, width, height, static_cast<int>(how.at(2)));
     const char *const plain = std::getenv("PLAIN"), *const walk = std::getenv("WALK");
     const std::string_view without = plain == nullptr ? "" : plain;
-    const int walked = walk == nullptr ? 0 : std::atoi(walk);
+    const int walked = walk == nullptr ? 0 : static_cast<int>(tools::numbers(walk).at(0));
     const Stopwatch cloud_watch;
     painter.smooth_over_time(std::getenv("SMOOTH") != nullptr);
     painter.draw_occlusion(std::getenv("NEAR") != nullptr);
@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
     LandLight light(loader, painter, errands);
     std::vector<DrawItem> items, casters, coarser, all_items, moving;
     const char* const people = std::getenv("PEOPLE");
-    const int many = people == nullptr ? 0 : std::atoi(people);
+    const int many = people == nullptr ? 0 : static_cast<int>(tools::numbers(people).at(0));
     std::optional<Figures> figures;
     std::optional<ShownModel> model;
     std::vector<Transform> stands, wanted;
@@ -96,12 +96,13 @@ int main(int argc, char** argv) {
         all_items = items;
         moving.clear();
         if (many > 0 && !figures) {
-            const CellId kind = loader.names().number(std::string(replica::creature_look()));
+            const CellId kind = loader.names().number(replica::creature_look());
             figures.emplace(painter, *loader.looks_of(kind), kind, standing_figure());
         }
         for (int i = 0; i < many; ++i) {  // in rows of 20, two metres apart; every second one goes the other way
             const double on = std::fmod(drawn * 0.02, 2.0) * (i % 2 == 0 ? 1 : -1);
-            const Place at{camera.eye.x + (i % 20 - 9.5) * 2 + on, camera.eye.y - 1.7, camera.eye.z + (i / 20 - many / 40.0) * 2 + 0.7};
+            const int column = i % 20, row = i / 20;
+            const Place at{camera.eye.x + (column - 9.5) * 2 + on, camera.eye.y - 1.7, camera.eye.z + (row - many / 40.0) * 2 + 0.7};
             figures->add({at, static_cast<float>(i), 0}, camera, 200, all_items, &moving, static_cast<std::uint64_t>(i) + 1);
         }
         if (model) {

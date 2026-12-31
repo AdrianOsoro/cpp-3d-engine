@@ -62,7 +62,8 @@ Metal metal_of(const Image& picture) {
         least = std::min(least, picture.rgba[i]), most = std::max(most, picture.rgba[i]);
     }
     constexpr int kAlike = 32;  // of 255
-    return {static_cast<float>(sum / (255.0 * static_cast<double>(picture.rgba.size() / 4))), most - least > kAlike};
+    const std::size_t dots = picture.rgba.size() / 4;
+    return {static_cast<float>(sum / (255.0 * static_cast<double>(dots))), most - least > kAlike};
 }
 
 void lay_pictures(std::span<ShapeCorner> corners, std::span<const std::uint32_t> triangles) {

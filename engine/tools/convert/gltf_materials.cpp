@@ -211,6 +211,7 @@ private:
         const std::size_t bytes = letters.size() * 3 / 4;
         const cgltf_options options{};
         void* raw = nullptr;
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): it reads as many letters as make `bytes`, and those are there
         if (bytes == 0 || cgltf_load_buffer_base64(&options, bytes, letters.data(), &raw) != cgltf_result_success) {
             refuse("a picture in its text is damaged");
         }

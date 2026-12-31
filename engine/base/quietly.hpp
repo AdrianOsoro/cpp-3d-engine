@@ -11,6 +11,7 @@ namespace engine {
 
 // Does it, and tells the log what went wrong with it, instead of throwing. True if nothing did.
 template <std::invocable Deed>
+// NOLINTNEXTLINE(bugprone-exception-escape): the log throws nothing, see log_faults_test, but the checker follows std::format into it
 bool quietly(const char* what, Deed&& deed) noexcept {
     try {
         deed();

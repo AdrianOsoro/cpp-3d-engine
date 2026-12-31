@@ -76,7 +76,8 @@ public:
         under_ = ball({0.4, land(0.4F, -13) + 0.6, -13}, 0.6F, {255, 220, 90});
         for (int i = 0; i < 60; ++i) {  // over the slope of the high hill
             const float x = 17 + static_cast<float>(i % 4) * 1.5F, z = -21 + static_cast<float>(i / 4 % 5) * 1.5F;
-            const Place at{x, land(x, z) + 1.5 + (i / 20) * 1.4, z};
+            const int layer = i / 20;
+            const Place at{x, land(x, z) + 1.5 + layer * 1.4, z};
             if (i % 3 == 0) {
                 ball(at, 0.45F, {130, 200, 255});
             } else {

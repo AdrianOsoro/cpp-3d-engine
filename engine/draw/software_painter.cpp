@@ -244,9 +244,9 @@ void SoftwarePainter::paint_strip(int strip) {
     }
     for (std::size_t at = row_start(top); at < row_start(bottom); ++at) {
         const Vec3 shown = to_screen(colours_[at], day_.exposure);
-        rgb_[3 * at] = static_cast<std::uint8_t>(shown.x * 255 + 0.5F);
-        rgb_[3 * at + 1] = static_cast<std::uint8_t>(shown.y * 255 + 0.5F);
-        rgb_[3 * at + 2] = static_cast<std::uint8_t>(shown.z * 255 + 0.5F);
+        rgb_[3 * at] = static_cast<std::uint8_t>(std::lround(shown.x * 255));
+        rgb_[3 * at + 1] = static_cast<std::uint8_t>(std::lround(shown.y * 255));
+        rgb_[3 * at + 2] = static_cast<std::uint8_t>(std::lround(shown.z * 255));
     }
 }
 

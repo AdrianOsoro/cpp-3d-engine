@@ -21,7 +21,7 @@ SdlWindow::SdlWindow(Card& card, CardPainter& painter, const char* title, int wi
     // Two pictures on their way: enough to keep the card busy, and what the player does shows without much delay.
     SDL_SetGPUAllowedFramesInFlight(card.device(), 2);
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);  // without one the game is still playable, so a failure does not matter
-    use_bindings(Bindings());
+    SdlWindow::use_bindings(Bindings());
 }
 
 SdlWindow::~SdlWindow() {

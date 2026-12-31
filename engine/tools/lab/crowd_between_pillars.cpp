@@ -34,7 +34,8 @@ public:
         Ground ground(yard_.cells(), yard_.solids());
         for (int i = 0; crowd_.size() < kMany; ++i) {
             Body body;
-            const Place feet{-15.5 + 1.4 * (i % 23), 0, -15.5 + 1.4 * (i / 23)};
+            const int column = i % 23, row = i / 23;
+            const Place feet{-15.5 + 1.4 * column, 0, -15.5 + 1.4 * row};
             body.at = spot_of(feet);
             if (is_free(ground, body.box())) {
                 const Thing one = crowd_.make(feet, static_cast<float>(i), static_cast<std::uint32_t>(i) + 1);
