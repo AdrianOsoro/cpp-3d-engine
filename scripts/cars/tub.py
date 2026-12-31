@@ -1,7 +1,7 @@
-"""What any ute has behind its cab: the inside of its tub, and the ball to tow with."""
+"""What any ute has behind its cab: the inside of its tub; and how to bend a tube."""
 import numpy as np
 
-from panels import box, sweep, turned
+from panels import box
 
 
 def inner_tub(front, back, floor, high, axle, wide=0.80):
@@ -14,12 +14,6 @@ def inner_tub(front, back, floor, high, axle, wide=0.80):
     box("tub front", "paint", (-wide, front, 0.80), (wide, front + 0.030, high + 0.006), 0.008)
     box("tub front cover", "black plastic", (0.02 - wide, front + 0.028, floor), (wide - 0.02, front + 0.045, high - 0.02), 0.008)
     box("under the tub", "dark", (-0.72, front + 0.05, 0.72), (0.72, back - 0.07, 0.82), 0.02)
-
-
-def tow_ball(y, z):
-    sweep("tow bar", "black plastic", [(-0.50, y, z), (0.50, y, z)], [(-0.035, -0.035), (0.035, -0.035), (0.035, 0.035), (-0.035, 0.035)])
-    box("tow tongue", "black plastic", (-0.035, y, z - 0.045), (0.035, y + 0.24, z - 0.015), 0.004)
-    turned("tow ball", "chrome", (0, y + 0.205, z - 0.015), (0, 0, 1), [(0, 0.016), (0.022, 0.014), (0.030, 0.020), (0.045, 0.025), (0.060, 0.020), (0.070, 0.0)], 24)
 
 
 def bent(line, many=70, rounds=10):

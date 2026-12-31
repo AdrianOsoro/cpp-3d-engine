@@ -3,7 +3,8 @@ fore edge. Traced from a photograph taken straight at it, whose scale the wheel 
 import numpy as np
 
 from cab import LEFT
-from panels import grown, inside, panel, rounded, sweep
+from panels import grown, panel, rounded, sweep
+from pressing import Pressed
 from ute_6_skin import wing
 
 
@@ -13,23 +14,7 @@ def _at(traced):  # from the tracing to (y, z)
 
 
 HOLLOW = rounded(_at([(200, 105), (640, 117), (725, 150), (792, 215), (802, 270), (790, 520), (740, 595), (560, 775), (440, 852), (180, 852), (188, 300)]), [0.02, 0.05, 0.03, 0.03, 0.03, 0.03, 0.03, 0.05, 0.04, 0.02, 0.2], 0.012)
-DEEP, SLOPE = 0.008, 0.013  # the hollow, and how far in from its edge it reaches that
-
-
-def _from_edge(points):  # how far inside HOLLOW, 0 beyond it
-    a, b = HOLLOW[None], np.roll(HOLLOW, -1, 0)[None]
-    along = np.clip(((points[:, None] - a) * (b - a)).sum(2) / ((b - a) ** 2).sum(2), 0, 1)
-    return np.linalg.norm(points[:, None] - a - along[..., None] * (b - a), axis=2).min(1) * inside(points, HOLLOW)
-
-
-def pressed_wing(uv):
-    t = np.clip(_from_edge(uv) / SLOPE, 0, 1)
-    return wing(uv) - np.column_stack([DEEP * t * t * (3 - 2 * t), np.zeros((len(uv), 2))])
-
-
-def folds():  # along which the metal of the wing bends, for panel()
-    rings = [HOLLOW, grown(HOLLOW, -SLOPE / 2), grown(HOLLOW, -SLOPE)]
-    return [(a, b) for ring in rings for a, b in zip(ring, np.roll(ring, -1, 0)) if np.linalg.norm(b - a) > 0.002]
+pressed_wing = Pressed(wing, HOLLOW, 0.008, 0.013, (-1, 0, 0))
 
 
 def gill():

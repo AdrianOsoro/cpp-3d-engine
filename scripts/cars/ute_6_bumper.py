@@ -1,40 +1,13 @@
 """The square-nosed ute's rear bumper: painted corners round a black middle that one can step on, which also holds the number plate."""
 import numpy as np
 
-from panels import box, grown, loft, panel, ring, rounded, sweep, turned
-from tub import bent
+from bumpers import Bend, tow_hitch
+from panels import box, grown, loft, panel, rounded, sweep
 
 HIND = (0, 1, 0)
-PLAN = [(0.330, 4.485), (0.400, 4.483), (0.640, 4.470), (0.790, 4.438), (0.862, 4.385), (0.886, 4.310), (0.884, 4.240), (0.872, 4.190)]  # seen from above, from near the middle round the corner: (x, y)
-
-
-def _plan():
-    line = np.array(PLAN)
-    along = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
-    path = np.stack([np.interp(np.linspace(0, along[-1], 90), along, line[:, k]) for k in range(2)], 1)
-    for _ in range(14):
-        path[1:-1] = (path[:-2] + 2 * path[1:-1] + path[2:]) / 4
-    return path
-
-
-PATH = _plan()
-ALONG = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(PATH, axis=0), axis=1))])
-OUT = np.gradient(PATH, axis=0) @ np.array([[0, -1], [1, 0]])
-OUT = OUT / np.linalg.norm(OUT, axis=1)[:, None]
-OUT *= np.sign(OUT[0, 1])
-
-
-def corner(uv):
-    """`uv`: how far along PLAN, and the height. Its face stands upright, and draws in a little above and below."""
-    at = np.stack([np.interp(uv[:, 0], ALONG, PATH[:, k]) for k in range(2)], 1)
-    out = np.stack([np.interp(uv[:, 0], ALONG, OUT[:, k]) for k in range(2)], 1)
-    lean = 0.10 * np.maximum(0.60 - uv[:, 1], 0) + 1.2 * np.maximum(uv[:, 1] - 0.66, 0) ** 2
-    return np.column_stack([at - out * lean[:, None], uv[:, 1]])
-
-
-def along(x):  # how far along PLAN it is out to `x`, as seen from behind
-    behind = slice(0, int(np.argmax(PATH[:, 0])))
-    return float(np.interp(x, PATH[behind, 0], ALONG[behind]))
+BEND = Bend([(0.330, 4.485), (0.400, 4.483), (0.640, 4.470), (0.790, 4.438), (0.862, 4.385), (0.886, 4.310), (0.884, 4.240), (0.872, 4.190)],
+            lambda z: 0.10 * np.maximum(0.60 - z, 0) + 1.2 * np.maximum(z - 0.66, 0) ** 2)
+PATH, ALONG, OUT, along, corner = BEND.path, BEND.along, BEND.out, BEND.at, BEND.face
 
 
 DEPTH, NARROWS = 0.135, 0.030  # of the hollow in the middle; so much narrower on either side is its back
@@ -72,22 +45,8 @@ def middle():
     panel("bumper back", "black plastic", back, rounded([(-0.38, 0.59), (0.38, 0.59), (0.38, 0.778), (-0.38, 0.778)], 0.01), HIND, roll=0.004, deep=0.03, cell=0.03, creases=(0.728,))
 
 
-def tow_hitch():
-    """The socket under the bumper, and in it the bent tongue with its ball; the beam that carries them hides behind the bumper."""
-    box("tow bar", "black plastic", (-0.52, 4.10, 0.455), (0.52, 4.17, 0.525), 0.006)
-    for low, high in (((-0.038, 4.12, 0.437), (0.038, 4.46, 0.447)), ((-0.038, 4.12, 0.503), (0.038, 4.46, 0.513)), ((-0.038, 4.12, 0.437), (-0.028, 4.46, 0.513)), ((0.028, 4.12, 0.437), (0.038, 4.46, 0.513))):
-        box("tow socket", "black plastic", low, high, 0.002)
-    box("tow label", "plate", (-0.030, 4.4595, 0.516), (0.030, 4.4605, 0.518), 0.0002)
-    tongue = bent([(0, 4.30, 0.475), (0, 4.500, 0.475), (0, 4.530, 0.420), (0, 4.655, 0.417)], 40, 8)
-    sweep("tow tongue", "dark metal", tongue, [(-0.025, -0.011), (0.025, -0.011), (0.025, 0.011), (-0.025, 0.011)], (0, 0.2, 1))
-    turn = np.linspace(-1.15, np.pi / 2, 16)
-    turned("tow ball", "chrome", (0, 4.613, 0.4275), (0, 0, 1), [(0, 0.020), (0.006, 0.020), (0.008, 0.013), (0.022, 0.0125), *[(0.045 + 0.025 * np.sin(t), 0.025 * np.cos(t)) for t in turn[1:]]], 32)
-    turned("tow nut", "chrome", (0, 4.613, 0.407), (0, 0, -1), [(0, 0.017), (0.014, 0.017), (0.014, 0.008), (0.024, 0.008), (0.024, 0)], 6)
-    sweep("tow pin", "chrome", bent([(-0.050, 4.40, 0.475), (0.050, 4.40, 0.475), (0.085, 4.42, 0.462)], 24, 4), ring(0.0065, 10), (0, 0, 1))
-
-
 def painted():
-    end = float(np.interp(-4.262, -PATH[:, 1], ALONG))  # where on the car's side the paint ends
+    end = BEND.beside(4.262)  # where on the car's side the paint ends
     return rounded([(along(0.372), 0.515), (along(0.465), 0.516), (along(0.495), 0.529), (along(0.563), 0.561), (along(0.641), 0.571), (end - 0.02, 0.580), (end, 0.620), (end - 0.012, 0.701), (along(0.453), 0.698), (along(0.438), 0.692), (along(0.415), 0.631)],
                    [0.008, 0.04, 0.05, 0.06, 0.06, 0.02, 0.04, 0.014, 0.012, 0.012, 0.2], 0.014)
 
@@ -110,9 +69,7 @@ def bumper():
     middle()
     box("rear plate", "gloss black", (-0.186, 4.351, 0.629), (0.186, 4.357, 0.730), 0.002)
     for x, stuff in ((0.722, "paint"), (0.388, "black plastic")):
-        u = np.array([(along(x), 0.662)])
-        at, n = corner(u)[0], np.array([np.interp(u[0, 0], ALONG, OUT[:, 0]), np.interp(u[0, 0], ALONG, OUT[:, 1]), 0])
-        turned("bumper eye", "dark", tuple(at + n * 0.002), tuple(n), [(-0.004, 0.0145), (0.0015, 0.0145), (0.0015, 0.0)], 28, mirror=True)
-        turned("bumper eye", stuff, tuple(at + n * 0.002), tuple(n), [(-0.004, 0.0125), (0.0025, 0.0125), (0.0040, 0.0105), (0.0040, 0)], 28, mirror=True)
+        BEND.eye(x, 0.662, stuff)
     box("behind the bumper", "dark", (-0.80, 4.16, 0.58), (0.80, 4.335, 0.715), 0.02)
-    tow_hitch()
+    tow_hitch(4.613, 0.475)
+    box("tow label", "plate", (-0.030, 4.4595, 0.516), (0.030, 4.4605, 0.518), 0.0002)

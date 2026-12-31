@@ -5,7 +5,7 @@ from badge import badge
 from cab import LEFT, wheel_house
 from facets import Facets
 from panels import both, box, grown, panel, ring, rounded, smooth, sweep, turned
-from ute_6_gill import folds, gill, pressed_wing
+from ute_6_gill import gill, pressed_wing
 from ute_6_skin import EDGE, GAP, LAMP_FORE, LAMP_TOP, SEAM, SKIN, bonnet, nose, side, u_at, wing, wing_top
 
 FORE = (0, -1, 0)
@@ -34,7 +34,7 @@ def wings():
     flare = [p for p in OUT if p[0] > JOINT[0]]
     line = [*DOOR, (0.700, float(wing_top(0.7))), (0.560, float(wing_top(0.56))), *seam, *LAMP_TOP[3:], *LAMP_SIDE[:3], CREASE, JOINT, *flare[::-1], (0.700, 0.447), (0.775, 0.460)]
     radii = [0.05, 0.12, 0.4, 0.4, 0.4, 0.4, 0.2, 0.05, 0.03, 0.02, 0.02, *[0.0] * (len(seam) - 2), 0.003, 0.15, 0.04, 0.03, 0.15, 0.3, 0.02, 0.1, 0.004, *[0.0] * len(flare), 0.01, 0.01]
-    panel("wing", "paint", pressed_wing, grown(rounded(line, radii), -GAP), LEFT, deep=0.05, cell=0.016, folds=folds(), mirror=True)
+    panel("wing", "paint", pressed_wing, grown(rounded(line, radii), -GAP), LEFT, deep=0.05, cell=0.016, folds=pressed_wing.folds(), mirror=True)
     arch(side, IN, OUT)
     wheel_house(side, IN, (0.0, 0.42))
     gill()
