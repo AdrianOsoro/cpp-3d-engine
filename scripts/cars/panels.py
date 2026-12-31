@@ -296,6 +296,19 @@ def box(name, stuff, low, high, round_by=0.01, mirror=False, turn=None, segments
     soup.free()
 
 
+def wedge(name, stuff, front, back, round_by=0.003, mirror=False):
+    """A block between two four-cornered ends, each given as its corners in order round it."""
+    soup = bmesh.new()
+    a, b = [[soup.verts.new(p) for p in end] for end in (front, back)]
+    for side in (a, b[::-1], *[(a[i], b[i], b[(i + 1) % 4], a[(i + 1) % 4]) for i in range(4)]):
+        soup.faces.new(side)
+    bmesh.ops.recalc_face_normals(soup, faces=soup.faces)
+    bmesh.ops.bevel(soup, geom=soup.edges[:], offset=round_by, segments=3, profile=0.5, affect="EDGES")
+    soup.verts.index_update()
+    keep(name, stuff, [tuple(v.co) for v in soup.verts], [tuple(v.index for v in f.verts) for f in soup.faces], None, mirror)
+    soup.free()
+
+
 def turned(name, stuff, at, axis, profile, points=64, mirror=False, wavy=None):
     """A thing from the lathe: `profile` (along the axis, radius). `wavy(angle, along, radius)` gives the radius back changed."""
     axis = np.asarray(axis, float) / np.linalg.norm(axis)

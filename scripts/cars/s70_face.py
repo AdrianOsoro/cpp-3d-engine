@@ -1,14 +1,32 @@
-"""The upright face of the 70 series' nose: the painted chin with its slots, the black frame with the net, and the round headlamps."""
+"""The upright face of the 70 series' nose: the painted chin with its slots, the black frame with the net, and the holes for the round headlamps."""
 import numpy as np
 
 from lettering import word
-from panels import box, circle, grown, panel, rounded, sweep, turned
+from panels import box, circle, grown, panel, rounded, sweep, wedge
+from s70_lamp import EYE, EYE_HIGH, HOLE, headlamp
 from s70_skin import GAP, NOSE, NOSE_ROUND, NOSE_WIDE, front
 
 AHEAD = (0, -1, 0)
 CHIN, FACE_LOW, FACE_CORNER, FACE_HIGH, HUMP = 0.763, 0.843, 0.898, 1.080, 1.116  # heights: of the lowest paint, and of the black face
 HUMP_LOW, HUMP_WIDE = 0.402, 0.349  # how far the hump in its upper edge reaches to each side, at its foot and at its top
-EYE, EYE_HIGH, EYE_SIZE = 0.593, 0.960, 1.13  # the headlamps: where, and how much larger than drawn below
+
+
+CREASE = NOSE_WIDE - NOSE_ROUND + 0.045  # where the black face bends sharply, along the skin
+PLATE = [(0.488, 0.854), (0.640, 0.854), (0.704, 0.905), (0.704, 1.0635), (0.488, 1.0635)]  # the sunk plate round each headlamp
+
+
+def creased(back):
+    """The front as the black face has it: its corner is not round but a slope and then a sharp bend."""
+    smooth, start, end = front(back), NOSE_WIDE - NOSE_ROUND, NOSE_WIDE - NOSE_ROUND + NOSE_ROUND * np.pi / 2
+
+    def skin(uv):
+        s, z = np.abs(uv[:, 0]), uv[:, 1]
+        here = smooth(np.stack([s, z], 1))
+        for a, b in ((start, CREASE), (CREASE, end)):
+            part = ((s - a) / (b - a))[:, None]
+            here = np.where((part > 0) & (part < 1), smooth(np.stack([np.full(len(s), a), z], 1)) * (1 - part) + smooth(np.stack([np.full(len(s), b), z], 1)) * part, here)
+        return here * np.stack([np.sign(uv[:, 0]), np.ones(len(s)), np.ones(len(s))], 1)
+    return skin
 
 
 def face(name):
@@ -20,8 +38,10 @@ def face(name):
     slots = [rounded(p, 0.008) for p in ([(-0.382, 0.790), (-0.152, 0.790), (-0.152, 0.827), (-0.404, 0.827)], [(-0.132, 0.790), (0.132, 0.790), (0.132, 0.827), (-0.132, 0.827)], [(0.152, 0.790), (0.382, 0.790), (0.404, 0.827), (0.152, 0.827)])]
     panel("chin", "paint", front(), grown(line, -GAP), AHEAD, slots, cell=0.02)
     net = rounded([(-0.425, 0.878), (0.425, 0.878), (0.425, 1.056), (-0.425, 1.056)], 0.014)
-    eyes = [circle((s * EYE, EYE_HIGH), 0.091 * EYE_SIZE) for s in (1, -1)]
-    panel("face", "black plastic", front(-0.004), grown(black, -0.001), AHEAD, [net, *eyes], roll=0.006, deep=0.05, cell=0.02)
+    plate = rounded(PLATE, 0.006)
+    crease = [((s * CREASE, 0.86), (s * CREASE, FACE_HIGH)) for s in (1, -1)]
+    panel("face", "black plastic", creased(-0.004), grown(black, -0.001), AHEAD, [net, plate, plate * (-1, 1)], roll=0.003, deep=0.05, cell=0.02, folds=crease)
+    panel("lamp plate", "black plastic", creased(-0.0005), grown(plate, 0.004), AHEAD, [circle((EYE, EYE_HIGH), HOLE)], roll=0.0015, deep=0.05, cell=0.02, mirror=True)
     panel("strip in the hump", "gloss black", front(-0.006), rounded([(-0.372, 1.076), (0.372, 1.076), (0.330, 1.105), (-0.330, 1.105)], 0.008), AHEAD, roll=0.002)
     panel("behind the face", "dark", front(0.075), rounded([(-0.68, 0.77), (0.68, 0.77), (0.68, 1.07), (-0.68, 1.07)], 0.01), AHEAD)
     for k in range(5):
@@ -35,8 +55,7 @@ def face(name):
             if len(line) > 3:
                 sweep("net", "gloss black", front(0.010)(line), [(-0.0042, -0.007), (0.0042, -0.007), (0.0030, 0.007), (-0.0030, 0.007)], AHEAD)
     box("camera", "black plastic", (-0.081, NOSE + 0.004, 0.882), (0.081, NOSE + 0.04, 0.941), 0.008)
-    posts = rounded([(0.420, 0.866), (0.488, 0.866), (0.486, 1.066), (0.420, 1.066)], 0.008)
-    panel("post by the net", "black plastic", front(-0.022), posts, AHEAD, roll=0.007, deep=0.03, mirror=True)
+    wedge("post by the net", "black plastic", [(x, -0.702, z) for x, z in ((0.432, 0.906), (0.471, 0.906), (0.471, 1.033), (0.432, 1.033))], [(x, -0.655, z) for x, z in ((0.406, 0.862), (0.483, 0.862), (0.483, 1.054), (0.409, 1.054))], mirror=True)
     if name:
         letters(name)
     for s in (1, -1):
@@ -45,24 +64,3 @@ def face(name):
 
 def letters(name):
     word(name, 0.066, (0, NOSE - 0.002, 0.970))
-
-
-def headlamp(s):
-    def lathe(name, stuff, at, profile, points, **more):
-        turned(name, stuff, at, AHEAD, [(a, EYE_SIZE * r) for a, r in profile], points, **more)
-
-    at = front(0.004)(np.array([(s * EYE, EYE_HIGH)]))[0]
-    lathe("lamp rim", "gloss black", at, [(-0.02, 0.0915), (0.012, 0.0915), (0.016, 0.0885), (0.010, 0.0855), (-0.004, 0.0845)], 72)
-
-    def facets(t, along, radius):
-        return radius * (1 + 0.018 * np.abs(np.sin(10 * t))) if -0.05 < along < -0.012 else np.full(len(t), radius)
-
-    lathe("lamp bowl", "lamp bowl", at, [(-0.004, 0.0845), (-0.012, 0.083), (-0.028, 0.072), (-0.040, 0.056), (-0.048, 0.034), (-0.050, 0.0)], 80, wavy=facets)
-    for k in range(12):  # the lights of the day: a broken ring
-        t = np.linspace(k * np.pi / 6 + 0.05, (k + 1) * np.pi / 6 - 0.05, 7)
-        path = at + np.stack([0.087 * np.cos(t), np.full(7, -0.002), 0.087 * np.sin(t)], 1)
-        sweep("day light", "day light", path, [(-0.006, -0.004), (0.006, -0.004), (0.006, 0.004), (-0.006, 0.004)], AHEAD)
-    box("lamp shelf", "gloss black", at + (-0.072, 0.004, -0.004), at + (0.072, 0.045, 0.004), 0.002)
-    lathe("lamp eye", "chrome", at + (0, 0, 0.034), [(-0.045, 0.030), (-0.012, 0.028), (-0.010, 0.024), (-0.014, 0.023)], 40)
-    lathe("lamp lens", "lens", at + (0, 0, 0.034), [(-0.016, 0.0235), (-0.008, 0.019), (-0.003, 0.010), (-0.002, 0.0)], 32)
-    lathe("lamp cover", "clear", at, [(0.010, 0.0870), (0.016, 0.082), (0.023, 0.060), (0.027, 0.030), (0.028, 0.0)], 72)
