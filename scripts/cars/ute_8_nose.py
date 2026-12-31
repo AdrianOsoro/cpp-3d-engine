@@ -3,12 +3,15 @@ import numpy as np
 
 from cab import LEFT, wheel_house
 from panels import box, circle, grown, panel, rounded, smooth, sweep, turned
+from ute_8_lamp import BELOW, REAR, SEAM, lamps
 from ute_8_skin import EDGE, GAP, SKIN, WING_TOP, bonnet, nose, side, u_at, wing
 
 across, round_nose, AHEAD = SKIN.across, SKIN.round_nose, SKIN.ahead
 FORE = (0, -1, 0)
-ARCH = [(0.420, 0.50), (0.405, 0.56), (0.345, 0.71), (0.225, 0.845), (0.065, 0.905), (-0.105, 0.905), (-0.275, 0.862), (-0.405, 0.755)]
+ARCH = [(0.420, 0.50), (0.405, 0.56), (0.345, 0.71), (0.225, 0.845), (0.065, 0.905), (-0.105, 0.905), (-0.275, 0.868), (-0.350, 0.838), (-0.417, 0.765)]
 ROUND = smooth(ARCH)  # over the wheel
+CORNER = [(-0.335, 0.851), (-0.385, 0.898), (-0.420, 0.927), (-0.455, 0.954)]  # the seam between wing and bumper, from the arch up to the lamp
+OVER_WING = [p for p in ROUND if p[0] > CORNER[0][0] + 0.008]
 DOOR = [(0.527, 0.505), (0.500, 0.62), (0.460, 0.85), (0.424, 1.06), (0.424, 1.318)]  # the front door's fore edge
 FRAME = [(0.355, 1.150), (0.412, 1.160), (0.455, 1.110), (0.500, 1.040), (0.578, 0.915), (0.580, 0.840), (0.545, 0.755), (0.478, 0.690), (0.415, 0.690), (0.335, 0.722)]  # the bright frame, half of it, (x, z)
 HOLE = [(0.395, 1.100), (0.422, 1.080), (0.525, 0.900), (0.528, 0.868), (0.470, 0.768), (0.432, 0.748), (0.330, 0.748)]
@@ -18,15 +21,9 @@ def both(half):
     return [*half, *[(-x, z) for x, z in half[::-1]]]
 
 
-def lamp_line():  # (u, z)
-    inner = float(u_at(0.500))
-    upper = [(u, float(WING_TOP(u)) - 0.002) for u in np.linspace(-0.315, inner, 16)]
-    return rounded([*upper, (float(u_at(0.560)), 0.972), (-0.70, 0.962), (-0.480, 0.966), (-0.375, 1.062)], [0.02, *[0.3] * 14, 0.012, 0.015, 0.3, 0.03, 0.05], 0.02)
-
-
 def wings():
-    upper = [(u, float(WING_TOP(u))) for u in np.linspace(0.245, -0.292, 26)]
-    line = rounded([*DOOR, (0.405, 1.395), (0.30, 1.412), *upper, (-0.372, 1.066), (-0.476, 0.970), *ROUND[::-1]], [0.02, 0.3, 0.5, 0.3, 0.04, 0.03, 0.02, 0.02, *[0.4] * 24, 0.006, 0.05, 0.006, 0.006, *[0.0] * (len(ROUND) - 2), 0.02])
+    upper = [(u, float(WING_TOP(u))) for u in np.linspace(0.245, -0.340, 28)]
+    line = rounded([*DOOR, (0.405, 1.395), (0.30, 1.412), *upper, *REAR, *CORNER[::-1], *OVER_WING[::-1]], [0.02, 0.3, 0.5, 0.3, 0.04, 0.03, 0.02, 0.02, *[0.4] * 26, 0.006, 0.03, 0.1, 0.1, 0.1, 0.006, 0.1, 0.1, 0.1, 0.006, *[0.0] * (len(OVER_WING) - 1), 0.02])
     panel("wing", "paint", wing, grown(line, -GAP), LEFT, deep=0.05, cell=0.016, mirror=True)
     wheel_house(side, ROUND, (-0.02, 0.42))
 
@@ -45,9 +42,9 @@ SLOT = [(0.250, 0.700), (0.275, 0.695), (0.430, 0.604), (0.405, 0.588)]
 
 def bumper():
     s = lambda u: u - AHEAD  # noqa: E731
-    half = [(s(-0.500), 0.440), (s(-0.502), 0.56), (s(-0.455), 0.680), (s(-0.407), 0.752), (s(-0.480), 0.963), (s(-0.70), 0.959), *round_nose([(0.562, 0.969)]), *round_nose(FRAME[4:]), *round_nose([(0.30, 0.722)])]
+    half = [(s(-0.500), 0.440), (s(-0.502), 0.56), (s(-0.460), 0.690), (s(-0.417), 0.765), (s(-0.380), 0.813), *[(s(u), z) for u, z in CORNER], (s(SEAM[0]), SEAM[1]), *[(s(u), z) for u, z in BELOW], *round_nose([(0.556, 0.958)]), *round_nose(FRAME[4:]), *round_nose([(0.30, 0.722)])]
     low = round_nose([(0.70, 0.448), (0.45, 0.455), (0.30, 0.500)])
-    line = rounded([*half, *[(-a, z) for a, z in half[::-1]], *[(-a, z) for a, z in low], *low[::-1]], [0.03, 0.13, 0.13, 0.006, 0.006, 0.3, 0.006, 0.02, 0.05, 0.05, 0.03, 0.03, 0.05, 0.03, 0.03, 0.05, 0.03, 0.03, 0.05, 0.05, 0.02, 0.006, 0.3, 0.006, 0.006, 0.13, 0.13, 0.03, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1], 0.02)
+    line = rounded([*half, *[(-a, z) for a, z in half[::-1]], *[(-a, z) for a, z in low], *low[::-1]], [0.03, 0.13, 0.13, 0.1, 0.1, 0.006, 0.1, 0.1, 0.1, 0.006, 0.1, 0.1, 0.1, 0.1, 0.006, 0.02, 0.05, 0.05, 0.03, 0.03, 0.05, 0.03, 0.03, 0.05, 0.03, 0.03, 0.05, 0.05, 0.02, 0.006, 0.1, 0.1, 0.1, 0.1, 0.006, 0.1, 0.1, 0.1, 0.006, 0.1, 0.1, 0.13, 0.13, 0.03, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1], 0.02)
     fog = rounded(round_nose(FOG), [0.01, 0.01, 0.05, 0.04, 0.03, 0.025, 0.02, 0.012], 0.012)
     slot = rounded(round_nose(both(SLOT)), 0.012, 0.02)
     panel("bumper", "paint", across, grown(line, -GAP), FORE, [slot, fog, fog[::-1] * (-1, 1)], cell=0.018, deep=0.03)
@@ -96,33 +93,6 @@ def grille():
     oval = circle((0, 0), 1, 64) * (0.098, 0.066) + (0, 1.008)
     panel("badge", "gloss black", nose(-0.012), oval, FORE, roll=0.006, deep=0.03, cell=0.02)
     sweep("badge ring", "chrome", nose(-0.014)(oval), [(-0.006, -0.004), (0.006, -0.004), (0.004, 0.005), (-0.004, 0.005)], (0, -1, 0), closed=True)
-
-
-def lamps():
-    line = lamp_line()
-    facing = (0.5, -0.8, 0)
-    panel("lamp edge", "gloss black", side, grown(line, -0.001), facing, [grown(line, -0.010)], roll=0.003, deep=0.05, sunk=0.001, cell=0.02, mirror=True)
-    panel("lamp ground", "gloss black", side, grown(line, -0.006), facing, sunk=0.055, deep=0.002, cell=0.025, mirror=True)
-    panel("lamp cover", "clear", side, grown(line, -0.009), facing, roll=0.001, deep=0.002, sunk=0.003, cell=0.02, mirror=True)
-    inner = float(u_at(0.545))
-    top = lambda u, below: (u, float(WING_TOP(u)) - 0.002 - below)  # noqa: E731
-    outer, ends = np.linspace(-0.345, inner + 0.010, 14), np.linspace(-0.350, inner + 0.030, 14)
-    band = [*[top(u, 0.017) for u in outer], (inner + 0.026, 0.984), (-0.70, 0.975), (-0.590, 0.976), (-0.590, 0.989), (-0.70, 0.989), (inner + 0.040, 0.998), *[top(u, 0.031) for u in ends[::-1]]]
-    panel("day light", "day light", side, rounded(band, [0.005, *[0.0] * 12, 0.012, 0.010, 0.3, 0.005, 0.005, 0.3, 0.006, 0.006, *[0.0] * 12, 0.005], 0.02), facing, roll=0.002, deep=0.03, sunk=0.012, cell=0.012, mirror=True)
-    foot = rounded([(-0.586, 0.976), (-0.488, 0.980), (-0.415, 1.048), (-0.440, 1.040), (-0.520, 1.022), (-0.555, 1.002), (-0.586, 0.989)], [0.005, 0.02, 0.006, 0.02, 0.03, 0.03, 0.005], 0.02)
-    panel("lamp foot", "chrome", side, foot, facing, roll=0.002, deep=0.03, sunk=0.012, cell=0.012, mirror=True)
-    # The main light: a square lens in a dark bowl, with bright steps to its left and right; and beyond a bright post the indicator.
-    under = lambda u: 1.004 - 0.004 * np.clip((u - inner) / 0.3, 0, 1)  # noqa: E731
-    field = lambda a, b, gap=0.040: rounded([(a, under(a)), (b, under(b)), top(b, gap), top((a + b) / 2, gap), top(a, gap)], [0.012, 0.012, 0.012, 0.1, 0.012], 0.015)  # noqa: E731
-    panel("lamp bowl", "lamp bowl", side, field(inner + 0.050, -0.690), facing, roll=0.004, deep=0.02, sunk=0.040, cell=0.02, mirror=True)
-    panel("lamp step", "dark metal", side, field(inner + 0.070, -0.745, 0.055), facing, roll=0.004, deep=0.03, sunk=0.028, cell=0.02, mirror=True)
-    for a, b in ((-0.740, -0.690), (-0.683, -0.628)):
-        panel("lens frame", "chrome", side, field(a, b, 0.044), facing, [grown(field(a, b, 0.044), -0.005)], roll=0.002, deep=0.03, sunk=0.020, cell=0.015, mirror=True)
-        panel("lamp lens", "lens", side, grown(field(a, b, 0.044), -0.005), facing, roll=0.005, deep=0.02, sunk=0.018, cell=0.01, mirror=True)
-    panel("lamp post", "chrome", side, field(-0.615, -0.590, 0.036), facing, roll=0.004, deep=0.03, sunk=0.014, cell=0.01, mirror=True)
-    turn = rounded([(-0.578, 1.012), (-0.530, 1.030), (-0.450, 1.050), (-0.410, 1.066), top(-0.410, 0.036), top(-0.480, 0.036), top(-0.578, 0.036)], [0.015, 0.03, 0.03, 0.015, 0.015, 0.1, 0.015], 0.015)
-    panel("indicator", "white lamp", side, turn, facing, [grown(turn, -0.007)], roll=0.002, deep=0.03, sunk=0.022, cell=0.015, mirror=True)
-    panel("indicator bowl", "lamp bowl", side, grown(turn, -0.006), facing, roll=0.004, deep=0.02, sunk=0.034, cell=0.012, mirror=True)
 
 
 def front():
