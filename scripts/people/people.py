@@ -1,8 +1,8 @@
 """Makes the people of folk.py out of MakeHuman's bodies, clothes and hair, with the add-on MPFB:
 
-    blender --background --python people.py -- FOLDER [NAME ...]
+    WALKS=FOLDER_OF_100STYLE_NEUTRAL blender --background --python people.py -- FOLDER [NAME ...]
 
-Writes people.blend and people.png. Only assets that are in the public domain (CC0) are taken: any other stops it."""
+Writes one .glb for each. Only assets that are in the public domain (CC0) are taken: any other stops it."""
 import glob
 import os
 import re
@@ -16,8 +16,10 @@ from bl_ext.user_default.mpfb.services.targetservice import TargetService
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bones import bend_fingers, settle_bones  # noqa: E402
 from folk import FOLK  # noqa: E402
 from layers import tuck_all  # noqa: E402
+from movements import A_SECOND, Mover  # noqa: E402
 
 FOLDER, *NAMES = sys.argv[sys.argv.index("--") + 1:]
 DATA = LocationService.get_user_data()
@@ -34,7 +36,15 @@ def asset(kind, name, ending):
     return found[0]
 
 
+LARGEST = 1024  # dots a picture may be wide
+
+
 def recolour(thing, tint):
+    for material in thing.data.materials:
+        for node in material.node_tree.nodes:
+            if node.type == "TEX_IMAGE" and node.image and max(node.image.size) > LARGEST:
+                node.image.scale(*(side * LARGEST // max(node.image.size) for side in node.image.size))
+                node.image.pack()
     grey, factor = (True, tint[1]) if tint[0] == "grey" else (False, tint)
     if not grey and tuple(factor) == (1, 1, 1):
         return
@@ -75,7 +85,7 @@ def make(who):
     rig.name = who["name"] + " bones"
     HumanService.set_character_skin(asset("skins", who["skin"], ".mhmat"), body, skin_type="GAMEENGINE")
     recolour(body, who.get("skin_tint", (1, 1, 1)))
-    parts = [("Eyes", "eyes", "high-poly", (1, 1, 1)), ("Eyebrows", "eyebrows", who["brow"], (1, 1, 1)), ("Eyelashes", "eyelashes", "eyelashes01", (1, 1, 1)), ("Hair", "hair", *who["hair"])]
+    parts = [("Eyes", "eyes", "high-poly", (1, 1, 1)), ("Eyebrows", "eyebrows", who["brow"], who.get("brow_tint", (1, 1, 1))), ("Eyelashes", "eyelashes", "eyelashes01", (1, 1, 1)), ("Hair", "hair", *who["hair"])]
     for kind, folder, name, tint in parts + [("Clothes", "clothes", *worn) for worn in who["wear"]]:
         thing = HumanService.add_mhclo_asset(asset(folder, name, ".mhclo"), body, asset_type=kind, subdiv_levels=0, material_type="GAMEENGINE")
         recolour(thing, tint)
@@ -92,49 +102,47 @@ def make(who):
     rig.scale = [who["tall"] / (max(heights) - min(0, min(heights)))] * 3
     faces = sum(len(face.vertices) - 2 for thing in new if thing.type == "MESH" for face in thing.data.polygons)
     print(f"MADE {who['name']}: was {max(heights):.2f} m, is {who['tall']} m, {faces} triangles, {gone} hidden faces cut away", flush=True)
-    return rig
+    things = [thing for thing in new if thing.type == "MESH"]
+    bend_fingers(rig)
+    settle_bones(rig, things)
+    shrink = Matrix.Scale(rig.scale[0], 4)
+    rig.data.transform(shrink)
+    rig.scale = (1, 1, 1)
+    for thing in things:
+        thing.parent = None
+        thing.data.transform(shrink)
+        thing.matrix_world = Matrix.Identity(4)
+        thing.parent = rig
+    shoes = next(thing for thing in things if thing.name.endswith(who["wear"][-1][0]))
+    Mover(rig, soles_of(shoes, rig)).record_all(os.environ["WALKS"])
+    return rig, things
 
 
-def hang_arms(rig, degrees=36):
-    for side, way in (("l", 1), ("r", -1)):
-        bone = rig.pose.bones["upperarm_" + side]
-        at = bone.head.copy()
-        bone.matrix = Matrix.Translation(at) @ Matrix.Rotation(np.radians(degrees * way), 4, "Y") @ Matrix.Translation(-at) @ bone.matrix
+def soles_of(shoes, rig):
+    """Heel, ball and tip under each shoe, all at the height of its lowest point."""
+    found = {}
+    for side, way in (("left", 1), ("right", -1)):
+        points = [vertex.co for vertex in shoes.data.vertices if vertex.co.x * way > 0]
+        low, back, tip = min(at.z for at in points), max(at.y for at in points if at.z < 0.05), min(at.y for at in points if at.z < 0.05)
+        ankle, ball = rig.data.bones[f"{side} foot"].head_local, rig.data.bones[f"{side} toes"].head_local
+        found[side] = (Vector((ankle.x, back - 0.02, low)), Vector((ball.x, ball.y, low)), Vector((ball.x, tip + 0.02, low)))
+    return found
 
 
-def photograph(path, wide, looks_at, far, size, turned=0.0):
-    scene = bpy.context.scene
-    camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
-    scene.collection.objects.link(camera)
-    scene.camera = camera
-    camera.data.lens = wide
-    camera.location = Vector(looks_at) + Vector((np.sin(turned) * far, -np.cos(turned) * far, 0.25))
-    camera.rotation_euler = (Vector(looks_at) - camera.location).to_track_quat("-Z", "Y").to_euler()
-    scene.render.resolution_x, scene.render.resolution_y = size
-    scene.render.filepath = path
-    bpy.ops.render.render(write_still=True)
+def export(path, rig, things):
+    bpy.ops.object.select_all(action="DESELECT")
+    for thing in (rig, *things):
+        thing.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_animation_mode="ACTIONS", export_yup=True, export_force_sampling=True, export_optimize_animation_size=True, export_all_influences=False, export_image_format="AUTO")
 
 
 if __name__ == "__main__":
     os.makedirs(FOLDER, exist_ok=True)
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.preferences.addon_enable(module="bl_ext.user_default.mpfb")
-    chosen = [who for who in FOLK if not NAMES or who["name"] in NAMES]
-    for i, who in enumerate(chosen):
-        rig = make(who)
-        hang_arms(rig)
-        rig.location.x = (i - (len(chosen) - 1) / 2) * 0.75
-    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(FOLDER, "people.blend"))
-    bpy.ops.mesh.primitive_plane_add(size=60)
-    scene = bpy.context.scene
-    scene.world = bpy.data.worlds.new("sky")
-    scene.world.use_nodes = True
-    scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.7, 0.8, 0.95, 1)
-    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-    sun.data.energy, sun.rotation_euler = 3, (0.8, 0.1, 0.5)
-    scene.collection.objects.link(sun)
-    scene.render.engine = "CYCLES"
-    scene.cycles.samples, scene.cycles.use_denoising = 16, True
-    scene.render.threads_mode, scene.render.threads = "FIXED", 5
-    photograph(os.path.join(FOLDER, "people.png"), 60, (0, 0, 0.93), 8.0, (1800, 850))
-    photograph(os.path.join(FOLDER, "faces.png"), 60, (0, 0, 1.58), 7.6, (1800, 330))
+    for who in FOLK:
+        if NAMES and who["name"] not in NAMES:
+            continue
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.preferences.addon_enable(module="bl_ext.user_default.mpfb")
+        bpy.context.scene.render.fps = A_SECOND
+        bpy.context.scene.frame_start = 0
+        export(os.path.join(FOLDER, who["name"] + ".glb"), *make(who))

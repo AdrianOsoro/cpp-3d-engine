@@ -16,6 +16,6 @@ FOLK = [
          hair=("toigo_inverted_bob_with_bangs", WHITE), wear=[("female_elegantsuit01", WHITE), ("cortu_t-bar", WHITE)]),
     dict(name="ravi", gender=1.0, age=0.68, muscle=0.5, weight=0.58, tall=1.74, race=(0.3, 0.25, 0.45), skin="middleage_asian_male", skin_tint=(0.62, 0.50, 0.42), brow="eyebrow010",
          hair=("short04", WHITE), wear=[("male_casualsuit01", WHITE), ("shoes03", WHITE)]),
-    dict(name="john", gender=1.0, age=0.93, muscle=0.42, weight=0.6, tall=1.73, race=(0, 0, 1), skin="old_caucasian_male", brow="eyebrow009",
+    dict(name="john", gender=1.0, age=0.93, muscle=0.42, weight=0.6, tall=1.73, race=(0, 0, 1), skin="old_caucasian_male", brow="eyebrow009", brow_tint=("grey", (3.0, 3.0, 2.9)),
          hair=("short04", ("grey", (3.2, 3.2, 3.1))), wear=[("toigo_fisherman_sweater", ("grey", (0.13, 0.22, 0.17))), ("toigo_wool_pants", ("grey", (0.62, 0.52, 0.38))), ("shoes04", WHITE)]),
 ]
