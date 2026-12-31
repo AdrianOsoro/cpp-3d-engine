@@ -123,8 +123,8 @@ def looks(skin, uv, facing):
     return n * np.where(n @ np.asarray(facing, float) < 0, -1, 1)[:, None], du / (2 * e), dv / (2 * e)
 
 
-def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, sunk=0.0, cell=0.04, mirror=False):
-    """`facing`: roughly where it looks. `roll`: radius of its edges, `deep`: how far they are folded back, `sunk`: how far all of it lies below the skin."""
+def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, sunk=0.0, cell=0.04, creases=(), mirror=False):
+    """`creases`: at these v the skin bends sharply, so there it gets more points. `facing`: roughly where it looks. `roll`: radius of its edges, `deep`: how far they are folded back, `sunk`: how far all of it lies below the skin."""
     places, normals, faces, flat, loops = [], [], [], [], []
 
     def add(line, out, angle, drop):  # one ring round an edge; `angle` from flat on to straight outwards
@@ -153,7 +153,11 @@ def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, 
         flat.append(inner)
         loops.append(rings[0])
     low, high = flat[0].min(0), flat[0].max(0)
-    grid = np.stack(np.meshgrid(np.arange(low[0], high[0], cell), np.arange(low[1], high[1], cell)), -1).reshape(-1, 2)
+    rows = np.arange(low[1], high[1], cell)
+    if len(creases):
+        near = np.concatenate([np.asarray(creases)[:, None] + np.arange(-3, 4) * 0.0035]).ravel()
+        rows = np.concatenate([rows[np.abs(rows[:, None] - near).min(1) > 0.004], np.unique(np.round(near, 4))])
+    grid = np.stack(np.meshgrid(np.arange(low[0], high[0], cell), rows), -1).reshape(-1, 2)
     good = inside(grid, grown(flat[0], -0.012))
     for hole in flat[1:]:
         good &= ~inside(grid, grown(hole, 0.012))
