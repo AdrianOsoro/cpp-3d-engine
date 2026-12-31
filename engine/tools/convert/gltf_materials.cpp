@@ -13,6 +13,7 @@
 
 #include "engine/base/files.hpp"
 #include "engine/tools/convert/bumps.hpp"
+#include "engine/tools/convert/holes.hpp"
 #include "engine/tools/convert/picture.hpp"
 
 namespace convert {
@@ -113,6 +114,7 @@ private:
         to.varnish_rough = to.varnish > 0 ? part(from.clearcoat.clearcoat_roughness_factor) : ShapeMaterial{}.varnish_rough;
         if (from.alpha_mode == cgltf_alpha_mode_mask && to.picture != kNoPicture) {
             to.holes = part(from.alpha_cutoff);
+            colour_holes(out_.model.pictures[to.picture]);
         }
     }
     void tell(bool there, std::string what) { convert::tell(out_.left_out, there, std::move(what)); }

@@ -27,8 +27,7 @@ float pace_of(const Skeleton& skeleton, const Clip& clip, std::span<const std::u
     for (std::size_t i = 0; i < where.size(); ++i) {
         lowest[i % soles.size()] = std::min(lowest[i % soles.size()], where[i].y);
     }
-    Vec3 went{};
-    int counted = 0;
+    std::vector<float> along_x, along_z;  // of the sole that stands, from one moment to the next
     for (std::size_t i = soles.size(); i < where.size(); i += soles.size()) {
         std::size_t best = 0;
         const auto above = [&](std::size_t k) { return std::max(where[i + k].y, where[i + k - soles.size()].y) - lowest[k]; };
@@ -36,10 +35,20 @@ float pace_of(const Skeleton& skeleton, const Clip& clip, std::span<const std::u
             best = above(k) < above(best) ? k : best;
         }
         if (above(best) < kStands) {
-            went = went + (where[i + best] - where[i + best - soles.size()]), ++counted;
+            const Vec3 went = where[i + best] - where[i + best - soles.size()];
+            along_x.push_back(went.x), along_z.push_back(went.z);
         }
     }
-    return counted == 0 ? 0 : std::hypot(went.x, went.z) / static_cast<float>(counted) * kParts / clip.seconds();
+    if (along_x.empty()) {
+        return 0;
+    }
+    // The one in the middle of all, not their mean: a runner's foot also comes close to the ground while it swings forward.
+    const auto middle = [](std::vector<float>& all) {
+        const auto half = all.begin() + static_cast<std::ptrdiff_t>(all.size() / 2);
+        std::ranges::nth_element(all, half);
+        return *half;
+    };
+    return std::hypot(middle(along_x), middle(along_z)) * kParts / clip.seconds();
 }
 
 }  // namespace engine

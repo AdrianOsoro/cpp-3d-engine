@@ -9,7 +9,7 @@ layout(location = 1) flat in uint layer;
 layout(location = 2) flat in float cut;
 
 void main() {
-    if (how_there(pictures, vec3(on_image, layer), cut) < 0.0) {
+    if (covered_part(pictures, vec3(on_image, layer), cut) <= limit_of(gl_FragCoord.xy)) {
         discard;
     }
 }

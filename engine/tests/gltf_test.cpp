@@ -19,6 +19,7 @@
 #include "engine/tests/small_glb.hpp"
 #include "engine/tests/small_pictures.hpp"
 #include "engine/tools/convert/gltf.hpp"
+#include "engine/tools/convert/holes.hpp"
 #include "engine/tools/convert/picture.hpp"
 
 using namespace engine;
@@ -269,7 +270,24 @@ void test_reliefs() {
     }
 }
 
-// Bytes changed at random and files cut off. The build with sanitizers sees every step outside of the memory.
+// Under a hole lies the colour of what is beside it, and what is there stays as it is.
+void test_colour_of_holes() {
+    Image leaf{8, 8, {}};
+    for (int i = 0; i < 64; ++i) {
+        const bool there = i % 8 == 2;
+        leaf.rgba.insert(leaf.rgba.end(), {0, static_cast<std::uint8_t>(there ? 200 : 0), static_cast<std::uint8_t>(there ? 0 : 90), static_cast<std::uint8_t>(there ? 255 : 0)});
+    }
+    Image filled = leaf;
+    convert::colour_holes(filled);
+    for (std::size_t i = 0; i < filled.rgba.size(); i += 4) {
+        CHECK(filled.rgba[i] == 0 && filled.rgba[i + 1] == 200 && filled.rgba[i + 2] == 0 && filled.rgba[i + 3] == leaf.rgba[i + 3]);
+    }
+    Image nothing{4, 4, std::vector<std::uint8_t>(64)}, whole{1, 1, {9, 8, 7, 255}};
+    const Image before = nothing, same = whole;
+    convert::colour_holes(nothing), convert::colour_holes(whole);
+    CHECK(nothing.rgba == before.rgba && whole.rgba == same.rgba);
+}
+
 // What light passes through, and varnish.
 void test_layers() {
     const std::string text(kSquare), extensions = R"("extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":4}})";
@@ -282,16 +300,23 @@ void test_layers() {
     CHECK(near_to(pane.clear, 0.75F));
     const ShapeMaterial glass = got(with(text, extensions, R"("extensions":{"KHR_materials_transmission":{"transmissionFactor":0.6},"KHR_materials_clearcoat":{"clearcoatFactor":0.8,"clearcoatRoughnessFactor":0.1}})"));
     CHECK(near_to(glass.clear, 0.6F * (0.9F + 0.5F + 0.3F) / 3) && near_to(glass.varnish, 0.8F) && near_to(glass.varnish_rough, 0.1F));
+    // Holes come from the picture, so without one there are none; and a surface with holes is seen from both sides, so nothing is lost.
+    const auto cut = [](const std::string& from) { return with(from, R"("name":"copper",)", R"("name":"copper","alphaMode":"MASK","alphaCutoff":0.4,"doubleSided":true,)"); };
+    CHECK(got(cut(text)).holes == 0 && !read(glb(cut(text), square_data())).left_out.empty());
+    const convert::Read leaf = read(glb(cut(in_text(kSmallPngText)), square_data()));
+    CHECK(near_to(leaf.model.materials[0].holes, 0.4F) && leaf.model.materials[0].clear == 0 && leaf.left_out.empty());
     ShapeModel model = read(glb(text, square_data())).model;
     model.materials[0].clear = 0.5F, model.materials[0].varnish = 1, model.materials[0].varnish_rough = 0.2F;
+    model.materials[0].holes = 0.4F;
     CHECK(unpacked(packed(model)).materials == model.materials);
-    for (float ShapeMaterial::* const part : {&ShapeMaterial::clear, &ShapeMaterial::varnish, &ShapeMaterial::varnish_rough}) {
+    for (float ShapeMaterial::* const part : {&ShapeMaterial::clear, &ShapeMaterial::varnish, &ShapeMaterial::varnish_rough, &ShapeMaterial::holes}) {
         ShapeModel wrong = model;
         wrong.materials[0].*part = 1.5F;
         CHECK(throws<std::invalid_argument>([&] { packed(wrong); }));
     }
 }
 
+// Bytes changed at random and files cut off. The build with sanitizers sees every step outside of the memory.
 void test_damage() {
     Dice dice;
     const Bytes plain = glb(std::string(kSquare), square_data()), with_png = with_picture_inside(kSmallPng), ours = packed(read(with_png).model);
@@ -358,6 +383,7 @@ int main() {
     test_pictures();
     test_reliefs();
     test_layers();
+    test_colour_of_holes();
     test_damage();
     std::filesystem::remove_all(kFolder);
 }
