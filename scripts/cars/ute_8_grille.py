@@ -1,61 +1,90 @@
-"""The rounder ute's grille: the bright frame, open above, where a bright strip on the bonnet's edge closes it, and what it holds. Every edge was traced from
-photographs onto the skin; three of them agreed to within half a centimetre. All places are (x, z) as seen from ahead."""
+"""The rounder ute's grille as it is since 2024: one dull black frame with a comb above and a wide opening below, and a glossy bar that joins the lamps. Every
+edge was traced from photographs onto the skin. All places are (x, z) as seen from ahead."""
 import numpy as np
 
 from badge import badge
-from panels import both, grown, panel, rounded, smooth, sweep
-from ute_8_skin import STRIP, nose
+from panels import both, box, grown, inside, panel, rounded, sweep, turned
+from ute_8_skin import SKIN
 
-FORE = (0, -1, 0)
-FRAME = smooth([(0.455, 1.049), (0.476, 1.007), (0.496, 0.973), (0.524, 0.940), (0.550, 0.922), (0.583, 0.917), (0.597, 0.899), (0.608, 0.864), (0.611, 0.835), (0.605, 0.798), (0.593, 0.760), (0.575, 0.715), (0.556, 0.679), (0.538, 0.665), (0.515, 0.660), (0.460, 0.660), (0.442, 0.669), (0.414, 0.682), (0.380, 0.689), (0.340, 0.692), (0.200, 0.697)], 2)  # outside, downwards
-HOLE = smooth([(0.388, 1.041), (0.415, 1.000), (0.455, 0.948), (0.490, 0.902), (0.508, 0.868), (0.513, 0.845), (0.511, 0.820), (0.499, 0.785), (0.480, 0.750), (0.454, 0.732), (0.425, 0.727), (0.330, 0.725), (0.200, 0.728)], 2)  # and inside
-UNDER_STRIP = [(0.441, 1.060), (0.392, 1.051), (0.373, 1.055), (0.355, 1.063), (0.300, 1.066), (0.150, 1.068)]
+FORE, nose = (0, -1, 0), SKIN.nose
+BAND = 0.866  # the height at which the frame stands out furthest
+FIELD = [(0.352, 1.030), (0.378, 1.026), (0.413, 0.933), (0.406, 0.900), (0.396, 0.886)]  # what the comb fills, from above down its side
+BADGE = (0, 0.961)
 
 
-def mirrored(line):
-    return [(-x, z) for x, z in line]
+def face(uv):
+    """The frame's own face: from the band it falls back upwards to the comb, and downwards to the opening."""
+    z, wide = uv[:, 1], np.clip((0.40 - np.abs(uv[:, 0])) / 0.06, 0, 1)
+    out = np.interp(z, [0.722, 0.745, BAND - 0.006, BAND + 0.006, 0.895, 1.045], [0.002, 0.006, 0.020, 0.020, 0.004, 0.0])
+    return nose()(uv) - np.outer(out * (0.45 + 0.55 * wide), (0, 1, 0))
+
+
+def cells():
+    """The openings of the comb, six-cornered and in columns, each half a cell higher than the next."""
+    half = np.array([(-0.0445, 0), (-0.0290, 0.01585), (0.0290, 0.01585), (0.0445, 0), (0.0290, -0.01585), (-0.0290, -0.01585)])
+    field = rounded(both(FIELD[1:-1] + [(0.340, 0.870)]), 0.004, 0.02)
+    found = []
+    for column in range(1, 6):  # the badge hides the first
+        for row in range(5):
+            x, z = 0.0445 + 0.0737 * column, (0.9985 if column % 2 == 0 else 1.0145) - 0.0317 * row
+            cell = clipped(half + (x, z), field)
+            if cell is not None and z > 0.898:
+                found.append(rounded(grown(cell, -0.0014), 0.003, 0.01))
+    return found
+
+
+def clipped(cell, field):
+    """What of a cell lies within the field; nothing if that is only a splinter."""
+    fine = np.concatenate([a + (b - a) * np.linspace(0, 1, 40, endpoint=False)[:, None] for a, b in zip(cell, np.roll(cell, -1, 0))])
+    good = inside(fine, field)
+    if good.all():
+        return cell
+    kept = fine[good]
+    if len(kept) < 3 or np.ptp(kept[:, 0]) < 0.022 or np.ptp(kept[:, 1]) < 0.020:
+        return None
+    corners = [c for c in cell if inside(c[None], field)[0]]
+    crossings = [fine[i] for i in range(len(fine)) if good[i] != good[i - 1]]
+    points = np.array([*corners, *crossings])
+    way = points - points.mean(0)
+    return points[np.argsort(np.arctan2(way[:, 1], way[:, 0]))]
 
 
 def frame():
-    line = [*FRAME, *mirrored(FRAME)[::-1], *mirrored(HOLE), *HOLE[::-1]]
-    panel("bright frame", "chrome", nose(), grown(rounded(line, 0.003, 0.012), -0.001), FORE, roll=0.007, deep=0.05, sunk=-0.008, cell=0.012)
-    strip = [*mirrored(STRIP[:0:-1]), *STRIP[1:], *UNDER_STRIP, *mirrored(UNDER_STRIP)[::-1]]
-    panel("bright strip", "chrome", nose(), grown(rounded(strip, 0.005, 0.015), -0.0015), FORE, roll=0.006, deep=0.05, sunk=-0.008, cell=0.012)
+    line = rounded(both([(0.390, 1.0425), (0.4385, 0.9435), (0.4735, 0.889), (0.4825, 0.789), (0.3945, 0.7255)]), [0.006, 0.006, 0.03, 0.03, 0.03, 0.03, 0.03, 0.03, 0.006, 0.006], 0.02)
+    opening = rounded(both([(0.300, 0.829), (0.384, 0.741), (0.376, 0.734)]), [0.012, 0.008, 0.006, 0.006, 0.008, 0.012], 0.02)
+    combs = cells()
+    holes = [opening, *combs, *[c[::-1] * (-1, 1) for c in combs]]
+    folds = [((-0.40, z), (0.40, z)) for z in (BAND - 0.006, BAND + 0.006, 0.895)] + [((s * 0.34, 0.862), (s * 0.398, 0.745)) for s in (1, -1)]
+    panel("grille frame", "black plastic", face, line, FORE, holes, roll=0.0010, deep=0.022, sunk=0.003, cell=0.014, folds=folds)
+    panel("behind the grille", "dark", nose(0.075), grown(line, 0.01), FORE, cell=0.05)
 
 
-def face():
-    """Glossy black, with three openings: two above, on either side of a bright line, and one below the broad band."""
-    upper = rounded(both([(0.310, 1.028), (0.335, 1.021), (0.351, 1.000), (0.365, 0.970), (0.359, 0.963)]), 0.004, 0.02)
-    middle = rounded(both([(0.385, 0.951), (0.432, 0.946), (0.452, 0.922), (0.462, 0.903)]), 0.005, 0.02)
-    lower = rounded(both([(0.236, 0.825), (0.352, 0.809), (0.390, 0.779), (0.425, 0.742)]), 0.008, 0.02)
-    line = rounded(both([(0.350, 1.056), *HOLE]), 0.006, 0.02)
-    panel("grille face", "gloss black", nose(), grown(line, 0.006), FORE, [upper, middle, lower], roll=0.004, deep=0.035, sunk=0.014, cell=0.018)
-    panel("behind the grille", "dark", nose(0.065), grown(line, 0.01), FORE, cell=0.05)
-    cheek = rounded([(0.336, 1.035), (0.384, 1.034), (0.402, 1.002), (0.421, 0.959), (0.378, 0.957), (0.355, 1.004)], 0.004, 0.02)
-    panel("grille cheek", "rim silver", nose(), cheek, FORE, roll=0.002, deep=0.01, sunk=0.009, cell=0.02, mirror=True)
-    line_across(0.345, 1.033, 0.0032, 0.007, "rim silver")
-    line_across(0.366, 0.9575, 0.0018, 0.007, "rim silver")
-    line_across(0.480, 0.896, 0.0030, 0.007, "satin")
+def bar():
+    """From lamp to lamp, narrow in the middle, broad where it runs down beside the lamps."""
+    line = rounded(both([(0.391, 1.0445), (0.4395, 0.9455), (0.5090, 0.9490), (0.4460, 1.0560)]), [0.004, 0.003, 0.003, 0.004, 0.004, 0.003, 0.003, 0.004], 0.02)
+    middle = [(-x, 1.0530) for x in (0.40, 0.2)] + [(x, 1.0530) for x in (0.2, 0.40)]
+    line = rounded([(-0.391, 1.0445), (0.391, 1.0445), (0.4395, 0.9455), (0.5090, 0.9490), (0.4460, 1.0560), *middle[::-1], (-0.4460, 1.0560), (-0.5090, 0.9490), (-0.4395, 0.9455)], 0.002, 0.02)
+    panel("grille bar", "smoky", nose(), line, FORE, roll=0.0025, deep=0.03, sunk=-0.002, cell=0.014)
+    panel("above the bar", "black plastic", nose(), rounded(both([(0.445, 1.0735), (0.449, 1.055)]), 0.002, 0.02), FORE, sunk=0.022, cell=0.03)
 
 
-def line_across(wide, z, half, back, stuff):
-    x = np.linspace(-wide, wide, 40)
-    sweep("grille line", stuff, nose(back)(np.column_stack([x, np.full(40, z)])), [(-half * 2.4, -half), (half * 2.4, -half), (half * 2.4, half), (-half * 2.4, half)], (0, 0, 1))
-
-
-def mesh():
-    for wide, z in ((0.342, 1.006), (0.352, 0.987), (0.445, 0.930), (0.360, 0.800), (0.395, 0.764)):
-        line_across(wide, z, 0.0022, 0.024, "gloss black")
-    for z in np.arange(0.750, 1.03, 0.0125):
-        if z < 0.82 or z > 0.905:
-            line_across(0.40 if z < 0.96 else 0.35, z, 0.0012, 0.044, "black plastic")
-    for x in np.arange(-0.44, 0.441, 0.11):
-        for low, high in ((0.960, 1.030), (0.900, 0.952), (0.740, 0.825)):
-            if abs(x) < (0.35 if low > 0.95 else 0.43):
-                sweep("grille rib", "black plastic", nose(0.028)(np.array([(x, low), (x, (low + high) / 2), (x, high)])), [(-0.0015, -0.006), (0.0015, -0.006), (0.0015, 0.006), (-0.0015, 0.006)], (0, -1, 0))
+def in_the_opening():
+    def across(name, stuff, wide, z, thick, back):
+        x = np.linspace(-wide, wide, 40)
+        sweep(name, stuff, nose(back)(np.column_stack([x, np.full(40, z)])), [(-0.006, -thick), (0.006, -thick), (0.006, thick), (-0.006, thick)], (0, 0, 1))
+    across("grille line", "satin", 0.330, 0.804, 0.0014, 0.012)
+    across("grille line", "satin", 0.362, 0.770, 0.0014, 0.012)
+    for z in np.arange(0.742, 0.832, 0.0115):  # what cools the engine
+        across("cooler", "dark metal", 0.285, z, 0.0026, 0.055)
+    for x in (-0.263, -0.1315, 0, 0.1315, 0.263):
+        sweep("grille post", "black plastic", nose(0.016)(np.array([(x, 0.732), (x, 0.780), (x, 0.832)])), [(-0.0014, -0.006), (0.0014, -0.006), (0.0014, 0.006), (-0.0014, 0.006)], FORE)
+    front = float(nose()(np.array([(0.0, 0.80)]))[0, 1])
+    box("camera foot", "black plastic", (-0.055, front + 0.012, 0.780), (0.055, front + 0.05, 0.834), 0.005)
+    box("camera", "gloss black", (-0.020, front - 0.004, 0.786), (0.020, front + 0.03, 0.822), 0.005)
+    turned("camera eye", "lens", (0, front - 0.002, 0.803), FORE, [(0, 0.010), (0.005, 0.010), (0.006, 0.008), (0.004, 0.006), (0.005, 0.0)], 28)
 
 
 def grille():
-    for build in (frame, face, mesh):
+    for build in (frame, bar, in_the_opening):
         build()
-    badge(nose(-0.010), (0, 0.979), (0.101, 0.067), (0.084, 0.054), (0.006, 0.006))
+    badge(nose(-0.014), BADGE, (0.0985, 0.0705), (0.0845, 0.0575), (0.006, 0.006))
