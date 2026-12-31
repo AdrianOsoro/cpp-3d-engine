@@ -1,0 +1,95 @@
+"""What the cab of a round-shouldered car carries outside, whichever car it is: handles, mirrors, wipers, running boards, mud flaps. See round_skin.py."""
+import numpy as np
+
+from panels import box, grown, keep, keep_ring, panel, ring, rounded, sweep, turned
+
+LEFT = (1, 0, 0)
+
+
+def handle(side, y, z, stuff="chrome"):
+    """A bow over a hollow, for fingers from above or below."""
+    hollow = rounded([(y - 0.075, z - 0.030), (y + 0.080, z - 0.030), (y + 0.080, z + 0.030), (y - 0.075, z + 0.030)], 0.028)
+    panel("handle hollow", "black plastic", side, hollow, LEFT, roll=0.004, sunk=0.002, deep=0.01, mirror=True)
+    at = side(np.array([(y, z)]))[0]
+    t = np.linspace(-1, 1, 24)
+    path = np.stack([np.full(24, at[0] - 0.018) + 0.052 * (1 - np.abs(t) ** 5), y + 0.132 * t, np.full(24, z)], 1)
+    sweep("handle", stuff, path, ring(0.0225, 20, 0.6), LEFT, mirror=True)
+
+
+def lock(side, y, z, stuff="chrome"):
+    turned("lock", stuff, side(np.array([(y, z)]))[0], LEFT, [(0, 0.011), (0.003, 0.011), (0.004, 0.009), (0.004, 0)], 20, True)
+
+
+def panes(screen):
+    """The windscreen in its rubber."""
+    t = np.linspace(0, 1, 14)
+    edge = screen.rim(t)
+    whole = np.array([*zip(edge, t), *zip(-edge[::-1], t[::-1])])
+    line = rounded(whole, [0.03, *[1.0] * 12, 0.05, 0.05, *[1.0] * 12, 0.03], 0.05)
+    ahead = (0, -1, 0.9)
+    panel("screen rubber", "black rubber", screen, grown(line, -0.002), ahead, [grown(line, -0.020)], roll=0.004, deep=0.02, sunk=0.002, cell=0.06)
+    panel("screen pane", "glass", screen, grown(line, -0.016), ahead, roll=0.001, deep=0.003, sunk=0.004, cell=0.05)
+
+
+def cowl(screen, half, fore, deep, low):
+    """The black grid at the foot of the windscreen: `half` as wide, from y = `fore` on so deep, its middle at the height `low`."""
+    bow = lambda x, y: y + (screen.bow[0] - 0.015) * (x / (screen.wide[0] + 0.002)) ** 2  # noqa: E731
+    lies = lambda uv: np.stack([uv[:, 0], uv[:, 1], low + 0.012 * (np.abs(uv[:, 0]) / 0.75) ** 2 + 0.10 * (uv[:, 1] - fore - 0.045 - (screen.bow[0] - 0.010) * (uv[:, 0] / (screen.wide[0] + 0.002)) ** 2)], 1)  # noqa: E731
+    xs = np.linspace(-half, half, 24)
+    panel("cowl", "black plastic", lies, rounded([*[(x, bow(x, fore)) for x in xs], *[(x, bow(x, fore + deep)) for x in xs[::-1]]], 0.01, 0.05), (0, 0, 1), cell=0.05)
+
+
+def wipers(screen, pivots=(0.46, -0.14)):
+    for pivot in pivots:  # they rest on the glass
+        lies = screen(np.array([(pivot, 0.02), (pivot - 0.30, 0.070), (pivot - 0.02, 0.045), (pivot - 0.56, 0.085)])) + (0, -0.010, 0.013)
+        sweep("wiper", "black plastic", [lies[0], (lies[0] + lies[1]) / 2 + (0, -0.006, 0.008), lies[1]], ring(0.0055, 8), (0, -1, 1))
+        blade = screen(np.column_stack([np.linspace(pivot - 0.02, pivot - 0.58, 12), np.linspace(0.045, 0.085, 12)])) + (0, -0.010, 0.012)
+        sweep("wiper blade", "black rubber", blade, [(-0.004, -0.011), (0.004, -0.011), (0.005, 0.006), (-0.005, 0.006)], (0, -0.6, 0.8))
+
+
+def aerial(y, z):
+    """A low fin on the roof."""
+    fin = np.array([(0, 0.0), (0.03, 0.010), (0.10, 0.034), (0.155, 0.060), (0.17, 0.060), (0.175, 0.0)]) + (y, 0)
+    for k in (1, -1):
+        keep("aerial", "gloss black", [(k * 0.016 * (1 - up / 0.075), at, z + up) for at, up in fin], [tuple(range(6)) if k < 0 else tuple(range(6))[::-1]])
+
+
+def running_board(step, a, b, grips):
+    """`step`: its cross-section, (x, z), from its foot within over the outer edge to its top within. From y = a to b, its ends drawn in. `grips`: the first
+    and the last piece of rubber on it, and how many."""
+    step = np.array(step)
+    ys = np.array([a - 0.10, a - 0.02, a + 0.10, *np.linspace(a + 0.2, b - 0.2, 8), b - 0.10, b + 0.02, b + 0.10])
+    drawn = np.interp(ys, [a - 0.10, a + 0.12, b - 0.12, b + 0.10], [0.130, 0, 0, 0.130])
+    many, few, inner = len(ys), len(step), step[0, 0] + 0.01
+    places = np.stack([np.maximum(step[None, :, 0] - drawn[:, None], inner), np.repeat(ys[:, None], few, 1), np.repeat(step[None, :, 1], many, 0)], 2).reshape(-1, 3)
+    faces = [(i * few + k, i * few + (k + 1) % few, (i + 1) * few + (k + 1) % few, (i + 1) * few + k) for i in range(many - 1) for k in range(few)]
+    keep("step", "black plastic", places, [f[::-1] for f in faces], None, True)
+    top, far = step[-2, 1], step[:, 0].max()
+    for y in np.linspace(*grips):
+        box("step grip", "black rubber", (far - 0.123, y - 0.042, top - 0.004), (far - 0.030, y + 0.042, top + 0.0075), 0.003, True)
+
+
+def mirrors(middle, wide, high, arm, cap="chrome", lamp=None):
+    """`middle` of the housing's fore end, half its width and height; `arm`: the three points of its foot; `lamp`: two corners of the indicator in it."""
+    middle = np.array(middle)
+    shell = np.array([(0.0, 0.0), (0.012, 0.5), (0.04, 0.80), (0.085, 0.96), (0.125, 1.0)])  # backwards, and how large it is there
+    t = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+    square = lambda c: np.sign(c) * np.abs(c) ** 0.55  # noqa: E731
+    outline = lambda d, g, aside: np.column_stack([middle[0] + aside + wide * g * square(np.cos(t)) * (1 - 0.10 * np.sin(t)), np.full(40, middle[1] + d), middle[2] + high * g * square(np.sin(t))])  # noqa: E731
+    ringed = [outline(d, g, 0.10 * d) for d, g in shell]
+    keep_ring("mirror cap", cap, [r + (r - middle) * (0.018, 0, 0.018) - (0, 0.002, 0) for r in ringed[:4]], np.sin(t) > -0.30)  # a cap ahead, black behind and below
+    keep_ring("mirror", "gloss black", ringed, np.ones(40, bool))
+    glass = [outline(d, g, 0.0125) for d, g in ((0.125, 1.0), (0.121, 0.96), (0.118, 0.90))]
+    keep_ring("mirror rim", "black plastic", glass, np.ones(40, bool), facing=1)
+    plate = np.column_stack([glass[2][:, 0], np.full(40, middle[1] + 0.119), glass[2][:, 2]])
+    keep("mirror glass", "mirror", plate, [tuple(range(40))], np.tile((0, 1, 0), (40, 1)), True)
+    sweep("mirror arm", "black plastic", arm, ring(0.036, 20, 0.70), (0, 1, 0), mirror=True)
+    if lamp:
+        box("mirror lamp", "amber", *lamp, 0.005, True)
+
+
+def mud_flap(y, inner, outer, high):
+    """Behind a wheel: from x = inner to outer, up to `high` where it meets the car."""
+    line = rounded([(inner, 0.24), (outer, 0.24), (outer - 0.010, high - 0.04), (inner, high)], 0.02)
+    for back, way, deep in ((y, -1, 0.012), (y + 0.008, 1, 0.004)):
+        panel("flap", "black rubber", lambda uv, back=back: np.stack([uv[:, 0], back + 0.10 * (uv[:, 1] - 0.4), uv[:, 1]], 1), line, (0, way, 0), deep=deep, mirror=True)
