@@ -11,7 +11,7 @@ else()
 endif()
 find_package(Threads REQUIRED)
 
-file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp animation/*.cpp sound/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp platform/*.cpp menu/*.cpp app/loop.cpp app/explain.cpp app/live_numbers.cpp app/record.cpp)
+file(GLOB engine_sources CONFIGURE_DEPENDS base/*.cpp animation/*.cpp sound/*.cpp minds/*.cpp voxel/*.cpp change/*.cpp physics/*.cpp ways/*.cpp hands/*.cpp things/*.cpp creatures/*.cpp view/*.cpp draw/*.cpp platform/*.cpp menu/*.cpp app/loop.cpp app/explain.cpp app/live_numbers.cpp app/record.cpp)
 add_library(engine ${engine_sources})
 target_include_directories(engine PUBLIC ${ENGINE_ROOT})
 target_compile_features(engine PUBLIC cxx_std_23)
@@ -36,8 +36,9 @@ target_link_libraries(engine_replica PUBLIC engine generator render)
 add_test(NAME engine_layers COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers.cmake)
 add_test(NAME engine_named COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/named.cmake)
 add_test(NAME engine_lengths COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/lengths.cmake)
+add_test(NAME engine_names COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/names.cmake)
 add_test(NAME engine_third_party COMMAND ${CMAKE_COMMAND} -DROOT=${ENGINE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/third_party.cmake)
-set_tests_properties(engine_layers engine_named engine_lengths engine_third_party PROPERTIES LABELS engine_alone)
+set_tests_properties(engine_layers engine_named engine_names engine_lengths engine_third_party PROPERTIES LABELS engine_alone)
 
 # Counts what each thread asks of the heap, in those programs alone that link it: its new and delete take the place of the
 # usual ones. An object library, or the linker would leave out what nobody calls by name. std::stacktrace is in stdc++exp, a part

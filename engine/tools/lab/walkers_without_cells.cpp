@@ -9,6 +9,7 @@
 
 #include "engine/rigid/walker.hpp"
 #include "engine/tools/lab/bodies.hpp"
+#include "engine/tools/lab/checkered_land.hpp"
 #include "engine/tools/lab/scene.hpp"
 
 namespace lab {
@@ -17,9 +18,7 @@ using namespace engine;
 
 namespace {
 
-constexpr float kHalf = 24;    // metres: half the land's size
-constexpr float kCell = 0.5F;  // of its triangles
-constexpr int kSquare = 4;     // cells
+constexpr float kHalf = 24;  // metres: half the land's size
 constexpr float kPace = 2.2F, kGlide = 1;  // metres a second: of those who walk, and of the sledge
 constexpr float kLanes[] = {-5, 1.5F, -11, 6, 12.5F};  // the z of each: what is high lies behind
 constexpr float kPi = 3.14159265F;
@@ -35,7 +34,6 @@ float land(float x, float z) {
 class WalkersWithoutCells final : public Scene {
 public:
     explicit WalkersWithoutCells(Host& host) : jobs_(host.jobs()), painter_(host.painter()), bodies_(host.painter()) {
-        add_land();
         for (int i = 0; i < 7; ++i) {  // up seven steps, and down as many
             const float x = -4.2F + static_cast<float>(i) * 0.4F, high = static_cast<float>(i + 1) * 0.28F;
             block({x, 0, kLanes[0] - 1.5F}, {x + 0.4F, high, kLanes[0] + 1.5F});
@@ -57,14 +55,6 @@ public:
             people_.push_back({rigid::Walker(from), colours[i], from});
         }
     }
-    ~WalkersWithoutCells() override {
-        painter_.place_shapes({});
-        for (const ShapeHandle shape : land_shapes_) {
-            painter_.forget_shape(shape);
-        }
-    }
-    WalkersWithoutCells(const WalkersWithoutCells&) = delete;
-    WalkersWithoutCells& operator=(const WalkersWithoutCells&) = delete;
 
     View view() const override { return {{9, 12.5, 24}, {0.2, 0, 0}}; }
 
@@ -84,9 +74,6 @@ public:
     }
 
     void draw(Picture& picture, double share) override {
-        const Placement at = placement(Transform{}, picture.camera.eye);
-        land_ = {{{at, {.red = 0.13F, .green = 0.21F, .blue = 0.09F}}, {at, {.red = 0.17F, .green = 0.26F, .blue = 0.12F}}}};
-        const std::array<ShapeGroup, 2> land_groups{{{.shape = land_shapes_[0], .things = {&land_[0], 1}, .who = {}}, {.shape = land_shapes_[1], .things = {&land_[1], 1}, .who = {}}}};
         bodies_.begin();
         std::uint64_t who = 0;
         for (const Shown& s : shown_) {
@@ -97,7 +84,7 @@ public:
             bodies_.draw(picture, kPerson, {feet.at + Vec3{0, 0.9F, 0}, {}}, p.colour, false, ++who);
             bodies_.draw(picture, kEyes, {feet.at + Vec3{0.24F, 1.55F, 0}, {}}, {50, 50, 60}, false, ++who);
         }
-        bodies_.end(land_groups);
+        bodies_.end(land_.seen_from(picture.camera.eye));
     }
 
     std::uint64_t state() const override {
@@ -148,36 +135,6 @@ private:
         double top = 0;
     };
 
-    void add_land() {
-        std::array<Shape, 2> shapes;  // squares of two metres in two shades, for the eye to measure by
-        std::vector<Vec3> corners;
-        std::vector<std::uint32_t> triangles;
-        const int cells = static_cast<int>(2 * kHalf / kCell);
-        for (int z = 0; z < cells; ++z) {
-            for (int x = 0; x < cells; ++x) {
-                Shape& shape = shapes[static_cast<std::size_t>((x / kSquare + z / kSquare) % 2)];
-                const auto at = [&](int right, int down) {
-                    const float to_x = static_cast<float>(x + right) * kCell - kHalf, to_z = static_cast<float>(z + down) * kCell - kHalf;
-                    return Vec3{to_x, land(to_x, to_z), to_z};
-                };
-                for (const std::array<Vec3, 3>& three : {std::array{at(0, 0), at(0, 1), at(1, 1)}, std::array{at(0, 0), at(1, 1), at(1, 0)}}) {
-                    const Vec3 out = unit(cross(three[1] - three[0], three[2] - three[0]));
-                    for (const Vec3 corner : three) {
-                        shape.triangles.push_back(static_cast<std::uint32_t>(shape.corners.size()));
-                        triangles.push_back(static_cast<std::uint32_t>(corners.size()));
-                        shape.corners.push_back({.at = corner, .normal = out});  // each triangle is flat, so that one sees over what they walk
-                        corners.push_back(corner);
-                    }
-                }
-            }
-        }
-        for (std::size_t shade = 0; shade < 2; ++shade) {
-            land_shapes_[shade] = painter_.keep_shape(shapes[shade]);
-        }
-        rigid::Setup ground;
-        ground.ground = std::make_shared<const rigid::Ground>(corners, triangles);
-        world_.add(ground);
-    }
     void block(Vec3 low, Vec3 high) {
         rigid::Setup s{.solid = {.half = (high - low) * 0.5F}, .where = {Place{} + (low + high) * 0.5F, {}}};
         s.density = 0;
@@ -193,8 +150,7 @@ private:
     Painter& painter_;
     Bodies bodies_;
     rigid::World world_;
-    std::array<ShapeHandle, 2> land_shapes_{};
-    std::array<ShapeThing, 2> land_;
+    CheckeredLand land_{painter_, world_, kHalf, land};
     std::vector<Shown> shown_;
     std::vector<Person> people_;
     int steps_ = 0;

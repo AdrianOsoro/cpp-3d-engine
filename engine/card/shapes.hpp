@@ -38,7 +38,7 @@ public:
     Textures& textures() { return textures_; }
     void place(std::span<const ShapeGroup> groups);  // the spans in them must stay until send()
 
-    // For each picture, in this order. The world's Frame is the first uniform of both stages, and what light.glsl reads is bound.
+    // For each picture, in this order. The world's FrameUniform is the first uniform of both stages, and what light.glsl reads is bound.
     // These use an index buffer of their own.
     // `before`: the picture before has to do with this one, see OldPlaces.
     void send(SDL_GPUCommandBuffer* buffer, bool before);

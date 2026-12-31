@@ -1,0 +1,1 @@
+engine_test(rigid_way_map_test LINK engine_rigid)

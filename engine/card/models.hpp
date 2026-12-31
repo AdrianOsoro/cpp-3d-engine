@@ -32,7 +32,7 @@ public:
     void forget(ModelHandle model);
     void place(std::span<const ModelGroup> groups);  // the spans in them must stay until send()
 
-    // For each picture, in this order. The world's Frame is the first uniform of both stages, and what light.glsl reads is bound.
+    // For each picture, in this order. The world's FrameUniform is the first uniform of both stages, and what light.glsl reads is bound.
     // `before`: the picture before has to do with this one, see OldPlaces.
     void send(SDL_GPUCommandBuffer* buffer, bool before);
     void draw_solid(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // while edges are smoothed over time only those that stand still

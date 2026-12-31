@@ -82,7 +82,7 @@ public:
     void stop(PlayingId id, float seconds = 0);
     bool plays(PlayingId id) const { return id.slot < slots_.size() && slots_[id.slot].used && slots_[id.slot].round == id.round; }
     void listen(const Ears& ears);
-    void set_room(const Room& room);       // in which the ears are
+    void set_room(const EchoingRoom& room);       // in which the ears are
     void set_volume(Bus bus, float volume);
     void set_volume(float volume);         // of everything
     void tick();                           // sends on what the queue had no room for, and gives back what has ended

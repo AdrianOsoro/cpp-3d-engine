@@ -8,10 +8,12 @@
 #include "engine/base/jobs.hpp"
 #include "engine/rigid/world.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/tests/rigid_land.hpp"
 #include "engine/tests/dice.hpp"
 
 using namespace engine;
 using namespace engine::rigid;
+using rigid_land::land;
 
 namespace {
 
@@ -109,21 +111,6 @@ void test_triangle() {
     CHECK(seen > 10'000 && worst < 0.012f);  // of which 0.01 are the steps in which points are tried
 }
 
-std::shared_ptr<const Ground> land(int cells, float edge, auto high) {
-    std::vector<Vec3> corners;
-    std::vector<std::uint32_t> triangles;
-    for (int z = 0; z <= cells; ++z) {
-        for (int x = 0; x <= cells; ++x) {
-            const float at_x = (static_cast<float>(x) - static_cast<float>(cells) / 2) * edge, at_z = (static_cast<float>(z) - static_cast<float>(cells) / 2) * edge;
-            corners.push_back({at_x, high(at_x, at_z), at_z});
-            if (x < cells && z < cells) {
-                const auto a = static_cast<std::uint32_t>(z * (cells + 1) + x), b = a + static_cast<std::uint32_t>(cells) + 1;
-                triangles.insert(triangles.end(), {a, b, b + 1, a, b + 1, a + 1});
-            }
-        }
-    }
-    return std::make_shared<const Ground>(corners, triangles);
-}
 float hills(float x, float z) { return 1.5f * std::sin(x * 0.35f) * std::cos(z * 0.3f) + 0.4f * std::sin(x * 1.1f + z * 0.7f); }
 
 void add_floor(World& world, bool triangles, float slant = 0) {

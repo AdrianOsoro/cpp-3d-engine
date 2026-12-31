@@ -17,6 +17,7 @@ endif()
 set(steps_Cars 560)  # the red one has jumped and stands among the crates
 set(steps_Climb_and_swim 3600)  # all have been round, and the scene has checked it
 set(steps_Cloth_and_jelly 420)  # what fell in lies in the net, and the scene has checked it
+set(steps_Crossing 3300)  # both crowds have changed sides, and the scene has checked that nobody walked into anybody
 set(steps_Crowd_between_pillars 1800)
 set(steps_Dark_house 350)  # the door is open and the lamp is lit
 set(steps_Explosions 547)  # one whole round, and then the flash of the second
