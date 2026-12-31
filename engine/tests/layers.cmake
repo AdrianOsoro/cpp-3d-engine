@@ -6,7 +6,7 @@
 #   engine/measure                   only itself: any program can be measured with it
 #   engine/voxel                     base and itself
 #   engine/physics                   base, voxel and itself: it needs no picture and no window
-#   engine/ways                      base, voxel, physics and itself; search.hpp only base, so that it serves worlds without cells
+#   engine/ways                      base, voxel, physics and itself
 #   engine/change                    base, voxel and itself
 #   engine/hands                     base, voxel, physics, change and itself
 #   engine/things                    base and itself: a store for things of any kind of game
