@@ -50,7 +50,7 @@ def on_both_sides(folds):
 def shell(arch):
     """The painted part; `arch` is its edge over the wheel, from the corner down."""
     fog = rounded(ahead(FOG), [0.02, 0.03, 0.05, 0.03, 0.03, 0.03, 0.02, 0.02, 0.012, 0.012, 0.02, 0.03, 0.012], 0.015)
-    above = [(MIDDLE, 0.7245), (-1.123, 0.7225), (-1.027, 0.788), (-1.032, 0.888), (-1.057, 0.945), (-0.968, 0.947), (INNER[1], 0.932), *BELOW[::-1], SEAM, *CORNER[::-1], *arch]
+    above = [(MIDDLE, 0.7245), (-1.123, 0.7225), (-1.027, 0.788), (-1.032, 0.888), (-1.057, 0.945), (-0.953, 0.948), (INNER[1], 0.932), *BELOW[::-1], SEAM, *CORNER[::-1], *arch]
     below = [(-0.500, 0.380), (-0.732, 0.391), (-0.850, 0.398), (-0.907, 0.498), (-0.996, 0.578), (-1.038, 0.607), (-1.052, 0.632), (MIDDLE, 0.638)]
     half = ahead([*above[1:], *below[:-1]])
     line = rounded([*half, *[(-a, z) for a, z in half[::-1]]], 0.005, 0.02)

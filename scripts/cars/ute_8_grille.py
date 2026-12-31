@@ -62,12 +62,14 @@ def frame():
 
 
 def bar():
-    """From lamp to lamp, narrow in the middle, broad where it runs down beside the lamps."""
-    line = rounded(both([(0.391, 1.0445), (0.4395, 0.9455), (0.5090, 0.9490), (0.4460, 1.0560)]), [0.004, 0.003, 0.003, 0.004, 0.004, 0.003, 0.003, 0.004], 0.02)
-    middle = [(-x, 1.0530) for x in (0.40, 0.2)] + [(x, 1.0530) for x in (0.2, 0.40)]
-    line = rounded([(-0.391, 1.0445), (0.391, 1.0445), (0.4395, 0.9455), (0.5090, 0.9490), (0.4460, 1.0560), *middle[::-1], (-0.4460, 1.0560), (-0.5090, 0.9490), (-0.4395, 0.9455)], 0.002, 0.02)
+    """From lamp to lamp, narrow in the middle; beside the lamps it runs down as a broad strip whose inner side, turned to the comb, is black."""
+    outer, inner = [(0.545, 0.9490), (0.484, 1.0560)], [(0.436, 1.0445), (0.506, 0.9480)]
+    middle = [(x, 1.0530) for x in (0.40, 0.2, -0.2, -0.40)]
+    line = rounded([*[(-x, z) for x, z in inner[::-1]], *inner, *outer, *middle, *[(-x, z) for x, z in outer[::-1]]], 0.002, 0.02)
     panel("grille bar", "smoky", nose(), line, FORE, roll=0.0025, deep=0.03, sunk=-0.002, cell=0.014)
-    panel("above the bar", "black plastic", nose(), rounded(both([(0.445, 1.0735), (0.449, 1.055)]), 0.002, 0.02), FORE, sunk=0.022, cell=0.03)
+    side_ = rounded([(0.391, 1.0435), (0.4395, 0.9455), (0.5045, 0.9475), (0.4345, 1.0435)], 0.0015, 0.02)
+    panel("grille bar's side", "gloss black", nose(), side_, FORE, roll=0.001, deep=0.03, sunk=0.003, cell=0.014, mirror=True)
+    panel("above the bar", "black plastic", nose(), rounded(both([(0.483, 1.0735), (0.487, 1.055)]), 0.002, 0.02), FORE, sunk=0.022, cell=0.03)
 
 
 def in_the_opening():

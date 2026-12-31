@@ -6,7 +6,7 @@ from panels import circle, grown, panel, rounded, sweep
 from ute_8_skin import WING_TOP, side
 
 FACING = (0.5, -0.8, 0)
-INNER = -1.045, -0.957  # where it meets the frame of the grille, above and below
+INNER = -1.000, -0.938  # where it meets the frame of the grille, above and below
 SEAM = (-0.420, 0.958)  # here wing, bumper and lamp meet
 REAR = [(-0.284, 1.115), (-0.297, 1.087), (-0.333, 1.042), (-0.373, 0.999), SEAM]  # beside the wing, downwards
 BELOW = [(-0.465, 0.947), (-0.527, 0.941), (-0.595, 0.940), (-0.900, 0.936)]  # above the bumper, forwards

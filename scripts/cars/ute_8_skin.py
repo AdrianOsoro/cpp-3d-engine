@@ -20,9 +20,18 @@ REAR = table([(0.40, 0.03), (0.80, 0.010), (0.90, 0.0), (1.20, 0.0), (1.33, 0.01
 SHOULDER = table([(-0.54, 1.42), (-0.41, 1.30), (-0.30, 1.19), (-0.24, 1.170), (-0.16, 1.176), (-0.10, 1.186), (0.05, 1.220), (0.15, 1.254), (0.245, 1.298), (0.35, 1.338), (0.48, 1.364), (0.60, 1.376)], 0.02)  # height of the wing where it has rolled over
 
 
+LEANS_AT_LAMP = table([(0.86, 0.0), (0.93, 0.010), (0.98, 0.014), (1.01, 0.009), (1.042, -0.003), (1.087, -0.017), (1.115, -0.031), (1.152, -0.044), (1.20, -0.046)], 0.006)
+
+
+def at_lamp(u, v):
+    """Beside the outer end of the lamp the wing leans in more than the doors do: there the edge of the lamp runs outwards as it goes down, by four centimetres."""
+    ahead, over = np.interp(v, (0.96, 1.15), (-0.66, -0.80)), np.interp(v, (0.96, 1.15), (0.22, 0.52))  # it begins softly
+    return LEANS_AT_LAMP(v) * smooth((u - ahead) / over) * smooth((0.04 - u) / 0.30)
+
+
 def swell(u, v):  # over the wheels, and where the grille stands more upright than the lamps beside it
     far = np.minimum(np.hypot(u + 0.02, v - 0.42), np.hypot(u - AXLES, v - 0.42))
-    return 0.022 * smooth((0.68 - far) / 0.15) + (FRONT(v) - UPRIGHT(v)) * smooth((GRILLE_ENDS - u) / 0.24)
+    return at_lamp(u, v) + 0.022 * smooth((0.68 - far) / 0.15) + (FRONT(v) - UPRIGHT(v)) * smooth((GRILLE_ENDS - u) / 0.24)
 
 
 def with_faces(faces):
