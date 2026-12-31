@@ -136,6 +136,7 @@ void GameMenu::know_worlds(std::vector<std::string> worlds) {
     start.push_back(button("quit", "Quit"));
     menu_.set_entries("start", std::move(start));
     std::vector<Entry> all;
+    all.reserve(worlds_.size());
     for (const std::string& world : worlds_) {
         all.push_back(button("world", world));
     }

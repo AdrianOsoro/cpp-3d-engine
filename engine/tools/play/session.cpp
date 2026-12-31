@@ -236,7 +236,7 @@ std::string Session::name_of_cell(Int3 cell) {
 
 void Session::show_creatures(const Camera& camera, std::vector<DrawItem>& items, std::vector<DrawItem>& throwing) {
     if (!figures_) {
-        const CellId kind = loader_.names().number(std::string(replica::creature_look()));
+        const CellId kind = loader_.names().number(replica::creature_look());
         if (const LookTable* const looks = loader_.looks_of(kind)) {
             figures_.emplace(painter_, *looks, kind, standing_figure());
         }

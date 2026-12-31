@@ -76,7 +76,7 @@ std::string Bindings::to_text() const {
             out += start + "\n";
         }
         for (const std::string& input : inputs_[i]) {
-            out += start + " " + input + "\n";
+            out.append(start).append(" ").append(input).append("\n");
         }
     }
     return out;

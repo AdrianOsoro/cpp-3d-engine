@@ -40,6 +40,7 @@ void join_flush(BreakPlan& plan, const Strength& strength, float gap) {
         reach.push_back(std::sqrt(dot(p.solid.half, p.solid.half)));
     }
     std::vector<std::pair<std::uint32_t, std::uint32_t>> joined;
+    joined.reserve(plan.seams.size());
     for (const BreakSeam& s : plan.seams) {
         joined.push_back(std::minmax(s.seam.one, s.seam.two));
     }
