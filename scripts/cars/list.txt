@@ -2,3 +2,4 @@
 # and how many triangles the copy for close by may have.
 ute_70 ute_70 5.757 2300 -y 450000
 wagon_70 wagon_70 5.076 2300 -y 520000
+ute_8 ute_8 5.394 2100 -y 500000

@@ -10,8 +10,9 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cabin import below, inside_cab, window  # noqa: E402
 from panels import box, grown, panel, ring, rounded, sweep, turned  # noqa: E402
-from s70_body import DOOR_BACK, TYRE, WIDE, below, doors, flare, inside_cab, outside_parts, top, wheels, window, windscreen  # noqa: E402
+from s70_body import DOOR_BACK, FRONT_TRACK, REAR_TRACK, TYRE, WIDE, doors, flare, outside_parts, top, wheels, windscreen  # noqa: E402
 from s70_nose import nose  # noqa: E402
 from s70_skin import CREASES, GAP, LEFT, half_wide  # noqa: E402
 from studio import build  # noqa: E402
@@ -176,7 +177,7 @@ def parts(name):
     outside_parts(2.17)
     flare(REAR_ARCH, (AXLES, 0.45))
     box("rear flap", "black rubber", (0.60, AXLES + 0.475, 0.24), (0.885, AXLES + 0.487, 0.60), 0.004, True)
-    below(AXLES, 3.78, (2.2, 3.25, 3.7))
+    below(AXLES, 3.78, (2.2, 3.25, 3.7), (FRONT_TRACK, REAR_TRACK), TYRE)
     box("fuel tank", "dark", (-0.36, 3.05, 0.48), (0.36, 3.65, 0.72), 0.05)
     box("exhaust box", "dark metal", (-0.62, 1.55, 0.50), (-0.45, 2.10, 0.62), 0.05)
     sweep("exhaust", "dark metal", [(-0.53, 2.05, 0.56), (-0.53, 2.35, 0.64), (-0.50, 2.75, 0.76), (-0.52, 3.20, 0.60), (-0.60, 3.60, 0.47), (-0.62, 3.90, 0.43)], ring(0.030, 16))
