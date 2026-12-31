@@ -36,6 +36,7 @@ public:
     consteval Name(const char* text) : text_(text) {
         for (const char* c = text; *c != 0; ++c) {
             if (*c < ' ' || *c == '"' || *c == '\\' || *c == 0x7f) {
+                // NOLINTNEXTLINE(bugprone-std-exception-baseclass): never thrown, it stops the compiler
                 throw "a name of a scope is made of plain letters";
             }
         }

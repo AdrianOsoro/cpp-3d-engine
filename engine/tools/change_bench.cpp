@@ -78,6 +78,7 @@ int run(int argc, char** argv) {
     }
     std::println("loaded in {:.1f} s: {} names, {:.0f} MB", loading.milliseconds() / 1000, loader.names().size(), static_cast<double>(loader.state().memory) / 1e6);
     std::vector<double> still;
+    still.reserve(200);
     for (int i = 0; i < 200; ++i) {
         still.push_back(frame([] {}));
     }
@@ -118,6 +119,7 @@ int run(int argc, char** argv) {
                     done = changes.change_all(one.deeds);
                 } else {
                     std::vector<Deed> back;
+                    back.reserve(done);
                     for (std::size_t i = 0; i < done; ++i) {
                         back.push_back(undo_of(changes.done(before - i)));
                     }

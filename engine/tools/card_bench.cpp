@@ -125,6 +125,7 @@ int main(int argc, char** argv) {
         };
         many(20, true);
         std::vector<double> alone;
+        alone.reserve(100);
         for (int i = 0; i < 100; ++i) {
             alone.push_back(many(1, true));
         }

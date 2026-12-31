@@ -71,6 +71,7 @@ std::vector<Event> events(const Known& known) {
     out.reserve(static_cast<std::size_t>(end - begin));
     for (std::uint64_t n = begin; n < end; ++n) {
         Ring::Entry& entry = ring.entries[n % Ring::kSize];
+        // NOLINTNEXTLINE(performance-no-int-to-ptr): a pointer that was written as a number, for atomic_ref wants one
         out.push_back({reinterpret_cast<const char*>(std::atomic_ref(entry.name).load(std::memory_order_acquire)), std::atomic_ref(entry.at).load(std::memory_order_acquire)});
     }
     const std::uint64_t now = ring.written.load(std::memory_order_acquire), whole_from = now + 1 - std::min<std::uint64_t>(now + 1, Ring::kSize);
@@ -111,14 +112,14 @@ std::string plain(std::string text) {
                     part += ".part";
                     write_trace(part);
                     std::filesystem::rename(part, path);
-                } catch (...) {  // the first trouble is the one to tell of
+                } catch (...) {  // NOLINT(bugprone-empty-catch): the first trouble is the one to tell of
                 }
                 has_locks = over = true;
             }).detach();
             if (wait_for(has_locks, 5)) {
                 wait_for(over, 60);
             }
-        } catch (...) {  // not even a thread can be had any more
+        } catch (...) {  // NOLINT(bugprone-empty-catch): not even a thread can be had any more
         }
     }
     if (book().before != nullptr) {

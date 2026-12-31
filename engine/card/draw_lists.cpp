@@ -34,7 +34,8 @@ void CardPainter::Parts::list_commands(const Camera& camera, std::span<const Dra
         const DrawItem& item = items[i];
         const Kept* const found = kept.find(item.mesh);
         static constexpr Kept kNothing;  // for one that was given back: that is better than another mesh
-        const Kept& mesh = ENGINE_SHOULD(found != nullptr) ? *found : kNothing;
+        static_cast<void>(ENGINE_SHOULD(found != nullptr));
+        const Kept& mesh = found != nullptr ? *found : kNothing;
         const Vec3 low = item.corner - camera.eye;
         section_places.push_back({low.x, low.y, low.z, item.cell / kFine});
         if (mesh.starts.back() == 0) {
@@ -56,7 +57,7 @@ void CardPainter::Parts::list_commands(const Camera& camera, std::span<const Dra
         const auto end_command = [&](std::vector<Command>& list) {
             if (to > from) {
                 list.push_back({(to - from) * 6, 1, 0, static_cast<Sint32>((mesh.first + from) * 4), &list == &glass_commands ? i : place});
-                numbers.triangles += (to - from) * 2;
+                numbers.triangles += std::size_t{to - from} * 2;
             }
             from = to = 0;
         };

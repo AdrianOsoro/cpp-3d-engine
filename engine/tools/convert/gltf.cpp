@@ -204,6 +204,7 @@ private:
             }
         }
         bones_.emplace(data_, tops, half_turn, out_.left_out);
+        open.reserve(tops.size());
         for (const cgltf_node* const node : tops) {
             open.push_back({node, half_turn, 0});
         }

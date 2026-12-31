@@ -89,8 +89,9 @@ LandLight::Given& LandLight::given(Int3 s) {
 // Where the box should begin. It reaches up to the top of the land, for there the sky begins.
 Int3 LandLight::box_for(Place eye) {
     const auto along = [&](double at, int now) {
-        const double middle = (now + rules_.wide / 2) * double{kSectionEdge};
-        return work_ && std::abs(at - middle) <= kStays ? now : static_cast<int>(std::floor(at / kSectionEdge + 0.5)) - rules_.wide / 2;
+        const int half = rules_.wide / 2;
+        const double middle = (now + half) * double{kSectionEdge};
+        return work_ && std::abs(at - middle) <= kStays ? now : static_cast<int>(std::floor(at / kSectionEdge + 0.5)) - half;
     };
     return {along(eye.x, low_.x), top_ - high_, along(eye.z, low_.z)};
 }

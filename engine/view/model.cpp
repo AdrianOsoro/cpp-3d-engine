@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <stdexcept>
 #include <utility>
@@ -186,7 +187,7 @@ struct Reader {
             if (const std::string_view by = word("`by` and a drive"); by != "by") {
                 refuse("`by` and a drive should follow, not `" + std::string(by) + "`");
             }
-            motion.drive = static_cast<std::uint8_t>(find("drive", model.drives, [](const std::string& drive) -> const std::string& { return drive; }));
+            motion.drive = static_cast<std::uint8_t>(find("drive", model.drives, std::identity{}));
             if (more()) {
                 if (const std::string_view every = word("`every`"); every != "every") {
                     refuse("only `every` and a number may follow, not `" + std::string(every) + "`");

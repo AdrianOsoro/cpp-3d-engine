@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <new>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -44,7 +45,15 @@ void log_values(LogLevel level, std::string_view category, std::format_string<Va
     if (made.size <= std::ssize(room)) {
         log_line(level, category, {room.data(), made.out});
     } else {
-        log_line(level, category, std::vformat(how.get(), std::make_format_args(values...)));
+        std::string all;
+        try {
+            // NOLINTNEXTLINE(bugprone-use-after-move): see above, nothing was moved
+            all = std::vformat(how.get(), std::make_format_args(values...));
+        } catch (const std::bad_alloc&) {  // the beginning is better than nothing, and whoever tells of an error must not make another
+            log_line(level, category, {room.data(), room.size()});
+            return;
+        }
+        log_line(level, category, all);
     }
 }
 
