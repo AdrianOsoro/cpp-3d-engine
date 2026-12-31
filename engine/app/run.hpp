@@ -44,6 +44,7 @@ struct AppRules {
     // For tests: nothing appears on the desktop, and each picture is exactly one step.
     Desktop desktop = Desktop::yes;
     bool step_each_picture = false;
+    std::filesystem::path sound{};  // for tests: a WAV file for all that was to be heard, see LoopRules. Nothing sounds on the desktop then
     // Knobs for a developers' tool: open_panel from engine/panel/panel.hpp. A finished game leaves it empty.
     std::function<std::unique_ptr<CardPanel>(Card&, CardPainter&, SdlWindow&)> panel{};
 };

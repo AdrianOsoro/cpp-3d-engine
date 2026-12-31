@@ -5,6 +5,7 @@
 
 #include "engine/rigid/world.hpp"
 #include "engine/tools/lab/bodies.hpp"
+#include "engine/tools/lab/noises.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/yard.hpp"
 
@@ -16,7 +17,7 @@ namespace {
 
 class TowerAndBall final : public Scene {
 public:
-    explicit TowerAndBall(Host& host) : jobs_(host.jobs()), yard_(host), bodies_(host.painter()) {
+    explicit TowerAndBall(Host& host) : jobs_(host.jobs()), yard_(host), bodies_(host.painter()), noises_(host) {
         yard_.fill({-20, -1, -20}, {19, -1, 19}, Yard::stone);
         yard_.fill({6, 0, -6}, {8, 0, -4}, Yard::dark);
         yard_.finish();
@@ -47,6 +48,7 @@ public:
             world_.push(ball_, {world_.mass(ball_) * 22, 0, 0});
         }
         world_.step(1.0F / 60, &jobs_);
+        noises_.knocks(world_, [this](rigid::BodyId id) { return world_.mass(id) > 0 && !(id == ball_) ? Matter::wood : Matter::stone; });
     }
 
     void draw(Picture& picture, double share) override {
@@ -112,6 +114,7 @@ private:
     Jobs& jobs_;
     Yard yard_;
     Bodies bodies_;
+    Noises noises_;
     rigid::World world_;
     std::vector<Shown> shown_;
     rigid::BodyId ball_;

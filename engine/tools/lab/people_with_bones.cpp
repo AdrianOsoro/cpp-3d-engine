@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "engine/tools/lab/people.hpp"
+#include "engine/tools/lab/noises.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/triangles.hpp"
 #include "engine/view/coverings.hpp"
@@ -73,7 +74,7 @@ rigid::WalkerWish along(std::span<const Vec3> course, Going& going, Place at) {
 
 class PeopleWithBones final : public Scene {
 public:
-    explicit PeopleWithBones(Host& host) : painter_(host.painter()), jobs_(host.jobs()), people_(painter_) {
+    explicit PeopleWithBones(Host& host) : painter_(host.painter()), jobs_(host.jobs()), people_(painter_), noises_(host) {
         const std::array<Covering, kKinds> looks{make_stones(), make_cut_stone(), make_bricks(), make_timber()};
         textures_ = painter_.keep_textures(std::array{looks[0].image, looks[1].image, looks[2].image, looks[3].image});
         reliefs_ = painter_.keep_reliefs(std::array{looks[0].relief, looks[1].relief, looks[2].relief, looks[3].relief});
@@ -141,6 +142,9 @@ public:
                 }
             }
             people_.step(i, world_, wish, {}, false);
+            if (people_.trod()) {
+                noises_.step_of_a_foot(at, length(wish.velocity));
+            }
             jumped_ = std::max(jumped_, runs ? static_cast<float>(at.y) : 0);
         }
         by_hand_.reset();
@@ -189,6 +193,7 @@ private:
     Jobs& jobs_;
     rigid::World world_;
     People people_;
+    Noises noises_;
     TextureHandle textures_{}, reliefs_{};
     std::array<ShapeHandle, kKinds> shapes_{};
     std::array<ShapeThing, kKinds> things_;

@@ -14,6 +14,7 @@
 
 #include "engine/rigid/breakable.hpp"
 #include "engine/tools/lab/bodies.hpp"
+#include "engine/tools/lab/noises.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/timber_looks.hpp"
 #include "engine/tools/lab/triangles.hpp"
@@ -155,7 +156,7 @@ Shape make_cutter(float half_high) {
 
 class TimberTower final : public Scene {
 public:
-    explicit TimberTower(Host& host) : painter_(host.painter()), jobs_(host.jobs()), bodies_(host.painter()), looks_(host.painter()), cutter_(painter_.keep_shape(make_cutter(kCutHigh / 2 / kCutWide))) {
+    explicit TimberTower(Host& host) : painter_(host.painter()), jobs_(host.jobs()), bodies_(host.painter()), looks_(host.painter()), noises_(host), cutter_(painter_.keep_shape(make_cutter(kCutHigh / 2 / kCutWide))) {
         const std::array<Covering, 1> floor{make_concrete()};
         textures_ = painter_.keep_textures(std::array{floor[0].image});
         reliefs_ = painter_.keep_reliefs(std::array{floor[0].relief});
@@ -196,6 +197,12 @@ public:
         ++steps_;
         world_->step(kStep, &jobs_);
         tower_->act(*world_), fence_->act(*world_);
+        for (const rigid::Breakable* const wood : {tower_.get(), fence_.get()}) {
+            for (const rigid::Breakable::Broke& one : wood->broke()) {  // a beam that tears cracks like a dry branch, a nail squeaks out
+                noises_.knock(one.at, Matter::wood, one.cut ? 0.5F : 60, 1.5F);
+            }
+        }
+        noises_.knocks(*world_, [this](rigid::BodyId id) { return world_->mass(id) == 0 ? Matter::soft : Matter::wood; });
         looks_.after(*world_, *tower_, 0), looks_.after(*world_, *fence_, 1);
         looks_.fly(kStep);
     }
@@ -307,6 +314,7 @@ private:
     Jobs& jobs_;
     Bodies bodies_;
     TimberLooks looks_;
+    Noises noises_;
     ShapeHandle cutter_, floor_{};
     TextureHandle textures_{}, reliefs_{};
     std::shared_ptr<const rigid::Ground> ground_;
