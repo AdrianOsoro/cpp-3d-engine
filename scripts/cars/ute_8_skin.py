@@ -27,12 +27,12 @@ def swell(u, v):  # over the wheels, and where the grille stands more upright th
 
 def with_faces(faces):
     """The same skin with creased faces on it, see facets.py."""
-    return RoundSkin(LINE, (SIDE, FRONT, REAR), BENDS, lambda u, v: swell(u, v) + faces(u, v), SHOULDER, roll=0.09)
+    return RoundSkin(LINE, (SIDE, FRONT, REAR), BENDS, lambda u, v: swell(u, v) + faces(u, v), SHOULDER, roll=0.09, even=True)
 
 
 GRILLE_ENDS = -1.02  # the u beside the lamps, 0.49 m from the middle of the nose
 BENDS = (-0.10, 0.42), (3.92, 0.22)
-SKIN = RoundSkin(LINE, (SIDE, FRONT, REAR), BENDS, swell, SHOULDER, roll=0.09)
+SKIN = RoundSkin(LINE, (SIDE, FRONT, REAR), BENDS, swell, SHOULDER, roll=0.09, even=True)
 side, wing, nose, tail, u_at, u_behind = SKIN.side, SKIN.wing, SKIN.nose, SKIN.tail, SKIN.u_at, SKIN.u_behind
 screen = Screen((0.125, 1.285), (0.735, 1.700), (0.752, 0.664), bow=(0.245, 0.120), rise=(0.045, -0.018))
 roof = Roof(table([(0.60, 1.665), (0.735, 1.706), (0.90, 1.746), (1.15, 1.783), (1.55, 1.812), (2.00, 1.812), (2.25, 1.795), (2.40, 1.772), (2.50, 1.742)], 0.06), 0.555, 0.105)
