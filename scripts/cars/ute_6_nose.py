@@ -1,8 +1,9 @@
 """The front of the square-nosed ute: wings, bonnet, a bumper in steps, the grille with its double bar that runs on into the lamps, and those."""
 import numpy as np
 
+from badge import badge
 from cab import LEFT, wheel_house
-from panels import both, box, circle, grown, panel, rounded, smooth, sweep, turned
+from panels import both, box, grown, panel, rounded, smooth, sweep, turned
 from s70_skin import table
 from ute_6_skin import EDGE, GAP, LAMP_FORE, LAMP_TOP, SEAM, SKIN, bonnet, nose, side, u_at, wing, wing_top
 
@@ -133,10 +134,7 @@ def grille():
     for row, z in enumerate((0.9565, 0.9690, 0.9815)):
         for x in np.arange(0.482 + 0.017 * (row % 2), 0.628, 0.034):
             sweep("bar's brick", "satin", nose(-0.0155)(np.column_stack([np.linspace(x - 0.009, x + 0.009, 3), np.full(3, z)])), [(-0.003, -0.003), (0.003, -0.003), (0.003, 0.003), (-0.003, 0.003)], (0, 0, 1), mirror=True)
-    # A plain badge: whose car it is, it does not say.
-    oval = circle((0, 0), 1, 72) * (0.140, 0.062) + (0, 0.969)
-    panel("badge", "gloss black", nose(-0.034), oval, FORE, roll=0.008, deep=0.04, cell=0.02)
-    sweep("badge ring", "chrome", nose(-0.036)(circle((0, 0), 1, 72) * (0.131, 0.054) + (0, 0.969)), [(-0.009, -0.005), (0.009, -0.005), (0.006, 0.006), (-0.006, 0.006)], FORE, closed=True)
+    badge(nose(-0.034), (0, 0.969), (0.140, 0.062), (0.131, 0.054), (0.009, 0.008), deep=0.04, roll=0.008)
 
 
 def lamps():

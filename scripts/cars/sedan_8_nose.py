@@ -1,7 +1,8 @@
 """The front of the sedan: wings, bonnet, bumper, the slim grille above, the wide one below between two bright brackets, lamps."""
 import numpy as np
 
-from panels import circle, grown, panel, rounded, smooth, sweep
+from badge import badge
+from panels import grown, panel, rounded, smooth, sweep
 from sedan_8_grille import BRACKET, MOUTH, POINT, wide_grille
 from sedan_8_lamp import lamps
 from sedan_8_skin import AHEAD, BONNET_EDGE, BONNET_FRONT, BONNET_SIDE, GAP, TYRE, ahead, bonnet, nose, skin, up_to, whole
@@ -58,10 +59,7 @@ def slim_grille():
         for s in (1, -1):
             path = nose(0.004)(np.column_stack([s * a, lower + (upper - lower) * np.interp(a, [0.085, 0.6], [low, high])]))
             sweep("slim bar", "dark metal", path, [(-0.006, -half), (0.006, -half), (0.006, half), (-0.006, half)], (0, 0, 1))
-    # A plain badge: whose car it is, it does not say.
-    oval = circle((0, 0), 1, 64) * (0.066, 0.046) + (0, 0.650)
-    panel("badge", "gloss black", nose(-0.006), oval, FORE, roll=0.006, deep=0.03, cell=0.02)
-    sweep("badge ring", "chrome", nose(-0.009)(oval), [(-0.005, -0.003), (0.005, -0.003), (0.003, 0.004), (-0.003, 0.004)], (0, -1, 0), closed=True)
+    badge(nose(-0.006), (0, 0.650), (0.066, 0.046), (0.066, 0.046), (0.005, 0.006))
 
 
 def front():

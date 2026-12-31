@@ -61,6 +61,8 @@ def tied(free, edge, over=0.13, power=2.2):
     meets exactly. How far it is drawn is a mean over all of the edge, in which what is near weighs most: by the nearest place alone it would jump, and so have
     a dent, behind every corner of the edge."""
     edge = np.asarray(edge, float)
+    far_on = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(edge, axis=0), axis=1))])
+    edge = np.stack([np.interp(np.arange(0, far_on[-1], 0.006), far_on, edge[:, k]) for k in range(3)], 1)
     middles, long = (edge[1:] + edge[:-1]) / 2, np.linalg.norm(np.diff(edge[:, :2], axis=0), axis=1)
     needs = middles[:, 2] - free(middles[:, 0], middles[:, 1])
 
