@@ -264,14 +264,14 @@ Sound and basic animation are required to ship. Networking is optional, but deci
 
 ### Audio
 
-- [ ] Audio callback never locks, allocates or reads files
-- [ ] Commands reach it through a lock-free single-producer, single-consumer ring buffer
+- [x] Audio callback never locks, allocates or reads files
+- [x] Commands reach it through a lock-free single-producer, single-consumer ring buffer
 - [ ] 48 kHz output with 256-frame buffers (5.3 ms each) and no dropouts under full load
-- [ ] Mixer buses for master, music, effects and voice
-- [ ] 3D position, distance falloff and panning
+- [x] Mixer buses for master, music, effects and voice
+- [x] 3D position, distance falloff and panning
 - [ ] Voice limit with priorities; quiet sounds become virtual
-- [ ] Music streamed from disk
-- [ ] Short volume ramps on start and stop, so there are no clicks
+- [x] Music streamed from disk
+- [x] Short volume ramps on start and stop, so there are no clicks
 - [ ] Reverb zones and muffling behind walls
 - [ ] Output device changes handled during play
 
