@@ -59,8 +59,8 @@ public:
         }
         for (int i = 0; i < 2 * kEachSide; ++i) {
             const bool west = i % 2 == 0;
-            const int place = i / 2;
-            const float x = 14 + static_cast<float>(place / 8) * 1.6F, z = static_cast<float>(place % 8) * 2.2F - 7.7F;
+            const int row = i / 2 / 8, in_row = i / 2 % 8;
+            const float x = 14 + static_cast<float>(row) * 1.6F, z = static_cast<float>(in_row) * 2.2F - 7.7F;
             const Place here = on_land(west ? -x : x, z), there = on_land(west ? x : -x, -z);
             people_.push_back({.walker = rigid::Walker(here), .colour = west ? Colour{255, 150, 60} : Colour{80, 160, 255}, .before = here, .goal = there, .way = {}, .on = {}});
             row_.push_back(static_cast<std::size_t>(i));
