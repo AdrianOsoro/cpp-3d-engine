@@ -11,6 +11,7 @@ awk -v only="${ONLY:-}" 'NF && !/^#/ && (only == "" || $2 == only)' scripts/cars
 [[ -s $drawn/list.txt ]] || { echo "no car is called ${ONLY:-}, see scripts/cars/list.txt"; exit 1; }
 while read -r file name _; do
     echo "$name: drawing it"
+    rm -f "$drawn/$file.glb"  # or that of last time would pass for this one, if it cannot be drawn
     blender -b --factory-startup -P "scripts/cars/$file.py" -- "$drawn" ${2:+colour=$2} ${WORD:+name=$WORD} < /dev/null > "$drawn/$name.log" 2>&1 || true
     [[ -s $drawn/$file.glb ]] || { echo "$name: not drawn, see $drawn/$name.log"; exit 1; }
     rm -rf "${to:?}/$name"
