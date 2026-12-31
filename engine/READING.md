@@ -40,8 +40,9 @@ It has many files, but only two kinds: the world of bodies, and what is made wit
 
 | | Files | What for |
 |---|---|---|
-| The world | `world.hpp` | All that a game can ask of it. Its `.cpp` is split: `world` (one step), `world_contacts` (who touches whom), `world_joints`, `world_carry` (pushes), `world_walls` (nothing fast flies through), `world_whole` (several solids as one body), `world_ask` (questions such as "what is here?") |
+| The world | `world.hpp` | All that a game can ask of it. Its `.cpp` is split: `world` (one step), `world_contacts` (who touches whom), `world_joints`, `world_carry` (pushes), `world_walls` (nothing fast flies through), `world_whole` (several solids as one body), `world_awake` (who sleeps), `world_ask` (questions such as "what is here?") |
 | | `touch`, `capsule`, `ground`, `ground_touch`, `outline` | Where two solids touch, or one touches the land |
+| | `box_tree`, `box_row` | Who is near whom: a tree for all that stands or sleeps, a sorted row for all that is awake. Good to read for how the layout of memory makes a program fast |
 | | `joint`, `weight`, `ray`, `on_way` | Hinges and ropes; how heavy something is; what a line or something fast meets |
 | Made with it | `walker`, `zones` | Someone who walks, climbs and swims (`walker` says what they do, `walker_moves` how they get past what is near); places that notice who comes |
 | | `car`, `tyre`, `gearbox` | Vehicles |

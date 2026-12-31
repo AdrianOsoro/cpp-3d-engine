@@ -381,6 +381,30 @@ void bench() {
     }
 }
 
+// What stands about must cost next to nothing, however much of it there is.
+void bench_standing() {
+    for (const int side : {0, 71, 142}) {
+        World world;
+        world.add(ground({0, -0.5, 0}, {400, 0.5f, 400}));
+        for (int i = 0; i < side * side; ++i) {
+            Setup post;
+            post.solid.half = {0.3f, 1, 0.3f}, post.where.at = {(i % side - side / 2) * 2.0, 1, (i / side - side / 2) * 2.0}, post.density = 0;
+            world.add(post);
+        }
+        for (int i = 0; i < 100; ++i) {
+            world.add(crate({i % 10 * 4 + 0.9, 3, i / 10 * 4 + 0.9}));
+        }
+        std::vector<double> times;
+        for (int i = 0; i < 60; ++i) {
+            const auto start = std::chrono::steady_clock::now();
+            world.step(kStep);
+            times.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        }
+        std::ranges::sort(times);
+        std::println("100 crates fall among {} posts: {:.3f} ms a step, longest {:.3f}", side * side, times[30], times.back());
+    }
+}
+
 // A shot between two posts touches neither: it must fly on as if they were not there.
 void test_fast_past_posts() {
     int shots = 0, pushed = 0;
@@ -415,6 +439,7 @@ void test_fast_past_posts() {
 int main(int count, char** words) {
     if (count > 1 && std::string_view(words[1]) == "bench") {
         bench();
+        bench_standing();
         return 0;
     }
     test_fall();

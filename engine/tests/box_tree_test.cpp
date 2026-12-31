@@ -155,6 +155,7 @@ void how_fast() {
             many.put(i, wide);
         }
         std::vector<Place> from;
+        from.reserve(1000);
         for (int i = 0; i < 1000; ++i) {
             from.push_back({many.between(-wide, wide), many.between(-wide, wide), many.between(-wide, wide)});
         }
