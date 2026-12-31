@@ -230,6 +230,7 @@ void test_things_in_it(Card& card) {
 // The sun glitters on the side where it stands, and not where something stands before it.
 void test_glitter(Card& card) {
     WideLake lake(card, kMuddy, false);
+    lake.painter.draw_film(false);  // light is measured here
     lake.painter.draw_shadows(ShadowQuality::normal);
     const Vec3 sun = afternoon().to_sun;
     const auto brightest = [&](Vec3 towards) { return std::ranges::max(lake.seen(towards)); };
