@@ -24,6 +24,8 @@ def materials(colour, flakes=0.0):
     material("dark", (0.020, 0.020, 0.021), 0, 0.9)
     material("dark metal", (0.035, 0.035, 0.037), 0, 0.55)
     material("alloy", (0.62, 0.63, 0.65), 1, 0.42)
+    material("aluminium", (0.88, 0.89, 0.90), 1, 0.38)
+    material("zinc", (0.60, 0.63, 0.64), 1, 0.36)
     material("rim silver", (0.62, 0.63, 0.65), 1, 0.30)
     material("rim black", (0.022, 0.022, 0.024), 0, 0.35)
     material("rim graphite", (0.085, 0.090, 0.100), 0.65, 0.12, coat=1)

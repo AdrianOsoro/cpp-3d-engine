@@ -12,12 +12,13 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cabin import below, inside_cab, window  # noqa: E402
-from panels import box, grown, panel, ring, rounded, sweep  # noqa: E402
+from panels import box, grown, panel, rounded  # noqa: E402
 from s70_body import FRONT_TRACK, REAR_TRACK, TYRE, doors, front_arches, top, windscreen  # noqa: E402
 from s70_nose import nose  # noqa: E402
 from s70_outside import antenna, rod_mirrors, snorkel, steps, wheels  # noqa: E402
 from s70_skin import CREASES, GAP, LEFT, half_wide, side  # noqa: E402
 from studio import build  # noqa: E402
+from ute_70_rear import exhaust  # noqa: E402
 from ute_70_tray import tray  # noqa: E402
 
 AXLES, CAB_BACK = 3.18, 2.77
@@ -64,10 +65,9 @@ def parts():
     antenna()
     rod_mirrors()
     tray(AXLES)
-    below(AXLES, 4.62, (2.45, 3.6, 4.5), (FRONT_TRACK, REAR_TRACK), TYRE)
-    box("fuel tank", "dark", (-0.36, 3.45, 0.55), (0.36, 4.25, 0.80), 0.05)
-    box("exhaust box", "dark metal", (-0.62, 1.95, 0.50), (-0.45, 2.55, 0.62), 0.05)
-    sweep("exhaust", "dark metal", [(-0.53, 2.5, 0.56), (-0.53, 2.75, 0.62), (-0.55, 3.3, 0.86), (-0.60, 3.75, 0.70), (-0.80, 3.95, 0.60)], ring(0.027, 14))
+    below(AXLES, 3.95, (2.45, 3.6, 3.9), (FRONT_TRACK, REAR_TRACK), TYRE)
+    box("fuel tank", "dark", (-0.36, 3.42, 0.46), (0.36, 3.80, 0.80), 0.05)
+    exhaust()
     wheels(AXLES)
 
 

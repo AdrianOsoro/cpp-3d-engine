@@ -211,11 +211,11 @@ def ten_blades(at, side_, tyre, wide, rim):
     turned("hub cap", "gloss black", at, out, [(face_at - 0.002, 0.0270), (face_at + 0.0015, 0.0262), (face_at + 0.0020, 0.0)], 40)
 
 
-def hung(at, wheel):
-    """A spare wheel on the back of a car, its outer side to the rear. `wheel` builds one for the car's left, about the origin."""
+def hung(at, wheel, lying=False):
+    """A spare wheel on the back of a car, its outer side to the rear, or `lying` with that side up. `wheel` builds one for the car's left, about the origin."""
     before = set(bpy.data.objects)
     wheel()
-    turn = Matrix.Translation([float(x) for x in at]) @ Matrix.Rotation(np.pi / 2, 4, "Z")
+    turn = Matrix.Translation([float(x) for x in at]) @ (Matrix.Rotation(-np.pi / 2, 4, "Y") if lying else Matrix.Rotation(np.pi / 2, 4, "Z"))
     for one in set(bpy.data.objects) - before:
         one.name = "spare " + one.name
         one.data.transform(turn)
