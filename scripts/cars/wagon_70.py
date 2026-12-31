@@ -3,7 +3,7 @@ left. Built from its outer measurements and from what photographs show; no part 
 
   blender -b --factory-startup -P scripts/cars/wagon_70.py -- FOLDER [colour=0.80,0.80,0.77] [name=WORD] [picture=1]
 
-Makes FOLDER/wagon_70.glb, for scripts/prepare_car.py. Measures: 4.91 m long, 1.87 m wide, 1.94 m high, 2.73 m between the axles."""
+Makes FOLDER/wagon_70.glb, for scripts/prepare_car.py. Measures: 4.91 m long without the spare wheel, 1.87 m wide, 1.94 m high, 2.73 m between the axles."""
 import os
 import sys
 
@@ -11,10 +11,11 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from panels import box, grown, panel, ring, rounded, sweep, turned  # noqa: E402
-from s70_body import DOOR_BACK, below, doors, flare, inside_cab, outside_parts, top, wheels, window, windscreen  # noqa: E402
+from s70_body import DOOR_BACK, TYRE, WIDE, below, doors, flare, inside_cab, outside_parts, top, wheels, window, windscreen  # noqa: E402
 from s70_nose import nose  # noqa: E402
 from s70_skin import CREASES, GAP, LEFT, half_wide  # noqa: E402
 from studio import build  # noqa: E402
+from wheels import hung, six_forks  # noqa: E402
 
 AXLES, BACK, ROUND = 2.73, 3.80, 0.07  # y of the rear axle and of the back doors; radius of the corners between side and back
 REAR_ARCH = [(AXLES + 0.46, 0.55), (AXLES + 0.415, 0.72), (AXLES + 0.27, 0.865), (AXLES - 0.20, 0.865), (AXLES - 0.355, 0.70), (AXLES - 0.475, 0.475)]
@@ -45,6 +46,8 @@ def body():
     hole = rounded([(2.735, 1.305), (3.665, 1.305), (3.665, 1.765), (2.735, 1.765)], [0.04, 0.05, 0.06, 0.04])
     vent = rounded([(3.40, 1.075), (3.57, 1.075), (3.57, 1.160), (3.40, 1.160)], 0.012)
     panel("quarter", "paint", quarter, grown(line, -GAP), LEFT, [hole, vent], cell=0.025, creases=CREASES, mirror=True)
+    end_of_glass = end - 0.004
+    panel("quarter glass edge", "gloss black", quarter, rounded([(2.672, 1.283), (end_of_glass, 1.283), (end_of_glass, 1.812), (2.672, 1.812)], [0.03, 0.006, 0.006, 0.03]), LEFT, [grown(hole, -0.004)], roll=0.0015, deep=0.004, sunk=-0.0025, cell=0.025, mirror=True)
     window("quarter window", quarter, hole, LEFT, True, "dark glass", frame=0.022)
     panel("vent", "black plastic", quarter, grown(vent, -0.002), LEFT, roll=0.003, sunk=0.006, mirror=True)
     for z in (1.095, 1.117, 1.139):
@@ -87,9 +90,20 @@ def back_doors():
     arm = [at(0.10, 1.232) + (0, 0.024, 0), at(0.01, 1.32) + (0, 0.026, 0), at(-0.10, 1.40) + (0, 0.022, 0)]
     sweep("back wiper", "black plastic", arm, ring(0.007, 8), (0, 1, 0))
     sweep("back wiper blade", "black rubber", [at(0.06, 1.385) + (0, 0.010, 0), at(-0.10, 1.40) + (0, 0.012, 0), at(-0.30, 1.40) + (0, 0.010, 0)], [(-0.005, -0.008), (0.005, -0.008), (0.005, 0.008), (-0.005, 0.008)], (0, 1, 0))
+    line = rounded([(-0.60, high - 0.004), (0.60, high - 0.004), (0.585, 1.900), (-0.585, 1.900)], 0.005)
+    panel("over the back doors", "paint", back, line, (0, 1, 0), roll=0.002, sunk=0.012)
     # High up, the third brake lamp.
     box("high lamp", "black plastic", (-0.20, 3.635, 1.866), (0.20, 3.715, 1.894), 0.010)
     box("high lamp glass", "red lamp", (-0.19, 3.700, 1.871), (0.19, 3.722, 1.889), 0.006)
+
+
+def spare_wheel():
+    """On the wide door, over the foot of its window; it reaches a little past the line between the doors."""
+    at = np.array([-0.120, BACK + 0.178, 1.095])
+    hung(at, lambda: six_forks(np.zeros(3), 1, TYRE, WIDE))
+    turned("spare carrier", "dark metal", (at[0], BACK - 0.005, at[2]), (0, 1, 0), [(0, 0.150), (0.030, 0.150), (0.045, 0.095), (0.150, 0.095), (0.150, 0.0)], 48)
+    for x, z in ((-0.085, -0.17), (0.085, -0.17), (-0.085, 0.10), (0.085, 0.10)):
+        box("spare foot", "dark metal", (at[0] + x - 0.03, BACK - 0.005, at[2] + z - 0.035), (at[0] + x + 0.03, BACK + 0.030, at[2] + z + 0.035), 0.006)
 
 
 def lamps():
@@ -154,6 +168,7 @@ def parts(name):
     top(BACK - 0.075)
     body()
     back_doors()
+    spare_wheel()
     lamps()
     bumper()
     lining()

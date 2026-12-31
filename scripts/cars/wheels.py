@@ -1,5 +1,7 @@
 """Wheels: tyres with tread, and their rims."""
+import bpy
 import numpy as np
+from mathutils import Matrix
 
 from panels import grown, panel, rounded, turned
 
@@ -44,3 +46,13 @@ def six_forks(at, side_, tyre, wide):
         nut = np.asarray(at) + (side_ * (face_at - 0.030), 0.064 * np.cos(a + 0.52), 0.064 * np.sin(a + 0.52))
         turned("wheel nut", "chrome", nut, out, [(-0.01, 0.0105), (0.014, 0.0100), (0.020, 0.006), (0.020, 0.0)], 6)
     turned("hub", "rim black", at, out, [(face_at - 0.06, 0.088), (face_at - 0.034, 0.086), (face_at - 0.028, 0.080), (face_at - 0.026, 0.046), (face_at + 0.004, 0.043), (face_at + 0.010, 0.036), (face_at + 0.010, 0.0)], 48)
+
+
+def hung(at, wheel):
+    """A spare wheel on the back of a car, its outer side to the rear. `wheel` builds one for the car's left, about the origin."""
+    before = set(bpy.data.objects)
+    wheel()
+    turn = Matrix.Translation([float(x) for x in at]) @ Matrix.Rotation(np.pi / 2, 4, "Z")
+    for one in set(bpy.data.objects) - before:
+        one.name = "spare " + one.name
+        one.data.transform(turn)
