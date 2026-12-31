@@ -60,6 +60,8 @@ def top(back):
     panel("roof", "paint", skin, line, (0, 0, 1), cell=0.03)
     ys = np.linspace(1.15, back - 0.045, 20)
     sweep("gutter", "paint", np.stack([np.full(20, 0.694), ys, 1.836 - 0.045 * np.clip((1.38 - ys) / 0.26, 0, 1) ** 2 - 0.02 * np.clip((ys - back + 0.185) / 0.2, 0, 1) ** 2], 1), [(-0.010, -0.008), (0.012, -0.008), (0.014, 0.004), (0.010, 0.004), (0.009, -0.003), (-0.010, 0.0)], mirror=True)
+    strip = rounded([(1.26, 1.826), (back - 0.10, 1.826), (back - 0.12, 1.872), (1.30, 1.872)], 0.004)
+    panel("under the gutter", "paint", side, strip, LEFT, roll=0.002, sunk=0.010, mirror=True)
     panel("ceiling", "trim light", skin, rounded([(-0.64, 1.20), (0.64, 1.20), (0.64, back - 0.065), (-0.64, back - 0.065)], 0.03), (0, 0, -1), sunk=-0.03)
 
 
