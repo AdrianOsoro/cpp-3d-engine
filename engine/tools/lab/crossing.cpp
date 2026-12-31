@@ -3,15 +3,15 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <deque>
 #include <format>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/minds/keep_apart.hpp"
 #include "engine/rigid/people/walker.hpp"
-#include "engine/rigid/people/way_map.hpp"
+#include "engine/rigid/people/way_queue.hpp"
 #include "engine/tools/lab/bodies.hpp"
 #include "engine/tools/lab/checkered_land.hpp"
 #include "engine/tools/lab/scene.hpp"
@@ -25,7 +25,7 @@ namespace {
 constexpr float kHalf = 20;  // metres: half the land's size
 constexpr float kSeconds = 1.0F / 60;
 constexpr int kEachSide = 15, kShuts = 480, kEnd = 3300;  // steps
-constexpr std::size_t kPlaces = 60, kForOne = 30;         // new places that all searches together look at in a step, and what making one way out of them counts
+constexpr std::size_t kPlaces = 60;  // new places that all searches together look at in a step
 constexpr Vec3 kGateLow{-0.4F, 0, 4}, kGateHigh{0.4F, 2.6F, 7};
 
 float land(float x, float z) { return 0.35F * std::max(0.0F, std::sin(x * 0.33F) * std::cos(z * 0.27F)) * std::clamp(std::abs(x) - 2, 0.0F, 3.0F); }
@@ -63,7 +63,7 @@ public:
             const float x = 14 + static_cast<float>(row) * 1.6F, z = static_cast<float>(in_row) * 2.2F - 7.7F;
             const Place here = on_land(west ? -x : x, z), there = on_land(west ? x : -x, -z);
             people_.push_back({.walker = rigid::Walker(here), .colour = west ? Colour{255, 150, 60} : Colour{80, 160, 255}, .before = here, .goal = there, .way = {}, .on = {}});
-            row_.push_back(static_cast<std::size_t>(i));
+            ways_.ask(static_cast<std::uint32_t>(i));
         }
     }
 
@@ -72,8 +72,7 @@ public:
     void step() override {
         if (++steps_ == kShuts) {
             block(kGateLow, kGateHigh, {190, 60, 50});
-            map_.forget(Place{} + (kGateLow + kGateHigh) * 0.5F, 2);
-            searches_ = false;  // what is being searched has seen the gate open
+            ways_.changed(Place{} + (kGateLow + kGateHigh) * 0.5F, 2);
             for (std::size_t i = 0; i < people_.size(); ++i) {  // whose way led through it asks again
                 Person& p = people_[i];
                 if (leads_through_gate(p) && !p.asks) {
@@ -153,7 +152,7 @@ private:
 
     void ask(std::size_t who) {
         people_[who].asks = true, people_[who].way = {};
-        row_.push_back(who);
+        ways_.ask(static_cast<std::uint32_t>(who));
     }
     static bool leads_through_gate(const Person& p) {
         for (std::size_t i = std::max<std::size_t>(p.on.next, 1); i < p.way.points.size(); ++i) {
@@ -166,24 +165,9 @@ private:
         return false;
     }
 
-    // One search after another, and never more than so many places in a step.
     void find_ways() {
-        std::size_t left = kPlaces;
-        while (left > 0 && !row_.empty()) {
-            Person& p = people_[row_.front()];
-            if (!searches_ && !(searches_ = map_.begin(world_, p.walker.feet(), p.goal))) {
-                std::rotate(row_.begin(), row_.begin() + 1, row_.end());  // in the air or in a throng: later
-                return;
-            }
-            const std::size_t before = map_.known();
-            if (map_.go_on(world_, left) == SearchEnd::searching) {
-                return;
-            }
-            left -= std::min(left, map_.known() - before + kForOne);
-            p.way = map_.way(world_), p.on = {}, p.asks = false;
-            row_.pop_front();
-            searches_ = false;
-        }
+        ways_.step(world_, kPlaces, [&](std::uint32_t who) { return std::pair{people_[who].walker.feet(), people_[who].goal}; },
+                   [&](std::uint32_t who, rigid::Way&& way) { people_[who].way = std::move(way), people_[who].on = {}, people_[who].asks = false; });
     }
 
     void walk() {
@@ -228,14 +212,13 @@ private:
     Painter& painter_;
     Bodies bodies_;
     rigid::World world_;
-    rigid::WayMap map_{{.net = 0.4F, .farthest_fall = 0}};
+    rigid::WayQueue ways_{{.net = 0.4F, .farthest_fall = 0}};
     CheckeredLand land_{painter_, world_, kHalf, land};
     std::vector<Shown> shown_;
     std::vector<Person> people_;
-    std::deque<std::size_t> row_;  // who waits for a way
     std::vector<Passer> passers_;
     std::vector<Vec2> speeds_;
-    bool searches_ = false, shows_ways_ = true;
+    bool shows_ways_ = true;
     int steps_ = 0;
 };
 
