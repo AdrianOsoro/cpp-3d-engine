@@ -11,8 +11,9 @@
 #include "thrown_back.glsl"
 #include "mirror.glsl"
 #include "surroundings.glsl"
+#include "probes.glsl"
 
-const float kTooRough = 0.55;
+const float kTooRough = 0.55, kStillClear = 0.35;
 float note = 0.0;  // what light_from() leaves for the fourth number of the light, see around.glsl
 float sunlit = 0.0;            // how much of the sun arrived there
 vec2 arrived = vec2(1.0, 0.0);  // and of the light from around, see reaches()
@@ -43,7 +44,13 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     }
     found = shared_by_four(found, look.x * look.x * smoothstep(0.15, 0.45, across));  // at the rim of a ball the four lie partly beside it
     const vec3 not_found = mirrored * (1.0 - found.a);
-    const vec3 around = (sky_light_on(normal) * inside + mirrored_here(from_eye, bounced, look.x) * not_found) * arrives.x + frame.cells_glow.rgb * arrives.y * (inside + not_found);
+    vec3 seen = mirrored_here(from_eye, bounced, look.x);
+#ifdef PROBES_AT
+    if (look.x > kStillClear) {  // what is rough mirrors nearly half of all that is round it, and that is what the probes know
+        seen = mix(seen, light_around_on(from_eye, side, bounced), smoothstep(kStillClear, 0.75, look.x));
+    }
+#endif
+    const vec3 around = (light_around_on(from_eye, side, normal) * inside + seen * not_found) * arrives.x + frame.cells_glow.rgb * arrives.y * (inside + not_found);
     const vec3 of_around = around * with_light_thrown_back(corners, colour);
     vec3 all = frame.sun_light.rgb * sun + of_around + light_of_lamps(colour, look, normal, from_eye) + shines + found.rgb * mirrored;
     const float bright_around = dot(of_around, vec3(0.2126, 0.7152, 0.0722));

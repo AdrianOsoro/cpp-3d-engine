@@ -205,7 +205,7 @@ std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::
                           four(axes.forward, -std::max(sheet.body, 0.01F)),  // see onto_map.glsl
                           {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
                           four(sheet.at - metres, kLampGrow),
-                          {0, 0, 0, sheet.reach}, {}, {}, {}, {}, {}, {}, {}};
+                          {0, 0, 0, sheet.reach}, {}, {}, {}, {}, {}, {}, {}, {}};
         SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
         SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
         draw_runs(pass, parts, one.runs_from, one.runs_to, true);

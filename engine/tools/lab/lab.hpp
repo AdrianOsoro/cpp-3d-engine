@@ -101,7 +101,8 @@ private:
     engine::LiveNumbers live_;
     bool shows_live_ = false;
     static Light usual_light();
-    void light_as_usual();  // for this scene
+    void light_as_usual();
+    void use_light(const engine::Daylight& day);  // for this scene
     bool light_changed_ = false;
     Light light_ = usual_light();
     bool takes_part_ = false;  // sits in what the scene lets one drive

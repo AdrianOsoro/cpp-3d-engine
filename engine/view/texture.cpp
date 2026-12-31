@@ -31,6 +31,25 @@ std::uint8_t screen_of(float light) {
     return static_cast<std::uint8_t>(std::lround(255 * (l <= 0.0031308F ? l * 12.92F : 1.055F * std::pow(l, 1 / 2.4F) - 0.055F)));
 }
 
+std::array<float, 3> mean_light(const Image& image) {
+    must_fit(image);
+    std::array<std::array<std::size_t, 256>, 3> times{};  // how often each value is there: so each has to be turned into light only once
+    for (std::size_t i = 0; i < image.rgba.size(); i += kNumbersEach) {
+        for (std::size_t colour = 0; colour < 3; ++colour) {
+            ++times[colour][image.rgba[i + colour]];
+        }
+    }
+    std::array<float, 3> mean{};
+    for (std::size_t colour = 0; colour < 3; ++colour) {
+        double sum = 0;
+        for (std::size_t value = 0; value < 256; ++value) {
+            sum += static_cast<double>(times[colour][value]) * static_cast<double>(light_of(static_cast<std::uint8_t>(value)));
+        }
+        mean[colour] = static_cast<float>(sum / static_cast<double>(image.rgba.size() / kNumbersEach));
+    }
+    return mean;
+}
+
 std::vector<Image> with_smaller_ones(const Image& image) {
     must_fit(image);
     std::array<float, 256> light{};

@@ -69,13 +69,13 @@ float largest(const Placement& at) {
 Shapes::Programs Shapes::programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time) {
     const CardShader corners = make_shader(device, "shapes", kShapeVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2});
     const auto still = [&](const char* name, std::span<const std::uint32_t> code, Cover cover) {
-        return make_scene_pipeline(device, name, corners, make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 11, .buffers = 2, .uniforms = 2}), cover, samples, over_time);
+        return make_scene_pipeline(device, name, corners, make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 12, .buffers = 2, .uniforms = 2}), cover, samples, over_time);
     };
     Programs made{.still = still("shapes", kShapeFrag, Cover::whole), .holed = still("shapes with holes", kHoledFrag, Cover::holed), .moving = {}, .holed_moving = {}, .clear = still("shapes of glass", kGlassFrag, Cover::clear)};
     if (over_time) {
         const CardShader moving = make_shader(device, "shapes that move", kMovesVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 4, .uniforms = 2});
         const auto moves = [&](const char* name, std::span<const std::uint32_t> code, Cover cover) {
-            return make_moving_pipeline(device, name, moving, make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 11, .buffers = 2, .uniforms = 3}), cover, samples);
+            return make_moving_pipeline(device, name, moving, make_shader(device, name, code, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 12, .buffers = 2, .uniforms = 3}), cover, samples);
         };
         made.moving = moves("shapes that move", kMovesFrag, Cover::whole);
         made.holed_moving = moves("shapes with holes that move", kHoledMovesFrag, Cover::holed);

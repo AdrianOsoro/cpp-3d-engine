@@ -81,6 +81,11 @@ void test_nothing_lost() {
     CHECK(worst <= 1);
 }
 
+void test_mean() {  // black and white side by side are half the light, not half the number
+    const std::array<float, 3> mean = mean_light({2, 1, {255, 0, 128, 255, 0, 0, 128, 255}});
+    CHECK(std::abs(mean[0] - 0.5F) < 1e-5F && mean[1] == 0 && std::abs(mean[2] - light_of(128)) < 1e-5F);
+}
+
 void test_refused() {
     CHECK(throws<std::invalid_argument>([] { static_cast<void>(with_smaller_ones({})); }));
     CHECK(throws<std::invalid_argument>([] { static_cast<void>(with_smaller_ones({2, 2, std::vector<std::uint8_t>(15)})); }));
@@ -91,6 +96,7 @@ void test_refused() {
 }  // namespace
 
 int main() {
+    test_mean();
     test_screen_and_light();
     test_sizes();
     test_mixed_as_light();

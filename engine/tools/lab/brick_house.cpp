@@ -28,7 +28,7 @@ constexpr std::array<Coverings::Layer, 8> kLayers{Coverings::bricks, Coverings::
 }  // namespace
 
 void beam(Shape& to, Vec3 low, Vec3 high, Quat turn, Vec3 about, Vec3 moved) {
-    const Vec3 middle = (low + high) * 0.5F, half = (high - low) * 0.5F;
+    const Vec3 middle = (low + high) * 0.5F, half{std::abs(high.x - low.x) / 2, std::abs(high.y - low.y) / 2, std::abs(high.z - low.z) / 2};  // whoever turns its corners may have swapped them
     for (const Vec3 normal : {Vec3{0, 0, 1}, Vec3{1, 0, 0}, Vec3{0, 0, -1}, Vec3{-1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, -1, 0}}) {
         const Vec3 right = normal.y != 0 ? Vec3{1, 0, 0} : cross({0, 1, 0}, normal), down = cross(normal, right) * -1;
         const auto reach = [&](Vec3 way) { return std::abs(way.x) * half.x + std::abs(way.y) * half.y + std::abs(way.z) * half.z; };
@@ -48,7 +48,8 @@ Coverings::Coverings(Painter& painter) : painter_(painter) {
     std::vector<Image> images;
     std::vector<Relief> reliefs;
     for (const Covering& look : {make_tiles(), make_bricks(), make_planks(), make_stones(), make_roof_tiles(), make_plain(), make_cut_stone(), make_level(), make_plaster()}) {  // as Layer says
-        images.push_back(look.image), reliefs.push_back(look.relief);
+        const std::array<float, 3> mean = mean_light(look.image);
+        images.push_back(look.image), reliefs.push_back(look.relief), colours_.push_back({mean[0], mean[1], mean[2]});
     }
     textures_ = painter_.keep_textures(images), reliefs_ = painter_.keep_reliefs(reliefs);
 }
@@ -60,14 +61,38 @@ Coverings::~Coverings() {
 const std::array<BrickHouse::Opening, 6> BrickHouse::kOpenings{{{-4.5F, -3.1F, 1, 2.8F, false}, {-1.9F, -0.5F, 1, 2.8F, false}, {1.6F, 2.8F, 0.32F, 2.8F, true}, {-4.5F, -3.1F, 4.1F, 5.7F, false}, {-1.9F, -0.5F, 4.1F, 5.7F, false}, {1.5F, 2.9F, 4.1F, 5.7F, false}}};
 
 BrickHouse::BrickHouse(Painter& painter, const Coverings& coverings) : painter_(painter), coverings_(coverings) {
+    std::ranges::transform(build(), kept_.begin(), [&](const Shape& shape) { return painter_.keep_shape(shape); });
+}
+BrickHouse::Shapes BrickHouse::build() {
     Shapes shapes;
     build_walls(shapes);
     for (const Opening& o : kOpenings) {
         o.door ? build_door(shapes, o) : build_window(shapes, o);
     }
     build_roof(shapes);
-    std::ranges::transform(shapes, kept_.begin(), [&](const Shape& shape) { return painter_.keep_shape(shape); });
+    return shapes;
 }
+
+Surface BrickHouse::surface_of(std::size_t stuff, const One& house) {
+    Surface surface = kSurfaces[stuff];
+    if (stuff == kBrick || stuff == kDoor) {
+        const Vec3 colour = stuff == kBrick ? house.walls : house.door;
+        surface.red = colour.x, surface.green = colour.y, surface.blue = colour.z;
+    }
+    return surface;
+}
+
+void BrickHouse::throw_light(std::span<const One> houses, BouncedLight& light) const {
+    const Shapes shapes = build();
+    for (const One& house : houses) {
+        for (std::size_t i = 0; i < kStuffs; ++i) {
+            const Surface surface = surface_of(i, house);
+            const Vec3 picture = coverings_.colour(i == kBrick && house.plastered ? Coverings::plaster : kLayers[i]);
+            light.add(shapes[i], house.at, {surface.red * picture.x, surface.green * picture.y, surface.blue * picture.z});
+        }
+    }
+}
+
 BrickHouse::~BrickHouse() {
     for (const ShapeHandle shape : kept_) {
         painter_.forget_shape(shape);
@@ -85,12 +110,7 @@ void BrickHouse::show(std::span<const One> houses, Place eye, std::vector<ShapeG
     for (std::size_t i = 0; i < kStuffs; ++i) {
         things_[i].clear();
         for (const One& house : houses) {
-            Surface surface = kSurfaces[i];
-            if (i == kBrick || i == kDoor) {
-                const Vec3 colour = i == kBrick ? house.walls : house.door;
-                surface.red = colour.x, surface.green = colour.y, surface.blue = colour.z;
-            }
-            (i == kBrick && house.plastered ? plastered_ : things_[i]).push_back({placement(house.at, eye), surface});
+            (i == kBrick && house.plastered ? plastered_ : things_[i]).push_back({placement(house.at, eye), surface_of(i, house)});
         }
         add(i, things_[i], kLayers[i]);
     }
