@@ -1,7 +1,7 @@
 """The wings and the bonnet that all cars of the 70 series share, and the whole front put together. The edges were traced in photographs of four such cars."""
 import numpy as np
 
-from panels import grown, panel, rounded, sweep, turned
+from panels import grown, looks, panel, rounded, sweep, turned
 from s70_bumper import bumper
 from s70_face import FACE_HIGH, HUMP, HUMP_LOW, HUMP_WIDE, face
 from s70_skin import ARCH, CREASES, FALL, FRONT_SEAM, GAP, LEFT, NOSE, NOSE_WIDE, SHELF, TOP, WINGS, bonnet, bonnet_bends, bonnet_down_to, corner, shelf, wing, wing_edge, wing_high
@@ -32,10 +32,11 @@ def wings():
     panel("indicator housing", "black plastic", boxed, lamp, facing, [grown(glass, 0.002)], roll=0.0035, sunk=-0.010, deep=0.05, cell=0.015, mirror=True)
     panel("indicator", "amber", boxed, glass, facing, roll=0.005, sunk=-0.007, cell=0.015, mirror=True)
     low, high = (lambda y: np.interp(y, [y for y, _ in GLASS[:3]], [z for _, z in GLASS[:3]])), GLASS[-1][1] - 0.006
-    ribs = [[(y, low(y) + 0.006), (y, high)] for y in np.arange(GLASS[0][0] + 0.007, GLASS[2][0] - 0.004, 0.0055)]
-    ribs += [[(GLASS[0][0] + 0.005, z), (GLASS[2][0] - 0.006, z)] for z in np.arange(0.996, high, 0.0085)]
+    ribs = [[(y, low(y) + 0.006), (y, high)] for y in np.arange(GLASS[0][0] + 0.010, GLASS[2][0] - 0.004, 0.0055)]
+    ribs += [[(GLASS[0][0] + 0.009, z), (GLASS[2][0] - 0.006, z)] for z in np.arange(0.996, high, 0.0085)]
     for rib in ribs:  # pressed into the glass
-        sweep("indicator rib", "amber", boxed(np.array(rib)) + 0.0065 * np.array(facing), [(-0.0020, -0.0010), (0.0020, -0.0010), (0.0, 0.0012)], facing, mirror=True)
+        line = np.linspace(*rib, 12)
+        sweep("indicator rib", "amber", boxed(line) + 0.0070 * looks(boxed, line, facing)[0], [(-0.0022, -0.0012), (0.0022, -0.0012), (0.0, 0.0022)], facing, mirror=True)
     pane = rounded([(0.515, 0.824), (0.630, 0.824), (0.630, 0.897), (0.492, 0.897), (0.492, 0.846)], [0.004, 0.005, 0.005, 0.005, 0.004])
     panel("side lamp rim", "black rubber", wing, grown(pane, 0.0025), LEFT, roll=0.002, sunk=-0.006, deep=0.020, mirror=True)
     panel("side lamp", "amber", wing, pane, LEFT, roll=0.004, sunk=-0.018, deep=0.014, mirror=True)

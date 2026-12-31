@@ -39,6 +39,7 @@ def materials(colour, flakes=0.0):
     material("badge blue", (0.0025, 0.010, 0.060), 0, 0.10, coat=1)
     material("grille tab", (0.045, 0.046, 0.048), 0, 0.30)
     material("chrome", (0.654, 0.685, 0.701), 1, 0.03)
+    material("dark mirror", (0.20, 0.205, 0.215), 1, 0.03)
     material("mirror", (0.85, 0.87, 0.90), 1, 0.02)
     material("glass", (0.76, 0.80, 0.78), 0, 0.02, clear=1)
     material("dark glass", (0.36, 0.38, 0.38), 0, 0.02, clear=1)

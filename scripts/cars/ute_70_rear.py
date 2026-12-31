@@ -18,9 +18,8 @@ def rear(back, under):
     lamps(back, under)
     spare(back)
     plate(back)
-    tow_hitch(back + 0.030, 0.560, 0.56)
-    box("hitch arm", "black plastic", (0.375, 3.90, 0.530), (0.425, back - 0.46, 0.660), 0.006, True)
-    box("hitch arm", "black plastic", (0.375, back - 0.56, 0.530), (0.425, back - 0.43, 0.620), 0.006, True)
+    tow_hitch(back + 0.030, 0.505, 0.60, 0.100)
+    box("hitch arm", "black plastic", (0.360, 3.80, 0.500), (0.440, back - 0.42, 0.600), 0.006, True)  # from the frame to the beam
 
 
 def lamps(back, under):
