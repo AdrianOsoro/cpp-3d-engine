@@ -1,7 +1,5 @@
 #include "engine/rigid/box_tree.hpp"
 
-#include <cmath>
-#include <limits>
 
 #include "engine/base/must.hpp"
 
@@ -9,14 +7,6 @@ namespace engine::rigid {
 
 namespace {
 
-float below(double v) {
-    const auto f = static_cast<float>(v);
-    return static_cast<double>(f) > v ? std::nextafter(f, -std::numeric_limits<float>::infinity()) : f;
-}
-float above(double v) {
-    const auto f = static_cast<float>(v);
-    return static_cast<double>(f) < v ? std::nextafter(f, std::numeric_limits<float>::infinity()) : f;
-}
 template <typename B>
 float surface(const B& b) {
     const float x = b.x1 - b.x0, y = b.y1 - b.y0, z = b.z1 - b.z0;
@@ -28,8 +18,6 @@ Box both(const A& a, const B& b) {
 }
 
 }  // namespace
-
-Box box_round(const Place& low, const Place& high) { return {below(low.x), below(low.y), below(low.z), above(high.x), above(high.y), above(high.z)}; }
 
 std::uint32_t BoxTree::new_two() {
     if (!free_.empty()) {
@@ -43,6 +31,7 @@ std::uint32_t BoxTree::new_two() {
 }
 
 void BoxTree::put(std::uint32_t what, const Box& box) {
+    const Box larger{box.x0 - kLarger, box.y0 - kLarger, box.z0 - kLarger, box.x1 + kLarger, box.y1 + kLarger, box.z1 + kLarger};
     if (what >= leaf_of_.size()) {
         leaf_of_.resize(what + 1, kNone);
     }
@@ -50,12 +39,12 @@ void BoxTree::put(std::uint32_t what, const Box& box) {
         const Node& now = node(leaf_of_[what]);
         const bool within = now.x0 <= box.x0 && now.y0 <= box.y0 && now.z0 <= box.z0 && now.x1 >= box.x1 && now.y1 >= box.y1 && now.z1 >= box.z1;
         // One that was fast and lies still keeps the long box of its way otherwise.
-        if (within && surface(now) <= 4 * surface(Box{box.x0 - kLarger, box.y0 - kLarger, box.z0 - kLarger, box.x1 + kLarger, box.y1 + kLarger, box.z1 + kLarger})) {
+        if (within && surface(now) <= 4 * surface(larger)) {
             return;
         }
         take_out(what);
     }
-    insert(what, {box.x0 - kLarger, box.y0 - kLarger, box.z0 - kLarger, box.x1 + kLarger, box.y1 + kLarger, box.z1 + kLarger});
+    insert(what, larger);
     ++count_;
 }
 

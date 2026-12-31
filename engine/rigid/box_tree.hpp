@@ -22,8 +22,18 @@ struct Box {
 };
 static_assert(sizeof(Box) == 24);
 
-// Places are doubles and these are not: the box is made as much larger as rounding may have made it smaller, also 300 km out.
-Box box_round(const Place& low, const Place& high);
+// Places are doubles and these are not: the box is made larger by more than rounding may have made it smaller, also 300 km out. That is a quarter
+// of a millimetre for each kilometre, and only sums and products, which the compiler does for several numbers at once.
+inline Box box_round(const Place& low, const Place& high) {
+    constexpr float kRounds = 0x1p-22f;
+    const auto below = [](double at) { const float is = static_cast<float>(at); return is - std::abs(is) * kRounds; };
+    const auto above = [](double at) { const float is = static_cast<float>(at); return is + std::abs(is) * kRounds; };
+    return {below(low.x), below(low.y), below(low.z), above(high.x), above(high.y), above(high.z)};
+}
+
+inline bool touch_each_other(const Box& a, const Box& b) {
+    return a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1 && a.z0 <= b.z1 && b.z0 <= a.z1;
+}
 
 class BoxTree {
 public:

@@ -21,10 +21,18 @@ bool World::is_asked(std::uint32_t slot, const Asking& asking) const {
 }
 
 // Those whose boxes touch this one, in the order of the bodies: who asks counts on that, so that the same world always gives the same answer.
-std::span<const std::uint32_t> World::near(const Place& low, const Place& high) const {
+std::span<const std::uint32_t> World::near(const Place& low, const Place& high, During time) const {
     thread_local std::vector<std::uint32_t> found;
     found.clear();
-    places_.touching(box_round(low, high), [&](std::uint32_t slot) { found.push_back(slot); });
+    const Box box = box_round(low, high);
+    const auto note = [&](std::uint32_t slot) {
+        // The tree keeps boxes a little larger, and how much depends on what has happened. The answer must depend only on where things are.
+        if (touch_each_other(place_of(slot, time), box)) {
+            found.push_back(slot);
+        }
+    };
+    still_.touching(box, note);
+    awake_places_.touching(box, note);
     std::ranges::sort(found);
     return found;
 }
@@ -40,7 +48,7 @@ std::optional<Met> World::first_on(Place from, Vec3 way, float radius, const Ask
     float first = 1;
     const Vec3 half_way = way * 0.5f;
     const float around = length(half_way) + radius;
-    places_.on_way(from, way, radius, [&](std::uint32_t i) {
+    const auto look_at = [&](std::uint32_t i) {
         const Body& b = bodies_[i];
         const Vec3 start = from - b.where.at, middle = start + half_way;
         if (!is_asked(i, asking) || (!b.ground && dot(middle, middle) > (around + b.reach) * (around + b.reach))) {
@@ -61,7 +69,10 @@ std::optional<Met> World::first_on(Place from, Vec3 way, float radius, const Ask
             met = Met{.body = {i, b.round}, .part = part, .at = from + (way * part - out * radius), .out = out};
         }
         return first;
-    });
+    };
+    still_.on_way(from, way, radius, look_at);
+    const Vec3 wide{radius, radius, radius}, low{std::min(way.x, 0.0f), std::min(way.y, 0.0f), std::min(way.z, 0.0f)}, high{std::max(way.x, 0.0f), std::max(way.y, 0.0f), std::max(way.z, 0.0f)};
+    awake_places_.touching(box_round(from + (low - wide), from + (high + wide)), look_at);
     return met;
 }
 
@@ -69,7 +80,7 @@ void World::meet(const Solid& solid, const Transform& where, float reach, std::v
     std::vector<Touch> found;
     const float around = length(outside(solid)) + reach;
     const Vec3 all_round{around, around, around};
-    for (const std::uint32_t i : near(where.at + all_round * -1, where.at + all_round)) {
+    for (const std::uint32_t i : near(where.at + all_round * -1, where.at + all_round, During::now)) {
         const Body& b = bodies_[i];
         const Vec3 offset = where.at - b.where.at;
         if (!is_asked(i, asking) || (!b.ground && dot(offset, offset) > (around + b.reach) * (around + b.reach))) {
@@ -95,7 +106,7 @@ void World::meet(const Solid& solid, const Transform& where, float reach, std::v
 
 void World::passing(Place middle, float reach, std::vector<Passing>& out) const {
     const Vec3 all_round{reach, reach, reach};
-    for (const std::uint32_t i : near(middle + all_round * -1, middle + all_round)) {
+    for (const std::uint32_t i : near(middle + all_round * -1, middle + all_round, During::last_step)) {
         const Body& b = bodies_[i];
         if (!b.alive || !b.limbs.empty() || bodies_[b.lead].per_kilo <= 0) {
             continue;
@@ -110,7 +121,7 @@ void World::passing(Place middle, float reach, std::vector<Passing>& out) const 
 
 void World::around(Place middle, float reach, std::vector<Standing>& out, const Asking& asking) const {
     const Vec3 all_round{reach, reach, reach};
-    for (const std::uint32_t i : near(middle + all_round * -1, middle + all_round)) {
+    for (const std::uint32_t i : near(middle + all_round * -1, middle + all_round, During::now)) {
         const Body& b = bodies_[i];
         const Vec3 offset = b.where.at - middle;
         if (is_asked(i, asking) && (b.ground || dot(offset, offset) <= (reach + b.reach) * (reach + b.reach))) {  // ground may lie far from its own middle
