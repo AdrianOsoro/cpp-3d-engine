@@ -168,7 +168,7 @@ void Shapes::list() {
         }
         const std::uint32_t layer = ENGINE_SHOULD(group.layer < std::max(textures_.layers(group.textures), textures_.layers(group.reliefs))) ? group.layer : 0;
         const bool known = ENGINE_SHOULD(group.who.empty() || group.who.size() == group.things.size()) && !group.who.empty();
-        const Shown shown{.shape = shape, .handle = group.shape, .first = static_cast<std::uint32_t>(casters_.size()), .things = static_cast<std::uint32_t>(group.things.size()), .only_shadow = group.only_shadow, .no_shadow = group.no_shadow, .clear = std::ranges::any_of(group.things, [](const ShapeThing& thing) { return thing.surface.clear > 0; }),
+        const Shown shown{.shape = shape, .handle = group.shape, .first = static_cast<std::uint32_t>(casters_.size()), .things = static_cast<std::uint32_t>(group.things.size()), .only_shadow = group.only_shadow, .no_shadow = group.no_shadow, .clear = std::ranges::any_of(group.things, [](const ShapeThing& thing) { return thing.surface.clear > 0 && thing.surface.holes == 0; }),
                           .holed = std::ranges::any_of(group.things, [](const ShapeThing& thing) { return thing.surface.holes > 0; }),
                           .textures = group.textures, .reliefs = group.reliefs, .layer = layer, .moves = programs_.moving && known, .surrounds = group.surrounds};
         if (bends(*shape, group)) {

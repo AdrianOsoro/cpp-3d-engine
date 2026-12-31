@@ -79,6 +79,12 @@ vec4 colour_of_shape() {
     const float even = bent(surface.w, bend(leaning)), rough = with_relief(leaning, even);
     const vec3 colour = surface.rgb * texture(pictures, vec3(on_image, layer)).rgb;
     vec3 light = light_from(colour, vec2(rough, own.w), leaning, flat_side, from_eye, 1.0, true, shines);
+    if (over.w > 0.0 && over.x > 0.0) {  // a leaf: what shines on its back comes out in front in its own colour
+        const vec3 behind = -upright_side();
+        const float leans = dot(frame.to_sun.xyz, behind);
+        const vec3 sun = leans > 0.0 ? frame.sun_light.rgb * (leans * sun_arrives(from_eye, -flat_side, behind, true)) : vec3(0.0);
+        light = light * (1.0 - 0.5 * over.x) + over.x * colour * (sun + light_around_on(from_eye, -flat_side, behind) * arrived.x);
+    }
     if (over.y > 0.0) {
         light = varnished(light, upright_side(), flat_side);
     }

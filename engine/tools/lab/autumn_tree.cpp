@@ -63,7 +63,7 @@ private:
             for (int side = 0; side <= sides; ++side) {
                 const float angle = 2 * kPi * static_cast<float>(side) / static_cast<float>(sides);
                 const Vec3 out = right * std::cos(angle) + other * std::sin(angle);
-                tree_.wood.corners.push_back({.at = at + out * radius, .normal = out, .texture = {static_cast<float>(side) / static_cast<float>(sides) * std::max(thick * 4, 0.1F), (at.y + part) * 0.5F}, .along = {0, 0, 0, 1}});
+                tree_.wood.corners.push_back({.at = at + out * radius, .normal = out, .texture = {static_cast<float>(side) / static_cast<float>(sides) * std::max(std::round(thick * 6), 1.0F), part * length}, .along = {-right.x * std::sin(angle) + other.x * std::cos(angle), -right.y * std::sin(angle) + other.y * std::cos(angle), -right.z * std::sin(angle) + other.z * std::cos(angle), 1}});
             }
             if (deep >= kDeepest - 2 && piece > 0) {
                 twigs(at, way, deep == kDeepest ? 3 : 2);
@@ -181,6 +181,34 @@ Image make_leaves() {
         out.rgba.insert(out.rgba.end(), {byte(is.x), byte(is.y), byte(is.z), byte(canvas.covers[i])});
     }
     return out;
+}
+
+Covering make_bark() {
+    constexpr int kBark = 512;
+    Image out{kBark, kBark, {}};
+    std::vector<float> heights, rough;
+    // Soft spots, more across than down, without a seam.
+    const auto spots = [](float u, float v, int across, int down, std::uint32_t kind) {
+        const float x = u * static_cast<float>(across), y = v * static_cast<float>(down);
+        const int i = static_cast<int>(x), j = static_cast<int>(y);
+        const auto soft = [](float t) { return t * t * (3 - 2 * t); };
+        const auto at = [&](int dx, int dy) { return chance((i + dx) % across, (j + dy) % down, kind); };
+        const float a = soft(x - static_cast<float>(i)), b = soft(y - static_cast<float>(j));
+        return std::lerp(std::lerp(at(0, 0), at(1, 0), a), std::lerp(at(0, 1), at(1, 1), a), b);
+    };
+    for (int y = 0; y < kBark; ++y) {
+        for (int x = 0; x < kBark; ++x) {
+            const float v = static_cast<float>(y) / kBark, bent_u = static_cast<float>(x) / kBark + 0.03F * (spots(0.5F, v, 1, 6, 1) - 0.5F) + 1, u = bent_u - std::floor(bent_u);
+            const float ridge = std::abs(2 * spots(u, v, 26, 5, 2) - 1), fine = spots(u, v, 90, 40, 3), moss = spots(u, v, 5, 4, 4);
+            const float high = std::pow(ridge, 0.6F) * 0.8F + fine * 0.2F, shade = 0.22F + 0.42F * high;
+            for (const float c : {shade, shade * (0.88F + 0.08F * moss), shade * (0.76F - 0.05F * moss)}) {
+                out.rgba.push_back(static_cast<std::uint8_t>(std::lround(std::clamp(c, 0.0F, 1.0F) * 255)));
+            }
+            out.rgba.push_back(255);
+            heights.push_back(high * 0.012F), rough.push_back(1);
+        }
+    }
+    return {std::move(out), make_relief(kBark, kBark, heights, rough, 1)};
 }
 
 Shape scatter_leaves(Vec3 low, Vec3 high, int many, std::uint32_t seed) {

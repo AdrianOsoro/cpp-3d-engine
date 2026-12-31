@@ -26,7 +26,7 @@ constexpr float kLong = 47;         // half the street
 constexpr float kKerb = 0.13F;      // high
 constexpr float kHouses = 11.7F;    // from one to the next
 constexpr int kInRow = 8;
-constexpr Vec3 kSun{-0.978F, 0.2F, -0.06F};  // before unit(): down the street, 11 degrees high
+constexpr Vec3 kSun{-0.99F, 0.125F, -0.05F};  // before unit(): down the street, 7 degrees high
 
 enum Stuff : std::size_t { kFlags, kKerbs, kWalls, kCaps, kGrass, kIron, kLantern, kStuffs };
 constexpr std::array<Surface, kStuffs> kSurfaces{{{.red = 0.42F, .green = 0.42F, .blue = 0.44F, .rough = 0.42F},  // wet
@@ -37,7 +37,7 @@ constexpr std::array<Surface, kStuffs> kSurfaces{{{.red = 0.42F, .green = 0.42F,
                                                   {.red = 0.02F, .green = 0.022F, .blue = 0.024F, .rough = 0.35F},
                                                   {.red = 0, .green = 0, .blue = 0, .shines = {9, 5.4F, 2.5F}}}};
 constexpr std::array<Coverings::Layer, kStuffs> kLayers{Coverings::stones, Coverings::cut_stone, Coverings::bricks, Coverings::cut_stone, Coverings::plain, Coverings::plain, Coverings::level};
-constexpr Surface kBark{.red = 0.34F, .green = 0.27F, .blue = 0.2F, .rough = 0.9F}, kLeaves{.rough = 0.55F, .holes = 0.45F}, kFallen{.red = 0.7F, .green = 0.62F, .blue = 0.55F, .rough = 0.4F, .holes = 0.45F}, kRoad{};
+constexpr Surface kBark{.rough = 0.85F}, kLeaves{.rough = 0.55F, .clear = 0.75F, .holes = 0.45F}, kFallen{.red = 0.7F, .green = 0.62F, .blue = 0.55F, .rough = 0.4F, .holes = 0.45F}, kRoad{};
 
 Vec3 colour_of(const Surface& surface, Vec3 picture) { return {surface.red * picture.x, surface.green * picture.y, surface.blue * picture.z}; }
 
@@ -67,6 +67,7 @@ public:
         }
         painter_.forget_shape(road_), painter_.forget_shape(fallen_);
         painter_.forget_textures(road_picture_), painter_.forget_textures(road_relief_), painter_.forget_textures(leaf_picture_);
+        painter_.forget_textures(bark_picture_), painter_.forget_textures(bark_relief_);
     }
     StreetAfterRain(const StreetAfterRain&) = delete;
     StreetAfterRain& operator=(const StreetAfterRain&) = delete;
@@ -75,7 +76,7 @@ public:
     std::optional<Daylight> daylight() const override {
         Daylight day = daylight_at(unit(kSun));
         day.haze_metres = 420;  // the air is still full of water
-        day.exposure *= 2.4F;
+        day.exposure *= 2.2F;
         return day;
     }
     BouncedLight* thrown_light() override { return &thrown_; }
@@ -99,7 +100,7 @@ public:
             for (const Transform& at : tree.at) {
                 tree.woods.push_back({placement(at, eye), kBark}), tree.crowns.push_back({placement(at, eye), kLeaves});
             }
-            groups_.push_back(coverings_.group(tree.wood, tree.woods, Coverings::planks));
+            groups_.push_back({.shape = tree.wood, .things = tree.woods, .textures = bark_picture_, .reliefs = bark_relief_, .surrounds = true});
             groups_.push_back({.shape = tree.leaves, .things = tree.crowns, .textures = leaf_picture_, .surrounds = true});
         }
         for (const auto& model : models_) {
@@ -207,6 +208,8 @@ private:
             const AutumnTree tree = grow_tree(static_cast<std::uint32_t>(i) + 3);
             trees_[i].wood = painter_.keep_shape(tree.wood), trees_[i].leaves = painter_.keep_shape(tree.leaves);
         }
+        const Covering bark = make_bark();
+        bark_picture_ = painter_.keep_textures(std::array{bark.image}), bark_relief_ = painter_.keep_reliefs(std::array{bark.relief});
         leaf_picture_ = painter_.keep_textures(std::array{make_leaves()});
         for (int i = 0; i < 12; ++i) {
             const float side = i % 2 == 0 ? -1.0F : 1.0F, x = 19 - static_cast<float>(i / 2) * 11.7F - (side > 0 ? 5.0F : 0.0F);
@@ -214,7 +217,7 @@ private:
         }
         for (int i = 0; i < 26; ++i) {  // and a wood where the street ends
             const float round = static_cast<float>(i) * 2.399F, far = 62 + static_cast<float>(i) * 1.7F;
-            trees_[static_cast<std::size_t>(i) % trees_.size()].at.push_back({{-far, -0.05, 26 * std::sin(round) + (std::sin(round) > 0 ? 7.0F : -7.0F)}, turn_about({0, 1, 0}, round)});
+            trees_[static_cast<std::size_t>(i) % trees_.size()].at.push_back({{-far, -0.05, 26 * std::sin(round) + (i % 3 == 0 ? 0.0F : std::sin(round) > 0 ? 7.0F : -7.0F)}, turn_about({0, 1, 0}, round)});
         }
         Shape fallen = scatter_leaves({-40, kKerb, kWetRoadHalf + 0.1F}, {27, kKerb, kFronts - 0.1F}, 2600, 5);
         const auto add = [&](const Shape& more) {
@@ -238,16 +241,31 @@ private:
         for (const std::filesystem::path& one : found) {
             models_.push_back(std::make_unique<CarModel>(painter_, one));
         }
+        rigid::Setup ground;
+        ground.solid.half = {60, 0.5F, 20};
+        ground.where.at = {0, -0.5, 0};
+        ground.density = 0;
+        world_.add(ground);
+        std::vector<rigid::Car> standing;
         for (std::size_t i = 0; i < 8; ++i) {  // on the left as one drives, so those on the other side look here
             const bool here = i % 2 == 0;
             const std::size_t model = (i * 2 + 4) % models_.size();
             const float x = 16.5F - static_cast<float>(i / 2) * 8.3F - (here ? 0.0F : 5.5F);
             rigid::Car car = models_[model]->put(world_, {{x, 0, here ? -kWetRoadHalf + 1.25F : kWetRoadHalf - 1.25F}, turn_about({0, 1, 0}, here ? -kPi / 2 : kPi / 2)});
-            Parked& parked = cars_.emplace_back(Parked{.model = model, .at = {}, .hubs = {}, .paint = kPaints[i * 3 % kPaints.size()]});
-            const Transform body = world_.where(car.body());
-            parked.at = car.stands(body);
+            cars_.push_back(Parked{.model = model, .at = {}, .hubs = {}, .paint = kPaints[i * 3 % kPaints.size()]});
+            standing.push_back(std::move(car));
+        }
+        for (int i = 0; i < 150; ++i) {  // until their weight rests on the springs
+            for (rigid::Car& car : standing) {
+                car.drive(world_, {.hand_brake = true}, 1.0F / 60);
+            }
+            world_.step(1.0F / 60);
+        }
+        for (std::size_t i = 0; i < cars_.size(); ++i) {
+            const Transform body = world_.where(standing[i].body());
+            cars_[i].at = standing[i].stands(body);
             for (std::size_t wheel = 0; wheel < 4; ++wheel) {
-                parked.hubs[wheel] = car.hub(body, wheel);
+                cars_[i].hubs[wheel] = standing[i].hub(body, wheel);
             }
         }
     }
@@ -261,7 +279,7 @@ private:
     std::array<ShapeThing, kStuffs> things_;
     std::array<TreeKind, 5> trees_;
     ShapeHandle road_{}, fallen_{};
-    TextureHandle road_picture_{}, road_relief_{}, leaf_picture_{};
+    TextureHandle road_picture_{}, road_relief_{}, leaf_picture_{}, bark_picture_{}, bark_relief_{};
     ShapeThing road_thing_, fallen_thing_;
     std::vector<Lamp> lamps_;
     rigid::World world_;

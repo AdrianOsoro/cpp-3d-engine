@@ -3,6 +3,7 @@
 
 #include <cstdint>
 
+#include "engine/view/coverings.hpp"
 #include "engine/view/shape.hpp"
 #include "engine/view/texture.hpp"
 
@@ -15,6 +16,7 @@ AutumnTree grow_tree(std::uint32_t seed);
 
 // What the leaves wear: twigs in three of its quarters, four single leaves in the last. The fourth number says where there is a leaf.
 engine::Image make_leaves();
+engine::Covering make_bark();  // with ridges along the trunk; `down` in the picture is along it
 // Leaves that lie about: `many` of them between those corners, a little above the ground.
 engine::Shape scatter_leaves(engine::Vec3 low, engine::Vec3 high, int many, std::uint32_t seed);
 
