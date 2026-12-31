@@ -77,8 +77,9 @@ def prisms(name, place, outline, wide, high, inward):
     low, top = np.min(outline, 0), np.max(outline, 0)
     for v in np.arange(low[1], top[1] - high / 2, high):
         for u in np.arange(low[0], top[0] - wide / 2, wide):
-            ends = np.array([(u + wide / 2, v + 0.08 * high), (u + wide / 2, v + 0.92 * high)])
-            if inside(ends, np.asarray(outline)).all():
+            way = np.linspace((u + wide / 2, v + 0.06 * high), (u + wide / 2, v + 0.94 * high), 12)
+            ends = way[inside(way, np.asarray(outline))][[0, -1]] if inside(way, np.asarray(outline)).sum() > 3 else ()
+            if len(ends):
                 sweep(name, "chrome", place(np.linspace(*ends, 3)) + inward, [(-0.46 * wide, -0.004), (0.46 * wide, -0.004), (0.10 * wide, 0.004), (-0.10 * wide, 0.004)], -np.asarray(inward), mirror=True)
 
 

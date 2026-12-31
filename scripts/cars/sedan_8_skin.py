@@ -178,12 +178,19 @@ _ridge = table([(-0.95, 0.794), (-0.87, 0.800), (-0.78, 0.840), (-0.70, 0.868), 
 _beside = table([(-0.90, 0.765), (-0.70, 0.795), (-0.49, 0.815), (-0.38, 0.853), (-0.25, 0.880), (0.0, 0.917), (0.18, 0.948), (0.30, 0.970)], 0.04)
 
 
+def crease_at(y):
+    """How far from the middle the bonnet's crease is: it runs from the windscreen towards the badge, and outside it the metal rises."""
+    return 0.200 + 0.110 * np.clip((y + 0.93) / 1.13, 0, 1)
+
+
 def _free(x, y):  # two broad ridges run back from the lamps, the middle lies a little lower
+    beyond = np.clip(x - crease_at(y), 0, None)
+    raised = 0.0170 * (1 - np.exp(-beyond / 0.085)) * np.exp(-beyond / 0.45)
     ridge = np.exp(-0.5 * ((x - 0.50 - 0.10 * np.clip((y + 0.7) / 0.9, 0, 1)) / 0.075) ** 2)
-    return _ridge(y) + (_beside(y) - _ridge(y)) * np.clip(x / 0.80, 0, 1.2) ** 2.6 + 0.010 * ridge * np.clip((y + 0.80) / 0.3, 0, 1)
+    return _ridge(y) + (_beside(y) - _ridge(y)) * np.clip(x / 0.80, 0, 1.2) ** 2.6 + (0.004 * ridge + raised) * np.clip((y + 0.88) / 0.35, 0, 1)
 
 
-bonnet = tied(_free, BONNET_EDGE)
+bonnet = tied(_free, BONNET_EDGE, over=0.21, power=2.6)
 LID_SIDE = [(0.613, 3.393, 1.088), (0.655, 3.440, 1.050), (0.678, 3.480, 1.024), (0.697, 3.530, 1.009), (0.705, 3.586, 1.001), (0.703, 3.643, 0.994), (0.684, 3.690, 0.981), (0.651, 3.749, 0.938), (0.626, 3.768, 0.880), (0.592, 3.785, 0.815), (0.565, 3.797, 0.760), (0.540, 3.810, 0.700), (0.525, 3.820, 0.660)]
 LID_MIDDLE = [(3.452, 1.101), (3.530, 1.095), (3.610, 1.088), (3.690, 1.080), (3.760, 1.072), (3.820, 1.065), (3.866, 1.060), (3.864, 1.000), (3.846, 0.930), (3.846, 0.860), (3.856, 0.780), (3.872, 0.710), (3.886, 0.655)]
 lid = spanned(LID_MIDDLE, LID_SIDE, 2.3)

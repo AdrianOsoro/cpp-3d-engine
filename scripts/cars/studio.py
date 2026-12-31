@@ -20,6 +20,7 @@ def materials(colour, flakes=0.0):
     material("gloss black", (0.020, 0.020, 0.021), 0, 0.05)
     material("black rubber", (0.023, 0.023, 0.023), 0, 0.75)
     material("tyre rubber", (0.023, 0.023, 0.023), 0, 0.70)
+    material("tyre letters", (0.017, 0.017, 0.018), 0, 0.38)
     material("hollow", (0.004, 0.004, 0.004), 0, 0.95)
     material("dark", (0.020, 0.020, 0.021), 0, 0.9)
     material("dark metal", (0.035, 0.035, 0.037), 0, 0.55)

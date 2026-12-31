@@ -32,7 +32,7 @@ def hooks():
 def projector():
     """One round lens for both beams, in a bright shell that runs out beside it."""
     shell = [(-0.690, 0.777), (-0.750, 0.724), (-0.788, 0.688), (-0.677, 0.694), (-0.598, 0.706), (-0.555, 0.735), (-0.548, 0.768), (-0.565, 0.786)]
-    part("lamp shell", "lamp bowl", shell, [0.004, 0.1, 0.006, 0.1, 0.06, 0.05, 0.05, 0.01], 0.034, roll=0.004)
+    part("lamp shell", "chrome", shell, [0.004, 0.1, 0.006, 0.1, 0.06, 0.05, 0.05, 0.01], 0.034, roll=0.004)
     for s in (1, -1):
         at, way = skin(np.array([(-0.648, 0.736)]))[0] * (s, 1, 1), np.array([s * 0.36, -0.93, 0.03])
         turned("lens ring", "chrome", at - way * 0.042, way, [(-0.02, 0.0415), (0.016, 0.0415), (0.0185, 0.0400), (0.016, 0.0380), (0.004, 0.0370)], 60)
