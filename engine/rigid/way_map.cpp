@@ -177,11 +177,26 @@ bool WayMap::begin(const World& world, Place from, Place to) {
 }
 
 SearchEnd WayMap::go_on(const World& world, std::size_t places) {
-    const SearchEnd end = search_.go_on(
-        places,
+    const std::size_t tried = tried_, known = search_.looked_at();
+    SearchEnd end = SearchEnd::searching;
+    while (end == SearchEnd::searching) {
+        const std::size_t is_new = tried_ - tried, was_known = search_.looked_at() - known - is_new;
+        if (is_new + was_known / kKnown >= places) {
+            break;
+        }
+        end = look_at_one(world);
+    }
+    arrived_ = end == SearchEnd::there;
+    return end;
+}
+
+SearchEnd WayMap::look_at_one(const World& world) {
+    return search_.go_on(
+        1,
         [&](std::uint32_t at, auto&& step) {
             if (!spots_[at].tried) {
                 try_steps(world, at);
+                ++tried_;
             }
             const Spot& spot = spots_[at];
             for (std::size_t i = 0; i < spot.count; ++i) {
@@ -197,8 +212,6 @@ SearchEnd WayMap::go_on(const World& world, std::size_t places) {
             const std::optional<Place> feet = walk(world, spots_[at].at, to_);
             return feet && std::abs(feet->y - to_.y) < static_cast<double>(rules_.walker.step);
         });
-    arrived_ = end == SearchEnd::there;
-    return end;
 }
 
 Way WayMap::way(const World& world) const {

@@ -387,11 +387,11 @@ Grains sweep(Ground& ground, const Span3& box, int axis, Grains distance) {
     return gone;
 }
 
-Surroundings look_round(Ground& ground, const Body& body) {
+BodyMedium look_round(Ground& ground, const Body& body) {
     if (knows_around(ground, body)) {
         return {};
     }
-    Surroundings around;
+    BodyMedium around;
     const Int3 feet{cell_of(body.at[0]), cell_of(body.at[1]), cell_of(body.at[2])};
     const Grains top = body.at[1] + body.height;
     Grains wet = 0;
@@ -409,7 +409,7 @@ Surroundings look_round(Ground& ground, const Body& body) {
     return around;
 }
 
-void step_body(Ground& ground, Body& body, const Surroundings& around, const Nature& nature, float seconds) {
+void step_body(Ground& ground, Body& body, const BodyMedium& around, const Nature& nature, float seconds) {
     body.stepped = 0;
     body.blocked = false;
     body.in_a_wall = false;

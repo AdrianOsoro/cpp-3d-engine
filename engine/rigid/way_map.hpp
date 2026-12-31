@@ -38,6 +38,8 @@ public:
 
     // One search at a time, which may be spread over many steps. False: nobody can stand at `from`.
     bool begin(const World& world, Place from, Place to);
+    // Looks at up to so many places that nobody has seen yet. Those that are known cost next to nothing: kKnown of them count as one.
+    static constexpr int kKnown = 100;
     SearchEnd go_on(const World& world, std::size_t places);
     Way way(const World& world) const;  // up to now
 
@@ -50,7 +52,7 @@ public:
     void forget(Place middle, float reach);  // something changed there
     void forget() { spots_.clear(), index_.clear(); }
     std::size_t known() const { return spots_.size(); }
-    std::size_t looked_at() const { return search_.looked_at(); }
+    std::size_t looked_at() const { return search_.looked_at(); }  // in this search
 
 private:
     struct Key {
@@ -81,6 +83,7 @@ private:
     bool has_room(const World& world, Place feet) const;
     bool straight(const World& world, Place from, Place to) const;
     std::uint32_t spot(Key key, Place at);
+    SearchEnd look_at_one(const World& world);
     void try_steps(const World& world, std::uint32_t from);
     float guess(std::uint32_t at) const;
 
@@ -90,6 +93,7 @@ private:
     Search<std::uint32_t, IndexHash> search_;
     Place from_, to_;
     bool arrived_ = false;
+    std::size_t tried_ = 0;  // places that were new
 };
 
 // Someone on such a way.

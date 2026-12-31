@@ -200,7 +200,7 @@ std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::
         SDL_SetGPUViewport(pass, &view);
         SDL_SetGPUScissor(pass, &only);
         const FieldAxes axes = axes_of_field(i);
-        const Frame frame{four(axes.right, wide),
+        const FrameUniform frame{four(axes.right, wide),
                           four(axes.up, wide),
                           four(axes.forward, -std::max(sheet.body, 0.01F)),  // see onto_map.glsl
                           {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},

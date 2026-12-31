@@ -9,18 +9,18 @@
 
 namespace engine {
 
-struct Room {
+struct EchoingRoom {
     float seconds = 0;    // until an echo is gone: a bathroom 0.6, a hall 2, a cathedral 6. 0: out in the open
     float amount = 0.3F;  // how loud it is, 0 to 1
     float soft = 0.4F;    // 0: bare tiles, 1: carpets and curtains
-    friend bool operator==(const Room&, const Room&) = default;
+    friend bool operator==(const EchoingRoom&, const EchoingRoom&) = default;
 };
 
 class Echo {
 public:
     Echo();
     // Adds the echo of `in` to both ears. The room may be another one each time: one hears no jump.
-    void add(const Room& room, std::span<const float> in, std::span<float> left, std::span<float> right);
+    void add(const EchoingRoom& room, std::span<const float> in, std::span<float> left, std::span<float> right);
 
 private:
     static constexpr std::size_t kLines = 8;

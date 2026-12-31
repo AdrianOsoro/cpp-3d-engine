@@ -197,9 +197,9 @@ enum : std::uint32_t { speed, jumps, waves };
 Role make_role(const Skeleton& skeleton, const Clips& clips) {
     Role role{.skeleton = &skeleton, .inputs = {"speed", "jumps", "waves"}, .layers = {}};
     role.layers.push_back({.states = {{.name = "goes", .clips = {{&clips.idle, 0}, {&clips.walk, 1.4F}, {&clips.run, 4}}, .input = speed}, {.name = "jumps", .clips = {{&clips.jump}}, .loops = false}},
-                           .ways = {{.from = 0, .to = 1, .seconds = 0.1F, .when = {{jumps, Is::told}}}, {.from = 1, .to = 0, .seconds = 0.2F, .when = {{0, Is::over}}}}, .mask = {}});
+                           .transitions = {{.from = 0, .to = 1, .seconds = 0.1F, .when = {{jumps, Is::told}}}, {.from = 1, .to = 0, .seconds = 0.2F, .when = {{0, Is::over}}}}, .mask = {}});
     role.layers.push_back({.states = {{.name = "nothing", .clips = {}}, {.name = "waves", .clips = {{&clips.wave}}}},
-                           .ways = {{.from = 0, .to = 1, .seconds = 0.3F, .when = {{waves, Is::above, 0.5F}}}, {.from = 1, .to = 0, .seconds = 0.3F, .when = {{waves, Is::below, 0.5F}}}}, .mask = mask_from(skeleton, arm)});
+                           .transitions = {{.from = 0, .to = 1, .seconds = 0.3F, .when = {{waves, Is::above, 0.5F}}}, {.from = 1, .to = 0, .seconds = 0.3F, .when = {{waves, Is::below, 0.5F}}}}, .mask = mask_from(skeleton, arm)});
     must_fit(role);
     return role;
 }
@@ -210,7 +210,7 @@ void test_role(const Skeleton& skeleton, const Clips& clips) {
         change(role);
         return throws<std::invalid_argument>([&] { must_fit(role); });
     };
-    CHECK(wrong([](Role& r) { r.layers.clear(); }) && wrong([](Role& r) { r.layers[0].ways[0].to = 2; }) && wrong([](Role& r) { r.layers[0].ways[0].when[0].input = 3; }) && wrong([](Role& r) { r.layers[0].ways[0].when.clear(); }));
+    CHECK(wrong([](Role& r) { r.layers.clear(); }) && wrong([](Role& r) { r.layers[0].transitions[0].to = 2; }) && wrong([](Role& r) { r.layers[0].transitions[0].when[0].input = 3; }) && wrong([](Role& r) { r.layers[0].transitions[0].when.clear(); }));
     CHECK(wrong([](Role& r) { r.layers[0].states[0].input = 9; }) && wrong([](Role& r) { r.layers[0].states[0].clips[1].at = 5; }) && wrong([](Role& r) { r.layers[0].states[0].speed = 0; }) && wrong([](Role& r) { r.layers[1].mask.pop_back(); }));
 }
 
@@ -437,7 +437,7 @@ void measure(const Skeleton& small, const Clips&) {
         return Clip(skeleton, out);
     };
     const Clip idle = five("idle", 2, 0.02F), walk = five("walk", 1.2F, 0.5F), run = five("run", 0.7F, 0.9F);
-    const Role role{.skeleton = &skeleton, .inputs = {"speed"}, .layers = {{.states = {{.name = "goes", .clips = {{&idle, 0}, {&walk, 1.4F}, {&run, 4}}, .input = 0}}, .ways = {}, .mask = {}}}};
+    const Role role{.skeleton = &skeleton, .inputs = {"speed"}, .layers = {{.states = {{.name = "goes", .clips = {{&idle, 0}, {&walk, 1.4F}, {&run, 4}}, .input = 0}}, .transitions = {}, .mask = {}}}};
     std::vector<Acting> crowd;
     for (std::uint32_t i = 0; i < 400; ++i) {
         crowd.emplace_back(role, i);

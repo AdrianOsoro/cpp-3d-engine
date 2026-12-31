@@ -47,13 +47,13 @@ void must_fit(const Role& role) {
                 }
             }
         }
-        for (const Way& way : layer.ways) {
-            if ((way.from != kAnyState && way.from >= layer.states.size()) || way.to >= layer.states.size() || !(way.seconds >= 0) || way.when.empty()) {
-                refuse("a way leads from or to a state that is not there, takes no time that there is, or asks for nothing");
+        for (const Transition& transition : layer.transitions) {
+            if ((transition.from != kAnyState && transition.from >= layer.states.size()) || transition.to >= layer.states.size() || !(transition.seconds >= 0) || transition.when.empty()) {
+                refuse("a transition leads from or to a state that is not there, takes no time that there is, or asks for nothing");
             }
-            for (const Asked& asked : way.when) {
+            for (const Asked& asked : transition.when) {
                 if (asked.is != Is::over && asked.input >= role.inputs.size()) {
-                    refuse("a way asks for an input that is not there");
+                    refuse("a transition asks for an input that is not there");
                 }
             }
         }
@@ -149,19 +149,19 @@ void Acting::go_on(const State& state, Playing& playing, float seconds, std::uin
     playing.ended = ends || playing.ended;
 }
 
-void Acting::choose_way(const ActingLayer& plan, Layer& layer) {
+void Acting::choose_transition(const ActingLayer& plan, Layer& layer) {
     const State& state = plan.states[layer.now.state];
-    const auto is_so = [&](const Way& way, const Asked& asked) {
+    const auto is_so = [&](const Transition& transition, const Asked& asked) {
         switch (asked.is) {
             case Is::above: return inputs_[asked.input] > asked.value;
             case Is::below: return inputs_[asked.input] < asked.value;
             case Is::told: return told_[asked.input] != 0;
-            case Is::over: return state.clips.empty() || (!state.loops && (1 - layer.now.phase) * mix(state).seconds <= way.seconds);
+            case Is::over: return state.clips.empty() || (!state.loops && (1 - layer.now.phase) * mix(state).seconds <= transition.seconds);
         }
         return false;
     };
-    for (const Way& way : plan.ways) {
-        if ((way.from == kAnyState ? way.to == layer.now.state : way.from != layer.now.state) || !std::ranges::all_of(way.when, [&](const Asked& asked) { return is_so(way, asked); })) {
+    for (const Transition& transition : plan.transitions) {
+        if ((transition.from == kAnyState ? transition.to == layer.now.state : transition.from != layer.now.state) || !std::ranges::all_of(transition.when, [&](const Asked& asked) { return is_so(transition, asked); })) {
             continue;
         }
         // Whoever changes his mind on the way goes on from where he is. The stance shown last is that; one state more to keep alive for each change is not needed.
@@ -171,8 +171,8 @@ void Acting::choose_way(const ActingLayer& plan, Layer& layer) {
         } else {
             layer.frozen = false;
         }
-        layer.before = layer.now, layer.now = {.state = way.to};
-        layer.faded = way.seconds > 0 ? 0.0F : 1.0F, layer.fades_in = way.seconds;
+        layer.before = layer.now, layer.now = {.state = transition.to};
+        layer.faded = transition.seconds > 0 ? 0.0F : 1.0F, layer.fades_in = transition.seconds;
         return;
     }
 }
@@ -182,7 +182,7 @@ void Acting::reckon(float seconds, std::vector<Heard>& heard) {
     for (std::size_t l = 0; l < layers_.size(); ++l) {
         const ActingLayer& plan = role_->layers[l];
         Layer& layer = layers_[l];
-        choose_way(plan, layer);
+        choose_transition(plan, layer);
         go_on(plan.states[layer.now.state], layer.now, seconds, static_cast<std::uint32_t>(l), &heard);
         float amount = 0;
         if (layer.faded < 1) {
