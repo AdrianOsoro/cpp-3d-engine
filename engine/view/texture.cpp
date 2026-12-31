@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 
@@ -31,6 +32,24 @@ std::uint8_t screen_of(float light) {
     return static_cast<std::uint8_t>(std::lround(255 * (l <= 0.0031308F ? l * 12.92F : 1.055F * std::pow(l, 1 / 2.4F) - 0.055F)));
 }
 
+namespace {
+
+Numbers halved_with_holes(const Numbers& from) {
+    Numbers there = from;
+    for (std::size_t i = 0; i < there.all.size(); ++i) {
+        there.all[i] *= i % kNumbersEach == 3 ? 1 : from.all[i / kNumbersEach * kNumbersEach + 3];
+    }
+    there = halved(there);
+    Numbers out = halved(from);
+    for (std::size_t i = 0; i < out.all.size(); ++i) {
+        const float solid = out.all[i / kNumbersEach * kNumbersEach + 3];
+        out.all[i] = i % kNumbersEach == 3 || solid <= 0 ? out.all[i] : there.all[i] / solid;
+    }
+    return out;
+}
+
+}  // namespace
+
 std::vector<Image> with_smaller_ones(const Image& image) {
     must_fit(image);
     std::array<float, 256> light{};
@@ -42,9 +61,11 @@ std::vector<Image> with_smaller_ones(const Image& image) {
     for (std::size_t i = 0; i < image.rgba.size(); ++i) {
         now.all.push_back(i % kNumbersEach == 3 ? static_cast<float>(image.rgba[i]) / 255 : light[image.rgba[i]]);
     }
+    // Where a picture has holes, only what is there gives its colour: black nothing beside a leaf must not darken it from afar.
+    const bool holed = std::ranges::any_of(std::views::iota(std::size_t{0}, image.rgba.size() / kNumbersEach), [&](std::size_t i) { return image.rgba[i * kNumbersEach + 3] < 255; });
     std::vector<Image> out{image};
     while (now.width > 1 || now.height > 1) {
-        now = halved(now);  // from the exact sums, so that rounding does not add up
+        now = holed ? halved_with_holes(now) : halved(now);  // from the exact sums, so that rounding does not add up
         Image& small = out.emplace_back(Image{now.width, now.height, {}});
         small.rgba.reserve(now.all.size());
         for (std::size_t i = 0; i < now.all.size(); ++i) {

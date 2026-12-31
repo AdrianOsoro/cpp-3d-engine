@@ -20,6 +20,7 @@ from bones import bend_fingers, settle_bones  # noqa: E402
 from folk import FOLK  # noqa: E402
 from layers import tuck_all  # noqa: E402
 from movements import A_SECOND, Mover  # noqa: E402
+from smaller import make_smaller  # noqa: E402
 
 FOLDER, *NAMES = sys.argv[sys.argv.index("--") + 1:]
 DATA = LocationService.get_user_data()
@@ -36,15 +37,7 @@ def asset(kind, name, ending):
     return found[0]
 
 
-LARGEST = 1024  # dots a picture may be wide
-
-
 def recolour(thing, tint):
-    for material in thing.data.materials:
-        for node in material.node_tree.nodes:
-            if node.type == "TEX_IMAGE" and node.image and max(node.image.size) > LARGEST:
-                node.image.scale(*(side * LARGEST // max(node.image.size) for side in node.image.size))
-                node.image.pack()
     grey, factor = (True, tint[1]) if tint[0] == "grey" else (False, tint)
     if not grey and tuple(factor) == (1, 1, 1):
         return
@@ -62,6 +55,30 @@ def recolour(thing, tint):
             dots[:, :3] = np.clip(dots[:, :3] * np.array(factor, np.float32), 0, 1)
             picture.pixels.foreach_set(dots.ravel())
             picture.pack()
+
+
+def cut_or_whole(thing):
+    """Where a picture has holes they are cut, with a sharp edge; elsewhere the surface is whole, and seen from outside only."""
+    for material in thing.data.materials:
+        nodes, links = material.node_tree.nodes, material.node_tree.links
+        surface = next(node for node in nodes if node.type == "BSDF_PRINCIPLED")
+        alpha = surface.inputs["Alpha"]
+        picture = next((node.image for node in nodes if node.type == "TEX_IMAGE" and node.image and node.outputs["Alpha"].is_linked), None)
+        dots = np.empty(len(picture.pixels) if picture else 4, np.float32)
+        if picture:
+            picture.pixels.foreach_get(dots)
+        holes = picture is not None and (dots[3::4] < 0.5).mean() > 0.002
+        material.use_backface_culling = not holes
+        if not alpha.is_linked:
+            continue
+        source = alpha.links[0].from_socket
+        links.remove(alpha.links[0])
+        alpha.default_value = 1
+        if holes:  # the exporter knows rounding to be a cut at one half
+            cut = nodes.new("ShaderNodeMath")
+            cut.operation = "ROUND"
+            links.new(source, cut.inputs[0])
+            links.new(cut.outputs[0], alpha)
 
 
 def settle(thing):
@@ -94,14 +111,13 @@ def make(who):
     for thing in new:
         if thing.type == "MESH":
             settle(thing)
+            cut_or_whole(thing)
     worn = [next(thing for thing in new if thing.name.endswith(name)) for name, _ in who["wear"]]
     gone = tuck_all([*worn, body])
     bpy.context.view_layer.update()
     seen = bpy.context.evaluated_depsgraph_get()
     heights = [vertex.co.z for vertex in body.evaluated_get(seen).data.vertices]
     rig.scale = [who["tall"] / (max(heights) - min(0, min(heights)))] * 3
-    faces = sum(len(face.vertices) - 2 for thing in new if thing.type == "MESH" for face in thing.data.polygons)
-    print(f"MADE {who['name']}: was {max(heights):.2f} m, is {who['tall']} m, {faces} triangles, {gone} hidden faces cut away", flush=True)
     things = [thing for thing in new if thing.type == "MESH"]
     bend_fingers(rig)
     settle_bones(rig, things)
@@ -114,7 +130,10 @@ def make(who):
         thing.matrix_world = Matrix.Identity(4)
         thing.parent = rig
     shoes = next(thing for thing in things if thing.name.endswith(who["wear"][-1][0]))
+    make_smaller(things, shoes)
     Mover(rig, soles_of(shoes, rig)).record_all(os.environ["WALKS"])
+    faces = sum(len(face.vertices) - 2 for thing in things for face in thing.data.polygons)
+    print(f"MADE {who['name']}: was {max(heights):.2f} m, is {who['tall']} m, {faces} triangles, {gone} hidden faces cut away", flush=True)
     return rig, things
 
 

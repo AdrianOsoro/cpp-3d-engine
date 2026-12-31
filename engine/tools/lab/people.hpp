@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -26,7 +27,7 @@ public:
     People(const People&) = delete;
     People& operator=(const People&) = delete;
 
-    std::size_t add(engine::Place feet, engine::Vec3 ahead);
+    std::size_t add(engine::Place feet, engine::Vec3 ahead);  // each looks different from the one before
     std::size_t size() const { return people_.size(); }
 
     // One step of one of them; the walker comes from here. `looks`: where they turn to if they do not walk, or nothing.
@@ -43,7 +44,20 @@ public:
 
 private:
     enum Input : std::uint32_t { speed, leaps, lands, greets, kInputs };
+    struct Figure {  // what somebody looks like, and how they move
+        Figure(engine::Painter& painter, const std::string& path);
+        engine::ShapeModel model;  // its skeleton and its movements; the painter has the rest
+        engine::ShownModel shown;
+        engine::Role role;
+        std::array<engine::Limb, 2> legs{};
+        std::array<std::uint32_t, 2> toes{};
+        std::uint32_t hips = 0;
+        // Of this picture:
+        std::vector<engine::Placement> places, bones;
+        std::vector<std::uint64_t> who;
+    };
     struct Person {
+        const Figure* figure;
         engine::rigid::Walker walker;
         engine::Acting acting;
         engine::Feet feet;
@@ -57,21 +71,13 @@ private:
     void put_feet(Person& person, const engine::rigid::World& world, float seconds);
     void watch_soles(Person& person, bool even_pace, float seconds);
 
-    engine::ShapeModel model_;  // its skeleton and its movements; the painter has the rest
-    engine::ShownModel shown_;
-    engine::Role role_;
-    std::array<engine::Limb, 2> legs_{};
-    std::array<std::uint32_t, 2> toes_{};
-    std::uint32_t hips_ = 0;
+    std::vector<std::unique_ptr<Figure>> figures_;  // each stays where it is: people and their movements point to it
     std::vector<Person> people_;
     engine::Place eye_{};
     double slid_ = 0;  // over all
     std::size_t looked_ = 0;
     std::vector<engine::Heard> heard_;
     std::vector<engine::BonePose> stance_, stood_;
-    std::vector<engine::Placement> places_, bones_;
-    std::vector<std::uint64_t> who_;
-    std::array<std::vector<engine::Surface>, 4> dressed_;
 };
 
 }  // namespace lab

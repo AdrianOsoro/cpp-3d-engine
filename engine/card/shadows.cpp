@@ -13,42 +13,10 @@ namespace engine {
 
 namespace {
 
-constexpr std::uint32_t kShadowVert[] =
-#include "shadow.vert.inc"
-    ;
-constexpr std::uint32_t kModelShadowVert[] =
-#include "model_shadow.vert.inc"
-    ;
-constexpr std::uint32_t kShapeShadowVert[] =
-#include "shape_shadow.vert.inc"
-    ;
-constexpr std::uint32_t kShadowFrag[] =
-#include "shadow.frag.inc"
-    ;
-constexpr std::uint32_t kShadowCutOutFrag[] =
-#include "shadow_cut_out.frag.inc"
-    ;
-
-constexpr auto kMapFormat = SDL_GPU_TEXTUREFORMAT_D16_UNORM;  // every card can draw and read it, and it is half as large as D32
 constexpr double kHole = 1.0 / 8;                             // metres, see cut_out.frag
 constexpr float kGrow = 0.04F;                                // of a texel, as in draw_world.cpp
 
 Vec3 small(Place p) { return {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)}; }
-
-CardPipeline map_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, bool of_lamp) {
-    SDL_GPUGraphicsPipelineCreateInfo info{};
-    info.vertex_shader = vertex.get();
-    info.fragment_shader = fragment.get();
-    info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-    info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;  // sides that face away from the sun are not even listed
-    info.rasterizer_state.enable_depth_clip = of_lamp;        // what is nearer to the sun than the map begins counts as its beginning; but that near a lamp is the lamp
-    info.target_info.has_depth_stencil_target = true;
-    info.target_info.depth_stencil_format = kMapFormat;
-    info.depth_stencil_state.enable_depth_test = true;
-    info.depth_stencil_state.enable_depth_write = true;
-    info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
-    return make_pipeline(device, name, info);
-}
 
 // A bit for each Side that faces the sun.
 unsigned lit_sides(Vec3 to_sun) {
@@ -68,19 +36,7 @@ struct Shadows::Suns {  // see shadow.glsl
     std::array<std::array<float, 4>, kMovingMaps> area;
 };
 
-Shadows::Shadows(SDL_GPUDevice* device) : device_(device) {
-    const CardShader vertex = make_shader(device, "shadow", kShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 1});
-    const CardShader nothing = make_shader(device, "shadow of solids", kShadowFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {});
-    const CardShader holes = make_shader(device, "shadow with holes", kShadowCutOutFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.uniforms = 1});
-    const CardShader of_models = make_shader(device, "shadow of models", kModelShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 3, .uniforms = 2});
-    const CardShader of_shapes = make_shader(device, "shadow of shapes", kShapeShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 2, .uniforms = 2});
-    for (const bool of_lamp : {false, true}) {
-        Programs& programs = of_lamp ? of_lamps_ : of_sun_;
-        programs.solid = map_pipeline(device, "shadow of solids", vertex, nothing, of_lamp);
-        programs.cut_out = map_pipeline(device, "shadow with holes", vertex, holes, of_lamp);
-        programs.models = map_pipeline(device, "shadow of models", of_models, nothing, of_lamp);
-        programs.shapes = map_pipeline(device, "shadow of shapes", of_shapes, nothing, of_lamp);
-    }
+Shadows::Shadows(SDL_GPUDevice* device) : device_(device), of_sun_(make_shadow_programs(device, false)), of_lamps_(make_shadow_programs(device, true)) {
     SDL_GPUSamplerCreateInfo info{};
     info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     sampler_ = make_sampler(device, "shadow maps", info);
@@ -425,12 +381,11 @@ std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::P
     }
     SDL_BindGPUGraphicsPipeline(pass, of_sun_.models.get());
     const std::size_t of_models = parts.models->draw_shadows(buffer, pass, eye - middle);
-    SDL_BindGPUGraphicsPipeline(pass, of_sun_.shapes.get());
-    return of_models + parts.shapes->draw_shadows(buffer, pass, eye - middle);
+    return of_models + parts.shapes->draw_shadows(buffer, pass, of_sun_, eye - middle);
 }
 
 void Shadows::draw_runs(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, std::size_t from, std::size_t to, bool of_lamp) const {
-    const Programs& programs = of_lamp ? of_lamps_ : of_sun_;
+    const ShadowPrograms& programs = of_lamp ? of_lamps_ : of_sun_;
     const SDL_GPUBufferBinding corners{parts.indices.get(), 0};
     SDL_BindGPUIndexBuffer(pass, &corners, SDL_GPU_INDEXELEMENTSIZE_32BIT);
     for (const Run& run : std::span(runs_).subspan(from, to - from)) {

@@ -1,6 +1,6 @@
 // The surface of shapes. Their light follows the smooth normal; their shadow the flat triangle itself, because that is what the shadow map
 // holds, and a round thing would else darken itself in stripes.
-// Used by shape.frag and shape_moves.frag. Needs `frame`.
+// Used by shape.frag, shape_moves.frag and those with holes, which define BOTH_SIDES. Needs `frame`.
 #define LAMPS_AT 10
 #include "light.glsl"
 #include "relief.glsl"
@@ -15,7 +15,13 @@ layout(location = 3) flat in vec4 own;
 layout(location = 4) in vec2 on_image;
 layout(location = 5) flat in uint layer;
 layout(location = 7) in vec4 along;
-layout(location = 8) flat in vec4 over;  // x: how much light passes through, y: how much of it is varnished, z: how rough the varnish is
+layout(location = 8) flat in vec4 over;  // x: how much light passes through, y: how much of it is varnished, z: how rough the varnish is, w: see holes.glsl
+
+#ifdef BOTH_SIDES
+vec3 upright_side() { return gl_FrontFacing ? normalize(normal) : -normalize(normal); }
+#else
+vec3 upright_side() { return normalize(normal); }
+#endif
 
 float with_relief(inout vec3 upright, float rough) {
     vec3 right = along.xyz - upright * dot(upright, along.xyz);
@@ -53,12 +59,12 @@ vec4 colour_of_shape() {
     }
     vec3 flat_side = normalize(cross(dFdx(from_eye), dFdy(from_eye)));
     flat_side *= dot(flat_side, from_eye) > 0.0 ? -1.0 : 1.0;  // it looks towards the eye, or it would not be seen
-    vec3 leaning = normalize(normal);
+    vec3 leaning = upright_side();
     const float rough = with_relief(leaning, surface.w);
     const vec3 colour = surface.rgb * texture(pictures, vec3(on_image, layer)).rgb;
     vec3 light = light_from(colour, vec2(rough, own.w), leaning, flat_side, from_eye, 1.0, true, shines);
     if (over.y > 0.0) {
-        light = varnished(light, normalize(normal), flat_side);
+        light = varnished(light, upright_side(), flat_side);
     }
     return vec4(hazy(light, from_eye), note);
 }
