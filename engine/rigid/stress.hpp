@@ -34,7 +34,7 @@ class Stress {
 public:
     // Pieces by their middles. What is held cannot move; without any that is held the loads must cancel each other out.
     // Throws std::invalid_argument for a seam without area or between pieces that are not there.
-    Stress(std::vector<Vec3> pieces, std::vector<std::uint8_t> held, std::vector<Seam> seams);
+    Stress(std::vector<Vec3> pieces, std::vector<std::uint8_t> held, const std::vector<Seam>& seams);
 
     void open(std::size_t seam);  // it bears nothing from now on
     bool is_open(std::size_t seam) const { return seams_[seam].open; }

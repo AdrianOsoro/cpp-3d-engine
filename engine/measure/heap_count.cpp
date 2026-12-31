@@ -89,7 +89,8 @@ static void refuse_if_wanted(std::size_t bytes) {
     std::size_t before = largest;
     while (bytes > before && !largest.compare_exchange_weak(before, bytes)) {
     }
-    const bool refused = refuse_after >= 0 && refuse_after-- == 0;
+    const bool counts_down = refuse_after >= 0;
+    const bool refused = counts_down && refuse_after-- == 0;
     if (refused && stays_out) {
         none_left = true;
     }

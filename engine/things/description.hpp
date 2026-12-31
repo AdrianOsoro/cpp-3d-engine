@@ -37,6 +37,9 @@ struct Field {
     bool light = false;              // of a Vec3: a colour, as light and not as the screen has it
     std::vector<std::string> words;  // of an enum: what 0, 1 and so on are called
 
+    std::size_t size() const { return std::size_t{bytes} * count; }                          // of all in the row
+    std::size_t place(std::uint32_t which) const { return at + std::size_t{bytes} * which; }  // of one in the row
+
     Field&& within(double from, double to) && { return low = from, high = to, std::move(*this); }
     Field&& as_colour() && { return light = true, low = 0, high = 1, std::move(*this); }
     Field&& called(std::vector<std::string> names) && { return words = std::move(names), low = 0, high = static_cast<double>(words.size()) - 1, std::move(*this); }
@@ -79,13 +82,14 @@ constexpr FieldType type_of() {
 template <typename Owner, typename T>
 std::uint32_t offset_of(T Owner::*member) {
     const Owner sample{};
+    // NOLINTNEXTLINE(clang-analyzer-security.PointerSub): both point into `sample`, but it cannot see that
     return static_cast<std::uint32_t>(reinterpret_cast<const std::byte*>(&(sample.*member)) - reinterpret_cast<const std::byte*>(&sample));
 }
 
 }  // namespace things_detail
 
 template <typename Owner, typename T>
-Field field(std::string name, T Owner::*member) {
+Field field(std::string name, T Owner::*member) {  // NOLINT(performance-unnecessary-value-param): it is moved on, which it misses in a template
     using Part = things_detail::Repeated<T>;
     using One = typename Part::One;
     return {.name = std::move(name), .type = things_detail::type_of<One>(), .at = things_detail::offset_of(member), .bytes = sizeof(One), .count = Part::kCount, .align = alignof(One), .words = {}};

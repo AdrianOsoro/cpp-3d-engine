@@ -7,6 +7,11 @@ on:
   pull_request:
     paths:
       - engine/**
+      - THIRD_PARTY.md
+      - .clang-tidy
+      - scripts/tidy.sh
+      - scripts/get-build-tools.sh
+      - scripts/engine-packages.txt
       - CMakeLists.txt
       - CMakePresets.json
       - .github/workflows/engine.yml
@@ -41,10 +46,36 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch CMake, Ninja and zlib
-        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends cmake ninja-build zlib1g-dev
+        run: scripts/get-build-tools.sh
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }} ${{ matrix.target && format('--target {0}', matrix.target) }}
       - name: Test
         run: ctest --preset ${{ matrix.preset }} ${{ matrix.tests }} --no-tests=error --output-on-failure --parallel "$(nproc)"
+
+  tidy:
+    name: clang-tidy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60  # for everything, when its rules change; otherwise a few minutes
+    container:
+      image: gcc:16.2.0@sha256:e2338072078aed0635b9e06de17d9fe2692adbd6d86515523e9f7cb635dc2e34
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # to see what has changed since main
+      - name: Fetch CMake, Ninja and zlib
+        run: scripts/get-build-tools.sh
+      - name: Fetch clang-tidy
+        run: |
+          curl -sSfL --retry 5 https://files.pythonhosted.org/packages/d1/d9/83dc1968924a0b4034baa46cdca85fa7a3bff6bcd0b273c5b99897691138/clang_tidy-23.1.6-py2.py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl -o /tmp/tidy.zip
+          echo "d1e5374190dec5976901dde4881eba7a11ce38f3c65b84c5364ac59f26ff042d  /tmp/tidy.zip" | sha256sum -c
+          python3 -m zipfile -e /tmp/tidy.zip /opt/tidy
+          chmod +x /opt/tidy/clang_tidy/data/bin/clang-tidy
+      - name: Configure
+        run: cmake --preset release
+      - name: Look
+        run: |
+          git config --global --add safe.directory "$PWD"
+          JOBS=$(nproc) CLANG_TIDY=/opt/tidy/clang_tidy/data/bin/clang-tidy scripts/tidy.sh

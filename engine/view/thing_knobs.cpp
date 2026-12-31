@@ -166,7 +166,7 @@ bool show_thing(Knobs& knobs, const Descriptions& kinds, Things& things, Thing t
                 continue;
             }
             for (std::uint32_t i = 0; i < field.count; ++i) {
-                here |= turn_one(knobs, field.count == 1 ? field.name : std::format("{} {}", field.name, i + 1), field, data.data() + field.at + i * field.bytes);
+                here |= turn_one(knobs, field.count == 1 ? field.name : std::format("{} {}", field.name, i + 1), field, data.data() + field.place(i));
             }
         }
         if (here) {

@@ -154,7 +154,7 @@ void one_from_words(const Field& field, std::string_view words, std::byte* data)
 std::string to_words(const Field& field, const std::byte* data) {
     std::string out;
     for (std::uint32_t i = 0; i < field.count; ++i) {
-        out += (i > 0 ? ";" : "") + one_to_words(field, data + field.at + i * field.bytes);
+        out += (i > 0 ? ";" : "") + one_to_words(field, data + field.place(i));
     }
     return out;
 }
@@ -163,10 +163,10 @@ void from_words(const Field& field, std::string_view words, std::byte* data) {
     if (static_cast<std::uint32_t>(std::ranges::count(words, ';')) != field.count - 1) {
         no_such(field, words, field.count == 1 ? "one value" : std::format("{} values with ; between them", field.count));
     }
-    std::vector<std::byte> fresh(field.bytes * field.count);
+    std::vector<std::byte> fresh(field.size());
     for (std::uint32_t i = 0; i < field.count; ++i) {
         const std::size_t end = std::min(words.find(';'), words.size());
-        one_from_words(field, words.substr(0, end), fresh.data() + i * field.bytes);
+        one_from_words(field, words.substr(0, end), fresh.data() + std::size_t{i} * field.bytes);
         words.remove_prefix(std::min(end + 1, words.size()));
     }
     std::memcpy(data + field.at, fresh.data(), fresh.size());

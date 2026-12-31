@@ -78,7 +78,7 @@ class CellMap {
 public:
     // The sections of a region (or of any part of the world that is loaded whole from bottom to top), laid out as in Box3 and
     // numbered with the world's own list of names. Above the box all is empty; below it and beside it nothing is known.
-    void add(std::shared_ptr<const ReadyColumns> columns);
+    void add(const std::shared_ptr<const ReadyColumns>& columns);
     void add(const Box3& box, std::span<const PackedSection> sections) { add(std::make_shared<const ReadyColumns>(box, sections)); }
     void add(const Region& region) { add(region.box(), region.sections); }
     void remove(const Box3& box);

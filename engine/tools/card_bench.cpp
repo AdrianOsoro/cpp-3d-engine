@@ -72,12 +72,13 @@ void compare(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b, s
 }  // namespace
 
 int main(int argc, char** argv) {
+    // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound): argc is as many as there are
+    const bool shares = argc > 1 && std::string_view(argv[argc - 1]) == "--shares";
+    argc -= shares ? 1 : 0;
     if (argc < 3) {
-        std::println(stderr, "engine_card_bench FOLDER WIDTH,HEIGHT,SAMPLES,VIEW [PICTURES_FOLDER]");
+        std::println(stderr, "engine_card_bench FOLDER WIDTH,HEIGHT,SAMPLES,VIEW [PICTURES_FOLDER] [--shares]");
         return 2;
     }
-    const bool shares = std::string_view(argv[argc - 1]) == "--shares";
-    argc -= shares ? 1 : 0;
     const std::vector<double> how = tools::numbers(argv[2]);
     const int width = static_cast<int>(how.at(0)), height = static_cast<int>(how.at(1)), samples = static_cast<int>(how.at(2));
     std::string why;
@@ -125,6 +126,7 @@ int main(int argc, char** argv) {
         };
         many(20, true);
         std::vector<double> alone;
+        alone.reserve(100);
         for (int i = 0; i < 100; ++i) {
             alone.push_back(many(1, true));
         }

@@ -1,0 +1,8 @@
+# The packages scripts/get-engine-packages.sh unpacks, for x86_64: name, its source package, version, release, and the SHA-256 of its header,
+# which itself holds that of the contents: rpm -qp --nosignature --qf '%{SHA256HEADER}\n' FILE.rpm. Whoever changes a version here also
+# changes it in THIRD_PARTY.md; a test (engine_third_party) compares the two.
+SDL3 SDL3 3.4.22 1.fc45 8c8efd9ce127af94656828d03cb0925bff10e284f035e21484d12a106474588b
+SDL3-devel SDL3 3.4.22 1.fc45 77618c554fa1751f3f50937324f4fefa28ee05bc77f0870014c550f328f531a3
+glslc shaderc 2026.4 2.fc45 7d94633c19bb445b32ff4826f6f7088ad544c385aa54c91acb08f9c52240289c
+vulkan-validation-layers vulkan-validation-layers 1.4.363.0 1.fc45 e66307cdbe1ed91fff90a9f977c2bf772b08b1768fd437d706c73e038aec06b1 checks
+vulkan-utility-libraries-devel vulkan-utility-libraries 1.4.363.0 1.fc45 0a43dfe4750d22273af5fd36962fe7ff4bbc181f7e8689cf7e842e20385b0112 checks

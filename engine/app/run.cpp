@@ -205,7 +205,7 @@ int run_without_window(const AppRules& rules, const std::function<int()>& work) 
     if (!rules.traces.empty()) {
         try {
             profiler::write_trace(rules.traces / "crash.json");
-        } catch (const std::exception&) {  // the first trouble is the one to tell of
+        } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch): the first trouble is the one to tell of
         }
     }
     return kFailed;

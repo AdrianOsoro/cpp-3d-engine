@@ -360,8 +360,8 @@ This section separates a commercial engine from an impressive demo more than any
 - [ ] Every push builds debug and release on each supported platform and compiler
 - [x] Warnings treated as errors in your own code
 - [x] AddressSanitizer with UndefinedBehaviorSanitizer in one build, ThreadSanitizer in a separate one
-- [ ] Static analysis with clang-tidy
-- [ ] Dependencies pinned to exact versions, with licences recorded
+- [x] Static analysis with clang-tidy
+- [x] Dependencies pinned to exact versions, with licences recorded
 - [x] A check that lower layers never include headers from higher ones
 
 ### Crash handling

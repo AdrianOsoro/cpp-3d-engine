@@ -71,6 +71,7 @@ std::string Symbols::name_at(std::uintptr_t address) const {
         }
     }
     Dl_info library{};
+    // NOLINTNEXTLINE(performance-no-int-to-ptr): addresses come as numbers from the stack
     if (dladdr(reinterpret_cast<const void*>(address), &library) == 0 || library.dli_fname == nullptr) {
         return {};
     }

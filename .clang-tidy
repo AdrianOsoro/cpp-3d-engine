@@ -1,0 +1,43 @@
+# What clang-tidy looks for: mistakes and waste, not how the code looks. `scripts/tidy.sh` runs it. A finding is either mended or, if
+# it is wrong at that one place, answered there by NOLINT(the check): the reason. A check is switched off here only for a reason given
+# here, after all its findings in the engine had been read.
+#
+#   easily-swappable-parameters   half of all functions that take two numbers
+#   narrowing-conversions         GCC's -Wconversion tells of them already
+#   signed-bitwise                shifts and masks of small numbers that are never negative; since C++20 their result is laid down
+#   misplaced-widening-cast       products of places in a section or a picture, which are far from the end of an int
+#   throwing-static-initialization  the lab's list of scenes: without memory for it there is no program to save
+#   unchecked-optional-access     follows no optional that is a member and is filled elsewhere, and all findings were of that kind
+#   assignment-in-if-condition    `if ((x = next()) == nullptr)` is said on purpose and with brackets, or GCC warns
+#   float-loop-counter, FloatLoopCounter  whole numbers, which a float holds exactly, or seconds that need not come out even
+#   EnumCastOutOfRange            a game's own actions are counted on after the engine's, see platform/actions.hpp
+#   pro-type-member-init          plain structs that are always filled whole; GCC's -Wmissing-field-initializers tells of a forgotten field
+#   Padding, enum-size            a few bytes in what exists a few times
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  performance-*,
+  misc-unused-*,
+  modernize-use-override,
+  modernize-use-nullptr,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-virtual-class-destructor,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-signed-bitwise,
+  -bugprone-misplaced-widening-cast,
+  -bugprone-throwing-static-initialization,
+  -bugprone-unchecked-optional-access,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-float-loop-counter,
+  -clang-analyzer-security.FloatLoopCounter,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-optin.performance.Padding,
+  -performance-enum-size
+WarningsAsErrors: '*'
+HeaderFilterRegex: '/engine/.*'
+ExcludeHeaderFilterRegex: '/(imgui|fsr1|cgltf|stb)/'
+CheckOptions:
+  bugprone-exception-escape.CheckMain: false  # a tool that ends by an exception says which, and has nothing to save
+  bugprone-implicit-widening-of-multiplication-result.IgnoreConstantIntExpr: true
