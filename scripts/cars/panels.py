@@ -246,15 +246,16 @@ def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, 
 
 
 # Everything else --------------------------------------------------------------------------------------------------------------------------------------------
-def sweep(name, stuff, path, profile, up=(0, 0, 1), closed=False, mirror=False, solid=True):
-    """`profile` (aside, up) goes along `path`. `up` as seen from the path: one direction, or one for each point."""
+def sweep(name, stuff, path, profile, up=(0, 0, 1), closed=False, mirror=False, solid=True, slanted=False):
+    """`profile` (aside, up) goes along `path`. `up` as seen from the path: one direction, or one for each point. `slanted`: it need not be square to the path."""
     path, profile = np.asarray(path, float), np.asarray(profile, float)
     way = np.roll(path, -1, 0) - np.roll(path, 1, 0) if closed else np.gradient(path, axis=0)
     way /= np.linalg.norm(way, axis=1)[:, None]
     up = np.broadcast_to(np.asarray(up, float), path.shape)
     aside = np.cross(way, up)
     aside /= np.linalg.norm(aside, axis=1)[:, None]
-    up = np.cross(aside, way)
+    if not slanted:
+        up = np.cross(aside, way)
     many, ring = len(path), len(profile)
     places = (path[:, None] + aside[:, None] * profile[None, :, :1] + up[:, None] * profile[None, :, 1:]).reshape(-1, 3)
     faces = []
