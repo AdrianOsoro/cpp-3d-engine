@@ -16,11 +16,12 @@ from panels import box, sweep, ring  # noqa: E402
 from studio import build  # noqa: E402
 from ute_8_body import body  # noqa: E402
 from ute_9_nose import front  # noqa: E402
-from ute_8_skin import AXLES, RIM, TYRE, WIDE  # noqa: E402
+from ute_8_skin import AXLES, TYRE, WIDE  # noqa: E402
 from ute_8_tray import tray  # noqa: E402
-from wheels import six_brackets  # noqa: E402
+from ute_9_wheel import twin_spokes  # noqa: E402
 
 TRACKS = (1.535, 1.550)
+RIM = 0.2535  # as far out as metal shows: 0.66 of the tyre's radius
 
 
 def parts():
@@ -33,7 +34,7 @@ def parts():
     sweep("exhaust", "dark metal", [(-0.35, 1.2, 0.50), (-0.38, 2.4, 0.52), (-0.52, 2.8, 0.70), (-0.56, 3.3, 0.72), (-0.70, 3.75, 0.52)], ring(0.030, 14))
     for y, track in ((0.0, TRACKS[0]), (AXLES, TRACKS[1])):
         for s in (1, -1):
-            six_brackets(np.array([s * track / 2, y, TYRE]), s, TYRE, WIDE, RIM)
+            twin_spokes(np.array([s * track / 2, y, TYRE]), s, TYRE, WIDE, RIM)
 
 
 build("ute_9", parts)
