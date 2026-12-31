@@ -797,6 +797,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   `engine_shadow_staying_test` compares both ways.
 - **Leaves are drawn twice.** They lie many deep, and each layer used to be lit before the next one hid it. Now the first time leaves only its
   depth (`shape_cut.frag`), and the second time the card lights only what is still seen.
+- **All shapes say first how near they are.** `Shapes::draw_ahead` draws whole shapes with a program that lights nothing (`only_depth.frag`), and then only
+  what lies at that very depth gets its light. Before, a road was lit in full and then covered by the cars on it. With that, and with mirrors that search
+  less where the result is blurred or hardly seen, the lab's street after rain with eight cars and nine people went from 21.2 to 14.0 ms at
+  1920 x 1080 on a Radeon 780M; five of six other scenes stayed equal or got faster, by up to 0.9 ms, and one got 0.15 ms slower.
 - **Ground of triangles pushes only where it sticks out.** Else a crate that slides over flat land would trip over every seam, because one
   triangle's edge looks like a step. So an edge or a corner may push only if the surface does not rise beyond it, as in Box2D and Jolt. Such
   ground has one side: what comes from below passes. Of many points of contact four stay, those far out and deep.

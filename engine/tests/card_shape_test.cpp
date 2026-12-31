@@ -98,6 +98,7 @@ void test_like_boxes(Card& card) {
     const CardNumbers& numbers = painter.numbers();
     std::println("into the maps of shadows go {} triangles of shapes, and {} of models, which are drawn into every map", numbers.shadow_triangles, shadow_triangles);
     CHECK(numbers.triangles == 40 * 12 && numbers.calls == 2);
+    CHECK(numbers.depth_triangles == 40 * 12);
     CHECK(numbers.shadow_triangles >= 40 * 12 && numbers.shadow_triangles <= shadow_triangles);  // each into one map at least, and into none that its shadow misses
     const Difference d = difference(got, expected), covered = difference(expected, nothing), shaded = difference(expected, picture(as_models, {}, ShadowQuality::off));
     std::println("a cube of triangles and a box differ in {} pixels, by {} at most; they cover {}, and {} of these lie in shadows", d.pixels, d.most, covered.pixels, shaded.pixels);

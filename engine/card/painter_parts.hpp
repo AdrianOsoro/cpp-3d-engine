@@ -66,10 +66,12 @@ struct ShaderReads {
 CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
 enum class Cover : std::uint8_t {
     whole,  // hides what lies behind it
+    ahead,  // as whole, but leaves only its depth
+    meets,  // whole, but only where it lies at the very depth that is there already
     clear,  // tints it, and hides nothing
     holed,  // hides it but for its holes, and is seen from both sides
     cut,    // as holed, but leaves only its depth
-    kept,   // seen from both sides, but only where it lies at the very depth that is there already
+    kept,   // as meets, but seen from both sides
 };
 // For what stands in the world, hidden by whatever is nearer. `over_time`: edges are
 // smoothed over time, so the scene has a second picture, see moved.glsl. These leave it alone, as the land does.

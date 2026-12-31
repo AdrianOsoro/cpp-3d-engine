@@ -70,6 +70,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         puffs->draw_in_scene(buffer, to.pass, *this, camera.eye);
     }
     numbers.triangles += models->triangles() + shapes->triangles();
+    numbers.depth_triangles = shapes->ahead();
     numbers.calls += models->calls() + shapes->calls();
 }
 
@@ -232,6 +233,7 @@ void CardPainter::Parts::draw_models_and_shapes(WorldPass& to, const Camera& cam
     surroundings->bind(to.pass, 10);
     probes->bind(to.pass, 11);
     // What stands still comes before the things that say where they were: whatever is drawn over one of those would else be taken for it.
+    shapes->draw_ahead(to.buffer, to.pass);
     models->draw_solid(to.buffer, to.pass);
     shapes->draw(to.buffer, to.pass);
     bind_corners(to.pass);  // what follows needs it again
