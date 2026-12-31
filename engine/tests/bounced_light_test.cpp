@@ -1,0 +1,161 @@
+// Light from wall to wall against what can be worked out by hand, and the tree of triangles against looking at every single one.
+#include "engine/view/bounced_light.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <print>
+#include <stdexcept>
+#include <vector>
+
+#include "engine/tests/check.hpp"
+
+using namespace engine;
+
+namespace {
+
+float some(std::uint32_t& seed) {  // from -1 to 1
+    seed = seed * 1664525 + 1013904223;
+    return static_cast<float>(seed >> 8) * 0x1p-23F - 1;
+}
+Vec3 some_place(std::uint32_t& seed) { const float x = some(seed), y = some(seed); return {x, y, some(seed)}; }
+bool near(float a, float b, float by) { return std::abs(a - b) <= by; }
+
+void test_tree() {
+    std::uint32_t seed = 5;
+    std::vector<Vec3> corners;
+    for (int i = 0; i < 700; ++i) {
+        const Vec3 at = some_place(seed) * 10;
+        corners.insert(corners.end(), {at, at + some_place(seed) * 2.5F, at + some_place(seed) * 2.5F});
+    }
+    for (int i = 0; i < 40; ++i) {  // and some that all lie in one place
+        corners.insert(corners.end(), {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}});
+    }
+    const TriangleTree tree(corners);
+    int met = 0;
+    for (int i = 0; i < 3000; ++i) {
+        const Vec3 from = some_place(seed) * 14;
+        Vec3 way = unit(some_place(seed));
+        if (i % 10 == 0) {
+            way = {0, i % 20 == 0 ? 1.0F : -1.0F, 0};
+        }
+        const float most = i % 3 == 0 ? 5.0F : 100.0F;
+        float nearest = most;
+        for (std::size_t j = 0; j < corners.size(); j += 3) {
+            const Vec3 a = corners[j], b = corners[j + 1] - a, c = corners[j + 2] - a, normal = cross(b, c);
+            const float far = dot(a - from, normal) / dot(way, normal);
+            if (!(far > 0 && far < nearest)) {
+                continue;
+            }
+            const Vec3 at = from + way * far - a;  // within all three sides?
+            const float u = dot(cross(at, c), normal), v = dot(cross(b, at), normal), all = dot(normal, normal);
+            nearest = u >= 0 && v >= 0 && u + v <= all ? far : nearest;
+        }
+        const TriangleTree::Hit hit = tree.first(from, way, most);
+        CHECK(near(hit.far, nearest, 0.001F));
+        CHECK((hit.which == TriangleTree::kNone) == (nearest == most) && tree.any(from, way, most) == (nearest < most));
+        met += nearest < most ? 1 : 0;
+    }
+    std::println("{} of 3000 rays meet something", met);
+    CHECK(met > 600 && met < 2700);
+    CHECK(TriangleTree().first({}, {0, 1, 0}, 9).which == TriangleTree::kNone);
+    CHECK(throws<std::invalid_argument>([] { const std::vector<Vec3> two(2); const TriangleTree wrong(two); }));
+    CHECK(throws<std::invalid_argument>([] { const std::vector<Vec3> nowhere{{}, {1, 0, 0}, {0, NAN, 0}}; const TriangleTree wrong(nowhere); }));
+}
+
+Shape box(Vec3 low, Vec3 high, bool from_within = false) {
+    Shape shape;
+    for (int side = 0; side < 6; ++side) {
+        const float way = side % 2 == 0 ? 1.0F : -1.0F;
+        const Vec3 normal = side < 2 ? Vec3{way, 0, 0} : side < 4 ? Vec3{0, way, 0} : Vec3{0, 0, way}, right = side < 2 ? Vec3{0, 1, 0} : side < 4 ? Vec3{0, 0, 1} : Vec3{1, 0, 0}, up = cross(normal, right);
+        const Vec3 middle = (low + high) * 0.5F, half = (high - low) * 0.5F;
+        const auto first = static_cast<std::uint32_t>(shape.corners.size());
+        for (const auto& [u, v] : {std::pair{-1.0F, -1.0F}, {1.0F, -1.0F}, {1.0F, 1.0F}, {-1.0F, 1.0F}}) {
+            const Vec3 at = normal + right * u + up * v;
+            shape.corners.push_back({.at = middle + Vec3{at.x * half.x, at.y * half.y, at.z * half.z}, .normal = normal});
+        }
+        for (const std::uint32_t corner : from_within ? std::array{0U, 2U, 1U, 0U, 3U, 2U} : std::array{0U, 1U, 2U, 0U, 2U, 3U}) {
+            shape.triangles.push_back(first + corner);
+        }
+    }
+    return shape;
+}
+
+Daylight dark() {
+    Daylight day = afternoon();
+    day.sun_light = {}, day.sky_light = {}, day.clear_sky_light = {}, day.clouds_see = {};
+    std::ranges::fill(day.sky, std::array<float, 4>{});
+    std::ranges::fill(day.soft, Vec3{});
+    return day;
+}
+
+// In a closed room whose walls all shine with 1 and throw back a half, there is 1 + 1/2 + 1/4 + ... = 2 everywhere; of that so much as the times count.
+void test_room(Jobs& jobs) {
+    BouncedLight light({.low = {0.5, 0.5, 0.5}, .counts = {5, 5, 5}, .apart = 1});
+    light.add(box({0, 0, 0}, {5, 5, 5}, true), {}, {0.5F, 0.5F, 0.5F}, {1, 1, 1});
+    const Daylight day = dark();
+    const LightProbes probes = light.under(day, jobs);
+    for (const Probe& probe : probes.probes) {
+        CHECK(probe.counts == 1);
+        CHECK(std::ranges::all_of(probe.light, [](Vec3 side) { return near(side.x, 1.875F, 0.001F) && near(side.z, 1.875F, 0.001F); }));
+    }
+    CHECK(near(light_on(probes, day, {2.2, 0, 3.1}, {0, 1, 0}).y, 1.875F, 0.001F));
+}
+
+// With nothing round it, a probe gets what Daylight says that the sky gives.
+void test_open(Jobs& jobs) {
+    BouncedLight light({.low = {0, 2, 0}, .counts = {2, 2, 2}, .apart = 2});
+    const Daylight& day = afternoon();
+    const LightProbes probes = light.under(day, jobs);
+    for (std::size_t side = 0; side < 6; ++side) {
+        const Vec3 is = probes.probes[3].light[side], should = day.sky_light[side];
+        std::println("side {}: {:.3f} {:.3f} {:.3f}, the sky says {:.3f} {:.3f} {:.3f}", side, is.x, is.y, is.z, should.x, should.y, should.z);
+        CHECK(near(is.x, should.x, 0.03F * should.x) && near(is.y, should.y, 0.03F * should.y) && near(is.z, should.z, 0.03F * should.z));
+    }
+}
+
+// A red wall in the sun tints white ground before it, the more the nearer, and black ground lies as dark under a roof as it should.
+void test_street(Jobs& jobs) {
+    BouncedLight light({.low = {-9, 0.5, -3}, .counts = {10, 4, 10}, .apart = 2});
+    light.add(box({-40, -1, -40}, {40, 0, 40}), {}, {0.4F, 0.4F, 0.4F});
+    const Vec3 to_sun = kAfternoonSun;
+    light.add(box({-10, 0, 1}, {10, 6, 3}), {}, {0.6F, 0.05F, 0.05F});  // its north side is in the sun
+    CHECK(to_sun.z < 0);
+    const Daylight& day = afternoon();
+    const auto began = std::chrono::steady_clock::now();
+    const LightProbes probes = light.under(day, jobs);
+    const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+    const auto red = [&](Place at, Vec3 normal) { const Vec3 is = light_on(probes, day, at, normal); return is.x / is.z; };
+    const float at_wall = red({0, 0, 0}, {0, 1, 0}), away = red({0, 0, -3}, {0, 1, 0}), open = day.sky_light[2].x / day.sky_light[2].z;
+    std::println("red over blue: {:.2f} at the wall, {:.2f} three metres away, {:.2f} under the sky; {:.1f} ms", at_wall, away, open, took);
+    CHECK(at_wall > away * 1.1F && away > open);
+    // Towards the ground in the sun it is brighter than Daylight's own guess, and within the wall no probe counts.
+    CHECK(std::ranges::count_if(probes.probes, [](const Probe& one) { return one.counts == 0; }) > 5);
+    const Vec3 beyond = light_on(probes, day, {100, 0, 0}, {0, 1, 0});
+    CHECK(beyond == sky_light_on(day, {0, 1, 0}));
+    const LightProbes again = light.under(day, jobs);
+    Jobs alone(1);
+    BouncedLight same({.low = {-9, 0.5, -3}, .counts = {10, 4, 10}, .apart = 2});
+    same.add(box({-40, -1, -40}, {40, 0, 40}), {}, {0.4F, 0.4F, 0.4F});
+    same.add(box({-10, 0, 1}, {10, 6, 3}), {}, {0.6F, 0.05F, 0.05F});
+    const LightProbes by_one = same.under(day, alone);
+    CHECK(std::ranges::equal(again.probes, by_one.probes, [](const Probe& a, const Probe& b) { return a.light == b.light && a.counts == b.counts; }));
+}
+
+void test_wrong() {
+    CHECK(throws<std::invalid_argument>([] { const BouncedLight wrong({.low = {}, .counts = {1, 2, 2}, .apart = 1}); }));
+    CHECK(throws<std::invalid_argument>([] { const BouncedLight wrong({.low = {}, .counts = {2, 2, 2}, .apart = 0}); }));
+    CHECK(throws<std::invalid_argument>([] { const BouncedLight wrong({.low = {}, .counts = {1 << 20, 1 << 20, 2}, .apart = 1}); }));
+}
+
+}  // namespace
+
+int main() {
+    test_tree();
+    Jobs jobs;
+    test_room(jobs);
+    test_open(jobs);
+    test_street(jobs);
+    test_wrong();
+    std::println("ok");
+}

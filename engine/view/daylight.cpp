@@ -20,18 +20,25 @@ constexpr float kDustScatters = 20e-3F, kDustTakes = 22e-3F;       // five times
 constexpr Vec3 kOzoneTakes{0.650e-3F, 1.881e-3F, 0.085e-3F};
 constexpr float kAirHeight = 8, kDustHeight = 1.2F;  // over which each gets thinner by a factor of e
 constexpr float kLandReflects = 0.25F;
-// What concrete, brick, earth, grass and leaves around us throw back, taken together: as much, and warmer than white.
-constexpr Vec3 kThrownBack{0.28F, 0.25F, 0.21F};
+// What concrete, brick, earth, grass and leaves around us throw back, taken together: about a fifth, as measured over towns, and a little warmer than white.
+constexpr Vec3 kThrownBack{0.21F, 0.2F, 0.185F};
 // The clouds that clouds.frag draws on a fine day, seen as a whole. sky_test measures them: they hide so much of the clear sky, and
 // send so much of the sun's light down themselves.
 constexpr float kCloudsHide = 0.04F, kCloudsSend = 0.048F;
 
-// An eye opens wider for shade than for a wall in the sun, a picture cannot. So the sky counts for more than it has: with exactly its
-// own light, shaded streets and the sky itself come out as dark as in a badly exposed photograph.
-constexpr float kSkyCounts = 1.7F;
-
 // The camera's white: as in a photograph, all the light of a fine day together counts as white, with a touch of warmth left.
-constexpr Vec3 kWhite{1.16F, 1.22F, 1.29F};
+constexpr Vec3 kWhite{1.16F, 1.24F, 1.35F};
+
+// Who takes a picture opens the lens as the day fades, but not so far that evening looks like noon: only by a part of what is missing. The light is that on
+// the ground and on a wall towards the sun, taken together, for a low sun leaves the one dark and still shines on the other.
+constexpr float kFineDay = 0.65F;          // of that light: with so much, or more, the exposure stays as it is
+constexpr float kFollows = 0.75F;          // the power of what is missing: 0 would leave all evenings black, 1 would make them as bright as noon
+constexpr float kWidest = 10;              // more only shows how dark a night is
+float opens(const Daylight& day) {
+    const float sun_rise = std::max(day.to_sun.y, 0.0F), sun_flat = std::sqrt(1 - sun_rise * sun_rise);
+    const Vec3 all = (day.sun_light * (sun_rise + sun_flat) + day.sky_light[index_of(Side::up)] * 2) * 0.5F;
+    return std::clamp(std::pow(kFineDay / std::max(0.2126F * all.x + 0.7152F * all.y + 0.0722F * all.z, 1e-6F), kFollows), 1.0F, kWidest);
+}
 
 Vec3 times(Vec3 a, Vec3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
 Vec3 fading(Vec3 depth) { return {std::exp(-depth.x), std::exp(-depth.y), std::exp(-depth.z)}; }
@@ -164,8 +171,8 @@ Daylight daylight_at(Vec3 to_sun) {
             const float round = 2 * static_cast<float>(across) / (Daylight::kAcross - 1) - 1;
             const float towards = rise * sun_rise + std::sqrt(1 - rise * rise) * sun_flat * round;
             const Seen seen = look(radius, rise, sun_rise, towards, 20, often);
-            const Vec3 light = times(seen.once * air_turns(towards) + seen.often, kWhite) * (kPi * kSkyCounts);
-            day.sky.push_back({light.x, light.y, light.z, seen.dust.y * kPi * kSkyCounts});
+            const Vec3 light = times(seen.once * air_turns(towards) + seen.often, kWhite) * kPi;
+            day.sky.push_back({light.x, light.y, light.z, seen.dust.y * kPi});
         }
     }
     // Light on a face: from each part of the sky as much as the face is turned towards it. Below the horizon lies the land.
@@ -200,6 +207,7 @@ Daylight daylight_at(Vec3 to_sun) {
     for (std::size_t side = 0; side < 6; ++side) {
         day.sky_light[side] = above[side] + under[side];
     }
+    day.exposure *= opens(day);
     soften(day);
     return day;
 }
@@ -321,22 +329,6 @@ Vec3 cloudy_sky_towards(const Daylight& day, Vec3 direction) { return sky_toward
 Vec3 through_haze(const Daylight& day, Vec3 colour, Vec3 from_eye) {
     const float far = std::sqrt(dot(from_eye, from_eye)), clear = std::exp(-far / day.haze_metres);
     return colour * clear + sky_towards(day, from_eye * (1 / far)) * (1 - clear);
-}
-
-// The upper part of "PBR Neutral" of the Khronos Group: whatever is not very bright keeps the colour it has, so brick stays brick.
-// Only the brightest part is pressed together below 1, and turns whiter the brighter it is.
-Vec3 to_screen(Vec3 light, float exposure) {
-    constexpr float kFrom = 0.76F, kPale = 0.15F;
-    light = light * exposure;
-    const float peak = std::max({light.x, light.y, light.z});
-    if (peak >= kFrom) {
-        constexpr float kRest = 1 - kFrom;
-        const float pressed = 1 - kRest * kRest / (peak + kRest - kFrom);
-        const float pale = 1 - 1 / (kPale * (peak - pressed) + 1);
-        light = light * (pressed / peak) * (1 - pale) + Vec3{pressed, pressed, pressed} * pale;
-    }
-    const auto screen = [](float l) { return std::pow(std::clamp(l, 0.0F, 1.0F), 1 / 2.2F); };
-    return {screen(light.x), screen(light.y), screen(light.z)};
 }
 
 }  // namespace engine

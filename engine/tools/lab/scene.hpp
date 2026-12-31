@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "engine/app/game.hpp"
+#include "engine/view/bounced_light.hpp"
 #include "engine/view/daylight.hpp"
 
 namespace lab {
@@ -35,6 +36,8 @@ public:
     virtual View view() const = 0;
     // Its own light of the day. Nothing: the same as in every other scene.
     virtual std::optional<engine::Daylight> daylight() const { return {}; }
+    // The light that what stands here throws on each other. The lab works it out whenever the light of the day changes. Nothing: only the sky lights the shade.
+    virtual engine::BouncedLight* thrown_light() { return nullptr; }
     // Where the eye is for someone who takes part, and does not only look on. Nothing: here one can only look on.
     virtual std::optional<View> seat(double) const { return {}; }
     // What that one does in the next step. `up`, `down`: the keys for going up and down when one flies.

@@ -1,0 +1,139 @@
+// The thrown light of view/bounced_light.hpp as the graphics card shows it, against the same light told another way: as that of the sky.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <memory>
+#include <print>
+#include <string>
+#include <vector>
+
+#include "engine/card/card_painter.hpp"
+#include "engine/tests/card_leaks.hpp"
+#include "engine/tests/check.hpp"
+#include "engine/view/bounced_light.hpp"
+
+using namespace engine;
+
+namespace {
+
+constexpr int kSkipped = 77, kEdge = 200;
+using Picture = std::vector<std::uint8_t>;
+using Light = std::array<Vec3, 6>;
+constexpr Light kSome{{{0.5F, 0.2F, 0.1F}, {0.1F, 0.3F, 0.4F}, {0.2F, 0.5F, 0.3F}, {0.4F, 0.4F, 0.1F}, {0.3F, 0.15F, 0.5F}, {0.2F, 0.2F, 0.2F}}};
+
+Daylight only(const Light& light) {
+    Daylight day = afternoon();
+    day.sun_light = {}, day.sky_light = light;
+    soften(day);
+    return day;
+}
+
+struct Stage {
+    explicit Stage(Card& card) : painter(card, kEdge, kEdge, 1), round(painter.keep_shape(ball(64))) {
+        painter.draw_shadows(ShadowQuality::off), painter.draw_film(false);
+    }
+    // A dull ball of one metre round (0, 2, 0), from the south and a little above.
+    Picture take(const Light& sky) {
+        painter.use_daylight(only(sky));
+        const Camera camera{.eye = {0, 2.6, 2.6}, .forward = unit({0, -0.6F, -2.6F}), .right = {1, 0, 0}, .up = unit({0, 2.6F, -0.6F}), .half_width = 0.4F, .half_height = 0.4F, .nearest = 0.1F};
+        const std::array<ShapeThing, 1> thing{{{placement({{0, 2, 0}, {}}, camera.eye), {.red = 0.7F, .green = 0.7F, .blue = 0.7F}}}};
+        painter.place_shapes(std::array<ShapeGroup, 1>{{{.shape = round, .things = thing}}});
+        painter.draw(camera, {});
+        return painter.rgb();
+    }
+    CardPainter painter;
+    ShapeHandle round;
+};
+
+constexpr ProbeBox kBox{.low = {-3, 0, -3}, .counts = {4, 3, 5}, .apart = 2};
+std::vector<Probe> all_with(const Light& light, float counts = 1) { return std::vector<Probe>(4 * 3 * 5, Probe{.light = light, .counts = counts}); }
+
+int most_apart(const Picture& a, const Picture& b) {
+    int most = 0;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        most = std::max(most, std::abs(a[i] - b[i]));
+    }
+    return most;
+}
+std::array<int, 3> at(const Picture& picture, int x, int y) {
+    const std::size_t i = static_cast<std::size_t>(y * kEdge + x) * 3;
+    return {picture[i], picture[i + 1], picture[i + 2]};
+}
+
+void test_the_same_everywhere(Card& card) {
+    Stage stage(card);
+    constexpr Light kNone{};
+    const Picture dark = stage.take(kNone), by_sky = stage.take(kSome);
+    CHECK(most_apart(dark, by_sky) > 60);
+    stage.painter.throw_light({kBox, all_with(kSome)});
+    // The sky behind the ball is dark now, and that is right: so only the ball is compared.
+    const Picture by_probes = stage.take(kNone);
+    int most = 0;
+    for (int y = 70; y < 130; ++y) {
+        for (int x = 70; x < 130; ++x) {
+            const auto a = at(by_sky, x, y), b = at(by_probes, x, y);
+            for (std::size_t i = 0; i < 3; ++i) {
+                most = std::max(most, std::abs(a[i] - b[i]));
+            }
+        }
+    }
+    std::println("from probes and from the sky: at most {} of 255 apart", most);
+    CHECK(most <= 2);
+    // Probes that lie within something say nothing, and far from the box there is the sky; and so it is once they are gone.
+    stage.painter.throw_light({kBox, all_with({}, 0)});
+    CHECK(most_apart(stage.take(kSome), by_sky) == 0);
+    ProbeBox far = kBox;
+    far.low.x += 100;
+    stage.painter.throw_light({far, all_with({})});
+    CHECK(most_apart(stage.take(kSome), by_sky) == 0);
+    stage.painter.throw_light({});
+    CHECK(most_apart(stage.take(kSome), by_sky) == 0);
+}
+
+// Each probe another light: every point of the ball gets what light_on() says.
+void test_as_reckoned(Card& card) {
+    Stage stage(card);
+    std::vector<Probe> probes = all_with({});
+    for (std::size_t i = 0; i < probes.size(); ++i) {
+        for (std::size_t side = 0; side < 6; ++side) {
+            probes[i].light[side] = Vec3{static_cast<float>(i % 4), static_cast<float>(i / 20), static_cast<float>(i / 4 % 5)} * 0.12F + Vec3{0.02F, 0.02F, 0.02F} * static_cast<float>(side);
+        }
+        probes[i].counts = i % 7 == 0 ? 0.0F : 1.0F;
+    }
+    stage.painter.throw_light({kBox, probes});
+    const Picture shown = stage.take({});
+    const Daylight day = only({});
+    double worst = 0;
+    for (const auto& [x, y] : {std::pair{100, 100}, {75, 100}, {125, 100}, {100, 78}, {100, 122}, {80, 85}}) {
+        // Where the look through that point meets the ball.
+        const Vec3 forward = unit({0, -0.6F, -2.6F}), up = unit({0, 2.6F, -0.6F}), from{0, 0.6F, 2.6F};
+        const float right = (2 * (static_cast<float>(x) + 0.5F) / kEdge - 1) * 0.4F, high = (1 - 2 * (static_cast<float>(y) + 0.5F) / kEdge) * 0.4F;
+        const Vec3 way = unit(forward + Vec3{right, 0, 0} + up * high);
+        const float half = dot(from, way), far = -half - std::sqrt(half * half - dot(from, from) + 1);
+        const Vec3 normal = from + way * far;
+        const Vec3 light = light_on({kBox, probes}, day, Place{0, 2, 0} + normal, normal);
+        const auto is = at(shown, x, y);
+        // How bright a picture shows a light is told by red; the other two have to stand to it as they should.
+        const auto linear = [](int value) { return std::pow(static_cast<double>(value) / 255, 2.2); };
+        const double green = linear(is[1]) / linear(is[0]) / static_cast<double>(light.y / light.x), blue = linear(is[2]) / linear(is[0]) / static_cast<double>(light.z / light.x);
+        std::println("{} {}: {} {} {}, reckoned {:.3f} {:.3f} {:.3f}, off by {:.2f} and {:.2f}", x, y, is[0], is[1], is[2], light.x, light.y, light.z, green, blue);
+        worst = std::max({worst, std::abs(green - 1), std::abs(blue - 1)});
+    }
+    CHECK(worst < 0.12);
+}
+
+}  // namespace
+
+int main() {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why, true);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return kSkipped;
+    }
+    keep_driver_loaded();
+    test_the_same_everywhere(*card);
+    test_as_reckoned(*card);
+    std::println("ok");
+}

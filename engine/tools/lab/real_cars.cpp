@@ -36,6 +36,7 @@ constexpr Surface with_flakes(float red, float green, float blue) { return {.red
 constexpr std::array kPaints{plain(0.30F, 0.010F, 0.013F), with_flakes(0.46F, 0.36F, 0.23F), with_flakes(0.62F, 0.63F, 0.65F), with_flakes(0.020F, 0.060F, 0.24F), with_flakes(0.10F, 0.105F, 0.115F), plain(0.8F, 0.8F, 0.77F)};
 
 enum Kind : std::size_t { kGrass, kTar, kPaint, kKinds };
+constexpr std::array<Surface, kKinds> kSurfaces{{{.red = 0.13F, .green = 0.21F, .blue = 0.055F}, {.red = 0.1F, .green = 0.1F, .blue = 0.105F, .rough = 0.85F}, {.red = 0.75F, .green = 0.75F, .blue = 0.72F, .rough = 0.6F}}};
 
 float land(float x, float z) {
     const float out = std::max(std::abs(x), std::abs(z)) - kPark - 1;
@@ -56,29 +57,22 @@ Triangles make_park(std::size_t cars) {
 class RealCars final : public Scene {
 public:
     RealCars(Host& host, const std::filesystem::path& folder) : jobs_(host.jobs()), painter_(host.painter()), noises_(host), motors_(host) {
-        std::vector<std::filesystem::path> found;
-        for (const auto& entry : std::filesystem::directory_iterator(folder)) {
-            if (std::filesystem::exists(entry.path() / "car.txt") && entry.path().extension() != ".new") {
-                found.push_back(entry.path());
-            }
-        }
-        if (found.empty()) {
-            throw std::runtime_error("there is no car in " + folder.string() + ", see scripts/prepare-cars.sh");
-        }
-        std::ranges::sort(found);  // a folder gives them in any order
-        for (const std::filesystem::path& one : found) {
+        for (const std::filesystem::path& one : cars_in(folder)) {
             models_.push_back(std::make_unique<CarModel>(painter_, one));
-        }
-        const Triangles all = make_park(models_.size());
-        for (std::size_t kind = 0; kind < kKinds; ++kind) {
-            shapes_[kind] = painter_.keep_shape(all.shape(kind));
         }
         const std::array grounds{make_grain({.stones = 340, .uneven = 0.55F, .gaps = 0.3F, .spots = 0.35F, .seed = 7}), make_grain({.stones = 220, .uneven = 0.3F, .gaps = 0.35F, .spots = 0.12F})};
         textures_ = painter_.keep_textures(grounds);
+        const Triangles all = make_park(models_.size());
+        for (std::size_t kind = 0; kind < kKinds; ++kind) {
+            shapes_[kind] = painter_.keep_shape(all.shape(kind));
+            const std::array<float, 3> picture = kind == kPaint ? std::array{1.0F, 1.0F, 1.0F} : mean_light(grounds[kind == kGrass ? 0 : 1]);
+            thrown_.add(all.shape(kind), {}, {kSurfaces[kind].red * picture[0], kSurfaces[kind].green * picture[1], kSurfaces[kind].blue * picture[2]});
+        }
         rigid::Setup ground;
         ground.ground = all.ground();
         world_.add(ground);
         street_ = std::make_unique<StreetRound>(painter_, world_);
+        street_->throw_light(thrown_);
         painter_.mirror_around(MirrorBox{.from = {0, 1.4, 4}, .low = {-StreetRound::kHalf, 0, -StreetRound::kHalf}, .high = {StreetRound::kHalf, BrickHouse::kHigh + BrickHouse::kRidge, StreetRound::kHalf}});
         for (std::size_t i = 0; i < models_.size(); ++i) {
             const float x = kApart * (static_cast<float>(i) + 0.5F - static_cast<float>(models_.size()) / 2);
@@ -102,6 +96,8 @@ public:
     RealCars& operator=(const RealCars&) = delete;
 
     View view() const override { return {{-6.5, 1.9, 9.5}, {-0.5, 0.7, 0}}; }
+
+    BouncedLight* thrown_light() override { return &thrown_; }
 
     std::optional<View> seat(double share) const override {
         const One& mine = cars_.front();
@@ -144,10 +140,9 @@ public:
     }
 
     void draw(Picture& picture, double share) override {
-        const std::array<Surface, kKinds> surfaces{{{.red = 0.13F, .green = 0.21F, .blue = 0.055F}, {.red = 0.1F, .green = 0.1F, .blue = 0.105F, .rough = 0.85F}, {.red = 0.75F, .green = 0.75F, .blue = 0.72F, .rough = 0.6F}}};
         groups_.clear();
         for (std::size_t kind = 0; kind < kKinds; ++kind) {
-            land_[kind] = {placement(Transform{}, picture.camera.eye), surfaces[kind]};
+            land_[kind] = {placement(Transform{}, picture.camera.eye), kSurfaces[kind]};
             groups_.push_back({.shape = shapes_[kind], .things = {&land_[kind], 1}, .surrounds = true});
             if (kind != kPaint) {
                 groups_.back().textures = textures_, groups_.back().layer = kind == kGrass ? 0 : 1;
@@ -217,6 +212,7 @@ private:
     CarNoise motors_;
     rigid::World world_;
     std::unique_ptr<StreetRound> street_;
+    BouncedLight thrown_{{.low = {-StreetRound::kHalf - 1, 0.4, -StreetRound::kHalf - 1}, .counts = {38, 5, 38}, .apart = 2}};
     std::vector<std::unique_ptr<CarModel>> models_;
     std::vector<One> cars_;  // the first is for whoever takes part
     TextureHandle textures_{};
@@ -229,11 +225,34 @@ private:
 
 }  // namespace
 
+namespace {
+
+std::filesystem::path offered;
+
+}  // namespace
+
+const std::filesystem::path& offered_cars() { return offered; }
+
+std::vector<std::filesystem::path> cars_in(const std::filesystem::path& folder) {
+    std::vector<std::filesystem::path> found;
+    for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+        if (std::filesystem::exists(entry.path() / "car.txt") && entry.path().extension() != ".new") {
+            found.push_back(entry.path());
+        }
+    }
+    if (found.empty()) {
+        throw std::runtime_error("there is no car in " + folder.string() + ", see scripts/prepare-cars.sh");
+    }
+    std::ranges::sort(found);  // a folder gives them in any order
+    return found;
+}
+
 void offer_cars(const std::filesystem::path& folder) {
     static std::optional<SceneEntry> entry;
     if (entry) {
         throw std::logic_error("the lab has one folder of cars");
     }
+    offered = folder;
     entry.emplace(kRealCars, "Press C to sit in the first car: W A S D drives, Space is the hand brake, C gets out. All cars come from files; their wheels turn, steer and spring as the physics says.",
                   [folder](Host& host) { return std::make_unique<RealCars>(host, folder); });
 }

@@ -25,6 +25,7 @@ struct CardNumbers {
     std::size_t triangles = 0, sections = 0, commands = 0, calls = 0;  // of the last picture
     std::size_t things_seen_before = 0, things_begun_anew = 0;         // of the last picture's, while edges are smoothed over time
     std::size_t mesh_bytes = 0, reserved_bytes = 0;                    // on the card, for all meshes kept
+    std::size_t depth_triangles = 0;                                   // drawn before those, for their depth alone
     std::size_t shadow_maps = 0, shadow_triangles = 0;                 // drawn anew for the last picture
     std::size_t moving_shadow_maps = 0;                                // the same, for what moves
     std::size_t lamp_shadow_maps = 0;                                  // the same, for lamps: sheets with six fields each
@@ -59,6 +60,7 @@ public:
     void place_lamps(std::span<const Lamp> lamps) override;
     void place_puffs(std::span<const Puff> puffs) override;
     void light_cells(const LitCellsNews& news) override;
+    void throw_light(const LightProbes& light) override;
     void adapt_eye(const std::optional<EyeRules>& eye) override;
     void let_pass(double seconds) override;
     void mirror_around(const std::optional<MirrorBox>& box) override;
@@ -78,6 +80,12 @@ public:
     // card refuses, everything stays as it was.
     void draw_clouds(bool wanted, Clouds when = Clouds::at_once);
     bool sky_ready() const;  // nothing of it is still to come
+    // How light becomes the colours of a screen: as film does it (view/tone.hpp), as from the start, or just as it is, cut off at white. The second is for
+    // comparing, and for whoever wants to measure light in a picture.
+    void draw_film(bool wanted);
+    // Where a shape bends so tightly that a pixel sees it from many sides at once, as the edge of a car from afar, it mirrors softly instead of
+    // sparkling. As from the start; without it is for comparing.
+    void calm_curves(bool wanted);
     // A faint glow round very bright places, from now on.
     void draw_glow(bool wanted);
     // Moves all that belongs to the scene by a part of a pixel, in all pictures from now on, for whoever mixes several into one. What

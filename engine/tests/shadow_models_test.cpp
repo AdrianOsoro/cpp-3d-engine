@@ -78,6 +78,7 @@ struct Sum {
 void test_against_rays(Card& card) {
     const Vec3 sun = kAfternoonSun * (1 / std::sqrt(dot(kAfternoonSun, kAfternoonSun)));
     CardPainter painter(card, kWidth, kHeight, 1);
+    painter.draw_film(false);  // what is measured here is light, and not how film shows it
     painter.use_materials(kMaterials);
     const MeshHandle ground = painter.keep(flat_ground());
     std::vector<DrawItem> land;
@@ -189,6 +190,7 @@ void test_straight_edges(Card& card) {
     constexpr float kNear = 0.018F;
     const Vec3 sun = kAfternoonSun * (1 / std::sqrt(dot(kAfternoonSun, kAfternoonSun)));
     CardPainter painter(card, kWidth, kHeight, 1);
+    painter.draw_film(false);  // what is measured here is light, and not how film shows it
     painter.use_materials(kMaterials);
     const std::array<DrawItem, 1> land{{{painter.keep(flat_ground()), {-16, 0, -16}}}};
     const Vec3 half{0.5F, 0.02F, 0.3F};
@@ -234,6 +236,7 @@ void test_straight_edges(Card& card) {
 void test_post_stays_lit(Card& card) {
     constexpr float kCell = 0.05F;
     CardPainter painter(card, kWidth, kHeight, 1);
+    painter.draw_film(false);  // what is measured here is light, and not how film shows it
     painter.use_materials(kMaterials);
     std::vector<Look> looks(2);
     looks[0].empty = true;

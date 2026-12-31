@@ -1,9 +1,9 @@
 # Makes something to drive of a model of a car: the right size, its nose to the front, its wheels apart from the body, and lighter copies for afar.
 #
-#   blender -b --factory-startup -P scripts/prepare_car.py -- CAR.glb FOLDER LENGTH_IN_METRES [front=-y|+y|-x|+x] [near=300000] [far=25000]
+#   blender -b --factory-startup -P scripts/prepare_car.py -- CAR.glb FOLDER LENGTH_IN_METRES [front=-y|+y|-x|+x] [near=300000] [middle=80000] [far=35000]
 #
-# In FOLDER are then body.glb, wheel_0.glb to wheel_3.glb (front left, front right, rear left, rear right; the hub in the middle), the same for afar with
-# _far, and car.txt: what rigid::CarPlan wants to know. The model may come from a stranger: this only reads it, and runs nothing that is in it.
+# In FOLDER are then body.glb, wheel_0.glb to wheel_3.glb (front left, front right, rear left, rear right; the hub in the middle), the same with _middle for
+# a few car lengths away and with _far for afar, and car.txt: what rigid::CarPlan wants to know. The model may come from a stranger: this only reads it, and runs nothing that is in it.
 import bmesh
 import bpy
 import numpy as np
@@ -14,7 +14,8 @@ from mathutils import Matrix, Vector
 words = sys.argv[sys.argv.index("--") + 1:]
 SOURCE, FOLDER, LENGTH = words[0], words[1], float(words[2])
 MORE = dict(word.split("=") for word in words[3:])
-NEAR, FAR = int(MORE.get("near", 300000)), int(MORE.get("far", 25000))
+NEAR, MIDDLE, FAR = (int(MORE.get(name, most)) for name, most in (("near", 300000), ("middle", 80000), ("far", 35000)))
+TINY = 0.045  # metres: two pixels of a picture 1920 wide, 30 m away
 RUBBER = ("tire", "tyre", "rubber", "pneu")
 
 
@@ -175,31 +176,64 @@ def triangles(things):
     return sum(len(p.vertices) - 2 for o in things for p in o.data.polygons)
 
 
-def write(name, things, most):
-    """One file. Whatever has more than its share of `most` triangles becomes simpler; small parts stay as they are."""
+def keep_in_bounds(simpler):
+    """Made very simple, a part now and then throws a corner far out of itself, and a long shadow with it. Then it stays finer. `simpler`: modifiers by part."""
+    bounds = {thing: (corners_of(thing).min(axis=0) - 0.02, corners_of(thing).max(axis=0) + 0.02) for thing in simpler}
+    left = dict(simpler)
+    while left:
+        now = bpy.context.evaluated_depsgraph_get()  # of all at once, for each time costs as much as for one
+        for thing, modifier in list(left.items()):
+            places, (low, high) = corners_of(thing.evaluated_get(now)), bounds[thing]
+            if len(places) and (places >= low).all() and (places <= high).all() or modifier.ratio >= 1:
+                del left[thing]
+        for modifier in left.values():
+            modifier.ratio = min(1, 2 * modifier.ratio)
+
+
+def is_pane(thing):
+    """Glass: two faces a few millimetres apart, and each scratch in the way they look shows as a streak of sun."""
+    for m in thing.data.materials:
+        shader = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if m and m.node_tree else None
+        if shader and (shader.inputs["Alpha"].default_value < 1 or shader.inputs["Transmission Weight"].default_value > 0):
+            return True
+    return False
+
+
+def write(name, things, most, keeps=0.12, smallest=0):
+    """One file. Whatever has more than its share of `most` triangles becomes simpler; small parts stay as they are, but for those that are not `smallest`
+    metres long, which are left out. Each keeps this part of what it has above its share, so with many parts there may be more than `most`: that is said. Glass stays as it is."""
+    things = [o for o in things if max(o.dimensions) >= smallest]
     many, fulls = triangles(things), []
     if many > most:
-        counts = {o.name: triangles([o]) for o in things}
+        glass = [o for o in things if is_pane(o)]
+        solid = [o for o in things if o not in glass]
+        counts = {o.name: triangles([o]) for o in solid}
+        left = max(most - triangles(glass), 0)
         low, high = 0, max(counts.values())
         for _ in range(40):  # up to how many triangles may one part have, so that all together fit
             level = (low + high) / 2
-            low, high = (level, high) if sum(min(c, level + 0.12 * max(c - level, 0)) for c in counts.values()) < most else (low, level)
-        for thing in things:
-            wanted = min(counts[thing.name], low + 0.12 * max(counts[thing.name] - low, 0))
+            low, high = (level, high) if sum(min(c, level + keeps * max(c - level, 0)) for c in counts.values()) < left else (low, level)
+        simpler = {}
+        for thing in solid:
+            wanted = min(counts[thing.name], low + keeps * max(counts[thing.name] - low, 0))
             if wanted < 0.97 * counts[thing.name] and counts[thing.name] > 60:
-                modifier = thing.modifiers.new("simpler", "DECIMATE")
-                modifier.ratio = wanted / counts[thing.name]
-                # Paint mirrors, and shows every surface that looks a little aside: so each corner looks where the full model does at that place.
-                full = bpy.data.objects.new("full", thing.data)
-                bpy.context.scene.collection.objects.link(full)
-                full.hide_set(True)
-                fulls.append(full)
-                looks = thing.modifiers.new("looks", "DATA_TRANSFER")
-                looks.object, looks.use_loop_data, looks.data_types_loops, looks.loop_mapping = full, True, {"CUSTOM_NORMAL"}, "POLYINTERP_NEAREST"
+                simpler[thing] = thing.modifiers.new("simpler", "DECIMATE")
+                simpler[thing].ratio = wanted / counts[thing.name]
+        keep_in_bounds(simpler)
+        for thing in simpler:
+            # Paint mirrors, and shows every surface that looks a little aside: so each corner looks where the full model does at that place.
+            full = bpy.data.objects.new("full", thing.data)
+            bpy.context.scene.collection.objects.link(full)
+            full.hide_set(True)
+            fulls.append(full)
+            looks = thing.modifiers.new("looks", "DATA_TRANSFER")
+            looks.object, looks.use_loop_data, looks.data_types_loops, looks.loop_mapping = full, True, {"CUSTOM_NORMAL"}, "POLYINTERP_NEAREST"
     bpy.ops.object.select_all(action="DESELECT")
     for thing in things:
         thing.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(FOLDER, name + ".glb"), export_format="GLB", use_selection=True, export_apply=True, export_animations=False, export_yup=True)
+    now = bpy.context.evaluated_depsgraph_get()
+    print(name, "has", sum(len(p.vertices) - 2 for o in things for p in o.evaluated_get(now).data.polygons), "triangles of", many, "and should have", most)
     for thing in things:
         thing.modifiers.clear()
     for full in fulls:
@@ -255,13 +289,16 @@ for k, hub in enumerate(hubs):
     lines.append(f"wheel {-at.x:.3f} {at.z:.3f} {at.y:.3f} {radii[k]:.3f} {wide:.3f}")
 with open(os.path.join(FOLDER, "car.txt"), "w") as out:
     out.write("\n".join(lines) + "\n")
-wheel_near, wheel_far = NEAR // 20, FAR // 25
+wheel_near, wheel_far = NEAR // 20, FAR // 12
 told = [write("body", parts[-1], NEAR - 4 * wheel_near)]
 shrink_pictures(1024)
 told += [write(f"wheel_{k}", parts[k], wheel_near) for k in range(4)]
-shrink_pictures(256)
-write("body_far", parts[-1], FAR - 4 * wheel_far)
+write("body_middle", parts[-1], MIDDLE - 4 * (MIDDLE // 20))
 for k in range(4):
-    write(f"wheel_{k}_far", parts[k], wheel_far)
+    write(f"wheel_{k}_middle", parts[k], MIDDLE // 20)
+shrink_pictures(256)
+write("body_far", parts[-1], FAR - 4 * wheel_far, 0.02, TINY)
+for k in range(4):
+    write(f"wheel_{k}_far", parts[k], wheel_far, 0.02, TINY)
 print("CAR", os.path.basename(SOURCE), "triangles of the body and the wheels before:", told, "steered:", [round(t, 2) for t in turns], "left out:", triangles(parts[9]))
 print("\n".join(lines))

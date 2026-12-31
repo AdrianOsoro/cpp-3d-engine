@@ -243,10 +243,21 @@ Lab::Light Lab::usual_light() {
 void Lab::light_as_usual() {
     light_ = usual_light();
     const std::optional<Daylight> own = scene_->daylight();
-    if (own || light_changed_) {
-        host_.painter().use_daylight(own ? *own : daylight_at(kSun));
+    BouncedLight* const thrown = scene_->thrown_light();
+    if (own || light_changed_ || thrown != nullptr) {
+        use_light(own ? *own : daylight_at(kSun));
+    }
+    if (thrown == nullptr) {
+        host_.painter().throw_light({});
     }
     light_changed_ = own.has_value();
+}
+
+void Lab::use_light(const Daylight& day) {
+    host_.painter().use_daylight(day);
+    if (BouncedLight* const thrown = scene_->thrown_light()) {
+        host_.painter().throw_light(thrown->under(day, host_.jobs()));
+    }
 }
 
 void Lab::show_knobs() {
@@ -270,7 +281,7 @@ void Lab::show_knobs() {
             Daylight day = daylight_at(unit({flat * std::sin(light_.round * kRadians), std::sin(light_.height * kRadians), flat * std::cos(light_.round * kRadians)}));
             day.sun_light = day.sun_light * light_.sun;
             day.exposure *= light_.eye;
-            host_.painter().use_daylight(day);
+            use_light(day);
             light_changed_ = true;
         }
         knobs.heading("Sound");

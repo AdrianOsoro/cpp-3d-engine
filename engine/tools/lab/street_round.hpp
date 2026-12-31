@@ -22,6 +22,7 @@ public:
     StreetRound& operator=(const StreetRound&) = delete;
 
     void show(engine::Place eye, std::vector<engine::ShapeGroup>& out);  // see BrickHouse::show()
+    void throw_light(engine::BouncedLight& light) const;
 
 private:
     engine::Painter& painter_;
@@ -29,6 +30,7 @@ private:
     BrickHouse house_;
     std::vector<BrickHouse::One> houses_;
     enum Stuff : std::size_t { kFlags, kWalls, kCaps, kStuffs };
+    std::array<engine::Shape, kStuffs> shapes_;
     std::array<engine::ShapeHandle, kStuffs> kept_{};
     std::array<engine::ShapeThing, kStuffs> things_{};
 };

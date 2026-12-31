@@ -70,7 +70,7 @@ struct Into {
     bool only_first = false;  // the others are there, and stay as they are
 };
 
-enum class Does : std::uint8_t { hides, hides_from_both_sides, tints, outlines, fills_rest, finishes, mixes, lies_on_top, connects, connects_through };
+enum class Does : std::uint8_t { hides, hides_from_both_sides, leaves_depth, leaves_depth_from_both_sides, meets_depth, meets_depth_from_both_sides, tints, outlines, fills_rest, finishes, mixes, lies_on_top, connects, connects_through };
 
 CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples, SDL_GPUTextureFormat format, Into into = {}) {
     const bool connects = what == Does::connects || what == Does::connects_through;
@@ -88,9 +88,13 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
     info.vertex_shader = vertex.get();
     info.fragment_shader = fragment.get();
     info.primitive_type = connects ? SDL_GPU_PRIMITIVETYPE_LINELIST : SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-    info.rasterizer_state.cull_mode = what == Does::hides || what == Does::tints ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
+    const bool only_depth = what == Does::leaves_depth || what == Does::leaves_depth_from_both_sides, meets = what == Does::meets_depth || what == Does::meets_depth_from_both_sides;
+    info.rasterizer_state.cull_mode = what == Does::hides || what == Does::tints || what == Does::leaves_depth || what == Does::meets_depth ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
     info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
     info.rasterizer_state.enable_depth_clip = true;
+    if (only_depth) {
+        target.blend_state.enable_color_write_mask = true;  // and the mask is empty
+    }
     std::vector<SDL_GPUColorTargetDescription> targets(into.pictures, target);
     if (into.only_first) {
         for (SDL_GPUColorTargetDescription& other : std::span(targets).subspan(1)) {
@@ -105,14 +109,25 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
         info.target_info.has_depth_stencil_target = true;
         info.target_info.depth_stencil_format = kDepthFormat;
         info.depth_stencil_state.enable_depth_test = what != Does::connects_through;
-        info.depth_stencil_state.enable_depth_write = what == Does::hides || what == Does::hides_from_both_sides;
+        info.depth_stencil_state.enable_depth_write = what == Does::hides || what == Does::hides_from_both_sides || only_depth;
         // The sky lies at depth 0, exactly where nothing else was drawn.
-        info.depth_stencil_state.compare_op = what == Does::fills_rest ? SDL_GPU_COMPAREOP_GREATER_OR_EQUAL : SDL_GPU_COMPAREOP_GREATER;
+        info.depth_stencil_state.compare_op = meets ? SDL_GPU_COMPAREOP_EQUAL : what == Does::fills_rest ? SDL_GPU_COMPAREOP_GREATER_OR_EQUAL : SDL_GPU_COMPAREOP_GREATER;
     }
     return make_pipeline(device, name, info);
 }
 
-Does does(Cover cover) { return cover == Cover::clear ? Does::tints : cover == Cover::holed ? Does::hides_from_both_sides : Does::hides; }
+Does does(Cover cover) {
+    switch (cover) {
+        case Cover::clear: return Does::tints;
+        case Cover::holed: return Does::hides_from_both_sides;
+        case Cover::ahead: return Does::leaves_depth;
+        case Cover::meets: return Does::meets_depth;
+        case Cover::cut: return Does::leaves_depth_from_both_sides;
+        case Cover::kept: return Does::meets_depth_from_both_sides;
+        case Cover::whole: break;
+    }
+    return Does::hides;
+}
 
 }  // namespace
 
@@ -193,7 +208,9 @@ void CardPainter::Parts::make_pipelines() {
     const CardShader whole = make_shader(device, "whole picture", kWholeVert, SDL_GPU_SHADERSTAGE_VERTEX, {});
     flat_boxes = pipeline(device, "flat boxes", make_shader(device, "flat boxes", kFlatVert, SDL_GPU_SHADERSTAGE_VERTEX, {.buffers = 1, .uniforms = 1}), make_shader(device, "flat boxes", kFlatFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {}),
                           Does::lies_on_top, SDL_GPU_SAMPLECOUNT_1, kPictureFormat);
-    finish = make_picture_pipeline(device, "light to colours", whole, make_shader(device, "light to colours", kFinishFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 1}));
+    const CardShader to_colours = make_shader(device, "light to colours", kFinishFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, {.samplers = 3, .uniforms = 1});
+    finish = make_picture_pipeline(device, "light to colours", whole, to_colours);
+    finish_small = make_picture_pipeline(device, "light to colours, to be enlarged", whole, to_colours, kFinePictureFormat);
     SDL_GPUSamplerCreateInfo info{};
     nearest = make_sampler(device, "nearest", info);
     info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
@@ -255,7 +272,7 @@ void CardPainter::Parts::resize(int wide, int high) {
     waters->resize(scene);
     picture = make_texture(device, "picture", kPictureFormat, kDrawnAndRead, wide, high);
     if (share < 1) {
-        small = make_texture(device, "picture, not yet enlarged", kPictureFormat, kDrawnAndRead, scene.width, scene.height);
+        small = make_texture(device, "picture, not yet enlarged", kFinePictureFormat, kDrawnAndRead, scene.width, scene.height);
         if (!enlarger || made_for != how) {
             enlarger = make_enlarger(how, device);
             made_for = how;

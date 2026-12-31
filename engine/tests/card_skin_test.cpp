@@ -126,7 +126,10 @@ void test_like_moved(Card& card) {
         const Difference d = difference(got, expected), covered = difference(expected, nothing), bent = difference(expected, stiff);
         std::println("bent on the card or before: {} of {} pixels differ, by {} at most; bent and stiff differ in {}", d.pixels, covered.pixels, d.most, bent.pixels);
         CHECK(covered.pixels > 15'000 && bent.pixels > 5'000 && d.pixels <= covered.pixels / 1000);
-        CHECK(painter.numbers().triangles == triangles && painter.numbers().shadow_triangles == shadows && shadows > 0);
+        const std::size_t now = painter.numbers().shadow_triangles;
+        std::println("into the maps of shadows go {} triangles, and {} of those bent before", now, shadows);
+        // The ball round something with bones is a little larger than it has to be, so it may be drawn into one map more; never into one less.
+        CHECK(painter.numbers().triangles == triangles && now >= shadows && now <= shadows + shadows / 4 && shadows > 0);
         CHECK(got == picture({{.shape = bends, .things = things, .bones = bones}}));  // the other of the two buffers
         for (const ShapeHandle one : made) {
             painter.forget_shape(one);

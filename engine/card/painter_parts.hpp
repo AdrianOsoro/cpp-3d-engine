@@ -16,6 +16,7 @@
 #include "engine/card/enlarger.hpp"
 #include "engine/card/lamps.hpp"
 #include "engine/card/lit_cells.hpp"
+#include "engine/card/probes.hpp"
 #include "engine/card/named.hpp"
 #include "engine/card/overlay.hpp"
 #include "engine/card/parts.hpp"
@@ -28,6 +29,7 @@ namespace engine {
 inline constexpr auto kLightFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
 inline constexpr auto kDepthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
 inline constexpr auto kPictureFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+inline constexpr auto kFinePictureFormat = SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM;  // as large, but with 1024 steps of each colour: for what is still to be enlarged
 
 struct FrameUniform {  // Frame in common.glsl
     std::array<float, 4> right, up, forward;
@@ -40,8 +42,9 @@ struct FrameUniform {  // Frame in common.glsl
     std::array<std::array<float, 4>, 3> cells;  // cells_low, cells_turn, cells_glow
     std::array<std::array<float, 4>, 4> before;  // old_right, old_up, old_forward, old_eye
     std::array<std::array<float, 4>, 3> around;  // around_low, around_high, around_at
+    std::array<std::array<float, 4>, 2> probes;  // probes_low, probes_size
 };
-static_assert(sizeof(FrameUniform) == 25 * 16);
+static_assert(sizeof(FrameUniform) == 27 * 16);
 inline std::uint64_t mixed(std::uint64_t sum, std::uint64_t value) { return ((sum ^ value) * 0x9e3779b97f4a7c15U) ^ (sum >> 29); }
 inline std::uint64_t mixed_bytes(std::uint64_t sum, std::span<const std::byte> bytes) {
     std::size_t done = 0;
@@ -63,8 +66,12 @@ struct ShaderReads {
 CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
 enum class Cover : std::uint8_t {
     whole,  // hides what lies behind it
+    ahead,  // as whole, but leaves only its depth
+    meets,  // whole, but only where it lies at the very depth that is there already
     clear,  // tints it, and hides nothing
     holed,  // hides it but for its holes, and is seen from both sides
+    cut,    // as holed, but leaves only its depth
+    kept,   // as meets, but seen from both sides
 };
 // For what stands in the world, hidden by whatever is nearer. `over_time`: edges are
 // smoothed over time, so the scene has a second picture, see moved.glsl. These leave it alone, as the land does.
@@ -92,6 +99,7 @@ class Shapes;   // shapes.hpp
 struct Caster {  // a ball round something that may throw a shadow, from the eye
     Vec3 middle;
     float radius = 0;
+    bool stays = false;  // see ShapeGroup::stays: its shadow lies in the maps of the land
 };
 float largest(const Placement& at);  // by how much it makes things larger, the way in which it does so most
 class Shadows;  // shadows.hpp
@@ -211,13 +219,15 @@ struct CardPainter::Parts {
     int width = 0, height = 0;
     PictureSize scene;  // smaller than the picture, or the same
     double share = 1;
+    bool film = true;  // see draw_film()
+    bool tight_curves = true;  // see calm_curves()
     std::array<float, 2> shift{};  // of the scene, in its pixels: to the right and down
     Enlarge how = Enlarge::fsr1;
     std::unique_ptr<Enlarger> enlarger;  // made when first needed, and used only while there is a `small` picture
     Enlarge made_for = Enlarge::fsr1;
 
     WorldPrograms programs;
-    CardPipeline finish, flat_boxes;
+    CardPipeline finish, finish_small, flat_boxes;
     CardSampler nearest, mixing, mixing_sizes;  // the first takes one texel, the others mix four, up to the edge; the last also mixes two sizes of a picture
     Daylight day;
     Overlay* overlay = nullptr;
@@ -244,6 +254,7 @@ struct CardPainter::Parts {
     std::unique_ptr<Lamps> lamps;
     std::unique_ptr<Puffs> puffs;
     std::unique_ptr<CardLitCells> lit_cells;
+    std::unique_ptr<CardProbes> probes;
     bool mirrors = false;        // wanted
     std::size_t mirrored = 0;    // pictures
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once

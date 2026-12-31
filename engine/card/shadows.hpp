@@ -57,7 +57,7 @@ private:
         std::uint8_t sheet;
         bool begins;  // on an empty sheet
         bool moving;  // of the maps for what moves
-        bool models;  // has some of them, or shapes
+        bool models;  // has some of them, or shapes; of the land's maps: shapes that stay
         std::size_t runs_from, runs_to;
     };
     struct Shown {  // a map that is in use
@@ -103,6 +103,7 @@ private:
     CardSampler sampler_;
     CardTexture maps_, moving_maps_;
 
+    std::uint64_t staying_ = 0;  // see Shapes::staying()
     std::vector<DrawItem> casters_, coarser_, making_from_, moving_;
     struct Moving {  // a map of what moves, for this picture
         Place middle;

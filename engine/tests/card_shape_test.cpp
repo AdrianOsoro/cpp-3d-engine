@@ -95,7 +95,11 @@ void test_like_boxes(Card& card) {
     const Picture nothing = picture({}, {}, ShadowQuality::normal), expected = picture(as_models, {}, ShadowQuality::normal);
     const std::size_t shadow_triangles = painter.numbers().shadow_triangles;
     const Picture got = picture({}, as_shapes, ShadowQuality::normal);
-    CHECK(painter.numbers().triangles == 40 * 12 && painter.numbers().calls == 2 && painter.numbers().shadow_triangles == shadow_triangles && shadow_triangles > 0);
+    const CardNumbers& numbers = painter.numbers();
+    std::println("into the maps of shadows go {} triangles of shapes, and {} of models, which are drawn into every map", numbers.shadow_triangles, shadow_triangles);
+    CHECK(numbers.triangles == 40 * 12 && numbers.calls == 2);
+    CHECK(numbers.depth_triangles == 40 * 12);
+    CHECK(numbers.shadow_triangles >= 40 * 12 && numbers.shadow_triangles <= shadow_triangles);  // each into one map at least, and into none that its shadow misses
     const Difference d = difference(got, expected), covered = difference(expected, nothing), shaded = difference(expected, picture(as_models, {}, ShadowQuality::off));
     std::println("a cube of triangles and a box differ in {} pixels, by {} at most; they cover {}, and {} of these lie in shadows", d.pixels, d.most, covered.pixels, shaded.pixels);
     CHECK(covered.pixels > 30'000 && shaded.pixels > 3'000 && d.pixels <= covered.pixels / 1000);  // rounding along edges

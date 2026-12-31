@@ -11,8 +11,9 @@
 #include "thrown_back.glsl"
 #include "mirror.glsl"
 #include "surroundings.glsl"
+#include "probes.glsl"
 
-const float kTooRough = 0.55;
+const float kTooRough = 0.55, kStillClear = 0.35;
 float note = 0.0;  // what light_from() leaves for the fourth number of the light, see around.glsl
 float sunlit = 0.0;            // how much of the sun arrived there
 vec2 arrived = vec2(1.0, 0.0);  // and of the light from around, see reaches()
@@ -21,6 +22,15 @@ vec2 arrived = vec2(1.0, 0.0);  // and of the light from around, see reaches()
 // does not care about corners. `shines`: light of its own.
 // `side`: where the flat face itself looks, which is not `normal` on something that only seems round.
 // Returns the light that goes on to the eye; surface.cpp has the same as thrown_back().
+// The glitter of the sun on a wet road goes to the eye, and not to what mirrors the road; and few looks that meet it make a soft mirror grainy. So nothing
+// counts there for more than what is white and lit by the sun.
+vec3 without_glitter(vec3 light) {
+    const vec3 bright = vec3(0.2126, 0.7152, 0.0722);
+    return light * min(1.0, dot(frame.sun_light.rgb, bright) / max(dot(light, bright), 1e-6));
+}
+
+bool under_varnish = false;  // then the varnish mirrors what the picture shows, and what lies below only the light round it: following that way twice costs twice
+
 vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, float corners, bool of_model, vec3 shines) {
     const vec3 to_eye = -normalize(from_eye);
     vec3 sun = back_from_sun(colour, look, normal, to_eye, frame.to_sun.xyz);
@@ -36,14 +46,22 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     const vec3 bounced = normal * (2.0 * across) - to_eye;
     // Rough things mirror so softly that the sky's light from that side does as well.
     vec4 found = vec4(0.0);
-    if (look.x < kTooRough) {
+    // What is rough and hardly mirrors is not worth the search: the light from all around stands for it. A puddle always is.
+    const float worth = mix(1.0, smoothstep(0.025, 0.05, max(mirrored.x, max(mirrored.y, mirrored.z))), smoothstep(0.2, 0.35, look.x));
+    if (look.x < kTooRough && worth > 0.0 && !under_varnish) {
         found = mirrored_in_picture(from_eye, side, bounced, look.x * look.x);
-        found.a *= clamp((kTooRough - look.x) / 0.15, 0.0, 1.0);
-        found.rgb *= found.a;
+        found.a *= clamp((kTooRough - look.x) / 0.15, 0.0, 1.0) * worth;
+        found.rgb = mix(found.rgb, without_glitter(found.rgb), smoothstep(0.1, 0.25, look.x)) * found.a;
     }
     found = shared_by_four(found, look.x * look.x * smoothstep(0.15, 0.45, across));  // at the rim of a ball the four lie partly beside it
     const vec3 not_found = mirrored * (1.0 - found.a);
-    const vec3 around = (sky_light_on(normal) * inside + mirrored_here(from_eye, bounced, look.x) * not_found) * arrives.x + frame.cells_glow.rgb * arrives.y * (inside + not_found);
+    vec3 seen = mirrored_here(from_eye, bounced, look.x);
+#ifdef PROBES_AT
+    if (frame.probes_low.w != 0.0 && look.x > kStillClear) {  // what is rough mirrors nearly half of all that is round it, and that is what the probes know
+        seen = mix(seen, light_around_on(from_eye, side, bounced), smoothstep(kStillClear, 0.75, look.x));
+    }
+#endif
+    const vec3 around = (light_around_on(from_eye, side, normal) * inside + seen * not_found) * arrives.x + frame.cells_glow.rgb * arrives.y * (inside + not_found);
     const vec3 of_around = around * with_light_thrown_back(corners, colour);
     vec3 all = frame.sun_light.rgb * sun + of_around + light_of_lamps(colour, look, normal, from_eye) + shines + found.rgb * mirrored;
     const float bright_around = dot(of_around, vec3(0.2126, 0.7152, 0.0722));

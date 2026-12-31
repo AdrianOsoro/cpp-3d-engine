@@ -28,7 +28,7 @@ struct Daylight {
     Vec3 clouds_see;                 // what lights the clouds besides the sun: that sky above them and the land below
     float haze_metres = 9000;        // after so many metres of air, about two thirds of what one sees is haze
     float glowing = 0.5F;            // light of a lamp whose material is 1: by day not much against the sun
-    float exposure = 1.8F;             // how much of the light the eye lets in, see tone.glsl
+    float exposure = 1.8F;           // how much of the light the eye lets in, see tone.glsl. daylight_at() opens it in the evening
     // The sky's light from every direction above the horizon. The fourth number is what the dust near the ground adds, which
     // makes the glow round the sun: it depends so much on the angle that the angle's part is worked out for each pixel.
     std::vector<std::array<float, 4>> sky;
@@ -43,12 +43,11 @@ Daylight daylight_at(Vec3 to_sun);
 void soften(Daylight& day);
 const Daylight& afternoon();  // daylight_at(kAfternoonSun), worked out once
 
-// The same sums as in shaders/sky.glsl and shaders/tone.glsl, for painting without a graphics card. card_test compares the two.
+// The same sums as in shaders/sky.glsl, for painting without a graphics card. card_test compares the two.
 Vec3 sky_towards(const Daylight& day, Vec3 direction);
 Vec3 sky_light_on(const Daylight& day, Vec3 normal);  // on a dull face that looks there, from all of it
 Vec3 soft_sky_towards(const Daylight& day, Vec3 direction, float rough);  // what is mirrored from there; also from below the horizon
 Vec3 cloudy_sky_towards(const Daylight& day, Vec3 direction);  // with the light of its clouds spread evenly over it
 Vec3 through_haze(const Daylight& day, Vec3 colour, Vec3 from_eye);
-Vec3 to_screen(Vec3 light, float exposure);  // each 0..1
 
 }  // namespace engine

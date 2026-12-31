@@ -70,6 +70,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         puffs->draw_in_scene(buffer, to.pass, *this, camera.eye);
     }
     numbers.triangles += models->triangles() + shapes->triangles();
+    numbers.depth_triangles = shapes->ahead();
     numbers.calls += models->calls() + shapes->calls();
 }
 
@@ -89,6 +90,7 @@ void CardPainter::Parts::take_surroundings(SDL_GPUCommandBuffer* buffer, const C
         surroundings->take(buffer, [&](SDL_GPURenderPass* pass) {
             bind_light(pass);
             lamps->bind(pass);
+            probes->bind(pass, 10);
             shapes->draw_surrounding(buffer, pass, camera.eye - there.eye);
         });
     }
@@ -103,16 +105,17 @@ FrameUniform CardPainter::Parts::frame_of(const Camera& camera) const {
     return {four(camera.right, camera.half_width),
                 four(camera.up, camera.half_height),
                 four(camera.forward, camera.nearest),
-                {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
+                {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), tight_curves ? 1 : 0},
                 four(camera.eye - metres, grow),
                 four(day.to_sun, day.haze_metres),
                 four(day.sun_light, day.glowing),
                 sky_light,
-                {day.exposure, cloud_share, static_cast<float>(lamps->count()), 0},
+                {film ? day.exposure : -day.exposure, cloud_share, static_cast<float>(lamps->count()), 0},
                 four(day.clouds_see, static_cast<float>(lamps->shadowed())),
                 lit_cells->frame(camera.eye),
                 {},
-                surroundings->frame(camera.eye)};
+                surroundings->frame(camera.eye),
+                probes->frame(camera.eye)};
 }
 
 CardPainter::Parts::Frames CardPainter::Parts::frames_of(const Camera& camera) {
@@ -228,7 +231,9 @@ void CardPainter::Parts::draw_land(WorldPass& to) {
 
 void CardPainter::Parts::draw_models_and_shapes(WorldPass& to, const Camera& camera) {
     surroundings->bind(to.pass, 10);
+    probes->bind(to.pass, 11);
     // What stands still comes before the things that say where they were: whatever is drawn over one of those would else be taken for it.
+    shapes->draw_ahead(to.buffer, to.pass);
     models->draw_solid(to.buffer, to.pass);
     shapes->draw(to.buffer, to.pass);
     bind_corners(to.pass);  // what follows needs it again

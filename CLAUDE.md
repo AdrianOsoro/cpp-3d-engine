@@ -25,6 +25,9 @@ The same with `debug` (sanitizers and Vulkan's checks) and `threads` (races).
 - Measure before and after; the budgets are in `engine/OBJECTIVES.md`.
 - For everything visible: make the picture, look at it, name its three worst faults, fix them, compare again.
 - Explain decisions to the owner in plain words, with a picture or something to run.
+- Before planning, writing or reviewing any rendering, shader, material, texture
+  or lighting code, read docs/RENDERING.md and follow it. If a request conflicts
+  with it, tell me before writing code.
 
 # The generator
 

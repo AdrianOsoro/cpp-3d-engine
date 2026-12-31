@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "grain.glsl"
 // How much of what is around a point is not hidden by things near it, 1 in the open, out of the depths of the picture alone: along a few
 // lines through each second pixel it looks how high the things on both sides stand before the sky. The method is GTAO, from the same paper as in
 // thrown_back.glsl; the sums for one line are written as in Intel's XeGTAO. What the picture does not show hides nothing.
@@ -41,8 +43,6 @@ float between(vec2 horizons, float n, float cosine) {
     const float h0 = -acos(clamp(horizons.y, -1.0, 1.0)), h1 = acos(clamp(horizons.x, -1.0, 1.0));
     return (cosine + 2.0 * h0 * sin(n) - cos(2.0 * h0 - n)) + (cosine + 2.0 * h1 * sin(n) - cos(2.0 * h1 - n));
 }
-
-float grain(vec2 pixel) { return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))); }
 
 void main() {
     const vec2 pixel = floor(gl_FragCoord.xy) * 2.0 + 1.0;  // the middle of four pixels of the scene

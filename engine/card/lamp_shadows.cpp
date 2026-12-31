@@ -205,14 +205,18 @@ std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::
                           four(axes.forward, -std::max(sheet.body, 0.01F)),  // see onto_map.glsl
                           {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
                           four(sheet.at - metres, kLampGrow),
-                          {0, 0, 0, sheet.reach}, {}, {}, {}, {}, {}, {}, {}};
+                          {0, 0, 0, sheet.reach}, {}, {}, {}, {}, {}, {}, {}, {}};
         SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
         SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
         draw_runs(pass, parts, one.runs_from, one.runs_to, true);
         if (one.models) {
             SDL_BindGPUGraphicsPipeline(pass, of_lamps_.models.get());
             triangles += parts.models->draw_shadows(buffer, pass, eye - sheet.at);
-            triangles += parts.shapes->draw_shadows(buffer, pass, of_lamps_, eye - sheet.at);
+            triangles += parts.shapes->draw_shadows(buffer, pass, of_lamps_, eye - sheet.at, Shapes::Which::all, [&](const Caster& ball) {
+                const Vec3 middle = eye - sheet.at + ball.middle, edge{ball.radius, ball.radius, ball.radius};
+                const Around box{middle - edge, middle + edge};
+                return reaches(box, sheet.reach) && on_field(box, axes, wide);
+            });
         }
     }
     return triangles;

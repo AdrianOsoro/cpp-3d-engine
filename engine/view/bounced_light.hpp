@@ -1,0 +1,83 @@
+// The light that surfaces throw on each other, for any geometry: sun on the ground lights the door of a car from below, a red wall tints the pavement
+// before it, and under a roof it is dark. For a box in the world a grid of points, called probes, each knows how much light arrives there from every
+// side. What is drawn takes the mean of the eight probes round it.
+//
+// It is worked out on the processor, once for a scene and again whenever the sun has moved: rays from each probe say what it sees, what is seen is lit by
+// the sun, the sky and the probes near it, and so light goes from wall to wall. After Majercik, Guertin, Nowrouzezahrai and McGuire, "Dynamic Diffuse
+// Global Illumination with Ray-Traced Irradiance Fields" (2019), but with six numbers for each probe instead of a small picture, as Daylight has them.
+//
+// What it does not know: things that move. They get this light, but throw none. And light may come through a wall that is thinner than half the way from
+// one probe to the next.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "engine/base/ints.hpp"
+#include "engine/base/jobs.hpp"
+#include "engine/base/maths.hpp"
+#include "engine/base/rotation.hpp"
+#include "engine/view/daylight.hpp"
+#include "engine/view/shape.hpp"
+#include "engine/view/triangle_tree.hpp"
+
+namespace engine {
+
+struct ProbeBox {
+    Place low;           // where the first probe is
+    Int3 counts{};       // how many there are each way, two at least
+    float apart = 2;     // metres from one to the next
+};
+
+struct Probe {
+    std::array<Vec3, 6> light{};  // on a face to each Side, as Daylight::sky_light
+    float counts = 0;             // 1, or 0 for one that lies within something: nobody may use it
+};
+
+// What a painter gets. x goes fastest, then z, then y. It points into whoever made it.
+struct LightProbes {
+    ProbeBox box;
+    std::span<const Probe> probes;  // none: there is no such light, only the sky
+};
+
+// The light from around on a dull face at a point: as shaders/probes.glsl.
+Vec3 light_on(const LightProbes& all, const Daylight& day, Place point, Vec3 normal);
+
+class BouncedLight {
+public:
+    // Throws std::invalid_argument if the box has fewer than two probes one way, more than 2^20 of them, or no size.
+    explicit BouncedLight(const ProbeBox& box);
+
+    // Something that stands still. `colour`: how much of the light it throws back, on average over its picture; `shines`: light of its own.
+    void add(const Shape& shape, const Transform& at, Vec3 colour, Vec3 shines = {});
+    // The light of that day. The first time it takes longest, for then each probe looks round: 3,000 probes in a street about a tenth of a second.
+    LightProbes under(const Daylight& day, Jobs& jobs);
+    LightProbes last() const { return {box_, probes_}; }
+    std::size_t triangles() const { return colours_.size(); }
+
+private:
+    static constexpr std::size_t kRays = 256;  // from each probe
+    static constexpr int kTimes = 4;           // so often light goes on from wall to wall
+    struct Colours {
+        Vec3 throws_back, shines, normal;
+    };
+    void look_round(Jobs& jobs);
+    void shine_on(const Daylight& day, Jobs& jobs);
+    void gather(const Daylight& day, Jobs& jobs);
+    std::size_t count() const;
+    Vec3 probe_at(std::size_t number) const;  // from the box's low corner
+
+    ProbeBox box_;
+    std::vector<Vec3> corners_;    // three for each triangle, from the box's low corner
+    std::vector<Colours> colours_;
+    TriangleTree tree_;
+    std::array<Vec3, kRays> rays_{};
+    std::vector<TriangleTree::Hit> seen_;  // kRays for each probe
+    std::vector<Vec3> sent_;               // the light that comes along each ray without the probes' own
+    std::vector<Probe> probes_, before_;
+};
+
+}  // namespace engine

@@ -18,6 +18,12 @@ constexpr float kGrow = 0.04F;                                // of a texel, as 
 
 Vec3 small(Place p) { return {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)}; }
 
+struct Cube {
+    Place low;
+    double edge;
+};
+Cube box_round(const Caster& ball, Place eye) { return {eye + (ball.middle - Vec3{ball.radius, ball.radius, ball.radius}), 2 * static_cast<double>(ball.radius)}; }
+
 // A bit for each Side that faces the sun.
 unsigned lit_sides(Vec3 to_sun) {
     unsigned out = 0;
@@ -121,7 +127,7 @@ std::uint64_t Shadows::content() const {
 
 std::uint64_t Shadows::find_casters(const CardPainter::Parts& parts, const SunTurn& turn) {
     found_.clear();
-    std::uint64_t sum = 1;
+    std::uint64_t sum = mixed(1, staying_);
     for (const DrawItem& item : turn.map + 1 == rules_.maps ? coarser_ : casters_) {
         const CardPainter::Parts::Kept* const mesh = parts.kept.find(item.mesh);
         if (mesh != nullptr && mesh->starts.back() > 0 && sun_map_sees(turn.axes, rules_, turn.map, turn.middle, item.corner, static_cast<double>(item.cell) * kSectionEdge)) {
@@ -206,6 +212,10 @@ void Shadows::draw(SDL_GPUCommandBuffer* buffer, CardPainter::Parts& parts, Plac
         }
     }
     open_ = true;
+    if (staying_ != parts.shapes->staying()) {
+        staying_ = parts.shapes->staying();
+        now_.turns.casters_changed();
+    }
     coming_ = now_;
     std::array<SunTurn, kMostSunMaps> turns;
     const std::size_t count = coming_.turns.next(SunAxes(parts.day.to_sun), rules_, eye, turns, coming_.making.has_value());
@@ -218,7 +228,7 @@ void Shadows::draw(SDL_GPUCommandBuffer* buffer, CardPainter::Parts& parts, Plac
             }
             const std::size_t from = runs_.size();
             list(parts, turn, found_, 0, SIZE_MAX);
-            jobs_.push_back({turn, shown.sheet, true, false, false, from, runs_.size()});
+            jobs_.push_back({turn, shown.sheet, true, false, staying_ != 0, from, runs_.size()});
             shown = {turn.axes, turn.middle, shown.sheet, sum};
             ++numbers.shadow_maps;
         } else if (turn.moved || sum != shown.casters) {
@@ -269,9 +279,8 @@ void Shadows::draw_moving(const CardPainter::Parts& parts, Place eye) {
         bool any_model = false;
         for (const std::span<const Caster> balls : models) {
             for (const Caster& ball : balls) {
-                const Place low = eye + (ball.middle - Vec3{ball.radius, ball.radius, ball.radius});
-                const double edge = 2 * static_cast<double>(ball.radius);
-                if (sun_map_sees(axes, moving_rules_, map, now.middle, low, edge)) {
+                const auto [low, edge] = box_round(ball, eye);
+                if (!ball.stays && sun_map_sees(axes, moving_rules_, map, now.middle, low, edge)) {
                     any_model = true;
                     add_to_area(now.area, axes, eye, low, edge, 3 * moving_rules_.texel(map));
                 }
@@ -310,7 +319,7 @@ bool Shadows::draw_portion(const CardPainter::Parts& parts, Place eye) {
     const std::size_t from = runs_.size();
     const bool begins = making.next == 0;
     making.next = list(parts, making.turn, making_from_, making.next, hurry ? SIZE_MAX : kPortion[map]);
-    jobs_.push_back({making.turn, coming_.spare, begins, false, false, from, runs_.size()});
+    jobs_.push_back({making.turn, coming_.spare, begins, false, begins && staying_ != 0, from, runs_.size()});
     if (making.next < making_from_.size()) {
         return false;
     }
@@ -359,7 +368,7 @@ std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::P
                       four(small(axes.away), radius * static_cast<float>(kDeep)),
                       {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
                       four(middle - metres, kGrow * static_cast<float>(rules.texel(job.turn.map))),
-                      {}, {}, {}, {}, {}, {}, {}, {}};  // these programs ask for no light
+                      {}, {}, {}, {}, {}, {}, {}, {}, {}};  // these programs ask for no light
     SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
     SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
     SDL_GPUDepthStencilTargetInfo target{};
@@ -380,8 +389,11 @@ std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::P
         return 0;
     }
     SDL_BindGPUGraphicsPipeline(pass, of_sun_.models.get());
-    const std::size_t of_models = parts.models->draw_shadows(buffer, pass, eye - middle);
-    return of_models + parts.shapes->draw_shadows(buffer, pass, of_sun_, eye - middle);
+    const std::size_t of_models = job.moving ? parts.models->draw_shadows(buffer, pass, eye - middle) : 0;
+    return of_models + parts.shapes->draw_shadows(buffer, pass, of_sun_, eye - middle, job.moving ? Shapes::Which::others : Shapes::Which::staying, [&](const Caster& ball) {
+        const auto [low, edge] = box_round(ball, eye);
+        return sun_map_sees(axes, rules, job.turn.map, middle, low, edge);
+    });
 }
 
 void Shadows::draw_runs(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, std::size_t from, std::size_t to, bool of_lamp) const {

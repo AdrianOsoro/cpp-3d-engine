@@ -32,11 +32,17 @@ public:
     float length() const { return facts_.high.z - facts_.low.z; }
 
 private:
+    enum Look : std::uint8_t { kNear, kMiddle, kFromAfar, kLooks };
+    struct Drawn {
+        std::vector<engine::Placement> places;
+        std::vector<std::uint64_t> who;
+        std::vector<std::optional<engine::Surface>> paints;
+    };
     struct Part {
-        std::array<std::unique_ptr<engine::ShownModel>, 2> looks;  // near, far
-        std::array<std::vector<engine::Placement>, 2> places;
-        std::array<std::vector<std::uint64_t>, 2> who;
-        std::array<std::vector<std::optional<engine::Surface>>, 2> paints;
+        std::array<std::unique_ptr<engine::ShownModel>, kLooks> looks;  // the one in the middle only if there is a file of it
+        std::unique_ptr<engine::ShownModel> shadow;                // of all but those afar: once more the one from afar, since a model is shown once in each picture
+        std::array<Drawn, kLooks> drawn;
+        std::vector<engine::Placement> shaded;  // where that one stands
     };
     engine::Vec3 weight_at() const;  // the common middle of both solids
     std::array<engine::rigid::Setup, 2> solids() const;

@@ -11,6 +11,7 @@
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/view/eye.hpp"
+#include "engine/view/tone.hpp"
 
 using namespace engine;
 
@@ -105,8 +106,8 @@ float middle_of(Scene& scene, const Daylight& day) {
     std::vector<double> light;
     for (std::size_t i = 0; i < seen[0].size(); i += 3) {
         const std::size_t k = std::max({seen[1][i], seen[1][i + 1], seen[1][i + 2]}) < 200 ? 1 : 0;
-        const auto part = [&](std::size_t channel) { return std::pow(seen[k][i + channel] / 255.0, 2.2); };
-        light.push_back((0.2126 * part(0) + 0.7152 * part(1) + 0.0722 * part(2)) * static_cast<double>(day.exposure / exposures[k]));
+        const auto part = [&](std::size_t channel) { return static_cast<float>(seen[k][i + channel]) / 255; };
+        light.push_back(static_cast<double>(dot({0.2126F, 0.7152F, 0.0722F}, to_light({part(0), part(1), part(2)}, exposures[k])) * day.exposure));
     }
     int wide = kWidth, high = kHeight;
     for (const int step : {4, 2, 2, 2}) {

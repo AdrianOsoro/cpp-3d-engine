@@ -11,6 +11,7 @@
 #include "engine/card/card_painter.hpp"
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
+#include "engine/view/tone.hpp"
 
 using namespace engine;
 
@@ -86,7 +87,9 @@ double lit(const Picture& picture, const Camera& camera, Vec3 at) {  // the mean
     const int x = static_cast<int>((dot(at, camera.right) / (ahead * camera.half_width) + 1) / 2 * kWidth), y = static_cast<int>((1 - dot(at, camera.up) / (ahead * camera.half_height)) / 2 * kHeight);
     double sum = 0;
     for (int k = 0; k < 9; ++k) {
-        sum += std::pow(picture.at(3 * static_cast<std::size_t>((y + k / 3 - 1) * kWidth + x + k % 3 - 1) + 1) / 255.0, 2.2);
+        const std::size_t pixel = 3 * static_cast<std::size_t>((y + k / 3 - 1) * kWidth + x + k % 3 - 1);
+        const auto shown = [&](std::size_t part) { return static_cast<float>(picture.at(pixel + part)) / 255; };
+        sum += static_cast<double>(to_light({shown(0), shown(1), shown(2)}, 1).y);
     }
     return sum / 9;
 }

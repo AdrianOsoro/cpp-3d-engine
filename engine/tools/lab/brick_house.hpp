@@ -10,6 +10,7 @@
 
 #include "engine/base/rotation.hpp"
 #include "engine/platform/screen.hpp"
+#include "engine/view/bounced_light.hpp"
 #include "engine/view/shape.hpp"
 
 namespace lab {
@@ -26,11 +27,13 @@ public:
     ~Coverings();
     Coverings(const Coverings&) = delete;
     Coverings& operator=(const Coverings&) = delete;
+    engine::Vec3 colour(Layer layer) const { return colours_[layer]; }  // how much light it throws back, on average
     engine::ShapeGroup group(engine::ShapeHandle shape, std::span<const engine::ShapeThing> things, Layer layer) const { return {.shape = shape, .things = things, .textures = textures_, .layer = layer, .reliefs = reliefs_}; }
 
 private:
     engine::Painter& painter_;
     engine::TextureHandle textures_{}, reliefs_{};
+    std::vector<engine::Vec3> colours_;
 };
 
 class BrickHouse {
@@ -41,6 +44,7 @@ public:
         engine::Transform at;
         engine::Vec3 walls{1, 1, 1}, door{0.02F, 0.09F, 0.07F};  // by how much the colour of the bricks or the plaster is changed; and the door's colour
         bool plastered = false;
+        float lit = 0;  // how brightly lamps shine behind its windows
     };
     BrickHouse(engine::Painter& painter, const Coverings& coverings);
     ~BrickHouse();
@@ -49,6 +53,8 @@ public:
 
     // Adds them to what goes to Painter::place_shapes(). `out` points into this until the next show().
     void show(std::span<const One> houses, engine::Place eye, std::vector<engine::ShapeGroup>& out, bool surrounds = false);
+    // They stand still there, and throw light on what is round them.
+    void throw_light(std::span<const One> houses, engine::BouncedLight& light) const;
 
 private:
     enum Stuff : std::size_t { kBrick, kStone, kCut, kRoof, kPaint, kGlass, kDoor, kIron, kStuffs };
@@ -57,6 +63,8 @@ private:
         bool door;
     };
     using Shapes = std::array<engine::Shape, kStuffs>;
+    static Shapes build();
+    static engine::Surface surface_of(std::size_t stuff, const One& house);
     static void build_walls(Shapes& to);
     static void surround(Shapes& to, const Opening& o);
     static void build_window(Shapes& to, const Opening& o);

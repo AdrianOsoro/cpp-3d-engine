@@ -45,7 +45,7 @@ Shape floor(float times) {
 }
 
 struct Scene {
-    explicit Scene(Card& card) : painter(card, kWidth, kHeight, 1) {}
+    explicit Scene(Card& card) : painter(card, kWidth, kHeight, 1) { painter.draw_film(false); }  // what is measured here is light, and not how film shows it
     Picture picture(ShapeHandle shape, const Camera& camera, TextureHandle textures, std::uint32_t layer, float size, float colour = 1) {
         const std::vector<ShapeThing> things{{sized(placement({}, camera.eye), {size, size, size}), {.red = colour, .green = colour, .blue = colour}}};
         const std::vector<ShapeGroup> groups{{.shape = shape, .things = things, .textures = textures, .layer = layer}};

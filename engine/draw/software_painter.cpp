@@ -7,6 +7,7 @@
 #include "engine/base/must.hpp"
 #include "engine/draw/directions.hpp"
 #include "engine/view/surface.hpp"
+#include "engine/view/tone.hpp"
 
 namespace engine {
 

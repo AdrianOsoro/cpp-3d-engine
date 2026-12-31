@@ -10,6 +10,8 @@ layout(location = 5) flat out uint layer;
 layout(location = 7) out vec4 along;  // where the picture's right is; w: see ShapeCorner
 layout(location = 8) flat out vec4 over;
 
+invariant gl_Position;  // two programs of the card draw what has holes, and have to agree to the last bit
+
 void put_corner() {
     const ShapeCorner corner = corners[gl_VertexIndex];
     const ShapeThing thing = things[first.x + gl_InstanceIndex];
