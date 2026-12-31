@@ -85,6 +85,12 @@ void never_waits() {
     }
     mixer.set_room({.seconds = 2, .amount = 0.5F, .soft = 0.2F});
     mixer.play(reader.open(file, true));
+    // A crowd that never ends. Without it the number that plays at once hung on which of the two threads happened to be faster.
+    constexpr std::uint32_t kCrowd = 512;
+    const SoundHandle murmur = mixer.keep(rustle(4000, 99));
+    for (std::uint32_t i = 0; i < kCrowd; ++i) {
+        CHECK(mixer.play(murmur, {.volume = 0.1F, .loops = true, .at = Place{static_cast<double>(i % 32) - 16, 0, static_cast<double>(i / 32) - 8}}));
+    }
 
     constexpr int kBlocks = kWatched ? 300 : 3000;
     std::atomic<bool> done = false;
@@ -108,7 +114,7 @@ void never_waits() {
     });
     Dice dice;
     std::vector<PlayingId> playing;
-    std::uint32_t most = 0;
+    std::uint32_t most = 0, fewest = kCrowd;
     const auto place = [&] { return Place{static_cast<double>(dice.next(80)) - 40, 0, static_cast<double>(dice.next(80)) - 40}; };
     while (!done) {
         for (int i = 0; i < 60; ++i) {
@@ -130,15 +136,15 @@ void never_waits() {
         sounds[which] = mixer.keep(rustle(3000, which + 9));
         mixer.listen({.at = place()});
         mixer.tick();
-        most = std::max(most, mixer.numbers().playing);
+        most = std::max(most, mixer.numbers().playing), fewest = std::min(fewest, mixer.numbers().playing);
         std::erase_if(playing, [&](PlayingId id) { return !mixer.plays(id); });
         std::this_thread::sleep_for(std::chrono::microseconds(200));
     }
     ears.join();
     std::filesystem::remove(file);
     std::ranges::sort(took);
-    std::println("256 numbers, 5.33 ms long, took {:.3f} ms in the middle and {:.3f} at worst; up to {} played at once", took[took.size() / 2], took.back(), most);
-    CHECK(in_order && most > 500);
+    std::println("256 numbers, 5.33 ms long, took {:.3f} ms in the middle and {:.3f} at worst; {} to {} played at once", took[took.size() / 2], took.back(), fewest, most);
+    CHECK(in_order && most > 500 && fewest > 500);
     CHECK(asked.asked == 0 && asked.given_back == 0);
     CHECK(locks == 0 && reads == 0);
     CHECK(kWatched || locks_of_others > 0);  // the count itself works
