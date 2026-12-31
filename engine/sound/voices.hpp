@@ -26,7 +26,7 @@ struct Order {
     std::uint8_t bus = 0;  // kBuses: all of them together
     Place at{};            // move, ears
     Vec3 velocity{}, right{}, ahead{};
-    Room room{};
+    EchoingRoom room{};
 };
 
 class Voices {
@@ -74,7 +74,7 @@ private:
     Track to_echo_{}, left_{}, right_{}, way_{};
     std::array<Stream::Both, kBlock> from_disk_{};
     Echo echo_;
-    Room room_;
+    EchoingRoom room_;
     Place ears_{};
     Vec3 ears_velocity_{}, ears_right_{1, 0, 0}, ears_ahead_{0, 0, -1};
     float held_ = 1;  // how far all is turned down so that nothing is cut off

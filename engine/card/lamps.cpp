@@ -38,7 +38,7 @@ void Lamps::put(SDL_GPUCopyPass* pass, OnCard& one, std::span<const std::byte> f
 void Lamps::send(SDL_GPUCommandBuffer* buffer, const Camera& camera, std::span<const float> marks) {
     shadowed_ = 0;
     if (lamps_.empty()) {
-        return;  // Frame::shown says so, and nobody looks
+        return;  // FrameUniform::shown says so, and nobody looks
     }
     const Timed timed("lamps");
     plain_.clear();

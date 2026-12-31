@@ -57,7 +57,7 @@ void turn(Walker& walker, const Wishes& wishes) {
 void step_walker(Ground& ground, Walker& walker, const Wishes& wishes, const Pace& pace, const Nature& nature, float seconds) {
     Body& body = walker.body;
     const bool was_blocked = body.blocked;
-    const Surroundings around = look_round(ground, body);
+    const BodyMedium around = look_round(ground, body);
     const bool swims = !wishes.fly && around.under_water > kLeastWetToSwim && !body.on_ground;
     const bool climbs = !wishes.fly && around.at_ladder;
 

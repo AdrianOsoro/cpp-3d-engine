@@ -354,7 +354,7 @@ std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::P
     const SunRules& rules = job.moving ? moving_rules_ : rules_;
     const auto radius = static_cast<float>(rules.radius[job.turn.map]);
     const SunAxes& axes = job.turn.axes;
-    const Frame frame{four(small(axes.right), radius),
+    const FrameUniform frame{four(small(axes.right), radius),
                       four(small(axes.up), radius),
                       four(small(axes.away), radius * static_cast<float>(kDeep)),
                       {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},

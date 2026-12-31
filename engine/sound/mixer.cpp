@@ -127,7 +127,7 @@ void Mixer::listen(const Ears& ears) {
         send(order);
     }
 }
-void Mixer::set_room(const Room& room) {
+void Mixer::set_room(const EchoingRoom& room) {
     Out order{};
     order.what = Order::What::room, order.room = {.seconds = sane(room.seconds, 0, 30), .amount = sane(room.amount, 0, 1), .soft = sane(room.soft, 0, 1)};
     send(order);

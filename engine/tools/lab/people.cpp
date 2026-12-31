@@ -34,7 +34,7 @@ Role make_role(const ShapeModel& model, std::span<const std::uint32_t> soles) {
     role.layers.push_back({.states = {{.name = "goes", .clips = {{clip("idle"), 0}, {clip("walk"), walks}, {clip("run"), runs}}, .input = 0, .paced = true},
                                       {.name = "flies", .clips = {{clip("jump")}}, .loops = false},
                                       {.name = "bends", .clips = {{clip("land")}}, .loops = false}},
-                           .ways = {{.from = goes, .to = flies, .seconds = 0.12F, .when = {{.input = 1, .is = Is::told}}},
+                           .transitions = {{.from = goes, .to = flies, .seconds = 0.12F, .when = {{.input = 1, .is = Is::told}}},
                                     {.from = bends, .to = flies, .seconds = 0.12F, .when = {{.input = 1, .is = Is::told}}},
                                     {.from = flies, .to = goes, .seconds = 0.16F, .when = {{.input = 2, .is = Is::told}, in_a_hurry}},
                                     {.from = flies, .to = bends, .seconds = 0.07F, .when = {{.input = 2, .is = Is::told}}},
@@ -43,7 +43,7 @@ Role make_role(const ShapeModel& model, std::span<const std::uint32_t> soles) {
                            .mask = {}});
     // The right arm greets, and the rest goes on with what it does.
     role.layers.push_back({.states = {{.name = "nothing", .clips = {}}, {.name = "waves", .clips = {{clip("wave")}}}},
-                           .ways = {{.from = 0, .to = 1, .seconds = 0.35F, .when = {{.input = 3, .is = Is::above, .value = 0.5F}}},
+                           .transitions = {{.from = 0, .to = 1, .seconds = 0.35F, .when = {{.input = 3, .is = Is::above, .value = 0.5F}}},
                                     {.from = 1, .to = 0, .seconds = 0.45F, .when = {{.input = 3, .is = Is::below, .value = 0.5F}}}},
                            .mask = mask_from(model.skeleton, model.skeleton.bone("right shoulder"), 2)});
     must_fit(role);

@@ -1,9 +1,9 @@
-// What a character does now, and what it does next: states, each with a movement, and ways that lead from one to another when something is so. A game says
+// What a character does now, and what it does next: states, each with a movement, and transitions that lead from one to another when something is so. A game says
 // once what there is (Role); each character has an Acting of its own, gets told how fast it goes and what happens to it, and gives back a stance.
 //
 //   Role role{.skeleton = &skeleton, .inputs = {"speed", "jump"}};
 //   role.layers = {{.states = {{.name = "goes", .clips = {{&idle, 0}, {&walk, 1.4F}, {&run, 4}}, .input = 0}, {.name = "jumps", .clips = {{&jump}}, .loops = false}},
-//                   .ways = {{.from = 0, .to = 1, .seconds = 0.1F, .when = {{1, Is::told}}}, {.from = 1, .to = 0, .when = {{0, Is::over}}}}}};
+//                   .transitions = {{.from = 0, .to = 1, .seconds = 0.1F, .when = {{1, Is::told}}}, {.from = 1, .to = 0, .when = {{0, Is::over}}}}}};
 //   Acting acting(role);
 //   acting.set(0, speed), acting.tell(1), acting.step(seconds, heard);   // heard: feet that touched the ground, see Mark
 #pragma once
@@ -38,7 +38,7 @@ struct State {
 enum class Is : std::uint8_t {
     above, below,  // the input compared with `value`
     told,          // somebody has called tell() since the last step
-    over           // the state ends within the time that the way takes, or has ended. It has no input, and never holds for one that loops
+    over           // the state ends within the time that the transition takes, or has ended. It has no input, and never holds for one that loops
 };
 struct Asked {
     std::uint32_t input = 0;
@@ -46,14 +46,14 @@ struct Asked {
     float value = 0;
 };
 inline constexpr std::uint32_t kAnyState = 0xffffffff;
-struct Way {
+struct Transition {
     std::uint32_t from = kAnyState, to = 0;  // from any: but not from `to` itself
     float seconds = 0.2F;                    // in which one fades into the other
-    std::vector<Asked> when;                 // all of them. The first way for which that is so is taken
+    std::vector<Asked> when;                 // all of them. The first transition for which that is so is taken
 };
 struct ActingLayer {
     std::vector<State> states;  // it begins with the first
-    std::vector<Way> ways;
+    std::vector<Transition> transitions;
     std::vector<float> mask;    // see mask_from(); empty: all bones
     bool adds = false;          // its clips are put on top of what is below; what counts is how they differ from the skeleton at rest
 };
@@ -111,7 +111,7 @@ private:
     Mix mix(const State& state) const;
     float play(const State& state, float phase, std::span<BonePose> out);  // returns how much there is: 0 if the state has no clip
     void go_on(const State& state, Playing& playing, float seconds, std::uint32_t layer, std::vector<Heard>* heard) const;
-    void choose_way(const ActingLayer& plan, Layer& layer);
+    void choose_transition(const ActingLayer& plan, Layer& layer);
     void reckon(float seconds, std::vector<Heard>& heard);
 
     const Role* role_;

@@ -139,7 +139,7 @@ void CardPainter::Parts::go_on_with_clouds() {
         draw_picture(buffer, "clouds to mirror", now.shrink, now.soft.get(), mixing, now.small.get());
         SDL_GenerateMipmapsForGPUTexture(buffer, now.small.get());
     } else {
-        Frame frame{};
+        FrameUniform frame{};
         frame.to_sun = four(day.to_sun, day.haze_metres);
         SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
         SDL_GPUColorTargetInfo target{};
