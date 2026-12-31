@@ -1,6 +1,6 @@
 # FSR 1, by AMD
 
-FidelityFX Super Resolution 1 makes a picture larger and keeps its edges sharp. These files are not ours and are unchanged:
+FidelityFX Super Resolution 1 makes a picture larger and keeps its edges sharp. These files are not ours and are unchanged, which `tests/third_party.cmake` checks:
 
 - `ffx_a.h`, `ffx_fsr1.h`: from the folder `ffx-fsr` of https://github.com/GPUOpen-Effects/FidelityFX-FSR
 - `license.txt`: the MIT licence they come under, from the same place
