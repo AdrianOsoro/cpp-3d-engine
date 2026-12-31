@@ -106,7 +106,7 @@ def rail_and_plate():
     shape = rounded(whole([(-1.134, 0.548), (-1.116, 0.543), (-1.075, 0.507), (-1.043, 0.471), (-0.990, 0.403)]), [0.01, 0.02, 0.03, 0.03, 0.006, 0.006, 0.03, 0.03, 0.02, 0.01], 0.02)
     beside = [((a, 0.415), (a, 0.534)) for low, high in steps for a in (low, low + 0.016, high - 0.016, high)]
     across = [((low, z), (high, z)) for low, high in steps for z in (0.442, 0.522, 0.538)]
-    panel("silver plate", "bumper silver", ribbed, shape, FORE, roll=0.004, deep=0.016, sunk=-0.006, cell=0.007, folds=beside + across)
+    panel("silver plate", "bumper silver", ribbed, shape, FORE, roll=0.004, deep=0.016, sunk=-0.006, cell=0.010, folds=beside + across)
     skirt = rounded(whole([(-1.200, 0.440), (-1.090, 0.430), (-0.960, 0.412), (-0.720, 0.400), (-0.690, 0.384), (-0.740, 0.364), (-0.930, 0.370), (-1.090, 0.385), (-1.200, 0.395)]), 0.012)
     panel("skirt", "black plastic", SKIN.across, skirt, FORE, sunk=0.030, cell=0.04)
 

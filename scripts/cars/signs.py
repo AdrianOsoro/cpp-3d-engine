@@ -122,11 +122,13 @@ def stands(sign, side, half):
 
 
 def cut_small(piece):
-    """So that no edge is longer than a step: a long one would dip into a surface that swells out."""
+    """So that no edge of its face is longer than two steps: a long one would dip into a surface that swells out."""
     soup = bmesh.new()
     soup.from_mesh(piece)
+    top = max(v.co.z for v in soup.verts)
+    bmesh.ops.delete(soup, geom=[face for face in soup.faces if face.normal.z < -0.9], context="FACES")  # nobody sees it from behind
     for _ in range(6):
-        long = [edge for edge in soup.edges if edge.calc_length() > STEP]
+        long = [edge for edge in soup.edges if edge.calc_length() > 2 * STEP and min(v.co.z for v in edge.verts) > top - 1e-6]
         if not long:
             break
         bmesh.ops.subdivide_edges(soup, edges=long, cuts=1)
