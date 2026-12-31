@@ -178,37 +178,39 @@ def six_brackets(at, side_, tyre, wide, rim):
     nuts_and_hub(at, side_, face_at, 6, 0.046, way=0.0699, first=0)
 
 
-def ten_blades(at, side_, tyre, wide, rim):
-    """A bright wheel of ten blades in pairs, thin at the hub and broad at the rim. From a ridge along one side a blade falls steeply to the opening, and from a
-    fold in its middle gently to the other. Measured from a photograph. It is the same casting on both sides of a car, so seen from outside it always turns one way."""
+def machined_star(at, side_, tyre, wide, rim):
+    """A dark grey wheel whose outer faces were turned bright: a star of five long spokes, a blade beside each, and the thin edge at the tyre. Between them five sunk
+    spokes, left grey, run out from the nuts. All places are shares of the rim's radius, (to the right, up) as seen from outside, from a photograph taken straight at it.
+    It is the same casting on both sides of a car, so it always turns one way."""
     out = (side_, 0, 0)
     disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, road=True, lip=None)
-    broad = [(0.150, 0.135), (0.420, 0.242), (0.650, 0.252), (0.860, 0.286), (0.930, 0.288), (0.970, -0.094), (0.905, -0.066), (0.620, 0.036), (0.320, 0.080), (0.150, 0.104)]
-    slim = [(0.180, -0.085), (0.430, -0.080), (0.550, -0.130), (0.800, -0.236), (0.942, -0.255), (0.800, -0.555), (0.740, -0.500), (0.560, -0.360), (0.300, -0.205), (0.170, -0.115)]
-    ridges = [((0.150, 0.118), (0.880, 0.232), -0.75), ((0.150, 0.118), (0.960, 0.024), 0.28)], [((0.180, -0.098), (0.900, -0.400), -0.75)]  # from, to, how steeply it falls beyond
-
-    def folded(lines, turn):
-        def skin(uv):
-            places, flat = disc(uv), np.asarray(uv) @ turn.T
-            for start, end, steep in lines:
-                way = np.subtract(end, start) / np.linalg.norm(np.subtract(end, start))
-                beyond = (flat - np.array(start) * rim) @ (way[1], -way[0]) * np.sign(steep)
-                places[:, 0] -= side_ * abs(steep) * np.clip(beyond, 0, None)
-            return places
-
-        return skin
-
+    spoke = [(0.036, 0.168), (0.054, 0.255), (0.062, 0.295), (0.078, 0.496), (0.108, 0.985), (0.150, 0.979), (0.173, 0.389), (0.117, 0.287), (0.142, 0.209), (0.118, 0.160)]
+    blade = [(0.150, 0.300), (0.142, 0.212), (0.230, 0.220), (0.687, 0.712), (0.655, 0.742)]
+    sunk = [(-0.140, 0.200), (-0.155, 0.335), (-0.290, 0.890), (-0.115, 0.950), (-0.060, 0.335), (0.020, 0.215)]
+    fifth = [np.array(line) @ np.diag([side_, 1]) * rim for line in (spoke, blade, sunk)]
+    star = []
     for k in range(5):
-        turn = turned_by(2 * np.pi * k / 5) @ np.diag([side_, 1])
-        for line, lines in zip((broad, slim), ridges):
-            shape = rounded(np.array(line) * rim, [0.003, 0.03, 0.1, 0.02, 0.003, 0.003, 0.1, 0.1, 0.1, 0.003], 0.02) @ turn
-            panel("blade", "rim silver", folded(lines, turn), shape, out, roll=0.002, deep=0.034, sunk=-0.001, cell=0.008, folds=[np.array(ends) * rim @ turn for *ends, _ in lines])
-    panel("rim ring", "rim silver", disc, circle((0, 0), 0.985 * rim, 120), out, [circle((0, 0), 0.915 * rim, 120)], roll=0.003, deep=0.030, cell=0.03)
-    first = np.pi / 2 - side_ * (np.pi / 2 - 0.06)
-    pockets = [circle((0.05715 * np.cos(a), 0.05715 * np.sin(a)), 0.0155, 24) for a in 2 * np.pi * np.arange(5) / 5 + first]
-    panel("hub face", "rim silver", disc, circle((0, 0), 0.400 * rim, 60), out, pockets, roll=0.006, deep=0.03, sunk=0.011, cell=0.012)
-    nuts_and_hub(at, side_, face_at - 0.010, 5, 0.033, "rim silver", way=0.05715, first=first)  # five on a circle of 114.3 mm
-    turned("hub cap", "gloss black", at, out, [(face_at - 0.002, 0.0270), (face_at + 0.0015, 0.0262), (face_at + 0.0020, 0.0)], 40)
+        turn = turned_by(2 * np.pi * k / 5)
+        lines = [line @ turn for line in fifth]
+        star.append(lines[0])
+        edge = rounded(lines[1], 0.0015, 0.02)
+        panel("rim blade", "machined", disc, edge, out, roll=0.0008, deep=0.004, sunk=-0.0015, cell=0.02)
+        panel("spoke's flank", "rim graphite", disc, grown(edge, 0.0030), out, roll=0.0025, deep=0.034, sunk=0.0040, cell=0.02)
+        panel("spoke's flank", "rim graphite", disc, grown(rounded(lines[0], 0.0015, 0.02), 0.0030), out, roll=0.0025, deep=0.034, sunk=0.0040, cell=0.02)
+        panel("sunk spoke", "rim graphite", disc, rounded(lines[2], [0.01, 0.03, 0.01, 0.01, 0.03, 0.01], 0.012), out, roll=0.008, deep=0.030, sunk=0.017, cell=0.012)
+    # In one piece, from spoke to spoke round the middle; the nuts stand in the corners between them.
+    line = rounded(np.concatenate(star[::-side_]), 0.0015, 0.02)
+    panel("rim star", "machined", disc, line, out, roll=0.0008, deep=0.004, sunk=-0.0015, cell=0.02)
+    turned("rim edge", "machined", at, out, [(face_at - 0.004, 1.002 * rim), (face_at + 0.0010, 0.998 * rim), (face_at + 0.0015, 0.975 * rim), (face_at, 0.970 * rim)], 120)
+    turned("rim slope", "rim graphite", at, out, [(face_at + 0.0004, 0.971 * rim), (face_at - 0.004, 0.955 * rim), (face_at - 0.050, 0.800 * rim), (face_at - 0.070, 0.780 * rim)], 120)
+    turned("hub", "rim graphite", at, out, [(face_at - 0.075, 0.078), (face_at - 0.048, 0.077), (face_at - 0.042, 0.072), (face_at - 0.040, 0.0)], 60)
+    for k in range(5):  # five on a circle of 114.3 mm
+        a = np.pi / 2 + side_ * (0.230 - 2 * np.pi * k / 5)
+        nut = np.asarray(at) + (side_ * (face_at - 0.042), 0.05715 * np.cos(a), 0.05715 * np.sin(a))
+        turned("nut's seat", "rim graphite", nut, out, [(-0.01, 0.0185), (0.012, 0.0180), (0.014, 0.0165), (0.003, 0.0150), (0.0, 0.0)], 32)
+        turned("wheel nut", "chrome", nut, out, [(0.0, 0.0118), (0.012, 0.0115), (0.020, 0.0100), (0.0225, 0.0060), (0.023, 0.0)], 6)
+    level = float(abs(disc(np.array([(0.030, 0.0)]))[0, 0] - at[0]))
+    turned("hub cap", "gloss black", at, out, [(level - 0.02, 0.0305), (level + 0.0045, 0.0300), (level + 0.0060, 0.0285), (level + 0.0064, 0.0)], 48)
 
 
 def hung(at, wheel, lying=False):

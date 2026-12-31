@@ -1,7 +1,7 @@
-"""What rear bumpers share: the line they follow round the car's corner, and the hitch below them."""
+"""What bumpers share: the line they follow round the car's corner, the hitch below them, and the round eyes that measure the distance when parking."""
 import numpy as np
 
-from panels import box, ring, sweep, turned
+from panels import box, looks, ring, sweep, turned
 from tub import bent
 
 
@@ -57,3 +57,11 @@ def tow_hitch(ball, z, wide=0.52, tall=0.070):
     turned("tow ball", "chrome", (0, ball, z - 0.0475), (0, 0, 1), [(0, 0.020), (0.006, 0.020), (0.008, 0.013), (0.022, 0.0125), *[(0.045 + 0.025 * np.sin(t), 0.025 * np.cos(t)) for t in turn[1:]]], 32)
     turned("tow nut", "chrome", (0, ball, z - 0.068), (0, 0, -1), [(0, 0.017), (0.014, 0.017), (0.014, 0.008), (0.024, 0.008), (0.024, 0)], 6)
     sweep("tow pin", "chrome", bent([(-0.050, y + 4.40, z), (0.050, y + 4.40, z), (0.085, y + 4.42, z - 0.013)], 24, 4), ring(0.0065, 10), (0, 0, 1))
+
+
+def parking_eye(skin, place, facing):
+    """A round piece of the bumper's own colour, flush with `skin` at `place`, in a thin dark ring."""
+    place = np.array([place], float)
+    at, way = skin(place)[0], looks(skin, place, facing)[0][0]
+    turned("parking eye's ring", "dark", at, way, [(-0.004, 0.0122), (0.0004, 0.0120), (0.0004, 0.0100)], 36)
+    turned("parking eye", "paint", at, way, [(-0.004, 0.0109), (0.0007, 0.0107), (0.0010, 0.0098), (0.0010, 0.0)], 36)
