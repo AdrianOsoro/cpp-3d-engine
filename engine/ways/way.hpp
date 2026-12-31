@@ -20,6 +20,9 @@ struct Way {
     std::vector<WayPoint> points;  // the first is where it begins
     bool arrives = false;          // false: it leads as near as one gets, or as was found in time
     float costs = 0;               // metres, and what is disliked besides
+    // Of a long way only the beginning is worked out, because the land may change before anybody gets further. From its end on another one leads
+    // there (or as near as one gets), and costs about so much. Nothing: this is all.
+    std::optional<float> goes_on;
 };
 
 // One search at a time. It may take many calls, and the land may change between them: then ask good_from() of what it found.

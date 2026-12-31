@@ -107,7 +107,7 @@ void CellMap::add(const std::shared_ptr<const ReadyColumns>& columns) {
     revision_ = next_revision();
     for (std::size_t i = 0; i < columns->columns.size(); ++i) {
         const Int3 place = columns->box.place(i * static_cast<std::size_t>(columns->box.count.y));
-        columns_.insert_or_assign(key(place.x, place.z), columns->columns[i]);
+        columns_.insert_or_assign(key(place.x, place.z), Loaded{columns->columns[i], revision_});
     }
 }
 
@@ -122,11 +122,11 @@ void CellMap::remove(const Box3& box) {
 
 bool CellMap::replace(Int3 section, const PackedSection& by) {
     const auto found = columns_.find(key(section.x, section.z));
-    if (found == columns_.end() || section.y < found->second->low) {
+    if (found == columns_.end() || section.y < found->second.column->low) {
         return false;
     }
-    found->second = with_section(*found->second, section.y, by);
     revision_ = next_revision();
+    found->second = {with_section(*found->second.column, section.y, by), revision_};
     return true;
 }
 
