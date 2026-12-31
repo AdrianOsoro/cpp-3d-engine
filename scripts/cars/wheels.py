@@ -118,18 +118,18 @@ def five_windows(at, side_, tyre, wide, rim=RIM, nuts=range(5)):
     straight at a spare wheel. It comes without a hub; what it gives is how far out its face is. `nuts`: which of its five are there; a spare wheel hangs on three."""
     out = (side_, 0, 0)
     disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, lip=None, design=all_terrain)
-    window = with_other_half([(0.445, 0.0), (0.480, 0.106), (0.577, 0.203), (0.718, 0.325), (0.828, 0.352), (0.900, 0.325), (0.926, 0.190)][1:]) * rim
+    window = with_other_half([(0.450, 0.060), (0.560, 0.170), (0.700, 0.305), (0.800, 0.360), (0.878, 0.310), (0.905, 0.180)]) * rim
     wedge = with_other_half([(0.330, 0.092), (0.640, 0.038)]) * rim
     holes = []
     for k in range(5):
         between, spoke = turned_by(2 * np.pi * k / 5 + np.pi / 2), turned_by(2 * np.pi * (k + 0.5) / 5 + np.pi / 2)
-        hole = rounded(window, [0.016, 0.03, 0.03, 0.014, 0.014, 0.05, 0.05, 0.014, 0.014, 0.03, 0.03, 0.016], 0.012) @ between
+        hole = rounded(window, [0.016, 0.05, 0.05, 0.022, 0.022, 0.06, 0.06, 0.022, 0.022, 0.05, 0.05, 0.016], 0.012) @ between
         dent = rounded(wedge, [0.006, 0.004, 0.004, 0.006], 0.012) @ spoke
         holes += [hole, dent]
         panel("sunk wedge", "rim graphite", disc, grown(dent, 0.002), out, roll=0.001, deep=0.004, sunk=0.0045, cell=0.02)
-        panel("window's wall", "rim graphite", disc, grown(hole, -0.0005), out, [grown(hole, -0.007)], roll=0.0015, deep=0.040, sunk=0.012, cell=0.02)
+        panel("window's wall", "rim graphite", disc, grown(hole, 0.0015), out, [grown(hole, -0.0095)], roll=0.0045, deep=0.040, sunk=0.0035, cell=0.02)
     middle = circle((0, 0), 0.052, 48)
-    panel("rim face", "rim graphite", disc, circle((0, 0), 0.985 * rim, 120), out, [*holes, middle], roll=0.003, deep=0.030, cell=0.016)
+    panel("rim face", "rim graphite", disc, circle((0, 0), 0.985 * rim, 120), out, [*holes, middle], roll=0.003, deep=0.030, cell=0.012)
     for k in range(5):  # five nuts on a circle of 150 mm
         a = 2 * np.pi * (k + 0.5) / 5 + np.pi / 2
         place = np.asarray(at) + (side_ * (face_at - 0.034), 0.075 * np.cos(a), 0.075 * np.sin(a))
