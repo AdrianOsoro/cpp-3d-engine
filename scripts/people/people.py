@@ -113,12 +113,13 @@ def make(who):
             settle(thing)
             cut_or_whole(thing)
     worn = [next(thing for thing in new if thing.name.endswith(name)) for name, _ in who["wear"]]
-    gone = tuck_all([*worn, body])
+    things = [thing for thing in new if thing.type == "MESH"]
+    make_smaller(things, shoes=worn[-1])
+    gone = tuck_all([*worn, body], {bone.name for bone in rig.data.bones})
     bpy.context.view_layer.update()
     seen = bpy.context.evaluated_depsgraph_get()
     heights = [vertex.co.z for vertex in body.evaluated_get(seen).data.vertices]
     rig.scale = [who["tall"] / (max(heights) - min(0, min(heights)))] * 3
-    things = [thing for thing in new if thing.type == "MESH"]
     bend_fingers(rig)
     settle_bones(rig, things)
     shrink = Matrix.Scale(rig.scale[0], 4)
@@ -129,9 +130,7 @@ def make(who):
         thing.data.transform(shrink)
         thing.matrix_world = Matrix.Identity(4)
         thing.parent = rig
-    shoes = next(thing for thing in things if thing.name.endswith(who["wear"][-1][0]))
-    make_smaller(things, shoes)
-    Mover(rig, soles_of(shoes, rig)).record_all(os.environ["WALKS"])
+    Mover(rig, soles_of(worn[-1], rig)).record_all(os.environ["WALKS"])
     faces = sum(len(face.vertices) - 2 for thing in things for face in thing.data.polygons)
     print(f"MADE {who['name']}: was {max(heights):.2f} m, is {who['tall']} m, {faces} triangles, {gone} hidden faces cut away", flush=True)
     return rig, things

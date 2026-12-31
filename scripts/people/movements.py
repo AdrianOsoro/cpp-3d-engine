@@ -41,6 +41,10 @@ class Mover:
     def turn(self, name, axis, degrees):
         self.turns[name] = Quaternion({"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}[axis], math.radians(degrees)) @ self.turns[name]
 
+    def twist(self, name, degrees):
+        """About its own length."""
+        self.turns[name] = self.turns[name] @ Quaternion(way_of(self.rig.data.bones[name]), math.radians(degrees))
+
     def bend_elbow(self, side, degrees):
         along = way_of(self.rig.data.bones[f"{side} forearm"])
         self.turns[f"{side} forearm"] = Quaternion(Vector((-along.z, 0, along.x)).normalized(), math.radians(-degrees)) @ self.turns[f"{side} forearm"]
@@ -158,6 +162,7 @@ class Mover:
         self.turns, self.hips = dict(turns), hips.copy()
         if name == "wave":
             self.turn("right shoulder", "y", 12), self.turn("right arm", "y", 112), self.turn("right arm", "x", -14)
+            self.twist("right forearm", 85)  # the palm to the front
             self.turn("right forearm", "y", 46 + 20 * math.sin(2 * math.pi * 3 * t))
             self.turn("right hand", "y", 8 * math.sin(2 * math.pi * 3 * t - 0.8)), self.turn("head", "z", -8)
             return
