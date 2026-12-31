@@ -233,6 +233,10 @@ def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, 
         grid = grid[(np.abs(from_it) > 0.0035) | (along < 0) | (along > long)]
         steps = start + np.linspace(0, 1, int(long / cell) + 2)[:, None] * (end - start)
         bent = np.concatenate([bent, steps + aside * 0.0012, steps - aside * 0.0012])
+    if len(bent):  # where two folds meet both leave a point: a triangle between those has no size, looks anywhere, and flashes in the paint
+        twice = np.triu(np.linalg.norm(bent[:, None] - bent, axis=2) < 0.001, 1).any(0)
+        bent = bent[~twice]
+
     def well_within(points, from_edge):
         good = inside(points, grown(flat[0], -from_edge))
         for hole in flat[1:]:

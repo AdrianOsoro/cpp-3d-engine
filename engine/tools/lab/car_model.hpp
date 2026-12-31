@@ -40,7 +40,7 @@ private:
     };
     struct Part {
         std::array<std::unique_ptr<engine::ShownModel>, kLooks> looks;  // the one in the middle only if there is a file of it
-        std::unique_ptr<engine::ShownModel> shadow;                // of all but those afar: once more the one from afar, since a model is shown once in each picture
+        std::unique_ptr<engine::ShownModel> shadow;                // of all but those afar: once more the one in the middle, since a model is shown once in each picture
         std::array<Drawn, kLooks> drawn;
         std::vector<engine::Placement> shaded;  // where that one stands
     };

@@ -199,16 +199,31 @@ def is_pane(thing):
     return False
 
 
-def write(name, things, most, keeps=0.12, smallest=0):
+def mirrors(thing):
+    """Bright bare metal: it too shows each corner that looks a little aside."""
+    for m in thing.data.materials:
+        shader = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if m and m.node_tree else None
+        if shader and shader.inputs["Metallic"].default_value > 0.9 and shader.inputs["Roughness"].default_value < 0.3 and min(shader.inputs["Base Color"].default_value[:3]) > 0.3:
+            return True
+    return False
+
+
+def write(name, things, most, keeps=0.12, smallest=0, shining=0.0):
     """One file. Whatever has more than its share of `most` triangles becomes simpler; small parts stay as they are, but for those that are not `smallest`
-    metres long, which are left out. Each keeps this part of what it has above its share, so with many parts there may be more than `most`: that is said. Glass stays as it is."""
+    metres long, which are left out. Each keeps this part of what it has above its share, so with many parts there may be more than `most`: that is said. Glass stays as it is, and so does
+    bright metal, the smallest parts first, up to the part `shining` of `most`."""
     things = [o for o in things if max(o.dimensions) >= smallest]
     many, fulls = triangles(things), []
     if many > most:
-        glass = [o for o in things if is_pane(o)]
-        solid = [o for o in things if o not in glass]
+        stays, bright = {o for o in things if is_pane(o)}, 0
+        for thing in sorted((o for o in things if o not in stays and mirrors(o)), key=lambda o: triangles([o])):
+            bright += triangles([thing])
+            if bright > shining * most:
+                break
+            stays.add(thing)
+        solid = [o for o in things if o not in stays]
         counts = {o.name: triangles([o]) for o in solid}
-        left = max(most - triangles(glass), 0)
+        left = max(most - triangles(stays), 0)
         low, high = 0, max(counts.values())
         for _ in range(40):  # up to how many triangles may one part have, so that all together fit
             level = (low + high) / 2
@@ -290,9 +305,9 @@ for k, hub in enumerate(hubs):
 with open(os.path.join(FOLDER, "car.txt"), "w") as out:
     out.write("\n".join(lines) + "\n")
 wheel_near, wheel_far = NEAR // 20, FAR // 12
-told = [write("body", parts[-1], NEAR - 4 * wheel_near)]
+told = [write("body", parts[-1], NEAR - 4 * wheel_near, shining=1 / 3)]
 shrink_pictures(1024)
-told += [write(f"wheel_{k}", parts[k], wheel_near) for k in range(4)]
+told += [write(f"wheel_{k}", parts[k], wheel_near, shining=1 / 3) for k in range(4)]
 write("body_middle", parts[-1], MIDDLE - 4 * (MIDDLE // 20))
 for k in range(4):
     write(f"wheel_{k}_middle", parts[k], MIDDLE // 20)

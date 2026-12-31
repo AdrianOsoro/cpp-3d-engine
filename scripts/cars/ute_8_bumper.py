@@ -10,7 +10,7 @@ from ute_8_skin import GAP, SKIN, with_faces
 FORE, MIDDLE = (0, -1, 0), SKIN.ahead
 CORNER = [(-0.247, 0.843), (-0.287, 0.862), (-0.335, 0.893), (-0.370, 0.921), (-0.392, 0.942)]  # the seam between wing and bumper, from the arch up to the lamp
 
-# What stands out of the smooth skin, and by how many millimetres -----------------------------------------------------------------------------------------
+# What stands out of the smooth skin, and by how many millimetres. Those at 0 are held there (see Facets): within a face that would be a dimple
 PAINTED = {
     "ring middle": (MIDDLE - 0.02, 0.700, 12), "ring foot": (-1.143, 0.697, 12), "ring bend": (-1.120, 0.700, 12), "ring side": (-0.997, 0.788, 12), "ring top": (-0.961, 0.918, 8),
     "face middle": (MIDDLE - 0.02, 0.725, -3), "face foot": (-1.121, 0.722, -3), "face side": (-1.026, 0.788, -2), "face bend": (-1.031, 0.887, -4), "face top": (-1.055, 0.945, -3), "face lamp": (-0.969, 0.948, 2),
@@ -19,7 +19,7 @@ PAINTED = {
     "tip": (-1.011, 0.694, 41), "tip within": (-1.051, 0.695, 4), "ridge": (-0.863, 0.574, 52), "rail top": (-0.994, 0.581, 22), "rail bend": (-0.905, 0.500, 68), "rail foot": (-0.850, 0.396, 74),
     "low bend": (-0.802, 0.487, 62), "low side": (-0.585, 0.501, 34), "foot": (-0.732, 0.380, 62), "foot side": (-0.500, 0.372, 24), "arch foot": (-0.412, 0.372, 8), "arch": (-0.405, 0.560, 4), "arch high": (-0.360, 0.720, 2),
     "fog inmost": (-0.765, 0.668, -20), "fog foot": (-0.630, 0.581, 10), "fog low": (-0.536, 0.640, 6), "fog side": (-0.537, 0.735, 8), "fog high": (-0.554, 0.878, 6), "fog top": (-0.672, 0.908, 6), "fog bend": (-0.636, 0.786, 22),
-    "block foot": (-0.817, 0.787, 17), "block top": (-0.764, 0.902, 8), "flat": (-0.916, 0.725, 0),
+    "block foot": (-0.817, 0.787, 17), "block top": (-0.764, 0.902, 8), "flat": (-0.916, 0.725, 0.1),
     "seam": (-0.420, 0.958, 0), "seam arch": (-0.247, 0.843, 0), "lamp": (-0.600, 0.940, 0), "lamp end": (-0.957, 0.955, 0), "beyond": (MIDDLE - 0.02, 1.0, -3), "below": (MIDDLE - 0.02, 0.36, -32)}
 EDGES = [("ring middle", "ring foot", "ring bend", "ring side", "ring top"), ("face middle", "face foot", "face side", "face bend", "face top"), ("fog inmost", "tip", "ridge", "fog foot"), ("tip", "tip within"),
          ("ridge", "rail bend"), ("low side", "low bend", "rail bend"), ("fog bend", "block foot", "ring side"), ("fog top", "block top", "ring top"), ("rail top", "rail bend", "rail foot"), ("hollow middle", "hollow", "hollow end")]
@@ -30,7 +30,7 @@ LOWER = {
 LOWER_EDGES = [("top middle", "top", "end"), ("lip middle", "lip", "bend"), ("plate middle", "plate", "plate side", "plate foot")]
 
 FOG = [(-0.577, 0.908), (-0.545, 0.877), (-0.520, 0.734), (-0.523, 0.645), (-0.560, 0.608), (-0.612, 0.580), (-0.700, 0.586), (-0.722, 0.594), (-0.787, 0.662), (-0.787, 0.680), (-0.604, 0.787), (-0.630, 0.884), (-0.660, 0.908)]
-PAINT, RAIL = Facets(PAINTED, EDGES, 0.009), Facets(LOWER, LOWER_EDGES, 0.004)
+PAINT, RAIL = Facets(PAINTED, EDGES, 0.005, gives=0.005), Facets(LOWER, LOWER_EDGES, 0.004)
 painted, rail = with_faces(PAINT).across, with_faces(RAIL).across
 
 
@@ -99,22 +99,23 @@ def rail_and_plate():
 
     def ribbed(uv):
         a, z = uv[:, 0], uv[:, 1]
-        up = np.clip((0.530 - z) / 0.022, 0, 1) * np.clip((z - 0.412) / 0.012, 0, 1)
+        up = np.clip((0.538 - z) / 0.016, 0, 1) * np.clip((z - 0.392) / 0.050, 0, 1)
         on = sum(np.clip((a - low) / 0.016, 0, 1) * np.clip((high - a) / 0.016, 0, 1) for low, high in steps)
         return rail(uv) - np.outer(0.019 * on * up, (0, 1, 0))
 
     shape = rounded(whole([(-1.134, 0.548), (-1.116, 0.543), (-1.075, 0.507), (-1.043, 0.471), (-0.990, 0.403)]), [0.01, 0.02, 0.03, 0.03, 0.006, 0.006, 0.03, 0.03, 0.02, 0.01], 0.02)
-    beside = [((a, 0.415), (a, 0.527)) for low, high in steps for a in (low, low + 0.016, high - 0.016, high)]
-    across = [((low, z), (high, z)) for low, high in steps for z in (0.508, 0.530)]
-    panel("silver plate", "bumper silver", ribbed, shape, FORE, roll=0.004, deep=0.016, sunk=-0.006, cell=0.012, folds=beside + across)
+    beside = [((a, 0.415), (a, 0.534)) for low, high in steps for a in (low, low + 0.016, high - 0.016, high)]
+    across = [((low, z), (high, z)) for low, high in steps for z in (0.442, 0.522, 0.538)]
+    panel("silver plate", "bumper silver", ribbed, shape, FORE, roll=0.004, deep=0.016, sunk=-0.006, cell=0.010, folds=beside + across)
     skirt = rounded(whole([(-1.200, 0.440), (-1.090, 0.430), (-0.960, 0.412), (-0.720, 0.400), (-0.690, 0.384), (-0.740, 0.364), (-0.930, 0.370), (-1.090, 0.385), (-1.200, 0.395)]), 0.012)
     panel("skirt", "black plastic", SKIN.across, skirt, FORE, sunk=0.030, cell=0.04)
 
 
 def number_plate():
-    front = -0.958
+    front = -1.040  # before the rail, whose lip it hangs over
     box("number plate", "plate", (-0.186, front - 0.006, 0.539), (0.186, front, 0.673), 0.003)
-    box("plate holder", "black plastic", (-0.190, front - 0.001, 0.537), (0.190, front + 0.050, 0.678), 0.004)
+    box("plate holder", "black plastic", (-0.190, front - 0.001, 0.537), (0.190, front + 0.007, 0.678), 0.004)
+    box("plate holder", "black plastic", (-0.150, front + 0.004, 0.600), (0.150, front + 0.130, 0.640), 0.004)
 
 
 def bumper(arch):
