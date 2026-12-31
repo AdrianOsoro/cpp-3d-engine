@@ -50,6 +50,23 @@ void test_white_in_the_shade() {
     }
 }
 
+// The later in the evening the wider the lens, but never so wide that it gets brighter while the sun goes down; and from morning to afternoon nothing changes.
+void test_exposure() {
+    for (const float high : {90.0F, 75.0F, 60.0F, 46.0F}) {
+        CHECK(daylight_at(sun_at(high)).exposure == Daylight{}.exposure);
+    }
+    float before = 0, shown_before = 1e9F;
+    for (const float high : {40.0F, 30.0F, 20.0F, 12.0F, 8.0F, 5.0F, 3.0F, 1.0F, 0.0F, -2.0F, -5.0F}) {
+        const Daylight day = daylight_at(sun_at(high));
+        const float all = brightness(day.sun_light) + brightness(day.sky_light[2]), shown = all * day.exposure;
+        CHECK(day.exposure >= before);
+        CHECK(shown < shown_before);
+        before = day.exposure, shown_before = shown;
+    }
+    const Daylight low = daylight_at(sun_at(8));
+    CHECK(low.exposure > 1.7F * Daylight{}.exposure && low.exposure < 3 * Daylight{}.exposure);
+}
+
 // Light on open ground is the sum of the clear sky's light from everywhere: the same sum done in another way.
 void test_sky_light_is_the_sky() {
     const Daylight& day = afternoon();
@@ -173,6 +190,7 @@ void test_tone() {
 int main() {
     test_afternoon();
     test_white_in_the_shade();
+    test_exposure();
     test_sky_light_is_the_sky();
     test_soft_sky();
     test_any_hour();

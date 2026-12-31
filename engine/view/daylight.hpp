@@ -28,7 +28,7 @@ struct Daylight {
     Vec3 clouds_see;                 // what lights the clouds besides the sun: that sky above them and the land below
     float haze_metres = 9000;        // after so many metres of air, about two thirds of what one sees is haze
     float glowing = 0.5F;            // light of a lamp whose material is 1: by day not much against the sun
-    float exposure = 1.8F;             // how much of the light the eye lets in, see tone.glsl
+    float exposure = 1.8F;           // how much of the light the eye lets in, see tone.glsl. daylight_at() opens it in the evening
     // The sky's light from every direction above the horizon. The fourth number is what the dust near the ground adds, which
     // makes the glow round the sun: it depends so much on the angle that the angle's part is worked out for each pixel.
     std::vector<std::array<float, 4>> sky;
