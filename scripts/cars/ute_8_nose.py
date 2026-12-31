@@ -1,10 +1,12 @@
 """The front of the rounder ute: wings, bonnet, bumper, the grille in its bright frame, lamps."""
 import numpy as np
 
+from cab import LEFT, wheel_house
 from panels import box, circle, grown, panel, rounded, smooth, sweep, turned
-from ute_8_skin import AHEAD, EDGE, GAP, WING_TOP, bonnet, nose, side, u_at, wing
+from ute_8_skin import EDGE, GAP, SKIN, WING_TOP, bonnet, nose, side, u_at, wing
 
-LEFT, FORE = (1, 0, 0), (0, -1, 0)
+across, round_nose, AHEAD = SKIN.across, SKIN.round_nose, SKIN.ahead
+FORE = (0, -1, 0)
 ARCH = [(0.420, 0.50), (0.405, 0.56), (0.345, 0.71), (0.225, 0.845), (0.065, 0.905), (-0.105, 0.905), (-0.275, 0.862), (-0.405, 0.755)]
 ROUND = smooth(ARCH)  # over the wheel
 DOOR = [(0.527, 0.505), (0.500, 0.62), (0.460, 0.85), (0.424, 1.06), (0.424, 1.318)]  # the front door's fore edge
@@ -26,16 +28,7 @@ def wings():
     upper = [(u, float(WING_TOP(u))) for u in np.linspace(0.245, -0.292, 26)]
     line = rounded([*DOOR, (0.405, 1.395), (0.30, 1.412), *upper, (-0.372, 1.066), (-0.476, 0.970), *ROUND[::-1]], [0.02, 0.3, 0.5, 0.3, 0.04, 0.03, 0.02, 0.02, *[0.4] * 24, 0.006, 0.05, 0.006, 0.006, *[0.0] * (len(ROUND) - 2), 0.02])
     panel("wing", "paint", wing, grown(line, -GAP), LEFT, deep=0.05, cell=0.016, mirror=True)
-    houses(ROUND, (-0.02, 0.42))
-
-
-def houses(edge, middle):
-    """The dark within the arch over a wheel."""
-    out = edge - np.array(middle)
-    out = np.column_stack([np.zeros(len(out)), out / np.linalg.norm(out, axis=1)[:, None]])
-    path = side(edge) - (0.030, 0, 0)
-    into = -0.40 * np.sign(np.cross(np.gradient(path, axis=0)[len(path) // 2], out[len(path) // 2])[0])  # towards the middle of the car
-    sweep("wheel house", "dark", path, [(0.0, 0.006), (0.0, 0.014), (into, 0.045), (into, 0.035)], out, mirror=True)
+    wheel_house(side, ROUND, (-0.02, 0.42))
 
 
 def hood():
@@ -44,15 +37,6 @@ def hood():
     line = np.array([*back, *half, *[(-x, y) for x, y in half[-2:0:-1]], *[(-x, y) for x, y in back[:0:-1]]])
     line = rounded(line, 0.012, 0.02)
     panel("bonnet", "paint", bonnet, grown(line, -GAP), (0, -0.2, 1), deep=0.035, cell=0.018)
-
-
-def across(uv):  # the skin all round the nose: u from its middle, to both sides
-    at = side(np.column_stack([np.abs(uv[:, 0]) + AHEAD, uv[:, 1]]))
-    return at * np.column_stack([np.where(uv[:, 0] < 0, -1, 1), np.ones((len(at), 2))])
-
-
-def round_nose(points):  # (x, z) to what across() wants
-    return [(float(u_at(x) - AHEAD) * (1 if x >= 0 else -1), z) for x, z in points]
 
 
 FOG = [(0.800, 0.888), (0.842, 0.888), (0.866, 0.680), (0.838, 0.606), (0.728, 0.600), (0.700, 0.660), (0.735, 0.697), (0.798, 0.700)]
