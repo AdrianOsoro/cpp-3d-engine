@@ -3,7 +3,7 @@ import numpy as np
 
 from cab import LEFT, wheel_house
 from panels import box, grown, loft, panel, ring, rounded, smooth, sweep, turned
-from tub import inner_tub, tow_ball
+from tub import bent, inner_tub, tow_ball
 from ute_8_skin import AXLES, GAP, side, tail, u_behind
 
 HIND = (0, 1, 0)
@@ -103,13 +103,6 @@ def bar():
     x, z = 0.775, HIGH + 0.012
     hoop = np.array([(x, 2.660, z), (x - 0.005, 2.655, 1.42), (0.70, 2.640, 1.62), (0.655, 2.635, 1.705), (0.565, 2.635, 1.748), (0.0, 2.635, 1.760)])
     whole = np.concatenate([hoop, (hoop * (-1, 1, 1))[-2::-1]])
-
-    def bent(line, many=70, rounds=10):
-        along = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
-        path = np.stack([np.interp(np.linspace(0, along[-1], many), along, line[:, k]) for k in range(3)], 1)
-        for _ in range(rounds):
-            path[1:-1] = (path[:-2] + 2 * path[1:-1] + path[2:]) / 4
-        return path
 
     sweep("bar", "gloss black", bent(whole, 110, 14), ring(0.038, 20), (0, 1, 0))
     leg = np.array([(0.668, 2.640, 1.690), (0.700, 2.78, 1.625), (0.748, 3.02, 1.46), (x, 3.24, 1.345), (x, 3.42, z + 0.022)])

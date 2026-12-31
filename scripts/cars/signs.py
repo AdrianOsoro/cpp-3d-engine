@@ -11,6 +11,7 @@ A layer is a flat piece: "stuff" (a material), "low" and "high" (from where to w
   "word", with "font" (a file), "tall" (its capital letters), "wide" and "middle"; and for either "grow": so much broader all round."""
 import json
 import os
+import sys
 
 import bpy
 import numpy as np
@@ -62,6 +63,16 @@ def flat_piece(layer, folder):
     mesh.materials.clear()
     mesh.materials.append(MATERIALS[layer["stuff"]])
     return mesh
+
+
+def pressed_letters(car, where):
+    """Letters pressed into the metal itself have to be known while it is built. For each its outlines on the panel `where`, the outer one first; none without a folder of signs."""
+    folder = dict(word.split("=", 1) for word in sys.argv if "=" in word).get("signs")
+    path = os.path.join(folder, car + "_pressed.json") if folder else ""
+    if not os.path.exists(path):
+        return []
+    with open(path) as file:
+        return [[np.array(line, float) for line in letter] for letter in json.load(file).get(where, [])]
 
 
 def carriers(on):

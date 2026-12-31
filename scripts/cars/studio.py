@@ -45,6 +45,7 @@ def materials(colour):
     material("amber", (0.80, 0.17, 0.004), 0, 0.06)
     material("red lamp", (0.42, 0.004, 0.009), 0, 0.06)
     material("dark red lamp", (0.15, 0.004, 0.006), 0, 0.06)
+    material("smoked lamp", (0.030, 0.0025, 0.0045), 0, 0.05)
     material("red reflector", (0.62, 0.004, 0.012), 0, 0.10)
     material("reflector red", (0.62, 0.004, 0.009), 0, 0.06)
     material("lamp prisms", (0.40, 0.41, 0.43), 0.75, 0.30)
