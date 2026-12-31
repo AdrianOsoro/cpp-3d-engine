@@ -8,71 +8,34 @@ Measures: 3.18 m between the axles, 1.555 and 1.46 m between the wheels, 1.945 m
 import os
 import sys
 
-import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from panels import box, grown, material, panel, ring, rounded, sweep, turned  # noqa: E402
-from ute_70_nose import nose  # noqa: E402
-from ute_70_skin import ARCH, CREASES, GAP, LEFT, SCREEN_HIGH, SCREEN_LOW, back_wall, half_wide, rear_corner, roof, screen, side  # noqa: E402
+from panels import box, grown, panel, ring, rounded, sweep, turned  # noqa: E402
+from s70_body import REAR_TRACK, TYRE, below, doors, inside_cab, outside_parts, top, wheels, window, windscreen  # noqa: E402
+from s70_nose import nose  # noqa: E402
+from s70_skin import CREASES, GAP, LEFT, half_wide, side  # noqa: E402
+from studio import build  # noqa: E402
 
-words = sys.argv[sys.argv.index("--") + 1:]
-FOLDER, MORE = words[0], dict(word.split("=") for word in words[1:])
-COLOUR = tuple(float(c) for c in MORE.get("colour", "0.80,0.80,0.77").split(","))
-AXLES, TYRE, WIDE = 3.18, 0.389, 0.262
-FRONT_TRACK, REAR_TRACK = 1.555, 1.46
+AXLES, CAB_BACK = 3.18, 2.77
 
 
-# The parts ----------------------------------------------------------------------------------------------------------------------------------------------
+def rear_corner(uv):  # like side(), but round the cab's back
+    u, z = uv[:, 0], uv[:, 1]
+    r = 0.07
+    turn = np.clip((u - (CAB_BACK - r)) / r, 0, np.pi / 2)
+    beyond = np.maximum(u - (CAB_BACK - r) - r * np.pi / 2, 0)
+    y = np.where(turn > 0, CAB_BACK - r + r * np.sin(turn), u)
+    return np.stack([half_wide(z) - r * (1 - np.cos(turn)) - beyond, y, z], 1)
 
 
-def window(name, skin, hole, facing, mirror=False, clear="glass", frame=0.016, lies=0.012):
-    """Rubber round the hole, and the pane in it."""
-    panel(name + " rubber", "black rubber", skin, grown(hole, 0.004), facing, [grown(hole, -frame)], roll=0.004, deep=0.012, sunk=0.004, mirror=mirror)
-    panel(name + " pane", clear, skin, grown(hole, -frame + 0.004), facing, roll=0.001, deep=0.003, sunk=lies, mirror=mirror)
-
-
-def doors():
-    slope = (SCREEN_HIGH - SCREEN_LOW) / (SCREEN_HIGH - SCREEN_LOW)[1]
-    lean = lambda z, off: SCREEN_LOW[0] + slope[0] * (z - SCREEN_LOW[1]) + off  # noqa: E731
-    front = rounded([(0.705, 0.475), (1.742, 0.475), (1.742, 1.829), (lean(1.829, 0.118), 1.829), (lean(1.30, 0.10), 1.30), (0.705, 1.265)], [0.05, 0.03, 0.03, 0.06, 0.05, 0.012])
-    rear = rounded([(1.742, 0.475), (2.16, 0.475), (2.33, 0.74), (2.50, 0.93), (2.615, 1.02), (2.615, 1.829), (1.742, 1.829)], [0.03, 0.025, 0.25, 0.12, 0.05, 0.05, 0.03])
-    front_glass = rounded([(lean(1.30, 0.175), 1.300), (1.665, 1.300), (1.665, 1.755), (lean(1.755, 0.16), 1.755)], [0.025, 0.03, 0.035, 0.05])
-    rear_glass = rounded([(1.815, 1.300), (2.545, 1.300), (2.520, 1.755), (1.815, 1.755)], [0.03, 0.05, 0.05, 0.035])
-    for name, line, hole in (("front door", front, front_glass), ("rear door", rear, rear_glass)):
-        panel(name, "paint", side, grown(line, -GAP), LEFT, [hole], creases=CREASES, mirror=True)
-        window(name, side, hole, LEFT, True, "dark glass" if name == "rear door" else "glass")
-    box("rear window bar", "black rubber", (0.732, 2.265, 1.31), (0.748, 2.285, 1.75), 0.003, True, (-12.5, "Y"))
-    for y in (1.58, 2.46):  # handles in their hollows
-        panel("handle hollow", "black plastic", side, rounded([(y - 0.075, 1.085), (y + 0.065, 1.085), (y + 0.065, 1.135), (y - 0.075, 1.135)], 0.012), LEFT, roll=0.002, sunk=-0.0015, mirror=True)
-        box("handle", "chrome", (0.829, y - 0.062, 1.100), (0.848, y + 0.052, 1.128), 0.006, True)
-    turned("lock", "chrome", (0.826, 1.50, 1.165), LEFT, [(0, 0.011), (0.004, 0.011), (0.006, 0.009), (0.006, 0)], 20, True)
+def back_wall(uv):  # (x, z)
+    ribs = 0.006 * np.exp(-(((uv[:, 1] - 1.08) / 0.03) ** 2)) + 0.006 * np.exp(-(((uv[:, 1] - 0.95) / 0.03) ** 2))
+    return np.stack([uv[:, 0], CAB_BACK + 0.001 + ribs, uv[:, 1]], 1)
 
 
 def cab():
-    t = np.linspace(0, 1, 12)
-    at = SCREEN_LOW + t[:, None] * (SCREEN_HIGH - SCREEN_LOW)
-    rim = half_wide(at[:, 1]) - 0.030
-    line = rounded([*zip(rim, t), *zip(-rim[::-1], t[::-1])], [0.05, *[1.0] * 10, 0.05, 0.05, *[1.0] * 10, 0.05], 0.05)
-    hole = rounded([(rim[0] - 0.050, 0.075), (rim[-1] - 0.045, 0.945), (-rim[-1] + 0.045, 0.945), (-rim[0] + 0.050, 0.075)], [0.05, 0.05, 0.05, 0.05], 0.05)
-    ahead = (0, -1, 0.9)
-    panel("screen frame", "paint", screen, line, ahead, [hole], cell=0.08)
-    panel("screen rubber", "black rubber", screen, grown(hole, 0.006), ahead, [grown(hole, -0.022)], roll=0.003, sunk=-0.002, cell=0.08)
-    panel("screen pane", "glass", screen, grown(hole, -0.018), ahead, roll=0.001, deep=0.003, sunk=0.004, cell=0.08)
-    # The post beside it, round, up to the roof.
-    ends = np.stack([half_wide(at[:, 1]) - 0.027, at[:, 0] + 0.062, at[:, 1]], 1)
-    sweep("front post", "paint", ends[1:], ring(0.030, 16), (0, 1, 0), mirror=True)
-    for pivot in (0.50, -0.06):  # the wipers rest on the glass
-        lies = screen(np.array([(pivot, 0.03), (pivot - 0.33, 0.085), (pivot - 0.12, 0.070), (pivot - 0.56, 0.095)])) + (0, -0.011, 0.012)
-        sweep("wiper", "black plastic", [lies[0], (lies[0] + lies[1]) / 2 + (0, -0.008, 0.008), lies[1]], ring(0.0055, 8), (0, -1, 1))
-        sweep("wiper blade", "black rubber", [lies[2], (lies[2] + lies[3]) / 2, lies[3]], [(-0.004, -0.011), (0.004, -0.011), (0.005, 0.006), (-0.005, 0.006)], (0, -0.73, 0.68))
-    panel("cowl", "black plastic", lambda uv: np.stack([uv[:, 0], uv[:, 1], 1.272 + 0.012 * (1 - (uv[:, 0] / 0.75) ** 2) + 0.3 * np.maximum(uv[:, 1] - 0.66, 0)], 1), rounded([(-0.735, 0.612), (0.735, 0.612), (0.735, 0.70), (-0.735, 0.70)], 0.01), (0, 0, 1))
-    # Roof, with the rain gutters along it.
-    line = rounded([(-0.715, 1.135), (0.715, 1.135), (0.715, 2.785), (-0.715, 2.785)], 0.05)
-    panel("roof", "paint", roof, line, (0, 0, 1), cell=0.03)
-    ys = np.linspace(1.15, 2.76, 20)
-    sweep("gutter", "paint", np.stack([np.full(20, 0.694), ys, 1.836 - 0.045 * np.clip((1.38 - ys) / 0.26, 0, 1) ** 2 - 0.02 * np.clip((ys - 2.6) / 0.2, 0, 1) ** 2], 1), [(-0.010, -0.008), (0.012, -0.008), (0.014, 0.004), (0.010, 0.004), (0.009, -0.003), (-0.010, 0.0)], mirror=True)
-    # Behind the doors, round the corner and the back wall with its window.
+    """What closes it behind the doors, and the dark behind all gaps."""
     line = rounded([(2.165, 0.475), (2.60, 0.475), (2.80, 0.62), (2.80, 1.84), (2.62, 1.84), (2.62, 1.02), (2.505, 0.925), (2.335, 0.735)], [0.025, 0.05, 0.02, 0.012, 0.012, 0.05, 0.12, 0.25])
     panel("rear corner", "paint", rear_corner, grown(line, -GAP), LEFT, cell=0.025, creases=CREASES, mirror=True)
     hole = rounded([(-0.56, 1.33), (0.56, 1.33), (0.50, 1.74), (-0.50, 1.74)], 0.06)
@@ -83,65 +46,6 @@ def cab():
     shell = rounded([(0.56, 0.485), (2.18, 0.485), (2.38, 0.72), (2.72, 0.80), (2.72, 1.82), (1.22, 1.82), (0.72, 1.27), (0.56, 1.20)], 0.03)
     panel("liner", "dark", side, shell, LEFT, holes, sunk=0.020, mirror=True)
     panel("liner within", "trim", side, shell, (-1, 0, 0), holes, sunk=-0.024, mirror=True)
-    panel("ceiling", "trim light", roof, rounded([(-0.64, 1.20), (0.64, 1.20), (0.64, 2.72), (-0.64, 2.72)], 0.03), (0, 0, -1), sunk=-0.03)
-
-
-def inside_cab():
-    box("floor", "dark", (-0.77, 0.55, 0.47), (0.77, 2.74, 0.56), 0.01)
-    box("fire wall", "dark", (-0.76, 0.52, 0.50), (0.76, 0.60, 1.24), 0.01)
-    box("dashboard", "trim", (-0.76, 0.66, 1.02), (0.76, 1.00, 1.265), 0.05)
-    box("dials", "trim", (-0.58, 0.80, 1.20), (-0.20, 1.02, 1.315), 0.035)
-    box("console", "trim", (-0.13, 0.80, 0.55), (0.13, 1.75, 0.86), 0.04)
-    for x in (-0.40, 0.40):
-        for y, name in ((1.36, "front"), (2.20, "rear")):
-            box(name + " seat", "cloth", (x - 0.25, y - 0.27, 0.70), (x + 0.25, y + 0.24, 0.90), 0.06)
-            box(name + " back", "cloth", (x - 0.25, y + 0.16, 0.82), (x + 0.25, y + 0.32, 1.44), 0.065, turn=(-11, "X"))
-            box(name + " head rest", "cloth", (x - 0.13, y + 0.26, 1.46), (x + 0.13, y + 0.36, 1.63), 0.045, turn=(-8, "X"))
-    # The driver sits on the right, as in Australia.
-    t = np.linspace(0, 2 * np.pi, 40, endpoint=False)
-    lean = np.radians(28)
-    wheel = np.array([-0.39, 1.05, 1.20]) + 0.185 * np.stack([np.cos(t), np.sin(t) * np.sin(lean), np.sin(t) * np.cos(lean)], 1)
-    sweep("steering wheel", "black plastic", wheel, ring(0.014, 10), (0, -np.cos(lean), np.sin(lean)), True)
-    sweep("steering column", "black plastic", [(-0.39, 1.06, 1.20), (-0.39, 0.84, 1.08)], ring(0.05, 16))
-    for a in (0, 2.4, 3.9, np.pi):
-        sweep("spoke", "black plastic", [(-0.39, 1.05, 1.20), np.array([-0.39, 1.05, 1.20]) + 0.18 * np.array([np.cos(a), np.sin(a) * np.sin(lean), np.sin(a) * np.cos(lean)])], ring(0.013, 8))
-    box("mirror within", "black plastic", (-0.12, 1.12, 1.70), (0.12, 1.15, 1.77), 0.012)
-
-
-def outside_parts():
-    # Flares over the front wheels, and the flaps behind them.
-    arch = rounded([*ARCH, (-0.42, 0.40), (0.52, 0.40)], [0.03, 0.13, 0.13, 0.13, 0.10, 0.02, 0, 0], 0.02)
-    arch = arch[arch[:, 1] > 0.485]
-    arch = np.roll(arch, -int(np.argmax(np.linalg.norm(np.roll(arch, 1, 0) - arch, axis=1))), 0)
-    middle = np.array([0.02, 0.45])
-    out = arch - middle
-    out /= np.linalg.norm(out, axis=1)[:, None]
-    path = side(arch)
-    sweep("flare", "black plastic", path, [(-0.012, -0.050), (0.055, -0.012), (0.066, 0.0), (0.066, 0.012), (0.050, 0.028), (-0.004, 0.082), (-0.012, 0.082)], np.stack([np.zeros(len(out)), out[:, 0], out[:, 1]], 1) * 1.0, mirror=True) if np.cross(np.gradient(path, axis=0)[5], (0, *out[5]))[0] > 0 else sweep("flare", "black plastic", path[::-1], [(-0.012, -0.050), (0.055, -0.012), (0.066, 0.0), (0.066, 0.012), (0.050, 0.028), (-0.004, 0.082), (-0.012, 0.082)], np.stack([np.zeros(len(out)), out[::-1, 0], out[::-1, 1]], 1), mirror=True)
-    box("flap", "black rubber", (0.62, 0.505, 0.26), (0.885, 0.517, 0.60), 0.004, True)
-    box("wheel house front", "dark", (0.40, -0.42, 0.88), (0.80, 0.50, 0.92), 0.01, True)
-    box("wheel house within", "dark", (0.40, -0.60, 0.55), (0.45, 0.52, 1.10), 0.01, True)
-    # Step below the doors.
-    box("step", "black plastic", (0.70, 0.60, 0.415), (0.885, 2.42, 0.455), 0.012, True)
-    for y in np.linspace(0.75, 2.27, 6):
-        box("step grip", "black rubber", (0.76, y - 0.10, 0.450), (0.875, y + 0.10, 0.460), 0.004, True)
-    # Mirrors on their arms.
-    box("mirror", "black plastic", (0.905, 0.93, 1.285), (1.065, 1.035, 1.520), 0.030, True)
-    box("mirror glass", "mirror", (0.920, 1.030, 1.302), (1.050, 1.0385, 1.505), 0.018, True)
-    sweep("mirror arm", "black plastic", [(0.80, 0.955, 1.255), (0.865, 0.965, 1.268), (0.95, 0.985, 1.31)], ring(0.024, 14), (0, 1, 0), mirror=True)
-    # The snorkel, up the right post.
-    box("snorkel box", "black plastic", (-0.895, 0.16, 1.055), (-0.815, 0.74, 1.150), 0.020)
-    low, high = np.array([-0.850, 0.70, 1.11]), np.array([-0.715, 1.175, 1.83])
-    path = np.array([(-0.850, 0.60, 1.10), low, low + (0.004, 0.055, 0.075), low + (high - low) * 0.5 + (-0.008, -0.01, 0), high, high + (0, 0.02, 0.075)])
-    t = np.linspace(0, 1, 30)
-    path = np.stack([np.interp(t, np.linspace(0, 1, 6), path[:, k]) for k in range(3)], 1)
-    for _ in range(3):
-        path[1:-1] = (path[:-2] + 2 * path[1:-1] + path[2:]) / 4
-    sweep("snorkel", "black plastic", path, ring(0.038, 20, 0.92), (0, 1, 0))
-    top = path[-1]
-    turned("snorkel head", "black plastic", top - (0, 0, 0.012), (0, 0, 1), [(0, 0.045), (0.004, 0.074), (0.020, 0.077), (0.026, 0.062), (0.085, 0.052), (0.098, 0.044), (0.102, 0.0)], 40)
-    # Antenna.
-    sweep("antenna", "black plastic", [(0.775, 0.60, 1.25), (0.775, 0.66, 1.60), (0.775, 0.74, 1.98)], ring(0.0022, 6), (0, 1, 0))
 
 
 def tray():
@@ -198,139 +102,20 @@ def tray():
     turned("tow ball", "chrome", (0, back + 0.035, 0.585), (0, 0, 1), [(0, 0.016), (0.022, 0.014), (0.030, 0.020), (0.045, 0.025), (0.060, 0.020), (0.070, 0.0)], 24)
 
 
-def below():
-    """Frame, axles, springs: seen from the side and from afar only."""
-    for x in (0.40,):
-        box("frame", "dark metal", (x - 0.035, -0.80, 0.52), (x + 0.035, 4.62, 0.66), 0.008, True)
-    for y in (-0.62, 0.55, 1.5, 2.45, 3.6, 4.5):
-        sweep("cross piece", "dark metal", [(-0.40, y, 0.59), (0.40, y, 0.59)], ring(0.04, 12))
-    for y, track, off in ((0.0, FRONT_TRACK, 0.18), (AXLES, REAR_TRACK, 0.0)):
-        sweep("axle", "dark metal", [(-track / 2 + 0.05, y, TYRE), (track / 2 - 0.05, y, TYRE)], ring(0.045, 16))
-        turned("differential", "dark metal", (off, y - 0.15, TYRE), (0, 1, 0), [(0, 0.0), (0.02, 0.09), (0.09, 0.145), (0.20, 0.145), (0.27, 0.09), (0.29, 0.0)], 28)
-    sweep("prop shaft", "dark metal", [(0, 1.6, 0.55), (0, AXLES - 0.1, 0.41)], ring(0.036, 14), (0, 0, 1))
-    sweep("track rod", "dark metal", [(-0.62, -0.17, 0.40), (0.62, -0.17, 0.40)], ring(0.016, 10))
-    turned("coil", "dark metal", (0.50, 0.0, 0.42), (0, 0, 1), [(0.03 * k, 0.066 if k % 2 else 0.052) for k in range(13)], 24, True)
-    for k in range(4):
-        half = 0.62 - 0.12 * k
-        ys = np.linspace(-half, half, 15)
-        sweep("leaf spring", "dark metal", np.stack([np.full(15, 0.52), AXLES + ys, 0.475 - 0.010 * k + 0.24 * ys ** 2], 1), [(-0.033, -0.004), (0.033, -0.004), (0.033, 0.004), (-0.033, 0.004)], mirror=True)
-    box("engine and gears", "dark", (-0.30, -0.45, 0.50), (0.30, 1.75, 0.72), 0.05)
+def parts(name):
+    doors()
+    nose(name)
+    windscreen()
+    top(2.785)
+    cab()
+    inside_cab()
+    outside_parts(2.42)
+    tray()
+    below(AXLES, 4.62, (2.45, 3.6, 4.5))
     box("fuel tank", "dark", (-0.36, 3.45, 0.55), (0.36, 4.25, 0.80), 0.05)
     box("exhaust box", "dark metal", (-0.62, 1.95, 0.50), (-0.45, 2.55, 0.62), 0.05)
     sweep("exhaust", "dark metal", [(-0.53, 2.5, 0.56), (-0.53, 2.75, 0.62), (-0.55, 3.3, 0.86), (-0.60, 3.75, 0.70), (-0.80, 3.95, 0.60)], ring(0.027, 14))
+    wheels(AXLES)
 
 
-def wheel(at, side_):
-    """Tyre with tread, and a rim of six forked spokes."""
-    out = np.array([side_, 0, 0])
-    half = WIDE / 2
-    grooves = (-0.052, 0.0, 0.052)
-
-    def tread(t, along, radius):
-        if radius < TYRE - 0.012:
-            return np.full(len(t), radius)
-        if any(abs(along - g) < 0.006 for g in grooves):
-            return np.full(len(t), TYRE - 0.010)
-        row = int(np.floor((along + half) / 0.052))
-        phase = (t / (2 * np.pi) * 60 + 0.37 * row + along * 6) % 1
-        return np.where(phase < 0.16, radius - 0.008, radius)
-
-    across = [-0.112, -0.105, -0.085, -0.0601, -0.060, -0.0579, -0.057, -0.047, -0.0461, -0.040, -0.020, -0.0061, -0.005, 0.005, 0.0061, 0.020, 0.040, 0.0461, 0.047, 0.057, 0.0579, 0.060, 0.085, 0.105, 0.112]
-    shoulder = lambda a: TYRE - 0.0045 * (abs(a) / half) ** 2 - 0.010 * max(0, (abs(a) - 0.098) / 0.016) ** 2  # noqa: E731
-    wall = [(-half + 0.022, 0.206), (-half + 0.012, 0.222), (-half + 0.001, 0.262), (-half, 0.300), (-half + 0.004, 0.338), (-half + 0.013, 0.366)]
-    outer = [(half - 0.013, 0.366), (half - 0.004, 0.338), (half - 0.003, 0.332), (half, 0.330), (half, 0.300), (half - 0.001, 0.270), (half - 0.004, 0.267), (half - 0.006, 0.240), (half - 0.012, 0.222), (half - 0.022, 0.206)]
-    turned("tyre", "tyre rubber", at, out, [*wall, *[(a, shoulder(a)) for a in across], *outer], 480, wavy=tread)
-    # The rim: its lip, the barrel within, and the black disc behind the spokes.
-    turned("rim", "rim black", at, out, [(half - 0.030, 0.212), (half - 0.012, 0.2135), (half - 0.008, 0.210), (half - 0.010, 0.204), (half - 0.030, 0.199), (half - 0.060, 0.190), (-half + 0.05, 0.182), (-half + 0.03, 0.150)], 96)
-    turned("rim lip", "rim silver", at, out, [(half - 0.0115, 0.2125), (half - 0.0072, 0.2105), (half - 0.0072, 0.2045), (half - 0.011, 0.203)], 96)
-    turned("brake", "dark metal", at + out * (half - 0.13), out, [(0, 0.150), (0.024, 0.150), (0.024, 0.0)], 48)
-    face_at = half - 0.026
-
-    def disc(uv):  # the spokes lie on a shallow bowl
-        r = np.linalg.norm(uv, axis=1)
-        return np.asarray(at) + np.stack([side_ * (face_at - 0.022 * (1 - np.clip(r / 0.2, 0, 1)) ** 1.5 * 1.6), uv[:, 0], uv[:, 1]], 1)
-
-    for k in range(6):
-        a = k * np.pi / 3 + np.pi / 6
-        turn = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
-        fork = [(0.050, -0.026), (0.105, -0.030), (0.150, -0.066), (0.203, -0.074), (0.206, -0.036), (0.165, -0.032), (0.140, 0.0), (0.165, 0.032), (0.206, 0.036), (0.203, 0.074), (0.150, 0.066), (0.105, 0.030), (0.050, 0.026)]
-        line = rounded(np.array(fork), [0.004, 0.02, 0.02, 0.004, 0.004, 0.012, 0.008, 0.012, 0.004, 0.004, 0.02, 0.02, 0.004], 0.02) @ turn
-        panel("spoke", "rim silver", disc, line, out, roll=0.0035, deep=0.030, cell=0.03)
-        panel("spoke below", "rim black", disc, grown(line, 0.005), out, roll=0.003, deep=0.030, sunk=0.006, cell=0.03)
-        nut = np.asarray(at) + (side_ * (face_at - 0.030), 0.064 * np.cos(a + 0.52), 0.064 * np.sin(a + 0.52))
-        turned("wheel nut", "chrome", nut, out, [(-0.01, 0.0105), (0.014, 0.0100), (0.020, 0.006), (0.020, 0.0)], 6)
-    turned("hub", "rim black", at, out, [(face_at - 0.06, 0.088), (face_at - 0.034, 0.086), (face_at - 0.028, 0.080), (face_at - 0.026, 0.046), (face_at + 0.004, 0.043), (face_at + 0.010, 0.036), (face_at + 0.010, 0.0)], 48)
-
-
-def materials():
-    material("paint", COLOUR, 0, 0.35, coat=1)
-    material("black plastic", (0.018, 0.018, 0.019), 0, 0.55)
-    material("gloss black", (0.012, 0.012, 0.013), 0, 0.22)
-    material("black rubber", (0.012, 0.012, 0.012), 0, 0.75)
-    material("tyre rubber", (0.016, 0.016, 0.017), 0, 0.85)
-    material("dark", (0.008, 0.008, 0.009), 0, 0.9)
-    material("dark metal", (0.03, 0.03, 0.032), 0.4, 0.6)
-    material("alloy", (0.62, 0.63, 0.65), 1, 0.42)
-    material("rim silver", (0.72, 0.73, 0.75), 1, 0.28)
-    material("rim black", (0.02, 0.02, 0.022), 0, 0.35)
-    material("chrome", (0.80, 0.81, 0.83), 1, 0.10)
-    material("mirror", (0.85, 0.87, 0.90), 1, 0.02)
-    material("glass", (0.80, 0.86, 0.84), 0, 0.02, clear=0.95)
-    material("dark glass", (0.30, 0.33, 0.33), 0, 0.02, clear=0.95)
-    material("clear", (0.96, 0.97, 0.98), 0, 0.02, clear=1)
-    material("trim", (0.035, 0.035, 0.037), 0, 0.7)
-    material("trim light", (0.32, 0.31, 0.29), 0, 0.85)
-    material("cloth", (0.055, 0.056, 0.060), 0, 0.9)
-    material("amber", (0.85, 0.24, 0.01), 0, 0.12, coat=1)
-    material("red lamp", (0.55, 0.008, 0.008), 0, 0.12, coat=1)
-    material("white lamp", (0.75, 0.75, 0.75), 0, 0.12, coat=1)
-    material("day light", (0.95, 0.97, 1.0), 0, 0.2, glow=0.3)
-    material("lamp light", (0.9, 0.93, 1.0), 0, 0.1, glow=0.3)
-    material("letters", (0.55, 0.56, 0.58), 0.6, 0.35)
-    material("lamp bowl", (0.34, 0.35, 0.37), 1, 0.16)
-    material("lens", (0.10, 0.11, 0.13), 0, 0.03, coat=1)
-    material("plate", (0.78, 0.78, 0.74), 0, 0.4)
-
-
-def photograph():
-    scene = bpy.context.scene
-    world = bpy.data.worlds.new("sky")
-    scene.world = world
-    if not world.node_tree:
-        world.use_nodes = True
-    ground = next(n for n in world.node_tree.nodes if n.type == "BACKGROUND")
-    ground.inputs["Color"].default_value, ground.inputs["Strength"].default_value = (0.62, 0.74, 0.92, 1), 0.9
-    bpy.ops.mesh.primitive_plane_add(size=60)
-    floor = bpy.data.materials.new("floor")
-    floor.diffuse_color = (0.2, 0.2, 0.2, 1)
-    bpy.context.object.data.materials.append(floor)
-    bpy.ops.object.light_add(type="SUN", rotation=(np.radians(48), np.radians(12), np.radians(-35)))
-    bpy.context.object.data.energy, bpy.context.object.data.angle = 3.2, 0.02
-    scene.render.engine = "CYCLES"
-    scene.cycles.samples, scene.cycles.use_denoising = 40, True
-    scene.render.resolution_x, scene.render.resolution_y = 1500, 850
-    from mathutils import Vector
-    for name, eye, to, lens in (("front", (-4.6, -4.4, 1.75), (0, 1.15, 0.92), 45), ("side", (9.5, 1.85, 1.35), (0, 1.85, 0.95), 55), ("rear", (4.4, 8.2, 2.3), (0, 2.3, 0.9), 48), ("nose", (1.25, -3.1, 1.45), (0.05, -0.5, 0.90), 42)):
-        bpy.ops.object.camera_add(location=eye)
-        camera = bpy.context.object
-        camera.rotation_euler = (Vector(to) - Vector(eye)).to_track_quat("-Z", "Y").to_euler()
-        camera.data.lens = lens
-        scene.camera = camera
-        scene.render.filepath = os.path.join(FOLDER, name + ".png")
-        bpy.ops.render.render(write_still=True)
-
-
-bpy.ops.wm.read_factory_settings(use_empty=True)
-materials()
-for build in (doors, lambda: nose(MORE.get("name", "")), cab, inside_cab, outside_parts, tray, below):
-    build()
-for y, track in ((0.0, FRONT_TRACK), (AXLES, REAR_TRACK)):
-    for side_ in (1, -1):
-        wheel(np.array([side_ * track / 2, y, TYRE]), side_)
-os.makedirs(FOLDER, exist_ok=True)
-places = np.array([o.matrix_world @ v.co for o in bpy.context.scene.objects for v in o.data.vertices])
-print("metres long:", round(float(np.ptp(places[:, 1])), 3))
-print("triangles", sum(len(p.vertices) - 2 for o in bpy.context.scene.objects for p in o.data.polygons))
-bpy.ops.export_scene.gltf(filepath=os.path.join(FOLDER, "ute_70.glb"), export_format="GLB")
-if MORE.get("picture") == "1":
-    photograph()
+build("ute_70", parts)
