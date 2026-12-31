@@ -46,9 +46,11 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     const vec3 bounced = normal * (2.0 * across) - to_eye;
     // Rough things mirror so softly that the sky's light from that side does as well.
     vec4 found = vec4(0.0);
-    if (look.x < kTooRough && !under_varnish) {
+    // What is rough and hardly mirrors is not worth the search: the light from all around stands for it. A puddle always is.
+    const float worth = mix(1.0, smoothstep(0.025, 0.05, max(mirrored.x, max(mirrored.y, mirrored.z))), smoothstep(0.2, 0.35, look.x));
+    if (look.x < kTooRough && worth > 0.0 && !under_varnish) {
         found = mirrored_in_picture(from_eye, side, bounced, look.x * look.x);
-        found.a *= clamp((kTooRough - look.x) / 0.15, 0.0, 1.0);
+        found.a *= clamp((kTooRough - look.x) / 0.15, 0.0, 1.0) * worth;
         found.rgb = mix(found.rgb, without_glitter(found.rgb), smoothstep(0.1, 0.25, look.x)) * found.a;
     }
     found = shared_by_four(found, look.x * look.x * smoothstep(0.15, 0.45, across));  // at the rim of a ball the four lie partly beside it

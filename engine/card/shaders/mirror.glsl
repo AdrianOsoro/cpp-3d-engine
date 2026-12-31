@@ -10,6 +10,8 @@ layout(set = 2, binding = MIRROR_AT + 1) uniform sampler2D near_before;    // ne
 layout(set = 2, binding = MIRROR_AT + 2) uniform sampler2D near_before_8;  // an eighth as wide
 
 const int kMirrorSteps = 18, kMirrorHalves = 5;
+const int kSoftSteps = 10, kSoftHalves = 3;  // for looks that stray: what they find is smeared anyway
+const float kSoft = 0.06;                    // from that `spread` on
 const float kMirrorFar = 300.0;  // metres
 const float kThickAtRims = 0.2;  // round things are thin there. Measured with engine_card_mirrors_test: with less or more of it more is missed or wrong
 const float kThick = 0.7;        // metres. The picture does not say how far things reach backwards; this is a guess for all of them
@@ -71,14 +73,15 @@ vec4 mirrored_in_picture(vec3 from_eye, vec3 side, vec3 direction, float spread)
         return vec4(0.0);
     }
     const float pixels = length(way.xy * most * vec2(textureSize(near_before, 0)));
+    const int steps = spread > kSoft ? kSoftSteps : kMirrorSteps, halves = spread > kSoft ? kSoftHalves : kMirrorHalves;
     float last = 0.0;
-    for (int k = 0; k < kMirrorSteps; ++k) {
-        const float part = (float(k) + grain.y * 0.9 + 0.1) / float(kMirrorSteps), now = most * part * part;  // small steps at first: most things stand close by
+    for (int k = 0; k < steps; ++k) {
+        const float part = (float(k) + grain.y * 0.9 + 0.1) / float(steps), now = most * part * part;  // small steps at first: most things stand close by
         const vec3 at = a + way * now;
         const float seen = before_at(at.xy, pixels * (now - last) / most > 12.0);
         if (seen > at.z * 1.002) {  // the look is behind something
             float before = last, after = now;
-            for (int i = 0; i < kMirrorHalves; ++i) {
+            for (int i = 0; i < halves; ++i) {
                 const float middle = 0.5 * (before + after);
                 const vec3 there = a + way * middle;
                 if (before_at(there.xy, false) > there.z) {
