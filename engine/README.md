@@ -67,6 +67,7 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `voxel/` | Worlds made of cells. `section`: 32 x 32 x 32 cells, packed. `region_file`: the file format. `looks`: how each kind of cell looks. `mesh`: cells to rectangles. `cell_map`: what is in one cell, without unpacking. `names`: one number for each name in the whole world. |
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk; inside it `difference` (what differs, and how it goes back into the land) and `changes_file` (the format of the file). `saved_worlds`: the list of saves. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
+| `ways/` | Finding a way, the first part of what creatures think with. `search`: the best way through anything that has places and steps (A*), and it knows nothing of cells. `cell_steps`: where legs get to from a cell. `way`: a way through the cells, and how to walk it. `way_requests`: ways for many at once with a limit for each step. `journey`: someone who goes somewhere and plans again when the land has changed. |
 | `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls, crouches, climbs ladders, swims, and rides on lifts and turntables. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `doll`: people who fall, made of sixteen bones. `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). `soft_body`: cloth, nets and jelly, with ready `soft_plans`. `breakable`: things of many parts that tear where they bear too much, with `break_plans` for beams and joints, `stress` (what every seam bears) and `block_solver` (its equations). `weight` and `world_whole`: several solids that move as one body. |
 | `animation/` | Bones and how they move, for people, animals and machines. `skeleton`: which bone hangs on which. `clip`: a recorded movement, packed. `blend`: several made into one. `acting`: what a character does now and what next, by states and ways between them. `limb`: a foot onto a step, a hand to a handle, and all feet onto whatever ground is there. `clip_file`: bones and clips in a file. It draws nothing. |
 | `sound/` | What is heard. `mixer`: plays sounds at places in the world, nearer or farther, behind walls, on buses for effects, voices and music; `voices` is its half on the sound's own thread, which never waits. `stream`: music from the disk while it plays. `echo`: how a room answers. `made`: knocks, bangs and motors from sums, for whoever has no recordings. `sound`: one sound, and WAV files. It knows no loudspeaker; that is `card/loudspeaker`. |
@@ -333,6 +334,23 @@ be a text in the program. `cmake -DENGINE_PROFILER=OFF` compiles all scopes away
 Of the graphics card it knows only how long a picture took from handing it in until the card was done, waiting for the picture
 before included: the lines "card 1" to "card 3", and a number on F3. SDL_GPU 3.4.22 has no function for the time of a single
 pass. The previews of SDL 3.6 have one (`SDL_GPUTimestampInfo`).
+
+## Finding a way
+
+```cpp
+engine::WayRequests requests;                      // one for the world
+engine::Journey journey(engine::Legs{}, where_to);  // one for each who goes somewhere
+// in each step of the world
+requests.step(jobs, map, solids);
+const engine::Wishes wishes = journey.step(requests, ground, walker);  // the same wishes that a keyboard gives
+```
+
+- Each step from cell to cell is tried with the sweeps with which bodies move. So stairs, slabs, fences, doors and low ceilings need no rules of their own, and what is found can be walked:
+  `ways_test` sends 796 walkers over random rubble, and all of them arrive.
+- What someone can do and dislikes is in `Legs`: how high they jump, how far they fall, and how many metres they would rather walk round to avoid a jump, a fall or water.
+- However many ask, a step of the world looks at no more than 1,024 places. A place costs 1 to 2 microseconds on one thread, and the searches share the threads.
+- A way is checked again only when the land has changed, one part in a step, and only a few points ahead.
+- `search.hpp` takes any places and steps. It is the part for worlds without cells.
 
 ## Things and creatures
 
