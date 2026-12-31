@@ -3,7 +3,7 @@ import numpy as np
 
 from panels import box, circle, grown, panel, rounded, sweep, turned
 from sedan_8_body import ARCH, LEFT
-from sedan_8_skin import BEHIND, GAP, LID_SIDE, RIDGE, lid, on_lid, skin, tail, up_to
+from sedan_8_skin import BEHIND, GAP, RIDGE, lid, on_lid, skin, tail
 
 AFT = (0, 1, 0)
 SEAM = [(3.118, 0.584), (3.211, 0.597), (3.352, 0.605), (3.470, 0.614), (3.522, 0.634), (3.577, 0.706), (3.643, 0.791)]  # between side and bumper, from the arch

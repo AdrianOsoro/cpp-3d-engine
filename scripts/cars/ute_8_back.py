@@ -2,7 +2,7 @@
 import numpy as np
 
 from bumpers import Bend, tow_hitch
-from panels import box, grown, loft, panel, rounded, turned
+from panels import box, loft, panel, rounded, turned
 
 HIND = (0, 1, 0)
 BEND = Bend([(0.280, 4.322), (0.430, 4.318), (0.600, 4.303), (0.750, 4.268), (0.840, 4.212), (0.879, 4.130), (0.885, 4.050), (0.881, 3.985)], lambda z: 0.10 * np.maximum(0.62 - z, 0) + 0.32 * np.maximum(z - 0.745, 0))

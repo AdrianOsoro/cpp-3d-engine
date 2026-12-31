@@ -2,10 +2,10 @@
 Measured in three photographs of one Australian car: from behind, from the side and from between, whose cameras were worked out together."""
 import numpy as np
 
-from panels import box, grown, panel, ring, rounded, sweep, turned
+from panels import box, grown, panel, ring, rounded, turned
 from cabin import window
 from s70_body import TYRE, WIDE
-from s70_skin import GAP, LEFT, half_wide
+from s70_skin import GAP, half_wide
 from wheels import five_windows, hung
 
 BACK, ROUND = 3.720, 0.07  # y of the back doors; radius of the corners between side and back

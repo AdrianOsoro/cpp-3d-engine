@@ -2,7 +2,7 @@
 rolled on to the body, over the shoulder too. Patterns were drawn after photographs of the tyres that the cars are sold on."""
 import numpy as np
 
-from panels import MATERIALS, keep, turned  # noqa: F401
+from panels import keep, turned
 
 DEEP = 0.0085  # how high new blocks stand
 

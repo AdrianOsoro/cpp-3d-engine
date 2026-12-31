@@ -3,7 +3,7 @@ import numpy as np
 
 from cabin import window
 from panels import box, grown, panel, ring, rounded, sweep, turned
-from s70_skin import ARCH, CREASES, FRONT_SEAM, GAP, LEFT, SCREEN_HIGH, SCREEN_LOW, half_wide, roof, screen, side, wing
+from s70_skin import CREASES, FRONT_SEAM, GAP, LEFT, SCREEN_HIGH, SCREEN_LOW, half_wide, roof, screen, side, wing
 
 TYRE, WIDE = 0.389, 0.262
 FRONT_TRACK, REAR_TRACK = 1.555, 1.46

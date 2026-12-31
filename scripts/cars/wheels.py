@@ -126,31 +126,6 @@ def six_broad_spokes(at, side_, tyre, wide, rim):
         turned("wheel nut", "chrome", nut, out, [(0.003, 0.0118), (0.016, 0.0112), (0.021, 0.0070), (0.0225, 0.0)], 6)
 
 
-def five_brackets(at, side_, tyre, wide, rim=RIM):
-    """A black wheel with five sunk spokes, a bright leg along each side of them. The legs of neighbours meet at the hub, with a window and a bright dash between
-    them. Measured like the one above; it is dished, so where its nuts are was worked out from two photographs taken from different sides."""
-    out = (side_, 0, 0)
-    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, lip=None)
-    window = with_other_half([(0.580, 0.066), (0.800, 0.200), *arc(0.905, 0.280, 3)]) * rim
-    channel = with_other_half([(0.440, 0.120), (0.750, 0.142), *arc(0.945, 0.128, 3)]) * rim
-    leg = np.array([(0.434, 0.150), (0.690, 0.328), (0.823, 0.450), (0.862, 0.489), *[(0.980 * np.cos(a), 0.980 * np.sin(a)) for a in np.linspace(0.500, 0.355, 6)], (0.802, 0.224), (0.545, 0.075)])
-    leg = np.concatenate([leg, leg[::-1] * (1, -1)]) * rim  # from one spoke across the hub to the next
-    dash = np.array([*[(0.978 * np.cos(a), 0.978 * np.sin(a)) for a in np.linspace(-0.175, 0.175, 9)], *[(0.925 * np.cos(a), 0.925 * np.sin(a)) for a in np.linspace(0.160, -0.160, 9)]]) * rim
-    bridge = np.array([*[(0.980 * np.cos(a), 0.980 * np.sin(a)) for a in np.linspace(-0.130, 0.130, 9)], *[(0.957 * np.cos(a), 0.957 * np.sin(a)) for a in np.linspace(0.130, -0.130, 9)]]) * rim
-    radii = [0.006, 0.02, 0.006, 0.001, *[0.0] * 5, 0.004, 0.008, 0.006]
-    holes = []
-    for k in range(5):
-        between, gap = turned_by(2 * np.pi * k / 5 + np.pi / 2), turned_by(2 * np.pi * (k + 0.5) / 5 + np.pi / 2)
-        sunk = rounded(channel, [0.012, 0.02, 0.007, *[0.0] * 4, 0.007, 0.02, 0.012], 0.02) @ gap
-        holes += [sunk, rounded(window, [0.006, 0.02, 0.007, *[0.0] * 4, 0.007, 0.02, 0.006], 0.02) @ between]
-        panel("sunk spoke", "rim black", disc, grown(sunk, 0.004), out, roll=0.001, deep=0.020, sunk=0.017, cell=0.02)
-        panel("rim bracket", "rim silver", disc, rounded(leg, [*radii, *radii[::-1]], 0.02) @ between, out, roll=0.0025, deep=0.014, sunk=-0.004, cell=0.02)
-        panel("rim dash", "rim silver", disc, rounded(dash, 0.0) @ between, out, roll=0.002, deep=0.010, sunk=-0.003, cell=0.02)
-        panel("rim bridge", "rim silver", disc, rounded(bridge, 0.0) @ gap, out, roll=0.0015, deep=0.010, sunk=-0.004, cell=0.02)
-    panel("rim face", "rim black", disc, circle((0, 0), 0.985 * rim, 120), out, holes, roll=0.003, deep=0.045, cell=0.02)
-    nuts_and_hub(at, side_, face_at, 5, 0.056, way=0.075, first=np.pi / 2)  # five on a circle of 150 mm
-
-
 def five_windows(at, side_, tyre, wide, rim=RIM, nuts=range(5)):
     """A dark grey wheel with five deep windows, and on each broad spoke between them a sunk wedge that runs into its nut. Traced from a photograph taken
     straight at a spare wheel. It comes without a hub; what it gives is how far out its face is. `nuts`: which of its five are there; a spare wheel hangs on three."""
