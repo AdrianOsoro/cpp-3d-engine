@@ -30,7 +30,7 @@ LOWER = {
 LOWER_EDGES = [("top middle", "top", "end"), ("lip middle", "lip", "bend"), ("plate middle", "plate", "plate side", "plate foot")]
 
 FOG = [(-0.577, 0.908), (-0.545, 0.877), (-0.520, 0.734), (-0.523, 0.645), (-0.560, 0.608), (-0.612, 0.580), (-0.700, 0.586), (-0.722, 0.594), (-0.787, 0.662), (-0.787, 0.680), (-0.604, 0.787), (-0.630, 0.884), (-0.660, 0.908)]
-PAINT, RAIL = Facets(PAINTED, EDGES, 0.009), Facets(LOWER, LOWER_EDGES, 0.004)
+PAINT, RAIL = Facets(PAINTED, EDGES, 0.005, gives=0.005), Facets(LOWER, LOWER_EDGES, 0.004)
 painted, rail = with_faces(PAINT).across, with_faces(RAIL).across
 
 
@@ -99,22 +99,23 @@ def rail_and_plate():
 
     def ribbed(uv):
         a, z = uv[:, 0], uv[:, 1]
-        up = np.clip((0.530 - z) / 0.022, 0, 1) * np.clip((z - 0.412) / 0.012, 0, 1)
+        up = np.clip((0.538 - z) / 0.016, 0, 1) * np.clip((z - 0.392) / 0.050, 0, 1)
         on = sum(np.clip((a - low) / 0.016, 0, 1) * np.clip((high - a) / 0.016, 0, 1) for low, high in steps)
         return rail(uv) - np.outer(0.019 * on * up, (0, 1, 0))
 
     shape = rounded(whole([(-1.134, 0.548), (-1.116, 0.543), (-1.075, 0.507), (-1.043, 0.471), (-0.990, 0.403)]), [0.01, 0.02, 0.03, 0.03, 0.006, 0.006, 0.03, 0.03, 0.02, 0.01], 0.02)
-    beside = [((a, 0.415), (a, 0.527)) for low, high in steps for a in (low, low + 0.016, high - 0.016, high)]
-    across = [((low, z), (high, z)) for low, high in steps for z in (0.508, 0.530)]
-    panel("silver plate", "bumper silver", ribbed, shape, FORE, roll=0.004, deep=0.016, sunk=-0.006, cell=0.012, folds=beside + across)
+    beside = [((a, 0.415), (a, 0.534)) for low, high in steps for a in (low, low + 0.016, high - 0.016, high)]
+    across = [((low, z), (high, z)) for low, high in steps for z in (0.442, 0.522, 0.538)]
+    panel("silver plate", "bumper silver", ribbed, shape, FORE, roll=0.004, deep=0.016, sunk=-0.006, cell=0.007, folds=beside + across)
     skirt = rounded(whole([(-1.200, 0.440), (-1.090, 0.430), (-0.960, 0.412), (-0.720, 0.400), (-0.690, 0.384), (-0.740, 0.364), (-0.930, 0.370), (-1.090, 0.385), (-1.200, 0.395)]), 0.012)
     panel("skirt", "black plastic", SKIN.across, skirt, FORE, sunk=0.030, cell=0.04)
 
 
 def number_plate():
-    front = -0.958
+    front = -1.040  # before the rail, whose lip it hangs over
     box("number plate", "plate", (-0.186, front - 0.006, 0.539), (0.186, front, 0.673), 0.003)
-    box("plate holder", "black plastic", (-0.190, front - 0.001, 0.537), (0.190, front + 0.050, 0.678), 0.004)
+    box("plate holder", "black plastic", (-0.190, front - 0.001, 0.537), (0.190, front + 0.007, 0.678), 0.004)
+    box("plate holder", "black plastic", (-0.150, front + 0.004, 0.600), (0.150, front + 0.130, 0.640), 0.004)
 
 
 def bumper(arch):

@@ -24,8 +24,9 @@ def _net(at, creases):
     return np.array([tuple(p) for p in made]), np.array([tuple(f) for f in faces]), {frozenset(p) for p in pairs}
 
 
-def _least_bent(places, faces, creases, out):
-    """How far each place stands out if the first ones stand out by `out` and the sheet through them bends as little as it can. At a crease it bends freely."""
+def _least_bent(places, faces, creases, out, gives):
+    """How far each place stands out if the first ones stand out by `out` and the sheet through them bends as little as it can. At a crease it bends freely.
+    `gives`: about how far in metres the first ones may move for a calmer sheet, 0 for not at all; those that lie on the skin itself stay there."""
     beside = {}
     for face in faces:
         for k in range(3):
@@ -45,23 +46,29 @@ def _least_bent(places, faces, creases, out):
             whole += far * long / 2
         who = [a, b, *tips]
         stiff[np.ix_(who, who)] += np.outer(share, share) * long**2 / max(whole, 1e-9)
-    known = len(out)
-    free = stiff[known:, known:] + np.eye(len(places) - known) * 1e-9 * np.trace(stiff) / len(places)
-    return np.concatenate([out, np.linalg.solve(free, -stiff[known:, :known] @ out)])
+    held = np.zeros(len(places), bool)
+    held[:len(out)] = (out == 0) if gives else True
+    aims = np.zeros(len(places))
+    aims[:len(out)] = out
+    pull = np.where(held | (np.arange(len(places)) >= len(out)), 0.0, 0.1 / gives**2 if gives else 0.0)  # 0.1: what one dent of `gives` costs in bending
+    free = stiff[~held][:, ~held] + np.diag(pull[~held]) + np.eye((~held).sum()) * 1e-9 * np.trace(stiff) / len(places)
+    aims[~held] = np.linalg.solve(free, (pull * aims)[~held] - stiff[~held][:, held] @ aims[held])
+    return aims
 
 
 class Facets:
     """`corners`: name to (u, v, millimetres out of the skin). `creases`: lines of names along which an edge runs; everywhere else it is smooth.
-    `soft`: over about which way the edges are rounded. Beyond the outermost corners it is 0."""
+    `soft`: over about which way the edges are rounded. Beyond the outermost corners it is 0.
+    `gives`: how exactly the corners were measured, in metres. Shiny paint shows an error of millimetres as a dent, so they may move by about that."""
 
-    def __init__(self, corners, creases, soft=0.006):
+    def __init__(self, corners, creases, soft=0.006, gives=0.0):
         names = list(corners)
         at, out = np.array([corners[n][:2] for n in names], float), np.array([corners[n][2] for n in names], float) / 1000
         lines = [(names.index(a), names.index(b)) for line in creases for a, b in zip(line, line[1:])]
         self.lines = [(tuple(at[a]), tuple(at[b])) for a, b in lines]
         places, faces, cut = _net(at, lines)
         self.low = at.min(0) - 6 * DOT
-        self.picture = self._drawn(places, faces, _least_bent(places, faces, cut, out), np.ceil(np.ptp(at, 0) / DOT).astype(int) + 13)
+        self.picture = self._drawn(places, faces, _least_bent(places, faces, cut, out, gives), np.ceil(np.ptp(at, 0) / DOT).astype(int) + 13)
         turns = np.arange(-int(2 * soft / DOT), int(2 * soft / DOT) + 1) * DOT
         bell = np.exp(-0.5 * (turns / (soft * 0.6)) ** 2)
         for axis in (0, 1):

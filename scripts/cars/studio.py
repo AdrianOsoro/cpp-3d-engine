@@ -36,7 +36,7 @@ def materials(colour, flakes=0.0):
     material("exhaust steel", (0.30, 0.225, 0.145), 1, 0.36)
     material("soot", (0.020, 0.020, 0.020), 0, 0.9)
     material("satin", (0.20, 0.20, 0.21), 0.8, 0.35)
-    material("bumper silver", (0.20, 0.19, 0.18), 0.7, 0.45)
+    material("bumper silver", (0.46, 0.44, 0.42), 0.7, 0.42)
     material("grey plastic", (0.060, 0.061, 0.064), 0, 0.42)
     material("badge blue", (0.0025, 0.010, 0.060), 0, 0.10, coat=1)
     material("bright blue", (0.004, 0.110, 0.480), 0.4, 0.15, coat=1)
