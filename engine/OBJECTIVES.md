@@ -284,9 +284,9 @@ miniaudio is a sound choice for device output while you write the mixer.
 - [x] Path requests run as jobs with a per-frame limit
 - [x] Paths repaired when blocks change
 - [x] Local avoidance between creatures
-- [ ] Behaviour trees or utility scoring, defined in data
-- [ ] Sight and hearing with staggered updates
-- [ ] Debug view of each creature’s path, target and current decision
+- [x] Behaviour trees or utility scoring, defined in data
+- [x] Sight and hearing with staggered updates
+- [x] Debug view of each creature’s path, target and current decision
 
 ### Game UI
 

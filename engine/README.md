@@ -68,11 +68,11 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `change/` | `changes`: the world changes only by a list of plain changes, and what follows from them by the game's rules. `world_save`: what differs from the region files, kept safe on the disk; inside it `difference` (what differs, and how it goes back into the land) and `changes_file` (the format of the file). `saved_worlds`: the list of saves. |
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `ways/` | Finding a way, the first part of what creatures think with, here for worlds of cells. `cell_steps`: where legs get to from a cell. `way`: a way through the cells, and how to walk it. `way_requests`: ways for many at once with a limit for each step. `journey`: someone who goes somewhere and plans again when the land has changed. |
-| `minds/` | What creatures think with in any kind of game; it knows no world. `keep_apart`: many who walk about without running into each other (ORCA). |
+| `minds/` | What creatures think with in any kind of game; it knows no world. `keep_apart`: many who walk about without running into each other (ORCA). `senses`: whom they see and hear, how sure they are and what they remember. `choices`: what they do next, as a text says it. `squares`: who is near whom. |
 | `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `shapes/` knows only itself, `world/` the shapes, and all others these two; `people/` also the water in `effects/`. |
 | `rigid/shapes/` | Geometry alone. `touch` and `capsule`: where two solids touch. `ground`: land of any triangles, such as hills, roads and bridges. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `weight`: how heavy it is. |
 | `rigid/world/` | `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest, also several that move as one body. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `box_tree` and `box_row`: who is near whom, without asking everybody. |
-| `rigid/people/` | `walker`: someone who walks over all that, up steps and along walls, crouches, climbs ladders, swims, and rides on lifts and turntables. `way_map`: how they find their way. `doll`: people who fall, made of sixteen bones. |
+| `rigid/people/` | `walker`: someone who walks over all that, up steps and along walls, crouches, climbs ladders, swims, and rides on lifts and turntables. `way_map`: how they find their way, and `way_queue`: many who want one at once. `doll`: people who fall, made of sixteen bones. |
 | `rigid/vehicles/` | `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). |
 | `rigid/soft/` | `soft_body`: cloth, nets and jelly, with ready `soft_plans`. |
 | `rigid/breaking/` | `breakable`: things of many parts that tear where they bear too much, with `break_plans` for beams and joints, `stress` (what every seam bears) and `block_solver` (its equations). |
@@ -363,6 +363,25 @@ const engine::Wishes wishes = journey.step(requests, ground, walker);  // the sa
 - `minds/keep_apart` corrects the steps of all who walk so that they do not run into each other. 1,000 in one throng take 1.8 ms on one thread. Walls it does not know: beside a drop there has to be a railing.
 - To see it: `scripts/lab.sh --scene Crossing`.
 - The search itself is `base/search.hpp` (A*). It takes any places and steps, and knows nothing of cells.
+
+## What creatures notice and choose
+
+```
+search                       # goes where it was
+  score 0.7
+  when sure 0.4 to 0.6       # nothing at 0.4, all of its score at 0.6 and above
+  when searched 5 to 4       # seconds; the other way round
+  stays 1                    # second at least
+```
+
+- `minds/senses`: nobody notices at once. Who stands close is noticed in a fifth of a second, who is at the far end in two, and at the edge of the view or half hidden it takes longer. Who is out of sight is
+  remembered with the place where they were seen, and after some seconds forgotten. A noise makes one half sure at most, and carries half as far through walls.
+- To look for walls is dear, so each looks in one step of six, and not all in the same one. 1,000 creatures that look out for each other cost 0.32 ms a step on one thread, and no step more than another
+  by a quarter (`engine_senses_test`).
+- `minds/choices`: what one does next is what gets the most points ("utility scoring"). The points stand in a text, so a creature behaves differently without a compiler. A mistake in it is found when the game
+  starts, with the number of the line.
+- Both know no world: the game says whether the view is clear, and does what was chosen.
+- To see it: `scripts/lab.sh --scene Guards`. Over each head stands what it does and how sure it is; lines show what it sees, where it goes and which place it has in mind.
 
 ## Things and creatures
 
