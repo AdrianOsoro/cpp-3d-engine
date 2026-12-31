@@ -14,6 +14,7 @@
 #include "engine/tools/lab/car_model.hpp"
 #include "engine/tools/lab/noises.hpp"
 #include "engine/tools/lab/scene.hpp"
+#include "engine/tools/lab/street_round.hpp"
 #include "engine/tools/lab/triangles.hpp"
 #include "engine/view/grain.hpp"
 
@@ -28,6 +29,9 @@ constexpr float kStep = 1.0F / 60, kPi = std::numbers::pi_v<float>;
 constexpr float kPark = 46;                  // half of the paved square
 constexpr float kRound = 24, kPace = 9;      // metres from the middle to the ring on which they drive, and metres a second there
 constexpr float kApart = 3.4F;               // from one parked car to the next
+
+// Of real cars, in linear light: dark red, sand, silver, deep blue, graphite, white.
+constexpr std::array<Vec3, 6> kPaints{{{0.17F, 0.012F, 0.015F}, {0.36F, 0.28F, 0.18F}, {0.42F, 0.43F, 0.44F}, {0.015F, 0.035F, 0.12F}, {0.06F, 0.063F, 0.068F}, {0.8F, 0.8F, 0.77F}}};
 
 enum Kind : std::size_t { kGrass, kTar, kPaint, kKinds };
 
@@ -72,6 +76,8 @@ public:
         rigid::Setup ground;
         ground.ground = all.ground();
         world_.add(ground);
+        street_ = std::make_unique<StreetRound>(painter_, world_);
+        painter_.mirror_around(MirrorBox{.from = {0, 1.4, 4}, .low = {-StreetRound::kHalf, 0, -StreetRound::kHalf}, .high = {StreetRound::kHalf, BrickHouse::kHigh + BrickHouse::kRidge, StreetRound::kHalf}});
         for (std::size_t i = 0; i < models_.size(); ++i) {
             const float x = kApart * (static_cast<float>(i) + 0.5F - static_cast<float>(models_.size()) / 2);
             add(i, {{x, 0.02, 0}, turn_about({0, 1, 0}, kPi)}, false);  // their noses to the south, where whoever comes in stands
@@ -83,6 +89,7 @@ public:
         behind_ = behind_before_ = {0, 0, -1};
     }
     ~RealCars() override {
+        painter_.mirror_around({});
         painter_.place_shapes({});
         for (const ShapeHandle shape : shapes_) {
             painter_.forget_shape(shape);
@@ -139,11 +146,12 @@ public:
         groups_.clear();
         for (std::size_t kind = 0; kind < kKinds; ++kind) {
             land_[kind] = {placement(Transform{}, picture.camera.eye), surfaces[kind]};
-            groups_.push_back({.shape = shapes_[kind], .things = {&land_[kind], 1}});
+            groups_.push_back({.shape = shapes_[kind], .things = {&land_[kind], 1}, .surrounds = true});
             if (kind != kPaint) {
                 groups_.back().textures = textures_, groups_.back().layer = kind == kGrass ? 0 : 1;
             }
         }
+        street_->show(picture.camera.eye, groups_);
         for (const auto& model : models_) {
             model->begin();
         }
@@ -155,7 +163,7 @@ public:
             for (std::size_t i = 0; i < 4; ++i) {
                 hubs[i] = between(one.hubs[i], one.car.hub(now, i), part);
             }
-            models_[one.model]->add(picture.camera, one.car.stands(between(one.before, now, part)), hubs, who);
+            models_[one.model]->add(picture.camera, one.car.stands(between(one.before, now, part)), hubs, who, one.paint);
             who += 8;
         }
         for (const auto& model : models_) {
@@ -178,13 +186,14 @@ private:
         rigid::Car car;
         std::size_t model;
         bool drives;
+        std::optional<Vec3> paint;
         Transform before{};
         std::array<Transform, 4> hubs{};
         float gas = 0;
     };
 
     void add(std::size_t model, const Transform& at, bool drives) {
-        One& one = cars_.emplace_back(One{.car = models_[model]->put(world_, at), .model = model, .drives = drives});
+        One& one = cars_.emplace_back(One{.car = models_[model]->put(world_, at), .model = model, .drives = drives, .paint = cars_.empty() ? std::nullopt : std::optional(kPaints[(cars_.size() - 1) % kPaints.size()])});
         one.before = world_.where(one.car.body());
         for (std::size_t i = 0; i < 4; ++i) {
             one.hubs[i] = one.car.hub(one.before, i);
@@ -205,6 +214,7 @@ private:
     Noises noises_;
     CarNoise motors_;
     rigid::World world_;
+    std::unique_ptr<StreetRound> street_;
     std::vector<std::unique_ptr<CarModel>> models_;
     std::vector<One> cars_;  // the first is for whoever takes part
     TextureHandle textures_{};
