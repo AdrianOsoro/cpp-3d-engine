@@ -64,26 +64,6 @@ def nuts_and_hub(at, side_, face_at, nuts=6, cap=0.043, stuff="rim black", way=N
     turned("hub", stuff, at, out, [(face_at - 0.06, 0.088 * base), (face_at - 0.034, 0.086 * base), (face_at - 0.028, 0.080 * base), (face_at - 0.026, 0.046 * wide), (face_at + 0.004, cap), (face_at + 0.010, 0.036 * wide), (face_at + 0.010, 0.0)], 48)
 
 
-def six_windows(at, side_, tyre, wide, rim):
-    """A black wheel with six windows, a bright bracket round the outer side of each."""
-    out, big = (side_, 0, 0), rim / 0.2385
-    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim)
-    half = [(0.2235, 0.030), (0.2130, 0.066), (0.1930, 0.0850), (0.1230, 0.0555)]  # of a bracket, (outwards, aside)
-    within = [(0.1280, 0.0370), (0.1790, 0.0600), (0.1920, 0.0510), (0.2030, 0.0240)]
-    window = [(0.1130, 0.0230), *within]
-    whole = lambda line: np.array([*line, *[(r, -a) for r, a in line[::-1]]]) * big  # noqa: E731
-    holes = []
-    for k in range(6):
-        a = k * np.pi / 3
-        turn = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
-        holes.append(rounded(whole(window), [0.012, 0.03, 0.015, 0.02, 0.03, 0.03, 0.02, 0.015, 0.03, 0.012], 0.02) @ turn)
-        bracket = [*half, *within, *[(r, -a) for r, a in within[::-1]], *[(r, -a) for r, a in half[::-1]]]
-        line = rounded(np.array(bracket) * big, [0.05, 0.03, 0.015, 0.005, 0.005, 0.015, 0.02, 0.03, 0.03, 0.02, 0.015, 0.005, 0.005, 0.015, 0.03, 0.05], 0.02) @ turn
-        panel("rim bracket", "rim silver", disc, line, out, roll=0.0025, deep=0.012, sunk=-0.003, cell=0.03)
-    panel("rim face", "rim black", disc, circle((0, 0), 0.9 * rim + 0.012, 96), out, holes, roll=0.005, deep=0.035, cell=0.02)
-    nuts_and_hub(at, side_, face_at)
-
-
 def turned_by(a):
     return np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
 
@@ -139,22 +119,60 @@ def five_brackets(at, side_, tyre, wide, rim=RIM):
     nuts_and_hub(at, side_, face_at, 5, 0.056, way=0.075, first=np.pi / 2)  # five on a circle of 150 mm
 
 
+def six_brackets(at, side_, tyre, wide, rim):
+    """A black wheel with six windows, each in a bright bracket that is broad at the rim and thin towards the hub, and sunk spokes between them. Measured from a
+    photograph; both halves of a bracket agreed to within a hundredth of the radius."""
+    out, big = (side_, 0, 0), 0.975 * rim
+    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, lip=None)
+    window = with_other_half([(0.646, 0.151), (0.793, 0.257), *arc(0.980, 0.265, 4)]) * big
+    bracket = with_other_half([(0.614, 0.222), (0.822, 0.392), (0.897, 0.407), *arc(1.008, 0.430, 5)]) * big
+    channel = with_other_half([(0.560, 0.105), (0.643, 0.106), (0.905, 0.058), *arc(0.965, 0.075, 3)]) * big
+    bridge = np.array([*with_other_half(arc(1.008, 0.090, 3)), *with_other_half(arc(0.980, 0.090, 3))[::-1]]) * big
+    holes = []
+    for k in range(6):
+        here, between = turned_by(k * np.pi / 3), turned_by((k + 0.5) * np.pi / 3)
+        opening = rounded(window, [0.008, 0.012, 0.007, *[0.0] * 6, 0.007, 0.012, 0.008], 0.02) @ here
+        sunk = rounded(channel, [0.006, 0.02, 0.01, 0.003, *[0.0] * 4, 0.003, 0.01, 0.02, 0.006], 0.02) @ between
+        holes += [opening, sunk]
+        panel("sunk spoke", "rim black", disc, grown(sunk, 0.004), out, roll=0.001, deep=0.020, sunk=0.017, cell=0.02)
+        line = rounded(bracket, [0.010, 0.012, 0.006, 0.001, *[0.0] * 8, 0.001, 0.006, 0.012, 0.010], 0.02) @ here
+        panel("rim bracket", "rim silver", disc, line, out, [grown(opening, 0.0008)], roll=0.002, deep=0.016, sunk=-0.004, cell=0.02)
+        panel("rim bridge", "rim silver", disc, rounded(bridge, 0.0, 0.02) @ between, out, roll=0.0015, deep=0.010, sunk=-0.004, cell=0.02)
+    panel("rim face", "rim black", disc, circle((0, 0), 0.985 * rim, 120), out, holes, roll=0.003, deep=0.045, cell=0.02)
+    nuts_and_hub(at, side_, face_at, 6, 0.046, way=0.0699, first=0)
+
+
 def ten_blades(at, side_, tyre, wide, rim):
-    """A bright wheel of ten blades, two and two a little closer together, each hollowed along one side."""
-    out, big = (side_, 0, 0), rim / 0.2415
-    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, road=True)
-    blade = np.array([(0.040, -0.018), (0.110, -0.0175), (0.180, -0.0240), (0.2290, -0.0350), (0.2315, -0.0060), (0.2290, 0.0190), (0.180, 0.0165), (0.110, 0.0145), (0.040, 0.016)]) * big
-    for k in range(10):
-        s = 1 if k % 2 else -1
-        a = 2 * np.pi * (k // 2) / 5 + s * 0.285
-        turn = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
-        line = rounded(blade * (1, s), [0.004, 0.1, 0.1, 0.004, 0.03, 0.004, 0.1, 0.1, 0.004], 0.02) @ turn
-        panel("blade", "rim silver", disc, line, out, roll=0.004, deep=0.034, cell=0.03)
-        groove = rounded(np.array([(0.100, -0.0135), (0.150, -0.0170), (0.215, -0.0285), (0.213, -0.0190), (0.150, -0.0095)]) * big * (1, s), [0.003, 0.1, 0.004, 0.006, 0.1], 0.02) @ turn
-        panel("blade's hollow", "satin", disc, groove, out, roll=0.001, deep=0.002, sunk=-0.0007, cell=0.03)
-    holes = [circle((0.052 * np.cos(a), 0.052 * np.sin(a)), 0.0098, 20) for a in 2 * np.pi * np.arange(5) / 5 + np.pi / 6 + 0.52]
-    panel("hub face", "rim silver", disc, circle((0, 0), 0.071 * big, 48), out, holes, roll=0.004, deep=0.03, sunk=-0.0015, cell=0.012)
-    nuts_and_hub(at, side_, face_at - 0.012, 5, 0.029, "satin")
+    """A bright wheel of ten blades in pairs, thin at the hub and broad at the rim. From a ridge along one side a blade falls steeply to the opening, and from a
+    fold in its middle gently to the other. Measured from a photograph. It is the same casting on both sides of a car, so seen from outside it always turns one way."""
+    out = (side_, 0, 0)
+    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, road=True, lip=None)
+    broad = [(0.150, 0.135), (0.420, 0.242), (0.650, 0.252), (0.860, 0.286), (0.930, 0.288), (0.970, -0.094), (0.905, -0.066), (0.620, 0.036), (0.320, 0.080), (0.150, 0.104)]
+    slim = [(0.180, -0.085), (0.430, -0.080), (0.550, -0.130), (0.800, -0.236), (0.942, -0.255), (0.800, -0.555), (0.740, -0.500), (0.560, -0.360), (0.300, -0.205), (0.170, -0.115)]
+    ridges = [((0.150, 0.118), (0.880, 0.232), -0.75), ((0.150, 0.118), (0.960, 0.024), 0.28)], [((0.180, -0.098), (0.900, -0.400), -0.75)]  # from, to, how steeply it falls beyond
+
+    def folded(lines, turn):
+        def skin(uv):
+            places, flat = disc(uv), np.asarray(uv) @ turn.T
+            for start, end, steep in lines:
+                way = np.subtract(end, start) / np.linalg.norm(np.subtract(end, start))
+                beyond = (flat - np.array(start) * rim) @ (way[1], -way[0]) * np.sign(steep)
+                places[:, 0] -= side_ * abs(steep) * np.clip(beyond, 0, None)
+            return places
+
+        return skin
+
+    for k in range(5):
+        turn = turned_by(2 * np.pi * k / 5) @ np.diag([side_, 1])
+        for line, lines in zip((broad, slim), ridges):
+            shape = rounded(np.array(line) * rim, [0.003, 0.03, 0.1, 0.02, 0.003, 0.003, 0.1, 0.1, 0.1, 0.003], 0.02) @ turn
+            panel("blade", "rim silver", folded(lines, turn), shape, out, roll=0.002, deep=0.034, sunk=-0.001, cell=0.008, folds=[np.array(ends) * rim @ turn for *ends, _ in lines])
+    panel("rim ring", "rim silver", disc, circle((0, 0), 0.985 * rim, 120), out, [circle((0, 0), 0.915 * rim, 120)], roll=0.003, deep=0.030, cell=0.03)
+    first = np.pi / 2 - side_ * (np.pi / 2 - 0.06)
+    pockets = [circle((0.05715 * np.cos(a), 0.05715 * np.sin(a)), 0.0155, 24) for a in 2 * np.pi * np.arange(5) / 5 + first]
+    panel("hub face", "rim silver", disc, circle((0, 0), 0.400 * rim, 60), out, pockets, roll=0.006, deep=0.03, sunk=0.011, cell=0.012)
+    nuts_and_hub(at, side_, face_at - 0.010, 5, 0.033, "rim silver", way=0.05715, first=first)  # five on a circle of 114.3 mm
+    turned("hub cap", "gloss black", at, out, [(face_at - 0.002, 0.0270), (face_at + 0.0015, 0.0262), (face_at + 0.0020, 0.0)], 40)
 
 
 def hung(at, wheel):
