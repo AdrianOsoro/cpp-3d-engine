@@ -74,6 +74,12 @@ Vec3 nearest_in(const Solid& solid, Vec3 at) {
 
 // Its two ends are balls, and between them is a cylinder.
 float enters_rod(Vec3 half_line, float skin, Vec3 from, Vec3 way) {
+    // Most miss, and for that no root and no division is needed: who never comes near the endless line through the rod does not come near the rod.
+    constexpr float kRounding = 1.001f;
+    const Vec3 across_both = cross(way, half_line);
+    if (const float off = dot(from, across_both); off * off > skin * skin * dot(across_both, across_both) * kRounding) {
+        return 1;
+    }
     const float half = length(half_line);
     const Vec3 along = half > 0 ? half_line * (1 / half) : Vec3{0, 1, 0};
     const float up = dot(from, along), climbs = dot(way, along);

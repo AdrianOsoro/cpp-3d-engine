@@ -42,6 +42,7 @@ BodyId World::add_whole(std::span<const Setup> parts, Vec3 velocity, Vec3 spin) 
     bodies_[lead].reach = reach;
     bodies_[lead].limbs = std::move(limbs);
     follow(bodies_[lead]);
+    note_place(lead);
     ++alive_;
     return {lead, bodies_[lead].round};
 }
@@ -74,6 +75,25 @@ void World::shift(std::uint32_t slot, Vec3 by) {
     lead.where.at = lead.where.at + by, lead.moved = lead.moved + by;
     for (const std::uint32_t limb : lead.limbs) {
         bodies_[limb].where.at = bodies_[limb].where.at + by, bodies_[limb].moved = bodies_[limb].moved + by;
+    }
+}
+
+void World::note_place(std::uint32_t slot) {
+    const Body& lead = bodies_[bodies_[slot].lead];
+    const auto note = [&](std::uint32_t one) {
+        const Body& b = bodies_[one];
+        const Bound now = bound_of(one, 0);
+        // On its way it was also there where it came from, and turned otherwise.
+        const float turned = 2 * std::hypot(lead.turned.x, lead.turned.y, lead.turned.z) * b.reach;
+        const Vec3 low{std::min(-b.moved.x, 0.0f) - turned, std::min(-b.moved.y, 0.0f) - turned, std::min(-b.moved.z, 0.0f) - turned};
+        const Vec3 high{std::max(-b.moved.x, 0.0f) + turned, std::max(-b.moved.y, 0.0f) + turned, std::max(-b.moved.z, 0.0f) + turned};
+        places_.put(one, box_round(Place{now.x0, now.y0, now.z0} + low, Place{now.x1, now.y1, now.z1} + high));
+    };
+    if (lead.limbs.empty()) {
+        note(slot);
+    }
+    for (const std::uint32_t limb : lead.limbs) {
+        note(limb);
     }
 }
 

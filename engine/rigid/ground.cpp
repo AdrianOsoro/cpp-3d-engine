@@ -137,6 +137,10 @@ float Ground::stops_ball(Vec3 from, Vec3 way, float radius, Vec3* out) const {
         if (towards <= 0 || over < 0) {
             return;
         }
+        // As long as it is farther than its radius from the plane, it touches nothing that lies in it: neither face nor edges, for which one takes roots.
+        if (over - radius > towards * first + kNoSeam) {
+            return;
+        }
         if (const float face = (over - radius) / towards; face >= 0 && face < first) {
             const Vec3 touches = from + way * face - t.out * radius;
             bool within = true;

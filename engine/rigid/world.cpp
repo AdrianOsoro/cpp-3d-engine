@@ -69,6 +69,7 @@ BodyId World::add(const Setup& s) {
         b.velocity = s.velocity, b.spin = s.spin;
     }
     set_loose(b);
+    note_place(slot);
     ++alive_;
     return {slot, b.round};
 }
@@ -91,6 +92,7 @@ bool World::remove(BodyId id) {
     std::vector<std::uint32_t> all = std::move(bodies_[id.slot].limbs);
     all.push_back(id.slot);
     for (const std::uint32_t slot : all) {
+        places_.take_out(slot);
         bodies_[slot].alive = false;
         ++bodies_[slot].round;
         bodies_[slot].ground.reset();
@@ -451,6 +453,9 @@ void World::step(float seconds, Jobs* jobs) {
         follow(bodies_[i]);
     }
     stop_at_walls();
+    for (const std::uint32_t i : moving_) {
+        note_place(i);
+    }
     fall_asleep(seconds);
 }
 
