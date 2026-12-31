@@ -1,5 +1,7 @@
 # What others made is unchanged, has its licence, and stands in THIRD_PARTY.md with its version. Run as a test: cmake -DROOT=... -P third_party.cmake
 # After an update on purpose: the number this test then complains of goes in here, the new version there.
+cmake_minimum_required(VERSION 3.28)  # a script has to say so itself, or IN_LIST means nothing to it before CMake 4
+
 set(copies  # folder | version | SHA-256 over those of its files, one after another in the order of their names
   "engine/card/fsr1|1.20210629|dc1419908b75244a063573c0dc730ad924b4f178c09ca4bc4daa78f60ce35914"
   "engine/panel/imgui|1.93.1|618db60c28e2efdc26b08920a20915eb6e79e09cedc4865279e0211ec4749fa3"
