@@ -10,7 +10,7 @@ from ute_8_skin import GAP, SKIN, with_faces
 FORE, MIDDLE = (0, -1, 0), SKIN.ahead
 CORNER = [(-0.247, 0.843), (-0.287, 0.862), (-0.335, 0.893), (-0.370, 0.921), (-0.392, 0.942)]  # the seam between wing and bumper, from the arch up to the lamp
 
-# What stands out of the smooth skin, and by how many millimetres -----------------------------------------------------------------------------------------
+# What stands out of the smooth skin, and by how many millimetres. Those at 0 are held there (see Facets): within a face that would be a dimple
 PAINTED = {
     "ring middle": (MIDDLE - 0.02, 0.700, 12), "ring foot": (-1.143, 0.697, 12), "ring bend": (-1.120, 0.700, 12), "ring side": (-0.997, 0.788, 12), "ring top": (-0.961, 0.918, 8),
     "face middle": (MIDDLE - 0.02, 0.725, -3), "face foot": (-1.121, 0.722, -3), "face side": (-1.026, 0.788, -2), "face bend": (-1.031, 0.887, -4), "face top": (-1.055, 0.945, -3), "face lamp": (-0.969, 0.948, 2),
@@ -19,7 +19,7 @@ PAINTED = {
     "tip": (-1.011, 0.694, 41), "tip within": (-1.051, 0.695, 4), "ridge": (-0.863, 0.574, 52), "rail top": (-0.994, 0.581, 22), "rail bend": (-0.905, 0.500, 68), "rail foot": (-0.850, 0.396, 74),
     "low bend": (-0.802, 0.487, 62), "low side": (-0.585, 0.501, 34), "foot": (-0.732, 0.380, 62), "foot side": (-0.500, 0.372, 24), "arch foot": (-0.412, 0.372, 8), "arch": (-0.405, 0.560, 4), "arch high": (-0.360, 0.720, 2),
     "fog inmost": (-0.765, 0.668, -20), "fog foot": (-0.630, 0.581, 10), "fog low": (-0.536, 0.640, 6), "fog side": (-0.537, 0.735, 8), "fog high": (-0.554, 0.878, 6), "fog top": (-0.672, 0.908, 6), "fog bend": (-0.636, 0.786, 22),
-    "block foot": (-0.817, 0.787, 17), "block top": (-0.764, 0.902, 8), "flat": (-0.916, 0.725, 0),
+    "block foot": (-0.817, 0.787, 17), "block top": (-0.764, 0.902, 8), "flat": (-0.916, 0.725, 0.1),
     "seam": (-0.420, 0.958, 0), "seam arch": (-0.247, 0.843, 0), "lamp": (-0.600, 0.940, 0), "lamp end": (-0.957, 0.955, 0), "beyond": (MIDDLE - 0.02, 1.0, -3), "below": (MIDDLE - 0.02, 0.36, -32)}
 EDGES = [("ring middle", "ring foot", "ring bend", "ring side", "ring top"), ("face middle", "face foot", "face side", "face bend", "face top"), ("fog inmost", "tip", "ridge", "fog foot"), ("tip", "tip within"),
          ("ridge", "rail bend"), ("low side", "low bend", "rail bend"), ("fog bend", "block foot", "ring side"), ("fog top", "block top", "ring top"), ("rail top", "rail bend", "rail foot"), ("hollow middle", "hollow", "hollow end")]
