@@ -4,7 +4,7 @@ import numpy as np
 from cab import LEFT, wheel_house
 from panels import box, circle, grown, panel, rounded, smooth, sweep, turned
 from s70_skin import table
-from ute_6_skin import EDGE, GAP, LAMP_TOP, SEAM, SKIN, bonnet, nose, side, u_at, wing, wing_top
+from ute_6_skin import EDGE, GAP, LAMP_FORE, LAMP_TOP, SEAM, SKIN, bonnet, nose, side, u_at, wing, wing_top
 
 FORE = (0, -1, 0)
 DOOR = [(0.775, 0.512), (0.702, 0.605), (0.679, 0.747), (0.669, 0.878), (0.664, 1.007), (0.670, 1.135), (0.691, 1.225), (0.729, 1.340)]  # the front door's fore edge
@@ -13,8 +13,10 @@ FLARE = [(0.556, 0.447), (0.532, 0.603), (0.470, 0.750), (0.369, 0.868), (0.243,
 IN, OUT = smooth(ARCH), smooth(FLARE)  # the arch over the wheel, its inner and its outer edge
 JOINT = (-0.350, 0.868)  # there the line between wing and bumper meets the arch
 GRILLE = [(0.150, 1.121), (0.420, 1.113), (0.455, 1.103), (0.472, 1.070), (0.490, 1.010), (0.490, 0.912), (0.452, 0.839), (0.420, 0.806), (0.319, 0.777), (0.150, 0.770)]  # half of its opening, (x, z)
-LAMP_SIDE = [(0.820, 1.030), (0.829, 0.970), (0.834, 0.900), (0.828, 0.857), (0.806, 0.834)]
-LAMP_LOW = [(0.748, 0.827), (0.595, 0.819), (0.611, 0.912)]
+# The lamps' outer edge stands upright on the car: as far back at its top as at its foot. As the nose narrows upwards, only (u, z) on the skin can say that.
+LAMP_SIDE = [(-0.516, 1.045), (-0.519, 0.985), (-0.527, 0.931), (-0.546, 0.897), (-0.585, 0.858), (-0.632, 0.834)]
+LAMP_LOW = [(-0.674, 0.827), (-0.888, 0.819), (-0.876, 0.912)]
+CREASE = (-0.462, 0.908)  # the line between wing and bumper, between lamp and arch
 
 
 def both(half):
@@ -26,14 +28,14 @@ def on_side(points):  # (x, z) on the nose to (u, v) of the skin
 
 
 def lamp_line():
-    return rounded(on_side([*LAMP_TOP, *LAMP_SIDE, *LAMP_LOW, (0.4925, 0.912), (0.4925, 1.010), (0.4745, 1.070)]), [0.006, 0.3, 0.3, 0.2, 0.05, 0.03, 0.2, 0.3, 0.2, 0.05, 0.03, 0.2, 0.012, 0.004, 0.004, 0.02, 0.02], 0.02)
+    return rounded([*on_side(LAMP_FORE), *LAMP_TOP, *LAMP_SIDE, *LAMP_LOW, *on_side([(0.4925, 0.912), (0.4925, 1.010), (0.4745, 1.070)])], [0.006, 0.3, 0.3, 0.3, 0.3, 0.15, 0.04, 0.03, 0.15, 0.3, 0.1, 0.05, 0.1, 0.08, 0.2, 0.012, 0.004, 0.004, 0.02, 0.02], 0.02)
 
 
 def wings():
-    seam = [(u, float(wing_top(u))) for u in np.linspace(0.42, float(u_at(SEAM)), 60)]
+    seam = [(u, float(wing_top(u))) for u in np.linspace(0.42, SEAM, 60)]
     flare = [p for p in OUT if p[0] > JOINT[0]]
-    line = [*DOOR, (0.700, float(wing_top(0.7))), (0.560, float(wing_top(0.56))), *seam, *on_side([*LAMP_TOP[3:], *LAMP_SIDE[:3]]), (-0.455, 0.893), JOINT, *flare[::-1], (0.700, 0.447), (0.775, 0.460)]
-    radii = [0.05, 0.12, 0.4, 0.4, 0.4, 0.4, 0.2, 0.05, 0.03, 0.02, 0.02, *[0.0] * (len(seam) - 2), 0.003, 0.2, 0.05, 0.03, 0.2, 0.3, 0.02, 0.1, 0.004, *[0.0] * len(flare), 0.01, 0.01]
+    line = [*DOOR, (0.700, float(wing_top(0.7))), (0.560, float(wing_top(0.56))), *seam, *LAMP_TOP[3:], *LAMP_SIDE[:3], CREASE, JOINT, *flare[::-1], (0.700, 0.447), (0.775, 0.460)]
+    radii = [0.05, 0.12, 0.4, 0.4, 0.4, 0.4, 0.2, 0.05, 0.03, 0.02, 0.02, *[0.0] * (len(seam) - 2), 0.003, 0.15, 0.04, 0.03, 0.15, 0.3, 0.02, 0.1, 0.004, *[0.0] * len(flare), 0.01, 0.01]
     panel("wing", "paint", wing, grown(rounded(line, radii), -GAP), LEFT, deep=0.05, cell=0.016, mirror=True)
     arch(side, IN, OUT)
     wheel_house(side, IN, (0.0, 0.42))
@@ -77,9 +79,9 @@ def bumper():
     r = SKIN.round_nose
     s = lambda u, z: (u - SKIN.ahead, z)  # noqa: E731
     flare = [s(*p) for p in OUT[::-1] if p[0] < JOINT[0]]
-    half = [*flare, s(*JOINT), s(-0.455, 0.893), *r([*LAMP_SIDE[2:], *LAMP_LOW, *GRILLE[5:]])]
+    half = [*flare, s(*JOINT), s(*CREASE), *[s(*p) for p in (*LAMP_SIDE[2:], *LAMP_LOW)], *r(GRILLE[5:])]
     low = r([(0.690, 0.451), (0.626, 0.424), (0.450, 0.424), (0.395, 0.448)])
-    radii = [0.02, *[0.0] * (len(flare) - 1), 0.004, 0.1, 0.02, 0.05, 0.03, 0.2, 0.012, 0.004, 0.006, 0.05, 0.05, 0.2, 0.2]
+    radii = [0.02, *[0.0] * (len(flare) - 1), 0.004, 0.1, 0.02, 0.05, 0.1, 0.08, 0.2, 0.012, 0.004, 0.006, 0.05, 0.05, 0.2, 0.2]
     line = rounded([*half, *[(-a, z) for a, z in half[::-1]], *[(-a, z) for a, z in low], *low[::-1]], [*radii, *radii[::-1], 0.1, 0.02, 0.02, 0.03, 0.03, 0.02, 0.02, 0.1], 0.02)
     fog = rounded(r(FOG), [0.012, 0.012, 0.012, 0.03, 0.03, 0.012, 0.012, 0.03], 0.012)
     slot = rounded(r(both([(0.150, 0.664), (0.408, 0.660), (0.422, 0.600), (0.396, 0.555), (0.150, 0.566)])), [0.3, 0.012, 0.02, 0.012, 0.3, 0.3, 0.012, 0.02, 0.012, 0.3], 0.02)
@@ -127,13 +129,13 @@ def grille():
                 sweep("grille brick", "rim silver", brick, [(-0.006, -0.0036), (0.006, -0.0036), (0.004, 0.0036), (-0.006, 0.0036)], (0, 0, 1))
     # The double bar: one bright ring as wide as the car, on a black bed.
     ring_ = lambda x, low, high, r: rounded([(x, low), (x, high), (0.2, high), (-0.2, high), (-x, high), (-x, low), (-0.2, low), (0.2, low)], [r, r, 0, 0, r, r, 0, 0], 0.02)  # noqa: E731
-    panel("bar's bed", "gloss black", nose(-0.004), ring_(0.688, 0.909, 1.032, 0.036), FORE, roll=0.010, deep=0.05, cell=0.02)
-    panel("double bar", "chrome", nose(-0.014), ring_(0.657, 0.921, 1.017, 0.028), FORE, [ring_(0.632, 0.9455, 0.9925, 0.013)], roll=0.006, deep=0.03, cell=0.012)
+    panel("bar's bed", "gloss black", nose(-0.004), ring_(0.700, 0.909, 1.032, 0.036), FORE, roll=0.010, deep=0.05, cell=0.02)
+    panel("double bar", "chrome", nose(-0.014), ring_(0.672, 0.921, 1.017, 0.028), FORE, [ring_(0.647, 0.9455, 0.9925, 0.013)], roll=0.006, deep=0.03, cell=0.012)
     for z in (0.953, 0.961, 0.969, 0.977, 0.985):
         bar(0.450, z, 0.0018, -0.010, "black plastic")
-    panel("bar's end", "black plastic", nose(-0.012), rounded([(0.462, 0.950), (0.624, 0.950), (0.624, 0.988), (0.470, 0.988)], 0.010), FORE, roll=0.003, deep=0.01, cell=0.02, mirror=True)
+    panel("bar's end", "black plastic", nose(-0.012), rounded([(0.462, 0.950), (0.639, 0.950), (0.639, 0.988), (0.470, 0.988)], 0.010), FORE, roll=0.003, deep=0.01, cell=0.02, mirror=True)
     for row, z in enumerate((0.9565, 0.9690, 0.9815)):
-        for x in np.arange(0.482 + 0.017 * (row % 2), 0.612, 0.034):
+        for x in np.arange(0.482 + 0.017 * (row % 2), 0.628, 0.034):
             sweep("bar's brick", "satin", nose(-0.0155)(np.column_stack([np.linspace(x - 0.009, x + 0.009, 3), np.full(3, z)])), [(-0.003, -0.003), (0.003, -0.003), (0.003, 0.003), (-0.003, 0.003)], (0, 0, 1), mirror=True)
     # A plain badge: whose car it is, it does not say.
     oval = circle((0, 0), 1, 72) * (0.140, 0.062) + (0, 0.969)
@@ -148,16 +150,16 @@ def lamps():
     panel("lamp cover", "clear", side, grown(line, -0.010), facing, roll=0.001, deep=0.002, sunk=0.003, cell=0.018, mirror=True)
     s = lambda points: np.array(on_side(points))  # noqa: E731
     # The light for the day: a C that follows the lamp's outer edge.
-    outer = [(0.640, 1.102), (0.748, 1.103), (0.784, 1.092), (0.804, 1.060), (0.816, 0.970), (0.820, 0.900), (0.811, 0.860), (0.782, 0.843), (0.625, 0.834)]
-    inner = [(0.627, 0.843), (0.774, 0.852), (0.797, 0.867), (0.807, 0.900), (0.803, 0.970), (0.791, 1.055), (0.774, 1.083), (0.745, 1.092), (0.640, 1.091)]
-    c = rounded(s([*outer, *inner]), [0.004, 0.05, 0.03, 0.05, 0.3, 0.05, 0.03, 0.05, 0.004, 0.004, 0.05, 0.02, 0.03, 0.3, 0.05, 0.02, 0.04, 0.004], 0.015)
+    outer = [(-0.985, 1.086), (-0.825, 1.097), (-0.685, 1.101), (-0.608, 1.091), (-0.571, 1.078), (-0.557, 1.056), (-0.560, 0.993), (-0.571, 0.935), (-0.587, 0.902), (-0.629, 0.857), (-0.658, 0.845), (-0.753, 0.838), (-0.863, 0.833)]
+    inner = [(-0.863, 0.842), (-0.753, 0.848), (-0.664, 0.856), (-0.640, 0.868), (-0.603, 0.909), (-0.588, 0.940), (-0.577, 0.995), (-0.574, 1.050), (-0.583, 1.066), (-0.616, 1.080), (-0.690, 1.089), (-0.825, 1.085), (-0.985, 1.075)]
+    c = rounded([*outer, *inner], [0.004, 0.3, 0.3, 0.05, 0.03, 0.03, 0.3, 0.05, 0.05, 0.05, 0.05, 0.3, 0.004, 0.004, 0.3, 0.05, 0.03, 0.05, 0.05, 0.3, 0.02, 0.02, 0.04, 0.3, 0.3, 0.004], 0.015)
     panel("day light", "day light", side, c, facing, roll=0.002, deep=0.03, sunk=0.010, cell=0.010, mirror=True)
     turn = rounded(s([(0.510, 1.052), (0.640, 1.056), (0.660, 1.078), (0.520, 1.089)]), 0.006, 0.015)
     panel("indicator", "white lamp", side, turn, facing, [grown(turn, -0.006)], roll=0.002, deep=0.03, sunk=0.014, cell=0.012, mirror=True)
     panel("indicator bowl", "lamp bowl", side, grown(turn, -0.005), facing, roll=0.004, deep=0.02, sunk=0.028, cell=0.012, mirror=True)
     # Three lenses one above the other in a bright bowl, and a bright shelf below.
     for low, high in ((0.872, 0.928), (0.935, 0.991), (0.998, 1.054)):
-        cell = rounded(s([(0.712, low), (0.778, low), (0.774, high), (0.712, high)]), 0.008, 0.012)
+        cell = rounded([(-0.716, low), (-0.634, low), (-0.634, high), (-0.716, high)], 0.008, 0.012)
         panel("lens frame", "chrome", side, cell, facing, [grown(cell, -0.006)], roll=0.002, deep=0.03, sunk=0.018, cell=0.012, mirror=True)
         panel("lens bowl", "lamp bowl", side, grown(cell, -0.006), facing, roll=0.006, deep=0.02, sunk=0.034, cell=0.010, mirror=True)
         way = np.array(facing) / np.linalg.norm(facing)

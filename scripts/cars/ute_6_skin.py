@@ -34,10 +34,11 @@ roof = Roof(table([(1.00, 1.680), (1.13, 1.727), (1.28, 1.766), (1.55, 1.805), (
 
 
 # The bonnet, which has to meet the wings, the lamps and the grille ------------------------------------------------------------------------------------------
-LAMP_TOP = [(0.470, 1.104), (0.568, 1.110), (0.680, 1.117), (0.755, 1.117), (0.789, 1.110), (0.808, 1.090)]  # the lamps' upper edge, (x, z)
-SEAM = 0.680  # there the line between bonnet and wing leaves the lamp
+LAMP_FORE = [(0.470, 1.104), (0.568, 1.110)]  # the lamps' upper edge on the nose, (x, z)
+LAMP_TOP = [(-0.830, 1.113), (-0.740, 1.117), (-0.678, 1.118), (-0.594, 1.113), (-0.544, 1.101), (-0.521, 1.084)]  # and on round the corner, (u, z) on the skin
+SEAM = -0.678  # there the line between bonnet and wing leaves the lamp
 def wing_top(u):  # v of that line: from the lamp's edge over the shoulder, and along the top of the wing
-    turned = smooth((np.asarray(u, float) - float(u_at(SEAM))) / 0.34)
+    turned = smooth((np.asarray(u, float) - SEAM) / 0.20)
     return 1.117 * (1 - turned) + SKIN.over(np.maximum(u, -0.74), 1.05 + 0.45 * smooth((np.asarray(u, float) + 0.55) / 0.60)) * turned
 
 
@@ -46,10 +47,10 @@ MIDDLE = table([(-0.87, 1.116), (-0.80, 1.128), (-0.70, 1.158), (-0.50, 1.208), 
 
 def bonnet_edge():
     """From the foot of the windscreen along wing, lamp and grille to the middle of the nose: places on the skin."""
-    u = np.linspace(0.42, float(u_at(SEAM)), 60)
+    u = np.linspace(0.42, SEAM, 60)
     beside = wing(np.column_stack([u, wing_top(u)]))
-    ahead = nose(-0.004)(np.array([*LAMP_TOP[1::-1], (0.455, 1.108), (0.420, 1.116), (0.300, 1.120), (0.150, 1.122), (0.0, 1.122)]))
-    return np.concatenate([beside, ahead])
+    ahead = nose(-0.004)(np.array([*LAMP_FORE[::-1], (0.455, 1.108), (0.420, 1.116), (0.300, 1.120), (0.150, 1.122), (0.0, 1.122)]))
+    return np.concatenate([beside, side(np.array(LAMP_TOP[1::-1])), ahead])
 
 
 EDGE = bonnet_edge()
