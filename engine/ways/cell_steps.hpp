@@ -39,6 +39,9 @@ struct StandingHash {
     }
 };
 Place place_of(const Standing& at);
+Standing cell_of(Place feet);  // whether anybody can stand there or not
+// What a way from one to the other costs at least, if nothing is in the way: straight across the squares, then along them.
+float least_between(const Standing& a, const Standing& b);
 
 class CellSteps {
 public:

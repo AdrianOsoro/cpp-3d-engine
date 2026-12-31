@@ -17,6 +17,16 @@ float metres(std::int64_t grains) { return static_cast<float>(grains) / static_c
 
 Place place_of(const Standing& at) { return place_of(Spot{at.x * kGrains + kHalf, at.feet, at.z * kGrains + kHalf}); }
 
+Standing cell_of(Place feet) {
+    const Spot spot = spot_of(feet);
+    return {static_cast<std::int32_t>(spot[0] >> kGrainBits), static_cast<std::int32_t>(spot[2] >> kGrainBits), static_cast<std::int32_t>(spot[1])};
+}
+
+float least_between(const Standing& a, const Standing& b) {
+    const auto x = static_cast<float>(std::abs(a.x - b.x)), z = static_cast<float>(std::abs(a.z - b.z));
+    return std::max(x, z) + (std::numbers::sqrt2_v<float> - 1) * std::min(x, z);
+}
+
 Span3 CellSteps::box(const Standing& at) const {
     const Grains x = at.x * kGrains + kHalf, z = at.z * kGrains + kHalf;
     return {{x - legs_.half_width, at.feet, z - legs_.half_width}, {x + legs_.half_width, Grains{at.feet} + legs_.height, z + legs_.half_width}};
@@ -153,9 +163,7 @@ std::span<const CellSteps::Step> CellSteps::from(const Standing& at) {
 }
 
 std::optional<Standing> CellSteps::standing(Place feet) {
-    const Spot spot = spot_of(feet);
-    const auto cell = [](Grains at) { return static_cast<std::int32_t>(at >> kGrainBits); };
-    const Standing here{cell(spot[0]), cell(spot[2]), static_cast<std::int32_t>(spot[1])};
+    const Standing here = cell_of(feet);
     // First the cell itself, then the neighbour whose middle is nearest.
     std::array<std::pair<double, Standing>, 9> around{};
     std::size_t count = 0;

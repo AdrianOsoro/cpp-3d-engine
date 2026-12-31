@@ -280,7 +280,7 @@ miniaudio is a sound choice for device output while you write the mixer.
 ### AI
 
 - [x] A* on the block grid, with jump and fall costs
-- [ ] Hierarchical paths across chunks for long distances
+- [x] Hierarchical paths across chunks for long distances
 - [x] Path requests run as jobs with a per-frame limit
 - [x] Paths repaired when blocks change
 - [x] Local avoidance between creatures

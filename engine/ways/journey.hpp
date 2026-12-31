@@ -1,5 +1,5 @@
 // Someone who wants to get somewhere: asks for a way, walks it, looks whether it still holds when the land has changed, and asks again when not, or when
-// something stands in the way. One for each creature that is on its way.
+// something stands in the way. Of a long way it knows only the next part, and asks for the one after that in time. One for each creature that is on its way.
 #pragma once
 
 #include <cstddef>
@@ -28,7 +28,8 @@ public:
     int times_asked() const { return asked_; }
 
 private:
-    void ask(WayRequests& requests, const Walker& walker);
+    void ask(WayRequests& requests, Place from);
+    void look_ahead(WayRequests& requests, const Walker& walker);
     bool still_holds(Ground& ground);
 
     Legs legs_;
