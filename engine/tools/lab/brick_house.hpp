@@ -44,6 +44,7 @@ public:
         engine::Transform at;
         engine::Vec3 walls{1, 1, 1}, door{0.02F, 0.09F, 0.07F};  // by how much the colour of the bricks or the plaster is changed; and the door's colour
         bool plastered = false;
+        float lit = 0;  // how brightly lamps shine behind its windows
     };
     BrickHouse(engine::Painter& painter, const Coverings& coverings);
     ~BrickHouse();

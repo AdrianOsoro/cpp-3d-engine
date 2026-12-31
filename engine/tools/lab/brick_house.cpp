@@ -79,6 +79,9 @@ Surface BrickHouse::surface_of(std::size_t stuff, const One& house) {
         const Vec3 colour = stuff == kBrick ? house.walls : house.door;
         surface.red = colour.x, surface.green = colour.y, surface.blue = colour.z;
     }
+    if (stuff == kGlass) {
+        surface.shines = {house.lit, house.lit * 0.55F, house.lit * 0.22F};
+    }
     return surface;
 }
 
@@ -88,7 +91,7 @@ void BrickHouse::throw_light(std::span<const One> houses, BouncedLight& light) c
         for (std::size_t i = 0; i < kStuffs; ++i) {
             const Surface surface = surface_of(i, house);
             const Vec3 picture = coverings_.colour(i == kBrick && house.plastered ? Coverings::plaster : kLayers[i]);
-            light.add(shapes[i], house.at, {surface.red * picture.x, surface.green * picture.y, surface.blue * picture.z});
+            light.add(shapes[i], house.at, {surface.red * picture.x, surface.green * picture.y, surface.blue * picture.z}, {surface.shines[0], surface.shines[1], surface.shines[2]});
         }
     }
 }
