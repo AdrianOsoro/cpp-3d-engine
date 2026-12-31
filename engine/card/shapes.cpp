@@ -167,7 +167,7 @@ void Shapes::list() {
     shown_.clear();
     casters_.clear();
     panes_.clear();
-    triangles_ = calls_ = 0;
+    triangles_ = calls_ = ahead_ = 0;
     staying_ = 0;
     for (const ShapeGroup& group : groups_) {
         const Kept* const shape = kept_.find(group.shape);
@@ -300,16 +300,18 @@ void Shapes::bind(SDL_GPURenderPass* pass, const Shown& shown) const {
     textures_.bind_relief(pass, 9, shown.reliefs);
 }
 
-void Shapes::draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::optional<bool> moving, bool holed) {
+std::size_t Shapes::draw_with(const CardPipeline& pipeline, SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, std::optional<bool> moving, bool holed, std::size_t& calls) const {
+    std::size_t triangles = 0;
     SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
     for (const Shown& shown : shown_) {
         if (!shown.only_shadow && !shown.clear && (!moving || shown.moves == *moving) && shown.holed == holed) {
             bind(pass, shown);
             const std::size_t drawn = draw(buffer, pass, shown, {}, [this](const Caster& ball) { return seen(ball); });
-            triangles_ += drawn;
-            calls_ += drawn > 0 ? 1 : 0;
+            triangles += drawn;
+            calls += drawn > 0 ? 1 : 0;
         }
     }
+    return triangles;
 }
 
 bool Shapes::any(std::optional<bool> moving, bool holed) const {
@@ -317,14 +319,15 @@ bool Shapes::any(std::optional<bool> moving, bool holed) const {
 }
 
 void Shapes::draw_ahead(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) {
+    std::size_t calls = 0;  // the numbers of the picture count what is lit
     // Those with holes last: the card can only leave out what is hidden by something whole.
     if (any({}, false)) {
         const NamedWork work(buffer, "how near shapes are");
-        draw_with(programs_.ahead, buffer, pass, {}, false);
+        ahead_ += draw_with(programs_.ahead, buffer, pass, {}, false, calls);
     }
     if (any({}, true)) {
         const NamedWork work(buffer, "holes of shapes");
-        draw_with(programs_.cut, buffer, pass, {}, true);
+        ahead_ += draw_with(programs_.cut, buffer, pass, {}, true, calls);
     }
 }
 
@@ -332,7 +335,7 @@ void Shapes::draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, boo
     for (const bool holed : {false, true}) {
         if (any(moving, holed)) {
             const NamedWork work(buffer, moving ? (holed ? "moving shapes with holes" : "shapes that move") : (holed ? "shapes with holes" : "shapes"));
-            draw_with(moving ? (holed ? programs_.holed_moving : programs_.moving) : (holed ? programs_.holed : programs_.still), buffer, pass, moving, holed);
+            triangles_ += draw_with(moving ? (holed ? programs_.holed_moving : programs_.moving) : (holed ? programs_.holed : programs_.still), buffer, pass, moving, holed, calls_);
         }
     }
 }

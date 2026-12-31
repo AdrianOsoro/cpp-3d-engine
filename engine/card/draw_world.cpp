@@ -70,6 +70,7 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
         puffs->draw_in_scene(buffer, to.pass, *this, camera.eye);
     }
     numbers.triangles += models->triangles() + shapes->triangles();
+    numbers.depth_triangles = shapes->ahead();
     numbers.calls += models->calls() + shapes->calls();
 }
 
