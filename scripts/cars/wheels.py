@@ -48,13 +48,15 @@ def tyre_on_rim(at, side_, tyre, wide, rim):
     return disc, face_at
 
 
-def nuts_and_hub(at, side_, face_at):
+def nuts_and_hub(at, side_, face_at, nuts=6, cap=0.043, stuff="rim black"):
     out = np.array([side_, 0, 0])
-    for k in range(6):
-        a = k * np.pi / 3 + np.pi / 6 + 0.52
-        nut = np.asarray(at) + (side_ * (face_at - 0.030), 0.064 * np.cos(a), 0.064 * np.sin(a))
+    way = 0.064 if nuts == 6 else 0.052  # from the middle to a nut
+    for k in range(nuts):
+        a = k * 2 * np.pi / nuts + np.pi / 6 + 0.52
+        nut = np.asarray(at) + (side_ * (face_at - 0.030), way * np.cos(a), way * np.sin(a))
         turned("wheel nut", "chrome", nut, out, [(-0.01, 0.0105), (0.014, 0.0100), (0.020, 0.006), (0.020, 0.0)], 6)
-    turned("hub", "rim black", at, out, [(face_at - 0.06, 0.088), (face_at - 0.034, 0.086), (face_at - 0.028, 0.080), (face_at - 0.026, 0.046), (face_at + 0.004, 0.043), (face_at + 0.010, 0.036), (face_at + 0.010, 0.0)], 48)
+    wide = cap / 0.043
+    turned("hub", stuff, at, out, [(face_at - 0.06, 0.088 * wide), (face_at - 0.034, 0.086 * wide), (face_at - 0.028, 0.080 * wide), (face_at - 0.026, 0.046 * wide), (face_at + 0.004, cap), (face_at + 0.010, 0.036 * wide), (face_at + 0.010, 0.0)], 48)
 
 
 def six_forks(at, side_, tyre, wide, rim=RIM):
@@ -88,6 +90,24 @@ def six_windows(at, side_, tyre, wide, rim):
         panel("rim bracket", "rim silver", disc, line, out, roll=0.0025, deep=0.012, sunk=-0.003, cell=0.03)
     panel("rim face", "rim black", disc, circle((0, 0), 0.9 * rim + 0.012, 96), out, holes, roll=0.005, deep=0.035, cell=0.02)
     nuts_and_hub(at, side_, face_at)
+
+
+def ten_blades(at, side_, tyre, wide, rim):
+    """A bright wheel of ten blades, two and two a little closer together, each hollowed along one side."""
+    out, big = (side_, 0, 0), rim / 0.2415
+    disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim)
+    blade = np.array([(0.040, -0.018), (0.110, -0.0175), (0.180, -0.0240), (0.2290, -0.0350), (0.2315, -0.0060), (0.2290, 0.0190), (0.180, 0.0165), (0.110, 0.0145), (0.040, 0.016)]) * big
+    for k in range(10):
+        s = 1 if k % 2 else -1
+        a = 2 * np.pi * (k // 2) / 5 + s * 0.285
+        turn = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
+        line = rounded(blade * (1, s), [0.004, 0.1, 0.1, 0.004, 0.03, 0.004, 0.1, 0.1, 0.004], 0.02) @ turn
+        panel("blade", "rim silver", disc, line, out, roll=0.004, deep=0.034, cell=0.03)
+        groove = rounded(np.array([(0.100, -0.0135), (0.150, -0.0170), (0.215, -0.0285), (0.213, -0.0190), (0.150, -0.0095)]) * big * (1, s), [0.003, 0.1, 0.004, 0.006, 0.1], 0.02) @ turn
+        panel("blade's hollow", "satin", disc, groove, out, roll=0.001, deep=0.002, sunk=-0.0007, cell=0.03)
+    holes = [circle((0.052 * np.cos(a), 0.052 * np.sin(a)), 0.0098, 20) for a in 2 * np.pi * np.arange(5) / 5 + np.pi / 6 + 0.52]
+    panel("hub face", "rim silver", disc, circle((0, 0), 0.071 * big, 48), out, holes, roll=0.004, deep=0.03, sunk=-0.0015, cell=0.012)
+    nuts_and_hub(at, side_, face_at - 0.012, 5, 0.029, "satin")
 
 
 def hung(at, wheel):

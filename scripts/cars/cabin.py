@@ -20,7 +20,7 @@ def window(name, skin, hole, facing, mirror=False, clear="glass", frame=0.016, l
     panel(name + " pane", clear, skin, grown(hole, -frame + 0.004), facing, roll=0.001, deep=0.003, sunk=lies, mirror=mirror)
 
 
-def inside_cab():
+def inside_cab(mirror=(0, 1.135, 1.735)):
     """Floor, dashboard, seats and steering wheel, where a car of the 70 series has them. For others: see moved()."""
     box("floor", "dark", (-0.77, 0.55, 0.47), (0.77, 2.74, 0.56), 0.01)
     box("fire wall", "dark", (-0.76, 0.52, 0.50), (0.76, 0.60, 1.24), 0.01)
@@ -40,7 +40,8 @@ def inside_cab():
     sweep("steering column", "black plastic", [(-0.39, 1.06, 1.20), (-0.39, 0.84, 1.08)], ring(0.05, 16))
     for a in (0, 2.4, 3.9, np.pi):
         sweep("spoke", "black plastic", [(-0.39, 1.05, 1.20), np.array([-0.39, 1.05, 1.20]) + 0.18 * np.array([np.cos(a), np.sin(a) * np.sin(lean), np.sin(a) * np.cos(lean)])], ring(0.013, 8))
-    box("mirror within", "black plastic", (-0.12, 1.12, 1.70), (0.12, 1.15, 1.77), 0.012)
+    x, y, z = mirror
+    box("mirror within", "black plastic", (x - 0.12, y - 0.015, z - 0.035), (x + 0.12, y + 0.015, z + 0.035), 0.012)
 
 
 def below(axles, back, crosses, tracks, tyre):
