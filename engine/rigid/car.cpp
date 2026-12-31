@@ -108,12 +108,13 @@ float Car::inertia(std::size_t wheel) const {
     return 0.5f * kWheelWeighs * std::numbers::pi_v<float> * w.radius * w.radius * w.wide * w.radius * w.radius;
 }
 
-float Car::speed(const World& world) const { return -dot(world.velocity(body_), turned(world.where(body_).turn, {0, 0, 1})); }
+float Car::speed(const World& world) const { return -dot(world.velocity(body_), turned(stands(world.where(body_)).turn, {0, 0, 1})); }
 
 Transform Car::hub(const Transform& body, std::size_t wheel) const {
     const Wheel& w = wheels_[wheel];
     const Vec3 at = plan_.wheels[wheel].at + Vec3{0, w.up, 0};
-    return {body.at + turned(body.turn, at), body.turn * turn_about({0, 1, 0}, -w.steers) * turn_about({1, 0, 0}, -w.angle)};
+    const Quat turn = stands(body).turn;
+    return {body.at + turned(turn, at), turn * turn_about({0, 1, 0}, -w.steers) * turn_about({1, 0, 0}, -w.angle)};
 }
 
 // All wheels roll round one point, on the line through those that do not steer: so the inner one steers more (Ackermann).
@@ -237,7 +238,7 @@ void Car::drive(World& world, const Controls& controls, float seconds) {
 }
 
 void Car::find_roads(const World& world) {
-    const Transform body = world.where(body_);
+    const Transform body = stands(world.where(body_));
     float farthest = 0;
     for (const WheelPlan& w : plan_.wheels) {
         farthest = std::max(farthest, length(w.at) + 2 * w.radius + plan_.travel + kReachesOn);
@@ -265,7 +266,7 @@ void Car::run_motor(const World& world, const Controls& controls, float seconds)
 Car::Hold Car::hold_of(const World& world, std::size_t wheel, float seconds) const {
     const Wheel& w = wheels_[wheel];
     const WheelPlan& plan = plan_.wheels[wheel];
-    const Transform& body = world.where(body_);
+    const Transform body = stands(world.where(body_));
     Hold h{.wheel = wheel, .arm = w.at - body.at, .out = w.out};
     const Vec3 ahead = turned(body.turn, {std::sin(w.steers), 0, -std::cos(w.steers)});
     h.side = unit(cross(ahead, h.out));  // to the right

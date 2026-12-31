@@ -39,7 +39,7 @@ struct Surface {
     float rough = 1;                     // as in Material
     std::array<float, 3> shines{};       // light of its own, on top of what it throws back; 1 is as bright as a Material that glows
     float metal = 0;                     // as in Material. If the colour is black and it shines, it is a lamp and mirrors nothing
-    float clear = 0;                     // how much of the light that gets in passes through: 0 is solid, window glass about 0.9. Then it throws no shadow
+    float clear = 0;                     // how much of the light that gets in passes through: 0 is solid, window glass about 0.9. Then it throws no shadow, and is clearer yet where its picture is
     float varnish = 0;                   // 1: under a clear, smooth layer that mirrors by itself, as the paint of a car
     float varnish_rough = 0.05F;
     float unused = 0;                    // the card reads four at a time
