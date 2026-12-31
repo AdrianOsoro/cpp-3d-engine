@@ -123,7 +123,16 @@ class Mover:
                 whole = {bone: before[0][bone].slerp(whole[bone], share) for bone in whole}
                 hips = before[1].lerp(hips, share)
             made.append((whole, hips))
+        start = self.left_stands(n, X[first:last], way) if name != "idle" else 0
+        made = made[start:] + made[:start]
         return self.grounded(made, stands), np.linalg.norm(way) * scale / (count * dt), count * dt
+
+    @staticmethod
+    def left_stands(n, X, way):
+        """The frame in which the left foot goes back right below the hips. Each round starts there: walking and running can only be mixed, at the speeds
+        between them, if both have the same foot on the ground at the same time."""
+        ahead = (X[:, n["LeftAnkle"]] - X[:, n["Hips"]]) @ (way / np.linalg.norm(way))
+        return next(i for i in range(len(ahead)) if ahead[i - 1] > 0 >= ahead[i])
 
     @staticmethod
     def facing(c, s):
