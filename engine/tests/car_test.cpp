@@ -1,6 +1,7 @@
 // A car against what the textbooks of vehicle dynamics say (Gillespie, Fundamentals of Vehicle Dynamics; Milliken, Race Car Vehicle Dynamics): how it
 // stands, starts, stops, turns, holds on a slope and tips over; over kerbs and bridges; and what it costs.
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -89,6 +90,40 @@ void test_stands() {
     CHECK(std::abs(d.world.where(d.body).at.y - 0.57) < 5e-4 && std::abs(front / mg - kRear / (kFront + kRear)) < 0.005f && d.world.asleep(d.body));
     d.go({.gas = 0.3f}, 1);
     CHECK(!d.world.asleep(d.body) && d.car.speed(d.world) > 1);
+}
+
+// A lower half with a cabin behind its middle, looking east: such a whole has axes of its own, askew in the car. It stands and drives like any other.
+void test_whole() {
+    World world;
+    Drive::lay(world, {});
+    const Quat east = turn_about({0, 1, 0}, -kPi / 2);
+    std::array<Setup, 2> parts;
+    parts[0].solid.half = {0.8f, 0.3f, 2}, parts[0].density = 1000 / (8 * 0.8f * 0.3f * 2);
+    parts[1].solid.half = {0.7f, 0.3f, 0.9f}, parts[1].density = 200 / (8 * 0.7f * 0.3f * 0.9f);
+    const Vec3 lower{0, 0.5f, 0}, cabin{0, 1.1f, 0.6f}, middle = lower * (1000.0f / 1200) + cabin * (200.0f / 1200);
+    parts[0].where = {Place{} + turned(east, lower), east}, parts[1].where = {Place{} + turned(east, cabin), east};
+    const BodyId body = world.add_whole(parts);
+    CarPlan plan = small_car();
+    for (WheelPlan& w : plan.wheels) {
+        w.at = {w.at.x, 0.32f - middle.y, w.at.z - middle.z};
+    }
+    plan.lies = back(world.where(body).turn) * east;
+    CHECK(std::abs(plan.lies.w) < 0.9999f);  // or this test would show nothing
+    Car car(world, body, plan);
+    const auto go = [&](const Controls& controls, int steps) {
+        for (int i = 0; i < steps; ++i) {
+            car.drive(world, controls, kStep), world.step(kStep);
+        }
+    };
+    go({}, 180);
+    const Place at = world.where(body).at;
+    const float front = (car.wheels()[0].load + car.wheels()[2].load) / (1200 * kG), lever = (kRear - middle.z) / (kFront + kRear);
+    const Vec3 up = turned(car.stands(world.where(body)).turn, {0, 1, 0});
+    std::println("a car of two solids stands {:.2f} mm from where it should, {:.1f} % in front, the lever's law says {:.1f}", (static_cast<float>(at.y) - middle.y) * 1000, front * 100, lever * 100);
+    CHECK(std::abs(static_cast<float>(at.y) - middle.y) < 1e-3f && std::abs(front - lever) < 0.005f && up.y > 0.9999f);
+    go({.gas = 0.5f}, 120);
+    const Vec3 way = world.where(body).at - at;
+    CHECK(car.speed(world) > 3 && way.x > 3 && std::abs(way.z) < 0.05f && std::abs(way.y) < 0.05f);
 }
 
 // The driven axle carries more the harder it pushes: a = g * grip * front / (length - grip * height). And with all wheels braking a = g * grip.
@@ -300,6 +335,7 @@ void test_wrong_and_cost() {
 int main() {
     test_tyre();
     test_stands();
+    test_whole();
     test_starts_and_stops();
     test_turns();
     test_slopes();

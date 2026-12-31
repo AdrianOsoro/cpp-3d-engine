@@ -158,6 +158,18 @@ The script converts it with `engine_convert`, which says what it leaves out, and
 a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and light of its own are there, and so are bones and movements: the lab plays them one after another. A surface is as much metal
 as its picture says on average; pictures of light and shade are not there yet.
 `tests/models/lamp.gltf`, `crate.gltf`, `chair.glb`, `chest.glb` and `person.glb` are five to try; Blender made the last three, by the scripts beside them. A `.shape` from before 1 January 2027 has to be converted anew.
+Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes are drawn from far to near, each as a whole, throw no shadow, and mirror as brightly as anything else.
+
+**Cars of our own.** `scripts/build-cars.sh` draws them with Blender from measures (`scripts/cars/`: `panels.py` has the tools, each car its own files; nothing in them is
+from anybody's model, and they wear no maker's name) and makes them ready to drive; a colour can follow the folder:
+
+```bash
+scripts/build-cars.sh build/cars 0.30,0.02,0.02
+scripts/lab.sh --cars build/cars
+```
+
+What the physics has to know of a car (its box, wheels and mass) stands in a short text beside its shapes, `car.txt`; `tools/lab/car_facts.hpp` reads it. A model
+from elsewhere that you may use is made ready by `scripts/prepare-cars.sh`.
 
 ## From a cell to a pixel
 
@@ -646,7 +658,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
 - **Smooth things and water mirror what stands around them.** `CardPainter::draw_mirrors` follows each look through the depths of the picture
   before (`shaders/mirror.glsl`) and takes the light it finds there; where that picture does not show it, the sky is mirrored as before. Rough
   things send each look a little astray, four pixels share theirs, and the smoothing over time does the rest. `engine_card_mirrors_test` works
-  out by geometry which pixels of a mirror floor must show a glowing ball: at most 6 of 100 of them do not, and at most 3 of 1,000 others do.
+  out by geometry which pixels of a mirror floor must show a glowing ball: at most 6 of 100 of them do not, and at most 3 of 1,000 others do;
+  and that the edges of a line on the ground stay straight in an upright mirror, right to the pixel.
   It takes about 1.2 ms where water fills all of 1920 x 1080 points, and 0.3 ms for a few shiny balls. A second drawing of the whole
   world, seen from under the water, would be exact, but would cost as much again as the world does, for each height of water.
 - **A room without a window is dark.** `CellLight` (voxel/cell_light.hpp) lets the light of the sky, and of cells whose `Look::light` is not 0,
@@ -955,7 +968,7 @@ with the 67 % it chose.
 - People and loose boxes throw shadows only up to about 80 m from the eye. At very close range the edge of a shadow has
   small teeth of 8 mm, because things do not lie on the texels as blocks do.
 - Water and smooth things mirror only what the picture shows: not what lies outside it, behind something, or behind the eye. There they show the
-  sky, or an even ground. How thick things are is a guess, 0.7 m. Without `--smooth time` nothing but the sky is mirrored.
+  sky, or an even ground. How thick things are is a guess, 0.7 m, and 0.2 m at their rims. Without `--smooth time` nothing but the sky is mirrored.
 - Waves are only slopes, painted on flat water: the shore has the steps of the cells, there is no foam, and what lies in the water is not
   bent. From a bank the far waves look like long streaks. An eye under water sees no water.
 - When a player digs a new lake, far away it stands as high as its coarse cells, until its region is loaded again.

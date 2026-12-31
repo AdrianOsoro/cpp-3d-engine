@@ -3,6 +3,7 @@
 
 #include <cgltf.h>
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <span>
@@ -24,5 +25,8 @@ std::string must_be_near(const char* uri);
 
 // Adds them all to `out`, in their order, with the pictures and reliefs that they wear. `folder`: where the model lies.
 void add_materials(Read& out, std::span<const cgltf_material> materials, const std::filesystem::path& folder);
+
+// Moves, turns and scales places on a picture as the material says. True if it did: then where the picture's right is has to be worked out anew.
+bool lay_as_told(const cgltf_material* material, std::vector<std::array<float, 2>>& textures);
 
 }  // namespace convert

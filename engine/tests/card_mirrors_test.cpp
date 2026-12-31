@@ -150,6 +150,62 @@ void test_rest(Card& card) {
     CHECK(scene.look(camera, true) == scene.look(camera, false));
 }
 
+// An upright mirror beside a bright line on the ground, as the side of a car beside a painted one. The edges of the line have to be straight in it: the
+// depths that are asked are half as fine as the picture, and teeth would come of it.
+void test_straight_edges(Card& card) {
+    Scene scene(card);
+    const Camera camera = Camera::looking({4.5, 2.4, 8.5}, {0, 0.6, 0}, 40, kWidth, kHeight);
+    const float wide = 0.08F, middle = 1.3F;  // the line, along x; half its width, and how far before the mirror
+    for (const float lean : {0.1F, 0.2F}) {  // the mirror looks to the south, and that much down
+        const Quat upright = turn_about({1, 0, 0}, 1.5707963F + lean);
+        const Vec3 outwards = turned(upright, {0, 1, 0});
+        std::array<ShapeThing, 1> line{};
+        std::array<ShapeThing, 2> plates{};
+        scene.painter.draw_mirrors(true);
+        scene.painter.forget_pictures();
+        for (int i = 0; i < 60; ++i) {
+            plates[0] = {.at = placement(Transform{{0, 0, 0}, {}}, camera.eye), .surface = {.red = 0.1F, .green = 0.1F, .blue = 0.1F}};
+            plates[1] = {.at = sized(placement(Transform{{0, 0.7, 0}, upright}, camera.eye), {0.08F, 1, 0.02F}), .surface = {.red = 0.9F, .green = 0.9F, .blue = 0.9F, .rough = 0, .metal = 1}};
+            line[0] = {.at = sized(placement(Transform{{0, 0.002, static_cast<double>(middle)}, {}}, camera.eye), {1, 1, wide / 30}), .surface = {.red = 0, .green = 0, .blue = 0, .shines = {0, 0.8F, 0}}};
+            const std::array<ShapeGroup, 2> groups{{{.shape = scene.flat, .things = plates}, {.shape = scene.flat, .things = line}}};
+            scene.painter.place_shapes(groups);
+            scene.painter.draw(camera, {});
+        }
+        const Picture picture = scene.painter.rgb();
+        int inside = 0, missed = 0, outside = 0, wrong = 0;
+        for (int y = 0; y < kHeight; ++y) {
+            for (int x = 0; x < kWidth; ++x) {
+                // How far from the line's middle the look lands, of this pixel and of the ones above and below: only where all agree is there anything to say.
+                const auto by = [&](float down) {
+                    const float right = ((static_cast<float>(x) + 0.5F) / kWidth * 2 - 1) * camera.half_width, up = (1 - (static_cast<float>(y) + 0.5F + down) / kHeight * 2) * camera.half_height;
+                    const Vec3 way = camera.forward + camera.right * right + camera.up * up;
+                    const float along = dot(Place{0, 0.7, 0} - camera.eye, outwards) / dot(way, outwards);
+                    const Place on = camera.eye + way * along;
+                    const Vec3 bounced = way - outwards * (2 * dot(way, outwards));
+                    if (std::abs(on.x) > 2.2 || on.y < 0.2 || on.y > 1.2 || bounced.y > -0.01F) {
+                        return -1.0F;
+                    }
+                    return std::abs(static_cast<float>(on.z) + bounced.z * static_cast<float>(-on.y) / bounced.y - middle) / wide;
+                };
+                const float above = by(-1.25F), below = by(1.25F), here = by(0);
+                if (above < 0 || below < 0 || here < 0) {
+                    continue;
+                }
+                const std::size_t i = 3 * static_cast<std::size_t>(y * kWidth + x);
+                const bool green = picture[i + 1] > picture[i] + 40;
+                if (std::max({above, below, here}) < 1) {
+                    ++inside, missed += green ? 0 : 1;
+                } else if (std::min({above, below, here}) > 1) {
+                    ++outside, wrong += green ? 1 : 0;
+                }
+            }
+        }
+        std::println("a line in a mirror that leans by {}: {} pixels show it, {} of them do not; {} do not, {} of them show it", lean, inside, missed, outside, wrong);
+        CHECK(inside > 500 && outside > 10'000);
+        CHECK(missed * 100 < inside && wrong * 100 < inside);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -163,4 +219,5 @@ int main() {
     test_place(*card);
     test_moving_eye(*card);
     test_rest(*card);
+    test_straight_edges(*card);
 }

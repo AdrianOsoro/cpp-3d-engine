@@ -271,6 +271,9 @@ private:
         }
         if (const cgltf_accessor* const from = find(piece, cgltf_attribute_type_texcoord)) {
             textures = floats<2>(*from, cgltf_type_vec2, count);
+            if (lay_as_told(piece.material, textures)) {
+                tangents.clear();
+            }
         }
         tell(find(piece, cgltf_attribute_type_color) != nullptr, "colours painted on corners");
 
@@ -397,7 +400,7 @@ Read read(const std::filesystem::path& path) {
     must_succeed(cgltf_parse(&options, bytes.data(), bytes.size(), &raw));
     const Data data(raw);
     for (const char* const needed : std::span(data->extensions_required, data->extensions_required_count)) {
-        if (std::string_view(needed) != "KHR_materials_emissive_strength") {
+        if (constexpr std::array<std::string_view, 2> kKnown{"KHR_materials_emissive_strength", "KHR_texture_transform"}; std::ranges::find(kKnown, needed) == kKnown.end()) {
             refuse("it needs the extension " + std::string(needed) + ", which we do not know");
         }
     }

@@ -4,7 +4,8 @@
 //   Car car(world, chassis, small_car());
 //   each step:   car.drive(world, {.gas = 1, .steer = -0.3f}, seconds);   world.step(seconds);
 //
-// The body looks north (-z), and its middle is the car's centre of mass: the lower, the harder it is to tip over.
+// The body looks north (-z), and its middle is the car's centre of mass: the lower, the harder it is to tip over. A whole of several solids gets axes
+// of its own from World::add_whole(); then CarPlan::lies says how the car lies in them.
 #pragma once
 
 #include <cstddef>
@@ -26,6 +27,7 @@ struct WheelPlan {
 struct CarPlan {
     std::vector<WheelPlan> wheels;
     MotorPlan motor;
+    Quat lies{};                         // from the car's axes (x right, y up, z back) to the body's: back(world.where(body).turn) * how the car stands
     float hertz = 1.5f, damping = 0.4f;  // of the springs: how often the car would bob in a second, and how soon that ends (1: at once)
     float travel = 0.12f;                // metres that a wheel can go up from where it is at rest
     float anti_roll = 0.5f;              // of the springs' stiffness: how much the two wheels of an axle hold each other level
@@ -68,6 +70,7 @@ public:
     const CarPlan& plan() const { return plan_; }
     BodyId body() const { return body_; }
     Transform hub(const Transform& body, std::size_t wheel) const;  // where to draw it: its axle is the turn's x
+    Transform stands(const Transform& body) const { return {body.at, body.turn * plan_.lies}; }  // the car in its own axes: x right, y up, z back
     float speed(const World& world) const;                          // metres a second, forwards
     int gear() const { return gears_.gear(); }
     float revolutions() const { return gears_.revolutions(); }

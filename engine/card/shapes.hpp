@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -23,6 +24,7 @@ public:
     struct Programs {
         CardPipeline still;
         CardPipeline moving;  // only for smoothing over time
+        CardPipeline clear;
     };
     // Its pipelines are made at once, so that no frame has to wait for them. `over_time`: see make_scene_pipeline().
     static Programs programs(SDL_GPUDevice* device, SDL_GPUSampleCount samples, bool over_time);
@@ -41,9 +43,10 @@ public:
     void send(SDL_GPUCommandBuffer* buffer, bool before);
     void draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);         // while edges are smoothed over time only those that stand still
     void draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // and here the others. The third uniform is that of moved.glsl
-    // Into a shadow map, whose own pipeline is bound. `shift`: from the map's middle to the eye. Returns how many triangles that were.
+    void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // what light passes through, from far to near
+    // Into a shadow map, whose own pipeline is bound. `shift`: from the map's middle to the eye. Returns how many triangles that were. Without what is clear.
     std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
-    // The same for a picture of depths as the eye sees them. Without what only throws a shadow.
+    // The same for a picture of depths as the eye sees them. Without what only throws a shadow, or is clear.
     void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
     bool any_in_view() const;
     std::span<const Caster> casters() const { return casters_; }  // of this picture
@@ -73,7 +76,7 @@ private:
         const Kept* shape;
         ShapeHandle handle;
         std::uint32_t first, things;
-        bool only_shadow;
+        bool only_shadow, clear;
         TextureHandle textures, reliefs;
         std::uint32_t layer;
         bool moves;  // they say who they are, and somebody wants to know
@@ -86,9 +89,10 @@ private:
     void list();  // what is shown, from groups_
     bool bends(const Kept& shape, const ShapeGroup& group) const;
     void list_bending(const Kept& shape, const ShapeGroup& group, Shown shown);
-    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift) const;  // returns how many triangles
+    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift, std::optional<std::uint32_t> only = {}) const;  // returns how many triangles. `only`: this one of its things
 
     SDL_GPUDevice* device_;
+    void bind(SDL_GPURenderPass* pass, const Shown& shown) const;
     void draw_all(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, bool moving);
 
     Programs programs_;
@@ -97,6 +101,11 @@ private:
     std::vector<ShapeGroup> groups_;
     std::vector<Shown> shown_;
     std::vector<Caster> casters_;
+    struct Pane {  // a thing that light passes through
+        float distance;
+        std::uint32_t shown, thing;
+    };
+    std::vector<Pane> panes_;
     CardBuffer things_;
     CardTransfer way_;
     OldPlaces old_;

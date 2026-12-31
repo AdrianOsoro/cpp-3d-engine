@@ -42,6 +42,21 @@ std::string must_be_near(const char* uri) {
 
 namespace {
 
+std::array<const cgltf_texture_view*, 3> pictures_on(const cgltf_material& from) {  // the first that is there says how all of them lie
+    const cgltf_pbr_metallic_roughness& look = from.pbr_metallic_roughness;
+    return {&look.base_color_texture, &from.normal_texture, &look.metallic_roughness_texture};
+}
+const cgltf_texture_view* leading(const cgltf_material& from) {
+    const auto all = pictures_on(from);
+    const auto found = std::ranges::find_if(all, [](const cgltf_texture_view* view) { return view->texture != nullptr; });
+    return found == all.end() ? nullptr : *found;
+}
+std::array<float, 5> place_of(const cgltf_texture_view& view) {
+    const cgltf_texture_transform& t = view.transform;
+    return view.has_transform ? std::array{t.offset[0], t.offset[1], t.rotation, t.scale[0], t.scale[1]} : std::array{0.0F, 0.0F, 0.0F, 1.0F, 1.0F};
+}
+bool same_place(const cgltf_texture_view& a, const cgltf_texture_view& b) { return place_of(a) == place_of(b); }
+
 constexpr std::int64_t kMostPoints = std::int64_t{1} << 28;  // of all pictures together: a gigabyte
 
 class Materials {
@@ -66,13 +81,38 @@ public:
             to.picture = picture_of(look.base_color_texture);
         }
         add_relief(from, to);
+        for (const cgltf_texture_view* const other : pictures_on(from)) {
+            tell(other->texture != nullptr && !same_place(*other, *leading(from)), "that the pictures of a surface lie on it in different ways: all lie as its colour does");
+        }
         tell(from.occlusion_texture.texture != nullptr || from.emissive_texture.texture != nullptr, "its pictures of shade and of light of its own");
-        tell(from.alpha_mode != cgltf_alpha_mode_opaque, "what lets light through: it will be solid");
+        add_layers(from, to);
         tell(from.double_sided != 0, "the back of its surfaces, which matters only for thin sheets such as leaves (if it has none, tick 'Backface Culling' in Blender's material, and this line goes)");
         out_.model.materials.push_back(std::move(to));
     }
 
 private:
+    static constexpr float kBarely = 1.0F / 255;
+    // What light passes through, and clear varnish.
+    void add_layers(const cgltf_material& from, ShapeMaterial& to) {
+        const auto part = [](float value) { return std::clamp(value, 0.0F, 1.0F); };  // NaN stays one, and must_fit() refuses it
+        const float mean = (to.colour[0] + to.colour[1] + to.colour[2]) / 3;
+        if (from.has_transmission) {
+            to.clear = part(from.transmission.transmission_factor * mean);  // it takes away as much as its colour says, but for each colour the same
+        }
+        if (from.alpha_mode == cgltf_alpha_mode_blend && from.has_pbr_metallic_roughness) {
+            to.clear = std::max(to.clear, part(1 - from.pbr_metallic_roughness.base_color_factor[3]));
+        }
+        if (from.alpha_mode == cgltf_alpha_mode_blend && to.clear == 0 && to.picture != kNoPicture) {
+            // Its picture says how clear each spot is. The painter asks the picture itself, once it knows that this is something clear at all.
+            const std::vector<std::uint8_t>& points = out_.model.pictures[to.picture].rgba;
+            for (std::size_t i = 3; i < points.size() && to.clear == 0; i += 4) {
+                to.clear = points[i] < 255 ? kBarely : 0;
+            }
+        }
+        to.varnish = from.has_clearcoat ? part(from.clearcoat.clearcoat_factor) : 0;
+        to.varnish_rough = to.varnish > 0 ? part(from.clearcoat.clearcoat_roughness_factor) : ShapeMaterial{}.varnish_rough;
+        tell(from.alpha_mode == cgltf_alpha_mode_mask || (from.alpha_mode == cgltf_alpha_mode_blend && to.clear == 0), "holes that a picture cuts into a surface: it will be whole");
+    }
     void tell(bool there, std::string what) { convert::tell(out_.left_out, there, std::move(what)); }
 
     void add_relief(const cgltf_material& from, ShapeMaterial& to) {
@@ -110,7 +150,6 @@ private:
             tell(true, "pictures that lie on a second set of places (UV map)");
             return nullptr;
         }
-        tell(from.has_transform != 0, "that a picture is moved, turned or scaled on its surface");
         const cgltf_sampler* const how = from.texture->sampler;
         tell(how != nullptr && (how->wrap_s != cgltf_wrap_mode_repeat || how->wrap_t != cgltf_wrap_mode_repeat), "that a picture ends, or is mirrored, at its edge: it repeats");
         return image;
@@ -190,6 +229,21 @@ void add_materials(Read& out, std::span<const cgltf_material> materials, const s
     for (const cgltf_material& material : materials) {
         reader.add(material);
     }
+}
+
+// The extension KHR_texture_transform. The matrix that its text prints turns the other way round than its own example; three.js and Blender follow the example.
+bool lay_as_told(const cgltf_material* material, std::vector<std::array<float, 2>>& textures) {
+    const cgltf_texture_view* const view = material != nullptr ? leading(*material) : nullptr;
+    if (view == nullptr || !view->has_transform) {
+        return false;
+    }
+    const auto [right, down, turned, wide, high] = place_of(*view);
+    const float c = std::cos(turned), s = std::sin(turned);
+    for (std::array<float, 2>& at : textures) {
+        const float u = at[0] * wide, v = at[1] * high;
+        at = {right + c * u + s * v, down - s * u + c * v};
+    }
+    return true;
 }
 
 }  // namespace convert
