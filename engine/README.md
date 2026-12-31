@@ -160,7 +160,7 @@ as its picture says on average; pictures of light and shade are not there yet.
 `tests/models/lamp.gltf`, `crate.gltf`, `chair.glb`, `chest.glb` and `person.glb` are five to try; Blender made the last three, by the scripts beside them. A `.shape` from before 1 January 2027 has to be converted anew.
 Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes are drawn from far to near, each as a whole, throw no shadow, and mirror as brightly as anything else.
 
-**Cars of our own.** `scripts/build-cars.sh` draws them with Blender from measures (`scripts/cars/`: `panels.py` has the tools, each car its own files; nothing in them is
+**Cars of our own.** `scripts/build-cars.sh` draws them with Blender from measures (`scripts/cars/`: `panels.py`, `wheels.py` and `studio.py` serve any car, `s70_*.py` what two of them share, `ute_70.py` and `wagon_70.py` are one car each; `list.txt` names them all; nothing in them is
 from anybody's model, and they wear no maker's name) and makes them ready to drive; a colour can follow the folder:
 
 ```bash
