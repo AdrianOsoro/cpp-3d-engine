@@ -60,11 +60,16 @@ struct ShaderReads {
     std::uint32_t samplers = 0, buffers = 0, uniforms = 0;
 };
 CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const std::uint32_t> code, SDL_GPUShaderStage stage, const ShaderReads& reads);
-// For what stands in the world, hidden by whatever is nearer. `clear`: tints what lies behind it and hides nothing. `over_time`: edges are
+enum class Cover : std::uint8_t {
+    whole,  // hides what lies behind it
+    clear,  // tints it, and hides nothing
+    holed,  // hides it but for its holes, and is seen from both sides
+};
+// For what stands in the world, hidden by whatever is nearer. `over_time`: edges are
 // smoothed over time, so the scene has a second picture, see moved.glsl. These leave it alone, as the land does.
-CardPipeline make_scene_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, bool clear, SDL_GPUSampleCount samples, bool over_time);
+CardPipeline make_scene_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Cover cover, SDL_GPUSampleCount samples, bool over_time);
 // For what moves and says where it was: it writes the second picture too.
-CardPipeline make_moving_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, SDL_GPUSampleCount samples);
+CardPipeline make_moving_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Cover cover, SDL_GPUSampleCount samples);
 SDL_GPUColorTargetDescription left_alone();  // that second picture, for a pipeline that is made elsewhere
 // From one picture to another, or to several of the same format. `mixes`: with what is there already, by the share that the program gives as its fourth number.
 CardPipeline make_picture_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& whole, const CardShader& fragment, SDL_GPUTextureFormat format = kPictureFormat, bool mixes = false,

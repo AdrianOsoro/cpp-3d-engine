@@ -70,7 +70,7 @@ struct Into {
     bool only_first = false;  // the others are there, and stay as they are
 };
 
-enum class Does : std::uint8_t { hides, tints, outlines, fills_rest, finishes, mixes, lies_on_top, connects, connects_through };
+enum class Does : std::uint8_t { hides, hides_from_both_sides, tints, outlines, fills_rest, finishes, mixes, lies_on_top, connects, connects_through };
 
 CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Does what, SDL_GPUSampleCount samples, SDL_GPUTextureFormat format, Into into = {}) {
     const bool connects = what == Does::connects || what == Does::connects_through;
@@ -105,12 +105,14 @@ CardPipeline pipeline(SDL_GPUDevice* device, const char* name, const CardShader&
         info.target_info.has_depth_stencil_target = true;
         info.target_info.depth_stencil_format = kDepthFormat;
         info.depth_stencil_state.enable_depth_test = what != Does::connects_through;
-        info.depth_stencil_state.enable_depth_write = what == Does::hides;
+        info.depth_stencil_state.enable_depth_write = what == Does::hides || what == Does::hides_from_both_sides;
         // The sky lies at depth 0, exactly where nothing else was drawn.
         info.depth_stencil_state.compare_op = what == Does::fills_rest ? SDL_GPU_COMPAREOP_GREATER_OR_EQUAL : SDL_GPU_COMPAREOP_GREATER;
     }
     return make_pipeline(device, name, info);
 }
+
+Does does(Cover cover) { return cover == Cover::clear ? Does::tints : cover == Cover::holed ? Does::hides_from_both_sides : Does::hides; }
 
 }  // namespace
 
@@ -127,12 +129,12 @@ CardShader make_shader(SDL_GPUDevice* device, const char* name, std::span<const 
     return make_shader(device, name, info);
 }
 
-CardPipeline make_scene_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, bool clear, SDL_GPUSampleCount samples, bool over_time) {
-    return pipeline(device, name, vertex, fragment, clear ? Does::tints : Does::hides, samples, kLightFormat, {.pictures = over_time ? 2U : 1U, .only_first = true});
+CardPipeline make_scene_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Cover cover, SDL_GPUSampleCount samples, bool over_time) {
+    return pipeline(device, name, vertex, fragment, does(cover), samples, kLightFormat, {.pictures = over_time ? 2U : 1U, .only_first = true});
 }
 
-CardPipeline make_moving_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, SDL_GPUSampleCount samples) {
-    return pipeline(device, name, vertex, fragment, Does::hides, samples, kLightFormat, {.pictures = 2});
+CardPipeline make_moving_pipeline(SDL_GPUDevice* device, const char* name, const CardShader& vertex, const CardShader& fragment, Cover cover, SDL_GPUSampleCount samples) {
+    return pipeline(device, name, vertex, fragment, does(cover), samples, kLightFormat, {.pictures = 2});
 }
 
 SDL_GPUColorTargetDescription left_alone() {

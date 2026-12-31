@@ -5,10 +5,13 @@ file(GLOB lab_parts CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*.cpp)
 add_library(engine_lab_scenes OBJECT ${lab_parts})
 target_link_libraries(engine_lab_scenes PUBLIC engine_rigid)
 
-# The person that some of them show, made from its glTF as a game would do it.
-set(person ${CMAKE_CURRENT_BINARY_DIR}/models/person.shape)
-set(person_from ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/person.glb)
-add_custom_command(OUTPUT ${person} COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/models
-  COMMAND engine_convert ${person_from} ${person} DEPENDS engine_convert ${person_from} VERBATIM)
-target_sources(engine_lab_scenes PRIVATE ${person})
-target_compile_definitions(engine_lab_scenes PRIVATE LAB_PERSON="${person}")
+# The people that some of them show, made from their glTF as a game would do it.
+set(people_in ${CMAKE_CURRENT_BINARY_DIR}/people)
+file(GLOB people CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/people/*.glb)
+foreach(person_from ${people})
+  cmake_path(GET person_from STEM person)
+  add_custom_command(OUTPUT ${people_in}/${person}.shape COMMAND ${CMAKE_COMMAND} -E make_directory ${people_in}
+    COMMAND engine_convert ${person_from} ${people_in}/${person}.shape DEPENDS engine_convert ${person_from} VERBATIM)
+  target_sources(engine_lab_scenes PRIVATE ${people_in}/${person}.shape)
+endforeach()
+target_compile_definitions(engine_lab_scenes PRIVATE LAB_PEOPLE="${people_in}")
