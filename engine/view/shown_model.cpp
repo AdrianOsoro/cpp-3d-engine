@@ -58,10 +58,10 @@ void ShownModel::show(std::span<const Placement> places, std::vector<ShapeGroup>
     }
 }
 
-void ShownModel::dress(std::string_view material, std::span<const Surface> each) {
+void ShownModel::dress(std::string_view material, std::span<const std::optional<Surface>> each) {
     for (Part& part : parts_) {
         for (std::size_t i = 0; part.material == material && i < std::min(each.size(), part.things.size()); ++i) {
-            part.things[i].surface = each[i];
+            part.things[i].surface = each[i].value_or(part.surface);
         }
     }
 }

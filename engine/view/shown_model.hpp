@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,8 +25,8 @@ public:
     // `bones`: of a model with bones, see ShapeGroup::bones.
     void show(std::span<const Placement> places, std::vector<ShapeGroup>& out, std::span<const std::uint64_t> who = {}, std::span<const Placement> bones = {});
 
-    // After show(): each place wears its own surface wherever the model has the material of this name. So a crowd has shirts of many colours.
-    void dress(std::string_view material, std::span<const Surface> each);
+    // After show(): each place wears its own surface, if it has one, wherever the model has the material of this name. So a crowd has shirts of many colours.
+    void dress(std::string_view material, std::span<const std::optional<Surface>> each);
 
     Vec3 low() const { return low_; }  // the box round all of it, in metres; it is empty if low().x > high().x
     Vec3 high() const { return high_; }
