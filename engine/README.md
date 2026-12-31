@@ -159,6 +159,9 @@ a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and
 as its picture says on average; pictures of light and shade are not there yet.
 `tests/models/lamp.gltf`, `crate.gltf`, `chair.glb`, `chest.glb` and `person.glb` are five to try; Blender made the last three, by the scripts beside them. A `.shape` from before 1 January 2027 has to be converted anew.
 Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes are drawn from far to near, each as a whole, throw no shadow, and mirror as brightly as anything else.
+Hair, leaves and fences are pictures with holes (glTF's alpha mode MASK, `Surface::holes` in a game): both sides are seen, the shadow has the holes too, and what is thin stays as thick as it is at any
+distance. A fence of which a quarter is bars hides 25, 26 and 24 of 100 points from 12, 25 and 50 m; with the usual fixed limit it was 35, 38 and nothing. (The
+way: Wyman and McGuire, [Hashed alpha testing](https://cwyman.org/papers/i3d17_hashedAlpha.pdf), 2017.)
 
 **Cars of our own.** `scripts/build-cars.sh` draws them with Blender from measures (`scripts/cars/`: `panels.py`, `wheels.py` and `studio.py` serve any car, `s70_*.py` what two of them share, `ute_70.py` and `wagon_70.py` are one car each; `list.txt` names them all; nothing in them is
 from anybody's model, and they wear no maker's name) and makes them ready to drive; a colour can follow the folder:
@@ -170,6 +173,10 @@ scripts/lab.sh --cars build/cars
 
 What the physics has to know of a car (its box, wheels and mass) stands in a short text beside its shapes, `car.txt`; `tools/lab/car_facts.hpp` reads it. A model
 from elsewhere that you may use is made ready by `scripts/prepare-cars.sh`.
+
+**The people of the lab** are made by `scripts/build-people.sh` (`scripts/people/`: `folk.py` says who they are; `layers.py` lets no shirt poke through a
+jacket; `movements.py` carries a recorded walk over to each body). They come from MakeHuman's bodies, clothes and hair, which are in the public domain, and
+stand, walk and run as a real person was recorded: `tools/lab/people/CREDITS.md`. Each has 14 000 to 18 000 triangles and takes 1.4 to 2 MB.
 
 ## From a cell to a pixel
 
@@ -408,7 +415,9 @@ engine::stand(skeleton, acting.stance(), stood);      // where each bone is
 - **Who is far away is reckoned less often**, down to every eighth step, and moved evenly between. Measured with 65 bones, half walking and half running:
   5.6 us in a step near by, 1.3 us far away, and nothing from the heap.
 - **Paced: no foot slides.** If the input is a speed, a round takes as long as the mixed stride needs at that speed. Before, someone a little slower than
-  the walk was made for took steps that were too short and too slow at once, and slid at 0.22 m/s; now 0.08, measured in the scene "People with bones".
+  the walk was made for took steps that were too short and too slow at once, and slid at 0.22 m/s; now below 0.1, which the scene "People with bones" checks. `pace_of()` measures
+  how fast a movement goes, so nobody has to type that in. Movements that are mixed must have the same foot on the ground at the same time: a run that began
+  half a round later than the walk slid at 0.44 m/s.
 - **Feet find the ground.** `Feet` puts each sole as much higher or lower as the ground under it is, turns it with a slope, and lets the hips down as far as
   the lowest foot asks. The game says where the ground is, with a ray or however it knows.
 - **The skin is bent on the graphics card**, before anything is drawn (`card/skins`, `shaders/skin.comp`): a small program puts every corner where its up to
