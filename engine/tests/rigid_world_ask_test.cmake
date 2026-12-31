@@ -1,0 +1,1 @@
+engine_test(rigid_world_ask_test LINK engine_rigid)

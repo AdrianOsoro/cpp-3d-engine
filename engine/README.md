@@ -69,7 +69,14 @@ Read them in this order. Each part may use only the parts above it (and `tests/l
 | `physics/` | `solids`: which cells stop a body. `bodies`: boxes that fall, slide, float and climb steps. `walker`: someone who walks, and the `Player` whose eyes one looks through. `ray`: which cell and side someone looks at. |
 | `ways/` | Finding a way, the first part of what creatures think with, here for worlds of cells. `cell_steps`: where legs get to from a cell. `way`: a way through the cells, and how to walk it. `way_requests`: ways for many at once with a limit for each step. `journey`: someone who goes somewhere and plans again when the land has changed. |
 | `minds/` | What creatures think with in any kind of game; it knows no world. `keep_apart`: many who walk about without running into each other (ORCA). |
-| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest. `touch` and `capsule`: where two of them touch. `ground`: land of any triangles for them, such as hills, roads and bridges. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `walker`: someone who walks over all that, up steps and along walls, crouches, climbs ladders, swims, and rides on lifts and turntables. `zones`: places that notice who comes and goes, for doors, finish lines and pits. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `doll`: people who fall, made of sixteen bones. `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). `soft_body`: cloth, nets and jelly, with ready `soft_plans`. `breakable`: things of many parts that tear where they bear too much, with `break_plans` for beams and joints, `stress` (what every seam bears) and `block_solver` (its equations). `weight` and `world_whole`: several solids that move as one body. |
+| `rigid/` | Rigid bodies for any kind of game; it knows nothing of blocks. `shapes/` knows only itself, `world/` the shapes, and all others these two; `people/` also the water in `effects/`. |
+| `rigid/shapes/` | Geometry alone. `touch` and `capsule`: where two solids touch. `ground`: land of any triangles, such as hills, roads and bridges. `on_way`: what something fast touches within a step. `ray`: where a line or a ball that flies meets a solid. `weight`: how heavy it is. |
+| `rigid/world/` | `world`: boxes, balls and capsules that fall, slide, roll, tumble and rest, also several that move as one body. `joint`: ball joints, hinges, sliders, welds and ropes, with limits, motors and springs. `box_tree` and `box_row`: who is near whom, without asking everybody. |
+| `rigid/people/` | `walker`: someone who walks over all that, up steps and along walls, crouches, climbs ladders, swims, and rides on lifts and turntables. `way_map`: how they find their way. `doll`: people who fall, made of sixteen bones. |
+| `rigid/vehicles/` | `car`: anything on wheels, with `tyre` (how hard one holds the road) and `gearbox` (the motor and its gears). |
+| `rigid/soft/` | `soft_body`: cloth, nets and jelly, with ready `soft_plans`. |
+| `rigid/breaking/` | `breakable`: things of many parts that tear where they bear too much, with `break_plans` for beams and joints, `stress` (what every seam bears) and `block_solver` (its equations). |
+| `rigid/effects/` | `zones`: places that notice who comes and goes, for doors, finish lines and pits. `explosion`: a blast that pushes all it can see. `pool`: water in which they float, sink and are carried off. `knocks`: what struck what, for sounds. |
 | `animation/` | Bones and how they move, for people, animals and machines. `skeleton`: which bone hangs on which. `clip`: a recorded movement, packed. `blend`: several made into one. `acting`: what a character does now and what next, by states and ways between them. `limb`: a foot onto a step, a hand to a handle, and all feet onto whatever ground is there. `clip_file`: bones and clips in a file. It draws nothing. |
 | `sound/` | What is heard. `mixer`: plays sounds at places in the world, nearer or farther, behind walls, on buses for effects, voices and music; `voices` is its half on the sound's own thread, which never waits. `stream`: music from the disk while it plays. `echo`: how a room answers. `made`: knocks, bangs and motors from sums, for whoever has no recordings. `sound`: one sound, and WAV files. It knows no loudspeaker; that is `card/loudspeaker`. |
 | `hands/` | What a player does to the cell they look at: `hands` (take, place, pick, open, the row of nine) and `hand_table` (what is possible with each kind, filled in by the game). It only says which cells should change. |
@@ -351,8 +358,8 @@ const engine::Wishes wishes = journey.step(requests, ground, walker);  // the sa
 - What someone can do and dislikes is in `Legs`: how high they jump, how far they fall, and how many metres they would rather walk round to avoid a jump, a fall or water.
 - However many ask, a step of the world looks at no more than 1,024 places. A place costs 1 to 2 microseconds on one thread, and the searches share the threads.
 - A way is checked again only when the land has changed, one part in a step, and only a few points ahead.
-- Where there are no cells, `rigid/way_map` does the same over ground of any triangles and among bodies of any shape. It lays a net of points over the land where somebody searches, and
-  keeps it for all of the same size: a new point costs 20 to 140 microseconds, a known one 0.2. `rigid_way_map_test` sends 119 walkers over hills full of boxes, and all of them arrive.
+- Where there are no cells, `rigid/people/way_map` does the same over ground of any triangles and among bodies of any shape. It lays a net of points over the land where somebody searches, and
+  keeps it for all of the same size: a new point costs 20 to 40 microseconds, a known one 0.2. `rigid_way_map_test` sends 119 walkers over hills full of boxes, and all of them arrive.
 - `minds/keep_apart` corrects the steps of all who walk so that they do not run into each other. 1,000 in one throng take 1.8 ms on one thread. Walls it does not know: beside a drop there has to be a railing.
 - To see it: `scripts/lab.sh --scene Crossing`.
 - The search itself is `base/search.hpp` (A*). It takes any places and steps, and knows nothing of cells.
@@ -769,12 +776,12 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   along it; `meet()` what a box, a ball or a capsule would touch at a place. Both take the layers that count (`Setup::layers`, 32 kinds as the game
   likes) and a body to leave out. The ways are calculated, not tried in small steps: 2601 lines and balls end within 0.01 mm of the surface, also 300 km from
   the middle (`engine_ask_test`). Among 2000 bodies a line takes 11 us, because it looks at each of them once.
-- **Joints give a little, on purpose.** A joint (`rigid/joint.hpp`) is solved with the contacts, in the same rounds, and pulls back what is off like a
+- **Joints give a little, on purpose.** A joint (`rigid/world/joint.hpp`) is solved with the contacts, in the same rounds, and pulls back what is off like a
   damped spring. Joints that do not give at all were tried: a chain of thirty links, struck once, flew to pieces. The price: with twice a link's
   weight at its end such a chain gets 2 % longer when it swings, with twenty times 7 %. A rope joint beside it, from the first link to the weight, brings
   that below 0.1 %. Three welded boxes hang 1.5 cm lower at their end, six 22 cm: what should be stiff is better one body. A pendulum
   swings as the formula says, to 0.0001 s, and after a minute as wide as at first (`engine_joint_test`).
-- **A person who falls is sixteen bones, and no joint of theirs bends further than ours.** `person()` (`rigid/doll.hpp`) makes the plan from the
+- **A person who falls is sixteen bones, and no joint of theirs bends further than ours.** `person()` (`rigid/people/doll.hpp`) makes the plan from the
   tables that engineers of movement use, for any height and weight, and `add()` puts it into the world. A shoulder, a hip or a neck is a ball joint
   with a cone in which the bone may lean and a limit to how far it twists about itself; elbows and knees are hinges that do not go back. Each joint
   brakes a little, or a body would fall like a cloth. In 60 falls down stairs the worst joint opens by 20 mm for a blink in half of them, 34 mm in
@@ -786,7 +793,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   step while they move, on any number of threads, because all that touches is solved in one row; heaps apart from each other share the threads.
   Try it: `scripts/lab.sh --scene "Falling people"`.
 - **A car is one body, and its wheels feel for the road.** Wheels as bodies of their own would have to be tiny and stiff beside a heavy car, which is
-  what solvers are worst at. So each wheel (`rigid/car.hpp`) sends five small balls down along its lower half, which finds a kerb before the hub is
+  what solvers are worst at. So each wheel (`rigid/vehicles/car.hpp`) sends five small balls down along its lower half, which finds a kerb before the hub is
   over it, holds the car up with a spring, and pushes along the road as hard as its tyre holds: Pacejka's "magic formula", which grips best at 12 %
   slip and less when it slides. The formula is solved for the end of the step, not its beginning, or a light wheel would spin and stand by turns.
   `engine_car_test` holds it against the textbooks: the weight on each axle by the lever's law, from 105 km/h to a stand in 44.5 m where all grip
@@ -796,8 +803,8 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   2 ms a step; at first it was 8, until the search for the tyre's push got a better method and the wheels stopped as soon as they agree. Not yet: tyres
   know no rain and no wear, and a wheel is stopped by what is below it, not by a wall beside it: the body meets that first.
   Try it: `scripts/lab.sh --scene "Cars"`, then C to sit in and W A S D.
-- **Cloth, nets and jelly are points held together by the stiffness of a true material.** `SoftBody` (`rigid/soft_body.hpp`) takes a plan of points, ties
-  and tetrahedra; `cloth()`, `soft_box()` and `soft_ball()` (`rigid/soft_plans.hpp`) make one from numbers that a table gives: kilos a square metre, newtons a
+- **Cloth, nets and jelly are points held together by the stiffness of a true material.** `SoftBody` (`rigid/soft/soft_body.hpp`) takes a plan of points, ties
+  and tetrahedra; `cloth()`, `soft_box()` and `soft_ball()` (`rigid/soft/soft_plans.hpp`) make one from numbers that a table gives: kilos a square metre, newtons a
   metre, pascals. Each step is cut into 16 small ones that look once at every tie (Macklin et al., "Small Steps in Physics Simulation", 2019), and jelly keeps its
   volume (Macklin and Mueller, 2021). Against the formulas (`engine_soft_body_test`): a hanging cloth and a hanging bar of rubber get as much longer as they
   should to 1 in 20, and a level sheet falls through the air at 1.66 m/s where the formula says 1.65. Bodies feel it too: a net sags under a crate, holds it,
@@ -807,9 +814,9 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   quarter of a kilo stretch it four times too far with 16 parts and a quarter too far with 64. It feels neither itself nor another soft body, and
   a ball smaller than its cells slips through. Twelve bodies of 3000 points together cost 15 ms a step on one thread and 2.8 on eight.
   Try it: `scripts/lab.sh --scene "Cloth and jelly"`.
-- **What breaks, breaks where the forces say.** `Breakable` (`rigid/breakable.hpp`) takes a plan of solids and seams, each seam with the strength of its
+- **What breaks, breaks where the forces say.** `Breakable` (`rigid/breaking/breakable.hpp`) takes a plan of solids and seams, each seam with the strength of its
   material in newtons a square metre. While it holds it is one body and costs no more than one. After each step every seam is asked what it bears of the
-  weight, of what lies on it, of blows and of its own swing (`rigid/stress.hpp`): each joint gives a little as a short beam would, the parts move until all
+  weight, of what lies on it, of blows and of its own swing (`rigid/breaking/stress.hpp`): each joint gives a little as a short beam would, the parts move until all
   forces cancel out, and the answer is that of the beam formulas (`engine_break_test`: a beam that sticks out to 1 in 100, one held at both ends to 3 in 100;
   a plank that may be 3 m long holds at 2.8 and snaps at 3.2). The seam that bears too much opens, the others take over or tear in turn, and what hangs together
   no longer goes on as bodies of its own, which can break again. The equations are solved exactly, once (a sparse Cholesky of 6 x 6 blocks, fewest neighbours
@@ -834,10 +841,10 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   were an endless flat wall. That keeps a shot from passing through walls, but it also threw 38 of 84 shots off their way beside a post that they
   would have missed. So for what is still far away `World::flies_past` looks first whether the two meet at all (`engine_rigid_test`). With
   ground of triangles this is not looked at yet: a shot close past the edge of a cliff may still be pushed.
-- **A zone pushes nothing and only tells.** `Zones::look` gives after each step who came and who went (`rigid/zones.hpp`). Whoever is so fast
+- **A zone pushes nothing and only tells.** `Zones::look` gives after each step who came and who went (`rigid/effects/zones.hpp`). Whoever is so fast
   that they fly in and out within one step does both. Who is inside goes only when they are a centimetre out, or a crate that trembles on the edge
   would come and go all the time. Try it: `scripts/lab.sh --scene "Zones"`.
-- **An explosion pushes what it can see.** `explode` (`rigid/explosion.hpp`) cuts each body near it into patches of up to 25 cm (a large box
+- **An explosion pushes what it can see.** `explode` (`rigid/effects/explosion.hpp`) cuts each body near it into patches of up to 25 cm (a large box
   into at most 8 by 8 on a side), and pushes in each that faces the blast with nothing between. So a wall shelters, what is hit low tips over, and
   light things fly farther, without a rule for any of it. The push on a square metre falls as 1 / distance, as in open air. What it does not do:
   a real blast also bends round corners and is thrown back by walls. It says how much of each body was seen, which a game can use for harm.
@@ -850,7 +857,7 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   sparks. More explosive makes a cloud that is wider, thicker, and hangs in the air for longer. That costs an AMD Radeon 780M 1.5 ms of each picture at 1920x1080 (median over a whole
   explosion that fills a third of it; at most 2.2; it was 4.7 while each pixel asked for the sun's shadow, now only the corners do).
   Try it: `scripts/lab.sh --scene "Explosions"`. Not yet: lamps do not light smoke, smoke throws no shadow, and it is not in mirrors.
-- **What weighs less than water floats, and as deep as its weight says.** `Pool` (`rigid/pool.hpp`) cuts out the part of each body that is under
+- **What weighs less than water floats, and as deep as its weight says.** `Pool` (`rigid/effects/pool.hpp`) cuts out the part of each body that is under
   water, exactly for boxes and balls and to about 1 in 100 of its length for capsules, and pushes up in its middle as hard as that much water weighs. All
   the rest follows without a rule of its own: a raft leans under its load, and a square log half as heavy as water turns until an edge points down
   (Archimedes' limits are 0.21 and 0.79). A body drags half as much water along as it takes the place of, so what falls in is slowed at once
@@ -859,7 +866,15 @@ promised. `engine_lab --record fall.game` and `--replay fall.game` show it. The 
   body, and none lifts one. A thousand bodies cost 0.3 ms a step. Try it: `scripts/lab.sh --scene "Floating"`.
 - **Water shows what lies in it, whatever that is made of.** The depth behind the water comes from a small pass before the picture, into which land,
   models and shapes are drawn. (Until the pool there was only the land in it, and a game without cells had water without a ground.)
-- **Who walks is no body.** A body gets where pushes send it, and one that walks would slip, tip over and bounce. So `rigid/walker` asks
+- **What stands about costs nothing.** A world has thousands of things that never move or that sleep, and few that are awake. So those that rest lie in a tree of
+  boxes (`rigid/world/box_tree`): two of them share the 64 bytes that the processor fetches at once, and of 100,000 a short way passes a dozen or two, in a third
+  of a microsecond. Those that are awake lie side by side in a row by where they begin (`rigid/world/box_row`); from one step to the next hardly any overtakes
+  another, so tidying it up costs less than to move leaves of a tree. A step with 100 crates among 20,000 posts took 2.5 ms and takes 0.06, and a ball's way
+  through a world of 400 boxes is found 3 times faster. The answers are the same as if everybody were asked (`engine_rigid_world_ask_test`), and bodies end where
+  they did before, to the last bit. Measure it: `build/engine/engine_rigid_test bench`.
+- **What does not change is worked out once.** Where a contact has got to depends only on how far its bodies have turned, and they turn once in each part of a
+  step; it was worked out ten times. Kept beside the contact, it made towers of boxes a third faster, with the same result.
+- **Who walks is no body.** A body gets where pushes send it, and one that walks would slip, tip over and bounce. So `rigid/people/walker` asks
   what is near, takes each thing as a plane that it may not pass, and slides along those. That is how Jolt's CharacterVirtual does it. A step
   is up, ahead and down again, and counts only if there is a higher floor at the end. The edge of a step is no steep slope: a small ball
   feels for the floor under the foot.

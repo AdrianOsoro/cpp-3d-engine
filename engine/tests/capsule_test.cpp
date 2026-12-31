@@ -6,10 +6,10 @@
 #include <vector>
 
 #include "engine/base/jobs.hpp"
-#include "engine/rigid/world.hpp"
+#include "engine/rigid/world/world.hpp"
 #include "engine/tests/check.hpp"
-#include "engine/tests/rigid_land.hpp"
 #include "engine/tests/dice.hpp"
+#include "engine/tests/rigid_land.hpp"
 
 using namespace engine;
 using namespace engine::rigid;

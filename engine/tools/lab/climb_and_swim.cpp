@@ -9,8 +9,8 @@
 #include <string>
 #include <vector>
 
-#include "engine/rigid/pool.hpp"
-#include "engine/rigid/walker.hpp"
+#include "engine/rigid/effects/pool.hpp"
+#include "engine/rigid/people/walker.hpp"
 #include "engine/tools/lab/person.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/tools/lab/triangles.hpp"

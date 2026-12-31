@@ -4,8 +4,8 @@
 #include <cmath>
 #include <print>
 
-#include "engine/rigid/pool.hpp"
-#include "engine/rigid/walker.hpp"
+#include "engine/rigid/effects/pool.hpp"
+#include "engine/rigid/people/walker.hpp"
 #include "engine/tests/check.hpp"
 
 using namespace engine;

@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "engine/rigid/world.hpp"
+#include "engine/rigid/world/world.hpp"
 #include "engine/tools/lab/brick_house.hpp"
 
 namespace lab {

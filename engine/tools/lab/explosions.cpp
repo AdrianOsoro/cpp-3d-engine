@@ -1,5 +1,5 @@
 // An explosion between a wall of bricks, a row of pins, and a strong wall that shelters the crates behind it. There are no cells.
-#include "engine/rigid/explosion.hpp"
+#include "engine/rigid/effects/explosion.hpp"
 
 #include <algorithm>
 #include <array>

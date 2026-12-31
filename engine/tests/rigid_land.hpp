@@ -6,7 +6,7 @@
 #include <memory>
 #include <vector>
 
-#include "engine/rigid/world.hpp"
+#include "engine/rigid/world/world.hpp"
 
 namespace rigid_land {
 

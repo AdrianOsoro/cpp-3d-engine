@@ -10,8 +10,8 @@
 #include <stdexcept>
 #include <vector>
 
-#include "engine/rigid/car.hpp"
-#include "engine/rigid/tyre.hpp"
+#include "engine/rigid/vehicles/car.hpp"
+#include "engine/rigid/vehicles/tyre.hpp"
 #include "engine/tests/check.hpp"
 
 using namespace engine;

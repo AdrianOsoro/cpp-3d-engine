@@ -8,8 +8,8 @@
 #include <vector>
 
 #include "engine/app/game.hpp"
-#include "engine/rigid/car.hpp"
-#include "engine/rigid/knocks.hpp"
+#include "engine/rigid/effects/knocks.hpp"
+#include "engine/rigid/vehicles/car.hpp"
 #include "engine/sound/mixer.hpp"
 
 namespace lab {

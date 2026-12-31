@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "engine/rigid/pool.hpp"
+#include "engine/rigid/effects/pool.hpp"
 #include "engine/tools/lab/bodies.hpp"
 #include "engine/tools/lab/scene.hpp"
 #include "engine/view/water.hpp"

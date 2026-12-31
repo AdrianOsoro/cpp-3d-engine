@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "engine/base/maths.hpp"
-#include "engine/rigid/ground.hpp"
+#include "engine/rigid/shapes/ground.hpp"
 #include "engine/view/shape.hpp"
 
 namespace lab {

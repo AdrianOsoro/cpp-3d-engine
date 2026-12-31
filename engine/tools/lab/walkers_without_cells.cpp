@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "engine/rigid/walker.hpp"
+#include "engine/rigid/people/walker.hpp"
 #include "engine/tools/lab/bodies.hpp"
 #include "engine/tools/lab/checkered_land.hpp"
 #include "engine/tools/lab/scene.hpp"

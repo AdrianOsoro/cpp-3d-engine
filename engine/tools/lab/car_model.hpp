@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-#include "engine/rigid/car.hpp"
+#include "engine/rigid/vehicles/car.hpp"
 #include "engine/tools/lab/car_facts.hpp"
 #include "engine/view/shown_model.hpp"
 
