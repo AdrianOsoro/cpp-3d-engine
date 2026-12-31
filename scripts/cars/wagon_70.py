@@ -19,7 +19,7 @@ from s70_skin import CREASES, GAP, LEFT, RAKE  # noqa: E402
 from studio import build, stand_raked  # noqa: E402
 from wagon_70_back import BACK, SPLIT, back, back_doors, door_end, on_side, quarter, spare_wheel, up_to  # noqa: E402
 from wagon_70_bumper import bumper, exhaust  # noqa: E402
-from wagon_70_lamps import FORE, HIGH, lamps  # noqa: E402
+from wagon_70_lamps import FORE, HIGH, RUBBER, lamps  # noqa: E402
 
 AXLES = 2.73  # y of the rear axle
 REAR_ARCH = [(3.205, 0.55), (3.152, 0.690), (3.055, 0.845), (2.945, 0.922), (2.480, 0.921), (2.365, 0.855), (2.265, 0.695), (2.180, 0.475)]
@@ -30,7 +30,7 @@ HIND = [*REAR_ARCH[:3:-1], *ABOVE_THE_WHEEL]  # the rear door: the rubber over t
 
 def body():
     beside = lambda low, high, by: [(up_to(float(door_end(z)) + by, z), z) for z in np.linspace(low, high, round((high - low) / 0.025))]  # beside the back doors
-    hind = [(FORE - 0.002, 0.60), (FORE - 0.002, HIGH + 0.004), *beside(HIGH + 0.004, 1.792, 0.0055)]  # the lamp is let in
+    hind = [(FORE - RUBBER, 0.60), (FORE - RUBBER, HIGH + 0.004), *beside(HIGH + 0.004, 1.792, 0.0055)]  # the lamp is let in
     line = rounded([*ABOVE_THE_WHEEL[::-1], *REAR_ARCH[3::-1], *hind], [0.012, 0.006, 0.006, 0.05, 0.05, 0.003, 0.12, 0.12, 0.12, 0.01, 0.01, 0.004, *[0.0] * (len(hind) - 3), 0.012], 0.03)
     hole = on_side([(2.870, 1.294), (3.501, 1.294), (3.404, 1.743), (2.784, 1.740)])
     hole = rounded(hole, [0.045, 0.02, 0.02, 0.02])

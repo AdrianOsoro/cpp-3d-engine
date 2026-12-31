@@ -65,8 +65,9 @@ def back_doors():
         panel(name + " back door", "paint", back, grown(line, -GAP), HINDWARDS, [hole], cell=0.03, creases=(1.112, 1.246))
         window(name + " back window", back, hole, HINDWARDS, clear="glass", frame=0.025)
         for z in (0.7765, 1.1495):
-            box("back hinge", "black plastic", (b * 0.7115 - 0.012, BACK - 0.030, z - 0.054), (b * 0.7115 + 0.012, BACK + 0.016, z + 0.054), 0.006)
-            box("back hinge pin", "alloy", (b * 0.7075 - 0.004, BACK - 0.030, z - 0.028), (b * 0.7075 + 0.004, BACK + 0.012, z + 0.028), 0.002)
+            for foot in (z - 0.056, z + 0.027):  # two knuckles, and the door's own plate between them
+                box("back hinge", "black plastic", (b * 0.7115 - 0.012, BACK - 0.030, foot), (b * 0.7115 + 0.012, BACK + 0.016, foot + 0.029), 0.005)
+            box("back hinge plate", "paint", (b * 0.7095 - 0.0095, BACK - 0.030, z - 0.0265), (b * 0.7095 + 0.0095, BACK + 0.013, z + 0.0265), 0.003)
     on_the_narrow_door()
     line = rounded([(-0.615, high - 0.004), (0.615, high - 0.004), (0.610, 1.822), (-0.610, 1.822)], 0.005)
     panel("over the back doors", "paint", back, line, HINDWARDS, roll=0.002, sunk=0.012)
