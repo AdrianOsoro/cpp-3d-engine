@@ -1,6 +1,7 @@
 // What a surface mirrors of the things around it, as far as the picture before shows them: the way of the look is followed through the depths of
 // that picture until it goes behind something. What lies outside that picture, or behind something in it, cannot be found, and there the caller
 // takes the sky as it always did. Needs `frame`. MIRROR_AT: the first of three places for pictures.
+#include "grain.glsl"
 #ifndef MIRROR_AT
 #define MIRROR_AT 4
 #endif
@@ -40,7 +41,7 @@ vec4 mirrored_in_picture(vec3 from_eye, vec3 side, vec3 direction, float spread)
     if (frame.old_eye.w == 0.0) {
         return vec4(0.0);
     }
-    const vec2 grain = fract(52.9829189 * fract(vec2(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)), dot(gl_FragCoord.yx + 31.0, vec2(0.06711056, 0.00583715)))) + frame.shown.w * vec2(1.0, 1.618034));
+    const vec2 grain = fract(vec2(grain(gl_FragCoord.xy), grain(gl_FragCoord.yx + 31.0)) + frame.shown.w * vec2(1.0, 1.618034));
     if (spread > 0.0) {
         const float angle = 6.2831853 * grain.x, wide = spread * sqrt(grain.y / max(1.0 - grain.y * 0.9, 0.1));
         const vec3 across = normalize(cross(direction, abs(direction.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));

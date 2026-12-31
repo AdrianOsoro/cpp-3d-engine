@@ -42,6 +42,7 @@ Daylight dim() {  // only an even, weak light from everywhere
 
 struct Scene {
     explicit Scene(Card& card) : painter(card, kWidth, kHeight, 1), flat(painter.keep_shape(floor_of(30))), round(painter.keep_shape(ball(64))) {
+        painter.draw_film(false);  // what is measured here is light, and not how film shows it
         painter.smooth_over_time(true);
         painter.draw_occlusion(true);
         painter.draw_shadows(ShadowQuality::off);

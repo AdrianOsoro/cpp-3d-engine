@@ -246,6 +246,11 @@ void CardPainter::use_waters(std::span<const Water> waters) {
 }
 void CardPainter::lay_waters(std::span<const WaterSurface> surfaces, double seconds) { parts_->waters->lay(surfaces, seconds); }
 
+void CardPainter::draw_film(bool wanted) {
+    ++parts_->changes;
+    parts_->film = wanted;
+}
+
 void CardPainter::draw_glow(bool wanted) {
     Parts& p = *parts_;
     p.glow->use(wanted, p.eye->used(), p.scene);

@@ -17,6 +17,7 @@
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/view/levels.hpp"
+#include "engine/view/tone.hpp"
 #include "render/png.hpp"
 
 using namespace engine;
@@ -221,13 +222,11 @@ Answer ask_rays(const Camera& camera, const SunRules& rules, double px, double p
     return out;
 }
 
-// The light that all three colours of a pixel show together. It is exact as long as nothing is so bright that to_screen() presses it.
+// The light that all three colours of a pixel show together. The exposure is the same in all pictures that are compared, so it does not matter here.
 double light_of(std::span<const std::uint8_t> picture, std::size_t pixel) {
-    double sum = 0;
-    for (std::size_t i = 3 * pixel; i < 3 * pixel + 3; ++i) {
-        sum += std::pow(picture[i] / 255.0, 2.2);
-    }
-    return sum;
+    const auto shown = [&](std::size_t part) { return static_cast<float>(picture[3 * pixel + part]) / 255; };
+    const Vec3 light = to_light({shown(0), shown(1), shown(2)}, 1);
+    return static_cast<double>(light.x + light.y + light.z);
 }
 
 int brightness(std::span<const std::uint8_t> picture, std::size_t pixel) { return picture[3 * pixel] + picture[3 * pixel + 1] + picture[3 * pixel + 2]; }

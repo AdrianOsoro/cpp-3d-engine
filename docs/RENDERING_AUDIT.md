@@ -101,7 +101,7 @@ Each is one technique and one commit, with pictures and times before and after. 
 
 - [x] 1. One command for fixed pictures and GPU times: `scripts/render-check.sh`. 0 ms
 - [ ] 2. The scene without blocks gets a curved model and thin things. `tools/lab/material_balls.cpp`. 0 ms. Risk: its approved picture changes
-- [ ] 3. AgX, the true sRGB curve, dithering last. `sh/tone.glsl`, `sh/finish.frag`, `view/daylight.cpp`. +0.1 ms. Risk: every approved picture changes
+- [x] 3. AgX, the true sRGB curve, dithering last, and a switch: `draw_film()`. `sh/tone.glsl`, `view/tone.cpp`. Measured: at most +0.03 ms
 - [ ] 4. Sun and sky in their true proportion, and the warm low sun of the visual target. `view/daylight.cpp`. 0 ms. Risk: shade too dark until step 7
 - [ ] 5. Rougher where a curve is tight: car edges stop sparkling. `sh/surface.glsl`, `sh/shape_colour.glsl`. +0.1 ms
 - [ ] 6. A key and a debug view for each technique. `tools/lab/`, `sh/finish.frag`. 0 ms when off

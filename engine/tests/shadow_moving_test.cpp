@@ -46,6 +46,7 @@ Mesh flat_ground() {
 // A wide floor whose top is at a height of 2 m, a roof over a part of it, and people.
 struct Field {
     explicit Field(Card& card) : painter(card, kWidth, kHeight, 1), figures(painter, LookTable(looks()), 1, standing_figure()) {
+        painter.draw_film(false);  // what is measured here is light, and not how film shows it
         painter.use_materials(kMaterials);
         const MeshHandle ground = painter.keep(flat_ground());
         for (int i = 0; i < 100; ++i) {

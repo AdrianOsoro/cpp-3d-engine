@@ -28,6 +28,7 @@ namespace engine {
 inline constexpr auto kLightFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
 inline constexpr auto kDepthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
 inline constexpr auto kPictureFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+inline constexpr auto kFinePictureFormat = SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM;  // as large, but with 1024 steps of each colour: for what is still to be enlarged
 
 struct FrameUniform {  // Frame in common.glsl
     std::array<float, 4> right, up, forward;
@@ -211,13 +212,14 @@ struct CardPainter::Parts {
     int width = 0, height = 0;
     PictureSize scene;  // smaller than the picture, or the same
     double share = 1;
+    bool film = true;  // see draw_film()
     std::array<float, 2> shift{};  // of the scene, in its pixels: to the right and down
     Enlarge how = Enlarge::fsr1;
     std::unique_ptr<Enlarger> enlarger;  // made when first needed, and used only while there is a `small` picture
     Enlarge made_for = Enlarge::fsr1;
 
     WorldPrograms programs;
-    CardPipeline finish, flat_boxes;
+    CardPipeline finish, finish_small, flat_boxes;
     CardSampler nearest, mixing, mixing_sizes;  // the first takes one texel, the others mix four, up to the edge; the last also mixes two sizes of a picture
     Daylight day;
     Overlay* overlay = nullptr;

@@ -323,20 +323,4 @@ Vec3 through_haze(const Daylight& day, Vec3 colour, Vec3 from_eye) {
     return colour * clear + sky_towards(day, from_eye * (1 / far)) * (1 - clear);
 }
 
-// The upper part of "PBR Neutral" of the Khronos Group: whatever is not very bright keeps the colour it has, so brick stays brick.
-// Only the brightest part is pressed together below 1, and turns whiter the brighter it is.
-Vec3 to_screen(Vec3 light, float exposure) {
-    constexpr float kFrom = 0.76F, kPale = 0.15F;
-    light = light * exposure;
-    const float peak = std::max({light.x, light.y, light.z});
-    if (peak >= kFrom) {
-        constexpr float kRest = 1 - kFrom;
-        const float pressed = 1 - kRest * kRest / (peak + kRest - kFrom);
-        const float pale = 1 - 1 / (kPale * (peak - pressed) + 1);
-        light = light * (pressed / peak) * (1 - pale) + Vec3{pressed, pressed, pressed} * pale;
-    }
-    const auto screen = [](float l) { return std::pow(std::clamp(l, 0.0F, 1.0F), 1 / 2.2F); };
-    return {screen(light.x), screen(light.y), screen(light.z)};
-}
-
 }  // namespace engine

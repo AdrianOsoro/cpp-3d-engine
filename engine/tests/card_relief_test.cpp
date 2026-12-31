@@ -42,7 +42,7 @@ Relief everywhere(std::array<std::uint8_t, 4> point) {
 }
 
 struct Scene {
-    explicit Scene(Card& card) : painter(card, kWidth, kHeight, 1) {}
+    explicit Scene(Card& card) : painter(card, kWidth, kHeight, 1) { painter.draw_film(false); }  // what is measured here is light, and not how film shows it
     Picture picture(const Shape& shape, const Relief* relief, float rough, Vec3 from = {1.5F, 2.5F, 2.5F}) {
         const Camera camera = Camera::looking(Place{} + from, {0, 0, 0}, 30, kWidth, kHeight);
         const ShapeHandle kept = painter.keep_shape(shape);

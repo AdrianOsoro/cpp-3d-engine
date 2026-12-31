@@ -11,6 +11,7 @@
 #include "engine/tests/card_leaks.hpp"
 #include "engine/tests/check.hpp"
 #include "engine/view/daylight.hpp"
+#include "engine/view/tone.hpp"
 #include "engine/voxel/mesh.hpp"
 
 using namespace engine;
@@ -123,6 +124,7 @@ void test_still(Card& card) {
 // those that are made at once.
 void test_clouds_little_by_little(Card& card) {
     CardPainter painter(card, kWidth, kHeight, 1);
+    painter.draw_film(false);  // what is measured here is light, and not how film shows it
     const Camera camera = Camera::looking({}, {0.5, 0.6, 1}, 80, kWidth, kHeight);
     const auto look = [&] {
         painter.draw(camera, {});
@@ -144,6 +146,7 @@ void test_clouds_little_by_little(Card& card) {
     painter.draw_clouds(true, Clouds::at_once);  // they are there already
     CHECK(look() == now);
     CardPainter other(card, kWidth, kHeight, 1);
+    other.draw_film(false);  // what is measured here is light, and not how film shows it
     other.draw_clouds(true);
     CHECK(other.sky_ready());
     other.draw(camera, {});
@@ -157,17 +160,6 @@ void test_clouds_little_by_little(Card& card) {
     CHECK(look() == plain && !painter.sky_ready());
     painter.draw_clouds(true);
     CHECK(painter.sky_ready() && look() == now);
-}
-
-// The way back from what the screen shows to the light, see to_screen() in view/daylight.cpp.
-Vec3 light_of(Vec3 shown, float exposure) {
-    Vec3 light{std::pow(shown.x, 2.2F), std::pow(shown.y, 2.2F), std::pow(shown.z, 2.2F)};
-    const float pressed = std::min(std::max({light.x, light.y, light.z}), 0.997F);
-    if (pressed >= 0.76F) {
-        const float peak = 0.24F * 0.24F / (1 - pressed) + 0.52F, pale = 1 - 1 / (0.15F * (peak - pressed) + 1);
-        light = (light - Vec3{pressed, pressed, pressed} * pale) * (peak / pressed / (1 - pale));
-    }
-    return light * (1 / exposure);
 }
 
 // view/daylight says how much light the clouds send down, all together, for it cannot see what the card draws. Here that is measured: the
@@ -191,7 +183,7 @@ void test_clouds_send_light(Card& card) {
                     continue;
                 }
                 const auto shown = [&](int part) { return static_cast<float>(picture[static_cast<std::size_t>(3 * i + part)]) / 255; };
-                sum = sum + light_of({shown(0), shown(1), shown(2)}, day.exposure) * (way.y * 4 / (3.14159F * kEdge * kEdge * square * square));
+                sum = sum + to_light({shown(0), shown(1), shown(2)}, day.exposure) * (way.y * 4 / (3.14159F * kEdge * kEdge * square * square));
             }
         }
         return sum;
@@ -245,6 +237,7 @@ void test_clouds_do_not_swim(Card& card) {
 // Without dithering, a clear sky has broad stripes of one colour with a sharp step in between.
 void test_no_bands(Card& card) {
     CardPainter painter(card, kWidth, kHeight, 1);
+    painter.draw_film(false);  // what is measured here is light, and not how film shows it
     painter.draw(Camera::looking({}, {0.5, 0.5, 1}, 30, kWidth, kHeight), {});
     const Picture picture = painter.rgb();
     int longest = 0;
@@ -292,7 +285,9 @@ void test_lines_keep_their_colour(Card& card) {
             }
             std::println("a line of {} {} {}{}: {} away from its colour, and beside it the sky changes by {}", wanted[0], wanted[1], wanted[2], glow ? " with glow" : "", best, beside);
             CHECK(best <= (glow ? 60 : 3));  // the sky's light that goes astray lies on a line too, most of all on a black one
-            CHECK(beside <= 1);
+            // Film shows full white only of very strong light, so with glow such a line has a faint rim. With the curve before AgX that was 1 as well.
+            const bool white = std::ranges::min(wanted) == 255;
+            CHECK(beside <= (glow && white ? 8 : 1));
         }
     }
 }

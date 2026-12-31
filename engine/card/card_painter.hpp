@@ -78,6 +78,9 @@ public:
     // card refuses, everything stays as it was.
     void draw_clouds(bool wanted, Clouds when = Clouds::at_once);
     bool sky_ready() const;  // nothing of it is still to come
+    // How light becomes the colours of a screen: as film does it (view/tone.hpp), as from the start, or just as it is, cut off at white. The second is for
+    // comparing, and for whoever wants to measure light in a picture.
+    void draw_film(bool wanted);
     // A faint glow round very bright places, from now on.
     void draw_glow(bool wanted);
     // Moves all that belongs to the scene by a part of a pixel, in all pictures from now on, for whoever mixes several into one. What
