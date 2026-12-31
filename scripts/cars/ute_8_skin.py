@@ -5,6 +5,7 @@ u goes along the line round the car as seen from above; at the sides it is y, me
 where the wing rolls over towards the bonnet."""
 import numpy as np
 
+from nets import tied
 from s70_skin import table
 
 GAP = 0.0026  # each panel ends this far before the line between two
@@ -147,20 +148,9 @@ def bonnet_edge():
 EDGE = bonnet_edge()
 
 
-def bonnet(uv):  # (x, y)
-    x, y = np.abs(uv[:, 0]), uv[:, 1]
+def _free(x, y):  # the bonnet as it would be without its edge
+    field = 1 / (1 + np.exp((x - 0.43 - 0.17 * np.clip((y + 0.9) / 0.95, 0, 1)) / 0.022))
+    return MIDDLE(y) - np.maximum(MIDDLE(y) - SHOULDER(np.maximum(y, -0.32)), -0.03) * (x / 0.79) ** 2.6 + 0.012 * field
 
-    def free(x, y):  # as it would be without its edge
-        field = 1 / (1 + np.exp((x - 0.43 - 0.17 * np.clip((y + 0.9) / 0.95, 0, 1)) / 0.022))
-        return MIDDLE(y) - np.maximum(MIDDLE(y) - SHOULDER(np.maximum(y, -0.32)), -0.03) * (x / 0.79) ** 2.6 + 0.012 * field
 
-    a, b = EDGE[:-1, :2], EDGE[1:, :2]
-    p = np.stack([x, y], 1)[:, None]
-    along = np.clip(((p - a) * (b - a)).sum(2) / ((b - a) ** 2).sum(1), 0, 1)
-    far = np.linalg.norm(p - a - along[..., None] * (b - a), axis=2)
-    k = far.argmin(1)
-    row = np.arange(len(k))
-    part = along[row, k]
-    lies = EDGE[k] * (1 - part)[:, None] + EDGE[k + 1] * part[:, None]
-    needs = lies[:, 2] - free(lies[:, 0], lies[:, 1])
-    return np.stack([uv[:, 0], y, free(x, y) + needs * np.clip(1 - far[row, k] / 0.13, 0, 1) ** 2.2], 1)
+bonnet = tied(_free, EDGE)
