@@ -20,18 +20,20 @@ REAR = table([(0.40, 0.03), (0.80, 0.010), (0.90, 0.0), (1.20, 0.0), (1.33, 0.01
 SHOULDER = table([(-0.54, 1.42), (-0.41, 1.30), (-0.30, 1.19), (-0.24, 1.170), (-0.16, 1.176), (-0.10, 1.186), (0.05, 1.220), (0.15, 1.254), (0.245, 1.298), (0.35, 1.338), (0.48, 1.364), (0.60, 1.376)], 0.02)  # height of the wing where it has rolled over
 
 
-LEANS_AT_LAMP = table([(0.86, 0.0), (0.93, 0.010), (0.98, 0.014), (1.01, 0.009), (1.042, -0.003), (1.087, -0.017), (1.115, -0.031), (1.152, -0.044), (1.20, -0.046)], 0.006)
+# The bulge over a front wheel, by how far one is from the wheel's middle: close to the arch the wing stands out, and beyond a round edge it leans in quickly, so that
+# the lamp's outer edge leans too. From the outline seen from ahead; the lamp's edge, measured apart, lies on it to within six millimetres.
+BULGE = table([(0.40, 0.022), (0.48, 0.024), (0.540, 0.031), (0.580, 0.034), (0.615, 0.032), (0.645, 0.026), (0.670, 0.011), (0.700, -0.012), (0.734, -0.034), (0.79, -0.045), (0.90, -0.047)], 0.008)
 
-
-def at_lamp(u, v):
-    """Beside the outer end of the lamp the wing leans in more than the doors do: there the edge of the lamp runs outwards as it goes down, by four centimetres."""
-    ahead, over = np.interp(v, (0.96, 1.15), (-0.66, -0.80)), np.interp(v, (0.96, 1.15), (0.22, 0.52))  # it begins softly
-    return LEANS_AT_LAMP(v) * smooth((u - ahead) / over) * smooth((0.04 - u) / 0.30)
-
+LAMP_ENDS = table([(0.86, -0.55), (0.92, -0.50), (0.958, -0.420), (0.999, -0.373), (1.042, -0.333), (1.087, -0.297), (1.115, -0.284), (1.30, -0.284)], 0.008)  # the u of its outer edge
 
 def swell(u, v):  # over the wheels, and where the grille stands more upright than the lamps beside it
-    far = np.minimum(np.hypot(u + 0.02, v - 0.42), np.hypot(u - AXLES, v - 0.42))
-    return at_lamp(u, v) + 0.022 * smooth((0.68 - far) / 0.15) + (FRONT(v) - UPRIGHT(v)) * smooth((GRILLE_ENDS - u) / 0.24)
+    fore, hind = np.hypot(u + 0.02, v - 0.42), np.hypot(u - AXLES, v - 0.42)
+    ends = np.hypot(np.maximum(u, LAMP_ENDS(v)) + 0.02, v - 0.42)  # the glass of the lamp goes on as it is at its edge
+    plain = 0.022 * smooth((0.68 - np.minimum(fore, hind)) / 0.15)
+    begins, over = np.interp(v, (0.85, 0.96, 1.15), (-0.52, -0.66, -0.80)), np.interp(v, (0.96, 1.15), (0.22, 0.52))  # along the lamp it fades in softly
+    more = BULGE(ends) - plain
+    more = more * smooth((u - begins) / over) * np.where(more > 0, smooth((0.50 - u) / 0.15), smooth((0.30 - u) / 0.28))  # and ends before the door
+    return plain + more + (FRONT(v) - UPRIGHT(v)) * smooth((GRILLE_ENDS - u) / 0.24)
 
 
 def with_faces(faces):
