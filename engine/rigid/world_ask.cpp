@@ -20,6 +20,15 @@ bool World::is_asked(std::uint32_t slot, const Asking& asking) const {
     return b.alive && b.limbs.empty() && (b.layers & asking.layers) != 0 && !is(asking.but, slot);
 }
 
+// Those whose boxes touch this one, in the order of the bodies: who asks counts on that, so that the same world always gives the same answer.
+std::span<const std::uint32_t> World::near(const Place& low, const Place& high) const {
+    thread_local std::vector<std::uint32_t> found;
+    found.clear();
+    places_.touching(box_round(low, high), [&](std::uint32_t slot) { found.push_back(slot); });
+    std::ranges::sort(found);
+    return found;
+}
+
 float World::gives(BodyId id, Vec3 from_middle, Vec3 push) const {
     const Body& b = lead(id);
     const Vec3 arm = from_middle + from_lead(id);
@@ -31,11 +40,11 @@ std::optional<Met> World::first_on(Place from, Vec3 way, float radius, const Ask
     float first = 1;
     const Vec3 half_way = way * 0.5f;
     const float around = length(half_way) + radius;
-    for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
+    places_.on_way(from, way, radius, [&](std::uint32_t i) {
         const Body& b = bodies_[i];
         const Vec3 start = from - b.where.at, middle = start + half_way;
         if (!is_asked(i, asking) || (!b.ground && dot(middle, middle) > (around + b.reach) * (around + b.reach))) {
-            continue;
+            return first;
         }
         Vec3 out;
         float part = 1;
@@ -47,18 +56,20 @@ std::optional<Met> World::first_on(Place from, Vec3 way, float radius, const Ask
         } else {
             part = radius > 0 ? ball_enters(b.solid, b.where.turn, start, way, radius, &out) : enters(b.solid, b.where.turn, start, way, &out);
         }
-        if (part < first) {
+        if (part < first || (met && part == first && i < met->body.slot)) {  // of two at once the first in the order of the bodies
             first = part;
             met = Met{.body = {i, b.round}, .part = part, .at = from + (way * part - out * radius), .out = out};
         }
-    }
+        return first;
+    });
     return met;
 }
 
 void World::meet(const Solid& solid, const Transform& where, float reach, std::vector<Meeting>& out, const Asking& asking) const {
     std::vector<Touch> found;
     const float around = length(outside(solid)) + reach;
-    for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
+    const Vec3 all_round{around, around, around};
+    for (const std::uint32_t i : near(where.at + all_round * -1, where.at + all_round)) {
         const Body& b = bodies_[i];
         const Vec3 offset = where.at - b.where.at;
         if (!is_asked(i, asking) || (!b.ground && dot(offset, offset) > (around + b.reach) * (around + b.reach))) {
@@ -83,7 +94,8 @@ void World::meet(const Solid& solid, const Transform& where, float reach, std::v
 }
 
 void World::passing(Place middle, float reach, std::vector<Passing>& out) const {
-    for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
+    const Vec3 all_round{reach, reach, reach};
+    for (const std::uint32_t i : near(middle + all_round * -1, middle + all_round)) {
         const Body& b = bodies_[i];
         if (!b.alive || !b.limbs.empty() || bodies_[b.lead].per_kilo <= 0) {
             continue;
@@ -97,7 +109,8 @@ void World::passing(Place middle, float reach, std::vector<Passing>& out) const 
 }
 
 void World::around(Place middle, float reach, std::vector<Standing>& out, const Asking& asking) const {
-    for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
+    const Vec3 all_round{reach, reach, reach};
+    for (const std::uint32_t i : near(middle + all_round * -1, middle + all_round)) {
         const Body& b = bodies_[i];
         const Vec3 offset = b.where.at - middle;
         if (is_asked(i, asking) && (b.ground || dot(offset, offset) <= (reach + b.reach) * (reach + b.reach))) {  // ground may lie far from its own middle

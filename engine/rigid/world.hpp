@@ -24,6 +24,7 @@
 
 #include "engine/base/jobs.hpp"
 #include "engine/base/rotation.hpp"
+#include "engine/rigid/box_tree.hpp"
 #include "engine/rigid/ground.hpp"
 #include "engine/rigid/joint.hpp"
 #include "engine/rigid/touch.hpp"
@@ -273,6 +274,8 @@ private:
     void note(BodyId id, Vec3 push, Vec3 turning);
     void follow(const Body& whole);
     void shift(std::uint32_t slot, Vec3 by);
+    void note_place(std::uint32_t slot);  // in places_, of a body or of all limbs of a whole
+    std::span<const std::uint32_t> near(const Place& low, const Place& high) const;  // slots in order; it holds until the same thread asks again
     static void remember(Contact& c, const Contact& was);
     Bound bound_of(std::uint32_t slot, float seconds) const;
     void find_pairs(float seconds);
@@ -317,6 +320,7 @@ private:
 
     Rules rules_;
     std::vector<Body> bodies_;
+    BoxTree places_;  // where each body is that has a solid, and where it was in the last step, for all who ask
     std::vector<std::uint32_t> free_, root_, moving_;
     std::vector<Contact> contacts_, before_;
     std::vector<Bound> bounds_;
