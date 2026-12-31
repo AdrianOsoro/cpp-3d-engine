@@ -79,7 +79,6 @@ public:
     std::optional<Daylight> daylight() const override {
         Daylight day = daylight_at(unit(kSun));
         day.haze_metres = 420;  // the air is still full of water
-        day.exposure *= 2.2F;
         return day;
     }
     BouncedLight* thrown_light() override { return &thrown_; }

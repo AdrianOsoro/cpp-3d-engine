@@ -29,6 +29,17 @@ constexpr float kCloudsHide = 0.04F, kCloudsSend = 0.048F;
 // The camera's white: as in a photograph, all the light of a fine day together counts as white, with a touch of warmth left.
 constexpr Vec3 kWhite{1.16F, 1.24F, 1.35F};
 
+// Who takes a picture opens the lens as the day fades, but not so far that evening looks like noon: only by a part of what is missing. The light is that on
+// the ground and on a wall towards the sun, taken together, for a low sun leaves the one dark and still shines on the other.
+constexpr float kFineDay = 0.65F;          // of that light: with so much, or more, the exposure stays as it is
+constexpr float kFollows = 0.75F;          // the power of what is missing: 0 would leave all evenings black, 1 would make them as bright as noon
+constexpr float kWidest = 10;              // more only shows how dark a night is
+float opens(const Daylight& day) {
+    const float sun_rise = std::max(day.to_sun.y, 0.0F), sun_flat = std::sqrt(1 - sun_rise * sun_rise);
+    const Vec3 all = (day.sun_light * (sun_rise + sun_flat) + day.sky_light[index_of(Side::up)] * 2) * 0.5F;
+    return std::clamp(std::pow(kFineDay / std::max(0.2126F * all.x + 0.7152F * all.y + 0.0722F * all.z, 1e-6F), kFollows), 1.0F, kWidest);
+}
+
 Vec3 times(Vec3 a, Vec3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
 Vec3 fading(Vec3 depth) { return {std::exp(-depth.x), std::exp(-depth.y), std::exp(-depth.z)}; }
 
@@ -196,6 +207,7 @@ Daylight daylight_at(Vec3 to_sun) {
     for (std::size_t side = 0; side < 6; ++side) {
         day.sky_light[side] = above[side] + under[side];
     }
+    day.exposure *= opens(day);
     soften(day);
     return day;
 }
