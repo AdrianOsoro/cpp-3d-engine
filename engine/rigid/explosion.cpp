@@ -29,7 +29,8 @@ void cut_box(Vec3 half, std::vector<Patch>& out) {
         const int across = parts(u), up = parts(v);
         const float area = 4 * length(u) * length(v) / static_cast<float>(across * up), far = length(axis[i]);
         for (int k = 0; k < across * up && far > 0; ++k) {
-            const Vec3 on_face = u * (static_cast<float>(2 * (k % across) + 1) / static_cast<float>(across) - 1) + v * (static_cast<float>(2 * (k / across) + 1) / static_cast<float>(up) - 1);
+            const int column = k % across, row = k / across;
+            const Vec3 on_face = u * (static_cast<float>(2 * column + 1) / static_cast<float>(across) - 1) + v * (static_cast<float>(2 * row + 1) / static_cast<float>(up) - 1);
             out.push_back({axis[i] + on_face, axis[i] * (1 / far), area});
             out.push_back({on_face - axis[i], axis[i] * (-1 / far), area});
         }
@@ -49,7 +50,8 @@ void cut_round(float radius, float line, std::vector<Patch>& out) {
     for (int k = 0; k < rings * kRound; ++k) {
         const float round = kWhole * static_cast<float>(k % kRound) / kRound;
         const Vec3 away{std::cos(round), 0, std::sin(round)};
-        out.push_back({away * radius + Vec3{0, line * (static_cast<float>(2 * (k / kRound) + 1) / static_cast<float>(rings) - 1), 0}, away, kWhole * radius * 2 * line / static_cast<float>(rings * kRound)});
+        const int ring = k / kRound;
+        out.push_back({away * radius + Vec3{0, line * (static_cast<float>(2 * ring + 1) / static_cast<float>(rings) - 1), 0}, away, kWhole * radius * 2 * line / static_cast<float>(rings * kRound)});
     }
 }
 

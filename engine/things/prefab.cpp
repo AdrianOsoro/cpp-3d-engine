@@ -13,7 +13,7 @@ namespace engine {
 
 namespace {
 
-bool same(const Field& field, const std::byte* a, const std::byte* b) { return std::memcmp(a + field.at, b + field.at, field.bytes * field.count) == 0; }
+bool same(const Field& field, const std::byte* a, const std::byte* b) { return std::memcmp(a + field.at, b + field.at, field.size()) == 0; }
 
 // Where it is says itself what it hangs on, so its pose is nothing of its own.
 bool follows(Things& things, Thing thing, const Description& what) {
@@ -36,6 +36,7 @@ std::uint32_t Prefabs::number_of(const std::vector<Prefab>& all, std::string_vie
 
 std::vector<std::string_view> Prefabs::names() const {
     std::vector<std::string_view> out;
+    out.reserve(all_.size());
     for (const Prefab& prefab : all_) {
         out.push_back(prefab.name);
     }
@@ -112,6 +113,7 @@ std::vector<Thing> Prefabs::parts(Things& things, Thing root) const {
     });
     std::ranges::sort(found, {}, &std::pair<std::uint32_t, Thing>::first);
     std::vector<Thing> out;
+    out.reserve(found.size());
     for (const auto& [part, thing] : found) {
         out.push_back(thing);
     }
@@ -184,7 +186,7 @@ void Prefabs::renew(Things& things, const Prefabs& old) const {
             bytes.assign(has, has + what.bytes);
             for (const Field& field : what.fields) {
                 if (field.type != FieldType::thing && same(field, has, before->bytes.data())) {
-                    std::memcpy(bytes.data() + field.at, data.bytes.data() + field.at, field.bytes * field.count);
+                    std::memcpy(bytes.data() + field.at, data.bytes.data() + field.at, field.size());
                 }
             }
             things.set_any(thing, {what.kind, bytes.data()});

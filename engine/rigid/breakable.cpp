@@ -44,7 +44,7 @@ Breakable::Breakable(World& world, BreakPlan plan, const Transform& where) : pla
     if (plan_.parts.empty() || !(plan_.blow > 0)) {
         throw std::invalid_argument("something that breaks has parts, and a blow takes time");
     }
-    Stress(std::move(middles), {}, std::move(seams));  // throws if one of them joins nothing
+    const Stress tried(std::move(middles), {}, seams);  // throws if one of them joins nothing
     Clump all;
     all.parts.resize(plan_.parts.size());
     std::iota(all.parts.begin(), all.parts.end(), 0u);
@@ -98,7 +98,7 @@ void Breakable::add_clump(World& world, const Transform& plan, std::vector<std::
             c.seams.push_back(s), seams.push_back(seam);
         }
     }
-    c.stress = std::make_unique<Stress>(std::move(middles), std::move(held), std::move(seams));
+    c.stress = std::make_unique<Stress>(std::move(middles), std::move(held), seams);
     c.solved.resize(c.parts.size());
 }
 

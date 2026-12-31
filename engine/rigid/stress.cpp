@@ -38,7 +38,7 @@ double dot(const std::vector<std::array<double, 6>>& a, const std::vector<std::a
 
 }  // namespace
 
-Stress::Stress(std::vector<Vec3> pieces, std::vector<std::uint8_t> held, std::vector<Seam> seams) : pieces_(std::move(pieces)), held_(std::move(held)), moves_(pieces_.size()) {
+Stress::Stress(std::vector<Vec3> pieces, std::vector<std::uint8_t> held, const std::vector<Seam>& seams) : pieces_(std::move(pieces)), held_(std::move(held)), moves_(pieces_.size()) {
     held_.resize(pieces_.size());
     for (const Seam& s : seams) {
         const float wide = length(s.wide), high = length(s.high);

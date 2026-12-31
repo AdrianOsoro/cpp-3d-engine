@@ -42,6 +42,7 @@ void run(const std::filesystem::path& folder, int old_sections) {
     Errands errands(3);
     for (int i = 0; i < kFrames; ++i) {
         std::vector<Change> done;
+        done.reserve(20);
         for (int x = 0; x < 20; ++x) {
             done.push_back({{(i * 20 + x) % 512, 3 + i % 7, i % 512}, i % 2 == 0 ? glass : lamp});
         }

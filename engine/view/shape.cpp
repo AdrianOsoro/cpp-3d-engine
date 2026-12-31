@@ -90,7 +90,7 @@ Shape capsule(float radius, float half_line, int parts) {
     return net(parts, rows, [&](float right, float down) {
         const int row = static_cast<int>(std::lround(down * static_cast<float>(rows)));
         const bool above = row <= to_middle;
-        const float round = right * kRound, tilt = static_cast<float>(above ? row : row - 1) / static_cast<float>(parts / 2) * kRound / 2;
+        const float round = right * kRound, tilt = static_cast<float>(above ? row : row - 1) / static_cast<float>(rows - 1) * kRound / 2;
         const Vec3 out{std::sin(tilt) * std::cos(round), std::cos(tilt), -std::sin(tilt) * std::sin(round)};
         return ShapeCorner{.at = out * radius + Vec3{0, above ? half_line : -half_line, 0}, .normal = out, .texture = {right, down}, .along = {-std::sin(round), 0, -std::cos(round), -1}};
     });
@@ -106,7 +106,7 @@ Shape rounded_box(Vec3 half, float round, int parts) {
     Shape out = net(columns, rows, [&](float right, float down) {
         const int column = static_cast<int>(std::lround(right * static_cast<float>(columns))), row = static_cast<int>(std::lround(down * static_cast<float>(rows)));
         const int side = column / (quarter + 1), below = row > quarter ? 1 : 0;
-        const float turn = static_cast<float>(column - side) / static_cast<float>(parts) * kRound, tilt = static_cast<float>(row - below) / static_cast<float>(parts / 2) * kRound / 2;
+        const float turn = static_cast<float>(column - side) / static_cast<float>(parts) * kRound, tilt = static_cast<float>(row - below) / static_cast<float>(rows - 1) * kRound / 2;
         const Vec3 away{std::sin(tilt) * std::cos(turn), std::cos(tilt), -std::sin(tilt) * std::sin(turn)};
         const Vec3 corner{side == 1 || side == 2 ? -in.x : in.x, below == 0 ? in.y : -in.y, side == 2 || side == 3 ? in.z : -in.z};
         return ShapeCorner{.at = corner + away * round, .normal = away, .texture = {right, down}, .along = {-std::sin(turn), 0, -std::cos(turn), -1}};

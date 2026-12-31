@@ -7,12 +7,13 @@
 namespace engine {
 
 Levels::Levels(const Region& region, const LookTable& near, const LookTable& far, Jobs& jobs) {
-    LevelCells cells = finest_level(region);
-    cells.waters = std::make_shared<const WaterTops>(cells, near);
-    mesh_all(0, std::move(cells), near, jobs);
+    LevelCells finest = finest_level(region);
+    finest.waters = std::make_shared<const WaterTops>(finest, near);
+    mesh_all(0, std::move(finest), near, jobs);
     for (std::size_t i = 1; i < kLevels; ++i) {
         const LevelCells& fine = levels_[i - 1].cells;
         Level& level = levels_[i];
+        LevelCells cells;
         cells.box = coarser_box(fine.box);
         cells.waters = fine.waters;
         cells.sections.assign(cells.box.size(), PackedSection());

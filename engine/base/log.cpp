@@ -222,6 +222,7 @@ LogFile::LogFile(const fs::path& folder, std::string_view program, std::size_t k
     log_line(LogLevel::note, "log", begins + "begins, " + date("%Y-%m-%d %H:%M"));
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): if even this goes wrong there is nobody left to tell
 LogFile::~LogFile() {
     if (!open_) {
         return;
