@@ -1,0 +1,118 @@
+# The renderer against the standard
+
+Read on 31 December 2026 against `docs/RENDERING.md`: every file in `engine/card/shaders/` and what drives them. Paths are from `engine/`; `sh/` is
+`card/shaders/`. Times come from `scripts/render-check.sh`, on a Radeon 760M/780M at 1920x1200.
+
+## The passes, in order
+
+The API is Vulkan, through SDL's GPU library; shaders are GLSL, compiled to SPIR-V (`card/card.cpp:18`).
+
+1. Shadow maps: of the land only when something changed, of what moves in every picture, of lamps when needed (`card/shadows.cpp:189`)
+2. Surroundings: one side of a cube for what cars and other smooth shapes mirror (`card/draw_world.cpp:77`)
+3. Depth of what lies under water (`card/draw_world.cpp:42`)
+4. World: land, models and shapes, what moves, sky, water, glass (`card/draw_world.cpp:46-68`)
+5. Smaller depths, occlusion at half size, occlusion applied (`card/occlusion.cpp`)
+6. Smoke and sparks (`card/finish_picture.cpp:28`)
+7. Smoothing over time, which is TAA (`sh/smooth_time.frag`)
+8. Glow, and the eye that adapts (`card/glow.cpp`, `sh/eye.frag`)
+9. Light to colours: glow mixed in, exposure, tone curve, dithering (`sh/finish.frag`)
+10. FSR 1, only where the scene is drawn smaller (`card/enlarger.cpp`)
+11. Menu, letters, developers' tools (`card/finish_picture.cpp:59`)
+
+## Core
+
+| Rule | State | Where, and what is missing |
+|---|---|---|
+| Linear light, colour pictures as sRGB, the rest linear | met | `card/textures.cpp:23-24` |
+| 16-bit float target | met | `card/painter_parts.hpp:28` |
+| AgX | missing | PBR Neutral instead, `sh/tone.glsl:6` |
+| Order of the last steps | partial | Glow comes before exposure, which gives the same sum. Dithering comes before FSR 1 enlarges it, `sh/finish.frag:27`. The screen's curve is a plain 2.2 and not sRGB's, `sh/tone.glsl:14` |
+| Tone map once, UI after | met | `card/finish_picture.cpp:46-65` |
+| One material model | partial | Shapes, blocks and models share `sh/surface.glsl`. There is no AO in a material, and the converter drops AO and glow pictures, `tools/convert/gltf_materials.cpp:88`. Boxes of models have no pictures |
+| GGX, Smith, Schlick | met | `sh/surface.glsl:30-34`. Water has formulas of its own, `sh/water.glsl:23-58` |
+| No more light than arrives, 4 % head-on | met | `sh/surface.glsl:33-35`; `tests/surface_test.cpp` measures it |
+| No pure black or white | not checked | Nothing warns of it. The cars had blacks of 0.6 %, darker than soot; corrected |
+| Maths never copied | partial | The grain of a pixel stands in four files: `sh/finish.frag:15`, `sh/holes.glsl:14`, `sh/mirror.glsl:43`, `sh/occlusion.frag:45` |
+| Mipmaps, anisotropic | met | `card/textures.cpp:51`, `:97-98` |
+| Same pixel density | partial | The land keeps 4 metres to a picture, `sh/pattern.glsl:7`. Shapes have whatever their maker chose |
+| Rougher where normals vary | partial | For pictures of relief, `sh/relief.glsl:5`. Not for curved shapes, so thin bright edges of cars shimmer |
+| One sun | met | `sh/common.glsl:11-12`. But the sky counts 1.7 times, `view/daylight.cpp:31`, which makes shade flat |
+| Cascades, texel-snapped, PCF, bias | met in another way | 4 maps to 1536 m, `view/sun_view.cpp:20`; snapped, `view/sun_view.hpp:69`; 16 samples, `sh/shadow.glsl:40`. Instead of a bias it works out the face's own plane, see below |
+| All solids cast and receive | met | `card/shadow_programs.cpp`. Things of glass cast none |
+| Half-size GTAO | met | `sh/occlusion.frag`. It darkens only light from around, `sh/darken.frag:39` |
+| Baked AO for static models | missing | |
+| Light from around comes from the sky | met | `sh/surface.glsl:49-68` |
+| Probe grid for any geometry | missing | Only levels in the cells of a block world, `sh/cell_light.glsl:15`. This is why a street of cars has no light thrown from ground to door |
+| Hillaire's atmosphere | partial | His air and his repeated scattering, but one table made on the processor, `view/daylight.cpp:14`, `sh/sky.glsl:15` |
+| Haze matches the sky | met | `sh/sky.glsl:35`. The same everywhere, not thinner higher up |
+| Triangles with normals, tangents, UVs | met | `view/shape.hpp:17-22` |
+| glTF by our own loader | broken | The converter uses cgltf and stb_image, `tools/convert/cgltf.cpp`. The owner approved both earlier |
+| Levels of detail | partial | For the land, `view/world_loader.hpp:3`. Not for shapes: a car has a million triangles at any distance |
+| Instancing, culling by view | partial | Instanced, `sh/shape_corner.glsl:15`. Land is culled, `view/world_loader_choose.cpp:36`; shapes only if the game does it |
+| Occlusion culling | missing | |
+| Reversed depth, 32-bit, from the eye | met | `sh/on_picture.glsl:3`, `card/painter_parts.hpp:29`, `sh/common.glsl:8` |
+| Clear things after solid, sorted | partial | Each kind is sorted by itself, but glass of the land, of models and of shapes follow one another, `card/draw_world.cpp:65-68` |
+| TAA | met | `card/time_smoother.cpp:75-80`, `sh/smooth_time.frag:142-147` |
+| All that moves says how | partial | Solids do. Water, glass and smoke do not, `card/pipelines.cpp:269` |
+| FSR 1 after TAA, UI at full size | met | `card/finish_picture.cpp:52-65` |
+| Photo mode | missing | |
+
+## Blocks
+
+| Rule | State | Where |
+|---|---|---|
+| Chunk meshes, hidden faces removed | met | `voxel/mesh.cpp:57`, `:178` |
+| Texture arrays | met | `sh/pattern.glsl:4` |
+| Corner AO | met | `sh/corners.glsl:33` |
+| Light of sky and lamps spreads | partial | Both spread. All lamps share one colour, `sh/common.glsl:19` |
+| No merging where light or AO differ | not needed here | Faces join by material, `voxel/rectangles.hpp:24`. Light and AO are worked out for each pixel, so nothing is lost |
+
+## Done means
+
+| Rule | State | Where |
+|---|---|---|
+| A switch for each technique | partial | Shadows, occlusion, mirrors, glow, TAA, eye and FSR have one, `card/card_painter.hpp`; there is no key for them |
+| A debug view for each | missing | |
+| GPU times | met by a tool | `tools/card_clock.cpp`, now one command. SDL gives a game no way to ask, so it cannot be shown live |
+
+## Code that takes everything for a block
+
+| Where | What it assumes | The smallest change |
+|---|---|---|
+| `platform/screen.hpp:134` `light_cells` | Light indoors comes from cells of one metre | Give it to the probe grid as one source among others |
+| `sh/light.glsl:34` `reaches()` | The same in the shared light | Ask the probes; cells fill them for block worlds |
+| `sh/light.glsl:62-73` `lit()` | A face looks along an axis, and each block is a little lighter or darker | Move both functions to a file for blocks |
+| `sh/shadow.glsl:98-101` `steepness()` | Two rules, one for blocks and one for the rest | Keep: it is a fast path, and shapes have their own |
+| `platform/screen.hpp:37-41` `DrawItem` | A mesh is a section with cells | Keep it as what the block module hands over |
+| `card/shadows.cpp:122` `find_casters` | Only sections throw lasting shadows; shapes are drawn into the maps of what moves, which end at 96 m | Let shapes that stand still join the maps of the land |
+| `view/level_cells.hpp` | Only cells have levels of detail | Levels for shapes, made by the converter |
+
+## Where the standard could be better
+
+- **Normal-offset and slope bias.** Ours compares with the plane of the face itself, so there is nothing to tune, and thin things stay on the ground. Suggest: "no acne and no gap at the foot, by plane or by bias".
+- **No merging where light or AO differ.** Only right where these are kept in corners. Suggest adding "unless they are worked out for each pixel".
+- **No third-party libraries.** cgltf, stb_image, Dear ImGui and AMD's FSR 1 are here, each approved. Suggest naming them as the exceptions. FSR 1 is asked for by the standard itself.
+- **Planned modules.** Water, smoke, skinning and leaves with holes exist already. They stay as they are, and get nothing new until asked for.
+- **AgX makes strong colours paler.** That suits the mood asked for, but brick and car paint lose some of their colour. A little more contrast after it brings that back.
+
+## The steps
+
+Each is one technique and one commit, with pictures and times before and after. `ms` is a guess until measured.
+
+- [x] 1. One command for fixed pictures and GPU times: `scripts/render-check.sh`. 0 ms
+- [ ] 2. The scene without blocks gets a curved model and thin things. `tools/lab/material_balls.cpp`. 0 ms. Risk: its approved picture changes
+- [ ] 3. AgX, the true sRGB curve, dithering last. `sh/tone.glsl`, `sh/finish.frag`, `view/daylight.cpp`. +0.1 ms. Risk: every approved picture changes
+- [ ] 4. Sun and sky in their true proportion, and the warm low sun of the visual target. `view/daylight.cpp`. 0 ms. Risk: shade too dark until step 7
+- [ ] 5. Rougher where a curve is tight: car edges stop sparkling. `sh/surface.glsl`, `sh/shape_colour.glsl`. +0.1 ms
+- [ ] 6. A key and a debug view for each technique. `tools/lab/`, `sh/finish.frag`. 0 ms when off
+- [ ] 7. Probe grid: light thrown from ground to car door and from wall to street. New `card/probes.cpp`, `sh/light.glsl`. +1.0 to 1.5 ms. Risk: light through thin walls. The largest gain
+- [ ] 8. Levels of detail and culling for shapes. `tools/convert/`, `card/shapes.cpp`. Saves time with many cars
+- [ ] 9. Glass: all kinds sorted together, and what lies behind it bent a little. `card/draw_world.cpp`. +0.3 ms
+- [ ] 10. Hillaire's tables on the card, haze thinner higher up. `view/daylight.cpp`, new shaders. +0.3 ms
+- [ ] 11. Coloured light of lamps in the block module. `voxel/cell_light.hpp`, `sh/cell_light.glsl`. +0.1 ms, more memory
+- [ ] 12. Baked AO for shapes, made by the converter. 0 ms
+- [ ] 13. Shapes that stand still in the lasting shadow maps; occlusion culling. Saves time
+- [ ] 14. Our own glTF loader in place of cgltf. No change in the picture, so late
+- [ ] 15. Photo mode: a path tracer without a hurry, as the measure for all the others. New `photo/`
+
+The cars are redone beside these steps: materials as measured, then shapes against photographs, one car after another.
