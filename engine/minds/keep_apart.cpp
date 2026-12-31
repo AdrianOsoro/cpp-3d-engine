@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "engine/base/profiler.hpp"
+#include "engine/minds/squares.hpp"
 
 namespace engine {
 
@@ -142,44 +143,13 @@ void least_bad(std::span<const Border> borders, std::size_t from, float fastest,
     }
 }
 
-// Who is near whom: all of them in order of the square they stand in.
-class Squares {
-public:
-    Squares(std::span<const Passer> all, float edge) : all_(all), edge_(edge) {
-        for (std::uint32_t i = 0; i < all.size(); ++i) {
-            in_order_.push_back({square(all[i].at.x, 0), square(all[i].at.z, 0), i});
-        }
-        std::ranges::sort(in_order_);
-    }
-    template <typename Use>
-    void around(const Place& at, Use&& use) const {
-        for (int x = -1; x <= 1; ++x) {
-            const std::int64_t column = square(at.x, x);
-            const auto first = std::ranges::lower_bound(in_order_, Entry{column, square(at.z, -1), 0});
-            for (auto it = first; it != in_order_.end() && it->x == column && it->z <= square(at.z, 1); ++it) {
-                use(it->who);
-            }
-        }
-    }
-
-private:
-    struct Entry {
-        std::int64_t x, z;
-        std::uint32_t who;
-        friend auto operator<=>(const Entry&, const Entry&) = default;
-    };
-    std::int64_t square(double at, int next) const { return static_cast<std::int64_t>(std::floor(at / static_cast<double>(edge_))) + next; }
-    std::span<const Passer> all_;
-    float edge_;
-    std::vector<Entry> in_order_;
-};
-
 }  // namespace
 
 void keep_apart(std::span<const Passer> all, const KeepApart& rules, float step_seconds, Jobs& jobs, std::vector<Vec2>& out) {
     const Timed timed("keep apart");
     out.assign(all.size(), {});
-    const Squares squares(all, rules.looks);
+    Squares squares;
+    squares.sort_in(all.size(), rules.looks, [&](std::uint32_t i) { return all[i].at; });
     jobs.for_each((all.size() + kInOneJob - 1) / kInOneJob, [&](std::size_t job) {
         std::vector<std::pair<float, std::uint32_t>> near;
         std::vector<Border> borders, between;

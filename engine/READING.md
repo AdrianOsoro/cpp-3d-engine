@@ -27,7 +27,7 @@ A short guide for going through the code. You do not need to read all of it, nor
 | 3 | `platform/`, `app/` | What a window is, what a player can want, and the main loop |
 | 4 | `voxel/` | Worlds made of cells: how they are packed (`section.hpp`) and become triangles (`mesh.hpp`) |
 | 5 | `physics/`, `ways/`, `hands/`, `change/` | Walking in such a world, finding a way through it, changing it, and saving it |
-| 6 | `things/`, `creatures/` | Everything that is not a cell, what happens to it, things made as a text says (`prefab.hpp`), and those who walk by themselves |
+| 6 | `minds/`, `things/`, `creatures/` | What creatures notice and choose (begin with `senses.hpp`). Everything that is not a cell, what happens to it, things made as a text says (`prefab.hpp`), and those who walk by themselves |
 | 7 | `animation/` | Bones and their movements. Begin with `skeleton.hpp`; it says how the others follow. `tools/lab/people.cpp` uses all of it |
 | 8 | `view/` | What is to be drawn: camera, light, models, and the land that loads round the player |
 | 9 | `card/` | How it is drawn. The hardest folder, so it comes last. `shaders/` holds the programs that run on the graphics card |
