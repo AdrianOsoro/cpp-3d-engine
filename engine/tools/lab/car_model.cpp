@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <numbers>
 #include <utility>
 
 #include "engine/base/files.hpp"
@@ -14,7 +15,8 @@ using namespace engine;
 
 namespace {
 
-constexpr float kFar = 30;     // metres: from there on the lighter copy is enough
+constexpr float kMiddleFrom = 10, kFarFrom = 30;  // metres, to an eye that sees 70 degrees: from there on a simpler model is enough
+const float kUsual = std::tan(35 * std::numbers::pi_v<float> / 180);
 constexpr float kCabin = 0.12F;  // of the weight: glass and tin
 
 }  // namespace
@@ -26,7 +28,11 @@ CarModel::CarModel(Painter& painter, const std::filesystem::path& folder) {
     for (std::size_t i = 0; i < parts_.size(); ++i) {
         const std::string name = i == 0 ? "body" : std::format("wheel_{}", i - 1);
         const ShapeModel far = load_shape_model(folder / (name + "_far.shape"));
-        parts_[i].looks = {std::make_unique<ShownModel>(painter, load_shape_model(folder / (name + ".shape"))), std::make_unique<ShownModel>(painter, far)};
+        parts_[i].looks[kNear] = std::make_unique<ShownModel>(painter, load_shape_model(folder / (name + ".shape")));
+        if (const auto middle = folder / (name + "_middle.shape"); std::filesystem::exists(middle)) {  // cars that were made ready before have none
+            parts_[i].looks[kMiddle] = std::make_unique<ShownModel>(painter, load_shape_model(middle));
+        }
+        parts_[i].looks[kFromAfar] = std::make_unique<ShownModel>(painter, far);
         parts_[i].shadow = std::make_unique<ShownModel>(painter, far);
     }
 }
@@ -88,8 +94,9 @@ void CarModel::begin() {
 void CarModel::add(const Camera& camera, const Transform& stands, std::span<const Transform> hubs, std::uint64_t who, const std::optional<Vec3>& paint) {
     const std::optional<Surface> wears = paint ? std::optional(Surface{.red = paint->x, .green = paint->y, .blue = paint->z, .rough = 0.35F, .varnish = 1}) : std::nullopt;
     const Vec3 way = stands.at - camera.eye;
-    const Look look = dot(way, way) > kFar * kFar ? kFromAfar : kNear;
+    const float away = std::sqrt(dot(way, way)) * camera.half_width / kUsual;  // through a long lens it is as large as when it is near
     for (std::size_t i = 0; i < parts_.size(); ++i) {
+        const Look look = away > kFarFrom ? kFromAfar : away > kMiddleFrom && parts_[i].looks[kMiddle] ? kMiddle : kNear;
         Drawn& drawn = parts_[i].drawn[look];
         drawn.places.push_back(placement(i == 0 ? on_road(stands) : hubs[i - 1], camera.eye));
         drawn.who.push_back(who + i);
@@ -99,16 +106,18 @@ void CarModel::add(const Camera& camera, const Transform& stands, std::span<cons
 
 void CarModel::show(std::vector<ShapeGroup>& out) {
     for (Part& part : parts_) {
-        for (const Look look : {kNear, kFromAfar}) {
+        for (const Look look : {kNear, kMiddle, kFromAfar}) {
             const Drawn& drawn = part.drawn[look];
             if (!drawn.places.empty()) {
-                part.looks[look]->show(drawn.places, out, drawn.who, {}, look == kNear ? Throws::nothing : Throws::shadow);
+                part.looks[look]->show(drawn.places, out, drawn.who, {}, look == kFromAfar ? Throws::shadow : Throws::nothing);
                 part.looks[look]->dress("paint", drawn.paints);  // so our own cars name it, see scripts/cars/studio.py
             }
         }
         // Nobody sees in a shadow how fine a car is.
-        if (!part.drawn[kNear].places.empty()) {
-            part.shadow->show(part.drawn[kNear].places, out, {}, {}, Throws::only_shadow);
+        part.shaded = part.drawn[kNear].places;
+        part.shaded.insert(part.shaded.end(), part.drawn[kMiddle].places.begin(), part.drawn[kMiddle].places.end());
+        if (!part.shaded.empty()) {
+            part.shadow->show(part.shaded, out, {}, {}, Throws::only_shadow);
         }
     }
 }
