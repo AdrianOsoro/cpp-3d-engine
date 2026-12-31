@@ -218,8 +218,8 @@ void write_sealed(const fs::path& path, std::string_view what, std::uint32_t ver
 }
 
 void write_sealed_together(const fs::path& list, const fs::path& witness, std::span<const SealedFile> files) {
-    if (std::string problem = finish_together(list); !problem.empty()) {
-        throw std::runtime_error(std::move(problem));
+    if (const std::string problem = finish_together(list); !problem.empty()) {
+        throw std::runtime_error(problem);
     }
     if (files.size() < 2) {
         for (const SealedFile& file : files) {
@@ -255,8 +255,8 @@ void write_sealed_together(const fs::path& list, const fs::path& witness, std::s
         }
         throw;
     }
-    if (std::string problem = finish_together(list); !problem.empty()) {
-        throw std::runtime_error(std::move(problem));
+    if (const std::string problem = finish_together(list); !problem.empty()) {
+        throw std::runtime_error(problem);
     }
 }
 

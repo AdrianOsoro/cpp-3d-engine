@@ -107,6 +107,7 @@ SoftLook::SoftLook(std::span<const std::uint32_t> skin, std::span<const Vec3> po
     }
     std::size_t many = used_.size();
     std::vector<Vec3> rest;
+    rest.reserve(used_.size());
     for (const std::uint32_t p : used_) {
         rest.push_back(points[p]);
     }

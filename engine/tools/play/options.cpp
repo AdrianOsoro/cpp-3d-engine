@@ -33,7 +33,7 @@ Options read_options(int argc, char** argv) {
             out.memory = numbers(next()).at(0);
         } else if (word == "--sharp") {
             const std::string_view share = next();
-            out.sharp = share == "auto" ? 0 : std::clamp(numbers(std::string(share).c_str()).at(0), 0.5, 1.0);
+            out.sharp = share == "auto" ? 0 : std::clamp(numbers(share).at(0), 0.5, 1.0);
         } else if (word == "--enlarge") {
             const std::string_view how = next();
             if (how != "linear" && how != "fsr1") {

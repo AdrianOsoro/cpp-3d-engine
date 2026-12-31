@@ -209,6 +209,7 @@ void CarLooks::draw(const Camera& camera, const Transform& body, std::span<const
 
 std::vector<ShapeGroup> CarLooks::groups() const {
     std::vector<ShapeGroup> all;
+    all.reserve(parts_.size());
     for (const Kept& part : parts_) {
         all.push_back({.shape = part.shape, .things = part.things, .who = part.who});
     }

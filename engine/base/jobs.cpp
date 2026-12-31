@@ -227,16 +227,17 @@ bool Jobs::do_one(std::unique_lock<std::mutex>& lock, std::uint32_t place) {
         }
     }
     lock.lock();
-    one_done(*job.counts, job.error_of, job.error);
+    one_done(*job.counts, job.error_of, std::move(job.error));
     return true;
 }
 
 // With the mutex held. As soon as the counter says 0 its owner may take it away, so that is the last thing done to it.
-void Jobs::one_done(JobCounter& counter, std::uint64_t number, const std::exception_ptr& error) {
+void Jobs::one_done(JobCounter& counter, std::uint64_t number, std::exception_ptr error) {
     if (error && (!counter.error_ || number < counter.error_of_)) {
-        counter.error_ = error;
+        counter.error_ = std::move(error);
         counter.error_of_ = number;
     }
+    error = nullptr;  // let go of now: afterwards it belongs to those who wait, and they may be done with it before this thread goes on
     const std::uint32_t left = counter.left_.load(std::memory_order_relaxed) - 1;
     if (left == 0) {
         for (std::uint32_t link = std::exchange(counter.waiting_, kNone); link != kNone;) {

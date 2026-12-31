@@ -44,7 +44,8 @@ public:
         block({-1.4F, 0, kLanes[0] - 1.5F}, {1.4F, 7 * 0.28F, kLanes[0] + 1.5F});
         for (int i = 0; i < 9; ++i) {  // three high and three wide
             const float z = kLanes[3] + static_cast<float>(i % 3 - 1) * 0.62F;
-            loose({.solid = {.half = {0.3F, 0.3F, 0.3F}}, .where = {{-2, 0.3 + (i / 3) * 0.6, z}, {}}, .density = 60}, {230, 170, 90});
+            const int layer = i / 3;
+            loose({.solid = {.half = {0.3F, 0.3F, 0.3F}}, .where = {{-2, 0.3 + layer * 0.6, z}, {}}, .density = 60}, {230, 170, 90});
         }
         rigid::Setup sledge{.solid = {.half = {1.5F, 0.15F, 1}}, .where = {{-8, 0.15, kLanes[4]}, {}}, .velocity = {kGlide, 0, 0}};
         sledge.friction = 0;

@@ -103,7 +103,7 @@ std::uint64_t CellMap::next_revision() {
     return ++last;
 }
 
-void CellMap::add(std::shared_ptr<const ReadyColumns> columns) {
+void CellMap::add(const std::shared_ptr<const ReadyColumns>& columns) {
     revision_ = next_revision();
     for (std::size_t i = 0; i < columns->columns.size(); ++i) {
         const Int3 place = columns->box.place(i * static_cast<std::size_t>(columns->box.count.y));

@@ -57,7 +57,7 @@ const Description& Descriptions::add(std::string name, unsigned kind, std::size_
         if (d.find(field.name) != &field) {
             throw std::logic_error(std::format("{} has two fields called {}", d.name, field.name));
         }
-        std::memcpy(d.fresh.data() + field.at, static_cast<const std::byte*>(sample) + field.at, field.bytes * field.count);
+        std::memcpy(d.fresh.data() + field.at, static_cast<const std::byte*>(sample) + field.at, field.size());
     }
     if (!d.fields.empty()) {
         must_be_whole(d);

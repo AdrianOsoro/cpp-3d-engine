@@ -223,7 +223,7 @@ MeshHandle CardPainter::keep(const Mesh& mesh) {
             each([&](std::size_t part, const Vertex* corners) { sorted[next[part]++] = to_rectangle(corners, lowest_cells); });
             for (std::uint32_t done = 0; done < count;) {
                 const std::uint32_t now = std::min(count - done, kStaging / kRectangle);
-                std::memcpy(p.stage(kept.block, (kept.first + done) * kRectangle, now * kRectangle), sorted.data() + done, now * kRectangle);
+                std::memcpy(p.stage(kept.block, (kept.first + done) * kRectangle, now * kRectangle), sorted.data() + done, std::size_t{now} * kRectangle);
                 done += now;
             }
             if (!cells.empty()) {

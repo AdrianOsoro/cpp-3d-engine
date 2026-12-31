@@ -118,7 +118,7 @@ public:
     template <std::size_t N, GameAction Act>
     consteval ActionTable(const std::array<ActionRow, N>& rows, Act count) : rows_(rows) {
         if (const std::string_view problem = problem_in(rows, static_cast<std::size_t>(count)); !problem.empty()) {
-            throw problem;
+            throw problem;  // NOLINT(bugprone-std-exception-baseclass): never thrown, it stops the compiler
         }
     }
     constexpr std::span<const ActionRow> rows() const { return rows_; }

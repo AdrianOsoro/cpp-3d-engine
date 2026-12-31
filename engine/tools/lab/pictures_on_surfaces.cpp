@@ -58,7 +58,8 @@ public:
         for (int far = 0; far < kFar; ++far) {
             const double z = kNear - kPiece * (far + 0.5);
             for (int i = 0; i < kAcross; ++i) {
-                put(floor_, {kPiece * (i - kAcross / 2), -0.2, z}, {.rough = 0.35F});
+                const int from_middle = i - kAcross / 2;
+                put(floor_, {kPiece * from_middle, -0.2, z}, {.rough = 0.35F});
             }
             put(wall_, {-kPiece * kAcross / 2 + 1, 0, z}, {.rough = 0.9F});
         }
