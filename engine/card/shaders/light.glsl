@@ -46,7 +46,7 @@ vec3 light_from(vec3 colour, vec2 look, vec3 normal, vec3 side, vec3 from_eye, f
     const vec3 not_found = mirrored * (1.0 - found.a);
     vec3 seen = mirrored_here(from_eye, bounced, look.x);
 #ifdef PROBES_AT
-    if (look.x > kStillClear) {  // what is rough mirrors nearly half of all that is round it, and that is what the probes know
+    if (frame.probes_low.w != 0.0 && look.x > kStillClear) {  // what is rough mirrors nearly half of all that is round it, and that is what the probes know
         seen = mix(seen, light_around_on(from_eye, side, bounced), smoothstep(kStillClear, 0.75, look.x));
     }
 #endif
