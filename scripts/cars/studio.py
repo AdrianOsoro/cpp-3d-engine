@@ -23,7 +23,7 @@ def materials(colour):
     material("rim grey", (0.115, 0.118, 0.122), 0.35, 0.42)
     material("rim graphite", (0.085, 0.090, 0.100), 0.65, 0.30)
     material("satin", (0.20, 0.20, 0.21), 0.8, 0.35)
-    material("bumper silver", (0.27, 0.26, 0.25), 0.7, 0.42)
+    material("bumper silver", (0.20, 0.19, 0.18), 0.7, 0.45)
     material("slate", (0.075, 0.076, 0.082), 0.3, 0.40)
     material("chrome", (0.80, 0.81, 0.83), 1, 0.10)
     material("mirror", (0.85, 0.87, 0.90), 1, 0.02)

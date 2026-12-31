@@ -25,11 +25,12 @@ EDGES = [("ring middle", "ring foot", "ring bend", "ring side", "ring top"), ("f
          ("ridge", "rail bend"), ("low side", "low bend", "rail bend"), ("fog bend", "block foot", "ring side"), ("fog top", "block top", "ring top"), ("rail top", "rail bend", "rail foot"), ("hollow middle", "hollow", "hollow end")]
 LOWER = {
     "top middle": (MIDDLE - 0.02, 0.610, 36), "top": (-1.045, 0.606, 36), "lip middle": (MIDDLE - 0.02, 0.584, 70), "lip": (-1.060, 0.582, 70), "end": (-1.000, 0.584, 42), "bend": (-0.905, 0.502, 72), "foot": (-0.845, 0.390, 77),
-    "plate middle": (MIDDLE - 0.02, 0.552, 56), "plate": (-1.120, 0.545, 54), "plate side": (-1.043, 0.471, 34), "plate foot": (-0.970, 0.390, 2), "foot middle": (MIDDLE - 0.02, 0.400, 2)}
+    "plate middle": (MIDDLE - 0.02, 0.552, 56), "plate": (-1.120, 0.545, 54), "plate side": (-1.043, 0.471, 34), "plate foot": (-0.970, 0.390, 2), "foot middle": (MIDDLE - 0.02, 0.400, 2),
+    "over middle": (MIDDLE - 0.02, 0.650, 36), "over": (-0.980, 0.650, 36), "beyond": (-0.840, 0.530, 60), "beyond foot": (-0.780, 0.350, 77), "under": (-0.970, 0.350, -6), "under middle": (MIDDLE - 0.02, 0.350, -6)}  # around the rail, so that nothing breaks off at its edge
 LOWER_EDGES = [("top middle", "top", "end"), ("lip middle", "lip", "bend"), ("plate middle", "plate", "plate side", "plate foot")]
 
 FOG = [(-0.577, 0.908), (-0.545, 0.877), (-0.520, 0.734), (-0.523, 0.645), (-0.560, 0.608), (-0.612, 0.580), (-0.700, 0.586), (-0.722, 0.594), (-0.787, 0.662), (-0.787, 0.680), (-0.604, 0.787), (-0.630, 0.884), (-0.660, 0.908)]
-PAINT, RAIL = Facets(PAINTED, EDGES), Facets(LOWER, LOWER_EDGES, 0.004)
+PAINT, RAIL = Facets(PAINTED, EDGES, 0.009), Facets(LOWER, LOWER_EDGES, 0.004)
 painted, rail = with_faces(PAINT).across, with_faces(RAIL).across
 
 
@@ -100,7 +101,7 @@ def rail_and_plate():
         a, z = uv[:, 0], uv[:, 1]
         up = np.clip((0.530 - z) / 0.022, 0, 1) * np.clip((z - 0.412) / 0.012, 0, 1)
         on = sum(np.clip((a - low) / 0.016, 0, 1) * np.clip((high - a) / 0.016, 0, 1) for low, high in steps)
-        return rail(uv) - np.outer(0.012 * on * up, (0, 1, 0))
+        return rail(uv) - np.outer(0.019 * on * up, (0, 1, 0))
 
     shape = rounded(whole([(-1.134, 0.548), (-1.116, 0.543), (-1.075, 0.507), (-1.043, 0.471), (-0.990, 0.403)]), [0.01, 0.02, 0.03, 0.03, 0.006, 0.006, 0.03, 0.03, 0.02, 0.01], 0.02)
     beside = [((a, 0.415), (a, 0.527)) for low, high in steps for a in (low, low + 0.016, high - 0.016, high)]
