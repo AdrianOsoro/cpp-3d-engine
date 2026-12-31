@@ -10,6 +10,7 @@ layout(set = 2, binding = MIRROR_AT + 2) uniform sampler2D near_before_8;  // an
 
 const int kMirrorSteps = 18, kMirrorHalves = 5;
 const float kMirrorFar = 300.0;  // metres
+const float kThickAtRims = 0.2;  // round things are thin there. Measured with engine_card_mirrors_test: with less or more of it more is missed or wrong
 const float kThick = 0.7;        // metres. The picture does not say how far things reach backwards; this is a guess for all of them
 
 vec3 on_picture_before(vec3 p) {  // xy: from 0 to 1, z: 1 / metres ahead, which goes evenly along a straight line in the picture
@@ -17,6 +18,21 @@ vec3 on_picture_before(vec3 p) {  // xy: from 0 to 1, z: 1 / metres ahead, which
 }
 // 1 / metres of what is seen there, 0 for the sky.
 float before_at(vec2 at, bool coarse) { return (coarse ? textureLod(near_before_8, at, 0.0).r : textureLod(near_before, at, 0.0).r) / frame.old_forward.w; }
+// The same between the points of that picture. 1 / metres falls evenly across a flat face, so there it is exact, where the nearest point alone would make
+// teeth of every straight line that is mirrored. Where the four around belong to different things only the nearest thing counts, as in the picture itself.
+// `at` becomes the place in the picture that this was read from.
+float before_between(inout vec2 at) {
+    const vec2 size = vec2(textureSize(near_before, 0)), corner = floor(at * size - 0.5), part = at * size - 0.5 - corner;
+    const vec4 four = textureGather(near_before, (corner + 1.0) / size).wzxy;  // left and right above, then below
+    const float most = max(max(four.x, four.y), max(four.z, four.w)), least = min(min(four.x, four.y), min(four.z, four.w));
+    if (least < most * 0.95) {
+        const vec4 is = step(vec4(most), four);
+        at = (corner + 0.5 + (is.x > 0.0 ? vec2(0.0) : is.y > 0.0 ? vec2(1.0, 0.0) : is.z > 0.0 ? vec2(0.0, 1.0) : vec2(1.0))) / size;
+        return most / frame.old_forward.w;
+    }
+    const vec2 rows = mix(four.xz, four.yw, part.x);
+    return mix(rows.x, rows.y, part.y) / frame.old_forward.w;
+}
 
 // rgb: the light from `direction`. a: how much of it was found, 0 where the caller has to do without. `side`: where the face looks.
 // `spread`: how far looks stray, about the sine of an angle; the smoothing over time makes a soft picture out of them.
@@ -34,7 +50,9 @@ vec4 mirrored_in_picture(vec3 from_eye, vec3 side, vec3 direction, float spread)
         }
     }
     const float far = length(from_eye);
-    const vec3 start = from_eye + frame.old_eye.xyz + side * (0.004 + 0.0015 * far);
+    // It begins a little above the face, or it would find that. Along the look itself, so that the image stays in its place; only a very flat look is lifted.
+    const float off = 0.004 + 0.0015 * far, rises = max(dot(direction, side), 0.0) / 0.2;
+    const vec3 start = from_eye + frame.old_eye.xyz + direction * (off / 0.2 / max(rises, 1.0)) + side * (off * max(1.0 - rises, 0.0));
     const vec3 p = vec3(dot(start, frame.old_right.xyz), dot(start, frame.old_up.xyz), dot(start, frame.old_forward.xyz));
     const vec3 d = vec3(dot(direction, frame.old_right.xyz), dot(direction, frame.old_up.xyz), dot(direction, frame.old_forward.xyz));
     if (p.z <= frame.old_forward.w) {
@@ -68,13 +86,21 @@ vec4 mirrored_in_picture(vec3 from_eye, vec3 side, vec3 direction, float spread)
                     before = middle;
                 }
             }
-            const vec3 found = a + way * after;
-            const float thing = before_at(found.xy, false), deep = 1.0 / found.z - 1.0 / max(thing, 1e-6);  // metres behind its front
-            const float thick = kThick + 0.03 / found.z;
+            // The nearest points were enough to come close. From a little before to a little behind both lines are straight, so where they cross can be worked out.
+            const float wider = 2.0 * (after - before) + 1.5 * most / max(pixels, 1.5);
+            const vec3 start_of = a + way * max(before - wider, 0.0), end_of = a + way * min(after + wider, most);
+            vec2 read = start_of.xy;
+            const float above = start_of.z - before_between(read);
+            read = end_of.xy;
+            const float under = before_between(read) - end_of.z;
+            const vec3 found = above > 0.0 && under > 0.0 && under < end_of.z * 0.02 ? mix(start_of, end_of, above / (above + under)) : a + way * after;
+            read = found.xy;
+            const float thing = before_between(read), deep = 1.0 / found.z - 1.0 / max(thing, 1e-6);  // metres behind its front
+            const float thick = (read == found.xy ? kThick : kThickAtRims) + 0.03 / found.z;
             if (thing > 0.0 && deep < thick) {
                 const vec2 edge = min(found.xy, 1.0 - found.xy);
                 // The deeper behind the front, the less likely it is that the look has met the thing and not passed behind it.
-                return vec4(textureLod(light_before, found.xy, 0.0).rgb, clamp(min(edge.x, edge.y) * 16.0, 0.0, 1.0) * clamp(1.5 - 1.5 * deep / thick, 0.0, 1.0));
+                return vec4(textureLod(light_before, read, 0.0).rgb, clamp(min(edge.x, edge.y) * 16.0, 0.0, 1.0) * clamp(1.5 - 1.5 * deep / thick, 0.0, 1.0));
             }
         }
         last = now;
