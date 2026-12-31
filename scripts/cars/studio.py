@@ -21,6 +21,7 @@ def materials(colour):
     material("rim silver", (0.72, 0.73, 0.75), 1, 0.28)
     material("rim black", (0.02, 0.02, 0.022), 0, 0.35)
     material("rim grey", (0.115, 0.118, 0.122), 0.35, 0.42)
+    material("rim graphite", (0.085, 0.090, 0.100), 0.65, 0.30)
     material("satin", (0.20, 0.20, 0.21), 0.8, 0.35)
     material("slate", (0.075, 0.076, 0.082), 0.3, 0.40)
     material("chrome", (0.80, 0.81, 0.83), 1, 0.10)

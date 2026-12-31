@@ -1,4 +1,4 @@
-"""The bumper of the 70 series: one bent sheet with a slot and a fog lamp in each end, caps that reach round to the wheels, and a ribbed step on top."""
+"""The bumper of the 70 series: a bent sheet, its middle bright and with a slot, a fog lamp in each of its black ends, caps that reach round to the wheels, and a ribbed step on top."""
 import numpy as np
 
 from panels import box, grown, panel, rounded, turned
@@ -56,22 +56,20 @@ def fog_lamps():
 
 def bumper():
     end, cap = ALONG[-1], along(0.873)
-    whole = rounded([(-end + 0.03, LOW + 0.055), (-cap, LOW + 0.012), (-0.66, LOW), (0.66, LOW), (cap, LOW + 0.012), (end - 0.03, LOW + 0.055), (end - 0.03, TOP - 0.012), (-end + 0.03, TOP - 0.012)], [0.01, 0.2, 0.3, 0.3, 0.2, 0.01, 0.01, 0.01])
     slot = rounded([(-0.534, 0.664), (0.534, 0.664), (0.534, 0.706), (-0.534, 0.706)], 0.004)
     frame = fog_lamps()
-    panel("bumper", "black plastic", sheet(), whole, AHEAD, [slot, frame, (frame * (-1, 1))[::-1]], roll=0.009, deep=0.06, cell=0.03, creases=(BEND,))
+    seam = along(0.588)  # where the bright middle ends
+    middle = rounded([(-seam, LOW), (seam, LOW), (seam, TOP), (-seam, TOP)], 0.003)
+    panel("bumper", "chrome", sheet(), middle, AHEAD, [slot], roll=0.009, deep=0.06, sunk=-0.003, cell=0.02, creases=(BEND,))
+    outer = rounded([(seam + 0.003, LOW), (0.66, LOW), (cap, LOW + 0.012), (end - 0.03, LOW + 0.055), (end - 0.03, TOP - 0.012), (seam + 0.003, TOP)], [0.003, 0.3, 0.2, 0.01, 0.01, 0.003])
+    panel("bumper side", "black plastic", sheet(), outer, AHEAD, [frame], roll=0.006, deep=0.06, cell=0.02, creases=(BEND,), mirror=True)
     panel("behind the slot", "dark", sheet(lambda s, z: 0.045), grown(slot, 0.01), AHEAD, roll=0.001, cell=0.05)
     for x in (-0.36, -0.18, 0.0, 0.18, 0.36):
         box("bar in the slot", "black plastic", (x - 0.003, -0.835, 0.660), (x + 0.003, -0.79, 0.710), 0.001)
     # The caps on its ends.
     line = rounded([(cap, 0.514), (end - 0.055, 0.522), (end - 0.030, 0.575), (end, 0.738), (cap + 0.05, 0.734), (cap, 0.726)], [0.006, 0.03, 0.05, 0.004, 0.05, 0.02])
     panel("bumper end", "black plastic", sheet(lambda s, z: -0.010 - 0.45 * np.maximum(BEND - z, 0)), line, (0.8, -0.6, 0), roll=0.004, deep=0.05, cell=0.02, mirror=True)
-    # The line between the middle and the ends, and the step.
-    seam = along(0.588)
-    for side in (1, -1):
-        for a, b in ((LOW + 0.022, BEND), (BEND, 0.742)):
-            low, high = sheet(lambda s, z: 0.0008)(np.array([(side * seam, a), (side * seam, b)]))
-            box("bumper joint", "dark", np.minimum(low, high) - (0.0018, 0.0012, 0), np.maximum(low, high) + (0.0018, 0.0012, 0), 0.0004)
+    # The step.
     inner = LINE - OUT * 0.008
     inner = inner[:: 6]
     deck = rounded([*(inner * (-1, 1))[:0:-1], *inner, (0.915, -0.300), (0.70, -0.300), (0.70, -0.560), (-0.70, -0.560), (-0.70, -0.300), (-0.915, -0.300)], 0.004, 0.05)

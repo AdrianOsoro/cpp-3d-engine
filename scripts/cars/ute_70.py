@@ -4,7 +4,7 @@ and from what photographs show; no part of it is taken from anybody's model, and
   blender -b --factory-startup -P scripts/cars/ute_70.py -- FOLDER [colour=0.80,0.80,0.77] [name=WORD] [picture=1]
 
 Makes FOLDER/ute_70.glb, for scripts/prepare_car.py. y is counted from the front axle, z from the road.
-Measures: 3.18 m between the axles, 1.555 and 1.46 m between the wheels, 1.945 m high, tyres 265/70 R16."""
+As sold in Australia. Measures: 3.18 m between the axles, 1.555 and 1.46 m between the wheels, 1.945 m high, tyres 265/70 R16."""
 import os
 import sys
 
@@ -13,8 +13,9 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cabin import below, inside_cab, window  # noqa: E402
 from panels import box, grown, panel, ring, rounded, sweep, turned  # noqa: E402
-from s70_body import FRONT_TRACK, REAR_TRACK, TYRE, doors, outside_parts, top, wheels, windscreen  # noqa: E402
+from s70_body import FRONT_TRACK, REAR_TRACK, TYRE, doors, front_arches, top, windscreen  # noqa: E402
 from s70_nose import nose  # noqa: E402
+from s70_outside import antenna, rod_mirrors, snorkel, steps, wheels  # noqa: E402
 from s70_skin import CREASES, GAP, LEFT, half_wide, side  # noqa: E402
 from studio import build  # noqa: E402
 
@@ -110,7 +111,11 @@ def parts(name):
     top(2.785)
     cab()
     inside_cab()
-    outside_parts(2.42)
+    front_arches()
+    steps(2.50)
+    snorkel()
+    antenna()
+    rod_mirrors()
     tray()
     below(AXLES, 4.62, (2.45, 3.6, 4.5), (FRONT_TRACK, REAR_TRACK), TYRE)
     box("fuel tank", "dark", (-0.36, 3.45, 0.55), (0.36, 4.25, 0.80), 0.05)
