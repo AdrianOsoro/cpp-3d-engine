@@ -4,7 +4,7 @@ import sys
 
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 from panels import material
 
@@ -21,7 +21,7 @@ def materials(colour):
     material("rim silver", (0.72, 0.73, 0.75), 1, 0.28)
     material("rim black", (0.02, 0.02, 0.022), 0, 0.35)
     material("rim grey", (0.115, 0.118, 0.122), 0.35, 0.42)
-    material("rim graphite", (0.085, 0.090, 0.100), 0.65, 0.30)
+    material("rim graphite", (0.085, 0.090, 0.100), 0.65, 0.24, coat=1)
     material("satin", (0.20, 0.20, 0.21), 0.8, 0.35)
     material("bumper silver", (0.20, 0.19, 0.18), 0.7, 0.45)
     material("slate", (0.075, 0.076, 0.082), 0.3, 0.40)
@@ -33,9 +33,11 @@ def materials(colour):
     material("trim", (0.035, 0.035, 0.037), 0, 0.7)
     material("trim light", (0.32, 0.31, 0.29), 0, 0.85)
     material("cloth", (0.055, 0.056, 0.060), 0, 0.9)
-    material("amber", (0.85, 0.24, 0.01), 0, 0.12, coat=1)
-    material("red lamp", (0.55, 0.008, 0.008), 0, 0.12, coat=1)
-    material("dark red lamp", (0.14, 0.003, 0.004), 0, 0.10, coat=1)
+    material("amber", (0.80, 0.17, 0.002), 0, 0.38, glow=0.10)
+    material("red lamp", (0.38, 0.0005, 0.007), 0, 0.38, glow=0.10)  # not as smooth as it is: the sky in it would make it pink, where the real one is ribbed within
+    material("dark red lamp", (0.13, 0.001, 0.003), 0, 0.30, glow=0.05)
+    material("red reflector", (0.60, 0.0005, 0.010), 0, 0.42, glow=0.16)
+    material("lamp prisms", (0.40, 0.41, 0.43), 0.75, 0.30)
     material("white lamp", (0.75, 0.75, 0.75), 0, 0.12, coat=1)
     material("day light", (0.95, 0.97, 1.0), 0, 0.2, glow=0.3)
     material("frosted", (0.52, 0.54, 0.58), 0, 0.30, coat=1, glow=0.04)
@@ -73,6 +75,14 @@ def photograph(folder, back):
         scene.camera = camera
         scene.render.filepath = os.path.join(folder, name + ".png")
         bpy.ops.render.render(write_still=True)
+
+
+def stand_raked(slope):
+    """Everything built so far rises towards the back by `slope`: the body on its springs. Wheels are built afterwards."""
+    for thing in bpy.context.scene.objects:
+        there, back = np.array(thing.matrix_world), np.eye(4)
+        back[2, 1] = slope
+        thing.data.transform(Matrix((np.linalg.inv(there) @ back @ there).tolist()))
 
 
 def build(name, parts):

@@ -114,9 +114,34 @@ def grown(line, by):
     line = line[np.linalg.norm(line - np.roll(line, 1, 0), axis=1) > 1e-9]
     out = line + outwards(line) * by
     a, b = line[None], np.roll(line, -1, 0)[None]
-    along = np.clip(((out[:, None] - a) * (b - a)).sum(2) / ((b - a) ** 2).sum(2), 0, 1)
-    far = np.linalg.norm(out[:, None] - a - along[..., None] * (b - a), axis=2).min(1)
-    return out[far > abs(by) * 0.98 - 1e-6]
+
+    def far_enough(points):
+        along = np.clip(((points[:, None] - a) * (b - a)).sum(2) / ((b - a) ** 2).sum(2), 0, 1)
+        return np.linalg.norm(points[:, None] - a - along[..., None] * (b - a), axis=2).min(1) > abs(by) * 0.98 - 1e-6
+
+    good = far_enough(out)
+    if good.all() or good.sum() < 3:
+        return out[good]
+    many, sharp, corner = len(line), [], []
+    for i in np.nonzero(good)[0]:
+        sharp.append(out[i])
+        corner.append(False)
+        if good[(i + 1) % many]:
+            continue
+        j = next(k % many for k in range(i + 1, i + many) if good[k % many])
+        here, there, across = line[i] - line[i - 1], line[j] - line[(j + 1) % many], out[j] - out[i]  # both run on to the corner
+        turn = here[0] * there[1] - here[1] * there[0]
+        if abs(turn) > 0.05 * np.linalg.norm(here) * np.linalg.norm(there):
+            on, back = (across[0] * there[1] - across[1] * there[0]) / turn, (across[0] * here[1] - across[1] * here[0]) / turn
+            at = out[i] + on * here
+            if on > 0 and back > 0 and far_enough(at[None])[0] and np.linalg.norm(line - at, axis=1).min() < 3 * abs(by):  # no long thorns
+                sharp.append(at)
+                corner.append(True)
+    sharp, corner = np.array(sharp), np.array(corner)
+    if corner.any():  # points close beside a new corner lie on its edges anyway, and would be in the way when those are rolled
+        beside = np.linalg.norm(sharp[:, None] - sharp[corner][None], axis=2).min(1) < 0.006
+        sharp = sharp[corner | ~beside]
+    return sharp
 
 
 def without_loops(line, longest=0.04):

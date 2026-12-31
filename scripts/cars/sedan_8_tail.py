@@ -38,7 +38,7 @@ def boot():
 
 def lamp_layers(name, surface, line, facing, upper, bright, lower, dark=()):
     """A lamp behind clear plastic: a red bar along its top, white glass in the middle, red below."""
-    panel(name + " edge", "gloss black", surface, grown(line, -0.001), facing, [grown(line, -0.005)], roll=0.002, deep=0.05, sunk=0.0, cell=0.02, mirror=True)
+    panel(name + " edge", "gloss black", surface, grown(line, -0.001), facing, [grown(line, -0.0056)], roll=0.002, deep=0.05, sunk=0.0, cell=0.02, mirror=True)
     panel(name + " ground", "gloss black", surface, grown(line, -0.003), facing, sunk=0.040, deep=0.042, cell=0.02, mirror=True)
     panel(name + " cover", "clear", surface, grown(line, -0.0045), facing, roll=0.001, deep=0.002, sunk=0.001, cell=0.016, mirror=True)
     for part, stuff, outline, sunk in ((" red", "red lamp", upper, 0.006), (" white", "lamp bowl", bright, 0.016), (" stop light", "red lamp", lower, 0.008), (" dark", "lens", dark, 0.012)):

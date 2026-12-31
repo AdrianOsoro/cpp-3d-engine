@@ -24,7 +24,7 @@ def wheels(axles):
 
 def steps(end):
     """Below the doors, from behind the front wheel to `end`."""
-    start, high, tall, inner, outer = 0.665, 0.520, 0.052, 0.735, 0.905
+    start, high, tall, inner, outer = 0.655, 0.504, 0.042, 0.735, 0.905
     box("step", "alloy", (inner, start, high - tall), (outer, end, high), 0.006, True)
     for k in range(6):  # ribs along it
         x = inner + 0.030 + 0.024 * k
@@ -38,16 +38,16 @@ def steps(end):
 def snorkel():
     """An air box along the right of the bonnet, and from it a pipe up the windscreen's post."""
     flat = lambda x: lambda yz: np.column_stack([np.full(len(yz), x), yz])  # noqa: E731
-    line = rounded([(0.748, 1.236), (0.665, 1.082), (0.610, 1.052), (-0.180, 1.066), (-0.222, 1.086), (-0.215, 1.110), (-0.155, 1.180), (-0.105, 1.200), (0.540, 1.236)], [0.012, 0.05, 0.05, 0.02, 0.01, 0.01, 0.03, 0.05, 0.03])
+    line = rounded([(0.748, 1.236), (0.690, 1.110), (0.640, 1.098), (-0.150, 1.082), (-0.192, 1.099), (-0.185, 1.118), (-0.125, 1.188), (-0.075, 1.208), (0.540, 1.236)], [0.012, 0.05, 0.05, 0.02, 0.01, 0.01, 0.03, 0.05, 0.03])
     panel("snorkel box", "black plastic", flat(-0.902), line, RIGHT, roll=0.018, deep=0.13, cell=0.03)
-    nose = rounded([(-0.222, 1.090), (-0.060, 1.085), (-0.075, 1.120), (-0.125, 1.186), (-0.155, 1.180), (-0.215, 1.110)], 0.006)
+    nose = rounded([(-0.192, 1.103), (-0.030, 1.099), (-0.045, 1.135), (-0.095, 1.195), (-0.125, 1.188), (-0.185, 1.118)], 0.006)
     panel("snorkel nose", "black plastic", flat(-0.905), nose, RIGHT, roll=0.003, deep=0.02, cell=0.02)
-    foot = rounded([(0.735, 1.020), (0.700, 1.062), (0.560, 1.062), (0.640, 1.010), (0.725, 0.990)], 0.012)
+    foot = rounded([(0.712, 1.044), (0.712, 1.105), (0.540, 1.105), (0.630, 1.046), (0.702, 1.034)], 0.012)
     panel("snorkel foot", "black plastic", flat(-0.880), foot, RIGHT, roll=0.003, deep=0.03, cell=0.02)
-    for x, y, z in ((-0.905, -0.155, 1.140), (-0.880, 0.700, 1.025)):
+    for x, y, z in ((-0.905, -0.125, 1.150), (-0.880, 0.684, 1.064)):
         turned("snorkel bolt", "gloss black", (x, y, z), RIGHT, [(-0.004, 0.017), (0.002, 0.017), (0.004, 0.014), (0.001, 0.010), (0.001, 0.0)], 24)
     # The pipe: its middle, and how wide it is along the post and across it.
-    stations = np.array([(-0.835, 0.655, 1.205, 0.088, 0.045), (-0.832, 0.690, 1.275, 0.072, 0.046), (-0.812, 0.765, 1.400, 0.056, 0.046), (-0.785, 0.850, 1.540, 0.050, 0.045), (-0.758, 0.930, 1.660, 0.049, 0.045), (-0.745, 0.972, 1.730, 0.048, 0.045), (-0.742, 0.985, 1.790, 0.045, 0.045)])
+    stations = np.array([(-0.835, 0.662, 1.205, 0.088, 0.045), (-0.832, 0.708, 1.280, 0.072, 0.046), (-0.812, 0.807, 1.400, 0.056, 0.046), (-0.785, 0.897, 1.540, 0.050, 0.045), (-0.758, 0.957, 1.660, 0.049, 0.045), (-0.745, 0.976, 1.730, 0.048, 0.045), (-0.742, 0.983, 1.790, 0.045, 0.045)])
     t = np.linspace(0, 1, 40)
     line = np.stack([np.interp(t, np.linspace(0, 1, len(stations)), stations[:, k]) for k in range(5)], 1)
     for _ in range(6):

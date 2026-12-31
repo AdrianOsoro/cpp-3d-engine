@@ -1,10 +1,10 @@
 """The wings and the bonnet that all cars of the 70 series share, and the whole front put together. The edges were traced in photographs of four such cars."""
 import numpy as np
 
-from panels import grown, panel, rounded, turned
+from panels import grown, panel, rounded, sweep, turned
 from s70_bumper import bumper
 from s70_face import FACE_HIGH, HUMP, HUMP_LOW, HUMP_WIDE, face
-from s70_skin import ARCH, CREASES, GAP, LEFT, NOSE, NOSE_WIDE, SHELF, TOP, WINGS, bonnet, bonnet_bends, bonnet_down_to, corner, shelf, wing, wing_edge, wing_high
+from s70_skin import ARCH, CREASES, FALL, FRONT_SEAM, GAP, LEFT, NOSE, NOSE_WIDE, SHELF, TOP, WINGS, bonnet, bonnet_bends, bonnet_down_to, corner, shelf, wing, wing_edge, wing_high
 
 LAMP = [(-0.561, 0.912), (-0.480, 0.944), (-0.452, 0.985), (-0.452, 1.066), (-0.564, 1.072)]  # the indicator's housing, and its glass
 GLASS = [(-0.548, 0.936), (-0.477, 0.963), (-0.464, 0.990), (-0.464, 1.046), (-0.550, 1.048)]
@@ -18,10 +18,11 @@ def boxed(uv):  # the wing's box without its shelf: there the indicator goes on 
 def wings():
     end = -0.606  # there its slanting face meets the chin and the bonnet, in one upright line
     top = lambda y: wing_high(y) - TOP + TOP * np.pi / 2 - 0.006  # noqa: E731
-    upper = [(y, top(max(y, WINGS))) for y in np.linspace(0.70, end, 24)]
-    line = rounded([(0.70, 0.475), *upper, (end, 0.777), (-0.425, 0.787), *ARCH[::-1][1:]], [0.03, 0.012, *[0.5] * 22, 0.012, 0.006, 0.02, *[0.09] * 3, 0.02])
+    upper = [(y, top(max(y, WINGS))) for y in np.linspace(FRONT_SEAM[-1][0] + 0.002, end, 24)]
+    line = rounded([*FRONT_SEAM, *upper, (end, 0.777), (-0.425, 0.787), *ARCH[::-1][1:]], [0.03, 0.05, *[0.1] * 3, 0.006, 0.006, 0.02, 0.012, *[0.5] * 22, 0.012, 0.006, 0.02, *[0.09] * 3, 0.02])
     lamp, glass = rounded(LAMP, [0.006, 0.03, 0.03, 0.016, 0.014], 0.02), rounded(GLASS, [0.006, 0.02, 0.015, 0.008, 0.008], 0.02)
     bends = [((y, shelf(y) - down), (to, shelf(to) - down)) for down in (0, SHELF) for y, to in ((-0.55, 0.42), (0.42, 0.67))]
+    bends += [((FALL[1][0], FALL[1][1] + up), (FALL[0][0], FALL[0][1] + up)) for up in (-0.010, 0.010)]
     bends.append(((corner(0.80), 0.80), (corner(1.03), 1.03)))
     panel("wing", "paint", wing, grown(line, -GAP), LEFT, deep=0.055, cell=0.016, creases=CREASES, folds=bends, mirror=True)  # folded in deep: beside the bonnet one sees it
     facing = (0.8, -0.6, 0)
@@ -30,9 +31,13 @@ def wings():
         turned("indicator screw", "dark", at + 0.006 * ahead, ahead, [(0, 0.0050), (0.002, 0.0050), (0.002, 0.0)], 16, True)
     panel("indicator housing", "black plastic", boxed, lamp, facing, [grown(glass, 0.002)], roll=0.0035, sunk=-0.010, deep=0.05, cell=0.015, mirror=True)
     panel("indicator", "amber", boxed, glass, facing, roll=0.005, sunk=-0.007, cell=0.015, mirror=True)
-    panel("side lamp", "amber", wing, rounded([(0.500, 0.842), (0.640, 0.842), (0.640, 0.908), (0.500, 0.908)], 0.008), LEFT, roll=0.004, sunk=-0.018, deep=0.030, mirror=True)
-    for y in (0.545, 0.595):
-        at = wing(np.array([[y, 0.876]]))[0] + (0.0175, 0, 0)
+    pane = rounded([(0.515, 0.824), (0.630, 0.824), (0.630, 0.897), (0.492, 0.897), (0.492, 0.846)], [0.004, 0.005, 0.005, 0.005, 0.004])
+    panel("side lamp rim", "black rubber", wing, grown(pane, 0.0025), LEFT, roll=0.002, sunk=-0.006, deep=0.020, mirror=True)
+    panel("side lamp", "amber", wing, pane, LEFT, roll=0.004, sunk=-0.018, deep=0.014, mirror=True)
+    for y in np.arange(0.522, 0.606, 0.0085):  # ribbed within
+        sweep("side lamp rib", "amber", wing(np.array([(y, 0.830), (y, 0.891)])) + (0.018, 0, 0), [(-0.0016, -0.001), (0.0016, -0.001), (0.0, 0.0010)], LEFT, mirror=True)
+    for y in (0.505, 0.619):
+        at = wing(np.array([[y, 0.862]]))[0] + (0.0175, 0, 0)
         turned("side lamp screw", "dark", at, LEFT, [(0, 0.0055), (0.002, 0.0055), (0.002, 0.0)], 16, True)
 
 

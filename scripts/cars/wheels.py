@@ -119,9 +119,9 @@ def five_brackets(at, side_, tyre, wide, rim=RIM):
     nuts_and_hub(at, side_, face_at, 5, 0.056, way=0.075, first=np.pi / 2)  # five on a circle of 150 mm
 
 
-def five_windows(at, side_, tyre, wide, rim=RIM):
+def five_windows(at, side_, tyre, wide, rim=RIM, nuts=range(5)):
     """A dark grey wheel with five deep windows, and on each broad spoke between them a sunk wedge that runs into its nut. Traced from a photograph taken
-    straight at a spare wheel. It comes without a hub; what it gives is how far out its face is."""
+    straight at a spare wheel. It comes without a hub; what it gives is how far out its face is. `nuts`: which of its five are there; a spare wheel hangs on three."""
     out = (side_, 0, 0)
     disc, face_at = tyre_on_rim(at, side_, tyre, wide, rim, lip=None)
     window = with_other_half([(0.445, 0.0), (0.480, 0.106), (0.577, 0.203), (0.718, 0.325), (0.828, 0.352), (0.900, 0.325), (0.926, 0.190)][1:]) * rim
@@ -138,7 +138,13 @@ def five_windows(at, side_, tyre, wide, rim=RIM):
     panel("rim face", "rim graphite", disc, circle((0, 0), 0.985 * rim, 120), out, [*holes, middle], roll=0.003, deep=0.030, cell=0.016)
     for k in range(5):  # five nuts on a circle of 150 mm
         a = 2 * np.pi * (k + 0.5) / 5 + np.pi / 2
-        turned("wheel nut", "chrome", np.asarray(at) + (side_ * (face_at - 0.034), 0.075 * np.cos(a), 0.075 * np.sin(a)), out, [(-0.01, 0.0135), (0.004, 0.0135), (0.005, 0.0115), (0.018, 0.0110), (0.024, 0.0075), (0.025, 0.0)], 6)
+        place = np.asarray(at) + (side_ * (face_at - 0.034), 0.075 * np.cos(a), 0.075 * np.sin(a))
+        turned("nut's seat", "alloy", place, out, [(-0.01, 0.0215), (0.0065, 0.0215), (0.008, 0.0200), (0.003, 0.0135), (-0.006, 0.0125)], 32)
+        if k in nuts:
+            turned("wheel nut", "chrome", place, out, [(-0.01, 0.0145), (0.004, 0.0145), (0.005, 0.0125), (0.018, 0.0120), (0.024, 0.0085), (0.026, 0.0)], 6)
+        else:
+            turned("nut hole", "dark", place, out, [(-0.006, 0.0130), (-0.005, 0.0)], 24)
+    turned("collar", "rim graphite", at, out, [(face_at - 0.045, 0.0615), (face_at - 0.027, 0.0605), (face_at - 0.0245, 0.0575), (face_at - 0.0265, 0.0545), (face_at - 0.045, 0.0530)], 64)
     return face_at
 
 

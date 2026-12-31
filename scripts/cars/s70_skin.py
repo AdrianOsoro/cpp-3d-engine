@@ -2,7 +2,10 @@
 import numpy as np
 
 LEFT = (1, 0, 0)
-CREASES = (0.63, 0.980, 1.018, 1.115, 1.265)  # heights at which the sides bend sharply
+CREASES = (0.700, 0.720, 0.980, 1.018, 1.115, 1.235)  # heights at which the sides bend sharply
+RAKE = 0.014  # empty, these cars stand higher behind: all heights here are the body's own, and rise by so much per metre once it stands on its wheels
+FRONT_SEAM = [(0.768, 0.475), (0.763, 0.549), (0.715, 0.716), (0.707, 0.802), (0.706, 0.956), (0.719, 1.009), (0.728, 1.119), (0.746, 1.225)]  # between wing and door
+FALL = [(0.690, 0.710), (0.553, 0.545)]  # before the door the low crease runs down to the wheel
 GAP = 0.0028  # each panel ends this far before the line between two
 ARCH = [(0.518, 0.47), (0.458, 0.72), (0.330, 0.972), (-0.272, 0.965), (-0.405, 0.80)]  # the opening over the front wheel, from its foot at the back over the top
 
@@ -18,7 +21,7 @@ def table(knots, soft):
 
 
 # The skin -----------------------------------------------------------------------------------------------------------------------------------------------
-half_wide = table([(0.40, 0.790), (0.55, 0.812), (0.62, 0.826), (0.64, 0.829), (0.80, 0.838), (0.966, 0.845), (0.980, 0.845), (1.018, 0.828), (1.108, 0.826), (1.122, 0.832), (1.235, 0.822), (1.262, 0.812), (1.285, 0.799), (1.80, 0.690), (1.95, 0.655)], 0.0045)
+half_wide = table([(0.40, 0.790), (0.55, 0.812), (0.700, 0.8255), (0.720, 0.834), (0.80, 0.838), (0.966, 0.845), (0.980, 0.845), (1.018, 0.828), (1.108, 0.826), (1.122, 0.832), (1.205, 0.8235), (1.232, 0.812), (1.254, 0.799), (1.77, 0.690), (1.92, 0.655)], 0.0045)
 edge_high = table([(-0.80, 1.187), (-0.60, 1.208), (-0.35, 1.233), (0, 1.250), (0.35, 1.266), (0.60, 1.275), (0.9, 1.280)], 0.05)  # where bonnet and wing meet
 CORNER, TOP = 0.06, 0.05  # radii: of the wings' corner seen from above, of their upper edge
 NOSE, WINGS = -0.678, -0.622  # y of the foremost paint, and of the wings beside it
@@ -35,6 +38,11 @@ def above(x, soft):  # what is over nought, with a soft corner
 SHELF = 0.045  # the wing's box over the wheel begins with a sloping shelf so high
 
 
+def fallen(y, z):  # the height at which the doors look as the wing does here: its low crease falls away in front of the door
+    down = np.interp(y, [FALL[1][0], FALL[0][0]], [FALL[0][1] - FALL[1][1], 0.0]) * (y > 0.45)
+    return z + down * np.clip((0.95 - z) / 0.12, 0, 1)
+
+
 def shelf(y):  # the height of that shelf's upper bend; behind the wheel it runs down to the door
     return 1.079 - 0.050 * np.clip((y - 0.42) / 0.26, 0, 1)
 
@@ -49,7 +57,7 @@ def slant(y):  # the wing's front corner is no arc but a slanting face, from the
 
 def box_wide(y, z):  # how far out the box reaches
     away = np.clip((y - 0.45) / 0.22, 0, 1)
-    flank = 0.893 - 0.17 * np.maximum(corner(z) - y, 0) - 0.046 * away * away * (3 - 2 * away) + half_wide(np.minimum(z, 0.96)) - half_wide(0.96)
+    flank = 0.893 - 0.17 * np.maximum(corner(z) - y, 0) - 0.046 * away * away * (3 - 2 * away) + half_wide(np.minimum(fallen(y, z), 0.96)) - half_wide(0.96)
     return flank - above(flank - slant(y), 0.006)
 
 
@@ -79,7 +87,7 @@ def wing(uv):  # like side(), but round over the top (v goes on along the skin) 
     begins = wing_high(y) - TOP
     lean = np.clip((v - begins) / TOP, 0, np.pi / 2)
     z = np.where(lean > 0, begins + TOP * np.sin(lean), v)
-    x = half_wide(np.minimum(v, begins)) - narrower(y) - TOP * (1 - np.cos(lean)) - CORNER * (1 - np.cos(turn)) - beyond
+    x = half_wide(np.minimum(fallen(y, v), begins)) - narrower(y) - TOP * (1 - np.cos(lean)) - CORNER * (1 - np.cos(turn)) - beyond
     x -= above(x - slant(y), 0.010)
     x += over_wheel(y, np.minimum(v, begins), x)
     return np.stack([x - np.maximum(v - begins - TOP * np.pi / 2, 0), y + LEANS(z) * np.clip((-0.25 - y) / 0.28, 0, 1), z], 1)
@@ -168,7 +176,7 @@ def front(back=0.0):  # (along the skin to the side, z): the upright front, roun
     return skin
 
 
-SCREEN_LOW, SCREEN_HIGH = np.array([0.63, 1.285]), np.array([1.135, 1.835])  # y, z
+SCREEN_LOW, SCREEN_HIGH = np.array([0.63, 1.285]), np.array([1.103, 1.800])  # y, z
 
 
 def screen(uv):  # (x, 0 to 1 upwards)
@@ -178,10 +186,13 @@ def screen(uv):  # (x, 0 to 1 upwards)
 
 def roof(uv, back=2.785):  # (x, y), both go on along the skin where it rolls over. `back`: where it ends
     x, y = uv[:, 0], uv[:, 1]
-    rim, r = 0.615, 0.075
+    rim, r = 0.600, 0.095
+    ahead = y - 0.040 * (np.minimum(np.abs(x), 0.7) / 0.7) ** 2  # its front edge is bent as the windscreen is
     turn = np.clip((np.abs(x) - rim) / r, 0, 1.4)
     out = np.where(turn > 0, rim + r * np.sin(turn), np.abs(x))
-    high = 1.925 - 0.018 * (np.minimum(np.abs(x), rim) / rim) ** 2 - r * (1 - np.cos(turn))
-    high -= 0.066 * np.clip((1.42 - y) / 0.30, 0, 1) ** 2 + 0.050 * np.clip((y - back + 0.265) / 0.27, 0, 1) ** 2
+    high = 1.898 - 0.012 * (np.minimum(np.abs(x), rim) / rim) ** 2
+    ends = 0.052 * np.clip((1.55 - ahead) / 0.40, 0, 1.3) ** 2 + 0.035 * np.clip((1.13 - ahead) / 0.065, 0, 1) ** 2
+    ends += 0.030 * np.clip((y - back + 0.30) / 0.25, 0, 1) ** 2 + 0.080 * np.clip((y - back + 0.075) / 0.075, 0, 1) ** 2
+    high -= ((r * (1 - np.cos(turn))) ** 3 + ends ** 3) ** (1 / 3)  # at its corners it rounds both ways at once, no deeper than on either side
     ribs = sum(np.exp(-((np.abs(x) - a) / 0.012) ** 2) for a in (0.12, 0.36)) * 0.005 * np.clip((y - 1.45) / 0.1, 0, 1) * np.clip((back - 0.185 - y) / 0.1, 0, 1)
     return np.stack([out * np.sign(x), y, high + ribs], 1)
