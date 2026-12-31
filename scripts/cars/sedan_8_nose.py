@@ -6,7 +6,7 @@ from bumpers import parking_eye
 from panels import box, grown, panel, rounded, smooth, sweep
 from sedan_8_grille import BAR_LOW, BAR_TOP, BEAK, PILLAR_IN, PILLAR_OUT, VENT_TOP, wide_grille
 from sedan_8_lamp import lamps
-from sedan_8_skin import AHEAD, BONNET_EDGE, BONNET_FRONT, BONNET_SIDE, GAP, TYRE, ahead, bonnet, nose, skin, up_to, whole
+from sedan_8_skin import AHEAD, BONNET_EDGE, BONNET_FRONT, BONNET_SIDE, GAP, TYRE, ahead, bonnet, crease_at, nose, skin, up_to, whole
 
 LEFT, FORE = (1, 0, 0), (0, -1, 0)
 ARCH = smooth([(-0.388, 0.215), (-0.395, 0.300), (-0.384, 0.395), (-0.345, 0.490), (-0.285, 0.580), (-0.200, 0.655), (-0.095, 0.704), (0.010, 0.716), (0.115, 0.698), (0.215, 0.648), (0.300, 0.572), (0.358, 0.480), (0.390, 0.385), (0.415, 0.300), (0.434, 0.215)], 2)  # over the front wheel, (u, v)
@@ -50,7 +50,8 @@ def hood():
     half = BONNET_EDGE[:, :2]
     back = [(x, 0.105 + 0.150 * (x / 0.767) ** 2.2) for x in np.linspace(0, 0.767, 16)[:-1]]
     line = np.array([*back, *half, *[(-x, y) for x, y in half[-2::-1]], *[(-x, y) for x, y in back[:0:-1]]])
-    panel("bonnet", "paint", bonnet, grown(rounded(line, 0.008, 0.02), -GAP), (0, -0.2, 1), deep=0.03, cell=0.018)
+    ways = np.linspace(-0.86, 0.11, 25)
+    panel("bonnet", "paint", bonnet, grown(rounded(line, 0.008, 0.02), -GAP), (0, -0.2, 1), deep=0.03, cell=0.015, folds=[((s * crease_at(a), a), (s * crease_at(b), b)) for s in (1, -1) for a, b in zip(ways, ways[1:])])
 
 
 def bumper():
