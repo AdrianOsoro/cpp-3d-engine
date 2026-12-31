@@ -197,3 +197,13 @@ def on_lid(points):
         high = lid(np.column_stack([np.full(120, x), ways]))[:, 2]
         out.append((x, np.interp(-z, -high, ways)))
     return np.array(out)
+
+
+def ahead(points):  # from (u, v) to what nose() takes
+    return [(u - AHEAD, v) for u, v in points]
+
+
+def whole(half):
+    """Closes an outline over the middle: `half` begins and ends there, and goes along the car's left side."""
+    half = ahead(half)
+    return [(0.0, half[0][1]), *half[1:-1], (0.0, half[-1][1]), *[(-a, v) for a, v in half[-2:0:-1]]]
