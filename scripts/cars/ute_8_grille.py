@@ -8,7 +8,7 @@ from ute_8_skin import SKIN
 
 FORE, nose = (0, -1, 0), SKIN.nose
 BAND = 0.866  # the height at which the frame stands out furthest
-FIELD = [(0.352, 1.030), (0.378, 1.026), (0.413, 0.933), (0.406, 0.900), (0.396, 0.886)]  # what the comb fills, from above down its side
+FIELD = [(0.352, 1.031), (0.378, 1.028), (0.4225, 0.943), (0.4150, 0.900), (0.404, 0.888)]  # what the comb fills, from above down its side
 BADGE = (0, 0.961)
 
 
@@ -26,8 +26,10 @@ def cells():
     found = []
     for column in range(1, 6):  # the badge hides the first
         for row in range(5):
-            x, z = 0.0445 + 0.0737 * column, (0.9985 if column % 2 == 0 else 1.0145) - 0.0317 * row
-            cell = clipped(half + (x, z), field)
+            x, z = 0.0390 + 0.0734 * column, (0.9975 if column % 2 == 0 else 1.0136) - 0.0318 * row
+            cell = half + (x, z)
+            cell[:, 0] *= 1 - 0.50 * (1.014 - cell[:, 1])  # towards its foot the whole comb grows narrower
+            cell = clipped(cell, field)
             if cell is not None and z > 0.898:
                 found.append(rounded(grown(cell, -0.0014), 0.003, 0.01))
     return found
@@ -50,12 +52,12 @@ def clipped(cell, field):
 
 
 def frame():
-    line = rounded(both([(0.390, 1.0425), (0.4385, 0.9435), (0.4735, 0.889), (0.4825, 0.789), (0.3945, 0.7255)]), [0.006, 0.006, 0.03, 0.03, 0.03, 0.03, 0.03, 0.03, 0.006, 0.006], 0.02)
-    opening = rounded(both([(0.300, 0.829), (0.384, 0.741), (0.376, 0.734)]), [0.012, 0.008, 0.006, 0.006, 0.008, 0.012], 0.02)
+    line = rounded(both([(0.390, 1.0425), (0.4385, 0.9435), (0.4735, 0.889), (0.4825, 0.789), (0.4040, 0.7255)]), [0.006, 0.006, 0.03, 0.03, 0.03, 0.03, 0.03, 0.03, 0.006, 0.006], 0.02)
+    opening = rounded(both([(0.310, 0.829), (0.397, 0.741), (0.389, 0.734)]), [0.012, 0.008, 0.006, 0.006, 0.008, 0.012], 0.02)
     combs = cells()
     holes = [opening, *combs, *[c[::-1] * (-1, 1) for c in combs]]
     folds = [((-0.40, z), (0.40, z)) for z in (BAND - 0.006, BAND + 0.006, 0.895)] + [((s * 0.34, 0.862), (s * 0.398, 0.745)) for s in (1, -1)]
-    panel("grille frame", "black plastic", face, line, FORE, holes, roll=0.0010, deep=0.022, sunk=0.003, cell=0.014, folds=folds)
+    panel("grille frame", "black plastic", face, line, FORE, holes, roll=0.0010, deep=0.022, sunk=0.003, cell=0.010, folds=folds)
     panel("behind the grille", "dark", nose(0.075), grown(line, 0.01), FORE, cell=0.05)
 
 
@@ -87,4 +89,4 @@ def in_the_opening():
 def grille():
     for build in (frame, bar, in_the_opening):
         build()
-    badge(nose(-0.014), BADGE, (0.0985, 0.0705), (0.0845, 0.0575), (0.006, 0.006))
+    badge(nose(-0.014), BADGE, (0.1062, 0.0733), (0.0889, 0.0582), (0.006, 0.006), rim=(0.0952, 0.0643))
