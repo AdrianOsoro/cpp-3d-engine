@@ -95,7 +95,7 @@ public:
         for (std::size_t i = 0; i < kWalkers; ++i) {
             const float to = kNext[i] == 4 ? -1.0F : 1.0F;
             people_.add(kFrom[i], {to, 0, 0});
-            goings_.push_back({.next = kNext[i], .aside = 0.5F * static_cast<float>(i % 3) - 0.5F, .pace = 0.86F + 0.05F * static_cast<float>(i * 7 % 5)});
+            goings_.push_back({.next = kNext[i], .aside = 0.5F * static_cast<float>(i % 3) - 0.5F, .pace = 1.04F + 0.04F * static_cast<float>(i * 7 % 5)});
         }
         for (std::size_t i = 0; i < kOnlookers; ++i) {
             const double x = -3.4 + 1.15 * static_cast<double>(i) + 0.2 * std::sin(static_cast<double>(i) * 2.4);
@@ -185,7 +185,7 @@ public:
     }
 
 private:
-    static constexpr float kStep = 1.0F / 60, kRuns = 2.3F;  // metres a second
+    static constexpr float kStep = 1.0F / 60, kRuns = 2.1F;  // metres a second: about 180 steps a minute
     static constexpr int kRound = 2700;  // steps, until everybody has been round
     static constexpr double kSlides = 0.1;   // metres a second
     static constexpr std::size_t kRunners = 3, kWalkers = 10, kOnlookers = 7;
