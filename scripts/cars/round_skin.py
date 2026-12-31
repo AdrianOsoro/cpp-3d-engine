@@ -12,11 +12,12 @@ def smooth(t):
 
 
 class RoundSkin:
-    def __init__(self, line, leans, bends, swell, shoulder, roll, soft=0.035):
+    def __init__(self, line, leans, bends, swell, shoulder, roll, soft=0.035, even=False):
         """`line`: half of the car as seen from above, (x, y) from the middle of the nose to that of the tail, its corners evened out over about `soft`.
         `leans`: how far the skin lies within that line by height, at the side, the front and the back. `bends`: at which u the front's begins and the back's,
         each with the length over which it takes over. `swell(u, v)`: how far it stands out, over the wheels. `shoulder`: height of the wing at u where it has
-        rolled over, with the radius `roll`."""
+        rolled over, with the radius `roll`. `even`: the roll begins in the direction that the side has there, so that no light breaks at its foot."""
+        self.even = even
         self.leans, self.bends, self.swell, self.shoulder, self.roll = leans, bends, swell, shoulder, roll
         self.u, self.line, self.out = self._round(np.array(line, float), soft)
         self.ahead, self.behind = float(self.u[0]), float(self.u[-1])  # u in the middle of the nose, and of the tail
@@ -60,9 +61,26 @@ class RoundSkin:
         by = self.within(u, v)
         return np.stack([x - nx * by, y - ny * by, v], 1)
 
+    def _foot(self, u):  # where the roll begins, and how far the skin leans there
+        begins = self.shoulder(u) - 0.7 * self.roll
+        for _ in range(4):
+            first = np.arctan((self.within(u, begins + 0.004) - self.within(u, begins - 0.004)) / 0.008)
+            begins = self.shoulder(u) - self.roll * (1 - np.sin(first))
+        return begins, first
+
+    def over(self, u, lean, on=0.0):  # the v at which the wing leans so far, and so much further on
+        begins, first = self._foot(np.asarray(u, float))
+        return begins + self.roll * (np.asarray(lean) - first) + on
+
     def wing(self, uv):  # the same, rolled over at the top
         u, v = uv[:, 0], uv[:, 1]
         x, y, nx, ny = self.round_at(u)
+        if self.even:
+            begins, first = self._foot(u)
+            lean = np.clip(first + (v - begins) / self.roll, first, np.pi / 2)
+            on = np.maximum(v - begins - self.roll * (np.pi / 2 - first), 0)
+            by = self.within(u, np.minimum(v, begins)) + self.roll * (np.cos(first) - np.cos(lean)) + on
+            return np.stack([x - nx * by, y - ny * by, np.where(v > begins, begins + self.roll * (np.sin(lean) - np.sin(first)) + 0.12 * on, v)], 1)
         begins = self.shoulder(u) - self.roll
         lean = np.clip((v - begins) / self.roll, 0, np.pi / 2)
         on = np.maximum(v - begins - self.roll * np.pi / 2, 0)
