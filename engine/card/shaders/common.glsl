@@ -19,4 +19,6 @@ struct Frame {
     vec4 cells_glow;    // the light of what glows, where its level is highest
     // The camera of the picture before, for mirror.glsl. As above, and old_eye: from the eye then to the eye now; w: 1 if that picture can be used.
     vec4 old_right, old_up, old_forward, old_eye;
+    // Where the surroundings were taken, for surroundings.glsl: their box and that place, from the eye; w of the first: 1 if there are any.
+    vec4 around_low, around_high, around_at;
 };

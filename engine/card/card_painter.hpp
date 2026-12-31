@@ -61,6 +61,7 @@ public:
     void light_cells(const LitCellsNews& news) override;
     void adapt_eye(const std::optional<EyeRules>& eye) override;
     void let_pass(double seconds) override;
+    void mirror_around(const std::optional<MirrorBox>& box) override;
     void use_daylight(const Daylight& day) override;  // sky and shadows follow; the clouds keep their shape
     void lay_over(Overlay* overlay) const;  // in all pictures from now on, until told nullptr
     void draw(const Camera& camera, std::span<const DrawItem> items) override;  // does not wait for the card

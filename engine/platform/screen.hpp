@@ -72,6 +72,7 @@ struct ShapeGroup {
     // For a shape with a skin: how each bone has moved from where it was modelled, see skin() in animation/skeleton.hpp. All bones of the first thing, then
     // all of the next. None: it stands as it was modelled.
     std::span<const Placement> bones{};
+    bool surrounds = false;  // smooth things mirror it even where the picture does not show it, see Painter::mirror_around(). For what stands still: walls, ground
 };
 
 // The free value of a Side. In a word that says how a surface looks it means: this belongs to a model, and faces anywhere.
@@ -79,6 +80,11 @@ inline constexpr std::uint32_t kModelSide = 7;
 
 struct BoxEdges {  // of a cell, or of a shape within one
     Place low, high;
+};
+
+// Within the box smooth things mirror what is seen from `from`, which lies in the middle of it best, and as if all that stood at the box's walls.
+struct MirrorBox {
+    Place from, low, high;
 };
 
 // Thrown by keep() when the painter has no memory left for another mesh. All that it holds already stays good, so whoever
@@ -129,6 +135,9 @@ public:
     // From now on the picture gets darker before what is bright and brighter in the dark, as when an eye gets used to it. Nothing: it stays as it is.
     virtual void adapt_eye(const std::optional<EyeRules>&) {}
     virtual void let_pass(double) {}  // so many seconds, of the world, between the last picture and the next
+    // What smooth things mirror of the shapes that surround them (ShapeGroup::surrounds) but are not in the picture: those behind the eye, say. Without it
+    // they mirror the sky there. A room or a yard has one box; a game changes to that of the next as somebody goes there.
+    virtual void mirror_around(const std::optional<MirrorBox>&) {}
     // The light of the day, from now on.
     virtual void use_daylight(const Daylight&) {}
     // One whole picture. Items come nearest first, so that a graphics card can skip what is hidden.
