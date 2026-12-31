@@ -2,6 +2,7 @@
 // without a smaller picture that has already mixed them, it would flicker.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -21,6 +22,8 @@ void must_fit(int width, int height, std::size_t bytes);
 // not as screen colours: black and white side by side are 188 from far away, as for the eye, and not 128, which would be far too dark.
 // If a side is odd, each new point still takes its fair share of all old ones that it covers.
 std::vector<Image> with_smaller_ones(const Image& image);
+
+std::array<float, 3> mean_light(const Image& image);  // red, green and blue of all of it together, as light
 
 float light_of(std::uint8_t screen);   // 0 to 1
 std::uint8_t screen_of(float light);

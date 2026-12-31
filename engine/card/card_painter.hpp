@@ -59,6 +59,7 @@ public:
     void place_lamps(std::span<const Lamp> lamps) override;
     void place_puffs(std::span<const Puff> puffs) override;
     void light_cells(const LitCellsNews& news) override;
+    void throw_light(const LightProbes& light) override;
     void adapt_eye(const std::optional<EyeRules>& eye) override;
     void let_pass(double seconds) override;
     void mirror_around(const std::optional<MirrorBox>& box) override;

@@ -31,6 +31,7 @@ struct Lamp;
 struct Puff;
 struct EyeRules;
 struct LitCellsNews;
+struct LightProbes;
 
 enum class MeshHandle : std::uint32_t {};  // a mesh that the painter keeps in its own memory; never MeshHandle{}
 
@@ -133,6 +134,9 @@ public:
     // The light that spreads from cell to cell, from now on: without it the sky lights the inside of a house as if it had no roof. Only for
     // what is one metre to a cell. The painter keeps what it needs of the news.
     virtual void light_cells(const LitCellsNews&) {}
+    // The light that surfaces throw on each other, from now on: BouncedLight::under() works it out for the light of a day, so it is told anew when that
+    // changes. The painter keeps its own copy. Without it, or outside its box, all that is dull gets the light of the open sky. Only shapes take it yet.
+    virtual void throw_light(const LightProbes&) {}
     // From now on the picture gets darker before what is bright and brighter in the dark, as when an eye gets used to it. Nothing: it stays as it is.
     virtual void adapt_eye(const std::optional<EyeRules>&) {}
     virtual void let_pass(double) {}  // so many seconds, of the world, between the last picture and the next

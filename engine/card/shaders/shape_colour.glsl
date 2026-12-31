@@ -2,10 +2,12 @@
 // holds, and a round thing would else darken itself in stripes.
 // Used by shape.frag, shape_moves.frag and those with holes, which define BOTH_SIDES. Needs `frame`.
 #ifdef TAKES_SURROUNDINGS
-#define LAMPS_AT 10
+#define PROBES_AT 10
+#define LAMPS_AT 11
 #else
 #define SURROUNDINGS_AT 10
-#define LAMPS_AT 11
+#define PROBES_AT 11
+#define LAMPS_AT 12
 #endif
 #include "light.glsl"
 #include "relief.glsl"

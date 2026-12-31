@@ -16,6 +16,7 @@
 #include "engine/card/enlarger.hpp"
 #include "engine/card/lamps.hpp"
 #include "engine/card/lit_cells.hpp"
+#include "engine/card/probes.hpp"
 #include "engine/card/named.hpp"
 #include "engine/card/overlay.hpp"
 #include "engine/card/parts.hpp"
@@ -41,8 +42,9 @@ struct FrameUniform {  // Frame in common.glsl
     std::array<std::array<float, 4>, 3> cells;  // cells_low, cells_turn, cells_glow
     std::array<std::array<float, 4>, 4> before;  // old_right, old_up, old_forward, old_eye
     std::array<std::array<float, 4>, 3> around;  // around_low, around_high, around_at
+    std::array<std::array<float, 4>, 2> probes;  // probes_low, probes_size
 };
-static_assert(sizeof(FrameUniform) == 25 * 16);
+static_assert(sizeof(FrameUniform) == 27 * 16);
 inline std::uint64_t mixed(std::uint64_t sum, std::uint64_t value) { return ((sum ^ value) * 0x9e3779b97f4a7c15U) ^ (sum >> 29); }
 inline std::uint64_t mixed_bytes(std::uint64_t sum, std::span<const std::byte> bytes) {
     std::size_t done = 0;
@@ -247,6 +249,7 @@ struct CardPainter::Parts {
     std::unique_ptr<Lamps> lamps;
     std::unique_ptr<Puffs> puffs;
     std::unique_ptr<CardLitCells> lit_cells;
+    std::unique_ptr<CardProbes> probes;
     bool mirrors = false;        // wanted
     std::size_t mirrored = 0;    // pictures
     CardTexture edges, light, depth, small, picture;  // `edges` holds the samples; without them light is drawn at once

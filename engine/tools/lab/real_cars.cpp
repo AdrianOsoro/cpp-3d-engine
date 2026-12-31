@@ -34,6 +34,7 @@ constexpr float kApart = 3.4F;               // from one parked car to the next
 constexpr std::array<Vec3, 6> kPaints{{{0.17F, 0.012F, 0.015F}, {0.36F, 0.28F, 0.18F}, {0.42F, 0.43F, 0.44F}, {0.015F, 0.035F, 0.12F}, {0.06F, 0.063F, 0.068F}, {0.8F, 0.8F, 0.77F}}};
 
 enum Kind : std::size_t { kGrass, kTar, kPaint, kKinds };
+constexpr std::array<Surface, kKinds> kSurfaces{{{.red = 0.13F, .green = 0.21F, .blue = 0.055F}, {.red = 0.1F, .green = 0.1F, .blue = 0.105F, .rough = 0.85F}, {.red = 0.75F, .green = 0.75F, .blue = 0.72F, .rough = 0.6F}}};
 
 float land(float x, float z) {
     const float out = std::max(std::abs(x), std::abs(z)) - kPark - 1;
@@ -67,16 +68,19 @@ public:
         for (const std::filesystem::path& one : found) {
             models_.push_back(std::make_unique<CarModel>(painter_, one));
         }
+        const std::array grounds{make_grain({.stones = 340, .uneven = 0.55F, .gaps = 0.3F, .spots = 0.35F, .seed = 7}), make_grain({.stones = 220, .uneven = 0.3F, .gaps = 0.35F, .spots = 0.12F})};
+        textures_ = painter_.keep_textures(grounds);
         const Triangles all = make_park(models_.size());
         for (std::size_t kind = 0; kind < kKinds; ++kind) {
             shapes_[kind] = painter_.keep_shape(all.shape(kind));
+            const std::array<float, 3> picture = kind == kPaint ? std::array{1.0F, 1.0F, 1.0F} : mean_light(grounds[kind == kGrass ? 0 : 1]);
+            thrown_.add(all.shape(kind), {}, {kSurfaces[kind].red * picture[0], kSurfaces[kind].green * picture[1], kSurfaces[kind].blue * picture[2]});
         }
-        const std::array grounds{make_grain({.stones = 340, .uneven = 0.55F, .gaps = 0.3F, .spots = 0.35F, .seed = 7}), make_grain({.stones = 220, .uneven = 0.3F, .gaps = 0.35F, .spots = 0.12F})};
-        textures_ = painter_.keep_textures(grounds);
         rigid::Setup ground;
         ground.ground = all.ground();
         world_.add(ground);
         street_ = std::make_unique<StreetRound>(painter_, world_);
+        street_->throw_light(thrown_);
         painter_.mirror_around(MirrorBox{.from = {0, 1.4, 4}, .low = {-StreetRound::kHalf, 0, -StreetRound::kHalf}, .high = {StreetRound::kHalf, BrickHouse::kHigh + BrickHouse::kRidge, StreetRound::kHalf}});
         for (std::size_t i = 0; i < models_.size(); ++i) {
             const float x = kApart * (static_cast<float>(i) + 0.5F - static_cast<float>(models_.size()) / 2);
@@ -100,6 +104,8 @@ public:
     RealCars& operator=(const RealCars&) = delete;
 
     View view() const override { return {{-6.5, 1.9, 9.5}, {-0.5, 0.7, 0}}; }
+
+    BouncedLight* thrown_light() override { return &thrown_; }
 
     std::optional<View> seat(double share) const override {
         const One& mine = cars_.front();
@@ -142,10 +148,9 @@ public:
     }
 
     void draw(Picture& picture, double share) override {
-        const std::array<Surface, kKinds> surfaces{{{.red = 0.13F, .green = 0.21F, .blue = 0.055F}, {.red = 0.1F, .green = 0.1F, .blue = 0.105F, .rough = 0.85F}, {.red = 0.75F, .green = 0.75F, .blue = 0.72F, .rough = 0.6F}}};
         groups_.clear();
         for (std::size_t kind = 0; kind < kKinds; ++kind) {
-            land_[kind] = {placement(Transform{}, picture.camera.eye), surfaces[kind]};
+            land_[kind] = {placement(Transform{}, picture.camera.eye), kSurfaces[kind]};
             groups_.push_back({.shape = shapes_[kind], .things = {&land_[kind], 1}, .surrounds = true});
             if (kind != kPaint) {
                 groups_.back().textures = textures_, groups_.back().layer = kind == kGrass ? 0 : 1;
@@ -215,6 +220,7 @@ private:
     CarNoise motors_;
     rigid::World world_;
     std::unique_ptr<StreetRound> street_;
+    BouncedLight thrown_{{.low = {-StreetRound::kHalf - 1, 0.4, -StreetRound::kHalf - 1}, .counts = {38, 5, 38}, .apart = 2}};
     std::vector<std::unique_ptr<CarModel>> models_;
     std::vector<One> cars_;  // the first is for whoever takes part
     TextureHandle textures_{};

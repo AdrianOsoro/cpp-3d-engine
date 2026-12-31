@@ -41,6 +41,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
     p.lamps = std::make_unique<Lamps>(p.device);
     p.puffs = std::make_unique<Puffs>(p.device);
     p.lit_cells = std::make_unique<CardLitCells>(p.device);
+    p.probes = std::make_unique<CardProbes>(p.device);
     p.index_up_to(1);
     p.resize(width, height);
 }
@@ -72,6 +73,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         p.shapes->send(buffer, camera, before);
         p.lamps->send(buffer, camera, p.shadows->light_lamps(p.lamps->all(), camera.eye));
         p.lit_cells->send(buffer);
+        p.probes->send(buffer);
         p.puffs->send(buffer, camera, p.samples, p.smoother != nullptr);
         p.numbers.things_seen_before += p.models->old().known() + p.shapes->old().known();
         p.numbers.things_begun_anew += p.models->old().begun() + p.shapes->old().begun();
@@ -120,6 +122,10 @@ void CardPainter::place_puffs(std::span<const Puff> puffs) { parts_->puffs->plac
 void CardPainter::light_cells(const LitCellsNews& news) {
     ++parts_->changes;
     parts_->lit_cells->take(news);
+}
+void CardPainter::throw_light(const LightProbes& light) {
+    ++parts_->changes;
+    parts_->probes->take(light);
 }
 void CardPainter::mirror_around(const std::optional<MirrorBox>& box) {
     ++parts_->changes;
