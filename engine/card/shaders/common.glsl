@@ -5,7 +5,7 @@ struct Frame {
     vec4 right;        // w: half the picture's width, one metre in front of the eye
     vec4 up;           // w: half its height
     vec4 forward;      // w: what is nearer than this is not drawn
-    ivec4 eye_metres;  // the eye's place in the world, whole metres
+    ivec4 eye_metres;  // the eye's place in the world, whole metres; w: 1 if what bends tightly mirrors softly, see shape_colour.glsl
     vec4 eye_rest;     // and what is left; w: by how much rectangles grow, in metres for each metre of depth
     // The light of the day, from view/daylight.hpp.
     vec4 to_sun;        // w: haze_metres

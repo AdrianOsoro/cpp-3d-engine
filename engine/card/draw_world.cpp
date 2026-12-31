@@ -103,7 +103,7 @@ FrameUniform CardPainter::Parts::frame_of(const Camera& camera) const {
     return {four(camera.right, camera.half_width),
                 four(camera.up, camera.half_height),
                 four(camera.forward, camera.nearest),
-                {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
+                {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), tight_curves ? 1 : 0},
                 four(camera.eye - metres, grow),
                 four(day.to_sun, day.haze_metres),
                 four(day.sun_light, day.glowing),

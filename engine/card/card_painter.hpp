@@ -81,6 +81,9 @@ public:
     // How light becomes the colours of a screen: as film does it (view/tone.hpp), as from the start, or just as it is, cut off at white. The second is for
     // comparing, and for whoever wants to measure light in a picture.
     void draw_film(bool wanted);
+    // Where a shape bends so tightly that a pixel sees it from many sides at once, as the edge of a car from afar, it mirrors softly instead of
+    // sparkling. As from the start; without it is for comparing.
+    void calm_curves(bool wanted);
     // A faint glow round very bright places, from now on.
     void draw_glow(bool wanted);
     // Moves all that belongs to the scene by a part of a pixel, in all pictures from now on, for whoever mixes several into one. What

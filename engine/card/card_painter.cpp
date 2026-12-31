@@ -69,7 +69,7 @@ void CardPainter::draw(const Camera& camera, std::span<const DrawItem> items) {
         p.send_lists(buffer);
         const bool before = p.smoother && p.smoother->old_camera() != nullptr;
         p.models->send(buffer, before);
-        p.shapes->send(buffer, before);
+        p.shapes->send(buffer, camera, before);
         p.lamps->send(buffer, camera, p.shadows->light_lamps(p.lamps->all(), camera.eye));
         p.lit_cells->send(buffer);
         p.puffs->send(buffer, camera, p.samples, p.smoother != nullptr);
@@ -249,6 +249,10 @@ void CardPainter::lay_waters(std::span<const WaterSurface> surfaces, double seco
 void CardPainter::draw_film(bool wanted) {
     ++parts_->changes;
     parts_->film = wanted;
+}
+void CardPainter::calm_curves(bool wanted) {
+    ++parts_->changes;
+    parts_->tight_curves = wanted;
 }
 
 void CardPainter::draw_glow(bool wanted) {

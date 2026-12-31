@@ -28,6 +28,15 @@ vec3 upright_side() { return gl_FrontFacing ? normalize(normal) : -normalize(nor
 vec3 upright_side() { return normalize(normal); }
 #endif
 
+// By how much a surface bends within one pixel, squared. All the sides that lie in it mirror together, as the small bumps of a rough surface do. After
+// Tokuyoshi and Kaplanyan, "Improved Geometric Specular Antialiasing" (2019); the two numbers are theirs. 0 for flat things.
+float bend(vec3 upright) {
+    const float kPixel = 0.15915494, kMost = 0.18;  // how wide a pixel looks, squared; and never more than this, or edges would go dull
+    const vec3 right = dFdx(upright), down = dFdy(upright);
+    return min(2.0 * kPixel * (dot(right, right) + dot(down, down)), kMost) * float(frame.eye_metres.w);
+}
+float bent(float rough, float bends) { return min(sqrt(sqrt(rough * rough * rough * rough + bends)), 1.0); }
+
 float with_relief(inout vec3 upright, float rough) {
     vec3 right = along.xyz - upright * dot(upright, along.xyz);
     if (dot(right, right) < 1e-6) {  // it says nothing, or points straight out of the surface: then any way along it will do
@@ -42,9 +51,9 @@ float with_relief(inout vec3 upright, float rough) {
 // paint has bumps.
 vec3 varnished(vec3 below, vec3 upright, vec3 side) {
     const vec3 to_eye = -normalize(from_eye);
-    const float across = max(dot(upright, to_eye), 1e-4), rough = over.z;
+    const float across = max(dot(upright, to_eye), 1e-4), bends = bend(upright), rough = bent(over.z, bends);
     vec3 mirrored, inside;
-    back_from_around(vec3(0.0), vec2(rough, 0.0), across, mirrored, inside);
+    back_from_around(vec3(0.0), vec2(over.z, 0.0), sqrt(min(across * across + bends, 1.0)), mirrored, inside);  // the bend turns a part of the pixel towards the eye
     const vec3 bounced = upright * (2.0 * across) - to_eye;
     const vec4 found = mirrored_in_picture(from_eye, side, bounced, rough * rough);
     const vec3 seen = mix(mirrored_here(from_eye, bounced, rough) * arrived.x + frame.cells_glow.rgb * arrived.y, found.rgb, found.a);
@@ -65,7 +74,7 @@ vec4 colour_of_shape() {
     vec3 flat_side = normalize(cross(dFdx(from_eye), dFdy(from_eye)));
     flat_side *= dot(flat_side, from_eye) > 0.0 ? -1.0 : 1.0;  // it looks towards the eye, or it would not be seen
     vec3 leaning = upright_side();
-    const float rough = with_relief(leaning, surface.w);
+    const float even = bent(surface.w, bend(leaning)), rough = with_relief(leaning, even);
     const vec3 colour = surface.rgb * texture(pictures, vec3(on_image, layer)).rgb;
     vec3 light = light_from(colour, vec2(rough, own.w), leaning, flat_side, from_eye, 1.0, true, shines);
     if (over.y > 0.0) {
@@ -79,7 +88,7 @@ vec4 colour_of_glass() {
     vec3 flat_side = normalize(cross(dFdx(from_eye), dFdy(from_eye)));
     flat_side *= dot(flat_side, from_eye) > 0.0 ? -1.0 : 1.0;
     vec3 leaning = normalize(normal);
-    const float rough = with_relief(leaning, surface.w), across = max(dot(leaning, -normalize(from_eye)), 1e-4);
+    const float even = bent(surface.w, bend(leaning)), rough = with_relief(leaning, even), across = max(dot(leaning, -normalize(from_eye)), 1e-4);
     const vec4 picture = texture(pictures, vec3(on_image, layer));
     const vec3 colour = surface.rgb * picture.rgb;
     const float clear = 1.0 - (1.0 - over.x) * picture.a;

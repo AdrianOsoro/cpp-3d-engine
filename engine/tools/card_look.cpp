@@ -65,6 +65,7 @@ int main(int argc, char** argv) {
     painter.draw_clouds(!without.contains("clouds"));
     painter.draw_glow(!without.contains("glow"));
     painter.draw_film(!without.contains("film"));
+    painter.calm_curves(!without.contains("curves"));
     painter.draw_shadows(without.contains("shadows") ? ShadowQuality::off : std::getenv("FINE") != nullptr ? ShadowQuality::fine : ShadowQuality::normal);
     card->wait();
     std::println("clouds made in {:.0f} ms", cloud_watch.milliseconds());

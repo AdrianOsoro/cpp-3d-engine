@@ -13,6 +13,12 @@
 
 namespace engine {
 
+enum class Throws : std::uint8_t {
+    shadow,       // as everything does
+    nothing,      // it is in the picture only: a simpler model at the same place has its shadow
+    only_shadow,  // and that is this one
+};
+
 class ShownModel {
 public:
     ShownModel(Painter& painter, const ShapeModel& model);  // afterwards nobody needs `model` any more
@@ -23,7 +29,7 @@ public:
     // Adds it to what goes to Painter::place_shapes(), once for each place, all in as many calls as it has parts. `out` points into this, so it has
     // to be used before the next show() and while this lives. `who`: whose each place is, see ShapeGroup::who, or nothing.
     // `bones`: of a model with bones, see ShapeGroup::bones.
-    void show(std::span<const Placement> places, std::vector<ShapeGroup>& out, std::span<const std::uint64_t> who = {}, std::span<const Placement> bones = {});
+    void show(std::span<const Placement> places, std::vector<ShapeGroup>& out, std::span<const std::uint64_t> who = {}, std::span<const Placement> bones = {}, Throws throws = Throws::shadow);
 
     // After show(): each place wears its own surface, if it has one, wherever the model has the material of this name. So a crowd has shirts of many colours.
     void dress(std::string_view material, std::span<const std::optional<Surface>> each);

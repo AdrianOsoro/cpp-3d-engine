@@ -212,7 +212,11 @@ std::size_t Shadows::draw_lamp(SDL_GPUCommandBuffer* buffer, const CardPainter::
         if (one.models) {
             SDL_BindGPUGraphicsPipeline(pass, of_lamps_.models.get());
             triangles += parts.models->draw_shadows(buffer, pass, eye - sheet.at);
-            triangles += parts.shapes->draw_shadows(buffer, pass, of_lamps_, eye - sheet.at);
+            triangles += parts.shapes->draw_shadows(buffer, pass, of_lamps_, eye - sheet.at, [&](const Caster& ball) {
+                const Vec3 middle = eye - sheet.at + ball.middle, edge{ball.radius, ball.radius, ball.radius};
+                const Around box{middle - edge, middle + edge};
+                return reaches(box, sheet.reach) && on_field(box, axes, wide);
+            });
         }
     }
     return triangles;

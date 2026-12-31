@@ -213,6 +213,7 @@ struct CardPainter::Parts {
     PictureSize scene;  // smaller than the picture, or the same
     double share = 1;
     bool film = true;  // see draw_film()
+    bool tight_curves = true;  // see calm_curves()
     std::array<float, 2> shift{};  // of the scene, in its pixels: to the right and down
     Enlarge how = Enlarge::fsr1;
     std::unique_ptr<Enlarger> enlarger;  // made when first needed, and used only while there is a `small` picture

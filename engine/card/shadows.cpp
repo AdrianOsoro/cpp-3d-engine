@@ -18,6 +18,12 @@ constexpr float kGrow = 0.04F;                                // of a texel, as 
 
 Vec3 small(Place p) { return {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)}; }
 
+struct Cube {
+    Place low;
+    double edge;
+};
+Cube box_round(const Caster& ball, Place eye) { return {eye + (ball.middle - Vec3{ball.radius, ball.radius, ball.radius}), 2 * static_cast<double>(ball.radius)}; }
+
 // A bit for each Side that faces the sun.
 unsigned lit_sides(Vec3 to_sun) {
     unsigned out = 0;
@@ -269,8 +275,7 @@ void Shadows::draw_moving(const CardPainter::Parts& parts, Place eye) {
         bool any_model = false;
         for (const std::span<const Caster> balls : models) {
             for (const Caster& ball : balls) {
-                const Place low = eye + (ball.middle - Vec3{ball.radius, ball.radius, ball.radius});
-                const double edge = 2 * static_cast<double>(ball.radius);
+                const auto [low, edge] = box_round(ball, eye);
                 if (sun_map_sees(axes, moving_rules_, map, now.middle, low, edge)) {
                     any_model = true;
                     add_to_area(now.area, axes, eye, low, edge, 3 * moving_rules_.texel(map));
@@ -381,7 +386,10 @@ std::size_t Shadows::draw_map(SDL_GPUCommandBuffer* buffer, const CardPainter::P
     }
     SDL_BindGPUGraphicsPipeline(pass, of_sun_.models.get());
     const std::size_t of_models = parts.models->draw_shadows(buffer, pass, eye - middle);
-    return of_models + parts.shapes->draw_shadows(buffer, pass, of_sun_, eye - middle);
+    return of_models + parts.shapes->draw_shadows(buffer, pass, of_sun_, eye - middle, [&](const Caster& ball) {
+        const auto [low, edge] = box_round(ball, eye);
+        return sun_map_sees(axes, rules, job.turn.map, middle, low, edge);
+    });
 }
 
 void Shadows::draw_runs(SDL_GPURenderPass* pass, const CardPainter::Parts& parts, std::size_t from, std::size_t to, bool of_lamp) const {
