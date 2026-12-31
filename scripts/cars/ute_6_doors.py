@@ -3,8 +3,8 @@ import numpy as np
 
 from cab import LEFT
 from cabin import window
+from handles import Hollows
 from panels import grown, panel, ring, rounded, sweep, turned
-from round_skin import smooth
 from ute_6_nose import DOOR
 from ute_6_skin import GAP, HOLLOW, side
 
@@ -18,25 +18,13 @@ REAR_GLASS = rounded([(1.844, 1.706), (2.109, 1.713), (2.478, 1.702), (2.501, 1.
 HANDLES = [(1.513, 1.151), (2.416, 1.175)]  # their middles, (y, z)
 
 
-def _cup(k, share, points=40):  # the outline of the hollow behind a handle, at a share of its size
-    t = np.linspace(0, 2 * np.pi, points, endpoint=False)
-    square = lambda c: np.sign(c) * np.abs(c) ** 0.62  # noqa: E731
-    return np.array(HANDLES[k]) + (-0.011, 0.002) + share * np.column_stack([0.064 * square(np.cos(t)), 0.046 * square(np.sin(t))])
-
-
-def with_cups(uv):  # the skin with a hollow for the fingers behind each handle
-    deep = np.zeros(len(uv))
-    for k in range(len(HANDLES)):
-        a = (uv - HANDLES[k] - (-0.011, 0.002)) / (0.064, 0.046)
-        far = (np.abs(a) ** (2 / 0.62)).sum(1) ** 0.31
-        deep += 0.020 * smooth((1 - far) / 0.42)
-    return side(uv) - np.column_stack([deep, np.zeros((len(uv), 2))])
+with_cups = Hollows(side, np.array(HANDLES) + (-0.011, 0.002), (0.064, 0.046))
 
 
 def bends():  # where the metal bends sharply: the crease across both doors, and round the cups
     ys = np.linspace(0.76, 2.50, 200)
-    lines = [np.column_stack([ys, HOLLOW(ys)]), *(np.vstack([c, c[:1]]) for k in range(2) for c in (_cup(k, 1.0), _cup(k, 0.80), _cup(k, 0.60)))]
-    return [(a, b) for line in lines for a, b in zip(line[:-1], line[1:])]
+    crease = np.column_stack([ys, HOLLOW(ys)])
+    return [*zip(crease[:-1], crease[1:]), *with_cups.folds()]
 
 
 def handle(y, z):
