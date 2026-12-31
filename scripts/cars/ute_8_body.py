@@ -1,11 +1,13 @@
 """The rounder ute behind its nose: doors, windscreen, roof, the cab's back, mirrors and steps."""
 import numpy as np
 
-from cab import LEFT, aerial, cowl, handle, lock, mirrors, mud_flap, panes, running_board, wipers
+from cab import LEFT, aerial, cowl, mud_flap, panes, running_board, wipers
 from cabin import window
+from handles import Hollows, grip
 from panels import box, grown, loft, panel, rounded, sweep
 from round_skin import smooth
 from s70_skin import table
+from ute_8_mirror import mirrors
 from ute_8_nose import DOOR
 from ute_8_skin import GAP, roof, screen, side
 
@@ -15,12 +17,18 @@ BETWEEN = [(1.516, 0.545), (1.503, 0.640), (1.493, 0.740), (1.484, 0.865), (1.47
 FRONT_GLASS = rounded([(0.648, 1.434), (0.688, 1.466), (0.782, 1.532), (0.877, 1.590), (0.966, 1.634), (1.050, 1.664), (1.169, 1.690), (1.286, 1.706), (1.441, 1.7195), (1.480, 1.721), (1.381, 1.302), (0.940, 1.272), (0.764, 1.262), (0.672, 1.262)], [0.02, *[0.4] * 8, 0.022, 0.022, 0.4, 0.3, 0.03])
 REAR_GLASS = rounded([(1.649, 1.731), (1.837, 1.740), (2.038, 1.743), (2.201, 1.741), (2.282, 1.736), (2.325, 1.717), (2.349, 1.687), (2.360, 1.646), (2.359, 1.606), (2.348, 1.561), (2.317, 1.503), (2.281, 1.442), (2.238, 1.385), (2.205, 1.344), (1.995, 1.338), (1.592, 1.316)], [0.022, *[0.4] * 12, 0.022, 0.5, 0.022])
 
+HANDLES = [(1.337, 1.146), (2.223, 1.181)]  # their middles, (y, z)
+GRIP = [(-0.134, 0.004, -0.004, 0.002, 0.004), (-0.130, 0.009, -0.009, 0.006, 0.008), (-0.120, 0.014, -0.015, 0.011, 0.012), (-0.100, 0.019, -0.023, 0.019, 0.012), (-0.071, 0.020, -0.030, 0.026, 0.011), (-0.045, 0.020, -0.022, 0.031, 0.009), (-0.020, 0.019, -0.012, 0.034, 0.008),
+        (0.035, 0.018, -0.011, 0.034, 0.008), (0.055, 0.019, -0.014, 0.032, 0.009), (0.077, 0.019, -0.026, 0.028, 0.011), (0.105, 0.017, -0.022, 0.018, 0.012), (0.122, 0.012, -0.013, 0.010, 0.012), (0.130, 0.008, -0.008, 0.006, 0.008), (0.134, 0.004, -0.004, 0.002, 0.004)]  # see handles.py
+with_hollows = Hollows(side, np.array(HANDLES) + (0.009, -0.001), (0.066, 0.045))
+
 
 def doors():
     front = rounded([*DOOR, *TOP, *BETWEEN[-2::-1], (0.560, 0.529)], [0.02, 0.05, *[0.4] * 5, 0.1, 0.03, *[0.4] * 9, 0.01, *[0.4] * 12, 0.012, 0.03])
     rear = rounded([*BETWEEN, *BACK], [0.012, *[0.4] * 12, 0.01, *[0.4] * len(BACK)])
+    folds = with_hollows.folds()
     for name, line, hole in (("front door", front, FRONT_GLASS), ("rear door", rear, REAR_GLASS)):
-        panel(name, "paint", side, grown(line, -GAP), LEFT, [hole], cell=0.022, mirror=True)
+        panel(name, "paint", with_hollows, grown(line, -GAP), LEFT, [hole], cell=0.022, folds=folds, mirror=True)
         window(name, side, hole, LEFT, True, "dark glass" if name == "rear door" else "glass", frame=0.012)
     # The post between the windows is black.
     for line in ([(1.383, 1.306), (1.4965, 1.306), (1.5195, 1.494), (1.5585, 1.722), (1.482, 1.722)], [(1.5025, 1.308), (1.589, 1.312), (1.646, 1.731), (1.5645, 1.727), (1.5255, 1.494)]):
@@ -31,9 +39,8 @@ def doors():
     belt = np.array([(0.56, 1.257), (0.764, 1.256), (0.940, 1.266), (1.372, 1.296), (1.585, 1.310), (1.995, 1.332), (2.205, 1.338)])
     ys = np.linspace(0.56, 2.20, 44)
     sweep("belt", "black plastic", side(np.column_stack([ys, np.interp(ys, *belt.T)])) + (0.001, 0, 0), [(-0.005, -0.004), (0.005, -0.004), (0.005, 0.004), (-0.005, 0.004)], LEFT, mirror=True)
-    for y, z in ((1.322, 1.152), (2.214, 1.186)):
-        handle(side, y, z, "gloss black")
-    lock(side, 1.237, 1.152)
+    for y, z in HANDLES:
+        grip(side, y, z, GRIP, "gloss black")
 
 
 def windscreen():
@@ -67,7 +74,7 @@ def top():
     aerial(2.10, 1.845)
 
 
-CAB, ROUND, CORNER = 2.525, 0.055, 1.775  # where the cab ends, how round its hind corners are, and how high they reach
+CAB, ROUND, CORNER = 2.525, 0.035, 1.775  # where the cab ends, how round its hind corners are, and how high they reach
 
 
 def back_at(z):  # upright, and bent towards the roof at the top
@@ -111,7 +118,7 @@ def outside_parts():
     sill = lambda uv: side(uv) - (0.004, 0, 0)  # noqa: E731
     panel("sill", "paint", sill, rounded([(0.430, 0.445), (2.200, 0.445), (2.200, 0.5425), (0.545, 0.5245), (0.430, 0.5100)], 0.004), LEFT, cell=0.03, mirror=True)
     running_board([(0.78, 0.372), (0.930, 0.376), (0.946, 0.390), (0.948, 0.418), (0.936, 0.432), (0.78, 0.442)], 0.56, 2.44, (0.72, 2.28, 14))
-    mirrors((0.990, 0.565, 1.390), 0.112, 0.090, [(0.800, 0.585, 1.312), (0.860, 0.600, 1.314), (0.930, 0.615, 1.322)], "gloss black", ((1.078, 0.585, 1.360), (1.1085, 0.640, 1.371)))
+    mirrors()
     mud_flap(0.500, 0.66, 0.915, 0.56)
     mud_flap(3.530, 0.615, 0.915, 0.60, name="rear flap")
 

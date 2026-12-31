@@ -1,7 +1,7 @@
-"""What a round-shouldered car carries outside, whichever it is: handles, mirrors, wipers, running boards, mud flaps, the dark over its wheels. See round_skin.py."""
+"""What a round-shouldered car carries outside, whichever it is: simple mirrors, wipers, running boards, mud flaps, the dark over its wheels. See round_skin.py."""
 import numpy as np
 
-from panels import box, grown, keep, keep_ring, panel, ring, rounded, sweep, turned
+from panels import box, grown, keep, keep_ring, panel, ring, rounded, sweep
 
 LEFT = (1, 0, 0)
 
@@ -13,20 +13,6 @@ def wheel_house(side, edge, middle):
     path = side(edge) - (0.030, 0, 0)
     into = -0.40 * np.sign(np.cross(np.gradient(path, axis=0)[len(path) // 2], out[len(path) // 2])[0])  # towards the middle of the car
     sweep("wheel house", "dark", path, [(0.0, 0.006), (0.0, 0.014), (into, 0.045), (into, 0.035)], out, mirror=True)
-
-
-def handle(side, y, z, stuff="chrome"):
-    """A bow over a hollow, for fingers from above or below."""
-    hollow = rounded([(y - 0.075, z - 0.030), (y + 0.080, z - 0.030), (y + 0.080, z + 0.030), (y - 0.075, z + 0.030)], 0.028)
-    panel("handle hollow", "black plastic", side, hollow, LEFT, roll=0.004, sunk=0.002, deep=0.01, mirror=True)
-    at = side(np.array([(y, z)]))[0]
-    t = np.linspace(-1, 1, 24)
-    path = np.stack([np.full(24, at[0] - 0.018) + 0.052 * (1 - np.abs(t) ** 5), y + 0.132 * t, np.full(24, z)], 1)
-    sweep("handle", stuff, path, ring(0.0225, 20, 0.6), LEFT, mirror=True)
-
-
-def lock(side, y, z, stuff="chrome"):
-    turned("lock", stuff, side(np.array([(y, z)]))[0], LEFT, [(0, 0.011), (0.003, 0.011), (0.004, 0.009), (0.004, 0)], 20, True)
 
 
 def panes(screen):
