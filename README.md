@@ -51,6 +51,11 @@ ctest --preset release -L engine_alone --parallel 8        # needs neither a win
 | [`src/`](src/README.md), `plugin/`, `config/`, `tests/` | the test world: the generator that made it, which can also build it in Minecraft |
 | `scripts/` | everything that is started by hand |
 
+## Where the people of the lab come from
+
+Bodies, clothes and hair: MakeHuman, in the public domain (CC0). Their walk: *100STYLE* by Ian Mason, Sebastian Starke and Taku Komura, CC BY 4.0, changed.
+[More](engine/tools/lab/people/CREDITS.md).
+
 ## Where the test world's data comes from
 
 - Streets, railways, water, land use, buildings, names and places: © OpenStreetMap contributors, under the

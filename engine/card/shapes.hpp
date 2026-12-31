@@ -12,6 +12,7 @@
 #include "engine/card/named.hpp"
 #include "engine/card/old_places.hpp"
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/shadow_programs.hpp"
 #include "engine/card/skins.hpp"
 #include "engine/card/textures.hpp"
 #include "engine/platform/screen.hpp"
@@ -22,8 +23,8 @@ namespace engine {
 class Shapes {
 public:
     struct Programs {
-        CardPipeline still;
-        CardPipeline moving;  // only for smoothing over time
+        CardPipeline still, holed;
+        CardPipeline moving, holed_moving;  // only for smoothing over time
         CardPipeline clear;
     };
     // Its pipelines are made at once, so that no frame has to wait for them. `over_time`: see make_scene_pipeline().
@@ -44,9 +45,9 @@ public:
     void draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);         // while edges are smoothed over time only those that stand still
     void draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // and here the others. The third uniform is that of moved.glsl
     void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // what light passes through, from far to near
-    // Into a shadow map, whose own pipeline is bound. `shift`: from the map's middle to the eye. Returns how many triangles that were. Without what is clear.
-    std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
-    // The same for a picture of depths as the eye sees them. Without what only throws a shadow, or is clear.
+    // Into a shadow map. `shift`: from the map's middle to the eye. Returns how many triangles that were. Without what is clear.
+    std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift) const;
+    // Into a picture of depths as the eye sees them, whose own pipeline is bound. Without what only throws a shadow, or is clear; and as if nothing had holes.
     void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
     bool any_in_view() const;
     std::span<const Caster> casters() const { return casters_; }  // of this picture
@@ -76,7 +77,7 @@ private:
         const Kept* shape;
         ShapeHandle handle;
         std::uint32_t first, things;
-        bool only_shadow, clear;
+        bool only_shadow, clear, holed;
         TextureHandle textures, reliefs;
         std::uint32_t layer;
         bool moves;  // they say who they are, and somebody wants to know

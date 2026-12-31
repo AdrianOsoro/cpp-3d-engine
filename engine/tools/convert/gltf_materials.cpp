@@ -13,6 +13,7 @@
 
 #include "engine/base/files.hpp"
 #include "engine/tools/convert/bumps.hpp"
+#include "engine/tools/convert/holes.hpp"
 #include "engine/tools/convert/picture.hpp"
 
 namespace convert {
@@ -86,7 +87,7 @@ public:
         }
         tell(from.occlusion_texture.texture != nullptr || from.emissive_texture.texture != nullptr, "its pictures of shade and of light of its own");
         add_layers(from, to);
-        tell(from.double_sided != 0, "the back of its surfaces, which matters only for thin sheets such as leaves (if it has none, tick 'Backface Culling' in Blender's material, and this line goes)");
+        tell(from.double_sided != 0 && to.holes == 0, "the back of its surfaces, which matters only for thin sheets such as leaves (if it has none, tick 'Backface Culling' in Blender's material, and this line goes)");
         out_.model.materials.push_back(std::move(to));
     }
 
@@ -111,7 +112,10 @@ private:
         }
         to.varnish = from.has_clearcoat ? part(from.clearcoat.clearcoat_factor) : 0;
         to.varnish_rough = to.varnish > 0 ? part(from.clearcoat.clearcoat_roughness_factor) : ShapeMaterial{}.varnish_rough;
-        tell(from.alpha_mode == cgltf_alpha_mode_mask || (from.alpha_mode == cgltf_alpha_mode_blend && to.clear == 0), "holes that a picture cuts into a surface: it will be whole");
+        if (from.alpha_mode == cgltf_alpha_mode_mask && to.picture != kNoPicture) {
+            to.holes = part(from.alpha_cutoff);
+            colour_holes(out_.model.pictures[to.picture]);
+        }
     }
     void tell(bool there, std::string what) { convert::tell(out_.left_out, there, std::move(what)); }
 

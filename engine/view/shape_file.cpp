@@ -14,7 +14,7 @@ namespace engine {
 namespace {
 
 constexpr std::string_view kWhat = "SHPE";
-constexpr std::uint32_t kVersion = 5;
+constexpr std::uint32_t kVersion = 6;
 constexpr std::size_t kNumbersOfCorner = 12;
 static_assert(sizeof(ShapeCorner) == kNumbersOfCorner * sizeof(float));
 
@@ -52,7 +52,7 @@ void must_fit(const ShapeModel& model) {
     for (const ShapeMaterial& m : model.materials) {
         const auto good = [](float value, float most) { return value >= 0 && value <= most; };  // false for what is no number
         const auto light = [&](float value) { return good(value, 1e6F); };
-        if (!std::ranges::all_of(m.colour, light) || !std::ranges::all_of(m.glows, light) || !good(m.metal, 1) || !good(m.rough, 1) || !good(m.clear, 1) || !good(m.varnish, 1) || !good(m.varnish_rough, 1)) {
+        if (!std::ranges::all_of(m.colour, light) || !std::ranges::all_of(m.glows, light) || !good(m.metal, 1) || !good(m.rough, 1) || !good(m.clear, 1) || !good(m.varnish, 1) || !good(m.varnish_rough, 1) || !good(m.holes, 1)) {
             throw std::invalid_argument("the material '" + m.name + "' has a number out of its bounds");
         }
         if (m.picture != kNoPicture && m.picture >= model.pictures.size()) {
@@ -98,7 +98,7 @@ Bytes packed(const ShapeModel& model) {
     rest.number(static_cast<std::uint32_t>(model.materials.size()));
     for (const ShapeMaterial& m : model.materials) {
         rest.text(m.name);
-        for (const float value : {m.colour[0], m.colour[1], m.colour[2], m.metal, m.rough, m.glows[0], m.glows[1], m.glows[2], m.clear, m.varnish, m.varnish_rough}) {
+        for (const float value : {m.colour[0], m.colour[1], m.colour[2], m.metal, m.rough, m.glows[0], m.glows[1], m.glows[2], m.clear, m.varnish, m.varnish_rough, m.holes}) {
             put(rest, value);
         }
         rest.number(m.picture);
@@ -167,7 +167,7 @@ ShapeModel unpacked(ByteView bytes) {
     model.materials.resize(count(2 + 11 * sizeof(float) + 2 * sizeof(std::uint32_t)));
     for (ShapeMaterial& m : model.materials) {
         m.name = from.text();
-        for (float* const value : {&m.colour[0], &m.colour[1], &m.colour[2], &m.metal, &m.rough, &m.glows[0], &m.glows[1], &m.glows[2], &m.clear, &m.varnish, &m.varnish_rough}) {
+        for (float* const value : {&m.colour[0], &m.colour[1], &m.colour[2], &m.metal, &m.rough, &m.glows[0], &m.glows[1], &m.glows[2], &m.clear, &m.varnish, &m.varnish_rough, &m.holes}) {
             *value = take(from);
         }
         m.picture = from.number<std::uint32_t>();

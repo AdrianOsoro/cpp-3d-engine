@@ -88,14 +88,14 @@ public:
         constexpr std::array<float, kRunners> kAhead{-9, -11.4F, -7};
         for (std::size_t i = 0; i < kRunners; ++i) {  // the first is the one that one can take over
             people_.add({static_cast<double>(kAhead[i]), 0.02, static_cast<double>(kLaneFront)}, {1, 0, 0});
-            goings_.push_back({.next = 0, .aside = 0.55F * (static_cast<float>(i) - 1), .pace = 3.388F - 0.12F * static_cast<float>(i)});
+            goings_.push_back({.next = 0, .aside = 0.55F * (static_cast<float>(i) - 1), .pace = kRuns - 0.1F * static_cast<float>(i)});
         }
         constexpr std::array<Place, kWalkers> kFrom{{{-7.9, 0.02, -2.4}, {-5.2, 0.92, -3.1}, {-2, 1.22, -2.6}, {1.2, 1.22, -3.1}, {6.5, 0.75, -2.5}, {9.5, 0.12, -3}, {6, 0.02, 0.9}, {1.5, 0.02, 0.6}, {-3.4, 0.02, 1.1}, {-7, 0.02, 0.7}}};
         constexpr std::array<std::size_t, kWalkers> kNext{0, 0, 1, 1, 2, 2, 4, 4, 4, 4};
         for (std::size_t i = 0; i < kWalkers; ++i) {
             const float to = kNext[i] == 4 ? -1.0F : 1.0F;
             people_.add(kFrom[i], {to, 0, 0});
-            goings_.push_back({.next = kNext[i], .aside = 0.5F * static_cast<float>(i % 3) - 0.5F, .pace = 1.05F + 0.07F * static_cast<float>(i * 7 % 5)});
+            goings_.push_back({.next = kNext[i], .aside = 0.5F * static_cast<float>(i % 3) - 0.5F, .pace = 1.04F + 0.04F * static_cast<float>(i * 7 % 5)});
         }
         for (std::size_t i = 0; i < kOnlookers; ++i) {
             const double x = -3.4 + 1.15 * static_cast<double>(i) + 0.2 * std::sin(static_cast<double>(i) * 2.4);
@@ -120,7 +120,7 @@ public:
     void steer(const Actions& actions, bool up, bool) override {
         looks_ = turned(turn_about({0, 1, 0}, -actions.turn_right - actions.right * 0.02F), looks_);
         const Vec3 right{-looks_.z, 0, looks_.x};
-        by_hand_ = rigid::WalkerWish{.velocity = (looks_ * actions.forward + right * actions.right) * 3.388F, .jump = up ? 0.8F : 0};
+        by_hand_ = rigid::WalkerWish{.velocity = (looks_ * actions.forward + right * actions.right) * kRuns, .jump = up ? 0.8F : 0};
     }
 
     void step() override {
@@ -185,7 +185,7 @@ public:
     }
 
 private:
-    static constexpr float kStep = 1.0F / 60;
+    static constexpr float kStep = 1.0F / 60, kRuns = 2.1F;  // metres a second: about 180 steps a minute
     static constexpr int kRound = 2700;  // steps, until everybody has been round
     static constexpr double kSlides = 0.1;   // metres a second
     static constexpr std::size_t kRunners = 3, kWalkers = 10, kOnlookers = 7;
@@ -205,7 +205,7 @@ private:
     int steps_ = 0;
 };
 
-const SceneEntry kEntry{"People with bones", "Nobody treads on air: the feet find the stairs, the ramp and the flat. Who runs jumps over the beams, and who looks on waves. C puts you in the red one's place: W A S D, and Space to jump.",
+const SceneEntry kEntry{"People with bones", "Nobody treads on air: the feet find the stairs, the ramp and the flat. Who runs jumps over the beams, and who looks on waves. C puts you in the place of one who runs: W A S D, and Space to jump.",
                         [](Host& host) { return std::make_unique<PeopleWithBones>(host); }};
 
 }  // namespace
