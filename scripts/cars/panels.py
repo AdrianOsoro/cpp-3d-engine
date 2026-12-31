@@ -153,8 +153,8 @@ def looks(skin, uv, facing):
     return n * np.where(n @ np.asarray(facing, float) < 0, -1, 1)[:, None], du / (2 * e), dv / (2 * e)
 
 
-def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, sunk=0.0, cell=0.04, creases=(), mirror=False):
-    """`creases`: at these v the skin bends sharply, so there it gets more points. `facing`: roughly where it looks. `roll`: radius of its edges, `deep`: how far they are folded back, `sunk`: how far all of it lies below the skin."""
+def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, sunk=0.0, cell=0.04, creases=(), folds=(), mirror=False):
+    """`creases`: at these v the skin bends sharply, so there it gets more points. `folds`: lines, each from one place to another, along which it bends sharply. `facing`: roughly where it looks. `roll`: radius of its edges, `deep`: how far they are folded back, `sunk`: how far all of it lies below the skin."""
     places, normals, faces, flat, loops = [], [], [], [], []
 
     def add(line, out, angle, drop):  # one ring round an edge; `angle` from flat on to straight outwards
@@ -188,10 +188,25 @@ def panel(name, stuff, skin, outline, facing, holes=(), roll=0.003, deep=0.014, 
         near = np.concatenate([np.asarray(creases)[:, None] + np.arange(-3, 4) * 0.0035]).ravel()
         rows = np.concatenate([rows[np.abs(rows[:, None] - near).min(1) > 0.004], np.unique(np.round(near, 4))])
     grid = np.stack(np.meshgrid(np.arange(low[0], high[0], cell), rows), -1).reshape(-1, 2)
-    good = inside(grid, grown(flat[0], -0.012))
-    for hole in flat[1:]:
-        good &= ~inside(grid, grown(hole, 0.012))
-    grid = grid[good]
+    bent = np.zeros((0, 2))
+    for start, end in folds:  # a row of points close on either side, so that no triangle lies across it
+        start, end = np.asarray(start), np.asarray(end)
+        long = np.linalg.norm(end - start)
+        way = (end - start) / long
+        aside = np.array([-way[1], way[0]])
+        from_it, along = (grid - start) @ aside, (grid - start) @ way
+        grid = grid[(np.abs(from_it) > 0.0035) | (along < 0) | (along > long)]
+        steps = start + np.linspace(0, 1, int(long / cell) + 2)[:, None] * (end - start)
+        bent = np.concatenate([bent, steps + aside * 0.0012, steps - aside * 0.0012])
+    def well_within(points, from_edge):
+        good = inside(points, grown(flat[0], -from_edge))
+        for hole in flat[1:]:
+            good &= ~inside(points, grown(hole, from_edge))
+        return points[good]
+
+    grid = well_within(grid, 0.012)
+    if len(bent):
+        grid = np.concatenate([grid, well_within(bent, 0.0015)])
     if len(grid):
         n, _, _ = looks(skin, grid, facing)
         first = sum(len(p) for p in places)
