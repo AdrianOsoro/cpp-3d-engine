@@ -128,7 +128,7 @@ private:
     void send(std::span<JobCounter* const> first, CallJob call, const void* work, std::size_t bytes, JobCounter* counts);
     bool do_one(std::unique_lock<std::mutex>& lock, std::uint32_t place);  // one of the row, without the lock meanwhile; false if there is none
     void make_ready(std::uint32_t job);
-    void one_done(JobCounter& counter, std::uint64_t number, const std::exception_ptr& error);
+    void one_done(JobCounter& counter, std::uint64_t number, std::exception_ptr error);
 
     std::mutex mutex_;
     std::condition_variable start_, finished_;

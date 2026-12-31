@@ -169,6 +169,41 @@ void test_errors() {
 }
 
 // for_each inside of a job is shared too, by several jobs at once and with one from outside.
+// Whoever has waited has the error to itself: no worker still holds it, to destroy it some time later.
+void test_error_is_let_go() {
+    static std::atomic<int> alive = 0;
+    struct Counted {
+        Counted() { ++alive; }
+        Counted(const Counted&) { ++alive; }
+        ~Counted() { --alive; }
+        Counted& operator=(const Counted&) = delete;
+    };
+    Jobs jobs(4);
+    int kept = 0;
+    for (int round = 0; round < 20'000; ++round) {
+        std::atomic<bool> begun = false;
+        JobCounter first, second;
+        jobs.run([&] {
+            begun = true;
+            throw Counted();
+        }, &first);
+        jobs.run_after(first, [] {}, &second);  // gets the same error
+        while (!begun) {  // so that another thread takes it
+        }
+        while (!second.done()) {  // awake, to be there the moment it is done
+        }
+        for (JobCounter* const counter : {&second, &first}) {
+            try {
+                jobs.wait(*counter);
+                CHECK(false);
+            } catch (const Counted&) {
+            }
+        }
+        kept += alive != 0;
+    }
+    CHECK(kept == 0);
+}
+
 void test_for_each_in_a_job() {
     for (const unsigned threads : kThreads) {
         Jobs jobs(threads);
@@ -301,6 +336,7 @@ int main() {
     test_stages();
     test_waiting_jobs_work();
     test_errors();
+    test_error_is_let_go();
     test_for_each_in_a_job();
     test_left_over();
     test_cost();
