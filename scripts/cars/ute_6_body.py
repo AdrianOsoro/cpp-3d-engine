@@ -39,9 +39,9 @@ def windscreen():
     outer = np.concatenate([outer, hind_corner(np.column_stack([np.linspace(2.545, 2.950, 24), np.linspace(1.736, CORNER, 24)]))])
     loft("front post", "paint", outer, inner, 0.010, (0.8, -0.4, 0.5))
     # The door goes on straight up where the wing already rolls inwards: a small gusset closes the corner between the two and the post.
-    high = np.linspace(1.265, 1.372, 12)
+    high = np.linspace(1.265, 1.345, 12)
     fore = np.interp(high, [z for _, z in DOOR[-2:]], [y for y, _ in DOOR[-2:]]) - GAP
-    loft("post's foot", "paint", side(np.column_stack([fore, high])), wing(np.column_stack([fore - 0.012, np.linspace(1.265, 1.412, 12)])) - (0.001, 0, 0.001), 0.0, (0.6, -0.6, 0.5))
+    loft("post's foot", "paint", side(np.column_stack([fore, high])), wing(np.column_stack([fore - 0.012, np.linspace(1.265, 1.372, 12)])) - (0.001, 0, 0.001), 0.0, (0.6, -0.6, 0.5))
     cowl(screen, 0.70, 0.225, 0.14, 1.300)
     wipers(screen, (0.42, -0.14))
     box("eye behind the glass", "black plastic", (-0.075, 1.150, 1.640), (0.075, 1.29, 1.700), 0.015)

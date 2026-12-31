@@ -4,7 +4,7 @@ import numpy as np
 from badge import badge
 from cab import LEFT, wheel_house
 from facets import Facets
-from panels import both, box, grown, panel, rounded, smooth, sweep, turned
+from panels import both, box, grown, panel, ring, rounded, smooth, sweep, turned
 from ute_6_gill import folds, gill, pressed_wing
 from ute_6_skin import EDGE, GAP, LAMP_FORE, LAMP_TOP, SEAM, SKIN, bonnet, nose, side, u_at, wing, wing_top
 
@@ -84,9 +84,9 @@ def bumper():
     s = lambda u, z: (u - SKIN.ahead, z)  # noqa: E731
     flare = [s(*p) for p in OUT[::-1] if p[0] < JOINT[0]]
     half = [*flare, s(*JOINT), s(*CREASE), *[s(*p) for p in (*LAMP_SIDE[2:], *LAMP_LOW)], *r(GRILLE[5:])]
-    low = r([(0.690, 0.451), (0.626, 0.424), (0.450, 0.424), (0.395, 0.448)])
+    low = r([(0.690, 0.451), (0.626, 0.424), (0.470, 0.424), (0.457, 0.459), (0.302, 0.459), (0.288, 0.424)])  # with a notch for the tow hook
     radii = [0.02, *[0.0] * (len(flare) - 1), 0.004, 0.1, 0.02, 0.05, 0.1, 0.08, 0.2, 0.012, 0.004, 0.006, 0.05, 0.05, 0.2, 0.2]
-    line = rounded([*half, *[(-a, z) for a, z in half[::-1]], *[(-a, z) for a, z in low], *low[::-1]], [*radii, *radii[::-1], 0.1, 0.02, 0.02, 0.03, 0.03, 0.02, 0.02, 0.1], 0.02)
+    line = rounded([*half, *[(-a, z) for a, z in half[::-1]], *[(-a, z) for a, z in low], *low[::-1]], [*radii, *radii[::-1], 0.1, 0.02, 0.006, 0.014, 0.014, 0.006, 0.006, 0.014, 0.014, 0.006, 0.02, 0.1], 0.02)
     fog = rounded(r(FOG), [0.012, 0.012, 0.012, 0.03, 0.03, 0.012, 0.012, 0.03], 0.012)
     slot = rounded(r(both([(0.150, 0.661), (0.4447, 0.661), (0.4447, 0.600), (0.4056, 0.548), (0.150, 0.546)])), [0.3, 0.012, 0.02, 0.012, 0.3, 0.3, 0.012, 0.02, 0.012, 0.3], 0.02)
     panel("bumper", "paint", stepped, grown(line, -GAP), FORE, [slot, fog, fog[::-1] * (-1, 1)], cell=0.010, deep=0.03, folds=[*FACES.folds(), *[((-a[0], a[1]), (-b[0], b[1])) for a, b in FACES.folds()]])
@@ -99,14 +99,36 @@ def bumper():
         turned("fog lamp", "chrome", at - way * 0.034, way, [(-0.02, 0.031), (0.006, 0.031), (0.008, 0.028), (0.002, 0.022), (0.0, 0.0)], 36)
         turned("fog lamp cover", "clear", at - way * 0.032, way, [(0.006, 0.028), (0.010, 0.016), (0.012, 0.0)], 32)
     panel("behind the slot", "dark", SKIN.across, grown(slot, 0.01), FORE, sunk=0.060, cell=0.05)
-    for z in (0.585, 0.605, 0.625, 0.645):
-        bar(0.405, z, 0.0035, 0.030, "black plastic")
-    for x in (0.31, 0.375):
-        sweep("slot post", "black plastic", nose(0.022)(np.array([(x, 0.560), (x, 0.61), (x, 0.662)])), [(-0.004, -0.006), (0.004, -0.006), (0.004, 0.006), (-0.004, 0.006)], FORE, mirror=True)
+    lower_opening()
     skirt = rounded(r(both([(0.815, 0.470), (0.800, 0.385), (0.450, 0.360)])), 0.03)
     panel("skirt", "black plastic", SKIN.across, skirt, FORE, sunk=0.004, deep=0.03, cell=0.03)
     box("number plate", "plate", (-0.186, -0.910, 0.684), (0.186, -0.904, 0.784), 0.003)
     box("plate holder", "black plastic", (-0.194, -0.905, 0.659), (0.194, -0.850, 0.796), 0.004)
+
+
+def lower_opening():
+    """In the opening below the number plate: a tray with a shelf on each side, a broad block in the middle, two thin bars between. And the tow hooks below."""
+    r = SKIN.round_nose
+    tray = rounded(r([(0.287, 0.657), (0.436, 0.657), (0.436, 0.602), (0.402, 0.554), (0.287, 0.552)]), 0.006, 0.02)
+    panel("slot tray", "black plastic", SKIN.across, tray, FORE, roll=0.004, deep=0.04, sunk=0.022, cell=0.02, mirror=True)
+    for z, half, out in ((0.581, 0.0025, 0.012), (0.632, 0.0020, 0.016)):
+        x = np.linspace(0.291, 0.418, 10)
+        sweep("slot shelf", "black plastic", nose(out)(np.column_stack([x, np.full(10, z)])), [(-0.012, -half), (0.012, -half), (0.012, half), (-0.012, half)], (0, 0, 1), mirror=True)
+    for x in (-0.323, 0.323):
+        at = SKIN.across(np.array(r([(x, 0.606)])))[0]
+        turned("slot screw", "black plastic", at + (0, 0.022, 0), FORE, [(-0.004, 0.0125), (0.003, 0.0120), (0.003, 0.0085), (-0.002, 0.0080), (-0.002, 0.0)], 24)
+    block = rounded(np.array(r(both([(0.040, 0.655), (0.077, 0.655), (0.077, 0.549), (0.040, 0.549)]))), 0.003, 0.02)
+    panel("slot block", "satin black", SKIN.across, block, FORE, roll=0.003, deep=0.04, sunk=0.026, cell=0.03)
+    for z in (0.592, 0.634):
+        bar(0.28, z, 0.0035, 0.040, "black plastic")
+    for x in (0.215, 0.255):
+        sweep("slot post", "black plastic", nose(0.030)(np.array([(x, 0.549), (x, 0.60), (x, 0.657)])), [(-0.0035, -0.010), (0.0035, -0.010), (0.0035, 0.010), (-0.0035, 0.010)], FORE, mirror=True)
+    notch = rounded(r([(0.292, 0.462), (0.466, 0.462), (0.474, 0.414), (0.456, 0.392), (0.304, 0.392), (0.284, 0.414)]), 0.012, 0.01)
+    panel("tow notch", "black plastic", SKIN.across, notch, FORE, [grown(notch, -0.009)], roll=0.003, deep=0.02, sunk=-0.003, cell=0.012, mirror=True)
+    panel("tow hollow", "hollow", SKIN.across, grown(notch, -0.007), FORE, sunk=0.0015, cell=0.03, mirror=True)
+    t = np.linspace(0, np.pi, 20)
+    hook = np.column_stack([0.379 + 0.040 * np.cos(t), np.full(20, float(nose()(np.array([(0.379, 0.43)]))[0, 1]) - 0.004), 0.440 - 0.026 * np.sin(t)])
+    sweep("tow hook", "dark metal", hook, ring(0.008, 14), FORE, mirror=True)
 
 
 def bar(wide, z, half, back, stuff, middle=0.0):  # one bar across, or one on each side
@@ -123,6 +145,8 @@ def grille():
     hole = rounded(both(GRILLE), [0.3, 0.05, 0.02, 0.05, 0.03, 0.03, 0.05, 0.05, 0.2, 0.3, 0.3, 0.2, 0.05, 0.05, 0.03, 0.03, 0.05, 0.02, 0.05, 0.3], 0.02)
     panel("grille frame", "gloss black", nose(), grown(hole, -0.001), FORE, [grown(hole, -0.016)], roll=0.005, deep=0.05, sunk=0.002, cell=0.014)
     panel("behind the grille", "dark", nose(0.070), hole, FORE, cell=0.05)
+    x = np.linspace(-0.44, 0.44, 24)  # hides the folded edge of the bonnet
+    sweep("grille top", "dark", nose(0.022)(np.column_stack([x, 1.1030 - 0.008 * (x / 0.44) ** 2])), [(-0.001, -0.013), (0.001, -0.013), (0.001, 0.013), (-0.001, 0.013)], FORE)
     # Fine bars, and between them black tabs with broad feet, each row set off against the last.
     for row, z in enumerate((0.788, 0.808, 0.828, 0.848, 0.867, 0.887, 0.907, 1.037, 1.057, 1.0767, 1.0965)):
         wide = half_open(z) - 0.012
@@ -145,7 +169,7 @@ def double_bar():
     turns = [0.3, 0.006, 0.006, 0.006, 0.006, 0.006, 0.006, 0.006, 0.006, 0.3]
     window = rounded(gap, [*turns, *turns[::-1]], 0.012)
     panel("bar's bed", "gloss black", nose(-0.004), grown(chrome, 0.017), FORE, roll=0.008, deep=0.05, cell=0.02)
-    panel("double bar", "chrome", nose(-0.016), chrome, FORE, [window], roll=0.0035, deep=0.022, cell=0.010)
+    panel("double bar", "chrome", nose(-0.016), chrome, FORE, [window], roll=0.0045, deep=0.022, cell=0.010)
     panel("within the bar", "satin black", nose(-0.0125), grown(window, 0.001), FORE, roll=0.0005, deep=0.004, cell=0.02)
     for z in (0.967, 0.976, 0.985):
         bar(0.500, z, 0.0012, -0.0135, "black plastic")
@@ -169,6 +193,8 @@ def lamps():
     turn = rounded(s([(0.510, 1.052), (0.640, 1.056), (0.660, 1.078), (0.520, 1.089)]), 0.006, 0.015)
     panel("indicator", "white lamp", side, turn, facing, [grown(turn, -0.006)], roll=0.002, deep=0.03, sunk=0.014, cell=0.012, mirror=True)
     panel("indicator bowl", "lamp bowl", side, grown(turn, -0.005), facing, roll=0.004, deep=0.02, sunk=0.028, cell=0.012, mirror=True)
+    amber = rounded(s([(0.522, 1.0575), (0.585, 1.0590), (0.598, 1.0800), (0.529, 1.0835)]), 0.004, 0.012)
+    panel("indicator glow", "amber", side, amber, facing, roll=0.003, deep=0.004, sunk=0.022, cell=0.012, mirror=True)
     # Three lenses one above the other in a bright bowl, and a bright shelf below.
     for low, high in ((0.872, 0.928), (0.935, 0.991), (0.998, 1.054)):
         cell = rounded([(-0.716, low), (-0.634, low), (-0.634, high), (-0.716, high)], 0.008, 0.012)

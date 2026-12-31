@@ -31,7 +31,19 @@ def swell(u, v):  # out over the wheels, and in below the crease of the doors, f
 SKIN = RoundSkin(LINE, (SIDE, FRONT, REAR), ((-0.08, 0.42), (4.02, 0.24)), swell, SHOULDER, roll=0.12, even=True)
 side, wing, nose, tail, u_at, u_behind = SKIN.side, SKIN.wing, SKIN.nose, SKIN.tail, SKIN.u_at, SKIN.u_behind
 screen = Screen((0.335, 1.315), (1.130, 1.722), (0.715, 0.598), bow=(0.195, 0.105), rise=(-0.004, -0.022))
-roof = Roof(table([(1.00, 1.680), (1.13, 1.727), (1.28, 1.766), (1.55, 1.805), (1.83, 1.825), (2.12, 1.832), (2.40, 1.825), (2.60, 1.803), (2.72, 1.772), (2.80, 1.740)], 0.06), 0.530, 0.105)
+_roof = Roof(table([(1.00, 1.680), (1.13, 1.727), (1.28, 1.766), (1.55, 1.805), (1.83, 1.825), (2.12, 1.832), (2.40, 1.825), (2.60, 1.803), (2.72, 1.772), (2.80, 1.740)], 0.06), 0.530, 0.105)
+
+
+def roof(at):
+    """The roof, whose fore edge comes down to the glass: that bends more from side to side than the roof does by itself."""
+    places = _roof(at)
+    places[:, 2] -= _OVER(np.minimum(np.abs(at[:, 0]), 0.59)) * (1 - smooth((at[:, 1] - _LEAD(np.minimum(np.abs(at[:, 0]), 0.59))) / 0.28))
+    return places
+
+
+_top = screen(np.column_stack([np.linspace(0, 0.59, 30), np.ones(30)]))
+_LEAD, _OVER = (lambda x: np.interp(x, _top[:, 0], _top[:, 1])), (lambda x: np.interp(x, _top[:, 0], _roof(_top[:, :2])[:, 2] - _top[:, 2] - 0.002))
+roof.fold = _roof.fold
 
 
 # The bonnet, which has to meet the wings, the lamps and the grille ------------------------------------------------------------------------------------------
