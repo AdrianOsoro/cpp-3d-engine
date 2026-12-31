@@ -240,7 +240,8 @@ private:
         bark_picture_ = painter_.keep_textures(std::array{bark.image}), bark_relief_ = painter_.keep_reliefs(std::array{bark.relief});
         leaf_picture_ = painter_.keep_textures(std::array{make_leaves()});
         for (int i = 0; i < 12; ++i) {
-            const float side = i % 2 == 0 ? -1.0F : 1.0F, x = 19 - static_cast<float>(i / 2) * 11.7F - (side > 0 ? 5.0F : 0.0F);
+            const int pair = i / 2;
+            const float side = i % 2 == 0 ? -1.0F : 1.0F, x = 19 - static_cast<float>(pair) * 11.7F - (side > 0 ? 5.0F : 0.0F);
             trees_[static_cast<std::size_t>(i) * 2 % trees_.size()].at.push_back({{x, kKerb, side * (kWetRoadHalf + 0.75F)}, turn_about({0, 1, 0}, static_cast<float>(i) * 2.4F)});
         }
         for (int i = 0; i < 26; ++i) {  // and a wood behind the last houses
@@ -278,7 +279,8 @@ private:
         for (std::size_t i = 0; i < 8; ++i) {  // on the left as one drives, so those on the other side look here
             const bool here = i % 2 == 0;
             const std::size_t model = (i * 2 + 4) % models_.size();
-            const float x = 16.5F - static_cast<float>(i / 2) * 8.3F - (here ? 0.0F : 5.5F);
+            const std::size_t pair = i / 2;
+            const float x = 16.5F - static_cast<float>(pair) * 8.3F - (here ? 0.0F : 5.5F);
             rigid::Car car = models_[model]->put(world_, {{x, 0, here ? -kWetRoadHalf + 1.25F : kWetRoadHalf - 1.25F}, turn_about({0, 1, 0}, here ? -kPi / 2 : kPi / 2)});
             cars_.push_back(Parked{.model = model, .at = {}, .hubs = {}, .paint = kPaints[i * 3 % kPaints.size()]});
             standing.push_back(std::move(car));

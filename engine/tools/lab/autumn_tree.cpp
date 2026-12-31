@@ -249,7 +249,7 @@ Shape scatter_leaves(Vec3 low, Vec3 high, int many, std::uint32_t seed) {
         const Vec3 at{chance.between(low.x, high.x), chance.between(low.y, high.y), chance.between(low.z, high.z)};
         const Vec3 right = unit({std::cos(round), chance.between(-0.2F, 0.2F), std::sin(round)}), down = unit(cross(right, unit({chance.between(-0.2F, 0.2F), 1, chance.between(-0.2F, 0.2F)})));
         const int which = static_cast<int>(chance.between(0, 3.999F));
-        card(shape, at + Vec3{0, 0.012F, 0}, right * size, down * -size, {0.5F + static_cast<float>(which % 2) * 0.25F, 0.5F + static_cast<float>(which / 2) * 0.25F}, 0.25F);
+        card(shape, at + Vec3{0, 0.012F, 0}, right * size, down * -size, {which % 2 == 0 ? 0.5F : 0.75F, which < 2 ? 0.5F : 0.75F}, 0.25F);
     }
     return shape;
 }
