@@ -29,7 +29,7 @@ MIT asks that its text goes along with every copy, so a game made with the engin
 
 ## The tools that build it
 
-GitHub builds with exactly these: the compiler's image by its SHA-256, the rest from Debian's archive as it was on 30 December 2026 (`.github/workflows/engine.yml`).
+GitHub builds with exactly these: the compiler's image by its SHA-256, clang-tidy too, and the rest from Debian's archive as it was on 30 December 2026 (`.github/workflows/engine.yml`, `scripts/get-build-tools.sh`).
 On your own computer newer ones do as well.
 
 | What | On GitHub | Licence |
@@ -37,6 +37,7 @@ On your own computer newer ones do as well.
 | GCC, with its C++ library | 16.2.0 | GPL 3 with the runtime library exception, which leaves programs built with it free |
 | CMake | 3.31.6 | BSD 3-Clause |
 | Ninja | 1.12.1 | Apache 2.0 |
+| [clang-tidy](https://pypi.org/project/clang-tidy/), which only looks through the code: `scripts/tidy.sh` | 23.1.6 | Apache 2.0 with the LLVM exceptions |
 | zlib, only for the test world's files: `engine/adapter` and `src` | 1.3.1 | Zlib |
 
 ## Data

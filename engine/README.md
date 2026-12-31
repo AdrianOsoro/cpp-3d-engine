@@ -257,6 +257,9 @@ ctest --preset debug -L engine_alone --parallel 8
 
 Not tested there: the window and the card, the bridge to the replica, everything outside `engine/`, and races between threads (ThreadSanitizer).
 
+`scripts/tidy.sh` lets clang-tidy look through what a branch changed (`--all`: through everything, about 20 minutes on a laptop). GitHub does it too, for all
+that needs no graphics card. `.clang-tidy` says what it looks for, and why some of its checks are off.
+
 **`ctest --preset release` leaves one test out: `engine_long_run`.** It takes half a minute (34 s) on a laptop
 with nothing else to do, and over three minutes (188 s) on the same one when it is busy. Run it before a pull request that touches loading, memory or the graphics card:
 
