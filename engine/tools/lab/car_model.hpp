@@ -6,21 +6,13 @@
 #include <filesystem>
 #include <memory>
 #include <span>
-#include <string>
 #include <vector>
 
 #include "engine/rigid/car.hpp"
+#include "engine/tools/lab/car_facts.hpp"
 #include "engine/view/shown_model.hpp"
 
 namespace lab {
-
-// The text that scripts/prepare_car.py writes. Places are from the middle between the axles, on the road; x right, y up, z back.
-struct CarFacts {
-    engine::Vec3 low, high;  // the box round the body
-    std::array<engine::rigid::WheelPlan, 4> wheels;
-    float mass = 0;  // kilos
-};
-CarFacts read_car_facts(const std::string& text);  // throws std::runtime_error if something is missing or cannot be
 
 class CarModel {
 public:

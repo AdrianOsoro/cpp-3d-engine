@@ -158,6 +158,18 @@ The script converts it with `engine_convert`, which says what it leaves out, and
 a person. Colours with their pictures (PNG or JPEG), metal, roughness, bumps and light of its own are there, and so are bones and movements: the lab plays them one after another. A surface is as much metal
 as its picture says on average; pictures of light and shade are not there yet.
 `tests/models/lamp.gltf`, `crate.gltf`, `chair.glb`, `chest.glb` and `person.glb` are five to try; Blender made the last three, by the scripts beside them. A `.shape` from before 1 January 2027 has to be converted anew.
+Glass comes along too (glTF's transmission, or a colour that is partly clear), and clear varnish as on a car. Panes are drawn from far to near, each as a whole, throw no shadow, and mirror as brightly as anything else.
+
+**Cars of our own.** `scripts/build-cars.sh` draws them with Blender from measures (`scripts/cars/`: `panels.py` has the tools, each car its own files; nothing in them is
+from anybody's model, and they wear no maker's name) and makes them ready to drive; a colour can follow the folder:
+
+```bash
+scripts/build-cars.sh build/cars 0.30,0.02,0.02
+scripts/lab.sh --cars build/cars
+```
+
+What the physics has to know of a car (its box, wheels and mass) stands in a short text beside its shapes, `car.txt`; `tools/lab/car_facts.hpp` reads it. A model
+from elsewhere that you may use is made ready by `scripts/prepare-cars.sh`.
 
 ## From a cell to a pixel
 

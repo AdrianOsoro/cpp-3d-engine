@@ -1,0 +1,179 @@
+// Glass and varnish on the graphics card: what lies behind a pane shows through it, what it mirrors stays bright however clear it is, it throws no shadow,
+// several panes hide each other the same in whatever order they are given, and varnish mirrors over a paint that does not.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <memory>
+#include <optional>
+#include <print>
+#include <vector>
+
+#include "engine/card/card_painter.hpp"
+#include "engine/tests/card_leaks.hpp"
+#include "engine/tests/check.hpp"
+
+using namespace engine;
+
+namespace {
+
+constexpr int kSkipped = 77, kWidth = 480, kHeight = 300;
+using Picture = std::vector<std::uint8_t>;
+struct Spot {
+    float red = 0, green = 0, blue = 0;
+    float all() const { return red + green + blue; }
+};
+
+// The mean of a few pixels round a place, which is given in parts of the picture.
+Spot spot(const Picture& picture, float across, float down) {
+    Spot out;
+    const int x = static_cast<int>(across * kWidth), y = static_cast<int>(down * kHeight);
+    for (int dy = -3; dy <= 3; ++dy) {
+        for (int dx = -3; dx <= 3; ++dx) {
+            const std::size_t i = static_cast<std::size_t>((y + dy) * kWidth + x + dx) * 3;
+            out.red += static_cast<float>(picture[i]) / 49, out.green += static_cast<float>(picture[i + 1]) / 49, out.blue += static_cast<float>(picture[i + 2]) / 49;
+        }
+    }
+    return out;
+}
+float brightest_in_the_middle(const Picture& picture) {  // within 60 pixels, all of them on the ball
+    float most = 0;
+    for (int y = kHeight / 2 - 60; y < kHeight / 2 + 60; ++y) {
+        for (int x = kWidth / 2 - 60; x < kWidth / 2 + 60; ++x) {
+            const std::size_t i = static_cast<std::size_t>(y * kWidth + x) * 3;
+            const bool on_ball = std::hypot(x - kWidth / 2, y - kHeight / 2) < 60;
+            most = on_ball ? std::max(most, static_cast<float>(picture[i] + picture[i + 1] + picture[i + 2])) : most;
+        }
+    }
+    return most;
+}
+
+class Stage {
+public:
+    Stage(Card& card, Camera camera) : painter_(card, kWidth, kHeight, 1), camera_(camera), box_(painter_.keep_shape(rounded_box({1, 1, 1}, 0.01F, 8))), ball_(painter_.keep_shape(ball(64))) { painter_.draw_shadows(ShadowQuality::normal); }
+    void box(Place at, Vec3 half, const Surface& surface) { add(box_, {at, {}}, half, surface); }
+    void ball_at(Place at, float radius, const Surface& surface) { add(ball_, {at, {}}, {radius, radius, radius}, surface); }
+    Picture take() {
+        std::vector<ShapeGroup> groups;
+        for (std::size_t i = 0; i < things_.size(); ++i) {
+            groups.push_back({handles_[i], {&things_[i], 1}});
+        }
+        painter_.place_shapes(groups);
+        painter_.draw(camera_, {});
+        things_.clear(), handles_.clear();
+        return painter_.rgb();
+    }
+
+private:
+    void add(ShapeHandle shape, const Transform& at, Vec3 size, const Surface& surface) {
+        things_.push_back({sized(placement(at, camera_.eye), size), surface});
+        handles_.push_back(shape);
+    }
+    CardPainter painter_;
+    Camera camera_;
+    ShapeHandle box_, ball_;
+    std::vector<ShapeThing> things_;
+    std::vector<ShapeHandle> handles_;
+};
+
+constexpr Surface kRedLamp{.red = 0, .green = 0, .blue = 0, .shines = {0.5F, 0.02F, 0.02F}}, kBlack{.red = 0.001F, .green = 0.001F, .blue = 0.001F};
+Surface glass(float clear, float red = 1, float green = 1, float blue = 1) { return {.red = red, .green = green, .blue = blue, .rough = 0.02F, .clear = clear}; }
+
+void test_seen_through(Card& card) {
+    Stage stage(card, Camera::looking({0, 2, 8}, {0, 2, 0}, 55, kWidth, kHeight));
+    const auto look = [&](std::optional<Surface> pane) {
+        stage.box({0, 2, -2}, {12, 8, 0.5F}, kRedLamp);
+        if (pane) {
+            stage.box({0, 2, 3}, {1.2F, 1.2F, 0.01F}, *pane);
+        }
+        return stage.take();
+    };
+    const Spot bare = spot(look({}), 0.5F, 0.5F), clear = spot(look(glass(0.9F)), 0.5F, 0.5F), dark = spot(look(glass(0.3F, 0.02F, 0.02F, 0.02F)), 0.5F, 0.5F), solid = spot(look(glass(0, 0.02F, 0.02F, 0.02F)), 0.5F, 0.5F);
+    std::println("a red light: {:.0f} by itself, {:.0f} through clear glass, {:.0f} through dark glass, {:.0f} behind something solid", bare.red, clear.red, dark.red, solid.red);
+    CHECK(clear.red > 0.9F * bare.red && dark.red < 0.8F * bare.red && dark.red > solid.red + 20);
+    // Beside the pane nothing has changed.
+    const Spot beside = spot(look(glass(0.9F)), 0.1F, 0.5F), before = spot(look({}), 0.1F, 0.5F);
+    CHECK(std::abs(beside.all() - before.all()) < 3);
+}
+
+// Seen at a flat angle even the clearest glass mirrors the sky, before something black.
+void test_mirrors(Card& card) {
+    Stage stage(card, Camera::looking({0, 0.5, 6}, {0, 0, 0}, 40, kWidth, kHeight));
+    const auto look = [&](std::optional<Surface> pane) {
+        stage.box({0, -1, 0}, {8, 0.5F, 8}, kBlack);
+        if (pane) {
+            stage.box({0, -0.02, 0}, {4, 0.01F, 4}, *pane);
+        }
+        return spot(stage.take(), 0.5F, 0.5F).all();
+    };
+    const float bare = look({}), clear = look(glass(0.99F)), solid = look(glass(0, 0.001F, 0.001F, 0.001F));
+    std::println("over something black, at a flat angle: {:.0f} without glass, {:.0f} in the clearest, {:.0f} in black glass", bare, clear, solid);
+    CHECK(clear > bare + 60 && std::abs(clear - solid) < 0.1F * solid + 6);
+}
+
+void test_no_shadow(Card& card) {
+    Stage stage(card, Camera::looking({0, 9, 9}, {0, 0, 0}, 50, kWidth, kHeight));
+    const auto look = [&](std::optional<Surface> pane) {
+        stage.box({0, -0.5, 0}, {30, 0.5F, 30}, {.red = 0.4F, .green = 0.4F, .blue = 0.4F});
+        if (pane) {
+            stage.box({0, 3, 0}, {2, 0.01F, 2}, *pane);
+        }
+        return stage.take();
+    };
+    const auto darker = [&](const Picture& now, const Picture& before) {
+        int out = 0;
+        for (std::size_t i = 0; i < now.size(); i += 3) {
+            out += now[i] + 40 < before[i] ? 1 : 0;
+        }
+        return out;
+    };
+    const Picture bare = look({});
+    const int of_glass = darker(look(glass(0.95F)), bare), of_solid = darker(look(glass(0)), bare);
+    std::println("in the shadow of a plate lie {} pixels, in that of a pane {}", of_solid, of_glass);
+    CHECK(of_solid > 1'000 && of_glass == 0);
+}
+
+void test_order(Card& card) {
+    Stage stage(card, Camera::looking({0, 2, 8}, {0, 2, 0}, 55, kWidth, kHeight));
+    const auto look = [&](bool turned) {
+        stage.box({0, 2, -2}, {12, 8, 0.5F}, {.red = 0, .green = 0, .blue = 0, .shines = {0.4F, 0.4F, 0.4F}});
+        const std::array panes{std::pair{Place{0, 2, 1}, glass(0.4F, 0.9F, 0.02F, 0.02F)}, std::pair{Place{0, 2, 3}, glass(0.4F, 0.02F, 0.9F, 0.02F)}};
+        for (const std::size_t i : {turned ? 1U : 0U, turned ? 0U : 1U}) {
+            stage.box(panes[i].first, {1.2F, 1.2F, 0.01F}, panes[i].second);
+        }
+        return stage.take();
+    };
+    const Picture one = look(false);
+    const Spot middle = spot(one, 0.5F, 0.5F);
+    std::println("a green pane before a red one: {:.0f} {:.0f} {:.0f}", middle.red, middle.green, middle.blue);
+    CHECK(one == look(true) && middle.green > middle.red);
+}
+
+void test_varnish(Card& card) {
+    Stage stage(card, Camera::looking({0, 1.5, 5}, {0, 1, 0}, 40, kWidth, kHeight));
+    const auto look = [&](float varnish) {
+        stage.box({0, -0.5, 0}, {30, 0.5F, 30}, kBlack);
+        stage.ball_at({0, 1, 0}, 1, {.red = 0.02F, .green = 0.03F, .blue = 0.2F, .rough = 0.9F, .varnish = varnish});
+        return stage.take();
+    };
+    const Picture dull = look(0), shiny = look(1);
+    const Spot top_dull = spot(dull, 0.5F, 0.26F), top_shiny = spot(shiny, 0.5F, 0.26F);
+    std::println("a blue ball: its brightest spot {:.0f}, varnished {:.0f}; its upper edge, which mirrors the sky, {:.0f} and {:.0f}", brightest_in_the_middle(dull), brightest_in_the_middle(shiny), top_dull.all(), top_shiny.all());
+    CHECK(brightest_in_the_middle(shiny) > brightest_in_the_middle(dull) + 60 && top_shiny.all() > top_dull.all() + 15);
+}
+
+}  // namespace
+
+int main() {
+    std::string why;
+    const std::unique_ptr<Card> card = Card::open(Desktop::none, why, true);
+    if (!card) {
+        std::println("skipped: {}", why);
+        return kSkipped;
+    }
+    keep_driver_loaded();
+    test_seen_through(*card);
+    test_mirrors(*card);
+    test_no_shadow(*card);
+    test_order(*card);
+    test_varnish(*card);
+}
