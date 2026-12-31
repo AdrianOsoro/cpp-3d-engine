@@ -2,9 +2,9 @@
 import numpy as np
 
 LEFT = (1, 0, 0)
-CREASES = (0.63, 0.992, 1.265)  # heights at which the sides bend sharply
+CREASES = (0.63, 0.980, 1.018, 1.115, 1.265)  # heights at which the sides bend sharply
 GAP = 0.0028  # each panel ends this far before the line between two
-ARCH = [(0.50, 0.47), (0.44, 0.70), (0.27, 0.865), (-0.24, 0.865), (-0.38, 0.74), (-0.42, 0.60)]
+ARCH = [(0.518, 0.47), (0.458, 0.72), (0.330, 0.972), (-0.272, 0.965), (-0.405, 0.80)]  # the opening over the front wheel, from its foot at the back over the top
 
 
 def table(knots, soft):
@@ -18,19 +18,44 @@ def table(knots, soft):
 
 
 # The skin -----------------------------------------------------------------------------------------------------------------------------------------------
-half_wide = table([(0.40, 0.790), (0.55, 0.812), (0.62, 0.826), (0.64, 0.829), (0.80, 0.838), (0.966, 0.845), (0.986, 0.845), (0.998, 0.828), (1.12, 0.826), (1.235, 0.818), (1.262, 0.812), (1.285, 0.799), (1.80, 0.690), (1.95, 0.655)], 0.0045)
-edge_high = table([(-0.80, 1.183), (-0.60, 1.203), (0, 1.246), (0.60, 1.272), (0.9, 1.280)], 0.05)  # where bonnet and wing meet
-CORNER, TOP = 0.10, 0.05  # radii: of the wings' corner seen from above, of their upper edge
-NOSE, WINGS = -0.72, -0.665  # y of the foremost paint, and of the wings beside it
+half_wide = table([(0.40, 0.790), (0.55, 0.812), (0.62, 0.826), (0.64, 0.829), (0.80, 0.838), (0.966, 0.845), (0.980, 0.845), (1.018, 0.828), (1.108, 0.826), (1.122, 0.832), (1.235, 0.822), (1.262, 0.812), (1.285, 0.799), (1.80, 0.690), (1.95, 0.655)], 0.0045)
+edge_high = table([(-0.80, 1.187), (-0.60, 1.208), (-0.35, 1.233), (0, 1.250), (0.35, 1.266), (0.60, 1.275), (0.9, 1.280)], 0.05)  # where bonnet and wing meet
+CORNER, TOP = 0.06, 0.05  # radii: of the wings' corner seen from above, of their upper edge
+NOSE, WINGS = -0.678, -0.622  # y of the foremost paint, and of the wings beside it
 
 
 def narrower(y):  # the nose is a little narrower than the doors
-    return 0.045 * np.clip((0.25 - y) / 0.95, 0, 1) ** 2
+    return 0.040 * np.clip((0.25 - y) / 0.95, 0, 1) ** 2
 
 
-def over_wheel(y, z):  # the wing swells out over the wheel
-    far = np.maximum(np.abs(y - 0.02) / 0.62, np.maximum(np.abs(y - 0.02) * 0.62 + (z - 0.45) * 0.80, z - 0.45) / 0.555)
-    return 0.013 / (1 + np.exp((far - 1) / 0.012)) * np.clip((0.69 - y) / 0.05, 0, 1)
+def above(x, soft):  # what is over nought, with a soft corner
+    return soft * np.logaddexp(0, x / soft)
+
+
+SHELF = 0.045  # the wing's box over the wheel begins with a sloping shelf so high
+
+
+def shelf(y):  # the height of that shelf's upper bend; behind the wheel it runs down to the door
+    return 1.079 - 0.050 * np.clip((y - 0.42) / 0.26, 0, 1)
+
+
+def corner(z):  # the y at which the box turns from its slanting front, with the indicator in it, to the side
+    return -0.435 + 0.67 * (np.clip(z, 0.78, 1.04) - 0.80)
+
+
+def slant(y):  # the wing's front corner is no arc but a slanting face, from the bonnet's edge to beyond the indicator
+    return 0.775 + 1.10 * (y + 0.56)
+
+
+def box_wide(y, z):  # how far out the box reaches
+    away = np.clip((y - 0.45) / 0.22, 0, 1)
+    flank = 0.893 - 0.17 * np.maximum(corner(z) - y, 0) - 0.046 * away * away * (3 - 2 * away) + half_wide(np.minimum(z, 0.96)) - half_wide(0.96)
+    return flank - above(flank - slant(y), 0.006)
+
+
+def over_wheel(y, z, wide):  # how far the box stands out from a wing that is so wide there
+    down = (shelf(y) - z) / SHELF
+    return above(box_wide(y, z) - wide, 0.003) * (above(down, 0.05) - above(down - 1, 0.05))
 
 
 def side(uv):  # (y, z)
@@ -39,8 +64,11 @@ def side(uv):  # (y, z)
 
 
 def wing_high(y):  # the wings' upper edge sinks at the front, as the bonnet beside it does
-    part = np.clip((-0.530 - y) / 0.125, 0, 0.97)
-    return edge_high(y) - 0.085 * (1 - np.sqrt(1 - part ** 2))
+    part = np.clip((-0.500 - y) / 0.125, 0, 0.97)
+    return edge_high(y) - 0.030 * (1 - np.sqrt(1 - part ** 2))
+
+
+LEANS = table([(1.0, 0.0), (1.075, 0.0), (1.18, 0.046), (1.24, 0.066), (1.4, 0.066)], 0.010)  # above the lamps the wings' fronts lean back, as the bonnet does
 
 
 def wing(uv):  # like side(), but round over the top (v goes on along the skin) and round the nose (so does u)
@@ -51,25 +79,60 @@ def wing(uv):  # like side(), but round over the top (v goes on along the skin) 
     begins = wing_high(y) - TOP
     lean = np.clip((v - begins) / TOP, 0, np.pi / 2)
     z = np.where(lean > 0, begins + TOP * np.sin(lean), v)
-    x = half_wide(np.minimum(v, begins)) + over_wheel(y, np.minimum(v, begins)) - narrower(y) - TOP * (1 - np.cos(lean)) - CORNER * (1 - np.cos(turn)) - beyond
-    return np.stack([x - np.maximum(v - begins - TOP * np.pi / 2, 0), y, z], 1)
+    x = half_wide(np.minimum(v, begins)) - narrower(y) - TOP * (1 - np.cos(lean)) - CORNER * (1 - np.cos(turn)) - beyond
+    x -= above(x - slant(y), 0.010)
+    x += over_wheel(y, np.minimum(v, begins), x)
+    return np.stack([x - np.maximum(v - begins - TOP * np.pi / 2, 0), y + LEANS(z) * np.clip((-0.25 - y) / 0.28, 0, 1), z], 1)
 
 
 def wing_edge(y):
     return half_wide(edge_high(y) - TOP) - narrower(y) - TOP
 
 
-FOLD, STEEP, NOSE_ROUND = 0.085, np.radians(74), 0.085  # the bonnet folds down over the front: radius, and how steep it is then; the nose's corners from above
+CROWN = 0.020  # how much higher the bonnet is in its middle than at its edges
+FOLD, STEEP, NOSE_ROUND = 0.100, np.radians(68), 0.050  # the bonnet folds down over the front: radius, and how steep it is then; the nose's corners from above
 NOSE_WIDE = float(wing_edge(np.array([NOSE]))[0]) - 0.003
 
 
+# On the bonnet stand two ridges, with a hollow between them that widens to the back. Each line: (y, x) where a ridge's top ends.
+RIDGE_OUT = [(-0.56, 0.500), (0.00, 0.600), (0.33, 0.655), (0.70, 0.680)]
+RIDGE_IN = [(-0.56, 0.150), (0.00, 0.235), (0.35, 0.330), (0.70, 0.400)]
+RIDGE_HIGH = [(-0.56, 0.028), (0.00, 0.040), (0.35, 0.049), (0.62, 0.038)]
+HOLLOW_DEEP = [(-0.56, 0.028), (0.00, 0.024), (0.35, 0.014), (0.62, 0.006)]
+BESIDE, BETWEEN, AHEAD = 0.024, 0.042, 0.020  # how wide their slopes are: outside, to the hollow, at their front
+
+
+def along(line, y):
+    return np.interp(y, *np.array(line).T)
+
+
+def step(part):  # from 0 to 1, round at both ends
+    part = np.clip(part, 0, 1)
+    return part * part * (3 - 2 * part)
+
+
 def bonnet_top(x, y):
-    across = np.abs(x) / wing_edge(y)
-    grows = np.clip((y + 0.62) / 0.16, 0, 1)
-    raised = 0.40 + 0.13 * np.clip((y + 0.7) / 1.3, 0, 1)  # a raised field that grows wider to the back, with a hollow along its middle
-    field = 1 / (1 + np.exp((np.abs(x) - raised) / 0.010))
-    hollow = 1 / (1 + np.exp((np.abs(x) - 0.17 - 0.05 * np.clip((y + 0.5) / 1.1, 0, 1)) / 0.012)) * np.clip((y + 0.52) / 0.12, 0, 1)
-    return edge_high(y) + 0.020 * (1 - across ** 2) + 0.021 * field * grows - 0.013 * hollow
+    across, out = np.abs(x) / wing_edge(y), np.abs(x)
+    ridge = step((along(RIDGE_OUT, y) + BESIDE - out) / BESIDE) * along(RIDGE_HIGH, y)
+    hollow = step((along(RIDGE_IN, y) - out) / BETWEEN) * along(HOLLOW_DEEP, y)
+    begins = step((y - fold_starts(x) - 0.002) / AHEAD)
+    return edge_high(y) + CROWN * (1 - across ** 2) + (ridge - hollow) * begins
+
+
+def bonnet_bends():
+    """The lines along which its top bends, for both sides: rows close enough beside each other that no other point of the mesh falls into a slope."""
+    lines = []
+    for line, slope in ((RIDGE_OUT, BESIDE), (RIDGE_IN, -BETWEEN)):
+        for off in np.linspace(0, slope, 1 + round(abs(slope) / 0.0065)):
+            at = [(x + off, y) for y, x in line]
+            at[0] = (at[0][0], -0.525)
+            at[-1] = (at[-1][0], 0.59)
+            lines += list(zip(at, at[1:]))
+    for off in np.linspace(0.002, 0.002 + AHEAD, 4):
+        xs = np.linspace(0.11, 0.52, 5)
+        at = [(x, float(fold_starts(np.array([x]))[0]) + off) for x in xs]
+        lines += list(zip(at, at[1:]))
+    return lines + [tuple((-x, y) for x, y in line) for line in lines]
 
 
 def nose_back(x):  # how far the nose's corner lies behind its middle
@@ -78,7 +141,7 @@ def nose_back(x):  # how far the nose's corner lies behind its middle
 
 
 def fold_starts(x):
-    return NOSE + nose_back(x) + 0.101
+    return NOSE + nose_back(x) + 0.134
 
 
 def bonnet(uv):  # (x, y), and over the fold y goes on along the skin
