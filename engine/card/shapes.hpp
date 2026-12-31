@@ -49,6 +49,8 @@ public:
     std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift) const;
     // Into a picture of depths as the eye sees them, whose own pipeline is bound. Without what only throws a shadow, or is clear; and as if nothing had holes.
     void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
+    // Those that surround others, into a picture of the surroundings, whose own pipeline is bound. `shift`: from there to the eye.
+    void draw_surrounding(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, Vec3 shift) const;
     bool any_in_view() const;
     std::span<const Caster> casters() const { return casters_; }  // of this picture
     std::uint64_t content() const;                                // one number for all that was placed
@@ -81,6 +83,7 @@ private:
         TextureHandle textures, reliefs;
         std::uint32_t layer;
         bool moves;  // they say who they are, and somebody wants to know
+        bool surrounds;
         bool bends = false;                 // then its corners are those of skins_:
         std::uint32_t corners_at = 0;       // where they begin
         std::uint32_t corners_were_at = 0;  // and where in the picture before

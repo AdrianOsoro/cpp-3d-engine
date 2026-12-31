@@ -1,7 +1,12 @@
 // The surface of shapes. Their light follows the smooth normal; their shadow the flat triangle itself, because that is what the shadow map
 // holds, and a round thing would else darken itself in stripes.
 // Used by shape.frag, shape_moves.frag and those with holes, which define BOTH_SIDES. Needs `frame`.
+#ifdef TAKES_SURROUNDINGS
 #define LAMPS_AT 10
+#else
+#define SURROUNDINGS_AT 10
+#define LAMPS_AT 11
+#endif
 #include "light.glsl"
 #include "relief.glsl"
 layout(set = 2, binding = 8) uniform sampler2DArray pictures;  // the card has turned them into light already
@@ -42,7 +47,7 @@ vec3 varnished(vec3 below, vec3 upright, vec3 side) {
     back_from_around(vec3(0.0), vec2(rough, 0.0), across, mirrored, inside);
     const vec3 bounced = upright * (2.0 * across) - to_eye;
     const vec4 found = mirrored_in_picture(from_eye, side, bounced, rough * rough);
-    const vec3 seen = mix(mirrored_from(bounced, rough) * arrived.x + frame.cells_glow.rgb * arrived.y, found.rgb, found.a);
+    const vec3 seen = mix(mirrored_here(from_eye, bounced, rough) * arrived.x + frame.cells_glow.rgb * arrived.y, found.rgb, found.a);
     const vec3 sun = frame.sun_light.rgb * back_from_sun(vec3(0.0), vec2(rough, 0.0), upright, to_eye, frame.to_sun.xyz) * sunlit;
     const vec3 left = below * (1.0 - over.y * mirrored);
     const vec3 light = left + over.y * (seen * mirrored + sun);

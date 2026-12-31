@@ -13,6 +13,7 @@
 #include "engine/card/puffs.hpp"
 #include "engine/card/shadows.hpp"
 #include "engine/card/shapes.hpp"
+#include "engine/card/surroundings.hpp"
 #include "engine/card/water.hpp"
 
 namespace engine {
@@ -35,6 +36,7 @@ CardPainter::CardPainter(Card& card, int width, int height, int samples, const D
     p.waters = std::make_unique<Waters>(p.device);
     p.models = std::make_unique<Models>(p.device, p.samples);
     p.shapes = std::make_unique<Shapes>(p.device, p.samples);
+    p.surroundings = std::make_unique<Surroundings>(p.device);
     use_patterns({});
     p.lamps = std::make_unique<Lamps>(p.device);
     p.puffs = std::make_unique<Puffs>(p.device);
@@ -118,6 +120,10 @@ void CardPainter::place_puffs(std::span<const Puff> puffs) { parts_->puffs->plac
 void CardPainter::light_cells(const LitCellsNews& news) {
     ++parts_->changes;
     parts_->lit_cells->take(news);
+}
+void CardPainter::mirror_around(const std::optional<MirrorBox>& box) {
+    ++parts_->changes;
+    parts_->surroundings->use(box);
 }
 void CardPainter::use_daylight(const Daylight& day) {
     ++parts_->changes;
