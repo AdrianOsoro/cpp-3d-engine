@@ -34,11 +34,7 @@ void straighten(CellSteps& steps, std::vector<WayPoint>& points) {
 
 }  // namespace
 
-// So far it is at least, if nothing is in the way: straight across the squares, then along them.
-float WayFinder::guess(const Standing& at) const {
-    const auto x = static_cast<float>(std::abs(at.x - to_.x)), z = static_cast<float>(std::abs(at.z - to_.z));
-    return std::max(x, z) + (std::numbers::sqrt2_v<float> - 1) * std::min(x, z);
-}
+float WayFinder::guess(const Standing& at) const { return least_between(at, to_); }
 
 bool WayFinder::begin(Ground& ground, const Legs& legs, Place from, Place to) {
     legs_ = legs;
@@ -49,8 +45,7 @@ bool WayFinder::begin(Ground& ground, const Legs& legs, Place from, Place to) {
         return false;
     }
     can_end_ = end.has_value();
-    const Spot spot = spot_of(to);
-    to_ = end.value_or(Standing{static_cast<std::int32_t>(spot[0] >> kGrainBits), static_cast<std::int32_t>(spot[2] >> kGrainBits), static_cast<std::int32_t>(spot[1])});
+    to_ = end.value_or(cell_of(to));
     search_.begin(*start, guess(*start));
     return true;
 }
@@ -72,7 +67,7 @@ SearchEnd WayFinder::go_on(Ground& ground, std::size_t places) {
 Way WayFinder::way(Ground& ground) const {
     std::vector<Cells::Leg> legs;
     search_.way(legs);
-    Way way{.points = {}, .arrives = arrived_, .costs = legs.empty() ? 0 : legs.back().costs};
+    Way way{.points = {}, .arrives = arrived_, .costs = legs.empty() ? 0 : legs.back().costs, .goes_on = {}};
     way.points.reserve(legs.size());
     for (const Cells::Leg& leg : legs) {
         way.points.push_back({place_of(leg.to), static_cast<StepKind>(leg.how)});
