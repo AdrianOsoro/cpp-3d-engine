@@ -72,6 +72,7 @@ struct ShapeGroup {
     // For a shape with a skin: how each bone has moved from where it was modelled, see skin() in animation/skeleton.hpp. All bones of the first thing, then
     // all of the next. None: it stands as it was modelled.
     std::span<const Placement> bones{};
+    bool no_shadow = false;  // in the picture only. With a simpler shape at the same place that is only_shadow, fine detail costs nothing in the shadow maps
     bool surrounds = false;  // smooth things mirror it even where the picture does not show it, see Painter::mirror_around(). For what stands still: walls, ground
 };
 

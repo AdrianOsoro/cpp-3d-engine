@@ -50,7 +50,7 @@ The API is Vulkan, through SDL's GPU library; shaders are GLSL, compiled to SPIR
 | Haze matches the sky | met | `sh/sky.glsl:35`. The same everywhere, not thinner higher up |
 | Triangles with normals, tangents, UVs | met | `view/shape.hpp:17-22` |
 | glTF by our own loader | broken | The converter uses cgltf and stb_image, `tools/convert/cgltf.cpp`. The owner approved both earlier |
-| Levels of detail | partial | For the land, `view/world_loader.hpp:3`. Not for shapes: a car has a million triangles at any distance |
+| Levels of detail | partial | For the land, `view/world_loader.hpp:3`. For shapes only what a game does itself: the lab's cars have a second, simpler model from 30 m on, `tools/lab/car_model.cpp` |
 | Instancing, culling by view | partial | Instanced, `sh/shape_corner.glsl:15`. Land is culled, `view/world_loader_choose.cpp:36`; shapes only if the game does it |
 | Occlusion culling | missing | |
 | Reversed depth, 32-bit, from the eye | met | `sh/on_picture.glsl:3`, `card/painter_parts.hpp:29`, `sh/common.glsl:8` |
@@ -109,7 +109,7 @@ Each is one technique and one commit, with pictures and times before and after. 
 - [x] 5. Rougher where a curve is tight: car edges stop sparkling. `sh/surface.glsl`, `sh/shape_colour.glsl`. +0.1 ms. A small ball now flickers by 15 % where it was 80 %, `card_curves_test`. Switch: `calm_curves()`. Still dotted from afar: gaps and tyre blocks smaller than a pixel, for step 8
 - [ ] 6. A key and a debug view for each technique. `tools/lab/`, `sh/finish.frag`. 0 ms when off
 - [ ] 7. Probe grid: light thrown from ground to car door and from wall to street. New `card/probes.cpp`, `sh/light.glsl`. +1.0 to 1.5 ms. Risk: light through thin walls. The largest gain
-- [ ] 8. Levels of detail and culling for shapes. `tools/convert/`, `card/shapes.cpp`. Saves time with many cars
+- [ ] 8. Levels of detail and culling for shapes. `tools/convert/`, `card/shapes.cpp`. Saves time with many cars. Done: shapes out of view are not drawn, nor into shadow maps that their shadow misses, and near cars leave their shadow to their simple model (`no_shadow`). The street of cars takes 13.0 ms, was 17.9; `card_shapes_seen_test`. Left: a model between near and far, and tyres and gaps that no longer dot
 - [ ] 9. Glass: all kinds sorted together, and what lies behind it bent a little. `card/draw_world.cpp`. +0.3 ms
 - [ ] 10. Hillaire's tables on the card, haze thinner higher up. `view/daylight.cpp`, new shaders. +0.3 ms. Also: the horizon looks a little grey, and a low sun not orange enough
 - [ ] 11. Coloured light of lamps in the block module. `voxel/cell_light.hpp`, `sh/cell_light.glsl`. +0.1 ms, more memory

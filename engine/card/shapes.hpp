@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <utility>
@@ -16,6 +17,7 @@
 #include "engine/card/skins.hpp"
 #include "engine/card/textures.hpp"
 #include "engine/platform/screen.hpp"
+#include "engine/view/camera.hpp"
 #include "engine/view/shape.hpp"
 
 namespace engine {
@@ -41,12 +43,15 @@ public:
     // For each picture, in this order. The world's FrameUniform is the first uniform of both stages, and what light.glsl reads is bound.
     // These use an index buffer of their own.
     // `before`: the picture before has to do with this one, see OldPlaces.
-    void send(SDL_GPUCommandBuffer* buffer, bool before);
+    // From here on only what `camera` sees is drawn into its picture.
+    void send(SDL_GPUCommandBuffer* buffer, const Camera& camera, bool before);
     void draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);         // while edges are smoothed over time only those that stand still
     void draw_moving(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);  // and here the others. The third uniform is that of moved.glsl
     void draw_clear(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass);   // what light passes through, from far to near
     // Into a shadow map. `shift`: from the map's middle to the eye. Returns how many triangles that were. Without what is clear.
-    std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift) const;
+    // `reaches`: whether the shadow of what is in such a ball, from the eye, may fall into it.
+    using Wanted = std::function<bool(const Caster&)>;
+    std::size_t draw_shadows(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const ShadowPrograms& programs, Vec3 shift, const Wanted& reaches) const;
     // Into a picture of depths as the eye sees them, whose own pipeline is bound. Without what only throws a shadow, or is clear; and as if nothing had holes.
     void draw_depths(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass) const;
     // Those that surround others, into a picture of the surroundings, whose own pipeline is bound. `shift`: from there to the eye.
@@ -79,7 +84,7 @@ private:
         const Kept* shape;
         ShapeHandle handle;
         std::uint32_t first, things;
-        bool only_shadow, clear, holed;
+        bool only_shadow, no_shadow, clear, holed;
         TextureHandle textures, reliefs;
         std::uint32_t layer;
         bool moves;  // they say who they are, and somebody wants to know
@@ -93,7 +98,10 @@ private:
     void list();  // what is shown, from groups_
     bool bends(const Kept& shape, const ShapeGroup& group) const;
     void list_bending(const Kept& shape, const ShapeGroup& group, Shown shown);
-    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift, std::optional<std::uint32_t> only = {}) const;  // returns how many triangles. `only`: this one of its things
+    // These return how many triangles that were. The first draws `things` of a group's from `from` on, the second those that are `wanted`, a call for each run of them.
+    std::size_t draw_run(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift, std::uint32_t from, std::uint32_t things) const;
+    std::size_t draw(SDL_GPUCommandBuffer* buffer, SDL_GPURenderPass* pass, const Shown& shown, Vec3 shift, const Wanted& wanted) const;
+    bool seen(const Caster& ball) const;
 
     SDL_GPUDevice* device_;
     void bind(SDL_GPURenderPass* pass, const Shown& shown) const;
@@ -105,6 +113,7 @@ private:
     std::vector<ShapeGroup> groups_;
     std::vector<Shown> shown_;
     std::vector<Caster> casters_;
+    Camera camera_;  // of this picture
     struct Pane {  // a thing that light passes through
         float distance;
         std::uint32_t shown, thing;
