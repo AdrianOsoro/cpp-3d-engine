@@ -177,7 +177,7 @@ def triangles(things):
 
 def write(name, things, most):
     """One file. Whatever has more than its share of `most` triangles becomes simpler; small parts stay as they are."""
-    many = triangles(things)
+    many, fulls = triangles(things), []
     if many > most:
         counts = {o.name: triangles([o]) for o in things}
         low, high = 0, max(counts.values())
@@ -189,12 +189,21 @@ def write(name, things, most):
             if wanted < 0.97 * counts[thing.name] and counts[thing.name] > 60:
                 modifier = thing.modifiers.new("simpler", "DECIMATE")
                 modifier.ratio = wanted / counts[thing.name]
+                # Paint mirrors, and shows every surface that looks a little aside: so each corner looks where the full model does at that place.
+                full = bpy.data.objects.new("full", thing.data)
+                bpy.context.scene.collection.objects.link(full)
+                full.hide_set(True)
+                fulls.append(full)
+                looks = thing.modifiers.new("looks", "DATA_TRANSFER")
+                looks.object, looks.use_loop_data, looks.data_types_loops, looks.loop_mapping = full, True, {"CUSTOM_NORMAL"}, "POLYINTERP_NEAREST"
     bpy.ops.object.select_all(action="DESELECT")
     for thing in things:
         thing.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(FOLDER, name + ".glb"), export_format="GLB", use_selection=True, export_apply=True, export_animations=False, export_yup=True)
     for thing in things:
         thing.modifiers.clear()
+    for full in fulls:
+        bpy.data.objects.remove(full)
     return many
 
 
