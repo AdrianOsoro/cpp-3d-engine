@@ -98,7 +98,11 @@ private:
         const auto part = [](float value) { return std::clamp(value, 0.0F, 1.0F); };  // NaN stays one, and must_fit() refuses it
         const float mean = (to.colour[0] + to.colour[1] + to.colour[2]) / 3;
         if (from.has_transmission) {
-            to.clear = part(from.transmission.transmission_factor * mean);  // it takes away as much as its colour says, but for each colour the same
+            const float through = part(from.transmission.transmission_factor);
+            to.clear = part(through * mean);  // it takes away as much as its colour says, but for each colour the same
+            for (float& one : to.colour) {  // the painter throws colour * (1 - clear) back, and only what did not go through may come back: see glTF's rule
+                one = to.clear < 1 ? one * (1 - through) / (1 - to.clear) : 0;
+            }
         }
         if (from.alpha_mode == cgltf_alpha_mode_blend && from.has_pbr_metallic_roughness) {
             to.clear = std::max(to.clear, part(1 - from.pbr_metallic_roughness.base_color_factor[3]));
