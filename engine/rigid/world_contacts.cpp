@@ -52,9 +52,8 @@ void World::remember(Contact& c, const Contact& was) {
     }
 }
 
-World::Bound World::bound_of(std::uint32_t slot, float seconds) const {
+World::Bound World::just_round(std::uint32_t slot) const {
     const Body& b = bodies_[slot];
-    const bool moves = active(slot);
     Vec3 wide{b.reach, b.reach, b.reach}, middle;
     if (b.ground || b.solid.shape == Shape::box) {
         const Mat3 r = matrix(b.where.turn);
@@ -67,31 +66,60 @@ World::Bound World::bound_of(std::uint32_t slot, float seconds) const {
         const float skin = b.solid.half.x;
         wide = {std::abs(line.x) + skin, std::abs(line.y) + skin, std::abs(line.z) + skin};
     }
-    // Also what it will reach within this step: a fast body must not be on the other side of a wall before anybody looks.
-    const float ahead = moves ? kLook + (length(b.velocity) + length(rules_.gravity) * seconds + length(b.spin) * b.reach) * seconds : 0;
-    const Vec3 all = wide + Vec3{ahead, ahead, ahead};
     const Place at = b.ground ? b.where.at + middle : b.where.at;
     const auto low = [](double from, float by) { return from - static_cast<double>(by); };
-    return {low(at.x, all.x), low(at.x, -all.x), low(at.y, all.y), low(at.y, -all.y), low(at.z, all.z), low(at.z, -all.z), slot, b.lead, moves};
+    return {low(at.x, wide.x), low(at.x, -wide.x), low(at.y, wide.y), low(at.y, -wide.y), low(at.z, wide.z), low(at.z, -wide.z), slot, b.lead, active(slot)};
 }
 
+// Also what it will reach within this step: a fast body must not be on the other side of a wall before anybody looks.
+World::Bound World::bound_of(std::uint32_t slot, float seconds) const {
+    Bound all = just_round(slot);
+    if (const Body& b = bodies_[slot]; all.active) {
+        const double ahead = kLook + (length(b.velocity) + length(rules_.gravity) * seconds + length(b.spin) * b.reach) * seconds;
+        all.x0 -= ahead, all.y0 -= ahead, all.z0 -= ahead, all.x1 += ahead, all.y1 += ahead, all.z1 += ahead;
+    }
+    return all;
+}
+
+// Those who are awake among each other, sorted along x; and what stands or sleeps near each of them, from the tree. So what stands about costs nothing.
 void World::find_pairs(float seconds) {
     bounds_.clear();
-    for (std::uint32_t i = 0; i < bodies_.size(); ++i) {
-        if (bodies_[i].alive && bodies_[i].limbs.empty()) {
-            bounds_.push_back(bound_of(i, seconds));
-        }
+    for (const BoxRow::Entry& one : awake_places_.all()) {  // they are nearly in order already
+        bounds_.push_back(bound_of(one.what, seconds));
     }
-    std::ranges::sort(bounds_, [](const Bound& a, const Bound& b) { return a.x0 != b.x0 ? a.x0 < b.x0 : a.body < b.body; });
+    const std::size_t known = bounds_.size();
+    for (const std::uint32_t i : awake_) {
+        each_solid(i, [&](std::uint32_t slot) {
+            if (still_.has(slot)) {  // new, or it has just woken up
+                bounds_.push_back(bound_of(slot, seconds));
+            }
+        });
+    }
+    const auto before = [](const Bound& a, const Bound& b) { return a.x0 < b.x0; };
+    if (bounds_.size() > known) {
+        std::ranges::sort(bounds_, before);
+    } else {
+        sort_nearly_sorted(bounds_, before);
+    }
     pairs_.clear();
+    const auto pair_up = [&](const Bound& a, const Bound& b) {
+        if (a.lead != b.lead && a.y0 <= b.y1 && b.y0 <= a.y1 && a.z0 <= b.z1 && b.z0 <= a.z1) {
+            pairs_.push_back(static_cast<std::uint64_t>(std::min(a.body, b.body)) << 32 | std::max(a.body, b.body));
+        }
+    };
     for (std::size_t i = 0; i < bounds_.size(); ++i) {
         const Bound& a = bounds_[i];
         for (std::size_t j = i + 1; j < bounds_.size() && bounds_[j].x0 <= a.x1; ++j) {
-            const Bound& b = bounds_[j];
-            if ((a.active || b.active) && a.lead != b.lead && a.y0 <= b.y1 && b.y0 <= a.y1 && a.z0 <= b.z1 && b.z0 <= a.z1) {
-                pairs_.push_back(static_cast<std::uint64_t>(std::min(a.body, b.body)) << 32 | std::max(a.body, b.body));
-            }
+            pair_up(a, bounds_[j]);
         }
+        still_.touching(box_round({a.x0, a.y0, a.z0}, {a.x1, a.y1, a.z1}), [&](std::uint32_t slot) {
+            if (active(slot)) {
+                return;  // it is in the row above
+            }
+            if (const Bound b = bound_of(slot, seconds); a.x0 <= b.x1 && b.x0 <= a.x1) {
+                pair_up(a, b);
+            }
+        });
     }
     if (!apart_.empty()) {
         std::erase_if(pairs_, [&](std::uint64_t pair) {

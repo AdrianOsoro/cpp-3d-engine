@@ -14,6 +14,7 @@
 // Places are doubles; everything that is reckoned counts from one of the two bodies. So a tower 300 km out stands as well as here.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -24,6 +25,7 @@
 
 #include "engine/base/jobs.hpp"
 #include "engine/base/rotation.hpp"
+#include "engine/rigid/box_row.hpp"
 #include "engine/rigid/box_tree.hpp"
 #include "engine/rigid/ground.hpp"
 #include "engine/rigid/joint.hpp"
@@ -163,7 +165,7 @@ public:
 
     const Rules& rules() const { return rules_; }
     std::size_t bodies() const { return alive_; }
-    std::size_t awake() const;
+    std::size_t awake() const { return awake_.size(); }
 
     struct Contact {
         std::uint32_t a = 0, b = 0;            // slots of the two bodies, of a whole the one that all its limbs have in common
@@ -172,6 +174,7 @@ public:
         int count = 0;
         struct Point {
             Vec3 on_a, on_b;         // from the middles of a and b
+            Vec3 arm_a, arm_b;       // and where that is since the two have turned within the step
             float gap = 0;           // when the step began
             float push = 0, most_push = 0;
             Vec3 rub;                // the push of friction, across `away`
@@ -274,9 +277,20 @@ private:
     void note(BodyId id, Vec3 push, Vec3 turning);
     void follow(const Body& whole);
     void shift(std::uint32_t slot, Vec3 by);
-    void note_place(std::uint32_t slot);  // in places_, of a body or of all limbs of a whole
-    std::span<const std::uint32_t> near(const Place& low, const Place& high) const;  // slots in order; it holds until the same thread asks again
+    enum class During { now, last_step };
+    Box place_of(std::uint32_t slot, During time) const;  // the box round it, and with last_step also round where it was then
+    template <typename Use>
+    void each_solid(std::uint32_t slot, const Use& use) const {  // of a body itself, of a whole its limbs
+        const std::vector<std::uint32_t>& limbs = bodies_[slot].limbs;
+        if (limbs.empty()) {
+            use(slot);
+        }
+        std::ranges::for_each(limbs, use);
+    }
+    void note_places();                        // of all who are awake, after a step
+    std::span<const std::uint32_t> near(const Place& low, const Place& high, During time) const;  // slots in order; it holds until the same thread asks again
     static void remember(Contact& c, const Contact& was);
+    Bound just_round(std::uint32_t slot) const;  // where it is now
     Bound bound_of(std::uint32_t slot, float seconds) const;
     void find_pairs(float seconds);
     void touch_grounds(float seconds, Jobs* jobs);
@@ -305,6 +319,7 @@ private:
     void break_joints(float seconds);
     void list_apart();
     static Vec3 arm(const Body& b, Vec3 point);
+    void find_arms(Contact& c) const;
     void begin(Contact& c, float part);
     void push_again(Contact& c);
     void solve(Contact& c, float part, bool soft);
@@ -314,16 +329,27 @@ private:
     void put_down();
     void fall_asleep(float seconds);
     void wake_group(std::uint32_t slot);
+    void is_awake(std::uint32_t slot);
+    void is_gone(std::uint32_t slot);
+    void begin_step(Body& b);
     static void set_loose(Body& b);
     std::uint32_t island(std::uint32_t slot);
     static void change(Body& b, Vec3 push, Vec3 turning);
 
     Rules rules_;
     std::vector<Body> bodies_;
-    BoxTree places_;  // where each body is that has a solid, and where it was in the last step, for all who ask
+    // Where each body is that has a solid, and where it was in the last step, for all who ask.
+    BoxTree still_;        // those that stand or sleep, and until the end of the step those that are new or have just woken up,
+    BoxRow awake_places_;  // and those that are awake
+    struct Sleeping {
+        std::uint32_t group, slot;
+    };
+    std::vector<std::uint32_t> awake_;  // slots of all that can move and do not sleep, in order; of a whole only its own
+    std::vector<Sleeping> sleeping_;    // and of those that do
     std::vector<std::uint32_t> free_, root_, moving_;
+    std::vector<std::uint32_t> names_, rank_;  // of the islands that are awake: their lowest slots in order, and for such a slot which it is
     std::vector<Contact> contacts_, before_;
-    std::vector<Bound> bounds_;
+    std::vector<Bound> bounds_;                    // of the solids that are awake
     std::vector<std::uint64_t> pairs_;
     std::vector<std::uint8_t> restless_;
     std::vector<std::uint32_t> slid_;              // who went on along a wall in this step
