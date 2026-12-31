@@ -57,13 +57,13 @@ def windscreen():
     outer = np.concatenate([outer, hind_corner(np.column_stack([behind, np.full(len(behind), CORNER)]))])
     rounds = smooth((np.arange(len(outer)) - 61) / 13)[:, None]
     loft("front post", "paint", outer, inner, 0.010, np.array((0.8, -0.4, 0.5)) * (1 - rounds) + np.array((0, 1, 0.5)) * rounds)
-    cowl(screen, 0.70, 0.172, 0.19, 1.272)
-    wipers(screen)
+    cowl(screen, 0.735, 0.172, 0.105, 1.268)
+    wipers(screen, lower=0.030)
     box("eye behind the glass", "black plastic", (-0.075, 0.915, 1.620), (0.075, 1.050, 1.695), 0.015)
 
 
 def top():
-    lead = [(x, float(screen(np.array([(min(abs(x), 0.569), 1.0)]))[0, 1])) for x in np.linspace(-0.560, 0.560, 24)]
+    lead = [(x, float(screen(np.array([(min(abs(x), 0.636), 1.0)]))[0, 1])) for x in np.linspace(-0.628, 0.628, 24)]
     rim = roof_edge()
     line = rounded([*lead, *rim[1:], *(rim[-2:0:-1] * (-1, 1))], [0.02, *[0.4] * 22, 0.02, *[0.4] * (2 * len(rim) - 3)], 0.04)
     panel("roof", "paint", roof, grown(line, -0.001), (0, 0, 1), cell=0.03)
@@ -84,11 +84,10 @@ def back_at(z):  # upright, and bent towards the roof at the top
 def roof_edge(inset=0.0):
     """The left half of the line round the roof, from the windscreen's corner to the middle behind: it runs outwards to the doors, round the corner and across. So
     the roof and the posts beside it end at the same line."""
-    back, bend, half = np.linspace(1.012, 2.365, 40), np.linspace(0, np.pi / 2, 14)[1:], np.linspace(roof.fold - 0.090, 0, 20)
-    side_ = 0.578 + (roof.fold - 0.578) * smooth((back - 1.02) / 0.28)
+    back, bend, half = np.linspace(0.966, 2.365, 40), np.linspace(0, np.pi / 2, 14)[1:], np.linspace(roof.fold - 0.090, 0, 20)
     corner = np.column_stack([roof.fold - 0.070 + 0.070 * np.cos(bend), 2.365 + 0.070 * np.sin(bend)])
     across = np.column_stack([half, 2.475 - 0.040 * (half / (roof.fold - 0.070)) ** 4])
-    return np.concatenate([np.column_stack([side_, back]), corner, across]) - (inset, 0)
+    return np.concatenate([np.column_stack([np.full(40, roof.fold), back]), corner, across]) - (inset, 0)
 
 
 def hind_corner(uv):  # like side(), but round the cab's back

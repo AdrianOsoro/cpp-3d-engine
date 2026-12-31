@@ -34,11 +34,11 @@ def cowl(screen, half, fore, deep, low):
     panel("cowl", "black plastic", lies, rounded([*[(x, bow(x, fore)) for x in xs], *[(x, bow(x, fore + deep)) for x in xs[::-1]]], 0.01, 0.05), (0, 0, 1), cell=0.05)
 
 
-def wipers(screen, pivots=(0.46, -0.14)):
+def wipers(screen, pivots=(0.46, -0.14), lower=0.0):
     for pivot in pivots:  # they rest on the glass
-        lies = screen(np.array([(pivot, 0.02), (pivot - 0.30, 0.070), (pivot - 0.02, 0.045), (pivot - 0.56, 0.085)])) + (0, -0.010, 0.013)
+        lies = screen(np.array([(pivot, 0.02), (pivot - 0.30, 0.070), (pivot - 0.02, 0.045), (pivot - 0.56, 0.085)]) - (0, lower)) + (0, -0.010, 0.013)
         sweep("wiper", "black plastic", [lies[0], (lies[0] + lies[1]) / 2 + (0, -0.006, 0.008), lies[1]], ring(0.0055, 8), (0, -1, 1))
-        blade = screen(np.column_stack([np.linspace(pivot - 0.02, pivot - 0.58, 12), np.linspace(0.045, 0.085, 12)])) + (0, -0.010, 0.012)
+        blade = screen(np.column_stack([np.linspace(pivot - 0.02, pivot - 0.58, 12), np.linspace(0.045, 0.085, 12) - lower])) + (0, -0.010, 0.012)
         sweep("wiper blade", "black rubber", blade, [(-0.004, -0.011), (0.004, -0.011), (0.005, 0.006), (-0.005, 0.006)], (0, -0.6, 0.8))
 
 

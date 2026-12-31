@@ -34,8 +34,8 @@ GRILLE_ENDS = -1.02  # the u beside the lamps, 0.49 m from the middle of the nos
 BENDS = (-0.10, 0.42), (3.92, 0.22)
 SKIN = RoundSkin(LINE, (SIDE, FRONT, REAR), BENDS, swell, SHOULDER, roll=0.09, even=True)
 side, wing, nose, tail, u_at, u_behind = SKIN.side, SKIN.wing, SKIN.nose, SKIN.tail, SKIN.u_at, SKIN.u_behind
-screen = Screen((0.340, 1.258), (1.016, 1.7286), (0.687, 0.569), bow=(0.1017, -0.0128), rise=(0.0565, -0.0318), belly=0.006)
-roof = Roof(table([(0.80, 1.655), (0.90, 1.698), (1.02, 1.737), (1.10, 1.765), (1.20, 1.790), (1.36, 1.813), (1.55, 1.828), (1.75, 1.839), (2.02, 1.848), (2.20, 1.851), (2.36, 1.847), (2.46, 1.836), (2.50, 1.818), (2.53, 1.795)], 0.03), 0.560, 0.075, belly=0.026)
+screen = Screen((0.262, 1.275), (0.962, 1.742), (0.762, 0.638), bow=(0.098, -0.010), rise=(0.042, -0.032))  # its middle from its outline seen from the side, its edge from two photographs
+roof = Roof(table([(0.80, 1.690), (0.90, 1.728), (0.96, 1.749), (1.02, 1.768), (1.10, 1.785), (1.20, 1.801), (1.36, 1.818), (1.55, 1.828), (1.75, 1.839), (2.02, 1.848), (2.20, 1.851), (2.36, 1.847), (2.46, 1.836), (2.50, 1.818), (2.53, 1.795)], 0.03), 0.560, 0.075, belly=0.026)
 
 
 # The bonnet, which has to meet the wings, the lamps and the grille ---------------------------------------------------------------------------
