@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "engine/card/painter_parts.hpp"
+#include "engine/card/shadow_programs.hpp"
 #include "engine/view/lamps.hpp"
 #include "engine/view/sun_view.hpp"
 
@@ -98,10 +99,7 @@ private:
     SunRules rules_, moving_rules_;
     State now_, coming_;  // the maps as they are, and as they will be with the picture that is being made
     bool open_ = false;   // a picture was begun and not handed in
-    struct Programs {
-        CardPipeline solid, cut_out, models, shapes;
-    };
-    Programs of_sun_, of_lamps_;
+    ShadowPrograms of_sun_, of_lamps_;
     CardSampler sampler_;
     CardTexture maps_, moving_maps_;
 
