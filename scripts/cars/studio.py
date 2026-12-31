@@ -37,7 +37,6 @@ def materials(colour, flakes=0.0):
     material("satin", (0.20, 0.20, 0.21), 0.8, 0.35)
     material("bumper silver", (0.20, 0.19, 0.18), 0.7, 0.45)
     material("grey plastic", (0.060, 0.061, 0.064), 0, 0.42)
-    material("slate", (0.075, 0.076, 0.082), 0, 0.40)
     material("badge blue", (0.0025, 0.010, 0.060), 0, 0.10, coat=1)
     material("bright blue", (0.004, 0.110, 0.480), 0.4, 0.15, coat=1)
     material("grille tab", (0.045, 0.046, 0.048), 0, 0.30)
