@@ -119,6 +119,7 @@ int main(int argc, char** argv) {
         Jobs many(threads);
         WayRequests requests;
         std::vector<WayTicket> tickets;
+        tickets.reserve(all.size());
         for (const Wanted& one : all) {
             tickets.push_back(requests.ask({}, place_of(one.from), place_of(one.to)));
         }
