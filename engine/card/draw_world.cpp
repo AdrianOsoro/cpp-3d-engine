@@ -8,6 +8,7 @@
 #include "engine/card/puffs.hpp"
 #include "engine/card/shadows.hpp"
 #include "engine/card/shapes.hpp"
+#include "engine/card/surroundings.hpp"
 #include "engine/card/water.hpp"
 
 namespace engine {
@@ -32,6 +33,7 @@ struct CardPainter::Parts::WorldPass {
 
 // The picture of the world, still as light: colours are made of it by finish_picture(). The order matters; each step says why it comes where it does.
 void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
+    take_surroundings(buffer, camera);
     Frames frames = frames_of(camera);
     puffs->remember(frames.leaning, frames.frame);
     SDL_PushGPUVertexUniformData(buffer, 0, &frames.leaning, sizeof(frames.leaning));
@@ -71,28 +73,56 @@ void CardPainter::Parts::draw_world(SDL_GPUCommandBuffer* buffer, const Camera& 
     numbers.calls += models->calls() + shapes->calls();
 }
 
-CardPainter::Parts::Frames CardPainter::Parts::frames_of(const Camera& camera) {
+// Lit as the world is, but for the lamps: which of them reach where is only known for what the eye sees.
+void CardPainter::Parts::take_surroundings(SDL_GPUCommandBuffer* buffer, const Camera& camera) {
+    const std::size_t sides = surroundings->sides_due();
+    if (sides == 0) {
+        return;
+    }
+    for (std::size_t i = 0; i < sides; ++i) {
+        const Camera there = surroundings->next_side();
+        Frame frame = frame_of(there);
+        frame.shown[2] = frame.clouds_see[3] = 0;
+        SDL_PushGPUVertexUniformData(buffer, 0, &frame, sizeof(frame));
+        SDL_PushGPUFragmentUniformData(buffer, 0, &frame, sizeof(frame));
+        shadows->tell_where(buffer, there.eye);
+        surroundings->take(buffer, [&](SDL_GPURenderPass* pass) {
+            bind_light(pass);
+            lamps->bind(pass);
+            shapes->draw_surrounding(buffer, pass, camera.eye - there.eye);
+        });
+    }
+    surroundings->finish(buffer);
+}
+
+Frame CardPainter::Parts::frame_of(const Camera& camera) const {
     const Place metres{std::floor(camera.eye.x), std::floor(camera.eye.y), std::floor(camera.eye.z)};
+    std::array<std::array<float, 4>, 6> sky_light{};
+    std::ranges::transform(day.sky_light, sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
     const float grow = kGrow * 2 * camera.half_width / static_cast<float>(scene.width);
-    Frame frame{four(camera.right, camera.half_width),
+    return {four(camera.right, camera.half_width),
                 four(camera.up, camera.half_height),
                 four(camera.forward, camera.nearest),
                 {static_cast<std::int32_t>(metres.x), static_cast<std::int32_t>(metres.y), static_cast<std::int32_t>(metres.z), 0},
                 four(camera.eye - metres, grow),
                 four(day.to_sun, day.haze_metres),
                 four(day.sun_light, day.glowing),
-                {},
+                sky_light,
                 {day.exposure, cloud_share, static_cast<float>(lamps->count()), 0},
                 four(day.clouds_see, static_cast<float>(lamps->shadowed())),
                 lit_cells->frame(camera.eye),
-                {}};
+                {},
+                surroundings->frame(camera.eye)};
+}
+
+CardPainter::Parts::Frames CardPainter::Parts::frames_of(const Camera& camera) {
+    Frame frame = frame_of(camera);
     if (can_mirror()) {
         const Camera& old = *smoother->old_camera();
         frame.before = {four(old.right, old.half_width), four(old.up, old.half_height), four(old.forward, old.nearest), four(camera.eye - old.eye, 1)};
         mirrored = (mirrored + 1) % 64;
         frame.shown[3] = static_cast<float>(std::fmod(static_cast<double>(mirrored) * 0.6180339887, 1.0));
     }
-    std::ranges::transform(day.sky_light, frame.sky_light.begin(), [](Vec3 bright) { return four(bright, 0); });
     // A shifted scene is seen by a camera whose right and up lean a little forward: what is twice as deep then moves twice as many metres,
     // which is as many pixels. So the programs that place corners need not know of it. Those that colour pixels get the true camera,
     // and the sky one that looks past the middle, since it begins with a pixel and asks where that looks.
@@ -197,6 +227,7 @@ void CardPainter::Parts::draw_land(WorldPass& to) {
 }
 
 void CardPainter::Parts::draw_models_and_shapes(WorldPass& to, const Camera& camera) {
+    surroundings->bind(to.pass, 10);
     // What stands still comes before the things that say where they were: whatever is drawn over one of those would else be taken for it.
     models->draw_solid(to.buffer, to.pass);
     shapes->draw(to.buffer, to.pass);

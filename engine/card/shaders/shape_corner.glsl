@@ -13,7 +13,7 @@ layout(location = 8) flat out vec4 over;
 void put_corner() {
     const ShapeCorner corner = corners[gl_VertexIndex];
     const ShapeThing thing = things[first.x + gl_InstanceIndex];
-    from_eye = place_in(thing, corner.at.xyz);
+    from_eye = place_in(thing, corner.at.xyz) + shift.xyz;
     surface = thing.surface;
     own = thing.own;
     over = thing.over;
