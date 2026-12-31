@@ -250,6 +250,10 @@ void CardPainter::draw_film(bool wanted) {
     ++parts_->changes;
     parts_->film = wanted;
 }
+void CardPainter::calm_curves(bool wanted) {
+    ++parts_->changes;
+    parts_->tight_curves = wanted;
+}
 
 void CardPainter::draw_glow(bool wanted) {
     Parts& p = *parts_;

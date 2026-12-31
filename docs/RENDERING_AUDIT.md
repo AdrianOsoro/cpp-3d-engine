@@ -106,7 +106,7 @@ Each is one technique and one commit, with pictures and times before and after. 
 - [ ] 2. The scene without blocks gets a curved model and thin things. `tools/lab/material_balls.cpp`. 0 ms. Risk: its approved picture changes
 - [x] 3. AgX, the true sRGB curve, dithering last, and a switch: `draw_film()`. `sh/tone.glsl`, `view/tone.cpp`. Measured: at most +0.03 ms
 - [x] 4. Sun and sky in their true proportion, and the warm low sun of the visual target. `view/daylight.cpp`. 0 ms. Risk: shade too dark until step 7. Measured: no change
-- [ ] 5. Rougher where a curve is tight: car edges stop sparkling. `sh/surface.glsl`, `sh/shape_colour.glsl`. +0.1 ms
+- [x] 5. Rougher where a curve is tight: car edges stop sparkling. `sh/surface.glsl`, `sh/shape_colour.glsl`. +0.1 ms. A small ball now flickers by 15 % where it was 80 %, `card_curves_test`. Switch: `calm_curves()`. Still dotted from afar: gaps and tyre blocks smaller than a pixel, for step 8
 - [ ] 6. A key and a debug view for each technique. `tools/lab/`, `sh/finish.frag`. 0 ms when off
 - [ ] 7. Probe grid: light thrown from ground to car door and from wall to street. New `card/probes.cpp`, `sh/light.glsl`. +1.0 to 1.5 ms. Risk: light through thin walls. The largest gain
 - [ ] 8. Levels of detail and culling for shapes. `tools/convert/`, `card/shapes.cpp`. Saves time with many cars
