@@ -362,12 +362,12 @@ def turned(name, stuff, at, axis, profile, points=64, mirror=False, wavy=None):
 
 
 def loft(name, stuff, a, b, bulge, facing, mirror=True, across=9):
-    """A smooth strip from one line to another, arched outwards by `bulge`."""
+    """A smooth strip from one line to another, arched outwards by `bulge`. `facing`: roughly where outwards is, one for all or, round a corner, one for each point."""
     a, b, facing = np.asarray(a), np.asarray(b), np.asarray(facing, float)
     t = np.linspace(0, 1, across)[None, :, None]
     along = np.gradient((a + b) / 2, axis=0)
     out = np.cross(along, b - a)
-    out *= (np.where(out @ facing < 0, -1, 1) / np.linalg.norm(out, axis=1))[:, None]
+    out *= (np.where((out * facing).sum(1) < 0, -1, 1) / np.linalg.norm(out, axis=1))[:, None]
     places = a[:, None] * (1 - t) + b[:, None] * t + out[:, None] * bulge * np.sin(np.pi * t)
     along, over = np.gradient(places, axis=0), np.gradient(places, axis=1)
     normals = np.cross(along, over)

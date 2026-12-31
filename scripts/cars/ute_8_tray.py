@@ -10,7 +10,7 @@ from ute_8_skin import AXLES, GAP, SKIN, side, tail, u_behind
 from ute_8_tail import ROUND as LAMP_ROUND, WEDGE, lamps
 
 HIND = (0, 1, 0)
-FRONT, FLOOR, GATE = 2.518, 0.865, 0.688  # the tub's fore end and floor; half the tailgate
+FRONT, FLOOR, GATE = 2.548, 0.865, 0.688  # the tub's fore end and floor; half the tailgate
 BENDS, EDGE, OVER = 1.292, 1.344, 0.110  # where the metal begins to roll over, how high it gets, and how far it goes on along itself
 ARCH = [(2.585, 0.500), (2.605, 0.600), (2.665, 0.735), (2.790, 0.862), (2.965, 0.925), (3.165, 0.925), (3.330, 0.862), (3.440, 0.735), (3.495, 0.560)]
 ROUND = smooth(ARCH)
