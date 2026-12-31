@@ -37,6 +37,7 @@ Mesh floor_of(std::uint16_t material) {  // 32 by 32 cells, one high
 
 struct Ground {
     explicit Ground(Card& card) : painter(card, kWidth, kHeight, 1) {
+        painter.draw_film(false);  // what is measured here is light, and not how film shows it
         const Material plain{.red = 0.2F, .green = 0.2F, .blue = 0.2F};
         Material grained = plain;
         grained.pattern = 1;

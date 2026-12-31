@@ -28,7 +28,7 @@ using Picture = std::vector<std::uint8_t>;
 Daylight dim() {
     Daylight day = afternoon();
     day.haze_metres = 1e9F;
-    day.exposure = 1;
+    day.exposure = 1.5F;
     return day;
 }
 

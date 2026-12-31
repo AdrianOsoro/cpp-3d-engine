@@ -238,6 +238,7 @@ void test_clouds_do_not_swim(Card& card) {
 void test_no_bands(Card& card) {
     CardPainter painter(card, kWidth, kHeight, 1);
     painter.draw_film(false);  // what is measured here is light, and not how film shows it
+    painter.draw_film(false);  // what is measured here is light, and not how film shows it
     painter.draw(Camera::looking({}, {0.5, 0.5, 1}, 30, kWidth, kHeight), {});
     const Picture picture = painter.rgb();
     int longest = 0;
@@ -285,9 +286,9 @@ void test_lines_keep_their_colour(Card& card) {
             }
             std::println("a line of {} {} {}{}: {} away from its colour, and beside it the sky changes by {}", wanted[0], wanted[1], wanted[2], glow ? " with glow" : "", best, beside);
             CHECK(best <= (glow ? 60 : 3));  // the sky's light that goes astray lies on a line too, most of all on a black one
-            // Film shows full white only of very strong light, so with glow such a line has a faint rim. With the curve before AgX that was 1 as well.
+            // Film shows full white or red only of very strong light, so with glow such a line has a faint rim. With the curve before AgX that was 1.
             const bool white = std::ranges::min(wanted) == 255;
-            CHECK(beside <= (glow && white ? 8 : 1));
+            CHECK(beside <= (!glow ? 1 : white ? 8 : 2));
         }
     }
 }

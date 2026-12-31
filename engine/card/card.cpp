@@ -15,7 +15,16 @@ std::unique_ptr<Card> Card::open(Desktop desktop, std::string& why, bool careful
         return nullptr;
     }
     const bool checks = find_checks();
-    SDL_GPUDevice* const device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, careful || checks, nullptr);
+    if (careful || checks) {
+        // Vulkan's checks warn since 1.4.363 of how SDL itself changes pictures with depth. It is right today, only not for an extension that is not in use.
+        setenv("VK_LAYER_MESSAGE_ID_FILTER", "0x9b0d5645", 0);
+    }
+    const SDL_PropertiesID wishes = SDL_CreateProperties();
+    SDL_SetBooleanProperty(wishes, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    SDL_SetBooleanProperty(wishes, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, careful || checks);
+    SDL_SetBooleanProperty(wishes, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_REQUIRE_HARDWARE_ACCELERATION_BOOLEAN, true);  // never a program that plays the card, such as llvmpipe
+    SDL_GPUDevice* const device = SDL_CreateGPUDeviceWithProperties(wishes);
+    SDL_DestroyProperties(wishes);
     if (device == nullptr) {
         why = std::string("no graphics card that can be used: ") + SDL_GetError();
         SDL_QuitSubSystem(SDL_INIT_VIDEO);

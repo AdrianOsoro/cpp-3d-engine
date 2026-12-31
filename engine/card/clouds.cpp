@@ -34,7 +34,7 @@ constexpr Uint32 kSmallEdge = 512, kSmallSizes = 9;  // of the copy to mirror, 3
 constexpr int kTiles = 32, kAllTiles = kTiles * kTiles;
 constexpr int kFurther = 343;       // from one tile to the next. Odd, so that it meets each once
 constexpr float kMostWork = 3.3F;   // in one piece, by the guess below
-constexpr float kFadeIn = 1.0F / 60;  // in each picture
+constexpr float kFadeIn = 1.0F / 90;  // in each picture
 
 // About how many milliseconds a tile takes; 0 if it lies outside the round map.
 float work_in(int tile) {

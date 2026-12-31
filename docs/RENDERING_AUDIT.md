@@ -1,7 +1,10 @@
 # The renderer against the standard
 
 Read on 31 December 2026 against `docs/RENDERING.md`: every file in `engine/card/shaders/` and what drives them. Paths are from `engine/`; `sh/` is
-`card/shaders/`. Times come from `scripts/render-check.sh`, on a Radeon 760M/780M at 1920x1200.
+`card/shaders/`. Times come from `scripts/render-check.sh`, at 1920x1200 on a Radeon 780M
+with all 12 of its compute units, at most 2700 MHz (the kernel's and the driver's own numbers), Mesa 26.2.8. Every estimate below comes from measurements there.
+
+Never on the processor: `card/card.cpp` asks for a real card and refuses llvmpipe.
 
 ## The passes, in order
 
@@ -102,13 +105,13 @@ Each is one technique and one commit, with pictures and times before and after. 
 - [x] 1. One command for fixed pictures and GPU times: `scripts/render-check.sh`. 0 ms
 - [ ] 2. The scene without blocks gets a curved model and thin things. `tools/lab/material_balls.cpp`. 0 ms. Risk: its approved picture changes
 - [x] 3. AgX, the true sRGB curve, dithering last, and a switch: `draw_film()`. `sh/tone.glsl`, `view/tone.cpp`. Measured: at most +0.03 ms
-- [ ] 4. Sun and sky in their true proportion, and the warm low sun of the visual target. `view/daylight.cpp`. 0 ms. Risk: shade too dark until step 7
+- [x] 4. Sun and sky in their true proportion, and the warm low sun of the visual target. `view/daylight.cpp`. 0 ms. Risk: shade too dark until step 7. Measured: no change
 - [ ] 5. Rougher where a curve is tight: car edges stop sparkling. `sh/surface.glsl`, `sh/shape_colour.glsl`. +0.1 ms
 - [ ] 6. A key and a debug view for each technique. `tools/lab/`, `sh/finish.frag`. 0 ms when off
 - [ ] 7. Probe grid: light thrown from ground to car door and from wall to street. New `card/probes.cpp`, `sh/light.glsl`. +1.0 to 1.5 ms. Risk: light through thin walls. The largest gain
 - [ ] 8. Levels of detail and culling for shapes. `tools/convert/`, `card/shapes.cpp`. Saves time with many cars
 - [ ] 9. Glass: all kinds sorted together, and what lies behind it bent a little. `card/draw_world.cpp`. +0.3 ms
-- [ ] 10. Hillaire's tables on the card, haze thinner higher up. `view/daylight.cpp`, new shaders. +0.3 ms
+- [ ] 10. Hillaire's tables on the card, haze thinner higher up. `view/daylight.cpp`, new shaders. +0.3 ms. Also: the horizon looks a little grey, and a low sun not orange enough
 - [ ] 11. Coloured light of lamps in the block module. `voxel/cell_light.hpp`, `sh/cell_light.glsl`. +0.1 ms, more memory
 - [ ] 12. Baked AO for shapes, made by the converter. 0 ms
 - [ ] 13. Shapes that stand still in the lasting shadow maps; occlusion culling. Saves time

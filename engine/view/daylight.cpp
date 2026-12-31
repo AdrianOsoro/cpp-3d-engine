@@ -20,18 +20,14 @@ constexpr float kDustScatters = 20e-3F, kDustTakes = 22e-3F;       // five times
 constexpr Vec3 kOzoneTakes{0.650e-3F, 1.881e-3F, 0.085e-3F};
 constexpr float kAirHeight = 8, kDustHeight = 1.2F;  // over which each gets thinner by a factor of e
 constexpr float kLandReflects = 0.25F;
-// What concrete, brick, earth, grass and leaves around us throw back, taken together: as much, and warmer than white.
-constexpr Vec3 kThrownBack{0.28F, 0.25F, 0.21F};
+// What concrete, brick, earth, grass and leaves around us throw back, taken together: about a fifth, as measured over towns, and a little warmer than white.
+constexpr Vec3 kThrownBack{0.21F, 0.2F, 0.185F};
 // The clouds that clouds.frag draws on a fine day, seen as a whole. sky_test measures them: they hide so much of the clear sky, and
 // send so much of the sun's light down themselves.
 constexpr float kCloudsHide = 0.04F, kCloudsSend = 0.048F;
 
-// An eye opens wider for shade than for a wall in the sun, a picture cannot. So the sky counts for more than it has: with exactly its
-// own light, shaded streets and the sky itself come out as dark as in a badly exposed photograph.
-constexpr float kSkyCounts = 1.7F;
-
 // The camera's white: as in a photograph, all the light of a fine day together counts as white, with a touch of warmth left.
-constexpr Vec3 kWhite{1.16F, 1.22F, 1.29F};
+constexpr Vec3 kWhite{1.16F, 1.24F, 1.35F};
 
 Vec3 times(Vec3 a, Vec3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
 Vec3 fading(Vec3 depth) { return {std::exp(-depth.x), std::exp(-depth.y), std::exp(-depth.z)}; }
@@ -164,8 +160,8 @@ Daylight daylight_at(Vec3 to_sun) {
             const float round = 2 * static_cast<float>(across) / (Daylight::kAcross - 1) - 1;
             const float towards = rise * sun_rise + std::sqrt(1 - rise * rise) * sun_flat * round;
             const Seen seen = look(radius, rise, sun_rise, towards, 20, often);
-            const Vec3 light = times(seen.once * air_turns(towards) + seen.often, kWhite) * (kPi * kSkyCounts);
-            day.sky.push_back({light.x, light.y, light.z, seen.dust.y * kPi * kSkyCounts});
+            const Vec3 light = times(seen.once * air_turns(towards) + seen.often, kWhite) * kPi;
+            day.sky.push_back({light.x, light.y, light.z, seen.dust.y * kPi});
         }
     }
     // Light on a face: from each part of the sky as much as the face is turned towards it. Below the horizon lies the land.

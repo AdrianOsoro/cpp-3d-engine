@@ -6,6 +6,7 @@
 #   CARS=FOLDER scripts/render-check.sh ...   the street of cars as well
 # It needs a graphics card, and for the city the regions that scripts/fly.sh makes.
 set -euo pipefail
+export VK_LOADER_LAYERS_DISABLE='*validation*'  # where Vulkan's checks are installed they would make every picture about a tenth slower
 cd "$(dirname "$0")/.."
 name=${1:?a name for this set of pictures}
 earlier=${2:-}
