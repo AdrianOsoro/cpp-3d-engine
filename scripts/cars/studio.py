@@ -30,6 +30,7 @@ def materials(colour):
     material("cloth", (0.055, 0.056, 0.060), 0, 0.9)
     material("amber", (0.85, 0.24, 0.01), 0, 0.12, coat=1)
     material("red lamp", (0.55, 0.008, 0.008), 0, 0.12, coat=1)
+    material("dark red lamp", (0.14, 0.003, 0.004), 0, 0.10, coat=1)
     material("white lamp", (0.75, 0.75, 0.75), 0, 0.12, coat=1)
     material("day light", (0.95, 0.97, 1.0), 0, 0.2, glow=0.3)
     material("lamp light", (0.9, 0.93, 1.0), 0, 0.1, glow=0.3)
