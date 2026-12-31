@@ -17,13 +17,14 @@ REAR = table([(0.40, 0.03), (0.78, 0.006), (0.90, 0.0), (1.24, 0.004), (1.38, 0.
 SHOULDER = table([(-0.95, 1.46), (-0.84, 1.34), (-0.74, 1.240), (-0.62, 1.207), (-0.45, 1.225), (-0.31, 1.245), (-0.18, 1.265), (0.08, 1.302), (0.35, 1.332), (0.60, 1.36)], 0.025)  # height of the wing where it has rolled over
 
 
-HOLLOW = table([(0.60, 0.50), (0.74, 0.600), (0.90, 0.755), (1.10, 0.838), (1.50, 0.868), (2.60, 0.880)], 0.06)  # the upper edge of the hollow pressed into the doors
+HOLLOW = table([(0.60, 0.690), (0.70, 0.740), (0.818, 0.798), (0.938, 0.845), (1.03, 0.868), (1.144, 0.882), (1.394, 0.898), (1.646, 0.910), (2.166, 0.932), (2.60, 0.953)], 0.03)  # the crease across the doors
+LEANS = table([(0.70, 0.030), (0.90, 0.070), (1.15, 0.060), (2.03, 0.072), (2.17, 0.095), (2.30, 0.135), (2.50, 0.200)], 0.03)  # how far below it the metal leans inwards
 
 
-def swell(u, v):  # out over the wheels, and in along the foot of the doors
+def swell(u, v):  # out over the wheels, and in below the crease of the doors, from which it comes out again slowly
     far = np.minimum(np.hypot(u, v - 0.40), np.hypot(u - AXLES, v - 0.42))
-    below = HOLLOW(u) - v
-    hollow = smooth(below / 0.080) * (1 - smooth((below - 0.07) / 0.20)) * smooth((u - 0.68) / 0.15) * smooth((2.55 - u) / 0.70)
+    below, leans = HOLLOW(u) - v, LEANS(u)
+    hollow = (1 - (1 - np.clip(below / leans, 0, 1)) ** 2) * (1 - smooth((below - leans) / 0.20)) * smooth((u - 0.68) / 0.15) * smooth((2.55 - u) / 0.40)
     return 0.030 * smooth((0.74 - far) / 0.16) - 0.015 * hollow
 
 
