@@ -170,6 +170,7 @@ std::vector<FarFinder::Leg> FarFinder::way() const {
     std::vector<Search<Standing, StandingHash>::Leg> legs;
     search_.way(legs);
     std::vector<Leg> out;
+    out.reserve(legs.size());
     for (const auto& leg : legs) {
         out.push_back({leg.to, leg.costs});
     }
