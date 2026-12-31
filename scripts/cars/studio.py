@@ -30,6 +30,8 @@ def materials(colour):
     material("satin", (0.20, 0.20, 0.21), 0.8, 0.35)
     material("bumper silver", (0.20, 0.19, 0.18), 0.7, 0.45)
     material("slate", (0.075, 0.076, 0.082), 0.3, 0.40)
+    material("badge blue", (0.0025, 0.010, 0.060), 0, 0.10, coat=1)
+    material("grille tab", (0.045, 0.046, 0.048), 0, 0.30)
     material("chrome", (0.86, 0.87, 0.88), 1, 0.03)
     material("mirror", (0.85, 0.87, 0.90), 1, 0.02)
     material("glass", (0.76, 0.80, 0.78), 0, 0.02, clear=1)

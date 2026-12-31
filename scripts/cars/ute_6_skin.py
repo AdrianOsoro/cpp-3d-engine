@@ -56,9 +56,10 @@ def bonnet_edge():
 EDGE = bonnet_edge()
 
 
-def _free(x, y):  # the bonnet as it would be without its edge: a broad flat middle between two raised sides
+def _free(x, y):  # the bonnet as it would be without its edge: a broad middle that stands up between two raised sides, gone before the nose
     raised = 1 / (1 + np.exp(-(x - 0.40 - 0.16 * np.clip((y + 0.85) / 1.1, 0, 1)) / 0.018))
-    return MIDDLE(y) + (SHOULDER(np.maximum(y, -0.45)) - MIDDLE(y)) * (x / 0.80) ** 4 + 0.011 * raised
+    dome = 1 / (1 + np.exp((np.abs(x) - 0.250 - 0.040 * np.clip((y + 0.75) / 1.0, 0, 1)) / 0.0075)) * smooth((y + 0.775) / 0.13)
+    return MIDDLE(y) + (SHOULDER(np.maximum(y, -0.45)) - MIDDLE(y)) * (x / 0.80) ** 4 + 0.006 * raised + 0.014 * dome
 
 
 bonnet = tied(_free, EDGE, over=0.16)
