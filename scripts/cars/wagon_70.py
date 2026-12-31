@@ -16,7 +16,7 @@ from s70_body import DOOR_BACK, FRONT_TRACK, REAR_TRACK, TYRE, WIDE, doors, flar
 from s70_nose import nose  # noqa: E402
 from s70_skin import CREASES, GAP, LEFT, half_wide  # noqa: E402
 from studio import build  # noqa: E402
-from wheels import hung, six_forks  # noqa: E402
+from wheels import hung, five_brackets  # noqa: E402
 
 AXLES, BACK, ROUND = 2.73, 3.80, 0.07  # y of the rear axle and of the back doors; radius of the corners between side and back
 REAR_ARCH = [(AXLES + 0.46, 0.55), (AXLES + 0.415, 0.72), (AXLES + 0.27, 0.865), (AXLES - 0.20, 0.865), (AXLES - 0.355, 0.70), (AXLES - 0.475, 0.475)]
@@ -101,7 +101,7 @@ def back_doors():
 def spare_wheel():
     """On the wide door, over the foot of its window; it reaches a little past the line between the doors."""
     at = np.array([-0.120, BACK + 0.178, 1.095])
-    hung(at, lambda: six_forks(np.zeros(3), 1, TYRE, WIDE))
+    hung(at, lambda: five_brackets(np.zeros(3), 1, TYRE, WIDE))
     turned("spare carrier", "dark metal", (at[0], BACK - 0.005, at[2]), (0, 1, 0), [(0, 0.150), (0.030, 0.150), (0.045, 0.095), (0.150, 0.095), (0.150, 0.0)], 48)
     for x, z in ((-0.085, -0.17), (0.085, -0.17), (-0.085, 0.10), (0.085, 0.10)):
         box("spare foot", "dark metal", (at[0] + x - 0.03, BACK - 0.005, at[2] + z - 0.035), (at[0] + x + 0.03, BACK + 0.030, at[2] + z + 0.035), 0.006)
