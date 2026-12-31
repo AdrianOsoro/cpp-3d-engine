@@ -4,6 +4,8 @@
 #include <cmath>
 #include <numbers>
 
+#include "engine/base/shortcuts.hpp"
+
 namespace engine {
 
 namespace {
@@ -14,16 +16,18 @@ constexpr float kTurn = 0.2F;             // radians in a step
 
 // The steps go from cell to cell, but nobody walks like that: leaves out each point that one can walk past in a straight line.
 void straighten(CellSteps& steps, std::vector<WayPoint>& points) {
+    std::vector<std::size_t> other_steps{0};  // jumps and falls up to each point: past those there is no straight line
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        other_steps.push_back(other_steps.back() + (points[i].how == StepKind::walk ? 0 : 1));
+    }
     std::vector<WayPoint> kept;
-    for (std::size_t at = 0; at < points.size();) {
-        kept.push_back(points[at]);
-        std::size_t next = at + 1;
-        while (next + 1 < points.size() && points[next].how == StepKind::walk && points[next + 1].how == StepKind::walk &&
-               std::hypot(points[next + 1].at.x - points[at].at.x, points[next + 1].at.z - points[at].at.z) < kFarthestStraight &&
-               steps.straight(points[at].at, points[next + 1].at, grains_of(kNear))) {
-            ++next;
-        }
-        at = next;
+    // With room to spare and without: someone wider may lie on what someone narrow falls past.
+    const auto can = [&](std::size_t from, std::size_t to) {
+        const Place &a = points[from].at, &b = points[to].at;
+        return other_steps[from] == other_steps[to] && std::hypot(b.x - a.x, b.z - a.z) < kFarthestStraight && steps.straight(a, b, grains_of(kNear)) && steps.straight(a, b);
+    };
+    for (const std::size_t stays : corners_that_stay(points.size(), can)) {
+        kept.push_back(points[stays]);
     }
     points = std::move(kept);
 }
